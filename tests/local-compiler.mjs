@@ -240,7 +240,7 @@ if [[ ( $* == *'build-inputs'* || $* == *'mapped-build'* ) && -n $NO_REBUILD ]];
 fi
 if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
       " $* " != *" --entry session-line.dx build-inputs "* && $* != */session-line.wasm ]]; then
-  echo "unexpected compiler heap" >&2
+  echo "Expected compiler heap $EXPECTED_HEAP in $*" >&2
   exit 1
 fi
 exec "$ENGINE" "$@"`)
@@ -322,8 +322,9 @@ function checkExplicit() {
   // Model the same available memory for the Bash launcher and the JavaScript fallback.
   const sessionProbe = join(root, 'session-probe')
   const memory = join(root, 'session-proc')
-  const direct = process.platform === 'linux' && process.arch === 'x64'
-  if (direct) {
+  const portableSession = process.platform === 'darwin' ||
+    (process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch))
+  if (portableSession) {
     mkdirSync(join(memory, 'self'), {recursive: true})
     mkdirSync(join(memory, 'worker'))
     for (const name of ['memory.high', 'memory.max']) writeFileSync(join(memory, 'worker', name), 'max\n', {flag: 'wx'})
@@ -335,31 +336,40 @@ function checkExplicit() {
       {mode: 0o755, flag: 'wx'})
   }
   const sessionLauncher = bytes => {
-    if (!direct) return dx
+    if (!portableSession) return dx
     writeFileSync(join(memory, 'meminfo'), 'MemAvailable: ' + Math.floor(bytes / 1024) + ' kB\n')
     return sessionProbe
   }
-  // The public builder selects a project heap only when the worker has at least one GiB.
-  for (const [available, mib] of [[2 ** 30 - 1, 32], [2 ** 30, 128]]) {
-    const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
-    const result = execFileSync(sessionLauncher(available), ['build', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
-      cwd: app, input: 'build\n', encoding: 'utf8',
-      env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+  const memoryBudget = bytes => '--import=data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + bytes)
+  function verifySessionHeap(file, mode, bytes, mib) {
+    const result = execFileSync(sessionLauncher(bytes), [mode, '--compiler', resolve(seed), '--stdio', file], {
+      cwd: app, input: mode + '\n', encoding: 'utf8',
+      env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: memoryBudget(bytes)},
     })
     assert.deepEqual(JSON.parse(result), {ok: true})
   }
+  // The public builder selects a project heap only when the worker has at least one GiB.
+  verifySessionHeap('app.dx', 'build', 2 ** 30 - 1, 32)
+  verifySessionHeap('app.dx', 'build', 2 ** 30, 128)
   // Public compiler sessions choose their heap from the saved entry at the 64 KiB boundary.
   const available = (bootstrapMiB === 1536 ? 32 : 1) * 2 ** 30
-  const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
   for (const [size, mib] of [[65535, 256], [65536, largeCompilerMiB]]) {
     const source = join(root, 'compiler', 'entry-' + size + '.dx')
     writeFileSync(source, '(fn main [] unit/T ())'.padEnd(size), {flag: 'wx'})
-    for (const mode of ['check', 'build']) {
-      const result = execFileSync(sessionLauncher(available), [mode, '--compiler', resolve(seed), '--stdio', source], {
-        cwd: app, input: mode + '\n', encoding: 'utf8',
-        env: {...env, DX_CACHE_DIR: join(work, 'session heaps'), EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
-      })
-      assert.deepEqual(JSON.parse(result), {ok: true})
+    for (const mode of ['check', 'build']) verifySessionHeap(source, mode, available, mib)
+  }
+  if (process.platform === 'darwin') {
+    // Only the checkout command and adapter should select the bootstrap heap.
+    for (const [name, mode, projectMiB] of [['lookup.dx', 'build', 128], ['adapter.dx', 'check', 64]]) {
+      for (const dir of [app, join(root, 'compiler')]) {
+        const source = join(dir, name)
+        writeFileSync(source, '(fn main [] unit/T ())', {flag: 'wx'})
+        execFileSync(dx, [mode, '--compiler', resolve(seed), source], {
+          cwd: app, env: {...env, EXPECTED_HEAP: String((dir === app ? 128 : bootstrapMiB) * 2 ** 20)},
+        })
+        verifySessionHeap(source, mode, available, dir === app ? projectMiB : bootstrapMiB)
+        rmSync(source)
+      }
     }
   }
   // Exercise the direct launcher with an isolated view of Linux memory and cgroup files.
@@ -789,7 +799,7 @@ function checkExplicit() {
         execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
         const after = readFileSync(log, 'utf8')
         // This minimal installation has no record verifier, so direct library checks must run again.
-        const direct = library && !fallback && process.platform === 'linux' && process.arch === 'x64'
+        const direct = library && !fallback && portableSession
         const query = direct ? / --library check -- --locations [^\n]+\/moved\n$/ : fresh
         assert.match(after.slice(previous.length), query)
         if (!fallback) {
@@ -833,7 +843,7 @@ function checkExplicit() {
   const type = {ok: true, type: '(-> i32/T)'}
   assert.deepEqual(replies.trim().split('\n').map(line => JSON.parse(line)), [type, {ok: true}, type])
   const sessions = readFileSync(sessionLog, 'utf8').trim().split('\n')
-  if (process.platform === 'linux' && process.arch === 'x64') {
+  if (portableSession) {
     assert.equal(sessions.length, 3)
     assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
     assert.match(sessions[1], /\/session-line\.wasm$/)
@@ -958,7 +968,7 @@ function checkExplicit() {
       const args = ['test', '--compiler', resolve(seed), '--jobs', String(jobs), '--stdin-file', file]
       const options = {
         cwd: app, input: '(test "unsaved" true)', encoding: 'utf8',
-        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: memoryBudget(available)},
       }
       assert.match(execFileSync(dx, args, options), /unsaved\n1 passed/)
       assert.equal(execFileSync(dx, [...args, '--list'], options), file + ':1:17 unsaved\n')

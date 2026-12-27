@@ -35,8 +35,12 @@ same_session() {
 # Select the worker heap once from the entry and first request.
 session_heap() {
   local size=0 value=0 heap=67108864
-  if [[ -f $entry && ! -L $entry ]]; then size=$(stat -c %s -- "$entry" 2>/dev/null) || size=0; fi
   available_memory 2>/dev/null || value=0
+  if (( value >= 1048576 )) && [[ -f $entry && ! -L $entry ]]; then
+    if apple_tools; then size=$(stat -f %z -- "$entry" 2>/dev/null) || size=0
+    else size=$(stat -c %s -- "$entry" 2>/dev/null) || size=0
+    fi
+  fi
   if [[ $mode == build ]]; then
     heap=33554432
     if (( value >= 1048576 )); then
@@ -59,7 +63,8 @@ open_session() {
   local -a source=()
   close_session
   inspection_file "$workspace" --skip-size || return 1
-  if [[ $mode != test ]] && (( checkout_session )); then session_heap; fi
+  # Keep the bootstrap engine already selected by inspection_file on macOS.
+  if [[ $mode != test ]] && (( checkout_session )) && ! apple_bootstrap_entry "$entry"; then session_heap; fi
   library=no
   if [[ ${source[2]-} == --library ]]; then library=yes; fi
   local -a request_args=("$operation" "$dir" "$repo")
