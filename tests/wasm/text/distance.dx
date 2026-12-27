@@ -3,6 +3,7 @@
 (import std/iter)
 (import std/set)
 (import std/text)
+(import std/u16-array)
 (import std/vector)
 
 ; Measures the scalar edit distance in the provider.
@@ -66,6 +67,33 @@
       (set/remove out (get word value))
       out)))
 
+; Check the first two word boundaries against the scalar matrix in both directions.
+(fn/private check-blocks [] unit/T
+  (let/* [
+    (sizes (array/literal _ 1 2 63 64 65 127 128 129 193))
+    (alphabet (array/literal _ "a" "q" "A" "λ" "🍋" "🍊" "𐍋" "青"
+      (ref/cast text/T (u16-array/literal 0))
+      ; U+0080 and U+0480 share the low ten bits and need distinct stopping positions.
+      (ref/cast text/T (u16-array/literal 128))
+      (ref/cast text/T (u16-array/literal 1152))
+      (ref/cast text/T (u16-array/literal 56319 57343))))
+    (sample (lambda [(n i32/T) (step i32/T) (edge text/T)]
+      (array/init n (lambda [i]
+        (if (or (= i 0) (= i (- n 1))) edge
+          (array/get alphabet (i32/% (+ (* i step) (i32/>>> i 3)) (array/length alphabet))))))))]
+    (array/for-each sizes (lambda [m]
+      (array/for-each sizes (lambda [n]
+        (let/* [
+          (a (sample m 5 "x"))
+          (b (sample n 7 "y"))
+          (x (text/join a ""))
+          (y (text/join b ""))
+          (expected (model a b))]
+          (if (and (= (distance x y) expected) (= (distance y x) expected)) ()
+            (do
+              (cli/eprintln (text/format "Edit mismatch at lengths " m " and " n))
+              (cli/exit 1))))))))))
+
 ; Checks all pairs of words up to three scalars and highly asymmetric inputs.
 (fn check [] unit/T
   (let/* [
@@ -75,6 +103,7 @@
     (words (array/of-vector out))
     (long (text/repeat "ab" 50000))]
     (do
+      (check-blocks)
       (if (= (array/length words) 156) () (trap))
       (array/for-each words (lambda [a]
         (let candidates (edits a alphabet)

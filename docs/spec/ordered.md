@@ -67,4 +67,7 @@ Run `tests/run-wasm.sh text args` for [exhaustive short strings](../../tests/was
 
 `text/levenshtein` measures general scalar edit distance with one row of working storage.
 It counts an adjacent swap as two edits.
-The text suite checks it against an independent full matrix.
+Equal code units give zero before validation.
+For other inputs an unpaired surrogate traps, including in a common prefix or suffix.
+After trimming complete matching scalars, the implementation processes up to 64 columns per update.
+The [text suite](../../tests/wasm/text/distance.dx) checks the first two block boundaries in both directions against an independent full matrix.

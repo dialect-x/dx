@@ -18,6 +18,7 @@ check_bounded_text() {
   wasmtime wast -W gc=y,function-references=y,tail-call=y \
     -O gc-heap-initial-size=4194304,gc-heap-reservation=4194304,gc-heap-may-move=n "$work/$1.wast"
 }
+check_bounded_text shared-distance 1
 check_bounded_text dense-replacement 262144
 check_bounded_text dense-reindent 262144
 check_bounded_text long-glob 1

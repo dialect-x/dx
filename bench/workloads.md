@@ -48,6 +48,15 @@ It also exercises paired and unpaired UTF-16 units.
 Each line reports median batch milliseconds across 15 samples after four warmups.
 Every sample checks each decision after timing.
 
+## Edit distance
+
+Run `./dx run --allow-clock bench/edit-distance.dx` to measure [scalar edit distance](../std/text.dx).
+The [driver](edit-distance.dx) covers short names, mixed scripts, unequal lengths, repeated data and long shared ends.
+Each line reports median batch milliseconds over 15 samples after four warmups.
+It checks each result after timing.
+
+Run `tests/run-wasm.sh text` for independent matrix comparisons, invalid input traps and a four MiB heap check.
+
 ## Literal replacement
 
 Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.

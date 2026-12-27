@@ -559,6 +559,25 @@
       (text/one-edit-apart isolated changed)
       (! (text/one-edit-apart isolated "🙂b")))))
 
+(test "Levenshtein trims only complete scalars at either end"
+  (let shared (text/repeat "lib/δ🙂/" 96)
+    (and (= (text/levenshtein "a🍋b" "a🍊b") 1)
+      (= (text/levenshtein "a🍋b" "a𐍋b") 1)
+      (= (text/levenshtein "🍋" "ab") 2)
+      (= (text/levenshtein (text/format shared "𐍋" shared) (text/format shared "🍋" shared)) 1)
+      (= (text/levenshtein shared (text/format shared "🙂a🙂")) 3))))
+
+(test "Levenshtein carries insertions and deletions across complete and partial words"
+  (let/* [
+    (a (text/repeat "abc" 43))
+    (b (text/repeat "bca" 43))
+    (x (text/repeat "🙂" 64))
+    (y (text/repeat "λ" 65))]
+    (and (= (text/levenshtein a b) 2)
+      (= (text/levenshtein b a) 2)
+      (= (text/levenshtein x y) 65)
+      (= (text/levenshtein y x) 65))))
+
 (test "Levenshtein counts substitutions and charges twice for a swap"
   (and (= (text/levenshtein "plan" "plants") 2)
     (= (text/levenshtein "" "🍋λ") 2)

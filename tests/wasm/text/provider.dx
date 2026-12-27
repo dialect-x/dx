@@ -126,6 +126,21 @@
 (fn/private raw [] text/T
   (ref/cast text/T (u16-array/literal 56320 97 55357 56898 55296)))
 
+; Exercises validation of a shared prefix or suffix and the equality shortcut.
+(fn probe-distance [(mode i32/T)] i32/T
+  (match mode
+    (0 (distance (raw) (raw)))
+    (1 (distance (ref/cast text/T (u16-array/literal 55296 97))
+      (ref/cast text/T (u16-array/literal 55296 98))))
+    (_ (distance (ref/cast text/T (u16-array/literal 97 56320))
+      (ref/cast text/T (u16-array/literal 98 56320))))))
+
+; Checks that a large common prefix needs no distance row.
+(fn shared-distance [] i32/T
+  (let prefix (text/repeat "🙂ab" 65536)
+    (distance (text/join (array/literal _ prefix "🍋") "")
+      (text/join (array/literal _ prefix "🍊") ""))))
+
 ; Replaces adjacent matches under a bounded heap.
 (fn dense-replacement [] i32/T
   (text/code-unit-length (text/replace (text/repeat "a" 131072) "a" "bc")))
