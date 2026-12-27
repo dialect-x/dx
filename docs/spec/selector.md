@@ -98,6 +98,12 @@ Both checks use the same workspace boundary.
 When the module uses `--find-library` or `--as-module`, the entry uses `--find-library`.
 A rejected import check suppresses the match rows and revised source and leaves the original file in place.
 
+Use `--test SUITE.dx` instead of `--against ENTRY` to [run the suite](tests.md#unsaved-native-tests) with the staged revision.
+A missing test or failed assertion stops the edit and writes its diagnostic to stderr.
+On success only the selector writes to stdout, so the output keeps its requested format.
+Before replacing the file the launcher still compares the open source with its original contents and checks that the path names the same file.
+See the [quantity discount example](../guide/inspection.md#test-a-module-before-saving-it) for a change that type-checks but fails a test.
+
 Use `dx select QUERY --stdin-file FILE` to give one source stream a name.
 File filters and match rows use that name and source offsets refer to the supplied text.
 Read-only [data views](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) use the suffix of the supplied filename.
@@ -207,6 +213,8 @@ The [selector library](../../std/selector.dx) checks that every replacement has 
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
 The [JSON-RPC checks](../../tests/commands/selector-rpc.sh) replay mixed edits and compare them with CLI writes.
 The [typed patch checks](../../tests/commands/select-typed.sh) verify the complete edit and compare the file after every preview, rejection and write.
+The [project checks](../../tests/release-loop.sh) rebuild a sibling command after an edit that preserves the module's length and timestamp.
+They compare the preview with the saved source and check the executable result before and after the write.
 
 The [structural reader](../../tools/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
 The host slices the original source at those offsets so overlapping forms retain their exact spelling.

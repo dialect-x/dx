@@ -86,6 +86,33 @@ DX
     "$1" test --workspace . --find-library lib
   if "$1" check --workspace lib/tests --find-library lib/tests/value.test.dx > out 2> error; then exit 1; fi
   grep -Fq 'answer.dx: not found' error
+  check_updated_consumer "$1"
+)
+
+# Verify that an installed build sees the revision that passed the sibling library's tests.
+check_updated_consumer() (
+  mkdir client
+  printf '%s\n' '(library "client" (depend sample (path "../lib")))' >client/lib.dx
+  printf '%s\n' '(import sample/answer)' '(fn total [] i32/T (+ (answer/value) 1))' >client/cost.dx
+  printf '%s\n' '(import cost)' '(import std/cli)' '(import std/text)' \
+    '(fn main [] unit/T (cli/println (text/format (cost/total))))' >client/order.dx
+  printf '%s\n' '(import cost)' '(test "total" (= (cost/total) 44))' >client/order.test.dx
+  local module=lib/src/answer.dx suite=client/order.test.dx
+  local patch='(replace (inside (form fn value) (atom 2)) 3 :expect 1)'
+  "$1" build --workspace . client/order.dx -o order.wasm
+  expect 43 wasmtime order.wasm
+  cp -p "$module" original
+  "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
+  expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
+    "$1" test --workspace . --stdin-import "$module" "$suite" < preview
+  cmp original "$module"
+  "$1" select --check --workspace . --as-module --test "$suite" --write "$patch" "$module" > updated
+  cmp preview "$module"
+  touch -r original "$module"
+  "$1" build --workspace . client/order.dx -o order.wasm
+  expect 44 wasmtime order.wasm
+  expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
+    "$1" test --workspace . "$suite"
 )
 
 # Check the same replies from the ordinary pipeline and the installed dX session driver.
