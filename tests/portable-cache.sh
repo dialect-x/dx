@@ -109,6 +109,39 @@ invoke check '' compiler compare
 rm lib.dx
 invoke run 44 reader
 invoke check '' reader
+# Switch between the bundled reader and shell without clearing any records.
+if [[ $OSTYPE == darwin* ]]; then
+  # Match the sha256sum interface even on systems that only ship shasum.
+  cat > "$work/bin/sha256sum" <<'SH'
+#!/usr/bin/env bash
+set -eu
+if (( $# )) || [[ -z ${DX_CHILD_KEY-} ]]; then exec shasum -a 256 "$@"; fi
+sum=$(shasum -a 256)
+if [[ $sum == "$DX_CHILD_KEY" ]]; then echo lookup >> "$DX_CACHE_CALLS"; fi
+printf '%s\n' "$sum"
+SH
+  chmod +x "$work/bin/sha256sum"
+  invoke run 44 ''
+  invoke check '' ''
+  change 45
+  invoke run 46 compiler compare
+  invoke check '' compiler compare
+  invoke run 46 ''
+  invoke check '' ''
+  # Publishing a process import and looking it up again each need one entry key.
+  printf '%s\n' '(import std/process)' '(fn main [] unit/T (do (process/run "/bin/true" (array/literal text/T)) ()))' > child.dx
+  export DX_CHILD_KEY=$(printf '%s' "$PWD/child.dx" | shasum -a 256)
+  : >| "$DX_CACHE_CALLS"
+  "$root/dx" build child.dx -o first.wasm
+  [[ $(cat "$DX_CACHE_CALLS") == $'lookup\ncompiler' ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
+  : >| "$DX_CACHE_CALLS"
+  "$root/dx" build child.dx -o second.wasm
+  [[ $(cat "$DX_CACHE_CALLS") == lookup ]] || { cat "$DX_CACHE_CALLS" >&2; exit 1; }
+  cmp first.wasm second.wasm
+  rm "$work/bin/sha256sum"
+  invoke run 46 reader
+  invoke check '' reader
+fi
 # Wasmtime can validate a new build even without wasm-tools.
 rm "$work/bin/wasm-tools"
 change 44

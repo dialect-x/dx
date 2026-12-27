@@ -189,7 +189,9 @@ When reviewing a copied checkout on ARM, put failing executables at the Linux am
 Isolate the test cache so an earlier suite cannot satisfy a later reporter build check.
 Count both `build` and `build-inputs` for the compiler and each helper in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 A warm compiler can still rebuild a helper on every call.
-For macOS query changes, repeat with and without `sha256sum` and edit an imported source without changing its size or timestamp.
+For macOS cache changes, record `type -P sha256sum` because the system can provide `/sbin/sha256sum`.
+Repeat with only `shasum` and edit an imported source without changing its size or timestamp.
+For an [installed launcher](../../../tests/portable-cache.sh), switch between the shell and bundled reader in both directions without clearing the cache.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
 For [Markdown batches](../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.

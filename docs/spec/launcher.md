@@ -124,15 +124,16 @@ The [launcher](../../dx) verifies a private copy against the current seed, comma
 If it cannot verify the command, the independent [repair entry](../../tools/repair.dx) can still repair it from the original input.
 
 On Linux ARM64 with Bash 5, `sha256sum` and `wasm-tools`, the launcher can reuse verified loose-file checks, commands and modules with an explicit compiler.
-On macOS with `sha256sum`, `wasm-tools` and Perl, it can do so with an explicit compiler or a [private checkout build](../../tools/bootstrap.sh).
+On macOS with `sha256sum`, `wasm-tools` and Perl, it can do so with the installed compiler, an explicit compiler or a [private checkout build](../../tools/bootstrap.sh).
 A private compiler can move between requests.
-On macOS the launcher copies the compiler from its real path and records the hash of that copy under a stable descriptor name.
+For an explicit or private compiler on macOS the launcher copies the compiler from its real path and records the hash of that copy under a stable descriptor name.
 It opens the current compiler on that descriptor to verify a cache hit.
+The installed compiler keeps its installation path so the shell and the bundled reader can share records.
 For checkout tools, a saved path and key can avoid hashing the entry path again.
 If the hinted lookup fails, the launcher reopens the compiler before trying a different key derived from the path.
 The [portable checkout checks](../../tests/checkout-portable.sh) cover edits with restored timestamps, a damaged command and a retained clock import.
-The launcher uses native build, test and script hosts from `lib/` only on Linux amd64.
-A checkout copied to either ARM platform uses the portable tools even when those executables are present.
+Only Linux amd64 uses native build, test and script hosts directly in `lib/`.
+Both ARM platforms ignore those executables and can use [script hosts in their platform directories](#installed-script-grants).
 
 On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
 The launcher stages the compiler privately and verifies its input hashes before using it.
@@ -358,11 +359,13 @@ The launcher keeps guest stdin separate from compiler input and applies the curr
 
 ## Repeating a script or check
 
-For an installed toolchain without GNU checksums, `dx run` and `dx check` can read the same loose file records as the Linux launcher.
-The [reader](../../compiler/test-record.dx) verifies every input in the compiler's original order.
+The installed `dx run` and `dx check` can reuse loose file records even when the shell lacks the tools to verify them.
+The [bundled reader](../../compiler/test-record.dx) and the shell verify every input in the compiler's original order.
 Each record binds the compiler path and bytes, the entry path and bytes and the contents of each imported file.
 A check also binds the standard directory and a run binds the exact command bytes.
-The launcher uses OpenSSL for file digests when available and otherwise uses the bundled reader.
+For a script with host imports, the shell looks up each candidate record with the same entry key and verifies the matching host requirements.
+The shell uses `sha256sum` when it can verify named inputs.
+For the portable path the launcher uses OpenSSL for file digests when available and otherwise uses the bundled reader.
 Neither path relies on file timestamps to accept a record.
 
 A hit executes the verified copy with the current arguments and grants or returns a successful check.
@@ -371,6 +374,7 @@ The launcher validates a new command with wasm-tools or Wasmtime before publishi
 Incomplete records, changed inputs and a missing cache cannot make a failed check pass.
 The [installation tests](../../tests/portable-cache.sh) count compiler invocations and compare outputs and errors with a separate compiler run.
 They include a same-size edit with an unchanged timestamp and a loose directory that becomes a library.
+On macOS they also switch readers in both directions and repeat a build with a retained process import.
 
 Try the [repeated commands](../guide/installation.md#repeat-commands-after-an-edit) to compare a saved result with a fresh run after editing a dependency.
 Writing and checking the record adds work on the first invocation and after an edit.

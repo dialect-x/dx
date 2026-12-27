@@ -202,6 +202,7 @@ Cached commands, tests and resident checks track creation and deletion of the op
 Redirecting a nickname to another library already in the graph counts as an import change even if all source files are unchanged.
 Changes to a command’s arguments or its directory grants take effect at launch.
 On Linux with `sha256sum` and `wasm-tools`, a previously run loose script can return directly to the dX compiler after an edit.
+This also works on macOS with `sha256sum`, `wasm-tools` and Perl.
 The launcher validates the newly compiled command before running it.
 A loose Wasm or WAT build can publish a command with custom imports without starting Node.
 Unused imports disappear before the compiler decides whether to cache the command for direct execution.

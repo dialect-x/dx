@@ -198,7 +198,8 @@ Timed value previews use Perl when the native test host is absent.
 On macOS, keep Perl available for publishing build outputs.
 
 With an installed toolchain, try [running a script twice](#repeat-commands-after-an-edit).
-On Apple Silicon macOS and on Linux without `sha256sum`, `dx run` and `dx check` can now [reuse verified work](../spec/launcher.md#repeating-a-script-or-check) for a loose file.
+On Apple Silicon macOS and on Linux without `sha256sum`, `dx run` and `dx check` can [reuse verified work](../spec/launcher.md#repeating-a-script-or-check) for a loose file.
+On macOS with `sha256sum`, `wasm-tools` and Perl, the launcher can also reuse a loose command or module for `dx build`.
 The first call after changing an input rebuilds the result.
 
 Run `dx fetch --locked` with Git to install pinned libraries.
