@@ -67,7 +67,10 @@ checkout_slot() {
   [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
     key=$(
       export LC_ALL=C
-      { "${sum[@]}" ../seed.wasm && cd "$1" && "${sum[@]}" compiler/*.dx std/*.dx; } | "${sum[@]}"
+      # Read the seed on stdin so one checksum process can cover both roots.
+      # Preserve the original relative name in the cache key.
+      cd "$1" && "${sum[@]}" - compiler/*.dx std/*.dx < "$work/seed.wasm" |
+        sed '1s| -$| ../seed.wasm|' | "${sum[@]}"
     ) && [[ ${key%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
   record=$cache/${key%% *}.sha256
   image=$cache/${key%% *}.wasm

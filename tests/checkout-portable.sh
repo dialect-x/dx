@@ -41,6 +41,16 @@ cached initial
 cache=$DX_CACHE_DIR/dx-checkout-v1
 set -- "$cache"/*.wasm
 [[ $# == 1 && -f $1 ]] || exit 1
+# Keep the cache key used when the seed and sources shared a parent directory.
+cp -p lib/dx.wasm "$work/seed.wasm"
+if type -P sha256sum >/dev/null; then sum=(sha256sum)
+else sum=(shasum -a 256)
+fi
+original_key=$(
+  export LC_ALL=C
+  "${sum[@]}" ../seed.wasm compiler/*.dx std/*.dx | "${sum[@]}"
+)
+[[ $1 == "$cache/${original_key%% *}.wasm" ]] || exit 1
 # A hit must not copy sources and a miss must key the exact copy used for the build.
 export DX_COPY
 DX_COPY=$(type -P cp)
@@ -74,7 +84,6 @@ printf 'wrong\n' >| "${1%.wasm}.sha256"
 cached checked
 PATH="$work/blocked:$PATH" cached verified
 # A cached compiler cannot stand in for another seed with the same path, size and timestamp.
-cp -p lib/dx.wasm "$work/seed.wasm"
 printf 'bad!' | dd of=lib/dx.wasm conv=notrunc 2>/dev/null
 touch -r "$work/seed.wasm" lib/dx.wasm
 if tools/bootstrap.sh --cached-command "$work/invalid.wasm" lib/dx.wasm > "$work/seed.log" 2>&1; then exit 1; fi
