@@ -288,6 +288,18 @@
     (match (json/try-skip-string-at " \"ab\\u12" 1) ((Err 8) true) (_ false))
     (match (json/try-skip-string-at " \"ab\\uD800\\q\"" 1) ((Err 4) true) (_ false))))
 
+(test "skipping long runs of JSON escapes preserves the delimiter and the first error"
+  (let/* [
+    (prefix (text/format " \"" (text/repeat "a\\n🙂" 32768)))
+    (end (text/code-unit-length prefix))]
+    (and
+      (match (json/try-skip-string-at (text/format prefix "\",tail") 1)
+        ((Ok next) (= next (+ end 1)))
+        (_ false))
+      (match (json/try-skip-string-at (text/format prefix "\\uD800\\q\"") 1)
+        ((Err at) (= at end))
+        (_ false)))))
+
 (test "skipping JSON strings pairs raw and escaped surrogates in either order"
   (let/* [
     (high (ref/cast text/T (u16-array/literal 55357)))

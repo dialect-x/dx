@@ -90,6 +90,16 @@
 ; Reads one UTF-16 unit.
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
 
+; Reports the first offset after the closing quote of an escaped string.
+(fn skip-length [(n i32/T)] i32/T
+  (let/* [
+    (buffer (u16-array/repeat 92 (+ 2 (* n 2))))
+    (_ (u16-array/set buffer 0 34))
+    (_ (u16-array/set buffer (+ 1 (* n 2)) 34))]
+    (match (j/try-skip-string-at (ref/cast text/T buffer) 0)
+      ((Ok pos) pos)
+      ((Err _) (trap)))))
+
 ; Measures the UTF-16 output length of a wide array of nulls.
 (fn write-size [(count i32/T)] i32/T
   (let value (variant j/T Array (array/repeat (variant j/T Null) count))

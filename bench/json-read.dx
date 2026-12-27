@@ -20,7 +20,17 @@
 (fn/private rows [(name text/T) (row text/T) (count i32/T)] unit/T
   (compact name (text/format "[" (text/join (array/repeat row count) ",") "]") 1))
 
-; Times parsing JSON and verifies the emitted text outside the timed interval.
+(fn/private skip [(source text/T) (rounds i32/T)] i32/T
+  (match (json/try-skip-string-at source 0)
+    ((Ok end) (if (= rounds 1) end (skip source (- rounds 1))))
+    ((Err _) (trap))))
+
+(fn/private skip-string [(name text/T) (body text/T) (rounds i32/T)] unit/T
+  (let source (text/format "\"" body "\"")
+    (sample/measure name (lambda [] (skip source rounds))
+      (lambda [end] (= end (text/code-unit-length source))))))
+
+; Times JSON parsing and string validation and checks the results outside the timed interval.
 (fn main [] unit/T
   (do
     (compact "short" "{\"key\":null,\"items\":[true,null]}" 4096)
@@ -36,5 +46,8 @@
     (measure "spaces" (text/format "[ " (text/join (array/repeat " { \"a\" : 1 , \"b\" : true } " 4096) ",\r\n\t") " ]") 1
       (text/format "[" (text/join (array/repeat "{\"a\":1,\"b\":true}" 4096) ",") "]"))
     (rows "empty" "[]" 32768)
+    (skip-string "skip-short" "x\\ny" 32768)
+    (skip-string "skip-dense" (text/repeat "\\n" 65536) 4)
+    (skip-string "skip-chunks" (text/repeat "a\\t🙂\\n" 16384) 4)
     (compact "nested" (text/format (text/repeat "[" 8192) "null" (text/repeat "]" 8192)) 1)
     (compact "mixed-depth" (text/format (text/repeat "[{\"x\":" 4096) "42" (text/repeat "}]" 4096)) 1)))
