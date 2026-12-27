@@ -292,7 +292,7 @@ The second reports `false` because the total is 50 where the test expected 40.
 The corrected draft reports `pass` at the same source position and the last request runs the saved project.
 Each draft applies to one request and leaves the files and saved test records unchanged.
 
-Use a matching compiler and tools from the [v0.16.0 development checkout](../../../../../docs/spec/milestones.md#v0160-release-milestone) or its archive.
+Use a matching compiler and tools from [v0.16.0](../../../../../releases/v0.16.0.md) or later.
 The portable Wasmtime runner and the Linux amd64 native host support `results` and all three draft requests.
 The general Node runner accepts only `test` and `list`.
 

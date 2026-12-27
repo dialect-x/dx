@@ -139,7 +139,7 @@ Rebuild the executable to change its grants, even when dX can reuse the same com
 Use the same SDK for `./dx run --read-dir DIR script.dx` or `./dx run --write-dir DIR script.dx`.
 The script sees that directory at `.` and can combine the grant with `--env`, `--allow-clock` and `--source-map`.
 Use the same tools to [run a child or capture its output](cli.md#run-a-child-process) with `--allow-run`.
-On ARM64 this requires a current checkout.
+On ARM64 this requires v0.16.0 or later.
 Interactive children require Linux and TCP requires Linux x86-64.
 The embedded runner does not support stack switching.
 

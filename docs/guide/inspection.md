@@ -173,9 +173,8 @@ For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix 
 A shop charges 10 per item and reduces the price to 8 when someone buys five or more.
 Change the discount rule to say “at least five” without losing the discount on the fifth item.
 
-Use the current checkout or an archive built from it for this example.
-The new options are in development for [v0.16.0](../spec/milestones.md#v0160-release-milestone).
-From the checkout root, run `export PATH="$PWD:$PATH"` before switching to an empty directory.
+Use [dX v0.16.0](../../releases/v0.16.0.md) or later and start in an empty directory.
+If you use a source checkout, run `export PATH="$PWD:$PATH"` from its root before switching directories.
 The price module tests the unit price directly.
 The cart module tests the total for six items.
 The order tests and the quote command also exercise the rule through the cart.

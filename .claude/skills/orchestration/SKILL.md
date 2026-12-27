@@ -54,6 +54,8 @@ When several instructions share an opcode, redirect a metadata entry to another 
 For [source maps](references/test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.
 For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
+When checking a package, compare the public modules in its [declaration](../dx/references/commands/dependencies.md) with the imports reached by its tests.
+A passing suite can omit a public module, while standalone tools can legitimately fall outside both sets.
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../tests/wasm/adapter.dx).
 When [batching independent modules](../../../tests/wasm/derivations/run.sh), compare every output with its isolated build.

@@ -110,7 +110,7 @@ The [full integration suite](docs/guide/compiler.md) also uses Node.js 26.
 On Apple Silicon, use the [aarch64 macOS build of Wasmtime 48.0.11](https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos.tar.xz) and put the extracted `wasmtime` executable on your `PATH`.
 This build cannot execute Wasm stack switching.
 [Native packaging](docs/guide/scripts.md#native-build-tools) and directory grants for source scripts work on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
-The current checkout can [run and capture child processes](docs/guide/cli.md#run-a-child-process) on all three platforms.
+With v0.16.0 or later, you can [run and capture child processes](docs/guide/cli.md#run-a-child-process) on all three platforms.
 Interactive children require Linux.
 Restricted Wasm commands and TCP grants require Linux x86-64.
 Run these commands from the repository root.
@@ -128,8 +128,8 @@ Skip the download if you already have a compatible `lib/dx.wasm`.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
 The same command accepts a local seed for offline builds.
 
-With this checkout, try [testing a library edit before saving it](docs/guide/inspection.md#test-a-module-before-saving-it).
-The example uses `--stdin-import` and `dx select --check --test`, both in development for [v0.16.0](docs/spec/milestones.md#v0160-release-milestone).
+Try [testing a library edit before saving it](docs/guide/inspection.md#test-a-module-before-saving-it).
+The example uses `--stdin-import` and `dx select --check --test`, available since [v0.16.0](releases/v0.16.0.md).
 
 The [hello script](app/hello.dx) prints its first argument.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).

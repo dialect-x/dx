@@ -143,6 +143,17 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.15.0
+
+Upgrade the launcher and compiler together and clear any old `DX_COMPILER` override.
+Restart checker, test and build sessions before trying the [library editing example](../../releases/v0.16.0.md).
+On Linux amd64, run `tools/build-host.sh` and `tools/test-host.sh --refresh` in a checkout to rebuild older native helpers.
+
+If an editable dependency pointed into the compiler checkout’s old `pkg/` directory, update the path or [pin the package from Git](https://github.com/dialect-x/pkg#try-a-package).
+The compiler checkout keeps [verified snapshots](../../support/README.md#offline-packages) for its own builds.
+Existing Git pins and version 2 lockfiles still work.
+Before selecting different commits for packages in one repository, upgrade every toolchain that consumes the lockfile.
+
 ## Upgrading from v0.14.0
 
 Keep the compiler, tools and standard library together.
@@ -208,7 +219,7 @@ Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.1
 The portable installation supports generated adapters and provider reports.
 On Apple Silicon macOS and Linux ARM64, [provider composition](../spec/providers.md#composing-a-guest) requires v0.15.0 or a current checkout.
 The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
-With the same tools, the current checkout can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
+With the same tools, dX v0.16.0 and later can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
 Interactive children require Linux.
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for TCP grants.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
@@ -252,7 +263,8 @@ Installed native hosts check those grants on each run without compiling another 
 For [standalone native builds](scripts.md#native-build-tools), keep the SDK, C compiler and xxd available.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
-With a current checkout, an editable library and its caller can [share one Git pin](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) in the caller’s lockfile.
+With v0.16.0 or later, use `dx deps --registry DIR` to [list package directories](../spec/dependencies.md#discovering-packages) offline.
+An editable library and its caller can [share one Git pin](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) in the caller’s lockfile.
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
 

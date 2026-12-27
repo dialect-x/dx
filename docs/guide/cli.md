@@ -87,7 +87,7 @@ After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 ## Run a child process
 
 Use the [native build tools](scripts.md#native-build-tools) on Linux x86-64, Linux ARM64 or Apple Silicon macOS.
-On ARM64, use a current checkout for these examples.
+On ARM64, use v0.16.0 or later for these examples.
 
 The [timing example](../../app/time.dx) measures a child process and writes the elapsed duration to stderr.
 Run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
