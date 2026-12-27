@@ -181,6 +181,7 @@ The declaring trait, method name, receiver binder and ordered method type argume
 Compare the resolved types after expanding aliases.
 Repeated grants of the same dependency are invalid.
 At an open call, substitute the caller’s receiver before matching the grant.
+If the call misses a method grant, show its ordered type arguments in the caller's namespace beside the written permission.
 Two type parameters with the same bound remain distinct.
 A helper’s own host calls and any callback requirements remain separate obligations.
 The method grant never covers evaluation of an argument such as a call to a host clock.

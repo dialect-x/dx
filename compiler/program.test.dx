@@ -5197,6 +5197,23 @@
           "sample -> d/fetch -> trait method now on B in d/Clock")))
       (_ false))))
 
+(test "a method grant distinguishes a local type from an imported type with the same name"
+  (let/* [
+    (dep (text/format
+      "(struct Token []) (trait Log ((mark Left Right) [] i32/T :static)) "
+      "(fn (send (A Log) L R) [] i32/T (method/static Log (mark L R) A))"))
+    (code (text/format
+      "(import dep :as d) (struct Token []) (type/alias Item Token) "
+      "(fn (request (S d/Log)) [] i32/T :effects [(call (method/ref d/Log (mark Item Item) S))] "
+      "  ((d/send S Item d/Token)))"))]
+    (and
+      (result/is-ok (check (text/replace code "mark Item Item" "mark Item d/Token") dep))
+      (match (check code dep)
+        ((Err {message message})
+          (text/= message (text/format "cannot verify :effects [(call (method/ref d/Log (mark Item Item) S))]: "
+            "request -> d/send -> trait method (mark Token d/Token) on S in d/Log")))
+        (_ false)))))
+
 (test "a method effect needs the same receiver binder, declaring trait and method"
   (let/* [
     (code (text/format
@@ -5252,7 +5269,7 @@
     (and
       (result/is-ok (probe grant))
       (result/is-ok (probe (text/format grant " (call (method/ref Keep (first bool/T Count) A))")))
-      (reject (text/replace grant "Count bool/T" "bool/T Count") "trait method first on A in Keep")
+      (reject (text/replace grant "Count bool/T" "bool/T Count") "trait method (first i32/T bool/T) on A in Keep")
       (reject (text/format grant " (call (method/ref Keep (first i32/T bool/T) A))") "duplicate method effect")
       (reject (text/replace grant "Count bool/T" "Count") "method 'first' expects 2 type arguments, got 1")
       (reject (text/replace grant "Count" "B") "requires closed data type arguments")

@@ -114,7 +114,7 @@ dx effects order.dx commit
 | `commit` | Both `shop.reserve` and the delayed call to `shop.record`. |
 
 Change `i32/T` to `bool/T` in the grant on line 34 alone.
-The checker rejects the integer call even though the receiver and method are unchanged.
+The checker shows the written permission `(prepare bool/T text/T)` and the actual call `(prepare i32/T text/T)` in the same diagnostic.
 Remove the grant and run `dx effects order.dx order commit`.
 The report for `order` leaves `prepare` unresolved because its receiver is still open.
 The report for `commit` still finds both imports because it selects `Store`.

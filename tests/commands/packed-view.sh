@@ -95,7 +95,7 @@ reject() {
   fi
 }
 
-reject imported-grant 'cannot verify :effects .*pick -> trait method first on S in c/Select' \
+reject imported-grant 'cannot verify :effects .*pick -> trait method \(first i32/T bool/T\) on S in c/Select' \
   '(import api :as c)
 (type/alias Count i32/T)
 (fn (pick (S c/Choose)) [] Count :effects [(call (method/ref c/Choose (first Count Count) S))]

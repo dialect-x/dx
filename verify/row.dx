@@ -725,7 +725,7 @@
     (new Case {text source expected wrong denied (if tick (array/literal _ "read" "tick") (array/literal _ "read"))
       replay (if wrong (text/replace source limit "") source) sameAsPrevious wrong
       diagnostics (if wrong (array/literal _ (text/format "cannot verify" limit ": invoke -> "
-        (if (= style 3) "forward -> " "") "trait method pull on " receiver " in Source")) (array/literal _))
+        (if (= style 3) "forward -> " "") "trait method (pull " type ") on " receiver " in Source")) (array/literal _))
       runs (array/literal _ (run 1 0 (if tick 2 0)))
       queries (if wrong (array/literal _) (array/literal _ (array/literal _ "15 6" arrow)))})))
 

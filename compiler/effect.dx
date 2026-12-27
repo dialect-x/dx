@@ -3519,12 +3519,14 @@
 (fn/private method-types [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
   (array/map (get row types) (lambda [type] (signature/render-in index owner type))))
 
+(fn/private method-head [(index symbol/T) (owner text/T) (row MethodRow)] text/T
+  (if (= (array/length (get row types)) 0) (get row name)
+    (text/format "(" (get row name) " " (text/join (method-types index owner row) " ") ")")))
+
 (fn/private method-permission [(index symbol/T) (owner text/T) (row MethodRow)] text/T
   (let/* [
     (fields (method-fields index owner row))
-    (types (method-types index owner row))
-    (head (if (= (array/length types) 0) (get row name)
-      (text/format "(" (get row name) " " (text/join types " ") ")")))]
+    (head (method-head index owner row))]
     (text/format "(call (method/ref " (array/get fields 0) " " head " " (array/get fields 2) "))")))
 
 (fn/private project-method [(index symbol/T) (search Search) (work Work) (item MethodRow)] bool/T
@@ -3559,10 +3561,12 @@
       (match (get search mode)
         ((Enforce {methods (Link _ _)} _ _)
           (match (get receiver head)
-            ((Variable _ _)
+            ((Variable token _)
               (match (path (get work origin) (list/empty))
-                ((Link root _) (text/format "trait method " name " on " (signature/render-type receiver)
-                  " in " (symbol/display-name index (get root owner) decl)))
+                ((Link root _)
+                  (let owner (get root owner)
+                    (text/format "trait method " (method-head index owner (new MethodRow decl name token extra))
+                      " on " (signature/render-type receiver) " in " (symbol/display-name index owner decl))))
                 (_ (trap))))
             (_ (text/format "trait method " name))))
         (_ (text/format "trait method " name)))))

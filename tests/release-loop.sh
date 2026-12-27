@@ -219,7 +219,7 @@ check_order_example() (
   local status=0
   dx check other.dx > out 2> error || status=$?
   [[ $status == 1 && ! -s out ]] || exit 1
-  grep -Fq 'cannot verify :effects [(call (method/ref Order (prepare bool/T text/T) A))]: order -> trait method prepare on A in Order' error
+  grep -Fq 'cannot verify :effects [(call (method/ref Order (prepare bool/T text/T) A))]: order -> trait method (prepare i32/T text/T) on A in Order' error
   sed '34d' order.dx > open.dx
   expect '(reports
   (report "order" (effects
