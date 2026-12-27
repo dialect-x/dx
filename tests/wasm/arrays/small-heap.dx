@@ -43,3 +43,15 @@
           ((:array a b) (i64/low-bits (i64/add a b)))
           (_ (trap))))
       (_ (trap)))))
+
+; Sorts a 1.5 MiB array whose full duplicate would exceed the fixed heap.
+(fn sort [] i32/T
+  (let items (array/repeat 7 393216)
+    (do
+      (array/set items 0 42)
+      (array/set items 393215 0)
+      (array/sort items)
+      (if (and (= (array/get items 0) 0) (= (array/get items 1) 7)
+        (= (array/get items 393214) 7))
+        (array/get items 393215)
+        (trap)))))

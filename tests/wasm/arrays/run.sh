@@ -11,8 +11,10 @@ wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
   echo '(assert_trap (invoke "generate" (i32.const -1)) "unreachable")'
   echo '(assert_return (invoke "convert") (i32.const 42))'
   echo '(assert_return (invoke "sparse") (i32.const 42))'
+  echo '(assert_return (invoke "sort") (i32.const 42))'
 } >"$work/small-heap.wast"
 # Five MiB fits the input but leaves too little space for the full mapped output.
+# The same limit rules out a full scratch copy during sorting.
 wasmtime wast -W gc=y,function-references=y,tail-call=y \
   -O gc-heap-initial-size=5242880,gc-heap-reservation=5242880,gc-heap-may-move=n "$work/small-heap.wast"
 

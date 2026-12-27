@@ -1,0 +1,50 @@
+(import sample)
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/random)
+(import std/text)
+
+; Prepares the batch before timing and checks each sorted copy afterward.
+(fn/private measure [(label text/T) (items (array/T i32/T)) (expected (array/T i32/T))
+  (shuffle bool/T)] unit/T
+  (let/* [
+    (size (array/length items))
+    (count (if (< size 16384) (i32// 16384 size) 1))
+    (batch (if shuffle
+      (array/init count (lambda [i]
+        (let [shuffled _] (random/shuffled (random/seed (+ 42 i)) items) shuffled)))
+      (array/repeat items count)))]
+    (sample/measure (text/format size "-" label)
+      (lambda [] (array/map batch array/sorted))
+      (lambda [results]
+        (iter/all (iter/range 0 count) (lambda [i]
+          (let result (array/get results i)
+            (and (! (ref/same (array/get batch i) result)) (equal/same result expected)))))))))
+
+(fn/private compare-inputs [(size i32/T)] unit/T
+  (let/* [
+    (ordered (array/init size (lambda [i] i)))
+    (last (- size 1))
+    (even-count (i32/>>> (+ size 1) 1))
+    (constant (array/repeat 7 size))
+    (repeated (array/init size (lambda [i] (i32/>>> i 2))))]
+    (do
+      (measure "shuffled" ordered ordered true)
+      (measure "ordered" ordered ordered false)
+      (measure "reversed" (array/init size (lambda [i] (- last i))) ordered false)
+      (measure "equal" constant constant false)
+      (measure "duplicates" repeated repeated true)
+      (measure "swapped-ends"
+        (array/init size (lambda [i] (if (= i 0) last (if (= i last) 0 i)))) ordered false)
+      (measure "interleaved"
+        (array/init size (lambda [i] (if (< i even-count) (* i 2) (+ (* (- i even-count) 2) 1))))
+        ordered false))))
+
+; Reports median milliseconds for batches of stably sorted integer copies.
+(fn main [] unit/T
+  (do
+    (compare-inputs 8)
+    (compare-inputs 31)
+    (compare-inputs 1024)
+    (compare-inputs 65536)))

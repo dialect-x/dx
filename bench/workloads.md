@@ -86,6 +86,15 @@ The last case replaces one invalid lead byte per output character.
 
 Use `tests/run-wasm.sh utf8` for [all scalar values](../tests/wasm/utf8/exchange.dx) and [incremental and replacement checks](../tests/wasm/utf8/check.dx).
 
+## Array sorting
+
+Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
+The [driver](array-sort.dx) prepares ordered, reversed, shuffled and equal inputs, shuffled groups of four equal keys, arrays with swapped endpoints and two sorted halves of even and odd values.
+Each shuffled batch uses a separate reproducible seed for every array.
+It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31, 16 of length 1,024 and one of length 65,536.
+After every batch it checks that each result is distinct from its input and compares every element with the expected value.
+Each line gives the length, input shape and median batch time in milliseconds over 15 samples after four warmups.
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.

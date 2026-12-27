@@ -17,7 +17,8 @@ Use `(array/sorted items)` to return a fresh array ordered by the elements’ `o
 The input keeps its original order.
 Elements that compare `Equal` retain their relative order and, for records, their original identities.
 Empty and singleton inputs also return a fresh array.
-The merge sort uses O(n) auxiliary storage and O(n log n) comparisons.
+The [stable merge sort](../../../../../docs/spec/collections.md) uses at most half the input length in temporary slots in addition to the result.
+It makes O(n log n) comparisons in the worst case and one comparison per adjacent pair on already ordered data.
 Its output can be passed directly to `array/lower-bound`.
 
 Use `(array/sort-with items compare)` in place or `(array/sorted-with items compare)` for a fresh shallow copy.

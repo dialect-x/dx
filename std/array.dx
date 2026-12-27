@@ -377,38 +377,78 @@
 (fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
   (equal-range-with items key order/compare))
 
-(fn/private (merge T) [(source (array/T T)) (dest (array/T T)) (compare (-> T T order/T))
-  (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T
-  (if (= left middle) (array/copy dest out source right (- end right))
-    (if (= right end) (array/copy dest out source left (- middle left))
+(fn/private insertion-limit [] i32/T 16)
+
+; The gap from `out` to `right` shrinks by one each time the merge consumes a saved item.
+; When it closes, the rest of the right half is already in place.
+(fn/private (merge T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+  (left i32/T) (out i32/T) (right i32/T) (end i32/T)] unit/T
+  (if (= out right) ()
+    (if (= right end) (array/copy items out saved left (- right out))
       (let/* [
-        (a (array/get source left))
-        (b (array/get source right))]
+        (a (array/get saved left))
+        (b (array/get items right))]
         (match (compare a b)
           ((Greater)
-            (do (array/set dest out b)
-              (merge source dest compare left middle (+ right 1) end (+ out 1))))
+            (do
+              (array/set items out b)
+              (merge items saved compare left (+ out 1) (+ right 1) end)))
           (_
-            (do (array/set dest out a)
-              (merge source dest compare (+ left 1) middle right end (+ out 1)))))))))
+            (do
+              (array/set items out a)
+              (merge items saved compare (+ left 1) (+ out 1) right end))))))))
 
-; Both arrays start with the same values.
-; Each level writes its result into dest, so its two child ranges are sorted into source.
-(fn/private (sort-range T) [(source (array/T T)) (dest (array/T T)) (compare (-> T T order/T))
+; Probes the previous item's new position first so nondecreasing and strictly decreasing prefixes need one comparison per step.
+; The upper bound inserts the next item after every equal key.
+(fn/private (sort-small T) [(items (array/T T)) (compare (-> T T order/T))
+  (start i32/T) (i i32/T) (end i32/T) (previous i32/T)] unit/T
+  (if (>= i end) ()
+    (let/* [
+      (item (array/get items i))
+      (at (match (compare (array/get items previous) item)
+        ((Greater) (bound-range items item compare start previous true))
+        (_ (bound-range items item compare (+ previous 1) i true))))]
+      (do
+        (if (< at i)
+          (do
+            (array/copy items (+ at 1) items at (- i at))
+            (array/set items at item))
+          ())
+        (sort-small items compare start (+ i 1) end at)))))
+
+; Swaps whole halves only when all the right keys precede all the left keys.
+(fn/private (join-ranges T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+  (start i32/T) (middle i32/T) (end i32/T)] unit/T
+  (let half (- middle start)
+    (do
+      (array/copy saved 0 items start half)
+      (match (compare (array/get items start) (array/get items (- end 1)))
+        ((Greater)
+          (do
+            (array/copy items start items middle (- end middle))
+            (array/copy items (- end half) saved 0 half)))
+        (_ (merge items saved compare 0 start middle end))))))
+
+; Leaves adjacent sorted halves untouched when their boundary keys are in order.
+(fn/private (sort-range T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
   (start i32/T) (end i32/T)] unit/T
   (let length (- end start)
-    (if (< length 2) ()
-      (let middle (+ start (i32/shift-right-unsigned length 1))
+    (if (<= length (insertion-limit)) (sort-small items compare start (+ start 1) end start)
+      (let middle (+ start (i32/>>> length 1))
         (do
-          (sort-range dest source compare start middle)
-          (sort-range dest source compare middle end)
-          (merge source dest compare start middle middle end start))))))
+          (sort-range items saved compare start middle)
+          (sort-range items saved compare middle end)
+          (match (compare (array/get items (- middle 1)) (array/get items middle))
+            ((Greater) (join-ranges items saved compare start middle end))
+            (_ ())))))))
 
 ; Sorts an array in place using a comparator that returns `Less`, `Equal` or `Greater`.
 ; Preserves input order for items that compare equal.
+; Uses at most half the array length in temporary slots.
 (fn (sort-with T) [(items (array/T T)) (compare (-> T T order/T))] unit/T
   (let length (array/length items)
-    (if (> length 1) (sort-range (clone items) items compare 0 length) ())))
+    (if (<= length (insertion-limit)) (sort-small items compare 0 1 length 0)
+      (sort-range items (array/repeat (array/get items 0) (i32/>>> length 1)) compare 0 length))))
 
 ; Sorts a shallow copy with the supplied comparator.
 ; @returns a fresh array with equal items in their original order.
