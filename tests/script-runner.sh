@@ -183,16 +183,22 @@ build_helper sample produce
 echo changed >>"$work/sample.wasm"
 SH
   for jobs in 1 2; do
-    bash tests/run-wasm.sh --compiler "$candidate" --jobs "$jobs" reuse reuse >"success-$jobs"
-    printf 'reuse passed\nreuse passed\n' | cmp - "success-$jobs"
+    bash tests/run-wasm.sh --compiler "$candidate" --jobs "$jobs" reuse reuse reuse >"success-$jobs"
+    printf 'reuse passed\nreuse passed\nreuse passed\n' | cmp - "success-$jobs"
+    # Without a lock, up to one build per worker can start before the first publication.
+    limit=$jobs
+    if command -v flock >/dev/null; then limit=1; fi
+    count=$(wc -l < builds)
+    if (( count < 1 || count > limit )); then
+      printf 'Unexpected helper count for --jobs %d (got %d, limit %d)\n' "$jobs" "$count" "$limit" >&2
+      exit 1
+    fi
+    rm builds
   done
-  expected=4
-  if command -v flock >/dev/null; then expected=2; fi
-  [[ $(wc -l < builds) -eq $expected ]] || exit 1
   : > fail
   status=0
   bash tests/run-wasm.sh --compiler "$candidate" --jobs 1 reuse reuse >retry 2>error || status=$?
-  [[ $status == 1 && $(wc -l < builds) -eq $((expected + 2)) ]] || exit 1
+  [[ $status == 1 && $(wc -l < builds) -eq 2 ]] || exit 1
   printf 'reuse passed\n' | cmp - retry
   printf 'reuse failed (7)\n' | cmp - error
 

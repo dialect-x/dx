@@ -1,4 +1,4 @@
-import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
+import {bootstrapJobs, concurrentWasmJobs, runChecks} from './bootstrap-worker.mjs'
 import {execFileSync} from 'node:child_process'
 import {cliGroups, runFixtures, sharedGroups} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
@@ -11,7 +11,6 @@ import {checkBinaryEmission} from './binary-emission.mjs'
 
 // Keep the largest recovery group separate and give the other groups a shared reader.
 async function checkInterface(work, compile) {
-  const jobs = bootstrapJobs(requested)
   if (jobs === 1) return checkFunctionInterface(compile, work)
   const checks = {...interfaceChecks}
   delete checks['gc-recovery']
@@ -66,6 +65,7 @@ const names = process.argv.slice(interfaceWorker ? 3 : 2)
 const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
 const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
+const jobs = bootstrapJobs(requested)
 // These groups only need the module compiler and never launch the command themselves.
 const available = interfaceWorker ? ['wasm-interface', ...Object.keys(interfaceChecks)]
   : adapter ? [...drivers, ...Object.keys(groups).filter(name => name !== 'wasm-sections')]
@@ -101,15 +101,16 @@ if (names.length === 1 && names[0] === '--list') {
       : []
     const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
     // The reader can occupy three slots when it splits GC and callback work.
-    const spare = bootstrapJobs(requested) - (fullInterface ? 3 : 1)
+    const spare = concurrentWasmJobs(jobs, fullInterface ? 3 : 1)
     // Repeated requests stay in the serial loop because pool directories are keyed by name.
-    const parallel = spare > 0
+    const parallel = jobs > 1
       ? names.filter(name => drivers.includes(name) && names.indexOf(name) === names.lastIndexOf(name))
       : []
     const tasks = parallel.map(name => [name, 'bash', 'tests/wasm/group.sh', name, ...selection, work])
-    const pending = tasks.length ? runChecks(tasks, spare, {
+    const runDrivers = limit => runChecks(tasks, limit, {
       work: mkdtempSync(join(work, 'drivers-')), cwd: process.cwd(), env: process.env, timings: true,
-    }) : null
+    })
+    const pending = tasks.length && spare ? runDrivers(spare) : null
     async function readers() {
       for (const name of names) {
         if (parallel.includes(name) || included.includes(name) || cliGroups.includes(name)) continue
@@ -130,6 +131,8 @@ if (names.length === 1 && names[0] === '--list') {
     for (const result of await Promise.allSettled([pending, readers()])) {
       if (result.status === 'rejected') throw result.reason
     }
+    // With too few slots to overlap the pools, reuse the whole budget after the reader exits.
+    if (tasks.length && !pending) await runDrivers(jobs)
     const cli = cliGroups.filter(name => names.includes(name))
     if (cli.length) await runFixtures(join(work, 'cli'), cli, selected, requested)
   } finally {

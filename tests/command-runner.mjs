@@ -240,21 +240,31 @@ try {
   writeFileSync(join(cwd, 'tests/fixture.mjs'), 'export function moduleCompiler() {} export function memoryFixtures() {}', {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/binary-emission.mjs'), 'export function checkBinaryEmission() {}', {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/wasm-sections.mjs'), `
-    export const interfaceChecks = {'gc-recovery'() {}, 'callback-recovery'() {}}
+    export const interfaceChecks = {
+      'gc-recovery'() { console.log('reader gc') },
+      'callback-recovery'() { console.log('reader callback') },
+    }
     export function interfaceFixture() {}
-    export function checkFunctionInterface() {}
+    export function checkFunctionInterface(compile, work, checks = interfaceChecks) {
+      for (const check of Object.values(checks)) check()
+    }
     export function checkFunctionSections() {}
     export function checkWasmSections() {}`, {flag: 'wx'})
   writeFileSync(join(cwd, 'tests/wasm/group.sh'), `echo "driver $1"
     if [[ $TMPDIR == */"$1" ]]; then echo "pooled $1"; fi
     if [[ $1 == "$FAIL_DRIVER" ]]; then exit 9; fi`)
-  for (const jobs of ['1', '3', '5']) {
-    const nested = wasm(...selected, '--jobs', jobs, 'wasm-interface', 'callback-recovery', 'callback-entry-recovery')
+  // A smaller pool can reuse the reader slots after the reader finishes.
+  for (const [jobs, drivers] of [[1, 0], [2, 2], [3, 3], [5, 5], [6, 3]]) {
+    const nested = wasm(...selected, '--jobs', String(jobs), 'wasm-interface', 'callback-recovery', 'callback-entry-recovery')
     assert.equal(nested.status, 0, nested.stderr)
-    const dispatched = nested.stdout.split('\n').filter(line => line.startsWith('driver '))
+    const lines = nested.stdout.split('\n')
+    assert.deepEqual(lines.filter(line => line.startsWith('reader ')).sort(), ['reader callback', 'reader gc'])
+    const dispatched = lines.filter(line => line.startsWith('driver '))
     assert.deepEqual(dispatched.sort(), modules.slice(1).map(name => 'driver ' + name).sort())
-    const pooled = nested.stdout.split('\n').filter(line => line.startsWith('pooled '))
-    assert.deepEqual(pooled.sort(), jobs === '5' ? modules.slice(1).map(name => 'pooled ' + name).sort() : [])
+    const pooled = lines.filter(line => line.startsWith('pooled '))
+    assert.deepEqual(pooled.sort(), drivers ? modules.slice(1).map(name => 'pooled ' + name).sort() : [])
+    const pools = Array.from(nested.stdout.matchAll(/^Independent checks with (\d+) worker/gm), m => Number(m[1]))
+    assert.deepEqual(pools.sort(), drivers ? [Math.min(2, jobs - 1), drivers] : [])
   }
   const aggregates = wasm(...selected, '--jobs', '2', 'gc-recovery')
   assert.equal(aggregates.status, 0, aggregates.stderr)
@@ -263,10 +273,12 @@ try {
       'driver concrete-recovery', 'driver dependency-recovery', 'driver function-array-recovery', 'driver inheritance-recovery', 'driver layout-recovery', 'driver name-recovery', 'driver numeric-array-recovery', 'driver packed-recovery',
       'driver private-recovery', 'driver record-recovery', 'driver recursive-recovery', 'driver reference-recovery', 'driver signature-recovery', 'driver table-recovery', 'driver transfer-recovery'])
   env.FAIL_DRIVER = 'callback-entry-recovery'
-  const failedDriver = wasm(...selected, '--jobs', '2', 'callback-recovery')
+  for (const group of ['callback-recovery', 'wasm-interface']) {
+    const failedDriver = wasm(...selected, '--jobs', '2', group)
+    assert.equal(failedDriver.status, 1, failedDriver.stderr)
+    assert.match(failedDriver.stderr, /callback-entry-recovery check failed with 9/)
+  }
   delete env.FAIL_DRIVER
-  assert.equal(failedDriver.status, 1, failedDriver.stderr)
-  assert.match(failedDriver.stderr, /callback-entry-recovery check failed with 9/)
   const repeated = wasm(...selected, '--jobs', '2', 'callback-recovery', 'bytes', 'bytes')
   assert.equal(repeated.status, 0, repeated.stderr)
   assert.equal(repeated.stdout.match(/^driver bytes$/gm)?.length, 2)

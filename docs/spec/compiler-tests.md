@@ -67,8 +67,10 @@ Executing the full suite still requires Node.
 Keep full integration checks for shared changes.
 
 Run `tests/run-wasm.sh --shared` for every `module` group in the [Wasm inventory](../../tests/wasm-groups.txt) without Node.
-When multiple groups use the same compiler selection, the [group runner](../../tests/wasm/group.sh) shares completed builds of the adapter driver, recovery command and batch unpacker within that run when `flock` is available.
-Each worker uses a private copy and builds helpers independently on systems without the lock command.
+When multiple groups use the same compiler selection, the [group runner](../../tests/wasm/group.sh) shares completed builds of the adapter driver, recovery command and batch unpacker within that run.
+Each worker uses a private copy.
+With `flock`, only one worker builds a given helper.
+Without it, concurrent workers can start the same build, but each publishes a complete module by atomic rename.
 Use `--shared --list` to validate the selection before building a compiler.
 Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the same groups in inventory order.
 Append `--jobs N` to limit concurrency.
@@ -97,6 +99,11 @@ Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 For example, changing `tests/wasm/cli-recovery-input/run.sh` alongside a fixture under `tests/wasm/cli-indirect-recovery/` selects both groups from the [Wasm inventory](../../tests/wasm-groups.txt).
 A shared helper such as `tests/focused.mjs` still triggers the full suite.
+
+The [mixed runner](../../tests/focused.mjs) reserves up to three workers for `wasm-interface`.
+When there are too few slots to run the reader and driver pools together, it gives the independent drivers the full job limit once the readers finish.
+With `--jobs 1` it still runs the selected groups serially.
+
 Run `tests/run-wasm.sh cli-recovery-pipeline` to check the [launcher pipelines](../../tests/wasm/cli-recovery-pipeline/run.sh) and [custom descriptor options](../../tests/wasm/cli-recovery-pipeline/casts.sh) without Node.
 A dX group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.
 The runner also selects every consumer of a [shared fixture](../../tests/wasm/inputs.txt).
