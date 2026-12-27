@@ -1,26 +1,29 @@
 (import library-input)
+(import std/array)
 (import std/cli)
+(import std/result)
 (import std/text)
 
-; Prints a library graph using only the caller's workspace preopen.
+(fn/private print-lines [(reply (result/T (array/T text/T) text/T))] unit/T
+  (match reply
+    ((Ok fields) (cli/println (text/join fields "\n")))
+    ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+
+; Reports a target plan or dependency metadata within the caller's workspace preopen.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array root dir "--target" name)
+      (print-lines (library-input/target-lines name root :dir dir)))
     ((:array root dir "--root-wit")
-      (match (library-input/root-wit-lines dir root)
-        ((Ok fields) (cli/println (text/join fields "\n")))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+      (print-lines (library-input/root-wit-lines dir root)))
     ((:array root dir "--package-index" nickname)
       (match (library-input/package-index-frame dir root nickname)
         ((Ok frame) (cli/print frame))
         ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
     ((:array root dir "--provider-resolution" :rest nicknames)
-      (match (library-input/provider-resolution-lines dir nicknames root)
-        ((Ok fields) (cli/println (text/join fields "\n")))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+      (print-lines (library-input/provider-resolution-lines dir nicknames root)))
     ((:array root dir "--provider-index" nickname target)
-      (match (library-input/provider-index-lines dir nickname root target)
-        ((Ok fields) (cli/println (text/join fields "\n")))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+      (print-lines (library-input/provider-index-lines dir nickname root target)))
     ((:array root dir (:as (:or "deps" "deps-json") query))
       (match (library-input/report dir root (text/= query "deps-json"))
         ((Ok report) (cli/println report))

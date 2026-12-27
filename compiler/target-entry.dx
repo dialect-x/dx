@@ -1,14 +1,15 @@
-(import manifest)
+(import library-input)
 (import std/cli)
+(import std/text)
 
-; Prints a command entry or defers component plans and diagnostics to the compiler.
+; Prints a local target plan or defers file errors and package WIT paths to the workspace reader.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array root name)
+    ((:array directory name)
       (match (cli/read-file-text "lib.dx")
-        ((Ok data)
-          (match (manifest/target data name root)
-            ((Ok {entry file world (None)}) (cli/println file))
-            (_ (cli/exit 2))))
+        ((Ok input)
+          (match (library-input/target-plan input name directory (lambda [_] (do (cli/exit 2) (trap))))
+            ((Ok fields) (cli/println (text/join fields "\n")))
+            ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
         (_ (cli/exit 2))))
     (_ (cli/exit 2))))

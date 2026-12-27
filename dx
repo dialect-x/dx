@@ -244,6 +244,9 @@ shift
 prebuilt=0
 local_seed=
 compiler_choice=explicit
+# The macOS checkout restarts this launcher with the compiler it built from source.
+checkout_command=${DX_CHECKOUT_COMMAND-}
+unset DX_CHECKOUT_COMMAND
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -1097,7 +1100,7 @@ private_query_compiler() {
 run_checkout_command() {
   stream_work || exit 1
   private_query_compiler "$work/dx.wasm" 1
-  "$repo/dx" "$mode" --compiler "$work/dx.wasm" "$@"
+  DX_CHECKOUT_COMMAND=$work/dx.wasm "$repo/dx" "$mode" --compiler "$work/dx.wasm" "$@"
   exit
 }
 load_stream_tools() {
@@ -1762,37 +1765,52 @@ prepare_manifest_tool() {
   fi
   [[ -f $run_module && ! -L $run_module ]]
 }
-command_entry() (
-  local work= run_module
-  cd -P -- . && prepare_manifest_tool "$1" target-entry || exit 1
-  "${wasm_runner[@]}" --dir .::. "$run_module" "$PWD" "$2" </dev/null
-)
-resolve_target() {
-  local plan field grant directory relative
-  local -a fields target_entry=()
-  target_name=$2
-  if [[ $compiler_choice != default || ( $mode != run && $mode != build && $mode != check ) ||
-        ! -f lib.dx || -L lib.dx ]] || ! linux_tools ||
-     ! plan=$(command_entry "$1" "$2" 2>/dev/null) || [[ $plan != *.dx || $plan == *$'\n'* ]]; then
-    directory=$(pwd -P)
-    grant=$(cd -P -- "${4-${workspace:-.}}" && pwd -P)
-    if [[ $grant == *::* || ( $directory != "$grant" && $directory != "${grant%/}/"* ) ]]; then
-      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
-      exit 1
-    fi
-    if [[ $directory != "$grant" ]]; then
-      relative=${directory#"${grant%/}/"}
-      target_entry=(--entry "$relative/lib.dx")
-    fi
-    plan=$("${plain_compiler[@]}" --dir "$grant::." "$1" ${target_entry[@]+"${target_entry[@]}"} target -- --manifest-root "$grant" "$2" </dev/null)
+# Only default compilers use the checkout's manifest tools.
+# Avoid a fresh tool build on each query if the checkout cannot cache it.
+default_manifest_tool() {
+  [[ $compiler_choice == default || ( $OSTYPE == darwin* && -f $repo/tools/bootstrap.sh && $1 == "$checkout_command" ) ]] || return 1
+  linux_tools || apple_tools || return 1
+  if [[ -f $repo/tools/bootstrap.sh ]]; then commands_available sha256sum wasm-tools || return 1; fi
+  prepare_manifest_tool "$1" "$2"
+}
+# Keep helper staging private to the target query.
+target_plan() {
+  local compiler=$1 root=$2 directory=$3 name=$4 relative=. run_module work=
+  local -a target_entry=()
+  if [[ $directory != "$root" ]]; then
+    relative=${directory#"${root%/}/"}
+    target_entry=(--entry "$relative/lib.dx")
   fi
+  if [[ -f lib.dx && ! -L lib.dx ]] && default_manifest_tool "$compiler" target-entry 2>/dev/null; then
+    # Status 2 delegates read failures and WIT paths that depend on the package graph.
+    if "${wasm_runner[@]}" --dir .::. "$run_module" "$directory" "$name" </dev/null; then return 0
+    elif [[ $? != 2 ]]; then return 1
+    elif prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
+      "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$relative" --target "$name" </dev/null
+      return
+    fi
+  fi
+  "${plain_compiler[@]}" --dir "$root::." "$compiler" ${target_entry[@]+"${target_entry[@]}"} target -- --manifest-root "$root" "$name" </dev/null
+}
+resolve_target() {
+  local plan field directory grant=${4-${workspace:-.}}
+  local -a fields
+  target_name=$2
+  directory=$(pwd -P)
+  if [[ $grant == . ]]; then grant=$directory
+  else grant=$(cd -P -- "$grant" && pwd -P)
+  fi
+  if [[ $grant == *::* || ( $directory != "$grant" && $directory != "${grant%/}/"* ) ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
+  plan=$(target_plan "$1" "$grant" "$directory" "$2") || exit $?
   # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()
   while IFS= read -r field; do fields+=("$field"); done <<< "$plan"
   entry=${fields[0]}
   if [[ $entry == */* ]]; then
-    DX_TARGET_LIBRARY=$(pwd -P)
-    export DX_TARGET_LIBRARY
+    export DX_TARGET_LIBRARY=$directory
   fi
   if (( ${#fields[@]} >= 3 )); then
     component=("${fields[@]:1}")
@@ -2315,8 +2333,7 @@ dependencies() {
     exit
   fi
   local run_module
-  if [[ $compiler_choice == default ]] && linux_tools &&
-     prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
+  if default_manifest_tool "$compiler" dependency-report 2>/dev/null; then
     "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
     exit
   fi
