@@ -228,7 +228,10 @@ The launcher waits for all active workers before fallback and gives the reporter
 The [package check](../../tests/portable-test.sh) holds the first case until a second worker reaches the fourth suite and compares the output with a serial run.
 
 Use `dx test FILE.md` for a saved page, `dx test --stdin-file FILE.md` for an editor buffer and `dx test --markdown DIR` to include Markdown pages during discovery.
-Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations and buffer isolation](../../tests/commands/checkout-markdown.sh).
+On a checkout with saved tables, the [record reader](../../compiler/test-record.dx) verifies all the fences on a page together.
+Explicit pages in one directory can share a reader invocation and the hashes of their common imports.
+The runner still executes every selected test and reports results in source order.
+Run `tests/commands.sh checkout-markdown` to check [filtered listings, block locations, warm verification and buffer isolation](../../tests/commands/checkout-markdown.sh).
 
 Use `dx test --workspace DIR FILE` or `dx test --workspace DIR LIBRARY` when a suite imports a sibling library.
 The checkout builds the [record reader](../../compiler/test-record.dx) to verify cached library suites against the compiler, filter and imported sources.
