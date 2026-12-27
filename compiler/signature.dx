@@ -178,7 +178,8 @@
 (fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
-(fn/private arity-error [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
+; Reports the number of type arguments at a type or method name.
+(fn arity-error [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
   (kind text/T :default "type")] Error
   (error ctx token (text/format kind " '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))
 

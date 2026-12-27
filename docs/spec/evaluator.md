@@ -1,6 +1,6 @@
 # Expression evaluation and value previews
 
-On Linux amd64 and Apple Silicon macOS the [launcher](../../dx) sends a single expression to the standalone compiler.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS the [launcher](../../dx) sends a single expression to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.

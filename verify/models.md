@@ -71,7 +71,7 @@ Repeat `--model NAME` to select a subset.
 | [Independent calls across a library boundary](helper-rows.md#independent-calls-across-a-library-boundary) | `repeatedRows`, `composedRows`, `factoryRows`, `importedRows`, `importedCaptures` |
 | [Numeric and packed transforms](helper-rows.md#numeric-and-packed-transforms) | `numericRows`, `packedRows` |
 | [Specialized trait dispatch](helper-rows.md#specialized-trait-dispatch) | `genericRows` |
-| [Static method effects](helper-rows.md#static-method-effects) | `methodRows` |
+| [Static method effects](helper-rows.md#static-method-effects) | `methodRows` and `methodSpecializations` |
 | [Static method arguments](helper-rows.md#static-method-arguments) | `methodInputs` |
 | [Event callbacks and enum errors](helper-rows.md#event-callbacks-and-enum-errors) | `eventRows`, `enumResults` |
 | [Named rows](result-rows.md#named-rows) | `namedRows` |
@@ -121,7 +121,7 @@ Repeat `--model NAME` to select a subset.
 | Check | `--model` selectors |
 | --- | --- |
 | [Closures and native references](producers.md#closures-and-native-references) | `producers`, `nativeProducers` |
-| [Callbacks from static methods](helper-rows.md#callbacks-from-static-methods) | `methodResults`, `methodCaptures` |
+| [Callbacks from static methods](helper-rows.md#callbacks-from-static-methods) | `methodResults`, `methodCaptures` and `methodFactories` |
 | [Optional and result producers](producers.md#optional-and-result-producers) | `optionalProducers`, `resultProducers` |
 | [Independent permissions by case](producers.md#independent-permissions-by-case) | `pairedProducers`, `optionalCaseProducers` |
 | [Callbacks returned in payloads](producers.md#callbacks-returned-in-payloads) | `payloadResults`, `optionalResults` |

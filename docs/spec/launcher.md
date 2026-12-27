@@ -387,10 +387,10 @@ The cache binds the command to the selected compiler’s path and bytes, includi
 The host also checks existing build records and handles build-time evaluation.
 A command and a module use separate records even when both come from the same script.
 The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.
-On Linux amd64 and Apple Silicon macOS a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before starting the command.
-On macOS the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the import and has no directory grant.
+On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the import and has no directory grant.
 The adapter reads the Preview 1 monotonic clock into its own memory and traps if the host reports an error.
 
 On Apple Silicon, a directory grant selects a temporary [embedded runner](../../tools/native-command.c) with the current read or write permission.

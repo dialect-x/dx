@@ -5,7 +5,7 @@
 
 (test "focused drivers import a shared family once and dispatch by the registered export"
   (let/* [
-    (table (model/table))
+    (table (model/inventory))
     (items (array/filter (get table models) (lambda [item]
       (match (get item name) ((:or "caughtCases" "caughtRecords" "callbacks") true) (_ false)))))
     (code (match (effect-select/driver items) ((Ok value) value) (_ (trap))))]
@@ -19,7 +19,7 @@
 
 (test "driver setup shares imported libraries and keeps generator inputs separate"
   (let/* [
-    (items (array/filter (get (model/table) models) (lambda [item]
+    (items (array/filter (get (model/inventory) models) (lambda [item]
       (match (get item name) ((:or "resultFields" "resultWrites" "resultProducers" "alternatives") true) (_ false)))))
     (code (match (effect-select/driver items) ((Ok value) value) (_ (trap))))]
     (and
@@ -29,7 +29,7 @@
 
 (test "shared imports with conflicting sources fail before driver compilation"
   (let/* [
-    (item (array/get (get (model/table) models) 0))
+    (item (array/get (get (model/inventory) models) 0))
     (first (with item {support (variant _ Some (new model/Support "data.dx" "tests/fixtures/a.dx"))}))
     (second (with item {support (variant _ Some (new model/Support "data.dx" "tests/fixtures/b.dx"))}))]
     (match (effect-select/driver (array/literal _ first second))

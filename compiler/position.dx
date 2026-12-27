@@ -497,14 +497,15 @@
       ((Method item name _ _ inputs args)
         (do
           (match (get (method-site form) value)
-            ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind" "method/ref") kind))} label token :rest))
-              (do
-                (follow q label (variant _ Trait))
-                (if (and (! (get q definition)) (hit q token))
-                  (let params (if (text/= kind "method/bind")
-                    (array/init (- (array/length inputs) 1) (lambda [i] (array/get inputs (+ i 1)))) inputs)
-                    (set q answer (arrow q params type)))
-                  (follow-method q token item name))))
+            ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind" "method/ref") kind))} label head :rest))
+              (let token (trait/call-token head)
+                (do
+                  (follow q label (variant _ Trait))
+                  (if (and (! (get q definition)) (hit q token))
+                    (let params (if (text/= kind "method/bind")
+                      (array/init (- (array/length inputs) 1) (lambda [i] (array/get inputs (+ i 1)))) inputs)
+                      (set q answer (arrow q params type)))
+                    (follow-method q token item name)))))
             (_ ()))
           (array/for-each args child)))
       ((Resume value arms) (do (visit q value) (array/for-each arms (lambda [clause]

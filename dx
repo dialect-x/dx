@@ -25,9 +25,15 @@ apple_tools() {
      ${mode-} == check || ${mode-} == build || ${mode-} == run ||
      ${mode-} == test || ${mode-} == eval || ${mode-} == deps ) ]]
 }
-# Portable Linux installations can run the shell protocols wherever Bash 5 and Wasmtime run.
+# Bash identifies Linux ARM64 as aarch64 or arm64.
+linux_arm64() {
+  [[ $OSTYPE == linux* && ( $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ]]
+}
+# Bash 5 supports the portable Linux checkout on ARM64 and the archive on any Wasmtime host.
 linux_tools() {
-  [[ $OSTYPE == linux* && ( $HOSTTYPE == x86_64 || ( $BASH_VERSINFO -ge 5 && ! -f $repo/tools/bootstrap.sh ) ) ]]
+  [[ $OSTYPE == linux* ]] || return 1
+  [[ $HOSTTYPE == x86_64 ]] && return 0
+  (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
 # The checkout cache needs GNU checksums for the compiler and every source input.
 can_cache_tool() {
@@ -945,7 +951,7 @@ prepare_stream_tool() {
   [[ ${2-} != --reuse-only ]] || return 1
   # Build the tool before touching the input stream.
   # Verify the published proof again because the checkout can change during compilation.
-  if [[ $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
+  if { [[ $HOSTTYPE == x86_64 ]] || linux_arm64; } && type -P wasm-tools >/dev/null; then
     local compiler_choice=default
     case $1 in select|search|recover) query_validator "$1" || return 1 ;; esac
     if refresh_file "$1" </dev/null >/dev/null 2>&1; then
@@ -3260,13 +3266,16 @@ mapped_run() {
 }
 trace_directory=
 mapped_root=
+# Wasmtime can supply the clock directly when the script has no directory grant.
+preload_clock() {
+  [[ $mode == run && -z $grant_dir ]] && { [[ $OSTYPE == darwin* ]] || linux_arm64; }
+}
 set_host_flags() {
   host_flags=()
   needs_clock=0
   if [[ $1 == true ]]; then
     needs_clock=1
-    # A macOS script without a directory can link the clock through the Wasmtime CLI.
-    if (( allow_clock )) && [[ $mode != run || $OSTYPE != darwin* || -n $grant_dir ]]; then host_flags+=(-DDX_CLOCK); fi
+    if (( allow_clock )) && ! preload_clock; then host_flags+=(-DDX_CLOCK); fi
   fi
   if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi

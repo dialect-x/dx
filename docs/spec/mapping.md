@@ -52,9 +52,10 @@ The mapper reads the original compiler frames followed by the decimal offsets re
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.
 
-On macOS a mapped command with a clock grant and no directory grant uses the same trace reader as an ordinary WASI command.
+On macOS and Linux ARM64 a mapped command with a clock grant and no directory grant uses the same trace reader as an ordinary WASI command.
 The launcher supplies the [clock adapter](../../tools/monotonic-clock.wat) to the guest alone.
-With a directory grant, the [embedded runner](launcher.md) reports the trap offsets directly.
+On Apple Silicon with a directory grant, the [embedded runner](launcher.md) reports the trap offsets directly.
+Mapping preserves the original exit status when the guest traps.
 
 On Linux mapped builds and runs of loose WASI commands share all three compiler frames in the `dx-trace-v1` cache.
 Each build regenerates the module URL, sidecar file name and relative source paths for the physical output directory.

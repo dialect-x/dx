@@ -689,13 +689,56 @@
 ; Compares a projected static method with the same method on an independent type parameter.
 (fn method-rows [] (array/T Case) (array/init 128 method-row))
 
+; Each pair changes only the granted specialization and replays the same two concrete calls.
+(fn/private method-specialization [(i i32/T)] Case
+  (let/* [
+    (wrong (bit i 0))
+    (flag (bit i 1))
+    (receiver (if (bit i 2) "B" "A"))
+    (tick (bit i 3))
+    (alias (bit i 4))
+    (style (i32/>>> i 5))
+    (type (if flag "bool/T" "i32/T"))
+    (grant-flag (if wrong (! flag) flag))
+    (written (if alias (if grant-flag "Flag" "Number") (if grant-flag "bool/T" "i32/T")))
+    (permission (lambda [(label text/T) (t text/T)]
+      (text/format "(call (method/ref " label " (pull " t ") " receiver "))")))
+    (evaluate (if tick "tick" ""))
+    (limit (bound (permission "Child" written) evaluate))
+    (arg (if flag (if tick "(= (tick) 11)" "true") (if tick "(tick)" "42")))
+    (pull (match style
+      (0 (text/format "(method/static Source pull " receiver " " arg ")"))
+      (1 (text/format "(apply (method/ref Child (pull " type ") " receiver ") " arg ")"))
+      (2 (text/format "(let f (method/ref Source pull " receiver ") (let g f (g " arg ")))"))
+      (_ (text/format "((forward " receiver "))"))))
+    (source (text/format (prelude)
+      "(type/alias Number i32/T)\n(type/alias Flag bool/T)\n"
+      "(trait Source ((pull Item) [Item] i32/T :static))\n"
+      "(trait Child :extends Source)\n"
+      "(fn (live T) [(x T)] i32/T (read))\n(fn (offline T) [(x T)] i32/T 0)\n"
+      "(impl Source i32/T (pull offline))\n(impl Source bool/T (pull live))\n"
+      "(impl Child i32/T)\n(impl Child bool/T)\n"
+      "(fn (forward (X Child)) [] i32/T (method/static Child pull X " arg "))\n"
+      "(fn (invoke (A Child) (B Child)) [] i32/T" limit "\n  " pull ")\n"
+      "(fn root [] i32/T (+ ((invoke i32/T bool/T)) ((invoke bool/T i32/T))))"))
+    (arrow (text/format "(-> i32/T" (bound (permission "Source" type) evaluate) ")"))]
+    (new Case {text source expected wrong denied (if tick (array/literal _ "read" "tick") (array/literal _ "read"))
+      replay (if wrong (text/replace source limit "") source) sameAsPrevious wrong
+      diagnostics (if wrong (array/literal _ (text/format "cannot verify" limit ": invoke -> "
+        (if (= style 3) "forward -> " "") "trait method (pull " type ") on " receiver " in Source")) (array/literal _))
+      runs (array/literal _ (run 1 0 (if tick 2 0)))
+      queries (if wrong (array/literal _) (array/literal _ (array/literal _ "15 6" arrow)))})))
+
+; Checks that method effects match the selected data types after alias expansion.
+(fn method-specializations [] (array/T Case) (array/init 128 method-specialization))
+
 ; Allow the setup tick first so dropping the callback exposes a forbidden read in isolation.
 (fn/private method-grants [(program text/T) (annotation text/T) (i i32/T) (execution Run) (via text/T)] Case
   (let/* [
     (item (grants program (i32/^ i 2) execution via))
     (errors (get item diagnostics))]
     (with item {sameAsPrevious (!= (i32/& i 3) 0)
-      replay (if (get item expected) (text/replace program annotation "") (get item text))
+      replay (if (and (get item expected) (! (text/= annotation ""))) (text/replace program annotation "") (get item replay))
       diagnostics (if (> (array/length errors) 1) (array/literal _ (array/get errors 0)) errors)})))
 
 ; The argument yields 11 and the live factory ticks once more before returning a callback.
@@ -795,6 +838,37 @@
 (fn method-captures [] (array/T Case)
   (array/init 96 (lambda [i]
     (if (< i 64) (method-input-result i) (method-field (- i 64))))))
+
+; Specializes a generic static method independently at two data types and two receivers.
+(fn method-factories [] (array/T Case)
+  (array/init 96 (lambda [i]
+    (let/* [
+      (used (bit i 2))
+      (first (bit i 3))
+      (number (bit i 4))
+      (body (match (i32/>>> i 5)
+        (0 "(method/static Source make A x)")
+        (1 "(apply (method/ref Source make A) x)")
+        (_ "(let make (method/ref Source make A) (make x))")))
+      (call (lambda [(live bool/T) (integer bool/T)]
+        (let make (text/format "((fetch " (if live "i32/T" "bool/T")
+          (if integer " i32/T) 17)" " bool/T) true)"))
+          (if (and live (! used)) (text/format "(let task " make " 0)")
+            (if integer (text/format "(apply " make ")")
+              (text/format "(if (apply " make ") 6 0)"))))))
+      (a (call number true))
+      (b (call (! number) false))
+      (program (text/format (prelude)
+        "(trait Source ((make T) [T] (-> T) :static))\n"
+        "(fn (live T) [(x T)] (-> T) (do (tick) (lambda [] (do (read) x))))\n"
+        "(fn (pure T) [(x T)] (-> T) (lambda [] x))\n"
+        "(impl Source i32/T (make live))\n"
+        "(impl Source bool/T (make pure))\n"
+        "(fn (fetch (A Source) T) [(x T)] (-> T) " body ")\n"
+        "(fn root [] i32/T\n  (+ " (if first a b) " " (if first b a) "))"))
+      (execution (new Run 0 (if used 1 0) 1 (if used 23 (if number 6 17))))
+      (via (if (and used (! (bit i 0))) "" "fetch -> live -> "))]
+      (method-grants program "" i execution via)))))
 
 ; Checks two independent substitutions through a helper that also ticks on every call.
 (fn substitutions [] (array/T Case)

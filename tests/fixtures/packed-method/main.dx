@@ -67,3 +67,16 @@
 (test "static result aliases resolve in the declaring trait"
   (let parse (parser)
     (= (maybe/value-or (parse 41) 0) 42)))
+
+(type/alias Count i32/T) ; Names a numeric count in this module.
+(fn/private (first A B) [(a A) (b B)] A a)
+(impl c/Select bool/T (first first))
+(impl c/Choose bool/T)
+
+; Resolves the inherited name in the imported trait and both type arguments in the caller.
+(fn (pick (S c/Choose)) [] Count :effects [(call (method/ref c/Choose (first Count c/Count) S))]
+  (method/static c/Choose (first Count c/Count) S 42 true))
+
+(test "a method specialization keeps distinct type aliases across imports"
+  (let save (method/bind c/Keep (keep Count) 0)
+    (= (save ((pick bool/T))) 42)))

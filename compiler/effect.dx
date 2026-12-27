@@ -102,7 +102,8 @@
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
   (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T i32/T (list/T Work)))
-(struct/private MethodRow [(decl symbol/Definition) (name text/T) (binder reader/Form)])
+(struct/private MethodRow [
+  (decl symbol/Definition) (name text/T) (binder reader/Form) (types (array/T signature/Type))])
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding)) (mut methods (list/T MethodRow))])
 (type/alias/private Imports (array/T symbol/Definition))
@@ -1992,18 +1993,26 @@
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ; The ordinary walk checks the call itself even when its result is never invoked.
-    ((Method decl name receiver (:as (:array) extra) inputs args)
+    ((Method decl name receiver extra inputs args)
       (let/* [
         (output (specialize bindings (get value type)))
         (type (specialize bindings receiver))
         (index (signature/index (get scope context)))]
-        (if (and (producer-type output) (instance/closed type)
-          (or (= 0 (array/length inputs)) (and (trait/static-method decl name) (method-data index decl inputs))))
-          (match (trait/resolve-method index decl name type
-            (array/map inputs (lambda [input] (specialize bindings input))) output extra body/resolve)
-            ((Ok (Direct item types))
-              (named-result bindings scope item types (method-arguments args) (list/empty) stack))
-            (_ (resume-value bindings scope stack (variant _ None))))
+        (if (and (producer-type output) (instance/closed type))
+          (let/* [
+            (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
+            (actual (array/map inputs apply-type))
+            (method-types (array/map extra apply-type))]
+            ; Resolve a generic factory only after each method argument is known to carry data.
+            (if (and (or (and (= 0 (array/length inputs)) (= 0 (array/length extra))) (trait/static-method decl name))
+              (array/all method-types instance/closed)
+              (method-data index decl method-types)
+              (method-data index decl actual))
+              (match (trait/resolve-method index decl name type actual output method-types body/resolve)
+                ((Ok (Direct item types))
+                  (named-result bindings scope item types (method-arguments args) (list/empty) stack))
+                (_ (resume-value bindings scope stack (variant _ None))))
+              (resume-value bindings scope stack (variant _ None))))
           (resume-value bindings scope stack (variant _ None)))))
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (producer-type (specialize bindings (get value type)))
@@ -2515,7 +2524,7 @@
     ((Local token)
       (callable-targets (option/map (lookup scope token) (lambda [entry] (get entry value)))))
     ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _)
-      (Method _ _ _ (:array) _ _) (TryResult _ _ _) (TryOption _ _ _))
+      (Method _ _ _ _ _ _) (TryResult _ _ _) (TryOption _ _ _))
       (callable-targets (known-value bindings scope expr)))
     ; Eager selection evaluates both values even when only one can supply the target.
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
@@ -3497,26 +3506,44 @@
       (follow search work item (array/literal signature/Type) (list/empty)))
     (_ ())))
 
-; A method row belongs to the declaring trait and its exact receiver binder.
+; A method row belongs to the declaring trait, its exact receiver binder and one specialization.
 ; Static dispatch through another generic helper substitutes the caller's binder first.
-(fn/private same-method [(row MethodRow) (decl symbol/Definition) (name text/T) (binder reader/Form)] bool/T
-  (and (ref/same (get row decl) decl) (text/= (get row name) name) (ref/same (get row binder) binder)))
+(fn/private same-method [(row MethodRow) (other MethodRow)] bool/T
+  (and (ref/same (get row decl) (get other decl)) (text/= (get row name) (get other name))
+    (ref/same (get row binder) (get other binder)) (signature/same-types (get row types) (get other types))))
 
-(fn/private method-fields [(index symbol/T) (owner text/T) (decl symbol/Definition) (name text/T) (binder reader/Form)]
-  (array/T text/T)
-  (array/literal _ (symbol/spelling index owner decl) name (match (get binder value) ((Symbol label) label) (_ (trap)))))
+(fn/private method-fields [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
+  (array/literal _ (symbol/spelling index owner (get row decl)) (get row name)
+    (match (get (get row binder) value) ((Symbol label) label) (_ (trap)))))
 
-(fn/private project-method [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
-  (name text/T) (binder reader/Form)] bool/T
-  (let matches (lambda [(row MethodRow)] (same-method row decl name binder))
+(fn/private method-types [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
+  (array/map (get row types) (lambda [type] (signature/render-in index owner type))))
+
+(fn/private method-head [(index symbol/T) (owner text/T) (row MethodRow)] text/T
+  (if (= (array/length (get row types)) 0) (get row name)
+    (text/format "(" (get row name) " " (text/join (method-types index owner row) " ") ")")))
+
+(fn/private method-permission [(index symbol/T) (owner text/T) (row MethodRow)] text/T
+  (let/* [
+    (fields (method-fields index owner row))
+    (head (method-head index owner row))]
+    (text/format "(call (method/ref " (array/get fields 0) " " head " " (array/get fields 2) "))")))
+
+(fn/private project-method [(index symbol/T) (search Search) (work Work) (item MethodRow)] bool/T
+  (let matches (lambda [(row MethodRow)] (same-method row item))
     (match (get search mode)
       ((Enforce bound _ _) (list/any (get bound methods) matches))
       ((Infer {methods (non-null rows)})
         (do
-          (if (vector/any rows matches) () (vector/push rows (new MethodRow decl name binder)))
+          (if (vector/any rows matches) () (vector/push rows item))
           true))
       ((Collect (:as {project true} report))
-        (do (record-finding report work "method/ref" (method-fields index (get report owner) decl name binder)) true))
+        (let/* [
+          (owner (get report owner))
+          (types (method-types index owner item))
+          (suffix (if (= (array/length types) 0) ""
+            (text/format " (types " (text/join (array/map types json/quote) " ") ")")))]
+          (do (record-finding report work "method/ref" (method-fields index owner item) :suffix suffix) true)))
       (_ false))))
 
 ; A method grant cannot authorize callbacks supplied by the caller.
@@ -3526,21 +3553,27 @@
     (let ctx (signature/context index decl (get decl owner))
       (array/all inputs (lambda [input] (function/row-data ctx input))))))
 
+; Distinguishes unresolved specializations that share a call path.
+(fn/private method-reason [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+  (name text/T) (receiver signature/Type) (extra (array/T signature/Type))] text/T
+  (match (get receiver head)
+    ((Variable token _)
+      (let detail (lambda [(owner text/T)]
+        (text/format "trait method " (method-head index owner (new MethodRow decl name token extra))
+          " on " (signature/render-type receiver) " in " (symbol/display-name index owner decl)))
+        (match (get search mode)
+          ((Collect report) :when (> (array/length extra) 0) (detail (get report owner)))
+          ((Enforce {methods (Link _ _)} _ _)
+            (match (path (get work origin) (list/empty))
+              ((Link root _) (detail (get root owner)))
+              (_ (trap))))
+          (_ (text/format "trait method " name)))))
+    (_ (text/format "trait method " name))))
+
 (fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
-  (let unresolved (lambda []
-    (unknown search work
-      (match (get search mode)
-        ((Enforce {methods (Link _ _)} _ _)
-          (match (get receiver head)
-            ((Variable _ _)
-              (match (path (get work origin) (list/empty))
-                ((Link root _) (text/format "trait method " name " on " (signature/render-type receiver)
-                  " in " (symbol/display-name index (get root owner) decl)))
-                (_ (trap))))
-            (_ (text/format "trait method " name))))
-        (_ (text/format "trait method " name)))))
+  (let unresolved (lambda [] (unknown search work (method-reason index search work decl name receiver extra)))
     (if (instance/closed receiver)
       (match (trait/resolve-method index decl name receiver inputs output extra body/resolve)
         ((Ok (Direct target types)) (follow search work target types args :indices indices))
@@ -3554,8 +3587,9 @@
             (_ (unresolved))))
         (_ (unresolved)))
       (match (get receiver head)
-        ((Variable token _) :when (and (= 0 (array/length extra)) (method-data index decl inputs)
-          (project-method index search work decl name token)) ())
+        ((Variable token _) :when (and (array/all extra instance/closed) (method-data index decl extra)
+          (method-data index decl inputs)
+          (project-method index search work (new MethodRow decl name token extra))) ())
         (_ (unresolved))))))
 
 ; Generated values introduce no callback bindings of their own.
@@ -4175,9 +4209,13 @@
   (reference reader/Form)] (result/T unit/T signature/Error)
   (let ctx (get sig body-context)
     (match (get reference value)
-      ((Group 40 (:array _ (:as {value (Symbol label)} target) (:as {value (Symbol name)} site)
+      ((Group 40 (:array _ (:as {value (Symbol label)} target) head
         (:as {value (Symbol _)} argument)))
         (let/* [
+          (site (trait/call-token head))
+          (name (match (get site value)
+            ((Symbol name) name)
+            (_ (raise (signature/error ctx site "expected a method name")))))
           (root (get sig definition))
           (owner (get root owner))
           (file (get root source))
@@ -4188,20 +4226,28 @@
             ((Variable binder _) binder)
             (_ (raise (signature/error ctx argument "a method effect requires a bounded type parameter")))))
           (method (try/result (trait/method-signature index sig site decl name receiver (variant _ StaticReference))))
-          (origin (get method trait))]
+          (origin (get method trait))
+          (state (try/result (trait/method-arguments ctx head method)))
+          (types (try/result (inference/finish state) :map-error (lambda [_]
+            (signature/error ctx site "a generic method effect requires explicit type arguments"))))
+          (_ (if (and (array/all types instance/closed) (method-data index origin types)) ()
+            (raise (signature/error ctx site "a method effect requires closed data type arguments"))))
+          (_ (try/result (trait/check-bounds index sig site name (get method variables) (get method bounds) types)))
+          (inputs (array/map (get method parameters) (lambda [type] (inference/substitute state type))))
+          (output (inference/substitute state (get method result)))
+          (item (new MethodRow origin name token types))]
           (do
-            (if (!= 0 (array/length (get method variables)))
-              (raise (signature/error ctx site "a method effect requires a non-generic method")) ())
-            (if (method-data index origin (get method parameters)) ()
+            (if (method-data index origin inputs) ()
               (raise (signature/error ctx site "a method effect requires data parameters")))
-            (if (list/any (get bound methods) (lambda [row] (same-method row origin name token)))
+            (if (list/any (get bound methods) (lambda [row] (same-method row item)))
               (raise (signature/error ctx entry "duplicate method effect")) ())
             (symbol/refer index file target (get decl source) (get decl token))
             (match (trait/method-token origin name)
               ((Some at) (symbol/refer index file site (get origin source) at))
               (_ ()))
-            (signature/report ctx site (trait/reference-type file site (get method parameters) (get method result)))
-            (set bound methods (list/prepend (new MethodRow origin name token) (get bound methods)))
+            (signature/report ctx site (trait/reference-type file site inputs output))
+            (signature/report ctx argument receiver)
+            (set bound methods (list/prepend item (get bound methods)))
             (variant _ Ok ()))))
       (_ (raise (signature/error ctx reference "expected (method/ref Trait method TypeParameter)"))))))
 
@@ -5141,7 +5187,7 @@
     ; A scalar operation can consume a traversal without exposing its step.
     ((Primitive _ _) :when (signature/row-value (get (body/result-tail expr) type)) true)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
-      (Method _ _ _ (:array) _ _)
+      (Method _ _ _ _ _ _)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
@@ -5578,9 +5624,7 @@
       (variant (option/T CaseRows) None)))]
     (variant _ Ok (new Rows call result cases
       (match methods
-        ((non-null rows) (array/map (array/of-vector rows) (lambda [row]
-          (text/format "(call (method/ref "
-            (text/join (method-fields index owner (get row decl) (get row name) (get row binder)) " ") "))"))))
+        ((non-null rows) (array/map (array/of-vector rows) (lambda [row] (method-permission index owner row))))
         (_ (array/literal _)))))))
 
 (fn/private result-callback-case [(type signature/Type)] text/T

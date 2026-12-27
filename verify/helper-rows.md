@@ -176,6 +176,13 @@ Check the declaration and both specialized types on the accepted programs.
 For the rejected programs remove the bound for execution and require identical Wasm within each pair.
 Ignoring the receiver binder in the mutation must accept a false promise and execute a forbidden read.
 
+Run `verify/effect.sh --model methodSpecializations --mutate` for another 64 pairs.
+Keep the receiver fixed within each pair and change only the method type argument in the grant.
+Check inherited names, aliases, calls through another helper and evaluation of an argument that calls `tick`.
+Both concrete calls evaluate that argument and only one implementation calls `read`.
+The verifier compares each inferred dependency with the method on the declaring trait.
+Ignoring the ordered method types must allow an incorrect grant to reach `read`.
+
 ## Static method arguments
 
 Run `verify/effect.sh --model methodInputs --mutate` to compare direct calls, applied references and aliases of static methods with data parameters.
@@ -200,6 +207,13 @@ Discarding its immediate result must preserve both ticks without calling `read`.
 Invoking it adds the read to the captured value.
 The last 32 cases call a local method reference that returns a callback in an immutable field.
 The callback can capture a scalar or a record containing that scalar.
+
+Run `verify/effect.sh --model methodFactories --mutate` for 96 programs with a generic static method.
+Each program captures an integer and a boolean in different closures.
+Swap the live and pure implementations, reverse the two calls and select the method directly, through a reference or through a local alias.
+The live implementation always calls `tick` and calls `read` only when the caller invokes its result.
+The checker accepts 36 programs and rejects 60.
+Forgetting the returned callback admits a program that executes a forbidden read.
 
 Compare all four grants for a caller that discards or invokes the result.
 Count the setup tick even when the immediate result is discarded.

@@ -253,7 +253,8 @@ Use [Markdown queries](../.claude/skills/dx/references/commands/markdown.md) to 
 
 A [method effect](../.claude/skills/dx/references/language/queries.md#static-method-effects) depends on the static method selected by a bounded type parameter.
 For example, `(call (method/ref d/T value A))` permits the host calls of the default implementation for `A`.
-The [checker](../compiler/effect.dx) compares the declaring trait, method name and receiver binder.
+The [checker](../compiler/effect.dx) compares the declaring trait, method name, receiver binder and ordered type arguments.
+For a [generic method](guide/method-effects.md), the grant names one specialization such as `(prepare i32/T text/T)`.
 
 ### Model
 

@@ -198,7 +198,7 @@ Develop the same project in a [fresh checkout](../guide/compiler.md#bootstrap-th
 
 ## v0.15.0 release milestone
 
-Use [generic methods](methods.md) in a library and verify which host calls its clients can make.
+Use [generic methods](methods.md) in a library and [verify which calls reach the store](../guide/method-effects.md).
 
 - Infer method types when possible and accept explicit arguments on instance calls, static calls and references.
   Check inherited declarations, aliases, bounds and conflicting argument types through the compiler and editor queries.

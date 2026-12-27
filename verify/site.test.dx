@@ -8,7 +8,7 @@
   (new model/Site "sample" (new model/Edit "compiler/test.dx" before "replacement")))
 
 (test "model lookup lists the generator and fixture without independent mutation probes"
-  (let table (model/table)
+  (let table (model/inventory)
     (and
       (= (array/length (site/models table "")) (array/length (get table models)))
       (match (site/models table "imported-captures")
@@ -24,7 +24,7 @@
       (= (array/length (site/models table "ImportedCaptures")) 0))))
 
 (test "site lookup includes independent probes with model names or matching text"
-  (let table (model/table)
+  (let table (model/inventory)
     (and
       (= (array/length (site/matching table "")) (+ (array/length (get table models)) 4))
       (match (site/matching table "genericResults")
@@ -35,7 +35,7 @@
 
 (test "site lookup filters by compiler path or the literal before a replacement"
   (let/* [
-    (base (model/table))
+    (base (model/inventory))
     (sample (array/get (get base models) 0))
     (first (with sample {name "A" edit (get (probe "shared") edit)}))
     (table (with base {models (array/literal _ first (with first {name "B"}))}))]

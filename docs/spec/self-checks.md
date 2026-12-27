@@ -54,6 +54,8 @@ Run `gh workflow run compiler-release.yml --ref main` to rehearse an unversioned
 This manual check verifies the published roadmap, builds the package twice and tests it on both platforms.
 It also [times the installed test workers](../../bench/tests.md#installed-test-workers) with the same inputs on both platforms.
 The timings have no pass threshold and tagged releases skip this benchmark.
+On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
+It checks the [method models](../../verify/helper-rows.md) in the full inventory and compares the compiler's predictions with both sets of Wasm executions.
 It accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
 Only a pushed release tag can run the publication job.
 

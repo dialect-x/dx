@@ -26,6 +26,7 @@ Run the commands from the repository root unless a guide specifies a different d
 | --- | --- | --- |
 | Set up dX | [Install the tools](guide/installation.md) | [Install the agent skill](guide/installation.md#install-the-dx-skill) · [Native build tools](guide/scripts.md#native-build-tools) |
 | Write a command | [Run scripts](guide/scripts.md) | [Declare a CLI](guide/cli.md) · [Update files](guide/cli.md#read-and-update-files) |
+| Check host calls | [Preview and confirm an order](guide/method-effects.md) | [Generic methods](spec/methods.md) · [Inspect the effects](guide/method-effects.md#inspect-a-call-and-its-permissions) |
 | Work with data | [Filter streams](guide/filters.md) | [JSON Lines and CSV](guide/filters.md#stream-json-lines-and-csv) · [Typed tables](guide/inspection.md#typed-tables-and-reports) |
 | Build a service | [JSON-RPC and HTTP](guide/rpc.md) | [Edit unsaved buffers](guide/rpc.md#query-and-edit-an-unsaved-buffer) · [Connect over TCP](guide/rpc.md#connect-over-tcp) |
 | Inspect a project | [Inspect source and data](guide/inspection.md) | [Find and edit code](guide/inspection.md#finding-and-editing-code) · [Reuse a matched expression](../.claude/skills/dx/references/commands/rewrite.md) |

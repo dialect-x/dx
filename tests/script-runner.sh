@@ -125,6 +125,14 @@ status=0
 bash "$runner" "${selected[@]}" bad > invalid-output 2> invalid-error || status=$?
 [[ $status == 1 && ! -s invalid-output ]] || exit 1
 grep -Fxq 'bad failed (2)' invalid-error
+# Bash 3.2 can also return success when an EXIT trap follows a failed variable expansion.
+printf '%s\n' 'set -eu' "trap ':' EXIT" 'unset absent' 'true' ': "$absent"' >| 'sample suite/tests/bad.sh'
+status=0
+LC_ALL=C bash "$runner" "${selected[@]}" --timings bad second > expansion-output 2> expansion-error || status=$?
+[[ $status == 1 ]] || exit 1
+printf 'second\n' | cmp - expansion-output
+grep -Fq 'absent: unbound variable' expansion-error
+grep -Fxq 'bad failed (1)' expansion-error
 status=0
 bash "$runner" --compiler absent.wasm first 2> missing || status=$?
 [[ $status == 2 && ! -e calls ]] || exit 1

@@ -46,6 +46,19 @@ That result selects the integer implementation of `default/T` even though the fa
 A static factory never takes its implementation type from the first argument.
 Even if only one implementation is visible, a reference without a result hint needs a written type such as `(method/ref default/T value i32/T)`.
 
+## Explicit method type arguments
+
+If an argument or a result leaves a method parameter unknown, put the type arguments after the name in parentheses.
+The [order example](../../../../../docs/guide/method-effects.md) calls `(method/static Order (prepare i32/T text/T) A count)`.
+The trait declares `(prepare Item Error)`, so the returned callback produces an integer on success and text on failure.
+The type `A` selects the implementation separately.
+
+Use the same grouping in `method`, `method/static`, `method/ref` and `method/bind`.
+Supply one complete type per method parameter in declaration order.
+The type names come from the caller and must satisfy the trait's bounds.
+A receiver written as `_` can still be inferred.
+Leave the name bare to infer the method arguments as well.
+
 ## Binding an instance method
 
 With the self-hosted compiler, use `(method/bind Trait label receiver)` to pass an instance method as a callback.
@@ -119,6 +132,8 @@ A method with an empty parameter list needs only the type after its label.
 
 A bounded type parameter can select an implementation, as in `zero`.
 Static methods share implementation checks, inherited methods, generic specialization and defaults with receiver methods.
+For a returned callback, the [effect checker](../../../../../docs/spec/row-polymorphism.md#static-method-effects) follows the concrete implementation when the method type arguments and inputs are known data.
+Constructing the callback and invoking it can require different host permissions.
 A static method can mention `Self` inside a result such as `(result/T Self Error)`.
 The explicit type adds no runtime operand.
 In either form below the expected result selects the implementation for `i32/T`.

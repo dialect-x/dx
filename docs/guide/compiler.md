@@ -18,7 +18,8 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 ## Bootstrap the standalone compiler
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
-Use Bash 5 on Linux amd64 or the system Bash on Apple Silicon macOS with Wasmtime 48 and curl.
+Install Wasmtime 48 and curl.
+Use Bash 5 on Linux amd64 or ARM64 and the system Bash on Apple Silicon macOS.
 Keep Perl available on macOS for publishing the completed directory.
 Run `tools/bootstrap.sh` from a fresh checkout to build the full toolchain.
 It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm`, `bootstrap.wasm` and the [evaluation helpers](../spec/evaluator.md) listed in [the helper manifest](../../tools/eval-helpers.txt).
@@ -46,7 +47,8 @@ tools/seed.sh
 The two runs print `checkout` and `pinned`.
 Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run`, `./dx build`, `./dx test` or `./dx eval`.
 Use `--compiler lib/dx.wasm` to compare the same program with the downloaded seed after a change.
-Both selections work without Node on Linux amd64 and Apple Silicon macOS.
+Both selections work without Node on Linux amd64, Linux ARM64 with Bash 5 and Apple Silicon macOS.
+The [portable checkout checks](../../tests/checkout-portable.sh) also run on [ARM64 Linux under QEMU](../../bench/tests.md#arm64-linux-under-qemu).
 The full integration suite uses Node for independent comparisons.
 
 For repeated command builds, run `tools/bootstrap.sh --cached-command NEW.wasm lib/dx.wasm` with a new output path each time.

@@ -12,7 +12,7 @@
 ## Generic trait methods
 
 Put method type parameters after the method name, as in a generic function.
-Each call infers them independently.
+Each call can infer them independently or [specify the method arguments](methods.md#explicit-method-type-arguments) after the name.
 Here `Self` is the collection and `A` is the accumulator.
 The first call uses an integer accumulator, the second a boolean.
 

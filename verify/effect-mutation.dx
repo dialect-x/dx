@@ -49,8 +49,8 @@
 
 (fn/private plan [(names (array/T text/T))] unit/T
   (let/* [
-    (table (model/table))
-    (indices (match (model/select table names)
+    (table (model/inventory))
+    (indices (match (model/select-models table names)
       ((Ok items) items)
       ((Err message) (return (fail message)))))
     (items (array/map indices (lambda [i] (array/get (get table models) i))))]
@@ -69,7 +69,7 @@
       (array/for-each (groups items) (lambda [group] (cli/println (text/format "bound " (text/join group " "))))))))
 
 (fn/private lookup [(name text/T)] model/T
-  (match (array/find (get (model/table) models) (lambda [item] (text/= name (get item name))))
+  (match (array/find (get (model/inventory) models) (lambda [item] (text/= name (get item name))))
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 
@@ -84,7 +84,7 @@
     (require (cli/overwrite-file-at 3 local (require (utf8/encode modified) file)) file)))
 
 (fn/private patch [(kind text/T) (item model/T)] unit/T
-  (let table (model/table)
+  (let table (model/inventory)
     (match kind
       ("report" (apply-edit (get (get table reporting) edit)))
       ("cache" (apply-edit (get (get table specialization) edit)))

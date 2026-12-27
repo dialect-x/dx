@@ -185,7 +185,7 @@ It builds the walker, wrapper and reporter as needed with that compiler or the o
 Run `tests/commands.sh checkout-portable` for [discovery, listings, editor buffers, Markdown and sessions](../../tests/checkout-portable.sh) with both selections.
 The check blocks Node and verifies that a broken compiler edit stops automatic selection while the explicit command still works.
 
-On Linux amd64 with Bash 5, a source checkout with only the compiler seed in `lib/` can run `dx test -` and `dx test --stdin-file FILE.dx` without Node.
+With Bash 5 on Linux amd64 or ARM64, a source checkout with only the compiler seed in `lib/` can run `dx test -` and `dx test --stdin-file FILE.dx` without Node.
 The launcher uses the native test host when installed.
 Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.dx) and [reporter](../../compiler/test-output.dx) against the selected compiler before consuming stdin.
 It retains verified builds in the command cache and runs private copies without installing files into `lib/`.
@@ -220,7 +220,7 @@ Use `dx test --workspace DIR FILE` or `dx test --workspace DIR LIBRARY` when a s
 The checkout builds the [record reader](../../compiler/test-record.dx) to verify cached library suites against the compiler, filter and imported sources.
 Run `tests/commands.sh checkout-workspace` to check [sibling imports, provider edits and warm reuse](../../tests/commands/checkout-workspace.sh).
 
-Linux amd64 packages with Bash 5 can discover, list, filter and run dX suites before installing the native test host.
+With Bash 5 on Linux amd64 or ARM64, the installed command can discover, list, filter and run dX suites without a native test host.
 The [portable runner](../../tools/test-portable.sh) uses the same file walker, compiler proofs and [reporter](../../compiler/test-output.dx) as the native runner.
 It keeps compiled modules under a separate `portable` cache directory because these suites need their literal data inside the module.
 The [scalar relay](../../tools/scalar-stream.sh) also handles compile-time expressions in saved tests and tests from stdin.

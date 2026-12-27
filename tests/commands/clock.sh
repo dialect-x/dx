@@ -81,7 +81,7 @@ cat > clock.dx <<'DX'
 DX
 "$dx" build clock.dx -o clock.wasm
 wasmtime run --preload "$clock=$repo/tools/monotonic-clock.wat" clock.wasm
-if [[ $OSTYPE == darwin* || ${1-} == --native ]]; then
+if [[ $OSTYPE == darwin* || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 || ${1-} == --native ]]; then
   "$dx" run --allow-clock clock.dx
   if "$dx" run clock.dx 2>err; then exit 1; fi
   grep -Fq 'requires --allow-clock' err
@@ -91,7 +91,12 @@ if [[ $OSTYPE == darwin* || ${1-} == --native ]]; then
 (fn main [] unit/T
   (do (clock/now) (trap)))
 DX
-  if "$dx" run --source-map --allow-clock fail.dx 2>err; then exit 1; fi
+  plain=0
+  mapped=0
+  "$dx" run --allow-clock fail.dx >out 2>err || plain=$?
+  [[ $plain != 0 && ! -s out ]] || exit 1
+  "$dx" run --source-map --allow-clock fail.dx >out 2>err || mapped=$?
+  [[ $mapped == "$plain" && ! -s out ]] || exit 1
   grep -Fq 'fail.dx:3:19' err
   if "$dx" run --source-map clock.dx 2>err; then exit 1; fi
   grep -Fq 'requires --allow-clock' err

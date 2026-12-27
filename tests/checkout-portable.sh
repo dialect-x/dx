@@ -2,7 +2,8 @@
 # Exercises checkout selection and bootstrap caching without the JavaScript fallback.
 set -euCo pipefail
 [[ ( $# == 2 && $1 == --compiler ) || ${1-} == --test ]] || exit 2
-[[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]] || exit 0
+[[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $BASH_VERSINFO -ge 5 &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]] || exit 0
 source "$PWD/tests/release-loop.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -40,6 +41,16 @@ cached initial
 cache=$DX_CACHE_DIR/dx-checkout-v1
 set -- "$cache"/*.wasm
 [[ $# == 1 && -f $1 ]] || exit 1
+# Keep the cache key used when the seed and sources shared a parent directory.
+cp -p lib/dx.wasm "$work/seed.wasm"
+if type -P sha256sum >/dev/null; then sum=(sha256sum)
+else sum=(shasum -a 256)
+fi
+original_key=$(
+  export LC_ALL=C
+  "${sum[@]}" ../seed.wasm compiler/*.dx std/*.dx | "${sum[@]}"
+)
+[[ $1 == "$cache/${original_key%% *}.wasm" ]] || exit 1
 # A hit must not copy sources and a miss must key the exact copy used for the build.
 export DX_COPY
 DX_COPY=$(type -P cp)
@@ -73,7 +84,6 @@ printf 'wrong\n' >| "${1%.wasm}.sha256"
 cached checked
 PATH="$work/blocked:$PATH" cached verified
 # A cached compiler cannot stand in for another seed with the same path, size and timestamp.
-cp -p lib/dx.wasm "$work/seed.wasm"
 printf 'bad!' | dd of=lib/dx.wasm conv=notrunc 2>/dev/null
 touch -r "$work/seed.wasm" lib/dx.wasm
 if tools/bootstrap.sh --cached-command "$work/invalid.wasm" lib/dx.wasm > "$work/seed.log" 2>&1; then exit 1; fi
@@ -107,7 +117,7 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
-# Check the runtime flags for each Bash machine name on a host that accepts either setting.
+# Only the x86-64 runtime can exercise both stack switching settings.
 if [[ $OSTYPE == linux* ]]; then
   export DX_ENGINE DX_FEATURES=$work/features
   DX_ENGINE=$(type -P wasmtime)
@@ -119,7 +129,9 @@ fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
-  for machine in x86_64-pc-linux-gnu aarch64-unknown-linux-gnu arm64-apple-darwin24; do
+  machines=(aarch64-unknown-linux-gnu arm64-apple-darwin24)
+  if [[ $HOSTTYPE == x86_64 ]]; then machines+=(x86_64-pc-linux-gnu); fi
+  for machine in "${machines[@]}"; do
     [[ $(MACHTYPE=$machine "$dx" run --compiler "$plain" main.dx) == 42 ]] || exit 1
     flags=,$(<"$DX_FEATURES"),
     [[ $flags == *,shared-memory=y,* ]] || exit 1
@@ -160,6 +172,20 @@ grep -Fxq '(fn answer [] i32/T 43)' answer.dx
 if [[ $OSTYPE == darwin* ]]; then rm "$work/bin/wasmtime"; fi
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
 printf '%s\n' '# Hello' '' '```dx' '(test "doc" true)' '```' > guide.md
+# On amd64, exercise ARM64 launcher selection before any of its helper caches are warm.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  (
+    export HOSTTYPE=aarch64 MACHTYPE=aarch64-unknown-linux-gnu DX_CACHE_DIR="$work/arm"
+    "$dx" build --source-map main.dx -o arm.wasm
+    [[ -s arm.wasm.map && $(wasmtime arm.wasm) == 42 ]] || exit 1
+    expect $'ok greet.test.dx · yes\n1 passed, 0 failed, 0 file errors' "$dx" test greet.test.dx
+    expect '42 : i32/T' "$dx" eval 42
+    printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > timed.dx
+    "$dx" run --source-map --allow-clock timed.dx
+    if "$dx" run --source-map timed.dx >| out 2>| error; then exit 1; fi
+    [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
+  )
+fi
 checkout_tests() {
   local summary='1 passed, 0 failed, 0 file errors'
   "$dx" test "$@" greet.test.dx >| observed
@@ -211,17 +237,25 @@ cp saved-display "$display"
 printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' > clock-user.dx
 if "$dx" run clock-user.dx >| out 2>| error; then exit 1; fi
 [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
-# The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
 clock_flags=(--allow-clock)
-if [[ $OSTYPE == darwin* ]]; then
+if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
   "$dx" run --allow-clock clock-user.dx
   clock_flags+=(--read-dir "$PWD")
 fi
-status=0
-WASMTIME_C_API=$work/missing-sdk "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
-[[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
-if [[ -n ${WASMTIME_C_API-} || -d ${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11 ]]; then
-  "$dx" run "${clock_flags[@]}" clock-user.dx
+if [[ ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ||
+      ( $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ) ]]; then
+  # The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
+  status=0
+  WASMTIME_C_API=$work/missing-sdk "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
+  [[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
+  if [[ -n ${WASMTIME_C_API-} || -d ${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11 ]]; then
+    "$dx" run "${clock_flags[@]}" clock-user.dx
+  fi
+else
+  # The clock adapter must never bypass the embedded runner for a directory grant.
+  status=0
+  "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
+  [[ $status == 2 && ! -s out && $(<error) == 'The embedded command runner requires Linux x86-64 or Apple Silicon macOS.' ]] || exit 1
 fi
 # Preserve the size and timestamp while changing an indirect compiler input.
 source_file=$checkout/compiler/library-input.dx
