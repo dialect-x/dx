@@ -435,10 +435,15 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  local filter_hint=
+  local filter_hint= prepared=${7-}
+  if [[ -n $page_snapshot ]]; then prepared=$target; fi
+  if [[ -n $prepared ]] && { [[ ! -f $prepared.source ]] || ! cmp -s -- "$work/source" "$prepared.source"; }; then
+    prepared=
+  fi
   if fifo_sessions && [[ -z $checkout_identity ]]; then
     local session_image=${session_image:-$test_compiler}
-    if portable_suite_record; then prepare_file_suite "$sum" test || exit $?
+    if [[ -n $page_block && -n $prepared ]]; then run_module=$prepared.wasm
+    elif portable_suite_record; then prepare_file_suite "$sum" test || exit $?
     else prepare_file_suite "" || exit $?
     fi
     core_binary < "$run_module" || exit 2
@@ -475,8 +480,8 @@ run_focused_test() (
       cp -- "$compiler" "$work/dx.wasm" && sum=$(sha256sum < "$work/dx.wasm") || exit 2
       snapshot="${sum%% *}  $standalone"
     fi
-    local prepared=${7-} log=$work/log
-    if [[ -n $prepared && -z $page_block && -f $prepared.source ]] && cmp -s -- "$work/source" "$prepared.source"; then
+    local log=$work/log
+    if [[ -n $prepared ]]; then
       run_module=$prepared.wasm log=$prepared.inputs
     elif [[ -n $page_block ]]; then
       [[ $page_block == /* && $page_block != *::* ]] || exit 2
@@ -487,7 +492,7 @@ run_focused_test() (
         "$image" --std-preopen "${source[@]}" --test-block tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
     fi
-    if [[ -n $page_block || $status == 4 ]]; then
+    if (( ${#grant[@]} || status == 4 )); then
       prepare_test_module "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} \
         "$image" --std-preopen "${source[@]}" tests -- --table \
@@ -1129,6 +1134,26 @@ prepare_input_fence() {
   elif [[ $status != 0 ]] || ! core_binary <"$work/suite.wasm"; then return 2
   fi
 }
+# Share the compiler and parsed imports across missing fences from one saved page.
+prepare_fences() (
+  local k dir entry heap compiler=$session_image width
+  local -a source=() pending=() pids=()
+  for (( k=0; k<count; k++ )); do
+    [[ -f $stage/$k/suite.wasm ]] || pending+=("$k")
+  done
+  (( ${#pending[@]} >= 2 * limit )) || return 0
+  inspection_file "$discovery_workspace" --saved-test && (( ${#source[@]} == 2 )) || return 1
+  width=$(( (${#pending[@]} + limit - 1) / limit ))
+  if (( width > 16 )); then width=16; fi
+  for (( k=0; k+1<${#pending[@]}; k+=width )); do
+    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" --dir "$stage::stage" \
+      "$compiler" --std-preopen "${source[@]}" --test-block tests -- --table \
+      --fences "$dir" "$repo" "$snapshot" "$label" "$filter" "${pending[@]:k:width}" </dev/null &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 1; fi
+  done
+  collect_listings
+)
 # A single fence uses the same cache key as a focused page invocation.
 prepare_page() {
   local k retry=0 failed=0 proof=$snapshot
@@ -1139,7 +1164,10 @@ prepare_page() {
     mkdir -- "${directories[@]}" || return 2
     if (( ! stdin_page )); then restore_page 2>/dev/null || :; fi
   fi
-  if (( count == 1 )); then proof=; fi
+  if (( count == 1 )); then proof=
+  elif (( ! stdin_page && count >= 2 * limit )); then
+    prepare_fences >/dev/null 2>&1 || :
+  fi
   for (( k=0; k<count; k++ )); do
     [[ -f $stage/$k/suite.wasm ]] && continue
     (
