@@ -1416,7 +1416,7 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   struct request_line line = {0};
   int status;
-  while ((status = read_request(&line, 0)) > 0) {
+  while ((status = read_request(&line)) > 0) {
     const char *request = line.text;
     bool draft = draft_request(request);
     if (!draft && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))

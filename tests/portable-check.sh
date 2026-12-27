@@ -134,8 +134,18 @@ start_session build --module --stdio project/main.dx -o result.wasm
 printf 'build\n' >&3
 reply "$ok"
 mv result.wasm saved.wasm
-ln project/leaf.dx result.wasm
+draft='build-import "leaf.dx" "(fn value [] i32/T (compile (+ 40 3)))"'
+printf '%s\n' "$draft" >&3
+reply "$ok"
+wasmtime run --invoke f result.wasm >draft.value 2>draft.error
+printf '43\n' | cmp - draft.value
 printf 'build\n' >&3
+reply "$ok"
+cmp saved.wasm result.wasm
+rm result.wasm
+ln project/leaf.dx result.wasm
+printf '%s\n' "$draft" build >&3
+reply "$bad"
 reply "$bad"
 [[ project/leaf.dx -ef result.wasm ]] || exit 1
 cmp saved.dx project/leaf.dx

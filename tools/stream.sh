@@ -78,9 +78,6 @@ stream_regular_files() {
   done
 }
 # The native host opens only the listed files and sends their byte counts with the data.
-can_frame_sources() {
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
-}
 # Status 4 requests a retry before the reader has published any output.
 frame_sources() {
   builtin printf '%s\0' "$@" | "$repo/lib/build-host" --sources |
@@ -209,7 +206,7 @@ stream_checks() {
   local path sizes size status i=0 count=0 total=0 result=0
   local maximum=524288
   local -a lengths=() files=() sources=() options=()
-  if (( $# > 16 )) && can_frame_sources; then
+  if (( $# > 16 )) && native_build_host; then
     status=0
     frame_sources "$@" || status=$?
     if [[ $status != 4 ]]; then exit "$status"; fi
@@ -360,7 +357,7 @@ read_query_inputs() {
     set -- .
     if [[ ! -L .claude ]] && stream_directory .claude/skills; then kind=skills; fi
   fi
-  if (( $# > 5 )) && can_frame_sources && stream_regular_files "$@"; then
+  if (( $# > 5 )) && native_build_host && stream_regular_files "$@"; then
     query_group "$@"
     exit "$result"
   fi
@@ -579,7 +576,7 @@ format_files() (
     (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
     commands_available wasmtime mktemp rm cat stat && stream_arguments "$@" || exit 4
   stream_regular_files "$@" || exit 4
-  if can_frame_sources; then
+  if native_build_host; then
     prepare_formatter "$selected" || exit 1
     "$repo/lib/build-host" --format "${plain_compiler[@]}" "$run_module" stage-frames "$@" || exit $?
     exit 0

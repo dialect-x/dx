@@ -162,6 +162,21 @@ A file destination must be distinct from both the entry and the proposed import.
 A failed build preserves the previous output.
 For either kind of build buffer, put `--find-library` after the workspace and before `--module` or any native grants.
 
+For repeated builds, send `build-import` with the same two JSON strings as `check-import`.
+For example, try charging 9 per item in the [shop](../guide/inspection.md#test-a-module-before-saving-it).
+
+```sh
+dx build --workspace . --stdio shop/quote.dx -o trial.wasm <<'EOF'
+build-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 9)"
+EOF
+wasmtime trial.wasm
+```
+
+The command prints `45` for five items while the price module on disk stays unchanged.
+The [build session](../../.claude/skills/dx/references/commands/check.md#build-sessions) also accepts `build-import` with `--module` and either Wasm or WAT output.
+Each successful request replaces the output file.
+A rejected draft leaves the last successful output intact and the next `build` reads the saved project.
+
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
 The check covers one program's import graph and does not execute tests.
 

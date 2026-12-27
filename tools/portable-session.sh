@@ -111,13 +111,13 @@ session_loop() {
   while IFS= read -r request; do
     if [[ $mode == test ]]; then
       session_test_request "$request"
-    elif [[ $mode == build && $request != build ]]; then
+    elif [[ $mode == build && $request != build && $request != 'build-import '* ]]; then
       printf '%s\n' '{"ok":false,"diagnostic":"expected build"}'
     elif ! same_session && ! open_session 2>/dev/null; then
       close_session
       printf '{"ok":false,"diagnostic":"Cannot open %s session inputs"}\n' "$mode"
     elif [[ $mode == build ]]; then
-      if ! build_reply; then
+      if ! build_reply "${request#build}"; then
         close_session
         printf '%s\n' '{"ok":false,"diagnostic":"Build worker failed"}'
       fi

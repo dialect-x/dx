@@ -198,7 +198,7 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
       }
       let value = await worker.exchange(line)
       const scalar = () => typeof value === 'string' && value.startsWith('DXSCALAR1 ')
-      if (!checker && (line === 'build' || line === 'module' || testRequest(line)) && scalar()) {
+      if (!checker && (builder || line === 'build' || line === 'module' || testRequest(line)) && scalar()) {
         const answers = []
         do {
           const {answer} = answerScalar(value, answers)

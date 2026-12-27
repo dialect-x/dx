@@ -351,6 +351,8 @@ describe build 'Compile a command or library with optional Wasm or WAT output to
 "Use - for command source or --module - for module source on stdin.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
+With --stdio FILE, send build for the saved project or build-import PATH_JSON SOURCE_JSON for one draft.
+Each successful request replaces the output file and a failed build leaves it intact.
 For either buffer, put --find-library after the workspace and before --module or any native grants.
 Use --module --target NAME for the validated core of a component target.
 Use --target NAME --out-dir DIR for both Wasm files and artifacts.json.

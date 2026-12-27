@@ -51,13 +51,22 @@
 
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.
 ; The session adds the final LF after the payload.
-(fn publication [(bytes byte-array/T) (paths (array/T text/T)) (command bool/T :default false)]
+; @param draft Moves the one input that may be absent on disk to the front of the path list.
+(fn publication [(bytes byte-array/T) (paths (array/T text/T)) (command bool/T :default false)
+  (draft (option/T text/T) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
     (_ (if (or (= (array/length paths) 0)
       (array/any paths (lambda [name] (or (! (text/starts-with name "/")) (text/contains name "\u0000")))))
       (raise "expected absolute build source paths") ()))
-    (names (try/result (utf8/encode (text/join paths "\u0000")) :map-error (lambda [_] "invalid build source path")))
+    (ordered (match draft
+      ((None) (text/join paths "\u0000"))
+      ((Some path)
+        (let saved (array/filter paths (lambda [item] (! (text/= item path))))
+          (if (and (> (array/length saved) 0) (= (+ (array/length saved) 1) (array/length paths)))
+            (text/format path "\u0000" (text/join saved "\u0000"))
+            (raise "expected one imported draft among build inputs"))))))
+    (names (try/result (utf8/encode ordered) :map-error (lambda [_] "invalid build source path")))
     (tag (if command (command-tag bytes) "DXBUILD1"))
     (header (try/result (utf8/encode (text/format tag " " (byte-array/length names) " " (byte-array/length bytes) "\n"))
       :map-error (lambda [_] "invalid build header")))]
@@ -280,6 +289,13 @@
       (revision line (skip-space line (text/code-unit-length "check-source ")) (variant _ None) "check"))
     (_ :when (text/starts-with line "check-import ") (dependency line "check"))
     (_ (raise "expected check-source or check-import followed by JSON strings"))))
+
+; Reads one dependency draft for a command or plain module publication.
+(fn try-build-import [(line text/T)] (result/T T text/T)
+  (match line
+    (_ :when (text/starts-with line "build-import ") (dependency line "build"))
+    (_ :when (text/starts-with line "module-import ") (dependency line "module"))
+    (_ (raise "expected build or module"))))
 
 ; Reads the project path and replacement source for a test or listing.
 (fn try-test-import [(line text/T)] (result/T T text/T)

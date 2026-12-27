@@ -53,6 +53,9 @@ The public selector, evaluator and builder use the same framing on pipes.
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
 Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
+Each [`build-import` request](commands.md#checking-a-change-to-an-imported-module) uses the selected output kind and supplies one import revision.
+A draft can reuse a reply for the same path and source after validating its inputs.
+Only saved builds can read or replace the recovery frame for the project on disk.
 Checks, queries and builds for the same revision share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
 Display path overrides can reuse validation and selector spans for the same graph and symbol index.
@@ -85,6 +88,8 @@ The [installed session checks](../../tests/release-loop.sh) overwrite the compil
 With `--workspace DIR`, libraries can resolve sibling dependencies under that directory while loose files retain their own import root.
 The publisher verifies the directory identities and library layout before requesting a build and again before publishing the result.
 An output cannot alias a loaded input or occupy the reserved `dx.lock` path beside the entry manifest.
+For a draft build, the compiler places the proposed path first in the publication so the host can accept a missing source.
+The publisher checks its parent directory and file name even when the file has never been saved.
 The publisher compares directory identities so a link to the entry directory preserves that restriction.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.

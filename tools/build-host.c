@@ -120,7 +120,7 @@ enum publication { BAD_PATH, PUBLISHED, REPORTED };
 
 // The output directory is pinned across staging, alias checks and rename.
 static enum publication publish(char **args, const struct grants *grants, int pinned,
-                                const char *names, size_t length, const uint8_t *bytes, size_t size) {
+                                const char *names, size_t length, const uint8_t *bytes, size_t size, bool draft) {
   const char *path = args[OUTPUT], *compiler = args[COMPILER], *other = args[OTHER_COMPILER], *entry = args[ENTRY];
   const char *leaf = strrchr(path, '/');
   leaf = leaf ? leaf + 1 : path;
@@ -148,11 +148,27 @@ static enum publication publish(char **args, const struct grants *grants, int pi
   bool written = wat ? wasm_tool(bytes, size, fd, pinned < 0) : write_bytes(fd, bytes, size);
   if (wat && !written) result = REPORTED;
   if (close(fd) || !written || (wat && !unchanged(args + ROOT, grants))) goto discard;
+  // A draft publication lists the proposed file first, even before its first save.
+  size_t saved = 0;
+  if (draft) {
+    struct stat input, directory;
+    char *dir = parent_path(names);
+    bool separate = dir && !stat(dir, &input) && S_ISDIR(input.st_mode) &&
+                    (strcmp(leaf, strrchr(names, '/') + 1) ||
+                     (!fstat(parent, &directory) && !same(&directory, &input)));
+    free(dir);
+    if (!separate) goto discard;
+    if (lstat(names, &input)) {
+      if (errno != ENOENT) goto discard;
+      saved = strlen(names) + 1;
+      if (saved >= length) goto discard;
+    }
+  }
   struct stat previous;
   if (!fstatat(parent, leaf, &previous, AT_SYMLINK_NOFOLLOW)) {
     if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) || (*other && !distinct(&previous, other)) ||
         !distinct(&previous, entry) || !distinct(&previous, "/proc/self/exe")) goto discard;
-    for (size_t i = 0; i < length; i += strlen(names + i) + 1)
+    for (size_t i = saved; i < length; i += strlen(names + i) + 1)
       if (!distinct(&previous, names + i)) goto discard;
     if (faccessat(parent, leaf, W_OK, AT_EACCESS) ||
         fchmodat(work, "output", previous.st_mode & 0777, 0)) goto discard;
@@ -195,10 +211,12 @@ struct validated_module {
   size_t size;
 };
 
+enum { BUILD_VERB = sizeof "build" - 1, BUILD_IMPORT = sizeof "build-import " - 1 };
+
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
                         const struct grants *grants, enum operation operation, int pinned,
-                        struct validated_module *previous) {
+                        struct validated_module *previous, const struct request_line *draft) {
   bool once = operation != RESIDENT;
   if (!unchanged(args + ROOT, grants)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
@@ -206,7 +224,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   size_t capacity = 0;
   ssize_t n;
   if (w.send) {
-    if (fprintf(w.send, "%s%s\n", request, once ? "-once" : "") < 0 || fflush(w.send)) return FAILED;
+    if (draft) {
+      // Replace just the public verb and leave the complete draft for the dX parser.
+      if (fputs(request, w.send) == EOF ||
+          !send_request(w, draft->text + BUILD_VERB, draft->size - BUILD_VERB)) return FAILED;
+    } else if (fprintf(w.send, "%s%s\n", request, once ? "-once" : "") < 0 || fflush(w.send)) return FAILED;
     n = response(w, args[TOOLS], &header);
     if (once && n > 9 && !memcmp(header, "DXCACHE1 ", 9)) {
       proof = header;
@@ -299,7 +321,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
       result = REJECTED;
       goto done;
     }
-  } else if ((publication = publish(args, grants, pinned, names, length, bytes, size)) == PUBLISHED) {
+  } else if ((publication = publish(args, grants, pinned, names, length, bytes, size, draft != NULL)) == PUBLISHED) {
     // Only a successful resident publication can transfer its frame to the cache.
     if (previous && !identical) {
       free(previous->bytes);
@@ -428,7 +450,7 @@ static int serve_checks(char **args) {
   struct resident session = {0};
   struct request_line request = {0};
   int status;
-  while ((status = read_request(&request, 0)) > 0) {
+  while ((status = read_request(&request)) > 0) {
     if (!ready(&session, args, true)) {
       puts("{\"ok\":false,\"diagnostic\":\"Cannot open check session inputs\"}");
     } else if (!exchange_check(session.worker, request.text, request.size)) {
@@ -768,6 +790,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   if (argc == 2 && !strcmp(argv[1], "--sources")) return sources();
+  if (argc == 2 && !strcmp(argv[1], "--supports-build-import")) return 0;
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   signal(SIGPIPE, SIG_IGN);
   bool run = argc > 1 && (!strcmp(argv[1], "--run-once") || !strcmp(argv[1], "--run-replay"));
@@ -821,7 +844,7 @@ int main(int argc, char **argv) {
   if (!engine) return 1;
   if (once) {
     struct worker w = replay ? (struct worker){.receive = stdin} : start(runner, false);
-    enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned, NULL);
+    enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned, NULL, NULL);
     if (pinned >= 0) close(pinned);
     if (!replay) stop(w);
     wasm_engine_delete(engine);
@@ -835,13 +858,15 @@ int main(int argc, char **argv) {
   struct resident session = {0};
   struct request_line line = {0};
   int status;
-  while ((status = read_request(&line, 6)) > 0) {
-    if (line.size != 5 || memcmp(line.text, "build", 5))
+  while ((status = read_request(&line)) > 0) {
+    bool draft = line.size >= BUILD_IMPORT && !memcmp(line.text, "build-import ", BUILD_IMPORT);
+    if (!draft && (line.size != BUILD_VERB || memcmp(line.text, "build", BUILD_VERB)))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else if (!ready(&session, argv, false))
       puts("{\"ok\":false,\"diagnostic\":\"Cannot open build session inputs\"}");
     else {
-      enum reply reply = build(session.worker, engine, argv, &session.grants, RESIDENT, -1, &previous);
+      enum reply reply = build(session.worker, engine, argv, &session.grants, RESIDENT, -1,
+                               &previous, draft ? &line : NULL);
       if (reply != DONE) {
         close_session(&session);
         if (reply == REDIRECT) puts("{\"ok\":false,\"diagnostic\":\"Build session inputs changed\"}");

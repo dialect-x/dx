@@ -40,6 +40,10 @@ linux_tools() {
   [[ $HOSTTYPE == x86_64 ]] && return 0
   (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
+# A checkout can travel with a build host for another architecture.
+native_build_host() {
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
+}
 # Library searches stop at the same workspace boundary for saved files and buffers.
 enable_library_search() {
   library_option=${1:---find-library}
@@ -1703,9 +1707,9 @@ session_compiler() {
 }
 # The checker, publisher and test runner pin the same compiler and directory grants.
 try_portable_session() {
-  local checkout_session=0
-  if [[ -f $repo/tools/bootstrap.sh &&
-        ( $mode == test || ${find_library:-0} == 1 || ! -e $repo/lib/build-host ) ]]; then
+  local checkout_session=${1-0}
+  if [[ -f $repo/tools/bootstrap.sh ]] &&
+      { [[ $mode == test || ${find_library:-0} == 1 ]] || ! native_build_host; }; then
     checkout_session=1
   fi
   if { { linux_tools && [[ $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]]; } ||
@@ -2718,8 +2722,7 @@ native_session() {
     standalone=$PWD/${standalone#./}
     compiler=$standalone
   fi
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
-        -x $host && -f $host && ! -L $host &&
+  if native_build_host && [[ ( $standalone == /* || -n $local_seed ) &&
         $entry != *::* && $repo != *::* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
       stream_arguments "$entry" "$repo" "${output-}" "$standalone" "$workspace"; then
@@ -2730,6 +2733,12 @@ native_session() {
          ! -L ${entry%/*} && -f $entry && ! -L $entry && ! -e ${entry%/*}/lib.dx ]] || return 0
     fi
     inspection_file "$workspace" --skip-size || return 0
+    # An older checkout host rejects drafts, so use the portable reader for supported layouts.
+    if [[ $mode == build && $stdio == 1 && -f $repo/tools/bootstrap.sh ]] &&
+        ! "$host" --supports-build-import </dev/null >/dev/null 2>&1; then
+      try_portable_session 1
+      return 0
+    fi
     session_root=$dir
     session_source=("${source[@]}")
     session_image=$standalone

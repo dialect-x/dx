@@ -30,6 +30,11 @@ install_module() (
     cat "$work/module.wasm" > "$stage/output" || return 1
   fi
   [[ ! -L $target ]] || return 1
+  # The draft can have no inode yet, even on the second build.
+  if [[ -n $draft ]]; then
+    [[ -d ${draft%/*}/ && ! $target -ef $draft &&
+       ( ${draft##*/} != "$leaf" || ! ${draft%/*}/ -ef $base ) ]] || return 1
+  fi
   if [[ -e $target ]]; then
     [[ -f $target && -w $target ]] || return 1
     [[ ! $target -ef ${protected_seed-} ]] || return 1
@@ -70,10 +75,13 @@ read_publication() {
 
 # Consume counted bytes without letting the next public request reach the scalar evaluator.
 build_reply() {
-  local line names size path end snapshot= seen= count=0 query=build
+  local line names size path end draft= query=build
+  # Each publication starts a fresh sequence of compile-time calls.
+  local snapshot= seen= count=0
   local -a inputs=()
   if (( ${#module_flags[@]} )); then query=module; fi
-  send_worker builtin printf '%s\n' "$query" || return 1
+  # Forward the escaped suffix from the line reader without interpreting its JSON here.
+  send_worker builtin printf '%s%b\n' "$query" "$1" || return 1
   while IFS= read -r line <&"$receive"; do
     case $line in
       '{"ok":false,'*) printf '%s\n' "$line"; return 0 ;;
@@ -89,8 +97,11 @@ build_reply() {
   printf '\0' >> "$work/inputs" || return 1
   while IFS= read -r -d '' path; do
     [[ $path == /* ]] || return 1
-    inputs+=("$path")
+    if [[ -n $1 && -z $draft ]]; then draft=$path
+    else inputs+=("$path")
+    fi
   done < "$work/inputs"
+  (( ${#inputs[@]} )) || return 1
   if ! validate_private_core "$work/module.wasm" >/dev/null 2>&1; then
     printf '%s\n' '{"ok":false,"diagnostic":"Invalid standalone Wasm output"}'
   elif install_module 2>/dev/null; then

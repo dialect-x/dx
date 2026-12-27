@@ -174,8 +174,7 @@ struct request_line {
 };
 
 // Consume CR immediately and skip a following LF even in a separate write.
-// A fixed command needs only one byte beyond its spelling to reject a longer line.
-static int read_request(struct request_line *line, size_t limit) {
+static int read_request(struct request_line *line) {
   line->size = 0;
   for (;;) {
     int c = getchar();
@@ -193,6 +192,6 @@ static int read_request(struct request_line *line, size_t limit) {
       line->text[line->size] = '\0';
       return 1;
     }
-    if (!limit || line->size < limit) line->text[line->size++] = c;
+    line->text[line->size++] = c;
   }
 }

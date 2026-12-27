@@ -144,6 +144,19 @@ EXPECTED
   expect "$passed" "$1" test --workspace . --stdin-import "$module" "$suite" < preview
   "$1" build --workspace . --stdin-import "$module" client/order.dx -o preview.wasm < preview
   expect 44 wasmtime preview.wasm
+  local draft='(fn value [] i32/T (+ 40 3))\n(fn select [] i32/T (select (+ 40 2) 0 true))\n'
+  printf '%b' "$draft" | cmp - preview
+  "$1" build --workspace . --stdio client/order.dx -o resident.wasm > builds <<REQUESTS
+build
+build-import "lib/src/answer.dx" "$draft"
+build-import "lib/src/answer.dx" "(fn value [] bool/T true)"
+REQUESTS
+  cmp - builds <<EXPECTED
+{"ok":true}
+{"ok":true}
+{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:23: argument 1 of '+' expects i32/T, got bool/T"}
+EXPECTED
+  cmp preview.wasm resident.wasm
   "$1" build --workspace . client/order.dx -o saved.wasm
   cmp saved.wasm order.wasm
   cmp original "$module"

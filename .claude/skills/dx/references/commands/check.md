@@ -175,6 +175,9 @@ Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits
 The [portable publisher](../../../../../docs/spec/sessions.md) supports a seed-only checkout on Linux amd64 with Bash 5 and procfs.
 For a library or plugin use `./dx build --module --stdio FILE [-o OUTPUT] [--format wasm|wat]`.
 Send `build` followed by a newline and wait for one JSON line before making the next edit.
+To build with [a proposed dependency](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module), send `build-import "src/price.dx" "(fn price [] i32/T 8)"`.
+Use JSON strings for the import path relative to the session’s import root and the complete source.
+The next `build` uses the saved project.
 The default output is the same as a one-shot build.
 A reply of `{"ok":true}` means the output has been replaced.
 A failure returns `{"ok":false,"diagnostic":"..."}` and leaves the previous output intact.

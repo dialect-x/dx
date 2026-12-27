@@ -228,6 +228,7 @@ To try several price rules, [keep a test session open](../../.claude/skills/dx/r
 Now change the operator as well.
 Pipe the preview into `dx build` to try the command before saving.
 It prints `40` for five items.
+For several drafts, [start a build session](../spec/commands.md#checking-a-change-to-an-imported-module) and send each proposed price function with `build-import`.
 
 ```sh
 patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'

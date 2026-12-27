@@ -24,14 +24,15 @@ function sameFile(previous, path) {
   return previous.dev === input.dev && previous.ino === input.ino
 }
 
-async function build() {
-  const reply = await session.build(plain)
+async function build(line) {
+  const reply = await session.request(plain ? 'module' + line.slice('build'.length) : line)
   if (!reply.ok) return reply
 
   // Assemble privately on the output filesystem, then publish in one rename.
   const work = mkdtempSync(join(dirname(output), '.dx-build-'))
   try {
     const path = join(work, 'command.' + format)
+    const draft = line === 'build' ? undefined : reply.sources.shift()
     const inputs = [standalone, entry, ...reply.sources]
     const {bytes} = reply
     const binary = join(work, 'command.wasm')
@@ -42,6 +43,13 @@ async function build() {
     if (basename(output) === 'dx.lock' && reply.sources.some(file => basename(file) === 'lib.dx') &&
         sameFile(statSync(dirname(output), {bigint: true}), dirname(entry))) {
       throw new Error('Invalid output path: ' + output)
+    }
+    if (draft) {
+      const parent = statSync(dirname(draft), {bigint: true})
+      if (!parent.isDirectory() || (basename(output) === basename(draft) && sameFile(parent, dirname(output)))) {
+        throw new Error('Invalid output path: ' + output)
+      }
+      if (lstatSync(draft, {throwIfNoEntry: false})) inputs.push(draft)
     }
     const previous = lstatSync(output, {bigint: true, throwIfNoEntry: false})
     if (previous) {
@@ -61,7 +69,7 @@ try {
   for await (const line of protocolLines(process.stdin)) {
     let reply
     try {
-      reply = line === 'build' ? await build() : {ok: false, diagnostic: 'expected build'}
+      reply = line === 'build' || line.startsWith('build-import ') ? await build(line) : {ok: false, diagnostic: 'expected build'}
     } catch (error) {
       reply = {ok: false, diagnostic: error.stderr?.toString().trim() || error.message}
     }

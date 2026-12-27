@@ -230,6 +230,7 @@ The [installed project checks](../../tests/release-loop.sh) also rebuild a comma
 - Report an incompatible call at its use and a failed comparison at its test expression.
   Confirm a rejected edit leaves the project files and saved test results intact.
 - Build the saved consumer against a [draft dependency](commands.md#checking-a-change-to-an-imported-module) before applying the edit.
+  Repeat the preview in a build session and check that a failed draft preserves the output.
   Apply a passing revision and compare the rebuilt consumer with the preview byte for byte.
   Check repeated edits with warm caches, including a change that preserves file size and modification time.
 - Run the complete example with a source checkout and the installed tools without Node.

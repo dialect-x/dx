@@ -167,6 +167,7 @@ for command in type definition references rename effects calls bindings lint; do
   capture "usage-$command" "$command" --help
 done
 wait "$topics"
+grep -Fq 'build-import PATH_JSON SOURCE_JSON' "$work/pages/topic-build.out"
 shopt -u nocasematch
 
 # Warm the reader once before overlapping independent module and search requests.

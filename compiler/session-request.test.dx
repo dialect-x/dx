@@ -17,6 +17,24 @@
           ((Err _) true)
           (_ false)))))))
 
+(test "only the proposed import can lead a publication with an unsaved input"
+  (let/* [
+    (bytes (byte-array/literal 42))
+    (paths (array/literal text/T "/a" "/lib.dx" "/b"))]
+    (and
+      (match (session-request/publication bytes paths :draft (variant _ Some "/b"))
+        ((Ok frame) (match (utf8/decode frame)
+          ((Ok "DXBUILD1 13 1\n/b\u0000/a\u0000/lib.dx*") true)
+          (_ false)))
+        (_ false))
+      (text/= (array/get paths 0) "/a")
+      (match (session-request/publication bytes paths :draft (variant _ Some "/c"))
+        ((Err _) true)
+        (_ false))
+      (match (session-request/publication bytes (array/literal _ "/a" "/b" "/b") :draft (variant _ Some "/b"))
+        ((Err _) true)
+        (_ false)))))
+
 (test "publication distinguishes WASI, clock, process and build-only commands"
   (let/* [
     (tag (lambda [(bytes byte-array/T) (command bool/T)] text/T
@@ -308,6 +326,25 @@
     "check-import \"a.dx\" \"\"" "save" "restore foo" "test")
     (lambda [line]
       (match (session-request/try-test-import line) ((Err _) true) (_ false)))))
+
+(test "publication drafts preserve the selected build kind, dependency and source"
+  (let/* [
+    (file "rates and taxes/price.dx")
+    (code "; 🛒\n(fn price [] text/T \"free\")\r\n")
+    (input (text/format "-import  " (json/quote file) "\t" (json/quote code) " "))]
+    (array/all (array/literal text/T "build" "module") (lambda [action]
+      (match (session-request/try-build-import (text/format action input))
+        ((Ok {file (Some path) source value query kind})
+          (and (text/= file path) (text/= code value) (text/= action kind)))
+        (_ false))))))
+
+(test "publication drafts require exactly one path and one JSON source"
+  (array/all (array/literal text/T "build-import " "build-import \"x.dx\"" "module-import \"a.dx\"\"\""
+    "module-import \"/a.dx\" \"\"" "build-import \"../x.dx\" \"\"" "module-import \"a.json\" \"\""
+    "build-import \"x.dx\" 42" "build-import \"a.dx\" \"\" module" "module-import \"a.dx\" \"\" -once"
+    "check-import \"a.dx\" \"\"" "build-once" "build")
+    (lambda [line]
+      (match (session-request/try-build-import line) ((Err _) true) (_ false)))))
 
 (test "unsaved patches preserve simultaneous clauses and literal spacing"
   (let query "patch (replace (atom a) \"a  b\") (replace (atom b) a)"

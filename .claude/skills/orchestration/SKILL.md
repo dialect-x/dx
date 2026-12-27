@@ -135,6 +135,8 @@ For [test sessions](../../../tests/commands/test-session.sh), prime a saved reco
 Return to the saved suite and compare the reported values and record contents with a fresh run.
 After a [session protocol change](../../../tests/commands/checkout-session.sh), pair a new compiler with an old checkout host and an old compiler with the new host.
 Verify that the first reply reflects the draft or explicitly rejects it and the next request sees the saved file.
+For [publication checks](../../../tests/commands/checkout-build.sh), build twice with a draft dependency that has never been saved.
+Try its own name through a linked directory as the output and check that the file stays absent.
 For timed sessions and [native hosts](../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Hold stdin open without sending bytes to check the native reader's deadline.

@@ -884,7 +884,10 @@
             (locate (get cache locate))
             (frame (try/result (session-request/publication bytes
               (array/map present (lambda [file] (locate (get file path))))
-              :command (and once (! plain)))))
+              :command (and once (! plain))
+              :draft (match overlay
+                ((Some (Import file)) (variant _ Some (locate (text/format "./" (get file path)))))
+                (_ (variant _ None))))))
             (_ (match (cli/env "DX_BUILD_KEY")
               ((Some key)
                 (let report (try/result (input-report files))
@@ -951,17 +954,19 @@
         ((Some bytes) (variant _ Ok bytes))
         (_ (raise "inspection replies exceed the byte limit"))))))
 
+; Direct checker and publisher requests identify the draft in the same import namespace.
+(fn/private request-overlay [(request session-request/T)] Overlay
+  (match (get request file)
+    ((None) (variant _ Entry (get request source)))
+    ((Some file) (variant _ Import (source/create file (get request source))))))
+
 (fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
   (result/T byte-array/T text/T)
   (let line (if checker (try/result (session-request/try-checker input)) input)
     (match line
       (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import "))
-        (let/* [
-          (request (try/result (session-request/try-parse line)))
-          (revision (match (get request file)
-            ((None) (variant Overlay Entry (get request source)))
-            ((Some file) (variant _ Import (source/create file (get request source))))))]
-          (query-reply cache (get request query) (variant _ Some revision))))
+        (let request (try/result (session-request/try-parse line))
+          (query-reply cache (get request query) (variant _ Some (request-overlay request)))))
       (_ :when (and batch (text/starts-with line "inspect-source "))
         (inspected cache (try/result (session-request/try-inspect line))))
       (_ (query-reply cache line (variant _ None))))))
@@ -1231,10 +1236,15 @@
 (struct/private Published [(inputs (array/T Watched)) (answers (map/T text/T byte-array/T))])
 (struct/private Recovery [(mut previous (option/T Published))])
 
-(fn/private publish-reply [(cache SessionCache) (recovery Recovery) (line text/T)] (result/T byte-array/T text/T)
+(fn/private publish-reply [(cache SessionCache) (recovery Recovery) (line text/T) (once bool/T)] (result/T byte-array/T text/T)
   (let/* [
-    (plain (or (text/= line "module") (text/= line "module-once")))
-    (once (text/ends-with line "-once"))
+    ; A draft has its own snapshot and cannot use or replace the saved build's recovery frame.
+    (plain (match line
+      ((:or "module" "module-once") true)
+      ((:or "build" "build-once") false)
+      (_ (let request (try/result (session-request/try-build-import line))
+        (return (build-reply cache (text/= (get request query) "module")
+          :overlay (variant _ Some (request-overlay request)) :publish true))))))
     (_ (match (get recovery previous)
       ((Some previous) :when (! once)
         (match (map/get (get previous answers) line)
@@ -1276,17 +1286,16 @@
             ((None)
               (do
                 (cli/write-bytes (session-answer (if publish
-                  (match line
-                    ((:or "build" "module" "build-once" "module-once")
-                      (let answer (publish-reply cache recovery line)
-                        (match answer
-                          ((Err message)
-                            (let diagnostic (session-request/diagnostic (get entry entry) message locate)
-                              (if (text/ends-with line "-once")
-                                (do (cli/eprintln diagnostic) (variant _ Ok (encoded "DXERROR1")))
-                                (variant _ Err diagnostic))))
-                          (_ answer))))
-                    (_ (variant _ Err "expected build or module")))
+                  (let/* [
+                    (once (match line ((:or "build-once" "module-once") true) (_ false)))
+                    (answer (publish-reply cache recovery line once))]
+                    (match answer
+                      ((Err message)
+                        (let diagnostic (session-request/diagnostic (get entry entry) message locate)
+                          (if once
+                            (do (cli/eprintln diagnostic) (variant _ Ok (encoded "DXERROR1")))
+                            (variant _ Err diagnostic))))
+                      (_ answer)))
                   (let answer (reply cache line checker batched)
                     (if inspect
                       (match answer
