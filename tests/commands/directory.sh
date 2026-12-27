@@ -12,8 +12,12 @@ ln -s ../outside 'grant dir/escape'
 printf '%s\n' .hidden empty/ escape@ link@ many/ λ🙂 > expected
 # Keep the complete records larger than one 65,520-byte directory page.
 printf -v suffix '%0128d' 0
-touch "grant dir/many/"{001..420}"-$suffix-λ🙂"
-printf '%s\n' {001..420}"-$suffix-λ🙂" > many
+# Bash 3.2 drops the leading zeros in a brace range.
+for ((i=1; i<=420; i++)); do
+  printf -v name '%03d-%s-λ🙂' "$i" "$suffix"
+  : >"grant dir/many/$name"
+  printf '%s\n' "$name"
+done > many
 
 source_file="$repo/app/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm
@@ -24,19 +28,19 @@ check_directory() {
   "$@" --dx-complete --h > out
   printf '%s\0' --help | cmp - out
   "$@" --dx-complete . > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   "$@" empty extra > out 2> err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq "list-directory: unexpected argument 'extra'" err
   "$@" > out
   cmp expected out
   "$@" empty > out
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   "$@" many > out
   cmp many out
   for path in missing λ🙂 link escape ../outside "$work/outside"; do
     if "$@" "$path" > out 2> err; then exit 1; fi
-    [[ ! -s out ]]
+    [[ ! -s out ]] || exit 1
     grep -Fxq "Cannot list directory: $path" err
   done
 }
@@ -54,11 +58,11 @@ check_directory "${p3[@]}" --dir 'grant dir::.' list-p3.wasm
 "${p3[@]}" --dir outside::/other --dir 'grant dir::.' list-p3.wasm > out
 cmp expected out
 if "${p3[@]}" list-p3.wasm > out 2> err; then exit 1; fi
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 grep -Fxq 'Cannot list directory: .' err
 
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 grep -Fxq 'Cannot list directory: .' err
 summary="$repo/app/file-summary.dx"
 "$repo/dx" test "$summary"
@@ -71,7 +75,7 @@ printf '%s\n' extension,count ,1 '"a,b",1' gz,1 json,2 | cmp - summary.csv
 wasmtime run --dir report::. summary.wasm empty > summary.csv
 printf '%s\n' extension,count | cmp - summary.csv
 if wasmtime run summary.wasm > summary.csv 2> summary.err; then exit 1; fi
-[[ ! -s summary.csv ]]
+[[ ! -s summary.csv ]] || exit 1
 grep -Fxq 'Cannot list directory: .' summary.err
 
 if [[ ${1-} == --native ]]; then
@@ -113,7 +117,7 @@ SH
     chmod +x shims/wasm-tools
     PATH="$work/shims:$PATH" "$repo/dx" run --read-dir outside "$source_file" > out
     printf 'secret\n' | cmp - out
-    [[ ! -e assembled && -f validated ]]
+    [[ ! -e assembled && -f validated ]] || exit 1
     # The pinned SDK uses a directory per engine build.
     # Stats are updated asynchronously, so check the module files themselves.
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
@@ -124,7 +128,7 @@ SH
       for file in "${modules[@]}"; do
         if [[ $file != *.stats ]]; then ((count += 1)); fi
       done
-      [[ $count == 1 ]]
+      [[ $count == 1 ]] || exit 1
     fi
   )
   "$repo/dx" build --read-dir 'grant dir' "$source_file" --format native -o list
@@ -157,7 +161,7 @@ find_files -s .txt -g 'a/**' > found
 printf '%s\n' a/α.txt | cmp - found
 status=0
 find_files -g '🙂/\q' > found 2> err || status=$?
-[[ $status == 2 && ! -s found ]]
+[[ $status == 2 && ! -s found ]] || exit 1
 grep -Fxq 'find-files: invalid glob escape at offset 3' err
 find_files -h > found
 grep -E '^  -' found | cut -c3-4 > flags
@@ -167,7 +171,7 @@ grep -Fq "Relative directory. (default: .)" found
 find_files --help | cmp found -
 status=0
 find_files --suffix > found 2> err || status=$?
-[[ $status == 2 && ! -s found ]]
+[[ $status == 2 && ! -s found ]] || exit 1
 grep -Fxq 'find-files: missing value for --suffix' err
 find_files -fs.dx a > found
 printf '%s\n' 'a/sub/β.dx' | cmp - found
@@ -180,9 +184,9 @@ printf '%s\n' a/α.txt | cmp - found
 find_files --first --suffix=.txt > found
 printf '%s\n' a/α.txt | cmp - found
 find_files --suffix=.missing > found
-[[ ! -s found ]]
+[[ ! -s found ]] || exit 1
 if find_files ../outside > found 2> err; then exit 1; fi
-[[ ! -s found ]]
+[[ ! -s found ]] || exit 1
 grep -Fxq 'Cannot list directory: ../outside' err
 if [[ ${1-} == --native ]]; then
   "$repo/dx" run --read-dir tree "$finder" > found
