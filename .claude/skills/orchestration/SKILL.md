@@ -174,6 +174,8 @@ Between milestones, verify that a development archive reports only the compiler 
 Before tagging, check every exit condition in the [roadmap](../../../docs/spec/milestones.md#release-roadmap).
 Match the tag to the tested commit and compare the public downloads with the local package.
 Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.
+For [concurrent packaging](../../../tools/distribute.sh), pause one build until the other finishes and check that the destination is still absent.
+Let each build fail in turn and verify cleanup waits for the other one.
 Run [archive checks](../../../tests/release.sh) from a clean copy of the artifact's revision when editing package tests.
 The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
