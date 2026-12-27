@@ -228,7 +228,7 @@ See [runner checks](../../../../../tests/dx-test.mjs).
 ## Test sessions
 
 Keep one saved `.dx` file open while editing it or its imports.
-Start `./dx test --stdio --filter TEXT FILE.dx` once and send `test` or `list` on its own line after each edit.
+Start `./dx test --stdio --filter TEXT FILE.dx` once and send `test`, `list` or `results` on its own line after each edit.
 Omit `--filter TEXT` to select the whole suite.
 The filter, seed, case count and workspace stay fixed until stdin closes.
 Use `list` as a request in place of the `--list` flag.
@@ -242,6 +242,31 @@ Read a reply before making the next edit.
 A failed test or invalid source leaves the session ready for another request.
 An unknown request returns status 2.
 Close stdin to end the session.
+
+Send `results` to run the saved suite once and read the outcome of each named test.
+For example, save `(test "probe" false)` as `probe.test.dx` and run the following command.
+
+```sh
+printf 'results\n' | ./dx test --stdio probe.test.dx
+```
+
+The reply includes the same status and streams as `test` and adds two fields.
+
+```json
+{
+  "status": 1,
+  "stdout": "0 passed, 1 failed, 0 file errors\n",
+  "stderr": "probe.test.dx:1:15: FAIL probe (returned false)\n  false\n",
+  "outcome": "failed",
+  "results": [{"label": "probe", "line": 1, "column": 15, "outcome": "false"}]
+}
+```
+
+Use the row’s `label` and `outcome` to tell a returned `false` from a `trap` or a `pass`.
+The one-based `line` and `column` point to the test expression shown by `list`.
+A compilation failure gives `"outcome":"compile-error"` and a filter with no matches gives `"outcome":"empty"`.
+Both have an empty `results` array.
+See the [full set of outcomes](../../../../../docs/spec/tests.md#resident-test-execution) for property tests, guest exits and host errors.
 
 To try several revisions of a dependency without saving them, send `test-import` or `list-import` followed by two JSON strings on the same line.
 Give the direct or transitive import's project path first and its complete replacement source second.
@@ -267,7 +292,7 @@ The corrected draft passes and the last request runs the saved project.
 Each draft applies to one request and leaves the files and saved test records unchanged.
 
 Use a matching compiler and tools from the [v0.16.0 development checkout](../../../../../docs/spec/milestones.md#v0160-release-milestone) or its archive.
-The portable Wasmtime runner and the Linux amd64 native host support both draft requests.
+The portable Wasmtime runner and the Linux amd64 native host support `results` and both draft requests.
 The general Node runner accepts only `test` and `list`.
 
 The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.

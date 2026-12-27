@@ -16,7 +16,7 @@ Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
-The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
+Send [`results`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio FILE.dx` to distinguish a failed assertion from a trap, a compilation error or an empty selection.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 Both commands include marked `@example` tests in the dX source.
 On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-native-tests) and [start test sessions](docs/spec/tests.md#resident-test-execution) through Wasmtime while its native tools are out of date.

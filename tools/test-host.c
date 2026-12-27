@@ -1310,7 +1310,8 @@ static bool draft_request(const char *request) {
 static enum reply test(struct session *s, struct worker w, const char *request, size_t length, FILE *out) {
   if (!current(s)) return REDIRECT;
   bool saved = !strcmp(request, "test");
-  bool run = !strncmp(request, "test", 4);
+  bool detailed = !strcmp(request, "results");
+  bool run = detailed || !strncmp(request, "test", 4);
   // A draft can install a module before the first saved run.
   // Restore only into an empty host and never save the bytes of a draft.
   bool first = saved && !s->attempted && s->compiler && s->path && *s->path;
@@ -1322,10 +1323,11 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
               edit ? send_request(w, "edit", 4) : send_request(w, request, length);
   free(record);
   if (!sent) return REDIRECT;
-  // Never run a saved test table when an older compiler ignored the draft.
-  if (draft_request(request)) {
-    char ack[sizeof "DXDRAFT1\n"];
-    if (!fgets(ack, sizeof ack, w.receive) || strcmp(ack, "DXDRAFT1\n")) return UNCONFIRMED;
+  // Never run a saved table if an older compiler ignored the request.
+  if (draft_request(request) || detailed) {
+    char ack[sizeof "DXRESULTS1\n"];
+    const char *expected = detailed ? "DXRESULTS1\n" : "DXDRAFT1\n";
+    if (!fgets(ack, sizeof ack, w.receive) || strcmp(ack, expected)) return UNCONFIRMED;
   }
   char *line = NULL, *metadata = NULL;
   ssize_t n = response(w, s->tools, &line);
@@ -1419,8 +1421,9 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   while ((status = read_request(&line)) > 0) {
     const char *request = line.text;
     bool draft = draft_request(request);
-    if (!draft && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))
-      puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test, list, test-import or list-import\\n\"}");
+    bool detailed = line.size == 7 && !strcmp(request, "results");
+    if (!draft && !detailed && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))
+      puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test, list, results, test-import or list-import\\n\"}");
     else {
       // Without a helper, restart only for a new request under the original grants.
       if (redirected && !count && captured && current(s)) {
@@ -1437,8 +1440,9 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
         else w = count ? start(helper, false) : (struct worker){0};
       }
       if (result == UNCONFIRMED) {
-        puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the draft.\\n\"}");
-      } else if (result == REDIRECT && (!count || draft)) {
+        puts(detailed ? "{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the results request.\\n\"}" :
+                        "{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the draft.\\n\"}");
+      } else if (result == REDIRECT && (!count || draft || detailed)) {
         if (!captured || !current(s))
           puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test session inputs changed. Restart dx test --stdio.\\n\"}");
         else

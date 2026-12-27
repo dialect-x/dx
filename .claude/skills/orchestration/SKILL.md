@@ -37,6 +37,9 @@ When batching requests, compare successful and failing calls in one ordered trac
 Check side effects separately from return values, including memory that must remain untouched.
 For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
+When a regression test should return false on an earlier implementation, run the unchanged test with the same [test session](../dx/references/commands/tests.md#test-sessions) tools on both revisions.
+Send `results` and require `false` on the intended label and `pass` after the fix.
+A trap can produce the same exit status and failure count.
 For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
 When Wasmtime rejects two identical printed signatures, compare their recursive type groups, including [markers for unit results](../../../docs/spec/external.md).
 When an [opaque record layout](../../../verify/abi.md#opaque-records-across-upgrades) changes, link a producer and consumer built with each toolchain and test both mixed pairs.

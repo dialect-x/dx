@@ -48,3 +48,37 @@
         (text/format "{\"status\":1,\"stdout\":\"ok x.dx · a\\n1 passed, 1 failed, 0 file errors\\n\","
           "\"stderr\":\"x.dx:1:6: FAIL b (returned false)\\n  false\\n  case 2 of 3, replay with --seed -2147483648 --cases 1\\n\"}")))
     (_ false)))
+
+(test "test sessions distinguish an empty selection from the same compiler diagnostic"
+  (and
+    (text/= (test-output/session-error "empty" true)
+      "{\"status\":1,\"stdout\":\"\",\"stderr\":\"empty\\n\",\"outcome\":\"compile-error\",\"results\":[]}")
+    (text/= (test-output/session-error "empty" true :empty true)
+      "{\"status\":1,\"stdout\":\"\",\"stderr\":\"empty\\n\",\"outcome\":\"empty\",\"results\":[]}")
+    (text/= (test-output/session-error "empty" false :empty true)
+      "{\"status\":1,\"stdout\":\"\",\"stderr\":\"empty\\n\"}")))
+
+(test "test results keep the first failing seed and the number of property attempts"
+  (match (json/read "[[\"dx.test:a\",0,4,1,1],[\"dx.test:b\",5,10,1,6]]")
+    ((Ok (Array tests))
+      (text/ends-with (test-output/session "x.dx" "true false" 2147483647 3 tests
+        "[[true,0,\"\",\"\",\"\",\"\"],[true,1,\"returned false\",\"\",\"\",\"\"]]" :details true)
+        (text/format "\"outcome\":\"failed\",\"results\":["
+          "{\"label\":\"a\",\"line\":1,\"column\":1,\"outcome\":\"pass\",\"cases\":3},"
+          "{\"label\":\"b\",\"line\":1,\"column\":6,\"outcome\":\"false\",\"cases\":2,\"seed\":-2147483648}]}")))
+    (_ false)))
+
+(test "test results distinguish a trap, an exit and a host error from a false return"
+  (match (json/read "[[\"dx.test:a\",0,4,1,1],[\"dx.test:b\",0,4,2,2],[\"dx.test:c\",0,4,3,3]]")
+    ((Ok (Array tests))
+      (and
+        (text/ends-with (test-output/session "x.dx" "true" 0 1 tests
+          (text/format "[[false,0,\"unreachable\",\"\",\"\",\"\"],[false,0,\"exit 7\",\"\",\"\",\"\"],"
+            "[false,0,\"WebAssembly error\",\"\",\"\",\"\"]]") :details true)
+          (text/format "\"outcome\":\"failed\",\"results\":["
+            "{\"label\":\"a\",\"line\":1,\"column\":1,\"outcome\":\"trap\"},"
+            "{\"label\":\"b\",\"line\":2,\"column\":2,\"outcome\":\"exit\"},"
+            "{\"label\":\"c\",\"line\":3,\"column\":3,\"outcome\":\"error\"}]}"))
+        (text/ends-with (test-output/session "x.dx" "true" 0 1 tests "[]" :details true)
+          "\"outcome\":\"host-error\",\"results\":[]}")))
+    (_ false)))

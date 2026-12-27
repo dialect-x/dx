@@ -196,10 +196,11 @@ passed='{"status":0,"stdout":"ok project/live.test.dx · answer (2 cases)\n1 pas
 printf 'list\r' >&3
 reply "$listed"
 printf 'invalid' >| selected.wasm
-printf '\ntest\ntest\ntest\0007\n' >&3
+printf '\ntest\nresults\ntest\ntest\0007\n' >&3
 reply "$passed"
+reply '{"status":0,"stdout":"ok project/live.test.dx · answer (2 cases)\n1 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"answer","line":2,"column":23,"outcome":"pass","cases":2}]}'
 reply "$passed"
-reply '{"status":2,"stdout":"","stderr":"expected test, list, test-import or list-import\n"}'
+reply '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import or list-import\n"}'
 printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' 'list-import "leaf.dx" "(fn value [] i32/T 43)"' test >&3
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
 reply "$listed"
@@ -253,6 +254,15 @@ start_session test --filter answer --stdio project/live.test.dx
 printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' list >&3
 exec 3>&-
 reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
+reply "$listed"
+finish_session
+
+# The same older response must leave the worker ready to restart for a new request.
+printf '%s\n' 'DXTEST1 0' > stop-worker
+start_session test --filter answer --stdio project/live.test.dx
+printf 'results\nlist\n' >&3
+exec 3>&-
+reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
 reply "$listed"
 finish_session
 

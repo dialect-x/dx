@@ -2383,7 +2383,8 @@ DX
   [[ $(<warning) == warning ]]
   expect "$output" dx test guest.test.dx 2> again
   [[ $(<again) == warning ]]
-  printf 'test\ntest\n' | expect "$reply"$'\n'"$reply" dx test --stdio guest.test.dx 2> session
+  local details='{"status":0,"stdout":"hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors\n","stderr":"warning","outcome":"passed","results":[{"label":"guest","line":3,"column":3,"outcome":"pass"}]}'
+  printf 'test\nresults\ntest\n' | expect "$reply"$'\n'"$details"$'\n'"$reply" dx test --stdio guest.test.dx 2> session
   [[ ! -s session ]]
   expect '<stdin>:1:13 one' dx test --compiler "$compiler" --list --seed -2147483648 - <<< '(test "one" true)'
   expect $'ok <stdin> · one\n1 passed, 0 failed, 0 file errors' dx test --jobs 1 - <<< '(test "one" true)'
@@ -2400,7 +2401,8 @@ DX
   printf '%s\n' '(import/fn read "extra" "read" [] bool/T) (test "f" (read))' > foreign.dx
   local denied='{"status":1,"stdout":"","stderr":"foreign.dx: Missing test host function \"extra\" \"read\"\n"}'
   local listed='{"status":0,"stdout":"foreign.dx:1:53 f\n","stderr":""}'
-  printf 'test\nlist\ntest\n' | expect "$denied"$'\n'"$listed"$'\n'"$denied" dx test --stdio foreign.dx
+  local missing='{"status":1,"stdout":"","stderr":"foreign.dx: Missing test host function \"extra\" \"read\"\n","outcome":"host-error","results":[]}'
+  printf 'test\nlist\nresults\ntest\n' | expect "$denied"$'\n'"$listed"$'\n'"$missing"$'\n'"$denied" dx test --stdio foreign.dx
   printf '%s\n' '~~~dx' '(test "md" true)' '~~~' > guide.md
   printf '%s\n' '(test "saved" true)' > main.dx
   printf '%s\n' '(library "app")' > lib.dx

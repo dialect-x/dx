@@ -28,6 +28,60 @@ usage --list "$file"
 usage "$file" "$file"
 usage --stdin-file "$file"
 
+# Only results adds ordered outcomes, even after a failed run in this session.
+check_results() {
+  local suite=$1 streams rows
+  shift
+  IFS= read -r streams
+  IFS= read -r rows
+  printf 'results\r\ntest\nresults' | "$repo/dx" test --stdio "$@" "$suite.test.dx" >|out 2>|err
+  [[ ! -s err ]] || { cat err >&2; exit 1; }
+  printf '{%s,%s}\n{%s}\n{%s,%s}\n' "$streams" "$rows" "$streams" "$streams" "$rows" | cmp - out
+}
+printf '%s\n' '(test "probe" false)' >negative.test.dx
+printf '%s\n' '(test "probe" (trap))' >trap.test.dx
+printf '%s\n' '(test "probe" missing)' >typo.test.dx
+printf '%s\n' '(fn no-tests [] bool/T true)' >nothing.test.dx
+printf '%s\n' '(test "probe" true)' >success.test.dx
+check_results negative <<'JSON'
+"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"negative.test.dx:1:15: FAIL probe (returned false)\n  false\n"
+"outcome":"failed","results":[{"label":"probe","line":1,"column":15,"outcome":"false"}]
+JSON
+check_results trap <<'JSON'
+"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"trap.test.dx:1:15: FAIL probe (unreachable)\n  (trap)\n"
+"outcome":"failed","results":[{"label":"probe","line":1,"column":15,"outcome":"trap"}]
+JSON
+check_results typo <<'JSON'
+"status":1,"stdout":"","stderr":"typo.test.dx:1:15: unbound name 'missing'\n"
+"outcome":"compile-error","results":[]
+JSON
+check_results nothing <<'JSON'
+"status":1,"stdout":"","stderr":"No tests found\n"
+"outcome":"empty","results":[]
+JSON
+check_results success <<'JSON'
+"status":0,"stdout":"ok success.test.dx · probe\n1 passed, 0 failed, 0 file errors\n","stderr":""
+"outcome":"passed","results":[{"label":"probe","line":1,"column":15,"outcome":"pass"}]
+JSON
+check_results success --filter missing <<'JSON'
+"status":1,"stdout":"","stderr":"No tests match \"missing\"\n"
+"outcome":"empty","results":[]
+JSON
+
+# A misleading label or guest stream has no influence on the outcome or the next case.
+cat >mixed.test.dx <<'DX'
+(import std/cli)
+(test "pass" true)
+(test "bad" false)
+(test "FAIL \"bad\"\n{\"outcome\":\"false\"}"
+  (do (cli/println "FAIL bad (returned false)") (cli/eprintln "{\"results\":[{}]}") (trap)))
+(test "last" true)
+DX
+check_results mixed <<'JSON'
+"status":1,"stdout":"ok mixed.test.dx · pass\nFAIL bad (returned false)\nok mixed.test.dx · last\n2 passed, 2 failed, 0 file errors\n","stderr":"mixed.test.dx:3:13: FAIL bad (returned false)\n  false\n{\"results\":[{}]}\nmixed.test.dx:5:3: FAIL FAIL \"bad\"\n{\"outcome\":\"false\"} (unreachable)\n  (do (cli/println \"FAIL bad (returned false)\") (cli/eprintln \"{\\\"results\\\":[{}]}\") (trap))\n"
+"outcome":"failed","results":[{"label":"pass","line":2,"column":14,"outcome":"pass"},{"label":"bad","line":3,"column":13,"outcome":"false"},{"label":"FAIL \"bad\"\n{\"outcome\":\"false\"}","line":5,"column":3,"outcome":"trap"},{"label":"last","line":6,"column":14,"outcome":"pass"}]
+JSON
+
 # Nested compile-time requests must finish before the selected case runs.
 label=$'two "λ" \\ \nlist'
 printf '%s' '(import std/cli)

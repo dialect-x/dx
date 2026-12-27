@@ -24,7 +24,7 @@ change() {
   touch -t 200001010000 provider/api.dx
 }
 printf 'list\ntest\ntest\n' >initial.requests
-printf 'invalid\ntest\n' >changed.requests
+printf 'invalid\nresults\ntest\n' >changed.requests
 printf 'test\n' >restored.requests
 cat >initial.expected <<'EOF'
 {"status":0,"stdout":"consumer/use.test.dx:1:37 dependency\n","stderr":""}
@@ -32,7 +32,8 @@ cat >initial.expected <<'EOF'
 {"status":0,"stdout":"ok consumer/use.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}
 EOF
 cat >changed.expected <<'EOF'
-{"status":2,"stdout":"","stderr":"expected test, list, test-import or list-import\n"}
+{"status":2,"stdout":"","stderr":"expected test, list, results, test-import or list-import\n"}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"consumer/use.test.dx:1:37: FAIL dependency (returned false)\n  (= (compile (api/answer)) 42)\n  expected: 42\n    actual: 43\n","outcome":"failed","results":[{"label":"dependency","line":1,"column":37,"outcome":"false"}]}
 {"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"consumer/use.test.dx:1:37: FAIL dependency (returned false)\n  (= (compile (api/answer)) 42)\n  expected: 42\n    actual: 43\n"}
 EOF
 tail -1 initial.expected >restored.expected

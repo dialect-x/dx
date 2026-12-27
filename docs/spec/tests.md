@@ -326,7 +326,7 @@ Run `tests/commands.sh checkout-session` to verify [one compiler worker across p
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.
 A zero byte count asks the host to rerun the previous module with fresh instances.
 Only the most recent test revision can request this reuse.
-For a draft, both Wasmtime hosts require `DXDRAFT1` from the compiler before accepting a table or diagnostic.
+Both Wasmtime hosts require `DXDRAFT1` for a draft and `DXRESULTS1` for `results` before accepting a table or diagnostic.
 They reject a response from an older worker that would run the saved tests instead.
 Before invoking a case, the wrapper records its arity in bit zero and whether it occupies the last table slot in bit one.
 The host can return the correct number of rows even when the last test traps.
@@ -460,14 +460,28 @@ A resident test session watches the physical entry and uses [the comment parser]
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
 Other compiler sessions keep the unexpanded source.
 
+Send [`results`](../../.claude/skills/dx/references/commands/tests.md#test-sessions) to run the saved suite with the current filter, seed and case count.
+The [reporter](../../compiler/test-output.dx) adds `outcome` and `results` to the usual `status`, `stdout` and `stderr`.
+The suite outcome is `passed` when every selected test passed and `failed` when any test failed.
+A compiler diagnostic gives `compile-error`, no matching tests gives `empty` and a rejected host import gives `host-error`.
+These three replies have no test rows.
+A launcher or worker failure can return only the usual fields, so clients should check that both added fields are present.
+
+The `results` array has one row per executed test in execution order.
+Each row contains the exact `label`, one-based `line` and `column` of the body and an `outcome` of `pass`, `false`, `trap`, `exit` or `error`.
+A guest that explicitly exits produces `exit` and a WebAssembly execution error without a trap or valid exit status produces `error`.
+Each property row also gives the number of attempts in `cases` and, on failure, the first failing signed `seed`.
+Guest output and diagnostics stay in the two text streams.
+The [session checks](../../tests/commands/test-session.sh) compare all three original fields across requests, including a trap after a guest prints a fake result.
+
 When a test edit restores the checked entry’s UTF-16 length after a change in size, the reader starts from the checked entry’s syntax if available.
 This lets an edit recover unchanged forms after removing a temporary prefix.
 The reader compares the new text before sharing forms and the loader resolves imports again.
 A length match alone never validates a test body or a source location.
 
 If the first execution uses `test`, the host can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
-Starting with `test-import` disables record reads and writes for that session.
-Listings never install a module and can precede either first execution.
+Starting with `results` or `test-import` disables record reads and writes for that session.
+Listings never install a module and can precede any first execution.
 A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
 On a hit it reports fresh outcomes using the saved test locations and the verified entry text.
 A miss starts the normal compiler worker.

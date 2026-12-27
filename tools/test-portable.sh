@@ -177,9 +177,11 @@ portable_rows() (
 test_worker_reply() {
   local query=$1 action=$2 line size count=0 snapshot= seen= table=$work/table
   send_worker builtin printf '%b\n' "$query" || return 1
-  # A compiler that predates drafts can respond with a table for the saved file.
+  # An older compiler can answer an unknown request with a table for the saved file.
   if [[ $query != "$action" ]]; then
-    IFS= read -r line <&"$receive" && [[ $line == DXDRAFT1 ]] || return 3
+    local ack=DXDRAFT1
+    if [[ $query == results ]]; then ack=DXRESULTS1; fi
+    IFS= read -r line <&"$receive" && [[ $line == "$ack" ]] || return 3
   fi
   while IFS= read -r line <&"$receive"; do
     case $line in
@@ -211,10 +213,10 @@ session_test_request() {
   local query=$1 action status reply
   case $query in
     test|list) action=$query ;;
-    'test-import '*) action=test ;;
+    results|'test-import '*) action=test ;;
     'list-import '*) action=list ;;
     *)
-      printf '%s\n' '{"status":2,"stdout":"","stderr":"expected test, list, test-import or list-import\n"}'
+      printf '%s\n' '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import or list-import\n"}'
       return ;;
   esac
   if ! same_session && ! open_session 2>/dev/null; then
@@ -225,7 +227,11 @@ session_test_request() {
   if test_worker_reply "$query" "$action"; then return; else status=$?; fi
   close_session
   if (( status == 3 )); then
-    printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
+    if [[ $query == results ]]; then
+      printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
+    else
+      printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
+    fi
     return
   fi
   # Only an unsupported module or protocol before execution can redirect this request.

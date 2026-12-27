@@ -1160,7 +1160,7 @@
       (tests (match (json/read listing)
         ((Ok (Array rows)) rows)
         (_ (raise "invalid test listing"))))]
-      (if (= (array/length tests) 0) (raise (no-tests filter))
+      (if (= (array/length tests) 0) (variant _ Ok tests)
         (do
           (set state tests (variant _ Some tests))
           (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report "\t" (get table hints) "\t" listing)))
@@ -1180,8 +1180,10 @@
 
 (fn/private test-request [(cache SessionCache) (session TestSession) (line text/T)] (result/T text/T text/T)
   (let/* [
+    (details (text/= line "results"))
     (draft (match line
       ((:or "test" "list" "edit" "save") (variant option/T None))
+      ("results" (do (cli/println "DXRESULTS1") (variant _ None)))
       (_ :when (text/starts-with line "restore ") (variant _ None))
       (_ :when (or (text/starts-with line "test-import ") (text/starts-with line "list-import "))
         (do
@@ -1209,10 +1211,12 @@
               (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
         (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
       (let tests (try/result (send-tests cache state filter line (get session host)))
-        (match (iter/next (get session lines))
-          ((Some (Ok results)) (variant _ Ok
-            (test-output/session file source (get session seed) (get session cases) tests results)))
-          (_ (raise "cannot read test outcomes")))))))
+        (if (= (array/length tests) 0)
+          (variant _ Ok (test-output/session-error (no-tests filter) details :empty true))
+          (match (iter/next (get session lines))
+            ((Some (Ok results)) (variant _ Ok
+              (test-output/session file source (get session seed) (get session cases) tests results :details details)))
+            (_ (raise "cannot read test outcomes"))))))))
 
 (fn/private test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
   (let/* [
@@ -1227,8 +1231,7 @@
             ((Err why)
               (let message (if (text/= why (no-tests filter)) why
                 (option/value-or (session-request/test-error file why) why))
-                (cli/println (text/format "{\"status\":1,\"stdout\":\"\",\"stderr\":"
-                  (json/quote (text/format message "\n")) "}"))))))
+                (cli/println (test-output/session-error message (text/= line "results")))))))
         (_ (cli/exit 1)))))))
 
 ; A failed edit can replace the prepared graph before the user restores the last good sources.

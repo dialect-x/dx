@@ -403,7 +403,8 @@ Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the bu
 A dX buffer includes marked @example tests alongside ordinary tests.
 Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
 Markdown tests keep their original line numbers and run without changing the saved page.
-Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request.
+Use --stdio FILE.dx to send test, list or results on separate lines and read one JSON reply per request.
+Send results to run the saved suite and read each test label, position and outcome.
 Use test-import or list-import with two JSON strings for a dependency path and its proposed source.
 Give the path relative to the import root and use test again to run the saved suite."
 describe deps 'List dependencies.' \

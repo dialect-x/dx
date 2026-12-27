@@ -1479,7 +1479,7 @@ async function sessions() {
     input.write('test\r')
     assert.deepEqual(await next(), clean)
     input.write('\nother\nlist\ntest\n')
-    assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test, list, test-import or list-import\n'})
+    assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test, list, results, test-import or list-import\n'})
     assert.deepEqual(await next(), listing)
     assert.deepEqual(await next(), clean)
     change(dependency, '(fn value [] i32/T 41)')
