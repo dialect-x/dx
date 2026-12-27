@@ -232,7 +232,8 @@ case " $* " in
   *' --entry lookup.dx build'*|*' --entry compiler/lookup.dx build'*)
     echo 'Unexpected compiler rebuild' >> "$DX_UNEXPECTED"
     exit 91 ;;
-  *' --entry search.dx build'*|*' --entry select.dx build'*|*' --entry recover.dx build'*)
+  *' --entry search.dx build'*|*' --entry select.dx build'*|*' --entry recover.dx build'*|\
+  *' --entry component-report.dx build'*)
     if [[ -n ${DX_QUERY_BUILDS-} ]]; then
       args=$*
       input=${args#* --entry }
@@ -268,7 +269,12 @@ grep -Fq '(export "answer"' recovered.dx
 "$dx" select --check --write '(replace (atom 42) 43)' answer.dx > edit
 grep -Fxq '(fn answer [] i32/T 43)' answer.dx
 if [[ -n ${DX_QUERY_BUILDS-} ]]; then
-  # A warm compiler alone must not hide repeated helper builds.
+  # Point the search hint at a different helper so the first proof reads the compiler and fails.
+  # Retrying with the canonical key must still avoid a build.
+  hints=$DX_CACHE_DIR/dx-run-v1
+  read -r other _ < "$hints/select.dx.key"
+  read -r _ search_path < "$hints/search.dx.key"
+  printf '%s %s\n' "$other" "$search_path" >| "$hints/search.dx.key"
   [[ $("$dx" search -l answer answer.dx) == answer.dx ]] || exit 1
   "$dx" recover answer.wasm | cmp - recovered.dx
   printf '%s\n' search.dx select.dx recover.dx | cmp - "$DX_QUERY_BUILDS"
@@ -284,6 +290,18 @@ if [[ -n ${DX_QUERY_BUILDS-} ]]; then
   expect_status 2 "$dx" select --check '(form fn answer)' answer.dx >| invalid.out 2>| invalid.err
   grep -Fq -- '--check requires a patch' invalid.err
   printf '%s\n' search.dx select.dx recover.dx select.dx select.dx | cmp - "$DX_QUERY_BUILDS"
+  # A custom section keeps the alternate compiler distinct even if the seed is current.
+  mkdir "$work/index" "$work/index/wit"
+  printf '%s\n' 'package dx:sample@0.1.0; world demo {}' > "$work/index/wit/demo.wit"
+  cp "$plain" "$work/selected.wasm"
+  printf '\000\001\000' >> "$work/selected.wasm"
+  DX_QUERY_BUILDS=$work/component-builds
+  "$dx" deps --json --wit "$work/index" > "$work/index.json"
+  grep -Fq '"dx:sample/demo@0.1.0"' "$work/index.json"
+  "$dx" deps --compiler "$work/selected.wasm" --json --wit "$work/index" | cmp - "$work/index.json"
+  "$dx" deps --json --wit "$work/index" | cmp - "$work/index.json"
+  "$dx" deps --compiler "$work/selected.wasm" --json --wit "$work/index" | cmp - "$work/index.json"
+  printf '%s\n' component-report.dx component-report.dx | cmp - "$DX_QUERY_BUILDS"
   unset DX_QUERY_BUILDS
 fi
 printf '%s\n' '(test "yes" (= (+ 40 2) 42))' > greet.test.dx
