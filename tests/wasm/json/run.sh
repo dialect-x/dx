@@ -1,11 +1,18 @@
 run_provider api.dx string.dx
 
-# The input and text chunks fit when all siblings share one frame.
-cp tests/wasm/json/writer.dx "$work/"
-compile_fixture writer.dx std/*.dx >"$work/writer.wasm"
-{
-  binary_module writer
-  echo '(assert_return (invoke "size" (i32.const 65536)) (i32.const 327681))'
-} >"$work/writer.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-  -O gc-heap-initial-size=3145728,gc-heap-reservation=3145728,gc-heap-may-move=n "$work/writer.wast"
+# Reuse the provider in fresh heaps so the two allocation limits are independent.
+binary_module json >"$work/provider.wast" || exit 1
+check_heap() {
+  local name=$1 bytes=$2 expected=$3
+  {
+    cat "$work/provider.wast" || exit 1
+    printf '(assert_return (invoke "%s" (i32.const 65536)) (i32.const %s))\n' "$name" "$expected"
+  } >"$work/$name.wast" || exit 1
+  wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+    -O "gc-heap-initial-size=$bytes,gc-heap-reservation=$bytes,gc-heap-may-move=n" "$work/$name.wast" || exit 1
+}
+
+# All siblings share one output frame.
+check_heap write-size 3145728 327681
+# A chain of singleton arrays needs no vectors for earlier siblings.
+check_heap read-depth 5242880 65536

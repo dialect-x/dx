@@ -1,4 +1,6 @@
+(import std/array)
 (import std/json :as j)
+(import std/text)
 
 ; Stores fields for the derived encoder.
 (struct (Record A) [(label text/T) (values (array/T A)) (ready bool/T)] :derive [j/Encode])
@@ -87,3 +89,26 @@
 
 ; Reads one UTF-16 unit.
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+
+; Measures the UTF-16 output length of a wide array of nulls.
+(fn write-size [(count i32/T)] i32/T
+  (let value (variant j/T Array (array/repeat (variant j/T Null) count))
+    (match (j/write value)
+      ((Ok s) (text/code-unit-length s))
+      ((Err _) (trap)))))
+
+(fn/private count [(value j/T) (depth i32/T)] i32/T
+  (match value
+    ((Array items)
+      (if (= (array/length items) 1)
+        (count (array/get items 0) (+ depth 1))
+        (trap)))
+    ((Null) depth)
+    (_ (trap))))
+
+; Parses one null inside nested singleton arrays and checks every level.
+(fn read-depth [(levels i32/T)] i32/T
+  (let source (text/format (text/repeat "[" levels) "null" (text/repeat "]" levels))
+    (match (j/read source)
+      ((Ok tree) (count tree 0))
+      ((Err _) (trap)))))

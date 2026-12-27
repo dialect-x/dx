@@ -341,46 +341,69 @@
 
 (enum/private Frames
   (Root)
-  (Elements (vector/T T) Frames)
-  (Members (vector/T Member) text/T Frames))
+  (Elements (Nullable (vector/T T)) Frames)
+  (Members (Nullable (vector/T Member)) text/T Frames))
 
-(fn/private read-member [(s text/T) (at i32/T) (items (vector/T Member)) (parent Frames)] (result/T T i32/T)
+(fn/private read-member [(s text/T) (at i32/T) (items (Nullable (vector/T Member))) (parent Frames)] (result/T T i32/T)
   (let/* [
     (key (try/result (try-read-string-at s at)))
     (colon (skip-space s (get key second)))]
     (if (!= (peek-unit s colon) 58) (raise colon)
-      (read-value s (skip-space s (+ colon 1)) (variant Frames Members items (get key first) parent)))))
+      (read-value s (+ colon 1) (variant Frames Members items (get key first) parent)))))
 
-(fn/private word-end [(s text/T) (at i32/T) (word text/T) (index i32/T)] (result/T i32/T i32/T)
-  (if (= index (text/code-unit-length word)) (variant result/T Ok at)
+; The dispatch on the first letter has already matched one unit.
+(fn/private read-word [(s text/T) (at i32/T) (word text/T) (index i32/T) (value T) (frames Frames)] (result/T T i32/T)
+  (if (= index (text/code-unit-length word)) (accept s at value frames)
     (if (= (peek-unit s at) (text/code-unit-at word index))
-      (word-end s (+ at 1) word (+ index 1)) (raise at))))
+      (read-word s (+ at 1) word (+ index 1) value frames) (raise at))))
 
-(fn/private accept [(s text/T) (end i32/T) (value T) (frames Frames)] (result/T T i32/T)
-  (let at (skip-space s end)
-    (match frames
-      ((Root)
-        (if (= at (text/code-unit-length s)) (variant result/T Ok value) (raise at)))
-      ((Elements items parent)
-        (do (vector/push items value)
-          (match (peek-unit s at)
-            (44 (read-value s (skip-space s (+ at 1)) frames))
-            (93 (accept s (+ at 1) (variant T Array (array/of-vector items)) parent))
-            (_ (raise at)))))
-      ((Members items key parent)
-        (do (vector/push items (new Member key value))
-          (match (peek-unit s at)
-            (44 (read-member s (skip-space s (+ at 1)) items parent))
-            (125 (accept s (+ at 1) (variant T Object (array/of-vector items)) parent))
-            (_ (raise at))))))))
+; The first comma starts a vector so a single item needs only the result array.
+; The final item initializes the result without growing the vector again.
+(fn/private (finish-items Item) [(prefix (Nullable (vector/T Item))) (last Item)] (array/T Item)
+  (match prefix
+    (null (array/literal Item last))
+    ((non-null items)
+      (let result (array/repeat last (+ (vector/length items) 1))
+        (do (vector/copy-into items result 0) result)))))
+
+(fn/private accept [(s text/T) (at i32/T) (value T) (frames Frames)] (result/T T i32/T)
+  (match (peek-unit s at)
+    ((:or 9 10 13 32) (accept s (skip-space s (+ at 1)) value frames))
+    (44
+      (match frames
+        ((Elements items parent)
+          (let next (match items
+            (null (variant Frames Elements (ref/nullable (vector/single value)) parent))
+            ((non-null prefix) (do (vector/push prefix value) frames)))
+            (read-value s (+ at 1) next)))
+        ((Members items key parent)
+          (let/* [
+            (member (new Member key value))
+            (next (match items
+              (null (ref/nullable (vector/single member)))
+              ((non-null prefix) (do (vector/push prefix member) items))))]
+            (read-member s (skip-space s (+ at 1)) next parent)))
+        ((Root) (raise at))))
+    (93
+      (match frames
+        ((Elements items parent) (accept s (+ at 1) (variant T Array (finish-items items value)) parent))
+        (_ (raise at))))
+    (125
+      (match frames
+        ((Members items key parent)
+          (accept s (+ at 1) (variant T Object (finish-items items (new Member key value))) parent))
+        (_ (raise at))))
+    (-1 (match frames ((Root) (variant _ Ok value)) (_ (raise at))))
+    (_ (raise at))))
 
 (fn/private read-value [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
-    (110 (accept s (try/result (word-end s at "null" 0)) (variant T Null) frames))
-    (116 (accept s (try/result (word-end s at "true" 0)) (variant T Bool true) frames))
-    (102 (accept s (try/result (word-end s at "false" 0)) (variant T Bool false) frames))
+    ((:or 9 10 13 32) (read-value s (skip-space s (+ at 1)) frames))
+    (110 (read-word s (+ at 1) "null" 1 (variant T Null) frames))
+    (116 (read-word s (+ at 1) "true" 1 (variant T Bool true) frames))
+    (102 (read-word s (+ at 1) "false" 1 (variant T Bool false) frames))
     (34
-      (let token (try/result (try-read-string-at s at))
+      (let token (try/result (string-prefix s (+ at 1)))
         (accept s (get token second) (variant T String (get token first)) frames)))
     ((:or 45 (:range 48 57))
       (let end (try/result (number-end s at))
@@ -389,18 +412,18 @@
       (let next (skip-space s (+ at 1))
         (if (= (peek-unit s next) 125)
           (accept s (+ next 1) (variant T Object (array/literal Member)) frames)
-          (read-member s next (vector/create) frames))))
+          (read-member s next (ref/null _) frames))))
     (91
       (let next (skip-space s (+ at 1))
         (if (= (peek-unit s next) 93)
           (accept s (+ next 1) (variant T Array (array/literal T)) frames)
-          (read-value s next (variant Frames Elements (vector/create) frames)))))
+          (read-value s next (variant Frames Elements (ref/null _) frames)))))
     (_ (raise at))))
 
 ; Parses one complete JSON document.
 ; Preserves number spellings and reports syntax errors by UTF-16 offset.
 (fn read [(s text/T)] (result/T T i32/T)
-  (read-value s (skip-space s 0) (variant Frames Root)))
+  (read-value s 0 (variant Frames Root)))
 
 ; Both scanners assume that read has already validated every token and escape.
 (fn/private quoted-end [(s text/T) (at i32/T)] i32/T

@@ -40,6 +40,18 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## JSON reading
+
+Run `./dx run bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).
+The [driver](json-read.dx) prepares all input text before timing.
+It reads the short document 4,096 times per sample and each larger input once.
+The wide cases include repeated keys, escaped strings and numbers with exponents.
+The deepest inputs contain 8,192 arrays or 4,096 alternating pairs of arrays and objects.
+The [sample helper](sample.dx) reports the median of 15 samples in milliseconds after four warmups.
+After each sample the driver serializes the final tree and compares the entire compact document outside the timed interval.
+
+Run `tests/run-wasm.sh json` for the [fixed heap check](../tests/wasm/json/provider.dx) with 65,536 singleton arrays and no garbage collection.
+
 ## JSON writing
 
 Run `./dx run bench/json-write.dx` to measure [compact JSON serialization](../docs/spec/json.md).
@@ -49,7 +61,7 @@ The wide arrays reuse a single value and the wide object repeats the same member
 The nested case opens 8,192 arrays around one null.
 The [sample helper](sample.dx) checks the complete output after timing and reports median milliseconds over 15 samples after four warmups.
 
-Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/writer.dx) on a fixed 3 MiB heap with garbage collection disabled.
+Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/provider.dx) on a fixed 3 MiB heap with garbage collection disabled.
 
 ## CSV writing
 

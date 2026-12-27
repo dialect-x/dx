@@ -1,0 +1,40 @@
+(import sample)
+(import std/json)
+(import std/text)
+
+(fn/private parse [(source text/T) (rounds i32/T)] json/T
+  (match (json/read source)
+    ((Ok value) (if (= rounds 1) value (parse source (- rounds 1))))
+    ((Err _) (trap))))
+
+(fn/private measure [(name text/T) (source text/T) (rounds i32/T) (expected text/T)] unit/T
+  (sample/measure name (lambda [] (parse source rounds))
+    (lambda [value]
+      (match (json/write value)
+        ((Ok rendered) (text/= rendered expected))
+        ((Err _) false)))))
+
+(fn/private compact [(name text/T) (source text/T) (rounds i32/T)] unit/T
+  (measure name source rounds source))
+
+(fn/private rows [(name text/T) (row text/T) (count i32/T)] unit/T
+  (compact name (text/format "[" (text/join (array/repeat row count) ",") "]") 1))
+
+; Times parsing JSON and verifies the emitted text outside the timed interval.
+(fn main [] unit/T
+  (do
+    (compact "short" "{\"key\":null,\"items\":[true,null]}" 4096)
+    (rows "singletons" "[1]" 16384)
+    (rows "pairs" "[true,null]" 16384)
+    (rows "triples" "[1,2,3]" 8192)
+    (rows "objects" "{\"a\":null}" 8192)
+    (rows "rows" "{\"key\":\"abc\",\"items\":[true,null],\"n\":42}" 4096)
+    (rows "nulls" "null" 32768)
+    (rows "numbers" "123.45e-1" 16384)
+    (rows "strings" "\"a\\nb\"" 16384)
+    (compact "members" (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") 1)
+    (measure "spaces" (text/format "[ " (text/join (array/repeat " { \"a\" : 1 , \"b\" : true } " 4096) ",\r\n\t") " ]") 1
+      (text/format "[" (text/join (array/repeat "{\"a\":1,\"b\":true}" 4096) ",") "]"))
+    (rows "empty" "[]" 32768)
+    (compact "nested" (text/format (text/repeat "[" 8192) "null" (text/repeat "]" 8192)) 1)
+    (compact "mixed-depth" (text/format (text/repeat "[{\"x\":" 4096) "42" (text/repeat "}]" 4096)) 1)))

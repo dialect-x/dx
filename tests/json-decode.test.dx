@@ -305,6 +305,26 @@
     (match (json/read "{\"0123456789abcdef🙂\\uD800\\q\":0}") ((Err 20) true) (_ false))
     (match (json/read "[\"0123456789abcdef🙂\\uD800\\q\"]") ((Err 20) true) (_ false))))
 
+(test "JSON container prefixes stay independent when the last item closes several levels"
+  (match (json/read (text/format
+    "\r\n [ [null] , [true ,false], [0, 1, 2, 3, [4]],"
+    " {\"k\": [ ], \"k\": {\"n\": -0.00e+3}, \"x\": {\"a\": [\"🙂\"]}} ]\t"))
+    ((Ok value)
+      (match (json/write value)
+        ((Ok output) (text/= output (text/format
+          "[[null],[true,false],[0,1,2,3,[4]],"
+          "{\"k\":[],\"k\":{\"n\":-0.00e+3},\"x\":{\"a\":[\"🙂\"]}}]")))
+        (_ false)))
+    (_ false)))
+
+(test "JSON delimiters and literal errors retain the first offending UTF-16 offset"
+  (and
+    (match (json/read " \ttrue , false") ((Err 7) true) (_ false))
+    (match (json/read "[true, null, false \r}") ((Err 20) true) (_ false))
+    (match (json/read "{\"🙂\": [1], \"x\": nul\t}") ((Err 20) true) (_ false))
+    (match (json/read "{\"a\":1,\"b\":2,\n}") ((Err 14) true) (_ false))
+    (match (json/read "[[1], [2]  ") ((Err 11) true) (_ false))))
+
 (test "JSON object members preserve duplicate keys, token spelling and UTF-16 ranges"
   (match (json/read-object (text/format
     " \r\n{\t \"\\u0078\" \n:\r [ true , {\"x\": \"🍋\\\"\\\\,]}:[{ \"},[], {} ] \n,"
