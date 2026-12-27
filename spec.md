@@ -13,7 +13,7 @@ With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds chang
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
 Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) with `dx check` or a [source inspection](.claude/skills/dx/references/commands/types.md) to resolve a library source under its import name.
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
-Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check its caller or `--test SUITE.dx` to run the caller’s tests before writing.
+Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
@@ -199,7 +199,7 @@ Use [`test-import` and `list-import`](.claude/skills/dx/references/commands/test
 Send [`build-import`](.claude/skills/dx/references/commands/check.md#build-sessions) to `dx build --stdio` to rebuild a command or module with one draft dependency.
 Use `dx select --check --as-module --against ENTRY --test SUITE.dx --write PATCH MODULE.dx` to check a caller and run tests before saving the checked bytes.
 Repeat `--against` and `--test` for other callers in the order they should run.
-A failing [`@example`](.claude/skills/dx/references/commands/tests.md#testing-source-examples) in the suite also blocks the write.
+Pass `--test MODULE.dx` to run the edited module’s own tests and [`@example` blocks](.claude/skills/dx/references/commands/tests.md#testing-source-examples) against the same draft.
 The [installed project check](tests/release-loop.sh) compares the preview build with a sibling command rebuilt after a same-size edit with its original timestamp.
 Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.

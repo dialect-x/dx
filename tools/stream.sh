@@ -691,12 +691,17 @@ repair_file() {
   echo "Cannot publish repair: $path" >&2
   exit 1
 }
-# Resolve the parent once so relative paths and directory links use the physical import root.
+# Resolve both the edit and its tests as the filesystem handles a link followed by a parent component.
+edit_path() {
+  local parent=. root
+  if [[ $1 == */* ]]; then parent=${1%/*}; fi
+  physical_directory "${parent:-/}" || return 1
+  resolved=${root%/}/${1##*/}
+}
 edit_layout() {
-  local label=$1 parent=. root
-  if [[ $label == */* ]]; then parent=${label%/*}; fi
-  physical_directory "${parent:-/}" || { echo "Cannot open select path: $label" >&2; exit 2; }
-  label=${root%/}/${label##*/}
+  local label resolved root
+  edit_path "$1" || { echo "Cannot open select path: $1" >&2; exit 2; }
+  label=$resolved
   if [[ -n $workspace ]]; then
     workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
     [[ $label == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
@@ -724,8 +729,15 @@ check_edit() {
     for (( i=0; i<${#consumers[@]}; i++ )); do
       args=("$repo/dx" "${validations[i]}" --compiler "$compiler")
       if [[ -n $workspace ]]; then args+=(--workspace "$workspace"); fi
-      if (( find_library )); then args+=(--find-library); fi
-      "${args[@]}" --stdin-import "$entry" "${consumers[i]}" 3<&- < "$work/$2" >/dev/null || exit 2
+      if [[ ${validations[i]} == test && ${consumers[i]} == "$entry" ]]; then
+        # Keep the edited file's namespace when it supplies its own tests.
+        if (( find_library )); then args+=("$library_option"); fi
+        args+=(--stdin-file "$entry")
+      else
+        if (( find_library )); then args+=(--find-library); fi
+        args+=(--stdin-import "$entry" "${consumers[i]}")
+      fi
+      "${args[@]}" 3<&- < "$work/$2" >/dev/null || exit 2
     done
     return 0
   else status=$?
@@ -841,7 +853,7 @@ select_edit() {
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail=
-  local selector_compiler=$selector_compiler find_library=0 library_option= requests request ai resolved root
+  local selector_compiler=$selector_compiler find_library=0 library_option= requests request ai resolved root buffer=
   local -a checks=() validations=() consumers=()
   local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply) (-|--find-library|--as-module)( (check|test):[1-9][0-9]{0,7})*$'
   # A foreground check can finish successfully after the editor interrupts only the launcher.
@@ -867,15 +879,22 @@ select_plan() {
     if [[ -n $workspace ]]; then
       workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
     fi
+    # A named buffer can supply its own tests before its first save.
+    if [[ $action == check-buffer && $kind == missing ]]; then
+      edit_path "$target" || { echo "Cannot open select path: $target" >&2; exit 2; }
+      buffer=$resolved
+    fi
     for request in "${checks[@]}"; do
       ai=$((${request#*:} + 1))
       (( ai < first )) || exit 2
-      physical_source "${!ai}" || { echo "Cannot resolve entry: ${!ai}" >&2; exit 2; }
+      edit_path "${!ai}" || { echo "Cannot resolve entry: ${!ai}" >&2; exit 2; }
       if [[ -n $workspace && $resolved != "${root%/}/"* ]]; then
         echo 'Expected an entry inside the granted workspace' >&2
         exit 2
       fi
-      [[ -f $resolved && ! -L $resolved && -r $resolved ]] || { echo "Cannot read entry: $resolved" >&2; exit 2; }
+      if [[ $resolved != "$buffer" || ${request%:*} != test ]]; then
+        [[ -f $resolved && ! -L $resolved && -r $resolved ]] || { echo "Cannot read entry: $resolved" >&2; exit 2; }
+      fi
       validations+=("${request%:*}")
       consumers+=("$resolved")
     done

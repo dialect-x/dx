@@ -99,10 +99,15 @@ When the module uses `--find-library` or `--as-module`, the entry uses `--find-l
 A rejected import check suppresses the match rows and revised source and leaves the original file in place.
 
 Use `--test SUITE.dx` to [run a suite](tests.md#unsaved-native-tests) with the staged revision.
+If the suite names the edited file, the launcher runs its tests and `@example` blocks under the same name and library options as the check.
+This also works with a named `--stdin-file` buffer before its first save.
+The launcher resolves parent directories on disk for both paths, including a directory link followed by `..`.
+Any other suite must import the edited module directly or indirectly.
+
 Repeat or combine these options to check several callers in the same edit.
 The launcher resolves every caller path within the workspace before reading a named input buffer.
 After checking the edited source it reopens the same staged bytes for each request in the order given.
-A failure skips all remaining callers.
+A failure skips the remaining checks.
 A missing test or failed assertion stops the edit and writes its diagnostic to stderr.
 On success only the selector writes to stdout, so the output keeps its requested format.
 The launcher itself replaces the file after the checks succeed.

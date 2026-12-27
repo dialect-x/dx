@@ -31,7 +31,10 @@ checked 0 "$tested" "$original" --source "$splice"
 replace_fixture missing "$splice" '(= (answer) 42)' '(missing)'
 checked 2 '' "$original" --write "$missing"
 grep -Fq missing err
-checked 0 "$file:2:1: $definition => $sibling$definition"$'\n' "$tested" --write "$splice"
+replace_fixture failing "$splice" '(= (answer) 42)' '(= (answer) 43)'
+checked 2 '' "$original" --test "$file" --write "$failing"
+grep -Fq 'FAIL value' err
+checked 0 "$file:2:1: $definition => $sibling$definition"$'\n' "$tested" --test "$file" --write "$splice"
 
 printf %s "$original" >"$file"
 mismatch='function result expects i32/T, got bool/T'
@@ -92,6 +95,20 @@ check_directory_name() (
   printf '(fn price [] i32/T 9)\n' | cmp - orders/price.dx
 )
 check_directory_name
+
+# A parent component after a directory link belongs to its physical target.
+check_link_parent() (
+  local file=other/link/../entry.dx change='(replace (atom 41) 42 :expect 1)'
+  mkdir -p billing/child other
+  ln -s ../billing/child other/link
+  printf '%s\n' '(fn fee [] i32/T 17)' '(test "other" false)' >other/entry.dx
+  printf '%s\n' '(fn fee [] i32/T 41)' '(test "fee" (= (fee) 42))' >billing/entry.dx
+  checked 0 "$file:1:18: 41 => 42"$'\n' $'(fn fee [] i32/T 42)\n(test "fee" (= (fee) 42))\n' \
+    --test "./$file" --write "$change"
+  [[ ! -s err ]]
+  printf '%s\n' '(fn fee [] i32/T 17)' '(test "other" false)' | cmp - other/entry.dx
+)
+check_link_parent
 
 # Check an imported module under its qualified name and an ordinary entry under its own name.
 mkdir -p shop/src/menu shop/tests
@@ -187,6 +204,10 @@ reject_buffer --check --against shop/tests/use.dx --against absent.dx "$change" 
 grep -Fq 'Cannot read entry:' err
 reject_buffer --test shop/tests/use.dx "$change" --stdin-file "$saved"
 reject_buffer --check --test absent.dx "$change" --stdin-file "$saved"
+reject_buffer --check --test shop/src/menu/new.dx --against absent.dx "$change" --stdin-file shop/src/menu/new.dx
+grep -Fxq "Cannot read entry: $work/absent.dx" err
+reject_buffer --check --against shop/src/menu/new.dx "$change" --stdin-file shop/src/menu/new.dx
+grep -Fxq "Cannot read entry: $work/shop/src/menu/new.dx" err
 reject_buffer --check --test shop/tests/use.dx --against absent.dx "$change" --stdin-file "$saved"
 grep -Fq 'Cannot read entry:' err
 reject_buffer --check --test page.md "$change" --stdin-file "$saved"
@@ -230,6 +251,10 @@ for option in --json --source --write; do
 done
 checked 2 '' "$original" --as-module --test "$caller" --write "$different"
 grep -Fxq 'No tests found' err
+checked 2 '' "$original" --as-module --test "$file" --write "$different"
+grep -Fxq 'No tests found' err
+checked 2 '' "$original" --as-module --against "$file" --write "$different"
+grep -Fxq 'Use --stdin-file to replace the entry itself.' err
 
 # Each suite must see the same draft and the first failure must suppress every output format.
 earlier='shop/tests/earlier λ.test.dx'
@@ -336,3 +361,34 @@ SH
   grep -Fxq 'File changed during edit' err
 )
 check_during_tests
+
+# Run the module's own example and a caller in the order requested.
+mkdir -p amounts/src amounts/tests
+file=amounts/src/fee.dx
+printf '%s\n' '(library "amounts" (source "src") (expose fee))' >amounts/lib.dx
+cat >"$file" <<'DX'
+(fn select [] i32/T 1)
+; Returns a fee.
+; @example
+; ```dx
+; (test "local" (= (amount) 42))
+; ```
+(fn amount [] i32/T 41)
+(test "positive" (> (amount) 0))
+DX
+suite=amounts/tests/charge.test.dx
+printf '%s\n' '(import fee)' '(test "caller" (= (fee/amount) 42))' >"$suite"
+original=$(<"$file")$'\n'
+replace_fixture edited "$original" 'i32/T 41' 'i32/T 42'
+change='(replace (atom 41) 42 :expect 1)'
+wrong='(replace (atom 41) 43 :expect 1)'
+checked 2 '' "$original" --as-module --test "./$file" --test "$suite" --write "$wrong"
+grep -Fq "$work/$file:5:17: FAIL local" err
+grep -Fxq '    actual: 43' err
+checked 2 '' "$original" --as-module --test "$suite" --test "$file" --source "$wrong"
+grep -Fq "$work/$suite:2:16: FAIL caller" err
+new=amounts/src/draft.dx
+invoke 0 "$edited" "$file" select --compiler "$compiler" --check --as-module --test "$new" --source "$change" --stdin-file "./$new"
+[[ ! -s err && ! -e $new ]]
+checked 0 "$file:7:21: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" --test "$suite" --write "$change"
+[[ ! -s err ]]

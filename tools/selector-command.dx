@@ -7,7 +7,7 @@
 (import std/utf16)
 (import std/vector)
 
-; Pairs --against or --test with the index of its saved entry in the original arguments.
+; Pairs --against or --test with the index of its source path in the original arguments.
 (struct Consumer [(flag text/T) (index i32/T)])
 
 (struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)

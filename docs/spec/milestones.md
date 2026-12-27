@@ -228,7 +228,7 @@ The [installed project checks](../../tests/release-loop.sh) also rebuild a comma
   Repeat the edits in [checker](sessions.md) and [test sessions](../../.claude/skills/dx/references/commands/tests.md#test-sessions) and return to the saved files after a rejected draft.
   Distinguish project files under `std/` from the standard library and keep locked Git snapshots immutable.
 - Report an incompatible call at its use and a failed comparison at its test expression.
-  Check multiple callers and run their suites against the same staged bytes before a single write.
+  Run the module’s own tests and examples, check multiple callers and run their suites against the same staged bytes before a single write.
   Confirm a rejected edit leaves the project files and saved test results intact.
 - Build the saved consumer against a [draft dependency](commands.md#checking-a-change-to-an-imported-module) before applying the edit.
   Repeat the preview in a build session and check that a failed draft preserves the output.

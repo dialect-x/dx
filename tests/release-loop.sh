@@ -49,11 +49,14 @@ DX
   grep -Fxq '(fn value [] i32/T 42)' lib/src/answer.dx
   "$1" select --check --workspace . --find-library --write '(replace (atom 42) (+ 40 2) :expect 1)' lib/tests/value.test.dx > edit
   grep -Fxq '(test "nested" (= (answer/value) (+ 40 2)))' lib/tests/value.test.dx
-  expect '(fn select [] i32/T (select 9 0 true))' \
-    "$1" select --check --as-module --source '(replace (atom 7) 9 :expect 1)' --stdin-file lib/src/draft.dx <<'DX'
+  local draft=lib/src/draft.dx
+  expect $'(fn select [] i32/T (select 9 0 true))\n(fn fee [] i32/T 9)\n(test "fee" (= (fee) 9))' \
+    "$1" select --check --as-module --test "$draft" --source '(replace (atom 7) 9 :expect 2)' --stdin-file "$draft" <<'DX'
 (fn select [] i32/T (select 7 0 true))
+(fn fee [] i32/T 7)
+(test "fee" (= (fee) 9))
 DX
-  [[ ! -e lib/src/draft.dx ]] || exit 1
+  [[ ! -e $draft ]] || exit 1
   expect '(-> bool/T)' "$1" type --as-module --stdin-file lib/src/answer.dx 1 5 <<'DX'
 (fn select [] bool/T true)
 DX

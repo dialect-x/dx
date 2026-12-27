@@ -33,20 +33,20 @@ Use `--find-library` for a nested test or command that needs the same imports.
 Both options search up to `--workspace DIR` or the working directory by default.
 
 To check a [saved caller](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) as well, add `--against ENTRY`.
-In the [shop example](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it), check the quote command before previewing the patch and add the order tests before saving it.
+In the [shop example](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it), check the quote command before previewing the patch and add the price and order tests before saving it.
 
 ```sh
 patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
 dx select --check --as-module --against shop/quote.dx "$patch" shop/src/price.dx
-dx select --check --as-module --against shop/quote.dx --test shop/tests/order.test.dx \
+dx select --check --as-module --test shop/src/price.dx --against shop/quote.dx --test shop/tests/order.test.dx \
   --write "$patch" shop/src/price.dx
 ```
 
 The launcher checks the module first.
 It then follows each `--against ENTRY` or `--test SUITE.dx` in order with the same proposed source.
-Use `--against` to type-check a saved caller and `--test` to [run a saved suite](tests.md).
-Repeat either option to cover more programs.
-Each one must import the module directly or transitively.
+Use `--against` to type-check a saved caller and `--test` to [run a suite](tests.md).
+Pass the edited file itself to `--test` to exercise its own tests and `@example` blocks, even in a new `--stdin-file` buffer.
+Other suites and callers must import the module directly or transitively.
 A failed assertion, an empty suite or an unused module stops the edit with status 2 and the diagnostic on stderr.
 A successful run prints only the requested preview or edit.
 

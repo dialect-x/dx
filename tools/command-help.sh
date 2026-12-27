@@ -450,8 +450,9 @@ Use --source to print the complete revised file or pass - to read source from st
 Use --check to type-check the patch before printing it or applying it with --write.
 For a named file, add --find-library to resolve imports or --as-module to check under its import name.
 Add --against ENTRY to check a saved program with the edited module before printing or saving the patch.
-Use --test SUITE.dx to run a saved suite with the edited module and require every test to pass.
-Repeat --against and --test in any order to check several callers before one write.
+Use --test SUITE.dx to require all tests in the suite to pass with the proposed edit.
+Name the edited file itself with --test to run its tests and @example blocks before saving it.
+Repeat --against and --test in the order you want them to run.
 Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'

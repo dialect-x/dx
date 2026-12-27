@@ -176,7 +176,8 @@ Change the discount rule to say “at least five” without losing the discount 
 Use the current checkout or an archive built from it for this example.
 The new options are in development for [v0.16.0](../spec/milestones.md#v0160-release-milestone).
 From the checkout root, run `export PATH="$PWD:$PATH"` before switching to an empty directory.
-The tests and the command import the cart, which imports the price module.
+The price module tests the unit price directly.
+The order tests and the quote command also exercise the rule through the cart.
 
 ```sh
 mkdir -p shop/src shop/tests
@@ -184,6 +185,8 @@ printf '%s\n' '(library "shop" (source "src") (expose cart))' >shop/lib.dx
 cat >shop/src/price.dx <<'DX'
 ; Returns the unit price for this order.
 (fn unit-price [(count i32/T)] i32/T (if (> count 4) 8 10))
+
+(test "fifth item qualifies" (= (unit-price 5) 8))
 DX
 cat >shop/src/cart.dx <<'DX'
 (import price)
@@ -206,6 +209,7 @@ cat >shop/quote.dx <<'DX'
 DX
 module=shop/src/price.dx
 suite=shop/tests/order.test.dx
+dx test --as-module "$module"
 dx test --find-library "$suite"
 ```
 
@@ -237,19 +241,21 @@ dx select --check --as-module --source "$patch" "$module" |
 wasmtime preview.wasm
 ```
 
-Check the quote command and run the order tests against the same draft before saving it.
-Repeat `--against` or `--test` for other callers.
-The first failure stops the edit.
+Name the price module itself with `--test` to run the unit price test against the draft.
+Then check the quote command and run the order tests against the same draft.
+The first failure stops the edit before anything is saved.
 Build the saved command and compare its bytes with the preview.
 
 ```sh
-dx select --check --as-module --against shop/quote.dx --test "$suite" --write "$patch" "$module"
+dx select --check --as-module --test "$module" --against shop/quote.dx --test "$suite" \
+  --write "$patch" "$module"
+dx test --as-module "$module"
 dx test --find-library "$suite"
 dx build shop/quote.dx -o saved.wasm
 cmp preview.wasm saved.wasm
 ```
 
-Both tests pass on the saved project.
+All three tests pass on the saved project.
 To work on a draft in an editor, use [`--stdin-file`](../../.claude/skills/dx/references/commands/select.md) with a preview in place of `--write`.
 
 ## Exploring dependencies and data
