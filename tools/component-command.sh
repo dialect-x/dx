@@ -269,7 +269,7 @@ component_adapters() {
     return 1
   fi
   if [[ $action == --write-adapters ]]; then stage=$(mktemp -d -- "$dir/.dx-adapters-XXXXXXXX")
-  else stage=$(mktemp -d)
+  else stage=$(mktemp -d "$work/.dx-adapters-XXXXXXXX")
   fi
   cleanup_on_exit "$work" "$stage"
   while IFS= read -r -d '' name && IFS= read -r -d '' content; do
@@ -623,8 +623,7 @@ component_command() (
   fi
   world=$2
   shift 2
-  work=$(mktemp -d)
-  cleanup_on_exit "$work"
+  create_work || exit 1
   if [[ -n $plan_file ]]; then
     if [[ -L $plan_file || ! -f $plan_file || ! -r $plan_file ]]; then
       echo "Expected a readable regular composition plan: $plan_file" >&2
@@ -895,8 +894,7 @@ use_component_bundle() (
   commands_available wasmtime wasm-tools || { echo 'Component bundles require Wasmtime and wasm-tools on PATH.' >&2; exit 1; }
   bundle=$(cd -P -- "$2" && pwd -P)
   [[ $bundle != *::* ]] || { echo 'Expected a bundle directory without :: in its path.' >&2; exit 1; }
-  work=$(mktemp -d)
-  cleanup_on_exit "$work"
+  create_work || exit 1
   prepare_component_reader component-report "$1"
   mkdir -- "$work/verified"
   if [[ $action == plan ]]; then request=--bundle-report; fi
