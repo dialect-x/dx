@@ -15,18 +15,7 @@ while read -r name reference; do
   programs+=("$name")
 done <"$work/plan"
 
-if [[ $kind == --adapter ]]; then
-  for name in "${programs[@]}"; do
-    case $name in
-      import-*|lookup|unused-lookup)
-        compile_provider "$name" std/{array,ascii,bitset,bool,character,decimal,default,equal,fold,glob,hash,immutable-array,iter,list,lookup,map,option,order,pair,queue,result,semver,set,text,u16-array,utf16,vector}.dx
-        ;;
-      *) compile_provider "$name" ;;
-    esac
-  done
-else
-  compile_batch "${programs[@]}"
-fi
+compile_batch "${programs[@]}"
 
 {
   # Module builds retain declared host imports even when their callers are dead.
