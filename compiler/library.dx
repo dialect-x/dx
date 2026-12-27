@@ -275,6 +275,22 @@
         (path/resolve (path/resolve (get lib directory) (get (get lib manifest) source)) (module/source-path (get parts second)))))
     (_ (trap))))
 
+; Returns the namespace a local import assigns to a module in the root library.
+; Rejects paths outside the source directory and prefixes that refer to other libraries.
+(fn module-name [(graph Graph) (entry text/T)] (result/T text/T text/T)
+  (let/* [
+    (root (get graph root))
+    (data (get root manifest))
+    (base (path/resolve (get root directory) (get data source)))
+    (relative (option/value-or (path/maybe-relative base entry) ""))
+    (name (if (text/ends-with relative ".dx")
+      (text/slice-code-units relative 0 (- (text/code-unit-length relative) 3)) ""))
+    (prefix (first name))]
+    (if (and (module/valid-path name) (! (text/= prefix "std"))
+      (! (array/any (get data dependencies) (lambda [dep] (text/= (get dep nickname) prefix)))))
+      (variant _ Ok (text/format (get data name) "/" name))
+      (raise (text/format entry ": expected a local .dx module under " base)))))
+
 ; Resolves aliases and source paths using the library that owns each import.
 (fn resolver [(graph Graph)] source/Resolver
   (new source/Resolver

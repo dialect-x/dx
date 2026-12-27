@@ -356,13 +356,71 @@ deps 1 "${compiler[@]}"
 expect_text "$stderr" 'stale dx.lock'
 invoke 1 check "${granted[@]}" main.dx
 expect_text "$stderr" 'stale dx.lock'
+check_named_module() (
+  local file=app/src/menu/items.dx
+  local -a named=("$repo/dx" check "${compiler[@]}" --workspace . --as-module)
+  local reserved="'select' is reserved for a built-in operation"
+  local saved=$'(import view)\n(fn select [] i32/T (let x (view/width) (select x 0 true)))'
+  write "nested/$file" "$saved"
+  write nested/app/use.dx $'(import menu/items)\n(fn width [] i32/T (items/select))'
+  invoke 0 check "${compiler[@]}" --workspace . app/use.dx
+  # The same saved file must keep its entry diagnostics after a warm module check.
+  capture 0 "${named[@]}" "$file"
+  capture 0 "${named[@]}" "$file"
+  invoke 1 check "${compiler[@]}" --workspace . --find-library "$file"
+  expect_text "$stderr" "$file:2:5: $reserved"
+  capture 1 "${named[@]}" app/tests/other.dx
+  expect_text "$stderr" 'expected a local .dx module under app/src'
+  capture 1 "${named[@]}" loose/std/value.dx
+  expect_text "$stderr" '--as-module requires a module in a library'
+  capture 2 "${named[@]}" -
+  capture 2 "${named[@]}" --target sample
+
+  printf '%s\n' '(fn select [] i32/T 1)' | "${named[@]}" --stdin-file app/src/unsaved.dx
+  [[ ! -e app/src/unsaved.dx ]]
+  local status=0
+  printf '%s\n' '(fn select [] i32/T false)' | "${named[@]}" --stdin-file "$file" >"$stdout" 2>"$stderr" || status=$?
+  [[ $status == 1 ]]
+  cmp /dev/null "$stdout"
+  expect_text "$stderr" "$file:1:21: function result expects i32/T, got bool/T"
+  "${named[@]}" --stdio "$file" >"$stdout" 2>"$stderr" <<'REQUESTS'
+check
+rename 2 26 y
+patch (replace (atom 0) 2)
+check-source "(fn select [] i32/T false)"
+check-source "(fn select [] i32/T (select 1 0 true))"
+check-source "(fn select [] i32/T 42) (fn select [] i32/T 9)"
+check-source "(fn select [] i32/T 42) (fn/private bad [] i32/T false)"
+check-source "(fn select [] i32/T 42) (test \"bad\" 0)"
+check-source "(fn select [(x i32/T)] i32/T x)" rename --offset 13 y
+check-source "(fn select [] i32/T 1)" patch (replace (atom 1) 2)
+check
+REQUESTS
+  cmp /dev/null "$stderr"
+  cmp - "$stdout" <<EXPECTED
+{"ok":true}
+{"ok":true,"source":"(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))"}
+{"ok":true,"source":"(import view)\n(fn select [] i32/T (let x (view/width) (select x 2 true)))"}
+{"ok":false,"diagnostic":"$PWD/$file:1:21: function result expects i32/T, got bool/T"}
+{"ok":true}
+{"ok":false,"diagnostic":"$PWD/$file:1:29: duplicate name select"}
+{"ok":false,"diagnostic":"$PWD/$file:1:50: function result expects i32/T, got bool/T"}
+{"ok":false,"diagnostic":"$PWD/$file:1:37: test expects bool/T, got i32/T"}
+{"ok":true,"source":"(fn select [(y i32/T)] i32/T y)"}
+{"ok":true,"source":"(fn select [] i32/T 2)"}
+{"ok":true}
+EXPECTED
+  printf '%s' "$saved" | cmp - "$file"
+)
+
 check_library_context() (
   cd "$workspace"
   export DX_CACHE_DIR=$checks/library-context
   mkdir -p nested/{app/{src,tests},second/{src,tests},units,loose/std}
   write nested/units/lib.dx '(library "units" (expose size))'
   write nested/units/size.dx '(fn width [] i32/T 3)'
-  write nested/app/lib.dx '(library "app" (source "src") (depend measure (path "../units")) (expose view))'
+  mkdir nested/app/src/menu
+  write nested/app/lib.dx '(library "app" (source "src") (depend measure (path "../units")) (expose view menu/items))'
   write nested/app/src/view.dx $'(import measure/size)
 (fn width [] i32/T (size/width))'
   write 'nested/app/tests/width 令.test.dx' $'(import view)
@@ -375,6 +433,7 @@ check_library_context() (
   write nested/loose/std/local.test.dx $'(import value)
 (test "loose width" (= (value/width) 5))'
   cd nested
+  check_named_module
 
   context=("${compiler[@]}" --workspace . --find-library)
   test='app/tests/width 令.test.dx'

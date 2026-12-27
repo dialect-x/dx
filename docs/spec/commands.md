@@ -88,6 +88,25 @@ The option works with named stdin buffers and saved entry sessions started with 
 An unnamed stdin stream has no directory to search.
 Changes to a candidate declaration, including the creation of a closer `lib.dx`, invalidate a saved result under this option.
 
+### Checking a file as a library module
+
+Use `dx check --as-module` to check a named source in the namespace assigned by an import.
+It finds the closest library within the workspace and removes the source directory and `.dx` suffix to recover the local import path.
+For example, with `(library "shop" (source "src") (expose menu/items))` in `app/lib.dx`, the file `app/src/menu/items.dx` belongs to `shop/menu/items`.
+It can define `(fn select [] i32/T (select 42 0 true))` because the public name is qualified and the call uses the built-in operation.
+
+```sh
+dx check --workspace . --as-module app/src/menu/items.dx
+dx check --workspace . --as-module --stdin-file app/src/menu/items.dx < updated-items.dx
+dx check --workspace . --as-module --stdio app/src/menu/items.dx
+```
+
+The file stays the entry for private declarations, test bodies and diagnostic locations.
+The session uses the same module context for `check`, `check-source`, rename previews and structural patches.
+An internal module need not appear in `expose`.
+The file must belong to the library's source directory and its import path cannot start with `std` or a dependency alias.
+Use `--find-library` for an ordinary entry such as a test suite or command that only needs the library's import resolution.
+
 ## Namespace checks on exports
 
 Checks and builds validate explicit exports in each declaring namespace.

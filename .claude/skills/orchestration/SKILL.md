@@ -95,6 +95,8 @@ Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks t
 For [closed output](../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
 Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.
 For [external projects](../../../tests/commands/project-fixture.sh), run with `TMPDIR` linked to a directory with spaces and compare the physical paths in diagnostics.
+When changing [entry namespaces](../../../docs/spec/commands.md#checking-a-file-as-a-library-module), check a saved file and an unsaved edit through both rename and patch previews.
+Each preview reloads the edited graph and can lose the namespace even when `check-source` succeeds.
 For timed sessions and [native hosts](../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Hold stdin open without sending bytes to check the native reader's deadline.

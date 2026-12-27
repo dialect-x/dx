@@ -25,9 +25,12 @@ check_nested_library() (
   mkdir -p "$work/nested project/lib"/{src,tests}
   cd "$work/nested project"
   printf '%s\n' '(library "sample" (source "src") (expose answer))' > lib/lib.dx
-  printf '%s\n' '(fn value [] i32/T 42)' > lib/src/answer.dx
+  printf '%s\n' '(fn value [] i32/T 42)' '(fn select [] i32/T (select 42 0 true))' > lib/src/answer.dx
   printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
   "$1" check --find-library lib/tests/value.test.dx
+  expect_status 0 "$1" check --as-module lib/src/answer.dx
+  printf '%s\n' check 'check-source "(fn select [] i32/T 1)"' | "$1" check --as-module --stdio lib/src/answer.dx > replies
+  printf '%s\n' '{"ok":true}' '{"ok":true}' | cmp - replies
   expect_status 2 "$1" check --find-library > missing.out 2> missing.err
   [[ ! -s missing.out ]] || exit 1
   grep -q 'dx check [^|]*--find-library' missing.err

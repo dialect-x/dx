@@ -42,7 +42,8 @@ linux_tools() {
 }
 # Both check and test search up to the same workspace boundary.
 enable_library_search() {
-  linux_tools || apple_tools || { echo '--find-library requires a supported Linux or macOS launcher.' >&2; exit 2; }
+  library_option=${1:---find-library}
+  linux_tools || apple_tools || { echo "$library_option requires a supported Linux or macOS launcher." >&2; exit 2; }
   find_library=1
   workspace=${workspace:-.}
 }
@@ -1269,7 +1270,7 @@ inspection_file() {
     source=(--entry "$relative" --library --library-root "$owner")
   elif (( ${find_library:-0} )); then
     dir=$root
-    source=(--entry "$relative" --library --find-library)
+    source=(--entry "$relative" --library "$library_option")
   elif [[ -e $dir/lib.dx ]]; then
     [[ -f $dir/lib.dx ]] || return 1
     dir=$root
@@ -2295,9 +2296,9 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
   fi
 fi
 find_library=0
-if [[ $mode == check && ${1-} == --find-library ]]; then
+if [[ $mode == check && ( ${1-} == --find-library || ${1-} == --as-module ) ]]; then
   [[ $# -ge 2 ]] || { usage; exit 2; }
-  enable_library_search
+  enable_library_search "$1"
   shift
 fi
 module_flags=()
@@ -2709,7 +2710,7 @@ check_file() (
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
   workspace_entry --skip-size || exit 2
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
-  if (( find_library )); then cache+=-find-library; fi
+  if (( find_library )); then cache+=-${library_option#--}; fi
   if [[ -n ${DX_TARGET_LIBRARY-} ]]; then cache+=-target; fi
   if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
       can_cache_tool && digest=$(sha256sum <"$session_image") &&

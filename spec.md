@@ -11,6 +11,7 @@ The [milestone rehearsals](docs/spec/self-checks.md#release-checks) run on nativ
 Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
+Use [`dx check --as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) to check a library source or an unsaved revision under its import name.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.

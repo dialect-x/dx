@@ -108,7 +108,7 @@
 
 (fn/private libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)
   (owner (option/T text/T) :default (variant _ None))]
-  (result/T (option/T source/Resolver) text/T)
+  (result/T (option/T library/Graph) text/T)
   (let/* [
     (dir (path/parent entry))
     (own-manifest (manifest-file entry))
@@ -123,17 +123,16 @@
             (name (if (text/starts-with file "std/") (text/format "./" file) file))
             (snapshot (option/map content (lambda [data] (source/create name data))))]
             (vector/push items (new InputFile name snapshot)))))))]
-    (let graph (match owner
+    (match owner
       ((Some root)
         (if (or (text/= root ".") (and (module/valid-path root) (text/starts-with entry (text/format root "/"))))
           (library-input/load root "." record)
           (raise "expected an entry inside --library-root")))
       ((None) :when ancestors (library-input/discover (if own-manifest (path/parent dir) dir) record))
-      (_ (library-input/load dir "." record)))
-      (variant _ Ok (option/map (try/result graph) library/resolver)))))
+      (_ (library-input/load dir "." record)))))
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
-  (find-library bool/T) (library-root (option/T text/T))])
+  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T)])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn/private stream-source [(input Input)] (result/T text/T text/T)
@@ -173,10 +172,16 @@
         (declaration (and manifest (match (option/or-else block (lambda [] buffer))
           ((Some text) (library-input/declaration path text))
           (_ false))))
-        (resolver (if (and (! declaration) (or (get input library) find (option/is-some owner)) (module/valid-path path))
+        (graph (if (and (! declaration) (or (get input library) find (option/is-some owner)) (module/valid-path path))
           (try/result (libraries path files find owner))
-          (variant _ None)))]
-        (result/map-error (source/load-entry path load standard block resolver :reuse reuse :overlay buffer :workspace-entry (or find (option/is-some owner)))
+          (variant _ None)))
+        (name (if (get input as-module)
+          (match graph
+            ((Some context) (try/result (library/module-name context path)))
+            (_ (raise (text/format path ": --as-module requires a module in a library"))))
+          ""))]
+        (result/map-error (source/load-entry path load standard block (option/map graph library/resolver)
+          :reuse reuse :overlay buffer :workspace-entry (or find (option/is-some owner)) :entry-name name)
           source/format-error)))
     ((None)
       (if (or (get input library) (get input find-library) (option/is-some (get input library-root)))
@@ -445,7 +450,7 @@
               (code (try/result (match (get request entry)
                 ((Some entry)
                   (let resolver (if (get request library)
-                    (try/result (libraries entry (variant _ None)))
+                    (option/map (try/result (libraries entry (variant _ None))) library/resolver)
                     (variant _ None))
                     (rename/preview entry (lambda [file] (read (get request separate) file))
                       (get request standard) resolver (anchor row col) name :edits rename-edits)))
@@ -1899,6 +1904,13 @@
 
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
+    (_ :when (and (get entry as-module)
+      (or (option/is-none (get entry entry)) (get entry block) (option/is-some (get entry library-root))
+        (! (match query
+          ((:or (Check) (CheckSource) (CheckInputs)) true)
+          ((Session) (match names ((:or (:array "check") (:array (:or "check" "inspect") _ _)) true) (_ false)))
+          (_ false)))))
+      (do (cli/eprintln "--as-module requires a named library source check") (cli/exit 1)))
     ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--command" _ _) true) (_ false)))
@@ -2078,7 +2090,7 @@
         (match (match options ((:array "--library-root" _ :rest names) names) (_ options))
           ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
             (session (new Input (variant _ Some entry) true true false library false (variant _ None)
-              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner)
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false)
               (array/literal text/T mode root standard)))
           (_ (cli/exit 2)))))
     (_ (cli/exit 2))))
@@ -2089,17 +2101,21 @@
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (command/combine4
       (command/combine4
-        (command/combine4
-          (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
-          (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
-          (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
-          (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
-            (variant _ None) (variant _ None) false (variant _ None))))
+        (command/combine
+          (command/combine4
+            (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
+            (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
+            (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
+            (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
+            (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
+              (variant _ None) (variant _ None) false (variant _ None) false)))
+          (command/flag "as-module" :help "Check the entry under its library import name.")
+          (lambda [input named] (with input {as-module named})))
         (command/flag "library" :help "Resolve imports through lib.dx beside the entry.")
         (command/flag "find-library" :help "Search the entry directory and its ancestors inside the workspace for a library declaration.")
         (command/option "library-root" "" "DIR" "Resolve imports through this package inside the workspace.")
-        (lambda [input enabled find owner] (with input {library enabled find-library find library-root owner})))
+        (lambda [input enabled find owner] (with input {library (or enabled (get input as-module))
+          find-library (or find (get input as-module)) library-root owner})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)

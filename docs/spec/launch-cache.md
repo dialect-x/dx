@@ -53,6 +53,7 @@ A single SHA-256 digest covers both fields.
 Within the test cache a listing can reuse an executable record, while an entry with no Wasm bytes can serve only another listing.
 
 A successful `dx check FILE` records the source hashes reported by `check-inputs`.
+[`--as-module`](commands.md#checking-a-file-as-a-library-module) and `--find-library` use separate records because public names can be valid in only one context.
 The launcher checks the selected compiler, directory grants and every source digest before reusing that result.
 Unused imports, library manifests and the absence of a lockfile participate in invalidation.
 Failed checks, source streams and editor requests never publish a successful file check.

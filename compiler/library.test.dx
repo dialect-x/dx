@@ -123,6 +123,27 @@
           {source {path "std/text.dx"}})}) true)
         (_ false)))))
 
+(test "named entries retain the namespace selected by a local import and use the buffer on reimport"
+  (match (library/resolve "." project)
+    ((Err _) false)
+    ((Ok graph)
+      (and
+        (result/is-err (library/module-name graph "main.dx"))
+        (result/is-err (library/module-name graph "src/.dx"))
+        (result/is-err (library/module-name graph "src/table.json"))
+        (result/is-err (library/module-name graph "src/std/text.dx"))
+        (result/is-err (library/module-name graph "src/pkg/api.dx"))
+        (match (library/module-name graph "src/nested/items.dx")
+          ((Ok name)
+            (match (source/load-entry "src/nested/items.dx" project true (variant _ None)
+              (variant _ Some (library/resolver graph)) :entry-name name
+              :overlay (variant _ Some "(import nested/items) (fn select [] i32/T 1)"))
+              ((Ok {entry "app/nested/items" units (:array
+                {source {path "src/nested/items.dx"} body {owner "app/nested/items"
+                  imports (:array {target "app/nested/items"})}})}) true)
+              (_ false)))
+          (_ false))))))
+
 (test "JSON files are private to each library even when a same-named namespace is exposed"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
