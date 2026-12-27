@@ -60,6 +60,7 @@ After the final send the consumer drains the remaining items in order.
 
 Use `channel/receive-any` to poll several channels of the same item type.
 The scan starts at index zero by default and wraps once through the array.
+It [skips empty inputs](../../../../../bench/workloads.md#channel-selection) without constructing a receive result for each one.
 It returns `Pending` when no item is ready but a sender could still make progress.
 It returns `Finished` when every input is drained or the array is empty.
 
