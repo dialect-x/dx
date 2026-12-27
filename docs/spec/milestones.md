@@ -228,7 +228,8 @@ The [installed project checks](../../tests/release-loop.sh) also rebuild a comma
   Distinguish project files under `std/` from the standard library and keep locked Git snapshots immutable.
 - Report an incompatible call at its use and a failed comparison at its test expression.
   Confirm a rejected edit leaves the project files and saved test results intact.
-- Apply a passing revision, rebuild the consumer and compare its behavior with the preview.
+- Build the saved consumer against a [draft dependency](commands.md#checking-a-change-to-an-imported-module) before applying the edit.
+  Apply a passing revision and compare the rebuilt consumer with the preview byte for byte.
   Check repeated edits with warm caches, including a change that preserves file size and modification time.
 - Run the complete example with a source checkout and the installed tools without Node.
   Check an upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.

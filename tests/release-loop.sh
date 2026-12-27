@@ -105,11 +105,16 @@ check_updated_consumer() (
   "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
   expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --stdin-import "$module" "$suite" < preview
+  "$1" build --workspace . --stdin-import "$module" client/order.dx -o preview.wasm < preview
+  expect 44 wasmtime preview.wasm
+  "$1" build --workspace . client/order.dx -o saved.wasm
+  cmp saved.wasm order.wasm
   cmp original "$module"
   "$1" select --check --workspace . --as-module --test "$suite" --write "$patch" "$module" > updated
   cmp preview "$module"
   touch -r original "$module"
   "$1" build --workspace . client/order.dx -o order.wasm
+  cmp preview.wasm order.wasm
   expect 44 wasmtime order.wasm
   expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . "$suite"
@@ -889,6 +894,18 @@ check_native_package() (
   [[ ! -e dx.lock ]]
   "${build[@]}" --allow-connect "$grant" --target mix --format native -o service
   PATH='' expect -3 ./service
+
+  # A draft dependency can introduce a new host import into a native build.
+  cd child
+  printf '%s\n' '(fn value [] i32/T 42)' >cost.dx
+  printf '%s\n' '(import std/cli)' '(import cost)' '(fn main [] unit/T (cli/println (cost/value)))' >order.dx
+  printf '%s\n' '(import std/clock)' '(fn value [] i32/T (do (clock/now) 43))' >draft
+  dx build --allow-clock --stdin-import cost.dx order.dx --format native -o order <draft
+  PATH='' expect 43 ./order
+  if dx build --stdin-import cost.dx order.dx --format native -o order <draft 2>missing; then exit 1; fi
+  grep -Fq 'requires --allow-clock' missing
+  PATH='' expect 43 ./order
+  printf '%s\n' '(fn value [] i32/T 42)' | cmp - cost.dx
 )
 
 # Exercise the combined runner without opening a socket, even on a matching port.

@@ -176,7 +176,7 @@ Change the discount rule to say “at least five” without losing the discount 
 Use the current checkout or an archive built from it for this example.
 The new options are in development for [v0.16.0](../spec/milestones.md#v0160-release-milestone).
 From the checkout root, run `export PATH="$PWD:$PATH"` before switching to an empty directory.
-The tests import the cart, which imports the price module.
+The tests and the command import the cart, which imports the price module.
 
 ```sh
 mkdir -p shop/src shop/tests
@@ -197,6 +197,13 @@ cat >shop/tests/order.test.dx <<'DX'
 (test "four at full price" (= (cart/total 4) 40))
 (test "five at a discount" (= (cart/total 5) 40))
 DX
+cat >shop/quote.dx <<'DX'
+(import cart)
+(import std/cli)
+
+; Prints the total at the discount boundary.
+(fn main [] unit/T (cli/println (cart/total 5)))
+DX
 module=shop/src/price.dx
 suite=shop/tests/order.test.dx
 dx test --find-library "$suite"
@@ -216,12 +223,24 @@ The second test fails with an expected total of 40 and an actual total of 50.
 The files on disk still contain their original text.
 
 Now change the operator as well.
-Use `--test` to run the saved suite against the proposed source and allow the write only if every test passes.
+Pipe the preview into `dx build` to try the command before saving.
+It prints `40` for five items.
 
 ```sh
 patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
+dx select --check --as-module --source "$patch" "$module" |
+  dx build --stdin-import "$module" shop/quote.dx -o preview.wasm
+wasmtime preview.wasm
+```
+
+Use `--test` to run the saved suite against the proposed source and allow the write only if every test passes.
+Build the saved command and compare its bytes with the preview.
+
+```sh
 dx select --check --as-module --test "$suite" --write "$patch" "$module"
 dx test --find-library "$suite"
+dx build shop/quote.dx -o saved.wasm
+cmp preview.wasm saved.wasm
 ```
 
 Both tests pass on the saved project.

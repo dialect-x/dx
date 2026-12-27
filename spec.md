@@ -190,9 +190,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
 The [quantity discount example](docs/guide/inspection.md#test-a-module-before-saving-it) catches a change that passes the type checker and fails a boundary test.
-Use `dx check --stdin-import MODULE.dx ENTRY` or `dx test --stdin-import MODULE.dx SUITE.dx` to try a replacement without changing either file.
+Use `--stdin-import MODULE.dx ENTRY` with `dx check`, `dx test` or `dx build` to try a replacement without saving it.
 Use `dx select --check --as-module --test SUITE.dx --write PATCH MODULE.dx` to require passing tests before saving the checked bytes.
-The [installed project check](tests/release-loop.sh) compares a preview with the saved source and rebuilds a sibling command after a same-size edit with its original timestamp.
+The [installed project check](tests/release-loop.sh) compares the preview build with a sibling command rebuilt after a same-size edit with its original timestamp.
 Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

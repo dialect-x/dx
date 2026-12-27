@@ -133,6 +133,18 @@ These commands use the same draft and write only the requested module.
 Omit `--module` to build a command with a `main` function.
 Use [named test buffers](tests.md) to run tests in the draft.
 
+Use `--stdin-import MODULE.dx ENTRY` to build a saved consumer against a draft of one [direct or transitive import](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).
+For example, try a new implementation of the price module in the [discount example](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it).
+
+```sh
+dx build --stdin-import shop/src/price.dx shop/quote.dx -o preview.wasm < draft.dx
+wasmtime preview.wasm
+```
+
+Both kinds of buffer send Wasm or WAT to stdout by default and require `-o FILE` for a native build.
+Use `--find-library` after the workspace and before `--module` or any native grants to look for an enclosing library.
+This search is available for buffered builds only.
+
 ## Building commands and modules
 
 For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.

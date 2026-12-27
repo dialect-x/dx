@@ -67,7 +67,7 @@ The command exits after writing candidates and skips the handler.
 ## Finding the library for a nested entry
 
 On macOS and Linux, use `--find-library` to choose the closest enclosing library for each entry.
-The option works with `check`, `test`, [checked patches](selector.md) and the [inspection commands](../../.claude/skills/dx/references/commands/types.md) `type`, `definition`, `references`, `rename`, `effects`, `bindings` and `calls`.
+The option works with `check`, `test`, [buffered builds](#checking-a-change-to-an-imported-module), [checked patches](selector.md) and the [inspection commands](../../.claude/skills/dx/references/commands/types.md) `type`, `definition`, `references`, `rename`, `effects`, `bindings` and `calls`.
 Put `--workspace DIR` first to grant a different search boundary.
 Without an explicit workspace, this option uses the working directory as the grant.
 
@@ -137,6 +137,14 @@ The check fails if the entry does not reach the named module.
 A [locked Git dependency](../../.claude/skills/dx/references/commands/dependencies.md) or a standard library import cannot be replaced.
 Use [`--stdin-file`](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) to supply a revision of the entry itself.
 Neither command saves changes to the project.
+
+Use `dx build --stdin-import MODULE.dx ENTRY` to [build the saved consumer](../guide/inspection.md#test-a-module-before-saving-it) with the same replacement.
+The compiler reads the draft when resolving the import, including for compile-time expressions.
+Output follows the [stdin build rules](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers).
+No saved build record can supply the result or change because of the draft.
+A file destination must be distinct from both the entry and the proposed import.
+A failed build preserves the previous output.
+For either kind of build buffer, put `--find-library` after the workspace and before `--module` or any native grants.
 
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
 The check covers one program's import graph and does not execute tests.

@@ -42,9 +42,11 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] --module (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--find-library] [GRANT ...] (--stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY) [-o OUTPUT] [--format wasm|wat|native]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
+    'dx build [--compiler FILE.wasm] [--workspace DIR] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
 # Share every command spelling between its topic and direct help flags.
@@ -348,6 +350,8 @@ Use --provider-dependency NAME and --provider-target NAME TARGET to use a publis
 describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
 "Use - for command source or --module - for module source on stdin.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
+Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
+For either buffer, put --find-library after the workspace and before --module or any native grants.
 Use --module --target NAME for the validated core of a component target.
 Use --target NAME --out-dir DIR for both Wasm files and artifacts.json.
 Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE to link a guest with selected published components.
@@ -358,7 +362,7 @@ Use --target NAME --build-provider TRIPLE PROFILE ID to run a declared provider 
 Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
 Use --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to publish a completed stage for a Git dependency.
 Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.
-For Wasm and WAT, - and --stdin-file write to stdout by default.
+For Wasm and WAT, -, --stdin-file and --stdin-import write to stdout by default.
 Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build to stdout.
 Build sessions, source maps, components and native builds require file output.
 Use --workspace DIR for local imports.

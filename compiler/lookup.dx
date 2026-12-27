@@ -1474,11 +1474,12 @@
         (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
     ; Only a loader that reached the selected file can confirm a check against an unsaved import.
     ((:array "--import-buffer" file root standard)
-      :when (and (accepts-import entry owner) (match query ((Check) true) (_ false)))
-      (do
-        (try/result (show-diagnostic entry (locations root standard true)
-          (batch entry owner query (array/literal text/T) :import-file (variant _ Some file))))
-        (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
+      :when (and (accepts-import entry owner) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
+      (let output (try/result (show-diagnostic entry (locations root standard true)
+        (batch entry owner query (array/literal text/T) :import-file (variant _ Some file))))
+        (match query
+          ((Check) (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))
+          (_ (variant _ Ok output)))))
     ((:array "--buffer" root standard)
       :when (and (option/is-some (get entry entry)) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
       (show-diagnostic entry (locations root standard false)
@@ -1876,13 +1877,14 @@
 
 ; A native packager also needs the retained host imports for commands without cache proofs.
 (fn/private target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)
-  (buffer bool/T :default false)] unit/T
+  (buffer bool/T :default false) (import-file (option/T text/T) :default (variant _ None))] unit/T
   (let/* [
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
     (hosts ((vector/create emit/HostFunction)))
-    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts :buffer buffer))
-    (locate (locations root repo (option/is-none (get entry entry))))]
+    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T)
+      :command-hosts hosts :buffer buffer :import-file import-file))
+    (locate (locations root repo (or (option/is-some import-file) (option/is-none (get entry entry)))))]
     (if native
       (binary-reply entry locate (match reply
         ((Ok (Bytes bytes))
@@ -1939,6 +1941,12 @@
           (do (prepare-table entry documents root repo compiler label slot :filter filter) ()))
         (_ (cli/exit 2)))))))
 
+; The binary relay keeps the two display roots in place and appends the proposed import path.
+(fn/private build-import [(names (array/T text/T))] (option/T text/T)
+  (match names
+    ((:array _ _ _ "--import-buffer" file) (variant _ Some file))
+    (_ (variant _ None))))
+
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     (_ :when (and (get entry as-module)
@@ -1957,10 +1965,11 @@
       (match names
         ((:array "--native" _ _) true)
         ((:array "--native-buffer" _ _) (option/is-some (get entry entry)))
+        ((:array "--native" _ _ "--import-buffer" _) (accepts-import entry owner))
         (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (target-command entry (array/get names 1) (array/get names 2) true
-        :buffer (text/= (array/get names 0) "--native-buffer")))
+        :buffer (text/= (array/get names 0) "--native-buffer") :import-file (build-import names)))
     ((Tests) :when (and (get entry table) (get entry separate) (get entry block)
       (option/is-some (get entry entry)) (! (get entry library)) (option/is-none owner)
       (match names ((:array "--fences" _ _ _ _ _ _ _ :rest) true) (_ false)))
@@ -2007,13 +2016,16 @@
           (_ (option/is-none (get entry entry)))))
         ((:array "--buffer" _ _) (and (option/is-some (get entry entry))
           (match query ((ComponentInputs) false) (_ true))))
+        ((:array "--stream" _ _ "--import-buffer" _) (and (accepts-import entry owner)
+          (match query ((ComponentInputs) false) (_ true))))
         (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
-        (locate (locations (array/get names 1) (array/get names 2) (option/is-none (get entry entry))))
+        (change (build-import names))
+        (locate (locations (array/get names 1) (array/get names 2) (or (option/is-some change) (option/is-none (get entry entry)))))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (batch input owner query (array/literal text/T)
-          :buffer (text/= (array/get names 0) "--buffer")))))
+          :buffer (text/= (array/get names 0) "--buffer") :import-file change))))
     ((:or (Mapped) (MappedModule)) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names

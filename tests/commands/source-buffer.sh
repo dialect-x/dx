@@ -75,10 +75,64 @@ cmp - numbers/math.dx <&6
 exec 6<&-
 echo '(fn answer [] i32/T 41)' | cmp - numbers/math.dx
 printf %s "$module" | cmp - "$file"
+# Build the saved module against different revisions without touching the saved graph.
+from_import=(build --workspace . --module --stdin-import numbers/math.dx "$file")
+replacement='(fn answer [] i32/T 99)'
+invoke 0 "$replacement" "${from_import[@]}"
+mv out revision.wasm
+{
+  binary_module revision
+  echo '(assert_return (invoke "value") (i32.const 100))'
+} >revision.wast
+wasmtime wast -W gc=y,function-references=y,tail-call=y revision.wast
+invoke 0 "$replacement" "${from_import[@]}" --format wat
+grep -Fq '(export "value"' out
+invoke 0 "$replacement" "${from_import[@]}" -o checked.wasm
+[[ ! -s out ]] || exit 1
+cmp checked.wasm revision.wasm
+invoke 1 '(fn answer [] bool/T true)' "${from_import[@]}" -o checked.wasm
+grep -Fxq "$PWD/$file:3:32: argument 1 of '+' expects i32/T, got bool/T" err
+cmp checked.wasm revision.wasm
+invoke 1 '(fn answer [] i32/T bad)' "${from_import[@]}"
+grep -Fxq "$PWD/numbers/math.dx:1:21: unbound name 'bad'" err
+invoke 1 '(' build --workspace . --module --stdin-import numbers/other.dx "$file"
+grep -Fq "numbers/other.dx: not an editable import of $file" err
+invoke 2 "$replacement" "${from_import[@]}" --source-map -o checked.wasm
+invoke 2 "$replacement" "${from_import[@]}" -o "alias/${file##*/}"
+ln numbers/math.dx alias-math
+invoke 2 "$replacement" "${from_import[@]}" -o alias-math
+invoke 2 "$replacement" "${from_import[@]}" -o numbers/math.dx
+invoke 2 "$replacement" build --workspace . --module --stdin-import numbers/math.dx
+invoke 2 "$replacement" build --workspace . --module --stdin-import numbers/math.dx -
+invoke 2 "$replacement" build --workspace . --stdin-import missing.txt "$file"
+invoke 0 '' build --workspace . --module "$file" -o -
+cmp out saved.wasm
+cmp checked.wasm revision.wasm
+
+# A nested command resolves the library from the entry and reads its dependency through the alias.
+mkdir app/bin
+printf '%s' "$command" >app/bin/main.dx
+consumer=(build --workspace . --find-library --stdin-import numbers/math.dx app/bin/main.dx)
+invoke 0 "$replacement" "${consumer[@]}"
+wasmtime out | grep -Fxq 99
+invoke 0 "$command" build --workspace . --find-library --stdin-file app/bin/main.dx
+wasmtime out | grep -Fxq 41
+invoke 0 '(fn answer [] i32/T (compile (+ 7 8)))' "${consumer[@]}" -o nested.wasm
+wasmtime nested.wasm | grep -Fxq 15
+invoke 2 "$replacement" build --workspace . --find-library app/bin/main.dx
+invoke 2 "$replacement" build --workspace . --find-library --stdio app/bin/main.dx
+invoke 2 "$replacement" build --workspace . --find-library -
+echo '(fn answer [] i32/T 41)' | cmp - numbers/math.dx
+printf %s "$command" | cmp - app/bin/main.dx
+printf %s "$module" | cmp - "$file"
 # The entry can import a module that has not yet been saved.
 mv numbers/math.dx previous
 invoke 0 '(fn answer [] i32/T 41)' "${against[@]}"
 [[ ! -e numbers/math.dx && ! -s out ]] || exit 1
+invoke 2 "$replacement" "${from_import[@]}" -o "numbers/../numbers/math.dx"
+invoke 0 "$replacement" "${from_import[@]}"
+cmp out revision.wasm
+[[ ! -e numbers/math.dx ]] || exit 1
 mv previous numbers/math.dx
 "$repo/dx" check --workspace . "$file"
 echo '(fn value [] i32/T 7)' >|"$file"

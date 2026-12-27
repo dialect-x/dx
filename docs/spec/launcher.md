@@ -13,7 +13,7 @@ WAT output still requires wasm-tools for printing.
 [Command tests](../../tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
 
 For `dx check` and `dx build`, [named source buffers](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) use the same entry and library roots as an unsaved test.
-The compiler replaces only the entry text through [source/load-entry](../../compiler/source.dx).
+The compiler passes a replacement for the entry or one reachable project import to [source/load-entry](../../compiler/source.dx).
 The launcher skips saved entry proofs and supplies the buffer to the scalar relay for compile-time values.
 [Buffer tests](../../tests/commands/source-buffer.sh) compare saved and unsaved output, check diagnostics and exercise dependency changes.
 

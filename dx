@@ -40,7 +40,7 @@ linux_tools() {
   [[ $HOSTTYPE == x86_64 ]] && return 0
   (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
-# Checks, tests and inspections search up to the same workspace boundary.
+# Library searches stop at the same workspace boundary for saved files and buffers.
 enable_library_search() {
   library_option=${1:---find-library}
   linux_tools || [[ $OSTYPE == darwin* ]] || { echo "$library_option requires a supported Linux or macOS launcher." >&2; exit 2; }
@@ -1217,7 +1217,7 @@ physical_source() {
   physical_directory "${resolved%/*}/" || return 1
   resolved=${root%/}/${resolved##*/}
 }
-# Checks and tests resolve an unsaved import through the saved entry's source grant.
+# Resolve an unsaved import through the saved entry's source grant.
 import_layout() {
   local label resolved
   physical_source "$1" || { echo "Cannot resolve entry: $1" >&2; exit 1; }
@@ -2331,7 +2331,8 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
   fi
 fi
 find_library=0
-if [[ $mode == check && ( ${1-} == --find-library || ${1-} == --as-module ) ]]; then
+if [[ ( $mode == check && ${1-} == --as-module ) ||
+      ( ( $mode == check || $mode == build ) && ${1-} == --find-library ) ]]; then
   [[ $# -ge 2 ]] || { usage; exit 2; }
   enable_library_search "$1"
   shift
@@ -2340,7 +2341,7 @@ module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
   shift
-  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --stdin-file || $1 == --source-map ) ]] || { usage; exit 2; }
+  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target || $1 == --stdin-file || $1 == --stdin-import || $1 == --source-map ) ]] || { usage; exit 2; }
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -2355,7 +2356,7 @@ fi
 if [[ $mode == check ]]; then
   if (( find_library )) && [[ $1 == --target || $1 == - ]]; then usage; exit 2; fi
   if [[ $1 == --stdin-import ]]; then
-    [[ $# == 3 && $2 == *.dx && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
+    [[ $# == 3 ]] || { usage; exit 2; }
   elif [[ $1 == --target || $1 == --stdin-file ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
   elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
@@ -2465,10 +2466,17 @@ check_command_target() (
 buffer_label=
 buffer_import=
 buffer_source=()
-if [[ $mode == check && ${1-} == --stdin-import ]]; then
+buffer_change=()
+if [[ $mode == build && $find_library == 1 && ${1-} != --stdin-import && ${1-} != --stdin-file ]]; then
+  echo 'Use --find-library with --stdin-file or --stdin-import for a build.' >&2
+  exit 2
+fi
+if [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-import ]]; then
+  [[ $# -ge 3 && $2 == *.dx && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
   buffer_import=$2
   buffer_label=$3
-  set -- -
+  shift 3
+  set -- - "$@"
 elif [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
   [[ ${2-} == *.dx && $2 != -* ]] || { usage; exit 2; }
   buffer_label=$2
@@ -2798,6 +2806,7 @@ prepare_stdin() {
     local -a source=()
     if [[ -n $buffer_import ]]; then
       import_layout "$buffer_label"
+      buffer_change=(--import-buffer "$buffer_import")
     else
       lexical_source "$buffer_label"
       label=$resolved
@@ -2809,12 +2818,15 @@ prepare_stdin() {
     buffer_source=("${source[@]}")
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
-      local parent=.
+      local parent=. path
       if [[ $output == */* ]]; then parent=${output%/*}/; fi
-      if [[ $entry -ef $output || ( ${entry##*/} == "${output##*/}" && ${entry%/*}/ -ef $parent ) ]]; then
-        echo "Invalid output path: $output" >&2
-        exit 2
-      fi
+      # Check both proposed and saved inputs, including names that do not exist yet.
+      for path in "$entry" ${buffer_import:+"${dir%/}/$buffer_import"}; do
+        if [[ $path -ef $output || ( ${path##*/} == "${output##*/}" && ${path%/*}/ -ef $parent ) ]]; then
+          echo "Invalid output path: $output" >&2
+          exit 2
+        fi
+      done
     fi
   fi
   [[ ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
@@ -2831,9 +2843,19 @@ prepare_stdin() {
   fi
   case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
 }
+# Older compilers reject the import argument before reading a draft.
+source_diagnostic() {
+  local message
+  if [[ -n $buffer_import ]] && ! IFS= read -r -d '' message <"$work/error" &&
+      [[ $message == "$1 takes no names or --from"$'\n' ]]; then
+    echo 'The selected compiler does not support --stdin-import.' >&2
+  else cat "$work/error" >&2
+  fi
+  exit 1
+}
 query_stdin() {
   local host=$repo/lib/build-host protocol=--stream
-  if [[ -n $buffer_label ]]; then protocol=--buffer; fi
+  if [[ -n $buffer_label && -z $buffer_import ]]; then protocol=--buffer; fi
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
       { linux_tools || apple_tools; }; then
@@ -2849,16 +2871,17 @@ query_stdin() {
     mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
     # A self-contained source without compile forms cannot request an evaluator.
     # Keep the binary exchange for imports because their dependencies can compute values.
-    if [[ ${relay[0]} == bash ]] && type -P grep >/dev/null; then
+    if [[ -z $buffer_import && ${relay[0]} == bash ]] && type -P grep >/dev/null; then
       if LC_ALL=C grep -aFq -e compile -e import "$work/stream/input"; then :
       elif [[ $? == 1 ]]; then query_stream "$@" < "$work/stream/input"; return
       fi
     fi
     if "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-        "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"} "$1" -- "$protocol" "$root" "$repo" >"$2" 2>"$work/error"; then
+        "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"} "$1" -- "$protocol" "$root" "$repo" \
+        ${buffer_change[@]+"${buffer_change[@]}"} >"$2" 2>"$work/error"; then
       return 0
-    elif [[ $? == 1 && -s $work/error ]]; then cat "$work/error" >&2; exit 1
+    elif [[ $? == 1 && -s $work/error ]]; then source_diagnostic "$1"
     fi
     query_stream "$@" <"$work/stream/input"
   else query_stream "$@"
@@ -2870,22 +2893,18 @@ query_stream() {
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
   args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"})
   args+=("$1")
-  if [[ -n $buffer_import ]]; then
-    if "${args[@]}" -- --import-buffer "$buffer_import" "$root" "$repo" >"$work/result" 2>"$work/error"; then
-      printf 'ok\n' | cmp -s - "$work/result" || { echo 'Compiler did not confirm the import check.' >&2; exit 1; }
-      return 0
-    elif [[ $? == 1 ]] && ! IFS= read -r -d '' message <"$work/error" &&
-         [[ $message == "check takes no names or --from"$'\n' ]]; then
-      echo 'The selected compiler does not support --stdin-import.' >&2
-      exit 1
-    fi
-    cat "$work/error" >&2
-    exit 1
-  fi
   if [[ -n $buffer_label ]]; then
-    if "${args[@]}" -- --buffer "$root" "$repo" >"$2" 2>"$work/error"; then return 0; fi
-    cat "$work/error" >&2
-    exit 1
+    local result=$2
+    local -a options=(--buffer)
+    if [[ -n $buffer_import ]]; then
+      options=("${buffer_change[@]}")
+      if [[ $1 == check ]]; then result=$work/result; fi
+    fi
+    "${args[@]}" -- "${options[@]}" "$root" "$repo" >"$result" 2>"$work/error" || source_diagnostic "$1"
+    if [[ $1 == check && -n $buffer_import ]]; then
+      printf 'ok\n' | cmp -s - "$result" || { echo 'Compiler did not confirm the import check.' >&2; exit 1; }
+    fi
+    return 0
   fi
   if [[ $1 == check ]]; then
     if "${args[@]}" -- --locations "$root" "$repo" >"$2" 2>"$work/error"; then return 0; else status=$?; fi
@@ -3474,7 +3493,7 @@ compile_source() {
     dir=$root
     if [[ -n $buffer_label ]]; then
       source=("${buffer_source[@]}")
-      protocol=--native-buffer
+      if [[ -z $buffer_import ]]; then protocol=--native-buffer; fi
     fi
     mkdir -- "$work/stream" && cat >"$work/stream/input" || return 1
     input=(--dir "$work/stream::stream")
@@ -3495,9 +3514,10 @@ compile_source() {
   fi
   "${relay[@]}" "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$dir::." --dir "$repo/std::std" ${input[@]+"${input[@]}"} "$compiler" --std-preopen \
-    ${source[@]+"${source[@]}"} "$query" -- "$protocol" "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
+    ${source[@]+"${source[@]}"} "$query" -- "$protocol" "$dir" "$repo" ${buffer_change[@]+"${buffer_change[@]}"} \
+    </dev/null >"$run_module" 2>"$work/error" || status=$?
   if (( status )); then
-    if [[ -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
+    if [[ -s $work/error ]]; then source_diagnostic "$query"; fi
     return 1
   fi
   tag=$(< "$work/error")
