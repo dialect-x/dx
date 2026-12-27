@@ -9,6 +9,20 @@ expect() {
   fi
 }
 
+# A nested suite needs its enclosing library to import from the source directory.
+check_nested_library() (
+  mkdir -p "$work/nested project/lib"/{src,tests}
+  cd "$work/nested project"
+  printf '%s\n' '(library "sample" (source "src") (expose answer))' > lib/lib.dx
+  printf '%s\n' '(fn value [] i32/T 42)' > lib/src/answer.dx
+  printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
+  "$1" check --find-library lib/tests/value.test.dx
+  expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
+    "$1" test --workspace . --find-library lib
+  if "$1" check --workspace lib/tests --find-library lib/tests/value.test.dx > out 2> error; then exit 1; fi
+  grep -Fq 'answer.dx: not found' error
+)
+
 # Check the same replies from the ordinary pipeline and the installed dX session driver.
 check_resident_replies() {
   local requests=(check 'type 5 34' 'definition 5 34' 'effects main'

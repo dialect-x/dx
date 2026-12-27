@@ -41,12 +41,11 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= find_library=0
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_workspace=$workspace discovery_workspace=$workspace
   test_roots=() test_grants=() test_selection=() stdin_page=0
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
-      --find-library) (( ! find_library )) || test_usage; find_library=1 ;;
+      --find-library) (( ! find_library )) || test_usage; enable_library_search ;;
       --markdown) test_selection=(--markdown) ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
       --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
@@ -74,12 +73,8 @@ test_request() {
     esac
     shift
   done
-  if (( find_library )); then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo '--find-library requires the native Linux amd64 launcher.' >&2; exit 2; }
-    [[ $unsaved != stdin ]] || test_usage
-    workspace=${workspace:-.}
-    test_workspace=$workspace discovery_workspace=$workspace
-  fi
+  if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
+  test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident && ! ${#test_roots[@]} )) || test_usage
   elif (( resident )); then
