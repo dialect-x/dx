@@ -80,7 +80,8 @@ Manifest queries for `deps`, `fetch` and `--target` use the same Wasmtime config
 One [dX process](../../compiler/fetch.dx) drives the whole fetch through a [Bash adapter](../../tools/fetch.sh) that runs Git and manages temporary directories.
 The [graph traversal](../../compiler/fetch-graph.dx) visits dependencies breadth first in nickname order.
 It checks each repository against the root grants and each locked edge against its previous binding before requesting any new objects.
-A shared repository is fetched once and a conflicting revision reports both dependency paths.
+The host fetches each repository and commit pair once.
+A revision conflict reports both dependency paths and the requested commits.
 Only the final validated graph can replace the lockfile.
 
 An [editable library](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) can declare a Git dependency that matches a direct root pin.
@@ -106,7 +107,11 @@ Path dependencies declared by a pinned package select sibling packages from that
 The resolver rejects a path that leaves the pinned tree.
 Only the root authorizes repositories.
 Aliases of one repository, commit and normalized package directory share the same nominal types.
-Different directories at the selected revision can contribute separate libraries.
+The root may select different commits for different package directories in one repository.
+Every request for a given repository and normalized directory must agree on one commit.
+If the root pins a repository directly, transitive dependencies can use only its explicitly selected revisions.
+When the root grants access only through `allow-git`, the first request fixes a single revision for the repository.
+[Fetching](../../compiler/fetch-graph.dx) and [offline verification](../../compiler/lock.dx) enforce the same constraints.
 `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.

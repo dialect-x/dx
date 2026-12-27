@@ -67,6 +67,26 @@
     (and (use "../lib" "../../lib/") (use "vendor/lib" "../../app/vendor/./lib")
       (use "https://example.org/src/lib" "https://example.org/src/lib/"))))
 
+(test "offline binding rejects two names for different revisions of one normalized package before opening files"
+  (let/* [
+    (first "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    (second "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    (input (text/format "(library \"app\" (depend one (git \"../repo\" \"" first "\" \"pkg\")) "
+      "(depend two (git \"../repo/\" \"" second "\" \"./pkg/\")))"))
+    (app (match (manifest/read input) ((Ok data) data) (_ (trap))))
+    (doc (new lock/Document 2 (map/create) (map/create)))
+    (_ (array/for-each (get app git) (lambda [pin]
+      (let name (get pin nickname)
+        (do
+          (map/put (get doc roots) name name)
+          (map/put (get doc libraries) name
+            (new lock/Entry "../repo" (get pin commit) "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570"
+              (array/literal text/T "lib.dx") (map/create) (variant _ Some "pkg"))))))))
+    (lockfile (match (json/write doc) ((Ok raw) raw) (_ (trap))))]
+    (match (lock/resolve "app" app (variant _ Some lockfile) (lambda [file] (trap)))
+      ((Err why) (text/= why "app/dx.lock: multiple entries for Git package ../repo at pkg"))
+      (_ false))))
+
 (test "editable Git edges require the same resolved repository, revision and package directory"
   (let denied (lambda [(pin text/T)] bool/T
     (match (editable "../lib" (text/format "(depend own (git " pin "))"))

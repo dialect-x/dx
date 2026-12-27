@@ -221,7 +221,8 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 Checks and tests can [find the enclosing library](docs/spec/commands.md#finding-the-library-for-a-nested-entry) for each nested source or named buffer within the granted workspace.
 [Named command and component targets](docs/spec/components.md#named-commands) can use nested entry files with the declaring package's import context and their own source locations.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
-[Git pins](docs/spec/dependencies.md#resolving-dependencies) can select package subdirectories and bind sibling path dependencies within the same revision.
+The root can select different commits of one repository for distinct [Git packages](docs/spec/dependencies.md#resolving-dependencies).
+Each package directory has one revision and sibling path dependencies follow their declaring package's commit.
 The [offline package index](docs/spec/dependencies.md#indexing-packages-offline) adds versioned WIT contracts and checked host provider declarations to that graph.
 The index includes the verified WIT contract and selected world for each component target.
 The package and dependency indexes validate provider declarations against the root and target contracts that define their exact interfaces.

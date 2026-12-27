@@ -269,3 +269,62 @@ printf '(library "app" (depend local (path "../edit/pkg")) (allow-git "../repos/
 check 1 deps --workspace .. .
 grep -Fq "$denied" ../err
 [[ ! -e dx.lock ]]
+
+# Two direct pins can advance independently while a package keeps its original types.
+newer=$(
+  cd "$repos/monorepo"
+  mkdir pkg/reader
+  printf '(library "reader" (depend item (git "." "%s" "pkg/events")) (expose api))\n' "$revision" >pkg/reader/lib.dx
+  printf '%s\n' '(import item/api :as item) (fn read [(x item/T)] i32/T (item/read x))' >pkg/reader/api.dx
+  sed 's/new T 42/new T 99/' pkg/events/api.dx >pkg/events/new.dx
+  mv pkg/events/new.dx pkg/events/api.dx
+  fixture_git add .
+  fixture_git commit -qm 'Reader uses the previous events package'
+  fixture_git rev-parse HEAD
+)
+mkdir ../independent
+cd ../independent
+printf '(library "app" (depend direct (git "../repos/monorepo/" "%s" "./pkg/events/"))
+  (depend view (git "../repos/monorepo" "%s" "pkg/reader")))\n' "$revision" "$newer" >lib.dx
+printf '%s\n' '(import std/cli) (import direct/api :as event) (import view/api :as view)
+(fn main [] unit/T (cli/println (view/read (event/make))))' >main.dx
+mv "$work/trace-bin/trace" ../editable-trace
+PATH="$work/trace-bin:$PATH" check 0 fetch
+printf 'fetch\nfetch\n' | cmp - "$work/trace-bin/trace"
+printf 'events %s\nreader %s\n' "$revision" "$newer" | cmp - ../out
+cp dx.lock ../independent.lock
+mv _build/dx-deps ../first-deps
+check 0 fetch --locked
+cmp dx.lock ../independent.lock
+mv "$repos/monorepo" ../two-revisions
+check 0 run "$PWD/main.dx"
+printf '42\n' | cmp - ../out
+
+# Removing the older root pin leaves a reachable dependency with an unapproved revision.
+printf '(library "app" (depend view (git "../repos/monorepo" "%s" "pkg/reader")))\n' "$newer" >lib.dx
+python3 -I - <<'PY'
+import json
+from pathlib import Path
+
+path = Path('dx.lock')
+doc = json.loads(path.read_bytes())
+assert doc['roots'].pop('direct') == 'events'
+assert doc['libraries']['reader']['dependencies'] == {'item': 'events'}
+path.write_text(json.dumps(doc))
+PY
+check 1 deps
+grep -Fq 'multiple pins for Git repository ../repos/monorepo' ../err
+mv ../two-revisions "$repos/monorepo"
+cp dx.lock ../unapproved.lock
+mv "$work/trace-bin/trace" ../mixed-trace
+PATH="$work/trace-bin:$PATH" check 1 fetch --locked
+grep -Fq "app -> reader at $newer and app -> reader -> item at $revision" ../err
+printf 'fetch\n' | cmp - "$work/trace-bin/trace"
+cmp dx.lock ../unapproved.lock
+
+# A path dependency keeps the revision of its owner even if the root selects a later sibling.
+printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"))
+  (depend direct (git "../repos/monorepo" "%s" "pkg/events")))\n' "$revision" "$newer" >lib.dx
+check 1 fetch
+grep -Fq "app -> events at $newer and app -> client -> data at $revision" ../err
+cmp dx.lock ../unapproved.lock

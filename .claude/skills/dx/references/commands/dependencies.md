@@ -232,7 +232,12 @@ Paths that leave the pinned tree and repository grants in a pinned library fail 
 Review the root manifest before fetching.
 
 Providers sharing a repository, commit and normalized directory use one snapshot and one nominal type identity even when their local dependency names differ.
-Each repository has one selected revision in the graph and each distinct package has a unique declared library name.
+Each distinct package has a unique declared library name and one selected revision.
+To update independent directories separately, pin the desired commit of each directory in the root `lib.dx`.
+All direct and transitive requests for one directory must agree.
+For example, if `client` depends on `../events` by path, update both together.
+For a repository pinned by the root, transitive Git requests must use one of the root's selected commits.
+With only an `allow-git` grant, all packages from that repository must share a single revision.
 
 Commit `lib.dx` and `dx.lock` together.
 Ignore `_build/`.

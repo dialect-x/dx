@@ -82,9 +82,10 @@ A decentralized Git checkout needs no mandatory publication service.
 1. **Version selection** decides which code a graph can use.
    [Cargo](https://doc.rust-lang.org/cargo/reference/resolver.html#version-incompatibility-hazards) tries to reuse compatible versions and can retain incompatible ones with distinct types.
    [Go](https://go.dev/ref/mod#minimal-version-selection) selects the highest required version for each module path.
-   dX has exact pins and currently rejects conflicting revisions of one repository with both dependency paths.
-   Keep that diagnostic while packages in the same repository share a revision.
-   A common registry commit can advance unrelated packages, so an update review should distinguish a changed commit from changed package contents.
+   In dX, the [root can pin independent directories separately](dependencies.md#resolving-dependencies).
+   Requests for one package must agree on a commit and conflicts report both paths.
+   Sibling path dependencies move together.
+   An update review should distinguish a changed commit from changed package contents.
 2. **Library identity** determines whether types and definitions are shared.
    In dX, two nicknames for the same repository, commit and normalized directory share one library.
    Sibling directories can declare different libraries.

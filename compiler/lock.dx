@@ -155,7 +155,7 @@
 
 (struct/private State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
   (entries (map/T text/T Entry))
-  (allowed (set/T text/T)) (repositories (map/T text/T text/T)) (packages (set/T text/T)) (seen (set/T text/T))
+  (allowed Permissions) (repositories (map/T text/T text/T)) (packages (set/T text/T)) (seen (set/T text/T))
   (snapshots (map/T text/T Snapshot))])
 
 (struct/private Pending [(dir text/T) (name text/T) (entry Entry)])
@@ -166,7 +166,7 @@
     (repo (get pin repository))
     (key (get pin nickname))
     (file (get state file))
-    (_ (if (set/contains (get state allowed) repo) ()
+    (_ (if (map/contains (get state allowed) repo) ()
       (raise (text/format owner ": Git repository not allowed by root: " repo))))
     (stale (text/format file ": stale Git dependency '" key "', run dx fetch"))
     (name (match (map/get edges key) ((Some value) value) (_ (raise stale))))]
@@ -187,7 +187,7 @@
       (repo (get entry repository))
       (commit (get entry commit))
       (key (package-key repo (package-directory entry)))
-      (_ (if (text/= (map/get-or (get state repositories) repo commit) commit) ()
+      (_ (if (compatible-revisions (get state allowed) repo (map/get-or (get state repositories) repo commit) commit) ()
         (raise (text/format (get state file) ": multiple pins for Git repository " repo))))
       (_ (if (set/insert (get state packages) key) ()
         (raise (text/format (get state file) ": multiple entries for Git package " repo " at " (package-directory entry)))))]
@@ -290,13 +290,29 @@
         (do (map/put (get state snapshots) dir (with snapshot {manifest (get bound data)}))
           (visit state (get bound pending)))))))
 
-; Collects repositories authorized by direct pins or explicit grants on the root manifest.
-(fn permissions [(root manifest/T)] (set/T text/T)
-  (let allowed ((set/create text/T))
+; Maps every root grant to its explicitly pinned commits, with an empty set for a grant alone.
+(type/alias Permissions (map/T text/T (set/T text/T)))
+
+; Collects the authorized repositories and revisions before visiting any transitive edges.
+(fn permissions [(root manifest/T)] Permissions
+  (let allowed ((map/create text/T (set/T text/T)))
     (do
-      (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ())))
-      (array/for-each (get root git) (lambda [pin] (do (set/insert allowed (get pin repository)) ())))
+      (array/for-each (get root allowed) (lambda [repo] (map/put allowed repo (set/create))))
+      (array/for-each (get root git) (lambda [pin]
+        (let/* [
+          (repo (get pin repository))
+          (commits (match (map/get allowed repo)
+            ((Some known) known)
+            (_ (let fresh ((set/create text/T)) (do (map/put allowed repo fresh) fresh)))))]
+          (do (set/insert commits (get pin commit)) ()))))
       allowed)))
+
+; Accepts distinct revisions in one repository only when the root explicitly selects both.
+(fn compatible-revisions [(allowed Permissions) (repo text/T) (first text/T) (next text/T)] bool/T
+  (or (text/= first next)
+    (match (map/get allowed repo)
+      ((Some commits) (and (set/contains commits first) (set/contains commits next)))
+      (_ false))))
 
 ; Checks every reachable Git edge against the root grants and the version 2 lockfile.
 ; @returns verified snapshots keyed by their workspace directories.

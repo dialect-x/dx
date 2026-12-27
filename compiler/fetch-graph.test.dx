@@ -8,8 +8,9 @@
 (import std/text)
 (import std/vector)
 
-(fn/private pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] manifest/Pin
-  (new manifest/Pin name repo commit "."))
+(fn/private pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  (directory text/T :default ".")] manifest/Pin
+  (new manifest/Pin name repo commit directory))
 
 (fn/private library [(name text/T) (git (array/T manifest/Pin))] manifest/T
   (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git
@@ -26,12 +27,13 @@
     (lambda [request]
       (let/* [
         (repo (get request repository))
-        (_ (vector/push requests repo))
+        (name (if (text/= (get request directory) ".") repo (get request directory)))
+        (_ (vector/push requests name))
         (pins (match repo
           ("left" (array/literal manifest/Pin (pin "model" "leaf")))
           ("right" (array/literal manifest/Pin (option/value-or right (pin "data" "leaf"))))
           (_ (array/literal manifest/Pin))))]
-        (variant _ Ok (new fetch-graph/Provider (library repo pins)
+        (variant _ Ok (new fetch-graph/Provider (library name pins)
           (new lock/Inventory (array/literal text/T "lib.dx") "digest")
           (lambda [] (variant _ Ok ()))))))))
 
@@ -68,6 +70,60 @@
       ((Err why)
         (and (text/contains why "app -> left -> leaf") (text/contains why "app -> right -> data")
           (= (vector/length requests) 3)))
+      (_ false))))
+
+(fn/private registry [(last manifest/Pin)] manifest/T
+  (library "app" (array/literal _
+    last
+    (pin "b" "registry" :directory "y" :commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    (pin "a" "registry" :directory "x"))))
+
+(test "the root can pin distinct packages independently and share an exact alias on locked replay"
+  (let/* [
+    (app (registry (pin "c" "registry" :directory "x")))
+    (requests ((vector/create text/T)))]
+    (match (run app requests)
+      ((Ok candidate)
+        (let/* [
+          (doc (get candidate document))
+          (roots (get doc roots))
+          (libraries (get doc libraries))]
+          (and
+            (= (map/size libraries) 2)
+            (text/= (map/get-or roots "a" "") "x")
+            (text/= (map/get-or roots "b" "") "y")
+            (text/= (map/get-or roots "c" "") "x")
+            (result/is-ok (run app requests :locked true :old (variant _ Some (get candidate bytes))))
+            (match (array/of-vector requests) ((:array "x" "y" "x" "y") true) (_ false)))))
+      (_ false))))
+
+(test "a second root revision cannot rebind an existing package through another nickname"
+  (let/* [
+    (app (registry (pin "c" "registry" :directory "x" :commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")))
+    (requests ((vector/create text/T)))]
+    (match (run app requests)
+      ((Err why) (and (text/contains why "Conflicting revisions for registry")
+        (text/contains why "app -> x at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        (text/contains why "app -> c at bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        (match (array/of-vector requests) ((:array "x" "y") true) (_ false))))
+      (_ false))))
+
+(test "the root revision set excludes an unrequested transitive revision of another package"
+  (let/* [
+    (app (registry (pin "c" "right")))
+    (requests ((vector/create text/T)))
+    (extra (pin "data" "registry" :directory "z" :commit "cccccccccccccccccccccccccccccccccccccccc"))]
+    (match (run app requests :right extra)
+      ((Err why) (and (text/contains why "app -> x at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        (text/contains why "app -> right -> data at cccccccccccccccccccccccccccccccccccccccc")
+        (= (vector/length requests) 3)))
+      (_ false))))
+
+(test "a grant without a direct pin still selects one revision across different packages"
+  (let requests ((vector/create text/T))
+    (match (run (root) requests :right (pin "data" "leaf" :directory "other" :commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+      ((Err why) (and (text/contains why "app -> left -> leaf") (text/contains why "app -> right -> data")
+        (= (vector/length requests) 3)))
       (_ false))))
 
 (test "a back edge stops at the first cycle without fetching its target again"

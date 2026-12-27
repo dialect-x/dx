@@ -7,7 +7,6 @@
 (import std/option)
 (import std/pair)
 (import std/result)
-(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -19,13 +18,17 @@
 
 (struct/private Seen [(node Node) (commit text/T)])
 
-(struct/private State [(locked bool/T) (allowed (set/T text/T)) (previous lock/Document)
-  (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (packages (map/T text/T Node)) (names (map/T text/T Node))
+(struct/private State [(locked bool/T) (allowed lock/Permissions) (previous lock/Document)
+  (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (packages (map/T text/T Seen)) (names (map/T text/T Node))
   (queue (vector/T Node)) (output lock/Document)
   (fetch (-> manifest/Pin (result/T Provider text/T)))])
 
 (fn/private chain [(node Node)] text/T
   (text/join (array/of-list (list/reverse (get node chain))) " -> "))
+
+(fn/private conflict [(seen Seen) (owner Node) (pin manifest/Pin)] text/T
+  (text/format "Conflicting revisions for " (get pin repository) ": " (chain (get seen node)) " at "
+    (get seen commit) " and " (chain owner) " -> " (get pin nickname) " at " (get pin commit)))
 
 (fn/private obtain [(state State) (owner Node) (pin manifest/Pin)] (result/T Node text/T)
   (let/* [
@@ -34,7 +37,7 @@
     (commit (get pin commit))
     (directory (get pin directory))
     (identity (lock/package-key repo directory))
-    (_ (if (set/contains (get state allowed) repo) ()
+    (_ (if (map/contains (get state allowed) repo) ()
       (raise (text/format (chain owner) ": Git repository not allowed by root: " repo))))
     (prior (map/get-or (get state prior) identity ""))
     (previous (map/get (get (get state previous) libraries) prior))
@@ -45,17 +48,19 @@
         (_ (raise (text/format "Stale dx.lock for " (chain owner) " -> " key))))
       ()))
     (libraries (get (get state output) libraries))
-    (_ (match (map/get (get state repositories) repo)
-      ((Some seen) :when (! (text/= (get seen commit) commit))
-        (raise (text/format "Conflicting revisions for " repo ": "
-          (chain (get seen node)) " at " (get seen commit) " and " (chain owner) " -> " key " at " commit)))
-      (_ ())))
     (_ (match (map/get (get state packages) identity)
-      ((Some known)
-        (let name (get (get known data) name)
-          (if (list/any (get owner chain) (lambda [part] (text/= part name)))
-            (raise (text/format "library dependency cycle: " (chain owner) " -> " name))
-            (return (variant _ Ok known)))))
+      ((Some seen)
+        (let/* [
+          (known (get seen node))
+          (name (get (get known data) name))]
+          (if (! (text/= (get seen commit) commit)) (raise (conflict seen owner pin))
+            (if (list/any (get owner chain) (lambda [part] (text/= part name)))
+              (raise (text/format "library dependency cycle: " (chain owner) " -> " name))
+              (return (variant _ Ok known))))))
+      (_ ())))
+    (_ (match (map/get (get state repositories) repo)
+      ((Some seen) :when (! (lock/compatible-revisions (get state allowed) repo (get seen commit) commit))
+        (raise (conflict seen owner pin)))
       (_ ())))
     (provider (try/result (apply (get state fetch) pin)))
     (data (get provider data))
@@ -70,6 +75,7 @@
           (get entry dependencies)))
       (_ ((map/create text/T text/T)))))
     (node (new Node data (list/prepend name (get owner chain)) (map/create) expected))
+    (seen (new Seen node commit))
     (_ (match (map/get (get state names) name)
       ((Some other) (raise (text/format "Conflicting library " name ": " (chain other) " and " (chain node))))
       (_ ())))
@@ -77,8 +83,8 @@
     (do
       (map/put libraries name (new lock/Entry repo commit digest (get inventory files) (get node edges)
         (if (text/= directory ".") (variant _ None) (variant _ Some directory))))
-      (if (map/contains (get state repositories) repo) () (map/put (get state repositories) repo (new Seen node commit)))
-      (map/put (get state packages) identity node)
+      (if (map/contains (get state repositories) repo) () (map/put (get state repositories) repo seen))
+      (map/put (get state packages) identity seen)
       (map/put (get state names) name node)
       (vector/push (get state queue) node)
       (variant _ Ok node))))
