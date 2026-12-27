@@ -126,5 +126,4 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/branches.wast"
   binary_module lookup
   cat tests/wasm/known-branches/lookup.wast
 } >"$work/lookup.wast"
-wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
-  -O gc-heap-initial-size=131072,gc-heap-reservation=131072,gc-heap-may-move=n "$work/lookup.wast"
+run_fixed_heap lookup 131072 -C collector=null

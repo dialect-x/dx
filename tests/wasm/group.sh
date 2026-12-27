@@ -129,6 +129,26 @@ build_checker() {
 source tests/commands/binary.sh
 binary_module_in_work=1
 
+# Keeps the initial heap and its reservation equal for a single WAST script.
+run_fixed_heap() {
+  local script=$1 bytes=$2
+  shift 2
+  wasmtime wast -W gc=y,function-references=y,tail-call=y "$@" \
+    -O "gc-heap-initial-size=$bytes,gc-heap-reservation=$bytes,gc-heap-may-move=n" "$work/$script.wast" || exit 1
+}
+
+# Checks one call against an encoded provider in a fresh heap without collection.
+# Pass the provider, export, heap in bytes, expected i32 result and optional i32 argument.
+check_heap_i32() {
+  local provider=$1 name=$2 bytes=$3 expected=$4 arg=${5-}
+  local script=$provider-$name
+  {
+    cat "$work/$provider.wast" || exit 1
+    printf '(assert_return (invoke "%s"%s) (i32.const %s))\n' "$name" "${arg:+ (i32.const $arg)}" "$expected"
+  } >"$work/$script.wast" || exit 1
+  run_fixed_heap "$script" "$bytes" -C collector=null
+}
+
 run_provider() {
   build_checker "$@"
   cp "tests/wasm/$group/provider.dx" "$work/"

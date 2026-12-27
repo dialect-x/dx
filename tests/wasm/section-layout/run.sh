@@ -1,2 +1,2 @@
 source "$work/section-driver.sh"
-check_reader_heap sections 12000 1048576
+check_heap_i32 small-heap sections 1048576 12000
