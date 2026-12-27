@@ -9,17 +9,27 @@ expect() {
   fi
 }
 
+# Checks the exit status even when Bash 3.2 ignores a failed conditional under set -e.
+expect_status() {
+  local expected=$1 status=0
+  shift
+  "$@" || status=$?
+  if [[ $status != "$expected" ]]; then
+    printf 'Expected status %s from %q but got %s\n' "$expected" "$*" "$status" >&2
+    exit 1
+  fi
+}
+
 # A nested suite needs its enclosing library to import from the source directory.
 check_nested_library() (
-  local status=0
   mkdir -p "$work/nested project/lib"/{src,tests}
   cd "$work/nested project"
   printf '%s\n' '(library "sample" (source "src") (expose answer))' > lib/lib.dx
   printf '%s\n' '(fn value [] i32/T 42)' > lib/src/answer.dx
   printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
   "$1" check --find-library lib/tests/value.test.dx
-  "$1" check --find-library > missing.out 2> missing.err || status=$?
-  [[ $status == 2 && ! -s missing.out ]] || exit 1
+  expect_status 2 "$1" check --find-library > missing.out 2> missing.err
+  [[ ! -s missing.out ]] || exit 1
   grep -q 'dx check [^|]*--find-library' missing.err
   expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --find-library lib
@@ -306,8 +316,7 @@ check_lint_example() (
   cmp expected actual
   dx lint --rule all --explain timeout.dx | cmp expected -
   for rule in unused-local flow all; do
-    if dx lint --rule "$rule" --deny-warnings timeout.dx > /dev/null; then exit 1
-    else [[ $? == 3 ]]; fi
+    expect_status 3 dx lint --rule "$rule" --deny-warnings timeout.dx > /dev/null
   done
   local patch='(patch (replace (atom name) _) (replace (atom duration/milliseconds) duration/nanoseconds))'
   grep -Fqx "dx select --check --write '$patch' timeout.dx" notes.md
@@ -338,8 +347,7 @@ check_lint_rules() (
   (duration/of-nanoseconds (i64/* (duration/milliseconds d) (i64/from-i32 1000000))))
 DX
   dx check duration.dx
-  if dx lint --rule unit --explain --deny-warnings duration.dx > duration-report; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --rule unit --explain --deny-warnings duration.dx > duration-report
   grep -Fq 'warning [unit-mismatch] Result in ms reaches slot 0 expecting ns' duration-report
   grep -Fq 'note [unit-incomplete] Unsupported expression' duration-report
   grep -Fq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' duration-report
@@ -353,27 +361,23 @@ DX
 (fn demo [] i32/T (let elapsed (time/now) (wait :delay elapsed :id 0)))
 DX
   printf '%s\n' '; @returns-unit ms' '(fn now [] i32/T 1000)' > clock/time.dx
-  if dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units
   grep -Fq '(file 1 "clock/time.dx" ' units
   # Source parents collapse before following links while a workspace follows the link first.
   mkdir -p sibling/inner sibling/client
   ln -s sibling/inner alias
   echo '(fn clean [] i32/T 42)' > sibling/client/units.dx
   for label in client/./units.dx clock/../client/units.dx alias/../client/units.dx; do
-    if dx lint --workspace . --rule unit --deny-warnings "$label" >| warning; then exit 1
-    else [[ $? == 3 ]]; fi
+    expect_status 3 dx lint --workspace . --rule unit --deny-warnings "$label" >| warning
     grep -Fq 'warning [unit-mismatch]' warning
-    if dx lint --workspace . --deny-warnings "$label" >| unused; then exit 1
-    else [[ $? == 3 ]]; fi
+    expect_status 3 dx lint --workspace . --deny-warnings "$label" >| unused
     grep -Fq "$label:" unused
   done
   expect '' dx lint --workspace alias/.. sibling/client/units.dx
-  if dx lint --workspace alias/.. alias/../client/units.dx > outside 2> refused; then exit 1
-  else [[ $? == 1 && ! -s outside ]]; fi
+  expect_status 1 dx lint --workspace alias/.. alias/../client/units.dx > outside 2> refused
+  [[ ! -s outside ]] || exit 1
   grep -Fq 'inside the granted workspace' refused
-  if dx lint --workspace . --deny-warnings alias/../client > walked; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --workspace . --deny-warnings alias/../client > walked
   grep -Fq 'alias/../client/units.dx:' walked
   grep -Fq '(warning unit-mismatch (at 122 132) (input 133 160 1) (via (read 146 153 2)) "ms" "s")' units
   printf '%s\n' '; @returns-unit s' '(fn now [] i32/T 1000)' >| clock/time.dx
@@ -398,11 +402,9 @@ DX
   dx lint --rule encoding encoding.dx > encoding
   grep -Fq 'encoding.dx:199..213 warning [double-encoding]' encoding
   dx lint --rule unit encoding.dx > unit
-  if dx lint --rule flow --deny-warnings encoding.dx > combined; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --rule flow --deny-warnings encoding.dx > combined
   cat unit encoding | cmp - combined
-  if dx lint --rule all --deny-warnings encoding.dx > all-flow; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --rule all --deny-warnings encoding.dx > all-flow
   cmp combined all-flow
   local units codecs
   units=$(dx lint --rule unit --sexp encoding.dx)
@@ -417,28 +419,24 @@ DX
   clean=$(dx lint --sexp right/item.dx)
   printf '%s\n' '; @returns-unit s' '; @returns-unit ms' '(fn now [] i32/T 1)' \
     '(fn bad [(unused i32/T)] i32/T (now))' > bad-tag.dx
-  if dx lint --rule all --sexp bad-tag.dx > partial-report 2> tag-error; then exit 1
-  else [[ $? == 1 && ! -s partial-report ]]; fi
+  expect_status 1 dx lint --rule all --sexp bad-tag.dx > partial-report 2> tag-error
+  [[ ! -s partial-report ]] || exit 1
   grep -Fq 'duplicate @returns-unit' tag-error
   local left_flow right_flow
   left_flow=$(dx lint --rule flow --sexp left/item.dx)
   right_flow=$(dx lint --rule flow --sexp right/item.dx)
-  if dx lint --rule all --deny-warnings --sexp left/item.dx right/item.dx > all-reports; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --rule all --deny-warnings --sexp left/item.dx right/item.dx > all-reports
   printf '(source "left/item.dx" (all 1 %s %s))\n(source "right/item.dx" (all 1 %s %s))\n' \
     "$warned" "$left_flow" "$clean" "$right_flow" | cmp - all-reports
-  if dx lint --sexp --deny-warnings left/item.dx invalid.dx right/item.dx left/item.dx > reports 2> errors; then exit 1
-  else [[ $? == 1 ]]; fi
+  expect_status 1 dx lint --sexp --deny-warnings left/item.dx invalid.dx right/item.dx left/item.dx > reports 2> errors
   grep -Fq 'invalid.dx:' errors
   printf '(source "left/item.dx" %s)\n(source "right/item.dx" %s)\n(source "left/item.dx" %s)\n' \
     "$warned" "$clean" "$warned" | cmp - reports
-  if dx lint --deny-warnings right/item.dx left/item.dx > mixed; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --deny-warnings right/item.dx left/item.dx > mixed
   dx lint left/item.dx | cmp - mixed
-  if dx lint left/item.dx --sexp > misplaced 2> usage; then exit 1
-  else [[ $? == 2 && ! -s misplaced ]]; fi
-  if dx lint --rule encoding --sexp encoding.dx invalid.dx ./encoding.dx > flows 2> flow-errors; then exit 1
-  else [[ $? == 1 ]]; fi
+  expect_status 2 dx lint left/item.dx --sexp > misplaced 2> usage
+  [[ ! -s misplaced ]] || exit 1
+  expect_status 1 dx lint --rule encoding --sexp encoding.dx invalid.dx ./encoding.dx > flows 2> flow-errors
   printf '(source "encoding.dx" %s)\n(source "./encoding.dx" %s)\n' "$codecs" "$codecs" | cmp - flows
   dx lint --rule unit left/item.dx right/item.dx > summaries
   printf '%s: unit checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0\n' \
@@ -454,14 +452,12 @@ DX
   ln -s child tree/alias
   expect '' dx lint --sexp empty-tree
   dx lint --sexp left/item.dx 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx right/item.dx > explicit
-  if dx lint --sexp --deny-warnings left/item.dx tree/ right/item.dx > discovered; then exit 1
-  else [[ $? == 3 ]]; fi
+  expect_status 3 dx lint --sexp --deny-warnings left/item.dx tree/ right/item.dx > discovered
   cmp explicit discovered
   dx lint --rule unit --sexp 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx > explicit-flow
   dx lint --rule unit --sexp tree | cmp - explicit-flow
   cp invalid.dx tree/bad.dx
-  if dx lint --sexp tree > remaining 2> discovery-errors; then exit 1
-  else [[ $? == 1 ]]; fi
+  expect_status 1 dx lint --sexp tree > remaining 2> discovery-errors
   grep -Fq 'tree/bad.dx' discovery-errors
   dx lint --sexp 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx | cmp - remaining
 )
@@ -479,21 +475,21 @@ check_pipeline() {
     local -a flags=()
     if [[ $report == sexp ]]; then flags=(--sexp); fi
     dx lint ${flags[@]+"${flags[@]}"} "$file" > "$output/$report"
-    if dx lint --deny-warnings ${flags[@]+"${flags[@]}"} "$file" > "$output/strict-$report"; then exit 1
-    else [[ $? == 3 ]]; fi
+    expect_status 3 dx lint --deny-warnings ${flags[@]+"${flags[@]}"} "$file" > "$output/strict-$report"
     cmp "$output/$report" "$output/strict-$report"
   done
   printf '%s\n' '(fn first [(x i32/T)] i32/T true)' >| "$file"
   if dx lint --deny-warnings "$file" > "$output/lint-out" 2> "$output/lint-error"; then exit 1
-  else [[ $? != 3 ]]; fi
-  [[ ! -s $output/lint-out && -s $output/lint-error ]]
+  else [[ $? != 3 ]] || exit 1; fi
+  [[ ! -s $output/lint-out && -s $output/lint-error ]] || exit 1
   printf '%s\n' '(fn first [(x i32/T)] i32/T x)' >| "$file"
   expect '' dx lint "$file"
-  (
+  check_relative_lint() (
     cd "$output"
     expect '(lint 1 (file "unread λ.dx" "sha256:de79400ead5db68d3c0c05e582f3beae94783f5cb5a0b1bf0c18d59184264503"))' \
       dx lint --sexp --deny-warnings 'unread λ.dx'
   )
+  check_relative_lint
   printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
     dx fix - |
     dx rename - --select '(inside (form +) (atom x))' amount |
@@ -506,17 +502,15 @@ check_pipeline() {
     echo 'Expected rename to reject capture' >&2
     exit 1
   fi
-  [[ ! -s $output/preview ]]
+  [[ ! -s $output/preview ]] || exit 1
   grep -q '^<stdin>:.*would change the binding' "$output/diagnostic"
   local patch='(replace (atom 1) 2)' source='(import answer) (fn f [] i32/T (+ 1 (answer/value)))'
   expect "${source/1/2}" dx select --source --check --workspace . "$patch" - <<< "$source"
-  if dx select --check --source "$patch" - >"$output/isolated" 2>"$output/missing" <<< "$source"; then exit 1
-  else [[ $? == 2 ]]; fi
-  [[ ! -s $output/isolated ]]
+  expect_status 2 dx select --check --source "$patch" - >"$output/isolated" 2>"$output/missing" <<< "$source"
+  [[ ! -s $output/isolated ]] || exit 1
   grep -Fq 'answer.dx: not found' "$output/missing"
-  if dx select --check --json '(replace (atom 1) true)' - >"$output/rows" 2>"$output/error" <<< '(fn f [] i32/T 1)'; then exit 1
-  else [[ $? == 2 ]]; fi
-  [[ ! -s $output/rows ]]
+  expect_status 2 dx select --check --json '(replace (atom 1) true)' - >"$output/rows" 2>"$output/error" <<< '(fn f [] i32/T 1)'
+  [[ ! -s $output/rows ]] || exit 1
   grep -Fxq '<stdin>:1:16: function result expects i32/T, got bool/T' "$output/error"
 }
 
