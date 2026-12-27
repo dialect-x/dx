@@ -108,8 +108,10 @@ The [component checks](../../tests/commands/component.sh) compare both transitiv
 The [checkout check](../../tests/checkout-portable.sh) blocks Node and compares a component target report from the automatically rebuilt compiler with one from an explicit compiler.
 The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs both WASI line counters](../../tests/commands/line-count.sh).
 The Linux amd64 bootstrap jobs run in parallel on the same downloaded candidate.
-One reproduces the compiler byte for byte and runs the Wasm checks.
-Another checks the installer and an external project with Node blocked and runs the [Node reference checks](../../tests/release-node.sh) separately.
+The Wasm job reproduces the compiler byte for byte and runs the standalone checks.
+It keeps the verified command and adapter to run every [shared module fixture](../../tests/wasm-groups.txt) through the adapter.
+This catches missing inputs that the standalone compiler can find on disk.
+The package job checks the installer and an external project with Node blocked and runs the [Node reference checks](../../tests/release-node.sh) separately.
 The [command planner](../../tools/release-group.dx) assigns session checks, integration checks and the remaining commands to three isolated checkouts.
 Before scheduling them, the workflow compares the combined names with `tests/commands.sh --native --list` and rejects duplicates and omissions.
 New groups join the general command job by default.

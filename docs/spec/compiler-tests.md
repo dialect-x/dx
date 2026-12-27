@@ -75,6 +75,8 @@ Use `--shared --list` to validate the selection before building a compiler.
 Both `--shared --compiler FILE.wasm` and `--shared --adapter FILE.wasm` use the same groups in inventory order.
 Append `--jobs N` to limit concurrency.
 A missing entry point, duplicate group or empty selection fails before any group starts.
+The [group runner](../../tests/wasm/group.sh) builds the [adapter driver](../../tests/wasm/adapter.dx) with `lib/dx.wasm`.
+The [release workflow](../../.github/workflows/compiler-release.yml) keeps both outputs from one bootstrap for this check.
 
 Run `tests/run-wasm.sh --exports` to check the command builds of shared fixtures without Node.
 Use `--exports --list` to print the registered command names or `--exports --compiler FILE.wasm --jobs N` to reuse a build with a worker limit.

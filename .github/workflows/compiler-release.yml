@@ -281,7 +281,13 @@ jobs:
         run: bench/portable-tests.sh release
       - name: Rebuild the downloaded candidate and compare its bytes
         if: matrix.suite == 'wasm'
-        run: node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm
+        run: |
+          mkdir -p lib
+          node tests/bootstrap.mjs release/dx.wasm --candidate --native-wasm \
+            --save-command lib/dx.wasm --keep-adapter lib/adapter.wasm
+      - name: Run the shared Wasm fixtures through the verified adapter
+        if: matrix.suite == 'wasm'
+        run: tests/run-wasm.sh --shared --adapter lib/adapter.wasm --jobs 4
       - name: Exercise the candidate in a clean native command suite
         if: matrix.groups != ''
         env:
