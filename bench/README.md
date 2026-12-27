@@ -54,6 +54,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 
 - [Core workloads](workloads.md) cover compilation, execution, expression evaluation and stored prefix lookup.
 - [Literal replacement](workloads.md#literal-replacement) measures misses, sparse edits and adjacent matches.
+- [JSON reading](workloads.md#json-reading) measures short documents, wide containers, whitespace and deep nesting.
 - [JSON writing](workloads.md#json-writing) compares wide arrays, duplicate object members, shared children and deep nesting.
 - [CSV writing](workloads.md#csv-writing) compares plain records, quoted fields and dense escapes.
 - [UTF-8 decoding](workloads.md#utf-8-decoding) measures strict, streaming and lossy decoding and scalar counts.

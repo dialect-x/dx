@@ -8,7 +8,7 @@ The [string checks](../../tests/wasm/json/string.dx) compare UTF-16 code units d
 The [compact JSON writer](../../std/json.dx) batches adjacent punctuation, string runs and escapes.
 Each open container saves the next position in its parent so that siblings share one traversal frame.
 The [writer benchmark](../../bench/workloads.md#json-writing) compares wide, nested and shared values.
-The [heap check](../../tests/wasm/json/writer.dx) writes 65,536 nulls in 3 MiB with collection disabled.
+The [heap check](../../tests/wasm/json/provider.dx) writes 65,536 nulls in 3 MiB with collection disabled.
 [Encoding tests](../../tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 
 [JSON string operations](../../std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
@@ -21,6 +21,11 @@ The [JSON Lines examples](../../.claude/skills/dx/references/standard-library/de
 The [JSON decoder](../../std/json.dx) shares one string scanner across standalone tokens, values and object keys.
 It validates a plain prefix before copying it and decodes escapes into a packed UTF-16 buffer.
 The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
+
+A container starts accumulating a prefix only at the first comma.
+The last element or member initializes the result array and the parser copies the prefix into place.
+The [depth check](../../tests/wasm/json/provider.dx) parses and visits 65,536 singleton arrays on a fixed 5 MiB heap with collection disabled.
+See the [reading benchmark](../../bench/workloads.md#json-reading) for larger documents.
 
 [`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.

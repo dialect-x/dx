@@ -46,8 +46,8 @@
     (text/format (text/of-i64 (i64// us scale)) "." (text/slice-code-units fraction 1 4))))
 
 ; Reports median milliseconds over fifteen samples after four warmups.
-; Checks each result against the expected UTF-16 units outside the timed interval.
-(fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
+; Checks each result outside the timed interval.
+(fn (measure Item) [(name text/T) (run (-> Item)) (valid (-> Item bool/T))] unit/T
   (let times (array/repeat (i64/from-i32 0) 15)
     (do
       (iter/for-each (iter/range -4 15) (lambda [i]
@@ -56,6 +56,10 @@
           (actual (run))
           (ns (i64/- (now) start))]
           (do
-            (if (text/= actual expected) () (trap))
+            (if (valid actual) () (trap))
             (if (>= i 0) (array/set times i ns) ())))))
       (cli/println (text/format name " " (median-ms times))))))
+
+; Measures text production and verifies the expected UTF-16 units after each sample.
+(fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
+  (measure name run (lambda [actual] (text/= actual expected))))

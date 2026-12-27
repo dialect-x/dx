@@ -81,6 +81,8 @@ Use [count_forms](../../../tests/wasm/recovery.sh) for repeated forms in recover
 Compare `wc` results numerically because macOS pads counts with spaces.
 Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
 On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]`.
+For [generated Wasm assertions](../../../tests/wasm/json/run.sh), use a distinct file per case and stop explicitly on a failed redirection.
+Break each case separately because Bash 3.2 can repeat a stale file after a `noclobber` error.
 Run `bash -n` on the script because an EXIT trap can hide a late syntax error.
 Exercise optional arguments with an empty array and a populated array.
 An empty expansion under `set -u` can [stop the script with status zero](../../../tests/script-runner.sh) before the first check runs.
