@@ -4,6 +4,8 @@ reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
 compile_fixture queue-model.dx std/*.dx >"$work/queue-model.wasm"
+binary_module queue-model >"$work/queue-model.wast" || exit 1
+check_heap_i32 queue-model shared 1048576 1024
 compile_fixture selection-model.dx std/*.dx >"$work/selection-model.wasm"
 "${engine[@]}" --preload "host=$work/host.wasm" --preload "provider=$work/provider.wasm" \
   --preload "queue-model=$work/queue-model.wasm" --preload "selection-model=$work/selection-model.wasm" "$work/check.wasm"

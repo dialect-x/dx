@@ -226,6 +226,34 @@ The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 
 A timed batch contains 2, 16, 128 and 128 operations respectively.
 The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
 
+## Queue collection
+
+Run `./dx run --allow-clock bench/collect-queue.dx` to time [queues](../std/queue.dx) and [lists](../std/list.dx) collected from integer ranges.
+The [driver](collect-queue.dx) checks a score for every batch and reports median milliseconds over fifteen samples after four warmups.
+
+| Input | Items | Calls per sample |
+| --- | ---: | ---: |
+| `empty` | 0 | 4,096 |
+| `one` | 1 | 4,096 |
+| `few` | 8 | 2,048 |
+| `long` | 4,096 | 8 |
+| `odd` | 16,385 | 2 |
+
+The `-create` case constructs a queue and peeks at the first item.
+The `-pop` case removes the first item before peeking and `-fold` visits every item after construction.
+The `-cycle` case alternates pushes and pops on a queue that holds at most one item.
+The `-again` and `-try-again` cases fold an existing queue with plain and fallible steps.
+The `-of-list` case folds a queue built from a prepared list.
+To compare an older checkout, use `(queue/of-iter (iter/of-list xs))` in place of `(queue/of-list xs)`.
+The `-list` and `-list-ok` cases count list items after collecting plain and successful results.
+The `-ok` case peeks at a queue of successful results.
+The `-ok-fold` case collects and folds the queue and `-ok-again` starts with the queue already built.
+The `-early` and `-fail` cases stop on the first item and halfway through a nonempty range respectively.
+The `-early` case uses 2,048 calls at each size.
+A pull after either failure traps.
+
+Run `tests/run-wasm.sh iterators` to check that 512 queues can [share 4,096 items](../tests/queue-model.dx) in 1 MiB without collection.
+
 ## List and iterator predicates
 
 Run `./dx run --allow-clock bench/predicate.dx` for the [predicate benchmark](predicate.dx).

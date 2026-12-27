@@ -1,6 +1,8 @@
 (import std/array)
 (import std/iter)
+(import std/list)
 (import std/queue)
+(import std/result)
 (import std/text)
 (import std/vector)
 
@@ -14,7 +16,13 @@
         (match (iter/next cursor)
           ((Some value) (ref/same value item))
           (_ false))))
-      (match (iter/next cursor) ((None) true) (_ false)))))
+      (match (iter/next cursor) ((None) true) (_ false))
+      (match (queue/try-fold q 0 (lambda [index item] (result/T i32/T Item)
+        (if (and (< index (array/length items)) (ref/same item (array/get items index)))
+          (variant _ Ok (+ index 1))
+          (raise item))))
+        ((Ok count) (= count (array/length items)))
+        (_ false)))))
 
 (fn/private extend [(states (vector/T State)) (state State) (items (array/T Item))] bool/T
   (let/* [
@@ -52,9 +60,18 @@
     (match (iter/find (iter/range 0 1093) (lambda [i]
       (let state (vector/get states i)
         (! (and (matches (get state actual) (get state expected))
+          (matches (queue/of-list (list/of-array (get state expected))) (get state expected))
           (or (>= i 364) (extend states state items)))))))
       ((Some i) (get (vector/get states i) trace))
       ((None) ""))))
+
+; Reuses a single list for many independent queues in a bounded heap.
+(fn shared [] i32/T
+  (let xs (list/of-iter (iter/range 1 4097))
+    (iter/fold (iter/range 0 512) 0 (lambda [total _]
+      (match (queue/pop (queue/of-list xs))
+        ((Some [1 rest]) (match (queue/peek rest) ((Some value) (+ total value)) (_ (trap))))
+        (_ (trap)))))))
 
 ; Exposes the result to Wasm hosts without requiring a text decoder.
 (fn passed [] bool/T (text/= (failure) ""))

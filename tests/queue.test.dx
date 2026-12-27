@@ -1,5 +1,8 @@
 (import queue-model)
 (import std/queue)
+(import std/list)
+(import std/equal)
+(import std/order)
 (import std/iter)
 (import std/array)
 (import std/option)
@@ -21,6 +24,33 @@
       (queue/fold q 0 (lambda [acc digit] (+ (* acc 10) digit)))))]
     (and (= (digits initial) 123) (= (digits later) 234)
       (match (queue/peek initial) ((Some 1) true) (_ false)))))
+
+(test "a list supplies the pending items before new arrivals"
+  (let/* [
+    (xs (list/of-array (array/literal _ 1 2 3)))
+    (q (queue/of-list xs))
+    (digits (lambda [(n i32/T) (i i32/T)] (+ (* n 10) i)))]
+    (and
+      (match (queue/pop (queue/push q 4))
+        ((Some [1 rest]) (= (queue/fold (queue/push rest 5) 0 digits) 2345))
+        (_ false))
+      (= (queue/fold q 0 digits) 123)
+      (= (list/fold xs 0 digits) 123))))
+
+(test "queues compare in arrival order across list and push histories"
+  (let/* [
+    (empty ((queue/empty i32/T)))
+    (left (queue/of-list (list/of-array (array/literal _ 1 2 3))))
+    (right (queue/push (queue/push (queue/push empty 1) 2) 3))
+    (prefix (queue/of-list (list/of-array (array/literal _ 1 2))))
+    (larger (queue/push prefix 4))]
+    (and
+      (equal/same left right)
+      (match (order/compare left right) ((Equal) true) (_ false))
+      (match (order/compare empty left) ((Less) true) (_ false))
+      (match (order/compare left prefix) ((Greater) true) (_ false))
+      (match (order/compare left larger) ((Less) true) (_ false))
+      (! (equal/same right larger)))))
 
 (test "iterator state and queue items can have different types"
   (let/* [

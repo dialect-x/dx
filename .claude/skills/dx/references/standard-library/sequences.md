@@ -125,6 +125,8 @@ Import `std/queue` for a persistent FIFO queue.
 Use `(queue/of-iter cursor)` to collect the remaining items in pull order.
 It exhausts the cursor and retains each element’s identity.
 Start with `(queue/empty)` and keep the new queue returned by `(queue/push q value)`.
+Use `(queue/of-list xs)` to start with the elements of `xs` in list order.
+It shares the immutable list in constant time.
 The oldest element is available through `(queue/peek q)`.
 Calling `(queue/pop q)` returns an option containing a pair of the oldest element and the remaining queue.
 Both operations return `None` on an empty queue.

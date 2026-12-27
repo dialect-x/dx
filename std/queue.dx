@@ -6,8 +6,7 @@
 (import std/pair)
 (import std/result)
 
-; Processes items in arrival order while retaining earlier queue versions.
-; Stores a persistent first-in first-out sequence.
+; Stores a persistent sequence in first-in, first-out order.
 (enum/opaque (T Item)
   (Empty)
   (Ready Item (list/T Item) (list/T Item)))
@@ -21,18 +20,23 @@
 ; @returns a new queue with the item at the back.
 (fn (push Item) [(queue (T Item)) (value Item)] (T Item)
   (match queue
-    ((Empty) (variant T Ready value (list/empty) (list/empty)))
+    ((Empty) (let tail ((list/empty Item)) (variant T Ready value tail tail)))
     ((Ready first front rear) (variant T Ready first front (list/prepend value rear)))))
+
+; Shares the list's head and remaining items with a new queue in constant time.
+(fn (of-list Item) [(items (list/T Item))] (T Item)
+  (match items
+    ((Empty) (empty))
+    ((Link head tail) (variant T Ready head tail (list/empty)))))
 
 ; Enqueues an entire stream.
 ; Consumes the iterator and preserves arrival order.
 (fn (of-iter Item) [(items (iter/T Item))] (T Item)
-  (iter/fold items ((empty Item))
-    (lambda [queue item] (push queue item))))
+  (of-list (list/of-iter items)))
 
 ; Enqueues successful items in arrival order or stops at the first error.
 (fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
-  (iter/fold-results items ((empty Item)) push))
+  (variant _ Ok (of-list (try/result (list/try-of-iter items)))))
 
 ; Inspects the oldest item without advancing.
 ; @returns the front item or `None` for an empty queue.
@@ -45,9 +49,9 @@
   (match front
     ((Link head tail) (variant T Ready head tail rear))
     ((Empty)
-      (match (list/reverse rear)
-        ((Link head tail) (variant T Ready head tail (list/empty)))
-        ((Empty) (variant T Empty))))))
+      (match rear
+        ((Empty) (variant T Empty))
+        (_ (of-list (list/reverse rear)))))))
 
 ; Retrieves the oldest item and advances.
 ; @returns the item paired with the remaining queue or `None` if empty.
@@ -63,7 +67,9 @@
     ((Empty) initial)
     ((Ready first front rear)
       (let acc (list/fold front (step initial first) step)
-        (list/fold (list/reverse rear) acc step)))))
+        (match rear
+          ((Empty) acc)
+          (_ (list/fold (list/reverse rear) acc step)))))))
 
 ; Folds in arrival order and stops at the first error.
 (fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))]
@@ -73,8 +79,11 @@
     ((Ready first front rear)
       (let/* [
         (start (try/result (step initial first)))
-        (acc (try/result (list/try-fold front start step)))]
-        (list/try-fold (list/reverse rear) acc step)))))
+        (next (list/try-fold front start step))]
+        (match rear
+          ((Empty) next)
+          (_ (let acc (try/result next)
+            (list/try-fold (list/reverse rear) acc step))))))))
 
 (fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
   (match left

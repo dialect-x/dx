@@ -134,6 +134,8 @@ The [conversion tests](../../tests/transpose.test.dx) check each tag combination
 `iter/try-zip-longest` uses `option/transpose` to propagate a failed pull separately from a missing item.
 
 Run `./dx test tests/queue.test.dx` to check the [queue model](../../tests/queue-model.dx) against an array after every history of up to six pops and pushes of two distinct objects with equal payloads.
+It checks that both iteration and `queue/try-fold` visit every item by identity.
+It repeats those comparisons with `queue/of-list`, including the empty queue and repeated references.
 A failure reports a shortest history in operation order.
 
 The [fallible collectors](../../tests/collect.test.dx) expose `try-of-iter` in the array, vector, list, queue, map and set namespaces.
