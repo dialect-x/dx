@@ -184,3 +184,16 @@ wasmtime run --preload shop=shop.wasm --preload order=order.wasm verify.wasm
 The command prints `112` on success.
 The log starts at `0`, stays there during the preview, becomes `1` after a reservation and ends at `112` after a separate purchase.
 Skipping or duplicating the confirmation traps the command.
+
+## Check an edit without restarting
+
+The [project check](../../tests/commands/packed-view.sh) runs a client that imports `order.dx`.
+It keeps `dx check --stdio` open while changing the callback in `purchase` from `record` to `reserve`.
+The report for the client's `submit` loses the call to `record` and shows the shorter path to `reserve` through the returned callback.
+The same edit in a `dx build --stdio` session changes the executed log from `112` to `111`.
+
+Changing the initial reservation to `record` instead would violate the `[reserve]` bound on `begin-order`.
+Both sessions reject that edit and the builder leaves the last working command in place.
+Restoring the original method brings back the two imports and the log `112`.
+All edits preserve the file size and modification time.
+Run `tests/commands.sh packed-view` in the checkout to repeat the sequence.

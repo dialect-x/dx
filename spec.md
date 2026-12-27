@@ -186,7 +186,8 @@ The [v0.15.0 milestone](docs/spec/milestones.md#v0150-release-milestone) covers 
 The compiler now infers method arguments or accepts explicit types on calls and references.
 The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
 Type queries identify the selected receiver and effect reports distinguish unresolved calls at different specializations.
-Next, check that editing an imported implementation updates both query results and the executed host calls in a running project.
+The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
+Next, verify the installed workflow on Linux amd64 and Apple Silicon macOS with the published compiler as the seed.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
