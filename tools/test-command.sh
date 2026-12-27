@@ -95,7 +95,7 @@ test_request() {
     if (( list )); then
       if [[ -n $workspace ]] && linux_tools; then
         listing=workspace; return 0
-      elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
+      elif linux_tools && [[ $BASH_VERSINFO -ge 5 &&
               -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host && -f $label && ! -L $label ]] &&
            ! test_needs_session; then
         listing=workspace; return 0

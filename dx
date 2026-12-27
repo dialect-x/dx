@@ -1583,7 +1583,7 @@ manifest_compiler() {
   # The command substitution owns the staging directory until its exit trap runs.
   work=
   if verified_checkout; then printf '%s\n' "$published"; return; fi
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  if linux_tools; then
     if bootstrap_session; then printf '%s\n' "$published"; return
     elif [[ $? == 1 ]]; then exit 1
     fi
