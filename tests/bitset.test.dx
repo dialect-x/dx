@@ -127,3 +127,115 @@
       (= (bitset/count bits) 3)
       (match early ((:array 31 2047) true) (_ false))
       (match (bitset/preview bits 16) ((:array 31) true) (_ false)))))
+
+(test "set operations on bitsets keep independent words across different capacities"
+  (let/* [
+    (left (empty 65))
+    (right (empty 33))
+    (_ (iter/for-each (iter/range 0 65) (lambda [i] (do (bitset/insert left i) ()))))
+    (_ (bitset/insert right 31))
+    (_ (bitset/insert right 32))
+    (either (bitset/union right left))
+    (both (bitset/intersection left right))
+    (remaining (bitset/difference left right))]
+    (and
+      (= (bitset/capacity either) 65)
+      (= (bitset/capacity both) 33)
+      (= (bitset/capacity remaining) 65)
+      (= (bitset/count either) 65)
+      (= (bitset/count both) 2)
+      (= (bitset/count remaining) 63)
+      (bitset/is-subset right left)
+      (! (bitset/is-subset left right))
+      (bitset/contains remaining 64)
+      (bitset/remove either 64)
+      (bitset/remove both 32)
+      (bitset/insert remaining 31)
+      (bitset/remove left 31)
+      (bitset/contains left 64)
+      (bitset/contains either 31)
+      (bitset/contains right 32)
+      (bitset/contains remaining 31)
+      (! (bitset/insert both 33)))))
+
+(test "a short superset can cover a larger capacity but never a later member"
+  (let/* [
+    (wide (empty 65536))
+    (narrow (empty 32))]
+    (do
+      (bitset/insert narrow 0)
+      (bitset/insert narrow 31)
+      (and
+        (let copy (bitset/union wide narrow)
+          (and
+            (= (bitset/capacity copy) 65536)
+            (= (bitset/count copy) 2)
+            (bitset/remove copy 31)
+            (bitset/contains narrow 31)))
+        (bitset/insert wide 31)
+        (bitset/is-subset wide narrow)
+        (bitset/insert wide 65535)
+        (! (bitset/is-subset wide narrow))
+        (bitset/remove wide 65535)
+        (bitset/is-subset wide narrow)))))
+
+(test "empty bitsets and self operations use membership for subset checks"
+  (let/* [
+    (small (empty 0))
+    (wide (empty 33))
+    (one (empty 1))
+    (all (bitset/union small wide))]
+    (and
+      (= 33 (bitset/capacity all))
+      (= 0 (bitset/capacity (bitset/intersection wide small)))
+      (bitset/is-subset wide small)
+      (bitset/insert wide 32)
+      (! (bitset/is-subset wide small))
+      (! (bitset/contains all 32))
+      (bitset/is-subset wide wide)
+      (bitset/insert one 0)
+      (! (bitset/is-subset wide one))
+      (bitset/insert all 0)
+      (bitset/is-subset all one)
+      (= 0 (bitset/count (bitset/difference wide wide)))
+      (bitset/contains (bitset/difference wide small) 32)
+      (bitset/remove (bitset/union wide wide) 32)
+      (bitset/remove (bitset/intersection wide wide) 32)
+      (bitset/contains wide 32))))
+
+(fn/private has [(values (array/T i32/T)) (i i32/T)] bool/T
+  (and (< i (array/length values)) (= 1 (array/get values i))))
+
+(fn/private build [(values (array/T i32/T))] bitset/T
+  (let set (empty (array/length values))
+    (do
+      (iter/for-each (iter/range 0 (array/length values)) (lambda [i]
+        (if (has values i) (do (bitset/insert set i) ()) ())))
+      set)))
+
+(fn/private agrees [(bits bitset/T) (size i32/T) (expected (-> i32/T bool/T))] bool/T
+  (and
+    (= (bitset/capacity bits) size)
+    (iter/all (iter/range 0 size) (lambda [i] (bool/= (bitset/contains bits i) (expected i))))
+    (= (bitset/count bits)
+      (iter/fold (iter/range 0 size) 0 (lambda [n i] (if (expected i) (+ n 1) n))))))
+
+(test "bitset operations agree with independent arrays at every index" [seed]
+  (let/* [
+    (values (gen/array (gen/integer 0 1) 131))
+    ([a b] (gen/sample (gen/both values values) seed))
+    (m (array/length a))
+    (n (array/length b))
+    (left (build a))
+    (right (build b))]
+    (and
+      (agrees (bitset/union left right) (if (> m n) m n)
+        (lambda [i] (or (has a i) (has b i))))
+      (agrees (bitset/intersection left right) (if (< m n) m n)
+        (lambda [i] (and (has a i) (has b i))))
+      (agrees (bitset/difference left right) m
+        (lambda [i] (and (has a i) (! (has b i)))))
+      (bool/= (bitset/is-subset left right)
+        (iter/all (iter/range 0 m) (lambda [i] (or (! (has a i)) (has b i)))))
+      (agrees left m (lambda [i] (has a i)))
+      (agrees right n (lambda [i] (has b i))))))

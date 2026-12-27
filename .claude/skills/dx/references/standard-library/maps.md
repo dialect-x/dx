@@ -303,6 +303,34 @@ All three operations return false for out-of-range indices.
 `bitset/count` returns the current number of members in constant time.
 Values sharing the same set see its updates.
 
+Use `bitset/union`, `bitset/intersection` and `bitset/difference` to combine two sets without changing either input.
+Each result owns its storage.
+The union takes the larger capacity, the intersection takes the smaller capacity and the difference keeps the left capacity.
+An index outside either input's range is absent from that input.
+`(bitset/is-subset left right)` checks whether every member of `left` belongs to `right`, even if the capacities differ.
+
+```dx
+(import std/bitset)
+
+(test "repaint only the newly visible lines"
+  (match (bitset/create 33)
+    ((Some visible)
+      (match (bitset/create 16)
+        ((Some painted)
+          (do
+            (bitset/insert visible 7)
+            (bitset/insert visible 32)
+            (bitset/insert painted 7)
+            (let pending (bitset/difference visible painted)
+              (and
+                (= (bitset/count pending) 1)
+                (bitset/contains pending 32)
+                (bitset/is-subset visible (bitset/union painted pending))
+                (= (bitset/count (bitset/intersection visible painted)) 1)))))
+        (_ false)))
+    (_ false)))
+```
+
 Use `(bitset/first-at-or-after bits start)` to find the least member at or above a signed index.
 A negative start includes all members and a start at or above the capacity returns `None`.
 The [search](../../../../../std/bitset.dx) skips empty words and finds the next set bit by counting trailing zeros.
