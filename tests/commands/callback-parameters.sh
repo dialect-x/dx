@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 # Checks bounded callback parameters and higher-order arguments in an external project.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/callback-fixture.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd "$work"
 
 printf '%s' '(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
 (fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))' >constrained.dx

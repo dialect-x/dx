@@ -3,7 +3,8 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-cd "$work"
+cd -P -- "$work"
+work=$PWD
 mkdir 'source dir'
 cat > expected-fmt <<'DX'
 (fn message [] text/T
@@ -44,7 +45,7 @@ printf '%s' '--message' > expected-err
 check() {
   local status=0
   "$@" "$arg" --message > out 2> err || status=$?
-  [[ $status == 23 ]]
+  [[ $status == 23 ]] || exit 1
   cmp expected out
   cmp expected-err err
 }
@@ -54,7 +55,7 @@ check wasmtime run -W gc=y,function-references=y,tail-call=y portable.wasm
 "$repo/dx" build 'source dir/script.dx' --format wat -o command.wat
 wasm-tools parse command.wat -o debug.wasm
 wasm-tools strip -d '^name$' debug.wasm -o roundtrip.wasm
-[[ $(wc -c < roundtrip.wasm) -lt $(wc -c < debug.wasm) ]]
+[[ $(wc -c < roundtrip.wasm) -lt $(wc -c < debug.wasm) ]] || exit 1
 printf '(module/name "named") (fn main [] unit/T ())' > named.dx
 "$repo/dx" build named.dx -o named.wasm
 "$repo/dx" build named.dx -o cached-named.wasm
@@ -72,13 +73,13 @@ if [[ ${1-} == --native ]]; then
   mkdir -p config/wasmtime
   printf '[cache\n' > config/wasmtime/config.toml
   check "${host[@]}" ./packaged
-  [[ ! -e cache ]]
+  [[ ! -e cache ]] || exit 1
   rm config/wasmtime/config.toml
   check "${host[@]}" ./packaged
   check "${host[@]}" ./packaged
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
-    [[ $(find cache/wasmtime/modules -type f ! -name '*.*' -size +0c | wc -l) == 1 ]]
+    [[ $(find cache/wasmtime/modules -type f ! -name '*.*' -size +0c | wc -l) -eq 1 ]] || exit 1
   fi
 fi
 cat > 'source dir/bad-name.dx' <<'DX'
@@ -87,7 +88,7 @@ cat > 'source dir/bad-name.dx' <<'DX'
 DX
 for mode in run build; do
   if "$repo/dx" "$mode" 'source dir/bad-name.dx' > out 2> err; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fxq "$work/source dir/bad-name.dx:2:25: unbound name 'name'" err
 done
 cat > 'source dir/use-pattern.dx' <<'DX'
@@ -98,7 +99,7 @@ check_match_diagnostic() {
   local expression=$1 expected=$2
   printf '(fn probe [] i32/T\n  %s)\n' "$expression" > 'source dir/pattern.dx'
   if "$repo/dx" build 'source dir/use-pattern.dx' > out 2> err; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fxq "$work/source dir/pattern.dx:$expected" err
 }
 check_match_diagnostic '(match 1 (_ :when

@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 # Checks iterator, ordering and forwarded effects in an external project.
 set -euCo pipefail
-[[ $# == 2 && $1 == --compiler && -f $2 ]] || exit 2
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/binary.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx external script XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd "$work"
 printf stream >stdin
 
 check_output() {
@@ -36,7 +30,7 @@ reject_effect() {
   for mode in "$@"; do
     status=0
     "$repo/dx" "$mode" --compiler "$compiler" "$name.dx" </dev/null >"$name.$mode.out" 2>"$name.$mode.err" || status=$?
-    [[ $status == 1 && ! -s $name.$mode.out ]]
+    [[ $status == 1 && ! -s $name.$mode.out ]] || exit 1
     printf '%s:%s: cannot verify :effects []: %s\n' "$PWD/$name.dx" "$position" "$path" | cmp - "$name.$mode.err"
   done
 }

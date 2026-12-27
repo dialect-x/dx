@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks generic constructors, field order, omitted defaults and early returns.
 set -euCo pipefail
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/depth-fixture.sh"
-prepare_depth constructors "$@"
+prepare_depth constructors
 for name in chain links; do
   positions "$name"
   check_depth /dev/null build --module "$name.dx" -o "$name.wasm"

@@ -1,15 +1,5 @@
 # Isolates command edits and compares exact output including final newlines.
-repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
-if [[ $# != 2 || $1 != --compiler || ! -f $2 ]]; then
-  echo 'Expected --compiler FILE.wasm' >&2
-  exit 2
-fi
-compiler=$2
-if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx edit XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cd -P "$work"
-work=$PWD
+source "$(dirname -- "$0")/project-fixture.sh"
 
 invoke() {
   local code=$1 output=$2 stdin=$3 status=0
@@ -22,15 +12,14 @@ invoke() {
   fi
 }
 
-# Waits for the reader to close before the command can write a byte.
+# Opens the writer before closing the only reader without a race with a background process.
 closed_output() (
-  local code=$1 stdin=$2 status=0 reader
+  local code=$1 stdin=$2 status=0
   shift 2
   mkfifo pipe
-  : <pipe &
-  reader=$!
+  exec 6<>pipe
   exec 5>pipe
-  wait "$reader"
+  exec 6>&-
   rm pipe
   "$repo/dx" "$@" <"$stdin" >&5 2>err || status=$?
   if [[ $status != "$code" || -s err ]]; then

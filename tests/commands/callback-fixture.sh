@@ -24,7 +24,7 @@ reject_callback() {
     args=(build --compiler "$compiler" --module "$name.dx" -o "$name.wasm")
   fi
   "$repo/dx" "${args[@]}" </dev/null >"$name.out" 2>"$name.err" || status=$?
-  [[ $status == 1 && ! -s $name.out ]]
+  [[ $status == 1 && ! -s $name.out ]] || exit 1
   printf '%s:%s: %s\n' "$PWD/$name.dx" "$position" "$4" | cmp - "$name.err"
 }
 
