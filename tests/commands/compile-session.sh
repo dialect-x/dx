@@ -68,4 +68,14 @@ cmp ok live
 cp "$repo/tests/fixtures/compile-values/fib.dx" "$entry"
 ask module 1 recovered
 module_reply literal.wasm | cmp - recovered
+
+# Exercise all 128 UTF-16 units in one reply, including repeated rows in the hex dump.
+printf -v letters 'λ%.0s' {1..124}
+label="a${letters}🦎z"
+printf '(fn answer [] text/T "%s")\n' "$label" | "$repo/dx" build --module - >text.wasm
+printf '(fn answer [] text/T (compile (if true "%s" "")))\n' "$label" >|"$entry"
+ask module 1 text
+module_reply text.wasm | cmp - text
+ask module 0 repeated
+cmp text repeated
 stop_session
