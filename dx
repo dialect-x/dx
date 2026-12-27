@@ -191,7 +191,7 @@ fi
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
     eval) source "$repo/tools/command-help.sh" direct eval >&2; exit ;;
-    check|select|test|deps|fetch|recover|size) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
+    check|build|select|test|deps|fetch|recover|size) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       source "$repo/tools/command-help.sh" inspection "$1"
       exit ;;

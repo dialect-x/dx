@@ -319,6 +319,7 @@
         "Use --provider-target NAME TARGET to locate builds in a selected editable dependency."))
       (direct "test" (array/literal text/T))
       (direct "check" (array/literal text/T))
+      (direct "build" (array/literal text/T))
       (direct "select" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag"
         "bad-search" "bad-module")
