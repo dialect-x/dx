@@ -1,0 +1,52 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+; Let the launcher report unavailable documentation when a required template is missing.
+(fn/private fail [(path text/T)] unit/T
+  (do (cli/eprintln (text/format "Cannot package operation example " path)) (cli/exit 4)))
+
+(fn/private template [(directory i32/T) (name text/T)] text/T
+  (let path (text/format name ".dx")
+    (match (cli/read-file-text-at directory path :follow false)
+      ((Ok source) source)
+      (_ (do (fail path) "")))))
+
+(fn/private save [(name text/T) (index i32/T) (source text/T)] unit/T
+  (let path (text/format name "-" index ".dx")
+    (match (utf8/encode source)
+      ((Ok bytes)
+        (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+          ((Ok _) ())
+          (_ (fail path))))
+      (_ (fail path)))))
+
+(fn/private numeric [(directory i32/T) (name text/T) (integer bool/T)] (array/T text/T)
+  (let/* [
+    (prefix (text/format name "/"))
+    (expand (lambda [(file text/T)]
+      (text/replace (text/replace (template directory file) "i32/" prefix) "f32/" prefix)))
+    (first (expand "arithmetic"))
+    (division (expand (if integer "signed-division" "float-division")))
+    (comparison (expand "comparison"))]
+    (if integer (array/literal _ first division comparison (expand "integer"))
+      (array/literal _ first division comparison))))
+
+; Expands only the built-in examples for the requested module in their display order.
+(fn examples [(directory i32/T) (name text/T)] (array/T text/T)
+  (match name
+    ("text" (array/literal _ (template directory "format")))
+    ("array" (array/literal _ (template directory "array") (template directory "array-write")))
+    ("immutable-array" (array/literal _ (text/replace (template directory "array") "array/" "immutable-array/")))
+    (_ :when (or (text/= name "i32") (text/= name "i64")) (numeric directory name true))
+    (_ :when (or (text/= name "f32") (text/= name "f64")) (numeric directory name false))
+    (_ (array/literal text/T))))
+
+; Writes numbered examples for the installed command.
+(fn main [] unit/T
+  (array/for-each (array/literal _ "text" "array" "immutable-array" "i32" "i64" "f32" "f64")
+    (lambda [name]
+      (do
+        (array/fold (examples 4 name) 0 (lambda [i source] (do (save name i source) (+ i 1))))
+        ()))))

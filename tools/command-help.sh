@@ -147,7 +147,8 @@ list_modules() {
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
   local -a examples=()
-  local help_command=$repo/lib/help.wasm operations=$repo/tools/operation bundle
+  local help_command=$repo/lib/help.wasm operations=
+  local -a reader=()
   shopt -u nocasematch
   if [[ $1 == --sexp ]]; then format=sexp; shift; fi
   case ${1-} in
@@ -201,29 +202,36 @@ module_help() {
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
-  if [[ ! -f $help_command ]]; then
-    [[ -f $repo/tools/checkout-help.sh ]] || return 0
-    source "$repo/tools/checkout-help.sh"
-    if ! bundle=$(checkout_help </dev/null 2>/dev/null); then
-      offline_help "$@" || status=$?
-      if [[ $status != 4 ]]; then exit "$status"; fi
-      return 0
+  if [[ -f $help_command ]]; then
+    if [[ $kind == library ]]; then
+      operations=$repo/tools/operation
+    elif [[ $kind == module ]]; then
+      local example=$repo/tools/operation/${name#std/}
+      while [[ -f $example-$i.dx ]]; do
+        examples[i]=$(<"$example-$i.dx") || return 0
+        i=$((i + 1))
+      done
     fi
-    help_command=$bundle/help.wasm
-    operations=$bundle/operation
+  else
+    [[ -f $repo/tools/checkout-help.sh ]] || return 0
+    help_command=$repo/tools/offline/help.wasm
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/dx.wasm ]]; then
+      local cached
+      source "$repo/tools/checkout-help.sh"
+      if cached=$(checkout_help </dev/null 2>/dev/null); then help_command=$cached; fi
+    fi
+    [[ -f $help_command ]] || return 0
+    if [[ $kind == library || $kind == module ]]; then operations=$repo/tools/builtin; fi
   fi
-  show_module_help "$@"
-}
-
-# Use the same output and diagnostic handling for all reader builds.
-show_module_help() {
-  if [[ $kind == library ]]; then
+  reader=("$help_command")
+  if [[ -n $operations ]]; then
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
-    for path in "$repo/std" "$operations"; do
-      [[ -d $path && ! -L $path && -r $path && -x $path ]] || return 0
-    done
-    "${plain_compiler[@]}" --dir "$repo/std::std" --dir "$operations::operation" \
-      "$help_command" library "$format" "${2-}" </dev/null || status=$?
+    [[ -d $operations && ! -L $operations && -r $operations && -x $operations ]] || return 0
+    reader=(--dir "$operations::operation" "$help_command")
+  fi
+  if [[ $kind == library ]]; then
+    [[ -d $repo/std && ! -L $repo/std && -r $repo/std && -x $repo/std ]] || return 0
+    "${plain_compiler[@]}" --dir "$repo/std::std" "${reader[@]}" library "$format" "${2-}" </dev/null || status=$?
     if [[ $status != 4 ]]; then exit "$status"; fi
     return 0
   fi
@@ -231,15 +239,8 @@ show_module_help() {
     [[ ! -d /dev/stdin ]] || return 0
     exec "${plain_compiler[@]}" "$help_command" "$format" "$kind" - "$symbol"
   fi
-  if [[ $kind == module ]]; then
-    local example=$operations/${name#std/}
-    while [[ -f $example-$i.dx ]]; do
-      examples[i]=$(<"$example-$i.dx") || return 0
-      i=$((i + 1))
-    done
-  fi
   [[ -f $path && -r $path ]] && { exec 3<"$path"; } 2>/dev/null || return 0
-  "${plain_compiler[@]}" "$help_command" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
+  "${plain_compiler[@]}" "${reader[@]}" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
   exec 3<&-
   if [[ $status != 4 ]]; then exit "$status"; fi
 }

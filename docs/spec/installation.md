@@ -102,7 +102,8 @@ A distribution uses its bundled binary directly.
 The [distribution tool](../../tools/distribute.sh) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
 The resulting directory can move independently of the source checkout.
 Bash invokes the compiler through Wasmtime to build the helper commands and modules.
-The [batch decoder](../../tools/unpack-builds.dx) checks the compiled commands and the [operation example generator](../../tools/operation-example.dx) writes the examples for both help readers.
+The flow checker, help reader and [example generator](../../pkg/operation.dx) share one compilation batch.
+The [batch decoder](../../tools/unpack-builds.dx) checks the compiled commands before the generator writes the numbered examples for the installed reader.
 The packager creates the destination only after these steps succeed and refuses an existing path.
 The [release script](../../tools/release.sh) adds the reproducible archive and checksums without invoking Node.
 The [archive inventory](../../tests/release-files.txt) lists the fixed files.

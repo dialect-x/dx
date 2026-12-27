@@ -162,7 +162,7 @@ shopt -u nocasematch
 
 # Warm the reader once before overlapping independent module and search requests.
 pages=()
-if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/lib/dx.wasm ) ]]; then
+if [[ -f $root/lib/help.wasm || -f $root/tools/offline/help.wasm ]]; then
   pages=(modules)
   reader_cache=$work/'module pages'
   capture array help std/array
@@ -285,8 +285,8 @@ if $package; then
     bash "$repo/tests/help-examples.sh" "$root"
   )
 fi
-# A seeded checkout uses the same reader as a package without rebuilding the compiler.
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh && -f $root/lib/dx.wasm ]]; then
+# A checkout without a compiler needs only the snapshot and the requested templates.
+if ! $package; then
   (
     tree=$work/'checkout with spaces'
     mkdir -p "$tree/lib"
@@ -294,11 +294,22 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh &&
     export DX_CACHE_DIR="$work/checkout cache" DX_COMPILER="$work/missing.wasm"
     export PATH="$work/bin:$PATH"
     cd "$tree"
-    # Exercise the snapshot before installing a compiler or compiling any helpers.
+    # Even a full catalog must not start a scratch directory or a second reader.
+    printf '%s\n' '#!/bin/sh' 'exit 49' > "$work/bin/mktemp"
+    chmod +x "$work/bin/mktemp"
+    export HELP_ENGINE=$(type -P wasmtime)
+    cat > "$work/bin/wasmtime" <<'ENGINE'
+#!/bin/bash
+echo reader >> "${0%/*}/readers"
+exec "$HELP_ENGINE" "$@"
+ENGINE
+    chmod +x "$work/bin/wasmtime"
     (cd "$work" && CDPATH=. bash "checkout with spaces/dx" help test) > "$work/relative"
     cmp "$work/relative" "$work/pages/topic-test.out"
     ./dx help --sexp std > "$work/unseeded"
     cmp "$work/unseeded" "$work/pages/catalog.out"
+    printf '%s\n' reader | cmp - "$work/bin/readers"
+    rm "$work/bin/wasmtime"
     ./dx help std array maybe-get > "$work/detail"
     ./dx help std/array/maybe-get | cmp - "$work/detail"
     grep -Fq '@param index' "$work/detail"
@@ -309,6 +320,23 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh &&
     [[ $status == 2 ]]
     cmp "$work/unseeded.err" "$work/pages/missing-term.err"
     [[ ! -e $DX_CACHE_DIR ]]
+    # A module needs only its own templates, including edits with unchanged timestamps.
+    mv tools/builtin/array-write.dx "$work/unrelated"
+    status=0
+    ./dx help std/array/get > "$work/unavailable" 2> "$work/template.err" || status=$?
+    [[ $status == 2 && ! -s $work/unavailable ]]
+    printf '%s\n' 'Cannot package operation example array-write.dx' \
+      'Cannot read documentation for std/array/get.' | cmp - "$work/template.err"
+    file=tools/builtin/arithmetic.dx
+    cp -p "$file" "$work/original"
+    sed 's/Adds two values/Sums two values/' "$file" > "$work/revised-template"
+    touch -r "$file" "$work/revised-template"
+    mv "$work/revised-template" "$file"
+    ./dx help std/i64/+ | grep -F 'Sums two values.' > "$work/live-template"
+    mv "$work/original" "$file"
+    mv "$work/unrelated" tools/builtin/array-write.dx
+    rm "$work/bin/mktemp"
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/lib/dx.wasm ]] || exit 0
     cp "$root/lib/dx.wasm" "$tree/lib/"
     # An unavailable cache must not consume the caller's source or require Node.
     DX_CACHE_DIR="$work/detail" ./dx help std/text/format | cmp - "$work/pages/format.out"
@@ -325,7 +353,6 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.sh &&
     ./dx help --sexp --file - --search VALUE < "$work/source.dx" > "$work/filtered"
     grep -Fq '(location 3 34 38)' "$work/filtered"
     # After the concurrent cold requests only the reader should run.
-    export HELP_ENGINE=$(type -P wasmtime)
     cat > "$work/bin/wasmtime" <<'ENGINE'
 #!/bin/bash
 for arg in "$@"; do
@@ -344,7 +371,6 @@ ENGINE
     grep -Fq 'Now updated.' "$work/revised"
     ./dx help --search 'Now updated.' > "$work/search"
     grep -Fq 'std/sample-doc/item' "$work/search"
-    rm "$work/bin/wasmtime"
     grep -Fq '(builtin (immutable-array/get ' "$work/catalog"
     ./dx help --search 'Adds two values.' > "$work/before"
     grep -Fq 'std/i64/+' "$work/before"
@@ -356,6 +382,7 @@ ENGINE
     grep -Fq 'Sums two values.' "$work/updated"
     ./dx help --search 'Sums two values.' > "$work/after"
     grep -Fq 'std/i64/+' "$work/after"
+    rm "$work/bin/wasmtime"
     # An edited reader must replace the command even with unchanged size and timestamp.
     sed 's/Unknown symbol/Missing symbol/' pkg/help.dx > "$work/reader"
     touch -r pkg/help.dx "$work/reader"

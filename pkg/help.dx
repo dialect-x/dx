@@ -35,6 +35,10 @@
           ((File) :when (ordinary name 0) (variant _ Some name))
           (_ (do (cli/exit 4) (trap))))))))
 
+; Adds built-in examples in declaration order.
+(fn add-examples [(page catalog/Page) (examples (array/T text/T))] unit/T
+  (array/for-each examples (lambda [example] (catalog/operations page example))))
+
 ; Read numbered examples in the distributor's order up to the first gap.
 (fn/private operations [(page catalog/Page) (examples (array/T directory/Entry)) (name text/T) (index i32/T)] unit/T
   (let path (text/format name "-" index ".dx")
@@ -46,46 +50,51 @@
       ((None) ())
       (_ (cli/exit 4)))))
 
-; Read all pages before printing so a host retry cannot duplicate earlier matches.
-(fn/private library [(structured bool/T) (term text/T)] unit/T
+; Reads all pages before printing so a host retry cannot duplicate earlier matches.
+(fn library [(format text/T) (term text/T) (add (-> catalog/Page text/T unit/T))] unit/T
   (let/* [
     (modules (array/filter-map (required (cli/read-directory ".")) module-name))
-    (examples (required (cli/read-directory-at 4 ".")))
+    (structured (text/= format "sexp"))
     (_ (array/sort modules))
     (answers (array/filter-map modules (lambda [name]
       (let/* [
         (source (utf8/decode-lossy (required (cli/read-file-bytes (text/format name ".dx") 268435456 :follow false))))
         (page (catalog/catalog source (text/format "std/" name) "" term structured false))
-        (_ (operations page examples name 0))
+        (_ (add page name))
         (output (catalog/render page))]
         (if (text/= output "") (variant _ None) (variant _ Some output))))))]
     (if (and (! (text/= term "")) (= (array/length answers) 0))
       (fail (text/format "No standard library documentation matches " term "."))
       (array/for-each answers cli/println))))
 
+; Reads a single source from stdin and renders its declarations and examples.
+(fn show [(format text/T) (kind text/T) (path text/T) (query text/T) (examples (array/T text/T))] unit/T
+  (let/* [
+    (local (! (text/= kind "module")))
+    (search (text/= kind "search"))
+    (symbol (if search "" query))
+    (term (if search query ""))
+    (name (if (text/= path "-") "<stdin>" path))
+    (source (if local
+      (match (cli/read-stdin-text)
+        ((Ok value) value)
+        ((Err (InvalidUtf8 _)) (do (fail (text/format name ": invalid UTF-8")) (trap)))
+        (_ (do (cli/exit 4) (trap))))
+      (utf8/decode-lossy (required (cli/read-stdin-bytes 268435456)))))
+    (page (catalog/catalog source name symbol term (text/= format "sexp") local))
+    (_ (add-examples page examples))
+    (output (catalog/render page))]
+    (match output
+      ("" :when search (fail (text/format "No documentation in " name " matches " term ".")))
+      ("" (fail (text/format "Unknown symbol " symbol ". Try dx help "
+        (if local (text/format "--file " (json/quote path)) name) ".")))
+      (_ (cli/println output)))))
+
 ; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "library" format term) (library (text/= format "sexp") term))
-    ((:array format kind path query :rest examples)
-      (let/* [
-        (local (! (text/= kind "module")))
-        (search (text/= kind "search"))
-        (symbol (if search "" query))
-        (term (if search query ""))
-        (name (if (text/= path "-") "<stdin>" path))
-        (source (if local
-          (match (cli/read-stdin-text)
-            ((Ok value) value)
-            ((Err (InvalidUtf8 _)) (do (fail (text/format name ": invalid UTF-8")) (trap)))
-            (_ (do (cli/exit 4) (trap))))
-          (utf8/decode-lossy (required (cli/read-stdin-bytes 268435456)))))
-        (page (catalog/catalog source name symbol term (text/= format "sexp") local))
-        (_ (array/for-each examples (lambda [example] (catalog/operations page example))))
-        (output (catalog/render page))]
-        (match output
-          ("" :when search (fail (text/format "No documentation in " name " matches " term ".")))
-          ("" (fail (text/format "Unknown symbol " symbol ". Try dx help "
-            (if local (text/format "--file " (json/quote path)) name) ".")))
-          (_ (cli/println output)))))
+    ((:array "library" format term)
+      (let examples (required (cli/read-directory-at 4 "."))
+        (library format term (lambda [page name] (operations page examples name 0)))))
+    ((:array format kind path query :rest examples) (show format kind path query examples))
     (_ (cli/exit 4))))

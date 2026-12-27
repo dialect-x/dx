@@ -27,7 +27,7 @@ The [signature checks](../../tests/signatures.mjs) compare those names in source
 
 [Standard library help](../../.claude/skills/dx/references/commands/scripts.md) covers `text/format` and unsigned comparisons on both integer widths.
 The variadic example includes its result type and required import in module help, direct lookup and search.
-Run `bash tests/help-catalog.sh` to [compare the pinned snapshot](../../tests/help-catalog.sh) with a fresh build of the help command.
+Run `bash tests/help-catalog.sh` to [compare the pinned snapshot](../../tests/help-catalog.sh) with fresh builds of the checkout and installed commands.
 Both readers see the same CRLF source and built-in examples in plain and structured modes.
 The checks distinguish final sigma from ordinary sigma in Greek searches and count the two UTF-16 units of an emoji before a declaration.
 
@@ -38,11 +38,11 @@ These paths and the plain `dx help std` module index require only Bash.
 The packaged [help command](../../pkg/help.dx) uses [the dX catalog](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
 Wasmtime runs the command with the prepared examples in declaration order.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
-On Linux amd64 a [seeded checkout](launcher.md) builds the same dX help command used by the distribution.
-Before the first compiler download, Wasmtime can run the [checkout snapshots](../../tools/offline) against live source files and example templates.
-The [snapshot builder](../../tools/offline-help.sh) rebuilds the current compiler from the seed pinned in `tools/seed.txt` and uses it to reproduce both commands.
-The release workflow checks their bytes before packaging.
-An installed toolchain uses its own reader and expanded examples.
+On Linux amd64 a [seeded checkout](launcher.md) builds the [checkout entry point](../../pkg/checkout-help.dx) for the same reader.
+It expands the [operation examples](../../pkg/operation.dx) for each requested module from the live templates.
+Before the first compiler download, Wasmtime can run the [checkout snapshot](../../tools/offline/help.wasm) on the same inputs.
+The [snapshot builder](../../tools/offline-help.sh) rebuilds the current compiler from the seed pinned in `tools/seed.txt` and uses it to reproduce that command.
+The release workflow checks its bytes before packaging.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
