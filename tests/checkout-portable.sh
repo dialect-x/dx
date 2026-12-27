@@ -117,6 +117,43 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
+if [[ $OSTYPE == darwin* ]] && type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
+  # A private compiler has a new location on every request, even when the bytes match.
+  (
+    mkdir 'file proofs'
+    cd -P 'file proofs'
+    export DX_CACHE_DIR="$work/file cache"
+    printf '%s\n' '(fn answer [] i32/T 42)' >value.dx
+    printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' >client.dx
+    "$dx" check client.dx
+    "$dx" build client.dx -o first.wasm
+    "$dx" build --module value.dx -o value.wasm
+    PATH="$work/blocked:$PATH" "$dx" check --compiler "$plain" client.dx
+    PATH="$work/blocked:$PATH" "$dx" build client.dx -o second.wasm
+    PATH="$work/blocked:$PATH" "$dx" build --compiler "$plain" --module value.dx -o second-module.wasm
+    cmp first.wasm second.wasm
+    cmp value.wasm second-module.wasm
+    set -- "$DX_CACHE_DIR/dx-run-v1/"*.wasm
+    [[ $# == 1 && -f $1 ]] || exit 1
+    printf damaged >|"$1"
+    "$dx" build --compiler "$plain" client.dx -o restored.wasm
+    cmp first.wasm restored.wasm
+    cp -p value.dx saved
+    printf '%s\n' '(fn answer [] i32/T 43)' >|value.dx
+    touch -r saved value.dx
+    expect 43 "$dx" run --compiler "$plain" client.dx
+
+    # A cached command that reads the clock still needs its grant at execution.
+    printf '%s\n' '(import std/clock)' '(fn main [] unit/T (do (clock/now) ()))' >timed.dx
+    "$dx" build --compiler "$plain" timed.dx -o timed.wasm
+    PATH="$work/blocked:$PATH" "$dx" build timed.dx -o second-timed.wasm
+    cmp timed.wasm second-timed.wasm
+    expect_status 1 env PATH="$work/blocked:$PATH" "$dx" run timed.dx 2>denied
+    grep -Fxq 'Monotonic clock access requires --allow-clock' denied
+    "$dx" run --allow-clock timed.dx
+    [[ ! -e $work/unexpected ]] || exit 1
+  )
+fi
 if [[ $OSTYPE == linux* ]]; then
   # Check a cold explicit selection on ARM64 and verify its inputs without restarting Wasmtime.
   HOSTTYPE=aarch64 DX_CACHE_DIR="$work/selected" "$dx" check --compiler "$plain" main.dx

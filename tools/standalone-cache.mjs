@@ -6,6 +6,12 @@ import {cacheDir} from './cache-dir.mjs'
 import {comparisonBuffer, encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
 
 const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
+
+// Resolve directory aliases such as /var on macOS without changing the leaf name.
+function withPhysicalParent(path) {
+  return join(realpathSync(dirname(resolve(path))), basename(path))
+}
+
 // A session's first verified read needs storage independent of the reusable scratch buffer.
 const snapshot = {buffer: Buffer.alloc}
 
@@ -98,7 +104,7 @@ function checkoutProof(compilerHash, entry, layout, locate) {
  * A read-only lookup exits before hashing the compiler when both module slots are absent.
  */
 export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout, last, reuseOnly = false) {
-  entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
+  entry = withPhysicalParent(entry)
   // Several tools can request different exports from the same file.
   const base = query === 'build'
     ? join(cacheDir, 'dx-standalone-v2', hash(entry))
@@ -106,7 +112,8 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   // Formatting and repair use the bundled seed even while the checkout compiler changes.
   // Keep both modules and share a hit when compiler bytes and all inputs agree.
   const slots = query !== 'module' ? ['.bin']
-    : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
+    : resolve(compiler) === bundled || (basename(compiler) === 'dx.wasm' && withPhysicalParent(compiler) === bundled)
+      ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
   if (reuseOnly && !slots.some(suffix => existsSync(base + suffix))) return
   // Checkout selection already fixed this generation, including the bytes to stage on a miss.
   const {bytes: binary, digest: compilerHash} = checkout ?? readCompiler(compiler, last)
