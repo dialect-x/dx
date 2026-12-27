@@ -97,7 +97,7 @@
     ((Named name local)
       (let/* [
         (dir (wit-path (get plan root) dep))
-        (base (path/resolve (get plan directory) (wit-owner (get plan root) name)))]
+        (base (path/resolve (get plan directory) (dependency-directory (get plan root) name)))]
         (match (map/get (get plan snapshots) base)
           ((Some snapshot) (snapshot-wit snapshot base dir name :local local))
           (_ (variant _ Ok dir)))))))
@@ -194,7 +194,7 @@
       (do (map/put (get state repositories) repo commit)
         (variant _ Ok (list/prepend item stack))))))
 
-(fn/private wit-owner [(data manifest/T) (name text/T)] text/T
+(fn/private dependency-directory [(data manifest/T) (name text/T)] text/T
   (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
     ((Some edge) (get edge directory))
     (_ (trap))))
@@ -203,7 +203,7 @@
 (fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
   (match dep
     ((Local dir) dir)
-    ((Named name local) (path/resolve (wit-owner data name) local))))
+    ((Named name local) (path/resolve (dependency-directory data name) local))))
 
 ; Different nicknames or a literal path can select the same locked package.
 (fn/private distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)
@@ -216,6 +216,42 @@
             (if (array/all (get world packages) (lambda [dep] (set/insert seen (path/resolve base (wit-path data dep)))))
               (variant _ Ok ())
               (raise (text/format file ": duplicate WIT directory"))))))))))
+
+(fn/private repository-at [(directory text/T) (pin manifest/Pin)] text/T
+  (let repo (get pin repository)
+    (if (text/starts-with repo "https://") repo (path/resolve directory repo))))
+
+; A path library can use a verified root pin under a different local nickname.
+(fn/private direct [(plan Plan) (file text/T) (pin manifest/Pin)] (result/T manifest/Dependency text/T)
+  (let/* [
+    (owner (path/parent file))
+    (repo (repository-at owner pin))
+    (root (get plan root))
+    (base (get plan directory))
+    (key (get pin nickname))
+    (match-pin (array/find (get root git) (lambda [candidate]
+      (and (text/= (get pin commit) (get candidate commit))
+        (text/= (get pin directory) (get candidate directory))
+        (text/= repo (repository-at base candidate))))))
+    (approved (try/result (result/of-option match-pin
+      (text/format file ": Git dependency '" key "' requires a matching direct root pin"))))
+    (cache (path/resolve base (dependency-directory root (get approved nickname))))
+    (relative (try/result (result/of-option (path/maybe-relative owner cache)
+      (text/format file ": cannot locate the locked dependency '" key "'"))))]
+    (variant _ Ok (new manifest/Dependency key relative))))
+
+; Binds the Git dependencies of an editable library to direct pins in the verified root plan.
+(fn bind-editable [(plan Plan) (file text/T) (data manifest/T) (workspace text/T)] (result/T manifest/T text/T)
+  (let/* [
+    (_ (if (> (array/length (get data allowed)) 0)
+      (raise (text/format file ": only the root library can declare allow-git")) ()))
+    (_ (if (= (array/length (get data git)) 0) (return (variant _ Ok data)) ()))
+    (pins (try/result (array/try-map (get data git) (lambda [pin] (direct plan file pin)))))
+    (edges (try/result (result/of-option (array/concat (array/literal _ (get data dependencies) pins))
+      (text/format file ": too many dependencies"))))
+    (bound (with data {dependencies edges}))
+    (_ (try/result (distinct-wit bound file workspace)))]
+    (variant _ Ok bound)))
 
 (fn/private bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
   (root bool/T) (pending (list/T Pending))] (result/T Bound text/T)

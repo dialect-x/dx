@@ -208,3 +208,55 @@ cp ../wrong-directory.lock dx.lock
 check 1 check "$entry"
 grep -Fq 'stale Git dependency' ../err
 cp ../subdirectory.lock dx.lock
+
+# Editable imports may share an exact root pin without changing the lock or reading a second one.
+mv ../offline-monorepo "$repos/monorepo"
+mkdir -p ../edit/pkg
+printf 'stale local lock\n' >../edit/pkg/dx.lock
+printf '%s\n' '(import via/api :as e)' '(fn read [(value e/T)] i32/T (e/read value))' >../edit/pkg/api.dx
+printf '%s\n' '(import local/api :as lib)' '(import caller/api :as client)' '(test "shared" (= (lib/read (client/make)) 42))' >local.test.dx
+local_pin() {
+  printf '(library "local" (expose api) (depend via (git "../../repos/monorepo/" "%s" "./pkg/events/")))' "$1" >../edit/pkg/lib.dx
+}
+local_pin "$revision"
+cp lib.dx ../pinned.dx
+sed 's|(library "app"|(library "app" (depend local (path "../edit/pkg"))|' ../pinned.dx >lib.dx
+check 0 fetch --workspace .. .
+cmp dx.lock ../subdirectory.lock
+mv _build/dx-deps ../known-deps
+check 0 fetch --workspace .. --locked .
+cmp dx.lock ../subdirectory.lock
+check 0 deps --workspace .. --json .
+grep -Fq '"dependencies":{"via":"events"}' ../out
+check 0 test --workspace .. local.test.dx
+grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
+check 1 test --workspace .. --stdin-import ../edit/pkg/api.dx local.test.dx <<'DX'
+(import via/api :as e)
+(fn read [(value e/T)] i32/T (+ 1 (e/read value)))
+DX
+grep -Fq 'actual: 43' ../err
+check 0 test --workspace .. local.test.dx
+
+# Failed fetches leave the root lock intact even for an authorized transitive package.
+denied="edit/pkg/lib.dx: Git dependency 'via' requires a matching direct root pin"
+local_pin "$other"
+check 1 fetch --workspace .. --locked .
+grep -Fq "$denied" ../err
+cmp dx.lock ../subdirectory.lock
+# Only the root repository can be requested even if the editable library names another one.
+printf '(library "local" (depend via (git "../../repos/common" "%s")))' "$other" >../edit/pkg/lib.dx
+mv "$work/trace-bin/trace" ../prior-trace
+PATH="$work/trace-bin:$PATH" check 1 fetch --workspace .. .
+grep -Fq "$denied" ../err
+printf 'fetch\n' | cmp - "$work/trace-bin/trace"
+cmp dx.lock ../subdirectory.lock
+local_pin "$revision"
+printf '(library "app" (depend local (path "../edit/pkg")) (depend caller (git "../repos/monorepo" "%s" "pkg/client")))' "$revision" >lib.dx
+check 1 fetch --workspace .. .
+grep -Fq "$denied" ../err
+cmp dx.lock ../subdirectory.lock
+mv dx.lock ../with-pins.lock
+printf '(library "app" (depend local (path "../edit/pkg")) (allow-git "../repos/monorepo"))' >lib.dx
+check 1 deps --workspace .. .
+grep -Fq "$denied" ../err
+[[ ! -e dx.lock ]]

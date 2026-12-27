@@ -40,6 +40,16 @@ It checks each repository against the root grants and each locked edge against i
 A shared repository is fetched once and a conflicting revision reports both dependency paths.
 Only the final validated graph can replace the lockfile.
 
+An [editable library](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) can declare a Git dependency that matches a direct root pin.
+[The resolver](../../compiler/lock.dx) compares the repository, exact commit and normalized package directory.
+Local repositories are compared after resolving each path against its declaring library directory in the workspace.
+An HTTPS repository uses its normalized URL.
+The editable library can use a different nickname for the same verified snapshot.
+A transitive pin or a repository grant alone cannot authorize this edge.
+Only the root can declare `allow-git`.
+The editable manifest contributes no fetch requests or lock entries and its own lockfile is ignored.
+The resolver checks every such edge when loading the graph, including on a locked fetch.
+
 `dx fetch --plan [DIR]` reads only the selected `lib.dx` and prints the compiler's direct dependency plan as JSON.
 The `git` object maps nicknames to repositories, commits and any selected subdirectories, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
 The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.

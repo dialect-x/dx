@@ -20,7 +20,7 @@
 
 ; Shares a single library for every normalized path reached from the root.
 (struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))
-  (snapshots (map/T text/T lock/Snapshot)) (workspace text/T)])
+  (plan lock/Plan) (workspace text/T)])
 
 ; Associates each resolved library with its bound manifest and verified snapshot when it is pinned.
 (struct Package [(name text/T) (directory text/T) (manifest manifest/T) (snapshot (option/T lock/Snapshot))])
@@ -30,7 +30,7 @@
   (array/map (map/keys (get graph names)) (lambda [name]
     (let owner (lookup (get graph names) name)
       (let directory (get owner directory)
-        (new Package name directory (get owner manifest) (map/get (get graph snapshots) directory)))))))
+        (new Package name directory (get owner manifest) (snapshot graph directory)))))))
 
 ; Returns the root manifest with resolved Git dependency directories.
 (fn root-manifest [(graph Graph)] manifest/T
@@ -38,7 +38,7 @@
 
 ; Finds the verified snapshot of a library at its workspace-relative directory.
 (fn snapshot [(graph Graph) (directory text/T)] (option/T lock/Snapshot)
-  (map/get (get graph snapshots) directory))
+  (map/get (get (get graph plan) snapshots) directory))
 
 ; Finds the verified snapshot that contains a workspace-relative path.
 (fn snapshot-owner [(graph Graph) (directory text/T)] (option/T (pair/T text/T lock/Snapshot))
@@ -95,16 +95,14 @@
     (variant _ Ok (new T dir file data (list/prepend (get data name) parents)))))
 
 (fn/private provider [(graph Graph) (load source/Loader) (dir text/T) (owner T)] (result/T T text/T)
-  (match (map/get (get graph snapshots) dir)
+  (match (snapshot graph dir)
     ((Some snapshot)
       (let data (get snapshot manifest)
         (variant _ Ok (new T dir (path/resolve dir "lib.dx") data (list/prepend (get data name) (get owner chain))))))
     (_ (let/* [
       (child (try/result (read (try/result (candidate load dir)) (get owner chain) (get graph workspace))))
-      (data (get child manifest))]
-      (if (or (> (array/length (get data git)) 0) (> (array/length (get data allowed)) 0))
-        (raise (text/format (get child file) ": only the root library can declare Git dependencies"))
-        (variant _ Ok child))))))
+      (data (try/result (lock/bind-editable (get graph plan) (get child file) (get child manifest) (get graph workspace))))]
+      (variant _ Ok (with child {manifest data}))))))
 
 (fn/private frame [(owner T)] Frame
   (new Frame owner 0 (set/create)))
@@ -143,7 +141,7 @@
             (dir (path/resolve (get owner directory) (get (array/get edges i) directory)))
             (next (list/prepend (with current {index (+ i 1)}) rest))
             (file (get owner file))
-            (_ (if (or (set/insert (get current seen) dir) (map/contains (get graph snapshots) dir)) ()
+            (_ (if (or (set/insert (get current seen) dir) (option/is-some (snapshot graph dir))) ()
               (raise (text/format file ": duplicate dependency directory '" dir "'"))))]
             (match (map/get (get graph directories) dir)
               ((Some prior)
@@ -161,7 +159,7 @@
     (dir (get root directory))
     (plan (try/result (lock/resolve dir (get root manifest) locked load workspace)))
     (root (with root {manifest (get plan root)}))
-    (graph (new Graph root (map/create) (map/create) (get plan snapshots) workspace))
+    (graph (new Graph root (map/create) (map/create) plan workspace))
     (active ((set/create text/T)))
     (start (try/result (register graph active root)))]
     (visit graph load active (list/prepend start (list/empty)))))
@@ -298,7 +296,7 @@
     (lambda [name] (file graph name))
     (lambda [(name text/T) (path text/T) (load source/Loader)] (result/T text/T text/T)
       (let lib (lookup (get graph names) (first name))
-        (match (map/get (get graph snapshots) (get lib directory))
+        (match (snapshot graph (get lib directory))
           ((Some snapshot)
             (match (map/get (get snapshot sources) (path/normalize path))
               ((Some text) (variant _ Ok text))
@@ -307,7 +305,7 @@
           (_ (apply load path)))))))
 
 (fn/private pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
-  (match (map/get (get graph snapshots) dir)
+  (match (snapshot graph dir)
     ((None) "")
     ((Some snapshot)
       (let/* [

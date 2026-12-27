@@ -250,3 +250,40 @@ The lockfile is the trusted record for offline checks.
   To repair a damaged snapshot move its digest directory aside and fetch again.
 - `dx deps` includes a `git` form with repository, commit and digest.
   JSON output includes those fields in a `git` object on the provider.
+
+### Sharing a pin with an editable library
+
+Suppose `calculator`, `discount` and the Git repository `numbers` are siblings.
+Keep `discount` editable and declare the same commit of `numbers` in both manifests.
+Use the actual output of `git -C numbers rev-parse HEAD` in place of the example ID.
+
+`calculator/lib.dx` gives the root a direct pin.
+
+```lisp
+(library "calculator"
+  (depend discount (path "../discount"))
+  (depend numbers (git "../numbers" "0123456789abcdef0123456789abcdef01234567")))
+```
+
+`discount/lib.dx` can use a different nickname.
+
+```lisp
+(library "discount"
+  (expose price)
+  (depend units (git "../numbers" "0123456789abcdef0123456789abcdef01234567")))
+```
+
+Fetch from the common workspace and inspect the resolved graph.
+
+```sh
+./dx fetch --workspace . calculator
+./dx fetch --workspace . --locked calculator
+./dx deps --workspace . calculator
+```
+
+Both nicknames refer to one verified snapshot in `calculator/_build/dx-deps`.
+Only `calculator/dx.lock` applies when checking a caller in `calculator`.
+If you run `discount` as a separate root, run `./dx fetch --workspace . discount` for its own lock.
+The relative repository path starts at each declaring manifest.
+The resolved repository, commit and package directory must match a direct Git dependency of the root.
+A transitive dependency or an `allow-git` grant alone cannot supply the pin.

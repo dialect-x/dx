@@ -196,6 +196,7 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
 The [quantity discount example](docs/guide/inspection.md#test-a-module-before-saving-it) catches a change that passes the type checker and fails a boundary test.
+An editable library can [share a direct Git pin](.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) with its caller through the root lockfile.
 Use `--stdin-import MODULE.dx ENTRY` with `dx check`, `dx test` or `dx build` to try a replacement without saving it.
 Send [`check-import`](docs/spec/commands.md#checking-a-change-to-an-imported-module) to `dx check --stdio` for repeated edits under the same caller.
 Send [`test-import`, `list-import` or `results-import`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio` to run a saved suite, list its tests or inspect each outcome against a draft.

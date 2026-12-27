@@ -137,8 +137,9 @@ The nickname, namespace exposure rules and caller expressions stay the same.
 Pinned libraries can depend on other pinned libraries.
 The root project declares each additional repository with `(allow-git "../shared")` unless it already names the repository in a direct Git dependency.
 This grants no import nickname.
-A pinned provider cannot declare an editable path or authorize repositories itself.
-Editable path libraries still resolve transitively among themselves.
+A path inside a pinned package selects a package in the same Git tree.
+Editable libraries can depend on other editable libraries and [reuse a direct pin of the root](../commands/dependencies.md#sharing-a-pin-with-an-editable-library).
+Only the root can declare `allow-git`.
 See [fetching a pin](../commands/dependencies.md#fetching-pinned-git-libraries).
 
 ### Shared dependencies

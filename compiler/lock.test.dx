@@ -44,6 +44,50 @@
     (graph (try/result (library/resolve "." load (variant _ Some (document missing-data)))))]
     (result/map-error (source/load-library "main.dx" load false (variant _ None) (library/resolver graph)) source/format-error)))
 
+(fn/private editable [(repo text/T) (child text/T)] (result/T library/Graph text/T)
+  (let/* [
+    (pin "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    (root (text/format "(library \"app\" (depend local (path \"../dev/pkg\")) (depend dep (git \"" repo "\" \"" pin "\")))"))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("app/lib.dx" (variant _ Ok root))
+        ("dev/pkg/lib.dx" (variant _ Ok (text/format "(library \"local\" " child ")")))
+        (_ :when (text/ends-with file "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))"))
+        (_ :when (text/ends-with file "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n"))
+        (_ (raise file)))))]
+    (library/resolve "app" load (variant _ Some (text/replace (document false) "../lib" repo)))))
+
+(test "editable libraries bind a local pin at the declaring directory under their own nickname"
+  (let use (lambda [repo path]
+    (match (editable repo (text/format "(depend own (git \"" path "\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"))"))
+      ((Ok graph)
+        (and (= (array/length (library/packages graph)) 3)
+          (text/contains (library/report graph false) "(depend \"own\" \"lib\")")))
+      (_ false)))
+    (and (use "../lib" "../../lib/") (use "vendor/lib" "../../app/vendor/./lib")
+      (use "https://example.org/src/lib" "https://example.org/src/lib/"))))
+
+(test "editable Git edges require the same resolved repository, revision and package directory"
+  (let denied (lambda [(pin text/T)] bool/T
+    (match (editable "../lib" (text/format "(depend own (git " pin "))"))
+      ((Err why) (text/= why "dev/pkg/lib.dx: Git dependency 'own' requires a matching direct root pin"))
+      (_ false)))
+    (and (denied "\"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"")
+      (denied "\"../../lib\" \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"")
+      (denied "\"../../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"pkg\""))))
+
+(test "editable libraries cannot add Git grants or duplicate WIT directories through pin aliases"
+  (let/* [
+    (pin "(git \"../../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")")
+    (wit (text/format "(depend a " pin ") (depend b " pin ") "
+      "(target tool (component \"main.dx\") (world \"dx:app/view@1.0.0\" (from a) (depend b)))"))]
+    (and (match (editable "../lib" "(allow-git \"../../lib\")")
+      ((Err why) (text/= why "dev/pkg/lib.dx: only the root library can declare allow-git"))
+      (_ false))
+      (match (editable "../lib" wit)
+        ((Err why) (text/= why "dev/pkg/lib.dx: duplicate WIT directory"))
+        (_ false)))))
+
 (test "a lock with no WIT files cannot supply an unlisted package"
   (let/* [
     (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")

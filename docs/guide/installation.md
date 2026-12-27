@@ -251,6 +251,7 @@ Installed native hosts check those grants on each run without compiling another 
 For [standalone native builds](scripts.md#native-build-tools), keep the SDK, C compiler and xxd available.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
+With a current checkout, an editable library and its caller can [share one Git pin](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) in the caller’s lockfile.
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
 
