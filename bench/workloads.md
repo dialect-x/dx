@@ -133,6 +133,14 @@ The zero-iteration median was 1.3 ms for each version.
 | Same compiler with an unsigned bounds check | 275 | 36.249 ms |
 | [Direct lookup match](../docs/spec/control-emission.md#checked-array-reads) | 185 | 4.621 ms |
 
+## Semantic versions
+
+Run `./dx run --allow-clock bench/semver.dx` to measure [parsing and precedence](../std/semver.dx).
+The [driver](semver.dx) prepares each batch before timing and checks the results afterward.
+It parses 4,096 typical spellings, 256 versions with wide numbers or 128 versions with many identifiers.
+Comparisons use parsed versions and include long shared prefixes, mixed identifiers and numeric differences beyond machine precision.
+Use `tests/commands.sh formats` to exercise [selection from stdin](../app/latest.dx) including the first spelling on a tie.
+
 ## Source map lookups
 
 Build [the lookup command](../tests/fixtures/source-map/lookup.dx) with `./dx build tests/fixtures/source-map/lookup.dx -o lookup.wasm`.
