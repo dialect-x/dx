@@ -142,6 +142,80 @@
         (= 0 (array/length (map/preview table 0)))
         (= 40 (array/length (map/preview table 2147483647)))))))
 
+(fn/private check-preview [(table (map/T i32/T i32/T)) (limit i32/T) (expected i32/T)] bool/T
+  (let/* [
+    (keys (map/preview-keys table limit))
+    (values (map/preview-values table limit))
+    (entries (map/preview table limit))]
+    (and
+      (= (array/length keys) expected)
+      (= (array/length values) expected)
+      (= (array/length entries) expected)
+      (iter/all (iter/range 0 expected) (lambda [i]
+        (let/* [
+          (key (* i 2))
+          (entry (array/get entries i))]
+          (and
+            (= (array/get keys i) key)
+            (= (array/get values i) (+ key 1))
+            (= (get entry first) key)
+            (= (get entry second) (+ key 1)))))))))
+
+; Even integer keys occupy every other bucket.
+(test "map snapshots grow and trim within both the entry and bucket limits"
+  (let table ((map/create i32/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 1024) (lambda [i] (map/put table i (+ i 1))))
+      (iter/for-each (iter/range 0 512) (lambda [i] (do (map/remove table (+ (* i 2) 1)) ())))
+      (and
+        (check-preview table -1 0)
+        (check-preview table 0 0)
+        (check-preview table 16 16)
+        (check-preview table 64 32)
+        (check-preview table 65 33)
+        (check-preview table 127 64)
+        (check-preview table 129 65)
+        (check-preview table 257 129)
+        (check-preview table 512 256)
+        (check-preview table 1023 512)
+        (check-preview table 2147483647 512)))))
+
+(test "key and value previews share objects but keep independent slots"
+  (let/* [
+    (table ((map/create i32/T (Nullable Payload))))
+    (item (new Payload 7))
+    (_ (map/put table 0 (ref/null Payload)))
+    (_ (map/put table 1 (ref/nullable item)))
+    (keys (map/preview-keys table 2))
+    (values (map/preview-values table 2))]
+    (do
+      (map/remove table 0)
+      (array/set keys 1 9)
+      (and
+        (= 0 (array/get keys 0))
+        (ref/is-null (array/get values 0))
+        (ref/same item (ref/require-non-null (array/get values 1)))
+        (do
+          (array/set values 1 (ref/null Payload))
+          (and (match (map/preview-keys table 2) ((:array 1) true) (_ false))
+            (ref/same item (ref/require-non-null (array/get (map/preview-values table 2) 0)))))))))
+
+(test "a preview can follow links in the last scanned bucket and grow by a final slot"
+  (let/* [
+    (table ((map/create i32/T i32/T)))
+    (_ (iter/for-each (iter/range 0 65) (lambda [i] (map/put table (+ (* i 128) 63) i))))
+    (entries (map/entries-unsorted table))
+    (keys (map/preview-keys table 16))
+    (values (map/preview-values table 16))]
+    (and
+      (= (array/length keys) 16)
+      (= (array/length values) 16)
+      (= (array/length (map/preview table 65)) 65)
+      (iter/all (iter/range 0 16) (lambda [i]
+        (let entry (array/get entries i)
+          (and (= (array/get keys i) (get entry first))
+            (= (array/get values i) (get entry second)))))))))
+
 (struct/private Watched [(mut sealed bool/T)])
 
 (fn/private probe-hash [(key Watched)] i32/T (if (get key sealed) (trap) 0))
@@ -199,9 +273,10 @@
     (copy (map/clone table))]
     (and
       (= (map/size empty) 0)
+      (check-preview empty 16 0)
       (iter/all (iter/range 0 100) (lambda [i] (= (array/get keys i) (array/get preserved i))))
       (= (map/size copy) 1)
-      (= (array/length (map/preview copy 16)) 0)
+      (check-preview copy 16 0)
       (match (map/preview copy 100) ((:array [99 99]) true) (_ false))
       (do
         (iter/for-each (iter/range 0 256) (lambda [i] (map/put copy i (+ i 1))))
@@ -219,6 +294,8 @@
       (digraph/add-node graph key)
       (set key sealed true)
       (and (match (map/preview table 1) ((:array {first k second true}) (ref/same k key)) (_ false))
+        (match (map/preview-keys table 1) ((:array x) (ref/same x key)) (_ false))
+        (match (map/preview-values table 1) ((:array true) true) (_ false))
         (match (digraph/preview graph 1) ((:array x) (ref/same x key)) (_ false))
         (match (set/preview items 1) ((:array x) (ref/same x key)) (_ false))))))
 

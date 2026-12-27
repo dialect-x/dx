@@ -88,14 +88,14 @@
             ((Some table) :when (> room 0)
               (let/* [
                 (needed (- limit (vector/length out)))
-                (entries (map/preview table (if (< room needed) room needed)))
-                (next (array/fold-right entries rest (lambda [edge stack] (list/prepend (get edge second) stack))))]
-                (collect-preview next (- room (array/length entries)) limit out)))
+                (children (map/preview-values table (if (< room needed) room needed)))
+                (next (array/fold-right children rest (lambda [child stack] (list/prepend child stack))))]
+                (collect-preview next (- room (array/length children)) limit out)))
             (_ (collect-preview rest room limit out))))))))
 
 ; Returns a snapshot of up to `limit` distinct keys with each prefix before its extensions.
 ; Sibling order is unspecified.
-; Visits at most `max(64, limit)` nodes and uses `map/preview` to bound each branch scan.
+; Visits at most `max(64, limit)` nodes and uses `map/preview-values` to bound each branch scan.
 ; Deep or sparse branches can yield fewer keys or none.
 ; A nonpositive limit gives an empty array.
 (fn preview [(tree T) (limit i32/T)] (array/T text/T)

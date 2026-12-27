@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/wasm/iterators/{host,provider,vector,bitset,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,bitset,map,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
@@ -27,3 +27,14 @@ compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
 } >"$work/bitset.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
   -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/bitset.wast"
+
+# Give dense and sparse requests separate 2 MiB heaps without collection.
+compile_fixture map.dx std/*.dx >"$work/map.wasm"
+for scenario in dense sparse; do
+  {
+    binary_module map
+    echo "(assert_return (invoke \"$scenario\") (i32.const 1))"
+  } >"$work/map-$scenario.wast"
+  wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+    -O gc-heap-initial-size=2097152,gc-heap-reservation=2097152,gc-heap-may-move=n "$work/map-$scenario.wast"
+done

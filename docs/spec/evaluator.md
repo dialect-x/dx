@@ -218,7 +218,7 @@ The total counts distinct nodes, including isolated nodes and keys beyond the fi
 
 A [radix trie](../../std/radix-trie.dx) uses `radix-trie/size` for the distinct key count and `radix-trie/preview` for a bounded snapshot.
 Each stored key consumes one slot and follows the nested text limit.
-The evaluator visits at most 64 nodes including the root and scans at most 64 buckets per branch through `map/preview`.
+The evaluator visits at most 64 nodes including the root and scans at most 64 buckets per branch through `map/preview-values`.
 Unvisited keys contribute to the omitted count even when the snapshot is empty.
 
 A [bitset](../../std/bitset.dx) tracks its member count on successful insertions and removals.

@@ -150,6 +150,17 @@ The last case replaces one invalid lead byte per output character.
 
 Use `tests/run-wasm.sh utf8` for [all scalar values](../tests/wasm/utf8/exchange.dx) and [incremental and replacement checks](../tests/wasm/utf8/check.dx).
 
+## Map previews
+
+Run `./dx run --allow-clock bench/map-preview.dx` to time [map](../std/map.dx), [set](../std/set.dx), [graph](../std/digraph.dx) and [radix trie](../std/radix-trie.dx) snapshots.
+The [driver](map-preview.dx) prepares the collections before timing each batch.
+The default case requests 16 entries from 4,096 consecutive keys 2,048 times.
+Other batches include collisions, missing buckets, large requests and complete snapshots with thousands of empty buckets at either end.
+The trie contains 64 routes with a common prefix.
+The [sample helper](sample.dx) times 15 batches after four warmups and checks the last snapshot of each batch.
+
+Use `tests/run-wasm.sh iterators` to run the [dense and sparse requests](../tests/wasm/iterators/map.dx) on separate 2 MiB heaps with collection disabled.
+
 ## Bitset previews
 
 Run `./dx run --allow-clock bench/bitset.dx` to measure [bounded bitset snapshots](../std/bitset.dx).

@@ -1,0 +1,29 @@
+(import std/set)
+
+(fn/private insert [(items (set/T i32/T)) (i i32/T) (end i32/T)] unit/T
+  (if (= i end) ()
+    (do
+      (set/insert items i)
+      (insert items (+ i 1) end))))
+
+(fn/private check [(items (set/T i32/T)) (limit i32/T) (expected i32/T) (rounds i32/T)] bool/T
+  (or (= rounds 0)
+    (let result (set/preview items limit)
+      (and (= (array/length result) expected)
+        (= (array/get result (- expected 1)) (- expected 1))
+        (check items limit expected (- rounds 1))))))
+
+; Reads all keys without keeping a second copy of their entries.
+(fn dense [] bool/T
+  (let items ((set/create i32/T))
+    (do
+      (insert items 0 8192)
+      (check items 8192 8192 20))))
+
+; Repeats a large request with just one member in the scanned buckets.
+(fn sparse [] bool/T
+  (let items ((set/create i32/T))
+    (do
+      (set/insert items 0)
+      (insert items 16384 32768)
+      (check items 16384 1 128))))

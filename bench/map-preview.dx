@@ -1,0 +1,85 @@
+(import sample)
+(import std/array)
+(import std/digraph)
+(import std/iter)
+(import std/map)
+(import std/pair)
+(import std/radix-trie)
+(import std/set)
+(import std/text)
+
+(fn/private (repeat T) [(run (-> T)) (n i32/T)] T
+  (let value (run)
+    (if (= n 1) value (repeat run (- n 1)))))
+
+(fn/private (check T) [(name text/T) (rounds i32/T) (expected (array/T i32/T)) (length i32/T)
+  (run (-> (array/T T))) (valid (-> T i32/T bool/T))] unit/T
+  (sample/measure name
+    (lambda [] (repeat run rounds))
+    (lambda [items]
+      (and (= (array/length items) length)
+        (iter/all (iter/range 0 length) (lambda [i] (valid (array/get items i) (array/get expected i))))))))
+
+(fn/private same-key [(item i32/T) (key i32/T)] bool/T (= item key))
+
+(fn/private same-entry [(item (pair/T i32/T i32/T)) (key i32/T)] bool/T
+  (and (= (get item first) key) (= (get item second) (+ key 1))))
+
+(fn/private run [(name text/T) (n i32/T) (stride i32/T) (skip i32/T) (limit i32/T) (size i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (table ((map/create i32/T i32/T)))
+    (items ((set/create i32/T)))
+    (graph ((digraph/create i32/T)))
+    (_ (iter/for-each (iter/range 0 n) (lambda [i]
+      (let key (* i stride)
+        (do
+          (map/put table key (+ key 1))
+          (set/insert items key)
+          (digraph/add-node graph key)
+          ())))))
+    ; A negative skip removes the last keys to leave empty buckets at the end.
+    (start (if (< skip 0) (+ n skip) 0))
+    (end (if (< skip 0) n skip))
+    (_ (iter/for-each (iter/range start end) (lambda [i]
+      (do
+        (map/remove table i)
+        (set/remove items i)
+        ()))))
+    (expected (map/keys-unsorted table))]
+    (do
+      (check (text/format name "-map") rounds expected size (lambda [] (map/preview table limit)) same-entry)
+      (check (text/format name "-set") rounds expected size (lambda [] (set/preview items limit)) same-key)
+      (if (= skip 0)
+        (check (text/format name "-graph") rounds expected size (lambda [] (digraph/preview graph limit)) same-key)
+        ())
+      (if (= limit 2147483647)
+        (do
+          (check (text/format name "-keys") rounds expected size (lambda [] (map/keys-unsorted table)) same-key)
+          (check (text/format name "-entries") rounds expected size (lambda [] (map/entries-unsorted table)) same-entry))
+        ()))))
+
+(fn/private branches [] unit/T
+  (let tree (radix-trie/create)
+    (do
+      (iter/for-each (iter/range 0 64) (lambda [i]
+        (do (radix-trie/insert tree (text/format "route/" (text/of-i32 i))) ())))
+      (sample/measure "trie"
+        (lambda [] (repeat (lambda [] (radix-trie/preview tree 16)) 1024))
+        (lambda [keys]
+          (and (= (array/length keys) 16)
+            (iter/all (iter/range 0 16) (lambda [i] (radix-trie/contains tree (array/get keys i))))))))))
+
+; Measures bounded and complete snapshots of hash collections.
+(fn main [] unit/T
+  (do
+    (run "one" 1 1 0 16 1 16384)
+    (run "default" 4096 1 0 16 16 2048)
+    (run "chain" 128 65536 0 16 16 2048)
+    (run "sparse" 4096 1 63 16 1 4096)
+    (run "miss" 4096 1 64 16 0 4096)
+    (run "window" 4096 1 2047 2048 1 128)
+    (run "long" 4096 1 0 2048 2048 16)
+    (run "full" 4096 1 0 2147483647 4096 8)
+    (run "leading" 4096 1 4080 2147483647 16 128)
+    (run "trailing" 4096 1 -4080 2147483647 16 128)
+    (branches)))
