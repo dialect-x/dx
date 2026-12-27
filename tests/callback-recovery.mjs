@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {printWat, validateWasm} from './fixture.mjs'
 
 function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   const original = assemble(`(module ${step}
@@ -78,7 +79,7 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'take'))]
   for (const input of clients) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+    validateWasm(input, 'custom-descriptors')
   }
   const blocked = assemble(`(module (type $open (sub (array (mut i8))))
     (func (export "test") (param anyref) (result i32) local.get 0 ref.test (ref (exact $open))))`)
@@ -87,7 +88,7 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (rec (type $r (struct (field (ref (exact $s))))) (type $s (func)))
     (func (export "read") (param (ref $r)) (result (ref $s)) local.get 0 struct.get $r 0))`)
   for (const input of [field, compile(recover(field, 'read')), compile(recoverAll(field))]) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+    validateWasm(input, 'custom-descriptors')
   }
   for (const body of [
     '(type $r (struct)) (func (export "bad") (param (ref $r)) (result (ref (exact $r))) local.get 0)',
@@ -142,8 +143,8 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
   for (const [index, input] of clients.entries()) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
-    const wat = execFileSync('wasm-tools', ['print', '--skeleton'], {input, encoding: 'utf8'})
+    validateWasm(input, 'custom-descriptors')
+    const wat = printWat(input, '--skeleton')
     assert.equal(wat.match(/\(ref \(exact /g).length, index === clients.length - 1 ? 2 : 5)
   }
 
@@ -197,7 +198,7 @@ function checkDescriptorInheritance(compile, assemble, recover, recoverAll) {
     const rebuilt = compile(source)
     modules.push([provider, original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'child'))])
   }
-  for (const input of modules.flat()) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of modules.flat()) validateWasm(input, 'custom-descriptors')
   for (const body of [
     '(result (ref (exact $meta))) ref.null $row ref.get_desc $row',
     '(result (ref (exact $meta))) ref.null (exact $child) ref.get_desc $row',
@@ -347,7 +348,7 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
     compile(recover(consumer, 'run')), compile(recoverAll(consumer)), compile(recover(host, 'read')),
     compile(recoverAll(indirect)), compile(recover(results, 'split')), compile(recoverAll(results)),
     original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
-  for (const input of modules) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of modules) validateWasm(input, 'custom-descriptors')
   for (const body of [
     'struct.new_default $row', 'i32.const 7 struct.new $row',
     'ref.null $info struct.new_default_desc $row',
@@ -378,14 +379,14 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
     const once = compile(recoverAll(input))
     traps.push(input, once, compile(recoverAll(once)))
   }
-  for (const input of traps) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of traps) validateWasm(input, 'custom-descriptors')
   // The engine can defer passive initialization, so check that the expression survives in the element section.
   const passive = assemble(`(module ${types}
     (elem (ref (exact $row)) (struct.new_default_desc $row (ref.null none))))`)
   const kept = compile(recoverAll(passive))
   for (const input of [kept, compile(recoverAll(kept))]) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
-    assert.match(execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'}), /\(elem [^\n]*struct\.new_desc/)
+    validateWasm(input, 'custom-descriptors')
+    assert.match(printWat(input), /\(elem [^\n]*struct\.new_desc/)
   }
   return {descriptors: modules, traps}
 }
@@ -421,7 +422,7 @@ function checkExactArguments(compile, assemble, recover, recoverAll) {
   assert.doesNotMatch(all, /\(ref\/cast /)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'direct'))]
-  for (const input of clients) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of clients) validateWasm(input, 'custom-descriptors')
   // A known child accepts ordinary rows but the call site still requires its parent's exact slot.
   for (const body of [
     '(param (ref $row)) local.get 0 i32.const 2 call $read',
@@ -489,7 +490,7 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
   assert.match(all, /\(as \(:wasm\/exact \S+\) \(new \S+ 42\)\)/)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'read'))]
-  for (const input of clients) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of clients) validateWasm(input, 'custom-descriptors')
   for (const body of [
     '(param (ref $row)) local.get 0 ref.null (exact $bytes) struct.new $box drop',
     'i32.const 1 struct.new $child ref.null (exact $bytes) struct.new $box drop',
@@ -551,7 +552,7 @@ function checkExactTables(compile, assemble, recover, recoverAll) {
   assert.doesNotMatch(all, /\(as \(:wasm\/exact \S+\) \(new \S+ 37\)\)/)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'read'))]
-  for (const input of clients) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const input of clients) validateWasm(input, 'custom-descriptors')
   for (const code of [
     '(table 1 (ref null (exact $row)) (ref.null $row))',
     '(table 1 (ref (exact $row)) (struct.new $item (i32.const 1)))',
@@ -581,8 +582,8 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
   for (const [index, input] of clients.entries()) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
-    const wat = execFileSync('wasm-tools', ['print', '--skeleton'], {input, encoding: 'utf8'})
+    validateWasm(input, 'custom-descriptors')
+    const wat = printWat(input, '--skeleton')
     assert.match(wat, /"strict" \(func .*\(exact \(type /)
     assert.doesNotMatch(wat, /"loose" \(func .*\(exact /)
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
@@ -602,12 +603,12 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     (fn rank [(x funcref)] i32/T (match x ((:is Strict _) 1) ((:is Step _) 2) (_ 0)))
     (fn maybe [(x funcref)] (Nullable Strict) (ref/cast (Nullable Strict) x))
     (fn run [(x funcref)] i32/T (match x ((:is Strict f) (f 41)) (_ 0)))`)
-  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: alias})
+  validateWasm(alias, 'custom-descriptors')
   const contract = assemble(`(module ${step}
     (import "host" "check" (func $check (param funcref) (result (ref (exact $step)))))
     (import "host" "invoke" (func $invoke (param (ref (exact $step))) (result i32)))
     (func (export "run") (param funcref) (result i32) local.get 0 call $check call $invoke))`)
-  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: contract})
+  validateWasm(contract, 'custom-descriptors')
   // A strict import checks the dynamic type even if all parameter and result slots match.
   const provider = assemble(`(module ${step}
     (type $child (sub $step (func (param i32) (result i32))))

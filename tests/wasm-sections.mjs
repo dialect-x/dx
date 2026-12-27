@@ -1,5 +1,5 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
-import {foreignText} from './fixture.mjs'
+import {assemble, foreignText, printWat, validateWasm, wasmTools} from './fixture.mjs'
 import {checkReferenceArrayRecovery, checkReferenceFields, checkNestedArrays} from './reference-array-recovery.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -8,6 +8,10 @@ import {join} from 'node:path'
 import {checkGcRecovery, checkNumericRecords, checkFunctionIdentity, checkArrayBoundary} from './gc-recovery.mjs'
 
 const client = readFileSync(new URL('./wasm/section-reader.dx', import.meta.url), 'utf8')
+
+function watExports(wat, imports) {
+  return new WebAssembly.Instance(new WebAssembly.Module(assemble(wat)), imports).exports
+}
 
 // Read offsets independently from known-valid compiler artifacts.
 function knownSections(bytes) {
@@ -158,9 +162,7 @@ export function checkWasmSections(compile, work) {
     (import/values split "m" "split" [i64/T] (pair/T i32/T f64/T))
     (import/global a "m" "first" i32/T) (import/global (mut b) "m" "second" i64/T)
     (import/global c "m" "third" f32/T) (import/global (mut d) "m" "fourth" f64/T)`)
-  const expanded = execFileSync('wasm-tools', ['parse'], {
-    input: readFileSync(new URL('./wasm/expanded-imports.wat', import.meta.url)),
-  })
+  const expanded = assemble(readFileSync(new URL('./wasm/expanded-imports.wat', import.meta.url)))
   const artifacts = [mixed, ...builds, ...importClient, expanded].map(bytes => [bytes, knownSections(bytes)])
   for (const blob of builds) {
     const actual = [], entries = []
@@ -250,9 +252,9 @@ export function checkWasmSections(compile, work) {
       assert.deepEqual(api.producers(buffer(bytes)), status)
       return entries.slice()
     }
-    const generated = execFileSync('wasm-tools', ['metadata', 'add', '--language', 'dX=',
-      '--processed-by', 'dX=0.1', '--processed-by', '測🙂=2'], {input: '(module)'})
-    const metadata = JSON.parse(execFileSync('wasm-tools', ['metadata', 'show', '--json'], {input: generated}))
+    const generated = wasmTools(['metadata', 'add', '--language', 'dX=',
+      '--processed-by', 'dX=0.1', '--processed-by', '測🙂=2'], '(module)')
+    const metadata = JSON.parse(wasmTools(['metadata', 'show', '--json'], generated))
     assert.deepEqual(producerFields(generated),
       metadata.module.producers.map(([field, values]) => [field, Object.entries(values)]))
     const producers = data => customSection('producers', data)
@@ -293,9 +295,7 @@ export function checkWasmSections(compile, work) {
       const out = api.rewriteFeatures(buffer(bytes))
       return Array.from({length: api.byteCount(out)}, (_, i) => api.byteAt(out, i))
     }
-    const annotated = execFileSync('wasm-tools', ['parse'], {
-      input: String.raw`(module (@custom "target_features" "\02+\07simd128-\07threads"))`,
-    })
+    const annotated = assemble(String.raw`(module (@custom "target_features" "\02+\07simd128-\07threads"))`)
     const [raw] = WebAssembly.Module.customSections(new WebAssembly.Module(annotated), 'target_features')
     assert.deepEqual(targetFeatures(annotated), [['+', 'simd128'], ['-', 'threads']])
     assert.deepEqual(rewriteFeatures(annotated), featureSection([...new Uint8Array(raw)]))
@@ -355,7 +355,7 @@ export function checkWasmSections(compile, work) {
     checkModuleName(framed([1, 120, 255], 0), [0, 0])
     const longName = '測🙂'.repeat(24)
     checkModuleName(nameSection([1, 1, 0], named(longName), [99, 2, 255, 255]), [0, 1], longName)
-    checkModuleName(execFileSync('wasm-tools', ['parse'], {input: '(module $sample)'}), [0, 1], 'sample')
+    checkModuleName(assemble('(module $sample)'), [0, 1], 'sample')
     checkModuleName(nameSection(named('old'), named('new'), named('')), [0, 1], 'new')
     checkModuleName(nameSection([0, 1, 3], [1, 2, 65, 66]), [6, 18])
     checkModuleName(nameSection([0, 2, 1, 255]), [9, 18])
@@ -369,10 +369,10 @@ export function checkWasmSections(compile, work) {
       assert.equal(name, expected)
       name = ''
     }
-    const debugFunctions = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugFunctions = assemble(`(module
       (import "env" "read" (func $input (result i32)))
       (func $"計算" (export "run") (result i32) call $input)
-      (func (export "only-export")))`})
+      (func (export "only-export")))`)
     checkFunctionName(debugFunctions, 0, [0, 1], 'input')
     checkFunctionName(debugFunctions, 1, [0, 1], '計算')
     checkFunctionName(debugFunctions, 2, [0, 0])
@@ -387,10 +387,10 @@ export function checkWasmSections(compile, work) {
     checkFunctionName(nameSection(map(1, 0, 2, 65), named('safe')), 0, [6, 20])
     checkFunctionName(nameSection(map(2, 0, 0)), 0, [1, 20])
     checkFunctionName(nameSection(map(0, 42)), 0, [11, 18])
-    const debugMemories = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugMemories = assemble(`(module
       (import "env" "first" (memory $input 1))
       (memory $"計算" 1) (memory (export "anonymous") 1)
-      (func $different (param $input i32) (result i32) (i32.load $input (local.get $input))))`})
+      (func $different (param $input i32) (result i32) (i32.load $input (local.get $input))))`)
     for (const [index, expected] of [[0, 'input'], [1, '計算'], [2, ''], [3, '']]) {
       name = ''
       assert.deepEqual(api.memoryName(buffer(debugMemories), index), [0, expected ? 1 : 0])
@@ -398,24 +398,24 @@ export function checkWasmSections(compile, work) {
     }
     // A malformed second entry still invalidates a lookup for the first.
     assert.deepEqual(api.memoryName(buffer(nameSection([6, 7, 2, 0, 1, 65, 1, 1, 255])), 0), [9, 23])
-    const debugTables = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugTables = assemble(`(module
       (import "env" "slots" (table $callbacks 1 funcref))
-      (table $"関数" 1 funcref) (table (export "anonymous") 0 funcref))`})
+      (table $"関数" 1 funcref) (table (export "anonymous") 0 funcref))`)
     for (const [index, expected] of [[0, 'callbacks'], [1, '関数'], [2, ''], [3, '']]) {
       name = ''
       assert.deepEqual(api.tableName(buffer(debugTables), index), [0, expected ? 1 : 0])
       assert.equal(name, expected)
     }
-    const debugGlobals = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugGlobals = assemble(`(module
       (import "env" "seed" (global $base i32))
-      (global $"計" (mut i32) (global.get $base)) (global (export "only") i32 (i32.const 0)))`})
+      (global $"計" (mut i32) (global.get $base)) (global (export "only") i32 (i32.const 0)))`)
     for (const [index, expected] of [[0, 'base'], [1, '計'], [2, ''], [3, '']]) {
       name = ''
       assert.deepEqual(api.globalName(buffer(debugGlobals), index), [0, expected ? 1 : 0])
       assert.equal(name, expected)
     }
-    const debugTags = execFileSync('wasm-tools', ['parse'], {input: `(module
-      (import "events" "host" (tag $event)) (tag $"失敗") (tag (export "only")))`})
+    const debugTags = assemble(`(module
+      (import "events" "host" (tag $event)) (tag $"失敗") (tag (export "only")))`)
     for (const [index, expected] of [[0, 'event'], [1, '失敗'], [2, ''], [3, '']]) {
       name = ''
       assert.deepEqual(api.tagName(buffer(debugTags), index), [0, expected ? 1 : 0])
@@ -423,7 +423,7 @@ export function checkWasmSections(compile, work) {
     }
     // A recursion group contributes one type index per member.
     // Fields restart at zero in each struct, labels in each defined function.
-    const debugTypes = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugTypes = assemble(`(module
       (rec
         (type $"Point🙂" (struct (field $"λ" i32) (field i32)))
         (type $Pair (struct (field $first i64) (field $second i32))))
@@ -434,8 +434,8 @@ export function checkWasmSections(compile, work) {
       (elem $items func $demo)
       (elem func $read)
       (data $"文字" "abc")
-      (data "xyz"))`})
-    execFileSync('wasm-tools', ['validate'], {input: debugTypes})
+      (data "xyz"))`)
+    validateWasm(debugTypes)
     for (const [lookup, indices, expected] of [
       ['typeName', [0], 'Point🙂'], ['typeName', [1], 'Pair'], ['typeName', [2], ''],
       ['fieldName', [0, 0], 'λ'], ['fieldName', [0, 1], ''], ['fieldName', [1, 0], 'first'],
@@ -477,10 +477,10 @@ export function checkWasmSections(compile, work) {
       assert.equal(name, expected)
       name = ''
     }
-    const debugLocals = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const debugLocals = assemble(`(module
       (import "host" "read" (func $read (param i32)))
       (func $measure (param $"長さ" i32) (local $count i32))
-      (func $other (param $limit i32) (local i32)))`})
+      (func $other (param $limit i32) (local i32)))`)
     checkLocalName(debugLocals, 0, 0, [0, 0])
     checkLocalName(debugLocals, 1, 0, [0, 1], '長さ')
     checkLocalName(debugLocals, 1, 1, [0, 1], 'count')
@@ -529,9 +529,7 @@ export function checkWasmSections(compile, work) {
     assert.deepEqual(importsOf(validMixed, [0, 0]),
       WebAssembly.Module.imports(new WebAssembly.Module(validMixed)).map(entry => ({...entry,
         ...(entry.kind === 'global' ? {type: 126, mutable: true} : {typeIndex: 0})})))
-    const valid = execFileSync('wasm-tools', ['parse'], {
-      input: readFileSync(new URL('./wasm/reexport-kinds.wat', import.meta.url)),
-    })
+    const valid = assemble(readFileSync(new URL('./wasm/reexport-kinds.wat', import.meta.url)))
     const host = WebAssembly.Module.exports(new WebAssembly.Module(valid))
     assert.deepEqual(inspect(valid, [0, 0]), host.map(descriptor => ({...descriptor, index: 0})))
   }
@@ -1119,8 +1117,7 @@ export function checkFunctionSections(compile) {
     [[32, 128], [65, -1], [106, 0], [11, 0]])
   {
     const lanes = [11, 0, 128, 255, 253, 12, 5, 64, 1, 2, 3, 4, 127, 254, 129, 11]
-    const binary = execFileSync('wasm-tools', ['parse'], {input:
-      `(module (func (result v128) v128.const i8x16 ${lanes.join(' ')}))`})
+    const binary = assemble(`(module (func (result v128) v128.const i8x16 ${lanes.join(' ')}))`)
     assert.ok(WebAssembly.validate(binary))
     const [[at, size]] = bounds(binary)
     const expected = [...lanes.map(byte => [253, byte]), [11, 0]]
@@ -1277,12 +1274,12 @@ export function checkFunctionSections(compile) {
   // Both paths of this multi-value cast branch carry the first operand alongside the tested reference.
   // Dropping the latter exposes it.
   for (const [mnemonic, op] of [['br_on_cast', 24], ['br_on_cast_fail', 25]]) {
-    const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const binary = assemble(`(module
       (func (export "first") (param anyref anyref) (result anyref)
         (block (result anyref anyref)
           local.get 0 local.get 1
           ${mnemonic} 0 (ref null any) (ref i31))
-        drop))`})
+        drop))`)
     const first = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.first
     assert.equal(first(42, 7), 42)
     assert.equal(first(42, null), 42)
@@ -1361,12 +1358,12 @@ export function checkFunctionSections(compile) {
     ]
     // Unreachable supplies polymorphic operands without introducing extra type or field immediates.
     // Validate each instruction in its own body.
-    const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const binary = assemble(`(module
       (type (struct (field (mut i32)) (field i8)))
       (type (array (mut i32))) (type (array (mut i8)))
       (type (array (mut funcref))) (type (array i32))
       (data "data") (elem func)
-      ${aggregates.map(parts => `(func unreachable ${parts.join(' ')} unreachable)`).join('\n')})`})
+      ${aggregates.map(parts => `(func unreachable ${parts.join(' ')} unreachable)`).join('\n')})`)
     assert.ok(WebAssembly.validate(binary))
     const bodies = bounds(binary)
     assert.equal(bodies.length, aggregates.length)
@@ -1396,7 +1393,7 @@ export function checkFunctionSections(compile) {
       (get (i64/${op} ${args.join(' ')}) ${i % 2 ? 'second' : 'first'}))`
   }).join('\n')
   const wideBinary = compile('(import std/pair)\n' + wideSource)
-  execFileSync('wasm-tools', ['validate', '--features', 'wide-arithmetic'], {input: wideBinary})
+  validateWasm(wideBinary, 'wide-arithmetic')
   const wideInput = input(wideBinary)
   const wideBodies = bounds(wideBinary)
   for (const [i, op] of wideOps.entries()) {
@@ -1412,10 +1409,8 @@ export function checkFunctionSections(compile) {
     assert.deepEqual(events, [...locals, [19 + i, opcodeAt], [251, recordType],
       [251, recordType], [2, i % 2], [11, 0]], op)
   }
-  const boundContinuation = execFileSync('wasm-tools', ['parse'], {
-    input: readFileSync(new URL('./wasm/continuation-bind-recovery/bound.wat', import.meta.url)),
-  })
-  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: boundContinuation})
+  const boundContinuation = assemble(readFileSync(new URL('./wasm/continuation-bind-recovery/bound.wat', import.meta.url)))
+  validateWasm(boundContinuation, 'stack-switching')
   groups.length = 0
   assert.deepEqual(api.instructions(input(boundContinuation), ...bounds(boundContinuation)[1]), [0, 0])
   assert.deepEqual(groups.splice(0), [[65, 42], [210, 0], [224, 2], [225, 2], [225, 3], [227, 3], [11, 0]])
@@ -1427,12 +1422,12 @@ export function checkFunctionSections(compile) {
     [32, 0], [209, 0], [4, 127], [208, 109], [209, 0], [5, 0],
     [32, 0], [212, 0], [32, 0], [212, 0], [211, 0], [11, 0], [11, 0],
   ])
-  const refModule = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const refModule = assemble(`(module
     (type $record (struct (field i32)))
     (func (param (ref null eq)) (result i32)
       local.get 0 ref.cast (ref null eq) ref.cast (ref $record) ref.test (ref struct))
     (func (param (ref null eq)) (result i32)
-      local.get 0 ref.test (ref null array)))`})
+      local.get 0 ref.test (ref null array)))`)
   assert.ok(WebAssembly.validate(refModule))
   const refBodies = bounds(refModule)
   for (const [i, expected] of [
@@ -1449,8 +1444,8 @@ export function checkFunctionSections(compile) {
   const tableSize = compile('(table first funcref 1) (table second funcref 3) (fn size [] i32/T (table/size second))')
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(tableSize)).exports.size(), 3)
   // Fix the table index independently of whether the compiler removes the unused first table.
-  const indexedSize = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (table 1 funcref) (table 3 funcref) (func (result i32) table.size 1))`})
+  const indexedSize = assemble(`(module
+    (table 1 funcref) (table 3 funcref) (func (result i32) table.size 1))`)
   assert.deepEqual(api.instructions(input(indexedSize), ...bounds(indexedSize)[0]), [0, 0])
   assert.deepEqual(groups.splice(0), [[16, 1], [11, 0]])
   assert.equal(api.expression(input(indexedSize), 0), 15)
@@ -1490,9 +1485,9 @@ export function checkFunctionSections(compile) {
     instructions([0, op, 2, ...Array(9).fill(128), 2], [], [3, 13])
     instructions([0, op, 2, ...Array(10).fill(128)], [], [4, 13])
   }
-  const memoryModule = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const memoryModule = assemble(`(module
     (memory 1) (memory $other 1) (func (param i32)
-      local.get 0 local.get 0 i32.load $other offset=8 i32.store align=2))`})
+      local.get 0 local.get 0 i32.load $other offset=8 i32.store align=2))`)
   const [[memoryAt, memoryLength]] = bounds(memoryModule)
   assert.deepEqual(api.instructions(input(memoryModule), memoryAt, memoryLength), [0, 0])
   assert.deepEqual(groups.splice(0), [[32, 0], [32, 0], [40, 1], [2, 8], [40, 0],
@@ -1535,10 +1530,10 @@ export function checkFunctionSections(compile) {
   for (const imported of [false, true]) {
     const seed = imported ? '(import "h" "v" (global $seed i64))'
       : '(global $seed i64 (i64.const -9007199254740993))'
-    const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const binary = assemble(`(module
       (import "h" "unused" (global i32)) ${seed}
       (global $first i64 (global.get $seed)) (global $last i64 (global.get $first))
-      (func (export "run") (result i64) global.get $last))`})
+      (func (export "run") (result i64) global.get $last))`)
     assert.equal(api.expression(input(binary), 0), imported ? 8 : 0)
     if (imported) assert.deepEqual(groups.splice(0), [[8, 1]])
     else {
@@ -1547,30 +1542,30 @@ export function checkFunctionSections(compile) {
     }
   }
   for (const width of [32, 64]) {
-    const raw = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const raw = assemble(`(module
       (global f${width} (f${width}.const -nan:0x42))
       (global f${width} (global.get 0)) (global f${width} (global.get 1))
-      (func (result i${width}) global.get 2 i${width}.reinterpret_f${width}))`})
+      (func (result i${width}) global.get 2 i${width}.reinterpret_f${width}))`)
     assert.equal(api.expression(input(raw), 0), 0)
     const rebuilt = compile(`(fn run [] i${width}/T ${emittedText()})`)
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.run(),
       width === 32 ? -8388542 : -4503599627370430n)
   }
   for (const width of [32, 64]) {
-    const bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const bytes = assemble(`(module
       (import "h" "unused" (global i32)) (import "h" "seed" (global f${width}))
       (global f${width} (global.get 1)) (global f${width} (global.get 2))
-      (func (result f${width}) global.get 3))`})
+      (func (result f${width}) global.get 3))`)
     assert.equal(api.expression(input(bytes), 0), 8)
     assert.deepEqual(groups.splice(0), [[8, 1]])
   }
   const hintedExpression = compile('(fn value [(x i32/T)] i32/T (if/unlikely (= x 0) 7 9))')
   assert.equal(api.expression(input(hintedExpression), 0), 0)
   assert.match(emittedText(), /\(if\/unlikely /)
-  const pairedHints = execFileSync('wasm-tools', ['parse'], {input: String.raw`(module
+  const pairedHints = assemble(String.raw`(module
     (func (param i32) (result i32)
       local.get 0 (@metadata.code.branch_hint "\01") if (result i32) i32.const 42 else i32.const 7 end)
-    (@custom "metadata.code.instr_freq" (before code) "\01\00\01\03\01\10"))`})
+    (@custom "metadata.code.instr_freq" (before code) "\01\00\01\03\01\10"))`)
   assert.equal(api.expression(input(pairedHints), 0), 0)
   assert.match(emittedText(), /\(if\/likely :frequency 16 /)
   const trap = Symbol('expected Wasm trap')
@@ -1679,17 +1674,17 @@ export function checkFunctionSections(compile) {
   checkRoundTrip(rawFunction([0, 210, 0, 212, 209, 11]), '0', () => 0)
   // An exported function already has declaration evidence.
   // Its recovery can proceed even when an unrelated element contains an unsupported GC opcode.
-  const exportedRef = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const exportedRef = assemble(`(module
     (type $record (struct))
     (elem (ref $record) (item (struct.new $record)))
-    (func $f (export "value") (param i32 i32) (result i32) ref.func $f ref.is_null))`})
+    (func $f (export "value") (param i32 i32) (result i32) ref.func $f ref.is_null))`)
   checkRoundTrip(exportedRef, '0', () => 0)
   for (const [init, expected] of [['ref.func $value', 0], ['ref.null $f', 1]]) {
-    const module = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const module = assemble(`(module
       (type $f (func (param i32 i32) (result i32)))
       (global $root (ref null $f) (${init}))
       (global $alias (ref null $f) (global.get $root))
-      (func $value (export "value") (type $f) global.get $alias ref.is_null))`})
+      (func $value (export "value") (type $f) global.get $alias ref.is_null))`)
     assert.equal(api.expression(input(module), 0), 0)
     const expression = emittedText()
     const rebuilt = compile(`(fn value [(p0 i32/T) (p1 i32/T)] i32/T ${expression})`)
@@ -1705,12 +1700,12 @@ export function checkFunctionSections(compile) {
     '(type $array (array funcref)) (global (ref $array) (array.new_fixed $array 1 (ref.func $target)))',
   ]) {
     for (const referenced of ['$target', '$other']) {
-      const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
+      const binary = assemble(`(module
         (func (export "value") (param i32 i32) (result i32) ref.func ${referenced} ref.is_null)
         (func $target) (func $other)
         (global i64 (i64.const -9223372036854775808))
         (global v128 (v128.const i32x4 0x0b02d2 0 0 0))
-        ${declaration})`})
+        ${declaration})`)
       if (referenced === '$target') checkRoundTrip(binary, '0', () => 0)
       else {
         assert.equal(WebAssembly.validate(binary), false)
@@ -1833,8 +1828,8 @@ export function checkFunctionSections(compile) {
     ['ref.null array', 'ref.null struct', 'i32.const 1', 'structref'],
     ['ref.null i31', 'ref.null i31', 'ref.null eq', 'i31ref'],
   ]) {
-    const invalid = execFileSync('wasm-tools', ['parse'], {input: `(module
-      (func (result i32) ${yes} ${no} ${cond} select (result ${type}) ref.is_null))`})
+    const invalid = assemble(`(module
+      (func (result i32) ${yes} ${no} ${cond} select (result ${type}) ref.is_null))`)
     assert.equal(WebAssembly.validate(invalid), false)
     assert.equal(api.expression(input(invalid), 0), 7)
   }
@@ -1865,7 +1860,7 @@ export function checkFunctionSections(compile) {
   // Indexed sources follow their declared chain.
   // Two sibling structs have distinct types here, even though both lie in the same abstract hierarchy.
   for (const [dest, expected] of [['$leaf', 0], ['$other', 7]]) {
-    const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
+    const binary = assemble(`(module
       (type $root (sub (struct)))
       (type $mid (sub $root (struct (field i32))))
       (type $leaf (sub $mid (struct (field i32) (field i64))))
@@ -1874,7 +1869,7 @@ export function checkFunctionSections(compile) {
         (block (result eqref)
           ref.null $leaf br_on_cast 0 (ref null $mid) (ref null ${dest})
           drop ref.null eq)
-        ref.is_null))`})
+        ref.is_null))`)
     if (expected === 0) {
       assert.ok(WebAssembly.validate(binary))
     }
@@ -2028,8 +2023,8 @@ export function checkFunctionSections(compile) {
   }
   for (const write of ['local.set', 'local.tee']) {
     for (const operand of ['i32.const 1', 'ref.null array']) {
-      const invalid = execFileSync('wasm-tools', ['parse'], {input: `(module
-        (func (local structref) ${operand} ${write} 0 ${write === 'local.tee' ? 'drop' : ''}))`})
+      const invalid = assemble(`(module
+        (func (local structref) ${operand} ${write} 0 ${write === 'local.tee' ? 'drop' : ''}))`)
       assert.equal(WebAssembly.validate(invalid), false)
       assert.equal(api.expression(input(invalid), 0), 7)
     }
@@ -2368,7 +2363,6 @@ export function interfaceFixture(compile) {
     bytes.forEach((v, i) => api.put(b, i, v))
     return b
   }
-  const assemble = wat => execFileSync('wasm-tools', ['parse'], {input: wat})
   function readText(s) {
     return Array.from({length: api.units(s)}, (_, i) => String.fromCharCode(api['read-unit'](s, i))).join('')
   }
@@ -2494,7 +2488,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
             ${mnemonic} 0 (ref null eq) (ref ${nullable ? 'null ' : ''}$a)
             drop drop ref.null eq local.get 0)
           ref.is_null local.set 1 ref.is_null i32.const 10 i32.mul local.get 1 i32.add))`
-      const original = execFileSync('wasm-tools', ['parse'], {input: wat})
+      const original = assemble(wat)
       const source = recover(original, 'probe')
       assert.match(source, /\(pair\/T \(Nullable eq\/T\) \(Nullable eq\/T\)\)/, source)
       for (const bytes of [original, compile(source)]) {
@@ -2508,13 +2502,12 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       }
     }
   }
-  const makeStruct = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'],
-    {input: '(module (type $s (struct)) (func (export "make") (result eqref) struct.new $s))'}))).exports.make
+  const makeStruct = watExports('(module (type $s (struct)) (func (export "make") (result eqref) struct.new $s))').make
   for (const [branch, success] of [['br_on_cast', true], ['br_on_cast_fail', false]]) {
     for (const nullable of [false, true]) {
       const matched = nullable ? 'i31ref' : '(ref i31)'
       const residual = nullable ? '(ref eq)' : 'eqref'
-      const original = execFileSync('wasm-tools', ['parse'], {input: `(module
+      const original = assemble(`(module
         (import "m" "read" (func $read (param eqref) (result eqref)))
         (import "m" "hit" (func $hit (param ${matched}) (result i32)))
         (import "m" "miss" (func $miss (param ${residual}) (result i32)))
@@ -2523,7 +2516,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
             local.get 0 call $read
             ${branch} 0 (ref null eq) ${matched}
             call ${success ? '$miss' : '$hit'} return)
-          call ${success ? '$hit' : '$miss'}))`})
+          call ${success ? '$hit' : '$miss'}))`)
       const recovered = recover(original, 'probe')
       assert.match(recovered, /\(ref\/test /, recovered)
       for (const bytes of [original, compile(recovered)]) {
@@ -2544,7 +2537,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       }
     }
   }
-  const i31Module = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const i31Module = assemble(`(module
     (func (export "packed") (result (ref i31))
       i64.const 6945585311769240651 i32.wrap_i64 ref.i31)
     (func (export "pack") (param i32) (result i31ref) local.get 0 ref.i31)
@@ -2557,7 +2550,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (block (result (ref i31))
         local.get 0 br_on_cast 0 (ref null eq) (ref i31)
         drop i32.const -1 return)
-      i31.get_u))`})
+      i31.get_u))`)
   const originalI31 = new WebAssembly.Instance(new WebAssembly.Module(i31Module)).exports
   const casesI31 = {
     packed: [[[], Number(BigInt.asIntN(31, 6945585311769240651n))]],
@@ -2577,9 +2570,9 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       }
     }
   }
-  const refineEq = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const refineEq = assemble(`(module
     (func (export "present") (param eqref) (result eqref)
-      local.get 0 ref.as_non_null))`})
+      local.get 0 ref.as_non_null))`)
   const refineSource = recover(refineEq, 'present')
   for (const bytes of [refineEq, compile(refineSource)]) {
     const {present} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -2638,20 +2631,20 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   assert.ok(replaced.includes('[(p0 i32/T) (fresh i32/T)]'), replaced)
   const partialNames = [1, 2, 2, 0, ...name('early'), 1, 1, 255]
   assert.equal(recover([...originalBytes, ...localNames(partialNames)], oddLabel), recover(originalBytes, oddLabel))
-  const twoNamedFunctions = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const twoNamedFunctions = assemble(`(module
     (func $helper (param $base i32) (result i32)
       local.get $base i32.const 1 i32.add local.set $base local.get $base)
-    (func (export "run") (param $amount i32) (result i32) local.get $amount call $helper))`})
+    (func (export "run") (param $amount i32) (result i32) local.get $amount call $helper))`)
   const namedHelperSource = recover(twoNamedFunctions, 'run')
   assert.ok(namedHelperSource.includes('[(base i32/T)]') && namedHelperSource.includes('[(amount i32/T)]'), namedHelperSource)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(namedHelperSource))).exports.run(40), 41)
-  const recursiveNamed = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const recursiveNamed = assemble(`(module
     (import "host" "start-value" (func $seed (result i32)))
     (func $countdown (param $remaining i32) (result i32)
       local.get $remaining i32.eqz if (result i32) call $seed else
         local.get $remaining i32.const 1 i32.sub return_call $countdown end)
     (func $entry (export "run-counter") (param $countdown i32) (result i32)
-      local.get $countdown call $countdown))`})
+      local.get $countdown call $countdown))`)
   const recursiveSource = recover(recursiveNamed, 'run-counter')
   for (const fragment of ['(import/fn seed "host" "start-value"', '(fn/private countdown [(remaining',
     '(fn/private entry [(p0', '(countdown p0)', '(seed)', '(export "run-counter" entry)']) {
@@ -2662,10 +2655,10 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   assert.deepEqual(Object.keys(recursiveApi), ['run-counter'])
   assert.equal(recursiveApi['run-counter'](10000), 73)
 
-  const unnamedHelpers = execFileSync('wasm-tools', ['parse'], {input: `(module
+  const unnamedHelpers = assemble(`(module
     (func (result i32) i32.const 41)
     (func (result i32) i32.const 9)
-    (func (export "difference") (result i32) call 1 call 0 i32.sub))`})
+    (func (export "difference") (result i32) call 1 call 0 i32.sub))`)
   function withFunctionNames(binary, entries) {
     const map = [...unsignedLeb(entries.length), ...entries.flatMap(([index, label]) => [...unsignedLeb(index), ...name(label)])]
     return [...binary, ...section(0, [...name('name'), 1, ...unsignedLeb(map.length), ...map])]
@@ -2822,17 +2815,15 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     }
   }
   // This Wasm trampoline lets two already-instantiated modules call one another.
-  const trampoline = new WebAssembly.Instance(new WebAssembly.Module(execFileSync(
-    'wasm-tools', ['parse'], {input: `(module
+  const trampoline = watExports(`(module
       (type $step (func (param i32)))
       (table (export "table") 1 funcref)
       (func (export "step") (param i32)
         (if (local.get 0) (then
-          (return_call_indirect (type $step) (i32.sub (local.get 0) (i32.const 1)) (i32.const 0))))))`},
-  ))).exports
+          (return_call_indirect (type $step) (i32.sub (local.get 0) (i32.const 1)) (i32.const 0))))))`)
   const forwarding = callModule([32, 0, 18, 0], procTypes)
   const recovered = compile(recover(forwarding, 'run'))
-  assert.match(execFileSync('wasm-tools', ['print'], {input: recovered, encoding: 'utf8'}), /\breturn_call 0\b/)
+  assert.match(printWat(recovered), /\breturn_call 0\b/)
   const throughHelper = compile(`
     (import/fn next "env" "seed" [i32/T] unit/T)
     (fn/private helper [(n i32/T)] unit/T (return (next n)))
@@ -3134,14 +3125,14 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (func (export "single") (param (ref $single) f32) (result f32)
         local.get 1 local.get 0 call_ref $single)
       (func (export "pair") (result i32 (ref null $wide)) i32.const 3 ref.null $wide))`)
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (func (export "other") (type $wide) local.get 0)
       (func (export "constant") (type $constant) i64.const 9007199254740993)
       (func $wide (export "wide") (type $wide) local.get 0 local.get 1 i64.extend_i32_s i64.add)
       (func (export "low") (type $narrow) local.get 0 i32.wrap_i64)
       (func (export "float") (type $float) local.get 1 local.get 0 f64.promote_f32 f64.sub)
       (func (export "single") (type $single) local.get 0)
-      (func (export "factory") (type $factory) ref.func $wide))`))).exports
+      (func (export "factory") (type $factory) ref.func $wide))`)
     const slots = new WebAssembly.Table({element: 'anyfunc', initial: 1})
     slots.set(0, provider.factory)
     const item = makeStruct()
@@ -3168,7 +3159,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       const dx = recover(original, name)
       const rebuilt = compile(dx)
       if (name === 'tail' || name === 'float') {
-        assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /return_call_ref/)
+        assert.match(printWat(rebuilt), /return_call_ref/)
       }
       for (const binary of [original, rebuilt]) {
         const run = new WebAssembly.Instance(new WebAssembly.Module(binary), {p: {slots, wide: provider.wide}}).exports[name]
@@ -3214,16 +3205,16 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   }
 
   {
-    const makeArray = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    const makeArray = watExports(`(module
       (type $a (array i32))
-      (func (export "make") (result arrayref) i32.const 2 array.new_default $a))`))).exports.make
+      (func (export "make") (result arrayref) i32.const 2 array.new_default $a))`).make
     // Separate producers force structural matching of the callback ABI.
     for (const [heap, item] of [['eq', makeStruct()], ['struct', makeStruct()], ['array', makeArray()], ['i31', -42]]) {
       for (const nullable of [false, true]) {
         const ref = nullable ? `${heap}ref` : `(ref ${heap})`
         const type = `(type $echo (func (param i64 ${ref}) (result ${ref})))`
-        const {echo} = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${type}
-          (func (export "echo") (type $echo) local.get 1))`))).exports
+        const {echo} = watExports(`(module ${type}
+          (func (export "echo") (type $echo) local.get 1))`)
         const raw = assemble(`(module ${type}
           (func (export "run") (param (ref null $echo) ${ref}) (result ${ref})
             i64.const 9 local.get 1 local.get 0 call_ref $echo)
@@ -3244,8 +3235,8 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (type $echo (func (param eqref) (result eqref)))
       (func (export "run") (param (ref $echo) (ref struct)) (result eqref)
         local.get 1 local.get 0 call_ref $echo))`)
-    const {echo} = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
-      (func (export "echo") (param eqref) (result eqref) local.get 0))`))).exports
+    const {echo} = watExports(`(module
+      (func (export "echo") (param eqref) (result eqref) local.get 0))`)
     const item = makeStruct()
     for (const binary of [widen, compile(recover(widen, 'run'))]) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.run(echo, item), item)
@@ -3286,7 +3277,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
             end unreachable
           end))`))
     for (const input of [exn, compile(dx)]) {
-      execFileSync('wasm-tools', ['validate'], {input})
+      validateWasm(input)
       const m = new WebAssembly.Instance(new WebAssembly.Module(input)).exports
       assert.equal(new WebAssembly.Instance(probe, {m}).exports.probe(), 42)
     }
@@ -3631,13 +3622,13 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     assert.equal(run(1), 0)
     assert.throws(() => run(0), WebAssembly.RuntimeError)
   }
-  const callbackGlobals = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+  const callbackGlobals = watExports(`(module
     (type $f (func (param i32) (result i32)))
     (func $inc (type $f) local.get 0 i32.const 1 i32.add)
     (func $double (type $f) local.get 0 i32.const 2 i32.mul)
     (global (export "inc") (ref $f) (ref.func $inc))
     (global (export "double") (ref null $f) (ref.func $double))
-    (global (export "empty") (ref null $f) (ref.null $f)))`))).exports
+    (global (export "empty") (ref null $f) (ref.null $f)))`)
   for (const nullable of [false, true]) {
     const ref = nullable ? '(ref null $f)' : '(ref $f)'
     const original = assemble(`(module (type $f (func (param i32) (result i32)))
@@ -3703,7 +3694,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   for (const label of ['read', 'default', 'forward', 'run']) {
     const rebuilt = compile(recover(factory, label))
     if (label === 'forward') {
-      assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /\breturn_call\b/)
+      assert.match(printWat(rebuilt), /\breturn_call\b/)
     }
     for (const binary of [factory, rebuilt]) {
       let calls = 0, chosen = callbackGlobals.double.value
@@ -3781,7 +3772,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     const original = hostCallback(nullable,
       'i32.const 12 call $tick local.get 0 i32.div_s global.get $g call_ref $f global.get $g return_call_ref $f')
     const rebuilt = compile(recover(original, 'run'))
-    assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /\breturn_call_ref\b/)
+    assert.match(printWat(rebuilt), /\breturn_call_ref\b/)
     for (const binary of [original, rebuilt]) {
       const module = new WebAssembly.Module(binary)
       assert.deepEqual(WebAssembly.Module.imports(module).filter(i => i.kind === 'global'),
@@ -3971,11 +3962,11 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     const raw = assemble(`(module (type $t ${type})
       (import "env" "cb" (global $g (ref null $t)))
       (func (export "run") (result i32) global.get $g ref.is_null))`)
-    const env = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    const env = watExports(`(module
       (type $t ${type})
       (func $f (type $t) i32.const 42)
       (global (export "full") (ref null $t) (ref.func $f))
-      (global (export "empty") (ref null $t) (ref.null $t)))`))).exports
+      (global (export "empty") (ref null $t) (ref.null $t)))`)
     for (const bytes of [raw, compile(recover(raw, 'run'))]) {
       const module = new WebAssembly.Module(bytes)
       const run = cb => new WebAssembly.Instance(module, {env: {cb}}).exports.run()
@@ -4402,7 +4393,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
           ${instruction} $slots (type $combine)))`)
       const rebuilt = compile(recover(raw, 'run'))
       if (instruction === 'return_call_indirect') {
-        assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /return_call_indirect/)
+        assert.match(printWat(rebuilt), /return_call_indirect/)
       }
       for (const binary of [raw, rebuilt]) {
         const events = []
@@ -4438,15 +4429,15 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
         i32.const 21 i64.const 1 local.get 0 i32.const 0 call_indirect (type $choose) call_ref $step)
       (func (export "pair") (param f64 i64) (result i64 f64)
         local.get 0 local.get 1 i32.const 1 return_call_indirect (type $pair)))`)
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (func (export "double") (type $step) local.get 0 i32.const 2 i32.mul)
       (func (export "choose") (type $choose) local.get 1)
-      (func (export "pair") (type $pair) local.get 1 local.get 0))`))).exports
+      (func (export "pair") (type $pair) local.get 1 local.get 0))`)
     for (const name of ['choose', 'invoke', 'pair']) {
       const dx = recover(source, name)
       const rebuilt = compile(dx)
       if (name !== 'invoke') {
-        assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /return_call_indirect/)
+        assert.match(printWat(rebuilt), /return_call_indirect/)
       }
       for (const binary of [source, rebuilt]) {
         const slots = new WebAssembly.Table({element: 'anyfunc', initial: 2})
@@ -4475,7 +4466,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
         local.get 0 i32.const 0 return_call_indirect (type $echo)))`)
     const dx = recover(exn, 'run')
     assert.match(dx, /\[\(Nullable exception\)\] \(Nullable exception\)/)
-    execFileSync('wasm-tools', ['validate'], {input: compile(dx)})
+    validateWasm(compile(dx))
     const wrongOperand = assemble(`(module
       (type $wide (func (param i64) (result i32)))
       (table 1 funcref)
@@ -4515,18 +4506,18 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (func (export "gc") (param eqref) (result eqref (ref null $step))
         local.get 0 ref.null $step))`)
     let calls = 0
-    const provider = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${types}
+    const provider = watExports(`(module ${types}
       (import "h" "mark" (func $mark))
       (func (export "double") (type $step) local.get 0 i32.const 2 i32.mul)
       (func (export "maybe") (type $maybe) call $mark local.get 0 i64.const 9007199254740993)
-      (func (export "ready") (type $ready) call $mark i32.const 21 local.get 0))`)),
-      {h: {mark() { calls++ }}}).exports
+      (func (export "ready") (type $ready) call $mark i32.const 21 local.get 0))`,
+      {h: {mark() { calls++ }}})
     const {double, maybe, ready} = provider
     for (const name of ['direct', 'indirect', 'invoke', 'lookup', 'both', 'gc']) {
       const dx = recover(source, name)
       const rebuilt = compile(dx)
       if (name === 'direct' || name === 'indirect') {
-        const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+        const wat = printWat(rebuilt)
         assert.match(wat, name === 'direct' ? /\breturn_call\b/ : /\breturn_call_indirect\b/)
       }
       for (const binary of [source, rebuilt]) {
@@ -4611,7 +4602,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     const unsupported = assemble(`(module
       (type $struct (struct (field externref)))
       (func (export "run") (result i32 (ref null $struct)) unreachable))`)
-    execFileSync('wasm-tools', ['validate'], {input: unsupported})
+    validateWasm(unsupported)
     assert.equal(recover(unsupported, 'run'), 'signature')
   }
 
@@ -4681,7 +4672,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   for (const name of ['forward', 'difference']) {
     const rebuilt = compile(recover(pairTable, name))
     if (name === 'forward') {
-      assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /return_call_indirect/)
+      assert.match(printWat(rebuilt), /return_call_indirect/)
     }
     for (const binary of [pairTable, rebuilt]) {
       const slots = new WebAssembly.Table({element: 'anyfunc', initial: 2})
@@ -4739,7 +4730,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       local.get 0 i32.const 0 call_indirect (type $proc)
       i32.const 9 i32.const 1 return_call_indirect (type $proc)))`)
   const rebuiltProcedures = compile(recover(procedures, 'run'))
-  assert.match(execFileSync('wasm-tools', ['print'], {input: rebuiltProcedures, encoding: 'utf8'}), /return_call_indirect/)
+  assert.match(printWat(rebuiltProcedures), /return_call_indirect/)
   for (const binary of [procedures, rebuiltProcedures]) {
     const seen = []
     const slots = new WebAssembly.Table({element: 'anyfunc', initial: 2})
@@ -4792,7 +4783,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   const rebuiltMemory = compile(recoveredMemory)
   assert.match(recoveredMemory, /"heap" "first" 1\)/)
   assert.match(recoveredMemory, /"heap" "second" 1 2 :shared\)/)
-  const printedMemory = execFileSync('wasm-tools', ['print'], {input: rebuiltMemory, encoding: 'utf8'})
+  const printedMemory = printWat(rebuiltMemory)
   assert.match(printedMemory, /i32\.load(?: \d+)? offset=8 align=1/)
   assert.match(printedMemory, /i32\.store(?: \d+)? offset=8 align=2/)
   const heap = {first: new WebAssembly.Memory({initial: 1}),
@@ -4826,7 +4817,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
         local.get 0 i32.${signed} $heap offset=3 align=1
         local.get 0 i32.${unsigned} $heap offset=3 align=${width}))`)
     const rebuilt = compile(recover(raw, 'access'))
-    const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+    const wat = printWat(rebuilt)
     if (width === 2) {
       assert.ok(wat.includes('i32.load16_s offset=3 align=1'))
       assert.ok(wat.includes('i32.store16 offset=3 align=1'))
@@ -4878,7 +4869,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
         i64.store
         ${address}.const 16 i64.load i32.wrap_i64))`)
     const rebuilt = compile(recover(raw, 'copy'))
-    const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+    const wat = printWat(rebuilt)
     assert.match(wat, /i64\.store offset=3 align=1/)
     assert.match(wat, /i64\.load offset=2 align=2/)
     for (const binary of [raw, rebuilt]) {
@@ -5001,7 +4992,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       (func (export "pages") (result i64) memory.size))`)
     const source = recover(bytes, 'pages')
     assert.ok(source.includes(`(import/memory m0 "env" "bytes" i64/T 0 ${expected} :page-size ${size})`), source)
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-page-sizes'], {input: compile(source)})
+    validateWasm(compile(source), 'custom-page-sizes')
   }
   const imported64 = assemble(`(module
     (import "env" "heap" (memory $wide i64 1 2))
@@ -5022,7 +5013,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
     const source = recover(raw, 'pages')
     if (valid) {
       assert.ok(source.includes(`(memory m0 i64/T ${limits})`), source)
-      execFileSync('wasm-tools', ['validate'], {input: compile(source)})
+      validateWasm(compile(source))
     } else assert.equal(source, 'unsupported memory')
   }
   for (const [body, error] of [['memory.size', 'invalid'], ['i32.const 1 memory.grow i32.wrap_i64', 'invalid'],
@@ -5666,7 +5657,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
       end))`)
   for (const label of ['dispatch', 'emptyTable', 'cycle']) {
     const rebuilt = compile(recover(tables, label))
-    if (label === 'dispatch') assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /\bbr_table\b/)
+    if (label === 'dispatch') assert.match(printWat(rebuilt), /\bbr_table\b/)
     for (const binary of [tables, rebuilt]) {
       const trace = []
       const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
@@ -6280,7 +6271,7 @@ export function checkFunctionInterface(compile, work, checks = interfaceChecks) 
   // The call after return_call is unreachable.
   const tail = callModule([16, 0, 16, 0, 65, 7, 18, 1, 16, 0])
   const rebuiltTail = compile(recover(tail, 'run'))
-  assert.match(execFileSync('wasm-tools', ['print'], {input: rebuiltTail, encoding: 'utf8'}), /\breturn_call 1\b/)
+  assert.match(printWat(rebuiltTail), /\breturn_call 1\b/)
   for (const binary of [tail, rebuiltTail]) {
     for (const fail of [false, true]) {
       const trace = []
