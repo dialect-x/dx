@@ -30,6 +30,81 @@ source "$repo/tests/release-loop.sh"
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 PATH="$repo:$PATH" DX_COMPILER="$compiler" check_order_example
 
+# Keep each session open while only the imported method implementation changes.
+(
+  cd -P -- "$work/order example"
+  work=$PWD
+  source "$repo/tests/stdio-session.sh"
+  cat > client.dx <<'DX'
+(import std/cli)
+(import order)
+
+; Reads the sequence of store operations.
+(import/fn history "shop" "history" [] i32/T)
+
+; Confirms a purchase through the imported implementation.
+(fn submit [] i32/T (order/commit))
+
+; Leaves one order open and confirms a second one.
+(fn main [] unit/T
+  (do
+    (order/begin-order)
+    (submit)
+    (cli/println (history))))
+DX
+  # Pad the shorter name so both edits preserve the length and modification time.
+  sed 's/(do (record) /(do (record ) /' order.dx > original
+  sed 's/(do (record ) /(do (reserve) /' original > changed
+  sed 's/^    (reserve)$/    (record )/' original > invalid
+  edit_order() {
+    cat "$1" >| order.dx
+    [[ $(wc -c < order.dx) -eq $(wc -c < original) ]] || exit 1
+    touch -r original order.dx
+  }
+  request() {
+    printf '%s\n' "$1" >&3
+    expect_line "$2" 20
+  }
+  denied='{"ok":false,"diagnostic":"'"$PWD"'/order.dx:44:27: cannot verify :effects [reserve]: begin-order -> order -> purchase -> record -> shop.record"}'
+  # Changing only the delayed call changes both the imports and the shortest path to reserve.
+  start_timed_session 90 "$repo/dx" check --compiler "$compiler" --stdio client.dx
+  for version in original changed invalid original; do
+    edit_order "$version"
+    if [[ $version == invalid ]]; then
+      request 'effects submit' "$denied"
+      continue
+    fi
+    request 'type 8 27' '{"ok":true,"type":"(-> i32/T)"}'
+    request 'definition 8 27' '{"ok":true,"definition":"'"$PWD"'/order.dx:48:5"}'
+    if [[ $version == changed ]]; then
+      request 'effects submit' '{"ok":true,"effects":"(effects\n  (import/fn \"shop\" \"reserve\" (path \"submit\" \"order/commit\" \"order/reserve\")))"}'
+    else
+      request 'effects submit' '{"ok":true,"effects":"(effects\n  (import/fn \"shop\" \"record\" (path \"submit\" \"order/commit\" \"order/record\"))\n  (import/fn \"shop\" \"reserve\" (path \"submit\" \"order/commit\" \"order/order\" \"order/purchase\" \"order/reserve\")))"}'
+    fi
+  done
+  stop_session
+
+  # The build worker must keep the last good output on error and recover on the same pipes.
+  start_timed_session 90 "$repo/dx" build --compiler "$compiler" --stdio client.dx -o client.wasm
+  for version in original changed invalid original; do
+    edit_order "$version"
+    if [[ $version == invalid ]]; then
+      request build "$denied"
+      cmp saved.wasm client.wasm
+      continue
+    fi
+    request build '{"ok":true}'
+    if [[ $version == changed ]]; then
+      cp client.wasm saved.wasm
+      events=111
+    else
+      events=112
+    fi
+    expect "$events" wasmtime run --preload shop=shop.wasm client.wasm
+  done
+  stop_session
+)
+
 query() {
   invoke 0 "$1" "$client" "$2" "$3"
   printf '%s\n' "$4" | cmp - "$work/out"
