@@ -141,10 +141,9 @@ component_snapshot() {
   "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" </dev/null >"$work/reply" 2>"$work/error" || status=$?
   if [[ $status == 4 && $(<"$work/error") == DXSCALAR1 ]]; then
     local -a relay=()
-    if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+    if native_build_host && [[ ! -L $repo/tools ]]; then
       relay=("$host" --stream)
-    elif [[ ! -f $repo/tools/bootstrap.sh && ! -L $repo/tools && -f $repo/tools/scalar-stream.sh &&
-            ! -L $repo/tools/scalar-stream.sh ]] && scalar_commands; then
+    elif portable_tools && [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]]; then
       relay=(bash "$repo/tools/scalar-stream.sh" "$work")
     fi
     if (( ${#relay[@]} )); then
@@ -155,7 +154,7 @@ component_snapshot() {
     fi
     if (( status )); then
       if [[ -f $repo/tools/component.mjs ]]; then node "$repo/tools/component.mjs" "${original[@]}"; exit; fi
-      echo 'Component compile expressions require the native build host and a current compiler.' >&2
+      echo 'Component compile expressions require a scalar evaluator and a current compiler.' >&2
       exit 1
     fi
   elif (( status )); then

@@ -407,7 +407,7 @@ expression_query() {
     expression_usage "$@"
   fi
   local lines= terminal= checkout_helpers=
-  if { apple_tools || { linux_tools && [[ ! -x $repo/lib/test-host ]]; }; } &&
+  if { apple_tools || { linux_tools && ! native_host "$repo/lib/test-host"; }; } &&
       commands_available head od wc mkfifo; then
     portable=1
     if [[ -f $repo/tools/bootstrap.sh ]]; then checkout_helpers=1; fi
@@ -426,7 +426,7 @@ expression_query() {
   local -a runtime=()
   if [[ -z $type ]]; then
     [[ -n $portable || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]] || return 0
-    if [[ -n $portable || ( -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host ) ]]; then native=1; fi
+    if [[ -n $portable ]] || native_host "$repo/lib/test-host"; then native=1; fi
     if [[ -n $portable ]]; then
       if [[ $1 == --stdio ]]; then set -- --stream; fi
     elif [[ -n $lines || $1 == --stdio ]]; then
@@ -491,7 +491,7 @@ expression_query() {
     query=eval-once
     local name path helpers= list=$repo/tools/eval-helpers.txt
     # Timed displays need a host that can interrupt just the imported value call.
-    if [[ -z $portable && -n $deadline && ${#runtime[@]} == 0 ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
+    if [[ -z $portable && -n $deadline && ${#runtime[@]} == 0 ]] && { ! native_host "$repo/lib/test-host" ||
        { [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
       list=
     fi

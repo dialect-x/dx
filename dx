@@ -40,9 +40,12 @@ linux_tools() {
   [[ $HOSTTYPE == x86_64 ]] && return 0
   (( BASH_VERSINFO >= 5 )) && { linux_arm64 || [[ ! -f $repo/tools/bootstrap.sh ]]; }
 }
-# A checkout can travel with a build host for another architecture.
+# A checkout copied to another platform can still contain Linux amd64 executables.
+native_host() {
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $1 && -x $1 && ! -L $1 ]]
+}
 native_build_host() {
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
+  native_host "$repo/lib/build-host"
 }
 # Library searches stop at the same workspace boundary for saved files and buffers.
 enable_library_search() {
@@ -64,7 +67,7 @@ fifo_sessions() {
 portable_tools() {
   # Linked tools may grant a different installation's standard library.
   [[ ! -L $repo/tools && ! -L $repo/tools/standalone.mjs ]] &&
-  { apple_tools || { linux_tools && [[ ! -x $repo/lib/build-host ]]; }; } &&
+  { apple_tools || { linux_tools && ! native_build_host; }; } &&
     scalar_commands
 }
 scalar_commands() {
@@ -693,7 +696,7 @@ bootstrap_session() {
       ! mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" 2>/dev/null ||
       ! stream_work "$cache/.bootstrap-XXXXXXXX"; then
     # Only a caller holding a copy or an open descriptor can outlive private staging.
-    [[ ${2-} == --private && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host ]] &&
+    [[ ${2-} == --private ]] && native_build_host &&
       stream_work || return 2
     cache=
   fi
@@ -842,8 +845,7 @@ refresh_file() (
     [[ -n $script_reader ]] || type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
     local found=0
-    if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-          -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+    if [[ ${1-} != --bootstrap && ! -L $repo/tools ]] && native_build_host; then
       evaluator=binary
     elif [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
       # A binding such as (compiler text/T) needs no compile-time evaluator.
@@ -2538,7 +2540,7 @@ if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then
-    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host ]]; then
+    if native_build_host; then
       session_image=
       session_compiler
       standalone=$session_image
@@ -2644,8 +2646,7 @@ else
 fi
 portable=$repo/tools/standalone.mjs
 native_once=
-if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host && ! -L $repo/lib/build-host &&
-      ( ! -f $portable || -f $repo/tools/bootstrap.sh ) ]]; then
+if native_build_host && [[ ! -f $portable || -f $repo/tools/bootstrap.sh ]]; then
   native_once=1
 fi
 if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
@@ -2899,7 +2900,7 @@ query_stdin() {
   local -a relay=()
   if [[ $1 != check && ! -L $repo/tools ]] &&
       { linux_tools || apple_tools; }; then
-    if [[ -x $host && -f $host && ! -L $host ]]; then
+    if native_build_host; then
       relay=("$host" --stream)
     elif [[ -f $repo/tools/scalar-stream.sh && ! -L $repo/tools/scalar-stream.sh ]] &&
       scalar_commands; then
@@ -3327,7 +3328,7 @@ mapped_compile() {
   if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
   local host=$repo/lib/build-host diagnostic=3 framed=false
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
-  if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+  if native_build_host && [[ ! -L $repo/tools ]]; then
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
     framed=true
@@ -3484,7 +3485,7 @@ build_target() {
      ! -L $repo/std && -f lib.dx && ! -L lib.dx && ${entry##*/} != -* ]] && check_destination &&
     type -P wasm-tools >/dev/null && stream_arguments "$repo" "$entry" "$workspace" &&
     inspection_file "$workspace" --defer-heap || return 1
-  if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+  if native_build_host && [[ ! -L $repo/tools ]]; then
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
   fi
@@ -3522,7 +3523,7 @@ compile_source() {
   local query=build
   local -a source=() input=() relay=()
   [[ ! -L $repo/tools ]] || return 1
-  if [[ -x $host && ! -L $host ]]; then
+  if native_build_host; then
     relay=("$host" --stream)
   elif portable_tools; then
     relay=(bash "$repo/tools/scalar-stream.sh" "$work")
@@ -3601,7 +3602,7 @@ elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
   imports=$command_imports
 elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx ]] && run_file; then
   imports=$command_imports
-elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $repo/lib/build-host ) ]] && build_target; then
+elif [[ -n $target_name && $compiler_format == run ]] && { [[ $mode != run ]] || ! native_build_host; } && build_target; then
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports=$command_imports
@@ -3770,7 +3771,7 @@ else
         script_host=$repo/lib/read-host
         if (( dir_writable )); then script_host=$repo/lib/write-host; fi
       fi
-      if [[ -x $script_host && -f $script_host && ! -L $script_host && ( $tcp != true || -x $repo/lib/tcp-host ) ]]; then
+      if native_host "$script_host" && [[ $tcp != true || -x $repo/lib/tcp-host ]]; then
         # Keep paths separate from arguments and environment values out of files and caches.
         {
           if [[ -n $grant_dir ]]; then printf '%s\0%s\0' "$grant_dir" "$script_kind"; fi

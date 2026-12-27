@@ -153,6 +153,8 @@ Exercise optional arguments with an empty array and a populated array.
 An empty expansion under `set -u` can [stop the script with status zero](../../../tests/script-runner.sh) before the first check runs.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
 Give each [first listing or target lookup](../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
+When reviewing a copied checkout on ARM, put failing executables at the Linux amd64 host paths and check the call log after one-shot commands and sessions.
+Isolate the test cache so an earlier suite cannot satisfy a later reporter build check.
 Count both `build` and `build-inputs` for lookup.dx in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
 For [Markdown batches](../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.

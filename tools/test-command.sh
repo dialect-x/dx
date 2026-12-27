@@ -23,7 +23,7 @@ select_test_reader() {
     linux_tools || return 1
     (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   fi
-  if [[ -f $repo/tools/bootstrap.sh && ! -e $repo/lib/test-host ]]; then
+  if [[ -f $repo/tools/bootstrap.sh ]] && ! native_host "$repo/lib/test-host"; then
     apple_tools || { [[ $BASH_VERSINFO -ge 5 ]] && can_cache_tool; } || return 1
     portable_checkout=1
   else
@@ -117,7 +117,7 @@ test_request() {
       if [[ -n $workspace ]] && linux_tools; then
         listing=workspace; return 0
       elif linux_tools && [[ $BASH_VERSINFO -ge 5 && -f $repo/tools/bootstrap.sh &&
-              ! -e $repo/lib/test-host && -f $label && ! -L $label ]]; then
+              -f $label && ! -L $label ]] && ! native_host "$repo/lib/test-host"; then
         listing=workspace; return 0
       elif [[ $compiler_choice == default && ! -f $repo/lib/test-files.wasm &&
               $label -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then
@@ -126,12 +126,13 @@ test_request() {
     fi
   fi
   if (( ! list )); then
-    if (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; then
+    local host=$repo/lib/test-host
+    if (( find_library && resident )) || [[ ! -e $host ]]; then
       select_portable_tests || return 1
-    elif [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then return 1
-    elif (( resident )) && [[ -f $repo/tools/bootstrap.sh ]] &&
-        ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; then
-      # Verify the request parser before handing stdin to a checkout host from an earlier build.
+    elif [[ ! -x $host || -L $host ]]; then return 1
+    elif ! native_host "$host" || { (( resident )) && [[ -f $repo/tools/bootstrap.sh ]] &&
+        ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; then
+      # A foreign executable or an older request parser must never consume the first request.
       select_portable_tests || return 1
     elif [[ ! -f $repo/lib/test-output.wasm || -L $repo/lib/test-output.wasm ]]; then return 1
     fi
@@ -194,7 +195,7 @@ test_fallback() {
         if [[ ! -e $path ]]; then printf 'Missing test input: %s\n' "$path" >&2; exit 1; fi
       done
     fi
-    if [[ ! -f $repo/lib/test-output.wasm || ( ! -x $repo/lib/test-host && ! -f $repo/lib/test-wrapper.wasm ) ]]; then
+    if [[ ! -f $repo/lib/test-output.wasm ]] || { ! native_host "$repo/lib/test-host" && [[ ! -f $repo/lib/test-wrapper.wasm ]]; }; then
       echo 'Missing test helpers. Reinstall the dX toolchain.' >&2
     else
       echo 'Cannot prepare tests. Check the source paths, compiler and test imports.' >&2

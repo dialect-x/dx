@@ -117,19 +117,39 @@ cmp main.wasm explicit.wasm
 [[ $("$dx" check --stdio main.dx <<<check) == '{"ok":true}' ]] || exit 1
 [[ $("$dx" build --stdio main.dx -o session.wasm <<<build) == '{"ok":true}' ]] || exit 1
 cmp main.wasm session.wasm
-# A checkout copied from Linux amd64 can contain a host that cannot run on either ARM platform.
-(
+# A checkout copied from Linux amd64 can contain executables that cannot run on either ARM platform.
+check_copied_hosts() (
+  # Keep the first reporter build below observable even after testing a draft.
+  export DX_CACHE_DIR="$work/copied cache"
   if [[ $OSTYPE == linux* ]]; then export HOSTTYPE=aarch64; fi
-  printf '%s\n' '#!/bin/sh' 'touch foreign-host-called' 'exit 91' >"$checkout/lib/build-host"
-  chmod +x "$checkout/lib/build-host"
+  for host in build-host test-host read-host; do cp "$work/bin/node" "$checkout/lib/$host"; done
+  mkdir "$work/copied"
+  cd "$work/copied"
   printf '%s\n' '(import price)' '(fn total [] i32/T (price/value))' >cart.dx
   draft='-import "price.dx" "(fn value [] i32/T 43)"'
   [[ $("$dx" check --stdio cart.dx <<<"check$draft") == '{"ok":true}' ]] || exit 1
   [[ $("$dx" build --module --stdio cart.dx -o cart.wasm <<<"build$draft") == '{"ok":true}' ]] || exit 1
   [[ $(wasmtime run --invoke total cart.wasm 2>cart.err) == 43 ]] || exit 1
-  [[ ! -e price.dx && ! -e foreign-host-called ]] || exit 1
-  rm "$checkout/lib/build-host"
+  printf '%s\n' '(fn value [] i32/T (compile (+ 40 3)))' >draft.dx
+  "$dx" build --module --stdin-import price.dx cart.dx -o single.wasm <draft.dx
+  cmp cart.wasm single.wasm
+  printf '%s\n' '(import price)' '(test "fee" (= (price/value) 43))' >amount.test.dx
+  "$dx" test --stdin-import price.dx amount.test.dx <draft.dx >result
+  grep -Fxq '1 passed, 0 failed, 0 file errors' result
+  [[ ! -e price.dx ]] || exit 1
+  cp draft.dx price.dx
+  [[ $("$dx" test --list .) == 'amount.test.dx:2:13 fee' ]] || exit 1
+  [[ $("$dx" eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]] || exit 1
+  printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println (compile (+ 40 2))))' >main.dx
+  [[ $("$dx" run main.dx) == 42 && $("$dx" run --source-map main.dx) == 42 ]] || exit 1
+  printf '%s\n' '(import std/clock)' '(fn main [] unit/T (let _ (clock/now) ()))' >clock.dx
+  status=0
+  WASMTIME_C_API=$work/missing-sdk "$dx" run --allow-clock --read-dir . clock.dx >out 2>error || status=$?
+  [[ $status == 2 && ! -s out && $(<error) == 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' ]] || exit 1
+  [[ ! -e $DX_UNEXPECTED ]] || exit 1
+  rm "$checkout/lib/"{build-host,test-host,read-host}
 )
+check_copied_hosts
 if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
   (
     # Exercise a moving private compiler on macOS and explicit selections on Linux ARM64.
@@ -427,6 +447,18 @@ printf '%s\n' 'package dx:portable@0.1.0;' 'world reply { export answer: func() 
 printf '%s\n' '(library "portable"
   (target sample (command "main.dx"))
   (target api (component "answer.dx") (world "dx:portable/reply@0.1.0" (path "."))))' > lib.dx
+# Evaluate the component through the portable relay and keep its last good output on a trap.
+cp -p answer.dx literal.dx
+printf '%s\n' '(fn answer [] i32/T (compile (+ 40 2)))' >| answer.dx
+"$dx" build --module --target api -o computed.wasm
+[[ $(wasmtime run --invoke answer computed.wasm 2>computed.err) == 42 ]] || exit 1
+ln computed.wasm previous.wasm
+printf '%s\n' '(fn answer [] i32/T (compile (i32// 1 0)))' >| answer.dx
+status=0
+"$dx" build --module --target api -o computed.wasm >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out && previous.wasm -ef computed.wasm ]] || exit 1
+grep -Fq 'compile-time expression trapped' error
+cp -p literal.dx answer.dx
 # Observe the default launcher and both ways to select a compiler explicitly.
 engine=$(type -P wasmtime)
 {

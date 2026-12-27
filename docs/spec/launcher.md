@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
 The [launcher](../../dx) passes source from stdin to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
-On Linux amd64 the [portable scalar relay](../../tools/scalar-stream.sh) can handle compile-time values without the native build host.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS the [portable scalar relay](../../tools/scalar-stream.sh) can handle compile-time values without the native build host.
 A source containing neither `compile` nor `import` uses the direct command after capture.
 An import can introduce a compile-time computation through a dependency.
 Before publishing output it checks all eight bytes of the core Wasm header and validates the private binary with wasm-tools.
@@ -122,6 +122,8 @@ A private compiler can move between requests.
 On macOS the launcher copies the compiler from its real path and records the hash of that copy under a stable descriptor name.
 It opens the current compiler on that descriptor to verify a cache hit.
 The [portable checkout checks](../../tests/checkout-portable.sh) cover edits with restored timestamps, a damaged command and a retained clock import.
+The launcher uses native build, test and script hosts from `lib/` only on Linux amd64.
+A checkout copied to either ARM platform uses the portable tools even when those executables are present.
 
 On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
 The launcher stages the compiler privately and verifies its input hashes before using it.
@@ -188,7 +190,9 @@ Both helpers build with the project compiler's 128 MiB heap so they can reuse it
 The launcher passes the resolved file and selected compiler to the [library command path](#library-commands) so direct and named invocations share verified Wasm builds.
 With `--source-map` it uses the same mapped compiler and trap reporting as a direct invocation.
 The launcher validates the resulting Wasm before printing, saving or executing it.
-The optional Linux amd64 build host evaluates compile-time expressions over the same binary protocol as loose builds.
+Component builds evaluate compile-time expressions over the same binary protocol as loose builds.
+A checkout and an installation can both use the portable relay.
+If evaluation traps, the launcher reports the source position and keeps the previous output.
 On Linux amd64 and Apple Silicon macOS the installed compiler and wasm-tools support `dx build --source-map` on loose files and local or workspace library commands and modules without Node.
 For a loose `.dx` file or an extensionless script with a shebang, a selected compiler can also serve mapped builds and runs when it reports the mapping inputs.
 The launcher grants the physical workspace root only to libraries and uses that same root to resolve the compiler's source labels.
