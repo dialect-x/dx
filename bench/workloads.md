@@ -47,7 +47,11 @@ The compilation cases check the resulting patterns against a path or verify the 
 The matching cases reuse one pattern and include paths that differ at the beginning or end of a literal.
 Run `tests/run-wasm.sh text` to check that a long mixed-Unicode pattern and its path fit in a four MiB heap.
 
-The driver prepares inputs before timing and checks each batch afterward.
+Run `./dx run --allow-clock bench/xml.dx` to time [XML tokenization](xml.dx).
+The cases include long text, comments, CDATA, processing instructions and many short tokens.
+Compare the literal runs with attribute normalization, character references and line breaks.
+Repeated punctuation exercises partial terminators.
+Both drivers prepare inputs before timing and check each batch afterward.
 
 ## JSON reading
 

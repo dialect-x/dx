@@ -1,0 +1,51 @@
+(import sample)
+(import std/array)
+(import std/text)
+(import std/xml)
+
+(fn/private tokens [(s text/T)] (array/T xml/Token)
+  (match (xml/tokenize s) ((Ok list) list) (_ (trap))))
+
+(fn/private xml-case [(name text/T) (inside text/T) (n i32/T) (count i32/T)] unit/T
+  (let/* [
+    (source (text/format "<a>" inside "</a>"))
+    (input (array/repeat source n))]
+    (sample/measure name
+      (lambda [] (array/map input tokens))
+      (lambda [results]
+        (and (= (array/length results) n)
+          (array/all results (lambda [items]
+            (and (= (array/length items) (+ 2 count))
+              (= (get (array/get items (+ 1 count)) end) (text/code-unit-length source))))))))))
+
+; Compares ordinary and delimited XML content.
+(fn main [] unit/T
+  (let/* [
+    (a (text/repeat "x" 16384))
+    (gt (text/repeat ">" 16384))
+    (end (text/repeat "]] " 4096))]
+    (do
+      (xml-case "text" a 16 1)
+      (xml-case "emoji" (text/repeat "🙂" 8192) 16 1)
+      (xml-case "cjk" (text/repeat "文" 16384) 16 1)
+      (xml-case "spaces" (text/repeat " a\t\n" 4096) 16 1)
+      (xml-case "private" (text/repeat "\ue000" 16384) 16 1)
+      (xml-case "crlf" (text/repeat "\r\n" 512) 32 1)
+      (xml-case "bare-cr" (text/repeat "\r" 512) 32 1)
+      (xml-case "entities" (text/repeat "a&amp;b" 256) 16 1)
+      (xml-case "references" (text/repeat "&#x1f642;" 256) 16 1)
+      (xml-case "attribute" (text/format "<b k='" a "'/>") 16 1)
+      (xml-case "attribute-tabs" (text/format "<b k='" (text/repeat "a\t" 512) "'/>") 32 1)
+      (xml-case "partial" (text/repeat "]]a" 4096) 16 1)
+      (xml-case "comment" (text/format "<!--" a "-->") 16 1)
+      (xml-case "comment-gt" (text/format "<!--" gt "-->") 16 1)
+      (xml-case "comment-dash" (text/format "<!--" (text/repeat "-a" 8192) "-->") 16 1)
+      (xml-case "cdata" (text/format "<![CDATA[" a "]]>") 16 1)
+      (xml-case "cdata-gt" (text/format "<![CDATA[" gt "]]>") 16 1)
+      (xml-case "cdata-end" (text/format "<![CDATA[" end "]]>") 16 1)
+      (xml-case "instruction" (text/format "<?do " a "?>") 16 1)
+      (xml-case "instruction-q" (text/format "<?do " (text/repeat "?" 16384) "?>") 16 1)
+      (xml-case "many-cdata" (text/repeat "<![CDATA[test]]>" 128) 32 128)
+      (xml-case "many-comments" (text/repeat "<!--test-->" 128) 32 128)
+      (xml-case "many-attributes" (text/repeat "<b a='x' x='y'/>" 128) 16 128)
+      (xml-case "many-tags" (text/repeat "<b/>" 128) 32 128))))

@@ -40,6 +40,32 @@
       (= (array/length fields) 3))
     (_ false)))
 
+(test "partial terminators remain content until the complete delimiter"
+  (and
+    (match (xml/tokenize "<a><!--a->b--><![CDATA[c]>d]]><?go e?f?></a>")
+      ((Ok (:array _ {kind (Comment "a->b")} {kind (Cdata "c]>d")} {kind (Instruction "go" "e?f")} _)) true)
+      (_ false))
+    (rejected "<a><!--x--" 10)
+    (rejected "<a><![CDATA[x]]" 15)
+    (rejected "<a><?go x?" 10)))
+
+(test "long literal runs preserve the offsets of controls and isolated surrogates"
+  (let/* [
+    (prefix (text/repeat "a🙂字" 256))
+    (high (text/slice-code-units "🙂" 0 1))
+    (low (text/slice-code-units "🙂" 1 2))]
+    (and
+      (rejected (text/join (array/literal _ "<a>" prefix low "</a>") "") 1027)
+      (rejected (text/join (array/literal _ "<a x='" prefix high "'/>") "") 1030)
+      (rejected (text/format "<a><![CDATA[" prefix "\u0001]]></a>") 1036)
+      (rejected (text/format "<a><!--" prefix "\ufffe--></a>") 1031))))
+
+(test "ordinary content can precede and follow several rewrites"
+  (match (xml/tokenize "<a s='x&amp;y\r\nz&#9;'>🙂&lt;a\r\nb&amp;c<![CDATA[x\r&y]]></a>")
+    ((Ok (:array {kind (Start _ (:array {value "x&y z\t"}) false)}
+      {kind (Text "🙂<a\nb&c")} {kind (Cdata "x\n&y")} _)) true)
+    (_ false)))
+
 (test "invalid attributes fail at the original field"
   (and (rejected "<a x='1' x='2'/>" 9)
     (rejected "<a x='1'y='2'/>" 8)
@@ -117,6 +143,7 @@
     (rejected "<?xml version='1.'?><r/>" 6)
     (rejected "<?xml version='1.a'?><r/>" 6)
     (rejected "<?xml version='2.0'?><r/>" 6)
+    (rejected "<?xml version='1&#46;0'?><r/>" 15)
     (rejected "<?xml version='1.1'?><r>&#1;</r>" 24)))
 
 (test "diagnostics distinguish namespace failures and unsupported declarations"
