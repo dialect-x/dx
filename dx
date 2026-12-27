@@ -1761,15 +1761,16 @@ require_target_entry() {
     exit 1
   fi
 }
+# Checks that the launcher can run the shell commands for providers and bundles.
+require_provider_tools() {
+  linux_tools || apple_tools || { echo 'Component providers and bundles require a supported Linux or macOS launcher.' >&2; exit 2; }
+}
 component_target() {
   if [[ $5 == wit || $5 == wit-json || $5 == wit-frame ]] || linux_tools ||
       apple_tools; then
     source "$repo/tools/component-command.sh"
     component_command "$@"
-  elif [[ ${9-} == --discover-providers ]]; then
-    echo 'Component resolution with --discover-providers requires the native Linux amd64 launcher.' >&2
-    exit 2
-  elif [[ -f $repo/tools/component.mjs ]]; then
+  elif [[ ${9-} != --discover-providers && -f $repo/tools/component.mjs ]]; then
     exec node "$repo/tools/component.mjs" "$@"
   else
     echo 'Component targets require Linux with Bash 5 or Apple Silicon macOS.' >&2
@@ -2041,7 +2042,7 @@ dependencies() {
       *) usage; exit 2 ;;
     esac
     source "$repo/tools/component-command.sh"
-    use_component_bundle "$2" "$bundle_action"
+    use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
   query=deps
@@ -2174,10 +2175,7 @@ dependencies() {
         add_provider_target "$2" "${3-}"
         shift
       elif [[ $1 == --provider-dependency ]]; then
-        if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
-          echo 'Dependency provider resolution requires the native Linux amd64 launcher.' >&2
-          exit 2
-        fi
+        require_provider_tools
         add_provider_dependency "$2"
       elif [[ $1 == --provider ]]; then
         (( discover == 0 )) || { usage; exit 2; }
@@ -2195,10 +2193,7 @@ dependencies() {
     if (( composition_plan )); then
       [[ $query == deps-json && ${selection[1]} == component && -n $artifact_triple && $explicit == 0 ]] ||
         { usage; exit 2; }
-      if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
-        echo 'Composition plans require the native Linux amd64 launcher.' >&2
-        exit 2
-      fi
+      require_provider_tools
       query=compose-plan
       if (( ! discover && ! ${#provider_dependencies[@]} )); then
         selection=("${selection[@]:0:2}" --discover-providers 1 "${selection[@]:2}")
@@ -2323,7 +2318,7 @@ fi
 if [[ $mode == run && ${1-} == --bundle ]]; then
   [[ $# == 4 && -n $2 && $3 == --invoke && -n $4 && -z $workspace ]] || { usage; exit 2; }
   source "$repo/tools/component-command.sh"
-  use_component_bundle "$2" invoke "$4"
+  use_component_bundle "$standalone" "$2" invoke "$4"
   exit
 fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
@@ -2434,8 +2429,7 @@ fi
 component=()
 target_name=
 if [[ $mode == build && ${1-} == --publish-pinned-provider ]]; then
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
-    { echo 'Pinned provider publication requires the native Linux amd64 launcher.' >&2; exit 2; }
+  require_provider_tools
   [[ $# == 7 && $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
   for field in "${@:2}"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done
   if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
@@ -2468,8 +2462,7 @@ if [[ ${1-} == --target ]]; then
     fi
   fi
   if [[ ( $mode == build || $mode == run ) && ${3-} == --compose-providers ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] ||
-      { echo 'Provider composition requires the native Linux amd64 launcher.' >&2; exit 2; }
+    require_provider_tools
     [[ $# -ge 8 && ${#module_flags[@]} == 0 && -n $4 && $4 != -* && -n $5 && $5 != -* && -n $6 && $6 != -* ]] ||
       { usage; exit 2; }
     compose_target=$2

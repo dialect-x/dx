@@ -3089,7 +3089,8 @@ def adapter_files(root):
       world plain { export answer: func(value: u32) -> u32; }'''
     put(app / "wit/api.wit", contract)
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
-    source = app / "src"
+    # Generated module paths use the physical workspace directory.
+    source = (app / "src").resolve()
 
     def adapters(status, action, target="guest", module="logic"):
         return run(status, "deps", "--workspace", ".", "--wit", "--target", target, action, module, "app")
