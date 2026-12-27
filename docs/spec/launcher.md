@@ -166,7 +166,7 @@ The launcher waits for all workers to succeed and verifies the digests in their 
 A failed check leaves stdin untouched for a rebuild or fallback.
 When a build needs the verified input list to publish its own result, the launcher saves the parallel results in a private file and reads the list from that same file after verification.
 
-For `dx deps` and `dx deps --json` the default Linux amd64 launcher uses a [dX reporter](../../compiler/dependency-report.dx) built with the compiler's [library loader](../../compiler/library-input.dx).
+For `dx deps` and `dx deps --json` the default Linux amd64 and ARM64 launchers use a [dX reporter](../../compiler/dependency-report.dx) built with the compiler's [library loader](../../compiler/library-input.dx).
 The reporter receives only the workspace directory and reads the current manifests and lockfile on every request.
 An explicit compiler handles its own reports.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
@@ -175,8 +175,9 @@ When the verifier is available, the launcher saves that result under the same ke
 Once the cache directory exists, the launcher resolves the current manifest before verifying the saved entry, compiler, input contents and directory grants.
 Nested entries and components go through the target plan, which keeps the declaring manifest as the import context.
 The native launcher resolves the manifest on every `dx build --target` and `dx run --target` request.
-On Linux amd64 the default toolchain uses a [small dX command](../../compiler/target-entry.dx) built from the compiler's manifest parser.
+On Linux amd64 and ARM64 the default toolchain uses a [small dX command](../../compiler/target-entry.dx) built from the compiler's manifest parser.
 An installation bundles the command and a checkout verifies its build against the selected compiler and source contents.
+Both helpers build with the project compiler's 128 MiB heap so they can reuse its Wasmtime cache entry.
 The full compiler handles component plans, manifest diagnostics and explicit compiler selections.
 It passes the resolved file and selected compiler to the [library command path](#library-commands) so direct and named invocations share verified Wasm builds.
 With `--source-map` it uses the same mapped compiler and trap reporting as a direct invocation.

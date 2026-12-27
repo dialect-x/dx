@@ -230,6 +230,15 @@ if [[ $OSTYPE == linux* ]]; then
   expect 'greet.test.dx:1:13 yes' env DX_CACHE_DIR="$work/first library listing" \
     "$dx" test --list greet.test.dx
   expect 42 env HOSTTYPE=aarch64 DX_CACHE_DIR="$work/first target" "$dx" run --target answer
+  # An ARM64 report can still use a private compiler when the checkout cache is unavailable.
+  "$dx" deps --compiler "$plain" --json > "$work/explicit-report"
+  mkdir "$work/report-scratch"
+  for directory in "$work/initial.wasm/unavailable" "$work/report-cache"; do
+    HOSTTYPE=aarch64 DX_CACHE_DIR="$directory" TMPDIR="$work/report-scratch" \
+      "$dx" deps --json >| "$work/automatic-report"
+    cmp "$work/explicit-report" "$work/automatic-report"
+  done
+  rmdir "$work/report-scratch"
   rm lib.dx
 fi
 # On amd64, exercise ARM64 launcher selection before any of its helper caches are warm.

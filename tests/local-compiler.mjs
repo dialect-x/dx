@@ -1044,7 +1044,7 @@ function trackLaunches(shim) {
 // Every first request gets its own empty cache while the compiler sources stay fixed.
 function checkCold(launches) {
   const ordinary = {cwd: app, env, encoding: 'utf8'}
-  if (process.arch === 'x64') {
+  if (['x64', 'arm64'].includes(process.arch)) {
     // A real manifest diagnostic must survive an empty cache without invoking the host.
     const project = mkdtempSync(join(work, 'cold target '))
     writeFileSync(join(project, 'lib.dx'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
@@ -1066,6 +1066,13 @@ function checkCold(launches) {
       cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
     })
     const output = join(project, 'target.wasm')
+    // Each helper should build just once and share the project compiler's engine.
+    const checkHelper = name => {
+      const calls = readFileSync(sessionLog, 'utf8').split('\n')
+      const builds = calls.filter(call => call.includes(' --entry ' + name + '.dx build-inputs '))
+      assert.equal(builds.length, 1, builds.join('\n'))
+      assert.match(builds[0], / -O gc-heap-initial-size=134217728 /)
+    }
     const build = () => target('build', '--target', 'app', '-o', output)
     const runApp = () => target('run', '--target', 'app')
     const success = result => {
@@ -1074,6 +1081,7 @@ function checkCold(launches) {
       return result.stdout
     }
     assert.equal(success(build()), '')
+    checkHelper('target-entry')
     const previous = readFileSync(output)
     writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
     utimesSync(helper, 1, 1)
@@ -1082,12 +1090,13 @@ function checkCold(launches) {
     assert.equal(success(build()), '')
     const plans = readFileSync(sessionLog, 'utf8')
     assert.equal(plans.split('/target-entry.wasm ').length - 1, 2, plans)
-    assert.doesNotMatch(plans, / target -- --manifest-root /)
+    assert.doesNotMatch(plans, / target -- --manifest-root | --entry target-entry\.dx build/)
     writeFileSync(sessionLog, '')
     const report = success(target('deps', '--json'))
     assert.equal(success(target('deps', '--json')), report)
     const reports = readFileSync(sessionLog, 'utf8')
     assert.equal(reports.split('/dependency-report.wasm ').length - 1, 2, reports)
+    checkHelper('dependency-report')
     assert.equal(success(target('deps', '--compiler', local, '--json')), report)
     const edited = readFileSync(output)
     assert.notDeepEqual(edited, previous)
