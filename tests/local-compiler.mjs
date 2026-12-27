@@ -112,8 +112,8 @@ const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
 const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
 const canBootstrap = proofsAvailable && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
-function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
-  const result = spawnSync(dx, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
+function check(status, pattern, extra = {}, flags = [], file = 'app.dx', launcher = dx) {
+  const result = spawnSync(launcher, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
   assert.equal(result.stdout, '')
   assert.match(result.stderr, pattern)
@@ -215,6 +215,7 @@ try {
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
   shim('wasmtime', `if [[ -n $STOP_COMPILER ]]; then kill -TERM $$; fi
+if [[ -n $CHECK_LOCALE && -n $LANG ]]; then echo "Unexpected LANG=$LANG" >&2; exit 1; fi
 if [[ -n $MOVE_WORKSPACE && $* == *' inspect -- '* ]]; then
   mv "$MOVE_WORKSPACE" "$MOVE_WORKSPACE.old" || exit 1
 fi
@@ -794,16 +795,18 @@ function checkExplicit() {
     function verifyMovedInstallation(library = false) {
       const moved = join(work, 'moved')
       const previous = readFileSync(log, 'utf8')
+      // Check stderr too because a failed shell worker can leave a successful fallback.
+      const verify = () => check(0, /^$/, {...options, CHECK_LOCALE: '1'}, [], 'checked/main.dx', join(moved, 'dx'))
       renameSync(root, moved)
       try {
-        execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
+        verify()
         const after = readFileSync(log, 'utf8')
         // This minimal installation has no record verifier, so direct library checks must run again.
         const direct = library && !fallback && portableSession
         const query = direct ? / --library check -- --locations [^\n]+\/moved\n$/ : fresh
         assert.match(after.slice(previous.length), query)
         if (!fallback) {
-          execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
+          verify()
           const repeated = readFileSync(log, 'utf8').slice(after.length)
           if (direct) assert.match(repeated, query)
           else assert.equal(repeated, '')

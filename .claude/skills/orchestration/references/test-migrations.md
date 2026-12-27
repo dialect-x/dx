@@ -44,6 +44,8 @@ For [instruction metadata](../../../../tests/wasm/frequency-recovery/hint.dx), r
 Try duplicate and reversed sites even when direction and frequency entries agree.
 When a launcher can retry an entire batch, include a supported file followed by one that needs the fallback.
 Check the [compiler invocation trace](../../../../tests/local-compiler.mjs) for duplicate work even when the output matches.
+For macOS shell workers, repeat a successful command with `LANG` and `LC_ALL` unset under both system Bash and Homebrew Bash.
+Assert empty stderr as well as the status because a fallback can succeed after a worker crashes.
 When a dX helper replaces JavaScript, count its build, its execution and the compiler requests separately.
 Check each count and compare heap settings across compiler calls under the same worker budget.
 For [affected test selection](../../../../docs/spec/compiler-tests.md), commit the candidate runner in a disposable checkout before replaying a real change.
