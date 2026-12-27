@@ -59,16 +59,19 @@ else
   bash "$repo/tools/seed.sh" "$work/seed.wasm" >/dev/null
 fi
 
-# Grant only a snapshot of the sources to the seed and each successive command.
 mkdir "$work"/{source,source/compiler,source/std}
-cp -- "$repo"/compiler/*.dx "$work/source/compiler/"
-cp -- "$repo"/std/*.dx "$work/source/std/"
 cd "$work/source"
-# Hash the same private files the seed reads, independent of timestamps and checkout paths.
-checkout_key() (
-  export LC_ALL=C
-  "${sum[@]}" ../seed.wasm compiler/*.dx std/*.dx | "${sum[@]}"
-)
+# Keep the same relative names for the live checkout and the private source snapshot.
+checkout_slot() {
+  local key
+  [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
+    key=$(
+      export LC_ALL=C
+      { "${sum[@]}" ../seed.wasm && cd "$1" && "${sum[@]}" compiler/*.dx std/*.dx; } | "${sum[@]}"
+    ) && [[ ${key%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
+  record=$cache/${key%% *}.sha256
+  image=$cache/${key%% *}.wasm
+}
 restore_command() {
   [[ -f $record && ! -L $record && -f $image && ! -L $image ]] || return 1
   local digest
@@ -85,22 +88,19 @@ save_command() (
   printf '%s\n' "${digest%% *}" > "$stage/record" || exit 1
   mv -f -- "$stage/command" "$image" && mv -f -- "$stage/record" "$record"
 )
-record=
 if [[ -n $cached ]]; then
   cache=${DX_CACHE_DIR:-$repo/_build}/dx-checkout-v1
   if type -P sha256sum >/dev/null; then sum=(sha256sum)
   else sum=(shasum -a 256)
   fi
-  if [[ $cache == /* && ! -L $cache ]] && type -P "${sum[0]}" >/dev/null &&
-     key=$(checkout_key) && [[ ${key%% *} =~ ^[0-9a-f]{64}$ ]]; then
-    record=$cache/${key%% *}.sha256
-    image=$cache/${key%% *}.wasm
-    if restore_command; then
-      link ../cached.wasm "$out"
-      exit 0
-    fi
+  if [[ -d $cache ]] && checkout_slot "$repo" && restore_command; then
+    link ../cached.wasm "$out"
+    exit 0
   fi
 fi
+# Only a build needs private copies of the sources.
+cp -- "$repo"/compiler/*.dx compiler/
+cp -- "$repo"/std/*.dx std/
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 run=(wasmtime run -W "$features" -O gc-heap-initial-size=536870912 --dir .)
 command_build() {
@@ -153,7 +153,10 @@ if [[ -n $mode ]]; then
     fi
     exit 1
   fi
-  if [[ -n $record && ! -d $record && ! -d $image ]]; then save_command 2>/dev/null || :; fi
+  # Edits during the lookup must never publish a build under the earlier key.
+  if [[ -n $cached ]] && checkout_slot . && [[ ! -d $record && ! -d $image ]]; then
+    save_command 2>/dev/null || :
+  fi
   link ../artifact.wasm "$out"
   exit 0
 fi
