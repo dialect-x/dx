@@ -20,6 +20,11 @@ report_group() {
   local i=$1 status=${statuses[$1]}
   cat "$work/$i.out"
   cat "$work/$i.err" >&2
+  # Bash 3.2 can pass zero to an EXIT trap after an unset variable stops the script.
+  if (( !status && BASH_VERSINFO < 4 )) && [[ -s $work/$i.err ]] &&
+      LC_ALL=C grep -Eq '\.(sh|bash): line [0-9]+: [^:]+: unbound variable$' "$work/$i.err"; then
+    status=1
+  fi
   if "$timings"; then report_command_time "${names[i]}" "$(< "$work/$i.time")"; fi
   if (( status )); then
     echo "${names[i]} failed ($status)" >&2
