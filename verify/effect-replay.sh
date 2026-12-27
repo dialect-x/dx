@@ -16,9 +16,9 @@ case $1 in
     input=$3
     wasmtime run --dir "$work::." "$work/effect-replay.wasm" "$1" "${@:4}" < "$input" > "$input.wast"
     # Bound a mutant that loops before it reaches any import.
-    options=()
-    if [[ $1 == witness ]]; then options=(-W fuel=10000000); fi
-    wasmtime wast "${options[@]}" -C parallel-compilation=n,cache=n -O opt-level=0,regalloc-algorithm=single-pass "$input.wast"
+    replay=(wasmtime wast)
+    if [[ $1 == witness ]]; then replay+=(-W fuel=10000000); fi
+    "${replay[@]}" -C parallel-compilation=n,cache=n -O opt-level=0,regalloc-algorithm=single-pass "$input.wast"
     rm "$input" "$input.wast"
     ;;
   *) exit 2 ;;

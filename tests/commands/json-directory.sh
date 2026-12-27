@@ -15,7 +15,7 @@ if command -v timeout >/dev/null; then runner=(timeout 15 wasmtime run); fi
 run() {
   local expected=$1 stdout=$2 stderr=$3 module=$4 status=0
   shift 4
-  "${runner[@]}" "${grant[@]}" "$PWD/$module.wasm" "$@" </dev/null >out 2>err || status=$?
+  "${runner[@]}" ${grant[@]+"${grant[@]}"} "$PWD/$module.wasm" "$@" </dev/null >out 2>err || status=$?
   if [[ $status != "$expected" ]]; then
     cat err >&2
     echo "$module $* returned $status, expected $expected" >&2
@@ -165,7 +165,7 @@ cp scanned written
 progress write 5 0 >> written
 run 0 empty written formatter --write --json --progress
 cmp formatted "$target"
-[[ ! -e $stage ]]
+[[ ! -e $stage ]] || exit 1
 printf '{' | cmp - "$root/.ignored.json"
 
 # A second write must preserve the original inode and leave the stage alone.
@@ -176,7 +176,7 @@ run 0 empty empty formatter -w
 cp scanned unchanged
 progress write 0 0 >> unchanged
 run 0 empty unchanged formatter --write --json --progress
-[[ before -ef $target ]]
+[[ before -ef $target ]] || exit 1
 cmp formatted "$target"
 printf 'still occupied' | cmp - "$stage"
 

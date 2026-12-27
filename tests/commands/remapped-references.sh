@@ -26,9 +26,9 @@ mkdir library
 printf '%s\n' '(library "example")' > library/lib.dx
 printf '%s\n' '(fn answer [] i32/T 42)' '(fn main [] unit/T (if (= (answer) 42) () (trap)))' > library/main.dx
 for kind in command module; do
-  flags=()
-  if [[ $kind == module ]]; then flags=(--module); fi
-  "$repo/dx" build "${flags[@]}" library/main.dx --source-map -o "$kind.wasm"
+  build=("$repo/dx" build)
+  if [[ $kind == module ]]; then build+=(--module); fi
+  "${build[@]}" library/main.dx --source-map -o "$kind.wasm"
   "$repo/dx" locate --segments < "$kind.wasm.map" > "$kind.positions"
   grep -Fq 'library/main.dx:' "$kind.positions"
 done
