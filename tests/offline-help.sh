@@ -185,6 +185,7 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
     capture maybe-module help std/array maybe-get
     capture maybe-parts help std array maybe-get
     capture format help std/text/format
+    capture units help std/text/code-unit-length
     capture private help std/array/copy-range
     capture constructor help constructor
   ) &
@@ -197,8 +198,10 @@ if [[ -f $root/lib/help.wasm || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f
     capture member-parts help --sexp std array maybe-get
     capture builtin-divide help --sexp std/f64//
     capture builtin-format help --sexp std/text/format
+    capture builtin-units help --sexp std/text/code-unit-length
     capture builtin-compare help --sexp std/i32/less-equal-unsigned
     capture matches-format help --sexp --search text/format
+    capture matches-units help --sexp --search text/code-unit-length
     capture matches-compare help --sexp --search i32/less-equal-unsigned
     capture matches-maybe help --sexp --search MAYBE-GET
     capture bad-command help --sexp run

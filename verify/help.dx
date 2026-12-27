@@ -115,6 +115,11 @@
     (includes "divide" "Divides left by right")
     (includes "xor" "std/i32/^")
     (includes "format" "text/Display")
+    (includes "units" "(text/code-unit-length value)  (-> text/T i32/T)")
+    (includes "units" "UTF-16")
+    (includes "units" "No import is needed")
+    (array/for-each (array/literal _ "(text/code-unit-at value index)" "(text/= left right)"
+      "(text/slice value start end)" "(text/from-code-units units start end)") (lambda [call] (includes "text" call)))
     (array/for-each (array/literal text/T "text" "format" "search-format") (lambda [name]
       (do
         (if (text/= name "search-format") () (includes name "(text/format \"score \" 1)  text/T"))
@@ -165,6 +170,7 @@
         (_ (require false "missing symbol documentation")))
       (includes "builtin-divide" "(builtin (f64// left right)  (-> f64/T f64/T f64/T))")
       (builtin source "format" "text/format" "(text/format \"score \" 1)  text/T")
+      (builtin source "units" "text/code-unit-length" "(text/code-unit-length value)  (-> text/T i32/T)")
       (contains "builtin-format" (array/literal _ "zero or more arguments" "(import std/text)"))
       (builtin source "compare" "i32/less-equal-unsigned" "(i32/less-equal-unsigned left right)  (-> i32/T i32/T bool/T)")
       (require (text/= (page "bad-command" :error true) (page "bad-format" :error true)) "catalog usage")
