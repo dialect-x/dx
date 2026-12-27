@@ -745,9 +745,9 @@ refresh_file() (
   local -a args=("${plain_compiler[@]}")
   local -a sum=(sha256sum)
   local selected_proof=
-  if [[ $compiler_choice == explicit && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-        ( $mode == check || ( ( $name == *.dx || $name != *.* ) &&
-          ( ${1-} == --execute || ${1-} == --publish ) ) ) ]]; then
+  if [[ $compiler_choice == explicit ]] && linux_tools &&
+     [[ $mode == check || ( $HOSTTYPE == x86_64 && ( $name == *.dx || $name != *.* ) &&
+          ( ${1-} == --execute || ${1-} == --publish ) ) ]]; then
     selected_proof=1
   fi
   case $name in
