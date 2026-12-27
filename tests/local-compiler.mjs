@@ -111,8 +111,11 @@ const dx = join(root, 'dx')
 const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
 const directLinux = process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch)
-const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
-const canBootstrap = proofsAvailable && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+const hasChecksum = spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
+const hasWasmTools = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+const helperProofs = hasChecksum && hasWasmTools
+const proofsAvailable = process.platform === 'linux' && hasChecksum
+const canBootstrap = process.platform === 'linux' && helperProofs
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx', launcher = dx) {
   const result = spawnSync(launcher, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
@@ -240,8 +243,10 @@ if [[ ( $* == *'build-inputs'* || $* == *'mapped-build'* ) && -n $NO_REBUILD ]];
   echo "unexpected rebuild" >&2
   exit 1
 fi
-if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
-      " $* " != *" --entry session-line.dx build-inputs "* && $* != */session-line.wasm ]]; then
+# The session framer and the private Wasmtime validation pass have their own options.
+if [[ -n $EXPECTED_HEAP && $1 != compile && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
+      " $* " != *" --entry session-line.dx build-inputs "* && $* != *" --entry session-line.dx build" &&
+      $* != */session-line.wasm ]]; then
   echo "Expected compiler heap $EXPECTED_HEAP in $*" >&2
   exit 1
 fi
@@ -325,6 +330,8 @@ function checkExplicit() {
   const sessionProbe = join(root, 'session-probe')
   const memory = join(root, 'session-proc')
   const portableSession = process.platform === 'darwin' || directLinux
+  // A Mac missing either proof tool builds its private helpers directly.
+  const plainHelpers = process.platform === 'darwin' && !helperProofs
   if (portableSession) {
     mkdirSync(join(memory, 'self'), {recursive: true})
     mkdirSync(join(memory, 'worker'))
@@ -538,11 +545,15 @@ function checkExplicit() {
       const args = compilerArgs(seed, {root: app, file: 'app.dx'}, '--help')
       assert.doesNotMatch(execFileSync(env.ENGINE, args, {encoding: 'utf8'}), /\bcheck-inputs\b/)
     }
-    const fresh = fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs(?: -- --proof [^\n]+)?\n$/
+    // The direct Mac checker repeats a loose check when it cannot verify a file proof.
+    const uncached = process.platform === 'darwin' &&
+      (!helperProofs || spawnSync('bash', ['-c', 'type -P perl'], {env}).status !== 0)
+    const fresh = uncached ? / --entry main\.dx check -- --status [^\n]+\/checked [^\n]+\n$/ :
+      fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs(?: -- --proof [^\n]+)?\n$/
     assert.match(first, fresh)
     verify()
     const repeated = readFileSync(log, 'utf8').slice(first.length)
-    if (fallback) assert.match(repeated, fresh)
+    if (fallback || uncached) assert.match(repeated, fresh)
     else assert.equal(repeated, '')
     if (!fallback && process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum mv'], {env}).status === 0) {
       const withoutNode = mkdtempSync(join(work, 'direct check '))
@@ -808,7 +819,7 @@ function checkExplicit() {
         if (!fallback) {
           verify()
           const repeated = readFileSync(log, 'utf8').slice(after.length)
-          if (direct) assert.match(repeated, query)
+          if (direct || uncached) assert.match(repeated, query)
           else assert.equal(repeated, '')
         }
       } finally {
@@ -848,7 +859,8 @@ function checkExplicit() {
   const sessions = readFileSync(sessionLog, 'utf8').trim().split('\n')
   if (portableSession) {
     assert.equal(sessions.length, 3)
-    assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
+    if (plainHelpers) assert.match(sessions[0], / -O gc-heap-initial-size=134217728 .* --entry session-line\.dx build$/)
+    else assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
     assert.match(sessions[1], /\/session-line\.wasm$/)
     assert.match(sessions[2], / --entry app\.dx session inspect /)
   } else assert.equal(sessions.length, 1)
@@ -1009,7 +1021,8 @@ function checkExplicit() {
       assert.equal(readers.length, wide ? 2 : 1)
       assert.match(readers.at(-1), / --examples$/)
       assert.equal(requests.length, wide ? 3 : 2)
-      assert.match(requests[0], / --entry test-files\.dx build-inputs -- --proof /)
+      if (plainHelpers) assert.match(requests[0], / --entry test-files\.dx build$/)
+      else assert.match(requests[0], / --entry test-files\.dx build-inputs -- --proof /)
       assert.ok(requests.some(call => call.includes(' --test-block test-list -- ')))
       if (wide) assert.ok(requests.some(call => call.includes(' --entry wide.test.dx test-list -- ')))
       const expected = wide ? 256 : 128
@@ -1552,14 +1565,16 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
-  // A checkout error must precede even a syntax error in WAT on stdin.
+  // WAT recovery checks for its external parser before trying to rebuild the checkout.
   const failing = [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
     ['eval', '--stdio'], ['recover', local], ['recover', '--wat', '-'],
     ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
   for (const [index, result] of (await requests(failing.map(args => ({args})))).entries()) {
     assert.equal(result.status, failing[index][0] === 'search' ? 2 : 1, result.stderr)
     assert.equal(result.stdout, '')
-    assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
+    if (!hasWasmTools && failing[index][1] === '--wat') {
+      assert.equal(result.stderr, 'Recovering WAT requires wasm-tools on PATH.\n')
+    } else assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
   }
   // Invalid session arguments should fail before a broken checkout can obscure the error.
   for (const [args, message] of [
