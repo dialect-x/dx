@@ -50,4 +50,6 @@ exercise() {
   [[ ! -e node-called && ! -e lib/session-line.wasm && ! -e lib/test-wrapper.wasm ]] || exit 1
 }
 exercise
+# An explicit resident worker does not need the one-shot reporter source.
+mv compiler/test-output.dx reporter.dx
 exercise --compiler "$compiler"

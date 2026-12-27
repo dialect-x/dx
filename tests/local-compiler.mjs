@@ -970,7 +970,13 @@ function checkExplicit() {
         cwd: app, input: '(test "unsaved" true)', encoding: 'utf8',
         env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: memoryBudget(available)},
       }
-      assert.match(execFileSync(dx, args, options), /unsaved\n1 passed/)
+      // The unseeded checkout lacks the portable test helpers, so the fallback must start quietly.
+      writeFileSync(log, '')
+      const result = spawnSync(dx, args, {...options, env: {...options.env, SESSION_LOG: log}})
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stderr, '')
+      assert.match(result.stdout, /unsaved\n1 passed/)
+      assert.doesNotMatch(readFileSync(log, 'utf8'), / --entry test-(?:wrapper|output)\.dx /)
       assert.equal(execFileSync(dx, [...args, '--list'], options), file + ':1:17 unsaved\n')
     }
 

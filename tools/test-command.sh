@@ -111,6 +111,8 @@ test_request() {
         { (( find_library && resident )) || [[ ! -e $repo/lib/test-host ]]; } &&
         type -P wasmtime >/dev/null && scalar_commands || return 1
       if [[ -f $repo/tools/bootstrap.sh ]]; then
+        # A resident worker formats its own replies and only needs the wrapper.
+        [[ -f $repo/compiler/test-wrapper.dx && ( $resident == 1 || -f $repo/compiler/test-output.dx ) ]] || return 1
         portable_checkout=1
       else
         [[ -f $repo/lib/test-wrapper.wasm && ! -L $repo/lib/test-wrapper.wasm &&
