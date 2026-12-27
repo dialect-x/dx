@@ -115,6 +115,15 @@ It also reads and writes 2,048 ordered fields per batch, including empty pairs a
 The [sample helper](sample.dx) verifies the results after timing.
 Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes](../tests/wasm/utf8/provider.dx) on a fixed 4 MiB heap.
 
+## CSV reading
+
+Run `./dx run --allow-clock bench/csv-read.dx` to measure [CSV prefix validation](../std/csv.dx).
+The [driver](csv-read.dx) first reads all 16,384 rows with source locations or as a stream.
+It then keeps a prefix and validates the remaining rows, including escaped quotes, blank lines, a wide row and an error near the end.
+The [sample helper](sample.dx) reports median milliseconds over 15 runs after four warmups and checks counts or error offsets outside the timed interval.
+
+Use `tests/run-wasm.sh csv` to check the [error offset after 16,384 discarded rows](../tests/csv-fixture.dx) on a fixed 4 MiB heap with collection disabled.
+
 ## CSV writing
 
 Run `./dx run --allow-clock bench/csv-write.dx` to measure [CSV serialization](../std/csv.dx).

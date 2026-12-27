@@ -238,6 +238,19 @@
     (match (csv/read-prefix "a\nok\n\"x\"bad\n\"" 1) ((Err 8) true) (_ false))
     (match (csv/read-prefix "a\r\nx\r\n\"🍋" 0) ((Err 9) true) (_ false))))
 
+(test "CSV prefixes validate escapes, embedded newlines and malformed UTF-16 after the limit"
+  (let/* [
+    (valid "first\r\n\"a\"\"b\r\n🙂\",,\"\"\r\r\n")
+    (at (text/code-unit-length valid))
+    (low (ref/cast text/T (u16-array/literal 56320)))
+    (broken (text/join (array/literal text/T valid "\"") low))]
+    (and
+      (match (csv/read-prefix valid 1)
+        ((Ok (:array {start 0 end 5 fields (:array {value "first"})})) true)
+        (_ false))
+      (match (csv/read-prefix broken 1) ((Err offset) (= at offset)) (_ false))
+      (= (csv-fixture/prefix-error 2) 31))))
+
 (test "CSV field ranges recover the original spelling while decoded values agree with the chunked reader"
   (let tokens (array/literal text/T "" " " "a" "🙂" "\"\"" "\"a\"" "\"a,\"\"🙂\"" "\"a\r\nb\"" "\"\"\"\"")
     (array/all tokens (lambda [left]

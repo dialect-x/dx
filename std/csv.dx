@@ -149,7 +149,7 @@
 ; A quote inside a quoted field might close it or start a doubled quote.
 ; Keep that decision pending across chunk boundaries until a second quote or a delimiter arrives.
 (fn/private (parse E F) [(c (Cursor E F)) (fields (vector/T text/T))
-  (part text/T) (quoted bool/T) (after-quote bool/T)] (Step F)
+  (decode bool/T) (part text/T) (quoted bool/T) (after-quote bool/T)] (Step F)
   (let/* [
     (s (get c chunk))
     (at (get c at))]
@@ -160,42 +160,50 @@
           (do (set c base (i64/+ (get c base) (i64/from-i32 at)))
             (set c chunk chunk)
             (set c at 0)
-            (parse c fields part quoted after-quote)))
+            (parse c fields decode part quoted after-quote)))
         ((None)
           (do (set c done true)
             (if (and quoted (! after-quote)) (invalid c fields at)
-              (complete c fields part quoted)))))
+              (if decode (complete c fields part quoted) (variant option/T None))))))
       (if (get c after-cr)
         (do (set c after-cr false)
           (if (= (text/code-unit-at s at) 10) (set c at (+ at 1)) ())
-          (parse c fields part quoted after-quote))
+          (parse c fields decode part quoted after-quote))
         ; Include the second quote of an escape in the next run.
         (let/* [
           (end (if after-quote
             (if (= (text/code-unit-at s at) 34) (run-end s (+ at 1) true) at)
             (run-end s at quoted)))
-          (last (if (= end at) part
+          (last (if (or (! decode) (= end at)) part
             (do (if (= (text/code-unit-length part) 0) () (text/append (get c prefix) part))
               (if (and after-quote (= end (+ at 1))) "\"" (text/slice-code-units s at end)))))]
           (if (= end (text/code-unit-length s))
             (do (set c at end)
-              (parse c fields last quoted false))
+              (parse c fields decode last quoted false))
             (let unit (text/code-unit-at s end)
               (do (set c at (+ end 1))
                 (match unit
-                  (34 (if (or quoted (= (text/code-unit-length last) 0))
-                    (parse c fields last true quoted)
+                  ; A discarded unquoted run still prevents an opening quote.
+                  (34 (if (or quoted (and (= end at) (= (text/code-unit-length part) 0)))
+                    (parse c fields decode last true quoted)
                     (invalid c fields end)))
-                  (44 (do (vector/push fields (finish c last))
-                    (parse c fields "" false false)))
-                  ((:or 10 13) (do (set c after-cr (= unit 13)) (complete c fields last quoted)))
+                  (44 (do (if decode (vector/push fields (finish c last)) ())
+                    (parse c fields decode "" false false)))
+                  ((:or 10 13) (if decode
+                    (do (set c after-cr (= unit 13)) (complete c fields last quoted))
+                    (parse c fields decode "" false false)))
                   (_ (invalid c fields end)))))))))))
 
-(fn/private (next-row E F) [(c (Cursor E F))] (Step F)
+; Only the single-chunk prefix reader can skip decoding.
+; Its errors use absolute offsets, so discarded records need no field or record counts.
+(fn/private (read-next E F) [(c (Cursor E F)) (decode bool/T)] (Step F)
   (if (get c done) (variant option/T None)
     (do
       (set c record (i64/+ (get c record) (i64/from-i32 1)))
-      (parse c ((vector/create text/T)) "" false false))))
+      (parse c ((vector/create text/T)) decode "" false false))))
+
+(fn/private (next-row E F) [(c (Cursor E F))] (Step F)
+  (read-next c true))
 
 (impl iter/Cursor Cursor :params [E F] (type Item (result/T Row F)) (next next-row))
 
@@ -259,16 +267,14 @@
 
 (fn/private visit [(input text/T) (source (Cursor i64/T i64/T))
   (start i32/T) (send (-> LocatedRow unit/T)) (keep i32/T)] (result/T unit/T i32/T)
-  (match (next-row source)
+  (match (read-next source (> keep 0))
     ((None) (variant _ Ok ()))
     ; A single input string bounds every streaming offset by its i32 length.
     ((Some (Err at)) (variant _ Err (i64/low-bits at)))
     ((Some (Ok row))
-      ; The cursor reports absolute syntax offsets even after we stop locating rows.
-      (if (<= keep 0) (visit input source start send 0)
-        (let item (locate-row input start row)
-          (do (send item)
-            (visit input source (after-row input (get item end)) send (- keep 1))))))))
+      (let item (locate-row input start row)
+        (do (send item)
+          (visit input source (after-row input (get item end)) send (- keep 1)))))))
 
 ; Visits located records in order without retaining earlier rows.
 ; Reports a syntax error at its zero-based UTF-16 offset after delivering any preceding records.
