@@ -116,13 +116,16 @@
         "(assert_return (invoke $runner \"check\" (i32.const " argument ")) (i32.const 1))\n"))
       (assertions out (+ argument 1) (- count 1)))))
 
-; Test scripts keep all instances alive, including their linear memories.
-; Accept no memory section or the compiler's fixed page with count, flags, minimum and maximum all one.
-(fn/private small-memory [(bytes byte-array/T)] bool/T
+; A script retains every instance, including tables and linear memory.
+; The compiler appends one fixed test table after all user tables.
+; A fixed single page has count, flags, minimum and maximum all one.
+(fn/private small-instance [(bytes byte-array/T)] bool/T
   (list/all (require (wasm/sections bytes)) (lambda [section]
-    (or (!= (get section id) 5)
-      (and (= (get section length) 4)
-        (= (byte-array/get-i32-le bytes (get section payload-offset)) 0x01010101))))))
+    (match (get section id)
+      (4 (and (> (get section length) 0) (= (byte-array/get bytes (get section payload-offset)) 1)))
+      (5 (and (= (get section length) 4)
+        (= (byte-array/get-i32-le bytes (get section payload-offset)) 0x01010101)))
+      (_ true)))))
 
 ; Reuse the exact callback types and escaped table name of the single-case adapter.
 ; A property fixes the slot and varies the seed.
@@ -139,7 +142,7 @@
       (text/format "(if (i32.ne (table.size) (i32.const " slot-or-size ")) (then unreachable))\n"
         "(call_indirect (type $single) (local.get 0))")))]
     (do
-      (if (or (< count 1) (> count 128) (! (small-memory bytes))) (trap) ())
+      (if (or (< count 1) (> count 128) (! (small-instance bytes))) (trap) ())
       (cli/print "(module definition $suite binary \"")
       (require (cli/write-chunk (cli/stdout) (literal bytes)))
       (cli/print (text/format "\")\n"

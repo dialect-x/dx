@@ -248,8 +248,9 @@ Each test and property seed gets a fresh module instance.
 The reporter receives the original source positions, operand bits and UTF-16 code units.
 For import-free suites up to 4 MiB, the [portable runner](../../tools/test-portable.sh) can group 8 to 128 calls in one Wasmtime test script.
 These limits bound the escaped binary and the number of live instances.
-The script keeps each linear memory alive until the group ends.
-Only modules without linear memory or with a single fixed 64 KiB page in the compiler's standard encoding qualify.
+The script keeps each table and linear memory alive until the group ends.
+Only modules with the compiler's fixed test table and no other tables qualify.
+They can omit linear memory or declare a single fixed 64 KiB page in the compiler's standard encoding.
 The script compiles the suite and its typed adapter once and instantiates both for every call.
 
 For ordinary tests the script checks the table size against the listing and requires a zero-argument function at every selected slot.

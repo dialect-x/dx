@@ -197,6 +197,10 @@ cat >pages.test.dx <<'DX'
 (memory heap 1 2)
 (test "size" [seed] (= (memory/size heap) 1))
 DX
+cat >slots.test.dx <<'DX'
+(table slots funcref 1)
+(test "grow" [seed] (= (table/grow slots (ref/null-func) 100000) 1))
+DX
 cat >capture.test.dx <<'DX'
 (import std/cli)
 (import std/text)
@@ -236,6 +240,9 @@ invoke 0 $'0\n1\n2\n3\n4\n5\n6\n7\n8\nok capture.test.dx · capture (9 cases)\n1
 [[ ! -s err ]] || exit 1
 check_steps case case case case case case case case case
 invoke 0 $'ok pages.test.dx · size (9 cases)\n1 passed, 0 failed, 0 file errors\n' test --cases 9 pages.test.dx
+[[ ! -s err ]] || exit 1
+check_steps case case case case case case case case case
+invoke 0 $'ok slots.test.dx · grow (9 cases)\n1 passed, 0 failed, 0 file errors\n' test --cases 9 slots.test.dx
 [[ ! -s err ]] || exit 1
 check_steps case case case case case case case case case
 
