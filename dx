@@ -1158,7 +1158,7 @@ if [[ $mode == select ]]; then
       query_session "$selector_compiler" "" "$@"
     fi
     case ${1-} in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
-    [[ $# -ge 2 && $1 != --* ]] || return 0
+    [[ $# -ge 2 && $1 != --* && $2 != --stdin-file ]] || return 0
     if [[ $view == source && ( $# != 2 || ( $2 != - && ( ! -f $2 || -L $2 ) ) ) ]]; then return 0; fi
     if [[ -z $selector_compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
       stream_tool select "$2" "$view" "$1" "$2"

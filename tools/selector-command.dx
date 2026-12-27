@@ -7,12 +7,13 @@
 
 (struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
   (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
-  (workspace i32/T :default -1) (library text/T :default "")])
+  (workspace i32/T :default -1) (library text/T :default "") (input-options bool/T :default false)])
 
 ; Holds a checked selector command with zero-based argument indices.
 ; The workspace index is -1 when the command omits its grant and library holds the selected lookup flag or an empty string.
+; For a buffer the first input is the --stdin-file marker and the following argument names the source.
 (struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (library text/T)
-  (write bool/T) (check bool/T)])
+  (write bool/T) (check bool/T) (buffer bool/T)])
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct Spans [(prefix text/T) (forms (array/T reader/Form))])
@@ -24,7 +25,7 @@
 (struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 (fn/private usage [] text/T
-  "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY} FILE...")
+  "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY (FILE... | --stdin-file FILE)}")
 
 ; Rejects malformed host text before parsing the selector.
 (fn try-query [(expression text/T)] (result/T selector/Request text/T)
@@ -44,8 +45,11 @@
 
 ; Checks the target kind after parsing options and the query.
 (fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
-  (let {:check :write :mode :library} command
+  (let {:check :write :mode :library :buffer} command
     (match kind
+      (_ :when buffer
+        (if (or (text/= path "") (text/= path "-") (text/starts-with path "--")
+          (and check (! (text/ends-with path ".dx")))) (raise (usage)) (variant _ Ok ())))
       ("file" (variant _ Ok ()))
       ("missing" :when (or write check (text/= mode "source")) (raise (text/format "Cannot open select path: " path)))
       (_ :when write (raise "Cannot write a directory, link or stream"))
@@ -55,11 +59,12 @@
       (_ (variant _ Ok ())))))
 
 ; Resolve flag conflicts before parsing the query and check its operation before opening any input.
-(fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T)] (result/T Command text/T)
+(fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T) (buffer bool/T)]
+  (result/T Command text/T)
   (let/* [
     ({:json :forms :spans :source :write :check :workspace :library} flags)
     (_ (if (or
-      (and (or write check source) (! (= (- count first) 1)))
+      (if buffer (or write (! (= (- count first) 2))) (and (or write check source) (! (= (- count first) 1))))
       (and (! check) (or (>= workspace 0) (! (text/= library ""))))
       (and source (or forms spans json write))
       (and spans (or forms json write))) (raise (usage)) ()))
@@ -72,7 +77,7 @@
       (_ "preview")))
     (request (try/result (try-query expression)))
     (_ (try/result (try-validate request mode write check)))]
-    (variant _ Ok (new Command request mode first workspace library write check))))
+    (variant _ Ok (new Command request mode first workspace library write check buffer))))
 
 (type/alias/private Argument (-> i32/T text/T))
 
@@ -94,8 +99,10 @@
               (if (or (text/= path "") (text/starts-with path "--")) (raise (usage))
                 (options count arg (+ next 1) (with flags {workspace next})))))
           (_ :when (text/starts-with value "--") (raise (usage)))
-          (_ (prepare flags value next count)))))))
+          (_ (prepare flags value next count
+            (and (get flags input-options) (text/= (apply arg next) "--stdin-file")))))))))
 
-; Parses only the option prefix and query, leaving path strings with the host.
-(fn try-command [(count i32/T) (arg (-> i32/T text/T))] (result/T Command text/T)
-  (options count arg 0 (new Flags {})))
+; Parses the option prefix and query and optionally checks the first input for --stdin-file.
+; The comparison reader leaves all path strings with its host.
+(fn try-command [(count i32/T) (arg (-> i32/T text/T)) (input-options bool/T :default false)] (result/T Command text/T)
+  (options count arg 0 (new Flags {input-options input-options})))

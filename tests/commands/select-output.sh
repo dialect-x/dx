@@ -18,6 +18,17 @@ success() {
 success "$(<atom)" --json --json "$(<argument)" "$work/code.dx"
 success "$(<parents)"$'\n'"$(<point)" --json '(path 6)' code.dx
 success "$(<atom)" --json '(atom x)' "$work/code.dx"
+# Named buffers project the incoming text and retain its original source offsets.
+printf '%s\n' '{"kind":"apple"}' >fruit
+printf '%s\n' '{}' >item.json
+item='{"path":"item.json#sexp","line":1,"column":23,"start":22,"end":29,"text":"\"apple\"","original":{"path":"item.json","start":8,"end":15}}'
+invoke 0 "$item"$'\n' fruit "${query[@]}" --json '(text "apple")' --stdin-file item.json
+invoke 2 '' fruit "${query[@]}" --source '(remove (text "apple"))' --stdin-file item.json
+grep -Fq 'JSON views are read-only' err
+printf '%s\n' '{}' | cmp - item.json
+printf '# Title\n' >heading
+invoke 0 $'(heading "Title" "1" "1")\n' heading "${query[@]}" --forms '(form heading)' --stdin-file 'new page.md'
+[[ ! -e 'new page.md' ]]
 for flag in --json --forms --write; do
   invoke 2 '' /dev/null "${query[@]}" --spans "$flag" '(path 6)' code.dx
   grep -q '^Usage: dx select ' err

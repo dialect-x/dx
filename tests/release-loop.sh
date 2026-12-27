@@ -35,6 +35,11 @@ check_nested_library() (
     "$1" select --check --as-module --source '(replace (atom 0) 1 :expect 1)' lib/src/answer.dx
   "$1" select --check --workspace . --find-library --write '(replace (atom 42) (+ 40 2) :expect 1)' lib/tests/value.test.dx > edit
   grep -Fxq '(test "nested" (= (answer/value) (+ 40 2)))' lib/tests/value.test.dx
+  expect '(fn select [] i32/T (select 9 0 true))' \
+    "$1" select --check --as-module --source '(replace (atom 7) 9 :expect 1)' --stdin-file lib/src/draft.dx <<'DX'
+(fn select [] i32/T (select 7 0 true))
+DX
+  [[ ! -e lib/src/draft.dx ]] || exit 1
   expect '(-> bool/T)' "$1" type --as-module --stdin-file lib/src/answer.dx 1 5 <<'DX'
 (fn select [] bool/T true)
 DX

@@ -358,15 +358,16 @@
 
 ; Return only indices and fixed tags so the launcher never reparses user-provided paths.
 (fn/private plan [(kind text/T) (args (array/T text/T))] unit/T
-  (match (command/try-command (array/length args) (lambda [index] (array/get args index)))
+  (match (command/try-command (array/length args) (lambda [index] (array/get args index)) :input-options true)
     ((Err message) (fail message))
-    ((Ok (:as {:first :workspace :library :mode :write :check} parsed))
-      (match (command/try-target parsed kind (array/get args first))
+    ((Ok (:as {:first :workspace :library :mode :write :check :buffer} parsed))
+      (match (command/try-target parsed kind (array/get args (if buffer (+ first 1) first)))
         ((Err message) (fail message))
         ((Ok _)
           (let/* [
             (view (match mode ("details" "json") ("preview" "list") (_ mode)))
-            (action (if check (if write "apply" "check") (if write "write" "read")))]
+            (action (if buffer (if check "check-buffer" "read-buffer")
+              (if check (if write "apply" "check") (if write "write" "read"))))]
             (cli/println (text/format first " " workspace " " view " " action
               (if (text/= library "") "" (text/format " " library))))))))))
 

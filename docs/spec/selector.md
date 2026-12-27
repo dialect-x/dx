@@ -66,9 +66,10 @@ The launcher uses the dX selector for all edits.
 The [JavaScript reader](../../tools/select.mjs) remains in the checkout for independent comparisons and is omitted from distributions.
 The [selector command parser](../../tools/selector-command.dx) checks flag combinations before parsing the query and validates the operation before reading source bytes.
 The launcher passes single read modes directly to the selector.
-For combined options and edits it requests a plan with fixed operation tags and argument positions for the workspace and first path.
+For combined options and edits it requests a plan with fixed operation tags and argument positions for the workspace and first input.
+The plan distinguishes a saved path from `--stdin-file FILE` and carries any library lookup flag.
 The [live reader](../../tools/span.dx) passes the option prefix and query through its UTF-16 transfer page to the same parser.
-The host keeps the file names and handles filesystem access.
+The comparison host keeps the file names and handles filesystem access.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
 
@@ -90,6 +91,13 @@ Add `--find-library` to use the nearest library's imports or [`--as-module`](com
 Both options require a named source and stop at the workspace boundary.
 The checker validates even an unchanged match against current dependencies.
 A miss skips the checker and a failed check leaves the file untouched without printing a listing.
+
+Use `dx select QUERY --stdin-file FILE` to give one source stream a name.
+File filters and match rows use that name and source offsets refer to the supplied text.
+Read-only [data views](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) use the suffix of the supplied filename.
+With `--check`, the launcher resolves the parent of the named `.dx` file and checks the workspace boundary before reading stdin.
+Imports come from disk and the named entry comes from the stream even if the entry has never been saved.
+The launcher rejects `--write` for a buffer.
 
 The [search command](../../tools/search.dx) reads one regular file or stdin directly without a directory grant.
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.

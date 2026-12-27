@@ -105,6 +105,7 @@ dx check --workspace . --as-module --stdio app/src/menu/items.dx
 dx type --workspace . --as-module app/src/menu/items.dx 1 5
 dx effects --workspace . --as-module --stdin-file app/src/menu/items.dx select < updated-items.dx
 dx select --check --workspace . --as-module --source '(replace (atom 42) 43 :expect 1)' app/src/menu/items.dx
+dx select --check --workspace . --as-module --source '(replace (atom 42) 43 :expect 1)' --stdin-file app/src/menu/items.dx < updated-items.dx
 ```
 
 The file stays the entry for private declarations, test bodies and diagnostic locations.

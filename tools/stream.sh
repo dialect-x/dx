@@ -685,29 +685,28 @@ repair_file() {
   echo "Cannot publish repair: $path" >&2
   exit 1
 }
+# Resolve the parent once so relative paths and directory links use the physical import root.
+edit_layout() {
+  local label=$1 parent=. root
+  if [[ $label == */* ]]; then parent=${label%/*}; fi
+  physical_directory "${parent:-/}" || { echo "Cannot open select path: $label" >&2; exit 2; }
+  label=${root%/}/${label##*/}
+  if [[ -n $workspace ]]; then
+    workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
+    [[ $label == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
+    workspace=$root
+  fi
+  inspection_file "$workspace" "${2-}" || { echo "Cannot check selector source: $label" >&2; exit 2; }
+}
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
-  local label=$1 entry dir compiler=${selector_compiler:-$repo/lib/dx.wasm} heap status
-  local -a source=() args
-  local query=check-source
-  if [[ $label == - ]]; then
+  local status query=check-source
+  local -a args
+  if [[ $1 == - ]]; then
     dir=$root
     query=check
-  else
-    # Resolve the parent once so relative paths and directory links use the physical import root.
-    local parent=.
-    if [[ $label == */* ]]; then parent=${label%/*}; fi
-    if [[ $parent == -* ]]; then parent=./$parent; fi
-    dir=$(cd -P -- "${parent:-/}" 2>/dev/null && printf '%s/' "$PWD") ||
-      { echo "Cannot open select path: $label" >&2; exit 2; }
-    dir=${dir%/}
-    label=${dir%/}/${label##*/}
-    if [[ -n $workspace ]]; then
-      workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
-      [[ $label == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
-      workspace=$root
-    fi
-    inspection_file "$workspace" || { echo "Cannot check selector source: $label" >&2; exit 2; }
+  elif [[ $action != check-buffer ]]; then
+    edit_layout "$1"
   fi
   if [[ -z $selector_compiler && -f $repo/tools/bootstrap.sh ]]; then
     compiler=$work/dx.wasm
@@ -756,7 +755,7 @@ publish_edit() {
 stage_edit() {
   local bytes status=0 request=stage count actual
   if ! cat <&3 3<&- 2>/dev/null > "$work/source"; then
-    if [[ $1 == - ]]; then echo 'Cannot read source' >&2; exit 2; fi
+    if [[ $1 == - || ${action-} == check-buffer ]]; then echo 'Cannot read source' >&2; exit 2; fi
     return 0
   fi
   if [[ $mode == select ]]; then
@@ -795,8 +794,14 @@ format_file() {
 }
 # Stage in a subshell so its cleanup trap cannot discard the prepared selector.
 select_edit() (
-  local work= failure=2 root template= target=$1
-  if [[ $1 == - ]]; then
+  local work= failure=2 root template= target=$1 entry dir compiler=${selector_compiler:-$repo/lib/dx.wasm} heap
+  local -a source=()
+  if [[ $action == check-buffer ]]; then
+    [[ $checked == preview || $checked == source ]] || exit 2
+    stream_work || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
+    edit_layout "$1" --skip-size
+    stage_edit "$@" 3<&0
+  elif [[ $1 == - ]]; then
     [[ -n $checked && $checked != write && ! -d /dev/stdin ]] || exit 2
     stdin_workspace "$workspace" || { echo "Cannot prepare selector workspace: ${workspace:-stdin}" >&2; exit 2; }
     stage_edit "$@" 3<&0
@@ -817,7 +822,7 @@ select_edit() (
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
   local selector_compiler=$selector_compiler find_library=0 library_option=
-  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|check|write|apply)( --(find-library|as-module))?$'
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply)( --(find-library|as-module))?$'
   if (( $# )); then target=${!#}; fi
   if [[ $target == - ]]; then kind=stream
   elif [[ -L $target ]]; then kind=other
@@ -833,11 +838,18 @@ select_plan() {
   if (( wi >= 0 )); then wi=$((wi + 1)); workspace=${!wi}; fi
   if [[ -n $library_option ]]; then enable_library_search "$library_option"; fi
   shift "$first"
+  if [[ $action == *-buffer ]]; then
+    [[ $# == 2 && $1 == --stdin-file && ! -d /dev/stdin ]] || exit 2
+    shift
+  fi
   case $action in
+    read-buffer)
+      "${plain_compiler[@]}" "$run_module" "$view" "$query" "$1"
+      exit ;;
     read)
       read_query_inputs select "$view" "$query" "$@"
       return ;;
-    check) checked=preview; if [[ $view == source ]]; then checked=source; fi ;;
+    check|check-buffer) checked=preview; if [[ $view == source ]]; then checked=source; fi ;;
     apply) checked=write ;;
   esac
   (( $# == 1 )) || exit 2

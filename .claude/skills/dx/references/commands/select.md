@@ -2,13 +2,25 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY} FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
 On Linux amd64, `dx select --check --source QUERY -` checks the complete revision without Node before writing any output.
 Use `--workspace DIR` to allow local imports from a piped program.
+To keep the filename for filters, match positions and imports, replace the input path with `--stdin-file FILE` after the query.
+For example, try a change to a library module before saving an editor buffer.
+
+```sh
+dx select --check --as-module --source '(replace (atom 42) 43 :expect 1)' \
+  --stdin-file app/src/menu/items.dx < draft.dx
+```
+
+A checked buffer needs a `.dx` path with an existing parent directory.
+The file can be new or contain a different revision.
+A named buffer is the only input and cannot be combined with `--write` or a selector session.
+
 If repeated queries are slow on Linux amd64, run `DX_CACHE_TRACE=1 ./dx select --forms '(form fn answer)' sample.dx` with your query and file.
 A validator that rejects required features forces a [private build](../../../../../docs/spec/launcher.md) on every miss.
 The trace goes to stderr.

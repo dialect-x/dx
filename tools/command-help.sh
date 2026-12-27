@@ -22,7 +22,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
-    'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY} FILE...'
+    'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY (FILE... | --stdin-file FILE)}'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
   )
@@ -430,7 +430,8 @@ Use (rewrite QUERY FORM) to reuse (:use) in one form or (splice QUERY [FORM ...]
 Add :expect N inside an edit clause to require exactly N matches per file.
 Use --source to print the complete revised file or pass - to read source from stdin.
 Use --check to type-check the patch before printing it or applying it with --write.
-For a named file, add --find-library to resolve imports or --as-module to check under its import name.'
+For a named file, add --find-library to resolve imports or --as-module to check under its import name.
+Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'
 describe type 'Inspect the type at a source location.' "$inspection_note" \

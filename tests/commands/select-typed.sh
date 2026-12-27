@@ -107,8 +107,55 @@ change='(rewrite (form view/width) (+ 1 (:use)))'
 checked 2 '' "$original" --as-module --source "$change"
 grep -Fq 'expected a local .dx module under shop/src' err
 checked 0 "$edited" "$original" --find-library --source "$change"
+invoke 0 "$edited" "$file" select --check --find-library --source "$change" --stdin-file shop/tests/new.dx
+[[ ! -e shop/tests/new.dx ]]
 checked 0 "$file:2:22: (view/width) => (+ 1 (view/width))"$'\n' "$edited" --workspace shop --find-library --write "$change"
 for option in --as-module --find-library; do
   invoke 2 '' "$file" select --compiler "$compiler" --check "$option" "$change" -
   grep -Fq -- "$option requires a named source" err
 done
+
+# Use a named revision even when the saved source differs or the path is new.
+buffer=$'(import view)\r\n(fn select [] i32/T (select (view/width) 20 false))\r\n'
+printf %s "$buffer" >buffer
+replace_fixture revised "$buffer" '20 false' '21 false'
+change='(replace (atom 20) 21 :expect 1)'
+saved=shop/src/menu/items.dx
+cp "$saved" before
+for file in "$saved" shop/src/menu/new.dx; do
+  invoke 0 "$revised" buffer select --compiler "$compiler" --check --as-module --source "$change" --stdin-file "$file"
+  invoke 0 "$file:2:42: 20 => 21"$'\n' buffer select --check --workspace shop --as-module "$change" --stdin-file "$file"
+  row='{"path":"'"$file"'","line":2,"column":42,"start":56,"end":58,"text":"20","replacement":"21"}'
+  invoke 0 "$row"$'\n' buffer select --compiler "$compiler" --json --check --as-module "$change" --stdin-file "$file"
+  invoke 2 '' buffer select --check --as-module --source '(replace (atom 20) true)' --stdin-file "$file"
+  grep -Fq "$work/$file:2:42: argument 2 of 'select' expects i32/T, got bool/T" err
+  invoke 1 '' buffer select --check --as-module '(replace (atom 7) 1)' --stdin-file "$file"
+  [[ ! -s err ]]
+  cmp before "$saved"
+  [[ ! -e shop/src/menu/new.dx ]]
+done
+invoke 0 $'20\n' buffer select --forms '(inside (file "new.dx") (atom 20))' --stdin-file "$file"
+invoke 0 "$revised" buffer select --source "$change" --stdin-file "$file"
+invoke 1 '' buffer select '(inside (file "other.dx") (atom 20))' --stdin-file "$file"
+
+# Flag and workspace errors must leave the input descriptor at its original position.
+reject_buffer() {
+  local status=0
+  exec 6<buffer
+  "$repo/dx" select --compiler "$compiler" "$@" <&6 >|out 2>|err || status=$?
+  [[ $status == 2 && ! -s out && -s err ]] || exit 1
+  cmp - buffer <&6
+  exec 6<&-
+  cmp before "$saved"
+}
+reject_buffer --write "$change" --stdin-file "$saved"
+reject_buffer --check --write "$change" --stdin-file "$saved"
+reject_buffer --check --as-module --find-library "$change" --stdin-file "$saved"
+reject_buffer --check --workspace shop/tests --as-module "$change" --stdin-file "$saved"
+grep -Fq 'Expected an entry inside the granted workspace' err
+reject_buffer --check "$change" --stdin-file missing/entry.dx
+reject_buffer --check "$change" --stdin-file wrong.md
+reject_buffer --check "$change" --stdin-file -
+reject_buffer --check "$change" --stdin-file
+reject_buffer --check "$change" --stdin-file "$saved" "$file"
+reject_buffer --check '(atom 20)' --stdin-file "$saved"

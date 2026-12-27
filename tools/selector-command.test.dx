@@ -32,6 +32,33 @@
             (_ false))))
       (_ false))))
 
+(test "a single named buffer can supply a read or a checked preview"
+  (let parse (lambda [(args (array/T text/T))]
+    (selector-command/try-command (array/length args) (lambda [i] (array/get args i)) :input-options true))
+    (and
+      (match (apply parse (array/literal _ "--json" "(form fn)" "--stdin-file" "code.dx"))
+        ((Ok {first 2 buffer true check false mode "details"}) true)
+        (_ false))
+      (match (apply parse (array/literal _ "--source" "--as-module" "--check" "(remove (atom x))" "--stdin-file" "new.dx"))
+        ((Ok (:as {first 4 buffer true check true library "--as-module"} parsed))
+          (and
+            (match (selector-command/try-target parsed "missing" "new.dx")
+              ((Ok _) true)
+              (_ false))
+            (match (selector-command/try-target parsed "file" "notes.md")
+              ((Err _) true)
+              (_ false))))
+        (_ false))
+      (match (apply parse (array/literal _ "--write" "(" "--stdin-file" "code.dx"))
+        ((Err message) (text/starts-with message "Usage: dx select "))
+        (_ false))
+      (match (apply parse (array/literal _ "(atom x)" "--stdin-file" "a.dx" "b.dx"))
+        ((Err _) true)
+        (_ false))
+      (match (apply parse (array/literal _ "(atom x)" "--stdin-file"))
+        ((Err _) true)
+        (_ false)))))
+
 (test "selector flag errors take precedence over a malformed query"
   (let usage (lambda [(args (array/T text/T)) (paths i32/T)]
     (match (command args paths)
