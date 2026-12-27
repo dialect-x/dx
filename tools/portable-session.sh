@@ -1,11 +1,37 @@
 # Runs the selected compiler with one Wasmtime process per stable set of directory grants.
 # The launcher loads this after native session selection.
+
+# The session subshell owns one background job.
+# A macOS reader can stay blocked even after the last FIFO writer closes.
+retire_worker() {
+  local delay ignored
+  exec 3>&-
+  # Wait for a normal EOF without polling while the worker is still exiting.
+  IFS= read -r -n 1 -t 1 ignored <&4 || :
+  exec 4<&-
+  # Bash 3.2 reports the same status for timeout and EOF.
+  # A worker can also close stdout before it exits.
+  for delay in 0.005 0.05 0.1 1; do
+    kill -0 "$worker" 2>/dev/null || return 0
+    sleep "$delay"
+  done
+  # Signal only the job still tracked as this session's worker.
+  if [[ $(jobs -p %+ 2>/dev/null) == "$worker" ]]; then
+    kill -KILL %+ 2>/dev/null || :
+  fi
+}
+
 close_session() {
   if [[ -n $worker ]]; then
-    if fifo_sessions; then exec 3>&- 4<&-
-    else exec {send}>&- {receive}<&-
+    if [[ $OSTYPE == darwin* ]]; then
+      retire_worker
+      wait "$worker" 2>/dev/null || :
+    else
+      if fifo_sessions; then exec 3>&- 4<&-
+      else exec {send}>&- {receive}<&-
+      fi
+      wait "$worker" || :
     fi
-    wait "$worker" || :
     worker=
   fi
   if fifo_sessions; then return 0; fi
