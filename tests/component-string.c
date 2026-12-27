@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <wasmtime.h>
 #include <wasmtime/component.h>
 
@@ -92,6 +93,8 @@ static void expect_count(wasmtime_component_func_t *function, wasmtime_context_t
 }
 
 int main(void) {
+  // Bound the entire test on hosts without the timeout command.
+  alarm(10);
   static uint8_t bytes[1024 * 1024];
   size_t length = fread(bytes, 1, sizeof bytes, stdin);
   assert(feof(stdin) && !ferror(stdin));

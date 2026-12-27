@@ -76,8 +76,10 @@ Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks t
 For [closed output](../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
 Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.
 For [external projects](../../../tests/commands/project-fixture.sh), run with `TMPDIR` linked to a directory with spaces and compare the physical paths in diagnostics.
-Verify timed sessions without GNU `timeout` and check [helper failures](../../../tests/script-runner.sh) with and without `flock`.
-Both paths must preserve the builder's exit status.
+For timed sessions and [native hosts](../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
+A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
+Hold stdin open without sending bytes to check the native reader's deadline.
+Check [helper failures](../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
 Use [count_forms](../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.
 Compare `wc` results numerically because macOS pads counts with spaces.
 Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
