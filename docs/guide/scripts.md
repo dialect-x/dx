@@ -105,7 +105,7 @@ The process exits on EOF.
 | --- | --- | --- |
 | One module across CPU architectures | `./dx build app/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
 | One executable for Apple Silicon | `./dx build app/hello.dx --format native -o hello` | A compatible Apple Silicon Mac |
-| One executable for Linux x86-64 | `./dx build app/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
+| One executable for Linux x86-64 or ARM64 | `./dx build app/hello.dx --format native -o hello` | A Linux system with glibc and the same CPU architecture |
 
 The standalone compiler builds portable Wasm directly.
 For WAT output and the runtime test suite, install wasm-tools 1.264.0.
@@ -121,10 +121,11 @@ When packaging, `./dx build --env LANG script.dx --format native` records the na
 
 ## Native build tools
 
-On Apple Silicon macOS and Linux x86-64, `--format native` embeds the command and Wasmtime in one executable for the build platform.
-For Apple Silicon support, use a checkout or a toolchain built from it until the next release after v0.14.0.
+On Apple Silicon macOS, Linux x86-64 and Linux ARM64, `--format native` embeds the command and Wasmtime in one executable for the build platform.
+For ARM64 support, use a checkout or a toolchain built from it until the next release after v0.14.0.
 Install wasm-tools, a C compiler, xxd and the [Wasmtime v48.0.11 C API SDK](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11) for your host.
 On Apple Silicon, unpack `wasmtime-v48.0.11-aarch64-macos-c-api.tar.xz`.
+On Linux ARM64, unpack `wasmtime-v48.0.11-aarch64-linux-c-api.tar.xz`.
 Set `WASMTIME_C_API` to the absolute path of the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
 
 ```sh
@@ -133,7 +134,7 @@ Set `WASMTIME_C_API` to the absolute path of the unpacked SDK or place it in `~/
 ```
 
 The recipient needs only the system libraries on a compatible machine.
-Native builds work without Node on Apple Silicon and with the [native Linux hosts](installation.md#native-sessions-on-linux-amd64).
+Native builds work without Node on Apple Silicon, on Linux ARM64 and with the [native Linux hosts](installation.md#native-sessions-on-linux-amd64).
 Rebuild the executable to change its grants, even when dX can reuse the same compiled Wasm.
 Use the same SDK for `./dx run --read-dir DIR script.dx` or `./dx run --write-dir DIR script.dx`.
 The script sees that directory at `.` and can combine the grant with `--env`, `--allow-clock` and `--source-map`.

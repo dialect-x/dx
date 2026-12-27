@@ -350,8 +350,7 @@ if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
   "$dx" run --allow-clock clock-user.dx
   clock_flags+=(--read-dir "$PWD")
 fi
-if [[ ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ||
-      ( $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ) ]]; then
+if [[ $OSTYPE == linux* || $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ]]; then
   # The checkout needs the C SDK for an embedded host even when other commands use only Wasmtime.
   status=0
   WASMTIME_C_API=$work/missing-sdk "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
@@ -363,7 +362,7 @@ else
   # The clock adapter must never bypass the embedded runner for a directory grant.
   status=0
   "$dx" run "${clock_flags[@]}" clock-user.dx >| out 2>| error || status=$?
-  [[ $status == 2 && ! -s out && $(<error) == 'The embedded command runner requires Linux x86-64 or Apple Silicon macOS.' ]] || exit 1
+  [[ $status == 2 && ! -s out && $(<error) == 'The embedded command runner requires Linux x86-64, Linux ARM64 or Apple Silicon macOS.' ]] || exit 1
 fi
 # Preserve the size and timestamp while changing an indirect compiler input.
 source_file=$checkout/compiler/library-input.dx

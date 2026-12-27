@@ -401,7 +401,7 @@ The launcher checks `--allow-clock` on every run before starting the command.
 On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the import and has no directory grant.
 The adapter reads the Preview 1 monotonic clock into its own memory and traps if the host reports an error.
 
-On Apple Silicon, a directory grant selects a temporary [embedded runner](../../tools/native-command.c) with the current read or write permission.
+On Apple Silicon and Linux ARM64, a directory grant selects a temporary [embedded runner](../../tools/native-command.c) with the current read or write permission.
 The runner links the clock when required and can use the SDK's shared library during the invocation.
 [Native builds](../guide/scripts.md#native-build-tools) link the static runtime and package the selected grants with the guest.
 Process and TCP imports require Linux amd64.

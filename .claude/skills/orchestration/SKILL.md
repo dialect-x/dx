@@ -59,6 +59,8 @@ When optimizing a shared parser, compare the stripped size of each reader alone 
 Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
+When checking the [embedded runner cache](../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
+Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
 Before testing cache hits [under QEMU](../../../bench/tests.md#first-evaluator-reply), compare the guest clock with the modification times of the archived inputs.
 An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.

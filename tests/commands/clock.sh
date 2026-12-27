@@ -108,8 +108,8 @@ grep -Fq 'requires --allow-clock' err
 "$dx" build --allow-clock clock.dx --format native -o timed-clock
 env -i PATH=/nonexistent ./timed-clock
 "$dx" run --allow-clock --read-dir "$PWD" clock.dx
-# The restricted linker for built Wasm and the process runner are Linux-only.
-if [[ $OSTYPE == darwin* ]]; then
+# The restricted linker and process runner require Linux x86-64.
+if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
   status=0
   "$dx" run --allow-clock --allow-run /bin/echo "$repo/app/time.dx" /bin/echo hello >out 2>err || status=$?
   [[ $status == 2 && ! -s out ]] || exit 1

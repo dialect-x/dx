@@ -3622,13 +3622,13 @@ elif [[ $format == wat ]]; then
   publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
-    if [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
+    if linux_arm64 || [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
       if [[ $process == true || $tcp == true ]]; then
         echo 'Embedded process and TCP imports require Linux x86-64.' >&2
         exit 2
       fi
     elif [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
-      echo 'The embedded command runner requires Linux x86-64 or Apple Silicon macOS.' >&2
+      echo 'The embedded command runner requires Linux x86-64, Linux ARM64 or Apple Silicon macOS.' >&2
       exit 2
     fi
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
