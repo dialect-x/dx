@@ -63,6 +63,8 @@ For execution time alone, precompile each trusted input in a private directory w
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
 Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
+Run [checkout helpers](../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.
+Point `TMPDIR` at an empty directory and check that `rmdir` succeeds after the command because a helper can replace the compiler's cleanup trap.
 For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
 They exercise the installed launcher on a private path that must include each required utility.
 For [component reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
