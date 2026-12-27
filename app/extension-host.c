@@ -1,5 +1,4 @@
 // Runs one UTF-8 transformation in a fresh process with no host imports.
-#include <iconv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,14 +63,22 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   }
 }
 
-static void validate(uint8_t *bytes, size_t length, const char *message) {
-  // Conversion to UTF-16 rejects non-scalar values including overlong UTF-8.
-  char scratch[PAGE * 2], *out = scratch, *in = (char *)bytes;
-  size_t space = sizeof scratch;
-  iconv_t decoder = iconv_open("UTF-16LE", "UTF-8");
-  if (decoder == (iconv_t)-1) fail("Missing UTF-8 decoder");
-  if (iconv(decoder, &in, &length, &out, &space) == (size_t)-1 || length) fail(message);
-  iconv_close(decoder);
+// Check the input and output bytes directly because some decoders replace malformed sequences.
+static bool valid_utf8(const uint8_t *bytes, size_t length) {
+  for (size_t i = 0; i < length;) {
+    uint8_t lead = bytes[i++];
+    if (lead < 0x80) continue;
+    size_t tails = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    if (lead < 0xc2 || lead > 0xf4 || tails > length - i) return false;
+    // The second byte rules exclude overlong encodings, surrogates and values above U+10FFFF.
+    uint8_t second = bytes[i];
+    if ((lead == 0xe0 && second < 0xa0) || (lead == 0xed && second >= 0xa0) ||
+        (lead == 0xf0 && second < 0x90) || (lead == 0xf4 && second >= 0x90)) return false;
+    for (size_t j = 0; j < tails; ++j) {
+      if ((bytes[i++] & 0xc0) != 0x80) return false;
+    }
+  }
+  return true;
 }
 
 int main(int argc, char **argv) {
@@ -95,7 +102,7 @@ int main(int argc, char **argv) {
 
   size_t count = fread(bytes, 1, PAGE + 1, stdin);
   if (ferror(stdin) || count > PAGE) fail("Invalid input length");
-  validate(bytes, count, "Invalid UTF-8 input");
+  if (!valid_utf8(bytes, count)) fail("Invalid UTF-8 input");
 
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   // This limit also applies to the GC heap, independently of the fixed I/O page.
@@ -117,7 +124,7 @@ int main(int argc, char **argv) {
   check(error, trap);
   int32_t length = result.of.i32;
   if (length < 0 || length > PAGE) fail("Invalid output length");
-  validate(data, length, "Invalid UTF-8 output");
+  if (!valid_utf8(data, length)) fail("Invalid UTF-8 output");
   if (fwrite(data, 1, length, stdout) != (size_t)length || fflush(stdout)) fail("Output failed");
   wasmtime_extern_delete(&transform);
   wasmtime_extern_delete(&memory);

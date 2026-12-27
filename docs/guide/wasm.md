@@ -133,16 +133,16 @@ The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 docu
 The [example host](../../app/extension-host.c) passes the document through one fixed page of Wasm memory.
 The extension receives no file handles, network access or other host imports.
 
-Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Linux.
+Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Apple Silicon macOS or Linux x86-64.
 
 ```sh
 (
   set -e
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
-  sdk=${WASMTIME_C_API:-$HOME/.local/share/dx/wasmtime-v48.0.11}
+  sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   ./dx build --module app/extension.dx -o "$scratch/edit.wasm"
-  cc -O2 -I"$sdk/include" app/extension-host.c "$sdk/lib/libwasmtime.so" \
+  cc -O2 -I"$sdk/include" app/extension-host.c "-L$sdk/lib" -lwasmtime \
     -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
   printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
 )

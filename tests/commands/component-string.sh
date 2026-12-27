@@ -22,8 +22,9 @@ invoke 'inspect([65, 255])' 'err(1)'
 invoke 'inspect([65, 195, 169])' 'ok(2)'
 if [[ ${1-} == --native ]]; then
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
-  "${CC:-cc}" -O2 -Wall -Wextra -Werror "-I$sdk/include" tests/component-string.c \
-    "$sdk/lib/libwasmtime.so" "-Wl,-rpath,$sdk/lib" -o "$work/host"
+  # The host checks calls through assert even when an optimizing compiler defines NDEBUG.
+  "${CC:-cc}" -O2 -UNDEBUG -Wall -Wextra -Werror "-I$sdk/include" tests/component-string.c \
+    "-L$sdk/lib" -lwasmtime "-Wl,-rpath,$sdk/lib" -o "$work/host"
   if ! timeout 10 "$work/host" <"$guest" 2>"$work/errors" ||
     [[ $(grep -c 'wasm trap: .*unreachable' "$work/errors") != 2 ]]; then
     cat "$work/errors" >&2

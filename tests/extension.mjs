@@ -23,7 +23,7 @@ function invoke(file, input, failure) {
 
 try {
   execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror', '-I' + join(sdk, 'include'),
-    'app/extension-host.c', join(sdk, 'lib/libwasmtime.so'), '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
+    'app/extension-host.c', '-L' + join(sdk, 'lib'), '-lwasmtime', '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
   const env = {...process.env}
   if (!env.DX_COMPILER && !existsSync('lib/dx.wasm')) {
     const seed = join(work, 'compiler.wasm')
@@ -32,12 +32,17 @@ try {
   }
   const build = source => execFileSync('./dx', ['build', '--module', source, '-o', guest], {env})
   build('app/extension.dx')
-  for (const input of ['', '🙂->a\0->β', 'x'.repeat(page), '->'.repeat(21845) + '!']) {
+  const boundaries = '\u007f\u0080\u07ff\u0800\ud7ff\ue000\ufffd\uffff\u{10000}\u{10ffff}'
+  for (const input of ['', '🙂->a\0->β', boundaries, 'x'.repeat(page), '->'.repeat(21845) + '!']) {
     assert.deepEqual(invoke(guest, input), Buffer.from(input.replaceAll('->', '→')))
   }
   invoke(guest, 'x'.repeat(page + 1), 'Invalid input length')
   invoke(guest, '->'.repeat(page / 2), 'Invalid output length')
-  for (const invalid of [[0xff], [0xf0, 0x90], [0xc0, 0x80], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]]) {
+  for (const invalid of [
+    [0xff], [0xf0, 0x90], [0xc0, 0x80], [0xe0, 0x9f, 0xbf], [0xed, 0xa0, 0x80],
+    [0xf0, 0x8f, 0xbf, 0xbf], [0xf4, 0x90, 0x80, 0x80], [65, 0xf4, 0x90, 0x80, 0x80, 66],
+    [0x80], [0xc2, 65], [0xe0, 0xa0, 65], [0xf0, 0x90, 0x80, 65],
+  ]) {
     invoke(guest, Buffer.from(invalid), 'Invalid UTF-8 input')
   }
 
@@ -79,6 +84,8 @@ try {
   reject('Unexpected extension export', 'i32.const 0', {extra: '(func (export "extra"))'})
   for (const length of [-1, 65537, 2147483647]) reject('Invalid output length', 'i32.const ' + length)
   reject('Invalid UTF-8 output', 'i32.const 0 i32.const 255 i32.store8 i32.const 1')
+  // F4 90 80 80 is the first four-byte encoding beyond U+10FFFF.
+  reject('Invalid UTF-8 output', 'i32.const 1 i32.const 0x808090f4 i32.store i32.const 6')
   reject('Extension trapped', 'unreachable')
   reject('Extension exhausted fuel', spin)
   reject('Extension exhausted fuel', 'i32.const 0', {extra: start(spin)})
