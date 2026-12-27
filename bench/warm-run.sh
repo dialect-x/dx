@@ -27,7 +27,7 @@ if (( ${#args[@]} == 2 )); then
   baseline=$(realpath -- "${args[1]}")
   [[ -f $baseline && -x $baseline ]] || usage
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-bench.XXXXXXXX")
 work=$(cd -- "$work" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 if [[ -n $compiler ]]; then cp -- "$compiler" "$work/compiler.wasm"; fi
@@ -35,8 +35,8 @@ cd -- "$(dirname -- "$0")/.."
 if [[ ! -f $work/compiler.wasm ]]; then tools/bootstrap.sh --command "$work/compiler.wasm" lib/dx.wasm; fi
 export DX_COMPILER="$work/compiler.wasm" TMPDIR="$work" DX_CACHE_DIR="$work/current" DX_BENCH_VALUE=hello
 runtime=$(type -P wasmtime)
-hash=$(type -P sha256sum)
-cpu=$(awk -F ': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)
+hash=$(type -P sha256sum || type -P shasum)
+source bench/host.sh
 if [[ $grants == yes ]]; then
   mkdir "$work/grant dir"
   : >"$work/grant dir/hello"
@@ -45,10 +45,15 @@ if [[ $full == yes ]]; then
   printf '%s\n' '(fn main [] unit/T ())' >"$work/empty.dx"
   ./dx build "$work/empty.dx" -o "$work/empty.wasm"
 fi
-launcher="$PWD/dx"
-if [[ -n $baseline ]]; then launcher=/usr/bin/env; fi
-./dx run --allow-clock --write-dir "$work" --allow-run "$launcher" --allow-run "$runtime" --allow-run "$hash" \
+root=$PWD
+launcher="$root/dx"
+if [[ -n $baseline ]]; then
+  # Run both launchers outside their own checkout so they resolve their roots the same way.
+  launcher=/usr/bin/env
+  cd -- "$work"
+fi
+"$root/dx" run --allow-clock --write-dir "$work" --allow-run "$launcher" --allow-run "$runtime" --allow-run "$hash" \
   --env PATH --env HOME --env DX_CACHE_DIR --env DX_COMPILER --env TMPDIR --env DX_BENCH_VALUE \
   --env WASMTIME_C_API --env LD_LIBRARY_PATH \
-  bench/warm-run.dx "$work" "$PWD/dx" "$baseline" "$runtime" "$hash" "$count" "$full" "$streams" "$grants" \
-  "$(uname -n)" "$(uname -m)" "$cpu" "$("$runtime" --version)"
+  "$root/bench/warm-run.dx" "$work" "$root/dx" "$baseline" "$runtime" "$hash" "$count" "$full" "$streams" "$grants" \
+  "$os" "$(uname -n)" "$arch" "$cpu" "$("$runtime" --version)"

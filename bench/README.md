@@ -4,6 +4,7 @@
 
 Run `bench/run.sh` from the repository root for the [core workloads](workloads.md#workloads).
 The benchmark drivers run without Node.
+The core and [warm launch](launch.md#warm-command-launches) drivers can run on Linux and Apple Silicon macOS with the [native build tools](../docs/guide/scripts.md#native-build-tools).
 The runner uses the self-hosted compiler, works in a temporary directory and writes JSON after the measurements pass their correctness checks.
 The report includes raw wall-clock samples in milliseconds, their median, tool versions, CPU, kernel, binary sizes and SHA-256 hashes.
 
