@@ -67,6 +67,25 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## Selector edits
+
+Run `./dx run --allow-clock bench/selector-edit.dx` to time [selector patches](../std/selector.dx).
+The [driver](selector-edit.dx) parses the query and document before timing.
+It checks the complete source and edit count after each successful call.
+Each `-limit` case reduces the exact output allowance by one UTF-16 unit and requires a size error.
+Each line reports median milliseconds over 15 samples after four warmups.
+
+| Case | Edits | Work |
+| --- | ---: | --- |
+| `dense` | 4,096 | Replace single atoms separated by a space |
+| `lines`, `gaps`, `sparse` and `single` | 1,024 to 1 | Preserve increasingly long comments between replacements |
+| `constant` | 1,024 | Splice a fixed form without captures |
+| `pair` and `duplicate` | 1,024 | Reverse two children or use an entire form twice |
+| `unpack` | 1,024 | Splice the children of a group |
+| `comments` | 512 | Copy a range including the comment between children |
+
+Run `tests/run-wasm.sh text` for the [fixed heap checks](../tests/wasm/text/selector.dx) on copied gaps, captured ranges and a rejected final gap.
+
 ## Literal matching
 
 Run `./dx run --allow-clock bench/glob.dx` to time [pattern compilation and matching](glob.dx) separately.

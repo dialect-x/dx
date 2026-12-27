@@ -1,0 +1,57 @@
+(import sample)
+(import std/array)
+(import std/result)
+(import std/selector)
+(import std/text)
+
+(fn/private read [(source text/T)] selector/Document
+  (match (selector/try-read "work.dx" source) ((Ok doc) doc) (_ (trap))))
+
+(fn/private comments [(n i32/T)] text/T
+  (text/format "; " (text/repeat "🚀-" n) "\n"))
+
+(fn/private (measure T) [(name text/T) (expected text/T) (edit (-> i32/T (result/T T text/T)))
+  (check (-> T text/T))] unit/T
+  (let n (text/code-unit-length expected)
+    (do
+      (sample/measure name (lambda [] (edit n)) (lambda [out]
+        (match out
+          ((Ok patch) (text/= (check patch) expected))
+          (_ false))))
+      (sample/measure (text/format name "-limit") (lambda [] (edit (- n 1))) (lambda [out]
+        (match out
+          ((Err "Replacement result too large") true)
+          (_ false)))))))
+
+(fn/private replace [(name text/T) (count i32/T) (gap text/T)] unit/T
+  (let/* [
+    (doc (read (text/repeat (text/format gap "x ") count)))
+    (query (match (selector/try-parse "(atom x)") ((Ok query) query) (_ (trap))))
+    (expected (text/repeat (text/format gap "item ") count))]
+    (measure name expected (lambda [limit] (selector/try-replace query doc "item" :limit limit))
+      (lambda [patch] (if (= (array/length (get patch matches)) count) (get patch source) (trap))))))
+
+(fn/private rewrite [(name text/T) (request text/T) (before text/T) (after text/T) (count i32/T)] unit/T
+  (let/* [
+    (doc (read (text/repeat before count)))
+    (rules (match (selector/try-parse-patch (text/format "(patch " request ")"))
+      ((Ok rules) rules) (_ (trap))))
+    (expected (text/repeat after count))]
+    (measure name expected (lambda [limit] (selector/try-replace-many rules doc :limit limit))
+      (lambda [patch] (if (= (array/length (get patch edits)) count) (get patch source) (trap))))))
+
+; Measures literal replacements, rewrites and rejected edits at the output limit.
+(fn main [] unit/T
+  (let large (text/format "x " (comments 128) "y")
+    (do
+      (replace "dense" 4096 "")
+      (replace "lines" 1024 (comments 8))
+      (replace "gaps" 256 (comments 256))
+      (replace "sparse" 4 (comments 16384))
+      (replace "single" 1 (comments 65536))
+      (rewrite "constant" "(splice (form f) [(g a)])" "(f) " "(g a) " 1024)
+      (rewrite "pair" "(rewrite (form f) [(:use 2) (:use 1)])" "(f a b) " "[b a] " 1024)
+      (rewrite "duplicate" "(rewrite (form f) [(:use) (:use)])" "(f a) " "[(f a) (f a)] " 1024)
+      (rewrite "unpack" "(splice (form f) [(:use 1 .. -1)])" "(f a b) " "a b " 1024)
+      (rewrite "comments" "(rewrite (form f) [(:use 1 .. -1)])"
+        (text/format "(f " large ") ") (text/format "[" large "] ") 512))))

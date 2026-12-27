@@ -1,0 +1,47 @@
+(import std/array)
+(import std/iter)
+(import std/selector)
+(import std/text)
+
+(fn/private read [(source text/T)] selector/Document
+  (match (selector/try-read "input.dx" source) ((Ok doc) doc) (_ (trap))))
+
+(fn/private comment [] text/T
+  (text/format " ; " (text/repeat "🚀-" 512) "\n"))
+
+; Compares every output unit without allocating a second copy of the result.
+(fn/private check [(actual text/T) (part text/T) (count i32/T)] i32/T
+  (let width (text/code-unit-length part)
+    (if (and (= count 512) (= (text/code-unit-length actual) (* count width))
+      (iter/all (iter/range 0 count) (lambda [i] (text/matches-at actual part (* i width)))))
+      1 0)))
+
+(fn/private replace [(reject bool/T)] i32/T
+  (let/* [
+    (gap (comment))
+    (source (text/repeat (text/format "x" gap) 512))
+    (size (text/code-unit-length source))
+    (limit (if reject (- size 1) size))
+    (query (match (selector/try-parse "(atom x)") ((Ok q) q) (_ (trap))))]
+    (match (selector/try-replace query (read source) "y" :limit limit)
+      ((Err "Replacement result too large") :when reject 1)
+      ((Ok {source actual :matches}) :when (! reject)
+        (check actual (text/format "y" gap) (array/length matches)))
+      (_ 0))))
+
+; Checks that the result fits without a separate copy of each gap.
+(fn gaps [] i32/T (replace false))
+
+; Rejects the final gap without copying the preceding ones.
+(fn late [] i32/T (replace true))
+
+; Keeps the comment between two captured children without staging a substring.
+(fn ranges [] i32/T
+  (let/* [
+    (gap (comment))
+    (source (text/repeat (text/format "(f x" gap "y) ") 512))
+    (rules (match (selector/try-parse-patch "(patch (rewrite (form f) [(:use 1 .. -1)]))")
+      ((Ok rules) rules) (_ (trap))))]
+    (match (selector/try-replace-many rules (read source))
+      ((Ok {source actual :edits}) (check actual (text/format "[x" gap "y] ") (array/length edits)))
+      (_ 0))))

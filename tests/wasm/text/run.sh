@@ -22,3 +22,11 @@ check_bounded_text shared-distance 1
 check_bounded_text dense-replacement 262144
 check_bounded_text dense-reindent 262144
 check_bounded_text long-glob 1
+
+# Fixed heaps rule out copying each gap, including when only the last one exceeds the limit.
+cp tests/wasm/text/selector.dx "$work/"
+compile_fixture selector.dx std/*.dx >"$work/selector.wasm"
+binary_module selector >"$work/selector.wast" || exit 1
+check_heap_i32 selector gaps 4194304 1
+check_heap_i32 selector late 2097152 1
+check_heap_i32 selector ranges 6291456 1
