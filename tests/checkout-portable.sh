@@ -420,6 +420,12 @@ printf '%s\n' '(library "portable"
 "$dx" deps --compiler "$plain" --json --target api > explicit.json
 cmp automatic.json explicit.json
 printf '%s\n' '{"target":"api","world":"dx:portable/reply@0.1.0","entry":"answer.dx","imports":[]}' | cmp - automatic.json
+# Both planning and the fetch host need the checkout compiler without Node.
+"$dx" fetch --plan > fetch-plan.json
+"$dx" fetch --compiler "$plain" --plan | cmp - fetch-plan.json
+status=0
+"$dx" fetch --locked >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out && $(<error) == 'No direct Git dependencies in lib.dx' ]] || exit 1
 rm lib.dx reply.wit
 cp "$compiler" saved.wasm
 if "$dx" build main.dx -o "$compiler" >| out 2>| error; then exit 1; fi

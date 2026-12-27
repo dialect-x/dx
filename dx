@@ -28,7 +28,7 @@ commands_available() {
 apple_tools() {
   [[ $OSTYPE == darwin* && ( ! -f $repo/tools/bootstrap.sh ||
      ${mode-} == check || ${mode-} == build || ${mode-} == run ||
-     ${mode-} == test || ${mode-} == eval || ${mode-} == deps ) ]]
+     ${mode-} == test || ${mode-} == eval || ${mode-} == deps || ${mode-} == fetch ) ]]
 }
 # Bash identifies Linux ARM64 as aarch64 or arm64.
 linux_arm64() {

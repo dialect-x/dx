@@ -169,6 +169,8 @@ When a build needs the verified input list to publish its own result, the launch
 For `dx deps` and `dx deps --json` the default Linux amd64 and ARM64 launchers use a [dX reporter](../../compiler/dependency-report.dx) built with the compiler's [library loader](../../compiler/library-input.dx).
 The reporter receives only the workspace directory and reads the current manifests and lockfile on every request.
 An explicit compiler handles its own reports.
+On macOS, `dx fetch` and `dx deps` can both select the checkout compiler without Node.
+The [fetch host](../../tools/fetch.sh) uses the same temporary directory as the private compiler.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
 With an empty library check cache, the [compiler](../../compiler/lookup.dx) resolves and checks a local command with a sibling entry in one invocation with the manifest directory and standard library as separate grants.
 When the verifier is available, the launcher saves that result under the same key as a direct file check.
