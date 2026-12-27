@@ -541,10 +541,16 @@ available_memory() {
   done < "$proc/meminfo"
   return 1
 }
+# Match the macOS checkout bootstrap for the command and its module adapter.
+apple_bootstrap_entry() {
+  [[ $OSTYPE == darwin* && ( $1 == */lookup.dx || $1 == */adapter.dx ) &&
+     ${1%/*} -ef $repo/compiler ]]
+}
 # Keep the smaller heap if any of the memory limits are unknown.
 large_inspection() {
-  local LC_ALL=C prefix value
+  if apple_bootstrap_entry "$1"; then heap=536870912; return 0; fi
   [[ $OSTYPE == linux* ]] || return 1
+  local LC_ALL=C prefix value
   if [[ ${2-} == --saved-test || ${2-} == --focused-test ]]; then
     [[ -r $1 ]] || return 1
   elif [[ ${2-} == --skip-size ]]; then

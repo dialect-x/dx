@@ -45,6 +45,10 @@ The test runner uses the same bootstrap heap for `dx test --stdin-file compiler/
 Below that threshold the runner keeps the ordinary 32 MiB worker setting for unsaved tests.
 The direct Linux launcher for unsaved listings follows the inspection thresholds and keeps 128 MiB if memory is low or cgroup limits are present or unknown.
 Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
+On macOS the launcher selects 512 MiB for these two entries by checking the parent directory as well as the file name.
+On an M1 this cut the median command build from 3.18 s to 0.94 s and raised peak resident memory from 312 MiB to 568 MiB.
+The adapter build fell from 3.72 s to 0.70 s with a rise from 312 MiB to 490 MiB.
+These are medians over four alternating pairs with a warm Wasmtime cache and a fresh dX cache for each build.
 On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
 This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.
 On the same tier a native `dx test --stdio` session for a regular `.test.dx` file of at least 64 KiB uses the bootstrap heap when it has a nonempty filter.
