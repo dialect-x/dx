@@ -45,6 +45,15 @@ usage --stdin-file a.md b.md
 usage --stdin-file a.md --stdin-file b.dx
 usage --stdin-file a.dx -
 usage a.dx --stdin-file b.dx
+usage --stdin-import
+usage --stdin-import a.dx
+usage --stdin-import a.md b.dx
+usage --stdin-import a.dx b.md
+usage --stdin-import a.dx b.dx c.dx
+usage --stdin-import a.dx b.dx --stdin-file c.dx
+usage --stdin-import a.dx b.dx -
+usage --stdio --stdin-import a.dx b.dx
+usage --markdown --stdin-import a.dx b.dx
 
 mkdir .input
 printf '%s' '(fn two [] i32/T 2)' >.input/value.dx

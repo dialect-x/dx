@@ -102,6 +102,8 @@ The archive ships prebuilt helpers and can pass even when the checkout cannot bu
 When tracing a regression across revisions, run the same command with the same seed on both sides of the change.
 Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.
 For a [Bash 3.2 test run](../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
+When testing an [unsaved dependency](../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.
+Repeat after changing the saved suite during compilation to verify that the reporter uses the compiler's snapshot.
 Use the [two-pipe fixture](../../../tests/stdio-session.sh) for command checks that need a reply before EOF.
 For [closed output](../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
 Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.

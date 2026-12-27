@@ -62,3 +62,53 @@ printf '%s' '(test "saved" true)' | cmp - "$file"
 check_saved_listing
 run 0 '' --workspace .input --list "$file"
 printf '%s:1:15 saved\n' "$file" | cmp - out
+
+# A dependency edit must bypass a saved listing even when the suite itself is unchanged.
+run 1 '(fn two [] i32/T 2)' --workspace .input --list --stdin-import .input/provider/math.dx "$file"
+[[ ! -s out ]] || exit 1
+grep -Fq 'not an editable import' err
+check_saved_listing
+
+# Test a transitive revision under the saved suite's library and keep both buffers independent.
+mkdir -p 'nested project/shop'/{src,tests}
+cd 'nested project'
+printf '%s\n' '(library "shop" (source "src") (expose cost))' >shop/lib.dx
+module=shop/src/price.dx
+suite=./shop/tests/bill.test.dx
+printf '%s\n' '(fn base [] i32/T 41)' >"$module"
+printf '%s\n' '(import price)' '(fn total [] i32/T (+ 1 (price/base)))' >shop/src/cost.dx
+printf '%s\n' '(import cost)' '(test "pay" (= (cost/total) 42))' '(test "pass" true)' >"$suite"
+cp "$suite" original
+saved=(--workspace . --find-library --filter pay)
+changed=("${saved[@]}" --stdin-import "$module" "$suite")
+success() {
+  printf 'ok %s · pay\n1 passed, 0 failed, 0 file errors\n' "$suite" | cmp - out
+}
+run 0 '' "${saved[@]}" "$suite"
+success
+run 0 '(fn base [] i32/T (compile (+ 20 21)))' "${changed[@]}"
+success
+run 0 '(fn base [] i32/T 44)' "${changed[@]}" --list
+printf '%s:2:13 pay\n' "$suite" | cmp - out
+run 1 '(fn base [] i32/T 44)' "${changed[@]}"
+printf '0 passed, 1 failed, 0 file errors\n' | cmp - out
+printf '%s\n' "$suite:2:13: FAIL pay (returned false)" '  (= (cost/total) 42)' \
+  '  expected: 42' '    actual: 45' | cmp - err
+for mode in run list; do
+  options=("${saved[@]}")
+  if [[ $mode == list ]]; then options+=(--list); fi
+  run 1 '(fn base [] i32/T true)' "${options[@]}" --stdin-import "$module" "$suite"
+  [[ ! -s out ]] || exit 1
+  printf '%s\n' "$PWD/$module:1:19: function result expects i32/T, got bool/T" | cmp - err
+  run 1 $'\xff' "${options[@]}" --stdin-import "$module" "$suite"
+  [[ ! -s out ]] || exit 1
+  printf '%s\n' '<stdin>: invalid UTF-8' | cmp - err
+  run 1 '(' "${options[@]}" --stdin-import shop/src/unrelated.dx "$suite"
+  grep -Fq 'not an editable import' err
+  run 2 '(' "${options[@]}" --stdin-import shop/tests/bill.test.dx "$suite"
+  printf '%s\n' 'Use --stdin-file to replace the entry itself.' | cmp - err
+done
+run 0 '' "${saved[@]}" "$suite"
+success
+printf '%s\n' '(fn base [] i32/T 41)' | cmp - "$module"
+cmp original "$suite"

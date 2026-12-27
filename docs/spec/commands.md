@@ -140,6 +140,7 @@ Neither command saves changes to the project.
 
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
 The check covers one program's import graph and does not execute tests.
+Use [`dx test --stdin-import MODULE.dx SUITE.dx`](tests.md#unsaved-native-tests) to run a saved suite against the proposed source first.
 
 ```sh
 dx select --check --as-module --against shop/tests/order.test.dx --write \

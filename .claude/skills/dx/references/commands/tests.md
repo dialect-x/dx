@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]`.
+Use `./dx test [--workspace DIR] [--find-library] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --stdio FILE.dx]`.
 On Linux amd64 with Bash 5 and the checkout build tools, use `printf '(test "sum" (= (+ 1 2) 3))\n' | ./dx test -` to [run an unsaved suite](../../../../../docs/spec/tests.md#portable-test-execution) before installing the native test host.
 The same checkout can list suites with `./dx test --list DIR` and run loose suites with `./dx test --filter TEXT FILE.test.dx DIR`.
 Directory listings and batch runs build the walker on demand and reuse it while its inputs match.
@@ -32,6 +32,18 @@ The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.
 Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdown`.
+
+To exercise a draft of an imported module, pass its project path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).
+The suite must import that module directly or through another module.
+The runner reads the replacement from stdin, keeps both files intact and skips the saved test cache.
+
+```sh
+./dx test --workspace . --find-library --filter total \
+  --stdin-import shop/src/price.dx shop/tests/order.test.dx < draft.dx
+```
+
+Add `--list` to check the imports and list matching tests without running them.
+A failed assertion shows the original test expression and the value produced by the draft.
 
 ```sh
 printf '%s\n' '(test "sum" (= (+ 20 22) 42))' | ./dx test -

@@ -160,6 +160,13 @@ The compiler reads a private snapshot through a separate directory grant so stan
 The reporter uses that same snapshot for failure excerpts.
 The launcher never reads or updates saved test records for these requests.
 
+Use `dx test --stdin-import MODULE.dx SUITE.dx` to run a single saved suite against a [revised dependency](commands.md#checking-a-change-to-an-imported-module).
+The same workspace, library search and import restrictions apply as for `dx check --stdin-import`.
+The runner snapshots the suite separately from the replacement so a failed assertion quotes the expression the compiler saw.
+The filter, seed and case count apply as usual.
+The command skips saved test records and accepts neither a second entry nor a Markdown page.
+Use `--list` to check the revised dependency and return the saved suite's test positions without running it.
+
 For an [unsaved Markdown page](../../tests/markdown-input.sh), the runner reads stdin once and extracts the same closed dX fences as a saved page.
 Each fence gets a separate namespace and preserves its line numbers in the original document.
 The supplied path identifies the page in listings and diagnostics and selects the import directory.

@@ -1217,6 +1217,19 @@ physical_source() {
   physical_directory "${resolved%/*}/" || return 1
   resolved=${root%/}/${resolved##*/}
 }
+# Checks and tests resolve an unsaved import through the saved entry's source grant.
+import_layout() {
+  local label resolved
+  physical_source "$1" || { echo "Cannot resolve entry: $1" >&2; exit 1; }
+  label=$resolved
+  stream_arguments "$label" "$workspace" && workspace_entry --skip-size &&
+    [[ -f $label && ! -L $label && -r $label ]] || { echo "Cannot read entry: $1" >&2; exit 1; }
+  physical_source "$buffer_import" && stream_arguments "$resolved" ||
+    { echo "Cannot resolve import: $buffer_import" >&2; exit 1; }
+  [[ $resolved == "${dir%/}/"* ]] || { echo "Expected --stdin-import inside the import root: $dir" >&2; exit 1; }
+  [[ $resolved != "$label" ]] || { echo 'Use --stdin-file to replace the entry itself.' >&2; exit 2; }
+  buffer_import=${resolved#"${dir%/}/"}
+}
 # Give piped source only the requested workspace or an empty directory.
 stdin_workspace() {
   local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
@@ -2784,22 +2797,14 @@ prepare_stdin() {
     local label entry compiler=$standalone dir heap resolved
     local -a source=()
     if [[ -n $buffer_import ]]; then
-      physical_source "$buffer_label" || { echo "Cannot resolve entry: $buffer_label" >&2; exit 1; }
+      import_layout "$buffer_label"
     else
       lexical_source "$buffer_label"
-    fi
-    label=$resolved
-    stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
-      echo "Cannot resolve input buffer: $label" >&2
-      exit 1
-    }
-    if [[ -n $buffer_import ]]; then
-      [[ -f $label && ! -L $label && -r $label ]] || { echo "Cannot read entry: $buffer_label" >&2; exit 1; }
-      physical_source "$buffer_import" && stream_arguments "$resolved" ||
-        { echo "Cannot resolve import: $buffer_import" >&2; exit 1; }
-      [[ $resolved == "${dir%/}/"* ]] || { echo "Expected --stdin-import inside the import root: $dir" >&2; exit 1; }
-      [[ $resolved != "$label" ]] || { echo 'Use --stdin-file to replace the entry itself.' >&2; exit 2; }
-      buffer_import=${resolved#"${dir%/}/"}
+      label=$resolved
+      stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
+        echo "Cannot resolve input buffer: $label" >&2
+        exit 1
+      }
     fi
     buffer_source=("${source[@]}")
     requested=$dir

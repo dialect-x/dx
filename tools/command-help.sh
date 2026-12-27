@@ -14,7 +14,7 @@ command_forms() {
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm [--workspace DIR]] [--find-library] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdio FILE.dx]'
+    'dx test [--compiler FILE.wasm] [--workspace DIR] [--find-library] [--list] [--markdown] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdin-file FILE.md | --stdin-import MODULE.dx SUITE.dx | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx size [--compiler FILE.wasm] [--json] [--functions] [FILE.wasm | -]'
     'dx locate [--compiler FILE.wasm] [--json] (OFFSET... | --segments | --source URL LINE) < FILE.map'
@@ -387,6 +387,7 @@ describe test 'Discover and run tests and documentation examples.' \
 Use --find-library to discover the closest library for each named suite within the workspace.
 Use --markdown to discover Markdown pages in directories instead of *.test.dx suites.
 Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the buffer were saved at that path.
+Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
 Markdown tests keep their original line numbers and run without changing the saved page.
 Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request."
 describe deps 'List dependencies.' \

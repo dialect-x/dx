@@ -64,6 +64,17 @@ DX
   [[ ! -s missing.out ]] || exit 1
   grep -q 'dx check [^|]*--find-library' missing.err
   expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
+    "$1" test --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx <<'DX'
+(fn value [] i32/T (compile (+ 41 1)))
+DX
+  expect_status 1 "$1" test --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx \
+    > revised.out 2> revised.err <<'DX'
+(fn value [] i32/T 43)
+DX
+  grep -Fxq '0 passed, 1 failed, 0 file errors' revised.out
+  grep -Fxq '  (= (answer/value) (+ 40 2))' revised.err
+  grep -Fxq '    actual: 43' revised.err
+  expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --find-library lib
   if "$1" check --workspace lib/tests --find-library lib/tests/value.test.dx > out 2> error; then exit 1; fi
   grep -Fq 'answer.dx: not found' error

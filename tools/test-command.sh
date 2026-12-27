@@ -39,7 +39,7 @@ test_request() {
     if [[ $test_compiler != /* ]]; then test_compiler=$PWD/${test_compiler#./}; fi
     shift 2
   fi
-  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= find_library=0
+  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= find_library=0
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_roots=() test_grants=() test_selection=() stdin_page=0
   while (( $# )); do
@@ -58,6 +58,9 @@ test_request() {
         esac
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
+      --stdin-import)
+        [[ -z $unsaved && ${2-} == *.dx && $2 != -* && ${3-} == *.dx && $3 != -* ]] || test_usage
+        unsaved=import; buffer_import=$2; label=$3; shift 2 ;;
       --stdin-file)
         [[ -z $unsaved ]] || test_usage
         case ${2-} in
@@ -74,6 +77,7 @@ test_request() {
     shift
   done
   if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
+  if [[ $unsaved == import ]] && (( ${#test_selection[@]} )); then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident && ! ${#test_roots[@]} )) || test_usage
@@ -161,6 +165,10 @@ test_request() {
 }
 # A source checkout can retry with the general runner.
 test_fallback() {
+  if [[ ${unsaved-} == import ]]; then
+    echo 'Cannot prepare tests for --stdin-import with the selected compiler and test host.' >&2
+    exit 1
+  fi
   if (( ${find_library:-0} )); then
     echo 'Cannot prepare native tests with library discovery. Check the source paths and the selected compiler.' >&2
     exit 1
@@ -262,24 +270,36 @@ prepare_test_helpers() {
   portable_image=$image
 }
 
-# An unsaved suite gets one source snapshot and no saved test record.
-run_input_test() (
-  local compiler=$test_compiler session_image=$test_compiler work= root dir entry heap status=0
-  local -a source=()
-  [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || exit 2
-  if [[ $unsaved == block ]]; then
-    local workspace=$test_workspace
-    workspace_entry --test-block || exit 2
+# Resolve usage errors before entering the host where status 2 requests a fallback.
+run_input_test() {
+  local compiler=$test_compiler workspace=$test_workspace dir entry heap suite_snapshot=input
+  local -a source=() change=()
+  [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || return 2
+  if [[ $unsaved == import ]]; then
+    import_layout "$label"
+    change=(--import-buffer "$buffer_import")
+    suite_snapshot=suite
+    workspace=$dir
+  elif [[ $unsaved == block ]]; then
+    workspace_entry --test-block || return 2
     source+=(--test-block)
-    test_workspace=$dir
+    workspace=$dir
   fi
+  run_input_snapshot
+}
+# An unsaved input gets one source snapshot and no saved test record.
+run_input_snapshot() (
+  local session_image=$test_compiler work= root status=0
   if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
-  stdin_workspace "$test_workspace" || exit 2
+  stdin_workspace "$workspace" || exit 2
   prepare_test_helpers "$session_image" || exit 2
-  mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
-  prepare_stream_suite "$root" || status=$?
+  mkdir -- "$work/stream" || exit 1
+  # Keep exactly the suite the compiler sees for failure locations, even if it changes during execution.
+  if [[ $suite_snapshot == suite ]]; then cat <"$entry" >"$work/stream/suite" || exit 1; fi
+  cat >"$work/stream/input" || exit 1
+  prepare_stream_suite "$root" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
-  mv -- "$work/stream/input" "$work/source" || exit 1
+  mv -- "$work/stream/$suite_snapshot" "$work/source" || exit 1
   if [[ $status == 0 ]] && core_binary <"$work/suite.wasm"; then
     local -a report=("$label" "$filter" "$first_seed" "$cases")
     if report_tests "$work" "$work/suite.wasm" "$first_seed" "$cases"; then exit 0
@@ -287,7 +307,7 @@ run_input_test() (
     fi
   fi
   # Older compilers and suites with host imports still need the original bytes.
-  if (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
+  if [[ $unsaved != import ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
     node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2
   fi
@@ -666,9 +686,13 @@ list_workspace() (
 )
 # Unsaved listings never create or reuse a saved test artifact.
 list_input() {
-  local work root probe compiler=$test_compiler status=0 dir entry
-  local -a source=()
-  if [[ $listing == block ]]; then
+  local work root probe compiler=$test_compiler status=0 dir entry heap
+  local -a source=() change=()
+  if [[ $listing == import ]]; then
+    import_layout "$label"
+    change=(--import-buffer "$buffer_import")
+    workspace=$dir
+  elif [[ $listing == block ]]; then
     stream_arguments "$workspace" && workspace_entry --test-block || return 0
     source+=(--test-block)
     workspace=$dir
@@ -695,7 +719,8 @@ list_input() {
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
+    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" \
+    ${change[@]+"${change[@]}"} 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
   if [[ $status == 3 ]]; then cat "$work/error" >&2
   else source_error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"

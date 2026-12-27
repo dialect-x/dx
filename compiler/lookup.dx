@@ -398,7 +398,7 @@
   (test-filter text/T :default "")
   (group (option/T suite/Group) :optional)
   (buffer bool/T :default false)
-  (import-source (option/T source/Source) :optional)
+  (import-file (option/T text/T) :default (variant _ None))
   (saved (option/T Listing) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
@@ -457,6 +457,11 @@
       (_ :when buffer
         (let code (try/result (stream-source request))
           (if (text/= code "") (raise "<stdin>: empty source stream") (variant option/T Some code))))
+      ; Failure excerpts use offsets in this saved suite, independently of the revised dependency.
+      ((Tests) :when (option/is-some import-file)
+        (variant option/T Some (try/result (cli/read-file-text-at 5 "suite" :follow false)
+          :map-error (lambda [why]
+            (text/format (option/value-or (get request entry) "") ": " (library-input/read-error why))))))
       ; A saved snapshot keeps its owner and checks declarations even without any test forms.
       ((TestList) :when (and (option/is-some saved) (option/is-none example))
         (variant option/T Some (try/result (stream-source request))))
@@ -465,6 +470,9 @@
           ((None) (raise "check-source requires --entry"))
           (_ (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read source"))))))
       (_ (variant _ None))))
+    (import-source (match import-file
+      ((Some file) (variant option/T Some (source/create file (try/result (stream-source request)))))
+      ((None) (variant _ None))))
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source)))
@@ -1379,6 +1387,9 @@
       (batch input (variant _ None) (variant _ Check) (array/literal text/T)))))]
     (variant _ Ok (variant _ Lines (array/literal text/T "checked")))))
 
+(fn/private accepts-import [(entry Input) (owner (option/T text/T))] bool/T
+  (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -1418,13 +1429,22 @@
           (_ reply))))
     ; Only diagnostics use the resolved entry path.
     ; Successful listings keep the caller's spelling, including a leading ./ or a subdirectory.
-    ((:array "--display" root standard label filter) :when (match query ((TestList) true) (_ false))
-      (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T) :test-filter filter)
+    ((:array "--display" root standard label filter :rest options)
+      :when (and (match query ((TestList) true) (_ false))
+        (match options
+          ((:array) true)
+          ((:array "--import-buffer" _) (accepts-import entry owner))
+          (_ false)))
+      (let/* [
+        (change (match options ((:array _ file) (variant option/T Some file)) (_ (variant _ None))))
+        (reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
+          :test-filter filter :import-file change))]
         (do
           (match reply
             ((Ok (Lines (:array))) (do (cli/eprintln (no-tests filter)) (cli/exit 3)))
             (_ ()))
-          (show-diagnostic entry (locations root standard (option/is-none (get entry entry))) reply))))
+          (show-diagnostic entry (locations root standard
+            (or (option/is-some change) (option/is-none (get entry entry)))) reply))))
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))
       (match query ((:or (CheckInputs) (BuildInputs) (ModuleInputs)) true) (_ false)))
       (match (get entry entry)
@@ -1454,12 +1474,10 @@
         (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
     ; Only a loader that reached the selected file can confirm a check against an unsaved import.
     ((:array "--import-buffer" file root standard)
-      :when (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block))
-        (option/is-none owner) (match query ((Check) true) (_ false)))
-      (let/* [
-        (code (try/result (stream-source entry)))
-        (_ (try/result (show-diagnostic entry (locations root standard false)
-          (batch entry owner query (array/literal text/T) :import-source (source/create file code)))))]
+      :when (and (accepts-import entry owner) (match query ((Check) true) (_ false)))
+      (do
+        (try/result (show-diagnostic entry (locations root standard true)
+          (batch entry owner query (array/literal text/T) :import-file (variant _ Some file))))
         (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
     ((:array "--buffer" root standard)
       :when (and (option/is-some (get entry entry)) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
@@ -1956,20 +1974,24 @@
         ((:array _ root repo compiler :rest labels) (prepare-tables entry root repo compiler labels))
         (_ (trap))))
     ((Tests) :when (and (get entry table) (get entry separate)
-      (if (get entry block) (option/is-some (get entry entry))
-        (and (option/is-none (get entry entry)) (! (get entry library))))
       (option/is-none owner)
       (match names
-        ((:array "--stream" _ _ _) true)
-        ((:array "--stream" _ _ _ "--save-library" _ _ _) (get entry library))
-        ((:array "--stream" _ _ _ "--save-test" _ _ _) (and (get entry block) (! (get entry library))))
+        ((:array "--stream" _ _ _ "--import-buffer" _) (accepts-import entry owner))
+        ((:array "--stream" _ _ _) (if (get entry block) (option/is-some (get entry entry))
+          (and (option/is-none (get entry entry)) (! (get entry library)))))
+        ((:array "--stream" _ _ _ "--save-library" _ _ _)
+          (and (get entry block) (option/is-some (get entry entry)) (get entry library)))
+        ((:array "--stream" _ _ _ "--save-test" _ _ _)
+          (and (get entry block) (option/is-some (get entry entry)) (! (get entry library))))
         (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
         (locate (locations (array/get names 1) (array/get names 2) true))
         (input (with entry {host (compile-host/open true) test-label (variant _ Some "<stdin>")}))
         (filter (array/get names 3))
-        (reply (batch input owner query (array/literal text/T) :test-filter filter))
+        ; A buffered dependency belongs only to this invocation and never receives a saved suite proof.
+        (change (if (= (array/length names) 6) (variant option/T Some (array/get names 5)) (variant _ None)))
+        (reply (batch input owner query (array/literal text/T) :test-filter filter :import-file change))
         (framed (match reply
           ((Ok (Bytes data)) :when (= (array/length names) 8)
             (variant _ Ok (variant _ WithProof data
