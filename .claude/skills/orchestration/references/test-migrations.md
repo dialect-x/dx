@@ -6,6 +6,8 @@ Run `node tests/bootstrap.mjs COMPILER.wasm --commands-only GROUP...` to reprodu
 Register script fixtures in [the input manifest](../../../../tests/command-inputs.txt) so bootstrap copies inputs under `tests/fixtures/` and `app/` even when their extensions differ from the source files.
 For a Node or WASI group the manifest accepts only its own standalone entry point.
 For a shell helper used by such a group, verify that the [bootstrap filter](../../../../tests/bootstrap.mjs) copies it and run the group in that checkout.
+For helpers used by [the single compiler checks](../../../../tests/bootstrap-command.sh), run `node tests/bootstrap.mjs SEED.wasm --native` on Linux amd64 before merging.
+The direct bootstrap grants a smaller set of shell tools than `--commands-only`.
 For cache tests, pin the original artifacts with hard links and verify both reuse and invalidation in the portable and installed layouts.
 Before damaging a [checkout compiler](../../../../tests/local-compiler.mjs), trace the first build and a repeat to identify which cache the launcher used.
 When the direct launcher and the fallback use separate caches, exercise both routes with the same fixture.
