@@ -17,7 +17,7 @@ Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discov
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
-For native builds and [provider composition](docs/spec/providers.md#composing-a-guest) on ARM64, use the checkout or a toolchain built from it until the next release after v0.14.0.
+On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 
 When upgrading from v0.14.0, [rebuild both Wasm modules](verify/abi.md#opaque-records-across-upgrades) if they exchange `glob/T` or `semver/T`.
 
@@ -194,7 +194,8 @@ The [order example](docs/guide/method-effects.md) separates the work of preparin
 Use `dx effects --stdin-file order.dx commit` to review the host calls of a proposed edit before saving it.
 The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
 The [development build at `2777a20a`](https://github.com/dialect-x/dx/actions/runs/52084975792) passed installation and upgrade checks on Linux amd64, Linux ARM64 and Apple Silicon macOS using the v0.14.0 seed.
-Next, review the [whole milestone](docs/spec/milestones.md#v0150-release-milestone) against [v0.14.0](releases/v0.14.0.md) and prepare the upgrade notes and runnable example together.
+The [v0.15.0 release notes](releases/v0.15.0.md) include a runnable outbox and the upgrade steps for linked Wasm modules.
+Next, verify the [candidate](docs/spec/organization.md#publishing-a-milestone) on all three native runners and compare the packaged files with the local build.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

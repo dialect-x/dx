@@ -29,6 +29,7 @@ printf '%s\n' '(effects' '  (method/ref "c/Select" "first" "S" (types "i32/T" "b
 source "$repo/tests/release-loop.sh"
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 PATH="$repo:$PATH" DX_COMPILER="$compiler" check_order_example
+PATH="$repo:$PATH" DX_COMPILER="$compiler" check_outbox_example
 
 # Keep each session open while only the imported method implementation changes.
 check_order_edits() (

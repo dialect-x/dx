@@ -122,7 +122,7 @@ When packaging, `./dx build --env LANG script.dx --format native` records the na
 ## Native build tools
 
 On Apple Silicon macOS, Linux x86-64 and Linux ARM64, `--format native` embeds the command and Wasmtime in one executable for the build platform.
-For ARM64 support, use a checkout or a toolchain built from it until the next release after v0.14.0.
+On ARM64, use v0.15.0 or a current checkout.
 Install wasm-tools, a C compiler, xxd and the [Wasmtime v48.0.11 C API SDK](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11) for your host.
 On Apple Silicon, unpack `wasmtime-v48.0.11-aarch64-macos-c-api.tar.xz`.
 On Linux ARM64, unpack `wasmtime-v48.0.11-aarch64-linux-c-api.tar.xz`.

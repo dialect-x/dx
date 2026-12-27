@@ -232,6 +232,60 @@ check_archive_example() (
   expect 11 wasmtime stock.wasm
 )
 
+# Check the release example against a mail host that records each operation in order.
+check_outbox_example() (
+  local page=${BASH_SOURCE[0]%/*}/../releases/v0.15.0.md
+  source "${BASH_SOURCE[0]%/*}/commands/binary.sh"
+  mkdir "$work/outbox example"
+  cd -P -- "$work/outbox example"
+  release_example "$page" dx > outbox.dx
+  dx check outbox.dx
+  expect $'ok outbox.dx · a draft needs no mail service\n1 passed, 0 failed, 0 file errors' dx test outbox.dx
+  expect '(effects
+  (import/fn "mail" "save" (path "hold" "stage-id" "enqueue" "save")))' dx effects outbox.dx hold
+  dx references outbox.dx --select '(inside (form trait Queue) (atom stage))' > references
+  dx definition outbox.dx --select '(atom stage)' | cmp - references
+  [[ $(grep -o '"definition":' references | wc -l) -eq 5 ]] || exit 1
+  dx select --source '(replace (form send) () :expect 1)' outbox.dx |
+    expect '(effects
+  (import/fn "mail" "save" (path "deliver" "stage-id" "enqueue" "save")))' dx effects --stdin-file outbox.dx deliver
+  expect '(effects
+  (import/fn "mail" "save" (path "deliver" "stage-id" "enqueue" "save"))
+  (import/fn "mail" "send" (path "deliver" "send")))' dx effects outbox.dx deliver
+  dx select --source '(remove (inside (form fn deliver) (atom send)))' outbox.dx > denied.dx
+  expect_status 1 dx check --stdin-file outbox.dx < denied.dx > out 2> error
+  [[ ! -s out ]] || exit 1
+  grep -Fq 'cannot verify :effects [save]: deliver -> send -> mail.send' error
+  dx build --module outbox.dx -o outbox.wasm
+  # A dX host supplies the same tagged unit results as the two imported functions.
+  cat > mail.dx <<'DX'
+(global (mut events) i32/T 0)
+
+; Returns the events in call order.
+(fn history [] i32/T (global/get events))
+
+; Records a save.
+(fn save [] unit/T (global/set events (+ (* (history) 10) 1)))
+
+; Records a delivery.
+(fn send [] unit/T (global/set events (+ (* (history) 10) 2)))
+DX
+  dx build --module mail.dx -o mail.wasm
+  {
+    binary_module mail '$mail'
+    echo '(register "mail" $mail)'
+    binary_module outbox
+    cat <<'WAST'
+(assert_return (invoke $mail "history") (i32.const 0))
+(assert_return (invoke "hold") (i32.const 0))
+(assert_return (invoke $mail "history") (i32.const 1))
+(assert_return (invoke "deliver") (i32.const 42))
+(assert_return (invoke $mail "history") (i32.const 112))
+WAST
+  } > outbox.wast
+  wasmtime wast -W gc=y,function-references=y,tail-call=y outbox.wast
+)
+
 # Compare the permissions of a generic method with actual calls across two linked modules.
 check_order_example() (
   local page=${BASH_SOURCE[0]%/*}/../docs/guide/method-effects.md

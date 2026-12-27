@@ -8,7 +8,7 @@ It checks the operator's description of the target and produces a plan.
 It never runs the component, probes devices, installs a runtime or grants access.
 
 The [component launcher](components.md#named-commands) supports provider selection, composition and bundle verification on Linux amd64, Linux ARM64 and Apple Silicon macOS.
-For ARM64 support use a checkout or a toolchain built from it until the next release after v0.14.0.
+On ARM64, use v0.15.0 or a current checkout.
 The `PLATFORM` argument identifies the deployment platform declared by the provider.
 For example, the [viewport providers](../../host/README.md#viewport) use `linux-x86-64` on all three development hosts.
 

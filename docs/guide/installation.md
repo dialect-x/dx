@@ -143,6 +143,16 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.14.0
+
+Keep the compiler, tools and standard library together.
+Clear an old `DX_COMPILER` override and check `dx --version` before trying the [outbox example](../../releases/v0.15.0.md).
+
+Rebuild both sides of a Wasm import if they exchange `glob/T` or `semver/T`.
+The [record layouts](../../verify/abi.md#opaque-records-across-upgrades) changed in v0.15.0.
+For independent upgrades, pass the pattern or version as `text/T` and parse it in the receiving module.
+Programs using either type inside a single module need no source changes.
+
 ## Upgrading from v0.3.0
 
 The v0.3.0 launcher runs its bundled updater with Node.js 26.
@@ -195,7 +205,7 @@ Run `dx fetch --locked` with Git to install pinned libraries.
 Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
 Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
 The portable installation supports generated adapters and provider reports.
-For [provider composition](../spec/providers.md#composing-a-guest) on Apple Silicon macOS and Linux ARM64, use a checkout or a toolchain built from it until the first release after v0.14.0.
+On Apple Silicon macOS and Linux ARM64, [provider composition](../spec/providers.md#composing-a-guest) requires v0.15.0 or a current checkout.
 The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for process and TCP grants.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.

@@ -208,7 +208,7 @@ Use [generic methods](methods.md) in a library and [verify which calls reach the
   Reject a call at a different specialization even if its host calls match.
 - Compare the reported effects and paths with executed Wasm programs.
   Require the generated examples to catch a checker that ignores the selected types.
-- Run the [order example](../guide/method-effects.md) with the packaged compiler on Linux amd64 and Apple Silicon macOS.
+- Run the [outbox](../../releases/v0.15.0.md) and [order](../guide/method-effects.md) examples with the packaged compiler on Linux amd64, Linux ARM64 and Apple Silicon macOS.
   Verify that an [upgrade from v0.14.0](self-checks.md#release-checks) accepts the same source at the same path with the same cache.
 
 The [development rehearsal](https://github.com/dialect-x/dx/actions/runs/52041379608) checked the packaged example and the upgrade on both platforms.

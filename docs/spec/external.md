@@ -10,6 +10,9 @@ A [function import](../../.claude/skills/dx/references/wasm-interop/imports.md) 
 The annotation must match the declared parameter types and result convention.
 For `import/fn` returning `unit/T`, the default and `(FnRef [])` both denote zero results for a function without parameters.
 The [initializer checks](../../tests/wasm/constants/check.dx) use `(FnRef unit/T)` to call ordinary dX exports with one tagged result.
+The [outbox example](../../releases/v0.15.0.md) uses this convention for both mail imports.
+A plain WAT `(func (result i32))` lacks the recursive group that distinguishes a dX unit result from an integer.
+Build both sides with dX or match the entire group when writing a host by hand.
 Re-export preserves the provider's result count.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader.md) recovers nullable and non-null external references in function signatures, locals, globals, struct fields and array elements.

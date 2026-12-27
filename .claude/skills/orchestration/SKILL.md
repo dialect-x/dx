@@ -38,6 +38,7 @@ Check side effects separately from return values, including memory that must rem
 For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
+When Wasmtime rejects two identical printed signatures, compare their recursive type groups, including [markers for unit results](../../../docs/spec/external.md).
 When an [opaque record layout](../../../verify/abi.md#opaque-records-across-upgrades) changes, link a producer and consumer built with each toolchain and test both mixed pairs.
 Check the recommended migration with the same inputs before documenting it.
 When a test expects a raw boolean result of `1`, [try returning `2`](references/test-migrations.md#callbacks-and-fixtures) as well as `0`.
