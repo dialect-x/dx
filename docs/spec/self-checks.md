@@ -59,7 +59,9 @@ Run `gh workflow run compiler-release.yml --ref main -f linux_arm64_only=true` f
 The Linux amd64 verification job still builds and verifies the archive.
 Only the native [Ubuntu ARM64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) downloads it for testing.
 The job checks the runner architecture, runs the [portable checkout](../../tests/checkout-portable.sh) without Node and compares one-shot and resident builds.
-It also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and C hosts with the ARM64 Wasmtime SDK.
+The Linux ARM64 job and the manual macOS rehearsal exercise the same six portable checkout groups.
+They cover stdin, saved suites, library workspaces, batches, [cached Markdown examples](../../tests/commands/checkout-markdown.sh) and edits in a live session.
+The Linux ARM64 job also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and C hosts with the ARM64 Wasmtime SDK.
 Manual rehearsals and numbered candidates run this job.
 The final tag repeats the Linux amd64 and Apple Silicon publication checks.
 

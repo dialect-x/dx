@@ -42,6 +42,7 @@ jobs:
           test "$(uname -sm)" = 'Linux aarch64'
           test "$HOSTTYPE" = aarch64
           test "$BASH_VERSINFO" -ge 5
+          type -P sha256sum wasm-tools
           tools/check-release.sh --local release
           tools/seed.sh
       - name: Check the portable checkout without Node
@@ -54,7 +55,8 @@ jobs:
       - name: Check portable suites, temporary files and both build modes
         run: |
           tests/commands.sh --compiler "$PWD/release/dx.wasm" --jobs 3 --timings \
-            checkout-suite checkout-workspace launcher build-session
+            checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session \
+            launcher build-session
       - name: Prepare the Linux ARM64 Wasmtime C API
         run: bash .github/wasmtime-c-api.sh
       - name: Reproduce, install and upgrade the archive without Node on Linux ARM64
