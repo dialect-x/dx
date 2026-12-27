@@ -1,5 +1,5 @@
 ; @module
-; Demonstrates the variadic text formatter.
+; Demonstrates text operations and the variadic formatter.
 
 (import std/text)
 
@@ -8,3 +8,26 @@
 ; Text passes through directly and other values must implement `text/Display`.
 ; The example returns `"score 1"` and `(text/format)` returns `""`.
 (fn example-format [] text/T (text/format "score " 1))
+
+; Returns the number of UTF-16 code units in a text.
+; A supplementary character such as "💡" takes two units. No import is needed.
+(fn example-length [(value text/T)] i32/T (text/code-unit-length value))
+
+; Reads one UTF-16 code unit at a zero-based index.
+; The index must be smaller than the length. No import is needed.
+(fn example-unit [(value text/T) (index i32/T)] i32/T (text/code-unit-at value index))
+
+; Compares two texts for exact equality.
+; No import is needed.
+(fn example-equal [(left text/T) (right text/T)] bool/T (text/= left right))
+
+; Copies a range of UTF-16 code units, excluding the end index.
+; The selected range must be valid UTF-16. No import is needed.
+; Use text/slice-code-units from std/text to preserve isolated surrogates.
+(fn example-slice [(value text/T) (start i32/T) (end i32/T)] text/T (text/slice value start end))
+
+; Builds text from a range of UTF-16 code units, excluding the end index.
+; Each selected integer must be in 0..65535 and the range must be valid UTF-16.
+; No import is needed.
+(fn example-units [(units (array/T i32/T)) (start i32/T) (end i32/T)] text/T
+  (text/from-code-units units start end))
