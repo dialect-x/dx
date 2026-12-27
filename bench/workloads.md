@@ -49,6 +49,17 @@ The [sample helper](sample.dx) reports median milliseconds per batch over 15 run
 
 Use `tests/run-wasm.sh csv` to compare output with Python's CSV writer and [encode 131,072 embedded quotes](../tests/wasm/csv/writer.dx) on a fixed 4 MiB heap.
 
+## JSON writing
+
+Run `./dx run bench/json-write.dx` to measure [compact JSON serialization](../docs/spec/json.md).
+The [driver](json-write.dx) builds the input trees and expected text before timing.
+Each sample writes a short object 4,096 times or one large document once.
+The wide arrays reuse a single value and the wide object repeats the same member 16,384 times.
+The nested case opens 8,192 arrays around one null.
+The [sample helper](sample.dx) checks the complete output after timing and reports median milliseconds over 15 samples after four warmups.
+
+Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/writer.dx) on a fixed 3 MiB heap with garbage collection disabled.
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.

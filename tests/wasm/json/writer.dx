@@ -1,0 +1,10 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Measures the UTF-16 output length of a wide array of nulls.
+(fn size [(count i32/T)] i32/T
+  (let value (variant json/T Array (array/repeat (variant json/T Null) count))
+    (match (json/write value)
+      ((Ok s) (text/code-unit-length s))
+      ((Err _) (trap)))))

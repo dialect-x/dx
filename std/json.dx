@@ -575,20 +575,26 @@
 ; Distinguishes invalid number tokens from cycles in the value graph.
 (enum WriteError (InvalidNumber i32/T) (Cycle))
 
+; Each container remembers where to resume in its parent.
+; Siblings share the frame and advance a separate index.
 (enum/private OutputFrames
-  (Done)
+  (Document T)
   (ArrayTail (array/T T) i32/T OutputFrames)
   (ObjectTail (array/T Member) i32/T OutputFrames))
 
 (fn/private active-container [(value T) (frames OutputFrames)] bool/T
   (match frames
-    ((Done) false)
+    ((Document _) false)
     ((ArrayTail items _ parent)
       (if (match value ((Array xs) (ref/same xs items)) (_ false)) true
         (active-container value parent)))
     ((ObjectTail items _ parent)
       (if (match value ((Object xs) (ref/same xs items)) (_ false)) true
         (active-container value parent)))))
+
+; Check the ancestor path at powers of two to bound the total work along a deep branch.
+(fn/private cyclic [(value T) (frames OutputFrames) (depth i32/T)] bool/T
+  (and (> depth 0) (= (i32/& depth (- depth 1)) 0) (active-container value frames)))
 
 ; Pack adjacent tokens into chunks and join the chunks once.
 ; Double the buffer up to 4,096 code units or reserve room for the current run and its escape.
@@ -662,49 +668,51 @@
     (if (= (text/builder-length parts) 0) (chunk out)
       (do (text/append parts (chunk out)) (text/of-builder parts)))))
 
-(fn/private write-next [(out Output) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
-  (match frames
-    ((Done) (variant result/T Ok (finish-output out)))
-    ((ArrayTail items index parent)
-      (if (= index (array/length items))
-        (do (punctuation out 93) (write-next out parent (- depth 1)))
-        (do (if (> index 0) (punctuation out 44) ())
-          (write-value out (array/get items index) (variant OutputFrames ArrayTail items (+ index 1) parent) depth))))
-    ((ObjectTail items index parent)
-      (if (= index (array/length items))
-        (do (punctuation out 125) (write-next out parent (- depth 1)))
-        (let member (array/get items index)
-          (do (if (> index 0) (punctuation out 44) ())
-            (write-quoted out (get member key))
-            (punctuation out 58)
-            (write-value out (get member value) (variant OutputFrames ObjectTail items (+ index 1) parent) depth)))))))
-
 ; Returns the first invalid unit or -1 for one complete number.
 (fn/private invalid-number-at [(token text/T)] i32/T
   (match (number-end token 0)
     ((Ok n) (if (= n (text/code-unit-length token)) -1 n))
     ((Err at) at)))
 
-(fn/private write-value [(out Output) (value T) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
-  ; A cycle revisits an active container.
-  ; Inspect the path at increasing depths so a deep acyclic tree takes linear total path comparisons along a branch.
-  (do
-    (if (and (> depth 0) (= (i32/& depth (- depth 1)) 0)
-      (match value ((Array xs) (> (array/length xs) 0)) ((Object xs) (> (array/length xs) 0)) (_ false))
-      (active-container value frames))
-      (raise (variant WriteError Cycle)) ())
-    (match value
-      ((Array xs)
-        (do (punctuation out 91) (write-next out (variant OutputFrames ArrayTail xs 0 frames) (+ depth 1))))
-      ((Object xs)
-        (do (punctuation out 123) (write-next out (variant OutputFrames ObjectTail xs 0 frames) (+ depth 1))))
-      ((Number token)
-        (let at (invalid-number-at token)
-          (if (>= at 0) (raise (variant WriteError InvalidNumber at))
-            (do (write-token out token) (write-next out frames depth)))))
-      ((String s) (do (write-quoted out s) (write-next out frames depth)))
-      ((Bool b) (do (write-token out (if b "true" "false")) (write-next out frames depth)))
-      ((Null) (do (write-token out "null") (write-next out frames depth))))))
+(fn/private write-next [(out Output) (frames OutputFrames) (index i32/T) (depth i32/T)] (result/T text/T WriteError)
+  (let/* [
+    (value (match frames
+      ((Document root)
+        (if (= index 0) root (return (variant result/T Ok (finish-output out)))))
+      ((ArrayTail items resume parent)
+        (if (= index (array/length items))
+          (return (do (punctuation out 93) (write-next out parent resume (- depth 1))))
+          (do (if (> index 0) (punctuation out 44) ()) (array/get items index))))
+      ((ObjectTail items resume parent)
+        (if (= index (array/length items))
+          (return (do (punctuation out 125) (write-next out parent resume (- depth 1))))
+          (let member (array/get items index)
+            (do (if (> index 0) (punctuation out 44) ())
+              (write-quoted out (get member key))
+              (punctuation out 58)
+              (get member value)))))))
+    (next (+ index 1))]
+    (do
+      (match value
+        ((Array xs)
+          (if (= (array/length xs) 0) (write-token out "[]")
+            (do
+              (if (cyclic value frames depth) (raise (variant WriteError Cycle)) ())
+              (punctuation out 91)
+              (return (write-next out (variant OutputFrames ArrayTail xs next frames) 0 (+ depth 1))))))
+        ((Object xs)
+          (if (= (array/length xs) 0) (write-token out "{}")
+            (do
+              (if (cyclic value frames depth) (raise (variant WriteError Cycle)) ())
+              (punctuation out 123)
+              (return (write-next out (variant OutputFrames ObjectTail xs next frames) 0 (+ depth 1))))))
+        ((Number token)
+          (let at (invalid-number-at token)
+            (if (>= at 0) (raise (variant WriteError InvalidNumber at)) (write-token out token))))
+        ((String s) (write-quoted out s))
+        ((Bool b) (write-token out (if b "true" "false")))
+        ((Null) (write-token out "null")))
+      (write-next out frames next depth))))
 
 ; Produces compact JSON text.
 ; Encodes the input and rejects invalid numbers or cyclic structures.
@@ -719,7 +727,7 @@
       ((Null) (variant _ Ok "null"))
       ((Array (:array)) (variant _ Ok "[]"))
       ((Object (:array)) (variant _ Ok "{}"))
-      (_ (write-value (new Output (text/builder) (u16-array/repeat 0 16) 0) encoded (variant OutputFrames Done) 0)))))
+      (_ (write-next (new Output (text/builder) (u16-array/repeat 0 16) 0) (variant OutputFrames Document encoded) 0 0)))))
 
 ; Describes the category of a JSON value.
 ; Distinguishes null, booleans, strings, numbers, arrays and objects without retaining their contents.
