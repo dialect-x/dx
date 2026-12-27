@@ -30,7 +30,7 @@
 ; Returns a WAT string body with one escape per UTF-8 byte of the export name.
 (fn table-name [(name text/T)] text/T
   (match (utf8/encode name)
-    ((Ok bytes) (require (utf8/decode (literal bytes))))
+    ((Ok bytes) (match (utf8/decode (literal bytes)) ((Ok escaped) escaped) (_ (trap))))
     (_ (trap))))
 
 ; The case returns zero for success and one for an unannotated failure.

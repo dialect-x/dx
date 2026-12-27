@@ -106,6 +106,7 @@ For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare c
 For [portable test batches](../../../tools/test-portable.sh), deliberately reuse one module instance across calls that mutate a global.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
 Check that tests growing a table or linear memory run individually because a script keeps all instances alive.
+For helpers shared with a command, [check stderr with the Node test runner](../dx-compiler/references/tooling/testing.md) to catch unexpected WASI imports.
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.
