@@ -1405,7 +1405,8 @@ run_plan() {
   local i=0 first label dir
   local -a sizes=() paths=()
   # A failed bulk reader can still leave individually reusable modules.
-  if (( minimum_heap )) && [[ -z $filter && -z $discovery_workspace && -n $digest && $stage != *::* ]] &&
+  if (( minimum_heap )) && ! fifo_sessions &&
+      [[ -z $filter && -z $discovery_workspace && -n $digest && $stage != *::* ]] &&
       { (( restored )) || [[ ! -d $test_tables ]]; }; then
     for k in "${missing[@]}"; do paths+=("${items[k]:1}"); done
     mapfile -t sizes < <(stat -c %s -- "${paths[@]}" 2>/dev/null)

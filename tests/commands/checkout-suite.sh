@@ -146,3 +146,26 @@ grep -Fxq 'No tests match "alpha"' err
 rm group/b.test.dx
 invoke 0 $'group/sub/a.test.dx:1:15 gamma\n' test --list group
 [[ ! -e lib/test-files.wasm && ! -s err ]] || exit 1
+
+# Cross the parallel reader threshold and refresh one range beside a verified range.
+export DX_CACHE_DIR="$work/batch cache"
+mkdir batch
+results= listings=
+for ((index=0; index<32; index++)); do
+  printf -v file 'batch/%02d.test.dx' "$index"
+  printf '%s\n' '(test "one" true)' >"$file"
+  results+="ok $file · one"$'\n'
+  listings+="$file:1:13 one"$'\n'
+done
+file=batch/last.test.dx
+printf '%s\n' '(test "one" true)' >"$file"
+summary=$'33 passed, 0 failed, 0 file errors\n'
+invoke 0 "${results}ok $file · one"$'\n'"$summary" test --jobs 2 batch
+[[ ! -s err ]] || { cat err >&2; exit 1; }
+cp -p "$file" original
+printf '%s\n' '(test "two" true)' >"$file"
+touch -r original "$file"
+invoke 0 "$listings$file:1:13 two"$'\n' test --jobs 2 --list batch
+[[ ! -s err ]] || { cat err >&2; exit 1; }
+invoke 0 "${results}ok $file · two"$'\n'"$summary" test --jobs 2 batch
+[[ ! -s err ]] || { cat err >&2; exit 1; }
