@@ -250,6 +250,10 @@
       ((Some _) (text/format "{" (text/join rows ",") "}"))
       ((None) (text/format "[" (text/join rows ",") "]"))))))
 
+; Only a native runner can supply literal data separately from the test module.
+(fn/private test-pool [(filter text/T)] bool/T
+  (and (! (text/= filter "")) (match (cli/env "DX_TEST_POOL") ((Some "1") true) (_ false))))
+
 (fn/private test-module [(bytes byte-array/T) (table suite/Metadata) (files (array/T InputFile))]
   (result/T byte-array/T text/T)
   (let inputs (try/result (utf8/encode (try/result (input-report files)))
@@ -597,7 +601,7 @@
         (let/* [
           (table (suite/metadata))
           (pool (match proof
-            ((Some _) :when (and (! (text/= test-filter "")) (match (cli/env "DX_TEST_POOL") ((Some "1") true) (_ false)))
+            ((Some _) :when (test-pool test-filter)
               (variant (option/T emit/Pool) Some (emit/pool)))
             (_ (variant _ None))))
           (bytes (try/result (suite/build input index (get request table) test-filter :defer table :pool pool)
@@ -1147,10 +1151,12 @@
       (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
       (pool (emit/pool))
+      (report-pool (and (text/= line "results") (test-pool filter)))
       (code (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
           (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host
-          :pool (if (or save (text/= line "edit")) (variant _ Some pool) (variant _ None))))))
+          :pool (if (or save report-pool (text/= line "edit")) (variant _ Some pool) (variant _ None))
+          :auto-pool report-pool))))
       ; Keep the first literal pool under the same proof as the executable.
       (pooled (> (byte-array/length (get pool bytes)) 0))
       (bytes (if (and save pooled) (binary/with-custom code "dx.test-pool" (get pool bytes)) code))

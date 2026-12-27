@@ -158,7 +158,7 @@
         (build "(import/fn read \"dx\" \"text\" [] i32/T)" "(= (read) 1)" "A🙂" false))
       (= (byte-array/length (get pool bytes)) 0))))
 
-(test "saved native suites keep literal changes out of large filtered modules"
+(test "saved and detailed runs keep literal changes out of large filtered modules"
   (let/* [
     (padding (text/join (array/init 1024 (lambda [i] (text/format "(fn/private f" i " [] bool/T true)"))) "\n"))
     (terms (text/join (array/init 32 (lambda [i]
@@ -173,9 +173,15 @@
           (data (get pool bytes))
           (resident (match (suite/prepared prepared (variant _ None) filter :defer (suite/metadata) :save true :pool target)
             ((Ok bytes) bytes)
+            (_ (trap))))
+          (saved (get pool bytes))
+          (report (match (suite/prepared prepared (variant _ None) filter
+            :defer (suite/metadata) :pool target :auto-pool true)
+            ((Ok bytes) bytes)
             (_ (trap))))]
           (match direct
-            ((Ok bytes) :when (and (equal/same bytes resident) (equal/same data (get pool bytes))) bytes)
+            ((Ok bytes) :when (and (equal/same bytes resident) (equal/same bytes report)
+              (equal/same data saved) (equal/same data (get pool bytes))) bytes)
             (_ (trap)))))))
     (a (build padding "A" "focus" true))
     (data (get pool bytes))

@@ -160,6 +160,27 @@ cmp - module-replies <<'REPLIES'
 {"status":0,"stdout":"ok .input/app/items.dx · two\n1 passed, 0 failed, 0 file errors\n","stderr":""}
 REPLIES
 
+# A filtered report can carry a separate literal pool only when the host requests one.
+"$repo/dx" run "$repo/tests/fixtures/test-session.dx" >large.test.dx
+check_results large --filter focus <<'JSON'
+"status":0,"stdout":"ok large.test.dx · focus\n1 passed, 0 failed, 0 file errors\n","stderr":""
+"outcome":"passed","results":[{"label":"focus","line":1,"column":15,"outcome":"pass"}]
+JSON
+for mode in 0 1; do
+  printf '%s\n' results '[[false,0,"","","",""]]' |
+    wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --env "DX_TEST_POOL=$mode" \
+      --dir . --dir "$repo/std::std" "$compiler" --std-preopen --entry large.test.dx \
+      session -- tests large.test.dx focus 0 100 >"frames-$mode"
+  {
+    IFS= read -r ack
+    IFS= read -r frame
+  } <"frames-$mode"
+  [[ $ack == DXRESULTS1 ]] || exit 1
+  expected=DXTEST1
+  if [[ $mode == 1 ]]; then expected=DXPOOL1; fi
+  [[ $frame =~ ^$expected' '[1-9][0-9]*$ ]] || { echo "Expected $expected, got $frame" >&2; exit 1; }
+done
+
 # An unknown request must not execute the saved tests.
 printf 'future-mode\nlist\n' | wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
   --dir ".input::." --dir "$repo/std::std" "$compiler" --std-preopen --entry app/probe.test.dx \

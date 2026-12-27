@@ -623,7 +623,7 @@ session_test() {
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
   export DX_TEST_CACHE=$cache
   host+=("$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/lib.dx" "$test_workspace" "$repo/tools"
-    "${#helper[@]}" ${helper[@]+"${helper[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary
+    "${#helper[@]}" ${helper[@]+"${helper[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --env DX_TEST_POOL=1
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}"
     session -- tests "$label" "$filter" "$first_seed" "$cases")
   if (( resident )); then exec "${host[@]}"; fi

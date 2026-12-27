@@ -1345,8 +1345,10 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
   }
   if (n <= 0 || !current(s)) goto done;
   size_t size;
-  bool rows = edit && frame_size("DXROWS1 ", line, n, &size);
-  if (run && (rows || !strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
+  // Detailed reports can reuse literal data in memory without reading or writing a saved record.
+  bool pool = edit || (s->focused && !strcmp(request, "results"));
+  bool rows = pool && frame_size("DXROWS1 ", line, n, &size);
+  if (run && (rows || !strncmp(line, "DXTEST1 ", 8) || (pool && !strncmp(line, "DXPOOL1 ", 8)))) {
     bool loaded = rows ? replace_rows(s, w.receive, size) : install(s, w.receive, line, n);
     if (!loaded || !current(s)) goto done;
     if (metadata) {

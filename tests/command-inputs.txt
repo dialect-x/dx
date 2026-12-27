@@ -257,6 +257,7 @@ tests/fixtures/span/session.dx span-pages
 tests/fixtures/started-call/bridge.dx component
 tests/fixtures/started-call/catalog.dx component
 tests/fixtures/started-call/provider.dx component
+tests/fixtures/test-session.dx test-session
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
 tests/help-catalog.sh offline-help

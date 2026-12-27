@@ -1796,7 +1796,18 @@ ${helpers}
   assert.equal(hints[0][0], 'slots')
   assert.ok(hints[0][4].length >= 6)
   const source = readFileSync(path, 'utf8')
-  await session(async check => {
+  await session(async (check, next, input) => {
+    await check(0)
+    // The first report after a restore must use the changed text and report the failing seed.
+    edit('🙃')
+    input.write('results\n')
+    const reply = await next()
+    assert.equal(reply.status, 1)
+    assert.equal(reply.outcome, 'failed')
+    assert.deepEqual(reply.results, [
+      {label: 'saved pool', line: 1028, column: 3, outcome: 'false', cases: 1, seed: 0}
+    ])
+    edit('🙂')
     await check(0)
     // Resizing the first table moves every cached string in the private memory.
     const resize = values => change(path, source.replace('(= (global/get count) 1)',

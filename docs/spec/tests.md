@@ -498,6 +498,11 @@ The host checks the compiler and module by content and the worker compares the o
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 
 A large filtered suite can use the same [literal pool](../../compiler/literal-pool.dx) layout on the first save and later edits.
+For `results` on a saved file the native host also accepts literal data separately from the executable.
+This optimization starts at 1,024 checked functions with a nonempty filter and follows the same limits on literals, memory and imports as a saved table.
+The worker can update eligible literals after a restore or keep the layout in memory when the session starts with `results`.
+Neither path writes a record for `results`.
+
 The saved module includes the final `dx.test-pool` section under the same checksum as the code.
 The host verifies the complete image before restoring it and compares the executable prefix separately when an edit supplies new data.
 A fresh build keeps the literal positions in memory for later edits.

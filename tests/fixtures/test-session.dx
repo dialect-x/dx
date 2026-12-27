@@ -1,0 +1,13 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Generates a filtered suite large enough to use the native runner’s literal pool.
+(fn main [] unit/T
+  (let/* [
+    (terms (array/init 32 (lambda [i]
+      (text/format "(= (text/code-unit-length \"value-" (+ 10 i) "\") 8)"))))
+    (helpers (array/init 1024 (lambda [i] (text/format "(fn/private f" i " [] bool/T true)"))))]
+    (do
+      (cli/println (text/format "(test \"focus\" (and " (text/join terms " ") "))"))
+      (cli/println (text/join helpers "\n")))))

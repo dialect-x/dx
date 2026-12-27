@@ -170,7 +170,10 @@ Later edits stay in memory.
 The compiler answers a listing or diagnostic with a single public JSON reply.
 For execution it writes `DXTEST1 N` and a newline followed by exactly N raw bytes.
 Zero means the worker has checked the snapshot and the host should reuse the last module and its literal bytes.
-For the internal `edit` request alone, the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
+For the internal `edit` request the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
+The native [launcher](../../../../../tools/test-command.sh) also opts into this frame for filtered `results` with `DX_TEST_POOL=1`.
+After `DXRESULTS1` the worker can send the pool for a large suite under the same limits as a filtered save.
+Leave the flag unset for older hosts and keep `results-import` on the draft path.
 After restoring a pooled module it can instead send `DXROWS1 N`, a newline and N bytes without a module frame.
 The first offset gives the prefix size including the directory, scalar words and comparison tables.
 If it equals N the host appends the original saved text suffix.
