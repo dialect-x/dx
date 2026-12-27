@@ -396,7 +396,7 @@ cached_test() {
   [[ $tried != "$key" && ${#source[@]} == 2 ]] || return 1
   # Without the batch verifier, check each fence against the same compiler snapshot.
   if [[ -n $page_snapshot ]]; then
-    [[ ! -f $repo/lib/test-record.wasm ]] || return 1
+    [[ ! -f $test_record ]] || return 1
     local test_stamp=$page_snapshot
   fi
   if [[ -n $hint ]]; then save_entry_hint "$base" "${selection:+.selected}"; fi
@@ -1104,8 +1104,8 @@ cached_listings() {
 # Reuse loose-page records only under the original directory and standard grants.
 page_cache_ready() {
   local compiler=$test_compiler
-  [[ $cache == /* && $cache != *::* && -d $cache && -f $repo/lib/test-record.wasm &&
-     ! -L $repo/lib/test-record.wasm ]] && inspection_file "$discovery_workspace" --saved-test &&
+  [[ $cache == /* && $cache != *::* && -d $cache && -f $test_record &&
+     ! -L $test_record ]] && inspection_file "$discovery_workspace" --saved-test &&
     [[ ${#source[@]} == 2 && ! -e $dir/lib.dx && ! -L $dir/lib.dx ]] && proof_directory "$dir"
 }
 # Verify all cached modules against one snapshot and one set of import hashes.
@@ -1114,7 +1114,7 @@ restore_page() {
   local -a source=()
   page_cache_ready || return 1
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
-    "$repo/lib/test-record.wasm" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
+    "$test_record" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
 # Compile the padded buffer under its logical label without opening a saved suite.
 prepare_input_fence() {
@@ -1196,7 +1196,7 @@ stage_siblings() {
   if (( ${#dirs[@]} )); then
     mkdir -- "${dirs[@]}" || return 2
     "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$pages::stage" \
-      "$repo/lib/test-record.wasm" --pages "$dir" "$repo/std" "$snapshot" "$filter" "${names[@]}" </dev/null || :
+      "$test_record" --pages "$dir" "$repo/std" "$snapshot" "$filter" "${names[@]}" </dev/null || :
   fi
 }
 stage_page() (
@@ -1234,6 +1234,15 @@ run_pages() {
   local pages=$work
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
+  # Restore all fences on a page from one verified set of import hashes.
+  if (( portable_checkout && ! stdin_page )) && [[ -d $DX_CACHE_DIR/$test_table_dir ]] &&
+      { ! fifo_sessions || [[ -n $checkout_identity ]]; }; then
+    local run_module
+    if work=${portable_reader%/*} compiler_choice=default \
+        prepare_compiler_tool "$portable_image" test-record </dev/null 2>/dev/null; then
+      test_record=$run_module
+    fi
+  fi
   if (( stdin_page )); then DX_CACHE_DIR=$stage/cache
   elif [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/$test_table_dir" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache

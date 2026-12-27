@@ -37,3 +37,24 @@ invoke 1 $'ok pages/sample.md · one\n1 passed, 1 failed, 0 file errors\n' test 
 grep -Fxq 'pages/sample.md:8:13: FAIL two (returned false)' err
 invoke 0 $'ok pages/sample.md · two\n1 passed, 0 failed, 0 file errors\n' test --filter two pages/sample.md
 [[ ! -s err && ! -e lib/test-files.wasm && ! -e "$DX_CACHE_DIR/dx-test-v1" ]] || exit 1
+
+# When the checkout has warm tables, verify each page with a single reader call.
+set -C
+printf '#!/usr/bin/env bash\nRUNTIME=%q\nTRACE=%q\n' "$(type -P wasmtime)" "$work/reader" >engine/wasmtime
+cat >>engine/wasmtime <<'SH'
+case " $* " in
+  *'/test-record.wasm --page '*) echo page >>"$TRACE" ;;
+  *'/test-record.wasm --pages '*) echo siblings >>"$TRACE" ;;
+  *' --test-block tests '*) echo compile >>"$TRACE" ;;
+esac
+exec "$RUNTIME" "$@"
+SH
+chmod +x engine/wasmtime
+set +C
+export PATH="$work/engine:$PATH"
+invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\n2 passed, 0 failed, 0 file errors\n' test pages/sample.md
+[[ ! -s err ]] || exit 1
+invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\nok pages/single.md · one\n3 passed, 0 failed, 0 file errors\n' \
+  test pages/sample.md pages/single.md
+[[ ! -s err && ! -e lib/test-record.wasm ]] || exit 1
+printf '%s\n' page siblings | cmp - reader
