@@ -3,7 +3,7 @@ import {standaloneEditGroups} from './command-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -21,7 +21,7 @@ const {values: options} = parseArgs({options: {
 const selected = options.compiler ? ['--compiler', options.compiler] : []
 const compiled = options.compiler && new WebAssembly.Module(readFileSync(options.compiler))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
-const dir = mkdtempSync(join(tmpdir(), 'dx check '))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx check ')))
 const file = join(dir, 'main.dx')
 const dep = join(dir, 'dep.dx')
 function session(args) {

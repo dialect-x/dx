@@ -25,13 +25,17 @@ printf '#!/bin/sh\ntouch node-called\nexit 91\n' >node
 chmod +x node
 export PATH="$root:$PATH"
 first=$(mktemp -d "$root/one XXXXXX")
-second=$(mktemp -d "$root/two XXXXXX")
+second=$(mktemp -d "$root/"$'two\nwords XXXXXX')
 one=$first/item.dx
 two=$second/item.dx
 wasmtime run -W gc=y,function-references=y,tail-call=y --dir . ../expect.wasm "$one" "$two"
 printf '(read one)' >"$one"
 printf '(read two)' >"$two"
 query='(inside (file "item.dx") (form read))'
+# Preserve the newline in each named file when mixing files and directory roots.
+start_timed_session 15 "$query_dx" "${session[@]}" "$two" "$first" "$two"
+ask matches initial "$query"
+stop_session
 start_timed_session 15 "$query_dx" "${session[@]}" "$second" "$first" "$second"
 ask matches initial "$query"
 printf '(' >|"$one"
@@ -68,4 +72,4 @@ printf '(x)' >scan/a.dx
 ask matches ac "$query"
 ask matches ac "$query"
 stop_session
-[[ ! -e node-called ]]
+[[ ! -e node-called ]] || exit 1

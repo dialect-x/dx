@@ -425,7 +425,7 @@ selector_input() {
         operation=${line%% *}
         index=${line#* }
         [[ $index =~ ^(0|[1-9][0-9]{0,8})$ ]] && (( index < $# )) && [[ ${kinds:index:1} == f ]] || return 2
-        path=${@:index+1:1}
+        path="${@:index+1:1}"
         if [[ -f $path && ! -L $path ]] && {
           [[ $operation == stat ]] ||
           { command cp -P -- "$path" "$work/copy" && [[ ! -L $work/copy && -f $work/copy ]] &&
