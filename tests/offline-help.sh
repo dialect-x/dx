@@ -52,7 +52,7 @@ fi
   done
   grep -Fq -- '--stdin-import MODULE.dx ENTRY' "$work/check"
   grep -Fq -- '--stdin-import MODULE.dx ENTRY' "$work/build"
-  grep -Fq -- '--test SUITE.dx' "$work/select"
+  grep -Fq -- '[--against ENTRY | --test SUITE.dx]...' "$work/select"
   # Only Bash and a checksum reader are available, even outside the toolchain.
   if type -P sha256sum >/dev/null; then ln -s "$(type -P sha256sum)" "$index/bin/sha256sum"
   else ln -s "$(type -P shasum)" "$index/bin/shasum"

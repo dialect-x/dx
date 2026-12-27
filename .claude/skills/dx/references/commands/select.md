@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
@@ -33,21 +33,20 @@ Use `--find-library` for a nested test or command that needs the same imports.
 Both options search up to `--workspace DIR` or the working directory by default.
 
 To check a [saved caller](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) as well, add `--against ENTRY`.
-First preview the patch and then repeat it with `--write`.
+In the [shop example](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it), check the quote command before previewing the patch and add the order tests before saving it.
 
 ```sh
-patch='(replace (atom 42) 43 :expect 1)'
-dx select --check --as-module --against shop/tests/order.test.dx "$patch" shop/src/price.dx
-dx select --check --as-module --against shop/tests/order.test.dx --write "$patch" shop/src/price.dx
+patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
+dx select --check --as-module --against shop/quote.dx "$patch" shop/src/price.dx
+dx select --check --as-module --against shop/quote.dx --test shop/tests/order.test.dx \
+  --write "$patch" shop/src/price.dx
 ```
 
-The first check validates the module itself.
-The second checks the named program or suite with the proposed module in place, without running it.
-If the program does not import the file directly or transitively, the command reports the unused path.
-Both checks must pass before any output or file change.
-
-To [run a saved suite](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it) before showing or applying the patch, use `--test SUITE.dx` in place of `--against ENTRY`.
-The launcher passes the checked source to [`dx test --stdin-import`](tests.md).
+The launcher checks the module first.
+It then follows each `--against ENTRY` or `--test SUITE.dx` in order with the same proposed source.
+Use `--against` to type-check a saved caller and `--test` to [run a saved suite](tests.md).
+Repeat either option to cover more programs.
+Each one must import the module directly or transitively.
 A failed assertion, an empty suite or an unused module stops the edit with status 2 and the diagnostic on stderr.
 A successful run prints only the requested preview or edit.
 

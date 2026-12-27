@@ -237,11 +237,13 @@ dx select --check --as-module --source "$patch" "$module" |
 wasmtime preview.wasm
 ```
 
-Use `--test` to run the saved suite against the proposed source and allow the write only if every test passes.
+Check the quote command and run the order tests against the same draft before saving it.
+Repeat `--against` or `--test` for other callers.
+The first failure stops the edit.
 Build the saved command and compare its bytes with the preview.
 
 ```sh
-dx select --check --as-module --test "$suite" --write "$patch" "$module"
+dx select --check --as-module --against shop/quote.dx --test "$suite" --write "$patch" "$module"
 dx test --find-library "$suite"
 dx build shop/quote.dx -o saved.wasm
 cmp preview.wasm saved.wasm

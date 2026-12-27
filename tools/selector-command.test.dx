@@ -35,7 +35,7 @@
 (test "an additional program check keeps both path arguments with the host"
   (let args (array/literal _ "--check" "--against" "test case.dx" "--workspace" "code" "--as-module" "(remove (atom x))")
     (match (command args)
-      ((Ok (:as {first 7 workspace 4 against 2 validation "--against" library "--as-module" check true} plan))
+      ((Ok (:as {first 7 workspace 4 consumers (:array {flag "--against" index 2}) library "--as-module" check true} plan))
         (match (selector-command/try-target plan "stream" "-")
           ((Err "--against requires a named .dx source") true)
           (_ false)))
@@ -44,10 +44,18 @@
 (test "a checked write can require a saved test suite"
   (let args (array/literal _ "--test" "a b.test.dx" "--write" "--check" "(remove (atom x))")
     (match (command args)
-      ((Ok (:as {first 5 against 1 validation "--test" check true write true} plan))
+      ((Ok (:as {first 5 consumers (:array {flag "--test" index 1}) check true write true} plan))
         (match (selector-command/try-target plan "file" "module.dx")
           ((Ok _) true)
           (_ false)))
+      (_ false))))
+
+(test "caller checks and test runs keep their argument order across other flags"
+  (let args (array/literal _ "--test" "cart.test.dx" "--check" "--against" "quote.dx" "--workspace" "shop"
+    "--test" "total price.test.dx" "--as-module" "--against" "bill.dx" "(remove (atom x))")
+    (match (command args)
+      ((Ok {first 13 workspace 6 library "--as-module" consumers (:array
+        {flag "--test" index 1} {flag "--against" index 4} {flag "--test" index 8} {flag "--against" index 11})}) true)
       (_ false))))
 
 (test "a single named buffer can supply a read or a checked preview"
@@ -89,10 +97,10 @@
       (usage (array/literal _ "--against" "caller.dx" "(") 1)
       (usage (array/literal _ "--test" "suite.dx" "(") 1)
       (usage (array/literal _ "--check" "--test" "suite.md" "(") 1)
-      (usage (array/literal _ "--check" "--test" "suite.dx" "--test" "another.dx" "(") 1)
-      (usage (array/literal _ "--check" "--against" "app.dx" "--test" "suite.dx" "(") 1)
+      (usage (array/literal _ "--check" "--test" "suite.dx" "--test" "another.md" "(") 1)
+      (usage (array/literal _ "--check" "--against" "app.dx" "--test" "--write" "(") 1)
       (usage (array/literal _ "--check" "--against" "-" "(") 1)
-      (usage (array/literal _ "--check" "--against" "a.dx" "--against" "b.dx" "(") 1)
+      (usage (array/literal _ "--check" "--against" "a.dx" "--against" "" "(") 1)
       (usage (array/literal _ "--find-library" "--write" "(") 1)
       (usage (array/literal _ "--check" "--as-module" "--find-library" "(") 1)
       (usage (array/literal _ "--as-module" "--check" "--as-module" "(") 1)

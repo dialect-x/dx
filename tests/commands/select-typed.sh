@@ -163,10 +163,12 @@ reject_buffer --check --against absent.dx "$change" --stdin-file "$saved"
 reject_buffer --check --workspace shop/src --against shop/tests/use.dx "$change" --stdin-file "$saved"
 grep -Fq 'Expected an entry inside the granted workspace' err
 reject_buffer --check --against - "$change" --stdin-file "$saved"
-reject_buffer --check --against "$saved" --against "$file" "$change" --stdin-file "$saved"
+reject_buffer --check --against shop/tests/use.dx --against absent.dx "$change" --stdin-file "$saved"
+grep -Fq 'Cannot read entry:' err
 reject_buffer --test shop/tests/use.dx "$change" --stdin-file "$saved"
 reject_buffer --check --test absent.dx "$change" --stdin-file "$saved"
-reject_buffer --check --test shop/tests/use.dx --against "$saved" "$change" --stdin-file "$saved"
+reject_buffer --check --test shop/tests/use.dx --against absent.dx "$change" --stdin-file "$saved"
+grep -Fq 'Cannot read entry:' err
 reject_buffer --check --test page.md "$change" --stdin-file "$saved"
 
 # A self-consistent module change can still invalidate a direct or transitive caller.
@@ -208,10 +210,30 @@ for option in --json --source --write; do
 done
 checked 2 '' "$original" --as-module --test "$caller" --write "$different"
 grep -Fxq 'No tests found' err
+
+# Each suite must see the same draft and the first failure must suppress every output format.
+earlier='shop/tests/earlier λ.test.dx'
+printf '%s\n' '(import view)' '(test "earlier" (= (view/width) 42))' >"$earlier"
+for option in --json --source --write; do
+  checked 2 '' "$original" --test "$earlier" --workspace shop --against "$caller" --as-module \
+    --test "$suite" --test "$caller" "$option" "$different"
+  printf '%s\n' "$work/$suite:2:15: FAIL price (returned false)" '  (= (items/select) 43)' \
+    '  expected: 43' '    actual: 42' | cmp - err
+done
+printf '%s\n' '(import view)' '(test "loaded" (view/width))' >shop/tests/load.test.dx
+checked 2 '' "$original" --as-module --test shop/tests/load.test.dx --against "$caller" --write \
+  '(replace (form fn width) (fn width [] bool/T true))'
+grep -Fq "$work/$saved:2:" err
+checked 2 '' "$original" --test "$caller" --as-module --test "$suite" --write "$different"
+grep -Fxq 'No tests found' err
+checked 0 $'(fn width [] i32/T 42)\n' "$original" --test "$earlier" --as-module --against "$caller" \
+  --against shop/tests/use.dx --source "$different"
+[[ ! -s err ]]
+
 invoke 2 '' buffer select --check --as-module --test "$suite" --source "$change" --stdin-file "$saved"
 grep -Fxq '    actual: 21' err
 replace_fixture valid "$buffer" '20 false' '43 false'
-invoke 0 "$valid" buffer select --check --test "$suite" --as-module --source '(replace (atom 20) 43)' --stdin-file "$saved"
+invoke 0 "$valid" buffer select --check --test "$suite" --as-module --against "$caller" --source '(replace (atom 20) 43)' --stdin-file "$saved"
 [[ ! -s err ]]
 cmp before "$saved"
 
@@ -236,7 +258,8 @@ row='{"path":"'"$file"'","line":1,"column":20,"start":19,"end":21,"text":"43","r
 checked 0 "$row"$'\n' "$original" --json --as-module --test "$suite" "$same"
 [[ ! -s err ]]
 replace_fixture edited "$original" 43 '(+ 40 3)'
-checked 0 "$file:1:20: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --write "$same"
+checked 0 "$file:1:20: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --against "$caller" \
+  --test shop/tests/example.dx --write "$same"
 [[ ! -s err ]]
 "$repo/dx" test --compiler "$compiler" --find-library "$suite" >|saved-run
 grep -Fxq '1 passed, 0 failed, 0 file errors' saved-run

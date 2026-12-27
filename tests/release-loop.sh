@@ -160,7 +160,8 @@ EXPECTED
   "$1" build --workspace . client/order.dx -o saved.wasm
   cmp saved.wasm order.wasm
   cmp original "$module"
-  "$1" select --check --workspace . --as-module --test "$suite" --write "$patch" "$module" > updated
+  "$1" select --check --workspace . --as-module --against client/order.dx --test "$suite" \
+    --write "$patch" "$module" > updated
   cmp preview "$module"
   touch -r original "$module"
   "$1" build --workspace . client/order.dx -o order.wasm

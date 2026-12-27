@@ -360,7 +360,7 @@
 (fn/private plan [(kind text/T) (args (array/T text/T))] unit/T
   (match (command/try-command (array/length args) (lambda [index] (array/get args index)) :input-options true)
     ((Err message) (fail message))
-    ((Ok (:as {:first :workspace :library :against :validation :mode :write :check :buffer} parsed))
+    ((Ok (:as {:first :workspace :library :consumers :mode :write :check :buffer} parsed))
       (match (command/try-target parsed kind (array/get args (if buffer (+ first 1) first)))
         ((Err message) (fail message))
         ((Ok _)
@@ -368,9 +368,10 @@
             (view (match mode ("details" "json") ("preview" "list") (_ mode)))
             (action (if buffer (if check "check-buffer" "read-buffer")
               (if check (if write "apply" "check") (if write "write" "read"))))]
-            (cli/println (text/format first " " workspace " " against " "
-              (if (text/= validation "--test") "test" "check") " " view " " action
-              (if (text/= library "") "" (text/format " " library))))))))))
+            (cli/println (text/format first " " workspace " " view " " action " "
+              (if (text/= library "") "-" library)
+              (text/join (array/map consumers (lambda [consumer]
+                (text/format (if (text/= (get consumer flag) "--test") " test:" " check:") (get consumer index)))) "")))))))))
 
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T

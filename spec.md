@@ -196,7 +196,8 @@ Use `--stdin-import MODULE.dx ENTRY` with `dx check`, `dx test` or `dx build` to
 Send [`check-import`](docs/spec/commands.md#checking-a-change-to-an-imported-module) to `dx check --stdio` for repeated edits under the same caller.
 Use [`test-import` and `list-import`](.claude/skills/dx/references/commands/tests.md#test-sessions) in `dx test --stdio` to run or list a saved suite against each draft.
 Send [`build-import`](.claude/skills/dx/references/commands/check.md#build-sessions) to `dx build --stdio` to rebuild a command or module with one draft dependency.
-Use `dx select --check --as-module --test SUITE.dx --write PATCH MODULE.dx` to require passing tests before saving the checked bytes.
+Use `dx select --check --as-module --against ENTRY --test SUITE.dx --write PATCH MODULE.dx` to check a caller and run tests before saving the checked bytes.
+Repeat `--against` and `--test` for other callers in the order they should run.
 A failing [`@example`](.claude/skills/dx/references/commands/tests.md#testing-source-examples) in the suite also blocks the write.
 The [installed project check](tests/release-loop.sh) compares the preview build with a sibling command rebuilt after a same-size edit with its original timestamp.
 Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.

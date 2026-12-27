@@ -22,7 +22,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
-    'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]] [--write] QUERY (FILE... | --stdin-file FILE)}'
+    'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
   )
@@ -450,6 +450,7 @@ Use --check to type-check the patch before printing it or applying it with --wri
 For a named file, add --find-library to resolve imports or --as-module to check under its import name.
 Add --against ENTRY to check a saved program with the edited module before printing or saving the patch.
 Use --test SUITE.dx to run a saved suite with the edited module and require every test to pass.
+Repeat --against and --test in any order to check several callers before one write.
 Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'

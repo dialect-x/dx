@@ -98,7 +98,11 @@ Both checks use the same workspace boundary.
 When the module uses `--find-library` or `--as-module`, the entry uses `--find-library`.
 A rejected import check suppresses the match rows and revised source and leaves the original file in place.
 
-Use `--test SUITE.dx` instead of `--against ENTRY` to [run the suite](tests.md#unsaved-native-tests) with the staged revision.
+Use `--test SUITE.dx` to [run a suite](tests.md#unsaved-native-tests) with the staged revision.
+Repeat or combine these options to check several callers in the same edit.
+The launcher resolves every caller path within the workspace before reading a named input buffer.
+After checking the edited source it reopens the same staged bytes for each request in the order given.
+A failure skips all remaining callers.
 A missing test or failed assertion stops the edit and writes its diagnostic to stderr.
 On success only the selector writes to stdout, so the output keeps its requested format.
 Before replacing the file the launcher still compares the open source with its original contents and checks that the path names the same file.

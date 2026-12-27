@@ -39,7 +39,8 @@ Use `--workspace DIR` to grant access to sibling libraries.
 Add [`--find-library` or `--as-module`](commands.md#finding-the-library-for-a-nested-entry) to use the enclosing library for a named entry.
 The original file can contain a type error that the patch repairs.
 A failed check produces no edit records and leaves the file unchanged.
-Use [`--against ENTRY`](commands.md#checking-a-change-to-an-imported-module) to catch changes that break a saved caller before writing a module.
+Use [`--against ENTRY`](commands.md#checking-a-change-to-an-imported-module) to check a saved caller and `--test SUITE.dx` to run a saved suite before writing a module.
+Repeat either option to check more callers with the same patch.
 
 [Structural queries](../../.claude/skills/dx/references/commands/select.md) accept `any` at one step, including the scope of an enclosing query.
 Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.

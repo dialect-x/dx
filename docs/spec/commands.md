@@ -178,24 +178,26 @@ Each successful request replaces the output file.
 A rejected draft leaves the last successful output intact and the next `build` reads the saved project.
 
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
-The check covers one program's import graph and does not execute tests.
+Each `--against` checks one program's import graph without running it.
+These examples use the [shop project](../guide/inspection.md#test-a-module-before-saving-it) before the discount rule changes.
 
 ```sh
-dx select --check --as-module --against shop/tests/order.test.dx --source \
-  '(replace (atom 42) 43 :expect 1)' shop/src/price.dx
+dx select --check --as-module --against shop/quote.dx --source \
+  '(replace (exact (> count 4)) (>= count 5) :expect 1)' shop/src/price.dx
 ```
 
 Use [`dx test --stdin-import MODULE.dx SUITE.dx`](tests.md#unsaved-native-tests) to run a saved suite against the proposed source first.
 In an [open test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions), send the same two JSON strings as `check-import` after `test-import` or `list-import`.
 The request takes no trailing inspection query.
 For a [write that requires passing tests](../guide/inspection.md#test-a-module-before-saving-it), use `dx select --check --test SUITE.dx --write QUERY MODULE.dx`.
-The two options `--against` and `--test` select a single consumer and cannot be combined.
-The test runner receives the staged revision before the launcher can publish a preview or replace the source.
-An empty suite or a failing test rejects the edit with status 2.
+Repeat or combine `--against` and `--test` to check multiple programs and suites with one staged revision.
+The launcher checks the edited source first, then processes the saved entries in command-line order.
+The first failed check, empty suite or failing test stops the edit with status 2.
+The launcher prints no preview and leaves the source unchanged on failure.
 
 ```sh
-dx select --check --as-module --test shop/tests/order.test.dx --write \
-  '(replace (atom 42) (+ 40 2) :expect 1)' shop/src/price.dx
+dx select --check --as-module --against shop/quote.dx --test shop/tests/order.test.dx --write \
+  '(replace (exact (> count 4)) (>= count 5) :expect 1)' shop/src/price.dx
 ```
 
 ## Namespace checks on exports

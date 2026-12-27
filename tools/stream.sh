@@ -702,7 +702,7 @@ edit_layout() {
 }
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
-  local status query=check-source
+  local status i query=check-source
   local -a args
   if [[ $1 == - ]]; then
     dir=$root
@@ -716,13 +716,13 @@ check_edit() {
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
-    if [[ -n $against ]]; then
-      # Keep test output separate from source and JSON previews.
-      args=("$repo/dx" "$validation" --compiler "$compiler")
+    # Reopen the same revision for each caller and keep test reports out of previews.
+    for (( i=0; i<${#consumers[@]}; i++ )); do
+      args=("$repo/dx" "${validations[i]}" --compiler "$compiler")
       if [[ -n $workspace ]]; then args+=(--workspace "$workspace"); fi
       if (( find_library )); then args+=(--find-library); fi
-      "${args[@]}" --stdin-import "$entry" "$against" 3<&- < "$work/$2" >/dev/null || exit 2
-    fi
+      "${args[@]}" --stdin-import "$entry" "${consumers[i]}" 3<&- < "$work/$2" >/dev/null || exit 2
+    done
     return 0
   else status=$?
   fi
@@ -833,8 +833,9 @@ select_edit() (
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
-  local selector_compiler=$selector_compiler find_library=0 library_option= ai against= validation=
-  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (check|test) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply)( --(find-library|as-module))?$'
+  local selector_compiler=$selector_compiler find_library=0 library_option= requests request ai resolved root
+  local -a checks=() validations=() consumers=()
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply) (-|--find-library|--as-module)( (check|test):[1-9][0-9]{0,7})*$'
   if (( $# )); then target=${!#}; fi
   if [[ $target == - ]]; then kind=stream
   elif [[ -L $target ]]; then kind=other
@@ -844,21 +845,30 @@ select_plan() {
   prepare_query_command select "$selector_compiler"
   plan=$("${plain_compiler[@]}" "$run_module" plan "$kind" "$@" </dev/null) || exit 2
   [[ $plan =~ $pattern ]] || { echo 'Invalid selector plan' >&2; exit 2; }
-  IFS=' ' read -r first wi ai validation view action library_option <<< "$plan"
-  (( first < $# && wi < first - 1 && ai < first - 1 )) || exit 2
+  IFS=' ' read -r first wi view action library_option requests <<< "$plan"
+  (( first < $# && wi < first - 1 )) || exit 2
   query=${!first}
   if (( wi >= 0 )); then wi=$((wi + 1)); workspace=${!wi}; fi
-  if [[ -n $library_option ]]; then enable_library_search "$library_option"; fi
-  if (( ai >= 0 )); then
-    ai=$((ai + 1))
-    local resolved root
-    physical_source "${!ai}" || { echo "Cannot resolve entry: ${!ai}" >&2; exit 2; }
-    against=$resolved
+  if [[ $library_option == - ]]; then library_option=
+  else enable_library_search "$library_option"
+  fi
+  if [[ -n $requests ]]; then
+    IFS=' ' read -r -a checks <<< "$requests"
     if [[ -n $workspace ]]; then
       workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
-      [[ $against == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
     fi
-    [[ -f $against && ! -L $against && -r $against ]] || { echo "Cannot read entry: $against" >&2; exit 2; }
+    for request in "${checks[@]}"; do
+      ai=$((${request#*:} + 1))
+      (( ai < first )) || exit 2
+      physical_source "${!ai}" || { echo "Cannot resolve entry: ${!ai}" >&2; exit 2; }
+      if [[ -n $workspace && $resolved != "${root%/}/"* ]]; then
+        echo 'Expected an entry inside the granted workspace' >&2
+        exit 2
+      fi
+      [[ -f $resolved && ! -L $resolved && -r $resolved ]] || { echo "Cannot read entry: $resolved" >&2; exit 2; }
+      validations+=("${request%:*}")
+      consumers+=("$resolved")
+    done
   fi
   shift "$first"
   if [[ $action == *-buffer ]]; then
