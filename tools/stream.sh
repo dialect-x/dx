@@ -808,19 +808,17 @@ format_file() {
   fi
   release_stream_tool
 }
-# Stage in a subshell so its cleanup trap cannot discard the prepared selector.
-select_edit() (
+# Keep publication in the launcher so cancellation cannot leave a writer behind.
+select_edit() {
+  local prepared=$work
   local work= failure=2 root template= target=$1 entry dir compiler=${selector_compiler:-$repo/lib/dx.wasm} heap
   local -a source=()
   if [[ $action == check-buffer ]]; then
     [[ $checked == preview || $checked == source ]] || exit 2
     stream_work || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
-    edit_layout "$1" --skip-size
-    stage_edit "$@" 3<&0
   elif [[ $1 == - ]]; then
     [[ -n $checked && $checked != write && ! -d /dev/stdin ]] || exit 2
     stdin_workspace "$workspace" || { echo "Cannot prepare selector workspace: ${workspace:-stdin}" >&2; exit 2; }
-    stage_edit "$@" 3<&0
   else
     [[ -f $1 && ! -L $1 && -r $1 ]] || { echo "Cannot open select path: $1" >&2; exit 2; }
     if [[ $checked != preview && $checked != source ]]; then
@@ -828,18 +826,26 @@ select_edit() (
       template=${target%/*}/.dx-select-XXXXXXXX
     fi
     stream_work "$template" || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
+  fi
+  if [[ -n $prepared ]]; then cleanup_on_exit "$work" "$prepared"; fi
+  if [[ $action == check-buffer ]]; then edit_layout "$1" --skip-size; fi
+  if [[ $action == check-buffer || $1 == - ]]; then
+    stage_edit "$@" 3<&0
+  else
     if ! { exec 3< "$1"; } 2>/dev/null; then echo "Cannot open select path: $1" >&2; exit 2; fi
     stage_edit "$@"
   fi
   echo 'Invalid selector response' >&2
   exit 2
-)
+}
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
-  local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
+  local work= run_module kind=other target= plan first wi view action query workspace= checked= detail=
   local selector_compiler=$selector_compiler find_library=0 library_option= requests request ai resolved root
   local -a checks=() validations=() consumers=()
   local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply) (-|--find-library|--as-module)( (check|test):[1-9][0-9]{0,7})*$'
+  # A foreground check can finish successfully after the editor interrupts only the launcher.
+  trap 'exit 130' INT
   if (( $# )); then target=${!#}; fi
   if [[ $target == - ]]; then kind=stream
   elif [[ -L $target ]]; then kind=other
@@ -892,7 +898,5 @@ select_plan() {
   (( $# == 1 )) || exit 2
   if [[ $view == json ]]; then detail=json; fi
   if [[ -n $work && -f $work/lookup.wasm ]]; then selector_compiler=$work/lookup.wasm; fi
-  status=0
-  select_edit "$1" "$query" || status=$?
-  exit "$status"
+  select_edit "$1" "$query"
 }

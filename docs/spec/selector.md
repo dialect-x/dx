@@ -105,6 +105,8 @@ After checking the edited source it reopens the same staged bytes for each reque
 A failure skips all remaining callers.
 A missing test or failed assertion stops the edit and writes its diagnostic to stderr.
 On success only the selector writes to stdout, so the output keeps its requested format.
+The launcher itself replaces the file after the checks succeed.
+Terminating the launcher during a check leaves the source unchanged even if the child process finishes successfully.
 Before replacing the file the launcher still compares the open source with its original contents and checks that the path names the same file.
 See the [quantity discount example](../guide/inspection.md#test-a-module-before-saving-it) for a change that type-checks but fails a test.
 

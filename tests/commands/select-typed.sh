@@ -264,8 +264,8 @@ checked 0 "$file:1:20: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite
 "$repo/dx" test --compiler "$compiler" --find-library "$suite" >|saved-run
 grep -Fxq '1 passed, 0 failed, 0 file errors' saved-run
 
-# An editor can replace the module while the tests are running.
-(
+# An editor can cancel the command or replace the module while the tests are running.
+check_during_tests() (
   mkdir during
   export ORIGINAL_WASMTIME
   ORIGINAL_WASMTIME=$(type -P wasmtime)
@@ -275,6 +275,11 @@ grep -Fxq '1 passed, 0 failed, 0 file errors' saved-run
 set -euCo pipefail
 for argument do
   if [[ $argument == --import-buffer ]]; then
+    if [[ -n ${SELECTOR_PID-} ]]; then
+      "$ORIGINAL_WASMTIME" "$@"
+      kill -s "$CANCEL_SIGNAL" "$SELECTOR_PID"
+      exit
+    fi
     printf '%s\n' '(fn width [] i32/T 9)' >"$EDITED_SOURCE.new"
     mv -f -- "$EDITED_SOURCE.new" "$EDITED_SOURCE"
   fi
@@ -282,8 +287,32 @@ done
 exec "$ORIGINAL_WASMTIME" "$@"
 SH
   chmod +x during/wasmtime
-  export PATH="$PWD/during:$PATH"
-  checked 2 '' $'(fn width [] i32/T 9)\n' --as-module --test "$suite" --write \
-    '(replace (exact (+ 40 3)) 43 :expect 1)'
+  export PATH="$PWD/during:$PATH" TMPDIR="$PWD/during"
+  unset SELECTOR_PID
+  revert='(replace (exact (+ 40 3)) 43 :expect 1)'
+  check_cancelled_edit() {
+    local signal=$1 expected=$2 status=0 stage
+    shift 2
+    # Keep the pipe open on fd 8 even while the test command redirects its output.
+    {
+      CANCEL_SIGNAL=$signal "$@" bash -c 'export SELECTOR_PID=$$; exec "$@"' -- \
+        "$repo/dx" select --compiler "$compiler" --check --as-module --test "$suite" --write "$revert" "$file" 8>&1 |
+        cat >|cancelled
+    } 2>|cancel.err || status=$?
+    if [[ $status != "$expected" || -s cancelled ]]; then
+      printf 'Unexpected selector output or status %s after %s\n' "$status" "$signal" >&2
+      cat cancel.err cancelled >&2
+      exit 1
+    fi
+    printf %s "$edited" | cmp - "$file"
+    for stage in shop/src/.dx-select-* during/.dx-tool-*; do [[ ! -e $stage ]] || exit 1; done
+  }
+  check_cancelled_edit TERM 143
+  # Background workers can inherit an ignored interrupt that Bash cannot reset.
+  if env --default-signal=INT true 2>/dev/null; then
+    check_cancelled_edit INT 130 env --default-signal=INT
+  fi
+  checked 2 '' $'(fn width [] i32/T 9)\n' --as-module --test "$suite" --write "$revert"
   grep -Fxq 'File changed during edit' err
 )
+check_during_tests
