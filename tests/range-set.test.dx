@@ -1,7 +1,9 @@
 (import std/array)
 (import std/bool)
+(import std/equal)
 (import std/gen)
 (import std/iter)
+(import std/order)
 (import std/range-set :as r)
 
 (fn/private span [(start i32/T) (end i32/T)] (r/Range i32/T)
@@ -63,6 +65,38 @@
       (= (r/size (r/single 1 0)) 0)
       (= (r/size (r/single 1 1)) 0)
       (= (r/size (r/union cut ((r/empty i32/T)))) 2))))
+
+(struct/private Bound [(key i32/T)] :derive [equal/Eq order/Ord])
+
+(test "union and intersection keep left endpoints at the first tie after a prefix"
+  (let/* [
+    (lo (new Bound 2))
+    (hi (new Bound 8))
+    (left (r/of-array (array/literal _ (new r/Range (new Bound 0) (new Bound 1))
+      (new r/Range lo hi))))
+    (right (r/single (new Bound 2) (new Bound 8)))]
+    (and
+      (match (r/ranges (r/union left right))
+        ((:array _ {start a end b}) (and (ref/same a lo) (ref/same b hi)))
+        (_ false))
+      (match (r/ranges (r/intersection left right))
+        ((:array {start a end b}) (and (ref/same a lo) (ref/same b hi)))
+        (_ false)))))
+
+(test "exhaustion inside an interval preserves the remaining suffix"
+  (let/* [
+    (inner (r/single 2 4))
+    (outer (r/of-array (array/literal _ (span 0 6) (span 8 10) (span 12 14))))]
+    (and
+      (match (r/ranges (r/union inner outer))
+        ((:array {start 0 end 6} {start 8 end 10} {start 12 end 14}) true)
+        (_ false))
+      (match (r/ranges (r/union outer inner))
+        ((:array {start 0 end 6} {start 8 end 10} {start 12 end 14}) true)
+        (_ false))
+      (match (r/ranges (r/difference outer inner))
+        ((:array {start 0 end 2} {start 4 end 6} {start 8 end 10} {start 12 end 14}) true)
+        (_ false)))))
 
 (fn/private covers [(items (array/T (r/Range i32/T))) (point i32/T)] bool/T
   (array/any items (lambda [{start a end b}] (and (<= a point) (< point b)))))
