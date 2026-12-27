@@ -6,6 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --registry [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
@@ -90,6 +91,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
     deps)
       printf '%s\n' \
       'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
+      'Use --registry to list libraries under DIR without resolving dependencies.' \
       'Use --json --package-index to check every package in the offline library graph.' \
       'Use --bundle DIR --json to verify a composed bundle and print its stored plan.' \
       'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
@@ -409,7 +411,8 @@ Use test-import or list-import with two JSON strings for a dependency path and i
 Send results-import PATH_JSON SOURCE_JSON to read each test outcome with a proposed dependency.
 Give the path relative to the import root and use test again to run the saved suite."
 describe deps 'List dependencies.' \
-'Use --json --package-index to check every package in the offline library graph.
+'Use --registry to list libraries under DIR without resolving dependencies.
+Use --json --package-index to check every package in the offline library graph.
 Use --bundle DIR --json to verify a composed bundle and print its stored plan.
 Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.
 Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.

@@ -2,6 +2,13 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use `./dx deps --registry DIR` to [list independent packages](../../../../../docs/spec/dependencies.md#discovering-packages) in any checkout before selecting one.
+Add `--json` to read the `dx-registry-v1` report.
+Paths start at the directory you scan.
+The command stops at each library declaration and skips symlinks, hidden subdirectories, `_build` and `node_modules`.
+Run it from the registry root to get the directory for a [Git pin](#fetching-pinned-git-libraries).
+The listing has no dependency or network requirements.
+
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/lib.dx`.
 The directory defaults to the caller's current directory.
 The default graph report reads only manifests for editable libraries.

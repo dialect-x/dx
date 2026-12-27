@@ -1,0 +1,83 @@
+; @module
+; Lists library declarations in a directory tree without resolving their dependencies.
+
+(import manifest)
+(import source)
+(import std/array)
+(import std/directory)
+(import std/json)
+(import std/list)
+(import std/option)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Describes a package relative to the directory selected by the caller.
+; The source directory is relative to the package itself.
+(struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
+  (targets (array/T text/T))] :derive [json/Encode])
+
+(struct/private Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
+
+(fn/private child [(parent text/T) (name text/T)] text/T
+  (if (text/= parent ".") name (path/join parent name)))
+
+(fn/private inspect [(dir text/T) (workspace text/T) (load source/Loader)] (result/T (option/T Package) text/T)
+  (let/* [
+    (file (child dir "lib.dx"))
+    (input (try/result (apply load file) :map-error (lambda [why] (text/format file ": " why))))
+    (doc (try/result (reader/read input) :map-error (lambda [why] (reader/format-error file input why))))]
+    (if (source/declaration file doc)
+      (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir))
+        :map-error (lambda [why] (manifest/diagnostic file why)))
+        (variant _ Ok (variant _ Some (new Package (get data name) dir (get data source)
+          (get data exposed) (array/sorted (array/map (get data targets) (lambda [target] (get target name))))))))
+      (variant _ Ok (variant _ None)))))
+
+(fn/private children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
+  (let dirs (array/filter entries (lambda [entry]
+    (match entry
+      ({:name kind (Directory)}
+        (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules"))))
+      (_ false))))
+    (array/fold (array/sorted-by dirs (lambda [entry] (get entry name))) rest
+      (lambda [pending entry] (list/prepend (child dir (get entry name)) pending)))))
+
+; Traverse directories once and avoid opening files below a package boundary.
+(fn/private visit [(pending (list/T text/T)) (workspace text/T) (read directory/Reader)
+  (load source/Loader) (packages (vector/T Package))] (result/T (array/T Package) text/T)
+  (match pending
+    ((Empty)
+      (variant _ Ok (array/sorted-by (array/of-vector packages) (lambda [package] (get package directory)))))
+    ((Link dir rest)
+      (let/* [
+        (entries (try/result (apply read dir) :map-error (lambda [_] (text/format dir ": cannot list directory"))))
+        (found (array/any entries (lambda [entry]
+          (match entry ({name "lib.dx" kind (File)} true) (_ false)))))
+        (package (if found (try/result (inspect dir workspace load)) (variant (option/T Package) None)))
+        (next (match package
+          ((Some item) (do (vector/push packages item) rest))
+          ((None) (children dir entries rest))))]
+        (visit next workspace read load packages)))))
+
+(fn/private names [(label text/T) (items (array/T text/T))] text/T
+  (if (= (array/length items) 0) ""
+    (text/format "\n    (" label " " (text/join (array/map items json/quote) " ") ")")))
+
+(fn/private describe [(item Package)] text/T
+  (text/format "\n  (library " (json/quote (get item name))
+    "\n    (directory " (json/quote (get item directory)) ")"
+    "\n    (source " (json/quote (get item source)) ")"
+    (names "expose" (get item expose)) (names "targets" (get item targets)) ")"))
+
+; Reports all outermost packages in path order using the supplied directory and file readers.
+; The readers receive relative names starting at the selected directory.
+(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (json bool/T)]
+  (result/T text/T text/T)
+  (let packages (try/result (visit (list/prepend "." (list/empty)) workspace read load (vector/create)))
+    (if json
+      (result/map-error (json/write (new Report "dx-registry-v1" packages))
+        (lambda [_] "cannot encode the package registry"))
+      (variant _ Ok (text/format "(registry" (text/join (array/map packages describe) "") ")")))))

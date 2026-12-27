@@ -74,6 +74,52 @@ write() (
   printf '%s' "$2" >"$workspace/$1"
 )
 
+# List unrelated libraries without loading imports or descending into packages.
+registry='any shelf'
+mkdir -p "$workspace/$registry"/{Z/fixture,'one two'/v2,_build,empty,.hidden,node_modules}
+put "$registry" '(fn answer [] i32/T 42)'
+put "$registry/Z" '(library "same" (depend local (path "../absent")))'
+put "$registry/Z/fixture" '(library'
+put "$registry/one two/v2" '(library "same" (source "src/") (expose z a/b) (target tool (command "main.dx")))'
+for skip in _build .hidden node_modules; do
+  put "$registry/$skip" '(library'
+done
+ln -s '../.hidden/lib.dx' "$workspace/$registry/empty/lib.dx"
+ln -s . "$workspace/$registry/loop"
+ln -s .hidden "$workspace/$registry/link"
+cd -- "$workspace/$registry"
+deps 0 "${compiler[@]}" --registry
+cmp - "$stdout" <<'DX'
+(registry
+  (library "same"
+    (directory "Z")
+    (source "."))
+  (library "same"
+    (directory "one two/v2")
+    (source "src")
+    (expose "a/b" "z")
+    (targets "tool")))
+DX
+deps 0 "${granted[@]}" --json --registry "$PWD"
+expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory":"Z","source":".","expose":[],"targets":[]},{"name":"same","directory":"one two/v2","source":"src","expose":["a/b","z"],"targets":["tool"]}]}'
+deps 0 "${compiler[@]}" --registry --json empty
+expect_stdout '{"format":"dx-registry-v1","packages":[]}'
+deps 0 "${granted[@]}" --registry Z
+expect_stdout '(registry
+  (library "same"
+    (directory ".")
+    (source ".")))'
+deps 1 "${compiler[@]}" --workspace Z --registry .
+expect_text "$stderr" 'inside the granted workspace'
+deps 2 "${compiler[@]}" --registry --target tool
+deps 2 "${compiler[@]}" --json --registry --package-index
+deps 2 "${compiler[@]}" --registry Z empty
+mkdir broken
+put "$registry/broken" '(library "bad" (expose x x))'
+deps 1 "${compiler[@]}" --json --registry
+expect_text "$stderr" 'broken/lib.dx:'
+[[ ! -e dx.lock && ! -e Z/dx.lock && ! -e Z/_build ]]
+
 mkdir "$workspace"/{app,left,right,shared}
 cd -- "$app"
 put app '(library "sample 🙂" (source "src/") (expose z a/b))'

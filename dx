@@ -2185,6 +2185,11 @@ dependencies() {
   if [[ $mode == deps && ${1-} == --wit ]]; then
     query=wit${query#deps}
     shift
+  elif [[ $mode == deps && ${1-} == --registry ]]; then
+    query=registry${query#deps}
+    shift
+    if [[ $query == registry && ${1-} == --json ]]; then query=registry-json; shift; fi
+    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   elif [[ $query == deps-json && ${1-} == --package-index ]]; then
     query=package-index
     shift

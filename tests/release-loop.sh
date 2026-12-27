@@ -1736,6 +1736,10 @@ BLOCK
 (library "example" (depend local (path "../child")) (depend upstream (git "../repo" "0123456789abcdef0123456789abcdef01234567")))
 DX
   local expected='{"name":"example","git":{"upstream":{"repository":"../repo","commit":"0123456789abcdef0123456789abcdef01234567"}},"allowed":[],"paths":[{"nickname":"local","directory":"../child"}],"dataFiles":[]}'
+  # Registry discovery works offline even with missing local and pinned dependencies.
+  local catalog='{"format":"dx-registry-v1","packages":[{"name":"example","directory":"app","source":".","expose":[],"targets":[]}]}'
+  expect "$catalog" dx deps --registry --json
+  expect "$catalog" dx deps --compiler "$1" --json --registry .
   (cd app && expect "$expected" dx fetch --plan <<< ignored)
   [[ ! -e app/dx.lock && ! -e app/_build ]]
   echo untouched > app/dx.lock

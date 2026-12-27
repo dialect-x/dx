@@ -1,0 +1,68 @@
+(import registry)
+(import std/array)
+(import std/directory)
+(import std/result)
+(import std/text)
+
+(fn/private dir [(name text/T)] directory/Entry
+  (new directory/Entry name (variant _ Directory)))
+
+(fn/private manifest [] directory/Entry
+  (new directory/Entry "lib.dx" (variant _ File)))
+
+(fn/private scan [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (variant _ Ok (match path
+    ("." (array/literal _ (dir "β") (dir ".git") (dir "node_modules") (dir "one two")
+      (dir "_build") (dir ".other") (manifest)
+      (new directory/Entry "link" (variant _ Symlink))))
+    ("β" (array/literal _ (manifest) (dir "fixture")))
+    ("one two" (array/literal _ (dir "v2") (new directory/Entry "lib.dx" (variant _ Symlink))))
+    ("one two/v2" (array/literal _ (manifest)))
+    (_ (trap)))))
+
+(fn/private load [(file text/T)] (result/T text/T text/T)
+  (variant _ Ok (match file
+    ("lib.dx" "(fn answer [] i32/T 42)")
+    ("β/lib.dx" "(library \"same\" (depend missing (path \"../other\")))")
+    ("one two/v2/lib.dx" (text/format "(library \"same\" (source \"src/\") (expose z a/b)"
+      " (target tool (command \"tool.dx\")) (target app (command \"app.dx\")))"))
+    (_ (trap)))))
+
+(test "an ordinary lib.dx permits nested packages with the same name in path order"
+  (match (registry/report "/registry" scan load true)
+    ((Ok output)
+      (text/= output (text/format "{\"format\":\"dx-registry-v1\",\"packages\":["
+        "{\"name\":\"same\",\"directory\":\"one two/v2\",\"source\":\"src\","
+        "\"expose\":[\"a/b\",\"z\"],\"targets\":[\"app\",\"tool\"]},"
+        "{\"name\":\"same\",\"directory\":\"β\",\"source\":\".\",\"expose\":[],\"targets\":[]}]}")))
+    (_ false)))
+
+(test "a root package hides fixtures and escapes its display name"
+  (match (registry/report "." scan (lambda [file]
+    (if (text/= file "lib.dx") (variant _ Ok "(library \"it\\\"s here\")") (trap))) false)
+    ((Ok output)
+      (text/= output "(registry\n  (library \"it\\\"s here\"\n    (directory \".\")\n    (source \".\")))"))
+    (_ false)))
+
+(test "an empty registry needs no source reads"
+  (match (registry/report "." (lambda [_] (variant _ Ok (array/literal directory/Entry)))
+    (lambda [_] (trap)) false)
+    ((Ok "(registry)") true)
+    (_ false)))
+
+(fn/private rejects [(file text/T) (input (result/T text/T text/T))] bool/T
+  (match (registry/report "." scan (lambda [name] (if (text/= name file) input (load name))) true)
+    ((Err message) (text/starts-with message (text/format file ":")))
+    (_ false)))
+
+(test "a broken declaration or an unreadable file invalidates the whole registry"
+  (and
+    (rejects "one two/v2/lib.dx" (variant _ Ok "(library \"a\" (expose x x))"))
+    (rejects "β/lib.dx" (variant _ Ok "(library"))
+    (rejects "one two/v2/lib.dx" (variant _ Err "unavailable"))))
+
+(test "a directory listing failure identifies the missing subtree"
+  (match (registry/report "." (lambda [path]
+    (if (text/= path "one two") (raise (variant _ Io 1)) (scan path))) load false)
+    ((Err "one two: cannot list directory") true)
+    (_ false)))

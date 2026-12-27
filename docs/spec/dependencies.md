@@ -25,6 +25,49 @@ For Git dependencies, migrate providers first and pin commits containing the new
 Run `dx fetch` to regenerate `dx.lock` because inventory digests include the file names.
 Use `dx deps --json` to check the paths and dependencies before committing the new lockfile.
 
+## Discovering packages
+
+Run `dx deps --registry [DIR]` to browse an unpacked collection of libraries.
+Add `--json` for a machine-readable report.
+The [scanner](../../compiler/registry.dx) uses the same `lib.dx` declarations as the compiler.
+The directory defaults to the current working directory.
+Pass a subdirectory to limit the scan and make paths relative to that subtree.
+
+An author can group packages by topic, maturity, organization or any other directory convention.
+The registry needs no root manifest, generated index or reserved channel names.
+For example, these commands list the [offline copies](../../support/README.md#offline-packages) in the compiler checkout and then inspect a single package.
+
+```sh
+./dx deps --registry support/vendor
+./dx deps --json --registry support/vendor/frame
+```
+
+The second command reports the following package.
+
+```json
+{"format":"dx-registry-v1","packages":[{"name":"frame","directory":".","source":".","expose":["batch","canvas","rectangle"],"targets":[]}]}
+```
+
+- The `packages` array is sorted by relative directory.
+  The selected directory itself appears as `.` if it declares a library.
+  A name can appear at several paths.
+- Each `source` is relative to that library's directory.
+  The `expose` and `targets` arrays list public namespaces and declared target names in sorted order.
+- A library declaration ends traversal of that subtree, including any nested fixtures.
+  A plain source module named `lib.dx` permits traversal.
+  The scan skips symlink entries, hidden subdirectories, `_build` and `node_modules`.
+- The command reads directory entries and regular `lib.dx` files.
+  A listing, read, parse or declaration error fails the command before printing any packages.
+  Discovery leaves dependencies, lockfiles, source modules and builders alone.
+
+To use a result, [pin its directory](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) relative to the repository root at the chosen commit.
+A subtree scan omits its own prefix, so restore that prefix when writing the pin.
+Treat a listing as a view of the local checkout.
+Use `dx fetch` and `dx deps --json` on the consuming application to verify the selected graph.
+The [package management study](package-policy.md) discusses publication times, reuse and native files.
+
+Run `./dx test compiler/registry.test.dx` and `tests/commands.sh deps` to check declaration boundaries, repeated names, workspace limits and diagnostics.
+
 ## Resolving dependencies
 
 [`dx deps`](../../.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.

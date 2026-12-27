@@ -2,6 +2,7 @@
 (import library)
 (import lock)
 (import manifest)
+(import registry)
 (import source)
 (import std/array)
 (import std/base64)
@@ -308,6 +309,10 @@
           pin "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
-; Describes the current dependency graph in either supported output format.
-(fn report [(dir text/T) (workspace text/T) (json bool/T)] (result/T text/T text/T)
-  (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json)))
+; Describes one resolved graph or lists independent libraries under the selected directory.
+(fn report [(dir text/T) (workspace text/T) (json bool/T) (catalog bool/T :default false)] (result/T text/T text/T)
+  (if catalog
+    (registry/report (path/resolve workspace dir)
+      (lambda [name] (cli/read-directory (path/resolve dir name)))
+      (lambda [file] (read-local (path/resolve dir file))) json)
+    (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))

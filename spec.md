@@ -33,7 +33,7 @@ The [effect checker](#typed-effects) follows host calls through known callbacks 
 General row unification and quantification remain planned.
 [Host grants](.claude/skills/dx/references/commands/grants.md) control access at runtime.
 
-Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg).
+Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.

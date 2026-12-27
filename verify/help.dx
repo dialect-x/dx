@@ -297,6 +297,7 @@
         "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
+        "Use --registry to list libraries under DIR without resolving dependencies."
         "Use --json --package-index to check every package in the offline library graph."
         "Use --bundle DIR --json to verify a composed bundle and print its stored plan."
         "Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph."
