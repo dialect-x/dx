@@ -23,6 +23,7 @@ On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-n
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
 With that SDK the current checkout can also [run, capture and measure child processes](docs/guide/cli.md#run-a-child-process) on Linux ARM64 and Apple Silicon macOS.
+Run `bash tools/build-host.sh` on either ARM64 system to [reuse the embedded runner](docs/guide/scripts.md#native-build-tools) across invocations.
 Interactive child sessions require Linux.
 
 When upgrading from v0.14.0, [rebuild both Wasm modules](verify/abi.md#opaque-records-across-upgrades) if they exchange `glob/T` or `semver/T`.

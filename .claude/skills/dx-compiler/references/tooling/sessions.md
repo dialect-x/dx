@@ -110,6 +110,8 @@ Return `DXRESULT2 ID SNAPSHOT STATUS HEX` on one line with a dash for an empty p
 Use [the shared engine options](../../../../../tools/scalar-options.txt) and the trusted wrapper for the requested type.
 Rebuild with `tools/build-host.sh` after changing the options, host or script runners.
 It links [the native command runner](../../../../../tools/native-command.c) into the publisher and installs hard links named `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/tcp-host`, `lib/read-host` and `lib/write-host`.
+On Apple Silicon and Linux ARM64 the same build script installs only the directory and process runners under a platform directory.
+All three systems use the same [grant reader](../../../../../tools/script-host.h).
 When adding an entry point, update `.gitignore` and check `git status --short` after rebuilding the host.
 Use `CC=false` and a missing `WASMTIME_C_API` path to verify execution with a clock grant, repeated executable grants or a single directory grant independently of the temporary runner.
 For TCP, block Node and exercise both port grants through [installed scripts](../../../../../tests/release-loop.sh).

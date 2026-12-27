@@ -44,6 +44,8 @@ One lists a temporary directory containing a single file.
 The other two capture the output of `/bin/echo` and read a granted variable through `/usr/bin/printenv`.
 Each must print exactly `hello` followed by a newline.
 Keep each launcher’s matching C sources and headers when comparing revisions.
+On ARM64 run `bash tools/build-host.sh` in one checkout to compare prebuilt runners with temporary runners in the other.
+Time the build separately and report its cost alongside the launch times.
 
 ### Reusing compiled guest code across script hosts
 

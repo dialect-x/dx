@@ -161,6 +161,8 @@ For timed sessions and [native hosts](../../../tests/component-string.c), repeat
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Run `tests/commands.sh --native clock process-host` on Linux ARM64 and Apple Silicon after changing [process imports](../../../tools/process-host.h).
 Check that the Apple host rejects an interactive start before the callback and that both hosts preserve exact input with descriptor zero closed.
+For a prebuilt runner, follow a granted launch with the same command and an empty executable list under Apple’s Bash.
+Require the guest’s denial result because a shell expansion error can stop the launcher before the guest runs.
 Hold stdin open without sending bytes to check the native reader's deadline.
 Check [helper failures](../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
 Use [count_forms](../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.

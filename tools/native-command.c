@@ -14,7 +14,8 @@
 #endif
 
 #include "command-engine.h"
-#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
+#if defined(DX_TCP_PORT) || (defined(DX_INSTALLED_HOST) && !defined(DX_SCRIPT_ONLY))
+#define DX_WITH_TCP
 #include "tcp-host.h"
 #endif
 #ifdef DX_CLOCK
@@ -103,7 +104,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   struct process_grants grants = {paths, env};
   if (paths) link_process(linker, &grants);
 #endif
-#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
+#ifdef DX_WITH_TCP
   tcp_server_t server = {.listener = -1, .peer = -1};
   if (ports) {
     server.connect_port = ports[0];
@@ -133,7 +134,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);
   check(error, trap);
   run_start(context, &instance);
-#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
+#ifdef DX_WITH_TCP
   tcp_close(&server);
 #endif
   wasmtime_module_delete(module);
@@ -146,3 +147,13 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   }
   return 0;
 }
+
+#ifdef DX_SCRIPT_ONLY
+#include "script-host.h"
+
+int main(int argc, char **argv) {
+  if (!argc) return 2;
+  const char *slash = strrchr(argv[0], '/');
+  return script(slash ? slash + 1 : argv[0]);
+}
+#endif

@@ -85,6 +85,7 @@ tools/scalar-i64.wat
 tools/scalar-options.txt
 tools/scalar-stream.sh
 tools/scalar-text.wat
+tools/script-host.h
 tools/search.dx
 tools/select.dx
 tools/selector-cache.dx

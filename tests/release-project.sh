@@ -137,6 +137,9 @@ if [[ ${2-} == --native ]]; then
       check_release_loop "$bundle/lib/dx.wasm"
       check_native_package "$bundle/lib/dx.wasm"
     )
+  elif [[ $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ]]; then
+    bash "$bundle/tools/build-host.sh"
+    CC=false WASMTIME_C_API="$work/missing-sdk" expect 42 dx run --read-dir "$PWD" main.dx
   fi
   dx build main.dx --format native -o main
   PATH='' expect 42 ./main
