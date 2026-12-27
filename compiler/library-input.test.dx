@@ -1,0 +1,39 @@
+(import library-input)
+(import std/array)
+(import std/text)
+
+(fn/private package [(paths text/T)] text/T
+  (text/format "(library \"app\" (depend clock (path \"../time\"))"
+    " (target tool (command \"main.dx\"))"
+    " (target api (component \"src/answer.dx\") (world \"dx:app/api@1.0.0\" " paths ")))"))
+
+(test "a command skips package lookup even when another target needs it"
+  (match (library-input/target-plan (package "(from clock)") "tool" "/src/app" (lambda [_] (trap)))
+    ((Ok (:array "main.dx")) true)
+    (_ false)))
+
+(test "local WIT paths stay in declaration order without reading the graph"
+  (let input (package "(path \"./wit\") (depend (path \"../metrics\"))")
+    (match (library-input/target-plan input "api" "/src/app" (lambda [_] (trap)))
+      ((Ok (:array "src/answer.dx" "dx:app/api@1.0.0" "wit" "../metrics")) true)
+      (_ false))))
+
+(test "a named WIT package delegates the whole world to the graph"
+  (match (library-input/target-plan (package "(depend clock)") "api" "/src/app" (lambda [world]
+    (match (get world packages)
+      ((:array (Local "wit") (Named "clock" "wit")) (variant _ Ok (array/literal text/T "wit" "../time/wit" "../extra")))
+      (_ (trap)))))
+    ((Ok (:array "src/answer.dx" "dx:app/api@1.0.0" "wit" "../time/wit" "../extra")) true)
+    (_ false)))
+
+(test "a literal path to a dependency propagates graph errors"
+  (match (library-input/target-plan (package "(path \"../time/wit\")") "api" "/src/app"
+    (lambda [_] (variant _ Err "stale lock")))
+    ((Err "stale lock") true)
+    (_ false)))
+
+(test "the physical library directory disambiguates paths before lookup"
+  (let input (package "(depend (path \"../../src/app/wit\"))")
+    (match (library-input/target-plan input "api" "/src/app" (lambda [_] (trap)))
+      ((Err why) (text/contains why "duplicate WIT directory"))
+      (_ false))))

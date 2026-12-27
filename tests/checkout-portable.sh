@@ -414,12 +414,60 @@ printf '%s\n' 'package dx:portable@0.1.0;' 'world reply { export answer: func() 
 printf '%s\n' '(library "portable"
   (target sample (command "main.dx"))
   (target api (component "answer.dx") (world "dx:portable/reply@0.1.0" (path "."))))' > lib.dx
+# Observe the default launcher and both ways to select a compiler explicitly.
+engine=$(type -P wasmtime)
+{
+  echo '#!/bin/bash'
+  printf 'plans=%q\n' "$work/plans"
+  cat <<'SH'
+case " $* " in
+  *'/target-entry.wasm '*) echo target >> "$plans" ;;
+  *'/dependency-report.wasm '*' --target '*) echo bound >> "$plans" ;;
+  *'/dependency-report.wasm '*' deps-json '*) echo report >> "$plans" ;;
+  *' target -- --manifest-root '*) echo compiler >> "$plans" ;;
+  *' deps-json -- --manifest-root '*) echo graph >> "$plans" ;;
+esac
+SH
+  printf 'exec %q "$@"\n' "$engine"
+} > "$work/bin/wasmtime"
+chmod +x "$work/bin/wasmtime"
 [[ $("$dx" run --target sample) == 42 ]] || exit 1
 # Command groups supply DX_COMPILER, so repeat the target query with automatic selection here.
 "$dx" deps --json --target api > automatic.json
 "$dx" deps --compiler "$plain" --json --target api > explicit.json
 cmp automatic.json explicit.json
 printf '%s\n' '{"target":"api","world":"dx:portable/reply@0.1.0","entry":"answer.dx","imports":[]}' | cmp - automatic.json
+DX_COMPILER="$plain" "$dx" deps --json --target api | cmp - automatic.json
+"$dx" deps --json > report.json
+"$dx" deps --compiler "$plain" --json | cmp - report.json
+
+# The workspace reader must notice a package added after a failed lookup.
+cp -p lib.dx local-manifest
+printf '%s\n' '(library "portable" (depend clock (path "../clock"))
+  (target api (component "answer.dx") (world "dx:portable/reply@0.1.0" (from clock))))' >| lib.dx
+touch -r local-manifest lib.dx
+query=(--workspace .. --json --target api)
+status=0
+"$dx" deps "${query[@]}" >| out 2>| error || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+status=0
+"$dx" deps --compiler "$plain" "${query[@]}" >| out 2> explicit-error || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+grep -Fq clock/lib.dx error
+cmp error explicit-error
+mkdir -p ../clock/wit
+printf '%s\n' '(library "clock")' > ../clock/lib.dx
+cp reply.wit ../clock/wit/
+"$dx" deps "${query[@]}" > bound.json
+"$dx" deps --compiler "$plain" "${query[@]}" | cmp - bound.json
+printf '%s\n' '{"target":"api","world":"dx:portable/reply@0.1.0","entry":"project/answer.dx","imports":[]}' | cmp - bound.json
+cp -p local-manifest lib.dx
+rm "$work/bin/wasmtime"
+if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
+  printf '%s\n' target target compiler compiler report graph target bound compiler target bound compiler | cmp - "$work/plans"
+else
+  printf '%s\n' compiler compiler compiler compiler graph graph compiler compiler compiler compiler | cmp - "$work/plans"
+fi
 # Both planning and the fetch host need the checkout compiler without Node.
 "$dx" fetch --plan > fetch-plan.json
 "$dx" fetch --compiler "$plain" --plan | cmp - fetch-plan.json

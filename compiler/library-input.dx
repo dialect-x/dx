@@ -127,8 +127,16 @@
 (fn target-lines [(name text/T) (workspace text/T) (dir text/T :default ".")] (result/T (array/T text/T) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
-    (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))
-    (data (try/result (manifest/read input :directory (path/resolve workspace dir))))
+    (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))]
+    (target-plan input name (path/resolve workspace dir) (lambda [world]
+      (let graph (try/result (report-graph dir workspace read-local))
+        (world-wit-arguments graph dir (library/root-manifest graph) world))))))
+
+; Resolves one target and asks for the package graph only when its WIT paths need binding.
+(fn target-plan [(input text/T) (name text/T) (directory text/T)
+  (bind (-> manifest/World (result/T (array/T text/T) text/T)))] (result/T (array/T text/T) text/T)
+  (let/* [
+    (data (try/result (manifest/read input :directory directory)))
     (target (try/result (manifest/select-target data input name)))
     (entry (get target entry))]
     (match (get target world)
@@ -137,8 +145,7 @@
         (let/* [
           (deps (get world packages))
           (packages (if (array/any deps (lambda [dep] (package-world data dep)))
-            (let graph (try/result (report-graph dir workspace read-local))
-              (try/result (world-wit-arguments graph dir (library/root-manifest graph) world)))
+            (try/result (apply bind world))
             (array/map deps (lambda [dep] (lock/wit-path data dep)))))]
           (variant _ Ok (array/init (+ 2 (array/length packages)) (lambda [i]
             (match i

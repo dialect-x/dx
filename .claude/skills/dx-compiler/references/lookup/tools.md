@@ -68,8 +68,10 @@ Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file
 The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
 
-The Linux amd64 launcher uses [target-entry.dx](../../../../../compiler/target-entry.dx) for ordinary command builds and runs with the default compiler.
-Reuse `manifest/target` and read the live manifest even when the helper and the command build are both cached.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS the default launcher uses [target-entry.dx](../../../../../compiler/target-entry.dx) for command and local component plans.
+Use [library-input/target-plan](../../../../../compiler/library-input.dx) for both paths and read the live manifest even when both builds are cached.
+The helper reports manifest errors directly and returns status 2 to delegate file errors and WIT packages to the [workspace reader](../../../../../compiler/dependency-report.dx).
+Compare the [checkout reports](../../../../../tests/checkout-portable.sh) under the same workspace with automatic selection, `--compiler` and `DX_COMPILER` because the reported entry is relative to that workspace.
 Check the installed route and backdated manifest edits in [the release loop](../../../../../tests/release-loop.sh) and checkout reuse in [the local compiler checks](../../../../../tests/local-compiler.mjs).
 
 Keep the Wasmtime feature flags and initial heap for manifest operations that use the full compiler aligned with ordinary project checks.

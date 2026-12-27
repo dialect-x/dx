@@ -3205,7 +3205,7 @@ SH
       [[ ! -s rejected-out ]]
       grep -Fq "unknown target 'app'" rejected-error
       cmp rejected-error explicit-error
-      cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler\ncompiler'
+      cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler'
       cp -p first-manifest lib.dx
       (
         export DX_CACHE_DIR="$PWD/check target"
