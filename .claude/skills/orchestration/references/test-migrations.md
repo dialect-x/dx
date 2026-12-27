@@ -7,6 +7,8 @@ Register script fixtures in [the input manifest](../../../../tests/command-input
 For a Node or WASI group the manifest accepts only its own standalone entry point.
 For a shell helper used by such a group, verify that the [bootstrap filter](../../../../tests/bootstrap.mjs) copies it and run the group in that checkout.
 For cache tests, pin the original artifacts with hard links and verify both reuse and invalidation in the portable and installed layouts.
+Before damaging a [checkout compiler](../../../../tests/local-compiler.mjs), trace the first build and a repeat to identify which cache the launcher used.
+When the direct launcher and the fallback use separate caches, exercise both routes with the same fixture.
 
 Before running Git in a [disposable repository](../../../../tests/script-runner.sh), clear inherited repository variables listed by `git rev-parse --local-env-vars`.
 Verify isolation with a temporary `GIT_INDEX_FILE` and compare its bytes before and after the fixture runs.

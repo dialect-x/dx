@@ -110,6 +110,7 @@ const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
 const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
+const directLinux = process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch)
 const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
 const canBootstrap = proofsAvailable && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx', launcher = dx) {
@@ -323,8 +324,7 @@ function checkExplicit() {
   // Model the same available memory for the Bash launcher and the JavaScript fallback.
   const sessionProbe = join(root, 'session-probe')
   const memory = join(root, 'session-proc')
-  const portableSession = process.platform === 'darwin' ||
-    (process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch))
+  const portableSession = process.platform === 'darwin' || directLinux
   if (portableSession) {
     mkdirSync(join(memory, 'self'), {recursive: true})
     mkdirSync(join(memory, 'worker'))
@@ -1181,6 +1181,40 @@ PATH="$DX_ORIGINAL_PATH" exec wasm-tools "$@"
   }
 }
 
+// The macOS checkout rebuilds a private command before selecting the session reader.
+function checkPrivateCheckout(launches) {
+  const cache = mkdtempSync(join(work, 'private checkout '))
+  const log = join(cache, 'calls')
+  const options = {DX_CACHE_DIR: cache, SESSION_LOG: log}
+  const verify = count => {
+    writeFileSync(log, '')
+    check(1, /^first\n$/, options)
+    const calls = readFileSync(log, 'utf8').split('\n')
+    assert.equal(calls.filter(call => call.endsWith(' --entry compiler/lookup.dx build')).length, count)
+  }
+  verify(1)
+  verify(0)
+  const dir = join(cache, 'dx-checkout-v1')
+  const names = readdirSync(dir).filter(name => name.endsWith('.wasm'))
+  assert.equal(names.length, 1)
+  const command = join(dir, names[0])
+  const original = readFileSync(command)
+  writeFileSync(command, Buffer.alloc(original.length))
+  verify(1)
+  assert.deepEqual(readFileSync(command), original)
+  // This compiler cannot build a session reader, so it must fail before reading stdin.
+  for (const args of [['check'], ['build'], ['build', '--module']]) {
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, [...args, '--stdio', 'app.dx'], {
+      cwd: app, env: {...env, ...options}, encoding: 'utf8', input: args[0] + '\n',
+    })
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stderr, 'first\n')
+    assert.equal(result.stdout, '')
+    assert.equal(readFileSync(launches, 'utf8'), '')
+  }
+}
+
 async function checkCheckout(shim, jobs, separateCold = false) {
   const ordinary = {cwd: app, env, encoding: 'utf8'}
   // Drain each read-only group before editing a source or changing a launcher proof.
@@ -1279,9 +1313,14 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   assert.equal(interrupted.status, 1)
   assert.match(interrupted.stderr, /SIGTERM/)
   assert.equal(readFileSync(launches, 'utf8'), '')
+  if (process.platform === 'darwin') {
+    checkPrivateCheckout(launches)
+    // Route the remaining cache corruption checks through the JavaScript checkout compiler.
+    env.OSTYPE = 'portable'
+  }
   writeFileSync(launches, '')
   check(1, /^first\n$/)
-  assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
+  assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   check(0, /^$/, {DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
   check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
@@ -1330,7 +1369,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     read('first', 0, 'check', graph)
     // Both manifest selection and compilation must use the verified published command.
     const targets = mkdtempSync(join(work, 'target cache '))
-    const targetLaunches = process.arch === 'x64' ? coldLaunches : 1
+    const targetLaunches = directLinux ? coldLaunches : 1
     if (spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0) {
       read('first', targetLaunches, 'target', targets)
       read('first', 0, 'target', targets)
@@ -1434,7 +1473,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   writeFileSync(launches, '')
   execFileSync(dx, ['build', '--compiler', local, '--source-map', 'app.dx', '-o', mapped], {cwd: app, env})
   assert.deepEqual(JSON.parse(readFileSync(mapped + '.map')).sources, ['app.dx'])
-  if (canBootstrap && process.arch === 'x64') assert.equal(readFileSync(launches, 'utf8'), '')
+  if (canBootstrap && directLinux) assert.equal(readFileSync(launches, 'utf8'), '')
   else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
@@ -1443,8 +1482,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64') ||
-      (['build', 'run', 'locate'].includes(args[0]) && canBootstrap && process.arch === 'x64')
+    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && directLinux) ||
+      (['build', 'run', 'locate'].includes(args[0]) && canBootstrap && directLinux)
     const starts = readFileSync(launches, 'utf8')
     if (native) assert.equal(starts, '', args.join(' '))
     else assert.match(starts, /^[^\n]+\n$/, args.join(' '))
@@ -1480,8 +1519,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.equal(result.stderr, 'first\n')
     }
     // A private session reader build reports this compiler failure before consuming stdin.
-    const portableStream = args[0] === 'eval' && args[1] === '--stdio' &&
-      (process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64'))
+    const portableStream = args[0] === 'eval' && args[1] === '--stdio' && directLinux
     if (args[0] === 'recover' || portableStream) assert.equal(readFileSync(launches, 'utf8'), '', args.join(' '))
     else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/, args.join(' '))
   }
