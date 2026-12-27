@@ -2,8 +2,8 @@
 check_saved_listing() {
   local -a records=("$DX_CACHE_DIR"/dx-tests-v4/*.bin)
   local record=${records[0]}
-  if [[ $OSTYPE == darwin* ]]; then
-    # The macOS checkout reads the suite directly when given an explicit compiler.
+  if [[ $OSTYPE == darwin* ]] && ! type -P sha256sum >/dev/null; then
+    # The portable reader can still run the suite without saving a listing.
     [[ ! -e $record && ! -L $record ]] || { echo 'Unexpected saved listing on macOS' >&2; exit 1; }
     return 0
   fi

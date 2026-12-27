@@ -12,7 +12,7 @@ mkdir "$scratch/physical"
 ln -s physical "$scratch/linked"
 work=$scratch/linked
 mkdir "$work"/{bin,blocked,scratch}
-unset DX_COMPILER DX_REPORTER_BUILDS
+unset DX_COMPILER DX_REPORTER_BUILDS DX_SUITE_TRACE
 export TMPDIR=$work/scratch DX_CACHE_DIR="$work/shared cache" PATH="$work/bin:$PATH"
 export DX_UNEXPECTED=$work/unexpected
 for file in bin/node bin/npm bin/npx blocked/wasmtime; do
@@ -164,6 +164,13 @@ case " $* " in
   *' --entry test-output.dx build'*)
     if [[ -n ${DX_REPORTER_BUILDS-} ]]; then echo build >> "$DX_REPORTER_BUILDS"; fi ;;
 esac
+if [[ -n ${DX_SUITE_TRACE-} ]]; then
+  case " $* " in
+    *' --entry saved.test.dx '*'test-list '*) echo list >> "$DX_SUITE_TRACE" ;;
+    *' --entry saved.test.dx '*'--test-block '*) echo compile >> "$DX_SUITE_TRACE" ;;
+    *' --invoke run case.wat '*) echo run >> "$DX_SUITE_TRACE" ;;
+  esac
+fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
@@ -209,6 +216,28 @@ checkout_tests() {
   printf '%s\n' '{"status":0,"stdout":"ok greet.test.dx · yes\n1 passed, 0 failed, 0 file errors\n","stderr":""}' >| expected
   cmp expected observed
 }
+# Exercise bulk listing verification from a physical directory after the linked project checks.
+check_saved_suite() (
+  mkdir "$work/saved"
+  cd -P "$work/saved"
+  export DX_SUITE_TRACE=$work/suite-trace
+  printf '%s\n' '(test "one" true)' > saved.test.dx
+  local result=$'ok saved.test.dx · one\n1 passed, 0 failed, 0 file errors'
+  expect "$result" "$dx" test --jobs 1 saved.test.dx
+  expect "$result" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
+  printf 'list\ncompile\nrun\nrun\n' | cmp - "$DX_SUITE_TRACE"
+  cp -p saved.test.dx original
+  printf '%s\n' '(test "two" true)' >| saved.test.dx
+  touch -r original saved.test.dx
+  expect "${result/one/two}" "$dx" test --jobs 1 saved.test.dx
+  printf 'list\ncompile\nrun\nrun\nlist\ncompile\nrun\n' | cmp - "$DX_SUITE_TRACE"
+  # No record reader has been built in this cache when the first library suite runs.
+  export DX_CACHE_DIR=$work/library-cache DX_SUITE_TRACE=$work/library-trace
+  printf '%s\n' '(library "saved")' > lib.dx
+  expect "${result/one/two}" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
+  expect "${result/one/two}" "$dx" test --compiler "$plain" --jobs 1 saved.test.dx
+  printf 'list\ncompile\nrun\nrun\n' | cmp - "$DX_SUITE_TRACE"
+)
 checkout_tests
 checkout_tests --compiler "$plain"
 if [[ $OSTYPE == darwin* ]]; then
@@ -224,6 +253,7 @@ if [[ $OSTYPE == darwin* ]]; then
     printf 'build\nbuild\n' | cmp - "$work/reporter-builds"
     cp -p saved-reporter "$reporter"
   fi
+  if type -P sha256sum >/dev/null; then check_saved_suite; fi
   rm "$work/bin/wasmtime"
 fi
 check_nested_library "$dx"

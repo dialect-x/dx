@@ -350,15 +350,15 @@ verify_inputs() {
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
-      if [[ -n $page_stamp ]]; then
+      if [[ -n $test_stamp ]]; then
         sha256sum - || exit 1
-        printf '%s\n' "$page_stamp"
+        printf '%s\n' "$test_stamp"
       else sha256sum - "$1" || exit 1
       fi
       printf '%s  %s\n' "$page_digest" "$2"
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
-    elif [[ $mode == test && -n $page_stamp ]]; then
-      sha256sum - && printf '%s\n' "$page_stamp" && sha256sum "${@:2}"
+    elif [[ $mode == test && -n $test_stamp ]]; then
+      sha256sum - && printf '%s\n' "$test_stamp" && sha256sum "${@:2}"
     else sha256sum - "$@"
     fi
   } | sha256sum) || return 1
@@ -653,7 +653,7 @@ file_excludes() {
 save_entry_hint() {
   local key=${1##*/}
   { printf '%s %s\n' "${key%%.*}" "$entry" > "$work/key" &&
-    mv -fT -- "$work/key" "${1%/*}/${entry##*/}${2-}.key"; } 2>/dev/null || :
+    rename_output "$work/key" "${1%/*}/${entry##*/}${2-}.key"; } 2>/dev/null || :
 }
 # Build the command in a private cache and verify its proof before sharing either file.
 bootstrap_session() {
