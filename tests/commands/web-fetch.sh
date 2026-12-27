@@ -15,6 +15,7 @@ check_fetch() {
   python3 -I - "$work/$app.wasm" "$app" <<'PYTHON'
 import http.server
 import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -52,9 +53,11 @@ def fetch(*args):
     return result.returncode, result.stdout, result.stderr.decode()
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-host = f"127.0.0.1:{server.server_port}"
+# The HTTP handler only needs a loopback address, so skip HTTPServer's reverse lookup.
+server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+server.daemon_threads = True
+threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+host = f"127.0.0.1:{server.server_address[1]}"
 try:
     for suffix, path in (("", "/"), ("/", "/"), ("?q=1/2", "/?q=1/2"), ("/a/b?c?d#part?x", "/a/b?c?d"),
                          ("/created", "/created")):
