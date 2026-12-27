@@ -14,7 +14,8 @@ With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds chang
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
-On Apple Silicon macOS and Linux amd64, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
+For native builds and [provider composition](docs/spec/providers.md#composing-a-guest) on ARM64, use the checkout or a toolchain built from it until the next release after v0.14.0.
 
 The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
 The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
@@ -145,7 +146,7 @@ Use `dx build --target NAME --publish-provider TRIPLE PROFILE ID FILE` to [publi
 Use `--plan-provider-build TRIPLE PROFILE ID` to [plan an explicitly declared builder](docs/spec/components.md#planning-a-provider-builder) for an implementation and exact triple.
 Use `dx build --target NAME --build-provider TRIPLE PROFILE ID` to [run the builder and publish its validated stage](docs/spec/components.md#running-a-provider-builder).
 Published Wasm components must [export the exact advertised interface](docs/spec/components.md#component-output-directories) and function signatures.
-On Linux amd64, use `--resolve PLATFORM ABI --discover-providers` to [resolve a guest against the local implementations](docs/spec/providers.md#checking-an-application) without listing their manifests.
+Use `--resolve PLATFORM ABI --discover-providers` to [resolve a guest against the local implementations](docs/spec/providers.md#checking-an-application) without listing their manifests.
 Add `--json` and `--artifacts TRIPLE PROFILE` to [verify and report the selected published files](docs/spec/providers.md#locating-published-artifacts).
 Use `dx build --target NAME --compose-providers` to [wire exact selected components to guest imports](docs/spec/providers.md#composing-a-guest) and publish the checked component.
 Use `dx run --target NAME --compose-providers ... --invoke CALL` to [invoke a composed export](docs/spec/providers.md#running-a-composed-guest) with Wasmtime without keeping an output file.
@@ -187,7 +188,7 @@ The compiler now infers method arguments or accepts explicit types on calls and 
 The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
 Type queries identify the selected receiver and effect reports distinguish unresolved calls at different specializations.
 The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
-The [development build](https://github.com/dialect-x/dx/actions/runs/52041379608) passed installation and upgrade checks on Linux amd64 and Apple Silicon macOS using the v0.14.0 seed.
+The [development build at `73748453`](https://github.com/dialect-x/dx/actions/runs/52056072786) passed installation and upgrade checks on Linux amd64 and Apple Silicon macOS using the v0.14.0 seed.
 Next, review the [whole milestone](docs/spec/milestones.md#v0150-release-milestone) against [v0.14.0](releases/v0.14.0.md) and prepare the upgrade notes and runnable example together.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

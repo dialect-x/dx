@@ -50,7 +50,12 @@ Both guest runs took longer than the 30 minutes allowed for the entire Mac job.
 Use the Linux guest to investigate ARM64 code generation.
 Keep the [native macOS checks](../docs/spec/self-checks.md#release-checks) for Apple's Bash, system utilities and filesystem.
 
-To repeat the measurement on either Linux system, install [v0.14.0](https://github.com/dialect-x/dx/releases/tag/v0.14.0) on `PATH` and start in a clean source tree for the same tag with Node absent.
+Another trial used the archive from the [development rehearsal at `73748453`](https://github.com/dialect-x/dx/actions/runs/52056072786) with the guest clock set to the host time.
+The installed archive ran 6,168 tests across 395 files in 153.626 seconds on Linux amd64 and 2,214.713 seconds under QEMU.
+Both runs used three workers and printed byte-identical results while other builds shared the host.
+The [Apple Silicon job](https://github.com/dialect-x/dx/actions/runs/52056072786/job/160959169631) waited two seconds for a runner, ran the same checkout suites in 341 seconds and finished in 1,027 seconds.
+
+To repeat the release measurement on either Linux system, install [v0.14.0](https://github.com/dialect-x/dx/releases/tag/v0.14.0) on `PATH` and start in a clean source tree for the same tag with Node absent.
 The guest used `qemu-system-aarch64` with `-machine virt,gic-version=3 -accel tcg,thread=multi -cpu max -smp 4 -m 4096` and `RAYON_NUM_THREADS=4`.
 Run the following commands in Bash and check for 6,145 passes and SHA-256 `762bf2c46ee85f211588edc50db48a687f61971f80cb9e0ec88d3cc6f86079b0` before comparing times.
 
@@ -109,6 +114,7 @@ Extract the archive on each machine and set `tools` to the absolute path of the 
 
 Of 43 Apple Silicon job attempts for releases and candidates from v0.4.0 through v0.14.0, 13 waited 900 to 901 seconds without acquiring a runner.
 Six failed after starting, 21 passed and three were skipped.
+The median wait among the 27 attempts that received a runner was 302 seconds.
 The [first v0.14.0 attempt](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160873250544) waited 900 seconds without a runner.
 The [retry on the same commit](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160878648334) waited 304 seconds and passed in 875 seconds.
 
@@ -130,6 +136,9 @@ Follow the [release checklist](../docs/spec/organization.md#publishing-a-milesto
 The [successful job](https://github.com/dialect-x/dx/actions/runs/52025154702/job/160859322736) carried the same general capacity warning.
 It waited two seconds for a runner and ran for 815 seconds, including 325 seconds for 6,145 checkout tests.
 When steps have run, inspect their results and durations before changing a test timeout.
+For example, [one rehearsal](https://github.com/dialect-x/dx/actions/runs/52052838957/job/160948742418) passed all 6,168 checkout tests and then failed because the Mac lacked GNU `timeout`.
+The [native reader](../tests/component-string.c) now sets its own alarm before reading stdin.
+The [next rehearsal](https://github.com/dialect-x/dx/actions/runs/52056072786/job/160959169631) passed all nine native groups in 26.57 seconds.
 
 ## Test runner feedback
 

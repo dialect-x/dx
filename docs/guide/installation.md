@@ -179,7 +179,7 @@ An unchanged release with the hosts already installed skips compilation.
 
 ## Working without Node
 
-Use Bash 5 and GNU coreutils on Linux amd64 or the system Bash on Apple Silicon macOS.
+Use Bash 5 and GNU coreutils on Linux amd64 or ARM64 and the system Bash on Apple Silicon macOS.
 Keep `sha256sum` available for Linux test discovery.
 The [shipment example](../../releases/v0.9.0.md) starts with `dx eval`, makes a checked edit and runs the compiled result.
 You can also start a resident session with `dx check --stdio FILE` or `dx build --stdio FILE`.
@@ -194,8 +194,9 @@ The first call after changing an input rebuilds the result.
 Run `dx fetch --locked` with Git to install pinned libraries.
 Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
 Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
-The portable installation supports generated adapters, provider reports and offline composition.
-On Apple Silicon macOS and Linux ARM64, toolchains built from this checkout support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
+The portable installation supports generated adapters and provider reports.
+For [provider composition](../spec/providers.md#composing-a-guest) on Apple Silicon macOS and Linux ARM64, use a checkout or a toolchain built from it until the first release after v0.14.0.
+The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
 Use the [native Linux hosts](#native-sessions-on-linux-amd64) for process and TCP grants.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
 Keep the bundled compiler and tools together.

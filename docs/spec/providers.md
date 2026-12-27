@@ -7,6 +7,11 @@ The [resolver](../../tools/provider.dx) runs in dX without access to the filesys
 It checks the operator's description of the target and produces a plan.
 It never runs the component, probes devices, installs a runtime or grants access.
 
+The [component launcher](components.md#named-commands) supports provider selection, composition and bundle verification on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+For ARM64 support use a checkout or a toolchain built from it until the next release after v0.14.0.
+The `PLATFORM` argument identifies the deployment platform declared by the provider.
+For example, the [viewport providers](../../host/README.md#viewport) use `linux-x86-64` on all three development hosts.
+
 ## Checking a provider
 
 Use `dx deps --wit --provider FILE` to check a manifest before writing a guest.
@@ -99,7 +104,7 @@ Omit `--grant width` to see an available provider with a missing permission.
 Change the ABI to `component` to see why the same browser adapter is incompatible.
 Supply each feature, provider file and grant separately.
 
-On Linux amd64, pass `--discover-providers` after `--resolve PLATFORM ABI` to consider the manifests in the package's `host/` directory.
+Pass `--discover-providers` after `--resolve PLATFORM ABI` to consider the manifests in the package's `host/` directory.
 For example, the widget can choose a package-local provider explicitly.
 
 ```sh
@@ -145,7 +150,7 @@ Invalid input produces a diagnostic on stderr and no partial report.
 
 ## Resolving providers from dependencies
 
-On Linux amd64, repeat `--provider-dependency NAME` after `--resolve PLATFORM ABI` to include providers from named direct editable or pinned Git dependencies.
+Repeat `--provider-dependency NAME` after `--resolve PLATFORM ABI` to include providers from named direct editable or pinned Git dependencies.
 Combine the dependency flags with `--discover-providers` to also consider local manifests, or pass specific local manifests with `--provider FILE`.
 A dependency provider's candidate ID is `NAME/ID`, while a local provider keeps its unqualified ID.
 For example, `--select-provider display/default` selects provider `default` from dependency `display`.
@@ -159,7 +164,7 @@ Use [composition](#composing-a-guest) to link and run the selected builds.
 
 ## Locating published artifacts
 
-On Linux amd64, add `--artifacts TRIPLE PROFILE` to a `--json --resolve ... --discover-providers` request to locate the selected providers' published builds.
+Add `--artifacts TRIPLE PROFILE` to a `--json --resolve ... --discover-providers` request to locate the selected providers' published builds.
 The triple selects the build directory and can differ from the runtime platform used for resolution.
 Build the implementation with [`dx build --build-provider`](components.md#running-a-provider-builder) before requesting its artifacts.
 
@@ -194,7 +199,7 @@ A pinned dependency entry instead carries its `git` identity, uses paths relativ
 
 ## Publishing artifacts for a pinned dependency
 
-On Linux amd64, run `dx build --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the consuming package to publish an externally built stage for a direct Git dependency.
+Run `dx build --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the consuming package to publish an externally built stage for a direct Git dependency.
 `NAME` is the consumer's dependency nickname, `ID` is the provider's unqualified ID and `TARGET` must match the target recorded in the [stage inventory](components.md#publishing-a-provider-build).
 
 ```sh
@@ -219,7 +224,7 @@ Republish a stage to replace a pinned inventory created before file digests were
 
 ## Composing a guest
 
-On Linux amd64, use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.
+Use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.
 The runtime platform and build triple are separate arguments.
 This command uses the component ABI and discovers local providers by default.
 
@@ -280,7 +285,7 @@ A failed composition or verification leaves the previous inventory and its files
 
 ### Inspecting a published bundle
 
-On Linux amd64, use `dx deps --bundle DIR --json` to verify a published bundle and print the captured plan.
+Use `dx deps --bundle DIR --json` to verify a published bundle and print the captured plan.
 
 ```sh
 dx deps --bundle dist/widget --json
@@ -306,7 +311,7 @@ For such bundles, use the JSON plan to inspect type bindings and `wasm-tools pri
 
 ## Inspecting a composition plan
 
-On Linux amd64, add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.
+Add `--composition-plan` to a `dx deps --json --target NAME --resolve PLATFORM component --artifacts TRIPLE PROFILE` request.
 Include the same provider candidates, build targets and grants you would pass to the compose command.
 For example, inspect a published viewport provider before building or invoking the guest.
 
@@ -353,7 +358,7 @@ When the change is intentional, record a fresh plan before retrying.
 
 ## Running a composed guest
 
-On Linux amd64, use `dx run --compose-providers` with `--invoke CALL` to compose the same selection and invoke a component export.
+Use `dx run --compose-providers` with `--invoke CALL` to compose the same selection and invoke a component export.
 The dependency selection and build target options are the same as for `dx build --compose-providers`.
 The call is a Wasmtime WAVE expression and its argument values are checked against the export's component types.
 For example, `center(50)` calls `center` with an integer.
@@ -370,7 +375,7 @@ Publish the selected providers' builds before invoking the guest, including buil
 
 ### Running a published bundle
 
-On Linux amd64, pass the directory from [bundle publication](#publishing-a-composed-bundle) and a WAVE call.
+Pass the directory from [bundle publication](#publishing-a-composed-bundle) and a WAVE call.
 
 ```sh
 dx run --bundle dist/widget --invoke 'center(50)'

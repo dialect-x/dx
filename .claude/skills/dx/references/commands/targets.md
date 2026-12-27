@@ -72,7 +72,8 @@ Place compiler selection, workspace and host options before `--target`.
 Arguments after the name go to the script for `run`.
 Build options and default output names follow the resolved file.
 Every invocation reads the manifest again.
-On Linux amd64 a sibling entry can share verified checks and command builds with direct file invocations.
+On Linux amd64 and ARM64 the default launcher can reuse the compiled manifest reader across requests.
+On Linux amd64 the [native build host](../../../../../docs/spec/launcher.md#library-commands) can also share verified builds between named and direct invocations of a sibling entry.
 Use `dx run --allow-clock --target NAME` for a command that reads the monotonic clock.
 Add `--source-map` before `--target` to locate traps.
 Use direct file paths for `--stdio` sessions and `--module` builds.
@@ -83,7 +84,7 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 A [component target](../../../../../app/motion/lib.dx) combines a package-relative source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
-On Linux amd64 and Apple Silicon macOS, a checkout can check and build a component and run `dx deps --json --target NAME` with dX and wasm-tools without Node.
+On Linux amd64, Linux ARM64 and Apple Silicon macOS, a checkout can check and build a component and run `dx deps --json --target NAME` with dX and wasm-tools without Node.
 For components with `compile` in a checkout, install the [native build host on Linux amd64](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64).
 Put the package’s `.wit` files in `wit/` beside `lib.dx` to select the world by name alone.
 

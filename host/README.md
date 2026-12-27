@@ -161,7 +161,8 @@ It does not bound compiler memory or wall time.
 
 The widget can also use either of the package-owned [compact](../app/viewport/host/compact/provider.json) and [wide](../app/viewport/host/wide/provider.json) dX providers.
 Their component builds target `wasm32-unknown-unknown` and publish both a core module and a component.
-On Linux amd64 with `wasm-tools` and `wasmtime` on `PATH`, run the following from the checkout root.
+On Linux amd64, Linux ARM64 or Apple Silicon macOS, put `wasm-tools` and `wasmtime` on `PATH` and run the following from the checkout root.
+Keep `linux-x86-64` on every host because that is the [deployment platform](../app/viewport/host/compact/provider.json) declared by both providers.
 
 ```sh
 (
