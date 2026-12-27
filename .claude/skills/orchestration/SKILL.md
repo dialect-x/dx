@@ -53,6 +53,8 @@ For [malformed UTF-16 parser tests](../../../tests/semver.test.dx), assemble the
 Using `text/format` on an isolated surrogate can trap before the parser runs.
 When removing [text copies](../../../tests/text.test.dx), compare `ref/same` as well as contents on misses and empty inputs.
 Callers can observe sharing through a packed array reference.
+When changing [literal comparisons](../../../bench/workloads.md#literal-matching), time misses at each end as well as complete matches.
+Exercise each caller because a suffix and an opening delimiter can reject candidates at different ends.
 For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sections), run each fixture in a fresh instance with collection disabled.
 Use the same fixture and compiler for both library revisions and confirm the previous reader fails at the chosen heap limit.
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).

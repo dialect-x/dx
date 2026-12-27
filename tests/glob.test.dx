@@ -100,6 +100,40 @@
     (! (hit "🙂*🙃" "🙃🙂"))
     (! (hit "𐀀" "𠀀"))))
 
+(test "literal runs stay inside their component and cannot overlap the fixed suffix"
+  (and
+    (hit "*ab🙂ab?*ab🙂" "ab🙂ab🙂abλab🙂")
+    (hit "**/pre\\*fix\\?ab\\\\cd*/?" "a/pre*fix?ab\\cd/🙂")
+    (hit "***/a" "x/a")
+    (! (hit "***/a" "x/y/a"))
+    (! (hit "ab*ab" "aba"))
+    (! (hit "abc*abc" "abc"))
+    (! (hit "*abc*xyz" "abxyz"))
+    (! (hit "*abc/**" "x/abc"))
+    (! (hit "🙂bc*bc" "🙂bc"))))
+
+(test "compiled literals do not follow edits to the pattern's packed units"
+  (let data (u16-array/literal 97 98 99 42 100 101)
+    (match (pattern/try-compile (ref/cast text/T data))
+      ((Ok g)
+        (do
+          (u16-array/set data 1 120)
+          (u16-array/set data 5 121)
+          (and (pattern/matches g "abc🙂de") (! (pattern/matches g "axc🙂dy")))))
+      (_ false))))
+
+(test "a malformed component reports the first fault before later invalid text"
+  (let/* [
+    (low (text/slice-code-units "🙂" 1 2))
+    (prefix "🙂/foo/**/")]
+    (and
+      (match (pattern/try-compile (text/join (array/literal _ prefix "\\/" low) ""))
+        ((Err (InvalidEscape 10)) true)
+        (_ false))
+      (match (pattern/try-compile (text/join (array/literal _ prefix low "/\\x") ""))
+        ((Err (InvalidText 10)) true)
+        (_ false)))))
+
 (test "repeated stars fail without enumerating wildcard assignments"
   (and
     (hit "**/**" "")

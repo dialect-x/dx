@@ -185,6 +185,25 @@
       (! (text/starts-with first source))
       (! (text/ends-with last source)))))
 
+(test "literal matches at a UTF-16 offset accept only complete in-bounds runs"
+  (let/* [
+    (source "a🙂bc🙂")
+    (low (text/slice-code-units "🙂" 1 2))]
+    (and
+      (text/matches-at source "a🙂bc🙂" 0)
+      (text/matches-at source "🙂bc" 1)
+      (text/matches-at source low 2)
+      (text/matches-at source "bc🙂" 3)
+      (text/matches-at source "" 7)
+      (text/matches-at "" "" 0)
+      (! (text/matches-at source "🙂" 2))
+      (! (text/matches-at source "🙂xc" 1))
+      (! (text/matches-at source "a🙂" 5))
+      (! (text/matches-at source "" -1))
+      (! (text/matches-at source "" 8))
+      (! (text/matches-at source "x" 2147483647))
+      (! (text/matches-at source "" -2147483648)))))
+
 (test "literal searches return the first UTF-16 offset for single units and overlapping prefixes"
   (let/* [
     (high (ref/cast text/T (units/literal 55357)))

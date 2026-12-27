@@ -163,6 +163,11 @@ For example, `(text/index-of "🙂caaaa!" "aaa")` returns `(Some 3)` because the
 For the same inputs, `text/last-index-of` returns `(Some 4)` because overlapping matches count.
 An empty needle matches at the end for `last-index-of`.
 
+Use `(text/matches-at source literal at)` to check one UTF-16 offset without copying a substring.
+For example, `(text/matches-at "🙂caaaa!" "aaa" 4)` returns `true`.
+An empty literal matches every offset from zero through the source length.
+A negative start or a match that would extend beyond the source returns `false`.
+
 Use `text/index-of-from` to resume a search without copying a suffix.
 The start is inclusive and the result is an absolute UTF-16 offset.
 For example, `(text/index-of-from "🙂caaaa!" "aaa" :at 4)` returns `(Some 4)`.

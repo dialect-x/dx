@@ -48,9 +48,10 @@
     (text/code-unit-at (get c source) (get c at))))
 
 (fn/private scalar [(c Cursor)] i32/T
-  (match (peek c)
-    ((:range 55296 56319) (option/value-or (text/scalar-at (get c source) (get c at)) -2))
-    (_ (peek c))))
+  (let code (peek c)
+    (match code
+      ((:range 55296 56319) (option/value-or (text/scalar-at (get c source) (get c at)) -2))
+      (_ code))))
 
 (fn/private advance [(c Cursor) (n i32/T)] unit/T
   (set c at (+ (get c at) n)))
@@ -61,11 +62,8 @@
 (fn/private here [(c Cursor) (problem Problem)] Error
   (new Error (if (= (peek c) -1) (variant Problem UnexpectedEnd) problem) (get c at)))
 
-(fn/private matches [(c Cursor) (literal text/T) (i i32/T)] bool/T
-  (or (= i (text/code-unit-length literal))
-    (and (< i (- (text/code-unit-length (get c source)) (get c at)))
-      (= (text/code-unit-at (get c source) (+ (get c at) i)) (text/code-unit-at literal i))
-      (matches c literal (+ i 1)))))
+(fn/private matches [(c Cursor) (literal text/T)] bool/T
+  (text/matches-at (get c source) literal (get c at)))
 
 (fn/private space [(unit i32/T)] bool/T
   (match unit ((:or 9 10 13 32) true) (_ false)))
@@ -92,12 +90,16 @@
     ((:or 45 46 183 (:range 48 57) (:range 768 879) (:range 8255 8256)) true)
     (_ (initial code))))
 
+; Copies the original units of a span that the parser has already validated.
+(fn/private written [(c Cursor) (start i32/T)] text/T
+  (text/slice-code-units (get c source) start (get c at)))
+
 (fn/private name [(c Cursor)] (result/T text/T Error)
   (let start (get c at)
     (if (! (initial (scalar c))) (raise (here c (variant _ ExpectedName)))
       (do
         (while (continuation (scalar c)) (advance c (if (> (scalar c) 65535) 2 1)))
-        (variant _ Ok (text/slice (get c source) start (get c at)))))))
+        (variant _ Ok (written c start))))))
 
 (fn/private plain [(key text/T)] Name
   (new Name key "" key ""))
@@ -109,7 +111,7 @@
     (if (take c 58)
       (let local (try/result (name c))
         (if (= (peek c) 58) (raise (here c (variant _ InvalidName)))
-          (variant _ Ok (new Name (text/slice (get c source) start (get c at)) first local ""))))
+          (variant _ Ok (new Name (written c start) first local ""))))
       (variant _ Ok (plain first)))))
 
 (fn/private encoded [(code i32/T)] text/T
@@ -148,37 +150,57 @@
             ("apos" (variant _ Ok "'"))
             (_ (raise (new Error (variant _ InvalidReference) start)))))))))
 
+; Scan ordinary units up to a control character, possible delimiter or surrogate range.
+; In comments, CDATA and instructions, only the first unit of the terminator is special.
+(fn/private plain-end [(s text/T) (at i32/T) (quote i32/T) (head i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (let unit (text/code-unit-at s at)
+      (if (and (>= unit 32) (< unit 55296)
+        (if (= head 0)
+          (and (!= unit 60) (!= unit 38) (!= unit 93) (!= unit quote))
+          (!= unit head)))
+        (plain-end s (+ at 1) quote head)
+        at))))
+
 ; Keep offsets in the original source while normalizing literal whitespace alone.
-(fn/private content [(c Cursor) (out text/Builder) (start i32/T) (quote i32/T) (stop text/T)] (result/T text/T Error)
+(fn/private content [(c Cursor) (out (Nullable text/Builder)) (start i32/T) (quote i32/T) (stop text/T)]
+  (result/T text/T Error)
   (let/* [
-    (code (scalar c))
     (raw (!= (text/code-unit-length stop) 0))
+    (head (if raw (text/code-unit-at stop 0) 0))
+    (_ (set c at (plain-end (get c source) (get c at) quote head)))
+    (code (scalar c))
     (attribute (!= quote 0))
-    (done (if raw (matches c stop 0)
+    (done (if raw (and (= code head) (matches c stop))
       (if attribute (= code quote) (or (= code -1) (= code 60)))))]
     (if (or done (= code 13) (and attribute (or (= code 9) (= code 10))) (and (! raw) (= code 38)))
-      (do
-        (text/append out (text/slice (get c source) start (get c at)))
+      (let fragment (if (= start (get c at)) "" (written c start))
         (if done
-          (do (advance c (if attribute 1 (text/code-unit-length stop)))
-            (variant _ Ok (text/of-builder out)))
           (do
-            (if (= code 38) (text/append out (try/result (reference c)))
-              (do
-                (advance c 1)
-                (if (and (= code 13) (= (peek c) 10)) (advance c 1) ())
-                (text/append out (if attribute " " "\n"))))
-            (content c out (get c at) quote stop))))
+            (advance c (if attribute 1 (text/code-unit-length stop)))
+            (variant _ Ok (match out
+              (null fragment)
+              ((non-null b) (do (text/append b fragment) (text/of-builder b))))))
+          ; Start a builder only when a reference or whitespace needs rewriting.
+          (let b (match out (null (text/builder)) ((non-null saved) saved))
+            (do
+              (text/append b fragment)
+              (if (= code 38) (text/append b (try/result (reference c)))
+                (do
+                  (advance c 1)
+                  (if (and (= code 13) (= (peek c) 10)) (advance c 1) ())
+                  (text/append b (if attribute " " "\n"))))
+              (content c (ref/nullable b) (get c at) quote stop)))))
       (if (! (valid code)) (raise (here c (variant _ InvalidCharacter)))
         (if (or (and attribute (= code 60))
-          (and (! raw) (! attribute) (= code 93) (matches c "]]>" 0))
-          (and (= code 45) (text/= stop "-->") (matches c "--" 0)
+          (and (! raw) (! attribute) (= code 93) (matches c "]]>"))
+          (and (= code 45) (text/= stop "-->") (matches c "--")
             (> (- (text/code-unit-length (get c source)) (get c at)) 2)))
           (raise (here c (variant _ InvalidMarkup)))
           (do (advance c (if (> code 65535) 2 1)) (content c out start quote stop)))))))
 
 (fn/private body [(c Cursor) (stop text/T)] (result/T text/T Error)
-  (content c (text/builder) (get c at) 0 stop))
+  (content c (ref/null text/Builder) (get c at) 0 stop))
 
 (fn/private attribute [(c Cursor) (seen (set/T text/T)) (declaration bool/T)] (result/T Attribute Error)
   (let/* [
@@ -191,8 +213,10 @@
     (quote (peek c))
     (_ (if (or (take c 34) (take c 39)) () (raise (here c (variant _ ExpectedQuote)))))
     (first (get c at))
-    (value (try/result (content c (text/builder) first quote "")))]
-    (if (and declaration (! (text/= value (text/slice (get c source) first (- (get c at) 1)))))
+    (value (try/result (content c (ref/null text/Builder) first quote "")))]
+    (if (and declaration
+      (or (!= (text/code-unit-length value) (- (get c at) (+ first 1)))
+        (! (text/matches-at (get c source) value first))))
       (raise (new Error (variant _ InvalidDeclaration) first))
       (variant _ Ok (new Attribute key value start (get c at))))))
 
@@ -243,7 +267,7 @@
     (if (ascii/equal-ignore-case target "xml")
       (if (and first (text/= target "xml")) (attributes c (plain "") (vector/create) (set/create))
         (raise (new Error (variant _ InvalidDeclaration) start)))
-      (if (or (space (peek c)) (matches c "?>" 0)
+      (if (or (space (peek c)) (matches c "?>")
         (and (= (peek c) 63) (= (+ (get c at) 1) (text/code-unit-length (get c source)))))
         (do
           (skip c)
@@ -364,7 +388,7 @@
           (do
             (skip c)
             (variant _ Ok (variant Kind Text
-              (text/replace (text/replace (text/slice (get c source) start (get c at)) "\r\n" "\n") "\r" "\n"))))
+              (text/replace (text/replace (written c start) "\r\n" "\n") "\r" "\n"))))
           (raise (here c (variant _ UnexpectedContent))))))))
 
 (fn/private scan [(source text/T) (emit (-> Kind i32/T i32/T unit/T))] (result/T unit/T Error)

@@ -1,3 +1,4 @@
+(import std/glob)
 (import std/iter)
 (import std/result)
 (import std/text)
@@ -128,6 +129,13 @@
 ; Replaces adjacent matches under a bounded heap.
 (fn dense-replacement [] i32/T
   (text/code-unit-length (text/replace (text/repeat "a" 131072) "a" "bc")))
+
+; Compiles and matches a long literal without allocating an object for every scalar.
+(fn long-glob [] bool/T
+  (let literal (text/repeat "ab🙂" 16384)
+    (match (glob/try-compile (text/format "**/" literal "*.dx"))
+      ((Ok pattern) (glob/matches pattern (text/format "a/b/" literal "tail.dx")))
+      (_ false))))
 
 ; Exercises the replacement length check with a small input and a large expansion.
 (fn probe-replace [(count i32/T)] i32/T
