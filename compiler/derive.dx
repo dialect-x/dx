@@ -310,9 +310,9 @@
 (fn/private settle [(state State)] (result/T unit/T signature/Error)
   (do
     (set state changed false)
-    (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
+    (try/result (vector/try-for-each (get state schemas) (lambda [entry] (inspect state entry))))
     (if (get state changed) (settle state)
-      (array/try-for-each (array/of-vector (get state schemas)) check-eager))))
+      (vector/try-for-each (get state schemas) check-eager))))
 
 ; Links a validated trait to its name in the declaration's `:derive` list.
 (struct Request [(trait symbol/Definition) (token reader/Form)])

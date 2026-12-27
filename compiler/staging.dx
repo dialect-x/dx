@@ -225,6 +225,6 @@
       (do
         (array/for-each items (lambda [item]
           (map/put (get graph items) (symbol/result-key (get (get item signature) definition)) item)))
-        (try/result (array/try-for-each (array/of-vector roots) (lambda [item]
+        (try/result (vector/try-for-each roots (lambda [item]
           (result/map (order graph item) (lambda [_] ())))))
         (variant _ Ok (array/map (array/of-vector (get graph groups)) (lambda [group] (array/of-vector group))))))))

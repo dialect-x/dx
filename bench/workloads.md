@@ -200,6 +200,22 @@ The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 
 A timed batch contains 2, 16, 128 and 128 operations respectively.
 The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
 
+## Vector visits
+
+Run `./dx run --allow-clock bench/vector-visit.dx` to time [vector callbacks](../std/vector.dx) with and without errors.
+The [driver](vector-visit.dx) builds each input in descending order before taking any samples.
+It sums the same values with a unit fold, an array snapshot, an iterator and a direct visit.
+Each loop has one callback per element and result type.
+Adding a second callback to only one loop can change how the compiler calls it.
+
+The complete batches visit empty and single-item vectors 8,192 times, eight items 4,096 times, 256 items 128 times and 32,769 items once.
+The early error stops at the eighth of 4,097 items on each of 256 traversals.
+The last error stops at item 32,769.
+Each fallible run checks the rejected value and each batch checks the accumulated sum.
+
+The [fixed heap checks](../tests/wasm/iterators/vector.dx) visit 196,608 integers with 1 MiB and collection disabled.
+The fallible callback reuses a single success value.
+
 ## Array sorting
 
 Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).

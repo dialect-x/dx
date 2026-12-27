@@ -19,6 +19,16 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
   -O gc-heap-initial-size=3932160,gc-heap-reservation=3932160,gc-heap-may-move=n "$work/snapshot.wast"
 
+# The occupied slots fit once and a second array would exhaust the fixed heap.
+for action in visit try-visit; do
+  {
+    binary_module vector
+    echo "(assert_return (invoke \"$action\" (i32.const 196608)) (i32.const 196608))"
+  } >"$work/$action.wast"
+  wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+    -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/$action.wast"
+done
+
 # The bitset and dense snapshot fit without allocating an option for every member.
 compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
 {

@@ -5366,7 +5366,7 @@
     (pending (get target pending))
     (_ (try/result (block-hint target form tail)))
     (type (match (get target result) ((Some type) type) (_ (return (variant _ Ok ())))))]
-    (iter/try-for-each (iter/of-vector pending) (lambda [(entry PendingLeave)] (result/T unit/T signature/Error)
+    (vector/try-for-each pending (lambda [(entry PendingLeave)] (result/T unit/T signature/Error)
       (let value (try/result (resolve-branch (get entry part) (get target result)))
         (do (try/result (require-type scope type value (text/format "leave :" (get target name))))
           (set (get entry operand) value (variant _ Some value))
@@ -5388,7 +5388,7 @@
     (do (try/result (require-type scope type value (text/format "block :" name)))
       (symbol/refer (get scope index) (get scope source) label (get scope source) label)
       (signature/report ctx label type)
-      (iter/for-each (iter/of-vector (get target uses)) (lambda [use] (signature/report ctx use type)))
+      (vector/for-each (get target uses) (lambda [use] (signature/report ctx use type)))
       (variant _ Ok (if (get target used)
         (new Expr form type (variant Op Block label value)) (ascribed value type))))))
 

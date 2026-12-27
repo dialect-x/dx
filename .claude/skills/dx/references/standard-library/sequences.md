@@ -39,9 +39,33 @@ Both operations trap before writing if the full range does not fit.
 An empty vector can start at the end of the destination.
 The [Wasm writer](../../../../../compiler/binary.dx) packs each finished function this way.
 
-`(vector/fold xs initial step)` visits the elements present at entry in insertion order.
+Use `(vector/for-each xs visit)` for actions and `(vector/fold xs initial step)` to accumulate a result.
+Both visit the elements present at entry in insertion order.
 A callback can append to the vector.
-Those additions are visible to the next fold.
+Those additions are visible to the next traversal.
+
+Use `vector/try-for-each` for actions that return `(result/T unit/T E)`.
+It visits the same original range and returns the first error without visiting later elements.
+An empty vector succeeds without calling the action.
+
+```dx
+(import std/result)
+(import std/set)
+(import std/vector)
+
+(test "stop at the first duplicate job"
+  (let/* [
+    (jobs (vector/single 13))
+    (seen ((set/create i32/T)))]
+    (do
+      (vector/push jobs 16)
+      (vector/push jobs 13)
+      (vector/push jobs 16)
+      (match (vector/try-for-each jobs (lambda [job] (result/T unit/T i32/T)
+        (if (set/insert seen job) (variant _ Ok ()) (raise job))))
+        ((Err 13) true)
+        (_ false)))))
+```
 
 Use `vector/any` or `vector/all` to test a condition and stop as soon as the answer is known.
 On an empty vector, `any` returns false and `all` returns true.

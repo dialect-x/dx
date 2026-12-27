@@ -1,0 +1,79 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(struct/private Sum [(mut value i32/T)])
+
+(fn/private fill [(items (vector/T i32/T)) (n i32/T)] unit/T
+  (if (= n 0) ()
+    (do (vector/push items n) (fill items (- n 1)))))
+
+(fn/private batch [(step (-> unit/T)) (rounds i32/T)] unit/T
+  (if (= rounds 0) ()
+    (do (step) (batch step (- rounds 1)))))
+
+(fn/private measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> Sum unit/T))] unit/T
+  (sample/measure name
+    (lambda []
+      (let total (new Sum 0)
+        (do (batch (lambda [] (run total)) rounds) (get total value))))
+    (lambda [actual] (= actual expected))))
+
+(fn/private record [(total Sum) (item i32/T)] unit/T
+  (set total value (+ (get total value) item)))
+
+(fn/private check [(name text/T) (size i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (items ((vector/create i32/T)))
+    (expected (* rounds (i32/>> (* size (+ size 1)) 1)))]
+    (do
+      (fill items size)
+      (measure (text/format name "-fold") rounds expected (lambda [sum]
+        (vector/fold items () (lambda [_ item] (record sum item)))))
+      (measure (text/format name "-array") rounds expected (lambda [sum]
+        (array/for-each (array/of-vector items) (lambda [item] (record sum item)))))
+      (measure (text/format name "-iter") rounds expected (lambda [sum]
+        (iter/for-each (iter/of-vector items) (lambda [item] (record sum item)))))
+      (measure (text/format name "-direct") rounds expected (lambda [sum]
+        (vector/for-each items (lambda [item] (record sum item))))))))
+
+(fn/private until [(sum Sum) (n i32/T) (stop i32/T) (ok (result/T unit/T i32/T))] (result/T unit/T i32/T)
+  (do
+    (record sum n)
+    (if (= n stop) (raise n) ok)))
+
+(fn/private reject [(outcome (result/T unit/T i32/T)) (expected i32/T)] unit/T
+  (match outcome
+    ((Err n) :when (= n expected) ())
+    (_ (trap))))
+
+(fn/private fail [(name text/T) (size i32/T) (count i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (items ((vector/create i32/T)))
+    (last (+ (- size count) 1))
+    (expected (* rounds (i32/>> (* count (+ size last)) 1)))
+    (ok (variant (result/T unit/T i32/T) Ok ()))]
+    (do
+      (fill items size)
+      (measure (text/format name "-fold") rounds expected (lambda [sum]
+        (reject (vector/try-fold items () (lambda [_ n] (until sum n last ok))) last)))
+      (measure (text/format name "-array") rounds expected (lambda [sum]
+        (reject (array/try-for-each (array/of-vector items) (lambda [n] (until sum n last ok))) last)))
+      (measure (text/format name "-iter") rounds expected (lambda [sum]
+        (reject (iter/try-for-each (iter/of-vector items) (lambda [n] (until sum n last ok))) last)))
+      (measure (text/format name "-direct") rounds expected (lambda [sum]
+        (reject (vector/try-for-each items (lambda [n] (until sum n last ok))) last))))))
+
+; Compares ways to visit a vector without changing its elements.
+(fn main [] unit/T
+  (do
+    (check "empty" 0 8192)
+    (check "single" 1 8192)
+    (check "small" 8 4096)
+    (check "medium" 256 128)
+    (check "large" 32769 1)
+    (fail "early" 4097 8 256)
+    (fail "last" 32769 32769 1)))

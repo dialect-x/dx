@@ -73,7 +73,7 @@
 (fn/private locations [(state Trace)] (array/T i32/T)
   (let sites (array/init (* 2 (vector/length (get state words))) (lambda [_] -1))
     (do
-      (array/for-each (array/of-vector (get state tables)) (lambda [item]
+      (vector/for-each (get state tables) (lambda [item]
         (let i (* 2 (get item slot))
           (do (array/set sites i (get (get (get item run) first) start))
             (array/set sites (+ i 1) -2)))))

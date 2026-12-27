@@ -6052,7 +6052,7 @@
                 (prove-case index cache resolve (get sig definition) inner bindings value (get sig result)
                   bound "returned callback" failure)))
               (_ (match errors
-                ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
+                ((Some out) (try/result (vector/try-for-each out (lambda [exit]
                   (let site (match exit
                     ((Absence _ (Some reason)) reason)
                     ((:or (Propagate value _ _) (Fallback value _) (Absence value _)) value))

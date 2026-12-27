@@ -287,7 +287,7 @@
   (if (= i (vector/length pending)) changed
     (do
       (match (map/get importers (vector/get pending i))
-        ((Some owners) (iter/for-each (iter/of-vector owners) (lambda [name]
+        ((Some owners) (vector/for-each owners (lambda [name]
           (if (set/insert changed name) (vector/push pending name) ()))))
         (_ ()))
       (follow-importers importers pending changed (+ i 1)))))

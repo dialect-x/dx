@@ -287,7 +287,7 @@
 (fn/private finish-forward [(ctx Context) (path (vector/T symbol/Definition))
   (contract (Nullable Contract)) (cache bool/T) (value Type)] unit/T
   (let base (underlying value)
-    (vector/fold path () (lambda [_ item]
+    (vector/for-each path (lambda [item]
       (do
         (if (restricted-input base)
           (match (get (get item form) value)
@@ -1594,11 +1594,11 @@
       (match result
         ({head (Named {owner "std/pair" token {value (Symbol "T")}})} (flatten-results result slots))
         (_ (raise (problem (get output source) (get output token) diagnostic))))
-      (try/result (vector/try-fold slots () (lambda [acc slot]
+      (try/result (vector/try-for-each slots (lambda [slot]
         (match (underlying slot)
           ({head (Builtin) name (:or "unit/T" "->")} (raise (problem (get slot source) (get slot token)
             "invalid native result slot")))
-          (_ (variant _ Ok acc))))))
+          (_ (variant _ Ok ()))))))
       (variant _ Ok (array/of-vector slots)))))
 
 ; Converts a dX function signature to the native result convention of `ref/values`.

@@ -394,7 +394,7 @@
   (match (get index recording)
     ((Some log)
       (let cursors (array/sorted-by requests (lambda [item] (get item at)))
-        (vector/fold (get log events) () (lambda [_ event]
+        (vector/for-each (get log events) (lambda [event]
           (match event
             ((Destination use source at local)
               (match (matching cursors (get log file) use true)
@@ -669,7 +669,7 @@
     ((None) (array/literal A))
     ((Some group)
       (let out ((vector/create A))
-        (do (vector/fold group () (lambda [_ entry]
+        (do (vector/for-each group (lambda [entry]
           (if (ref/same trait (get entry trait))
             (match (apply resolve entry)
               ((Some value) (vector/push out value))

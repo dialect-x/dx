@@ -102,7 +102,7 @@
         (do
           (vector/push index (+ (+ count 1) (vector/length ranges)))
           (if (= block count) () (emit (* block 4096) ranges)))))
-      (array/for-each (array/of-vector ranges) (lambda [value] (vector/push index value)))
+      (vector/append index ranges)
       (literal name index))))
 
 (fn/private category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T

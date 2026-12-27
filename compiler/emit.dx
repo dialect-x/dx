@@ -1564,7 +1564,7 @@
     (_ (if (or (< span 0) (>= span 256) (>= span (* 2 size))) (return (variant _ None)) ()))
     (targets (array/repeat fallback (+ span 1)))]
     (do
-      (iter/for-each (iter/of-vector labels) (lambda [jump]
+      (vector/for-each labels (lambda [jump]
         (array/set targets (- (get jump label) low) (get jump arm))))
       (variant _ Some (new JumpTable low targets fallback tagged)))))
 
@@ -1664,7 +1664,7 @@
 (fn/private compare-labels [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel)) (depth i32/T)] unit/T
   (let out (get state out)
     (do
-      (vector/fold labels () (lambda [_ label]
+      (vector/for-each labels (lambda [label]
         (do (read-slot state index)
           (literal state (get label value))
           (call state (variant _ Equal) false)
@@ -1691,7 +1691,7 @@
         (return (compare-labels state index last labels 0))) ()))
     (groups (array/init 8 (lambda [_] ((vector/create TextLabel)))))]
     (do
-      (vector/fold labels () (lambda [_ label]
+      (vector/for-each labels (lambda [label]
         (vector/push (array/get groups (i32/& (text/code-unit-length (get label value)) 7)) label)))
       (array/for-each groups (lambda [_] (do (vector/push out 2) (vector/push out 64))))
       (read-slot state index)
@@ -2728,7 +2728,7 @@
 
 ; Resolve every use only after the last reachable caller has been lowered.
 (fn/private finish-calls [(plan Plan)] unit/T
-  (vector/fold (get plan pending-calls) () (lambda [_ call]
+  (vector/for-each (get plan pending-calls) (lambda [call]
     (let index (get (get call code) index)
       (binary/define-instructions (get plan heap)
         (if (< index 0) (get call fallback)
@@ -3187,7 +3187,7 @@
 (fn/private row-strings [(state State) (forms (vector/T reader/Form)) (layout i32/T)] i32/T
   (let out (get state out)
     (do
-      (array/for-each (array/of-vector forms) (lambda [form]
+      (vector/for-each forms (lambda [form]
         (match (get form value)
           ((Text value) (literal state value (get form start)))
           (_ (trap)))))
@@ -5305,7 +5305,7 @@
     ; Report only imports retained by the final pass.
     (_ (match mode
       ((Command (Some hosts))
-        (array/for-each (array/of-vector (get plan hosts)) (lambda [item]
+        (vector/for-each (get plan hosts) (lambda [item]
           (vector/push hosts (new HostFunction (get item owner) (get item name) (get item target) true)))))
       (_ ())))
     (table (match mode ((Suite true _) (vector/length (get plan tables))) (_ -1)))

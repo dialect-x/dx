@@ -77,6 +77,8 @@ For [reader allocation checks](../../../bench/workloads.md#wasm-exports-and-sect
 Use the same fixture and compiler for both library revisions and confirm the previous reader fails at the chosen heap limit.
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
+When [timing traversal methods](../../../bench/workloads.md#vector-visits), match the number of callbacks for each loop.
+A generic helper in the same benchmark can add a second callback to just one method.
 When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
 If a changed helper feeds a [compiled library proof](../../../docs/spec/proofs.md), run its command group before merging.
 For example, `tests/commands.sh hex-law` checks how the hexadecimal scanner supplies the digit fallback even when only a URL caller motivated the change.

@@ -820,7 +820,7 @@
     (history (if switch (pipeline/fork-history (get active history)) (get active history)))
     (base (try/result (pipeline/prepare-edit history original (label kind) name)))
     (prepared (with base {locate (get cache locate)}))
-    (_ (array/for-each (array/of-vector files) (lambda [file]
+    (_ (vector/for-each files (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
     (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]

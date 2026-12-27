@@ -43,7 +43,7 @@
     (errors (text/of-builder out))]
     (if (text/= errors "")
       (if (text/= mode "stage")
-        (do (vector/fold edits () (lambda [_ emit] (emit))) (cli/eprintln "ready")) ())
+        (do (vector/for-each edits (lambda [emit] (emit))) (cli/eprintln "ready")) ())
       (do (cli/eprint errors) (cli/exit (if (text/= mode "stage") 3 1))))))
 
 (struct/private Edit [(fd i32/T) (path text/T) (label text/T) (source text/T) (result text/T)])
@@ -88,8 +88,8 @@
     (failed (check-trees paths mode edits 0 false))]
     (if failed (cli/exit 1)
       (do
-        (vector/fold edits () (lambda [_ edit] (verify edit)))
-        (vector/fold edits () (lambda [_ edit] (save edit)))))))
+        (vector/for-each edits verify)
+        (vector/for-each edits save)))))
 
 ; Repairs, formats or checks source streams and explicitly granted directories.
 (fn main [] unit/T
