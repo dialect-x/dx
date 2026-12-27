@@ -31,7 +31,7 @@ read_fixture_names() {
 build_helper() {
   local name=$1
   shift
-  if [[ -z $helper_root ]] || ! command -v flock >/dev/null; then
+  if [[ -z $helper_root ]]; then
     "$@" >"$work/$name.wasm"
     return
   fi
@@ -39,7 +39,8 @@ build_helper() {
   if [[ ! -f $file ]]; then
     # Propagate a failed build before trying to read the unpublished file on Bash 3.2.
     (
-      flock 8 || exit $?
+      # Without flock, concurrent builders can each publish a complete module by rename.
+      if command -v flock >/dev/null; then flock 8 || exit $?; fi
       if [[ ! -f $file ]]; then
         stage=$(mktemp "$file.XXXXXX") || exit $?
         "$@" >|"$stage" || exit $?

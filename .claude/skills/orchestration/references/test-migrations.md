@@ -21,6 +21,8 @@ Repeat after changing a helper without changing its size or timestamp to verify 
 
 For command test migrations, capture each invocation’s arguments, input bytes, exit status, stdout and stderr before removing the old runner.
 Compare the number and order of invocations as well as their contents.
+For parallel workers, write each invocation to a separate file because long argument lists can interleave in a shared append log.
+Compare the argument lists with duplicates preserved and check ordering where the caller observes it.
 For [batched recovery](../../../../tests/wasm/cli-recovery-input/run.sh), queue a failure before an individual request and check that the later file never appears.
 Time each affected group alone on both compiler interfaces because a second helper build can outweigh the saved process launches.
 Also run the groups together to exercise [shared helper builds](../../../../tests/wasm/group.sh).

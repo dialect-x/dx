@@ -29,7 +29,8 @@ Use `tests/run-wasm.sh --jobs 1 bytes loops` for a serial trace or `tests/run-wa
 With two workers `wasm-interface` runs GC recovery separately.
 A third worker can run the remaining JavaScript callback checks separately.
 A mixed selection reserves one slot for the reader or up to three for `wasm-interface`.
-Spare slots run shared dX groups alongside the reader.
+When at least as many slots remain, shared dX groups run alongside the reader.
+With two to five slots and `wasm-interface`, the independent groups use the full pool once the reader finishes.
 A group selected both by name and through its parent runs once.
 Repeating a name explicitly runs it again in the serial loop.
 Compare wall times for the entire command because the reader can delay collection of worker exit times.
