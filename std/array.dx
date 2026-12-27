@@ -281,10 +281,17 @@
 (fn (for-each T) [(items (array/T T)) (visit (-> T unit/T))] unit/T
   (visit-from items 0 visit))
 
+(fn/private (try-visit-from T E) [(items (array/T T)) (index i32/T)
+  (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
+  (if (= index (array/length items)) (variant _ Ok ())
+    (do
+      (try/result (visit (array/get items index)))
+      (try-visit-from items (+ index 1) visit))))
+
 ; Runs fallible actions in index order.
 ; Stops on the first error and skips all later elements.
 (fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
-  (try-fold items () (lambda [_ item] (visit item))))
+  (try-visit-from items 0 visit))
 
 (fn/private (count-from T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (n i32/T)] i32/T
   (if (= index (array/length items)) n

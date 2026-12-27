@@ -3,14 +3,6 @@
 (import std/result)
 (import std/text)
 
-(fn/private repeat [(run (-> i32/T)) (n i32/T) (total i32/T)] i32/T
-  (if (= n 0) total
-    (repeat run (- n 1) (+ total (run)))))
-
-(fn/private measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
-  (sample/measure name (lambda [] (repeat run rounds 0))
-    (lambda [sum] (= sum (* rounds expected)))))
-
 (fn/private score [(out (array/T i32/T))] i32/T
   (let n (array/length out)
     (if (= n 0) 0
@@ -31,11 +23,11 @@
     (xs (array/init size (lambda [i] i)))
     (expected (if (< stop size) stop (if (= size 0) 0 (+ 1 (* size 2)))))]
     (do
-      (measure (text/format name "-init") rounds expected (lambda []
+      (sample/measure-sum (text/format name "-init") rounds expected (lambda []
         (inspect (array/try-init size (lambda [i] (accept i stop))) size stop)))
-      (measure (text/format name "-map") rounds expected (lambda []
+      (sample/measure-sum (text/format name "-map") rounds expected (lambda []
         (inspect (array/try-map xs (lambda [n] (accept n stop))) size stop)))
-      (measure (text/format name "-indexed") rounds expected (lambda []
+      (sample/measure-sum (text/format name "-indexed") rounds expected (lambda []
         (inspect (array/try-map-indexed xs (lambda [i n]
           (if (= i n) (accept n stop) (trap)))) size stop))))))
 

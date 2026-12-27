@@ -1,0 +1,12 @@
+(import std/array)
+(import std/iter)
+(import std/result)
+
+; Folds a shared success value without allocating a new result for each accumulator.
+(fn sum [(n i32/T)] i32/T
+  (let/* [
+    (one (variant (result/T i32/T i32/T) Ok 1))
+    (items (iter/of-array (array/repeat one n)))]
+    (match (iter/fold-results items 0 (lambda [total x] (+ total x)))
+      ((Ok total) total)
+      (_ (trap)))))

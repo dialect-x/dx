@@ -321,16 +321,16 @@
 ; Checks whether a stream has a matching item.
 ; Consumes through the first match or returns false at exhaustion.
 (fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
-  (match (find items test)
-    ((Some _) true)
-    ((None) false)))
+  (match (next items)
+    ((None) false)
+    ((Some value) (or (test value) (any items test)))))
 
 ; Validates the remaining stream.
 ; Consumes through the first failure or returns true at exhaustion.
 (fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
-  (match (find items (lambda [item] (! (test item))))
-    ((Some _) false)
-    ((None) true)))
+  (match (next items)
+    ((None) true)
+    ((Some value) (and (test value) (all items test)))))
 
 ; Skips items that fail a predicate.
 ; Yields matching items lazily in source order.
@@ -454,20 +454,25 @@
 ; Folds the successful items of a result stream in pull order.
 ; Returns the first error and leaves later items unread.
 (fn (fold-results Item Acc E) [(items (T (result/T Item E))) (initial Acc) (step (-> Acc Item Acc))] (result/T Acc E)
-  (try-fold items initial
-    (lambda [acc item]
+  (match (next items)
+    ((None) (variant _ Ok initial))
+    ((Some item)
       (let value (try/result item)
-        (variant _ Ok (step acc value))))))
+        (fold-results items (step initial value) step)))))
 
 ; Runs an action for every remaining item.
 ; Consumes the stream in order.
 (fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
-  (fold items () (lambda [_ item] (visit item))))
+  (match (next items)
+    ((None) ())
+    ((Some item) (do (visit item) (for-each items visit)))))
 
 ; Runs actions that may fail.
 ; @returns the first error without reading later items.
 (fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
-  (try-fold items () (lambda [_ item] (visit item))))
+  (match (next items)
+    ((None) (variant _ Ok ()))
+    ((Some item) (do (try/result (visit item)) (try-for-each items visit)))))
 
 (struct/private Limit [(mut remaining i32/T)])
 

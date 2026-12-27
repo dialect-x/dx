@@ -444,6 +444,18 @@
     (and (= (array/get seen 0) 12)
       (match outcome ((Err message) (text/= message "stop")) (_ false)))))
 
+(test "fallible array visits read later values after the preceding callback"
+  (let/* [
+    (items (array/literal _ 1 2 3))
+    (outcome (array/try-for-each items (lambda [n]
+      (match n
+        (1 (do (array/set items 1 9) (variant r/T Ok ())))
+        (9 (variant r/T Err items))
+        (_ (trap))))))]
+    (match outcome
+      ((Err actual) (ref/same items actual))
+      (_ false))))
+
 (test "try-fold threads the accumulator and propagates a typed error"
   (let sum (lambda [(items (array/T i32/T))]
     (array/try-fold items 1 (lambda [acc n]

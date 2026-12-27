@@ -62,7 +62,7 @@
         ({input (Selection 9) runs (:array {result 1 readInputs (:array)} {result 1 readInputs (:array 3)} {result 0})} true)
         (_ false))
       (match (array/get predicates 11)
-        ({path (Some (:array "root" "list/all" "list/any" "list/find" "list/find" "read"))
+        ({path (Some (:array "root" "list/all" "list/all" "read"))
           runs (:array {result 1 readInputs (:array 3)} {result 0 readInputs (:array)} _)} true)
         (_ false)))))
 

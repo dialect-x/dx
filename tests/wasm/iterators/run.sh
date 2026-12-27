@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/wasm/iterators/{host,provider,vector,bitset,map,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,fold-result,bitset,map,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
@@ -18,6 +18,11 @@ check_heap_i32 vector snapshot 3932160 131073 131073
 # The occupied slots fit once and a second array would exhaust the fixed heap.
 check_heap_i32 vector visit 1048576 196608 196608
 check_heap_i32 vector try-visit 1048576 196608 196608
+
+# The input array and pulls fit together if the fold skips intermediate results.
+compile_fixture fold-result.dx std/*.dx >"$work/fold-result.wasm"
+binary_module fold-result >"$work/fold-result.wast" || exit 1
+check_heap_i32 fold-result sum 1048576 40960 40960
 
 # The bitset and dense snapshot fit without allocating an option for every member.
 compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
