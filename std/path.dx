@@ -1,8 +1,9 @@
-(import std/array)
 (import std/bool)
-(import std/list)
 (import std/option)
 (import std/text)
+
+(fn/private rooted [(path text/T)] bool/T
+  (and (> (text/code-unit-length path) 0) (= (text/code-unit-at path 0) 47)))
 
 (fn/private trim-slashes [(path text/T) (end i32/T)] i32/T
   (if (and (> end 0) (= (text/code-unit-at path (- end 1)) 47))
@@ -10,9 +11,9 @@
     end))
 
 (fn/private component-start [(path text/T) (end i32/T)] i32/T
-  (if (and (> end 0) (!= (text/code-unit-at path (- end 1)) 47))
-    (component-start path (- end 1))
-    end))
+  (if (= end 0) 0
+    (let at (- end 1)
+      (if (= (text/code-unit-at path at) 47) end (component-start path at)))))
 
 ; Extracts the last path component.
 ; Ignores trailing slashes and returns None for an empty path or root.
@@ -45,65 +46,125 @@
     (start (component-start path end))
     (prefix (trim-slashes path start))]
     (if (> prefix 0) (text/slice-code-units path 0 prefix)
-      (if (text/starts-with path "/") "/" "."))))
+      (if (rooted path) "/" "."))))
 
 ; Appends a component to a directory.
 ; Inserts a slash when needed and lets an absolute child replace the base.
 (fn join [(base text/T) (child text/T)] text/T
-  (if (or (text/= base "") (text/starts-with child "/")) child
-    (if (text/= child "") base
-      (text/join (array/literal text/T base child)
-        (if (text/ends-with base "/") "" "/")))))
+  (let/* [
+    (left (text/code-unit-length base))
+    (right (text/code-unit-length child))]
+    (if (or (= left 0) (rooted child)) child
+      (if (= right 0) base
+        (let/* [
+          (start (if (= (text/code-unit-at base (- left 1)) 47) left (+ left 1)))
+          (out (u16-array/repeat 0 (+ start right)))]
+          (do
+            (u16-array/copy out 0 (ref/cast u16-array/T base) 0 left)
+            (if (> start left) (u16-array/set out left 47) ())
+            (u16-array/copy out start (ref/cast u16-array/T child) 0 right)
+            (ref/cast text/T out)))))))
 
-(fn/private components [(path text/T) (absolute bool/T)] (array/T text/T)
-  (let parts (array/fold (text/split path "/") ((list/empty text/T)) (lambda [stack part]
-    (match part
-      ((:or "" ".") stack)
-      (".." (match stack
-        ((Link last rest) :when (! (text/= last "..")) rest)
-        (_ (if absolute stack (list/prepend part stack)))))
-      (_ (list/prepend part stack)))))
-    (array/of-list (list/reverse parts))))
+; A part keeps the original units and the length of the normalized suffix it starts.
+(struct/private Part [(path text/T) (start i32/T) (size i32/T) (length i32/T) (rest (Nullable Part))])
+
+(fn/private prepend [(path text/T) (start i32/T) (size i32/T) (rest (Nullable Part))] (Nullable Part)
+  (let length (match rest (null size) ((non-null part) (+ size (+ 1 (get part length)))))
+    (if (< length 0) (trap) (ref/nullable (new Part path start size length rest)))))
+
+(fn/private parents [(n i32/T) (rest (Nullable Part))] (Nullable Part)
+  (if (= n 0) rest (parents (- n 1) (prepend ".." 0 2 rest))))
+
+(fn/private parent-name [(path text/T) (start i32/T) (size i32/T)] bool/T
+  (and (= size 2) (= (text/code-unit-at path start) 46) (= (text/code-unit-at path (+ start 1)) 46)))
+
+; Walks from the right so a pending parent can cancel an ordinary name before it is stored.
+; A relative child can cancel names in the base as well.
+(fn/private collect [(path text/T) (before i32/T) (base text/T) (absolute bool/T)
+  (skip i32/T) (out (Nullable Part))] (Nullable Part)
+  (let end (trim-slashes path before)
+    (if (= end 0)
+      (if (> (text/code-unit-length base) 0)
+        (collect base (text/code-unit-length base) "" absolute skip out)
+        (if absolute out (parents skip out)))
+      (let/* [
+        (start (component-start path end))
+        (size (- end start))]
+        (match size
+          (1 :when (= (text/code-unit-at path start) 46) (collect path start base absolute skip out))
+          (_ :when (parent-name path start size) (collect path start base absolute (+ skip 1) out))
+          (_ :when (> skip 0) (collect path start base absolute (- skip 1) out))
+          (_ (collect path start base absolute 0 (prepend path start size out))))))))
+
+; A name at a nonzero offset owns the slash immediately before it.
+(fn/private write [(part Part) (out u16-array/T)] unit/T
+  (let at (- (u16-array/length out) (get part length))
+    (do
+      (if (> at 0) (u16-array/set out (- at 1) 47) ())
+      (u16-array/copy out at (ref/cast u16-array/T (get part path)) (get part start) (get part size))
+      (match (get part rest)
+        (null ())
+        ((non-null next) (write next out))))))
+
+(fn/private render [(parts (Nullable Part)) (absolute bool/T)] text/T
+  (match parts
+    (null (if absolute "/" "."))
+    ((non-null first)
+      (let out (u16-array/repeat 0 (+ (get first length) (if absolute 1 0)))
+        (do (write first out) (ref/cast text/T out))))))
 
 ; Simplifies a path without filesystem access.
 ; Collapses repeated slashes and dot components while preserving unresolved relative parents.
 (fn normalize [(path text/T)] text/T
-  (let/* [
-    (absolute (text/starts-with path "/"))
-    (parts (components path absolute))]
-    (if (= (array/length parts) 0) (if absolute "/" ".")
-      (let relative (text/join parts "/")
-        (if absolute (join "/" relative) relative)))))
+  (resolve "" path))
 
 ; Resolves a child against a base directory and normalizes the resulting path.
 ; An absolute child replaces the base and a relative base stays relative for relative children.
 (fn resolve [(base text/T) (child text/T)] text/T
-  (normalize (join base child)))
+  (let/* [
+    (replace (rooted child))
+    (absolute (or replace (rooted base)))]
+    (render (collect child (text/code-unit-length child) (if replace "" base) absolute 0 (ref/null Part))
+      absolute)))
+
+(fn/private same-name [(a Part) (b Part) (i i32/T)] bool/T
+  (or (= i (get a size))
+    (and (= (text/code-unit-at (get a path) (+ (get a start) i))
+      (text/code-unit-at (get b path) (+ (get b start) i)))
+      (same-name a b (+ i 1)))))
 
 ; Walking up cannot recover a directory name hidden by an unresolved parent.
-(fn/private difference [(base (array/T text/T)) (target (array/T text/T)) (i i32/T)] (option/T text/T)
-  (if (and (< i (array/length base)) (< i (array/length target)) (text/= (array/get base i) (array/get target i)))
-    (difference base target (+ i 1))
-    (if (and (< i (array/length base)) (text/= (array/get base i) "..")) (variant _ None)
-      (let/* [
-        (up (- (array/length base) i))
-        (size (+ up (- (array/length target) i)))]
-        (variant _ Some (if (= size 0) "."
-          (text/join (array/init size (lambda [n]
-            (if (< n up) ".." (array/get target (+ i (- n up)))))) "/")))))))
+(fn/private difference [(base (Nullable Part)) (target (Nullable Part)) (up i32/T)] (option/T text/T)
+  (match base
+    ; A single upward step reuses the literal while a name copied from the target is fresh.
+    (null (variant _ Some
+      (if (and (= up 1) (ref/is-null target)) ".." (render (parents up target) false))))
+    ((non-null a)
+      (match target
+        ((non-null b) :when (and (= up 0) (= (get a size) (get b size)) (same-name a b 0))
+          (difference (get a rest) (get b rest) 0))
+        (_ :when (parent-name (get a path) (get a start) (get a size)) (variant _ None))
+        (_ (difference (get a rest) target (+ up 1)))))))
+
+(fn/private components [(path text/T) (absolute bool/T)] (Nullable Part)
+  (collect path (text/code-unit-length path) "" absolute 0 (ref/null Part)))
+
+(fn/private relative [(parts (Nullable Part)) (absolute bool/T) (target text/T)] (option/T text/T)
+  (if (bool/= absolute (rooted target))
+    (difference parts (components target absolute) 0)
+    (variant _ None)))
 
 ; Prepares a relative path calculation for many targets sharing one base directory.
 ; @returns A function with the same result as `maybe-relative` for each target.
 (fn relative-from [(base text/T)] (-> text/T (option/T text/T))
   (let/* [
-    (absolute (text/starts-with base "/"))
-    (parts (components base absolute))]
-    (lambda [target]
-      (if (bool/= absolute (text/starts-with target "/"))
-        (difference parts (components target absolute) 0)
-        (variant _ None)))))
+    (absolute (rooted base))
+    ; Snapshot surviving names before returning the closure.
+    (parts (components (normalize base) absolute))]
+    (lambda [target] (relative parts absolute target))))
 
 ; Computes a lexical path from a base directory to a target, yielding `.` for equal paths.
 ; @returns `None` for mixed roots or when the base has more unresolved parents than the target.
 (fn maybe-relative [(base text/T) (target text/T)] (option/T text/T)
-  (apply (relative-from base) target))
+  (let absolute (rooted base)
+    (relative (components base absolute) absolute target)))

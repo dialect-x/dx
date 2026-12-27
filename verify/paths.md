@@ -9,23 +9,29 @@ The operation is lexical and leaves backslashes and Unicode spellings alone.
 
 ## Source argument
 
-In [`components`](../std/path.dx), read the fold stack from its head after any prefix of the input.
-It consists of ordinary names followed by unresolved `..` components, with either part possibly empty.
-An absolute path has no unresolved parents.
-This holds for the empty stack and each step preserves it.
+The [collector](../std/path.dx) reads components from right to left.
+After each suffix, `out` holds its surviving ordinary names in their original order and `skip` counts the additional names to cancel on the left.
+Both start empty.
 
-- An empty field or `.` leaves the stack unchanged.
-- An ordinary name goes on the front.
-- A `..` removes a leading name if one exists.
-  Otherwise the absolute case ignores it and the relative case prepends it to a stack containing only parents.
+- Repeated slashes and a single dot leave both values unchanged.
+- A `..` increments `skip`.
+- An ordinary name cancels one pending parent when `skip` is positive.
+  Otherwise the collector prepends that name to `out`.
 
-`list/reverse` followed by `array/of-list` therefore puts every unresolved parent before every remaining name.
-These components are nonempty and contain no slash, so `text/join` separates them unambiguously and `join` with base `/` adds exactly one leading slash for absolute paths.
-A second pass sees the same root, keeps every leading parent and then pushes every name without cancellation.
-Reversing that stack restores the same sequence and spelling.
+These cases preserve the description of the processed suffix.
+Once the collector reaches the beginning, it drops pending parents at an absolute root or places them before all remaining names in a relative path.
+
+Each saved range contains a nonempty name with no slash.
+The length stored with it is its own length plus one separator and the length of its tail when the tail is present.
+Subtracting this suffix length from the result length gives the name’s starting offset.
+Writing a slash just before every nonzero offset therefore separates adjacent names and adds exactly one leading slash in the absolute case.
+
+On the second pass the collector visits the ordinary names before any leading parents.
+It keeps every name, then counts the same leading parents and restores them in front of the names.
+The root and spelling are unchanged.
 An empty sequence yields `/` or `.`, each of which produces the same empty sequence and root on the next pass.
 
-This induction assumes successful allocation, representable sizes, left-to-right `array/fold`, ordinary list and array operations and literal UTF-16 comparisons, splitting and joining.
+This induction assumes successful allocation, representable sizes and exact UTF-16 comparisons and copies.
 It concerns the current source definitions.
 The emitted Wasm checks below cover finite inputs and do not prove compiler correctness.
 
@@ -36,7 +42,7 @@ The generator enumerates every sequence of zero through five components drawn fr
 Each of the 3,906 sequences runs with relative and absolute roots and with plain and repeated separators.
 The empty relative sequence has the same spelling in both separator modes.
 
-The model works right to left and counts the earlier names that unresolved parents must cancel.
+The model reads left to right and cancels the top ordinary name when a parent arrives.
 It builds the expected result from the original components without splitting the generated path or calling path helpers.
 Each case checks the exact spelling and idempotence.
 Always popping a nonempty stack for `..` would reduce `../..` to `.`, which already passes the second-pass check.
@@ -47,8 +53,8 @@ Only slash and dot disappear in that position.
 Run `bash verify/path-law.sh` for the generated suite and a [mutation check](path-law.sh) using the same standalone compiler.
 Set `DX_COMPILER` to an absolute Wasm path to select a specific build.
 The [replay program](path-law.dx) first checks `../a` against an unchanged temporary copy of the library.
-A [rewrite](../.claude/skills/dx/references/commands/rewrite.md) unwraps exactly one `list/reverse` call and checks the modified module.
-The changed copy produces `a/..` on the first pass and `.` on the second.
+A [rewrite](../.claude/skills/dx/references/commands/rewrite.md) shortens the copied range for each unresolved parent from two dots to one and checks the modified module.
+The changed copy produces `./a` on the first pass and `a` on the second.
 The check requires this counterexample and exit status 1.
 Run `tests/commands.sh --compiler FILE.wasm paths` to check argument transport and printed results.
 

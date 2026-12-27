@@ -28,7 +28,7 @@ The [list law checker](../../verify/list-law.dx) checks the list declaration, op
 The [option law checker](../../verify/option-law.dx) checks both constructors, callback counts and the identity of a retained `Some`.
 The [mutation tests](../../tests/commands/list-law.sh) include type-correct restrictions on the generic signatures of `tail` and `and-then`.
 
-The [lexical path argument](../../verify/paths.md#source-argument) establishes idempotence of `path/normalize` by induction on the current component stack.
+The [lexical path argument](../../verify/paths.md#source-argument) establishes idempotence of `path/normalize` by induction on the processed suffix.
 The [path tests](../../tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
 Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
 
