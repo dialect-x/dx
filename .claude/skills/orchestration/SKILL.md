@@ -155,6 +155,9 @@ For [test sessions](../../../tests/commands/test-session.sh), prime a saved reco
 Return to the saved suite and compare the reported values and record contents with a fresh run.
 When a large [filtered suite](../../../docs/spec/tests.md) slows down, compare its resolved UTF-16 source size with the [reuse limit](../../../docs/spec/sessions.md).
 Time a second edit to the same literal separately from the first change to the expression.
+For a [literal pool](../../../compiler/literal-pool.dx) change, verify reuse separately from code, data and test location equality with a fresh build.
+Try a transitive library edit and redirect one of its importers to another already loaded module.
+The loader can rebuild an unchanged importer while a changed binding can leave the file order fixed.
 After splitting a compiler module, check which tools have become [independent entry points](../dx-compiler/references/migration/comparisons.md).
 Run `tests/commands.sh --compiler FILE.wasm source-emission` to verify that `compilerEntries` still covers every declaration.
 After a [session protocol change](../../../tests/commands/checkout-session.sh), pair a new compiler with an old checkout host and an old compiler with the new host.

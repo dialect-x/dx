@@ -479,13 +479,106 @@
       (result/is-ok (suite/restored-listing (prepare "true" "42") "focus" "[]" :host host))
       (= (run "false" "42" "focus") 0))))
 
+; Supplies enough distinct lazy text for the emitter to build a literal pool.
+(fn/private pool-terms [] text/T
+  (text/join (array/init 32 (lambda [i]
+    (text/format "(= (text/code-unit-at \"value" i "\" 0) 118)"))) " "))
+
+; Compares a resident update with lowering the same selection in a fresh compiler history.
+(fn/private same-pool [(load (-> source/Cache source/Program)) (documents source/Cache) (history pipeline/History)
+  (host suite/Retained) (patch bool/T) (focus text/T :default "")] bool/T
+  (let/* [
+    (graph (apply load (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+    (actual (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
+    (fresh (match (pipeline/prepare-edit (pipeline/history) (apply load (source/cache)) "tests" "")
+      ((Ok item) item) (_ (trap))))
+    (pool (emit/pool focus))
+    (expected (emit/pool focus))
+    (table (suite/metadata))
+    (control (suite/metadata))
+    (bytes (suite/prepared actual (variant _ None) "focus" :defer table :host host :pool (variant _ Some pool)))
+    (full (suite/prepared fresh (variant _ None) "focus" :defer control :pool (variant _ Some expected)))]
+    (match bytes
+      ((Ok data)
+        (and (> (byte-array/length (get pool bytes)) 0)
+          (match (get pool trace) ((None) patch) (_ (! patch)))
+          (match full ((Ok direct) (equal/same data direct)) (_ false))
+          (equal/same (get pool bytes) (get expected bytes))
+          (equal/same (get table payload) (get control payload))))
+      ((Err message) (match full ((Err direct) (text/= message direct)) (_ false))))))
+
+(test "imported literal edits share code only within the selected file"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (host (suite/retained))
+    (terms (pool-terms))
+    (run (lambda [(file text/T) (body text/T) (s text/T) (other text/T) (suffix text/T) (patch bool/T)]
+      (let/* [
+        (entry (text/format "(import left)\n(import right)\n(test \"focus\" (and " terms
+          " (= (left/value 42) (right/value 42)) (text/= (left/name) (right/name))))" suffix))
+        (unit (lambda [expr name] (text/format "(fn value [(x i32/T)] i32/T " expr ")\n(fn name [] text/T \"" name "\")")))
+        (load (lambda [(cache source/Cache)]
+          (match (source/load-entry "suite.dx" (lambda [path]
+            (match path
+              ("suite.dx" (variant _ Ok entry))
+              ("left.dx" (variant _ Ok (unit body s)))
+              ("right.dx" (variant _ Ok (unit other "sibling")))
+              (_ (raise path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
+            ((Ok graph) graph) (_ (trap)))))]
+        (same-pool load documents history host patch file))))
+    (left (lambda [expr name patch] (run "left.dx" expr name "(+ x 2)" "" patch)))]
+    (and
+      (left "(+ x 1)" "first" false)
+      (left "(+ x 3)" "first" true)
+      (left "(- x 3)" "first" true)
+      (left "(- x 3)" "expanded🙂" true)
+      (left "(+ x missing)" "first" false)
+      (left "(+ x 4)" "first" true)
+      (left "(+ x 4)" "sibling" false)
+      (left "(+ x 4)" "value0" false)
+      (run "left.dx" "(+ x 5)" "first" "(+ x 8)" "" false)
+      (run "right.dx" "(+ x 1)" "first" "(+ x 6)" "" false)
+      (run "right.dx" "(+ x 1)" "first" "(+ x 9)" "" true)
+      (run "right.dx" "(+ x 1)" "first" "(+ x 7)" "\n(test \"other\" false)" false)
+      (run "right.dx" "(+ x 1)" "first" "(+ x 7)" "\n(test \"other\" bad)" false))))
+
+(test "imported literal edits through a library require the same resolved bindings"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (host (suite/retained))
+    (entry (text/format "(import first) (import second) (import bridge)\n"
+      "(test \"focus\" (and " (pool-terms) " (= (bridge/read 1) 24)))"))
+    (run (lambda [(n i32/T) (target text/T) (patch bool/T)]
+      (let/* [
+        (resolver (new source/Resolver
+          (lambda [owner name _]
+            (variant _ Ok (if (and (text/= owner "bridge") (text/= name "first")) target name)))
+          (lambda [name] (if (text/= name "leaf") "std/leaf.dx" (text/format name ".dx")))
+          (lambda [_ path load] (apply load path))))
+        (load (lambda [(cache source/Cache)]
+          (match (source/load-entry "suite.dx" (lambda [path]
+            (match path
+              ("suite.dx" (variant _ Ok entry))
+              ("first.dx" (variant _ Ok "(fn value [] i32/T 1)"))
+              ("second.dx" (variant _ Ok "(fn value [] i32/T 2)"))
+              ("bridge.dx" (variant _ Ok (text/format "(import first :as base) (import leaf)\n"
+                "(fn read [(x i32/T)] i32/T (+ (base/value) (leaf/add x)))")))
+              (_ (raise path)))) false (variant _ None) (variant _ Some resolver) :reuse (variant _ Some cache)
+            :import-source (variant _ Some (source/create "std/leaf.dx"
+              (text/format "(fn add [(x i32/T)] i32/T (+ x " n "))"))))
+            ((Ok graph) graph) (_ (trap)))))]
+        (same-pool load documents history host patch "./std/leaf.dx"))))]
+    (and (run 21 "first" false) (run 22 "first" true)
+      (run 23 "second" false) (run 24 "second" true) (run 25 "first" false))))
+
 (test "resident literal edits match fresh code and pools through sharing and reachability changes"
   (let/* [
     (history (pipeline/history))
     (documents (source/cache))
     (host (suite/retained))
-    (terms (text/join (array/init 32 (lambda [i]
-      (text/format "(= (text/code-unit-at \"value" i "\" 0) 118)"))) " "))
+    (terms (pool-terms))
     (run (lambda [(helper text/T) (left text/T) (right text/T) (use text/T) (patch bool/T)]
       (let/* [
         (entry (text/format "(import dep)\n(global fixed text/T \"fixed\")\n(fn/private helper [] text/T \"" helper "\")\n"
@@ -502,25 +595,8 @@
               ("dep.dx" (variant _ Ok (if (text/= helper "switch")
                 "(fn value [] text/T \"changed\")" "(fn value [] text/T \"external\")")))
               (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
-            ((Ok graph) graph) (_ (trap)))))
-        (graph (load (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
-        (actual (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
-        (fresh (match (pipeline/prepare-edit (pipeline/history) (load (source/cache)) "tests" "")
-          ((Ok item) item) (_ (trap))))
-        (pool (emit/pool))
-        (expected (emit/pool))
-        (table (suite/metadata))
-        (control (suite/metadata))
-        (bytes (suite/prepared actual (variant _ None) "focus" :defer table :host host :pool (variant _ Some pool)))
-        (full (suite/prepared fresh (variant _ None) "focus" :defer control :pool (variant _ Some expected)))]
-        (match bytes
-          ((Ok data)
-            (and (> (byte-array/length (get pool bytes)) 0)
-              (match (get pool trace) ((None) patch) (_ (! patch)))
-              (match full ((Ok direct) (equal/same data direct)) (_ false))
-              (equal/same (get pool bytes) (get expected bytes))
-              (equal/same (get table payload) (get control payload))))
-          ((Err message) (match full ((Err direct) (text/= message direct)) (_ false)))))))
+            ((Ok graph) graph) (_ (trap)))))]
+        (same-pool load documents history host patch))))
     (strings (lambda [(checks text/T) (patch bool/T)]
       (run "🙂" "one" "one" (text/format
         "(let/* [(x \"left\") (y \"right\")] (and " checks " (= 1 1)))") patch)))

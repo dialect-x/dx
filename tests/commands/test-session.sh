@@ -161,25 +161,54 @@ cmp - module-replies <<'REPLIES'
 REPLIES
 
 # A filtered report can carry a separate literal pool only when the host requests one.
+saved_value='(fn value [(x i32/T)] i32/T (+ x 1))'
+printf '%s' "$saved_value" >left.dx
+printf '%s' "$saved_value" >right.dx
 "$repo/dx" run "$repo/tests/fixtures/test-session.dx" >large.test.dx
 check_results large --filter focus <<'JSON'
 "status":0,"stdout":"ok large.test.dx · focus\n1 passed, 0 failed, 0 file errors\n","stderr":""
-"outcome":"passed","results":[{"label":"focus","line":1,"column":15,"outcome":"pass"}]
+"outcome":"passed","results":[{"label":"focus","line":3,"column":15,"outcome":"pass"}]
 JSON
-for mode in 0 1; do
-  printf '%s\n' results '[[false,0,"","","",""]]' |
-    wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --env "DX_TEST_POOL=$mode" \
+check_frame() {
+  local request=$1 acknowledgement=$2 expected=$3 ack frame
+  shift 3
+  printf '%s\n' "$request" '[[false,0,"","","",""]]' |
+    wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y "$@" \
       --dir . --dir "$repo/std::std" "$compiler" --std-preopen --entry large.test.dx \
-      session -- tests large.test.dx focus 0 100 >"frames-$mode"
+      session -- tests large.test.dx focus 0 100 >|frames
   {
     IFS= read -r ack
     IFS= read -r frame
-  } <"frames-$mode"
-  [[ $ack == DXRESULTS1 ]] || exit 1
+  } <frames
+  [[ $ack == "$acknowledgement" ]] || { echo "Expected $acknowledgement, got $ack" >&2; exit 1; }
+  [[ $frame =~ ^$expected' '[1-9][0-9]*$ ]] || { echo "Expected $expected, got $frame" >&2; exit 1; }
+}
+draft='"left.dx" "(fn value [(x i32/T)] i32/T (+ x 2))"'
+for mode in 0 1; do
   expected=DXTEST1
   if [[ $mode == 1 ]]; then expected=DXPOOL1; fi
-  [[ $frame =~ ^$expected' '[1-9][0-9]*$ ]] || { echo "Expected $expected, got $frame" >&2; exit 1; }
+  check_frame results DXRESULTS1 "$expected" --env "DX_TEST_POOL=$mode"
+  check_frame "results-import $draft" DXRESULTS1 "$expected" --env DX_TEST_POOL=1 --env "DX_TEST_IMPORT_POOL=$mode"
+  check_frame "test-import $draft" DXDRAFT1 "$expected" --env DX_TEST_POOL=1 --env "DX_TEST_IMPORT_POOL=$mode"
 done
+
+# Edits affect only the named draft and each request starts from the saved files.
+"$repo/dx" test --stdio --filter focus large.test.dx >edits <<'REQUESTS'
+results-import "left.dx" "(fn value [(x i32/T)] i32/T (+ x 2))"
+test-import "left.dx" "(fn value [(x i32/T)] i32/T (+ x 3))"
+results-import "right.dx" "(fn value [(x i32/T)] i32/T (+ x 4))"
+results-import "right.dx" "(fn value [(x i32/T)] i32/T (+ x 5))"
+results
+REQUESTS
+cmp - edits <<'REPLIES'
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"large.test.dx:3:15: FAIL focus (returned false)\n  (= (left/value (offset)) (right/value 20))\n  expected: 21\n    actual: 22\n","outcome":"failed","results":[{"label":"focus","line":3,"column":15,"outcome":"false"}]}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"large.test.dx:3:15: FAIL focus (returned false)\n  (= (left/value (offset)) (right/value 20))\n  expected: 21\n    actual: 23\n"}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"large.test.dx:3:15: FAIL focus (returned false)\n  (= (left/value (offset)) (right/value 20))\n  expected: 24\n    actual: 21\n","outcome":"failed","results":[{"label":"focus","line":3,"column":15,"outcome":"false"}]}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"large.test.dx:3:15: FAIL focus (returned false)\n  (= (left/value (offset)) (right/value 20))\n  expected: 25\n    actual: 21\n","outcome":"failed","results":[{"label":"focus","line":3,"column":15,"outcome":"false"}]}
+{"status":0,"stdout":"ok large.test.dx · focus\n1 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"focus","line":3,"column":15,"outcome":"pass"}]}
+REPLIES
+printf '%s' "$saved_value" | cmp - left.dx
+printf '%s' "$saved_value" | cmp - right.dx
 
 # An unknown request must not execute the saved tests.
 printf 'future-mode\nlist\n' | wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \

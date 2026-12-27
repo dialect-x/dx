@@ -276,7 +276,7 @@
 ; @param save Records names of checked standard bodies for the next session.
 ; @param host Allows an empty result to reuse the last loaded module with fresh deferred metadata.
 ; @param pool Receives literal bytes for an eligible saved table or in-memory edit.
-; @param auto-pool Restricts literal tracking for a detailed report to large filtered suites.
+; @param auto-pool Restricts literal tracking for reports and import drafts to large filtered suites.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
   (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)
   (pool (option/T emit/Pool) :default (variant _ None)) (auto-pool bool/T :default false)]

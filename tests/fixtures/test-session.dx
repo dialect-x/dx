@@ -9,5 +9,7 @@
       (text/format "(= (text/code-unit-length \"value-" (+ 10 i) "\") 8)"))))
     (helpers (array/init 1024 (lambda [i] (text/format "(fn/private f" i " [] bool/T true)"))))]
     (do
-      (cli/println (text/format "(test \"focus\" (and " (text/join terms " ") "))"))
+      (cli/println "(import left) (import right)")
+      (cli/println (text/format "(fn/private offset [] i32/T (if (and " (text/join terms " ") ") 20 0))"))
+      (cli/println "(test \"focus\" (= (left/value (offset)) (right/value 20)))")
       (cli/println (text/join helpers "\n")))))

@@ -173,7 +173,11 @@ Zero means the worker has checked the snapshot and the host should reuse the las
 For the internal `edit` request the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
 The native [launcher](../../../../../tools/test-command.sh) also opts into this frame for filtered `results` with `DX_TEST_POOL=1`.
 After `DXRESULTS1` the worker can send the pool for a large suite under the same limits as a filtered save.
-Leave the flag unset for older hosts and keep `results-import` on the draft path.
+A host that accepts separate literal data for `test-import` and `results-import` must also set `DX_TEST_IMPORT_POOL=1`.
+Check the corresponding `DXDRAFT1` or `DXRESULTS1` acknowledgement before reading the frame.
+An older host can set `DX_TEST_POOL` alone and still require `DXTEST1` for either draft.
+Keep draft layouts in memory and compare source positions only within the same imported file.
+Switch files with identical operand offsets and return to the saved suite to check that one draft cannot update the other.
 After restoring a pooled module it can instead send `DXROWS1 N`, a newline and N bytes without a module frame.
 The first offset gives the prefix size including the directory, scalar words and comparison tables.
 If it equals N the host appends the original saved text suffix.

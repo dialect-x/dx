@@ -260,8 +260,8 @@
 
 (struct/private Frame [(unit Unit) (next i32/T)])
 
-; Keep a project directory named std distinct from the standard library preopen.
-(fn/private local-path [(path text/T)] text/T
+; Keeps a project directory named std distinct from the standard library preopen.
+(fn local-path [(path text/T)] text/T
   (if (or (text/= path "std") (text/starts-with path "std/")) (text/format "./" path) path))
 
 (fn/private dependency [(state State) (root text/T) (load Loader) (source Source)

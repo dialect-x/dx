@@ -23,7 +23,7 @@
 (struct/private Site [(slot i32/T) (uses i32/T)])
 (struct/private Operand [(index i32/T) (kind Kind)])
 
-; Records all uses of delayed literals and the direct expression sites in the entry file.
+; Records all uses of delayed literals and the direct expression sites in one source file.
 ; The emitter shares its final index so eager globals also exclude conflicting replacements.
 (struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
   (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T)) (lengths (array/T i32/T))
@@ -32,10 +32,12 @@
   (runs (map/T i32/T check-run/T)) (tables (vector/T Table)) (positions (map/T i32/T i32/T))])
 
 ; Starts tracking a single lowering pass.
-(fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function)) (names (array/T text/T))] Trace
-  (new Trace (get (get unit source) path) indices (map/create) (map/create) (array/literal _) (array/literal _)
+; @param focus Selects one draft import in place of the entry for in-memory edits.
+(fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function))
+  (names (array/T text/T)) (focus text/T :default "")] Trace
+  (new Trace (if (text/= focus "") (get (get unit source) path) focus) indices (map/create) (map/create) (array/literal _) (array/literal _)
     (map/create) (set/create) (vector/create) (map/create)
-    (check-run/index unit functions names) (vector/create) (map/create)))
+    (if (text/= focus "") (check-run/index unit functions names) (map/create)) (vector/create) (map/create)))
 
 ; Finds the first checked comparison of a run in its original test.
 (fn run [(state Trace) (form reader/Form)] (option/T check-run/T)
@@ -223,7 +225,7 @@
   (array/of-iter (iter/filter (iter/range 72 121) (lambda [code] (!= (family code) 0)))))
 
 ; Counts every use, including patterns, generated code and dependencies.
-; Only direct expression loads from a written entry literal provide replaceable sites.
+; Only direct expression loads from a literal in the selected file provide replaceable sites.
 (fn record [(state Trace) (file source/Source) (value text/T) (at i32/T)] unit/T
   (let counts (get state counts)
     (do (map/put counts value (+ 1 (map/get-or counts value 0)))
@@ -424,17 +426,21 @@
     (changes ((map/create text/T Change)))
     (words (array/of-vector (get state words)))
     (tables (array/of-vector (get state tables)))
-    (runs (check-run/index (array/get (get after units) 0) functions (array/map tests (lambda [item] (get item name)))))
-    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes words (map/create) tables runs))
+    (index (try/option (array/find-index (get before units) (lambda [unit]
+      (text/= (get (get unit source) path) (get state path))))))
+    (left (array/get (get before units) index))
+    (right (try/option (array/maybe-get (get after units) index)))
+    (runs (if (= index 0) (check-run/index right functions (array/map tests (lambda [item] (get item name)))) (map/create)))
+    (check (new Check state left right changes words (map/create) tables runs))
     (seen ((set/create text/T)))
     (values (get state values))
     (valid (and (= (array/length prior) (array/length tests))
-      (revision/same-suite before after :body (lambda [a b] (compare check a b)))
+      (revision/same-suite before after :unit-index index :body (lambda [a b] (compare check a b)))
       (iter/all (iter/range 0 (array/length tests)) (lambda [i]
         (let a (array/get prior i)
           (let b (array/get tests i)
             (and (text/= (get a name) (get b name))
-              (compare check (get a written) (get b written)))))))
+              (if (= index 0) (compare check (get a written) (get b written)) (ref/same (get a written) (get b written))))))))
       (resolved check functions)
       (array/all (map/entries-unsorted changes) (lambda [entry]
         (let item (get entry second)

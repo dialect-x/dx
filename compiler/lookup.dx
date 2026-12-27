@@ -120,7 +120,7 @@
         ((None) ())
         ((Some items)
           (let/* [
-            (name (if (text/starts-with file "std/") (text/format "./" file) file))
+            (name (source/local-path file))
             (snapshot (option/map content (lambda [data] (source/create name data))))]
             (vector/push items (new InputFile name snapshot)))))))]
     (match owner
@@ -166,7 +166,7 @@
         (_ (if (and (option/is-some owner) (! (module/valid-path path)))
           (raise "expected a workspace-relative --entry with --library-root") ()))
         (manifest (and find (manifest-file path) (module/valid-path path)))
-        (local (if (text/starts-with path "std/") (text/format "./" path) path))
+        (local (source/local-path path))
         (buffer (if (and manifest (option/is-none overlay) (option/is-none block))
           (match (apply load local) ((Ok text) (variant _ Some text)) (_ (variant _ None)))
           overlay))
@@ -251,8 +251,8 @@
       ((None) (text/format "[" (text/join rows ",") "]"))))))
 
 ; Only a native runner can supply literal data separately from the test module.
-(fn/private test-pool [(filter text/T)] bool/T
-  (and (! (text/= filter "")) (match (cli/env "DX_TEST_POOL") ((Some "1") true) (_ false))))
+(fn/private test-pool [(filter text/T) (flag text/T :default "DX_TEST_POOL")] bool/T
+  (and (! (text/= filter "")) (match (cli/env flag) ((Some "1") true) (_ false))))
 
 (fn/private test-module [(bytes byte-array/T) (table suite/Metadata) (files (array/T InputFile))]
   (result/T byte-array/T text/T)
@@ -806,7 +806,7 @@
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
     (content (match (get entry entry)
       ((Some path) :when (get cache test-worker)
-        (let local (if (and (get entry find-library) (text/starts-with path "std/")) (text/format "./" path) path)
+        (let local (if (get entry find-library) (source/local-path path) path)
           (variant option/T Some (try/result (read-source edit entry local)
             :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why)))))))
       (_ (match overlay ((Some (Entry code)) (variant option/T Some code)) (_ (variant _ None))))))
@@ -1150,13 +1150,16 @@
       (prefix (text/format "restore " report "\t"))
       (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
-      (pool (emit/pool))
-      (report-pool (and (text/= line "results") (test-pool filter)))
+      (draft (match (get state overlay)
+        ((Some (Import file)) :when (test-pool filter "DX_TEST_IMPORT_POOL") (source/local-path (get file path)))
+        (_ "")))
+      (pool (emit/pool draft))
+      (auto-pool (or (! (text/= draft "")) (and (text/= line "results") (test-pool filter))))
       (code (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
           (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host
-          :pool (if (or save report-pool (text/= line "edit")) (variant _ Some pool) (variant _ None))
-          :auto-pool report-pool))))
+          :pool (if (or save auto-pool (text/= line "edit")) (variant _ Some pool) (variant _ None))
+          :auto-pool auto-pool))))
       ; Keep the first literal pool under the same proof as the executable.
       (pooled (> (byte-array/length (get pool bytes)) 0))
       (bytes (if (and save pooled) (binary/with-custom code "dx.test-pool" (get pool bytes)) code))

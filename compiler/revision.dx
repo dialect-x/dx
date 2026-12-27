@@ -171,27 +171,40 @@
         (_ false)))
     (_ false)))
 
+; Importers and library resolvers can rebuild namespace wrappers around unchanged syntax.
+; A second namespace in the edited file would share its source positions.
+(fn/private fixed-unit [(left source/Unit) (right source/Unit) (draft source/Unit)] bool/T
+  (and (! (text/= (get (get draft source) path) (get (get left source) path)))
+    (or (ref/same left right)
+      (and (ref/same (get left source) (get right source)) (ref/same (get left roots) (get right roots))
+        (same-unit left right)))))
+
 ; Checks the bindings of a saved suite and optionally verifies edits within function bodies.
 ; By default the caller validates every body and compares the selected tests separately.
 ; @param include-tests Requires the exact spelling of unselected tests as well as selected ones.
+; @param unit-index Limits changes to one imported unit when positive and to the suite itself when zero.
 (fn same-suite [(before source/Program) (after source/Program)
-  (body (option/T (-> reader/Form reader/Form bool/T)) :optional) (include-tests bool/T :default false)] bool/T
+  (body (option/T (-> reader/Form reader/Form bool/T)) :optional) (include-tests bool/T :default false)
+  (unit-index i32/T :default 0)] bool/T
   (let/* [
     (left (get before units))
     (right (get after units))
-    (a (array/get left 0))
-    (b (array/get right 0))
+    (_ (if (or (< unit-index 0) (>= unit-index (array/length left)) (!= (array/length left) (array/length right))) (return false) ()))
+    (a (array/get left unit-index))
+    (b (array/get right unit-index))
     (x (get a roots))
     (y (get b roots))]
     (and (text/= (get before entry) (get after entry))
-      (= (array/length left) (array/length right)) (= (array/length x) (array/length y))
+      (= (array/length x) (array/length y))
       (attached before) (attached after) (written-entry a) (written-entry b) (same-unit a b)
-      (iter/all (iter/range 1 (array/length left)) (lambda [i]
-        (ref/same (array/get left i) (array/get right i))))
+      (iter/all (iter/range 0 (array/length left)) (lambda [i]
+        (or (= i unit-index)
+          (if (= unit-index 0) (ref/same (array/get left i) (array/get right i))
+            (fixed-unit (array/get left i) (array/get right i) a)))))
       (iter/all (iter/range 0 (array/length x)) (lambda [i]
         (let l (array/get x i)
           (let r (array/get y i)
-            (or (and (! include-tests) (test-form l) (test-form r)) (same-written a l b r)
+            (or (and (= unit-index 0) (! include-tests) (test-form l) (test-form r)) (same-written a l b r)
               (match body
                 ((Some check) (same-function l (get (get a source) text) r (get (get b source) text) check))
                 (_ false))))))))))
