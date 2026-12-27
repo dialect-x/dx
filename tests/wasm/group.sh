@@ -90,8 +90,12 @@ compile_provider() {
   fi
 }
 
-# Compile sibling sources with the same compiler and validate every frame before comparison.
+# Compile independent entries against the same standard library in one process.
 compile_batch() {
+  if [[ $kind == --adapter ]]; then
+    compile_fixture --modules "$@" -- std/*.dx
+    return
+  fi
   local mode=module
   local -a inputs=("${@/%/.dx}") outputs=("${@/%/.wasm}")
   if [[ $group != "$suite" ]]; then mode=build; fi

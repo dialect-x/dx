@@ -78,11 +78,7 @@ compile_recovered() {
       exit 1
     fi
   done
-  if [[ $kind == --adapter ]]; then
-    compile_fixture --modules "$@" -- std/*.dx
-  else
-    compile_batch "$@"
-  fi
+  compile_batch "$@"
   for name in "$@"; do "${validate_recovery[@]}" "$work/$name.wasm"; done
 }
 

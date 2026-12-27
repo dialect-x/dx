@@ -47,6 +47,9 @@ When several instructions share an opcode, redirect a metadata entry to another 
 For [source maps](references/test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.
 For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
+After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
+The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../tests/wasm/adapter.dx).
+When [batching independent modules](../../../tests/wasm/derivations/run.sh), compare every output with its isolated build.
 When comparing [standard library revisions](../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
 A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
