@@ -18,6 +18,26 @@
   (and (absent "") (absent "///") (absent ".") (absent "..")
     (absent "log.") (absent "a.b/child/") (absent ".env") (absent "dir/.env/")))
 
+(test "file names preserve every UTF-16 unit except the slash separator"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (let/* [
+      (input (ref/cast text/T (units/literal 47 97 46 unit 47 47)))
+      (wanted (if (= unit 47) "a." (ref/cast text/T (units/literal 97 46 unit))))]
+      (text/= (option/value-or (path/file-name input) "") wanted)))))
+
+(test "extensions preserve each unit that neither separates components nor ends the suffix"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (let input (ref/cast text/T (units/literal 97 46 unit 47))
+      (if (or (= unit 47) (= unit 46)) (absent input)
+        (text/= (option/value-or (path/extension input) "") (ref/cast text/T (units/literal unit))))))))
+
+(test "parent paths preserve each unit before the last separator run"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (let/* [
+      (input (ref/cast text/T (units/literal 97 unit 47 47 98)))
+      (wanted (if (= unit 47) "a" (ref/cast text/T (units/literal 97 unit))))]
+      (text/= (path/parent input) wanted)))))
+
 ; Read components from right to left, counting how many earlier names must disappear.
 ; Unmatched parents survive only at the start of a relative path.
 (fn/private expected [(reversed (list/T text/T)) (absolute bool/T) (parents i32/T) (suffix text/T)] text/T

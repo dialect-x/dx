@@ -5,6 +5,7 @@
 Import `std/path` for pure operations on text.
 Only `/` separates components.
 Backslashes and Unicode names are ordinary component text.
+File names, extensions and parent paths preserve the original [UTF-16 units](text.md), including isolated surrogates.
 Normalization, resolution and relative path calculations interpret `.` and `..` without reading the filesystem or following symbolic links.
 
 | Operation | Result |
