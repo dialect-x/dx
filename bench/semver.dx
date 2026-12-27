@@ -1,0 +1,72 @@
+(import sample)
+(import std/array)
+(import std/option)
+(import std/order)
+(import std/semver)
+(import std/text)
+
+(fn/private parse [(s text/T)] semver/T
+  (match (semver/try-parse s) ((Ok v) v) (_ (trap))))
+
+(fn/private valid [(name text/T) (s text/T) (count i32/T)] unit/T
+  (let input (array/repeat s count)
+    (sample/measure name
+      (lambda [] (array/map input parse))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [v] (text/= (text/of v) s))))))))
+
+(fn/private invalid [(name text/T) (s text/T) (issue text/T)] unit/T
+  (let input (array/repeat s 4096)
+    (sample/measure name
+      (lambda [] (array/map input semver/try-parse))
+      (lambda [results]
+        (and (= (array/length results) 4096)
+          (array/all results (lambda [r]
+            (match r ((Err e) (text/= (text/of e) issue)) (_ false)))))))))
+
+(fn/private compare [(name text/T) (a text/T) (b text/T) (count i32/T)] unit/T
+  (let/* [
+    (left (array/repeat (parse a) count))
+    (right (parse b))]
+    (sample/measure name
+      (lambda [] (array/map left (lambda [v] (semver/compare v right))))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [r] (match r ((Less) true) (_ false)))))))))
+
+(fn/private read-pre [(name text/T) (pre text/T) (count i32/T)] unit/T
+  (let versions (array/repeat (parse (text/format "1.2.3-" pre "+nightly")) count)
+    (sample/measure name
+      (lambda [] (array/map versions semver/prerelease))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [r] (match r ((Some s) (text/= s pre)) (_ false)))))))))
+
+; Checks parsing, prerelease access and comparison with inputs prepared outside each batch.
+(fn main [] unit/T
+  (let/* [
+    (wide (text/repeat "9" 256))
+    (letters (text/repeat "alpha" 52))
+    (many (text/repeat "rc.21." 64))]
+    (do
+      (valid "plain" "1.20.3" 4096)
+      (valid "build" "2.7.0+linux.003.202612" 4096)
+      (valid "pre" "2.7.0-rc.1" 4096)
+      (valid "complete" "2.7.0-rc.1.x-64+001.nightly" 4096)
+      (valid "large" (text/format wide ".2.3-" wide) 256)
+      (valid "many" (text/format "1.2.3-" many "0") 128)
+      (invalid "bad-core" "1.02.3" "leading zero at offset 2")
+      (invalid "bad-pre" "1.2.3-alpha.2.x.09" "leading zero at offset 16")
+      (compare "major" "2.9.0" "10.0.0" 16384)
+      (compare "patch" "1.2.99" "1.2.100" 16384)
+      (compare "release" "1.2.3-rc.1" "1.2.3" 16384)
+      (compare "number" "1.2.3-rc.9" "1.2.3-rc.10" 16384)
+      (compare "letters" "1.2.3-alpha" "1.2.3-beta" 16384)
+      (compare "wide" (text/format "1.2.3-" wide) (text/format "1.2.3-" wide "0") 4096)
+      (compare "mixed" (text/format "1.2.3-1" wide) (text/format "1.2.3-0" wide "x") 4096)
+      (compare "long-word" (text/format "1.2.3-" letters) (text/format "1.2.3-" letters "z") 4096)
+      (compare "suffix" (text/format "1.2.3-" many "9") (text/format "1.2.3-" many "10") 256)
+      (read-pre "get-one" "alpha" 4096)
+      (read-pre "get-three" "rc.12.alpha" 4096)
+      (read-pre "get-many" (text/format many "7") 128))))

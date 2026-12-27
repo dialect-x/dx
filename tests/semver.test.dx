@@ -1,7 +1,10 @@
 (import std/semver :as version)
+(import std/array)
 (import std/gen)
+(import std/iter)
 (import std/order)
 (import std/text)
+(import std/u16-array :as units)
 
 (fn/private parse [(s text/T)] version/T
   (match (version/try-parse s)
@@ -66,6 +69,47 @@
     (before "1.0.0-42" "1.0.0--")
     (before "1.0.0" "1.0.1-0")
     (before "1.9.99" "1.10.0")))
+
+(test "identifier boundaries sort before hyphens and reset numeric classification"
+  (let/* [
+    (suffixes (array/literal text/T
+      "-0" "-1" "-2" "-10" "--" "--.1" "---" "-00a" "-1-" "-1a" "-A" "-Z"
+      "-a" "-a.0" "-a.2" "-a.10" "-a.-" "-a.10x" "-a.2x" "-a.Z" "-a.a"
+      "-a-" "-a0" "-a9" "-b" ""))
+    (versions (array/map suffixes (lambda [s] (parse (text/format "1.2.3" s)))))
+    (n (array/length versions))]
+    (iter/all (iter/range 0 n) (lambda [i]
+      (iter/all (iter/range 0 n) (lambda [j]
+        (match (version/compare (array/get versions i) (array/get versions j))
+          ((Less) (< i j))
+          ((Equal) (= i j))
+          ((Greater) (> i j)))))))))
+
+(fn/private label [(v version/T)] text/T
+  (match (version/prerelease v) ((Some s) s) (_ (trap))))
+
+(test "version access shares single identifiers and rebuilds dotted prereleases"
+  (let/* [
+    (single (parse "1.2.3-alpha+build.4"))
+    (raw (units/literal 49 46 50 46 51 45 97 46 50 43 48))
+    (dotted (parse (ref/cast text/T raw)))
+    (snapshot (label dotted))]
+    (do
+      (units/set raw 6 122)
+      (and
+        (ref/same (label single) (label single))
+        (! (ref/same snapshot (label dotted)))
+        (text/= snapshot "a.2")
+        (text/= (label dotted) "a.2")
+        (match (version/compare dotted (parse "1.2.3-a.2+1")) ((Equal) true) (_ false))))))
+
+(test "malformed UTF-16 within a version reaches the parser at the original offset"
+  (let/* [
+    (bad (ref/cast text/T (units/literal 55296)))
+    (s (text/join (array/literal text/T "1.2.3-rc" bad) ""))]
+    (and
+      (= (text/code-unit-at s 8) 55296)
+      (match (version/try-parse s) ((Err (UnexpectedCharacter 8)) true) (_ false)))))
 
 (test "numeric comparisons are independent of machine integer widths"
   (and
