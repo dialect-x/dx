@@ -4,6 +4,8 @@
 /lib/adapter.wasm
 /lib/eval-*.wasm
 /lib/build-host
+/lib/linux-arm64/
+/lib/darwin-arm64/
 /lib/clock-host
 /lib/process-host
 /lib/clock-process-host

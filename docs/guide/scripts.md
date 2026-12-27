@@ -143,6 +143,12 @@ On ARM64 this requires a current checkout.
 Interactive children require Linux and TCP requires Linux x86-64.
 The embedded runner does not support stack switching.
 
+On Apple Silicon and Linux ARM64, run `bash tools/build-host.sh` once in a checkout or an unpacked toolchain to [reuse the script runners](../spec/launcher.md#installed-script-grants).
+This saves a C build on each `dx run` with a directory grant or a process import.
+The runners read the grants again on each launch and need no SDK at run time.
+Rebuild them after updating the host sources or the SDK.
+To return to temporary runners, remove the generated `lib/darwin-arm64` or `lib/linux-arm64` directory.
+
 For faster repeat launches, the host can store compiled guest code in the user's Wasmtime cache.
 Each launch sets up a fresh guest with its own grants.
 Set `DX_NATIVE_CACHE=0` when running the executable to skip the cache.

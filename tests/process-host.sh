@@ -42,6 +42,41 @@ grep -q 'absolute executable path' err
 if "$repo/dx" build --allow-run /bin/sh child.dx 2>err; then exit 1; fi
 grep -q 'Configure grants' err
 
+# A prebuilt ARM64 runner must read fresh grants without an SDK or C compiler.
+check_script_host() (
+  local copy="$work/runner copy" tool dir runner other status=0
+  mkdir -p "$copy/lib"
+  cp -- "${DX_COMPILER:-$repo/lib/dx.wasm}" "$copy/lib/dx.wasm"
+  cp -R -- "$repo"/{dx,compiler,std,tools} "$copy/"
+  tool=$copy/dx
+  dir=$copy/lib/${OSTYPE%%[-0-9]*}-arm64
+  bash "$copy/tools/build-host.sh"
+  for runner in process-host clock-process-host write-host; do
+    [[ $dir/read-host -ef $dir/$runner ]] || exit 1
+  done
+  export CC=false WASMTIME_C_API="$work/missing-sdk" DX_CACHE_DIR="$work/script cache"
+  DX_GRANTED=fresh "$tool" run --env DX_GRANTED --allow-run /bin/sh child.dx /bin/sh -c "$report_env" >out
+  printf 'fresh unset 37\n' | cmp - out
+  "$tool" run child.dx /bin/sh -c "$report_env" >out
+  printf 'denied\n' | cmp - out
+  "$tool" run --source-map --allow-clock --allow-run /bin/sh "$repo/app/time.dx" -- /bin/sh -c 'echo timed' >out 2>err
+  printf 'timed\n' | cmp - out
+  mkdir destination
+  "$tool" run --write-dir destination "$repo/app/copy.dx" saved <native
+  cmp native destination/saved
+  if "$tool" run --read-dir destination "$repo/app/copy.dx" other <native; then exit 1; fi
+  [[ ! -e destination/other ]] || exit 1
+  "$tool" run --read-dir destination --allow-run /bin/sh --env DX_GRANTED child.dx /bin/sh -c "$report_env" >out
+  cmp native out
+  # A copied tree can still contain a runner from the other ARM64 platform.
+  if [[ $OSTYPE == darwin* ]]; then other=linux; else other=darwin; fi
+  mv "$dir" "$copy/lib/$other-arm64"
+  "$tool" run --allow-run /bin/sh child.dx /bin/sh -c "$report_env" >out 2>err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'Set WASMTIME_C_API' err
+)
+if [[ $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ]]; then check_script_host; fi
+
 "$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/app/capture.dx" --format native -o capture
 ./capture --help >help
 ./capture -h | cmp help -

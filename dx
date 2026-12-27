@@ -3791,7 +3791,7 @@ else
       exit 2
     fi
     # The entry point selects directory permissions independently of retained imports.
-    if [[ $mode == run && $OSTYPE == linux* ]]; then
+    if [[ $mode == run ]]; then
       script_imports=wasi
       if [[ $process == true ]]; then
         script_imports=process-host
@@ -3800,17 +3800,20 @@ else
       fi
       script_kind=$script_imports
       if [[ $tcp == true ]]; then script_kind=tcp-host; fi
-      script_host=$repo/lib/$script_kind
+      # Keep the runners separate when the checkout moves between platforms.
+      script_dir=$repo/lib
+      if [[ $OSTYPE == darwin* ]] || linux_arm64; then script_dir+=/${OSTYPE%%[-0-9]*}-arm64; fi
+      script_host=$script_dir/$script_kind
       if [[ -n $grant_dir ]]; then
-        script_host=$repo/lib/read-host
-        if (( dir_writable )); then script_host=$repo/lib/write-host; fi
+        script_host=$script_dir/read-host
+        if (( dir_writable )); then script_host=$script_dir/write-host; fi
       fi
-      if native_host "$script_host" && [[ $tcp != true || -x $repo/lib/tcp-host ]]; then
+      if [[ -f $script_host && -x $script_host && ! -L $script_host && ( $tcp != true || -x $script_dir/tcp-host ) ]]; then
         # Keep paths separate from arguments and environment values out of files and caches.
         {
           if [[ -n $grant_dir ]]; then printf '%s\0%s\0' "$grant_dir" "$script_kind"; fi
           if [[ $tcp == true ]]; then printf '%s\0%s\0%s\0' "$tcp_port" "$listen_port" "$script_imports"; fi
-          if [[ $process == true ]]; then write_grants "${programs[@]}"
+          if [[ $process == true ]]; then write_grants ${programs[@]+"${programs[@]}"}
           else write_grants
           fi
           if (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi

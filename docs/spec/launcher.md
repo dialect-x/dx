@@ -416,9 +416,10 @@ The launcher checks `--allow-clock` on every run before starting the command.
 On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the clock and no other grants require an embedded runner.
 The adapter reads the Preview 1 monotonic clock into its own memory and traps if the host reports an error.
 
-On Apple Silicon and Linux ARM64, a directory grant or a process import selects a temporary [embedded runner](../../tools/native-command.c).
+On Apple Silicon and Linux ARM64, a directory grant or a process import selects an [embedded runner](../../tools/native-command.c).
 It preopens a directory only when the caller grants access.
-The runner links the clock when required and can use the SDK's shared library during the invocation.
+The runner links the clock when required.
+If the matching runner is absent, the launcher builds a temporary one that can use the SDK's shared library.
 [Native builds](../guide/scripts.md#native-build-tools) link the static runtime and package the selected grants with the guest.
 TCP imports require Linux amd64.
 
@@ -480,7 +481,12 @@ It closes the writer before spawning and uses `POSIX_SPAWN_CLOEXEC_DEFAULT` to p
 
 ### Installed script grants
 
-Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
+On Apple Silicon and Linux ARM64, [the host build](../../tools/build-host.sh) links the static runtime once for `read-host`, `write-host`, `process-host` and `clock-process-host`.
+These four names share one executable under `lib/darwin-arm64` or `lib/linux-arm64`.
+The platform directory keeps a copied checkout from selecting a runner built for a different system.
+Clock-only scripts still use the Wasmtime CLI.
+
+Each installed [script runner](../../tools/script-host.h) reads its grants from descriptor 5 and closes it before starting the guest.
 Directory runners first read the preopen path and import selection as two NUL-terminated strings.
 The import selection is `wasi`, `clock-host`, `process-host`, `clock-process-host` or `tcp-host`.
 The TCP entry point and a directory runner selecting `tcp-host` read three more NUL-terminated fields.
