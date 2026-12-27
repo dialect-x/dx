@@ -86,6 +86,17 @@ for mode in run list; do
   cmp expected err
 done
 
+# A fence tests its own forms and leaves the examples in its comments alone.
+page='guide tree/nested.md'
+printf '%s\n' '~~~dx' '; @example' '; ```dx' '; (test "inner" false)' '; ```' \
+  '(fn value [] i32/T 42)' '(test "outer" (= (value) 42))' '~~~' > "$page"
+buffer 0 --list < "$page"
+printf '%s\n' "$page:7:15 outer" | cmp - out
+"$dx" test --list "$page" | cmp - out
+buffer 0 < "$page"
+printf '%s\n' "ok $page · outer" '1 passed, 0 failed, 0 file errors' | cmp - out
+"$dx" test "$page" | cmp - out
+
 # A dependency outside the page directory needs an explicit workspace.
 mkdir -p lib/{app,provider}
 printf '%s\n' '(library "numbers" (expose math))' > lib/provider/lib.dx

@@ -137,6 +137,16 @@ run 0 '(fn base [] i32/T 41)' "${changed[@]}"
 grep -Fxq '2 passed, 0 failed, 0 file errors' out
 cmp annotated "$suite"
 
+# The named source comes from the editor while the dependency comes from disk.
+input=$(sed 's/pay example/draft price/;s/(cost\/total) 42/(cost\/total) 43/' annotated)
+run 0 "$input" --workspace . --find-library --list --stdin-file "$suite"
+printf '%s\n' "$suite:6:5 draft price" "$suite:9:22 pay ordinary" | cmp - out
+run 1 "$input" --workspace . --find-library --filter draft --stdin-file "$suite"
+printf '%s\n' '0 passed, 1 failed, 0 file errors' | cmp - out
+printf '%s\n' "$suite:6:5: FAIL draft price (returned false)" '  (= (cost/total) 43)' \
+  '  expected: 43' '    actual: 42' | cmp - err
+cmp annotated "$suite"
+
 # The example reader must leave malformed source for the compiler's byte diagnostic.
 printf '; @example\n\377' >|"$suite"
 run 1 '(fn base [] i32/T 41)' "${changed[@]}" --list

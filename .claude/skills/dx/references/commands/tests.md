@@ -31,6 +31,8 @@ The runner uses that directory's `lib.dx` and the usual workspace grants.
 The file may be absent or contain a saved version.
 For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.
+A dX buffer includes [marked examples](#testing-source-examples) alongside ordinary tests.
+Try `./dx test --stdin-file app/in-range.dx < app/in-range.dx` to run the upper bound example before editing the comparison.
 Use a saved path or [discover Markdown pages](#testing-markdown) with `--markdown`.
 
 To exercise a draft of an imported module, pass its project path and one saved dX suite to [`--stdin-import`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module).

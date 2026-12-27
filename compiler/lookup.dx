@@ -190,7 +190,7 @@
         (raise (if (option/is-some (get input library-root)) "--library-root requires --entry"
           (if (get input find-library) "--find-library requires --entry" "--library requires --entry")))
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
-          (let code (try/result (stream-source input))
+          (let code (match example ((Some block) block) (_ (try/result (stream-source input))))
             (if (and (get input separate) (text/= code "")) (raise "<stdin>: empty source stream")
               (let entry (source/create "<stdin>" code)
                 (result/map-error (if (get input separate)
@@ -1431,6 +1431,16 @@
 (fn/private accepts-import [(entry Input) (owner (option/T text/T))] bool/T
   (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
 
+; Unsaved listings read the suite directly unless stdin carries an imported module instead.
+(fn/private display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
+  (result/T Output text/T)
+  (let block (if (or (get request block) (option/is-none (get request entry)))
+    (let code (try/result (stream-source request))
+      (variant option/T Some (option/value-or (module-examples code) code)))
+    (variant _ None))
+    (batch request owner (variant _ TestList) (array/literal text/T)
+      :test-filter filter :example block :import-file change)))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -1478,8 +1488,7 @@
           (_ false)))
       (let/* [
         (change (match options ((:array _ file) (variant option/T Some file)) (_ (variant _ None))))
-        (reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
-          :test-filter filter :import-file change))]
+        (reply (display-tests (with entry {test-label (variant _ Some label)}) owner filter change))]
         (do
           (match reply
             ((Ok (Lines (:array))) (do (cli/eprintln (no-tests filter)) (cli/exit 3)))

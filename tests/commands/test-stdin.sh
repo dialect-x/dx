@@ -32,6 +32,24 @@ run 1 $'\xff' -
 [[ ! -s out ]]
 printf '<stdin>: invalid UTF-8\n' | cmp - err
 
+# Anonymous source includes the marked tests in the same order as a saved module.
+examples='; @module
+; @example
+; ```dx
+; (test "example" (= (value) 42))
+; ```
+
+(fn value [] i32/T 43)
+(test "ordinary" true)'
+run 0 "$examples" --list -
+printf '%s\n' '<stdin>:4:19 example' '<stdin>:8:18 ordinary' | cmp - out
+run 1 "$examples" -
+printf '%s\n' 'ok <stdin> · ordinary' '1 passed, 1 failed, 0 file errors' | cmp - out
+printf '%s\n' '<stdin>:4:19: FAIL example (returned false)' '  (= (value) 42)' \
+  '  expected: 42' '    actual: 43' | cmp - err
+run 0 "$examples" --filter ordinary -
+printf '%s\n' 'ok <stdin> · ordinary' '1 passed, 0 failed, 0 file errors' | cmp - out
+
 usage() {
   run 2 "$source" "$@"
   [[ ! -s out ]]

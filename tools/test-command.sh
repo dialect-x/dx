@@ -299,28 +299,28 @@ run_input_snapshot() (
   prepare_test_helpers "$session_image" || exit 2
   mkdir -- "$work/stream" || exit 1
   # Keep exactly the suite the compiler sees for failure locations, even if it changes during execution.
-  if [[ $suite_snapshot == suite ]]; then
-    cat <"$entry" >"$work/stream/suite" || exit 1
-    if ! file_excludes '@example' "$work/stream/suite"; then
-      if read_module_examples "$work/stream/suite" "$work/expanded"; then
-        mv -- "$work/expanded" "$work/stream/suite" || exit 1
-      elif [[ $? != 3 ]]; then
-        printf 'Cannot read test examples in %s\n' "$label" >&2
-        exit 1
-      fi
+  if [[ $suite_snapshot == suite ]]; then cat <"$entry" >"$work/stream/suite" || exit 1; fi
+  cat >"$work/stream/input" || exit 1
+  local snapshot=$work/stream/$suite_snapshot
+  # Markdown fences already have their own scope and padded source coordinates.
+  if [[ $label != *.[mM][dD] ]] && ! file_excludes '@example' "$snapshot"; then
+    if read_module_examples "$snapshot" "$work/expanded"; then
+      mv -- "$work/expanded" "$snapshot" || exit 1
+    elif [[ $? != 3 ]]; then
+      printf 'Cannot read test examples in %s\n' "$label" >&2
+      exit 1
     fi
   fi
-  cat >"$work/stream/input" || exit 1
   prepare_stream_suite "$root" ${change[@]+"${change[@]}"} || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
-  mv -- "$work/stream/$suite_snapshot" "$work/source" || exit 1
+  mv -- "$snapshot" "$work/source" || exit 1
   if [[ $status == 0 ]] && core_binary <"$work/suite.wasm"; then
     local -a report=("$label" "$filter" "$first_seed" "$cases")
     if report_tests "$work" "$work/suite.wasm" "$first_seed" "$cases"; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
   fi
-  # Older compilers and suites with host imports still need the original bytes.
+  # Older compilers and suites with host imports must receive the same test source.
   if [[ $unsaved != import ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
     node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2

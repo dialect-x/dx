@@ -154,6 +154,7 @@ With an explicit compiler, the [listing checks](../../tests/commands/saved-listi
 On macOS without `sha256sum`, the checkout reads these suites directly and leaves the listing cache empty.
 Run `tests/commands.sh test-stdin` to check [anonymous suite input](../../tests/commands/test-stdin.sh), listing positions, seed replay and invalid argument combinations.
 A named suite can replace the source of an existing test in memory.
+The portable and native Wasmtime hosts include marked `@example` tests when listing or running dX source from `-` or `--stdin-file FILE.dx`.
 A loose entry resolves imports beside the entry.
 A library reads the manifest beside the entry and can import siblings under an explicit workspace.
 The compiler reads a private snapshot through a separate directory grant so standard input stays available for compile-time replies.
@@ -177,6 +178,7 @@ A subsequent `test` or `list` reads the saved inputs, even after a failed draft.
 
 For an [unsaved Markdown page](../../tests/markdown-input.sh), the runner reads stdin once and extracts the same closed dX fences as a saved page.
 Each fence gets a separate namespace and preserves its line numbers in the original document.
+The runner leaves `@example` comments inside a Markdown fence alone.
 The supplied path identifies the page in listings and diagnostics and selects the import directory.
 The page may be absent and a saved copy may contain different text.
 A malformed UTF-8 buffer reports the supplied path and exits with status 1.

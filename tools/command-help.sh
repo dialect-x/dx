@@ -397,6 +397,7 @@ describe test 'Discover and run tests and documentation examples.' \
 Use --find-library to discover the closest library for each named suite within the workspace.
 Use --markdown to discover Markdown pages in directories instead of *.test.dx suites.
 Use --stdin-file FILE.dx or --stdin-file FILE.md to resolve imports as if the buffer were saved at that path.
+A dX buffer includes marked @example tests alongside ordinary tests.
 Use --stdin-import MODULE.dx SUITE.dx to run or list a saved suite with one revised dependency.
 Markdown tests keep their original line numbers and run without changing the saved page.
 Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request.

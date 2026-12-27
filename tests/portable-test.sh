@@ -99,14 +99,24 @@ grep -Fx '1 passed, 0 failed, 1 file error' out
 
 # An anonymous input cannot import a sibling until the caller supplies a workspace.
 printf '%s\n' '(fn value [] i32/T 42)' > neighbor.dx
-source='(import neighbor) (test "import" (= 42 (compile (neighbor/value))))'
+source='(import neighbor) (test "import" (= 42 (compile (neighbor/value))))
+; Returns the neighboring value.
+; @example
+; ```dx
+; (test "example" (= (read-value) 42))
+; ```
+(fn read-value [] i32/T (neighbor/value))'
 reject - <<< "$source"
 grep -F '<stdin>:1:1: neighbor.dx: not found' err
 "$dx" test --workspace . - <<< "$source" >| out
 grep -Fx 'ok <stdin> · import' out
+grep -Fx 'ok <stdin> · example' out
 printf '%s\n' '(test "disk" false)' > current.test.dx
 "$dx" test --workspace . --stdin-file current.test.dx <<< "$source" >| out
 grep -Fx 'ok current.test.dx · import' out
+grep -Fx 'ok current.test.dx · example' out
+"$dx" test --workspace . --list --stdin-file current.test.dx <<< "$source" >| out
+grep -Fx 'current.test.dx:5:19 example' out
 grep -Fx '(test "disk" false)' current.test.dx
 reject --stdin-file current.test.dx <<< '(test "bad" 1)'
 grep -F 'current.test.dx:1:13: test expects bool/T, got i32/T' err
