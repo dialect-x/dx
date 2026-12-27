@@ -912,11 +912,13 @@ function checkExplicit() {
       files.push(join(linked, file))
     }
     // A compiler that supports tests but rejects --help still runs normally.
+    // Hold the budget at one GiB per input so concurrent builds cannot change the worker heap.
+    const workerEnv = {...env, NO_HELP: '1', SESSION_LOG: log, NODE_OPTIONS: memoryBudget(files.length * 2 ** 30)}
     // Give every input a slot so adjacent ordinary files form distinct worker groups.
     const run = ({list = false, jobs = files.length} = {}) => {
       const flags = list ? ['--list'] : []
       const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', String(jobs), ...flags, ...files],
-        {cwd: app, env: {...env, NO_HELP: '1', SESSION_LOG: log}, encoding: 'utf8'})
+        {cwd: app, env: workerEnv, encoding: 'utf8'})
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stderr, '')
       return result.stdout
@@ -943,7 +945,7 @@ function checkExplicit() {
     const edits = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(edits.length, 2)
     // The linked checkout suites keep their own heap without increasing ordinary worker heaps.
-    assert.ok([32, 128].includes(heap(edits[0])))
+    assert.equal(heap(edits[0]), 128)
     for (const call of edits) assert.match(call, / tests -- --table$/)
 
     // Listing an edit and then executing it share the engine but require different artifacts.
@@ -959,14 +961,15 @@ function checkExplicit() {
     for (const call of switched.slice(2)) assert.match(call, / tests -- --table$/)
     for (const call of switched) assert.equal(heap(call), heap(edits[0]))
 
-    // A smaller worker heap can require its own warmup even for the same compiler.
+    // Exceeding the budget selects the smaller worker heap and requires its own warmup.
     writeFileSync(log, '')
     writeFileSync(dependency, '(fn ready [] bool/T (! false))')
     assert.equal(run({list: true, jobs: 2147483647}), listing)
     const limited = readFileSync(log, 'utf8').trim().split('\n')
-    assert.equal(limited.length, heap(edits[0]) === 32 ? 2 : 3)
+    assert.equal(limited.length, 3)
     for (const call of limited) assert.equal(heap(call), 32)
-    if (limited.length === 3) assert.match(limited[0], / --help$/)
+    assert.match(limited[0], / --help$/)
+    for (const call of limited.slice(1)) assert.match(call, / test-list$/)
 
     // One job can validate adjacent listings together but still compiles each miss separately.
     writeFileSync(log, '')
