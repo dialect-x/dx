@@ -160,7 +160,20 @@ fi
 engine=$(type -P wasmtime)
 {
   echo '#!/usr/bin/env bash'
-  echo 'case " $* " in *" session -- tests "*) echo worker >> workers ;; esac'
+  cat <<'SH'
+case " $* " in
+  *" session inspect "*|*" session publish "*|*" session -- tests "*)
+    if [[ -f stop-worker ]]; then
+      # Close the request pipe before acknowledging the first request.
+      IFS= read -r request || exit 1
+      exec 0<&-
+      first=$(<stop-worker)
+      rm stop-worker && printf '%s\n' "$first"
+      exit 1
+    fi ;;
+esac
+case " $* " in *" session -- tests "*) echo worker >> workers ;; esac
+SH
   printf 'exec %q "$@"\n' "$engine"
 } > bin/wasmtime
 chmod +x bin/wasmtime
@@ -195,6 +208,29 @@ reply "$listed"
 reply "$passed"
 finish_session
 [[ $(<workers) == worker ]] || exit 1
+
+# The failed second write must produce one JSON reply and a fresh worker must answer the third.
+check_restart() {
+  local request=$1 first=$2 failed=$3 resumed=$4
+  shift 4
+  printf '%s\n' "$first" > stop-worker
+  start_session "$@"
+  printf '%s\n' "$request" "$request" "$request" >&3
+  exec 3>&-
+  reply "$first"
+  reply "$failed"
+  reply "$resumed"
+  finish_session
+}
+stopping='{"ok":false,"diagnostic":"stopping"}'
+check_restart check "$stopping" '{"ok":false,"diagnostic":"Check worker failed"}' "$ok" \
+  check --stdio project/main.dx
+check_restart build "$stopping" '{"ok":false,"diagnostic":"Build worker failed"}' "$ok" \
+  build --module --stdio project/main.dx -o resumed.wasm
+cmp saved.wasm resumed.wasm
+check_restart list '{"status":1,"stdout":"","stderr":"stopping\n"}' \
+  '{"status":1,"stdout":"","stderr":"Test worker failed\n"}' "$listed" \
+  test --filter answer --stdio project/live.test.dx
 
 # Only a library may resolve a sibling dependency through the workspace.
 printf '%s\n' '(import dep/api)' '(test "dependency" (= (compile (api/value)) 42))' > project/library.test.dx
