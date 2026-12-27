@@ -1178,17 +1178,16 @@
 (struct/private TestSession [(host suite/Retained) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)
   (lines (iter/T (result/T text/T cli/TextReadError)))])
 
-(fn/private test-request [(cache SessionCache) (session TestSession) (line text/T)] (result/T text/T text/T)
+(fn/private test-request [(cache SessionCache) (session TestSession) (line text/T) (details bool/T)] (result/T text/T text/T)
   (let/* [
-    (details (text/= line "results"))
     (draft (match line
       ((:or "test" "list" "edit" "save") (variant option/T None))
       ("results" (do (cli/println "DXRESULTS1") (variant _ None)))
       (_ :when (text/starts-with line "restore ") (variant _ None))
-      (_ :when (or (text/starts-with line "test-import ") (text/starts-with line "list-import "))
+      (_ :when (or details (or (text/starts-with line "test-import ") (text/starts-with line "list-import ")))
         (do
           ; Older workers treat any unrecognized line as a request to execute the saved tests.
-          (cli/println "DXDRAFT1")
+          (cli/println (if details "DXRESULTS1" "DXDRAFT1"))
           (variant _ Some (try/result (session-request/try-test-import line)))))
       (_ (raise "unknown test session request"))))
     (list (match draft
@@ -1226,12 +1225,13 @@
     (iter/for-each lines (lambda [part]
       (match part
         ((Ok line)
-          (match (test-request cache session line)
-            ((Ok reply) (cli/println reply))
-            ((Err why)
-              (let message (if (text/= why (no-tests filter)) why
-                (option/value-or (session-request/test-error file why) why))
-                (cli/println (test-output/session-error message (text/= line "results")))))))
+          (let details (or (text/= line "results") (text/starts-with line "results-import "))
+            (match (test-request cache session line details)
+              ((Ok reply) (cli/println reply))
+              ((Err why)
+                (let message (if (text/= why (no-tests filter)) why
+                  (option/value-or (session-request/test-error file why) why))
+                  (cli/println (test-output/session-error message details)))))))
         (_ (cli/exit 1)))))))
 
 ; A failed edit can replace the prepared graph before the user restores the last good sources.

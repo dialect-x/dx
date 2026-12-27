@@ -297,12 +297,13 @@
     (_ :when (text/starts-with line "module-import ") (dependency line "module"))
     (_ (raise "expected build or module"))))
 
-; Reads the project path and replacement source for a test or listing.
+; Reads a dependency draft for a test run, a listing or a detailed report.
 (fn try-test-import [(line text/T)] (result/T T text/T)
   (match line
     (_ :when (text/starts-with line "test-import ") (dependency line "test"))
     (_ :when (text/starts-with line "list-import ") (dependency line "list"))
-    (_ (raise "expected test-import or list-import followed by JSON strings"))))
+    (_ :when (text/starts-with line "results-import ") (dependency line "results"))
+    (_ (raise "expected test-import, list-import or results-import followed by JSON strings"))))
 
 ; Groups inspections of one unsaved entry in an internal batch session.
 (struct Inspection [(source text/T) (queries (array/T text/T))])

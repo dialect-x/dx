@@ -1302,7 +1302,13 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
 
 enum reply { DONE, REDIRECT, FAILED, UNCONFIRMED };
 
-static bool draft_request(const char *request) {
+// Both forms require the detailed reporter before the host can run the table.
+static bool results_request(const char *request, size_t length) {
+  return (length == sizeof "results" - 1 && !strcmp(request, "results")) ||
+         !strncmp(request, "results-import ", sizeof "results-import " - 1);
+}
+
+static bool needs_draft_ack(const char *request) {
   return !strncmp(request, "test-import ", sizeof "test-import " - 1) ||
          !strncmp(request, "list-import ", sizeof "list-import " - 1);
 }
@@ -1310,7 +1316,7 @@ static bool draft_request(const char *request) {
 static enum reply test(struct session *s, struct worker w, const char *request, size_t length, FILE *out) {
   if (!current(s)) return REDIRECT;
   bool saved = !strcmp(request, "test");
-  bool detailed = !strcmp(request, "results");
+  bool detailed = results_request(request, length);
   bool run = detailed || !strncmp(request, "test", 4);
   // A draft can install a module before the first saved run.
   // Restore only into an empty host and never save the bytes of a draft.
@@ -1324,7 +1330,7 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
   free(record);
   if (!sent) return REDIRECT;
   // Never run a saved table if an older compiler ignored the request.
-  if (draft_request(request) || detailed) {
+  if (needs_draft_ack(request) || detailed) {
     char ack[sizeof "DXRESULTS1\n"];
     const char *expected = detailed ? "DXRESULTS1\n" : "DXDRAFT1\n";
     if (!fgets(ack, sizeof ack, w.receive) || strcmp(ack, expected)) return UNCONFIRMED;
@@ -1420,10 +1426,10 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   int status;
   while ((status = read_request(&line)) > 0) {
     const char *request = line.text;
-    bool draft = draft_request(request);
-    bool detailed = line.size == 7 && !strcmp(request, "results");
-    if (!draft && !detailed && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))
-      puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test, list, results, test-import or list-import\\n\"}");
+    bool detailed = results_request(request, line.size);
+    bool needs_ack = detailed || needs_draft_ack(request);
+    if (!needs_ack && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))
+      puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test, list, results, test-import, list-import or results-import\\n\"}");
     else {
       // Without a helper, restart only for a new request under the original grants.
       if (redirected && !count && captured && current(s)) {
@@ -1442,7 +1448,7 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
       if (result == UNCONFIRMED) {
         puts(detailed ? "{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the results request.\\n\"}" :
                         "{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the draft.\\n\"}");
-      } else if (result == REDIRECT && (!count || draft || detailed)) {
+      } else if (result == REDIRECT && (!count || needs_ack)) {
         if (!captured || !current(s))
           puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test session inputs changed. Restart dx test --stdio.\\n\"}");
         else

@@ -406,6 +406,7 @@ Markdown tests keep their original line numbers and run without changing the sav
 Use --stdio FILE.dx to send test, list or results on separate lines and read one JSON reply per request.
 Send results to run the saved suite and read each test label, position and outcome.
 Use test-import or list-import with two JSON strings for a dependency path and its proposed source.
+Send results-import PATH_JSON SOURCE_JSON to read each test outcome with a proposed dependency.
 Give the path relative to the import root and use test again to run the saved suite."
 describe deps 'List dependencies.' \
 'Use --json --package-index to check every package in the offline library graph.

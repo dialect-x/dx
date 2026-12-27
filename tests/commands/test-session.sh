@@ -130,6 +130,26 @@ cmp - out <<'REPLIES'
 REPLIES
 printf '%s' '(fn two [] i32/T 2)' | cmp - .input/provider/math.dx
 
+# A detailed draft must never run the existing saved record or publish an edited one.
+"$repo/dx" test --workspace .input --stdio --filter sum "$file" >details <<'REQUESTS'
+results-import "provider/math.dx" "(fn two [] i32/T 3)"
+results-import "provider/math.dx" "(fn two [] i32/T (trap))"
+results-import "provider/math.dx" "(fn two [] i32/T true)"
+results-import "provider/math.dx" "(fn two [] i32/T 2)" test
+results-import "provider/math.dx" "(import/fn read \"foreign\" \"read\" [] i32/T) (fn two [] i32/T (read))"
+results
+REQUESTS
+cmp - details <<'REPLIES'
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/probe.test.dx:2:13: FAIL sum (returned false)\n  (= (math/two) 2)\n  expected: 2\n    actual: 3\n","outcome":"failed","results":[{"label":"sum","line":2,"column":13,"outcome":"false"}]}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/probe.test.dx:2:13: FAIL sum (unreachable)\n  (= (math/two) 2)\n","outcome":"failed","results":[{"label":"sum","line":2,"column":13,"outcome":"trap"}]}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: provider/math.dx:1:18: function result expects i32/T, got bool/T\n","outcome":"compile-error","results":[]}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: unexpected text after the import source\n","outcome":"compile-error","results":[]}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: Missing test host function \"foreign\" \"read\"\n","outcome":"host-error","results":[]}
+{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"sum","line":2,"column":13,"outcome":"pass"}]}
+REPLIES
+printf '%s' '(fn two [] i32/T 2)' | cmp - .input/provider/math.dx
+printf 'test\n' | "$repo/dx" test --workspace .input --stdio --filter sum "$file" | cmp - saved
+
 # A library module can test a draft dependency and then return to the saved one.
 printf '%s\n' '(import n/math)' '(fn select [] i32/T 0)' '(test "two" (= (math/two) 2))' >.input/app/items.dx
 printf '%s\n' list 'test-import "provider/math.dx" "(fn two [] i32/T 4)"' test |

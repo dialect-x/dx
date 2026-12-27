@@ -313,7 +313,7 @@
     (file "sibling folder/price.dx")
     (source "; quoted \"text\"\n(fn price [] i32/T 8)")
     (input (text/format "-import " (json/quote file) " " (json/quote source)))]
-    (array/all (array/literal text/T "test" "list") (lambda [action]
+    (array/all (array/literal text/T "test" "list" "results") (lambda [action]
       (match (session-request/try-test-import (text/format action input))
         ((Ok {file (Some path) source code query command})
           (and (text/= path file) (text/= code source) (text/= action command)))
@@ -323,6 +323,7 @@
   (array/all (array/literal text/T "test-import " "test-import \"a.dx\""
     "test-import \"../a.dx\" \"\"" "list-import \"a.json\" \"\"" "list-import \"a.dx\" 12"
     "test-import \"a.dx\" \"\" check" "list-import \"a.dx\" \"\" test"
+    "results-import \"../a.dx\" \"\"" "results-import \"a.dx\" \"\" list" "results-import"
     "check-import \"a.dx\" \"\"" "save" "restore foo" "test")
     (lambda [line]
       (match (session-request/try-test-import line) ((Err _) true) (_ false)))))

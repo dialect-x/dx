@@ -175,12 +175,10 @@ portable_rows() (
 
 # The worker retains locations and consumes only the ordered rows for this revision.
 test_worker_reply() {
-  local query=$1 action=$2 line size count=0 snapshot= seen= table=$work/table
+  local query=$1 action=$2 ack=$3 line size count=0 snapshot= seen= table=$work/table
   send_worker builtin printf '%b\n' "$query" || return 1
   # An older compiler can answer an unknown request with a table for the saved file.
-  if [[ $query != "$action" ]]; then
-    local ack=DXDRAFT1
-    if [[ $query == results ]]; then ack=DXRESULTS1; fi
+  if [[ -n $ack ]]; then
     IFS= read -r line <&"$receive" && [[ $line == "$ack" ]] || return 3
   fi
   while IFS= read -r line <&"$receive"; do
@@ -210,13 +208,14 @@ test_worker_reply() {
 }
 
 session_test_request() {
-  local query=$1 action status reply
+  local query=$1 action ack= status reply
   case $query in
     test|list) action=$query ;;
-    results|'test-import '*) action=test ;;
-    'list-import '*) action=list ;;
+    results|'results-import '*) action=test; ack=DXRESULTS1 ;;
+    'test-import '*) action=test; ack=DXDRAFT1 ;;
+    'list-import '*) action=list; ack=DXDRAFT1 ;;
     *)
-      printf '%s\n' '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import or list-import\n"}'
+      printf '%s\n' '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import, list-import or results-import\n"}'
       return ;;
   esac
   if ! same_session && ! open_session 2>/dev/null; then
@@ -224,10 +223,10 @@ session_test_request() {
     printf '%s\n' '{"status":1,"stdout":"","stderr":"Cannot open test session inputs\n"}'
     return
   fi
-  if test_worker_reply "$query" "$action"; then return; else status=$?; fi
+  if test_worker_reply "$query" "$action" "$ack"; then return; else status=$?; fi
   close_session
   if (( status == 3 )); then
-    if [[ $query == results ]]; then
+    if [[ $ack == DXRESULTS1 ]]; then
       printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
     else
       printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
@@ -237,7 +236,7 @@ session_test_request() {
   # Only an unsupported module or protocol before execution can redirect this request.
   local -a test_args=(--compiler "$work/dx.wasm" ${test_workspace:+--workspace "$test_workspace"}
     --filter "$filter" --seed "$first_seed" --cases "$cases" --stdio "$test_label")
-  if (( status == 2 )) && [[ $query == "$action" && -f $repo/tools/test.mjs ]] &&
+  if (( status == 2 )) && [[ -z $ack && -f $repo/tools/test.mjs ]] &&
      reply=$(printf '%s\n' "$query" | test_fallback) && [[ $reply == '{"status":'* ]]; then
     printf '%s\n' "$reply"
   else

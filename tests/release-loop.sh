@@ -138,12 +138,14 @@ EXPECTED
 test
 list-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
 test-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
+results-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
 test
 REQUESTS
   cmp - suite.replies <<'EXPECTED'
 {"status":1,"stdout":"ok client/order.test.dx · positive\n1 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:5:17: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
 {"status":0,"stdout":"client/order.test.dx:5:17 total\nclient/order.test.dx:8:18 positive\n","stderr":""}
 {"status":0,"stdout":"ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":0,"stdout":"ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"total","line":5,"column":17,"outcome":"pass"},{"label":"positive","line":8,"column":18,"outcome":"pass"}]}
 {"status":1,"stdout":"ok client/order.test.dx · positive\n1 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:5:17: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
 EXPECTED
   "$1" select --check --workspace . --as-module --against-module client/cost.dx \

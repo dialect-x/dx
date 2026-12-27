@@ -186,9 +186,10 @@ The command skips saved test records and accepts neither a second entry nor a Ma
 Use `--list` to check the revised dependency and return the saved suite's test positions without running it.
 
 For repeated revisions, use [test sessions](../../.claude/skills/dx/references/commands/tests.md#test-sessions) with a saved suite.
-`test-import PATH_JSON SOURCE_JSON` and `list-import PATH_JSON SOURCE_JSON` each replace one project dependency for one request.
-Both use the same path rules as [`check-import`](commands.md#checking-a-change-to-an-imported-module) and retain the original filter, seed and case count.
-A subsequent `test` or `list` reads the saved inputs, even after a failed draft.
+`test-import`, `list-import` and `results-import` each replace one project dependency for one request.
+Follow the verb with `PATH_JSON SOURCE_JSON` on the same line.
+All three use the same path rules as [`check-import`](commands.md#checking-a-change-to-an-imported-module) and retain the original filter, seed and case count.
+A subsequent `test`, `list` or `results` reads the saved inputs, even after a failed draft.
 
 For an [unsaved Markdown page](../../tests/markdown-input.sh), the runner reads stdin once and extracts the same closed dX fences as a saved page.
 Each fence gets a separate namespace and preserves its line numbers in the original document.
@@ -326,7 +327,8 @@ Run `tests/commands.sh checkout-session` to verify [one compiler worker across p
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.
 A zero byte count asks the host to rerun the previous module with fresh instances.
 Only the most recent test revision can request this reuse.
-Both Wasmtime hosts require `DXDRAFT1` for a draft and `DXRESULTS1` for `results` before accepting a table or diagnostic.
+Both Wasmtime hosts require `DXDRAFT1` for `test-import` and `list-import` before accepting a table or diagnostic.
+For `results` and `results-import` they require `DXRESULTS1`.
 They reject a response from an older worker that would run the saved tests instead.
 Before invoking a case, the wrapper records its arity in bit zero and whether it occupies the last table slot in bit one.
 The host can return the correct number of rows even when the last test traps.
@@ -466,6 +468,7 @@ For a suite with no other tables, Wasmtime can defer creating function reference
 The [resident test benchmark](../../bench/tests.md#resident-test-tables) checks that each test starts with fresh global state and measures repeated requests at different suite sizes.
 
 Send [`results`](../../.claude/skills/dx/references/commands/tests.md#test-sessions) to run the saved suite with the current filter, seed and case count.
+Send `results-import PATH_JSON SOURCE_JSON` to collect the same report with a [draft dependency](#unsaved-native-tests).
 The [reporter](../../compiler/test-output.dx) adds `outcome` and `results` to the usual `status`, `stdout` and `stderr`.
 The suite outcome is `passed` when every selected test passed and `failed` when any test failed.
 A compiler diagnostic gives `compile-error`, no matching tests gives `empty` and a rejected host import gives `host-error`.
@@ -485,7 +488,7 @@ The reader compares the new text before sharing forms and the loader resolves im
 A length match alone never validates a test body or a source location.
 
 If the first execution uses `test`, the host can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
-Starting with `results` or `test-import` disables record reads and writes for that session.
+Starting with `results`, `test-import` or `results-import` disables record reads and writes for that session.
 Listings never install a module and can precede any first execution.
 A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
 On a hit it reports fresh outcomes using the saved test locations and the verified entry text.

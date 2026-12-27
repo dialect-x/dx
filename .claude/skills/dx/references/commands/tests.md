@@ -268,8 +268,9 @@ A compilation failure gives `"outcome":"compile-error"` and a filter with no mat
 Both have an empty `results` array.
 See the [full set of outcomes](../../../../../docs/spec/tests.md#resident-test-execution) for property tests, guest exits and host errors.
 
-To try several revisions of a dependency without saving them, send `test-import` or `list-import` followed by two JSON strings on the same line.
+To try several revisions of a dependency without saving them, send `test-import`, `list-import` or `results-import` followed by two JSON strings on the same line.
 Give the direct or transitive import's project path first and its complete replacement source second.
+Use `results-import` to compare the outcome of the same test across drafts, including a returned `false` or a trap.
 Use the same [import root as the checker](check.md).
 For a loose suite, use paths relative to its directory.
 For a library, use the workspace if given or the suite's directory by default.
@@ -280,19 +281,19 @@ After creating the [quantity discount project](../../../../../docs/guide/inspect
 ```sh
 dx test --workspace . --find-library --stdio --filter "five at a discount" shop/tests/order.test.dx <<'EOF'
 list-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 10)"
-test-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 10)"
-test-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T (if (>= count 5) 8 10))"
+results-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 10)"
+results-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T (if (>= count 5) 8 10))"
 test
 EOF
 ```
 
 The first request checks the draft and lists the matching test without running it.
-The second reports a total of 50 where the test expected 40.
-The corrected draft passes and the last request runs the saved project.
+The second reports `false` because the total is 50 where the test expected 40.
+The corrected draft reports `pass` at the same source position and the last request runs the saved project.
 Each draft applies to one request and leaves the files and saved test records unchanged.
 
 Use a matching compiler and tools from the [v0.16.0 development checkout](../../../../../docs/spec/milestones.md#v0160-release-milestone) or its archive.
-The portable Wasmtime runner and the Linux amd64 native host support `results` and both draft requests.
+The portable Wasmtime runner and the Linux amd64 native host support `results` and all three draft requests.
 The general Node runner accepts only `test` and `list`.
 
 The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.

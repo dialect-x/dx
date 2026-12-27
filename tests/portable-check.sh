@@ -200,10 +200,12 @@ printf '\ntest\nresults\ntest\ntest\0007\n' >&3
 reply "$passed"
 reply '{"status":0,"stdout":"ok project/live.test.dx · answer (2 cases)\n1 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"answer","line":2,"column":23,"outcome":"pass","cases":2}]}'
 reply "$passed"
-reply '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import or list-import\n"}'
-printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' 'list-import "leaf.dx" "(fn value [] i32/T 43)"' test >&3
+reply '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import, list-import or results-import\n"}'
+printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' 'list-import "leaf.dx" "(fn value [] i32/T 43)"' \
+  'results-import "leaf.dx" "(fn value [] i32/T 43)"' test >&3
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
 reply "$listed"
+reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer (returned false)\n  (= (leaf/value) 42)\n  expected: 42\n    actual: 43\n  case 1 of 2, replay with --seed 3 --cases 1\n","outcome":"failed","results":[{"label":"answer","line":2,"column":23,"outcome":"false","cases":1,"seed":3}]}'
 reply "$passed"
 printf '%s\n' '(fn value [] i32/T true)' >| project/leaf.dx
 printf 'test\n' >&3
@@ -261,6 +263,15 @@ finish_session
 printf '%s\n' 'DXTEST1 0' > stop-worker
 start_session test --filter answer --stdio project/live.test.dx
 printf 'results\nlist\n' >&3
+exec 3>&-
+reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
+reply "$listed"
+finish_session
+
+# Confirming a draft alone cannot promise a detailed report.
+printf '%s\n' 'DXDRAFT1' > stop-worker
+start_session test --filter answer --stdio project/live.test.dx
+printf '%s\n' 'results-import "leaf.dx" "(fn value [] i32/T 43)"' list >&3
 exec 3>&-
 reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
 reply "$listed"
