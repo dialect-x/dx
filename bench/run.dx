@@ -98,10 +98,15 @@
       (text/format timing "," (text/trim (exercise host job first true))) timing))]
     (new Report (text/format (json/quote name) ":" (fingerprint first)) fields)))
 
+; Describes the operating system, machine and processor that ran the workloads.
+(fn platform [(os text/T) (arch text/T) (machine text/T) (release text/T) (cpu text/T)] text/T
+  (text/format "{\"os\":" (json/quote os) ",\"arch\":" (json/quote arch) ",\"host\":" (json/quote machine)
+    ",\"release\":" (json/quote release) ",\"cpu\":" (json/quote cpu) "}"))
+
 ; Runs fresh compiler processes and verifies every output before printing measurements.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array runtime work standard arch machine release cpu version)
+    ((:array runtime work standard os arch machine release cpu version)
       (let/* [
         (host (new Host runtime work standard))
         (source (read "map.dx"))
@@ -112,9 +117,8 @@
           (new Case "import_graph" (encode "(import part/255) (fn main [] i32/T (255/step255))")
             (array/init 256 (lambda [i] (encode (part i)))) "256\n")))
         (reports (array/map jobs (lambda [job] (benchmark host job))))]
-        (cli/println (text/format "{\"platform\":{\"os\":\"linux\",\"arch\":" (json/quote arch) ",\"host\":" (json/quote machine)
-          ",\"release\":" (json/quote release) ",\"cpu\":" (json/quote cpu)
-          "},\"tools\":{\"wasmtime\":" (json/quote version) "},\"compiler\":" (fingerprint (read "compiler.wasm"))
+        (cli/println (text/format "{\"platform\":" (platform os arch machine release cpu)
+          ",\"tools\":{\"wasmtime\":" (json/quote version) "},\"compiler\":" (fingerprint (read "compiler.wasm"))
           ",\"warmups\":10,\"iterations\":9,\"keys\":4096,\"graph_modules\":256,\"harness_sha256\":\""
           (sha256/hex (read "harness")) "\",\"map_source_sha256\":\"" (sha256/hex source)
           "\",\"binaries\":{" (text/join (array/map reports (lambda [r] (get r binary))) ",")

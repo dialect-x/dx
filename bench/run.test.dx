@@ -3,6 +3,10 @@
 (import std/array)
 (import std/text)
 
+(test "the benchmark platform records the actual OS and quotes the host name"
+  (text/= (workload/platform "darwin" "arm64" "a\"b" "26" "Apple M1")
+    "{\"os\":\"darwin\",\"arch\":\"arm64\",\"host\":\"a\\\"b\",\"release\":\"26\",\"cpu\":\"Apple M1\"}"))
+
 (test "core import graph shares the leaf and calls the preceding step"
   (and
     (text/= (workload/part 0) "(fn step0 [] i32/T 1)")

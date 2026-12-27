@@ -3,6 +3,12 @@
 (import std/text)
 (import warm-run :as warm)
 
+(test "compiler hash records use a raw NUL terminator or escaped shasum names"
+  (and
+    (text/= (warm/hash-record false "ab" "a\\b\nc") "ab  a\\b\nc\u0000")
+    (text/= (warm/hash-record true "ab" "a b") "ab  a b\n")
+    (text/= (warm/hash-record true "ab" "a\\b\nc") "\\ab  a\\\\b\\nc\n")))
+
 (test "cached launch order alternates after warmup"
   (and
     (= (warm/index 4 0 0) 0)

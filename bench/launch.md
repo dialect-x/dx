@@ -6,6 +6,10 @@
 
 Run `bench/warm-run.sh 15` to time cached execution, compiler hashing, running the Wasm directly and writing Wasm and WAT.
 Use `--runs-only` to omit the build and engine comparisons.
+On Linux ARM64 and Apple Silicon macOS use a current checkout with the [native build tools](../docs/guide/scripts.md#native-build-tools).
+The report records the operating system, CPU and checksum program.
+If `sha256sum` is unavailable the driver times `shasum -a 256` and checks its output.
+Keep the same checksum program when comparing times.
 The [dX driver](warm-run.dx) selects one compiler before warmup and gives each launcher its own temporary command cache.
 Pass `--compiler FILE.wasm` or set `DX_COMPILER` to select a command explicitly.
 The full run times an empty Wasmtime command separately from the application modules.
@@ -14,6 +18,9 @@ One untimed round warms each task and the driver reverses task order after every
 Pass a second launcher after the sample count to alternate measurements on the same workload.
 This keeps each checkout's standard library path from invalidating the other launcher's warm entries.
 Paired runs launch both commands through `/usr/bin/env` to select their respective caches.
+They start in the same temporary directory and use absolute paths to the same source files.
+This prevents one launcher from skipping directory resolution just because it runs from its checkout.
+Run ordinary scripts separately from `--grants` to isolate the cost of a preceding host build.
 Use the paired measurements when comparing two launchers.
 Every invocation must reproduce the expected output.
 Build timings include reading the output file and exclude the byte comparison.
@@ -30,7 +37,8 @@ The report includes the compiled Wasm size and separate medians for the cached s
 
 ### Source scripts with host grants
 
-Run `bench/warm-run.sh --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
+Run `bench/warm-run.sh --runs-only --grants 9 [BASELINE]` with the [native build tools](../docs/guide/scripts.md#native-build-tools).
+On ARM64 both launchers must support child processes.
 This adds three runs to the ordinary warm comparison.
 One lists a temporary directory containing a single file.
 The other two capture the output of `/bin/echo` and read a granted variable through `/usr/bin/printenv`.

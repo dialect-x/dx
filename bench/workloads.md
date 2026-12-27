@@ -4,7 +4,9 @@
 
 ## Workloads
 
-Run `bench/run.sh` on Linux amd64 with Wasmtime.
+Run `bench/run.sh` on Linux amd64, Linux ARM64 or Apple Silicon macOS.
+Use Wasmtime and the [native build tools](../docs/guide/scripts.md#native-build-tools) to let the driver launch compiler processes.
+On ARM64 this requires a current checkout.
 The [dX runner](run.dx) uses `DX_COMPILER` when set and otherwise builds the current command.
 The report identifies the host, compiler, runner sources and emitted binaries.
 
