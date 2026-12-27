@@ -11,6 +11,14 @@ The [packing checks](../../tests/wasm/arrays/pack.wast) verify that an invalid r
 The [array driver](../../tests/wasm/arrays/check.dx) checks stable ordering by walking residue classes and compares binary search results with linear counts.
 It also checks probe counts, repeated visits and row identity after an interrupted sort.
 
+The [stable sorter](../../std/array.dx) uses binary insertion on ranges of up to 16 items.
+The first comparison checks where the preceding item landed, then a binary search finds the insertion point after matching keys.
+Larger ranges share a buffer that holds the left half of the input, rounded down.
+A merge skips halves whose boundary keys are already in order.
+When the largest right key is strictly smaller than the smallest left key, the two halves can exchange places without reversing any ties.
+Otherwise the merge reads the saved left half and the original right half, taking the left item first on ties.
+The [fixed heap test](../../tests/wasm/arrays/small-heap.dx) limits the temporary storage and the [sorting benchmark](../../bench/workloads.md#array-sorting) checks each result.
+
 The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.
 

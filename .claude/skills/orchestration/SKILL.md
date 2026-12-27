@@ -57,6 +57,8 @@ For functions that adapt a callback signature, test each public entry alone and 
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
 When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
 Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
+For [sorting benchmarks](../../../bench/workloads.md#array-sorting), shuffle each small input independently before timing and repeat the comparison with text keys that share a long prefix.
+Repeating one permutation can hide the cost of an extra comparison.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
 When checking the [embedded runner cache](../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
