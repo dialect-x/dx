@@ -1354,6 +1354,42 @@
         "input.dx:1:21: let expects a binding, a value and a body. For a binding list use (let/* [(name value)] body)" true)
       (result/is-ok (body/check index (signature index "f"))))))
 
+(test "a parenthesized let binding suggests the single-binding form"
+  (let/* [
+    (plain (index-of "(fn f [] i32/T (let one 1 (+ one 1)))"))
+    (typed (index-of "(fn f [] i32/T (let (one i32/T) 1 (+ one 1)))"))]
+    (and
+      (reports "(fn f [] i32/T (let (one 1) (+ one 1)))"
+        "input.dx:1:21: let expects a binding, a value and a body. For one binding use (let name value body)" true)
+      (result/is-ok (body/check plain (signature plain "f")))
+      (result/is-ok (body/check typed (signature typed "f"))))))
+
+(test "an anonymous fn form suggests lambda"
+  (let/* [
+    (inferred (index-of "(fn f [] (-> i32/T i32/T) (lambda [x] (+ x 1)))"))
+    (typed (index-of "(fn f [] (-> i32/T i32/T) (lambda [(x i32/T)] i32/T x))"))
+    (message "input.dx:1:28: unbound name 'fn'. For an anonymous function use (lambda [x] body)")]
+    (and
+      (reports "(fn f [] (-> i32/T i32/T) (fn [x] (+ x 1)))" message true)
+      (reports "(fn f [] (-> i32/T i32/T) (fn [(x i32/T)] (+ x 1)))" message true)
+      (reports "(fn f [] (-> i32/T i32/T) (fn [(x i32/T)] i32/T x))" message true)
+      (result/is-ok (body/check inferred (signature inferred "f")))
+      (result/is-ok (body/check typed (signature typed "f"))))))
+
+(test "ordinary calls to fn keep normal resolution and diagnostics"
+  (let/* [
+    (index (index-of "(fn f [(fn (-> i32/T i32/T))] i32/T (fn 3))"))
+    (message "input.dx:1:17: unbound name 'fn'")]
+    (and
+      (reports "(fn f [] i32/T (fn 3))" message true)
+      (reports "(fn f [] i32/T (fn [1 2] 3))" message true)
+      (reports "(fn f [] i32/T (fn [1] 2 3))" message true)
+      (reports "(fn f [] i32/T (fn [x 1] 3))" message true)
+      (reports "(fn f [] i32/T (fn [(g 1)] 3))" message true)
+      (reports "(fn f [] i32/T (fn [x (g 1)] 2 3))" message true)
+      (reports "(fn f [] i32/T (fn [x] 2 3))" message true)
+      (result/is-ok (body/check index (signature index "f"))))))
+
 (test "a typed discard still checks its initializer"
   (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
     (match (body/check index (signature index "f"))
