@@ -174,6 +174,19 @@ The [sample helper](sample.dx) times 15 batches after four warmups and checks ev
 
 Use `tests/run-wasm.sh iterators` to preview [131,072 consecutive members](../tests/wasm/iterators/bitset.dx) on a fixed 1 MiB heap with collection disabled.
 
+## Bitset operations
+
+Run `./dx run --allow-clock bench/bitset-operations.dx` to time [union, intersection, difference and subset checks](../std/bitset.dx).
+Each `-scan` case visits members with `bitset/first-at-or-after` and each `-words` case calls the corresponding library function.
+The [driver](bitset-operations.dx) inserts members at regular intervals in two sets of capacity 65,536 and 131,072.
+The larger set uses twice the stride and has the same number of members.
+Exactly half the members of either set also belong to the other.
+The subset check uses the shared members as the left input.
+
+The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 in the smaller set.
+A timed batch contains 2, 16, 128 and 128 operations respectively.
+The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
+
 ## Array sorting
 
 Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).

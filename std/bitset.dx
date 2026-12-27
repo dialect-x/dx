@@ -91,3 +91,72 @@
 ; Clears an index after processing it.
 ; @returns `true` only when a set bit changes to zero.
 (fn remove [(set T) (index i32/T)] bool/T (update set index false))
+
+; Flips matching bits and counts the changes.
+; Union sets missing bits in a copy and difference clears shared bits in a copy.
+; Intersection sets the shared bits in an empty array.
+(fn/private flip [(base (array/T i32/T)) (masks (array/T i32/T)) (out (array/T i32/T))
+  (invert i32/T) (slot i32/T) (end i32/T) (changed i32/T) (remaining i32/T)] i32/T
+  (if (= slot end) changed
+    (let mask (array/get masks slot)
+      (if (= mask 0) (flip base masks out invert (+ slot 1) end changed remaining)
+        (let/* [
+          (word (array/get base slot))
+          (bits (i32/& mask (i32/^ word invert)))
+          (next (+ changed (i32/count-ones bits)))
+          (rest (- remaining (i32/count-ones mask)))]
+          (do
+            (array/set out slot (i32/^ (array/get out slot) bits))
+            (if (= rest 0) next (flip base masks out invert (+ slot 1) end next rest))))))))
+
+(fn/private storage [(like T)] (array/T i32/T)
+  (array/new-default i32/T (array/length (get like words))))
+
+(fn/private copy [(source T) (out (array/T i32/T))] (array/T i32/T)
+  (let words (get source words)
+    (do (array/copy out 0 words 0 (array/length words)) out)))
+
+; The base length bounds one input and the remaining member count bounds the other.
+; Union handles an empty base by copying the other input.
+(fn/private flip-selected [(base T) (masks T) (out (array/T i32/T)) (missing bool/T :default false)] i32/T
+  (if (or (= (count base) 0) (= (count masks) 0)) 0
+    (let words (get base words)
+      (flip words (get masks words) out (if missing -1 0) 0 (array/length words) 0 (count masks)))))
+
+; Combines all members from either input in a fresh bitset with the larger capacity.
+(fn union [(left T) (right T)] T
+  (if (< (capacity left) (capacity right)) (union right left)
+    (if (= (count left) 0) (new T (capacity left) (copy right (storage left)) (count right))
+      (let/* [
+        (out (copy left (storage left)))
+        (added (if (ref/same left right) 0 (flip-selected left right out :missing true)))]
+        (new T (capacity left) out (+ (count left) added))))))
+
+; Keeps shared members in a fresh bitset with the smaller capacity.
+(fn intersection [(left T) (right T)] T
+  (if (> (capacity left) (capacity right)) (intersection right left)
+    (if (ref/same left right) (new T (capacity left) (copy left (storage left)) (count left))
+      (let out (storage left)
+        (new T (capacity left) out (flip-selected right left out))))))
+
+; Excludes members of the right input from a fresh bitset with the left capacity.
+(fn difference [(left T) (right T)] T
+  (if (ref/same left right) (new T (capacity left) (storage left) 0)
+    (let out (copy left (storage left))
+      (new T (capacity left) out (- (count left) (flip-selected right left out))))))
+
+; A positive remainder guarantees another nonempty word on the left.
+; Running out of words on the right first disproves the subset.
+(fn/private covered [(left (array/T i32/T)) (right (array/T i32/T)) (slot i32/T) (end i32/T) (remaining i32/T)] bool/T
+  (if (= slot end) false
+    (let word (array/get left slot)
+      (if (= word 0) (covered left right (+ slot 1) end remaining)
+        (and (= word (i32/& word (array/get right slot)))
+          (let rest (- remaining (i32/count-ones word))
+            (or (= rest 0) (covered left right (+ slot 1) end rest))))))))
+
+; Checks whether every left member also belongs to the right set, regardless of capacity.
+(fn is-subset [(left T) (right T)] bool/T
+  (or (ref/same left right) (= (count left) 0)
+    (and (<= (count left) (count right))
+      (covered (get left words) (get right words) 0 (array/length (get right words)) (count left)))))
