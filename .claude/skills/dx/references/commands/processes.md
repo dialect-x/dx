@@ -96,8 +96,9 @@ An executable may open other files or start more processes.
 In particular, `--allow-run /bin/sh` permits arbitrary shell commands.
 When building with `--format native`, the allowed paths are embedded in the binary and apply on the recipient's machine.
 
-The first implementation uses the Linux x86-64 embedded host with the Wasmtime C SDK and glibc's `posix_spawn_file_actions_addclosefrom_np`.
-Even a denied call needs that host.
+The embedded host runs and captures processes on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
+On ARM64, use a current checkout with the [Wasmtime C SDK](../../../../../docs/guide/scripts.md#native-build-tools).
+Even a denied call needs the embedded host.
 Standalone modules using `std/process` retain all five `dx_process_v1` imports and export `dx_process_memory`.
 Runnable commands keep only the functions they call.
 Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
@@ -115,8 +116,10 @@ Both functions inherit stdin and stderr.
 Use `(process/capture-input program arguments input limit)` to supply a `byte-array/T` on stdin with the same grant, result and stdout limit.
 An empty array gives immediate EOF.
 NUL bytes and invalid UTF-8 pass through unchanged.
-The Linux host copies the complete input into a sealed anonymous file before starting the child.
-This lets the child write a response before it reads stdin.
+The host prepares stdin before starting the child so the child can write a response before reading any input.
+Linux seals an anonymous file.
+On macOS the host needs space in its temporary directory for the input.
+It unlinks the temporary file before writing the bytes and gives the child a read-only handle.
 The input is seekable and stderr remains inherited.
 The argument byte count plus the input length must fit a signed i32.
 The 1 MiB argument limit applies only to the argument vector.
@@ -173,7 +176,7 @@ Read `elapsed` with [`duration/microseconds`](../../../../../std/duration.dx) or
 The monotonic interval starts immediately before launch and ends after the host drains both pipes and reaps the child.
 The measurement needs no separate clock grant.
 
-Save this example as `sizes.dx` and run `dx run --allow-run /usr/bin/printf sizes.dx` on Linux amd64.
+Save this example as `sizes.dx` and run `dx run --allow-run /usr/bin/printf sizes.dx`.
 Only `fixture` goes to stdout.
 The elapsed time goes to stderr.
 
@@ -198,6 +201,7 @@ Linux [`wait4`](https://man7.org/linux/man-pages/man2/wait4.2.html) returns usag
 Its [maximum resident set size](https://man7.org/linux/man-pages/man2/getrusage.2.html) can come from a descendant the child waited for.
 It is the largest individual peak in that invocation.
 Concurrent processes are never added together and earlier invocations do not contribute.
+On macOS the host reads the peak in bytes directly from `wait4`.
 
 Both capture functions discard the streams on failure.
 Neither sets a deadline.
@@ -206,7 +210,8 @@ See the [host protocol](../../../../../docs/spec/launcher.md#measured-process-ca
 
 ## Interactive children
 
-Use `process/with-child` when the next request depends on the previous reply.
+On Linux x86-64 and Linux ARM64, use `process/with-child` when the next request depends on the previous reply.
+On macOS this call returns `Err (Host code)` with `ENOTSUP` before invoking the callback.
 Pass an absolute executable path, an argument array, a combined output limit in bytes, a positive lifetime in milliseconds and a callback.
 The same executable and environment grants apply as for `process/run`.
 Run the [interactive fixture](../../../../../tests/fixtures/interactive.dx) with just one executable grant.
@@ -250,7 +255,7 @@ Expiry kills the child and subsequent I/O returns `TimeLimit`.
 The callback itself can keep running.
 
 Nest `process/with-child` calls to keep several peers open and use any live handle inside the inner callback.
-The Linux amd64 host supports 16 live scopes and returns `TooLarge` for another start until a scope ends.
+The Linux host supports 16 live scopes and returns `TooLarge` for another start until a scope ends.
 Each child has its own output budget, deadline, input and pending events.
 A long wait on one handle leaves less time on the others, so use short waits or poll with zero when serving multiple peers.
 Handles retained after their scope ends return `InvalidArgument`, even after another child takes the slot.

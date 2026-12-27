@@ -109,8 +109,10 @@ The quick start works without Node.
 The [full integration suite](docs/guide/compiler.md) also uses Node.js 26.
 On Apple Silicon, use the [aarch64 macOS build of Wasmtime 48.0.11](https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-aarch64-macos.tar.xz) and put the extracted `wasmtime` executable on your `PATH`.
 This build cannot execute Wasm stack switching.
-[Native packaging](docs/guide/scripts.md#native-build-tools) and directory grants for source scripts work on Linux x86-64 and Apple Silicon macOS.
-Running restricted Wasm commands, starting child processes and using TCP grants require Linux x86-64.
+[Native packaging](docs/guide/scripts.md#native-build-tools) and directory grants for source scripts work on Linux x86-64, Linux ARM64 and Apple Silicon macOS.
+The current checkout can [run and capture child processes](docs/guide/cli.md#run-a-child-process) on all three platforms.
+Interactive children require Linux.
+Restricted Wasm commands and TCP grants require Linux x86-64.
 Run these commands from the repository root.
 
 ```sh

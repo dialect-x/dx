@@ -3476,9 +3476,9 @@ mapped_run() {
 }
 trace_directory=
 mapped_root=
-# Wasmtime can supply the clock directly when the script has no directory grant.
+# Wasmtime can supply the clock directly when no imports require an embedded host.
 preload_clock() {
-  [[ $mode == run && -z $grant_dir ]] && { [[ $OSTYPE == darwin* ]] || linux_arm64; }
+  [[ $mode == run && -z $grant_dir && $process != true && $tcp != true ]] && { [[ $OSTYPE == darwin* ]] || linux_arm64; }
 }
 set_host_flags() {
   host_flags=()
@@ -3777,8 +3777,8 @@ elif [[ $format == wat ]]; then
 else
   if [[ $format == native || $mode == run ]]; then
     if linux_arm64 || [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) ]]; then
-      if [[ $process == true || $tcp == true ]]; then
-        echo 'Embedded process and TCP imports require Linux x86-64.' >&2
+      if [[ $tcp == true ]]; then
+        echo 'Embedded TCP imports require Linux x86-64.' >&2
         exit 2
       fi
     elif [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then

@@ -108,21 +108,16 @@ grep -Fq 'requires --allow-clock' err
 "$dx" build --allow-clock clock.dx --format native -o timed-clock
 env -i PATH=/nonexistent ./timed-clock
 "$dx" run --allow-clock --read-dir "$PWD" clock.dx
-# The restricted linker and process runner require Linux x86-64.
-if [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
-  status=0
-  "$dx" run --allow-clock --allow-run /bin/echo "$repo/app/time.dx" /bin/echo hello >out 2>err || status=$?
-  [[ $status == 2 && ! -s out ]] || exit 1
-  grep -Fxq 'Embedded process and TCP imports require Linux x86-64.' err
-  exit 0
+# Only the Linux x86-64 host provides the restricted Wasm linker.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  if "$dx" inspect clock.wasm >out; then exit 1; fi
+  grep -Fxq "DENY $clock now (no grant)" out
+  "$dx" inspect --allow-wasi "$clock" clock.wasm >out
+  grep -Fxq "GRANT $clock now" out
+  "$dx" run --allow-wasi "$clock" clock.wasm
+  if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then exit 1; fi
+  grep -Fq 'explicit deny' err
 fi
-if "$dx" inspect clock.wasm >out; then exit 1; fi
-grep -Fxq "DENY $clock now (no grant)" out
-"$dx" inspect --allow-wasi "$clock" clock.wasm >out
-grep -Fxq "GRANT $clock now" out
-"$dx" run --allow-wasi "$clock" clock.wasm
-if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then exit 1; fi
-grep -Fq 'explicit deny' err
 cp "$repo/app/time.dx" time.dx
 "$dx" build --allow-clock --allow-run /bin/sh time.dx --format native -o timed
 # Grants belong to the current invocation, including when the previous build allowed both.
@@ -135,41 +130,43 @@ cp "$repo/app/time.dx" time.dx
     export PATH="$work/warm:$PATH"
   fi
   if "$dx" run time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fq 'requires --allow-clock' err
   if "$dx" run --allow-clock time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fxq 'requires --allow-run /bin/sh' err
   "$dx" run --allow-clock --allow-run /bin/sh time.dx -- /bin/sh -c 'echo granted' >out 2>err
   grep -Fxq granted out
+  "$dx" run --source-map --allow-clock --allow-run /bin/sh time.dx -- /bin/sh -c 'echo mapped' >out 2>err
+  grep -Fxq mapped out
 )
 if ./timed /bin/echo 2>err; then exit 1; fi
 grep -Fxq 'requires --allow-run /bin/echo' err
 status=0
 ./timed -- /bin/sh -c 'echo hello; exit 17' >out 2>err || status=$?
-[[ $status == 17 && $(cat out) == hello ]]
+[[ $status == 17 && $(cat out) == hello ]] || exit 1
 grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' err
 
 ./timed --help >help
 grep -Fq -- '--max <DURATION>' help
 grep -Fq '(units: ns, us, ms, s) (at least 0 ns)' help
 ./timed -m60s -- /bin/sh -c 'echo within' >out 2>err
-[[ $(cat out) == within ]]
+[[ $(cat out) == within ]] || exit 1
 status=0
 ./timed --max=0ns -- /bin/sh -c 'echo completed' >out 2>err || status=$?
-[[ $status == 1 && $(cat out) == completed ]]
+[[ $status == 1 && $(cat out) == completed ]] || exit 1
 grep -Fxq 'time: exceeded 0 ns' err
 status=0
 ./timed --max 0ns -- /bin/sh -c 'exit 17' >out 2>err || status=$?
-[[ $status == 17 ]]
+[[ $status == 17 ]] || exit 1
 if grep -Fq 'exceeded' err; then exit 1; fi
 status=0
 ./timed -m-1ns --max=1s -- /bin/sh -c 'echo started' >out 2>err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || exit 1
 grep -Fxq "time: invalid --max '-1ns', expected at least 0 ns" err
 for bad in -1ns 1.1ns; do
   status=0
   ./timed --max "$bad" -- /bin/sh -c 'echo started' >out 2>err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fq -- '--max' err
 done

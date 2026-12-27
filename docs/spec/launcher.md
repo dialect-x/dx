@@ -413,13 +413,14 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 On Linux amd64, Linux ARM64 and Apple Silicon macOS a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before starting the command.
-On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the import and has no directory grant.
+On macOS and Linux ARM64 the launcher preloads a [clock adapter](../../tools/monotonic-clock.wat) in Wasmtime when a script needs the clock and no other grants require an embedded runner.
 The adapter reads the Preview 1 monotonic clock into its own memory and traps if the host reports an error.
 
-On Apple Silicon and Linux ARM64, a directory grant selects a temporary [embedded runner](../../tools/native-command.c) with the current read or write permission.
+On Apple Silicon and Linux ARM64, a directory grant or a process import selects a temporary [embedded runner](../../tools/native-command.c).
+It preopens a directory only when the caller grants access.
 The runner links the clock when required and can use the SDK's shared library during the invocation.
 [Native builds](../guide/scripts.md#native-build-tools) link the static runtime and package the selected grants with the guest.
-Process and TCP imports require Linux amd64.
+TCP imports require Linux amd64.
 
 On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/tcp-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
 The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.
@@ -443,9 +444,11 @@ Write −1 for an unavailable peak.
 Other negative peaks and negative durations produce `InvalidArgument`.
 On error the guest ignores the entire response buffer, including any partial output and counters.
 
-The [Linux adapter](../../tools/process-host.h) takes two monotonic readings and converts the individual child's `wait4` peak from KiB to bytes.
+The [process adapter](../../tools/process-host.h) takes two monotonic readings and reports the peak from `wait4`.
+It converts KiB to bytes on Linux and uses the byte count directly on macOS.
 The [native checks](../../tests/process-host.sh) compare a large child with a smaller one in the same command.
-They also check a larger descendant against its own peak and let an interactive child expire while each capture runs.
+They also check a larger descendant against its own peak.
+On Linux they let an interactive child expire while each capture runs.
 The [Wasm checks](../../tests/wasm/process/check.dx) cover unavailable peaks, 64-bit values, a page boundary and host failures including `TimeLimit`.
 
 ### Interactive process protocol
@@ -454,6 +457,7 @@ The [interactive host](../../tools/child-host.h) uses a full-duplex socket for i
 The [child API](../../.claude/skills/dx/references/commands/processes.md#interactive-children) calls `child(op, id, a, b)` with four i32 arguments and an i32 result.
 Start (0) takes the packed argument size in place of the ID, the combined output limit in a and the lifetime in milliseconds in b.
 It returns a positive ID valid until release.
+On macOS the host returns `-256 - ENOTSUP` for interactive requests.
 The Linux host can keep 16 scopes open and returns -3 (`TooLarge`) for a further start.
 Each start checks its own executable grant and keeps separate stream queues, byte limits and deadline.
 A handle remains valid during a nested callback and returns -2 (`InvalidArgument`) after release.
@@ -469,7 +473,10 @@ Negative results follow the batch convention with -5 for the child lifetime limi
 Run `tests/run-wasm.sh process` to check [argument packing, binary stdin and captured results](../../tests/wasm/process/check.dx) without spawning a child.
 The [test host](../../tests/wasm/process/host.dx) forwards calls through a table so the checker can inspect the provider’s memory after linking.
 The `clock-process-host` runner also links the monotonic clock after the launcher checks `--allow-clock`.
-The [process host](../../tools/process-host.h) supplies explicit binary input through a sealed anonymous file on descriptor zero after checking the executable grant.
+After checking the executable grant, the [process host](../../tools/process-host.h) supplies explicit binary input on descriptor zero.
+Linux seals an anonymous file and closes nonstandard descriptors with `posix_spawn_file_actions_addclosefrom_np`.
+On macOS the host opens a read-only handle to a temporary file, unlinks it and verifies both handles before writing the input.
+It closes the writer before spawning and uses `POSIX_SPAWN_CLOEXEC_DEFAULT` to pass only the selected standard streams.
 
 ### Installed script grants
 
