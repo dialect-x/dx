@@ -145,6 +145,14 @@
 (fn probe-repeat [(count i32/T)] i32/T
   (text/code-unit-length (text/repeat "ab" count)))
 
+; Replaces the common margin of many short lines under a bounded heap.
+(fn dense-reindent [] i32/T
+  (text/code-unit-length (text/reindent (text/repeat "  x\n" 65536) "> ")))
+
+; Checks the final length when each nonblank line gains a large prefix.
+(fn probe-reindent [(count i32/T)] i32/T
+  (text/code-unit-length (text/reindent (text/repeat "  x\n" count) (text/repeat "z" 65536))))
+
 ; Exposes invalid scan offsets to Wasmtime assertions.
 (fn probe-scan [(at i32/T)] i32/T (scan (raw) 97 at))
 

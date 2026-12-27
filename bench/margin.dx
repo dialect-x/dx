@@ -1,0 +1,54 @@
+(import sample)
+(import std/array)
+(import std/text)
+
+(fn/private indent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+  (let s (text/repeat line n)
+    (sample/measure-text name (text/repeat expected n) (lambda [] (text/indent s "> ")))))
+
+(fn/private dedent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+  (let s (text/repeat line n)
+    (sample/measure-text name (text/repeat expected n) (lambda [] (text/dedent s)))))
+
+(fn/private both [(s text/T)] text/T (text/reindent s "> "))
+
+(fn/private reindent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+  (let s (text/repeat line n)
+    (sample/measure-text name (text/repeat expected n) (lambda [] (both s)))))
+
+(fn/private small [(name text/T) (s text/T) (expected text/T) (edit (-> text/T text/T))] unit/T
+  (let input (array/repeat s 4096)
+    (sample/measure name
+      (lambda [] (array/map input edit))
+      (lambda [results]
+        (and (= (array/length results) 4096)
+          (array/all results (lambda [t] (text/= t expected))))))))
+
+; Checks the output of each margin operation before accepting a timing.
+(fn main [] unit/T
+  (let/* [
+    (body (text/repeat "abλ🙂" 2048))
+    (long (text/format "  " body "\r\n"))
+    (long-out (text/format "> " body "\r\n"))
+    (mixed " \t\r\n\t  λ\r\t \t🙂\n \t\n\t end\n")
+    (blank (text/repeat " \t\r\n" 32768))]
+    (do
+      (small "small-indent" "x\ny\n" "  x\n  y\n" (lambda [s] (text/indent s "  ")))
+      (small "small-dedent" "  x\n  y\n" "x\ny\n" text/dedent)
+      (small "small-both" "  x\n  y\n" "> x\n> y\n" (lambda [s] (both s)))
+      (small "no-margin" "x\n  y\n" "x\n  y\n" text/dedent)
+      (indent "indent" "x\n" "> x\n" 32768)
+      (indent "indent-mixed" mixed " \t\r\n> \t  λ\r> \t \t🙂\n \t\n> \t end\n" 4096)
+      (indent "indent-long" long (text/format "> " long) 16)
+      (dedent "dedent" "  x\n" "x\n" 32768)
+      (dedent "dedent-mixed" mixed " \t\r\n λ\r\t🙂\n \t\nend\n" 4096)
+      (dedent "dedent-long" long (text/format body "\r\n") 16)
+      (reindent "both" "  x\n" "> x\n" 32768)
+      (reindent "both-mixed" mixed " \t\r\n>  λ\r> \t🙂\n \t\n> end\n" 4096)
+      (reindent "both-long" long long-out 16)
+      (reindent "unindented" "x\n" "> x\n" 32768)
+      (reindent "nonspace" "> x\n" "> > x\n" 32768)
+      (sample/measure-text "blank" blank (lambda [] (both blank)))
+      (sample/measure-text "empty-prefix" blank (lambda [] (text/indent blank "")))
+      (let late (text/format (text/repeat "        x\n" 16384) "x")
+        (sample/measure-text "late" late (lambda [] (text/dedent late)))))))

@@ -19,4 +19,5 @@ check_bounded_text() {
     -O gc-heap-initial-size=4194304,gc-heap-reservation=4194304,gc-heap-may-move=n "$work/$1.wast"
 }
 check_bounded_text dense-replacement 262144
+check_bounded_text dense-reindent 262144
 check_bounded_text long-glob 1

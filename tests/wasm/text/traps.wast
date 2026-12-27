@@ -7,6 +7,9 @@
 (assert_trap (invoke "probe-repeat" (i32.const 1073741824)) "unreachable")
 (assert_trap (invoke "probe-repeat" (i32.const 2147483647)) "unreachable")
 
+(assert_return (invoke "probe-reindent" (i32.const 2)) (i32.const 131076))
+(assert_trap (invoke "probe-reindent" (i32.const 32768)) "unreachable")
+
 ;; Reject invalid starts even if the scan could otherwise miss.
 (assert_trap (invoke "probe-scan" (i32.const -2147483648)) "unreachable")
 (assert_trap (invoke "probe-scan" (i32.const -1)) "unreachable")

@@ -569,6 +569,30 @@
     (and (text/= (text/dedent (text/indent block "\t  ")) block)
       (text/= (text/dedent (text/dedent "\t  one\n\ttwo")) "  one\ntwo"))))
 
+(test "reindent ignores mismatched blank lines and uses the final shared width for every line"
+  (let/* [
+    (source "\n\t   λ\r\n  \r\t   🙂\n\t \tz\n \t")
+    (expected "\n>\r\n  λ\r\n  \r>\r\n  🙂\n>\r\n\tz\n \t")]
+    (and (text/= (text/reindent source ">\r\n") expected)
+      (text/= (text/reindent source "") (text/dedent source))
+      (text/= (text/reindent source "  ") (text/indent (text/dedent source) "  ")))))
+
+(test "reindent copies a raw prefix and unmatched UTF-16 units without decoding"
+  (let/* [
+    (source (ref/cast text/T (units/literal 9 0 55357 10 9 56898)))
+    (prefix (ref/cast text/T (units/literal 55357)))]
+    (text/= (text/reindent source prefix)
+      (ref/cast text/T (units/literal 55357 0 55357 10 55357 56898)))))
+
+(test "unchanged margins keep their input even when the last line removes the common prefix"
+  (let/* [
+    (blank (text/repeat " \t\r\n" 8))
+    (mixed (text/format (text/repeat "  x\n" 33) "\ty"))]
+    (and (ref/same (text/reindent blank "> ") blank)
+      (ref/same (text/indent mixed "") mixed)
+      (ref/same (text/dedent mixed) mixed)
+      (text/= (text/reindent mixed "> ") (text/indent mixed "> ")))))
+
 (test "a first split retains later separators and a full split preserves empty fields"
   (match (text/split-once "key=α,,β=," "=")
     ((Some fields)

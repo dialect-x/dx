@@ -45,8 +45,9 @@ The [ASCII helpers](../../std/ascii.dx) convert ASCII letter case and compare te
 The [HTTP reader and writer](../../std/http.dx) use that comparison for field names.
 `http/header-values` retains ordered duplicate values and the request keeps the original method and target.
 
-The [reindent command](../../app/reindent.dx) uses `text/dedent` and `text/indent` to move a block to a new margin.
-Both operations preserve blank lines and exact line endings.
+The [reindent command](../../app/reindent.dx) uses `text/reindent` to replace the common margin of a block.
+It gives the same text as applying `text/dedent` and then `text/indent`, preserving blank lines and exact line endings.
+The library records nonblank line offsets and copies directly into the result.
 The [text tests](../../tests/text.test.dx) cover mixed spaces and tabs, non-ASCII content and a final unterminated line.
 
 ## Argument conversion and timing

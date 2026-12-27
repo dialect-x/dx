@@ -95,16 +95,17 @@ A final unterminated line is included.
 Use `(text/dedent source)` to remove the longest exact sequence of leading spaces and tabs common to all nonblank lines.
 A tab matches only another tab.
 Use `(text/indent source prefix)` to prepend literal text to each nonblank line.
-Both operations preserve CR, LF, CRLF and the absence of a final newline.
+Use `(text/reindent source prefix)` to replace the shared margin in one operation.
+All three preserve CR, LF, CRLF and the absence of a final newline.
 Lines made entirely of spaces and tabs stay unchanged and do not constrain the common margin.
 Other Unicode whitespace counts as content.
-The [reindent command](../../../../../app/reindent.dx) combines these operations on UTF-8 stdin.
+The [reindent command](../../../../../app/reindent.dx) applies `text/reindent` to UTF-8 stdin.
 
 ```dx
 (import std/text)
 
 (test "quote a block without losing its relative indentation"
-  (text/= (text/indent (text/dedent "    a\r\n      b\n\n") "> ")
+  (text/= (text/reindent "    a\r\n      b\n\n" "> ")
     "> a\r\n>   b\n\n"))
 ```
 
