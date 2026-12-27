@@ -43,6 +43,32 @@ printf 'output\nwrapper\n' | cmp - sorted-builds
 check passed
 [[ ! -s builds ]] || exit 1
 
+# A checked edit passes its private compiler to the test runner under a fresh path each time.
+printf '%s\n' '(library "sample" (source "src") (expose price))' >tree/lib.dx
+mkdir tree/src
+printf '%s\n' '(fn cost [] i32/T 41)' >tree/src/price.dx
+printf '%s\n' '(import price)' '(test "cost" (= (price/cost) 42))' >tree/use.test.dx
+for run in 1 2; do
+  invoke 0 $'(fn cost [] i32/T 42)\n' select --check --as-module --test tree/use.test.dx \
+    --source '(replace (atom 41) 42)' tree/src/price.dx
+  [[ ! -s err ]] || exit 1
+done
+check passed
+[[ ! -s builds ]] || { cat builds >&2; exit 1; }
+
+# Changing only the compiler bytes must invalidate both proofs even at the same path and timestamp.
+export DX_COMPILER="$work/image.wasm"
+for tag in a b; do
+  cp "$compiler" "$DX_COMPILER"
+  printf '\000\002\001%s' "$tag" >>"$DX_COMPILER"
+  touch -t 200001010000 "$DX_COMPILER"
+  : >builds
+  check passed
+  check passed
+  LC_ALL=C sort builds > sorted-builds
+  printf 'output\nwrapper\n' | cmp - sorted-builds
+done
+
 # Pin the compiler before changing the reporter because the checkout compiler imports it too.
 export DX_COMPILER=$compiler
 check passed

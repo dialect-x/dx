@@ -254,6 +254,10 @@ prepare_test_helpers() {
   elif [[ $image == /proc/${BASHPID:-$$}/fd/* ]]; then
     # The input proof hashes filenames, so omit the owning PID from the inherited descriptor path.
     image=/proc/self/fd/${image##*/}
+  elif [[ $image != /proc/self/fd/* && $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]] && linux_tools; then
+    # Checked edits pass a new private filename each time, even for identical compiler bytes.
+    exec {fd}<"$image" || return 1
+    image=/proc/self/fd/$fd
   fi
   # Build the two independent helpers together and report the wrapper failure first.
   local reporter failed=0
