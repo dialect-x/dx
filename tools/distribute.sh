@@ -12,8 +12,10 @@ if [[ -e $destination || -L $destination ]]; then
   echo "Output already exists: $destination" >&2
   exit 1
 fi
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+parent=${TMPDIR:-/tmp}
+if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
+work=$(mktemp -d "${parent%/}/dx-distribute-XXXXXXXX")
+trap 'wait; rm -rf -- "$work"' EXIT
 out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}
 cp -- "$1" "$out/lib/dx.wasm"
@@ -47,29 +49,36 @@ compile_entry() {
     --std-preopen --entry "$entry.dx" "$@" </dev/null
 }
 compile_entry tools unpack-builds build > "$work/unpack.wasm"
-compile_entry compiler target-entry build -- --batch dependency-report.dx |
-  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
-compile_entry pkg check-flow build -- --batch help.dx operation.dx |
-  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" check-flow.wasm help.wasm operation.wasm
-"${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation.wasm" || exit 1
-rm -- "$out/lib/operation.wasm"
-compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 
-compile_entry compiler test-wrapper build > "$out/lib/test-wrapper.wasm"
-compile_entry compiler test-output build > "$out/lib/test-output.wasm"
-compile_entry compiler test-record build > "$out/lib/test-record.wasm"
-
-# A companion is valid only for a compiler reproduced from these exact sources.
-if compile_entry compiler lookup build >"$work/lookup.wasm" 2>"$work/lookup-error" &&
-    cmp -s "$work/lookup.wasm" "$out/lib/dx.wasm"; then
-  compile_entry compiler resident-command build > "$out/lib/resident-compiler.wasm"
+# Check the compiler pair alongside the independent helper batches.
+(
+  status=0
+  {
+    compile_entry compiler lookup build -- --batch resident-command.dx |
+      "${run[@]}" --dir "$work" "$work/unpack.wasm" lookup.wasm resident-compiler.wasm
+  } 2>"$work/lookup-error" || status=$?
+  # The decoder writes the first frame before reporting a failure in the second.
+  # Only a compiler reproduced from these sources needs a matching companion.
+  cmp -s "$work/lookup.wasm" "$out/lib/dx.wasm" || exit 0
+  if (( status )); then cat "$work/lookup-error" >&2; exit "$status"; fi
+  mv -- "$work/resident-compiler.wasm" "$out/lib/"
   for image in dx resident-compiler; do
     if type -P sha256sum >/dev/null; then digest=$(sha256sum <"$out/lib/$image.wasm")
     else digest=$(shasum -a 256 <"$out/lib/$image.wasm")
     fi
     printf '%s\n' "${digest%% *}"
   done >"$out/lib/resident-compiler.sha256"
-fi
+) &
+companion=$!
+
+compile_entry compiler target-entry build -- --batch dependency-report.dx test-wrapper.dx test-output.dx test-record.dx |
+  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" \
+    target-entry.wasm dependency-report.wasm test-wrapper.wasm test-output.wasm test-record.wasm
+compile_entry pkg check-flow build -- --batch help.dx operation.dx |
+  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" check-flow.wasm help.wasm operation.wasm
+"${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation.wasm" || exit 1
+rm -- "$out/lib/operation.wasm"
+compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 
 entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx)
 outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm)
@@ -89,6 +98,8 @@ if [[ -n $name || -z $previous ]]; then
 fi
 compile_entry tools preview build -- --batch "${entries[@]}" |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" "${outputs[@]}"
+
+wait "$companion"
 
 # Claim the destination exclusively after every build has succeeded.
 mkdir -- "$destination"

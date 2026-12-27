@@ -128,6 +128,32 @@ reject 1 --check-package partial partial/lib/dx.wasm
 grep -Fq 'failed to parse WebAssembly module' err
 [[ ! -s out && ! -e partial/lib/adapter.wasm ]] || exit 1
 
+# A valid compiler frame followed by a failed companion must leave no installation.
+(
+  mkdir interrupted
+  export engine=$(type -P wasmtime)
+  cat > interrupted/wasmtime <<'ENGINE'
+#!/bin/bash
+set -eu
+for arg in "$@"; do
+  if [[ $arg == lookup.dx ]]; then
+    printf '%d\n' "$(wc -c < "$package/dx.wasm")"
+    cat "$package/dx.wasm"
+    error='Companion build failed'
+    printf -- '-%d\n%s' "${#error}" "$error"
+    exit 0
+  fi
+done
+exec "$engine" "$@"
+ENGINE
+  chmod +x interrupted/wasmtime
+  export PATH="$work/interrupted:$PATH"
+  check=$repo/tools/distribute.sh
+  reject 1 "$package/dx.wasm" interrupted/bundle
+  [[ ! -s out && ! -e interrupted/bundle ]] || exit 1
+  printf '%s\n' 'Companion build failed' | cmp - err
+)
+
 # The first verification job has the command and Wasmtime but no native host SDK.
 unset WASMTIME_C_API
 export DX_COMPILER="$package/dx.wasm" DX_CACHE_DIR="$work/cache" XDG_DATA_HOME="$work/data"
