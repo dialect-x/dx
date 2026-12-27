@@ -50,6 +50,19 @@ The [data view](search.md#inspecting-data-files) is read-only.
 A path ending in `#sexp` reports offsets in the generated view.
 Use [`markdown/code-blocks`](../standard-library/markdown.md#fenced-code) for original ranges in the document.
 
+## Read complete shell examples
+
+Select field 3 of a `fence` to get its body as a quoted string.
+This query returns the four scripts in the [quantity discount walkthrough](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it) in document order.
+
+```sh
+./dx select --forms '(nth (inside (form heading "Test a module before saving it") (form fence "sh")) 3)' docs/guide/inspection.md
+```
+
+A shell script can write a dX file with an `@example` comment inside a here-document.
+The backticks after the comment marker stay in the script.
+To extract every shell example from an editor buffer, pipe the Markdown to `./dx select --forms '(nth (form fence "sh") 3)' --stdin-file guide.md`.
+
 ## In a script
 
 ```dx

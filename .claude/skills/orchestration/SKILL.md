@@ -191,6 +191,8 @@ The general macOS capacity warning can appear on successful jobs too.
 Verify operating system and shell behavior on the target platform with a cold cache.
 
 Review a [planned release](../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
+For a [walkthrough](../dx/references/commands/markdown.md#read-complete-shell-examples), use `./dx select --forms '(nth (form fence "sh") 3)' FILE.md` and check the number and order of the scripts before replaying them.
+A here-document can quote a complete `@example` fence before the end of the shell script.
 Group its related changes in one milestone and keep later prototypes unversioned.
 Check the [package marker](../../../tools/version.txt) separately from the [seed](../../../tools/seed.txt).
 Between milestones, verify that a development archive reports only the compiler digest even if its compiler matches the last release.

@@ -921,6 +921,21 @@
       (= 2 (count doc "(form fence \"dx\")"))
       (= 0 (count doc "(form trap)")))))
 
+(test "Markdown shell bodies keep the closing fence of a quoted source example"
+  (let/* [
+    (script (text/format
+      "cat > value.dx <<'DX'\n; Returns the answer.\n; @example\n; ```dx\n"
+      "; (test \"value\" (= (value) 42))\n; ```\n(fn value [] i32/T 42)\nDX\n"))
+    (source (text/format "# Check\n```sh\n" script "```\n```sh\ndx test value.dx\n```\n# Elsewhere\n```sh\nskip\n```\n"))
+    (view (match (selector/try-data-view "guide.md" source) ((Ok s) s) (_ (trap))))
+    (doc (read view))
+    (query (parse "(nth (inside (form heading \"Check\") (form fence \"sh\")) 3)"))]
+    (and
+      (= (count doc "(form fence \"dx\")") 0)
+      (match (forms-of query doc)
+        ((:array {value (Text first)} {value (Text "dx test value.dx\n")}) (text/= first script))
+        (_ false)))))
+
 (test "Markdown views include the newline in the UTF-8 budget"
   (and
     (match (selector/try-data-view "guide.md" "# 🍋" :limit 36)
