@@ -24,6 +24,11 @@ Run each command in a checkout without the native test host and compare the [por
 Give each checkout a private `HOME`, `XDG_CACHE_HOME` and `DX_CACHE_DIR`.
 After warming each command once, alternate the order of timed runs and compare the complete output before reporting medians.
 
+To time the Apple Silicon checkout step, start with the [pinned seed](../tools/seed.txt) in each tree and run `PATH="/bin:$PATH" /bin/bash tests/checkout-portable.sh --test --jobs 3`.
+The [script](../tests/checkout-portable.sh) blocks Node and creates a fresh dX cache on every run.
+On an M1 with Wasmtime 48.0.11, [grouping small suites](../docs/spec/tests.md) cut the median from 52.15 s to 42.56 s over three alternating pairs with warm engine caches.
+Both versions produced identical reports for all 6,253 tests.
+
 ### ARM64 Linux under QEMU
 
 The [portable development rehearsal](https://github.com/dialect-x/dx/actions/runs/52020873904) at `b9346266` built one tool archive for all four machines.

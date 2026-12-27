@@ -90,7 +90,10 @@ It raises the default compiler limit from 12 to 24 for this phase when more than
 In that case, if multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
 A single changed suite keeps its usual heap even in a large selection.
 
-With the larger heap, an unfiltered run outside a workspace can prepare up to four consecutive loose suites smaller than 64 KiB under one directory grant.
+After more than 16 misses, an unfiltered run outside a workspace can prepare consecutive loose suites smaller than 64 KiB under one directory grant.
+With the larger heap on Linux, each group holds up to four suites.
+A macOS checkout with `sha256sum` keeps the [usual heap for the directory](../../bench/heap.md#compiler-heap-sizing).
+It divides the misses by the worker limit, rounds up and caps each group at twelve suites.
 The [compiler](../../compiler/lookup.dx) reuses parsed sources across siblings and builds a fresh graph for each entry.
 It writes a module, an input proof and finally a source snapshot to a private directory under the slot number.
 The launcher compares the snapshot with the focused input before using the module and checks its digest before publication.
@@ -253,7 +256,7 @@ Run `tests/commands.sh checkout-batch` to check [report order, file errors and e
 Use `dx test --jobs 1` to run serially or `dx test --jobs N` to limit both compilation and execution to at most N workers.
 The portable runner can run independent suites at the same time.
 It tries the cases in each suite in order and gives each suite a private directory.
-On macOS the default compiles one suite at a time and runs up to four suites on the available CPUs.
+On macOS the default uses one compiler process at a time and runs up to four suites on the available CPUs.
 With Apple's Bash, each worker takes every Nth suite so it can start its next one while other workers finish longer suites.
 The launcher waits for all active workers before fallback and gives the reporter every completed result in discovery order.
 The [package check](../../tests/portable-test.sh) holds the first case until a second worker reaches the fourth suite and compares the output with a serial run.

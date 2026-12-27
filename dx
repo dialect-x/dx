@@ -383,6 +383,20 @@ verify_inputs() {
   } | "${proof_sum[@]}") || return 1
   [[ ${actual%% *} == "$proof" ]]
 }
+# Read one byte count per path so callers can discard an incomplete batch.
+source_lengths() {
+  local sizes size
+  if [[ $OSTYPE == darwin* ]]; then
+    # Apple's Bash lacks mapfile and BSD stat uses a different size format.
+    sizes=$(stat -f %z -- "$@" 2>/dev/null) || return 1
+    lengths=()
+    while IFS= read -r size; do lengths+=("$size"); done <<< "$sizes"
+  else
+    [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
+      builtin mapfile -t lengths 2>/dev/null <<< "$sizes" || return 1
+  fi
+  (( ${#lengths[@]} == $# ))
+}
 # Compare inside one subshell because command substitution drops trailing newlines.
 physical_paths_match() (
   local path
