@@ -116,7 +116,9 @@ The [command planner](../../tools/release-group.dx) assigns session checks, inte
 Before scheduling them, the workflow compares the combined names with `tests/commands.sh --native --list` and rejects duplicates and omissions.
 New groups join the general command job by default.
 All emission checks stay together so the runner compares the standalone compiler with the adapter.
-The native checks use the checksum-verified Wasmtime C API SDK.
+The native checks use the [pinned Wasmtime C API SDK](../../.github/wasmtime-c-api.sh).
+The download retries failed transfers up to three times, including connection resets.
+A checksum mismatch stops the job before extraction.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 Run `tests/release.sh release` in a checkout of the release tag with its four downloads in `release/`.
 The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on both Linux architectures with Bash 5 and Apple Silicon macOS with Apple's Bash.

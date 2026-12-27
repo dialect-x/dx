@@ -21,7 +21,8 @@ case $(uname -sm) in
 esac
 sdk="$RUNNER_TEMP/wasmtime-c-api"
 mkdir "$sdk"
-curl -fsSL --retry 3 -o "$sdk/archive.tar.xz" \
+# Retry connection resets and interrupted transfers into the same file before checking its digest.
+curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 120 -o "$sdk/archive.tar.xz" \
   "https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-$target-c-api.tar.xz"
 printf '%s  %s\n' "$digest" "$sdk/archive.tar.xz" | "${checksum[@]}" --check
 tar -xJf "$sdk/archive.tar.xz" --strip-components=1 -C "$sdk"
