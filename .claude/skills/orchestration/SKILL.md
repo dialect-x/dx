@@ -88,8 +88,10 @@ Run `bash -n` on the script because an EXIT trap can hide a late syntax error.
 Exercise optional arguments with an empty array and a populated array.
 An empty expansion under `set -u` can [stop the script with status zero](../../../tests/script-runner.sh) before the first check runs.
 For a [checkout launcher change](../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
+Give each [first listing or target lookup](../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
 Count both `build` and `build-inputs` for lookup.dx in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
+For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.

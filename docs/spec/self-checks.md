@@ -56,6 +56,8 @@ It also [times the installed test workers](../../bench/tests.md#installed-test-w
 The timings have no pass threshold and tagged releases skip this benchmark.
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
 It also [filters saved tests and checks unsaved buffers](tests.md#unsaved-native-tests) with an explicit compiler.
+With `sha256sum` and `wasm-tools`, the [portable checkout checks](tests.md#portable-test-execution) exercise stdin, saved suites, workspaces, batches, Markdown and live sessions.
+The [saved suite check](../../tests/commands/checkout-suite.sh) edits a dependency and refreshes one range of a parallel listing.
 It checks the [method models](../../verify/helper-rows.md) in the full inventory and compares the compiler's predictions with both sets of Wasm executions.
 The downloaded compiler exercises [file inputs for wasm-tools](../../tests/fixture.mjs) and [fixed heap limits for JSON](../../tests/wasm/json/run.sh) on the same Mac.
 The same runner uses the [checksum-verified SDK](../../.github/wasmtime-c-api.sh) to check [Apple Silicon executables and directory grants](../guide/scripts.md#native-build-tools).

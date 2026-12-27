@@ -52,7 +52,8 @@ jobs:
           set -o pipefail
           export PATH="/bin:$PATH"
           tests/commands.sh --jobs 3 --timings packed-view select-output select-typed \
-            search-reuse codec format-errors list-law directory git-graph test-buffer test-filter
+            search-reuse codec format-errors list-law directory git-graph test-buffer test-filter \
+            checkout-stdin checkout-suite checkout-workspace checkout-batch checkout-markdown checkout-session
           /bin/bash verify/effect.sh --list > "$RUNNER_TEMP/effect-models"
           for model in methodSpecializations methodFactories; do
             grep -E "^$model [1-9][0-9]* rows$" "$RUNNER_TEMP/effect-models"
