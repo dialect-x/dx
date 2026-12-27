@@ -57,6 +57,13 @@
 (fn/private local [(q Query) (token reader/Form) (type signature/Type)] unit/T
   (if (hit q token) (do (set q binder (get token start)) (answer q (get q source) token type)) ()))
 
+; A written type parameter is a definition but cannot be renamed as a value binding.
+(fn/private type-parameters [(q Query) (tokens (array/T reader/Form))] unit/T
+  (if (get q definition)
+    (match (array/find tokens (lambda [token] (hit q token)))
+      ((Some token) (set q answer (source/location (get q source) (get token start))))
+      (_ ())) ()))
+
 (fn/private field [(q Query) (token reader/Form) (item declaration/Field)] unit/T
   (if (hit q token)
     ; Shorthand labels also introduce or reference a local at the same span.
@@ -382,12 +389,14 @@
   (part reader/Form) (implementation bool/T)] (result/T unit/T signature/Error)
   (if (! (contains q part)) (variant _ Ok ())
     (match (get part value)
+      ((Group 91 (:array _ :rest params)) :when implementation
+        (variant _ Ok (type-parameters q params)))
       ((Group 40 (:array {value (Symbol "type")} (:as {value (Symbol name)} token) :rest))
         (do
           (if (hit q token)
             (if (get q definition)
               (match (signature/associated-token item name)
-                ((Some target) :when implementation (set q answer (source/location (get item source) (get target start))))
+                ((Some target) (set q answer (source/location (get item source) (get target start))))
                 (_ ()))
               (array/for-each (get members items) (lambda [entry]
                 (if (text/= (get entry name) name) (set q answer (render q (get entry type))) ())))) ())
@@ -396,12 +405,15 @@
         (let/* [
           (token (match (get head value) ((Group 40 (:array name :rest)) name) (_ head)))
           (name (match (get token value) ((Symbol label) label) (_ (return (variant _ Ok ())))))]
-          (if (and implementation (get q definition))
-            (do (follow-method q token item name) (follow q target (variant _ Function)) (variant _ Ok ()))
+          (if (and (get q definition) (or implementation (hit q token)))
+            (do
+              (follow-method q token item name)
+              (if implementation (follow q target (variant _ Function)) ())
+              (variant _ Ok ()))
             (let sig (try/result (trait/inspect-method (get q index) item members name))
               (do
-                (if (and (! (get q definition)) (hit q token))
-                  (set q answer (method-arrow q members sig)) ())
+                (if (hit q token) (set q answer (method-arrow q members sig))
+                  (if implementation () (type-parameters q (get sig variables))))
                 (variant _ Ok ()))))))
       (_ (variant _ Ok ())))))
 
@@ -580,7 +592,7 @@
         (members (try/result (trait/abstract-members (get q index) item)))]
         (array/try-for-each parts (lambda [part]
           (match (get part value)
-            ((Symbol _) :when (> (get part start) (get head start))
+            ((Symbol _) :when (>= (get part start) (get head start))
               (do (follow q part (variant _ Trait)) (variant _ Ok ())))
             (_ (member q item members part false)))))))
     ((Group 40 (:array {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque"
@@ -591,8 +603,10 @@
         (item (match (symbol/lookup (get q index) (get q owner) (variant _ Type) name)
           ((Ok item) item) (_ (return (variant _ Ok ())))))
         (ctx (signature/for-body (signature/context (get q index) item (get q owner))))
-        (type (get (try/result (signature/constructor ctx token :contract (function/alias-contract))) type))]
+        (shape (try/result (signature/constructor ctx token :contract (function/alias-contract))))
+        (type (get shape type))]
         (do
+          (type-parameters q (get shape variables))
           (if (text/starts-with tag "enum")
             (array/for-each (try/result (variant/cases ctx type (get q source) token))
               (lambda [item] (constructor q (get item token) item type)))
@@ -1014,7 +1028,9 @@
               (set q owner (get decl owner))
               (if (hit q token)
                 (function-site q sig)
-                (do (parameters q (get sig parameters))
+                (do
+                  (type-parameters q (get sig variables))
+                  (parameters q (get sig parameters))
                   (visit-body q item)))) ()))))
       (match (get cursor helper)
         ((Some {first item second type}) (reference q file (get item token) type (variant _ Some (new Target item (array/literal _)))))

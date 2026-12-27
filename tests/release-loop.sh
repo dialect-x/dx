@@ -237,6 +237,10 @@ check_order_example() (
   dx check order.dx
   expect '(-> i32/T (-> (result/T i32/T text/T)))' dx type order.dx 35 25
   expect "$PWD/order.dx:5:5" dx definition order.dx 35 25
+  # Each occurrence of prepare names the same method in this example.
+  dx definition order.dx --select '(atom prepare)' > method-uses
+  dx references order.dx 5 5 | cmp - method-uses
+  dx references order.dx 35 25 | cmp - method-uses
   expect A dx type order.dx 35 47
   expect "$PWD/order.dx:33:13" dx definition order.dx 34 60
   printf '%s\n' 'type 34 60' 'type 35 47' | expect $'{"ok":true,"type":"A"}\n{"ok":true,"type":"A"}' dx check --stdio order.dx

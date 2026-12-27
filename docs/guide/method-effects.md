@@ -98,6 +98,7 @@ The effect bound always needs the two types because it grants only this speciali
 dx check order.dx
 dx type order.dx 35 25
 dx definition order.dx 35 25
+dx references order.dx 5 5
 dx type order.dx 35 47
 dx definition order.dx 34 60
 dx test order.dx
@@ -107,6 +108,10 @@ The type at `prepare` is `(-> i32/T (-> (result/T i32/T text/T)))`.
 Its definition is on line 5 of the trait.
 The call on line 35 and the grant on line 34 both select the receiver `A` declared on line 33.
 The preview test runs without a store.
+
+Start on the declaration of `prepare` to [find its references](../../.claude/skills/dx/references/commands/types.md).
+The five matches are the declaration, the two implementations, the grant and the call.
+Starting on the call with `dx references order.dx 35 25` gives the same five spans.
 
 ```sh
 dx effects order.dx order

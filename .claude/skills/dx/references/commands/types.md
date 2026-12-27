@@ -21,6 +21,11 @@ The result lists `start`, `end` and `definition` for each same-spelling symbol i
 It includes the declaration when written there and excludes shadowed bindings.
 It does not follow alternate spellings or search other files.
 
+For a [generic method](../../../../../docs/guide/method-effects.md#inspect-a-call-and-its-permissions), start on the name in the trait to find its implementations, effect grants and calls in that file.
+An inherited use refers to the method on its declaring trait.
+The name of a trait, an associated type or a type parameter also works as a starting point.
+Parameters with the same spelling in separate declarations have separate results.
+
 With a [settings file](../../../../../docs/spec/data-imports.md#check-a-settings-file-directly) as the entry, use `./dx type --with-definition tests/fixtures/settings.json --select '(atom port)'`.
 The selector matches decoded keys and returns spans that include their original quotes.
 Here `port` matches a getter, a field of `Record-preferred` and a field in each of three rows of `Row-servers`.

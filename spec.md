@@ -189,9 +189,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.15.0 milestone](docs/spec/milestones.md#v0150-release-milestone) covers [generic methods](docs/spec/methods.md) and their host effects.
 The compiler now infers method arguments or accepts explicit types on calls and references.
 The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
-Type queries identify the selected receiver and effect reports distinguish unresolved calls at different specializations.
+[Reference queries](docs/guide/method-effects.md#inspect-a-call-and-its-permissions) connect the method declaration with implementations, effect grants and calls in the file.
+Effect reports distinguish unresolved calls at different specializations.
 The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
-The [development build at `73748453`](https://github.com/dialect-x/dx/actions/runs/52056072786) passed installation and upgrade checks on Linux amd64 and Apple Silicon macOS using the v0.14.0 seed.
+The [development build at `2777a20a`](https://github.com/dialect-x/dx/actions/runs/52084975792) passed installation and upgrade checks on Linux amd64, Linux ARM64 and Apple Silicon macOS using the v0.14.0 seed.
 Next, review the [whole milestone](docs/spec/milestones.md#v0150-release-milestone) against [v0.14.0](releases/v0.14.0.md) and prepare the upgrade notes and runnable example together.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

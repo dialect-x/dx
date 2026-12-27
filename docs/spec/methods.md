@@ -20,6 +20,8 @@ Resolve them in the caller's scope and keep them fixed when checking value argum
 Receiver inference remains independent.
 The [method query checks](../../compiler/position.test.dx) follow an inherited name to the declaring trait and an alias in a type argument to the caller's definition.
 On a receiver type in a static call, method reference or [effect grant](row-polymorphism.md#static-method-effects), a type query shows the resolved type and a definition query follows the written name.
+[Reference queries](../../.claude/skills/dx/references/commands/types.md) include the declaration of a method, trait, associated type or type parameter in the entry file.
+The method label in an implementation resolves to the declaration in the trait and its target resolves to the implementing function.
 
 The self-hosted compiler supports [packed methods returning their own type](../../.claude/skills/dx/references/types/views.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.

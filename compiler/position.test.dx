@@ -435,6 +435,61 @@
           (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
         (_ false))))))
 
+(fn/private reference-groups [(code text/T) (groups (array/T (array/T i32/T)))] bool/T
+  (let/* [
+    (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (cache (variant option/T Some (position/cache input index)))]
+    (array/all groups (lambda [sites]
+      (array/all sites (lambda [at]
+        (match (position/references-at input index at :cache cache)
+          ((Ok hits) (equal/same (array/map (get hits forms) (lambda [form] (get form start))) sites))
+          (_ false))))))))
+
+(test "method references include the declaration, implementation, inherited grant and call"
+  (let code (text/format
+    "(trait Read ((keep T) [T] T :static))\n"
+    "(trait Child :extends Read)\n"
+    "(fn (same T) [(x T)] T x)\n"
+    "(impl Read bool/T (keep same))\n"
+    "(impl Child bool/T)\n"
+    "(fn (test-it (A Child)) [] i32/T :effects [(call (method/ref Child (keep i32/T) A))]\n"
+    "  (method/static Child keep A 42))\n"
+    "(trait Other ((keep T) [T] T :static))")
+    (and
+      (compare-positions code (array/literal i32/T 14 111 211 251 278) true
+        (array/literal _ "sample.dx:1:15" "sample.dx:1:15" "sample.dx:1:15" "sample.dx:1:15" "sample.dx:8:16"))
+      (reference-groups code (array/literal _
+        (array/literal i32/T 14 111 211 251)
+        (array/literal i32/T 278)
+        (array/literal i32/T 7 60 98)
+        (array/literal i32/T 45 129 159 204 245)
+        (array/literal i32/T 19 23 26)
+        (array/literal i32/T 76 83 87)
+        (array/literal i32/T 283 287 290)
+        (array/literal i32/T 157 223 256))))))
+
+(test "associated type references keep receiver and method type parameters separate"
+  (let code (text/format
+    "(trait Read (type Item) ((keep T) [Self Item T] T))\n"
+    "(trait MyRead :extends Read)\n"
+    "(struct (Box X) [(v X)])\n"
+    "(type/alias (Wrap M) (Box M))\n"
+    "(fn (same P A) [(b (Box P)) (v P) (a A)] A a)\n"
+    "(impl Read Box :params [P] (type Item P) (keep same))\n"
+    "(impl MyRead Box :params [P])\n"
+    "(fn (run (R MyRead)) [(b R) (v (type/of Read Item R))] bool/T\n"
+    "  (method MyRead (keep bool/T) b v true))")
+    (reference-groups code (array/literal _
+      (array/literal i32/T 18 40 215 311)
+      (array/literal i32/T 26 224 346)
+      (array/literal i32/T 94 101)
+      (array/literal i32/T 124 132)
+      (array/literal i32/T 146 160 167)
+      (array/literal i32/T 206 220)
+      (array/literal i32/T 262)
+      (array/literal i32/T 276 291 316)))))
+
 (test "start and host export targets share the private function binding and ignore string labels"
   (let/* [
     (code (text/format "(fn/private boot [] unit/T ())\n(start boot)\n"
