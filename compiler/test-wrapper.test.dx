@@ -3,3 +3,8 @@
 
 (test "table names escape WAT delimiters and supplementary characters byte by byte"
   (text/= (test-wrapper/table-name "\"\\\n🌍") "\\22\\5c\\0a\\f0\\9f\\8c\\8d"))
+
+(test "table names preserve NUL and both sides of every UTF-8 width boundary"
+  (let name (ref/cast text/T (u16-array/literal 0 127 128 2047 2048 65535 55296 56320 56319 57343))
+    (text/= (test-wrapper/table-name name)
+      "\\00\\7f\\c2\\80\\df\\bf\\e0\\a0\\80\\ef\\bf\\bf\\f0\\90\\80\\80\\f4\\8f\\bf\\bf")))

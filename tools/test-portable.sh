@@ -1,12 +1,30 @@
 portable_wrapper=$repo/lib/test-wrapper.wasm
 portable_output=$repo/lib/test-output.wasm
 
+# A successful test script checks every call in a fresh instance.
+portable_batch() {
+  "${wasm_runner[@]}" --dir .::. "$portable_wrapper" "$@" < case.wat >| batch.wast 2>/dev/null &&
+    wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y batch.wast \
+      </dev/null >/dev/null 2>&1
+}
+
 # Runs test tables with an isolated Wasmtime instance per case.
 portable_case() {
-  local index=$1 seed=$first_seed step=0 property=false reason= kind= actual= expected= code
+  local index=$1 seed step=0 batch=128 property=false reason= kind= actual= expected= code
   local out= err= frame header at status exit_code
   local -a row=() kinds=('' '' i32 i64 f32 f64 bool text validation)
-  while :; do
+  while (( step < cases )); do
+    seed=$(((first_seed + step + 2147483648) % 4294967296 - 2147483648))
+    # Only an import-free property can reach a second seed without capture.
+    if (( step && ! capture && batch && cases - step >= 8 )); then
+      if (( batch > cases - step )); then batch=$((cases - step)); fi
+      if portable_batch --property "$index" "$seed" "$batch"; then
+        step=$((step + batch))
+        continue
+      fi
+      # Replay this batch individually for the first failing seed and exact operands.
+      batch=0
+    fi
     status=0
     "${wasm_runner[@]}" "${preload[@]}" --invoke run case.wat "$index" "$seed" \
       </dev/null >| case.stdout 2>| case.stderr || status=$?
@@ -87,10 +105,10 @@ portable_case() {
       fi
       break
     fi
-    if [[ $property == false ]] || (( step + 1 == cases )); then step=0; break; fi
+    if [[ $property == false ]]; then break; fi
     step=$((step + 1))
-    seed=$(((first_seed + step + 2147483648) % 4294967296 - 2147483648))
   done
+  if (( step == cases )); then step=0; fi
   if (( index )); then printf ','; else printf '['; fi
   printf '[%s,%d,"%s","%s","%s","%s"' "$property" "$step" "$reason" "$kind" "$actual" "$expected"
   if [[ -n $out || -n $err ]]; then printf ',"%s","%s"' "$out" "$err"; fi
@@ -105,7 +123,7 @@ prepare_table() (
 
 # A resident table has no listing and signals its last slot in the case header.
 portable_rows() (
-  local count=$2 i=0 capture=0 last=0
+  local count=$2 i=0 capture=0 last=0 batch=128 end
   local -a preload=(--preload suite=suite.wasm)
   cd -- "$1" || exit 2
   if [[ $count == *" missing" ]]; then
@@ -128,6 +146,20 @@ portable_rows() (
   fi
   if (( ! count )); then printf '[]\n'; exit; fi
   while (( ! last && i != count )); do
+    # A resident table has no count and captured calls must never be replayed.
+    if (( ! capture && batch && count - i >= 8 )); then
+      if (( batch > count - i )); then batch=$((count - i)); fi
+      if portable_batch --tests "$count" "$i" "$batch"; then
+        for ((end=i+batch; i<end; i++)); do
+          if (( i )); then printf ','; else printf '['; fi
+          printf '[false,0,"","","",""]'
+        done
+        if (( i == count )); then last=1; fi
+        continue
+      fi
+      # A property, failure or unsupported script needs individual calls.
+      batch=0
+    fi
     if portable_case "$i"; then :
     elif [[ $? == 3 ]]; then
       # The dX classifier has checked every name, so only the signature is incompatible.

@@ -15,6 +15,15 @@ Compare the SHA-256 of `1-cold` in both logs before comparing elapsed times.
 Each time describes a single invocation and excludes runner assignment, setup and package extraction.
 Use repeated runs on an idle machine to estimate a speedup.
 
+### Portable test batches
+
+Use `./dx test tests/random.test.dx` for a small suite dominated by repeated seeds.
+Use `./dx test tests/selector.test.dx` to include a larger table with both ordinary and generated cases.
+Use `./dx test compiler/program.test.dx` to measure a large table of ordinary tests.
+Run each command in a checkout without the native test host and compare the [portable runner](../docs/spec/tests.md) with a matching compiler on both sides.
+Give each checkout a private `HOME`, `XDG_CACHE_HOME` and `DX_CACHE_DIR`.
+After warming each command once, alternate the order of timed runs and compare the complete output before reporting medians.
+
 ### ARM64 Linux under QEMU
 
 The [portable development rehearsal](https://github.com/dialect-x/dx/actions/runs/52020873904) at `b9346266` built one tool archive for all four machines.

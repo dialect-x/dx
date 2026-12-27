@@ -244,8 +244,25 @@ A single saved library file uses the discovery path so it gets the same import r
 
 The [adapter generator](../../compiler/test-wrapper.dx) reads the exported table name and the `dx.test-list` section for a one-shot suite.
 It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
-Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
-A failure stops the current property at its first failing seed.
+Each test and property seed gets a fresh module instance.
+The reporter receives the original source positions, operand bits and UTF-16 code units.
+For import-free suites up to 4 MiB, the [portable runner](../../tools/test-portable.sh) can group 8 to 128 calls in one Wasmtime test script.
+These limits bound the escaped binary and the number of live instances.
+The script keeps each linear memory alive until the group ends.
+Only modules without linear memory or with a single fixed 64 KiB page in the compiler's standard encoding qualify.
+The script compiles the suite and its typed adapter once and instantiates both for every call.
+
+For ordinary tests the script checks the table size against the listing and requires a zero-argument function at every selected slot.
+A property in that range, a failed assertion or an unsupported script sends the runner back to individual calls at the start of the group.
+The same fallback applies if the adapter cannot prepare a script.
+A resident table has no listing and starts each test individually.
+
+The first individual call identifies a property and checks its first seed.
+The runner can then group the remaining seeds for that slot.
+On a failed group it resumes individual calls at the first seed of that group to recover the earliest failure and its operands.
+Tables with host imports always run individually so their output and exits are observed only once.
+The [checkout checks](../../tests/commands/checkout-suite.sh) count launches and verify isolated globals, seed wraparound, later failures, ordered output and the fallback without script support.
+
 The launcher stages all results before printing so a source checkout can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.

@@ -100,6 +100,8 @@ Give each [first listing or target lookup](../../../tests/checkout-portable.sh) 
 Count both `build` and `build-inputs` for lookup.dx in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
+For [portable test batches](../../../tools/test-portable.sh), deliberately reuse one module instance across calls that mutate a global.
+Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.

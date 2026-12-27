@@ -165,3 +165,97 @@ invoke 0 "$listings$file:1:13 two"$'\n' test --jobs 2 --list batch
 [[ ! -s err ]] || { cat err >&2; exit 1; }
 invoke 0 "${results}ok $file · two"$'\n'"$summary" test --jobs 2 batch
 [[ ! -s err ]] || { cat err >&2; exit 1; }
+
+# Count actual case and batch launches with Node blocked.
+set -C
+cat >engine/wasmtime <<'SH'
+#!/bin/bash
+case " $* " in
+  *' --invoke run case.wat '*) echo case >>"$DX_STEPS" ;;
+  *' batch.wast '*)
+    echo batch >>"$DX_STEPS"
+    if [[ -n ${DX_NO_WAST-} ]]; then echo disabled >>"$DX_STEPS"; exit 1; fi
+    "$DX_REAL_ENGINE" "$@" || exit 1
+    echo passed >>"$DX_STEPS"
+    exit 0 ;;
+esac
+exec "$DX_REAL_ENGINE" "$@"
+SH
+cat >seeds.test.dx <<'DX'
+(memory heap 1 1)
+(global (mut visits) i32/T 0)
+(test "ordinary" true)
+(test "isolated" [seed] (do (global/set visits (+ (global/get visits) (memory/size heap))) (= (global/get visits) 1)))
+DX
+cat >replay.test.dx <<'DX'
+(test "replay" [seed] (= (if (= seed -2147483648) 13 42) 42))
+DX
+cat >later.test.dx <<'DX'
+(test "later" [seed] (if (= seed 131) (trap) true))
+DX
+cat >pages.test.dx <<'DX'
+(memory heap 1 2)
+(test "size" [seed] (= (memory/size heap) 1))
+DX
+cat >capture.test.dx <<'DX'
+(import std/cli)
+(import std/text)
+(test "capture" [seed] (do (cli/println (text/of-i32 seed)) true))
+DX
+set +C
+chmod +x engine/wasmtime
+DX_REAL_ENGINE=$(type -P wasmtime) || exit 1
+export DX_REAL_ENGINE DX_STEPS=$work/steps
+export PATH="$work/engine:$PATH"
+check_steps() {
+  printf '%s\n' "$@" | cmp - steps || {
+    printf 'Expected Wasmtime calls %s\n' "$*" >&2
+    cat steps >&2
+    exit 1
+  }
+  : >steps
+}
+# The first call detects the property and the short tail runs independently.
+invoke 0 $'ok seeds.test.dx · ordinary\nok seeds.test.dx · isolated (258 cases)\n2 passed, 0 failed, 0 file errors\n' \
+  test --seed 2147483646 --cases 258 seeds.test.dx
+[[ ! -s err ]] || exit 1
+check_steps case case batch passed batch passed case
+invoke 1 $'0 passed, 1 failed, 0 file errors\n' test --seed 2147483646 --cases 10 replay.test.dx
+check_steps case batch case case
+grep -Fxq '    actual: 13' err
+grep -Fxq '  case 3 of 10, replay with --seed -2147483648 --cases 1' err
+cp err replay
+DX_NO_WAST=1 invoke 1 $'0 passed, 1 failed, 0 file errors\n' test --seed 2147483646 --cases 10 replay.test.dx
+cmp replay err
+check_steps case batch disabled case case
+invoke 1 $'0 passed, 1 failed, 0 file errors\n' test --cases 138 later.test.dx
+check_steps case batch passed batch case case case
+grep -Fq 'FAIL later (unreachable)' err
+grep -Fxq '  case 132 of 138, replay with --seed 131 --cases 1' err
+invoke 0 $'0\n1\n2\n3\n4\n5\n6\n7\n8\nok capture.test.dx · capture (9 cases)\n1 passed, 0 failed, 0 file errors\n' test --cases 9 capture.test.dx
+[[ ! -s err ]] || exit 1
+check_steps case case case case case case case case case
+invoke 0 $'ok pages.test.dx · size (9 cases)\n1 passed, 0 failed, 0 file errors\n' test --cases 9 pages.test.dx
+[[ ! -s err ]] || exit 1
+check_steps case case case case case case case case case
+
+# A failing second batch replays only that range.
+results=
+set -C
+{
+  echo '(global (mut seen) i32/T 0)'
+  echo '(fn/private once [] bool/T (do (global/set seen (+ (global/get seen) 1)) (= (global/get seen) 1)))'
+  for ((i=0; i<137; i++)); do
+    printf '(test "case %d" (once))\n' "$i"
+    results+="ok singles.test.dx · case $i"$'\n'
+  done
+} >singles.test.dx
+set +C
+invoke 0 "${results}137 passed, 0 failed, 0 file errors"$'\n' test singles.test.dx
+[[ ! -s err ]] || exit 1
+check_steps batch passed batch passed
+echo '(test "last" (= 41 42))' >>singles.test.dx
+invoke 1 "${results}137 passed, 1 failed, 0 file errors"$'\n' test singles.test.dx
+check_steps batch passed batch case case case case case case case case case case
+grep -Fq 'FAIL last (returned false)' err
+grep -Fxq '    actual: 41' err
