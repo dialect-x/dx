@@ -54,6 +54,16 @@ reject ambiguous 'app/client.dx:2:22: invalid compile-time reply' <ambiguous.jso
 printf '%s' '(fn n [] i32/T 42)' >|api/math.dx
 reject edited "app/client.dx:2:22: $changed" <initial.json
 build edited
+
+# The one-shot compiler reads a proposed dependency from stdin without a scalar relay.
+printf '%s\n' '(import dep/math)' '(fn answer [] i32/T (+ 1 (math/n)))' >|app/client.dx
+printf '%s' '(fn n [] i32/T 41)' | compiler '' module -- --import-buffer api/math.dx "$PWD" "$repo" >buffered.wasm
+printf '%s' '(fn n [] i32/T 42)' | cmp - api/math.dx
+printf '%s\n' '(import dep/math)' '(import std/cli)' '(fn main [] unit/T (cli/println (math/n)))' >|app/client.dx
+printf '%s' '(fn n [] i32/T 73)' | compiler '' build -- --import-buffer api/math.dx "$PWD" "$repo" >command.wasm
+wasmtime command.wasm | grep -Fxq 73
+printf '%s' '(fn n [] i32/T 42)' | cmp - api/math.dx
+
 printf '%s' '(fn answer [] i32/T 44)' >|app/client.dx
 reject replaced "$changed" <initial.json
 
@@ -85,7 +95,7 @@ reject stale "app/client.dx:1:34: $changed" <complete.json
     binary_module "$name"
     echo "(assert_return (invoke \"value\") (i32.const $expected))"
   done
-  for name in original edited nested; do
+  for name in original edited buffered nested; do
     expected=42
     if [[ $name == edited ]]; then expected=43; fi
     binary_module "$name"

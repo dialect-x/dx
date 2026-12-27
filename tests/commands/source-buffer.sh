@@ -65,14 +65,21 @@ invoke 2 '' check --workspace . --stdin-import numbers/math.dx
 invoke 2 '' check --workspace . --stdin-import - "$file"
 invoke 2 '' check --workspace . --stdin-import numbers/math.dx -
 invoke 2 '' check --workspace . --stdin-import data.json "$file"
-# An import outside the grant must leave the input unread.
-status=0
-exec 6<numbers/math.dx
-"$repo/dx" check --workspace app --stdin-import numbers/math.dx "$file" <&6 >|out 2>|err || status=$?
-[[ $status == 1 && ! -s out ]] || exit 1
-grep -Fq 'Expected --stdin-import inside the import root' err
-cmp - numbers/math.dx <&6
-exec 6<&-
+# A bad grant or an output alias must leave the proposed input unread.
+reject_unread() {
+  local expected=$1 message=$2 status=0
+  shift 2
+  exec 6<numbers/math.dx
+  "$repo/dx" "$@" <&6 >|out 2>|err || status=$?
+  [[ $status == "$expected" && ! -s out ]] || exit 1
+  grep -Fq "$message" err
+  cmp - numbers/math.dx <&6
+  exec 6<&-
+}
+outside='Expected --stdin-import inside the import root'
+reject_unread 1 "$outside" check --workspace app --stdin-import numbers/math.dx "$file"
+reject_unread 1 "$outside" build --workspace app --module --stdin-import numbers/math.dx "$file"
+reject_unread 2 'Invalid output path' build --workspace . --module --stdin-import numbers/math.dx "$file" -o numbers/math.dx
 echo '(fn answer [] i32/T 41)' | cmp - numbers/math.dx
 printf %s "$module" | cmp - "$file"
 # Build the saved module against different revisions without touching the saved graph.
@@ -101,7 +108,6 @@ invoke 2 "$replacement" "${from_import[@]}" --source-map -o checked.wasm
 invoke 2 "$replacement" "${from_import[@]}" -o "alias/${file##*/}"
 ln numbers/math.dx alias-math
 invoke 2 "$replacement" "${from_import[@]}" -o alias-math
-invoke 2 "$replacement" "${from_import[@]}" -o numbers/math.dx
 invoke 2 "$replacement" build --workspace . --module --stdin-import numbers/math.dx
 invoke 2 "$replacement" build --workspace . --module --stdin-import numbers/math.dx -
 invoke 2 "$replacement" build --workspace . --stdin-import missing.txt "$file"
@@ -117,8 +123,16 @@ invoke 0 "$replacement" "${consumer[@]}"
 wasmtime out | grep -Fxq 99
 invoke 0 "$command" build --workspace . --find-library --stdin-file app/bin/main.dx
 wasmtime out | grep -Fxq 41
-invoke 0 '(fn answer [] i32/T (compile (+ 7 8)))' "${consumer[@]}" -o nested.wasm
-wasmtime nested.wasm | grep -Fxq 15
+printf '%s\n' '(import n/math)' '(fn value [] i32/T (math/answer))' >app/bin/api.dx
+invoke 0 "$replacement" build --workspace . --find-library --module --stdin-import numbers/math.dx app/bin/api.dx
+mv out nested.wasm
+{
+  binary_module nested
+  echo '(assert_return (invoke "value") (i32.const 99))'
+} >nested.wast
+wasmtime wast -W gc=y,function-references=y,tail-call=y nested.wast
+invoke 0 '(fn answer [] i32/T (compile (+ 7 8)))' "${consumer[@]}" -o order.wasm
+wasmtime order.wasm | grep -Fxq 15
 invoke 2 "$replacement" build --workspace . --find-library app/bin/main.dx
 invoke 2 "$replacement" build --workspace . --find-library --stdio app/bin/main.dx
 invoke 2 "$replacement" build --workspace . --find-library -
