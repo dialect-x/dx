@@ -213,7 +213,10 @@ if [[ ${1-} == upgrade ]]; then
 fi
 if [[ $# == 2 && $1 == fix && ( $2 == -h || $2 == --help ) ]]; then set -- help fix; fi
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
-plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
+# macOS spends much of a short compiler run unregistering native unwind records.
+compiler_runner=("${wasm_runner[@]}")
+if [[ $OSTYPE == darwin* ]]; then compiler_runner+=(-C native-unwind-info=n); fi
+plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size=134217728)
 # Leave arguments outside the host's UTF-8 character classes to the original reader.
 stream_arguments() {
   if [[ $OSTYPE == darwin* ]]; then local LC_ALL=en_US.UTF-8 2>/dev/null
@@ -911,7 +914,7 @@ refresh_file() (
      { [[ ( -n $command_hash && $command_hash == "${snapshot%% *}" ) ||
           ${1-} == preview ]] &&
        large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
-    args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+    args=("${compiler_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
   if [[ $mode != check ]]; then
     args+=(--env DX_SCALAR_HOST="$evaluator")
@@ -1123,7 +1126,7 @@ private_query_compiler() {
   local heap
   local -a args=("${plain_compiler[@]}")
   if large_inspection "$repo/compiler/lookup.dx" 2>/dev/null; then
-    args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+    args=("${compiler_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
   "${args[@]}" --dir "$repo/compiler::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
     --std-preopen --entry lookup.dx build </dev/null > "$1" 2>"$work/build-error" || {
@@ -1355,7 +1358,7 @@ workspace_entry() {
 inspection_heap() {
   if large_inspection "$entry" "$1" 2>/dev/null; then
     if (( heap < ${2:-0} )); then heap=$2; fi
-    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+    plain_compiler=("${compiler_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }
 inspection_usage() {

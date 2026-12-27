@@ -106,6 +106,7 @@ cp -- "$repo"/compiler/*.dx compiler/
 cp -- "$repo"/std/*.dx std/
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 run=(wasmtime run -W "$features" -O gc-heap-initial-size=536870912 --dir .)
+if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 command_build() {
   "${run[@]}" "$1" --std --entry "$2" "$3" </dev/null > "$4"
 }

@@ -77,6 +77,10 @@ Large project checks, inspections and builds share a [compiler heap setting](../
 The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
+On macOS the launcher skips [native unwind tables](../../bench/heap.md#compiler-startup-on-macos) for the compiler and its helpers to shorten process shutdown.
+Wasmtime still reports Wasm backtraces.
+The [checkout checks](../../tests/checkout-portable.sh) distinguish the compiler options from the options used to run a test.
+
 On Linux amd64 the [checkout helper](../../tools/checkout-help.sh) builds the [checkout reader](../../pkg/checkout-help.dx) with `lib/dx.wasm`.
 The [report reader](../../tools/help-build.dx) extracts the command and its input checksums from one `build-inputs` reply.
 Before publication the launcher compares those checksums against the current files and rechecks the seed, lock file and report reader.
