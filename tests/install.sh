@@ -121,6 +121,15 @@ check_seed_upgrade() (
     check_script_example
   )
   run_projects before "$current"
+  # Keep the source path and cache fixed while the managed compiler changes.
+  work=$HOME/before release_example "$repo/docs/guide/method-effects.md" dx > order.dx
+  if [[ $seed == v0.14.0 ]]; then
+    expect_status 1 dx check order.dx > before.out 2> before.err
+    [[ ! -s before.out ]] || exit 1
+    grep -Fq 'order.dx:35:4: expected a trait, method and type' before.err
+  else
+    dx check order.dx
+  fi
   dx upgrade --check > comparison || status=$?
   [[ $status == 3 && $(readlink "$bin") == "$current" ]] || exit 1
   dx upgrade
@@ -128,10 +137,11 @@ check_seed_upgrade() (
   [[ $next != "$current" && -x $current ]] || exit 1
   cmp "$RELEASE/dx.wasm" "${next%/*}/dx-tools/lib/dx.wasm"
   dx upgrade --check
+  dx check order.dx
   run_projects after "$next"
   expect "dX $seed sha256:$compiler" "$current" --version
   [[ ! -s node.log ]] || exit 1
-  echo "Verified both projects across an upgrade from $seed to $package_version"
+  echo "Verified three projects across an upgrade from $seed to $package_version"
 )
 if [[ -n $previous ]]; then check_seed_upgrade; fi
 named=$RELEASE

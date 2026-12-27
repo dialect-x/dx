@@ -113,7 +113,9 @@ Both hosted platforms use `tests/release.sh --from-seed release` to exercise an 
 Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
-The two projects run before and after the switch with Node blocked.
+The shipment and import examples run before and after the switch with Node blocked.
+Check the [generic order module](../guide/method-effects.md) at the same path with the same cache on both sides of the upgrade.
+The v0.14.0 seed rejects the specialized `method/ref` and the upgraded compiler accepts it without a source edit.
 Omit `--from-seed` to use only local packages and fixtures.
 
 The [offline check](../../tests/offline-help.sh) runs `dx --version` with only Bash and a checksum reader on the search path.

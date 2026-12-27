@@ -7,13 +7,19 @@ Placing a reservation calls the store once.
 Confirming a purchase records the sale as well.
 Use a generic method to choose the operation and check which host calls each step permits.
 
-Start in a [checkout with a compiler seed](compiler.md#bootstrap-the-standalone-compiler).
-Put the checkout launcher on your path and switch to an empty directory.
+Start in a [current checkout with a compiler seed](compiler.md#select-a-checkout-compiler).
+The [v0.14.0 compiler](https://github.com/dialect-x/dx/releases/tag/v0.14.0) can build the checkout compiler.
+Running v0.14.0 directly on this example reports `expected a trait, method and type` at the specialized `method/ref`.
+Clear any compiler override, put the checkout launcher on your path and switch to an empty directory.
 
 ```sh
+unset DX_COMPILER
 export PATH="$PWD:$PATH"
 cd "$(mktemp -d)"
 ```
+
+In a checkout, [`dx --version`](installation.md#identify-the-compiler) can still show the seed version.
+The first `dx check` builds or reuses the compiler from the checkout sources.
 
 ## Choose the method types
 

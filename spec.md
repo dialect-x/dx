@@ -187,7 +187,8 @@ The compiler now infers method arguments or accepts explicit types on calls and 
 The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
 Type queries identify the selected receiver and effect reports distinguish unresolved calls at different specializations.
 The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
-Next, verify the installed workflow on Linux amd64 and Apple Silicon macOS with the published compiler as the seed.
+The [development build](https://github.com/dialect-x/dx/actions/runs/52041379608) passed installation and upgrade checks on Linux amd64 and Apple Silicon macOS using the v0.14.0 seed.
+Next, review the [whole milestone](docs/spec/milestones.md#v0150-release-milestone) against [v0.14.0](releases/v0.14.0.md) and prepare the upgrade notes and runnable example together.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
