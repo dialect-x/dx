@@ -171,6 +171,8 @@ dx select --check --as-module --against shop/tests/order.test.dx --source \
 ```
 
 Use [`dx test --stdin-import MODULE.dx SUITE.dx`](tests.md#unsaved-native-tests) to run a saved suite against the proposed source first.
+In an [open test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions), send the same two JSON strings as `check-import` after `test-import` or `list-import`.
+The request takes no trailing inspection query.
 For a [write that requires passing tests](../guide/inspection.md#test-a-module-before-saving-it), use `dx select --check --test SUITE.dx --write QUERY MODULE.dx`.
 The two options `--against` and `--test` select a single consumer and cannot be combined.
 The test runner receives the staged revision before the launcher can publish a preview or replace the source.

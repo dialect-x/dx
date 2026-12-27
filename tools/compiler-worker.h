@@ -161,19 +161,38 @@ static bool forward(struct worker w, const char *request) {
   return ok;
 }
 
-// Consume a CR immediately and skip an optional LF even in a separate write.
-// Retain one excess byte so a long line cannot be mistaken for a command.
-static int request_line(char *line, int size, bool *cr) {
-  int used = 0;
+// Preserve the full request even when malformed JSON contains an embedded NUL.
+static bool send_request(struct worker w, const char *text, size_t size) {
+  return fwrite(text, 1, size, w.send) == size && fputc('\n', w.send) != EOF && !fflush(w.send);
+}
 
+// A line includes its byte length so an embedded NUL cannot shorten a command.
+struct request_line {
+  char *text;
+  size_t size, capacity;
+  bool cr;
+};
+
+// Consume CR immediately and skip a following LF even in a separate write.
+// A fixed command needs only one byte beyond its spelling to reject a longer line.
+static int read_request(struct request_line *line, size_t limit) {
+  line->size = 0;
   for (;;) {
     int c = getchar();
-    if (*cr && c == '\n') { *cr = false; continue; }
-    *cr = c == '\r';
-    if (c != EOF && c != '\n' && !*cr) {
-      if (used < size) line[used++] = c;
-      continue;
+    if (line->cr && c == '\n') { line->cr = false; continue; }
+    line->cr = c == '\r';
+    if (c == EOF && !line->size) return 0;
+    if (line->size == line->capacity) {
+      size_t n = line->capacity ? line->capacity : 2048;
+      char *larger = reallocarray(line->text, n, 2);
+      if (!larger) return -1;
+      line->text = larger;
+      line->capacity = n * 2;
     }
-    return c == EOF && !used ? -1 : used;
+    if (c == EOF || c == '\n' || line->cr) {
+      line->text[line->size] = '\0';
+      return 1;
+    }
+    if (!limit || line->size < limit) line->text[line->size++] = c;
   }
 }

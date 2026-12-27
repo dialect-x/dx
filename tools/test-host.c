@@ -1300,18 +1300,33 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
   return prepare_imports(s->active.module, pooled, engine, &s->active.wasi, &s->active.rejection);
 }
 
-enum reply { DONE, REDIRECT, FAILED };
+enum reply { DONE, REDIRECT, FAILED, UNCONFIRMED };
 
-static enum reply test(struct session *s, struct worker w, const char *request, FILE *out) {
+static bool draft_request(const char *request) {
+  return !strncmp(request, "test-import ", sizeof "test-import " - 1) ||
+         !strncmp(request, "list-import ", sizeof "list-import " - 1);
+}
+
+static enum reply test(struct session *s, struct worker w, const char *request, size_t length, FILE *out) {
   if (!current(s)) return REDIRECT;
-  bool first = !s->attempted && s->compiler && s->path && *s->path && !strcmp(request, "test");
-  if (first) s->attempted = true;
+  bool saved = !strcmp(request, "test");
+  bool run = !strncmp(request, "test", 4);
+  // A draft can install a module before the first saved run.
+  // Restore only into an empty host and never save the bytes of a draft.
+  bool first = saved && !s->attempted && s->compiler && s->path && *s->path;
+  if (run) s->attempted = true;
   char *record = first ? restore(s) : NULL;
-  bool edit = !first && s->quick && !strcmp(request, "test");
-  int sent = record ? fprintf(w.send, "restore %s", record) :
-                      fprintf(w.send, "%s\n", first ? "save" : edit ? "edit" : request);
+  bool edit = saved && !first && s->quick;
+  bool sent = record ? fprintf(w.send, "restore %s", record) >= 0 && !fflush(w.send) :
+              first ? send_request(w, "save", 4) :
+              edit ? send_request(w, "edit", 4) : send_request(w, request, length);
   free(record);
-  if (sent < 0 || fflush(w.send)) return REDIRECT;
+  if (!sent) return REDIRECT;
+  // Never run a saved test table when an older compiler ignored the draft.
+  if (draft_request(request)) {
+    char ack[sizeof "DXDRAFT1\n"];
+    if (!fgets(ack, sizeof ack, w.receive) || strcmp(ack, "DXDRAFT1\n")) return UNCONFIRMED;
+  }
   char *line = NULL, *metadata = NULL;
   ssize_t n = response(w, s->tools, &line);
   enum reply result = REDIRECT;
@@ -1323,7 +1338,7 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
   if (n <= 0 || !current(s)) goto done;
   size_t size;
   bool rows = edit && frame_size("DXROWS1 ", line, n, &size);
-  if (!strcmp(request, "test") && (rows || !strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
+  if (run && (rows || !strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
     bool loaded = rows ? replace_rows(s, w.receive, size) : install(s, w.receive, line, n);
     if (!loaded || !current(s)) goto done;
     if (metadata) {
@@ -1381,14 +1396,14 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
     enum reply result = REDIRECT;
     if (count && s->path && !access(s->path, R_OK)) {
       struct worker verifier = start(helper, true);
-      result = test(s, verifier, "test", out);
+      result = test(s, verifier, "test", 4, out);
       stop(verifier);
     }
     if (result == REDIRECT) {
       clear(s);
       s->attempted = false;
       struct worker compiler = start(runner, true);
-      result = test(s, compiler, "test", out);
+      result = test(s, compiler, "test", 4, out);
       stop(compiler);
     }
     free(s->path);
@@ -1399,28 +1414,31 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   struct worker w = {0};
   if (!redirected || count) w = start(redirected ? helper : runner, !redirected);
   if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
-  char line[5];
-  int used;
-  bool cr = false;
-  while ((used = request_line(line, sizeof line, &cr)) >= 0) {
-    const char *request = used != 4 ? NULL : !memcmp(line, "test", 4) ? "test" :
-                          !memcmp(line, "list", 4) ? "list" : NULL;
-    if (!request) puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test or list\\n\"}");
+  struct request_line line = {0};
+  int status;
+  while ((status = read_request(&line, 0)) > 0) {
+    const char *request = line.text;
+    bool draft = draft_request(request);
+    if (!draft && (line.size != 4 || (strcmp(request, "test") && strcmp(request, "list"))))
+      puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test, list, test-import or list-import\\n\"}");
     else {
       // Without a helper, restart only for a new request under the original grants.
       if (redirected && !count && captured && current(s)) {
         w = start(runner, true);
         redirected = false;
       }
-      enum reply result = redirected ? REDIRECT : test(s, w, request, out);
+      enum reply result = redirected ? REDIRECT : test(s, w, request, line.size, out);
       if (result != DONE && !redirected) {
         stop(w);
         clear(s);
         s->quick = false;
-        w = count ? start(helper, false) : (struct worker){0};
-        redirected = true;
+        redirected = result != UNCONFIRMED || !current(s);
+        if (!redirected) w = start(runner, true);
+        else w = count ? start(helper, false) : (struct worker){0};
       }
-      if (result == REDIRECT && !count) {
+      if (result == UNCONFIRMED) {
+        puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker did not acknowledge the draft.\\n\"}");
+      } else if (result == REDIRECT && (!count || draft)) {
         if (!captured || !current(s))
           puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test session inputs changed. Restart dx test --stdio.\\n\"}");
         else
@@ -1431,8 +1449,9 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
     if (fflush(stdout)) break;
   }
   if (w.pid) stop(w);
+  free(line.text);
   free(s->path);
-  return 0;
+  return status < 0;
 }
 
 struct loading {

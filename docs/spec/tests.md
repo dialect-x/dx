@@ -167,6 +167,11 @@ The filter, seed and case count apply as usual.
 The command skips saved test records and accepts neither a second entry nor a Markdown page.
 Use `--list` to check the revised dependency and return the saved suite's test positions without running it.
 
+For repeated revisions, use [test sessions](../../.claude/skills/dx/references/commands/tests.md#test-sessions) with a saved suite.
+`test-import PATH_JSON SOURCE_JSON` and `list-import PATH_JSON SOURCE_JSON` each replace one project dependency for one request.
+Both use the same path rules as [`check-import`](commands.md#checking-a-change-to-an-imported-module) and retain the original filter, seed and case count.
+A subsequent `test` or `list` reads the saved inputs, even after a failed draft.
+
 For an [unsaved Markdown page](../../tests/markdown-input.sh), the runner reads stdin once and extracts the same closed dX fences as a saved page.
 Each fence gets a separate namespace and preserves its line numbers in the original document.
 The supplied path identifies the page in listings and diagnostics and selects the import directory.
@@ -298,6 +303,9 @@ A seed-only checkout builds the [line reader](../../tools/session-line.dx) and [
 Run `tests/commands.sh checkout-session` to verify [one compiler worker across provider edits and recovery](../../tests/commands/checkout-session.sh).
 The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.
 A zero byte count asks the host to rerun the previous module with fresh instances.
+Only the most recent test revision can request this reuse.
+For a draft, both Wasmtime hosts require `DXDRAFT1` from the compiler before accepting a table or diagnostic.
+They reject a response from an older worker that would run the saved tests instead.
 Before invoking a case, the wrapper records its arity in bit zero and whether it occupies the last table slot in bit one.
 The host can return the correct number of rows even when the last test traps.
 The [live edit checks](../../tests/portable-check.sh) verify that one worker handles a sequence of requests, including a broken import and recovery.
@@ -432,7 +440,9 @@ This lets an edit recover unchanged forms after removing a temporary prefix.
 The reader compares the new text before sharing forms and the loader resolves imports again.
 A length match alone never validates a test body or a source location.
 
-The first execution can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
+If the first execution uses `test`, the host can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
+Starting with `test-import` disables record reads and writes for that session.
+Listings never install a module and can precede either first execution.
 A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
 On a hit it reports fresh outcomes using the saved test locations and the verified entry text.
 A miss starts the normal compiler worker.

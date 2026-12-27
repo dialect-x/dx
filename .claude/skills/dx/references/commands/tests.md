@@ -237,6 +237,33 @@ A failed test or invalid source leaves the session ready for another request.
 An unknown request returns status 2.
 Close stdin to end the session.
 
+To try several revisions of a dependency without saving them, send `test-import` or `list-import` followed by two JSON strings on the same line.
+Give the direct or transitive import's project path first and its complete replacement source second.
+Use the same [import root as the checker](check.md).
+For a loose suite, use paths relative to its directory.
+For a library, use the workspace if given or the suite's directory by default.
+With `--find-library`, use the workspace or the working directory.
+
+After creating the [quantity discount project](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it), try two implementations of the price rule.
+
+```sh
+dx test --workspace . --find-library --stdio --filter "five at a discount" shop/tests/order.test.dx <<'EOF'
+list-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 10)"
+test-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 10)"
+test-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T (if (>= count 5) 8 10))"
+test
+EOF
+```
+
+The first request checks the draft and lists the matching test without running it.
+The second reports a total of 50 where the test expected 40.
+The corrected draft passes and the last request runs the saved project.
+Each draft applies to one request and leaves the files and saved test records unchanged.
+
+Use a matching compiler and tools from the [v0.16.0 development checkout](../../../../../docs/spec/milestones.md#v0160-release-milestone) or its archive.
+The portable Wasmtime runner and the Linux amd64 native host support both draft requests.
+The general Node runner accepts only `test` and `list`.
+
 The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.
 After a save, `list` and `test` can reuse dependencies checked by the [compiler](../../../../../docs/spec/tests.md) in that session.
 Both commands check the entire suite, including tests outside the filter.
@@ -249,7 +276,7 @@ For a loose file or a library, the [native session](../../../../../docs/spec/tes
 Use `dx test --workspace . --stdio app/value.test.dx` to let a library import sibling dependencies inside the workspace.
 A loose test file still resolves local imports under its own directory.
 Both `list` and `test` pick up edits to `@example` fences in the entry module without restarting the session.
-The first `test` request can reuse a saved module after checking the compiler, filter and every source by content.
+If the first run uses `test`, the host can reuse a saved module after checking the compiler, filter and every source by content.
 Cases run again with the current seed and case count.
 Restart it to select a new checkout compiler after changing compiler sources.
 The compiler watches the local library manifest and lockfile for changes, including creation or removal of the lockfile.

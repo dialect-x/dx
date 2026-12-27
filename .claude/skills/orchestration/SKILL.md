@@ -47,6 +47,8 @@ When several instructions share an opcode, redirect a metadata entry to another 
 For [source maps](references/test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.
 For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
+When comparing [standard library revisions](../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
+A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 When a [launcher change](../../../docs/spec/launcher.md) shares code between checkout and installed commands, time both with fresh and warm engine caches.
 A warm run can hide the cost of compiling code used only by the other entry point.
@@ -123,6 +125,8 @@ When changing [entry namespaces](../../../docs/spec/commands.md#checking-a-file-
 Include a workspace with [local siblings under `std/`](../../../tests/commands/deps.sh) because a preview can lose the project path even when `check-source` succeeds.
 When reviewing [checker session reuse](../../../tests/commands/checkout-check.sh), send identical drafts to two imported files for which only one replacement type-checks.
 Switch back to the first file and check the saved entry again.
+For [test sessions](../../../tests/commands/test-session.sh), prime a saved record in a separate process before starting a new session on a failing draft.
+Return to the saved suite and compare the reported values and record contents with a fresh run.
 For timed sessions and [native hosts](../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Hold stdin open without sending bytes to check the native reader's deadline.

@@ -189,7 +189,11 @@ printf 'invalid' >| selected.wasm
 printf '\ntest\ntest\ntest\0007\n' >&3
 reply "$passed"
 reply "$passed"
-reply '{"status":2,"stdout":"","stderr":"expected test or list\n"}'
+reply '{"status":2,"stdout":"","stderr":"expected test, list, test-import or list-import\n"}'
+printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' 'list-import "leaf.dx" "(fn value [] i32/T 43)"' test >&3
+reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
+reply "$listed"
+reply "$passed"
 printf '%s\n' '(fn value [] i32/T true)' >| project/leaf.dx
 printf 'test\n' >&3
 reply '{"status":1,"stdout":"","stderr":"project/live.test.dx:'
@@ -232,6 +236,15 @@ cmp saved.wasm resumed.wasm
 check_restart list '{"status":1,"stdout":"","stderr":"stopping\n"}' \
   '{"status":1,"stdout":"","stderr":"Test worker failed\n"}' "$listed" \
   test --filter answer --stdio project/live.test.dx
+
+# An older worker can start sending the saved test table in response to a draft.
+printf '%s\n' 'DXTEST1 0' > stop-worker
+start_session test --filter answer --stdio project/live.test.dx
+printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' list >&3
+exec 3>&-
+reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
+reply "$listed"
+finish_session
 
 # Only a library may resolve a sibling dependency through the workspace.
 printf '%s\n' '(import dep/api)' '(test "dependency" (= (compile (api/value)) 42))' > project/library.test.dx

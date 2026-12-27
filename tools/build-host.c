@@ -414,7 +414,7 @@ done:
 
 // Overlay requests may span many buffers and contain NUL bytes.
 static bool exchange_check(struct worker w, const char *request, size_t size) {
-  if (fwrite(request, 1, size, w.send) != size || fputc('\n', w.send) == EOF || fflush(w.send)) return false;
+  if (!send_request(w, request, size)) return false;
   char *line = NULL;
   size_t capacity = 0;
   ssize_t n = getline(&line, &capacity, w.receive);
@@ -426,37 +426,20 @@ static bool exchange_check(struct worker w, const char *request, size_t size) {
 
 static int serve_checks(char **args) {
   struct resident session = {0};
-  bool cr = false;
-  size_t capacity = 4096, used = 0;
-  char *request = malloc(capacity);
-  if (!request) { close_session(&session); return 1; }
-  for (;;) {
-    int c = getchar();
-    if (cr && c == '\n') { cr = false; continue; }
-    cr = c == '\r';
-    if (c != EOF && c != '\n' && !cr) {
-      if (used == capacity) {
-        char *larger = reallocarray(request, capacity, 2);
-        if (!larger) { free(request); close_session(&session); return 1; }
-        request = larger;
-        capacity *= 2;
-      }
-      request[used++] = c;
-      continue;
-    }
-    if (c == EOF && !used) break;
+  struct request_line request = {0};
+  int status;
+  while ((status = read_request(&request, 0)) > 0) {
     if (!ready(&session, args, true)) {
       puts("{\"ok\":false,\"diagnostic\":\"Cannot open check session inputs\"}");
-    } else if (!exchange_check(session.worker, request, used)) {
+    } else if (!exchange_check(session.worker, request.text, request.size)) {
       close_session(&session);
       puts("{\"ok\":false,\"diagnostic\":\"Check worker failed\"}");
     }
-    if (fflush(stdout) || c == EOF) break;
-    used = 0;
+    if (fflush(stdout)) break;
   }
-  free(request);
+  free(request.text);
   close_session(&session);
-  return 0;
+  return status < 0;
 }
 
 // Match the stream budget in tools/source-batch.dx, including each length.
@@ -850,11 +833,10 @@ int main(int argc, char **argv) {
   }
   struct validated_module previous = {0};
   struct resident session = {0};
-  char line[6];
-  bool cr = false;
-  int used;
-  while ((used = request_line(line, sizeof line, &cr)) >= 0) {
-    if (used != 5 || memcmp(line, "build", 5))
+  struct request_line line = {0};
+  int status;
+  while ((status = read_request(&line, 6)) > 0) {
+    if (line.size != 5 || memcmp(line.text, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else if (!ready(&session, argv, false))
       puts("{\"ok\":false,\"diagnostic\":\"Cannot open build session inputs\"}");
@@ -869,7 +851,8 @@ int main(int argc, char **argv) {
     if (fflush(stdout)) break;
   }
   close_session(&session);
+  free(line.text);
   free(previous.bytes);
   wasm_engine_delete(engine);
-  return 0;
+  return status < 0;
 }

@@ -36,3 +36,51 @@ printf '%s' '(import std/cli)
 printf 'test\n' | "$repo/dx" test --workspace .input --stdio --filter "$label" "$file" >|out 2>|err
 [[ ! -s err ]]
 printf '%s\n' '{"status":0,"stdout":"ok .input/app/probe.test.dx · two \"λ\" \\ \nlist\n1 passed, 0 failed, 0 file errors\n","stderr":""}' | cmp - out
+
+# Start on a draft and verify the saved module after changing and listing drafts.
+printf '%s\n' '(import n/math)' '(test "sum" (= (math/two) 2))' '(test "hidden" false)' >|"$file"
+# A saved record may exist before a new session executes its first draft.
+printf 'test\n' | "$repo/dx" test --workspace .input --stdio --filter sum "$file" >saved 2>|err
+[[ ! -s err ]] || { cat err >&2; exit 1; }
+printf '%s\n' '{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":""}' | cmp - saved
+cat >requests <<'REQUESTS'
+test-import "provider/math.dx" "(fn two [] i32/T 3)"
+test
+list-import "provider/math.dx" "(fn two [] i32/T true)"
+list
+test-import "provider/math.dx" "(fn two [] i32/T 4)"
+test-import "provider/math.dx" "(fn two [] i32/T 4)"
+test-import "app/local.dx" "("
+test-import "provider/math.dx" "(fn two [] i32/T 2)" test
+list-import "provider/math.dx" "(fn two [] i32/T 2)"
+test
+REQUESTS
+printf 'test-import "provider/math.dx" "(fn two [] i32/T 3)"\0007\n' >>requests
+printf 'test-import "provider/math.dx" "%131072s(fn two [] i32/T 2)"\r\ntest' '' >>requests
+"$repo/dx" test --workspace .input --stdio --filter sum "$file" <requests >|out 2>|err
+[[ ! -s err ]] || { cat err >&2; exit 1; }
+cmp - out <<'REPLIES'
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/probe.test.dx:2:13: FAIL sum (returned false)\n  (= (math/two) 2)\n  expected: 2\n    actual: 3\n"}
+{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: provider/math.dx:1:18: function result expects i32/T, got bool/T\n"}
+{"status":0,"stdout":".input/app/probe.test.dx:2:13 sum\n","stderr":""}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/probe.test.dx:2:13: FAIL sum (returned false)\n  (= (math/two) 2)\n  expected: 2\n    actual: 4\n"}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":".input/app/probe.test.dx:2:13: FAIL sum (returned false)\n  (= (math/two) 2)\n  expected: 2\n    actual: 4\n"}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: app/local.dx: not an editable import of app/probe.test.dx\n"}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: unexpected text after the import source\n"}
+{"status":0,"stdout":".input/app/probe.test.dx:2:13 sum\n","stderr":""}
+{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: expected a space after the import source\n"}
+{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":0,"stdout":"ok .input/app/probe.test.dx · sum\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+REPLIES
+printf '%s' '(fn two [] i32/T 2)' | cmp - .input/provider/math.dx
+
+# An unknown request must not execute the saved tests.
+printf 'future-mode\nlist\n' | wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+  --dir ".input::." --dir "$repo/std::std" "$compiler" --std-preopen --entry app/probe.test.dx \
+  --library session -- tests "$file" "sum" 0 100 >worker
+cmp - worker <<'REPLIES'
+{"status":1,"stdout":"","stderr":".input/app/probe.test.dx: unknown test session request\n"}
+{"status":0,"stdout":".input/app/probe.test.dx:2:13 sum\n","stderr":""}
+REPLIES

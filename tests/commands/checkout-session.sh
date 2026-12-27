@@ -32,15 +32,29 @@ cat >initial.expected <<'EOF'
 {"status":0,"stdout":"ok consumer/use.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}
 EOF
 cat >changed.expected <<'EOF'
-{"status":2,"stdout":"","stderr":"expected test or list\n"}
+{"status":2,"stdout":"","stderr":"expected test, list, test-import or list-import\n"}
 {"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"consumer/use.test.dx:1:37: FAIL dependency (returned false)\n  (= (compile (api/answer)) 42)\n  expected: 42\n    actual: 43\n"}
 EOF
 tail -1 initial.expected >restored.expected
+cat >draft.requests <<'REQUESTS'
+test-import "provider/api.dx" "(fn answer [] i32/T 43)"
+test-import "provider/api.dx" "(fn answer [] i32/T 43)"
+list-import "provider/api.dx" "(fn answer [] i32/T 43)"
+test-import "provider/api.dx" "; escaped \\ and \"quoted\"\n(fn answer [] i32/T 42)"
+test
+REQUESTS
+{
+  tail -1 changed.expected
+  tail -1 changed.expected
+  head -1 initial.expected
+  cat restored.expected restored.expected
+} >draft.expected
 exercise() {
   : >workers
   change 42
   start_session "$query_dx" test "$@" --workspace . --stdio consumer/use.test.dx
   check_replies initial
+  check_replies draft
   change 43
   check_replies changed
   change 42

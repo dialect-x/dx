@@ -136,7 +136,13 @@ The host checks whether a regular manifest is still present for a library or abs
 The compiler tracks the manifest and lockfile contents as part of the snapshot.
 Only the dedicated test session enables example expansion in its snapshot cache.
 The worker watches physical bytes for edits and hashes the expanded entry for module reuse.
-For the first execution the host can send `save` or `restore RECORD`.
+For `test-import` and `list-import`, the worker sends `DXDRAFT1` before parsing the two JSON strings or handling any compile-time calls.
+Reject a missing acknowledgement without running a module or forwarding the draft to the general runner.
+Older compilers can answer unknown verbs with the saved test table.
+A zero-length `DXTEST1` refers to the host's current module, so the [test worker](../../../../../compiler/lookup.dx) tracks one revision across saved and draft requests.
+
+The host can send `save` or `restore RECORD` only when the first execution uses `test`.
+After a first `test-import`, the active module can already contain a draft when a saved request arrives.
 A miss can prepend a `DXSAVE1 RECORD` line before the module frame.
 The record contains three tab-separated JSON arrays for the ordered inputs, checked function hints and test listing.
 The single-run verifier checks the current inputs and uses the saved listing to report fresh outcomes without launching the compiler.

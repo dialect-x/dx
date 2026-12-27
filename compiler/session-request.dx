@@ -239,8 +239,8 @@
     ((:array "rename" :rest args) (rename-parts args false))
     (_ (raise "expected rename POSITION NAME"))))
 
-; Preserves literal spacing in the selector following either kind of draft.
-(fn/private revision [(line text/T) (start i32/T) (file (option/T text/T))] (result/T T text/T)
+; Reads an entry or dependency and preserves the spacing in any trailing selector.
+(fn/private revision [(line text/T) (start i32/T) (file (option/T text/T)) (action text/T)] (result/T T text/T)
   (let/* [
     (subject (if (option/is-some file) "import" "entry"))
     (token (try/result (json/try-read-string-at line start)
@@ -248,34 +248,45 @@
     (end (get token second))
     (next (skip-space line end))
     (length (text/code-unit-length line))
-    (query (if (= next length) "check" (text/slice line next length)))
+    (_ (if (= next length) (return (variant _ Ok (new T (get token first) action file))) ()))
+    (_ (if (= next end) (raise (text/format "expected a space after the " subject " source")) ()))
+    (_ (if (text/= action "check") () (raise "unexpected text after the import source")))
+    (query (text/slice line next length))
     (verb (match (text/split-once query " ")
       ((Some parts) (get parts first))
       (_ query)))]
-    (if (and (= next end) (< next length)) (raise (text/format "expected a space after the " subject " source"))
-      (match verb
-        ((:or "check" "type" "definition" "references" "rename" "patch" "effects" "calls" "bindings")
-          (variant _ Ok (new T (get token first) query file)))
-        (_ (raise (text/format "expected a checker query after the " subject " source")))))))
+    (match verb
+      ((:or "check" "type" "definition" "references" "rename" "patch" "effects" "calls" "bindings")
+        (variant _ Ok (new T (get token first) query file)))
+      (_ (raise (text/format "expected a checker query after the " subject " source"))))))
+
+(fn/private dependency [(line text/T) (action text/T)] (result/T T text/T)
+  (let/* [
+    (start (skip-space line (+ (text/code-unit-length action) (text/code-unit-length "-import "))))
+    (token (try/result (json/try-read-string-at line start)
+      :map-error (lambda [_] "expected a JSON string containing the import path")))
+    (file (get token first))
+    (_ (if (and (module/valid-path file) (text/ends-with file ".dx")) ()
+      (raise "expected a relative .dx import path")))
+    (next (skip-space line (get token second)))]
+    (if (= next (get token second)) (raise "expected a space after the import path")
+      (revision line next (variant _ Some file) action))))
 
 ; Reads the JSON source and optional inspection from `check-source` or `check-import`.
 ; An imported module has a separate JSON path relative to the session's import root.
 (fn try-parse [(line text/T)] (result/T T text/T)
   (match line
     (_ :when (text/starts-with line "check-source ")
-      (revision line (skip-space line (text/code-unit-length "check-source ")) (variant _ None)))
-    (_ :when (text/starts-with line "check-import ")
-      (let/* [
-        (start (skip-space line (text/code-unit-length "check-import ")))
-        (token (try/result (json/try-read-string-at line start)
-          :map-error (lambda [_] "expected a JSON string containing the import path")))
-        (file (get token first))
-        (_ (if (and (module/valid-path file) (text/ends-with file ".dx")) ()
-          (raise "expected a relative .dx import path")))
-        (next (skip-space line (get token second)))]
-        (if (= next (get token second)) (raise "expected a space after the import path")
-          (revision line next (variant _ Some file)))))
+      (revision line (skip-space line (text/code-unit-length "check-source ")) (variant _ None) "check"))
+    (_ :when (text/starts-with line "check-import ") (dependency line "check"))
     (_ (raise "expected check-source or check-import followed by JSON strings"))))
+
+; Reads the project path and replacement source for a test or listing.
+(fn try-test-import [(line text/T)] (result/T T text/T)
+  (match line
+    (_ :when (text/starts-with line "test-import ") (dependency line "test"))
+    (_ :when (text/starts-with line "list-import ") (dependency line "list"))
+    (_ (raise "expected test-import or list-import followed by JSON strings"))))
 
 ; Groups inspections of one unsaved entry in an internal batch session.
 (struct Inspection [(source text/T) (queries (array/T text/T))])

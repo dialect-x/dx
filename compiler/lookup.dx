@@ -692,7 +692,7 @@
   (sources (map/T text/T CachedFile))])
 (struct/private SessionCache [(input Input) (same-request bool/T) (mut saved Revision) (mut active Revision) (mut undo (option/T Revision))
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
-  (locate (-> text/T text/T)) (examples bool/T)])
+  (locate (-> text/T text/T)) (test-worker bool/T)])
 (struct/private Edit [(revision Revision) (changed i32/T) (mut added bool/T)
   (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -753,6 +753,8 @@
 (fn/private select-revision [(cache SessionCache) (overlay (option/T Overlay))] Revision
   (let active (get cache active)
     (match overlay
+      ; The test host retains a single module, so only its latest revision may request reuse.
+      (_ :when (get cache test-worker) active)
       ((None) (do (set cache undo (variant _ None)) (get cache saved)))
       (_ :when (ref/same active (get cache saved)) (fork-revision active))
       (_ :when (get cache same-request) active)
@@ -781,28 +783,28 @@
           (_ (return (variant _ Ok previous)))))))
     (prior (get active current))
     (_ (set active current (variant _ None)))
-    (documents (if (get cache examples)
+    (documents (if (get cache test-worker)
       (pipeline/test-documents (get active history) (get active documents))
       (source/fork-cache (get active documents))))
     (files ((vector/create InputFile)))
     (edit (new Edit active changed false (map/create) (vector/create)))
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
     (content (match (get entry entry)
-      ((Some path) :when (get cache examples)
+      ((Some path) :when (get cache test-worker)
         (let local (if (and (get entry find-library) (text/starts-with path "std/")) (text/format "./" path) path)
           (variant option/T Some (try/result (read-source edit entry local)
             :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why)))))))
       (_ (match overlay ((Some (Entry code)) (variant option/T Some code)) (_ (variant _ None))))))
     (change (match overlay ((Some (Import file)) (variant option/T Some file)) (_ (variant _ None))))
     (block (match content
-      ((Some code) :when (and (get cache examples) (text/contains code "@example")) (comment/maybe-example-source code))
+      ((Some code) :when (and (get cache test-worker) (text/contains code "@example")) (comment/maybe-example-source code))
       (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
       :reuse (variant _ Some documents) :overlay content :example block :import-source change)))
     (paths (get edit sources))
     ; A new path or a smaller set means the previous import set may be useful for undo.
     ; A dependency edit under the same text invalidates that revision in place.
-    (switch (and (option/is-some overlay) (= changed -1) (option/is-some prior)
+    (switch (and (! (get cache test-worker)) (option/is-some overlay) (= changed -1) (option/is-some prior)
       (or (get edit added) (< (map/size paths) (map/size (get active sources))))))
     (history (if switch (pipeline/fork-history (get active history)) (get active history)))
     (base (try/result (pipeline/prepare-edit history original (label kind) name)))
@@ -1113,9 +1115,9 @@
       (_ (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps validated replies and checked bodies local to one session.
-(fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (examples bool/T :default false)] SessionCache
+(fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (test-worker bool/T :default false)] SessionCache
   (let saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create))
-    (new SessionCache input false saved saved (variant _ None) (evaluation/cache) "" (map/create) locate examples)))
+    (new SessionCache input false saved saved (variant _ None) (evaluation/cache) "" (map/create) locate test-worker)))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
 (fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)
@@ -1162,8 +1164,23 @@
 
 (fn/private test-request [(cache SessionCache) (session TestSession) (line text/T)] (result/T text/T text/T)
   (let/* [
-    (list (text/= line "list"))
-    (state (try/result (snapshot cache (if list (variant _ TestList) (variant _ Tests)) "")))
+    (draft (match line
+      ((:or "test" "list" "edit" "save") (variant option/T None))
+      (_ :when (text/starts-with line "restore ") (variant _ None))
+      (_ :when (or (text/starts-with line "test-import ") (text/starts-with line "list-import "))
+        (do
+          ; Older workers treat any unrecognized line as a request to execute the saved tests.
+          (cli/println "DXDRAFT1")
+          (variant _ Some (try/result (session-request/try-test-import line)))))
+      (_ (raise "unknown test session request"))))
+    (list (match draft
+      ((Some request) (text/= (get request query) "list"))
+      (_ (text/= line "list"))))
+    (overlay (match draft
+      ((Some {file (Some file) source code}) (variant option/T Some (variant Overlay Import (source/create file code))))
+      ((Some _) (raise "expected an import path"))
+      ((None) (variant _ None))))
+    (state (try/result (snapshot cache (if list (variant _ TestList) (variant _ Tests)) "" :overlay overlay)))
     (prepared (get state prepared))
     (source (get (get (array/get (get (get prepared graph) units) 0) source) text))
     (file (get session file))
@@ -1185,7 +1202,7 @@
   (let/* [
     (lines (compile-host/lines (get entry host)))
     (session (new TestSession (suite/retained) file filter seed cases lines))
-    (cache (fresh-session entry (lambda [name] name) :examples true))]
+    (cache (fresh-session entry (lambda [name] name) :test-worker true))]
     (iter/for-each lines (lambda [part]
       (match part
         ((Ok line)

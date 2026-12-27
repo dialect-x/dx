@@ -116,6 +116,18 @@ REQUESTS
 {"ok":false,"diagnostic":"std/text.dx: not an editable import of client/order.dx"}
 {"ok":true}
 EXPECTED
+  "$1" test --workspace . --stdio "$suite" > suite.replies <<'REQUESTS'
+test
+list-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
+test-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
+test
+REQUESTS
+  cmp - suite.replies <<'EXPECTED'
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:2:15: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
+{"status":0,"stdout":"client/order.test.dx:2:15 total\n","stderr":""}
+{"status":0,"stdout":"ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors\n","stderr":""}
+{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:2:15: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
+EXPECTED
   "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
   expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --stdin-import "$module" "$suite" < preview

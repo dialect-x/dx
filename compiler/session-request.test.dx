@@ -290,6 +290,25 @@
     (lambda [line]
       (match (session-request/try-parse line) ((Err _) true) (_ false)))))
 
+(test "test session drafts keep the test action separate from the replacement text"
+  (let/* [
+    (file "sibling folder/price.dx")
+    (source "; quoted \"text\"\n(fn price [] i32/T 8)")
+    (input (text/format "-import " (json/quote file) " " (json/quote source)))]
+    (array/all (array/literal text/T "test" "list") (lambda [action]
+      (match (session-request/try-test-import (text/format action input))
+        ((Ok {file (Some path) source code query command})
+          (and (text/= path file) (text/= code source) (text/= action command)))
+        (_ false))))))
+
+(test "test session drafts reject missing paths, additional queries and internal commands"
+  (array/all (array/literal text/T "test-import " "test-import \"a.dx\""
+    "test-import \"../a.dx\" \"\"" "list-import \"a.json\" \"\"" "list-import \"a.dx\" 12"
+    "test-import \"a.dx\" \"\" check" "list-import \"a.dx\" \"\" test"
+    "check-import \"a.dx\" \"\"" "save" "restore foo" "test")
+    (lambda [line]
+      (match (session-request/try-test-import line) ((Err _) true) (_ false)))))
+
 (test "unsaved patches preserve simultaneous clauses and literal spacing"
   (let query "patch (replace (atom a) \"a  b\") (replace (atom b) a)"
     (match (session-request/try-parse (text/format "check-source \"(a b)\" " query))
