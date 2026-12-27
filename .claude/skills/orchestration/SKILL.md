@@ -92,6 +92,8 @@ They exercise the installed launcher on a private path that must include each re
 When changing Wasmtime features, check both the [shell launcher](../../../dx) and the [Node fallback](../../../tools/standalone.mjs) on each affected architecture.
 On ARM64, compare one-shot and resident continuation builds before checking that Wasmtime 48 reports disabled stack switching at run time.
 For [component reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
+For batched input checks, change a file in a full batch and one in the last partial batch while preserving size and modification time.
+Verify each change invalidates the cached result and restoring the bytes permits reuse.
 Check both `deps --json --wit` and `deps --json --target NAME` because only the target also requires the component input reader.
 Repeat the target query in the [checkout check](../../../tests/checkout-portable.sh) with Node blocked and `DX_COMPILER` unset because the command runner exports a compiler.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.

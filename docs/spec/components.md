@@ -830,6 +830,8 @@ The decoder separates the host declarations and file digests from the adapted co
 When a world has dependencies, it also checks the canonical root package so a qualified world name cannot select a dependency.
 The launcher caches the decoded record under `dx-component-v1` using the compiler and decoder contents, workspace, declaring package, entry and installation path.
 It rechecks the record digest, the source digests and any files that were absent during compilation before reuse.
+The launcher verifies up to 64 regular files per checksum command and compares the results in input order.
+For paths containing a backslash or line break, it sends the file contents through standard input to avoid differences in filename escaping.
 A WIT edit needs no new core compilation but always goes through component encoding and validation.
 The [report command](../../tools/component-report.dx) reads the declarations, explicit provider manifests and the public WIT graph of the encoded component.
 After reading the manifests it joins the remaining lines with [text/join-iter](../../.claude/skills/dx/references/standard-library/text.md) to preserve blank lines in the WIT graph.

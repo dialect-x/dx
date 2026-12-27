@@ -1,7 +1,7 @@
-# Read the digest from stdin so spaces in a path never affect the recorded checksum.
+# Hash standard input or a bounded batch of named files in order.
 component_checksum() {
-  if type -P sha256sum >/dev/null; then sha256sum
-  else shasum -a 256
+  if type -P sha256sum >/dev/null; then sha256sum "$@"
+  else shasum -a 256 "$@"
   fi
 }
 
@@ -77,11 +77,18 @@ component_tool() {
 
 # The decoder writes one compact import array, input pairs and the binary core.
 component_frame() {
-  local path digest file sum manifest= lock= main=
-  local -a files=()
+  local path digest file sum manifest= lock= main= expected= parent=
+  local -a files=() batch=()
   IFS= read -r -d '' hosts || return 1
   while :; do
     IFS= read -r -d '' path || return 1
+    # Verify complete batches and the final partial batch before consuming the core.
+    if (( ${#batch[@]} == 64 )) || [[ -z $path && -n $expected ]]; then
+      sum=$(component_checksum "${batch[@]}" </dev/null) || return 1
+      [[ $sum$'\n' == "$expected" ]] || return 1
+      expected=
+      batch=()
+    fi
     [[ -n $path ]] || break
     IFS= read -r -d '' digest || return 1
     [[ $path != /* && /$path/ != */../* ]] || return 1
@@ -91,9 +98,19 @@ component_frame() {
     if [[ $digest == - ]]; then
       [[ ! -e $file && ! -L $file ]] || return 1
     else
-      [[ -f $file && ! -L $file && $(cd -P -- "${file%/*}/" && pwd -P)/${file##*/} == "$file" ]] || return 1
-      sum=$(component_checksum <"$file") || return 1
-      [[ ${sum%% *} == "$digest" ]] || return 1
+      [[ -f $file && ! -L $file ]] || return 1
+      if [[ $parent != "${file%/*}/" ]]; then
+        parent=$(cd -P -- "${file%/*}/" && pwd -P)/ || return 1
+        [[ $parent == "${file%/*}/" ]] || return 1
+      fi
+      # Check names with tool-specific escaping through stdin.
+      if [[ $file == *\\* || $file == *$'\n'* || $file == *$'\r'* ]]; then
+        sum=$(component_checksum <"$file") || return 1
+        [[ ${sum%% *} == "$digest" ]] || return 1
+      else
+        batch+=("$file")
+        expected+="$digest  $file"$'\n'
+      fi
       files+=("$file")
       if [[ $file == "$PWD/lib.dx" ]]; then manifest=1; fi
       if [[ $file == "${root%/}/$entry" ]]; then main=1; fi
