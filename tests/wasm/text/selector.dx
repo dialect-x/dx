@@ -45,3 +45,23 @@
     (match (selector/try-replace-many rules (read source))
       ((Ok {source actual :edits}) (check actual (text/format "[x" gap "y] ") (array/length edits)))
       (_ 0))))
+
+(fn/private reverse-pairs [(reject bool/T)] i32/T
+  (let/* [
+    (count 4096)
+    (source (text/repeat "(f a b) " count))
+    (size (* count (text/code-unit-length "[b a] ")))
+    (limit (if reject (- size 1) size))
+    (rules (match (selector/try-parse-patch "(patch (rewrite (form f) [(:use 2) (:use 1)]))")
+      ((Ok rules) rules) (_ (trap))))]
+    (match (selector/try-replace-many rules (read source) :limit limit)
+      ((Err "Replacement result too large") :when reject 1)
+      ((Ok {source actual :edits}) :when (! reject)
+        (if (and (= (array/length edits) count) (text/= actual (text/repeat "[b a] " count))) 1 0))
+      (_ 0))))
+
+; Reverses two captured children at each site using the same temporary storage.
+(fn pairs [] i32/T (reverse-pairs false))
+
+; Rejects the last gap after expanding every pair.
+(fn rejected-pairs [] i32/T (reverse-pairs true))

@@ -89,6 +89,7 @@ Each line reports median milliseconds over 15 samples after four warmups.
 | `comments` | 512 | Copy a range including the comment between children |
 
 Run `tests/run-wasm.sh text` for the [fixed heap checks](../tests/wasm/text/selector.dx) on copied gaps, captured ranges and a rejected final gap.
+The pair checks reverse the children of 4,096 forms in 4 MiB and reject a patch one UTF-16 unit over its output limit in 3 MiB.
 
 ## Literal matching
 

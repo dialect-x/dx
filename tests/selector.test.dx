@@ -1267,6 +1267,26 @@
         ((Err "Replacement result too large") true)
         (_ false)))))
 
+(test "successive rewrites use the current capture count and prefixes"
+  (let/* [
+    (source "(wide a b) (unwrap 🙂) (pair x ; keep\n y) (wide [p] q) (unwrap z)")
+    (rules (text/format "(rewrite (form wide) [(:use 2) (:use 1) (:use 2)]) "
+      "(splice (form unwrap) [(:use 1)]) "
+      "(rewrite (form pair) (both (:use 1 .. -1) (:use -1)))"))
+    (expected "[b a b] 🙂 (both x ; keep\n y y) [q [p] q] z")
+    (limit (text/code-unit-length expected))]
+    (and
+      (match (patch rules source :limit limit)
+        ((Ok {source actual edits (:array {replacement "[b a b]"} {replacement "🙂"}
+          {replacement "(both x ; keep\n y y)"} {replacement "[q [p] q]"} {replacement "z"})}) (text/= expected actual))
+        (_ false))
+      (match (patch rules source :limit (- limit 1))
+        ((Err "Replacement result too large") true)
+        (_ false))
+      (match (patch rules "(wide a b) (unwrap)")
+        ((Err why) (text/contains why "missing child in rewrite at 11"))
+        (_ false)))))
+
 (test "a missed patch shares the input and a constant splice shares its replacement"
   (let source (text/repeat "x " 2)
     (and

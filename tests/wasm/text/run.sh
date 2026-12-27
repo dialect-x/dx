@@ -30,3 +30,5 @@ binary_module selector >"$work/selector.wast" || exit 1
 check_heap_i32 selector gaps 4194304 1
 check_heap_i32 selector late 2097152 1
 check_heap_i32 selector ranges 6291456 1
+check_heap_i32 selector pairs 4194304 1
+check_heap_i32 selector rejected-pairs 3145728 1
