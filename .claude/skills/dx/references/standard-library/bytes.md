@@ -66,6 +66,7 @@ On an invalid range it returns `false` and leaves every byte untouched.
 
 Use `hex/encode` for two lowercase digits per byte or pass `:uppercase true`.
 The decoder accepts either case and rejects separators, prefixes and whitespace.
+Use `(hex/digit-or unit -1)` to read a digit from 0 through 15 with a caller-selected fallback for other inputs.
 `hex/maybe-digit` recognizes one ASCII hexadecimal digit by UTF-16 code unit.
 
 `hex/read-u64` reads an unsigned integer from a nonempty run of hexadecimal digits through the end of the string.

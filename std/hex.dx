@@ -17,17 +17,18 @@
   (let digits (if uppercase "0123456789ABCDEF" "0123456789abcdef")
     (encode-into data digits (u16-array/repeat 0 (* 2 (byte-array/length data))) 0)))
 
-(fn/private digit [(unit i32/T)] i32/T
+; Returns the value of an ASCII hexadecimal digit in either case or the supplied fallback.
+(fn digit-or [(unit i32/T) (fallback i32/T)] i32/T
   (match unit
     ((:range 48 57) (- unit 48))
     ((:range 65 70) (- unit 55))
     ((:range 97 102) (- unit 87))
-    (_ -1)))
+    (_ fallback)))
 
 ; Reads one ASCII hexadecimal digit in either case.
 ; @returns Its value from 0 through 15 or `None` for any other code unit.
 (fn maybe-digit [(unit i32/T)] (option/T i32/T)
-  (let n (digit unit)
+  (let n (digit-or unit -1)
     (if (< n 0) (variant _ None) (variant _ Some n))))
 
 ; Distinguishes a malformed spelling from a well-formed number too large for 64 bits.
@@ -36,7 +37,7 @@
 (fn/private digits [(s text/T) (at i32/T) (bits i64/T) (overflow bool/T)] (result/T i64/T IntegerError)
   (if (= at (text/code-unit-length s))
     (if overflow (raise (variant IntegerError Overflow)) (variant _ Ok bits))
-    (let n (digit (text/code-unit-at s at))
+    (let n (digit-or (text/code-unit-at s at) -1)
       (if (< n 0) (raise (variant IntegerError Malformed))
         (digits s (+ at 1) (i64/| (i64/<< bits (i64/from-i32 4)) (i64/from-i32 n))
           (or overflow (! (i64/is-zero (i64/>>> bits (i64/from-i32 60))))))))))
@@ -71,7 +72,7 @@
       (set d base (i64/+ (get d base) (i64/from-i32 at)))
       (set d phase (variant Phase Reading high))
       (variant _ Ok out))
-    (let n (digit (text/code-unit-at s at))
+    (let n (digit-or (text/code-unit-at s at) -1)
       (if (< n 0)
         (let/* [
           (error (variant Error InvalidCharacter (i64/+ (get d base) (i64/from-i32 at))))

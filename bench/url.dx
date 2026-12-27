@@ -1,0 +1,49 @@
+(import sample)
+(import std/array)
+(import std/text)
+(import std/url)
+
+(fn/private encode [(input text/T)] text/T
+  (match (url/encode-component input) ((Ok s) s) (_ (trap))))
+
+(fn/private decode [(input text/T)] text/T
+  (match (url/decode-component input) ((Ok s) s) (_ (trap))))
+
+(fn/private component [(name text/T) (raw text/T) (escaped text/T) (count i32/T)] unit/T
+  (let/* [
+    (source (text/repeat raw count))
+    (written (text/repeat escaped count))]
+    (do
+      (sample/measure-text (text/format "encode-" name) written (lambda [] (encode source)))
+      (sample/measure-text (text/format "decode-" name) source (lambda [] (decode written)))
+      (if (text/= source written) ()
+        (sample/measure-text (text/format "literal-" name) source (lambda [] (decode source)))))))
+
+(fn/private fields [(name text/T) (key text/T) (value text/T) (pair text/T)] unit/T
+  (let/* [
+    (items (array/repeat (new url/Field key value) 2048))
+    (wire (text/join (array/repeat pair 2048) "&"))]
+    (do
+      (sample/measure-text (text/format "write-" name) wire (lambda []
+        (match (url/write-query items) ((Ok s) s) (_ (trap)))))
+      (sample/measure (text/format "read-" name)
+        (lambda [] (match (url/read-query wire) ((Ok xs) xs) (_ (trap))))
+        (lambda [xs]
+          (and (= (array/length xs) (array/length items))
+            (array/all xs (lambda [field]
+              (and (text/= (get field name) key) (text/= (get field value) value))))))))))
+
+; Checks long components and repeated fields with plain text, spaces, punctuation and Unicode.
+(fn main [] unit/T
+  (do
+    (component "plain" "abc_xyz.A-9~" "abc_xyz.A-9~" 8192)
+    (component "mixed" "list/one two+1" "list%2Fone%20two%2B1" 8192)
+    (component "reserved" "/+ ?&=" "%2F%2B%20%3F%26%3D" 16384)
+    (component "unicode" "é猫🙂" "%C3%A9%E7%8C%AB%F0%9F%99%82" 8192)
+    (let prefix (text/repeat "user-id" 16384)
+      (component "last" (text/format prefix "/") (text/format prefix "%2F") 1))
+    (fields "empty" "" "" "=")
+    (fields "plain" "kit" "one-2" "kit=one-2")
+    (fields "spaces" "a b" "c d" "a+b=c+d")
+    (fields "punctuation" "a&x" "value=%+" "a%26x=value%3D%25%2B")
+    (fields "unicode" "é" "猫🙂" "%C3%A9=%E7%8C%AB%F0%9F%99%82")))

@@ -30,9 +30,12 @@
     (let ch (text/from-code-units (array/literal i32/T code) 0 1)
       (match (text/index-of "0123456789abcdef0123456789ABCDEF" ch)
         ((Some n) (i32/& n 15)) (_ -1))))
-    (match (hex/maybe-digit code)
-      ((Some value) (= value expected))
-      ((None) (= expected -1)))))
+    (and
+      (= (hex/digit-or code -1) expected)
+      (= (hex/digit-or code 99) (if (< expected 0) 99 expected))
+      (match (hex/maybe-digit code)
+        ((Some value) (= value expected))
+        ((None) (= expected -1))))))
 
 (fn/private digits [(code i32/T)] bool/T
   (if (= code 65536) true
@@ -40,6 +43,9 @@
 
 (test "hexadecimal digits accept exactly the ASCII alphabet across all UTF-16 units"
   (and (digits 0)
+    (= (hex/digit-or -1 2147483647) 2147483647)
+    (= (hex/digit-or 65601 -2147483648) -2147483648)
+    (= (hex/digit-or 48 42) 0)
     (match (hex/maybe-digit -1) ((None) true) (_ false))
     (match (hex/maybe-digit 65536) ((None) true) (_ false))))
 

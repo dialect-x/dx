@@ -1,5 +1,6 @@
 (import std/array)
 (import std/text)
+(import std/u16-array :as units)
 (import std/url :as uri)
 
 (test "URL target splits only at the first literal question mark"
@@ -82,6 +83,47 @@
     (match (uri/decode-component "é猫🙂%41%f0%9f") ((Err (InvalidUtf8 7)) true) (_ false))
     (match (uri/read-query "é=🙂&a=%2B%26é%ff") ((Err (InvalidUtf8 14)) true) (_ false))
     (match (uri/read-query "x=1&%e2%82=a") ((Err (InvalidUtf8 4)) true) (_ false))))
+
+(test "URL text errors take precedence within one component or field"
+  (let/* [
+    (unfinished (ref/cast text/T (units/literal 97 98 55296)))
+    (bad-value (ref/cast text/T (units/literal 37 61 55296)))
+    (later-field (ref/cast text/T (units/literal 37 38 56320)))
+    (bad-name (ref/cast text/T (units/literal 97 38 56320 61 37)))]
+    (and
+      (match (uri/read-query bad-value) ((Err (InvalidText 2)) true) (_ false))
+      (match (uri/read-query later-field) ((Err (InvalidEscape 0)) true) (_ false))
+      (match (uri/read-query bad-name) ((Err (InvalidText 2)) true) (_ false))
+      (match (uri/decode-component bad-value) ((Err (InvalidText 2)) true) (_ false))
+      (match (uri/decode-component unfinished) ((Err (InvalidText 2)) true) (_ false))
+      (match (uri/encode-component unfinished) ((Err (InvalidText 2)) true) (_ false))
+      (match (uri/write-query (array/literal uri/Field
+        (new uri/Field "" "") (new uri/Field "ok" bad-value)))
+        ((Err (InvalidValue 1 2)) true) (_ false)))))
+
+(test "URL form offsets survive spaces before the first percent escape"
+  (and
+    (canonical "é+猫%2B=🙂%2B+" "%C3%A9+%E7%8C%AB%2B=%F0%9F%99%82%2B+")
+    (match (uri/decode-component "é%2B") ((Ok "é+") true) (_ false))
+    (canonical "a++=+b+%2B+é&++=x=y&bare" "a++=+b+%2B+%C3%A9&++=x%3Dy&bare=")
+    (match (uri/read-query "a++=+b+%2B+é%") ((Err (InvalidEscape 12)) true) (_ false))
+    (match (uri/read-query "a++=+b+%2B+é%ff") ((Err (InvalidUtf8 12)) true) (_ false))))
+
+(test "plain URL components and fields own their results"
+  (let/* [
+    (raw (units/literal 97 98 99))
+    (s (ref/cast text/T raw))
+    (encoded (uri/encode-component s))
+    (decoded (uri/decode-component s))
+    (query (uri/read-query s))]
+    (do
+      (units/set raw 0 120)
+      (and
+        (match encoded ((Ok "abc") true) (_ false))
+        (match decoded ((Ok "abc") true) (_ false))
+        (match query
+          ((Ok (:array field)) (and (text/= (get field name) "abc") (text/= (get field value) "")))
+          (_ false))))))
 
 (test "URL query parsing handles large sets of repeated fields without reordering"
   (let input (text/join (array/repeat "🙂=a%2Bb" 2048) "&")
