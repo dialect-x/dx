@@ -40,6 +40,15 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## Literal matching
+
+Run `./dx run --allow-clock bench/glob.dx` to time [pattern compilation and matching](glob.dx) separately.
+The compilation cases check the resulting patterns against a path or verify the first invalid escape.
+The matching cases reuse one pattern and include paths that differ at the beginning or end of a literal.
+Run `tests/run-wasm.sh text` to check that a long mixed-Unicode pattern and its path fit in a four MiB heap.
+
+The driver prepares inputs before timing and checks each batch afterward.
+
 ## JSON reading
 
 Run `./dx run bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).

@@ -1,0 +1,67 @@
+(import sample)
+(import std/array)
+(import std/bool)
+(import std/glob)
+(import std/text)
+
+(fn/private parse [(s text/T)] glob/T
+  (match (glob/try-compile s) ((Ok g) g) (_ (trap))))
+
+(fn/private valid [(name text/T) (source text/T) (path text/T) (count i32/T)] unit/T
+  (let input (array/repeat source count)
+    (sample/measure name
+      (lambda [] (array/map input parse))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [g] (glob/matches g path))))))))
+
+(fn/private invalid [(name text/T) (source text/T) (offset i32/T)] unit/T
+  (let input (array/repeat source 1024)
+    (sample/measure name
+      (lambda [] (array/map input glob/try-compile))
+      (lambda [results]
+        (and (= (array/length results) 1024)
+          (array/all results (lambda [result]
+            (match result ((Err (InvalidEscape at)) (= at offset)) (_ false)))))))))
+
+(fn/private check [(name text/T) (source text/T) (path text/T) (count i32/T) (expected bool/T)] unit/T
+  (let/* [
+    (g (parse source))
+    (paths (array/repeat path count))]
+    (sample/measure name
+      (lambda [] (array/map paths (lambda [s] (glob/matches g s))))
+      (lambda [results]
+        (and (= (array/length results) count)
+          (array/all results (lambda [result] (bool/= result expected))))))))
+
+; Measures pattern compilation and repeated matches independently.
+(fn main [] unit/T
+  (let/* [
+    (deep (text/repeat "src/" 64))
+    (long (text/repeat "abcλ" 128))
+    (pairs (text/repeat "🙂" 128))
+    (path "src/test/array.test.dx")
+    (pattern "src/**/*.test.dx")]
+    (do
+      (valid "empty" "" "" 4096)
+      (valid "star" "*" "x" 4096)
+      (valid "recursive" "**" path 4096)
+      (valid "suffix" "*.dx" "list.dx" 4096)
+      (valid "literal" path path 1024)
+      (valid "source" pattern path 1024)
+      (valid "escapes" "\\?\\*\\\\/\\?\\*" "?*\\/?*" 2048)
+      (valid "unicode" "λ/🙂/本?/?.dx" "λ/🙂/本語/🙂.dx" 1024)
+      (valid "empty-parts" (text/repeat "/" 64) (text/repeat "/" 64) 128)
+      (valid "many" deep deep 64)
+      (valid "long" long long 64)
+      (valid "pairs" pairs pairs 128)
+      (invalid "bad-early" (text/format "\\x/" deep) 0)
+      (invalid "bad-late" "src/🙂/?.dx/\\" 12)
+      (check "hit" pattern path 16384 true)
+      (check "miss" pattern "src/test/array.test.md" 16384 false)
+      (check "miss-first" pattern "src/test/arrayXtest.dx" 16384 false)
+      (check "exact" path path 16384 true)
+      (check "match-long" long long 512 true)
+      (check "match-pairs" pairs pairs 1024 true)
+      (check "match-deep" "src/**/x" (text/format deep "x") 1024 true)
+      (check "retry" "*a?b*x*" "a🙂a🙂b🙂x" 16384 true))))

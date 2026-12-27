@@ -1,15 +1,13 @@
 (import std/array)
-(import std/option)
 (import std/result)
 (import std/text)
 (import std/utf16)
 (import std/vector)
 
 ; A star repeats at its own level, over either scalars or whole components.
-(enum/private (Step A) (Many) (Single A))
-; Store both units of a supplementary literal to compare it without decoding each candidate.
-(enum/private Atom (Any) (Literal i32/T) (Pair i32/T i32/T))
-(type/alias/private Component (array/T (Step Atom)))
+; One consumes a single scalar for ? or a whole component for a lone *.
+(enum/private (Step A) (Many) (One) (Match A))
+(type/alias/private Component (array/T (Step text/T)))
 
 ; Stores a compiled pattern for repeated case-sensitive path matches.
 (struct/opaque T [(steps (array/T (Step Component)))])
@@ -17,58 +15,71 @@
 ; Identifies an invalid escape or unpaired surrogate by its zero-based UTF-16 offset.
 (enum Error (InvalidEscape i32/T) (InvalidText i32/T))
 
-(fn/private parse [(s text/T) (base i32/T) (at i32/T) (out (vector/T (Step Atom)))]
+(fn/private push-literal [(s text/T) (first i32/T) (end i32/T) (out (vector/T (Step text/T)))] unit/T
+  (if (= first end) () (vector/push out (variant _ Match (text/slice-code-units s first end)))))
+
+; Adjacent literals match in one step, including both units of each supplementary scalar.
+(fn/private parse [(s text/T) (first i32/T) (at i32/T) (end i32/T) (out (vector/T (Step text/T)))]
   (result/T (Step Component) Error)
-  (match (text/scalar-at s at)
-    ((None)
-      (if (= at (text/code-unit-length s)) (variant _ Ok (variant _ Single (array/of-vector out)))
-        (raise (variant _ InvalidText (+ base at)))))
-    ((Some 92)
-      (match (text/scalar-at s (+ at 1))
-        ((Some (:or 42 63 92))
+  (if (= at end)
+    (do
+      (push-literal s first end out)
+      (variant _ Ok (variant _ Match (array/of-vector out))))
+    (let unit (text/code-unit-at s at)
+      (match unit
+        (92
+          (match (if (< (+ at 1) end) (text/code-unit-at s (+ at 1)) -1)
+            ((:or 42 63 92)
+              (do
+                (push-literal s first at out)
+                (parse s (+ at 1) (+ at 2) end out)))
+            (_ (raise (variant _ InvalidEscape at)))))
+        ((:or 42 63)
           (do
-            (vector/push out (variant _ Single (variant _ Literal (text/code-unit-at s (+ at 1)))))
-            (parse s base (+ at 2) out)))
-        (_ (raise (variant _ InvalidEscape (+ base at))))))
-    ((Some scalar)
-      (do
-        (vector/push out (match scalar
-          (42 (variant _ Many))
-          (63 (variant _ Single (variant _ Any)))
-          ((:range 65536 1114111)
-            (variant _ Single (variant _ Pair (text/code-unit-at s at) (text/code-unit-at s (+ at 1)))))
-          (_ (variant _ Single (variant _ Literal scalar)))))
-        (parse s base (+ at (if (< scalar 65536) 1 2)) out)))))
+            (push-literal s first at out)
+            (vector/push out (if (= unit 42) (variant _ Many) (variant _ One)))
+            (parse s (+ at 1) (+ at 1) end out)))
+        ((:range 55296 57343)
+          (if (pair-at s at) (parse s first (+ at 2) end out)
+            (raise (variant _ InvalidText at))))
+        (_ (parse s first (+ at 1) end out))))))
+
+; Read one component at a time so failures retain their original UTF-16 offsets.
+(fn/private components [(s text/T) (at i32/T) (steps (vector/T (Step Component)))] (result/T T Error)
+  (let/* [
+    (end (text/scan-to-unit s 47 at))
+    (length (- end at))
+    (step (match length
+      (1 :when (= (text/code-unit-at s at) 42) (variant (Step Component) One))
+      (2 :when (and (= (text/code-unit-at s at) 42) (= (text/code-unit-at s (+ at 1)) 42))
+        (variant _ Many))
+      (_ (try/result (parse s at at end ((vector/create (Step text/T))))))))]
+    (do
+      (vector/push steps step)
+      (if (= end (text/code-unit-length s)) (variant _ Ok (new T (array/of-vector steps)))
+        (components s (+ end 1) steps)))))
 
 ; Compiles a slash-separated pattern with ?, * and whole-component ** wildcards.
 ; A backslash quotes a question mark, star or backslash.
 ; Reports the first invalid escape or unpaired surrogate.
 (fn try-compile [(source text/T)] (result/T T Error)
-  (let/* [
-    (steps ((vector/create (Step Component))))
-    (parts (text/split source "/"))
-    (_ (try/result (array/try-fold parts 0
-      (lambda [base s] (result/T i32/T Error)
-        (let step (if (text/= s "**") (variant (Step Component) Many)
-          (try/result (parse s base 0 ((vector/create (Step Atom))))))
-          (do
-            (vector/push steps step)
-            (variant _ Ok (+ base (+ 1 (text/code-unit-length s))))))))))]
-    (variant _ Ok (new T (array/of-vector steps)))))
+  (components source 0 ((vector/create (Step Component)))))
 
-; Both matchers walk half-open ranges of the original path, one item at a time.
+; Matchers walk half-open ranges in the original path.
+; A successful step returns the new boundary and a mismatch returns -1.
 (trait/private Item
   (next [text/T i32/T] i32/T :static)
   (previous [text/T i32/T] i32/T :static)
-  (accept [Self text/T i32/T i32/T] bool/T))
+  (forward [Self text/T i32/T i32/T] i32/T)
+  (backward [Self text/T i32/T i32/T] i32/T))
 
-(impl Item Atom (next next-scalar) (previous previous-scalar) (accept accepts))
-(impl Item Component (next next-component) (previous previous-component) (accept component))
+(impl Item text/T (next next-scalar) (previous previous-scalar) (forward advance) (backward retreat))
+(impl Item Component (next next-component) (previous previous-component)
+  (forward advance-component) (backward retreat-component))
 
 ; A virtual final slash preserves the last component, including an empty one.
 (fn/private next-component [(s text/T) (at i32/T)] i32/T
-  (if (or (= at (text/code-unit-length s)) (= 47 (text/code-unit-at s at))) (+ at 1)
-    (next-component s (+ at 1))))
+  (+ (text/scan-to-unit s 47 at) 1))
 
 (fn/private previous-component [(s text/T) (after i32/T)] i32/T
   (let at (- after 1)
@@ -100,10 +111,13 @@
     (match (array/get steps i)
       ((Many)
         (prefix steps s (+ i 1) stop at end (+ i 1) at))
-      ((Single value)
+      ((One)
         (and (< at end)
-          (let after (method/static Item next A s at)
-            (if (method Item accept value s at after)
+          (prefix steps s (+ i 1) stop (method/static Item next A s at) end restart retry)))
+      ((Match value)
+        (and (< at end)
+          (let after (method Item forward value s at end)
+            (if (>= after 0)
               (prefix steps s (+ i 1) stop after end restart retry)
               (and (< retry end)
                 (let resume (method/static Item next A s retry)
@@ -116,21 +130,29 @@
   (if (= n 0) (= at end)
     (match (array/get steps (- n 1))
       ((Many) (or (= n 1) (prefix steps s 0 (- n 1) at end 0 end)))
-      ((Single value)
+      ((One)
+        (and (< at end) (suffix steps s (- n 1) at (method/static Item previous A s end))))
+      ((Match value)
         (and (< at end)
-          (let start (method/static Item previous A s end)
-            (and (method Item accept value s start end)
+          (let start (method Item backward value s at end)
+            (and (>= start 0)
               (suffix steps s (- n 1) at start))))))))
 
-(fn/private accepts [(atom Atom) (s text/T) (at i32/T) (after i32/T)] bool/T
-  (match atom
-    ((Any) true)
-    ((Literal expected) (= expected (text/code-unit-at s at)))
-    ((Pair high low)
-      (and (= high (text/code-unit-at s at)) (= low (text/code-unit-at s (- after 1)))))))
+(fn/private advance [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
+  (let width (text/code-unit-length run)
+    (if (and (<= width (- end at)) (text/matches-at s run at)) (+ at width) -1)))
 
-(fn/private component [(steps Component) (s text/T) (at i32/T) (after i32/T)] bool/T
-  (suffix steps s (array/length steps) at (- after 1)))
+(fn/private retreat [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
+  (let start (- end (text/code-unit-length run))
+    (if (and (>= start at) (text/matches-at s run start)) start -1)))
+
+(fn/private advance-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+  (let after (next-component s at)
+    (if (suffix steps s (array/length steps) at (- after 1)) after -1)))
+
+(fn/private retreat-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+  (let start (previous-component s end)
+    (if (suffix steps s (array/length steps) start (- end 1)) start -1)))
 
 ; Matches the entire path without normalizing separators or excluding hidden names.
 ; Returns false if the path contains an unpaired surrogate.

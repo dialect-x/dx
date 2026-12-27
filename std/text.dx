@@ -251,6 +251,21 @@
     (if (!= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i)) i
       (mismatch source start needle (+ i 1)))))
 
+; Checks for a literal at a zero-based UTF-16 offset without copying a substring.
+; Returns false when the literal would start before the source or end beyond it.
+; An empty literal matches every offset from zero through the source length.
+(fn matches-at [(source text/T) (literal text/T) (at i32/T)] bool/T
+  (let/* [
+    (length (text/code-unit-length source))
+    (width (text/code-unit-length literal))]
+    (and (i32/less-equal-unsigned at length)
+      (<= width (- length at))
+      ; Reject different file extensions and terminators before walking a common prefix.
+      (or (= width 0)
+        (let last (- width 1)
+          (and (= (text/code-unit-at source (+ at last)) (text/code-unit-at literal last))
+            (or (= last 0) (< (mismatch source at literal 0) 0))))))))
+
 ; Checks a literal prefix.
 ; Compares code units at the beginning of the source.
 (fn starts-with [(source text/T) (prefix text/T)] bool/T
