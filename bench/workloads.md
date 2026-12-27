@@ -150,6 +150,17 @@ The last case replaces one invalid lead byte per output character.
 
 Use `tests/run-wasm.sh utf8` for [all scalar values](../tests/wasm/utf8/exchange.dx) and [incremental and replacement checks](../tests/wasm/utf8/check.dx).
 
+## Bitset previews
+
+Run `./dx run --allow-clock bench/bitset.dx` to measure [bounded bitset snapshots](../std/bitset.dx).
+The [driver](bitset.dx) inserts members at different intervals in a set of capacity 65,536 before timing each batch.
+Short batches request one member, 16 members or 64 members across a word boundary.
+Longer previews cover full words, alternating bits and sparse sets.
+Two other cases stop at the 64-word limit before finding any member or after finding only one.
+The [sample helper](sample.dx) times 15 batches after four warmups and checks every index in the last snapshot of each batch.
+
+Use `tests/run-wasm.sh iterators` to preview [131,072 consecutive members](../tests/wasm/iterators/bitset.dx) on a fixed 1 MiB heap with collection disabled.
+
 ## Array sorting
 
 Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).

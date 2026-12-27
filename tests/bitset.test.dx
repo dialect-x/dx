@@ -91,6 +91,19 @@
         (= (option/value-or (bitset/first-at-or-after bits start) -1)
           (option/value-or (array/find expected (lambda [i] (>= i start))) -1)))))))
 
+(test "dense previews cross the sign bit and a partial final word without clearing members"
+  (let bits (empty 99)
+    (do
+      (iter/for-each (iter/range 0 99) (lambda [i] (do (bitset/insert bits i) ())))
+      (and
+        (iter/all (iter/range 1 101) (lambda [limit]
+          (let preview (bitset/preview bits limit)
+            (and
+              (= (array/length preview) (if (< limit 99) limit 99))
+              (iter/all (iter/range 0 (array/length preview)) (lambda [i] (= i (array/get preview i))))))))
+        (= (bitset/count bits) 99)
+        (iter/all (iter/range 0 99) (lambda [i] (bitset/contains bits i)))))))
+
 (test "bitset previews count members beyond the bounded scan and preserve old snapshots"
   (let/* [
     (bits (empty 4096))

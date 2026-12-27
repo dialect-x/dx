@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/wasm/iterators/{host,provider,vector,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,bitset,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
@@ -18,3 +18,12 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/vector.wast"
 } >"$work/snapshot.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
   -O gc-heap-initial-size=3932160,gc-heap-reservation=3932160,gc-heap-may-move=n "$work/snapshot.wast"
+
+# The bitset and dense snapshot fit without allocating an option for every member.
+compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
+{
+  binary_module bitset
+  echo '(assert_return (invoke "dense" (i32.const 131072)) (i32.const 131071))'
+} >"$work/bitset.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y -C collector=null \
+  -O gc-heap-initial-size=1048576,gc-heap-reservation=1048576,gc-heap-may-move=n "$work/bitset.wast"
