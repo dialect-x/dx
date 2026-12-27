@@ -938,6 +938,9 @@
 ; Writes the supplied bytes to standard output without text conversion.
 (fn write-bytes [(bytes byte-array/T)] unit/T (write-stream 1 bytes))
 
+; Writes the supplied bytes to standard error without text conversion.
+(fn write-stderr-bytes [(bytes byte-array/T)] unit/T (write-stream 2 bytes))
+
 (fn/private argument [(at i32/T) (base i32/T) (end i32/T)] text/T
   (if (or (< at base) (i32/>= at end)) (trap)
     (let bytes (byte-array/repeat 0 (- (argument-length at end) at))

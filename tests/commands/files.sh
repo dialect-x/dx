@@ -24,6 +24,29 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$repo/app/copy.dx" --format native -o copy-command
   check_pipeline env -i PATH=/nonexistent ./copy-command
 fi
+# Relay arbitrary bytes without adding a newline or mixing streams.
+cat > diagnostic.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 131072)
+    ((Ok bytes) (do (cli/write-bytes (byte-array/literal 65)) (cli/write-stderr-bytes bytes)))
+    (_ (cli/exit 2))))
+DX
+check_diagnostic() {
+  "$@" < pipeline-input > out 2> err
+  printf A | cmp - out
+  cmp pipeline-input err
+  "$@" < /dev/null > out 2> err
+  printf A | cmp - out
+  [[ ! -s err ]] || exit 1
+}
+check_diagnostic "$repo/dx" run diagnostic.dx
+"$repo/dx" build diagnostic.dx -o diagnostic.wasm
+check_diagnostic wasmtime run -W gc=y,function-references=y,tail-call=y diagnostic.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build diagnostic.dx --format native -o diagnostic-command
+  check_diagnostic env -i PATH=/nonexistent ./diagnostic-command
+fi
 # File-backed stdin gives a full first chunk.
 # An error leaves the second chunk unread.
 cat > stop.dx <<'DX'
