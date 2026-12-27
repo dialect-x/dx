@@ -77,6 +77,12 @@ jobs:
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release
+      - name: Check Wasm fixture inputs and JSON heap limits on Apple Silicon
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          export PATH="/bin:$PATH"
+          tests/run-wasm.sh --compiler "$PWD/release/dx.wasm" --jobs 3 \
+            wasm-bodies wasm-sections wasm-interface json
       - name: Prepare the Apple Silicon Wasmtime C API
         if: github.event_name == 'workflow_dispatch'
         run: /bin/bash .github/wasmtime-c-api.sh
