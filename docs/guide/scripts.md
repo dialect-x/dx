@@ -104,6 +104,7 @@ The process exits on EOF.
 | What to distribute | Build command | What the recipient needs |
 | --- | --- | --- |
 | One module across CPU architectures | `./dx build app/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
+| One executable for Apple Silicon | `./dx build app/hello.dx --format native -o hello` | A compatible Apple Silicon Mac |
 | One executable for Linux x86-64 | `./dx build app/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
 
 The standalone compiler builds portable Wasm directly.
@@ -120,17 +121,28 @@ When packaging, `./dx build --env LANG script.dx --format native` records the na
 
 ## Native build tools
 
-On Linux x86-64, `./dx build app/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
-Run `./hello "hello 🙂"` on a compatible Linux system.
-With the [native hosts installed](installation.md#native-sessions-on-linux-amd64), the build runs without Node.
-Building requires wasm-tools, a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
+On Apple Silicon macOS and Linux x86-64, `--format native` embeds the command and Wasmtime in one executable for the build platform.
+For Apple Silicon support, use a checkout or a toolchain built from it until the next release after v0.14.0.
+Install wasm-tools, a C compiler, xxd and the [Wasmtime v48.0.11 C API SDK](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11) for your host.
+On Apple Silicon, unpack `wasmtime-v48.0.11-aarch64-macos-c-api.tar.xz`.
+Set `WASMTIME_C_API` to the absolute path of the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
+
+```sh
+./dx build app/hello.dx --format native -o hello
+./hello "hello 🙂"
+```
+
+The recipient needs only the system libraries on a compatible machine.
+Native builds work without Node on Apple Silicon and with the [native Linux hosts](installation.md#native-sessions-on-linux-amd64).
 Rebuild the executable to change its grants, even when dX can reuse the same compiled Wasm.
-Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
-The recipient can run this executable without installing dX or Wasmtime.
-It uses system libraries such as glibc.
+Use the same SDK for `./dx run --read-dir DIR script.dx` or `./dx run --write-dir DIR script.dx`.
+The script sees that directory at `.` and can combine the grant with `--env`, `--allow-clock` and `--source-map`.
+Child processes and TCP require Linux x86-64.
+The embedded runner does not support stack switching.
+
 For faster repeat launches, the host can store compiled guest code in the user's Wasmtime cache.
 Each launch sets up a fresh guest with its own grants.
 Set `DX_NATIVE_CACHE=0` when running the executable to skip the cache.
 To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
-Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
-[Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)
+Run `tests/commands.sh --native packaging files clock run-map` to exercise packaging and directory grants from a checkout.
+On Linux x86-64, run `tests/commands.sh --native` for the full command suite.

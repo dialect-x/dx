@@ -151,12 +151,21 @@ if [[ $mode == --native ]]; then
   printf %s '(import std/clock) (import std/cli) (import math)
 (fn main [] unit/T (do (clock/now) (match (cli/read-stdin-text) ((Ok data) (cli/eprint data)) (_ (trap))) (cli/println (math/divide 0))))' >"$entry"
   printf 'guest\0' >../guest-input
-  run 1 ../guest-input --allow-clock --source-map "$entry" trap
+  # The macOS clock adapter uses the CLI until a directory requires the embedded runner.
+  if [[ $OSTYPE == darwin* ]]; then
+    run failure ../guest-input --allow-clock "$entry" trap
+    trapped=$status
+  else
+    trapped=1
+  fi
+  run "$trapped" ../guest-input --allow-clock --source-map "$entry" trap
   head -c 6 ../err | cmp ../guest-input -
   locations math.dx:5:5 2:120
   mv ../err ../direct
   run 1 ../guest-input --allow-clock --source-map --read-dir "$PWD" "$entry" trap
-  cmp ../direct ../err
+  head -c 6 ../err | cmp ../guest-input -
+  locations math.dx:5:5 2:120
+  if [[ $OSTYPE != darwin* ]]; then cmp ../direct ../err; fi
   run 1 ../input --source-map "$entry" trap
   printf 'Monotonic clock access requires --allow-clock\n' | cmp - ../err
 fi

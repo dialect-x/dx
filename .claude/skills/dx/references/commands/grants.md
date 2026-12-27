@@ -57,11 +57,12 @@ Unused clock functions and [pure durations](../standard-library/time.md#duration
 On Apple Silicon macOS, Linux amd64 and Linux ARM64, the default compiler can run scripts that need only WASI Preview 1 and the clock without Node.
 For example, run `./dx run --allow-clock bench/prefix.dx` in a checkout.
 On macOS and Linux ARM64, Wasmtime supplies clock reads for ordinary and [mapped runs](../../../../../docs/spec/mapping.md).
-Commands that also need a directory grant, child processes or TCP still require the Linux amd64 embedded host.
+To combine the clock with a directory grant on Apple Silicon, install the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
+Child processes and TCP require the Linux amd64 embedded host.
 
-On Linux amd64, native builds record this permission at packaging time.
+Native builds for Apple Silicon and Linux amd64 record this permission at packaging time.
 The embedded host cannot combine the clock adapter with stack switching.
-The installed clock-only runner needs the Wasmtime C SDK at installation time.
+The installed Linux clock-only runner needs the Wasmtime C SDK at installation time.
 For additional grants or native builds, keep the SDK and C compiler available.
 
 ```sh

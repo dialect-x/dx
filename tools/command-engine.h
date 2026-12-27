@@ -34,7 +34,17 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   exit(1);
 }
 
-#ifdef _GNU_SOURCE
+#if defined(__APPLE__)
+#include <unistd.h>
+
+// Wasmtime stores its macOS cache and configuration under the user's Library.
+static inline bool native_cache_enabled(void) {
+  if (issetugid()) return false;
+  const char *home = getenv("HOME");
+  const char *cache = getenv("DX_NATIVE_CACHE");
+  return home && *home == '/' && (!cache || strcmp(cache, "0"));
+}
+#elif defined(_GNU_SOURCE)
 // Keep empty environments from falling back to the account database.
 static inline bool cache_location(const char *name) {
   const char *path = secure_getenv(name);

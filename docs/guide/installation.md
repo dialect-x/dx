@@ -195,7 +195,8 @@ Run `dx fetch --locked` with Git to install pinned libraries.
 Install wasm-tools for WAT output, [source maps](../spec/mapping.md) and [component builds](../spec/components.md).
 Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.10.0.md).
 The portable installation supports generated adapters, provider reports and offline composition.
-Use the [native Linux hosts](#native-sessions-on-linux-amd64) for embedded command grants.
+On Apple Silicon macOS, toolchains built from this checkout support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
+Use the [native Linux hosts](#native-sessions-on-linux-amd64) for process and TCP grants.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
 Keep the bundled compiler and tools together.
 An explicit compiler must support the requested command and its protocol.
