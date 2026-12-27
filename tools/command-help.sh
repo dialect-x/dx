@@ -31,7 +31,7 @@ command_forms() {
     syntax+=("${forms[@]}")
   done
   syntax+=(
-    'dx check [--compiler FILE.wasm [--workspace DIR]] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
+    'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
@@ -47,61 +47,70 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | --stdin-file FILE.dx | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
-if [[ $1 == direct || $1 == synopsis ]]; then
-  command_forms
+# Share every command spelling between its topic and direct help flags.
+print_command_forms() {
+  local topic=$1 prefix=$2 form names found=1
   for form in "${syntax[@]}"; do
-    if [[ $form == "dx $2 "* ]]; then
-      printf 'Usage: %s\n' "$form"
-      if [[ $1 == synopsis ]]; then return; fi
-      case $2 in
-        eval) printf '%s\n' \
-          'Repeat --import std/NAME to use standard library functions in each expression.' \
-          'Use --type to check the expression and print its type without running it.' \
-          'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
-        fetch) printf '%s\n' \
-          'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
-          'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
-          'Use --locked to reproduce an existing lock without changing it.' ;;
-        size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
-          'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
-          'Use --functions to list core function body sizes.' ;;
-        recover) printf '%s\n' \
-          'Write dX source for the whole module or selected exports to stdout.' \
-          'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \
-          'Use --exports-json with a nonempty JSON array of names instead of positional exports.' \
-          'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
-        deps)
-          for additional in "${syntax[@]}"; do
-            if [[ $additional == 'dx deps '* && $additional != "$form" ]]; then printf 'Usage: %s\n' "$additional"; fi
-          done
-          printf '%s\n' \
-          'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
-          'Use --json --package-index to check every package in the offline library graph.' \
-          'Use --bundle DIR --json to verify a composed bundle and print its stored plan.' \
-          'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
-          'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
-          'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
-          'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
-          'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
-          'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
-          'Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.' \
-          'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
-          'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
-          'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
-          'Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.' \
-          'Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.' \
-          'Use --target NAME to report declared and retained host functions of a component.' \
-          'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' \
-          'With --resolve, use --discover-providers to consider implementations in DIR/host.' \
-          'Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.' \
-          'Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.' \
-          'Add --composition-plan to validate the complete component graph and report its bindings without running it.' \
-          'Use --provider-target NAME TARGET to locate builds in a selected editable dependency.' ;;
-      esac
-      return
+    # Share the grouped inspect|run and {check|build|run} forms with usage errors.
+    form=${form#dx }
+    names=${form%% *}
+    names=${names#\{}
+    names=${names%\}}
+    if [[ "|$names|" == *"|$topic|"* ]]; then
+      printf '%sdx %s %s\n' "$prefix" "$topic" "${form#* }"
+      found=0
+      if [[ ${3-} == synopsis ]]; then break; fi
     fi
   done
-  exit 2
+  return "$found"
+}
+if [[ $1 == direct || $1 == synopsis ]]; then
+  command_forms
+  print_command_forms "$2" 'Usage: ' "$1" || exit 2
+  if [[ $1 == synopsis ]]; then return; fi
+  case $2 in
+    eval) printf '%s\n' \
+      'Repeat --import std/NAME to use standard library functions in each expression.' \
+      'Use --type to check the expression and print its type without running it.' \
+      'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
+    fetch) printf '%s\n' \
+      'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
+      'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
+      'Use --locked to reproduce an existing lock without changing it.' ;;
+    size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
+      'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
+      'Use --functions to list core function body sizes.' ;;
+    recover) printf '%s\n' \
+      'Write dX source for the whole module or selected exports to stdout.' \
+      'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \
+      'Use --exports-json with a nonempty JSON array of names instead of positional exports.' \
+      'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
+    deps)
+      printf '%s\n' \
+      'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
+      'Use --json --package-index to check every package in the offline library graph.' \
+      'Use --bundle DIR --json to verify a composed bundle and print its stored plan.' \
+      'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
+      'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
+      'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
+      'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
+      'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
+      'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
+      'Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.' \
+      'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
+      'Use --wit with --provider FILE or --discover-providers to check complete implementations.' \
+      'With --json --wit --target NAME, use --plan-providers TRIPLE PROFILE to list provider output paths.' \
+      'Use --plan-provider-build TRIPLE PROFILE ID to read a declared builder command without running it.' \
+      'Use --check-provider-artifacts TRIPLE PROFILE ID FILE to check a candidate inventory and its staged files.' \
+      'Use --target NAME to report declared and retained host functions of a component.' \
+      'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' \
+      'With --resolve, use --discover-providers to consider implementations in DIR/host.' \
+      'Repeat --provider-dependency NAME with --resolve to include editable and pinned dependency providers.' \
+      'Use --json with --resolve and --artifacts TRIPLE PROFILE to report published provider files.' \
+      'Add --composition-plan to validate the complete component graph and report its bindings without running it.' \
+      'Use --provider-target NAME TARGET to locate builds in a selected editable dependency.' ;;
+  esac
+  return
 fi
 if [[ $1 == usage ]]; then
   command_forms
@@ -311,7 +320,7 @@ elif [[ $# != 1 || -z $topic ]]; then
   unknown_topic
 fi
 describe() {
-  local form names
+  local form
   if [[ -z $topic ]]; then
     printf '  %-13s%s\n' "$1" "$2"
     return
@@ -325,14 +334,7 @@ describe() {
     "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}]
 Use --file - to read source from stdin.\
  Local help reads declarations without resolving imports.")
-  for form in "${syntax[@]}"; do
-    # Share the grouped inspect|run and {check|build|run} forms with usage errors.
-    form=${form#dx }
-    names=${form%% *}
-    names=${names#\{}
-    names=${names%\}}
-    if [[ "|$names|" == *"|$topic|"* ]]; then printf 'dx %s %s\n' "$topic" "${form#* }"; fi
-  done
+  print_command_forms "$topic" ''
   exit 0
 }
 

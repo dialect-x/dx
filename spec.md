@@ -13,6 +13,7 @@ With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds chang
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
 Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) with `dx check` or a [source inspection](.claude/skills/dx/references/commands/types.md) to resolve a library source under its import name.
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
+Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check its caller or `--test SUITE.dx` to run the caller’s tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
@@ -188,10 +189,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
-The [order example](docs/guide/method-effects.md) shows how to inspect a method and its host calls before editing it.
-Use `dx effects --stdin-file order.dx commit` to review the host calls of a proposed edit without saving it.
-Next, check a revised module under its library name, follow the change through a saved caller and run the caller's tests against those same bytes.
-Require a failed check or test to leave the project and its saved results unchanged.
+The [quantity discount example](docs/guide/inspection.md#test-a-module-before-saving-it) catches a change that passes the type checker and fails a boundary test.
+Use `dx check --stdin-import MODULE.dx ENTRY` or `dx test --stdin-import MODULE.dx SUITE.dx` to try a replacement without changing either file.
+Use `dx select --check --as-module --test SUITE.dx --write PATCH MODULE.dx` to require passing tests before saving the checked bytes.
+The [installed project check](tests/release-loop.sh) compares a preview with the saved source and rebuilds a sibling command after a same-size edit with its original timestamp.
+Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

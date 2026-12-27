@@ -173,7 +173,9 @@ For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix 
 A shop charges 10 per item and reduces the price to 8 when someone buys five or more.
 Change the discount rule to say “at least five” without losing the discount on the fifth item.
 
-Start in an empty directory with `dx` on your path.
+Use the current checkout or an archive built from it for this example.
+The new options are in development for [v0.16.0](../spec/milestones.md#v0160-release-milestone).
+From the checkout root, run `export PATH="$PWD:$PATH"` before switching to an empty directory.
 The tests import the cart, which imports the price module.
 
 ```sh

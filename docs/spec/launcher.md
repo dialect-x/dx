@@ -202,7 +202,7 @@ Search, selection and preview commands use the same private build and input veri
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
-The seven inspection commands and `dx test`, `dx eval`, `dx fetch`, `dx recover` and `dx deps` use Bash for their help flags and share usage forms with offline help.
+The inspection commands and `dx check`, `dx select`, `dx test`, `dx eval`, `dx fetch`, `dx recover`, `dx size` and `dx deps` use Bash for their help flags and share usage forms with offline help.
 Their direct `-h` and `--help` requests run before compiler selection and cache validation.
 The evaluator writes its help to stderr on success and the other commands use stdout.
 `dx search --help` searches for the literal text `--help`.

@@ -44,6 +44,14 @@ fi
   PATH=$index/bin "$index/dx" help std > "$work/names" 2> "$work/names.err"
   [[ ! -s $work/names.err ]] || exit 1
   cmp "$work/expected" "$work/names"
+  # Editing help must work before the checkout has a compiler or Wasmtime.
+  for command in check select; do
+    PATH=$index/bin DX_COMPILER=missing "$index/dx" "$command" --help > "$work/$command" 2> "$work/$command.err"
+    [[ ! -s $work/$command.err ]] || exit 1
+    grep -q "^Usage: dx $command " "$work/$command"
+  done
+  grep -Fq -- '--stdin-import MODULE.dx ENTRY' "$work/check"
+  grep -Fq -- '--test SUITE.dx' "$work/select"
   # Only Bash and a checksum reader are available, even outside the toolchain.
   if type -P sha256sum >/dev/null; then ln -s "$(type -P sha256sum)" "$index/bin/sha256sum"
   else ln -s "$(type -P shasum)" "$index/bin/shasum"
@@ -135,7 +143,7 @@ for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
   capture "upgrade$flag" upgrade "$flag"
-  for command in test eval fetch recover deps; do
+  for command in check select test eval fetch recover deps; do
     capture "$command$flag" "$command" "$flag"
   done
 done

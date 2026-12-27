@@ -219,6 +219,8 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.15.0) repr
 ## v0.16.0 release milestone
 
 Change a library module, check its callers and run their tests before saving the change.
+The [quantity discount](../guide/inspection.md#test-a-module-before-saving-it) demonstrates the workflow with a transitive import.
+The [installed project checks](../../tests/release-loop.sh) also rebuild a command in a sibling library.
 
 - Resolve a [module in its library](commands.md#checking-a-file-as-a-library-module) for inspection and structural edits.
   Use the same name, imports and source positions on disk and in an editor buffer.

@@ -126,6 +126,9 @@ Skip the download if you already have a compatible `lib/dx.wasm`.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
 The same command accepts a local seed for offline builds.
 
+With this checkout, try [testing a library edit before saving it](docs/guide/inspection.md#test-a-module-before-saving-it).
+The example uses `--stdin-import` and `dx select --check --test`, both in development for [v0.16.0](docs/spec/milestones.md#v0160-release-milestone).
+
 The [hello script](app/hello.dx) prints its first argument.
 Try [building a command](docs/guide/scripts.md), [writing tests](#writing-tests) or [exploring the compiler](docs/guide/compiler.md).
 
