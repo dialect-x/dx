@@ -67,6 +67,7 @@ A later syntax error leaves earlier calls to `send` in effect.
 Use `(csv/read-prefix input count)` to keep at most the first `count` records with their ranges.
 A nonpositive count keeps none.
 This checks the entire document for syntax errors, including records after the prefix.
+After reaching the limit, both readers validate the remaining input without constructing more rows or decoding field values.
 Use `csv/rows` with `iter/take` to stop reading once you have enough records.
 
 Each row has a `fields` array of `csv/LocatedField` values.

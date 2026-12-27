@@ -38,6 +38,13 @@
       (match (iter/next stream) ((None) true) (_ false))
       (match (iter/next stream) ((None) true) (_ false)))))
 
+; Returns the absolute quote offset after a discarded run of escaped fields.
+(fn prefix-error [(count i32/T)] i32/T
+  (let input (text/format "first\n" (text/repeat "x,\"a\"\"b\",,\r\n" count) "x\"")
+    (match (csv/read-prefix input 1)
+      ((Err at) at)
+      (_ -1))))
+
 ; Checks malformed UTF-16 supplied across the host boundary or by a native test.
 (fn malformed [(prefix text/T) (low text/T) (quoted text/T)] bool/T
   (let/* [
