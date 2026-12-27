@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -57,7 +57,9 @@ async function checkModules(warm) {
   // An explicit seed can reuse the selected reader when the bundled seed is byte-identical.
   mkdirSync(join(work, 'lib'))
   const seed = join(work, 'lib/dx.wasm')
-  const seeded = reader(seed)
+  // An alias of the installation directory must still select the seed slot.
+  symlinkSync('lib', join(work, 'seed-link'), 'dir')
+  const seeded = reader(join(work, 'seed-link/dx.wasm'))
   writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
   assert.equal(execFileSync(process.execPath, seeded, warm), selected)
   // A small command replays a real reader build without another full compiler startup.
@@ -69,6 +71,7 @@ async function checkModules(warm) {
   assert.equal(execFileSync(process.execPath, seeded, options), selected)
   assert.equal(execFileSync(process.execPath, select, warm), selected)
   assert.equal(execFileSync(process.execPath, seeded, warm), selected)
+  assert.equal(execFileSync(process.execPath, reader(seed), warm), selected)
 
   for (const file of ['tools/span.dx', 'tools/selector-command.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)

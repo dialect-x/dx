@@ -74,7 +74,7 @@ open_worker_pipes() {
 }
 # Replace the staged file without treating a directory as a destination folder.
 rename_output() {
-  if apple_tools; then
+  if [[ $OSTYPE == darwin* ]]; then
     perl -e 'rename $ARGV[0], $ARGV[1] or die "Cannot publish $ARGV[1]: $!\n"' -- "$1" "$2"
   else
     mv -fT -- "$1" "$2"
@@ -705,6 +705,19 @@ prepare_checkout() {
   if cached_checkout "$@" 2>/dev/null; then return 0; fi
   snapshot=$(work=; bootstrap_session "$1" --private)
 }
+# Reopen the compiler for each pass because /dev/fd shares the file offset on macOS.
+# A checkout may have rebuilt the same bytes in a different temporary directory.
+file_proof() {
+  if [[ $OSTYPE == darwin* ]]; then
+    local compiler=$standalone standalone=/dev/fd/3
+    "$@" 3<"$compiler"
+  else "$@"
+  fi
+}
+# These launchers can distinguish an executable command from a build with custom imports.
+command_proofs() {
+  [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]
+}
 # Keep each verified host command separate from plain WASI and from other hosts.
 save_host_command() (
   local cache=${cache%/*}/$header stage
@@ -713,12 +726,12 @@ save_host_command() (
   cleanup_on_exit "$stage"
   cp -- "$run_module" "$stage/command" &&
     printf '%s\n' "${message#*$'\n'}" >"$stage/inputs" &&
-    mv -fT -- "$stage/command" "$path.wasm" && mv -fT -- "$stage/inputs" "$path.inputs"
+    rename_output "$stage/command" "$path.wasm" && rename_output "$stage/inputs" "$path.inputs"
 )
 cached_host_command() {
   local mode=$1
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-     -d ${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 ]] && cached_inputs --check-times
+  command_proofs && [[ -d ${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 ]] &&
+    file_proof cached_inputs --check-times
 }
 # Use the platform digest command when present and fall back to the bundled reader.
 portable_digest() {
@@ -751,10 +764,11 @@ refresh_file() (
   local -a args=("${plain_compiler[@]}")
   local -a sum=(sha256sum)
   local selected_proof=
-  if [[ $compiler_choice == explicit ]] && linux_tools &&
-     [[ $mode == check || ( $HOSTTYPE == x86_64 && ( $name == *.dx || $name != *.* ) &&
-          ( ${1-} == --execute || ${1-} == --publish ) ) ]]; then
-    selected_proof=1
+  if [[ $compiler_choice == explicit ]]; then
+    if [[ $mode == check ]] && { linux_tools || apple_tools; }; then selected_proof=1
+    elif command_proofs && [[ ( $name == *.dx || $name != *.* ) &&
+         ( ${1-} == --execute || ${1-} == --publish ) ]]; then selected_proof=1
+    fi
   fi
   case $name in
     *.dx|*.json|*.csv) ;;
@@ -851,7 +865,7 @@ refresh_file() (
       local header=dx-$mode-v1 kind mask=0
       if [[ $mode == run ]]; then
         if [[ ${1-} == --publish && $message == "dx-build-v1 "* ]]; then header=dx-build-v1
-        elif [[ ${1-} == --publish || ( ${1-} == --execute && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+        elif [[ ${1-} == --publish ]] || { [[ ${1-} == --execute ]] && command_proofs; }; then
           for kind in "${!script_kinds[@]}"; do
             if (( kind )) && [[ $message == "dx-${script_kinds[kind]}-v1 "* ]]; then
               header=${message%% *}
@@ -932,11 +946,9 @@ private_checkout_tool() {
   # Expression displays import the evaluated function and cannot produce a run record.
   if [[ $OSTYPE == darwin* && $2 != eval-* && -f $repo/tools/bootstrap.sh && ! -L $repo/$3 ]] &&
       commands_available sha256sum wasm-tools; then
-    # Name the compiler consistently across private directories.
-    # Reopen it for every read because /dev/fd shares the file offset on macOS.
-    local standalone=/dev/fd/3 entry=$repo/$3/$2.dx mode=run local_seed= compiler_choice=default
-    cached_inputs 3<"$1" 2>/dev/null && return 0
-    refresh_file 3<"$1" </dev/null 2>/dev/null && return 0
+    local standalone=$1 entry=$repo/$3/$2.dx mode=run local_seed= compiler_choice=default
+    file_proof cached_inputs 2>/dev/null && return 0
+    file_proof refresh_file </dev/null 2>/dev/null && return 0
   fi
   "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
     --std-preopen --entry "$2.dx" build </dev/null >"$run_module"
@@ -2580,9 +2592,14 @@ proof_layout() {
   fi
   loose_directory "${entry%/*}"
 }
+# A macOS checkout selects an explicit compiler even after rebuilding it privately.
+can_cache_file() {
+  can_cache_tool || { [[ $OSTYPE == darwin* && $compiler_choice == explicit ]] &&
+    commands_available sha256sum wasm-tools perl; }
+}
 format=wasm
 if [[ ( $mode == check || $mode == run ) && $entry != - && ${#map_flags[@]} == 0 ]]; then
-  if can_cache_tool && proof_layout; then
+  if can_cache_file && proof_layout; then
     format=$mode
   elif [[ $compiler_choice == default && ! -f $repo/tools/bootstrap.sh && -z $local_seed &&
           -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
@@ -2639,7 +2656,7 @@ reuse_file() {
   fi
   local verify=cached_inputs
   if [[ $mode == check && -n $local_seed ]]; then verify=cached_entry; fi
-  if "$verify" --check-times 2>/dev/null; then return 0
+  if file_proof "$verify" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
   local kind status
@@ -2648,7 +2665,7 @@ reuse_file() {
       if cached_host_command "$kind" 2>/dev/null; then script_features "$kind"; return 0; fi
     done
   fi
-  if refresh_file "$@"; then return 0; else status=$?; fi
+  if file_proof refresh_file "$@"; then return 0; else status=$?; fi
   if (( status == 1 )); then exit 1; fi
   if [[ ${1-} == --execute ]] && (( status >= 5 && status <= 11 )); then
     script_features "${script_kinds[status-4]}"
@@ -3297,8 +3314,8 @@ set_host_flags() {
 run_module=$work/command.wasm
 runner+=("$output")
 compiler_format=$format
-if [[ $mode == build && $OSTYPE == linux* && ( $format == wasm || $format == wat || $format == native ) && $entry != - &&
-      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout &&
+if [[ $mode == build && ( $format == wasm || $format == wat || $format == native ) && $entry != - &&
+      ${#map_flags[@]} == 0 ]] && can_cache_file && proof_layout &&
       { [[ $format != wat ]] || type -P wasm-tools >/dev/null; }; then
   compiler_format=run
   if (( ${#module_flags[@]} )); then compiler_format=module; fi

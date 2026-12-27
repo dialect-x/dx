@@ -116,6 +116,11 @@ This keeps repairs available when the checkout compiler sources are broken.
 The [launcher](../../dx) verifies a private copy against the current seed, command and imported sources.
 If it cannot verify the command, the independent [repair entry](../../tools/repair.dx) can still repair it from the original input.
 
+On macOS with `sha256sum`, `wasm-tools` and Perl, the launcher can reuse verified loose-file checks, commands and modules with an explicit compiler or a [private checkout build](../../tools/bootstrap.sh).
+A private compiler can move between requests.
+The launcher hashes it through the same descriptor name and reopens the file before each read.
+The [portable checkout checks](../../tests/checkout-portable.sh) cover edits with restored timestamps, a damaged command and a retained clock import.
+
 On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
 The launcher stages the compiler privately and verifies its input hashes before using it.
 It keeps the previous bootstrap alongside the current one so undo and redo can reuse either command.
