@@ -94,7 +94,20 @@ check_pipeline general
 check_resident_replies
 printf '%s\n' build build | expect $'{"ok":true}\n{"ok":true}' dx build --module --stdio answer.dx
 expect 42 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --invoke value answer.wasm
+# Default recovery runs the bundled reader while a selected compiler needs its source.
+mv "$bundle/tools/recover.dx" "$work/recover.dx"
 dx recover answer.wasm value > recovered.dx
+expect_status 1 dx recover --compiler "$bundle/lib/dx.wasm" answer.wasm value > selected.out 2> selected.err
+[[ ! -s selected.out ]] || exit 1
+grep -Fxq 'recover.dx: not found' selected.err
+expect_status 1 env DX_COMPILER="$bundle/lib/dx.wasm" dx recover answer.wasm value > environment.out 2> environment.err
+cmp selected.out environment.out
+cmp selected.err environment.err
+mv "$work/recover.dx" "$bundle/tools/recover.dx"
+# A missing reader can still be rebuilt with the installed compiler.
+mv "$bundle/lib/recover.wasm" "$work/recover.wasm"
+dx recover - value < answer.wasm | cmp - recovered.dx
+mv "$work/recover.wasm" "$bundle/lib/recover.wasm"
 dx build --module recovered.dx
 cmp answer.wasm recovered.wasm
 bash "$tests/scalar-stdin.sh" "$bundle"

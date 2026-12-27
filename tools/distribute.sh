@@ -80,8 +80,8 @@ compile_entry pkg check-flow build -- --batch help.dx operation.dx |
 rm -- "$out/lib/operation.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 
-entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx)
-outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm)
+entries=(test-files.dx session-line.dx component-input.dx component-report.dx recover.dx select.dx lint-files.dx search.dx trace.dx mapped.dx)
+outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm recover.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then

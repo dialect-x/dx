@@ -83,7 +83,9 @@ Each session keeps one compiler generation and a failed rebuild stops the new in
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
 `dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] [--exports-json JSON] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](../../.claude/skills/dx/references/wasm-reader.md) to standard output.
-It uses the launcher’s compiler selection to build the reader and treats the input module as data.
+The installed command uses the bundled reader and treats the input module as data.
+Use `--compiler FILE.wasm` or set `DX_COMPILER` to build the reader with a different compiler.
+If the bundled reader is missing, the launcher can rebuild it from the installed sources.
 The `--wat` flag selects WAT for stdin and files regardless of their names.
 Pass `--custom-descriptors` before the input to allow ordinary cast branches between types in the same reference hierarchy.
 The default rule requires the target to be a subtype of the source.

@@ -33,8 +33,8 @@ Malformed descriptors, instructions and trailing data produce a `GlobalSectionEr
 The [reader](../../.claude/skills/dx/references/wasm-reader/locals.md) reports the written initializer before any start function executes.
 
 [Binary recovery](../../tools/recover.dx) reads stdin without a directory grant.
-The [launcher](../../tools/stream.sh) prepares the reader with the selected compiler before consuming input.
-It verifies a cached reader or builds a private copy when cache verification is unavailable.
+The [installed launcher](../../tests/release-project.sh) uses the bundled reader by default.
+A checkout, an explicit compiler or a missing bundle entry makes the [launcher](../../tools/stream.sh) verify a cached reader or build a private copy before consuming input.
 For WAT it stages the output of one `wasm-tools parse` invocation and passes only a successful result to the reader.
 The command and the [in-memory test reader](../../tools/wasm-to-dx.dx) use the same [source formatter and diagnostics](../../tools/recovery.dx).
 The [launcher tests](../../tests/launcher.mjs) exercise cold and warm requests with Node blocked and invalidate a cached command after a same-size edit to an imported module.

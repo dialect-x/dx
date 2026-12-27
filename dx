@@ -271,7 +271,7 @@ case $mode in
           case $mode in
             check|build|run|locate|size) set -- --compiler "$local_seed" "$@" ;;
           esac
-        else
+        elif [[ $mode != recover || ! -f $repo/lib/recover.wasm || -L $repo/lib/recover.wasm ]]; then
           set -- --compiler "$repo/lib/dx.wasm" "$@"
         fi
       fi
