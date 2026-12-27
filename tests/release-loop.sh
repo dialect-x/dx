@@ -96,7 +96,12 @@ DX
 check_updated_consumer() (
   mkdir client
   printf '%s\n' '(library "client" (depend sample (path "../lib")))' >client/lib.dx
-  printf '%s\n' '(import sample/answer)' '(fn total [] i32/T (+ (answer/value) 1))' >client/cost.dx
+  cat >client/cost.dx <<'DX'
+(import sample/answer)
+(fn total [] i32/T (+ (answer/value) 1))
+(fn select [] i32/T (select (total) 0 true))
+(test "updated total" (= (total) 44))
+DX
   printf '%s\n' '(import cost)' '(import std/cli)' '(import std/text)' \
     '(fn main [] unit/T (cli/println (text/format (cost/total))))' >client/order.dx
   local module=lib/src/answer.dx suite=client/order.test.dx
@@ -141,7 +146,8 @@ REQUESTS
 {"status":0,"stdout":"ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors\n","stderr":""}
 {"status":1,"stdout":"ok client/order.test.dx · positive\n1 passed, 1 failed, 0 file errors\n","stderr":"client/order.test.dx:5:17: FAIL total (returned false)\n  (= (cost/total) 44)\n  expected: 44\n    actual: 43\n"}
 EXPECTED
-  "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
+  "$1" select --check --workspace . --as-module --against-module client/cost.dx \
+    --against client/order.dx --source "$patch" "$module" > preview
   expect $'client/order.test.dx:5:17 total\nclient/order.test.dx:8:18 positive' \
     "$1" test --workspace . --list --stdin-import "$module" "$suite" < preview
   expect "$passed" "$1" test --workspace . --stdin-import "$module" "$suite" < preview
@@ -163,8 +169,8 @@ EXPECTED
   "$1" build --workspace . client/order.dx -o saved.wasm
   cmp saved.wasm order.wasm
   cmp original "$module"
-  "$1" select --check --workspace . --as-module --against client/order.dx --test "$suite" \
-    --write "$patch" "$module" > updated
+  "$1" select --check --workspace . --as-module --against client/order.dx --test-module client/cost.dx \
+    --test "$suite" --write "$patch" "$module" > updated
   cmp preview "$module"
   touch -r original "$module"
   "$1" build --workspace . client/order.dx -o order.wasm

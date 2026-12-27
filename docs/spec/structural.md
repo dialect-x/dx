@@ -41,7 +41,8 @@ The original file can contain a type error that the patch repairs.
 A failed check produces no edit records and leaves the file unchanged.
 Use [`--against ENTRY`](commands.md#checking-a-change-to-an-imported-module) to check a saved caller and `--test SUITE.dx` to run a saved suite before writing a module.
 Pass the edited file itself to `--test` to run its proposed tests and examples.
-Repeat either option to check more callers with the same patch.
+Use `--against-module` and `--test-module` when a caller needs its own library import name.
+Repeat the options to check more callers with the same patch.
 
 [Structural queries](../../.claude/skills/dx/references/commands/select.md) accept `any` at one step, including the scope of an enclosing query.
 Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.

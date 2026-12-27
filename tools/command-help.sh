@@ -22,7 +22,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
-    'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}'
+    'dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
   )
@@ -452,7 +452,8 @@ For a named file, add --find-library to resolve imports or --as-module to check 
 Add --against ENTRY to check a saved program with the edited module before printing or saving the patch.
 Use --test SUITE.dx to require all tests in the suite to pass with the proposed edit.
 Name the edited file itself with --test to run its tests and @example blocks before saving it.
-Repeat --against and --test in the order you want them to run.
+Use --against-module FILE.dx or --test-module FILE.dx for a caller that needs its own library import name.
+Repeat caller checks and tests in the order you want them to run.
 Use QUERY --stdin-file FILE to preview an unsaved revision without writing to disk.'
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'

@@ -356,6 +356,16 @@
           ((None) (trap)))
         (variant Target Named index path))))))
 
+; Encodes the command and the namespace of one caller without quoting a path.
+(fn/private consumer-plan [(consumer command/Consumer)] text/T
+  (let tag (match (get consumer flag)
+    ("--against" " check:")
+    ("--test" " test:")
+    ("--against-module" " check-module:")
+    ("--test-module" " test-module:")
+    (_ (trap)))
+    (text/format tag (get consumer index))))
+
 ; Return only indices and fixed tags so the launcher never reparses user-provided paths.
 (fn/private plan [(kind text/T) (args (array/T text/T))] unit/T
   (match (command/try-command (array/length args) (lambda [index] (array/get args index)) :input-options true)
@@ -370,8 +380,7 @@
               (if check (if write "apply" "check") (if write "write" "read"))))]
             (cli/println (text/format first " " workspace " " view " " action " "
               (if (text/= library "") "-" library)
-              (text/join (array/map consumers (lambda [consumer]
-                (text/format (if (text/= (get consumer flag) "--test") " test:" " check:") (get consumer index)))) "")))))))))
+              (text/join (array/map consumers consumer-plan) "")))))))))
 
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T

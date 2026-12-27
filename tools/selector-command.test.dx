@@ -58,6 +58,15 @@
         {flag "--test" index 1} {flag "--against" index 4} {flag "--test" index 8} {flag "--against" index 11})}) true)
       (_ false))))
 
+(test "checks preserve the namespace choice for each caller"
+  (let args (array/literal _ "--test-module" "cart.dx" "--check" "--against" "quote"
+    "--against-module" "total price.dx" "--test" "bill.test.dx" "(remove (atom x))")
+    (match (command args)
+      ((Ok {first 10 library "" consumers (:array
+        {flag "--test-module" index 1} {flag "--against" index 4}
+        {flag "--against-module" index 6} {flag "--test" index 8})}) true)
+      (_ false))))
+
 (test "a single named buffer can supply a read or a checked preview"
   (let parse (lambda [(args (array/T text/T))]
     (selector-command/try-command (array/length args) (lambda [i] (array/get args i)) :input-options true))
@@ -96,6 +105,11 @@
       (usage (array/literal _ "--as-module" "(") 1)
       (usage (array/literal _ "--against" "caller.dx" "(") 1)
       (usage (array/literal _ "--test" "suite.dx" "(") 1)
+      (usage (array/literal _ "--test-module" "cart.dx" "(") 1)
+      (usage (array/literal _ "--against-module" "shop.dx" "(") 1)
+      (usage (array/literal _ "--check" "--against-module" "quote" "(") 1)
+      (usage (array/literal _ "--check" "--test-module" "guide.md" "(") 1)
+      (usage (array/literal _ "--check" "--test-module" "--write" "(") 1)
       (usage (array/literal _ "--check" "--test" "suite.md" "(") 1)
       (usage (array/literal _ "--check" "--test" "suite.dx" "--test" "another.md" "(") 1)
       (usage (array/literal _ "--check" "--against" "app.dx" "--test" "--write" "(") 1)

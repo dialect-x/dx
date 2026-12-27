@@ -199,6 +199,8 @@ For [checked edits](../../../tests/commands/select-typed.sh), compare two siblin
 Verify the exact edit row and both files because shell command substitution strips trailing newlines.
 Also pass the same path through a directory link followed by `..` to the editor and its tests.
 Use distinct contents at the two possible destinations so a lexical path cleanup cannot silently run the wrong suite.
+For [library callers](../../../docs/spec/commands.md#checking-a-file-as-a-library-module), export `select` and use the three-argument built-in inside the module.
+Verify the ordinary entry rejects the reserved name and the module check reaches the proposed dependency.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
 If a synchronous [fixture tool](../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.

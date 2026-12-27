@@ -95,7 +95,7 @@ A miss skips the checker and a failed check leaves the file untouched without pr
 With `--against ENTRY`, a successful module check is followed by an [import check](commands.md#checking-a-change-to-an-imported-module) using the same compiler and staged text.
 The saved entry must reach the changed `.dx` module through an editable import.
 Both checks use the same workspace boundary.
-When the module uses `--find-library` or `--as-module`, the entry uses `--find-library`.
+When the edited source uses `--find-library` or `--as-module`, `--against` and `--test` use `--find-library` for other files.
 A rejected import check suppresses the match rows and revised source and leaves the original file in place.
 
 Use `--test SUITE.dx` to [run a suite](tests.md#unsaved-native-tests) with the staged revision.
@@ -103,6 +103,12 @@ If the suite names the edited file, the launcher runs its tests and `@example` b
 This also works with a named `--stdin-file` buffer before its first save.
 The launcher resolves parent directories on disk for both paths, including a directory link followed by `..`.
 Any other suite must import the edited module directly or indirectly.
+
+Use `--against-module FILE.dx` to check a saved caller as a [library module](commands.md#checking-a-file-as-a-library-module).
+Use `--test-module FILE.dx` to run tests in that namespace.
+Each option applies `--as-module` to just that caller and requires a path under its library’s source directory.
+For example, a cart may export `select` as `shop/cart/select` while using the built-in `select` in its own code.
+Use `--as-module` separately for the edited file.
 
 Repeat or combine these options to check several callers in the same edit.
 The launcher resolves every caller path within the workspace before reading a named input buffer.

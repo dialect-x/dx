@@ -177,6 +177,7 @@ Use the current checkout or an archive built from it for this example.
 The new options are in development for [v0.16.0](../spec/milestones.md#v0160-release-milestone).
 From the checkout root, run `export PATH="$PWD:$PATH"` before switching to an empty directory.
 The price module tests the unit price directly.
+The cart module tests the total for six items.
 The order tests and the quote command also exercise the rule through the cart.
 
 ```sh
@@ -193,6 +194,8 @@ cat >shop/src/cart.dx <<'DX'
 
 ; Returns the total after applying the quantity discount.
 (fn total [(count i32/T)] i32/T (* count (price/unit-price count)))
+
+(test "six discounted items" (= (total 6) 48))
 DX
 cat >shop/tests/order.test.dx <<'DX'
 (import cart)
@@ -209,7 +212,7 @@ cat >shop/quote.dx <<'DX'
 DX
 module=shop/src/price.dx
 suite=shop/tests/order.test.dx
-dx test --as-module "$module"
+dx test --as-module "$module" shop/src/cart.dx
 dx test --find-library "$suite"
 ```
 
@@ -230,32 +233,34 @@ The files on disk still contain their original text.
 To try several price rules, [keep a test session open](../../.claude/skills/dx/references/commands/tests.md#test-sessions) and send each draft with `test-import`.
 
 Now change the operator as well.
+Use `--against-module` to check the cart under its library name with the proposed price function.
 Pipe the preview into `dx build` to try the command before saving.
 It prints `40` for five items.
 For several drafts, [start a build session](../spec/commands.md#checking-a-change-to-an-imported-module) and send each proposed price function with `build-import`.
 
 ```sh
 patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
-dx select --check --as-module --source "$patch" "$module" |
+dx select --check --as-module --against-module shop/src/cart.dx --source "$patch" "$module" |
   dx build --stdin-import "$module" shop/quote.dx -o preview.wasm
 wasmtime preview.wasm
 ```
 
 Name the price module itself with `--test` to run the unit price test against the draft.
+Use `--test-module` to run the cart’s own test with the same proposed price function.
 Then check the quote command and run the order tests against the same draft.
 The first failure stops the edit before anything is saved.
 Build the saved command and compare its bytes with the preview.
 
 ```sh
-dx select --check --as-module --test "$module" --against shop/quote.dx --test "$suite" \
-  --write "$patch" "$module"
-dx test --as-module "$module"
+dx select --check --as-module --test "$module" --test-module shop/src/cart.dx \
+  --against shop/quote.dx --test "$suite" --write "$patch" "$module"
+dx test --as-module "$module" shop/src/cart.dx
 dx test --find-library "$suite"
 dx build shop/quote.dx -o saved.wasm
 cmp preview.wasm saved.wasm
 ```
 
-All three tests pass on the saved project.
+All four tests pass on the saved project.
 To work on a draft in an editor, use [`--stdin-file`](../../.claude/skills/dx/references/commands/select.md) with a preview in place of `--write`.
 
 ## Exploring dependencies and data

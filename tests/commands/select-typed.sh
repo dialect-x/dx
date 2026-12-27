@@ -204,6 +204,9 @@ reject_buffer --check --against shop/tests/use.dx --against absent.dx "$change" 
 grep -Fq 'Cannot read entry:' err
 reject_buffer --test shop/tests/use.dx "$change" --stdin-file "$saved"
 reject_buffer --check --test absent.dx "$change" --stdin-file "$saved"
+reject_buffer --check --test-module absent.dx "$change" --stdin-file "$saved"
+reject_buffer --check --workspace shop/src --against-module shop/tests/use.dx "$change" --stdin-file "$saved"
+grep -Fq 'Expected an entry inside the granted workspace' err
 reject_buffer --check --test shop/src/menu/new.dx --against absent.dx "$change" --stdin-file shop/src/menu/new.dx
 grep -Fxq "Cannot read entry: $work/absent.dx" err
 reject_buffer --check --against shop/src/menu/new.dx "$change" --stdin-file shop/src/menu/new.dx
@@ -390,5 +393,29 @@ grep -Fq "$work/$suite:2:16: FAIL caller" err
 new=amounts/src/draft.dx
 invoke 0 "$edited" "$file" select --compiler "$compiler" --check --as-module --test "$new" --source "$change" --stdin-file "./$new"
 [[ ! -s err && ! -e $new ]]
-checked 0 "$file:7:21: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" --test "$suite" --write "$change"
+invoke 0 "$edited" "$file" select --check --as-module --test-module "$new" --source "$change" --stdin-file "./$new"
+[[ ! -s err && ! -e $new ]]
+
+# A saved library caller can expose a built-in name and still call the built-in in its body.
+price=amounts/src/price.dx
+cat >"$price" <<'DX'
+(import fee)
+(fn select [] i32/T (select (fee/amount) 0 true))
+(fn total [] i32/T (+ (fee/amount) 1))
+(test "adjusted" (= (total) 43))
+DX
+checked 2 '' "$original" --as-module --against "$price" --source "$change"
+grep -Fq "$work/$price:2:5: 'select' is reserved for a built-in operation" err
+checked 0 "$edited" "$original" --as-module --against-module "$price" --source "$change"
+checked 2 '' "$original" --as-module --against-module "$price" --write '(replace (atom amount) tax)'
+grep -Fq "$work/$price:2:" err
+checked 2 '' "$original" --test-module "$price" --as-module --test "$file" --write "$wrong"
+grep -Fq "$work/$price:4:18: FAIL adjusted" err
+grep -Fxq '    actual: 44' err
+checked 2 '' "$original" --workspace amounts --as-module --test-module "$suite" --write "$change"
+grep -Fxq 'tests/charge.test.dx: expected a local .dx module under src' err
+invoke 0 "$edited" "$file" select --check --as-module --test-module "$price" --source "$change" --stdin-file "$file"
+printf %s "$original" | cmp - "$file"
+checked 0 "$file:7:21: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" \
+  --test-module "$price" --test "$suite" --write "$change"
 [[ ! -s err ]]

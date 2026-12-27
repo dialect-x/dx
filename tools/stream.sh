@@ -703,7 +703,7 @@ edit_layout() {
 }
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
-  local status i query=check-source
+  local status i query=check-source validation own_tests
   local -a args
   if [[ $1 == - ]]; then
     dir=$root
@@ -719,15 +719,18 @@ check_edit() {
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
     # Reopen the same revision for each caller and keep test reports out of previews.
     for (( i=0; i<${#consumers[@]}; i++ )); do
-      args=("$repo/dx" "${validations[i]}" --compiler "$compiler")
+      validation=${validations[i]%-module}
+      own_tests=0
+      if [[ $validation == test && ${consumers[i]} == "$entry" ]]; then own_tests=1; fi
+      args=("$repo/dx" "$validation" --compiler "$compiler")
       if [[ -n $workspace ]]; then args+=(--workspace "$workspace"); fi
-      if [[ ${validations[i]} == test && ${consumers[i]} == "$entry" ]]; then
-        # Keep the edited file's namespace when it supplies its own tests.
-        if (( find_library )); then args+=("$library_option"); fi
-        args+=(--stdin-file "$entry")
-      else
-        if (( find_library )); then args+=(--find-library); fi
-        args+=(--stdin-import "$entry" "${consumers[i]}")
+      # Only the edited file inherits its own namespace by default.
+      if [[ ${validations[i]} == *-module ]]; then args+=(--as-module)
+      elif (( own_tests && find_library )); then args+=("$library_option")
+      elif (( find_library )); then args+=(--find-library)
+      fi
+      if (( own_tests )); then args+=(--stdin-file "$entry")
+      else args+=(--stdin-import "$entry" "${consumers[i]}")
       fi
       "${args[@]}" 3<&- < "$work/$2" >/dev/null || exit 2
     done
@@ -847,7 +850,7 @@ select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail=
   local selector_compiler=$selector_compiler find_library=0 library_option= requests request ai resolved root buffer=
   local -a checks=() validations=() consumers=()
-  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply) (-|--find-library|--as-module)( (check|test):[1-9][0-9]{0,7})*$'
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply) (-|--find-library|--as-module)( (check|test)(-module)?:[1-9][0-9]{0,7})*$'
   # A foreground check can finish successfully after the editor interrupts only the launcher.
   trap 'exit 130' INT
   if (( $# )); then target=${!#}; fi
@@ -884,7 +887,7 @@ select_plan() {
         echo 'Expected an entry inside the granted workspace' >&2
         exit 2
       fi
-      if [[ $resolved != "$buffer" || ${request%:*} != test ]]; then
+      if [[ $resolved != "$buffer" || $request != test* ]]; then
         [[ -f $resolved && ! -L $resolved && -r $resolved ]] || { echo "Cannot read entry: $resolved" >&2; exit 2; }
       fi
       validations+=("${request%:*}")

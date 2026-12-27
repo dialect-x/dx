@@ -181,6 +181,7 @@ A rejected draft leaves the last successful output intact and the next `build` r
 
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
 Each `--against` checks one program's import graph without running it.
+Use `--against-module FILE.dx` to check a caller under [its own library name](#checking-a-file-as-a-library-module).
 These examples use the [shop project](../guide/inspection.md#test-a-module-before-saving-it) before the discount rule changes.
 
 ```sh
@@ -193,13 +194,15 @@ In an [open test session](../../.claude/skills/dx/references/commands/tests.md#t
 The request takes no trailing inspection query.
 For a [write that requires passing tests](../guide/inspection.md#test-a-module-before-saving-it), use `dx select --check --test SUITE.dx --write QUERY MODULE.dx`.
 Pass `--test MODULE.dx` to run tests defined in the proposed module, including tests introduced by the patch.
-Repeat or combine `--against` and `--test` to check multiple programs and suites with one staged revision.
+Use `--test-module FILE.dx` for tests defined in a different library module that imports the edited file.
+Combine these options to check multiple modules, programs and suites with one staged revision.
 The launcher checks the edited source first, then processes these requests in command-line order.
 The first failed check, empty suite or failing test stops the edit with status 2.
 The launcher prints no preview and leaves the source unchanged on failure.
 
 ```sh
-dx select --check --as-module --test shop/src/price.dx --against shop/quote.dx --test shop/tests/order.test.dx --write \
+dx select --check --as-module --test shop/src/price.dx --test-module shop/src/cart.dx \
+  --against shop/quote.dx --test shop/tests/order.test.dx --write \
   '(replace (exact (> count 4)) (>= count 5) :expect 1)' shop/src/price.dx
 ```
 

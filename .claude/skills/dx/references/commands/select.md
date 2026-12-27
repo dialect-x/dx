@@ -38,13 +38,15 @@ In the [shop example](../../../../../docs/guide/inspection.md#test-a-module-befo
 ```sh
 patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
 dx select --check --as-module --against shop/quote.dx "$patch" shop/src/price.dx
-dx select --check --as-module --test shop/src/price.dx --against shop/quote.dx --test shop/tests/order.test.dx \
+dx select --check --as-module --test shop/src/price.dx --test-module shop/src/cart.dx \
+  --against shop/quote.dx --test shop/tests/order.test.dx \
   --write "$patch" shop/src/price.dx
 ```
 
 The launcher checks the module first.
-It then follows each `--against ENTRY` or `--test SUITE.dx` in order with the same proposed source.
-Use `--against` to type-check a saved caller and `--test` to [run a suite](tests.md).
+It then checks each caller or suite in order with the same proposed source.
+Use `--against ENTRY` to type-check a saved program and `--test SUITE.dx` to [run a suite](tests.md).
+Use `--against-module FILE.dx` or `--test-module FILE.dx` when the caller needs its [library name](../../../../../docs/spec/commands.md#checking-a-file-as-a-library-module).
 Pass the edited file itself to `--test` to exercise its own tests and `@example` blocks, even in a new `--stdin-file` buffer.
 Other suites and callers must import the module directly or transitively.
 A failed assertion, an empty suite or an unused module stops the edit with status 2 and the diagnostic on stderr.
