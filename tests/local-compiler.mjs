@@ -110,8 +110,12 @@ const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
 const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
-const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
-const canBootstrap = proofsAvailable && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+const directLinux = process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch)
+const hasChecksum = spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
+const hasWasmTools = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+const helperProofs = hasChecksum && hasWasmTools
+const proofsAvailable = process.platform === 'linux' && hasChecksum
+const canBootstrap = process.platform === 'linux' && helperProofs
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx', launcher = dx) {
   const result = spawnSync(launcher, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
@@ -239,8 +243,10 @@ if [[ ( $* == *'build-inputs'* || $* == *'mapped-build'* ) && -n $NO_REBUILD ]];
   echo "unexpected rebuild" >&2
   exit 1
 fi
-if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
-      " $* " != *" --entry session-line.dx build-inputs "* && $* != */session-line.wasm ]]; then
+# The session framer and the private Wasmtime validation pass have their own options.
+if [[ -n $EXPECTED_HEAP && $1 != compile && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "* &&
+      " $* " != *" --entry session-line.dx build-inputs "* && $* != *" --entry session-line.dx build" &&
+      $* != */session-line.wasm ]]; then
   echo "Expected compiler heap $EXPECTED_HEAP in $*" >&2
   exit 1
 fi
@@ -323,8 +329,9 @@ function checkExplicit() {
   // Model the same available memory for the Bash launcher and the JavaScript fallback.
   const sessionProbe = join(root, 'session-probe')
   const memory = join(root, 'session-proc')
-  const portableSession = process.platform === 'darwin' ||
-    (process.platform === 'linux' && ['x64', 'arm64'].includes(process.arch))
+  const portableSession = process.platform === 'darwin' || directLinux
+  // A Mac missing either proof tool builds its private helpers directly.
+  const plainHelpers = process.platform === 'darwin' && !helperProofs
   if (portableSession) {
     mkdirSync(join(memory, 'self'), {recursive: true})
     mkdirSync(join(memory, 'worker'))
@@ -538,11 +545,15 @@ function checkExplicit() {
       const args = compilerArgs(seed, {root: app, file: 'app.dx'}, '--help')
       assert.doesNotMatch(execFileSync(env.ENGINE, args, {encoding: 'utf8'}), /\bcheck-inputs\b/)
     }
-    const fresh = fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs(?: -- --proof [^\n]+)?\n$/
+    // The direct Mac checker repeats a loose check when it cannot verify a file proof.
+    const uncached = process.platform === 'darwin' &&
+      (!helperProofs || spawnSync('bash', ['-c', 'type -P perl'], {env}).status !== 0)
+    const fresh = uncached ? / --entry main\.dx check -- --status [^\n]+\/checked [^\n]+\n$/ :
+      fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs(?: -- --proof [^\n]+)?\n$/
     assert.match(first, fresh)
     verify()
     const repeated = readFileSync(log, 'utf8').slice(first.length)
-    if (fallback) assert.match(repeated, fresh)
+    if (fallback || uncached) assert.match(repeated, fresh)
     else assert.equal(repeated, '')
     if (!fallback && process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum mv'], {env}).status === 0) {
       const withoutNode = mkdtempSync(join(work, 'direct check '))
@@ -808,7 +819,7 @@ function checkExplicit() {
         if (!fallback) {
           verify()
           const repeated = readFileSync(log, 'utf8').slice(after.length)
-          if (direct) assert.match(repeated, query)
+          if (direct || uncached) assert.match(repeated, query)
           else assert.equal(repeated, '')
         }
       } finally {
@@ -848,7 +859,8 @@ function checkExplicit() {
   const sessions = readFileSync(sessionLog, 'utf8').trim().split('\n')
   if (portableSession) {
     assert.equal(sessions.length, 3)
-    assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
+    if (plainHelpers) assert.match(sessions[0], / -O gc-heap-initial-size=134217728 .* --entry session-line\.dx build$/)
+    else assert.match(sessions[0], / --entry session-line\.dx build-inputs -- --proof /)
     assert.match(sessions[1], /\/session-line\.wasm$/)
     assert.match(sessions[2], / --entry app\.dx session inspect /)
   } else assert.equal(sessions.length, 1)
@@ -1009,7 +1021,8 @@ function checkExplicit() {
       assert.equal(readers.length, wide ? 2 : 1)
       assert.match(readers.at(-1), / --examples$/)
       assert.equal(requests.length, wide ? 3 : 2)
-      assert.match(requests[0], / --entry test-files\.dx build-inputs -- --proof /)
+      if (plainHelpers) assert.match(requests[0], / --entry test-files\.dx build$/)
+      else assert.match(requests[0], / --entry test-files\.dx build-inputs -- --proof /)
       assert.ok(requests.some(call => call.includes(' --test-block test-list -- ')))
       if (wide) assert.ok(requests.some(call => call.includes(' --entry wide.test.dx test-list -- ')))
       const expected = wide ? 256 : 128
@@ -1181,6 +1194,40 @@ PATH="$DX_ORIGINAL_PATH" exec wasm-tools "$@"
   }
 }
 
+// The macOS checkout rebuilds a private command before selecting the session reader.
+function checkPrivateCheckout(launches) {
+  const cache = mkdtempSync(join(work, 'private checkout '))
+  const log = join(cache, 'calls')
+  const options = {DX_CACHE_DIR: cache, SESSION_LOG: log}
+  const verify = count => {
+    writeFileSync(log, '')
+    check(1, /^first\n$/, options)
+    const calls = readFileSync(log, 'utf8').split('\n')
+    assert.equal(calls.filter(call => call.endsWith(' --entry compiler/lookup.dx build')).length, count)
+  }
+  verify(1)
+  verify(0)
+  const dir = join(cache, 'dx-checkout-v1')
+  const names = readdirSync(dir).filter(name => name.endsWith('.wasm'))
+  assert.equal(names.length, 1)
+  const command = join(dir, names[0])
+  const original = readFileSync(command)
+  writeFileSync(command, Buffer.alloc(original.length))
+  verify(1)
+  assert.deepEqual(readFileSync(command), original)
+  // This compiler cannot build a session reader, so it must fail before reading stdin.
+  for (const args of [['check'], ['build'], ['build', '--module']]) {
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, [...args, '--stdio', 'app.dx'], {
+      cwd: app, env: {...env, ...options}, encoding: 'utf8', input: args[0] + '\n',
+    })
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stderr, 'first\n')
+    assert.equal(result.stdout, '')
+    assert.equal(readFileSync(launches, 'utf8'), '')
+  }
+}
+
 async function checkCheckout(shim, jobs, separateCold = false) {
   const ordinary = {cwd: app, env, encoding: 'utf8'}
   // Drain each read-only group before editing a source or changing a launcher proof.
@@ -1279,9 +1326,14 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   assert.equal(interrupted.status, 1)
   assert.match(interrupted.stderr, /SIGTERM/)
   assert.equal(readFileSync(launches, 'utf8'), '')
+  if (process.platform === 'darwin') {
+    checkPrivateCheckout(launches)
+    // Route the remaining cache corruption checks through the JavaScript checkout compiler.
+    env.OSTYPE = 'portable'
+  }
   writeFileSync(launches, '')
   check(1, /^first\n$/)
-  assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
+  assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   check(0, /^$/, {DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
   check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
@@ -1330,7 +1382,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     read('first', 0, 'check', graph)
     // Both manifest selection and compilation must use the verified published command.
     const targets = mkdtempSync(join(work, 'target cache '))
-    const targetLaunches = process.arch === 'x64' ? coldLaunches : 1
+    const targetLaunches = directLinux ? coldLaunches : 1
     if (spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0) {
       read('first', targetLaunches, 'target', targets)
       read('first', 0, 'target', targets)
@@ -1434,7 +1486,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   writeFileSync(launches, '')
   execFileSync(dx, ['build', '--compiler', local, '--source-map', 'app.dx', '-o', mapped], {cwd: app, env})
   assert.deepEqual(JSON.parse(readFileSync(mapped + '.map')).sources, ['app.dx'])
-  if (canBootstrap && process.arch === 'x64') assert.equal(readFileSync(launches, 'utf8'), '')
+  if (canBootstrap && directLinux) assert.equal(readFileSync(launches, 'utf8'), '')
   else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
@@ -1443,8 +1495,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64') ||
-      (['build', 'run', 'locate'].includes(args[0]) && canBootstrap && process.arch === 'x64')
+    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && directLinux) ||
+      (['build', 'run', 'locate'].includes(args[0]) && canBootstrap && directLinux)
     const starts = readFileSync(launches, 'utf8')
     if (native) assert.equal(starts, '', args.join(' '))
     else assert.match(starts, /^[^\n]+\n$/, args.join(' '))
@@ -1480,8 +1532,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.equal(result.stderr, 'first\n')
     }
     // A private session reader build reports this compiler failure before consuming stdin.
-    const portableStream = args[0] === 'eval' && args[1] === '--stdio' &&
-      (process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64'))
+    const portableStream = args[0] === 'eval' && args[1] === '--stdio' && directLinux
     if (args[0] === 'recover' || portableStream) assert.equal(readFileSync(launches, 'utf8'), '', args.join(' '))
     else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/, args.join(' '))
   }
@@ -1514,14 +1565,16 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
-  // A checkout error must precede even a syntax error in WAT on stdin.
+  // WAT recovery checks for its external parser before trying to rebuild the checkout.
   const failing = [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
     ['eval', '--stdio'], ['recover', local], ['recover', '--wat', '-'],
     ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
   for (const [index, result] of (await requests(failing.map(args => ({args})))).entries()) {
     assert.equal(result.status, failing[index][0] === 'search' ? 2 : 1, result.stderr)
     assert.equal(result.stdout, '')
-    assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
+    if (!hasWasmTools && failing[index][1] === '--wat') {
+      assert.equal(result.stderr, 'Recovering WAT requires wasm-tools on PATH.\n')
+    } else assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
   }
   // Invalid session arguments should fail before a broken checkout can obscure the error.
   for (const [args, message] of [
