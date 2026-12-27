@@ -1,0 +1,76 @@
+(import sample)
+(import std/iter)
+(import std/list)
+(import std/queue)
+(import std/result)
+(import std/text)
+
+(fn/private head [(items (queue/T i32/T))] i32/T
+  (match (queue/peek items) ((Some x) (+ x 1)) (_ -1)))
+
+(fn/private tail [(items (queue/T i32/T))] i32/T
+  (match (queue/pop items) ((Some [_ rest]) (head rest)) (_ -2)))
+
+(fn/private check [(n i32/T) (limit i32/T)] i32/T
+  (let stream (iter/map (iter/range 0 n) (lambda [(i i32/T)] (result/T i32/T i32/T)
+    (if (= i limit) (raise i) (if (< i limit) (variant _ Ok i) (trap)))))
+    (match (queue/try-of-iter stream)
+      ((Err x) :when (= x limit) x)
+      ((Ok q) :when (= limit n) (head q))
+      (_ (trap)))))
+
+(fn/private total [(items (queue/T i32/T))] i32/T
+  (queue/fold items 0 (lambda [n i] (+ n (+ i 1)))))
+
+(fn/private checked-total [(items (queue/T i32/T))] i32/T
+  (match (queue/try-fold items 0 (lambda [n i] (result/T i32/T i32/T)
+    (variant _ Ok (+ n (+ i 1)))))
+    ((Ok value) value)
+    (_ (trap))))
+
+(fn/private cycle [(q (queue/T i32/T)) (n i32/T) (score i32/T)] i32/T
+  (if (= n 0) score
+    (match (queue/pop (queue/push q n))
+      ((Some [item rest]) (cycle rest (- n 1) (+ score item)))
+      (_ (trap)))))
+
+(fn/private ok [(n i32/T)] (iter/T (result/T i32/T i32/T))
+  (iter/map (iter/range 0 n) (lambda [(i i32/T)] (result/T i32/T i32/T) (variant _ Ok i))))
+
+(fn/private compare [(label text/T) (size i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (queue (lambda [] (queue/of-iter (iter/range 0 size))))
+    (items (queue))
+    (good (lambda [] (match (queue/try-of-iter (ok size)) ((Ok q) q) (_ (trap)))))
+    (fixed (good))
+    (xs (list/of-iter (iter/range 0 size)))
+    (first (if (= size 0) -1 1))
+    (sum (i32// (* size (+ size 1)) 2))
+    (middle (i32/>>> size 1))]
+    (do
+      (sample/measure-sum (text/format label "-create") rounds first (lambda [] (head (queue))))
+      (sample/measure-sum (text/format label "-pop") rounds (match size (0 -2) (1 -1) (_ 2)) (lambda [] (tail (queue))))
+      (sample/measure-sum (text/format label "-fold") rounds sum (lambda [] (total (queue))))
+      (sample/measure-sum (text/format label "-cycle") rounds sum (lambda [] (cycle (queue/empty) size 0)))
+      (sample/measure-sum (text/format label "-again") rounds sum (lambda [] (total items)))
+      (sample/measure-sum (text/format label "-try-again") rounds sum (lambda [] (checked-total items)))
+      (sample/measure-sum (text/format label "-list") rounds size (lambda [] (list/length (list/of-iter (iter/range 0 size)))))
+      (sample/measure-sum (text/format label "-of-list") rounds sum (lambda [] (total (queue/of-list xs))))
+      (sample/measure-sum (text/format label "-list-ok") rounds size (lambda []
+        (match (list/try-of-iter (ok size)) ((Ok items) (list/length items)) (_ (trap)))))
+      (sample/measure-sum (text/format label "-ok") rounds first (lambda [] (check size size)))
+      (sample/measure-sum (text/format label "-ok-fold") rounds sum (lambda [] (total (good))))
+      (sample/measure-sum (text/format label "-ok-again") rounds sum (lambda [] (total fixed)))
+      (if (= size 0) ()
+        (do
+          (sample/measure-sum (text/format label "-early") 2048 0 (lambda [] (check size 0)))
+          (sample/measure-sum (text/format label "-fail") rounds middle (lambda [] (check size middle))))))))
+
+; Exercises initial access and repeated traversal for collected queues.
+(fn main [] unit/T
+  (do
+    (compare "empty" 0 4096)
+    (compare "one" 1 4096)
+    (compare "few" 8 2048)
+    (compare "long" 4096 8)
+    (compare "odd" 16385 2)))

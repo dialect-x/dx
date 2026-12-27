@@ -76,6 +76,17 @@
     (stops 1 set/try-of-iter)
     (stops (pair/make 1 true) map/try-of-iter)))
 
+(test "a failed first item leaves the next item for another queue"
+  (let/* [
+    (failed (new Token 1))
+    (next (new Token 2))
+    (items (iter/of-array (array/literal _ (err failed) (ok next))))]
+    (and
+      (match (queue/try-of-iter items) ((Err e) (ref/same e failed)) (_ false))
+      (match (queue/try-of-iter items)
+        ((Ok q) (match (queue/peek q) ((Some x) (ref/same x next)) (_ false)))
+        (_ false)))))
+
 (fn/private numbers [(end i32/T)] (iter/T (result/T i32/T Token))
   (iter/map (iter/range 0 end) (lambda [n] (variant (result/T i32/T Token) Ok n))))
 
@@ -83,6 +94,13 @@
   (and
     (match (array/try-of-iter (numbers 100000))
       ((Ok xs) (and (= (array/length xs) 100000) (= (array/get xs 99999) 99999)))
+      (_ false))
+    (match (queue/try-of-iter (numbers 100000))
+      ((Ok q)
+        (match (queue/try-fold q 0 (lambda [n x] (result/T i32/T i32/T)
+          (if (= n x) (variant _ Ok (+ n 1)) (raise x))))
+          ((Ok 100000) true)
+          (_ false)))
       (_ false))
     (match (list/try-of-iter (numbers 100000))
       ((Ok xs) (and (= (list/length xs) 100000) (= (list/fold xs -1 (lambda [_ x] x)) 99999)))
