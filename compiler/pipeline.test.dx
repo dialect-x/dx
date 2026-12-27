@@ -4100,7 +4100,8 @@
       (match file
         ("std/demo.dx" (variant _ Ok (text/format
           "(import std/bitset :as b) (type/alias Flags b/T) "
-          "(fn get [] (Nullable Flags) (ref/null Flags))")))
+          "(fn get [] (Nullable Flags) (ref/null Flags)) "
+          "(fn flags [] Flags (trap))")))
         ("std/bitset.dx" (variant _ Ok (text/format
           "(struct/opaque T [(hidden i32/T)]) "
           "(fn count [(a T)] i32/T 0) "
@@ -4108,9 +4109,13 @@
         (_ (trap)))))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
-    (match (evaluation/evaluate "(demo/get)" :imports imports)
-      ((Ok (Compiled _ (Indexed "bitset" 0 (:array (Leaf "i32/T"))) _)) true)
-      (_ false))))
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled _ (Indexed "bitset" 0 (:array (Leaf "i32/T"))) _)) true)
+        (_ false))
+      (match (evaluation/execution "(demo/flags)" :imports imports :helpers "members")
+        ((Ok (Helper "members" _ _)) true)
+        (_ false)))))
 
 (test "map and set previews use public snapshots through transitive imports"
   (let/* [
@@ -4158,9 +4163,13 @@
         (_ (trap)))))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
-    (match (evaluation/evaluate "(demo/get)" :imports imports)
-      ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Indexed "rb-tree" 0 (:array (Leaf "i32/T") (Leaf "bool/T"))) _)) true)
-      (_ false))))
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Indexed "rb-tree" 0 (:array (Leaf "i32/T") (Leaf "bool/T"))) _)) true)
+        (_ false))
+      (match (evaluation/execution "(demo/get)" :imports imports :helpers "members")
+        ((Ok (Helper "members" _ _)) true)
+        (_ false)))))
 
 (test "vector previews call public accessors through transitive imports"
   (let/* [

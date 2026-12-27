@@ -550,16 +550,23 @@
       (text/format "(eq/of-ref (new " fields " "
         (if pairs (text/format (field-payload key "(get item first)") " " (field-payload value "(get item second)"))
           (field-payload key "item")) "))")))
-    (items (if ranked
-      (text/format "(" prefix "array/init (if (< n " limit ") n " limit ") (lambda [i] "
-        "(match (" prefix "table/maybe-at table i) ((Some item) " widen ") ((None) (trap)))))")
-      (text/format "(" prefix "array/map (" prefix "table/preview table " limit ") (lambda [item] " widen "))")))
+    ; A wrapper reuses the original import graph, which may omit std/array.
+    (bounds (if ranked (text/format "(len (if (< n " limit ") n " limit "))")
+      (text/format "(rows (" prefix "table/preview table " limit ")) (len (array/length rows))")))
+    (read (if ranked
+      (text/format "(match (" prefix "table/maybe-at table i) ((Some entry) entry) ((None) (trap)))")
+      "(array/get rows i)"))
     (source (text/format
-      "(import std/" module " :as " prefix "table)\n(import std/array :as " prefix "array)\n"
+      "(import std/" module " :as " prefix "table)\n"
       (if pairs (pair-declaration fields) (field-declaration fields))
       "(struct " snapshot " [(length i32/T) (items eq/T)" (if pairs "" " (label eq/T)") "] :wasm/structural)\n"
-      "(fn " prefix "preview [] " snapshot " (let table (" prefix "value) "
-      "(let n (" prefix "table/" size " table) (new " snapshot " n (eq/of-ref " items ")"
+      "(fn " prefix "preview [] " snapshot " (let/* [(table (" prefix "value)) "
+      "(n (" prefix "table/" size " table)) " bounds " (cursor (array/literal i32/T 0)) "
+      ; Use the cursor as a non-null placeholder until the loop fills every slot.
+      "(out (array/repeat (eq/of-ref cursor) len))] (do "
+      "(while (< (array/get cursor 0) len) (let/* [(i (array/get cursor 0)) (item " read ")] "
+      "(do (array/set out i " widen ") (array/set cursor 0 (+ i 1))))) "
+      "(new " snapshot " n (eq/of-ref out)"
       (if pairs "" (text/format " (eq/of-ref " (json/quote module) ")")) "))))"))]
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
