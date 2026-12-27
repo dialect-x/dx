@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/wasm/iterators/{host,provider,vector,fold-result,bitset,map,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,fold-result,bitset,map,channel,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
@@ -35,3 +35,8 @@ binary_module map >"$work/map.wast" || exit 1
 for scenario in dense sparse last-bucket; do
   check_heap_i32 map "$scenario" 2097152 1
 done
+
+# The input array fits, but creating a receive result at every idle slot exhausts this heap.
+compile_fixture channel.dx std/*.dx >"$work/channel.wasm"
+binary_module channel >"$work/channel.wast" || exit 1
+check_heap_i32 channel scan 1048576 42 131072

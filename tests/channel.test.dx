@@ -104,6 +104,25 @@
       (match (c/receive-any (array/literal _ done idle done)) ((Pending) true) (_ false))
       (match (c/receive-any (array/init 100000 (lambda [_] idle))) ((Pending) true) (_ false)))))
 
+(test "selection drains closed inputs in order and preserves references across snapshots"
+  (let/* [
+    (a (array/literal _ 3))
+    (b (array/literal _ 7))
+    (idle (match ((c/create (array/T i32/T)) 2) ((Some state) state) (_ (trap))))
+    (one (match (c/send idle a) ((Sent state) state) (_ (trap))))
+    (full (match (c/send one b) ((Sent state) (c/close state)) (_ (trap))))
+    (inputs (array/literal _ idle full))]
+    (match (c/receive-any inputs)
+      ((Selected 1 first next)
+        (and (ref/same first a) (c/is-closed next) (= (c/size next) 1)
+          (ref/same (array/get inputs 1) full)
+          (match (c/receive-any (array/literal _ next idle) :start 1)
+            ((Selected 0 last rest)
+              (and (ref/same last b) (= (c/size rest) 0)
+                (match (c/receive rest) ((Drained) true) (_ false))))
+            (_ false))))
+      (_ false))))
+
 (test "selection wraps across empty inputs and leaves the original snapshots intact"
   (let/* [
     (idle (open-buffer 1))

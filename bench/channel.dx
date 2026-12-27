@@ -1,0 +1,47 @@
+(import sample)
+(import std/array)
+(import std/channel :as c)
+(import std/text)
+
+(type/alias/private Buffer (c/T i32/T))
+
+(fn/private add [(state Buffer) (item i32/T)] Buffer
+  (match (c/send state item) ((Sent full) full) (_ (trap))))
+
+(fn/private cycle [(state Buffer) (i i32/T) (score i32/T)] i32/T
+  (if (= i 0) score
+    (match (c/receive (add state i))
+      ((Received value next) (cycle next (- i 1) (+ score value)))
+      (_ (trap)))))
+
+(fn/private pick [(inputs (array/T Buffer)) (i i32/T)] i32/T
+  (match (c/receive-any inputs :start i)
+    ((Selected index value next) (+ (* 2 index) (+ (c/size next) value)))
+    ((Pending) -1)
+    ((Finished) -2)))
+
+(fn/private grade [(name text/T) (n i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (idle (match ((c/create i32/T) n) ((Some s) s) (_ (trap))))
+    (closed (c/close idle))
+    (ready (add idle 11))
+    (done (array/init n (lambda [_] closed)))
+    (waiting (array/init n (lambda [_] idle)))
+    (last (array/init n (lambda [i] (if (= i (- n 1)) ready idle))))
+    (mixed (array/init n (lambda [i] (if (= i 0) idle closed))))
+    (first (array/init n (lambda [i] (if (= i 0) (c/close ready) closed))))]
+    (do
+      (sample/measure-sum (text/format name "-idle") rounds -1 (lambda [] (pick waiting 0)))
+      (sample/measure-sum (text/format name "-closed") rounds -2 (lambda [] (pick done 0)))
+      (sample/measure-sum (text/format name "-one-open") rounds -1 (lambda [] (pick mixed 1)))
+      (sample/measure-sum (text/format name "-first") 16384 11 (lambda [] (pick first 0)))
+      (sample/measure-sum (text/format name "-last") rounds (+ (* 2 (- n 1)) 11) (lambda [] (pick last 0)))
+      (sample/measure-sum (text/format name "-wrap") rounds 11 (lambda [] (pick first 1)))
+      (sample/measure-sum (text/format name "-cycle") rounds (i32// (* n (+ n 1)) 2) (lambda [] (cycle idle n 0))))))
+
+; Checks the cost of finding ready channels and exchanging single messages.
+(fn main [] unit/T
+  (do
+    (grade "one" 1 16384)
+    (grade "few" 8 4096)
+    (grade "long" 4096 8)))

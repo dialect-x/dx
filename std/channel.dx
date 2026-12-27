@@ -50,12 +50,15 @@
 (fn (peek Item) [(channel (T Item))] (option/T Item)
   (queue/peek (get channel items)))
 
+(fn/private (removed Item) [(channel (T Item)) (rest (queue/T Item))] (T Item)
+  (with channel {size (- (size channel) 1) items rest}))
+
 ; Removes the oldest item or reports why none is available.
 ; @returns `Drained` only after closing and delivering every buffered item.
 (fn (receive Item) [(channel (T Item))] (Receive Item)
   (match (queue/pop (get channel items))
     ((Some [first rest])
-      (variant _ Received first (with channel {size (- (size channel) 1) items rest})))
+      (variant _ Received first (removed channel rest)))
     ((None) (if (is-closed channel) (variant _ Drained) (variant _ Empty)))))
 
 ; Identifies the selected input and its replacement or reports why no item is ready.
@@ -63,13 +66,14 @@
 
 (fn/private (scan Item) [(inputs (array/T (T Item))) (index i32/T) (left i32/T) (pending bool/T)] (Selection Item)
   (if (= left 0) (if pending (variant _ Pending) (variant _ Finished))
-    (let/* [
-      (state (array/get inputs index))
-      (after (if (= (+ index 1) (array/length inputs)) 0 (+ index 1)))]
-      (match (receive state)
-        ((Received item next) (variant _ Selected index item next))
-        ((Empty) (scan inputs after (- left 1) true))
-        ((Drained) (scan inputs after (- left 1) pending))))))
+    (let state (array/get inputs index)
+      (if (= (size state) 0)
+        (let next (+ index 1)
+          (scan inputs (if (= next (array/length inputs)) 0 next) (- left 1)
+            (or pending (! (is-closed state)))))
+        (match (queue/pop (get state items))
+          ((Some [item rest]) (variant _ Selected index item (removed state rest)))
+          (_ (trap)))))))
 
 ; Receives from the first ready input in circular order without changing the array.
 ; @param start First index to inspect, wrapping in either direction.

@@ -262,6 +262,25 @@ The result fold returns the error position instead of a sum on failure.
 
 Run `tests/run-wasm.sh iterators` to check that [folding shared results](../tests/wasm/iterators/fold-result.dx) fits in 1 MiB without collection.
 
+## Channel selection
+
+Run `./dx run --allow-clock bench/channel.dx` to time [channel selection](../std/channel.dx) and single message exchanges.
+The [driver](channel.dx) prepares the input arrays before timing and checks the sum of each batch.
+
+| Case | Channels | Calls per sample |
+| --- | ---: | ---: |
+| `one` | 1 | 16,384 |
+| `few` | 8 | 4,096 |
+| `long` | 4,096 | 8 |
+
+The `-idle` and `-closed` cases scan empty channels.
+The `-one-open` case reaches the only open input after wrapping.
+The `-last` case selects the last channel and `-wrap` finds a buffered item on a closed channel after wrapping.
+The `-first` case always polls 16,384 times with a buffered item at the starting position.
+Each `-cycle` call alternates sends and receives on a single channel for 1, 8 or 4,096 messages respectively.
+
+Run `tests/run-wasm.sh iterators` to check that [three scans of 131,072 inputs](../tests/wasm/iterators/channel.dx) fit in 1 MiB without collection.
+
 ## Vector visits
 
 Run `./dx run --allow-clock bench/vector-visit.dx` to time [vector callbacks](../std/vector.dx) with and without errors.

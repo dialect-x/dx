@@ -1,0 +1,20 @@
+(import std/array)
+(import std/channel)
+
+; Polls a complete ring three times, finding a buffered item only on the last pass.
+(fn scan [(count i32/T)] i32/T
+  (let/* [
+    (idle (match ((channel/create i32/T) 1) ((Some state) state) (_ (trap))))
+    (closed (channel/close idle))
+    (inputs (array/repeat closed count))]
+    (do
+      (match (channel/receive-any inputs) ((Finished) ()) (_ (trap)))
+      (array/set inputs 0 idle)
+      (match (channel/receive-any inputs :start 1) ((Pending) ()) (_ (trap)))
+      (match (channel/send idle 42)
+        ((Sent full) (array/set inputs 0 (channel/close full)))
+        (_ (trap)))
+      (match (channel/receive-any inputs :start 1)
+        ((Selected 0 item next)
+          (match (channel/receive next) ((Drained) item) (_ (trap))))
+        (_ (trap))))))
