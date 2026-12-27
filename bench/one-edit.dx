@@ -1,0 +1,40 @@
+(import sample)
+(import std/array)
+(import std/text)
+(import std/u16-array :as units)
+
+; Checks each edit result outside the timed section.
+(fn/private batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected bool/T)] unit/T
+  (let inputs (array/repeat a n)
+    (sample/measure name
+      (lambda [] (array/map inputs (lambda [x] (text/one-edit-apart x b))))
+      (lambda [v]
+        (and (= (array/length v) n) (array/all v (lambda [x] (if expected x (! x)))))))))
+
+; Times candidates typical of spelling corrections and longer shared runs.
+(fn main [] unit/T
+  (let/* [
+    (ascii (text/repeat "abc" 32))
+    (pairs (text/repeat "🙂" 96))
+    (mixed (text/repeat "δ🙂a" 32))
+    (raw (text/repeat (ref/cast text/T (units/literal 55296 49 56320)) 32))]
+    (do
+      (batch "empty" 8192 "" "x" true)
+      (batch "short" 8192 "min" "max" false)
+      (batch "different" 8192 "parse" "start" false)
+      (batch "last" 8192 "parse" "parts" false)
+      (batch "early" 8192 "move" "love" true)
+      (batch "swap" 8192 "reprot" "report" true)
+      (batch "same" 8192 "repeat" "repeat" false)
+      (batch "insert" 8192 "prse" "parse" true)
+      (batch "delete" 8192 "length" "legth" true)
+      (batch "wide" 8192 "a🍋b" "a𐍋b" true)
+      (batch "paired" 8192 "a🍋b" "a🍊b" true)
+      (batch "transpose" 8192 "a🙂bc" "ab🙂c" true)
+      (batch "end-ascii" 1024 ascii (text/format ascii "z") true)
+      (batch "end-pair" 1024 pairs (text/format pairs "z") true)
+      (batch "end-mixed" 1024 mixed (text/format mixed "z") true)
+      (batch "end-raw" 1024 raw (text/join (array/literal _ raw "z") "") true)
+      (batch "start-ascii" 1024 ascii (text/format "z" ascii) true)
+      (batch "start-pair" 1024 pairs (text/format "z" pairs) true)
+      (batch "same-mixed" 1024 mixed mixed false))))

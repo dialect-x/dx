@@ -62,44 +62,46 @@
           ((:range 56320 57343) (variant _ None))
           (_ (variant _ Some high)))))))
 
-(fn/private edit-symbol [(s text/T) (i i32/T)] i32/T
-  (if (= i (text/code-unit-length s)) -1
-    (let unit (text/code-unit-at s i)
-      (match unit
-        ((:range 55296 56319) (option/value-or (scalar-at s i) unit))
-        (_ unit)))))
+; The symbol at i ends at limit and the symbol at j may be missing.
+(fn/private same-symbol [(a text/T) (i i32/T) (limit i32/T) (b text/T) (j i32/T)] bool/T
+  (and (< j (text/code-unit-length b))
+    (= (text/code-unit-at a i) (text/code-unit-at b j))
+    (if (= limit (+ i 1)) (= (next-symbol b j) (+ j 1))
+      (and (< (+ j 1) (text/code-unit-length b))
+        (= (text/code-unit-at a (+ i 1)) (text/code-unit-at b (+ j 1)))))))
 
-(fn/private width [(symbol i32/T)] i32/T
-  (if (> symbol 65535) 2 1))
-
-; Both offsets are scalar boundaries so the remaining units must match exactly.
-(fn/private same-tail [(a text/T) (i i32/T) (b text/T) (j i32/T)] bool/T
-  (and (= (- (text/code-unit-length a) i) (- (text/code-unit-length b) j))
-    (or (= i (text/code-unit-length a))
-      (and (= (text/code-unit-at a i) (text/code-unit-at b j))
-        (same-tail a (+ i 1) b (+ j 1))))))
-
-(fn/private edit-from [(a text/T) (b text/T) (i i32/T)] bool/T
+; The left side has no more UTF-16 units than the right.
+(fn/private one-edit [(a text/T) (b text/T) (delta i32/T)] bool/T
   (let/* [
-    (x (edit-symbol a i))
-    (y (edit-symbol b i))
-    (next-a (+ i (width x)))
-    (next-b (+ i (width y)))]
-    (if (= x y) (and (!= x -1) (edit-from a b next-a))
-      (or (and (!= x -1) (same-tail a next-a b i))
-        (and (!= y -1) (same-tail a i b next-b))
-        (and (!= x -1) (!= y -1)
-          (or (same-tail a next-a b next-b)
-            (and (= (edit-symbol a next-a) y) (= (edit-symbol b next-b) x)
-              (let end (+ next-a (width y))
-                (same-tail a end b end)))))))))
+    (n (text/code-unit-length a))
+    (m (text/code-unit-length b))
+    (at (mismatch b 0 a 0))
+    (end (if (< at 0) n at))
+    ; A raw prefix can end between the high and low units of either pair.
+    (i (if (and (> end 0) (= (i32/& (text/code-unit-at a (- end 1)) 64512) 55296)
+      (or (> (next-symbol a (- end 1)) end) (> (next-symbol b (- end 1)) end)))
+      (- end 1) end))
+    (_ (if (= i n) (return (and (!= delta 0) (= (next-symbol b n) m))) ()))
+    ; Even a swap of two supplementary characters can change at most four units.
+    (_ (if (and (> (- m i) 4) (!= (text/code-unit-at a (- n 1)) (text/code-unit-at b (- m 1))))
+      (return false) ()))
+    (next-a (next-symbol a i))
+    (next-b (next-symbol b i))
+    (resume (- next-b delta))]
+    ; The remaining suffix forces the offset on the left after an insertion or replacement.
+    (or (and (or (= resume i) (= resume next-a)) (< (mismatch b delta a resume) 0))
+      (and (= delta 0)
+        (same-symbol b i next-b a next-a)
+        (same-symbol a i next-a b next-b)
+        (< (mismatch b 0 a (+ next-a (- next-b i))) 0)))))
 
 ; Checks for exactly one Unicode scalar insertion, deletion, replacement or adjacent swap.
+; Treats each unpaired UTF-16 unit as one symbol.
 ; Equal strings never match.
 (fn one-edit-apart [(left text/T) (right text/T)] bool/T
-  (let delta (- (text/code-unit-length left) (text/code-unit-length right))
-    (and (>= delta -2) (<= delta 2) (edit-from left right 0))))
-
+  (let delta (- (text/code-unit-length right) (text/code-unit-length left))
+    (and (>= delta -2) (<= delta 2)
+      (if (< delta 0) (one-edit right left (- 0 delta)) (one-edit left right delta)))))
 ; Each update replaces the distance above the cell and carries that old value diagonally.
 (fn/private distance-row [(row (array/T i32/T)) (symbols (array/T i32/T))
   (symbol i32/T) (i i32/T) (left i32/T) (diagonal i32/T)] unit/T
