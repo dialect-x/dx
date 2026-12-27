@@ -167,6 +167,8 @@ check_helper_builds() (
   cd 'helper suite'
   cp "$repo/tests/"{run-wasm,group-runner}.sh tests/
   cp "$repo/tests/wasm/"{group,recovery}.sh tests/wasm/
+  mkdir tests/commands
+  cp "$repo/tests/commands/binary.sh" tests/commands/
   printf 'reuse module\n' >tests/wasm-groups.txt
   : > tests/wasm/inputs.txt
   : > tests/wasm/reuse/check.dx
@@ -207,6 +209,19 @@ SH
   if bash tests/run-wasm.sh --compiler "$candidate" reuse >incomplete 2>diagnostic; then exit 1; fi
   [[ ! -s incomplete ]] || exit 1
   grep -Fq absent_fixture diagnostic
+
+  # Check repeated and partial rows after a fixture switches its work directory.
+  cat >| tests/wasm/reuse/run.sh <<'SH'
+work=$work/nested
+mkdir "$work"
+printf '%032d\000\001\177\200\377' 0 >"$work/test bytes.wasm"
+row='"\30\30\30\30\30\30\30\30\30\30\30\30\30\30\30\30"'
+binary_module 'test bytes' '$sample' >"$work/module.wast"
+printf '%s\n' '(module $sample binary' "$row" "$row" '"\00\01\7f\80\ff"' ')' | cmp - "$work/module.wast"
+if binary_module missing >/dev/null 2>&1; then exit 1; fi
+SH
+  bash tests/run-wasm.sh --compiler "$candidate" reuse >encoded
+  printf 'reuse passed\n' | cmp - encoded
 
   # Test the counter with a padded result and a utility that fails after writing its count.
   cat >| tests/wasm/reuse/run.sh <<'SH'

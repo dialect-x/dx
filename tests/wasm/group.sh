@@ -126,11 +126,8 @@ build_checker() {
   fi
 }
 # Preserve the exact emitted bytes for trap assertions.
-binary_module() {
-  echo "(module ${2-} binary"
-  od -An -v -tx1 "$work/$1.wasm" | sed 's/[[:space:]]//g;/^$/d;s/../\\&/g;s/^/"/;s/$/"/'
-  echo ')'
-}
+source tests/commands/binary.sh
+binary_module_in_work=1
 
 run_provider() {
   build_checker "$@"

@@ -606,24 +606,20 @@ entries=("${fixtures[@]/%/.dx}")
   "${run_compiler[@]}" --dir "$work::." "$work/unpack.wasm" "${fixtures[@]/%/.wasm}"
 
 # Use binary strings so the engine sees the emitted bytes without a text round trip.
-fixture_module() {
-  echo '(module binary'
-  od -An -v -tx1 "$work/$1.wasm" | sed 's/[[:space:]]//g;/^$/d;s/../\\&/g;s/^/"/;s/$/"/'
-  echo ')'
-}
+source tests/commands/binary.sh
 "${run_compiler[@]}" --dir tests/fixtures::. --dir std::std "$compiler" --std-preopen --entry module-client.dx build > "$work/check-exports.wasm"
 "${run_compiler[@]}" --dir "$work::." "$work/check-exports.wasm" \
   < tests/fixtures/module-reference.wast > "$work/client.wast"
 {
-  fixture_module data-only
+  binary_module "$work/data-only"
   echo '(register "data")'
   echo '(assert_return (get "answer") (i32.const 42))'
   echo '(module (import "data" "heap" (memory 1)) (func (export "pages") (result i32) (memory.size)))'
   echo '(assert_return (invoke "pages") (i32.const 1))'
-  fixture_module explicit
+  binary_module "$work/explicit"
   echo '(assert_return (invoke "one") (i32.const 42))'
   echo '(assert_return (invoke "two") (i32.const 42))'
-  fixture_module test
+  binary_module "$work/test"
   echo '(register "suite")'
   cat tests/fixtures/module-scalar.wast
   # Leave the type-only module open for the generated imports and client body.
