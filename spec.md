@@ -22,6 +22,8 @@ Both commands include marked `@example` tests in the dX source.
 On Linux amd64, a checkout can [run these examples](docs/spec/tests.md#unsaved-native-tests) and [start test sessions](docs/spec/tests.md#resident-test-execution) through Wasmtime while its native tools are out of date.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 On ARM64, native builds and [provider composition](docs/spec/providers.md#composing-a-guest) require v0.15.0 or a current checkout.
+With that SDK the current checkout can also [run, capture and measure child processes](docs/guide/cli.md#run-a-child-process) on Linux ARM64 and Apple Silicon macOS.
+Interactive child sessions require Linux.
 
 When upgrading from v0.14.0, [rebuild both Wasm modules](verify/abi.md#opaque-records-across-upgrades) if they exchange `glob/T` or `semver/T`.
 

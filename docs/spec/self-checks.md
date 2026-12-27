@@ -28,6 +28,8 @@ Select `project-edits` for dependency changes, default arguments, recovery after
 Use `--jobs 1` for a serial command run or `--list` to see the available groups.
 
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
+On Linux ARM64 and Apple Silicon, run `tests/commands.sh --native --compiler FILE.wasm clock process-host` with the [native build tools](../guide/scripts.md#native-build-tools).
+The manual Apple Silicon rehearsal includes both groups.
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 
 Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and command suites with a clean rebuild.

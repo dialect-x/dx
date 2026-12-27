@@ -27,7 +27,7 @@
 (fn/private expect [(ok bool/T)] unit/T
   (if ok () (trap)))
 
-; Compares the host result with the child's own Linux reading in KiB.
+; Compares the host result with the child's own reading in KiB.
 (fn/private sample [(program text/T) (size text/T)] i64/T
   (match (process/measure-streams program (array/literal _ size) (byte-array/literal 0 255 10) 8 3)
     ((Ok {streams {status (Exited 37) :stdout :stderr} :elapsed peak-resident-bytes (Some peak)})

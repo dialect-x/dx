@@ -86,16 +86,19 @@ After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 
 ## Run a child process
 
+Use the [native build tools](scripts.md#native-build-tools) on Linux x86-64, Linux ARM64 or Apple Silicon macOS.
+On ARM64, use a current checkout for these examples.
+
 The [timing example](../../app/time.dx) measures a child process and writes the elapsed duration to stderr.
-On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
+Run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
 The optional limit checks elapsed time after the child exits and preserves child failures.
 See [clock permissions](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
 The [capture example](../../app/capture.dx) combines a checked integer option with a child command.
-On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
+Try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 
 The [shell example](../../app/shell.dx) uses a fixed command with positional arguments.
-Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'` with the Linux x86-64 embedding SDK.
+Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'`.
 Prefer `process/run` with an exact executable and argument array for ordinary tools.
 **Granting a shell permits arbitrary commands as the host user.**
 Child processes have host access beyond the script's directory grants.

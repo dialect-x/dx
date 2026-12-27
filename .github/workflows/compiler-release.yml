@@ -155,7 +155,7 @@ jobs:
           export PATH="/bin:$PATH"
           tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
             files environment dependency-graph packaging run-map clock \
-            component-string component-host extension
+            component-string component-host extension process-host
 
   verify:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'

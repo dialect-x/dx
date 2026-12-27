@@ -4,6 +4,10 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+timed=(timeout 10)
+if [[ $OSTYPE == darwin* ]]; then
+  timed=(perl -e 'alarm 10; exec { $ARGV[0] } @ARGV; exit 125')
+fi
 cat >child.dx <<'DX'
 (import std/process)
 (import std/cli)
@@ -20,15 +24,19 @@ DX
 "$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf --allow-run "$work/missing" \
   --env DX_GRANTED child.dx --format native -o child
 export DX_GRANTED=visible DX_HIDDEN=secret
-[[ $(./child /bin/sh -c 'printf "%s %s " "$DX_GRANTED" "${DX_HIDDEN-unset}"; exit 37') == 'visible unset 37' ]]
-[[ $(./child /usr/bin/printf '%s ' 'a; echo $(false) 🙂') == 'a; echo $(false) 🙂 0' ]]
-[[ $(./child /bin/sh -c 'kill -TERM $$') == 143 ]]
-[[ $(./child /bin/echo arg arg) == denied ]]
-[[ $(./child /bin/../bin/sh -c 'exit 9') == denied ]]
-[[ $(./child "$work/missing" a b) == 258 ]]
+report_env='printf "%s %s " "$DX_GRANTED" "${DX_HIDDEN-unset}"; exit 37'
+./child /bin/sh -c "$report_env" >native
+"$repo/dx" run --read-dir "$work" --allow-run /bin/sh --env DX_GRANTED child.dx /bin/sh -c "$report_env" >script
+printf 'visible unset 37\n' | cmp - native
+cmp native script
+[[ $(./child /usr/bin/printf '%s ' 'a; echo $(false) 🙂') == 'a; echo $(false) 🙂 0' ]] || exit 1
+[[ $(./child /bin/sh -c 'kill -TERM $$') == 143 ]] || exit 1
+[[ $(./child /bin/echo arg arg) == denied ]] || exit 1
+[[ $(./child /bin/../bin/sh -c 'exit 9') == denied ]] || exit 1
+[[ $(./child "$work/missing" a b) == 258 ]] || exit 1
 if "$repo/dx" run "$repo/app/shell.dx" arg 2>err; then exit 1; fi
 grep -Fxq 'requires --allow-run /bin/sh' err
-[[ $("$repo/dx" run --allow-run /bin/sh "$repo/app/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]]
+[[ $("$repo/dx" run --allow-run /bin/sh "$repo/app/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]] || exit 1
 if "$repo/dx" run --allow-run sh child.dx 2>err; then exit 1; fi
 grep -q 'absolute executable path' err
 if "$repo/dx" build --allow-run /bin/sh child.dx 2>err; then exit 1; fi
@@ -41,24 +49,24 @@ grep -q 'Configure grants' err
 printf default | cmp - out
 status=0
 ./capture --limit=-1 -- /usr/bin/printf unwanted >out 2>err || status=$?
-[[ $status == 2 && ! -s out ]]
+[[ $status == 2 && ! -s out ]] || exit 1
 grep -q -- '--limit' err
 grep -Fq -- '-l, --limit <BYTES>' help
 ./capture -l0 -- /usr/bin/printf '' >out
-[[ ! -s out ]]
+[[ ! -s out ]] || exit 1
 ./capture --limit=3 -- /usr/bin/printf '\000\377\n' >capture-bytes.out
 printf '\000\377\n' >expected
 cmp capture-bytes.out expected
 status=0
-timeout 10 ./capture -l 262144 -- /bin/sh -c 'head -c 262144 /dev/zero; echo notice >&2; exit 37' >capture-large.out 2>err || status=$?
-[[ $status == 37 ]]
+"${timed[@]}" ./capture -l 262144 -- /bin/sh -c 'head -c 262144 /dev/zero; echo notice >&2; exit 37' >capture-large.out 2>err || status=$?
+[[ $status == 37 ]] || exit 1
 head -c 262144 /dev/zero >expected
 cmp capture-large.out expected
 grep -Fxq notice err
 for n in 0 8 65536; do
   status=0
-  timeout 10 ./capture -l "$n" -- /bin/sh -c 'while :; do printf 123456789; done' >out 2>err || status=$?
-  [[ $status == 2 && ! -s out ]]
+  "${timed[@]}" ./capture -l "$n" -- /bin/sh -c 'while :; do printf 123456789; done' >out 2>err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
   grep -Fxq 'stdout exceeds --limit' err
 done
 # Reject malformed host calls before attempting to launch a child.
@@ -110,13 +118,14 @@ cat >feed.dx <<'DX'
       (_ (cli/exit 1)))))
 DX
 "$repo/dx" build --allow-run /bin/sh feed.dx --format native -o feed
-printf ignored | timeout 10 ./feed empty cat >out
-[[ ! -s out ]]
+printf ignored | "${timed[@]}" ./feed empty cat >out
+[[ ! -s out ]] || exit 1
 printf '\000\377\n' >expected
-timeout 10 ./feed bytes cat <&- >feed-closed-stdin.out
+"${timed[@]}" ./feed bytes cat <&- >feed-closed-stdin.out
 cmp feed-closed-stdin.out expected
-# Simulate a cache worker releasing descriptor zero between staging stdin and opening the output pipe.
-cat >release.c <<'C'
+if [[ $OSTYPE == linux* ]]; then
+  # Simulate a cache worker releasing descriptor zero between staging stdin and opening the output pipe.
+  cat >release.c <<'C'
 #include <string.h>
 #include <unistd.h>
 int __real_memfd_create(const char *, unsigned);
@@ -126,46 +135,50 @@ int __wrap_memfd_create(const char *name, unsigned flags) {
   return fd;
 }
 C
-cat >release-cc <<'SH'
+  cat >release-cc <<'SH'
 #!/usr/bin/env bash
 exec "$REAL_CC" "$@" -Wl,--wrap=memfd_create "$RELEASE_SOURCE"
 SH
-chmod +x release-cc
-REAL_CC=${CC:-cc} RELEASE_SOURCE="$work/release.c" CC="$work/release-cc" \
-  "$repo/dx" build --allow-run /bin/sh feed.dx --format native -o feed-reuse
-DX_NATIVE_CACHE=0 timeout 10 ./feed-reuse bytes cat </dev/null >feed-reuse.out
-cmp feed-reuse.out expected
+  chmod +x release-cc
+  REAL_CC=${CC:-cc} RELEASE_SOURCE="$work/release.c" CC="$work/release-cc" \
+    "$repo/dx" build --allow-run /bin/sh feed.dx --format native -o feed-reuse
+  DX_NATIVE_CACHE=0 "${timed[@]}" ./feed-reuse bytes cat </dev/null >feed-reuse.out
+  cmp feed-reuse.out expected
+fi
 "$repo/dx" run --allow-run /bin/sh feed.dx bytes cat >run-feed.out
 cmp run-feed.out expected
-[[ $("$repo/dx" run feed.dx bytes cat) == denied ]]
-[[ $(./feed denied 'echo unexpected') == denied ]]
-[[ $(timeout 10 ./feed overflow cat) == overflow ]]
+[[ $("$repo/dx" run feed.dx bytes cat) == denied ]] || exit 1
+[[ $(./feed denied 'echo unexpected') == denied ]] || exit 1
+[[ $("${timed[@]}" ./feed overflow cat) == overflow ]] || exit 1
 status=0
-timeout 10 ./feed early 'printf done; exit 37' >out || status=$?
-[[ $status == 37 && $(<out) == done ]]
+"${timed[@]}" ./feed early 'printf done; exit 37' >out || status=$?
+[[ $status == 37 && $(<out) == done ]] || exit 1
 # The child writes more than a pipe buffer before consuming any input.
-timeout 10 ./feed both 'head -c 262144 /dev/zero; cat' >feed-both.out
+"${timed[@]}" ./feed both 'head -c 262144 /dev/zero; cat' >feed-both.out
 head -c 262144 /dev/zero >expected
 head -c 262144 /dev/zero | tr '\000' '*' >>expected
 cmp feed-both.out expected
 printf inherited | ./capture -- /bin/sh -c cat >out
-[[ $(<out) == inherited ]]
+[[ $(<out) == inherited ]] || exit 1
 # Capture independent binary streams without forwarding diagnostics to the parent.
 fixture=$repo/tests/fixtures/process-streams.dx
 "$repo/dx" build --allow-run /bin/sh --allow-run "$work/resident" "$fixture" --format native -o streams
 printf 'data\n' | "$repo/dx" run --allow-run /bin/sh "$fixture" 5 8 -- /bin/sh -c \
   'cat; echo warning >&2; exit 3' >out 2>err
 printf 'exit 3 5 8\ndata\nwarning\n' | cmp - out
-[[ ! -s err ]]
-[[ $("$repo/dx" run "$fixture" 0 0 -- /bin/sh -c 'exit 3' </dev/null) == denied ]]
-[[ $(./streams 0 0 -- /bin/echo </dev/null) == denied ]]
-[[ $(./streams 0 0 -- /bin/sh -c cat </dev/null) == 'exit 0 0 0' ]]
+[[ ! -s err ]] || exit 1
+[[ $("$repo/dx" run "$fixture" 0 0 -- /bin/sh -c 'exit 3' </dev/null) == denied ]] || exit 1
+[[ $(./streams 0 0 -- /bin/echo </dev/null) == denied ]] || exit 1
+[[ $(./streams 0 0 -- /bin/sh -c cat </dev/null) == 'exit 0 0 0' ]] || exit 1
 # Touch a page at a time and report the kernel's peak in KiB on stdout.
 cat >resident.c <<'C'
+#include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 static void touch(size_t size) {
@@ -175,6 +188,15 @@ static void touch(size_t size) {
 }
 int main(int argc, char **argv) {
   if (argc != 2) return 1;
+  if (!strcmp(argv[1], "descriptors")) {
+    // The host must close extra descriptors and stage input without a name.
+    if (fcntl(9, F_GETFD) >= 0 || errno != EBADF) return 1;
+    struct stat file;
+    if (fstat(0, &file) || !S_ISREG(file.st_mode) || file.st_nlink) return 1;
+    if (write(0, "x", 1) >= 0 || !ftruncate(0, 0)) return 1;
+    char c;
+    return read(0, &c, 1) == 1 && c == 'a' ? 0 : 1;
+  }
   if (!strcmp(argv[1], "nested")) {
     // Keep a small parent alive while its larger descendant reports its own peak.
     touch(8 * 1024 * 1024);
@@ -192,39 +214,48 @@ int main(int argc, char **argv) {
   struct rusage usage;
   if (usleep(20000) || getrusage(RUSAGE_SELF, &usage)) return 1;
   int64_t kib = usage.ru_maxrss;
+#ifdef __APPLE__
+  kib /= 1024;
+#endif
   return write(1, &kib, sizeof kib) == sizeof kib ? 37 : 1;
 }
 C
 "${CC:-cc}" -O2 resident.c -o resident
+mkdir 'input files'
+printf a | TMPDIR="$work/input files" ./streams 0 0 -- "$work/resident" descriptors 9<expected >out 2>err
+rmdir 'input files'
+printf 'exit 0 0 0\n' | cmp - out
+[[ ! -s err ]] || exit 1
 "$repo/dx" run --allow-run /usr/bin/printf "$fixture" printf >out 2>err
 printf '7/0\n' | cmp - out
-[[ ! -s err && $("$repo/dx" run "$fixture" printf) == denied ]]
-[[ $(./streams printf) == denied ]]
-timeout 10 ./streams peaks "$work/resident" >out 2>err
+[[ ! -s err && $("$repo/dx" run "$fixture" printf) == denied ]] || exit 1
+[[ $(./streams printf) == denied ]] || exit 1
+"${timed[@]}" ./streams peaks "$work/resident" >out 2>err
 printf 'independent peaks\n' | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 # Both adapters must reap the overflowing child without publishing either partial stream.
 for channel in 1 2; do
   for variant in streams measure; do
-    cmd="echo \$\$ > $variant.pid; printf x; printf y >&2; printf z >&$channel; while :; do :; done"
+    cmd="echo \$\$ > $variant.pid; printf x; printf y >&2; printf z >&$channel; exec /bin/sleep 30"
     if [[ $variant == streams ]]; then
-      timeout 10 ./streams 1 1 -- /bin/sh -c "$cmd" </dev/null >out 2>err
+      "${timed[@]}" ./streams 1 1 -- /bin/sh -c "$cmd" </dev/null >out 2>err
     else
-      timeout 10 ./streams overflow "$cmd" >out 2>err
+      "${timed[@]}" ./streams overflow "$cmd" >out 2>err
     fi
     printf 'overflow\n' | cmp - out
     read -r pid <"$variant.pid"
-    [[ ! -s err && $pid =~ ^[0-9]+$ && ! -e /proc/$pid ]]
+    [[ ! -s err && $pid =~ ^[0-9]+$ ]] || exit 1
+    if kill -0 "$pid" 2>/dev/null; then exit 1; fi
   done
 done
-[[ $(./streams 0 0 -- /bin/sh -c 'kill -TERM $$' </dev/null) == 'signal 15 0 0' ]]
-[[ $(./streams 3 0 -- /bin/sh -c 'printf %s "$1"' child 'a b' </dev/null) == $'exit 0 3 0\na b' ]]
+[[ $(./streams 0 0 -- /bin/sh -c 'kill -TERM $$' </dev/null) == 'signal 15 0 0' ]] || exit 1
+[[ $(./streams 3 0 -- /bin/sh -c 'printf %s "$1"' child 'a b' </dev/null) == $'exit 0 3 0\na b' ]] || exit 1
 printf '\000\377\n' | ./streams 3 3 -- /bin/sh -c 'printf "\377\0Z" >&2; cat' >out 2>err
 printf 'exit 0 3 3\n\000\377\n\377\000Z' | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 # Write to both pipes concurrently before consuming the full binary input.
 head -c 262144 /dev/zero | tr '\000' '*' >payload
-timeout 10 ./streams 524288 262144 -- /bin/sh -c \
+"${timed[@]}" ./streams 524288 262144 -- /bin/sh -c \
   'head -c 262144 /dev/zero >&2 & head -c 262144 /dev/zero; wait; cat' <payload >out 2>err
 {
   printf 'exit 0 524288 262144\n'
@@ -232,16 +263,16 @@ timeout 10 ./streams 524288 262144 -- /bin/sh -c \
   cat payload
   head -c 262144 /dev/zero
 } | cmp - out
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 # Either stream can close first or exceed its own bound while its sibling stays open.
-[[ $(timeout 10 ./streams 0 1 -- /bin/sh -c 'exec 1>&-; printf x >&2' </dev/null) == $'exit 0 0 1\nx' ]]
-[[ $(timeout 10 ./streams 1 0 -- /bin/sh -c 'exec 2>&-; printf y' </dev/null) == $'exit 0 1 0\ny' ]]
+[[ $("${timed[@]}" ./streams 0 1 -- /bin/sh -c 'exec 1>&-; printf x >&2' </dev/null) == $'exit 0 0 1\nx' ]] || exit 1
+[[ $("${timed[@]}" ./streams 1 0 -- /bin/sh -c 'exec 2>&-; printf y' </dev/null) == $'exit 0 1 0\ny' ]] || exit 1
 for channel in 1 2; do
   for n in 0 8 65536; do
-    timeout 10 ./streams "$n" "$n" -- /bin/sh -c \
-      "head -c $n /dev/zero >&$channel; printf x >&$channel; while :; do :; done" </dev/null >out 2>err
+    "${timed[@]}" ./streams "$n" "$n" -- /bin/sh -c \
+      "if [ $n -gt 0 ]; then head -c $n /dev/zero >&$channel; fi; printf x >&$channel; exec /bin/sleep 30" </dev/null >out 2>err
     printf 'overflow\n' | cmp - out
-    [[ ! -s err ]]
+    [[ ! -s err ]] || exit 1
   done
 done
 cat >repeat.dx <<'DX'
@@ -276,8 +307,23 @@ cat >repeat.dx <<'DX'
       (_ (cli/exit 1)))))
 DX
 "$repo/dx" build --allow-run /bin/sh --allow-run /missing repeat.dx --format native -o repeat
-[[ $(ulimit -n 32; timeout 10 ./repeat) == ok ]]
+[[ $(ulimit -n 32; "${timed[@]}" ./repeat) == ok ]] || exit 1
 
+if [[ $OSTYPE == darwin* ]]; then
+  # A scoped child needs the Linux lifetime watcher.
+  cat >scoped.dx <<'DX'
+(import std/cli)
+(import std/process)
+(import std/result)
+(fn main [] unit/T
+  (match (process/with-child "/bin/sh" (array/literal _ "-c" "exit 0") 32 1000
+    (lambda [_] (result/T unit/T process/Error) (trap)))
+    ((Err (Host code)) (cli/println code))
+    (_ (cli/exit 1))))
+DX
+  [[ $("$repo/dx" run --allow-run /bin/sh scoped.dx) == "$(perl -MErrno=ENOTSUP -e 'print ENOTSUP')" ]] || exit 1
+  exit 0
+fi
 fixture=$repo/tests/fixtures/interactive.dx
 "$repo/dx" run --allow-run /usr/bin/cat "$fixture" echo >echo.out
 printf 'first\n雪\n' | cmp - echo.out

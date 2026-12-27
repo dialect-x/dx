@@ -115,7 +115,7 @@ The command forwards arguments, standard streams and the guest exit status.
 
 Scripts start with an empty guest environment.
 Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available.
-The installed Linux process runners give each child the same granted variables as the script.
+The embedded runner gives each child the same granted variables as the script.
 Repeat `--env` for additional names.
 When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
 
@@ -138,7 +138,9 @@ Native builds work without Node on Apple Silicon, on Linux ARM64 and with the [n
 Rebuild the executable to change its grants, even when dX can reuse the same compiled Wasm.
 Use the same SDK for `./dx run --read-dir DIR script.dx` or `./dx run --write-dir DIR script.dx`.
 The script sees that directory at `.` and can combine the grant with `--env`, `--allow-clock` and `--source-map`.
-Child processes and TCP require Linux x86-64.
+Use the same tools to [run a child or capture its output](cli.md#run-a-child-process) with `--allow-run`.
+On ARM64 this requires a current checkout.
+Interactive children require Linux and TCP requires Linux x86-64.
 The embedded runner does not support stack switching.
 
 For faster repeat launches, the host can store compiled guest code in the user's Wasmtime cache.

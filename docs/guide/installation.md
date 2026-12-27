@@ -207,7 +207,9 @@ Use `dx run --source-map` to [locate a trap in a dependency](../../releases/v0.1
 The portable installation supports generated adapters and provider reports.
 On Apple Silicon macOS and Linux ARM64, [provider composition](../spec/providers.md#composing-a-guest) requires v0.15.0 or a current checkout.
 The same builds support `--format native` and directory grants for source scripts with the [native build tools](scripts.md#native-build-tools).
-Use the [native Linux hosts](#native-sessions-on-linux-amd64) for process and TCP grants.
+With the same tools, the current checkout can [run and measure child processes](cli.md#run-a-child-process) on both platforms.
+Interactive children require Linux.
+Use the [native Linux hosts](#native-sessions-on-linux-amd64) for TCP grants.
 The [archive built from this checkout](#manual-installation) contains no JavaScript files.
 Keep the bundled compiler and tools together.
 An explicit compiler must support the requested command and its protocol.

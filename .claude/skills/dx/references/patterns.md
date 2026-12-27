@@ -112,7 +112,7 @@ Use [process/capture](commands/processes.md#capturing-stdout) for bounded binary
 
 Use [process/run](commands/processes.md#child-processes) with separate arguments for external tools.
 Keep shell source fixed when passing untrusted values.
-Test with `tests/run-wasm.sh process` and `bash tests/process-host.sh` on the Linux host.
+Test with `tests/run-wasm.sh process` and `tests/commands.sh --native clock process-host` on Linux and Apple Silicon macOS.
 
 A script defines `(fn main [] unit/T ...)`.
 Use `./dx run FILE` to run it or `./dx build FILE -o command.wasm` to distribute portable WasmGC.

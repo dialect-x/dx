@@ -1,4 +1,4 @@
-// Process adapter for the Linux command host.
+// Runs explicitly granted programs with inherited or captured streams.
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -56,8 +56,7 @@ struct process_grants {
 };
 
 // Stage stdin before spawning so a child can fill stdout before reading any input.
-// The child cannot extend or modify the anonymous file.
-static int stage_input(int fd, const char *bytes, size_t size) {
+static int write_input(int fd, const char *bytes, size_t size) {
   while (size) {
     ssize_t n = write(fd, bytes, size);
     if (n < 0) {
@@ -68,22 +67,99 @@ static int stage_input(int fd, const char *bytes, size_t size) {
     bytes += n;
     size -= n;
   }
+  return 0;
+}
+
+#ifdef __APPLE__
+#include <sys/stat.h>
+
+// Open a read-only handle and remove the name before writing any input.
+// Check both handles after unlinking and close the writer before spawning.
+static int stage_input(int *source, const char *bytes, size_t size) {
+  const char *dir = getenv("TMPDIR");
+  char *name;
+  if (asprintf(&name, "%s/dx-stdin.XXXXXXXX", dir && *dir ? dir : P_tmpdir) < 0) return ENOMEM;
+  int writer = mkstemp(name);
+  int error = writer < 0 ? errno : 0;
+  if (!error) {
+    *source = open(name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (*source < 0) error = errno;
+    if (unlink(name) < 0 && !error) error = errno;
+  }
+  free(name);
+  if (error) {
+    if (writer >= 0) close(writer);
+    return error;
+  }
+  struct stat a, b;
+  if (fstat(writer, &a) < 0 || fstat(*source, &b) < 0 || fcntl(*source, F_SETFL, 0) < 0) error = errno;
+  else if (a.st_dev != b.st_dev || a.st_ino != b.st_ino || a.st_nlink) error = EIO;
+  else error = write_input(writer, bytes, size);
+  if (close(writer) < 0 && !error) error = errno;
+  return error;
+}
+
+// Mark both ends even when a pipe reuses an initially closed standard descriptor.
+static int process_pipe(int pair[2]) {
+  if (pipe(pair) < 0) return errno;
+  for (int i = 0; i < 2; ++i)
+    if (fcntl(pair[i], F_SETFD, FD_CLOEXEC) < 0) return errno;
+  return 0;
+}
+#else
+static int stage_input(int *source, const char *bytes, size_t size) {
+  int fd = *source = memfd_create("dx-stdin", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  if (fd < 0) return errno;
+  int error = write_input(fd, bytes, size);
+  if (error) return error;
   if (fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) < 0 ||
       lseek(fd, 0, SEEK_SET) < 0) return errno;
   return 0;
 }
 
+static int process_pipe(int pair[2]) {
+  return pipe2(pair, O_CLOEXEC) < 0 ? errno : 0;
+}
+#endif
+
+static int redirect_stream(posix_spawn_file_actions_t *actions, int source, int target) {
+  if (source < 0) {
+#ifdef __APPLE__
+    // With close-on-exec by default, inherited streams need an explicit action.
+    if (fcntl(target, F_GETFD) == 0) return posix_spawn_file_actions_addinherit_np(actions, target);
+#endif
+    return 0;
+  }
+  int error = posix_spawn_file_actions_adddup2(actions, source, target);
+  if (!error && source != target) error = posix_spawn_file_actions_addclose(actions, source);
+  return error;
+}
+
+static int spawn_command(pid_t *child, posix_spawn_file_actions_t *actions,
+                         char **argv, char **env, struct timespec *start) {
+  posix_spawnattr_t *attributes = NULL;
+#ifdef __APPLE__
+  posix_spawnattr_t attr;
+  int error = posix_spawnattr_init(&attr);
+  if (error) return error;
+  attributes = &attr;
+  error = posix_spawnattr_setflags(attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+#else
+  int error = posix_spawn_file_actions_addclosefrom_np(actions, 3);
+#endif
+  if (!error && start && clock_gettime(CLOCK_MONOTONIC, start) < 0) error = errno;
+  if (!error) error = posix_spawn(child, argv[0], actions, attributes, argv, env);
+  if (attributes) posix_spawnattr_destroy(attributes);
+  return error;
+}
+
 static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char *input, size_t length,
                       const struct process_grants *grants, char *metrics) {
   int error = 0, source = -1;
-  if (input) {
-    source = memfd_create("dx-stdin", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    if (source < 0) return -256 - errno;
-    error = stage_input(source, input, length);
-  }
+  if (input) error = stage_input(&source, input, length);
   int output[2] = {-1, -1}, diagnostic[2] = {-1, -1};
-  if (!error && limit >= 0 && pipe2(output, O_CLOEXEC) < 0) error = errno;
-  if (!error && err_limit >= 0 && pipe2(diagnostic, O_CLOEXEC) < 0) error = errno;
+  if (!error && limit >= 0) error = process_pipe(output);
+  if (!error && err_limit >= 0) error = process_pipe(diagnostic);
   pid_t child;
   struct timespec start;
   posix_spawn_file_actions_t actions;
@@ -93,21 +169,10 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
       // The pipe reader may occupy descriptor zero until we install the child's stdin.
       if (limit >= 0) error = posix_spawn_file_actions_addclose(&actions, output[0]);
       if (!error && err_limit >= 0) error = posix_spawn_file_actions_addclose(&actions, diagnostic[0]);
-      if (!error && source >= 0) {
-        error = posix_spawn_file_actions_adddup2(&actions, source, STDIN_FILENO);
-        if (!error && source != STDIN_FILENO)
-          error = posix_spawn_file_actions_addclose(&actions, source);
-      }
-      if (!error && limit >= 0) {
-        error = posix_spawn_file_actions_adddup2(&actions, output[1], STDOUT_FILENO);
-        if (!error && output[1] != STDOUT_FILENO)
-          error = posix_spawn_file_actions_addclose(&actions, output[1]);
-      }
-      if (!error && err_limit >= 0)
-        error = posix_spawn_file_actions_adddup2(&actions, diagnostic[1], STDERR_FILENO);
-      if (!error) error = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
-      if (!error && metrics && clock_gettime(CLOCK_MONOTONIC, &start) < 0) error = errno;
-      if (!error) error = posix_spawn(&child, argv[0], &actions, NULL, argv, grants->env);
+      if (!error) error = redirect_stream(&actions, source, STDIN_FILENO);
+      if (!error) error = redirect_stream(&actions, output[1], STDOUT_FILENO);
+      if (!error) error = redirect_stream(&actions, diagnostic[1], STDERR_FILENO);
+      if (!error) error = spawn_command(&child, &actions, argv, grants->env, metrics ? &start : NULL);
       posix_spawn_file_actions_destroy(&actions);
     }
   }
@@ -137,9 +202,14 @@ static int32_t launch(char **argv, int32_t limit, int32_t err_limit, const char 
     if (clock_gettime(CLOCK_MONOTONIC, &end) < 0) return -256 - errno;
     uint64_t elapsed = (uint64_t)(end.tv_sec - start.tv_sec) * UINT64_C(1000000000)
                      + (end.tv_nsec - start.tv_nsec);
+#ifdef __APPLE__
+    // Darwin reports the child's peak in bytes.
+    int64_t peak = usage.ru_maxrss;
+#else
     // Linux includes the largest individual peak of descendants this child waited for.
     int64_t peak = usage.ru_maxrss >= 0 && usage.ru_maxrss <= INT64_MAX / 1024
                  ? (int64_t)usage.ru_maxrss * 1024 : -1;
+#endif
     // Arbitrary byte limits can leave both counters unaligned.
     memcpy(metrics, &elapsed, 8);
     memcpy(metrics + 8, &peak, 8);
@@ -181,7 +251,17 @@ static int32_t process_args(char *buffer, uint32_t size, char **argv,
   return -1;
 }
 
+#ifdef __APPLE__
+// Scoped child sessions rely on Linux process descriptors and lifetime tracking.
+static wasm_trap_t *child_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  results[0].kind = WASMTIME_I32;
+  results[0].of.i32 = -256 - ENOTSUP;
+  return NULL;
+}
+#else
 #include "child-host.h"
+#endif
 
 static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit,
                            int32_t length, int32_t err_limit, const struct process_grants *grants,
