@@ -140,11 +140,21 @@ Neither command saves changes to the project.
 
 For [structural edits](../../.claude/skills/dx/references/commands/select.md), `--against ENTRY` checks both the edited module and the saved program before showing or applying the patch.
 The check covers one program's import graph and does not execute tests.
-Use [`dx test --stdin-import MODULE.dx SUITE.dx`](tests.md#unsaved-native-tests) to run a saved suite against the proposed source first.
 
 ```sh
-dx select --check --as-module --against shop/tests/order.test.dx --write \
+dx select --check --as-module --against shop/tests/order.test.dx --source \
   '(replace (atom 42) 43 :expect 1)' shop/src/price.dx
+```
+
+Use [`dx test --stdin-import MODULE.dx SUITE.dx`](tests.md#unsaved-native-tests) to run a saved suite against the proposed source first.
+For a [write that requires passing tests](../guide/inspection.md#test-a-module-before-saving-it), use `dx select --check --test SUITE.dx --write QUERY MODULE.dx`.
+The two options `--against` and `--test` select a single consumer and cannot be combined.
+The test runner receives the staged revision before the launcher can publish a preview or replace the source.
+An empty suite or a failing test rejects the edit with status 2.
+
+```sh
+dx select --check --as-module --test shop/tests/order.test.dx --write \
+  '(replace (atom 42) (+ 40 2) :expect 1)' shop/src/price.dx
 ```
 
 ## Namespace checks on exports

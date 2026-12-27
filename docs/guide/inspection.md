@@ -168,6 +168,63 @@ The paths after `--` are relative to `std`.
 For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' app/hello.dx`.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 
+## Test a module before saving it
+
+A shop charges 10 per item and reduces the price to 8 when someone buys five or more.
+Change the discount rule to say “at least five” without losing the discount on the fifth item.
+
+Start in an empty directory with `dx` on your path.
+The tests import the cart, which imports the price module.
+
+```sh
+mkdir -p shop/src shop/tests
+printf '%s\n' '(library "shop" (source "src") (expose cart))' >shop/lib.dx
+cat >shop/src/price.dx <<'DX'
+; Returns the unit price for this order.
+(fn unit-price [(count i32/T)] i32/T (if (> count 4) 8 10))
+DX
+cat >shop/src/cart.dx <<'DX'
+(import price)
+
+; Returns the total after applying the quantity discount.
+(fn total [(count i32/T)] i32/T (* count (price/unit-price count)))
+DX
+cat >shop/tests/order.test.dx <<'DX'
+(import cart)
+
+(test "four at full price" (= (cart/total 4) 40))
+(test "five at a discount" (= (cart/total 5) 40))
+DX
+module=shop/src/price.dx
+suite=shop/tests/order.test.dx
+dx test --find-library "$suite"
+```
+
+First try changing only the number.
+The new comparison still returns a boolean, so the type check succeeds.
+Run the suite against the preview to catch the change in behavior.
+
+```sh
+wrong='(replace (exact (> count 4)) (> count 5) :expect 1)'
+dx select --check --as-module --against "$suite" --source "$wrong" "$module" |
+  dx test --find-library --stdin-import "$module" "$suite"
+```
+
+The second test fails with an expected total of 40 and an actual total of 50.
+The files on disk still contain their original text.
+
+Now change the operator as well.
+Use `--test` to run the saved suite against the proposed source and allow the write only if every test passes.
+
+```sh
+patch='(replace (exact (> count 4)) (>= count 5) :expect 1)'
+dx select --check --as-module --test "$suite" --write "$patch" "$module"
+dx test --find-library "$suite"
+```
+
+Both tests pass on the saved project.
+To work on a draft in an editor, use [`--stdin-file`](../../.claude/skills/dx/references/commands/select.md) with a preview in place of `--write`.
+
 ## Exploring dependencies and data
 
 Find the modules affected by a change to `std/json` or inspect just one file in a directory.

@@ -35,9 +35,18 @@
 (test "an additional program check keeps both path arguments with the host"
   (let args (array/literal _ "--check" "--against" "test case.dx" "--workspace" "code" "--as-module" "(remove (atom x))")
     (match (command args)
-      ((Ok (:as {first 7 workspace 4 against 2 library "--as-module" check true} plan))
+      ((Ok (:as {first 7 workspace 4 against 2 validation "--against" library "--as-module" check true} plan))
         (match (selector-command/try-target plan "stream" "-")
           ((Err "--against requires a named .dx source") true)
+          (_ false)))
+      (_ false))))
+
+(test "a checked write can require a saved test suite"
+  (let args (array/literal _ "--test" "a b.test.dx" "--write" "--check" "(remove (atom x))")
+    (match (command args)
+      ((Ok (:as {first 5 against 1 validation "--test" check true write true} plan))
+        (match (selector-command/try-target plan "file" "module.dx")
+          ((Ok _) true)
           (_ false)))
       (_ false))))
 
@@ -78,6 +87,10 @@
       (usage (array/literal _ "--workspace" "app" "(") 1)
       (usage (array/literal _ "--as-module" "(") 1)
       (usage (array/literal _ "--against" "caller.dx" "(") 1)
+      (usage (array/literal _ "--test" "suite.dx" "(") 1)
+      (usage (array/literal _ "--check" "--test" "suite.md" "(") 1)
+      (usage (array/literal _ "--check" "--test" "suite.dx" "--test" "another.dx" "(") 1)
+      (usage (array/literal _ "--check" "--against" "app.dx" "--test" "suite.dx" "(") 1)
       (usage (array/literal _ "--check" "--against" "-" "(") 1)
       (usage (array/literal _ "--check" "--against" "a.dx" "--against" "b.dx" "(") 1)
       (usage (array/literal _ "--find-library" "--write" "(") 1)

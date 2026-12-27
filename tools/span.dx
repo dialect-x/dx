@@ -91,7 +91,8 @@
 (fn/private command [(args extern/T) (count i32/T)] Dispatch
   (match (selector-command/try-command count (lambda [i] (transfer/seal-text (argument args i))))
     ; The comparison reader cannot carry the caller or a library lookup option to the host checker.
-    ((Ok {:against}) :when (>= against 0) (dispatch (variant _ Err "Use dx select for --against")))
+    ((Ok {:validation}) :when (! (text/= validation ""))
+      (dispatch (variant _ Err (text/format "Use dx select for " validation))))
     ((Ok {:library}) :when (! (text/= library ""))
       (dispatch (variant _ Err (text/format "Use dx select for " library))))
     ((Ok {:request :mode :first :workspace :write :check})

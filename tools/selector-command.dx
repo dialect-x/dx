@@ -7,14 +7,16 @@
 
 (struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
   (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
-  (workspace i32/T :default -1) (library text/T :default "") (against i32/T :default -1) (input-options bool/T :default false)])
+  (workspace i32/T :default -1) (library text/T :default "") (against i32/T :default -1)
+  (validation text/T :default "") (input-options bool/T :default false)])
 
 ; Holds a checked selector command with zero-based argument indices.
 ; The workspace and against indices are -1 when omitted.
-; The library field holds the selected lookup flag or an empty string.
+; The library and validation fields hold the selected flags or empty strings.
+; The validator checks the saved caller with --against or executes the saved suite with --test.
 ; For a buffer the first input is the --stdin-file marker and the following argument names the source.
 (struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (library text/T)
-  (against i32/T) (write bool/T) (check bool/T) (buffer bool/T)])
+  (against i32/T) (validation text/T) (write bool/T) (check bool/T) (buffer bool/T)])
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct Spans [(prefix text/T) (forms (array/T reader/Form))])
@@ -26,7 +28,7 @@
 (struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 (fn/private usage [] text/T
-  "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY]] [--write] QUERY (FILE... | --stdin-file FILE)}")
+  "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]] [--write] QUERY (FILE... | --stdin-file FILE)}")
 
 ; Rejects malformed host text before parsing the selector.
 (fn try-query [(expression text/T)] (result/T selector/Request text/T)
@@ -46,12 +48,12 @@
 
 ; Checks the target kind after parsing options and the query.
 (fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
-  (let {:check :write :mode :library :buffer :against} command
+  (let {:check :write :mode :library :buffer :against :validation} command
     (match kind
       (_ :when buffer
         (if (or (text/= path "") (text/= path "-") (text/starts-with path "--")
           (and check (! (text/ends-with path ".dx")))) (raise (usage)) (variant _ Ok ())))
-      (_ :when (and (>= against 0) (! (text/ends-with path ".dx"))) (raise "--against requires a named .dx source"))
+      (_ :when (and (>= against 0) (! (text/ends-with path ".dx"))) (raise (text/format validation " requires a named .dx source")))
       ("file" (variant _ Ok ()))
       ("missing" :when (or write check (text/= mode "source")) (raise (text/format "Cannot open select path: " path)))
       (_ :when write (raise "Cannot write a directory, link or stream"))
@@ -64,7 +66,7 @@
 (fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T) (buffer bool/T)]
   (result/T Command text/T)
   (let/* [
-    ({:json :forms :spans :source :write :check :workspace :library :against} flags)
+    ({:json :forms :spans :source :write :check :workspace :library :against :validation} flags)
     (_ (if (or
       (if buffer (or write (! (= (- count first) 2))) (and (or write check source) (! (= (- count first) 1))))
       (and (! check) (or (>= workspace 0) (>= against 0) (! (text/= library ""))))
@@ -79,7 +81,7 @@
       (_ "preview")))
     (request (try/result (try-query expression)))
     (_ (try/result (try-validate request mode write check)))]
-    (variant _ Ok (new Command request mode first workspace library against write check buffer))))
+    (variant _ Ok (new Command request mode first workspace library against validation write check buffer))))
 
 (type/alias/private Argument (-> i32/T text/T))
 
@@ -96,10 +98,11 @@
           ("--check" (options count arg next (with flags {check true})))
           ((:or "--find-library" "--as-module") :when (text/= (get flags library) "")
             (options count arg next (with flags {library value})))
-          ("--against" :when (< (get flags against) 0)
+          ((:or "--against" "--test") :when (< (get flags against) 0)
             (let path (apply arg next)
-              (if (or (text/= path "") (text/starts-with path "-")) (raise (usage))
-                (options count arg (+ next 1) (with flags {against next})))))
+              (if (or (text/= path "") (text/starts-with path "-")
+                (and (text/= value "--test") (! (text/ends-with path ".dx")))) (raise (usage))
+                (options count arg (+ next 1) (with flags {against next validation value})))))
           ("--workspace" :when (< (get flags workspace) 0)
             (let path (apply arg next)
               (if (or (text/= path "") (text/starts-with path "--")) (raise (usage))

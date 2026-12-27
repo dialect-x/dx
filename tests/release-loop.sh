@@ -74,6 +74,14 @@ DX
   grep -Fxq '0 passed, 1 failed, 0 file errors' revised.out
   grep -Fxq '  (= (answer/value) (+ 40 2))' revised.err
   grep -Fxq '    actual: 43' revised.err
+  expect_status 2 "$1" select --check --as-module --test lib/tests/value.test.dx --write \
+    '(replace (atom 42) 43 :expect 2)' lib/src/answer.dx > failed.out 2> failed.err
+  [[ ! -s failed.out ]] || exit 1
+  grep -Fxq '    actual: 43' failed.err
+  grep -Fxq '(fn value [] i32/T 42)' lib/src/answer.dx
+  "$1" select --check --as-module --test lib/tests/value.test.dx --write \
+    '(replace (atom 42) (+ 40 2) :expect 2)' lib/src/answer.dx > applied
+  grep -Fxq '(fn value [] i32/T (+ 40 2))' lib/src/answer.dx
   expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --find-library lib
   if "$1" check --workspace lib/tests --find-library lib/tests/value.test.dx > out 2> error; then exit 1; fi

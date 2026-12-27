@@ -164,6 +164,10 @@ reject_buffer --check --workspace shop/src --against shop/tests/use.dx "$change"
 grep -Fq 'Expected an entry inside the granted workspace' err
 reject_buffer --check --against - "$change" --stdin-file "$saved"
 reject_buffer --check --against "$saved" --against "$file" "$change" --stdin-file "$saved"
+reject_buffer --test shop/tests/use.dx "$change" --stdin-file "$saved"
+reject_buffer --check --test absent.dx "$change" --stdin-file "$saved"
+reject_buffer --check --test shop/tests/use.dx --against "$saved" "$change" --stdin-file "$saved"
+reject_buffer --check --test page.md "$change" --stdin-file "$saved"
 
 # A self-consistent module change can still invalidate a direct or transitive caller.
 caller='shop/tests/order total.dx'
@@ -190,3 +194,58 @@ grep -Fq "$work/$saved:2:" err
 replace_fixture edited "$original" 42 43
 checked 0 "$file:1:20: 42 => 43"$'\n' "$edited" --against "$caller" --workspace shop --as-module --write '(replace (atom 42) 43)'
 "$repo/dx" check --compiler "$compiler" --find-library "$caller"
+
+# A patch can type-check throughout the program and still break the caller's result.
+original=$edited
+suite='shop/tests/price check.test.dx'
+printf '%s\n' '(import menu/items)' '(test "price" (= (items/select) 43))' >"$suite"
+different='(replace (atom 43) 42 :expect 1)'
+checked 0 $'(fn width [] i32/T 42)\n' "$original" --as-module --against "$suite" --source "$different"
+for option in --json --source --write; do
+  checked 2 '' "$original" --test "$suite" --workspace shop --as-module "$option" "$different"
+  printf '%s\n' "$work/$suite:2:15: FAIL price (returned false)" '  (= (items/select) 43)' \
+    '  expected: 43' '    actual: 42' | cmp - err
+done
+checked 2 '' "$original" --as-module --test "$caller" --write "$different"
+grep -Fxq 'No tests found' err
+invoke 2 '' buffer select --check --as-module --test "$suite" --source "$change" --stdin-file "$saved"
+grep -Fxq '    actual: 21' err
+replace_fixture valid "$buffer" '20 false' '43 false'
+invoke 0 "$valid" buffer select --check --test "$suite" --as-module --source '(replace (atom 20) 43)' --stdin-file "$saved"
+[[ ! -s err ]]
+cmp before "$saved"
+
+# Keep output from the tests out of the preview and publish only the successful edit.
+same='(replace (atom 43) (+ 40 3) :expect 1)'
+row='{"path":"'"$file"'","line":1,"column":20,"start":19,"end":21,"text":"43","replacement":"(+ 40 3)"}'
+checked 0 "$row"$'\n' "$original" --json --as-module --test "$suite" "$same"
+[[ ! -s err ]]
+replace_fixture edited "$original" 43 '(+ 40 3)'
+checked 0 "$file:1:20: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --write "$same"
+[[ ! -s err ]]
+"$repo/dx" test --compiler "$compiler" --find-library "$suite" >|saved-run
+grep -Fxq '1 passed, 0 failed, 0 file errors' saved-run
+
+# An editor can replace the module while the tests are running.
+(
+  mkdir during
+  export ORIGINAL_WASMTIME
+  ORIGINAL_WASMTIME=$(type -P wasmtime)
+  export EDITED_SOURCE="$PWD/$file"
+  cat >during/wasmtime <<'SH'
+#!/usr/bin/env bash
+set -euCo pipefail
+for argument do
+  if [[ $argument == --import-buffer ]]; then
+    printf '%s\n' '(fn width [] i32/T 9)' >"$EDITED_SOURCE.new"
+    mv -f -- "$EDITED_SOURCE.new" "$EDITED_SOURCE"
+  fi
+done
+exec "$ORIGINAL_WASMTIME" "$@"
+SH
+  chmod +x during/wasmtime
+  export PATH="$PWD/during:$PATH"
+  checked 2 '' $'(fn width [] i32/T 9)\n' --as-module --test "$suite" --write \
+    '(replace (exact (+ 40 3)) 43 :expect 1)'
+  grep -Fxq 'File changed during edit' err
+)

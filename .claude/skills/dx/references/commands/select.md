@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY]] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx]] [--write] QUERY (FILE... | --stdin-file FILE)}` with a quoted S-expression.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
@@ -45,6 +45,11 @@ The first check validates the module itself.
 The second checks the named program or suite with the proposed module in place, without running it.
 If the program does not import the file directly or transitively, the command reports the unused path.
 Both checks must pass before any output or file change.
+
+To [run a saved suite](../../../../../docs/guide/inspection.md#test-a-module-before-saving-it) before showing or applying the patch, use `--test SUITE.dx` in place of `--against ENTRY`.
+The launcher passes the checked source to [`dx test --stdin-import`](tests.md).
+A failed assertion, an empty suite or an unused module stops the edit with status 2 and the diagnostic on stderr.
+A successful run prints only the requested preview or edit.
 
 On Linux, pass 2 to 64 regular files together to reuse one selector without granting access to their directories.
 The [launcher](../../../../../docs/spec/launcher.md) can batch up to 512 KiB in total.

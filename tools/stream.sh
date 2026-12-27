@@ -641,6 +641,11 @@ replace_file() {
     attributes=$(stat -Lc '%d:%i:%h:%a' /proc/self/fd/3 2>/dev/null) || return 0
   fi
   [[ $attributes =~ ^[0-9]+:[0-9]+:([0-9]+):([0-7]{1,4})$ ]] || return 0
+  # An editor that replaced the file can leave the open inode with no links.
+  if [[ ${BASH_REMATCH[1]} == 0 ]]; then
+    echo 'File changed during edit' >&2
+    exit "$failure"
+  fi
   if [[ ${BASH_REMATCH[1]} != 1 || -L $1 ]]; then
     echo 'Refusing to replace a link or special file' >&2
     exit "$failure"
@@ -715,11 +720,11 @@ check_edit() {
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then
     if [[ -n $against ]]; then
-      # Check a saved caller with the same compiler and staged bytes before publishing anything.
-      args=("$repo/dx" check --compiler "$compiler")
+      # Keep test output separate from source and JSON previews.
+      args=("$repo/dx" "$validation" --compiler "$compiler")
       if [[ -n $workspace ]]; then args+=(--workspace "$workspace"); fi
       if (( find_library )); then args+=(--find-library); fi
-      "${args[@]}" --stdin-import "$entry" "$against" 3<&- < "$work/$2" || exit 2
+      "${args[@]}" --stdin-import "$entry" "$against" 3<&- < "$work/$2" >/dev/null || exit 2
     fi
     return 0
   else status=$?
@@ -831,8 +836,8 @@ select_edit() (
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
-  local selector_compiler=$selector_compiler find_library=0 library_option= ai against=
-  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply)( --(find-library|as-module))?$'
+  local selector_compiler=$selector_compiler find_library=0 library_option= ai against= validation=
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (check|test) (list|json|forms|spans|source) (read|read-buffer|check|check-buffer|write|apply)( --(find-library|as-module))?$'
   if (( $# )); then target=${!#}; fi
   if [[ $target == - ]]; then kind=stream
   elif [[ -L $target ]]; then kind=other
@@ -842,7 +847,7 @@ select_plan() {
   prepare_query_command select "$selector_compiler"
   plan=$("${plain_compiler[@]}" "$run_module" plan "$kind" "$@" </dev/null) || exit 2
   [[ $plan =~ $pattern ]] || { echo 'Invalid selector plan' >&2; exit 2; }
-  IFS=' ' read -r first wi ai view action library_option <<< "$plan"
+  IFS=' ' read -r first wi ai validation view action library_option <<< "$plan"
   (( first < $# && wi < first - 1 && ai < first - 1 )) || exit 2
   query=${!first}
   if (( wi >= 0 )); then wi=$((wi + 1)); workspace=${!wi}; fi
