@@ -140,6 +140,8 @@ For helpers shared with a command, [check stderr with the Node test runner](../d
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.
+Run each [collection preview](../dx/references/commands/previews.md) with its documented imports alone before comparing a batch.
+An unrelated import can supply a missing dependency of the generated wrapper.
 When tracing the [scalar evaluator](../../../tools/scalar-exchange.sh), embed the real Wasmtime path in the wrapper because only `PATH` survives.
 Run [the compile-time tests](../../../tests/compile.test.dx) through the wrapper before tracing the full checkout.
 Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.

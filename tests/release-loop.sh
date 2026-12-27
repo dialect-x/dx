@@ -2377,6 +2377,8 @@ check_evaluation() {
     expect '(vector) : (vector/T i32/T)
 (vector null) : (vector/T (Nullable text/T))
 (vector "🌱") : (vector/T text/T)' dx eval --import std/vector
+  expect '(bitset 5 … 1 more) : bitset/T' dx eval --import std/bitset \
+    '(match (bitset/create 4096) ((Some a) (do (bitset/insert a 5) (bitset/insert a 2048) a)) (_ (trap)))'
   expect '(Some null) : (option/T (Nullable i31/T))' dx eval --import std/option \
     '(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))'
   printf '%s\n' '(variant (option/T (Nullable text/T)) None)' \

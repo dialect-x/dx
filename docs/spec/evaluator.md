@@ -198,6 +198,7 @@ Streamed replies retain the original table size even when the snapshot is empty.
 The native [member renderer](../../tools/eval-members.dx) handles sets, bitsets, radix tries and directed graphs with scalar keys.
 The compiler supplies the collection name, the original size and up to sixteen members.
 Each collection determines how far its bounded scan can go.
+The generated wrapper uses built-in array operations, so a bitset preview needs only `--import std/bitset`.
 
 Native recursive previews use the same bounded scans for nested or nullable maps, sets, directed graphs, bitsets and radix tries.
 The wrapper records the full size before reading the snapshot and iterates only over the returned prefix.
