@@ -51,7 +51,7 @@ jobs:
         run: |
           set -o pipefail
           export PATH="/bin:$PATH"
-          tests/commands.sh --jobs 3 --timings run-map packed-view select-output select-typed \
+          tests/commands.sh --jobs 3 --timings packed-view select-output select-typed \
             search-reuse codec format-errors list-law directory git-graph
           /bin/bash verify/effect.sh --list > "$RUNNER_TEMP/effect-models"
           for model in methodSpecializations methodFactories; do
@@ -77,6 +77,15 @@ jobs:
       - name: Compare installed test workers on Apple Silicon
         if: github.event_name == 'workflow_dispatch'
         run: PATH="/bin:$PATH" /bin/bash bench/portable-tests.sh release
+      - name: Prepare the Apple Silicon Wasmtime C API
+        if: github.event_name == 'workflow_dispatch'
+        run: /bin/bash .github/wasmtime-c-api.sh
+      - name: Check native packages and directory grants under Apple's Bash
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          export PATH="/bin:$PATH"
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
+            files environment dependency-graph packaging run-map clock
 
   verify:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'

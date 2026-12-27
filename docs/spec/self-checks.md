@@ -56,6 +56,8 @@ It also [times the installed test workers](../../bench/tests.md#installed-test-w
 The timings have no pass threshold and tagged releases skip this benchmark.
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
 It checks the [method models](../../verify/helper-rows.md) in the full inventory and compares the compiler's predictions with both sets of Wasm executions.
+The same runner uses the [checksum-verified SDK](../../.github/wasmtime-c-api.sh) to check [Apple Silicon executables and directory grants](../guide/scripts.md#native-build-tools).
+The file checks exercise both the shared library and the static archive under a path containing a space.
 It accepts only `main` with `unreleased` in [tools/version.txt](../../tools/version.txt).
 Only a pushed release tag can run the publication job.
 
