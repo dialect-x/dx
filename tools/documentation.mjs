@@ -12,7 +12,7 @@ const checkout = existsSync(bundled) ? null : await import('./standalone.mjs')
  */
 export function documentationReader(compiler, heap) {
   const module = checkout
-    ? compiler && checkout.toolModule(compiler, fileURLToPath(new URL('../pkg/documentation-reader.dx', import.meta.url)), undefined, heap)
+    ? compiler && checkout.toolModule(compiler, fileURLToPath(new URL('../support/documentation-reader.dx', import.meta.url)), undefined, heap)
     : new WebAssembly.Module(readFileSync(bundled))
   if (!module) return
   const api = new WebAssembly.Instance(module).exports

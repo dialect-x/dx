@@ -33,6 +33,8 @@ The [effect checker](#typed-effects) follows host calls through known callbacks 
 General row unification and quantification remain planned.
 [Host grants](.claude/skills/dx/references/commands/grants.md) control access at runtime.
 
+Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg).
+The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
@@ -130,7 +132,7 @@ The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tes
 The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
 Use `tests/changed.sh --list` to preview the selection during compiler edits.
 Use `tests/run-wasm.sh --exports` to run registered [command export checks](docs/spec/compiler-tests.md) without Node or `--list --changed` to preview affected fixtures and their command builds.
-Use `dx lint --rule all` to [check unread names, units and encodings](pkg/analysis/README.md#reading-combined-lint-reports) on one snapshot per entry.
+Use `dx lint --rule all` to [check unread names, units and encodings](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-combined-lint-reports) on one snapshot per entry.
 Run `tests/commands.sh lint` to check the release examples directly against a checkout.
 The changed-suite runner verifies listings in parallel and restores discovery order before running tests.
 Use `tests/changed.sh --jobs 1 --list` to compare a serial preview.

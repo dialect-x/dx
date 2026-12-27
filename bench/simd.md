@@ -5,7 +5,7 @@
 ## Fixed-step motion
 
 Run `./dx run --workspace . --allow-clock bench/motion/main.dx` with the self-hosted compiler and Wasmtime C SDK.
-The [benchmark](motion/main.dx) compares the [motion package](../pkg/physics/motion.dx) with a scalar loop that also uses separate arrays for each coordinate and velocity.
+The [benchmark](motion/main.dx) compares the [motion package](../support/vendor/physics/motion.dx) with a scalar loop that also uses separate arrays for each coordinate and velocity.
 Both paths start from the same points, update vertical velocity before position and apply the same floor response.
 The timed interval includes only repeated steps on resident arrays.
 Each sample starts with fresh arrays and compares every final field bit for bit after timing.
@@ -45,8 +45,8 @@ On an AMD Ryzen 9 7950X3D running Linux x86-64 with Wasmtime 48.0.11 and `taskse
 | Relative strength index | 15.81 | 2.81 | 5.63× |
 
 Building `indicator.dx` with `./dx build --module` produced a 1,092-byte module.
-The [host adapter](../pkg/technical-analysis/kernel.dx) including all three algorithms and exported linear memory occupied 1,375 bytes.
-A consumer exposing only the [twenty-observation SMA example](../pkg/technical-analysis/README.md) produced a 553-byte module.
+The [host adapter](../support/vendor/technical-analysis/kernel.dx) including all three algorithms and exported linear memory occupied 1,375 bytes.
+A consumer exposing only the [twenty-observation SMA example](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/finance/technical-analysis/README.md) produced a 553-byte module.
 These sizes are uncompressed and exclude the runtime.
 
 For the adapter, run the [Python verification](../verify/indicators.md) with `--timings`.

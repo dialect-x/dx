@@ -94,31 +94,34 @@ host/README.md provider
 host/solver/provider.json provider
 host/viewport-browser.json component-imports provider
 host/viewport-native.json provider
-pkg/analysis/batch.dx lint
-pkg/analysis/batch.test.dx lint
-pkg/analysis/binding.dx lint snapshots
-pkg/analysis/call.dx lint snapshots
-pkg/analysis/call.test.dx lint
-pkg/analysis/check.dx lint
-pkg/analysis/combined.dx lint
-pkg/analysis/diagnostic.dx lint
-pkg/analysis/flow.dx lint
-pkg/analysis/lint.dx lint
-pkg/analysis/lint.test.dx lint
-pkg/analysis/snapshot.dx lint snapshots
-pkg/check-flow.dx lint
-pkg/check-docs.dx documentation
-pkg/check-links.dx documentation
-pkg/documentation/link.dx documentation
-pkg/documentation/navigation.dx documentation
-pkg/flow-lint.test.dx lint
-pkg/flow-source.dx lint
-pkg/flow-source.test.dx lint
-pkg/flow-tag.dx lint
-pkg/manual.dx manual
-pkg/section.dx manual
-pkg/stream/chunk.dx line-count web-echo web-fetch
-pkg/stream/lib.dx line-count web-echo web-fetch
+support/check-docs.dx documentation
+support/check-flow.dx lint
+support/check-links.dx documentation
+support/flow-lint.test.dx lint
+support/flow-source.dx lint
+support/flow-source.test.dx lint
+support/flow-tag.dx lint
+support/manual.dx manual
+support/pins/dx.lock vendor
+support/pins/lib.dx vendor
+support/section.dx manual
+support/vendor/analysis/batch.dx lint vendor
+support/vendor/analysis/batch.test.dx lint vendor
+support/vendor/analysis/binding.dx lint snapshots vendor
+support/vendor/analysis/call.dx lint snapshots vendor
+support/vendor/analysis/call.test.dx lint vendor
+support/vendor/analysis/check.dx lint vendor
+support/vendor/analysis/combined.dx lint vendor
+support/vendor/analysis/diagnostic.dx lint vendor
+support/vendor/analysis/flow.dx lint vendor
+support/vendor/analysis/lib.dx lint snapshots vendor
+support/vendor/analysis/lint.dx lint vendor
+support/vendor/analysis/lint.test.dx lint vendor
+support/vendor/analysis/snapshot.dx lint snapshots vendor
+support/vendor/documentation/link.dx documentation vendor
+support/vendor/documentation/navigation.dx documentation vendor
+support/vendor/stream/chunk.dx line-count web-echo web-fetch vendor
+support/vendor/stream/lib.dx line-count web-echo web-fetch vendor
 plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
@@ -130,7 +133,7 @@ tests/commands/binary.sh script-runner command-exports packed-view callback-orde
 tests/commands/callback-fixture.sh callback-results callback-fields callback-parameters
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-calls select-output select-patch select-source select-tree select-typed
-tests/commands/git-fixture.sh git-graph git-libraries
+tests/commands/git-fixture.sh git-graph git-libraries vendor
 tests/commands/project-fixture.sh callback-order callback-results callback-fields callback-parameters reference-widening library-effects expression-depth constructor-depth derived-traits packed-view fix select-calls select-output select-patch select-source select-tree select-typed
 tests/commands/query-fixture.sh checkout-build checkout-check checkout-session local-definitions position-queries repository-queries select-data select-directory select-resident select-session type-query type-reports
 tests/commands/replace-fixture.sh list-law select-typed codec search-reuse

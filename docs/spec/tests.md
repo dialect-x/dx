@@ -730,7 +730,7 @@ The command import checks require each operation alone to retain exactly its own
 
 Run `tests/commands.sh snapshots` to check the [call snapshot fixture](../../tests/fixtures/snapshot/calls.dx) through `dx calls` without Node.
 Two `wait` declarations start at the same UTF-16 offset in different files.
-The [analysis library](../../pkg/analysis/call.dx) checks source revisions and links calls to declarations before the fixture compares argument slots in written order.
+The [analysis library](../../support/vendor/analysis/call.dx) checks source revisions and links calls to declarations before the fixture compares argument slots in written order.
 An edit to the dependency must produce the source diagnostic and no partial snapshot.
 The [binding fixture](../../tests/fixtures/snapshot/bindings.dx) checks each read against the declaration selected through shadowing, record shorthand and closure capture.
 The combined `dx calls --bindings` report must contain the exact standalone reports joined into one expression.

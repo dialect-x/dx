@@ -62,13 +62,13 @@ An edit invalidates the checked graph and its replies.
 
 ## Flow rules
 
-Build [check-flow](../pkg/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.
+Build [check-flow](../support/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.
 Use the same `dx calls --bindings` snapshot for all runs and compare the combined output byte for byte with the two individual reports in that order.
 Alternate execution order and exclude the first warmup pair.
 
 ### Earlier flow rule measurements
 
-A local run with 200 copies of the [dual annotation test](../pkg/flow-lint.test.dx) entry function used a 62,477-byte snapshot with 800 calls.
+A local run with 200 copies of the [dual annotation test](../support/flow-lint.test.dx) entry function used a 62,477-byte snapshot with 800 calls.
 Each copy called the same three shared declarations.
 The output contained 400 unit warnings and 200 repeated encodings.
 Across 11 measured pairs the median was 363 ms for the two processes together and 207 ms for one combined process.

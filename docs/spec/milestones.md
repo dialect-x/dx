@@ -259,7 +259,7 @@ The [hosted checks](https://github.com/dialect-x/dx/actions/runs/51918150102) ex
 See [v0.5.1](#v051-release-milestone) for the maintenance work.
 
 The opt-in `dx lint` command explains mistakes across files without running the program.
-The [analysis rules](../../pkg/analysis/README.md) use the compiler for resolved names, calls and source locations.
+The [analysis rules](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md) use the compiler for resolved names, calls and source locations.
 The [release example](../../releases/v0.5.0.md) checks a timeout and repairs a mismatch between milliseconds and nanoseconds.
 
 - Run `dx lint FILE` from the installed Linux amd64 toolchain with Node blocked.

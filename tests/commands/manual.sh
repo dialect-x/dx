@@ -11,7 +11,7 @@ repo = Path.cwd()
 
 
 def run(tool, data, *args, error=''):
-    result = subprocess.run([repo / 'dx', 'run', repo / 'pkg' / f'{tool}.dx', *args],
+    result = subprocess.run([repo / 'dx', 'run', repo / 'support' / f'{tool}.dx', *args],
                             cwd=directory, input=data, capture_output=True)
     assert result.returncode == int(bool(error)), (tool, args, result)
     assert result.stderr == error.encode(), result.stderr

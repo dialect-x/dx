@@ -1,4 +1,4 @@
 ; Measures the motion simulation.
 (library "motion-benchmark"
-  (depend physics (path "../../pkg/physics"))
+  (depend physics (path "../../support/vendor/physics"))
   (target motion (command "main.dx")))

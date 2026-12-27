@@ -12,7 +12,7 @@
 (fn/private input [(item json/T)] unit/T
   (match item
     ((Array (:array (String name) (String digest)))
-      (let path (if (text/starts-with name "std/") name (text/format "pkg/" name))
+      (let path (if (text/starts-with name "std/") name (text/format "support/" name))
         (cli/println (text/format digest "  " path))))
     ; The launcher separately checks for the appearance of an optional lock file.
     ((Array (:array (String "dx.lock") (Null))) ())

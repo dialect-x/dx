@@ -300,7 +300,7 @@ if ! $package; then
   (
     tree=$work/'checkout with spaces'
     mkdir -p "$tree/lib"
-    cp -R "$root"/{dx,pkg,std,tools} "$tree/"
+    cp -R "$root"/{dx,support,std,tools} "$tree/"
     export DX_CACHE_DIR="$work/checkout cache" DX_COMPILER="$work/missing.wasm"
     export PATH="$work/bin:$PATH"
     cd "$tree"
@@ -394,9 +394,9 @@ ENGINE
     grep -Fq 'std/i64/+' "$work/after"
     rm "$work/bin/wasmtime"
     # An edited reader must replace the command even with unchanged size and timestamp.
-    sed 's/Unknown symbol/Missing symbol/' pkg/help.dx > "$work/reader"
-    touch -r pkg/help.dx "$work/reader"
-    mv "$work/reader" pkg/help.dx
+    sed 's/Unknown symbol/Missing symbol/' support/help.dx > "$work/reader"
+    touch -r support/help.dx "$work/reader"
+    mv "$work/reader" support/help.dx
     status=0
     ./dx help std/i64/absent 2> "$work/diagnostic" || status=$?
     [[ $status == 2 ]]

@@ -1,0 +1,5 @@
+; Connects the analysis, documentation and HTML libraries to the project tools.
+(library "manual"
+  (depend analysis (path "vendor/analysis"))
+  (depend doc (path "vendor/documentation"))
+  (depend html (path "vendor/html")))

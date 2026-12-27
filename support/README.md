@@ -1,35 +1,66 @@
-# Libraries developed alongside dX
+# Checkout tools and offline libraries
 
-Keep each library in its own directory with a `lib.dx`, its source, tests and any documentation it needs to move independently.
-Each library declares its public namespaces and dependencies.
-Consumers choose the import prefix.
-The directory name has no special meaning to the compiler.
+The [dX package registry](https://github.com/dialect-x/pkg) is the source of the libraries used by the compiler tools, examples and benchmarks.
+Develop each library there with its own `lib.dx`, tests and guide.
+Keep compiler internals in `compiler/` and broadly useful primitives shipped with dX in `std/`.
 
-Use `pkg/` for libraries with their own release schedule, evolving APIs or a particular application domain.
-Use `std/` for broadly useful primitives shipped with dX.
-Keep compiler internals in `compiler/`.
-Avoid relative imports into the rest of the repository.
+## Offline packages
 
-Run `./dx test pkg` from the repository root.
-To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language/namespaces.md#local-libraries).
-Pass their shared parent to `--workspace` when using a standalone compiler.
+The [Git pins](pins/lib.dx) select the packages and the [lockfile](pins/dx.lock) records their exact contents.
+The [vendor directory](vendor) contains those sources and tests so a fresh checkout can build the help reader, run the linter and test the examples offline.
+The [tool manifest](lib.dx) uses ordinary path dependencies.
+Run `./dx test support` from the checkout root.
 
-- [Code analysis](analysis) checks local names and links nested results to parameter slots in compiler snapshots.
-- [Technical analysis](technical-analysis) groups one-minute price and volume bars into larger intervals and computes paired moving averages and relative strength indices using SIMD.
-- [Physics](physics/motion.dx) advances independent points under gravity with a floor and fixed time steps.
-- [Frame](frame/rectangle.dx) packs RGBA colors and [encodes a rectangle list](frame/batch.dx) for the scene world.
-- [Stream](stream/chunk.dx) splits writes at a host's size limit and folds over reads until a stream ends.
-- [HTML](html) builds escaped fragments, local links and standalone documents.
-- [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.
+- [Analysis](vendor/analysis) reads binding and call snapshots.
+- [Documentation](vendor/documentation) reads signatures, Markdown and links.
+- [Frame](vendor/frame) encodes rectangles for a scene.
+- [HTML](vendor/html) renders escaped views.
+- [Physics](vendor/physics) advances points under gravity.
+- [Stream](vendor/stream) chunks reads and writes.
+- [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.
+
+## Updating offline packages
+
+Make and test the library change in its own repository first.
+The [vendor checker](../compiler/vendor.dx) uses the same Git pin and inventory checks as the resolver.
+Verify the checkout without Git or a populated dependency cache.
+
+```sh
+./dx run --read-dir support compiler/vendor.dx check
+tests/commands.sh vendor
+```
+
+To compare the checkout against Git, stage a separate copy from the lock.
+The following commands leave the checkout untouched.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/pins"
+cp support/pins/lib.dx support/pins/dx.lock "$work/pins/"
+DX_CACHE_DIR="$work/cache" ./dx fetch --locked "$work/pins"
+DX_CACHE_DIR="$work/cache" ./dx run --write-dir "$work" compiler/vendor.dx stage
+diff -ru support/vendor "$work/vendor"
+```
+
+For an update, start with a new temporary directory and edit its copy of `pins/lib.dx` before fetching.
+Change all pins for one Git repository to the same full commit ID and include any directory moves.
+Run `./dx fetch "$work/pins"` without `--locked` to update the temporary lock.
+Stage the new tree as above and review both the lock and source differences.
+The staging command requires a fresh `vendor` directory and creates files exclusively.
+
+Apply the reviewed changes to `support/pins` and `support/vendor` together.
+Check the staged files again with `./dx run --read-dir support compiler/vendor.dx check`.
+Run `./dx test support` and the affected consumers before committing.
+Remove the temporary directory after comparing the results.
 
 ## Generating an API page
 
-The project at the root of `pkg/` consumes the documentation and HTML libraries through its own [manifest](lib.dx).
+The project at the root of `support/` consumes the documentation and HTML libraries through its own [manifest](lib.dx).
 The [page renderer](page.dx) takes a title and a source string.
 The [command](manual.dx) supplies its title argument and standard input.
 
 ```sh
-./dx run pkg/manual.dx std/argument < std/argument.dx > argument.html
+./dx run support/manual.dx std/argument < std/argument.dx > argument.html
 ```
 
 The output is one HTML document with inline styles, no scripts and no external assets.
@@ -62,15 +93,15 @@ Copy a fragment with or without the leading `#`.
 Quote a leading `#` in the shell so it reaches the command.
 
 ```sh
-./dx run pkg/section.dx < docs/index.md
-./dx run pkg/section.dx '#work-on-the-compiler' < docs/index.md
-./dx run pkg/section.dx --search row a-to-c < docs/glossary.md
-./dx run pkg/section.dx --contains NFKC < docs/glossary.md
-./dx run pkg/section.dx callback-row < docs/glossary.md
+./dx run support/section.dx < docs/index.md
+./dx run support/section.dx '#work-on-the-compiler' < docs/index.md
+./dx run support/section.dx --search row a-to-c < docs/glossary.md
+./dx run support/section.dx --contains NFKC < docs/glossary.md
+./dx run support/section.dx callback-row < docs/glossary.md
 ```
 
 A fragment on its own prints the heading line and all subsections with their original line endings.
-The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](documentation/README.md#local-links) as the link checker.
+The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md#local-links) as the link checker.
 An unknown fragment or invalid UTF-8 produces a diagnostic on standard error and exits with status 1.
 
 ## Checking Markdown links
@@ -79,7 +110,7 @@ Run the [link checker](check-links.dx) from a complete checkout after moving a p
 
 ```sh
 tools/check-docs.sh --links
-tools/check-docs.sh --links pkg/README.md .claude/skills/dx
+tools/check-docs.sh --links support/README.md .claude/skills/dx
 tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify bench
 tools/check-docs.sh --links --from docs/spec/index.md --depth 1 docs/spec
 ```
@@ -102,7 +133,7 @@ A directory leads to its `README.md` when present.
 A route may cross pages outside the selection, but an image embed does not count as a step.
 The checker reports unreachable pages separately from pages that need too many steps.
 
-The checker reports the source file, line and destination for every broken [local link](documentation/README.md#local-links) and exits with status 1.
+The checker reports the source file, line and destination for every broken [local link](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md#local-links) and exits with status 1.
 A directory fragment names a heading in its `README.md`.
 Use `#L12` to point to line 12 in a source file.
 
@@ -126,7 +157,7 @@ cat > "$dir/units.dx" <<'DX'
 (fn wait [(id i32/T) (delay i32/T)] i32/T delay)
 (fn demo [] i32/T (let elapsed (now) (wait :delay elapsed :id 0)))
 DX
-./dx calls --bindings "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-flow.dx units.dx
+./dx calls --bindings "$dir/units.dx" | ./dx run --read-dir "$dir" support/check-flow.dx units.dx
 rm "$dir/units.dx"
 rmdir "$dir"
 ```
@@ -163,7 +194,7 @@ cat > "$dir/example.dx" <<'DX'
   (let once (escape (raw))
     (escape (if flag once (undo once)))))
 DX
-./dx calls --bindings "$dir/example.dx" | ./dx run --read-dir "$dir" pkg/check-flow.dx --rule encoding example.dx
+./dx calls --bindings "$dir/example.dx" | ./dx run --read-dir "$dir" support/check-flow.dx --rule encoding example.dx
 rm "$dir/example.dx"
 rmdir "$dir"
 ```
@@ -189,7 +220,7 @@ Use `./dx lint --rule all FILE` to report unread names first and run both flow r
 Add `--explain` for a note showing where each incomplete trace stopped.
 For a workspace library, put `--workspace DIR` before `--rule`.
 The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.
-Use `--sexp` for a [versioned flow report](analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
+Use `--sexp` for a [versioned flow report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
 An unknown input contributes to the summary but does not trigger a warning.
 
 The following instructions cover the lower-level `check-flow` pipeline.
@@ -197,7 +228,7 @@ Run both rules together to share source validation, call indexing and tag parsin
 Use `--rule unit` or `--rule encoding` to select one report.
 Either selection validates all recognized tags on referenced declarations.
 Each rule has its own return summaries and visit budget.
-See the [analysis API](analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
+See the [analysis API](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
 
 List each source as `PATH` when the report and the granted directory use the same path.
 Use `NAME=PATH` when a snapshot name differs from its location under the granted directory.
@@ -208,28 +239,31 @@ The directory grant still controls filesystem access.
 For example, check the tool itself from the repository root.
 
 ```sh
-./dx calls --bindings pkg/check-flow.dx |
-  ./dx run --read-dir . pkg/check-flow.dx \
-    check-flow.dx=pkg/check-flow.dx flow-source.dx=pkg/flow-source.dx \
-    analysis/diagnostic.dx=pkg/analysis/diagnostic.dx \
-    analysis/flow.dx=pkg/analysis/flow.dx analysis/call.dx=pkg/analysis/call.dx \
-    std/map.dx std/cli.dx std/array.dx std/text.dx std/command.dx
+(
+  set -- std/map.dx std/cli.dx std/array.dx std/text.dx std/command.dx
+  for path in support/check-flow.dx support/flow-source.dx support/vendor/analysis/*.dx; do
+    set -- "$@" "${path#support/}=$path"
+  done
+  ./dx calls --bindings support/check-flow.dx |
+    ./dx run --read-dir . support/check-flow.dx "$@"
+)
 ```
 
-The report uses package-relative names for the entry and local imports while standard imports retain their `std/` prefix.
+The [example](../tests/commands/lint.sh) removes `support/` from each checkout path to obtain its name in the report.
+Standard library names keep their `std/` prefix.
 By default the [command](check-flow.dx) opens only files named on its command line.
 The launcher reserves `--project` for a fresh snapshot from the selected compiler and supplies the expected entry name and display path.
 Use this mode only with trusted compiler output since it resolves paths under both directory grants.
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
 Warnings leave the exit status at zero unless `--deny-warnings` is present.
 
-Add `--sexp` for a [versioned report](analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
+Add `--sexp` for a [versioned report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
 The `--explain` flag affects only human-readable output.
 For example, use this pipeline while the unit fixture above is still on disk.
 
 ```sh
 ./dx calls --bindings "$dir/units.dx" |
-  ./dx run --read-dir "$dir" pkg/check-flow.dx --sexp units.dx |
+  ./dx run --read-dir "$dir" support/check-flow.dx --sexp units.dx |
   ./dx select --forms '(form warning unit-mismatch)' -
 ```
 
@@ -265,7 +299,7 @@ For example, `(let a x (if flag (return a) x))` forwards `x`.
 Returning a different parameter on either path leaves the origin unknown.
 Projections, arithmetic and calls without a result label or a proven return slot leave the origin unknown.
 
-Use `pkg/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.
+Use `support/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.
 The default is 65,536.
 The limit applies to tracing after the snapshot is parsed and indexed.
 An exhausted search keeps earlier findings and counts unfinished inputs separately from unknown values.

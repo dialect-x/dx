@@ -11,7 +11,7 @@ Run `bash tests/format-errors.sh` to check the launcher with Node blocked.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
 Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout.
-It runs [the dX source checker](../../../../../pkg/check-source.dx) with the checkout compiler and stops on formatting errors.
+It runs [the dX source checker](../../../../../support/check-source.dx) with the checkout compiler and stops on formatting errors.
 A checker build failure or file access failure selects separate formatting and documentation checks.
 Run `./dx fmt --compiler FILE.wasm --check .` for formatting alone with a specific compiler.
 The [installed checks](../../../../../tests/release-loop.sh) compare mixed file and directory arguments with both default and explicit compiler selection.

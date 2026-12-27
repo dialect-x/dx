@@ -236,4 +236,4 @@ Read fresh ranges after an edit.
     (_ false)))
 ```
 
-The separate [documentation library](../../../../../pkg/documentation) locates Markdown fences, tags and executable examples.
+The separate [documentation library](https://github.com/dialect-x/pkg/tree/main/stable/tooling/documentation) locates Markdown fences, tags and executable examples.

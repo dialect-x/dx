@@ -33,12 +33,12 @@ For a known literal index, `extract-lane` selects the instruction directly.
     (f32/= (samples/lane scaled 2) (f32/from-i32 6))))
 ```
 
-The [motion package](../../../../../pkg/physics/motion.dx) stores each coordinate in a separate array of vectors.
+The [motion package](../../../../../support/vendor/physics/motion.dx) stores each coordinate in a separate array of vectors.
 Keep a batch packed across steps and extract lanes at the boundary.
 Mask or exclude unused lanes before a reduction.
 Use standard SIMD operations for reproducible simulations and compare against scalar results at every step.
 
-For a recurrence over time, put independent series in adjacent lanes as in the [indicator package](../../../../../pkg/technical-analysis).
+For a recurrence over time, put independent series in adjacent lanes as in the [indicator package](https://github.com/dialect-x/pkg/tree/main/stable/finance/technical-analysis).
 Inspect the emitted loop with `wasm-tools print` before assuming small helpers were inlined.
 Compare [resident computation and calls through the host adapter](../../../../../bench/simd.md#paired-indicators) separately to identify allocation and copy costs.
 

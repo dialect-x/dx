@@ -14,7 +14,7 @@ Test a named call that reverses two slots and compare omission with explicitly p
 When joining analysis reports, verify the entry path and revision before resolving any IDs.
 Reuse the entry token index so identity checks see the same form objects.
 Test with a different revision whose offsets still fit and with two shadowed locals initialized by separate calls to the same function.
-Run `./dx test pkg/flow-lint.test.dx` for both cases.
+Run `./dx test support/flow-lint.test.dx` for both cases.
 When resolving an immutable function alias for a call snapshot, use the checked binder token and retain the alias read in the binding report.
 Test a captured alias, a shadowed name and a choice with an unknown alternative.
 Use a dX script with `./dx run --read-dir` for a command that reads the snapshot and opens source files.

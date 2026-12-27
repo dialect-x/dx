@@ -42,10 +42,10 @@ Use the name offset with `dx type --with-definition FILE --offsets N` on the sam
 A name can appear on a later line than its declaration.
 
 ```sh
-./dx help --file pkg/catalog.dx catalog
-./dx help --sexp --file - --search 'structured local' < pkg/catalog.dx | ./dx select --forms '(form location)' -
-./dx help --sexp --file pkg/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
-./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
+./dx help --file support/catalog.dx catalog
+./dx help --sexp --file - --search 'structured local' < support/catalog.dx | ./dx select --forms '(form location)' -
+./dx help --sexp --file support/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
+./dx help --sexp --file - < support/catalog.dx | ./dx select --forms '(form fn)' -
 ./dx help --sexp std/immutable-array
 ./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -
 ./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' - |

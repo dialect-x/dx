@@ -63,23 +63,23 @@ Query the `lambda` keyword with `dx type` for the checked function signature and
 The query covers checked function invocations before optimization, including nested closures.
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.
-When the report names files relative to different roots, pass explicit `NAME=PATH` arguments to `pkg/check-flow.dx` under one directory grant.
-For example, `check-flow.dx=pkg/check-flow.dx` maps the entry while `std/text.dx` needs no mapping.
-Use [`call/try-parse`](../../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-flow.dx`](../../../../../pkg/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
-Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](../../../../../pkg/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
+When the report names files relative to different roots, pass explicit `NAME=PATH` arguments to `support/check-flow.dx` under one directory grant.
+For example, `check-flow.dx=support/check-flow.dx` maps the entry while `std/text.dx` needs no mapping.
+Use [`call/try-parse`](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) for these checks and [`support/check-flow.dx`](../../../../../support/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
+Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
 
 ## Binding snapshots
 
-Run `./dx lint FILE` for [unread names](../../../../../pkg/analysis/README.md#finding-unread-names) without running the program.
-For [multiple files](../../../../../pkg/analysis/README.md#checking-several-files), put flags first and read one `(source "PATH" REPORT)` per successful file with `--sexp`.
-Pass a directory to check visible `.dx` files recursively, for example `./dx lint --workspace . --rule flow pkg/analysis`.
+Run `./dx lint FILE` for [unread names](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#finding-unread-names) without running the program.
+For [multiple files](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-several-files), put flags first and read one `(source "PATH" REPORT)` per successful file with `--sexp`.
+Pass a directory to check visible `.dx` files recursively, for example `./dx lint --workspace . --rule flow support/vendor/analysis`.
 Check the exit status because a failed file does not stop later checks.
 Use `./dx lint --sexp FILE` to read the rule ID, severity, source revision and ranges in one versioned report.
 Warnings show half-open UTF-16 ranges on standard output and leave the exit status at zero by default.
 Pass `--deny-warnings` to exit with status 3 after printing a report with warnings.
 An unread name can still have an initializer with effects.
 
-Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../pkg/README.md#running-the-flow-rules).
+Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../support/README.md#running-the-flow-rules).
 Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
 Use `./dx lint --rule all FILE` to report unread names first and run both flow rules on the same snapshot.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
@@ -100,4 +100,4 @@ Record shorthand such as `{:count}` includes the colon in the local span.
 A disjunction uses the first alternative's binders.
 Generated temporaries, imports and erased compile-time aliases are outside this view.
 A missing read does not prove that evaluating the initializer has no effects.
-Use the [analysis package](../../../../../pkg/analysis) to validate a snapshot and report unread names in source order.
+Use the [analysis package](https://github.com/dialect-x/pkg/tree/main/incubator/tooling/analysis) to validate a snapshot and report unread names in source order.

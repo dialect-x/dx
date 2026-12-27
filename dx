@@ -1572,7 +1572,7 @@ if [[ $mode == lint ]]; then
   stream_work
   if [[ ${lint_rule:-unused-local} == unused-local ]]; then
     helper=lint
-    implementation=analysis/check
+    implementation=vendor/analysis/check
   else
     helper=check-flow
     implementation=check-flow
@@ -1580,7 +1580,7 @@ if [[ $mode == lint ]]; then
   reader=$repo/lib/$helper.wasm
   if [[ -f $repo/tools/bootstrap.sh ]]; then
     reader=$work/$helper.wasm
-    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/$implementation.dx" -o "$reader"
+    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/support/$implementation.dx" -o "$reader"
   fi
   lint_file() {
     local label=$2 compiler=${lint_compiler[1]-} entry dir

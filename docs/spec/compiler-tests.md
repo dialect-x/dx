@@ -20,7 +20,7 @@ The launcher sends the entire selection to the mixed runner once if it includes 
 Unlisted JavaScript files still select the full suite.
 An edit to `verify/help.dx` selects `offline-help` so expected output changes can be checked independently.
 Edits to `verify/array-law.dx` select `array-law` and edits to `verify/option-law.dx` select `list-law`.
-For example, editing `pkg/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
+For example, editing `support/vendor/analysis/combined.dx` selects `lint` for the analysis tests and release examples.
 Editing `app/median.dx` or `tests/median.dx` selects `median`.
 The runner schedules each group once even when several paths match.
 Run `tests/commands.sh type-query` to compare [resident type and definition queries](../../tests/commands/type-query.sh) with [expected positions](../../tests/fixtures/type-query.dx) across entry and dependency edits.

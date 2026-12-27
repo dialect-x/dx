@@ -1,0 +1,25 @@
+(import lock)
+(import std/array)
+(import std/map)
+(import std/result)
+(import vendor)
+
+(fn/private inputs [(name text/T) (file text/T)] (map/T text/T lock/Entry)
+  (let/* [
+    (entries ((map/create text/T lock/Entry)))
+    (entry (new lock/Entry "repo" "commit" "abc" (array/literal _ "lib.dx" file) (map/create) (variant _ None)))]
+    (do (map/put entries name entry) entries)))
+
+(test "offline copies use the library name and preserve source subdirectories"
+  (match (vendor/paths (inputs "motion" "src/body.dx"))
+    ((Ok paths)
+      (and (= (map/size paths) 2)
+        (map/contains-entry paths "pins/_build/dx-deps/abc/lib.dx" "vendor/motion/lib.dx")
+        (map/contains-entry paths "pins/_build/dx-deps/abc/src/body.dx" "vendor/motion/src/body.dx")))
+    (_ false)))
+
+(test "offline copies reject duplicate files and paths outside the named library"
+  (and (result/is-err (vendor/paths (inputs "one/two" "body.dx")))
+    (result/is-err (vendor/paths (inputs ".." "body.dx")))
+    (result/is-err (vendor/paths (inputs "one" "lib.dx")))
+    (result/is-err (vendor/paths (inputs "one" "../body.dx")))))

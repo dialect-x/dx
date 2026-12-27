@@ -174,7 +174,8 @@ Start with a small [inline namespace](.claude/skills/dx/references/language/name
 To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`.
 The test stays unchanged.
 To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language/namespaces.md#local-libraries) in `lib.dx`.
-The [pkg directory](pkg) contains independently usable libraries developed alongside dX, including [static HTML views](pkg/html).
+Browse [independent packages](https://github.com/dialect-x/pkg), including [static HTML views](https://github.com/dialect-x/pkg/tree/main/stable/web/html).
+The checkout includes [pinned sources](support/README.md#offline-packages) for offline builds and tests.
 The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 

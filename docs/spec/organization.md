@@ -57,13 +57,18 @@ If a record changes, compare the public files and the original local package bef
 When changing download locations, verify the original tag object and all release files, including both checksums.
 Exercise [release tests](../../tests/release.sh) and rebuild a fresh checkout from the public download before retiring the old location.
 
-1. Extract `pkg/` and `app/` into `dialect-x/pkg` and `dialect-x/app` once core CI runs independently.
+[dialect-x/pkg](https://github.com/dialect-x/pkg) maintains the reusable packages previously developed under `pkg/`.
+The [checkout tools](../../support/README.md) and example applications use [pinned copies](../../support/pins/lib.dx) for offline builds.
+Change a package in its repository, then [verify the new inputs](../../support/README.md#updating-offline-packages) before updating the compiler checkout.
+The same [Git dependency convention](dependencies.md#resolving-dependencies) works for any repository and directory.
+
+1. Extract `app/` into `dialect-x/app` once core CI runs independently.
    Keep minimal compiler fixtures in the toolchain repository.
-   Use sibling checkouts named `dx`, `pkg` and `app` for development and pin revisions for integration CI.
+   Use sibling checkouts for development and pin revisions for integration CI.
    Run the package tests, replay and outline commands, both benchmarks and all three component builds from a fresh workspace.
    Keep WIT in `dx/wit` and grant the shared workspace explicitly.
    Update cross-repository links, manifest paths, license files and release checks before removing the original trees.
-2. Build a static site for `dialect-x.com` with the [dX documentation renderer](../../pkg/README.md#generating-an-api-page).
+2. Build a static site for `dialect-x.com` with the [dX documentation renderer](../../support/README.md#generating-an-api-page).
    Start with a language overview, installation, runnable examples and a searchable standard library index.
    Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
    [Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.

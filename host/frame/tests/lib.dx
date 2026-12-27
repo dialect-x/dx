@@ -1,6 +1,6 @@
 ; Builds probe components for the frame host.
 (library "frame-probe"
-  (depend frame (path "../../../pkg/frame"))
+  (depend frame (path "../../../support/vendor/frame"))
   (target grow (component "grow.dx")
     (world "dx:frame/scene@0.1.0" (path "../../../wit/frame/0.1.0")))
   (target large (component "large.dx")

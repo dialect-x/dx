@@ -3,19 +3,19 @@
 Start with the [quick start](../README.md#quick-start) to run a program or the [glossary](glossary.md) to look up a term and its implementation.
 The [specification index](spec/index.md) links to implementation details, verification checks and open design work.
 Every walkthrough, public skill page, specification topic, verification guide and benchmark guide is within two links of this index.
-After moving a page or changing a heading, run the [local link checker](../pkg/README.md#checking-markdown-links) from the repository root.
+After moving a page or changing a heading, run the [local link checker](../support/README.md#checking-markdown-links) from the repository root.
 
 ## Read one section
 
-Use the [section reader](../pkg/README.md#reading-one-markdown-section) from the repository root to list the headings on a page.
+Use the [section reader](../support/README.md#reading-one-markdown-section) from the repository root to list the headings on a page.
 If you know a function name or acronym, `--contains` finds the heading above its definition or code example.
 Search part of a title with `--search`, then pass its fragment to read the matching section.
 
 ```sh
-./dx run pkg/section.dx --contains NFKC < docs/glossary.md
-./dx run pkg/section.dx --search callback < docs/glossary.md
-./dx run pkg/section.dx callback-row < docs/glossary.md
-./dx run pkg/section.dx next-small-milestone < spec.md
+./dx run support/section.dx --contains NFKC < docs/glossary.md
+./dx run support/section.dx --search callback < docs/glossary.md
+./dx run support/section.dx callback-row < docs/glossary.md
+./dx run support/section.dx next-small-milestone < spec.md
 ```
 
 ## Walkthroughs
@@ -49,7 +49,8 @@ Run the commands from the repository root unless a guide specifies a different d
 
 - Follow the [editing workflow](../.claude/skills/dx/references/workflow.md) to check a change, [find a definition](../.claude/skills/dx/references/commands/types.md) and test an example.
 - Use the [command index](../.claude/skills/dx/references/commands.md) for [CLI arguments](../.claude/skills/dx/references/commands/cli.md), [tests](../.claude/skills/dx/references/commands/tests.md), [structural queries](../.claude/skills/dx/references/commands/select.md), [patches](../.claude/skills/dx/references/commands/patch.md) and [packaging](../.claude/skills/dx/references/commands/packaging.md).
-- Browse [example applications](../app/README.md) or [packages](../pkg/README.md) to [generate an API page](../pkg/README.md#generating-an-api-page) or [write a flow rule](../pkg/analysis/README.md#writing-a-flow-rule).
+- Browse [example applications](../app/README.md) or [packages](https://github.com/dialect-x/pkg).
+  Use the [checkout tools](../support/README.md) to [generate an API page](../support/README.md#generating-an-api-page) or [write a flow rule](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#writing-a-flow-rule).
 - Use [Wasm interfaces](../.claude/skills/dx/references/wasm-interop.md) to [import host functions](../.claude/skills/dx/references/wasm-interop/imports.md), [call a typed callback](../.claude/skills/dx/references/wasm-interop/callbacks.md) or [build a component](../.claude/skills/dx/references/wasm-interop/components.md).
 - Use the [Wasm reader](../.claude/skills/dx/references/wasm-reader.md) to [inspect code](../.claude/skills/dx/references/wasm-reader/bodies.md), [recover a function](../.claude/skills/dx/references/wasm-reader/functions.md) or [map a backtrace](../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace).
 

@@ -999,7 +999,7 @@ function checkExplicit() {
     }
 
     // A cold documentation test builds the reader and its example with the same engine configuration.
-    copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))
+    copyForEdits(join(repo, 'support'), join(root, 'support'))
     writeFileSync(join(app, 'notes.md'), '```dx\n(test "example" true)\n```\n', {flag: 'wx'})
     const suite = join(app, 'wide.test.dx')
     const title = '(test "wide" true)'

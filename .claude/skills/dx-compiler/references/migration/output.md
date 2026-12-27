@@ -19,7 +19,7 @@ Test two instantiations, a repeated one through another generic and a recursive 
 Keep substitution in `emit/instance` and `emit/specialize` when a call or method can reach `instance/expanding`.
 Reusing a fixed receiver from a previous invocation can make a finite reset look like a growing argument.
 In `layout/resolve`, look up an existing node first and separate type occurrences before expanding a new layout.
-Exercise a value that appears both directly and inside an array in a nested pair with `./dx test tests/standalone/specialization.test.dx pkg/technical-analysis/crossing.test.dx`.
+Exercise a value that appears both directly and inside an array in a nested pair with `./dx test tests/standalone/specialization.test.dx support/vendor/technical-analysis/crossing.test.dx`.
 When checking recursive growth, pass the same generic argument to several slots and move an existing wrapper between them.
 Compare against the depth simulation in `compiler/program.test.dx` and run `tests/standalone/specialization.test.dx` to exercise both call and layout emission.
 Exercise both slots of a finite nominal chain with a compound sibling.

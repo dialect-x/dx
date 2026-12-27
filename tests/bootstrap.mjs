@@ -128,11 +128,11 @@ async function verify() {
     'releases/v0.15.0.md',
   ]
   if (includeNative) files.push('Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'releases/v0.5.0.md')
-  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'support', 'app', 'tests', 'verify', ...(includeNative ? ['bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (['pkg', 'app', 'bench', 'verify'].includes(path) && basename(file) === 'dx.lock') ||
+        (['support', 'app', 'bench', 'verify'].includes(path) && basename(file) === 'dx.lock') ||
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && /\.(mjs|sh|wat|txt)$/.test(file)) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
@@ -149,9 +149,9 @@ async function verify() {
     else cpSync(source, target, options)
   }
   // A missing library manifest can silently turn a package test into a loose file test.
-  const packages = readdirSync(join(repo, 'pkg'), {recursive: true})
+  const packages = readdirSync(join(repo, 'support'), {recursive: true})
   for (const name of packages.filter(name => basename(name) === 'lib.dx' || name.endsWith('.test.dx'))) {
-    assert.ok(existsSync(join(cwd, 'pkg', name)), 'Missing bootstrap input pkg/' + name)
+    assert.ok(existsSync(join(cwd, 'support', name)), 'Missing bootstrap input support/' + name)
   }
   symlinkSync(process.execPath, join(bin, 'node'))
   function linkTool(tool, directory = bin) {

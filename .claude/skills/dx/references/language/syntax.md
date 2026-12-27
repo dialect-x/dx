@@ -13,8 +13,8 @@ Run `./dx fmt FILE...` to format files or `./dx fmt --check .` to check a direct
 
 ## Documentation comments
 
-Preview a reference page with `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html`.
-The [generator](../../../../../pkg/README.md#generating-an-api-page) displays public signatures and escapes text and code.
+Preview a reference page with `./dx run support/manual.dx std/comment < std/comment.dx > comment.html`.
+The [generator](../../../../../support/README.md#generating-an-api-page) displays public signatures and escapes text and code.
 
 Start a module overview with exactly `; @module` on the first line.
 Follow it with a summary of the module's purpose and any shared conventions or examples.
@@ -69,7 +69,7 @@ Document each parameter at most once and use one `@returns` description for all 
 Keep types in the signature and describe units, bounds, ownership or failure behavior in the comment.
 Inside a fenced Markdown example, lines beginning with `@param` or `@returns` belong to the example.
 Keep side effects in prose.
-The [documentation checker](../../../../../pkg/check-docs.dx) checks top-level declarations in maintained modules.
+The [documentation checker](../../../../../support/check-docs.dx) checks top-level declarations in maintained modules.
 The reader ignores comments during compilation.
 Use [`@example`](../commands/tests.md#testing-source-examples) for a fenced example that should run during testing.
 

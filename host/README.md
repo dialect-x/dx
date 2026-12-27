@@ -45,7 +45,7 @@ Use a current compiler in `DX_COMPILER` to reuse it across builds.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-./dx test --workspace . pkg/frame app/dusk/harbor.dx
+./dx test --workspace . support/vendor/frame app/dusk/harbor.dx
 ```
 
 The [tests](frame/tests/component.rs) keep a frame alive across later calls, fill the result page with 3,276 distinct records and reject an extra rectangle.
@@ -53,7 +53,7 @@ They check the heap budget, initial memory size and denied memory growth separat
 They also reject a component that requires a viewport import.
 See the [frame contract](../wit/README.md#frame) to build the guest separately.
 
-For a scene with a fixed design grid, use [`frame/canvas`](../pkg/frame/canvas.dx).
+For a scene with a fixed design grid, use [`frame/canvas`](../support/vendor/frame/canvas.dx).
 [Dusk](../app/dusk/harbor.dx) starts with `(canvas/create 320 200 width height)`.
 Each `canvas/fill` clips to that grid and scales both edges down to whole pixels so adjacent rectangles stay flush.
 `canvas/rectangles` snapshots the visible fills for `batch/encode` in paint order.

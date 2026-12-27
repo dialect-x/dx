@@ -10,7 +10,7 @@ engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 offline=$repo/tools/offline
 mkdir "$work/std" "$work/operations"
 for name in help checkout-help operation; do
-  "${engine[@]}" --dir "$repo/pkg::." --dir "$repo/std::std" "$compiler" \
+  "${engine[@]}" --dir "$repo/support::." --dir "$repo/std::std" "$compiler" \
     --std-preopen --entry "$name.dx" --library build </dev/null > "$work/$name.wasm"
 done
 "${engine[@]}" --dir "$work/operations" --dir "$repo/tools/builtin" "$work/operation.wasm"

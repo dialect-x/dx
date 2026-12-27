@@ -24,7 +24,7 @@ if [[ ${sum%% *} != "$expected" ]]; then
 fi
 tools/bootstrap.sh --command "$work/compiler.wasm" "$work/seed.wasm"
 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
-  --dir pkg::. --dir std::std "$work/compiler.wasm" --std-preopen --entry checkout-help.dx --library build \
+  --dir support::. --dir std::std "$work/compiler.wasm" --std-preopen --entry checkout-help.dx --library build \
   </dev/null > "$work/help.wasm"
 if [[ $1 == --write ]]; then
   stage=$(mktemp -d tools/offline/.help-XXXXXXXX)

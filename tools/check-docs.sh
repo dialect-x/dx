@@ -14,7 +14,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 build_checker() {
-  "$repo/dx" build "$repo/pkg/$1.dx" -o "$work/check.wasm"
+  "$repo/dx" build "$repo/support/$1.dx" -o "$work/check.wasm"
 }
 checker=(wasmtime run -W gc=y,function-references=y,tail-call=y --dir . "$work/check.wasm")
 if [[ $module == check-source ]]; then

@@ -75,11 +75,11 @@ companion=$!
 compile_entry compiler target-entry build -- --batch dependency-report.dx test-wrapper.dx test-output.dx test-record.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" \
     target-entry.wasm dependency-report.wasm test-wrapper.wasm test-output.wasm test-record.wasm
-compile_entry pkg check-flow build -- --batch help.dx operation.dx |
+compile_entry support check-flow build -- --batch help.dx operation.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" check-flow.wasm help.wasm operation.wasm
 "${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation.wasm" || exit 1
 rm -- "$out/lib/operation.wasm"
-compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
+compile_entry support/vendor/analysis check build > "$out/lib/lint.wasm"
 
 entries=(test-files.dx session-line.dx component-input.dx component-report.dx recover.dx select.dx lint-files.dx search.dx trace.dx mapped.dx)
 outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm recover.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm)

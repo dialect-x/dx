@@ -1,4 +1,4 @@
 ; Replays motion using the shared physics library.
 (library "replay"
-  (depend physics (path "../../pkg/physics"))
+  (depend physics (path "../../support/vendor/physics"))
   (target replay (command "main.dx")))

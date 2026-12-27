@@ -18,7 +18,7 @@ inventory() (
     -type f -name '*.test.dx' -print0 | LC_ALL=C sort -z
 )
 inventory "$root" >"$work/expected"
-cp -R dx std tools pkg app verify bench compiler tests "$copy/"
+cp -R dx std tools support app verify bench compiler tests "$copy/"
 cp lib/{dx.wasm,build-host} "$copy/lib/"
 inventory "$copy" >"$work/actual"
 cmp "$work/expected" "$work/actual" || { echo 'Incomplete test checkout' >&2; exit 1; }

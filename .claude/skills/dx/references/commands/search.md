@@ -56,7 +56,7 @@ It skips hidden entries, `node_modules`, `_build` and links encountered while wa
 Place that filter first in `inside` to restrict which files are opened.
 Source selectors on directories read `.dx` and `.sexp` files by default, including `lib.dx` manifests.
 The launcher grants each requested directory separately and opens files for reading.
-You can interleave explicit files and directories, for example `./dx select --spans '(form fn)' tools/select.dx pkg`.
+You can interleave explicit files and directories, for example `./dx select --spans '(form fn)' tools/select.dx support`.
 Each file keeps the spelling you supplied and does not grant access to its parent.
 On Linux a [single dX process](../../../../../docs/spec/launcher.md) can handle up to 64 mixed paths.
 With the Linux amd64 build host installed, selection streams six or more regular files in groups of up to 8 MiB.

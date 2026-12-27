@@ -19,7 +19,7 @@ DTDs and undeclared entities are rejected.
 ## CSV
 
 The [CSV cursor](../../std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
-The [column filter](../../app/csv-columns.dx) and [tape reader](../../pkg/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
+The [column filter](../../app/csv-columns.dx) and [tape reader](../../support/vendor/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
 
 The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
 It uses the streaming parser for syntax and keeps blank records distinct from empty fields.

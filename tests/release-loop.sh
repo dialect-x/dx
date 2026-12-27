@@ -2686,7 +2686,7 @@ MD
   expect 'two words' ./greet 'two words'
   check_pipeline native
   (
-    local unread=${BASH_SOURCE[0]%/*}/../pkg/unread.dx
+    local unread=${BASH_SOURCE[0]%/*}/../support/unread.dx
     cd "$work/native"
     cp left/item.dx 'first λ.dx'
     cp left/item.dx last.dx

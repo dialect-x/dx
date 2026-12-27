@@ -2961,7 +2961,7 @@ const batches = [
 const checks = Object.assign(Object.create(null), ...batches)
 
 function prepare() {
-  for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
+  for (const path of ['std', 'compiler', 'tools', 'support', 'dx']) {
     cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
   }
   mkdirSync(join(cwd, 'lib'))

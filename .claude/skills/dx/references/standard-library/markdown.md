@@ -66,4 +66,4 @@ Escape both text and code when generating HTML.
 
 Use `markdown/for-each-heading` to visit each ATX heading with its line, original line start, level and inline spans.
 The line start includes indentation.
-For section boundaries and unique fragments, see the [documentation package](../../../../../pkg/documentation/README.md#reading-a-section).
+For section boundaries and unique fragments, see the [documentation package](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md#reading-a-section).

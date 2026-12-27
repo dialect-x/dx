@@ -107,7 +107,7 @@ For example, the first command finds every read of the field.
 The second previews replacing a specific call while leaving the other use alone.
 
 ```sh
-./dx select --forms '(exact (get walk read))' pkg/documentation/navigation.dx
+./dx select --forms '(exact (get walk read))' support/vendor/documentation/navigation.dx
 printf '%s\n' '((get walk read) file) ((get walk read) other)' |
   ./dx select --source '(replace (exact ((get walk read) file)) (apply (get walk read) file) :expect 1)' -
 ```
@@ -157,7 +157,7 @@ A replacement changes the selected names only and leaves references untouched.
 
 ```sh
 ./dx type --with-definition std/option.dx --select '(name (form fn))'
-./dx select --forms '(name (enclosing (form fn) (atom text/format)))' pkg/catalog.dx
+./dx select --forms '(name (enclosing (form fn) (atom text/format)))' support/catalog.dx
 ```
 
 Use `(nth SELECTOR INDEX ...)` to extract one written child from each selected group.

@@ -131,7 +131,7 @@ The build omits the generated helpers for lowering lists, tracking borrowed para
 
 ### Shared chunk functions
 
-The three WASI 0.2 examples use [`stream/chunk`](../pkg/stream/chunk.dx) for the loops that read and write chunks.
+The three WASI 0.2 examples use [`stream/chunk`](../support/vendor/stream/chunk.dx) for the loops that read and write chunks.
 Replacing a loop in each program with the generic functions and their callbacks increased the core modules.
 
 | Core module | Own loops | `stream/chunk` |

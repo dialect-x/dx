@@ -81,7 +81,7 @@ On macOS the launcher skips [native unwind tables](../../bench/heap.md#compiler-
 Wasmtime still reports Wasm backtraces.
 The [checkout checks](../../tests/checkout-portable.sh) distinguish the compiler options from the options used to run a test.
 
-On Linux amd64 the [checkout helper](../../tools/checkout-help.sh) builds the [checkout reader](../../pkg/checkout-help.dx) with `lib/dx.wasm`.
+On Linux amd64 the [checkout helper](../../tools/checkout-help.sh) builds the [checkout reader](../../support/checkout-help.dx) with `lib/dx.wasm`.
 The [report reader](../../tools/help-build.dx) extracts the command and its input checksums from one `build-inputs` reply.
 Before publication the launcher compares those checksums against the current files and rechecks the seed, lock file and report reader.
 It caches the reader under `dx-help-v3` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
@@ -97,8 +97,8 @@ The launcher skips `.test.dx` files and sorts names after removing `.dx` so `byt
 It runs before reader preparation and leaves stdin untouched.
 
 `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
-The [shared help reader](../../pkg/help.dx) reads one source on stdin.
-The checkout reader expands [operation examples](../../pkg/operation.dx) directly from the live templates needed for each standard module.
+The [shared help reader](../../support/help.dx) reads one source on stdin.
+The checkout reader expands [operation examples](../../support/operation.dx) directly from the live templates needed for each standard module.
 Changing a template updates module pages and search results without rebuilding the reader.
 The installed reader uses the numbered examples that the same code produces during packaging.
 For `dx help --search TERM` and `dx help --sexp std`, the reader sorts the module names under `std` and reads every page before printing.

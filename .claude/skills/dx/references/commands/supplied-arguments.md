@@ -152,7 +152,7 @@ The wrapper preserves validation, help and completion.
 Nested groups decide independently and `command/empty` has no inputs to supply.
 At the lower level `(argument/has-any args specs)` checks for explicit occurrences by declaration name.
 
-The [section reader](../../../../../pkg/section.dx) groups two filters with empty defaults.
+The [section reader](../../../../../support/section.dx) groups two filters with empty defaults.
 A fragment alone prints its Markdown.
 Passing `--search=` with the same fragment lists the headings in that section.
 

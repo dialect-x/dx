@@ -115,7 +115,7 @@ Choose a new path for the offline page and run these commands from the checkout 
 
 The large number is the selected close in currency units.
 The second row shows the open, high, low, volume, five-bucket simple moving average and seven-change relative strength index.
-The [indicators](../pkg/technical-analysis/README.md#indicators-aligned-to-buckets) restart after missing or incomplete intervals.
+The [indicators](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/finance/technical-analysis/README.md#indicators-aligned-to-buckets) restart after missing or incomplete intervals.
 A double dash marks an unavailable value.
 
 Tick 17 selects the missing 10:55 interval.
@@ -483,7 +483,7 @@ Follow the [component walkthrough](../wit/README.md#motion) to call it through a
 ## Outline
 
 The [outline command](outline/main.dx) lists the line number and name of each public declaration in a dX source file.
-It imports the [documentation package](../pkg/documentation) through its [manifest](outline/lib.dx).
+It imports the [documentation package](https://github.com/dialect-x/pkg/tree/main/stable/tooling/documentation) through its [manifest](outline/lib.dx).
 With a self-hosted compiler, start at the repository root.
 
 ```sh
@@ -511,7 +511,7 @@ The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 in both direct
 
 ## Replay
 
-The [replay command](replay/main.dx) advances 257 independent points in the [motion package](../pkg/physics/motion.dx) at 64 ticks per second.
+The [replay command](replay/main.dx) advances 257 independent points in the [motion package](../support/vendor/physics/motion.dx) at 64 ticks per second.
 Run from the checkout root with the self-hosted compiler.
 
 ```sh
@@ -521,7 +521,7 @@ Run from the checkout root with the self-hosted compiler.
 The command prints `(replay (ticks "256") (checksum "1696810863"))`.
 Changing the tick count changes the state before the command hashes the bit patterns of all four fields in input order.
 The last vector contains a single active lane.
-The [tests](../pkg/physics/motion.test.dx) also cover two and three active lanes and compare each tick with scalar arithmetic.
+The [tests](../support/vendor/physics/motion.test.dx) also cover two and three active lanes and compare each tick with scalar arithmetic.
 
 This example models gravity and a bounce when a point crosses the floor.
 Points pass through one another and the model has no rotation, friction or resting contacts.

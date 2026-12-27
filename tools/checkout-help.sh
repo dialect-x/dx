@@ -5,11 +5,11 @@ help_inputs() (
   cd -- "$repo" || return 1
   local file
   local -a inputs=(lib/dx.wasm tools/help-build.dx)
-  if [[ -e pkg/dx.lock || -L pkg/dx.lock ]]; then inputs+=(pkg/dx.lock); fi
+  if [[ -e support/dx.lock || -L support/dx.lock ]]; then inputs+=(support/dx.lock); fi
   if [[ -n ${1-} ]]; then
     [[ -f $1 && ! -L $1 ]] || return 1
     while read -r _ file; do
-      [[ $file =~ ^(std|pkg)/([a-z0-9-]+/)*[a-z0-9-]+\.(dx|lib|lock)$ ]] || return 1
+      [[ $file =~ ^(std|support)/([a-z0-9-]+/)*[a-z0-9-]+\.(dx|lib|lock)$ ]] || return 1
       inputs+=("$file")
     done < "$1"
   fi
@@ -26,7 +26,7 @@ build_help() (
   cleanup_on_exit "$stage"
   mkdir "$stage/bundle" || return 1
   help_inputs > "$stage/base" || return 1
-  "${plain_compiler[@]}" --dir "$repo/pkg::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
+  "${plain_compiler[@]}" --dir "$repo/support::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
     --std-preopen --entry checkout-help.dx --library build-inputs >"$stage/help.json" &
   reader=$!
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
@@ -48,7 +48,7 @@ build_help() (
 checkout_help() (
   local LC_ALL=C cache=${DX_CACHE_DIR:-$repo/_build} key bundle digest
   [[ -f $repo/tools/bootstrap.sh && $repo != *::* && ! -L $repo/std &&
-     ! -L $repo/tools && ! -L $repo/pkg ]] || return 1
+     ! -L $repo/tools && ! -L $repo/support ]] || return 1
   [[ $cache == /* ]] || cache=$repo/_build
   set -o pipefail
   cache+=/dx-help-v3

@@ -32,7 +32,7 @@ The final invocation prints the first frame as records.
 )
 ```
 
-The [encoder](../pkg/frame/batch.dx) reserves one page for the canonical ABI result.
+The [encoder](../support/vendor/frame/batch.dx) reserves one page for the canonical ABI result.
 An eight-byte descriptor at address zero gives the address and length of the list.
 Each 20-byte record stores two signed coordinates, two unsigned extents and a packed color.
 The four color bytes in memory are red, green, blue and alpha.

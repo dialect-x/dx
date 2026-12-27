@@ -228,7 +228,7 @@ A [library](../.claude/skills/dx/references/language/namespaces.md#local-librari
 
 ### Lint rule
 
-A [lint rule](../pkg/analysis/README.md) uses checked program facts to flag likely mistakes without running the program.
+A [lint rule](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md) uses checked program facts to flag likely mistakes without running the program.
 [`dx lint`](spec/bindings.md) reports unread names by default and can trace mismatched units and repeated encodings through calls.
 
 ### Lockfile

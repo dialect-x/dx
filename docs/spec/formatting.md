@@ -17,7 +17,7 @@ The formatter validates every source and rechecks the contents of each changed f
 It overwrites existing files in place, preserving executable permissions and hard links.
 It rejects final symlinks but cannot prevent edits after validation or roll back a failed write.
 The combined repository checker also enforces dX file naming conventions.
-Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../pkg/check-source.dx) built by the checkout compiler.
+Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../support/check-source.dx) built by the checkout compiler.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
 The command verifies the last boundary against the complete stream before reporting any errors.
 For more than 16 files on Linux amd64 the optional native host reads NUL-separated paths and prefixes each regular file with a four-byte little-endian length.

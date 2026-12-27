@@ -102,7 +102,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         for module in ("indicator", "kernel"):
             path = Path(tmp) / (module + ".wasm")
-            run(["./dx", "build", "--module", f"pkg/technical-analysis/{module}.dx", "-o", path],
+            run(["./dx", "build", "--module", f"support/vendor/technical-analysis/{module}.dx", "-o", path],
                 cwd=ROOT, check=True)
             print(f"{module}.wasm {path.stat().st_size} bytes")
             if module == "kernel":

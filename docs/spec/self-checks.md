@@ -5,6 +5,7 @@
 A fresh checkout needs one compatible WasmGC seed for its [first build](../guide/compiler.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
 Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
+Run [the vendor checks](../../tests/commands/vendor.sh) with `tests/commands.sh vendor` to verify the [offline package copies](../../support/README.md#offline-packages) and test a fresh export from a local Git repository.
 The shell bootstrap defaults to the checkout pin.
 Keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
@@ -91,7 +92,7 @@ The installer checks reject such an archive for a named release and give a priva
 The default installer and project checks keep using the original package.
 Run `tools/check-docs.sh --links --release vX.Y.Z` in the candidate checkout before publishing its notes.
 The GitHub release page needs full URLs for repository files.
-The [link checker](../../pkg/check-links.dx) verifies this tag's GitHub file, directory and raw content links against the checkout, including Markdown headings and source line numbers.
+The [link checker](../../support/check-links.dx) verifies this tag's GitHub file, directory and raw content links against the checkout, including Markdown headings and source line numbers.
 It skips other external URLs and examples inside code spans or fences.
 The [download tests](../../tests/release-downloads.sh) exercise the same command with a local GitHub fixture and check that only the selected candidate may have an unpublished tag.
 

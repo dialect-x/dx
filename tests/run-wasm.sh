@@ -229,7 +229,7 @@ case $mode in
     fi
     # Build both checks together in the fresh test workspace.
     if ! wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728 \
-        --dir pkg::. --dir std::std "$compiler" --std-preopen --entry check-source.dx --library build \
+        --dir support::. --dir std::std "$compiler" --std-preopen --entry check-source.dx --library build \
         >"$work/check.wasm" 2>"$work/build-error"; then
       # Report a malformed dependency before a failure in the checker itself.
       ./dx fmt "${selection[@]}" --check .

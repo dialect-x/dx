@@ -10,6 +10,7 @@ For a diagnostic with shared setup, use `(marked prefix example message)` in the
 Put one `|` immediately before the offending token in the example.
 The helper removes the marker and computes the line and Unicode scalar column after the prefix.
 Use explicit coordinates when testing the location calculation itself.
+When changing a reader diagnostic, search for its old wording in `tests/signatures.mjs` and run `tests/commands.sh signature-queries` alongside the dX diagnostic suite.
 
 For [dX signature checks](../lookup/declarations.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signature-queries`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.

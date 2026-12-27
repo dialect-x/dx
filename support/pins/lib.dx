@@ -1,0 +1,16 @@
+; Pins the source and test inputs used by the offline compiler checkout.
+(library "checkout-inputs"
+  (depend analysis
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "incubator/tooling/analysis"))
+  (depend documentation
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/tooling/documentation"))
+  (depend frame
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/graphics/frame"))
+  (depend html
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/web/html"))
+  (depend physics
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/simulation/physics"))
+  (depend stream
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/io/stream"))
+  (depend technical-analysis
+    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/finance/technical-analysis")))

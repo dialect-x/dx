@@ -1,4 +1,4 @@
 ; Measures indicator calculations on price series.
 (library "indicator-benchmark"
-  (depend ta (path "../../pkg/technical-analysis"))
+  (depend ta (path "../../support/vendor/technical-analysis"))
   (target indicator (command "main.dx")))

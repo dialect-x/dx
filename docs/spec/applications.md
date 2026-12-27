@@ -30,7 +30,7 @@ Extend the existing [manifest](../../compiler/manifest.dx) and [lockfile](../../
 Use local command and component targets in `lib.dx`.
 Keep direct file invocation for scripts.
 Group runnable examples under `app/` and keep reusable code in libraries.
-Keep reusable domain libraries in `pkg/` and generic data support in `std/`.
+Keep domain libraries in [a package repository](https://github.com/dialect-x/pkg) and generic data support in `std/`.
 
 ```lisp
 (library "demo"
@@ -92,13 +92,13 @@ Keep custom interfaces narrow and explicitly versioned.
 
 ## 4. Interactive applications
 
-The [motion package](../../pkg/physics/motion.dx) uses standard SIMD to advance four independent points per batch.
+The [motion package](../../support/vendor/physics/motion.dx) uses standard SIMD to advance four independent points per batch.
 The [headless replay](../../app/README.md#replay) checks the state after a fixed number of steps.
 Keep the [scalar comparison](../../bench/simd.md#fixed-step-motion) and bitwise checks as the simulation grows.
 Use SIMD for independent work such as integration and bounding box tests.
 For contact constraints, batch only updates with disjoint writable bodies and preserve deterministic ordering between batches.
 Check partial batches, shared contacts and the cost of packing before choosing a layout.
 Add a thin window and input provider before GPU rendering.
-Evaluate GTK bindings in `pkg/gtk` separately from a graphics package.
+Evaluate GTK bindings in their own package alongside a graphics package.
 Keep handles scoped to their host and test cleanup, denied access and frame timing.
 Use the first playable example to decide how much collision detection and rigid-body physics belongs in a reusable package.

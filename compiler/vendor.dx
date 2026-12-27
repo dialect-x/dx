@@ -1,0 +1,103 @@
+; @module
+; Checks offline package copies or stages a new directory from a locked fetch.
+
+(import library-input)
+(import lock)
+(import manifest)
+(import module)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/utf8)
+
+; Maps the resolver's content-addressed files to one readable directory per library.
+; Rejects ambiguous or unsafe names before inspecting or creating any copies.
+(fn paths [(entries (map/T text/T lock/Entry))] (result/T (map/T text/T text/T) text/T)
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each (map/entries entries) (lambda [[name entry]] (result/T unit/T text/T)
+      (let/* [
+        (_ (if (and (module/valid-path name) (! (text/contains name "/"))) ()
+          (raise (text/format "invalid vendor directory: " name))))
+        (cache (path/join "pins/_build/dx-deps" (get entry digest)))
+        (dest (path/join "vendor" name))]
+        (array/try-for-each (get entry files) (lambda [(file text/T)] (result/T unit/T text/T)
+          (let source (path/join cache file)
+            (if (or (! (module/valid-path file)) (map/contains files source))
+              (raise (text/format "invalid or duplicate vendor file: " source))
+              (variant _ Ok (map/put files source (path/join dest file))))))))))))]
+    (variant _ Ok files)))
+
+(fn/private read [(file text/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text file :follow false)
+    (lambda [error] (text/format file ": " (library-input/read-error error)))))
+
+(fn/private inventory [(files (map/T text/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (expected ((set/create text/T)))
+    (_ (array/for-each (map/entries-unsorted files) (lambda [[_ dest]] (do (set/insert expected dest) ()))))
+    (_ (match (cli/inspect "vendor")
+      ((Ok {kind (Directory)}) ())
+      (_ (raise "expected a vendor directory"))))
+    (walk (directory/walk "vendor" cli/read-directory))]
+    (iter/try-for-each walk (lambda [(step directory/Step)] (result/T unit/T text/T)
+      (match step
+        ((Ok {kind (Directory)}) (variant _ Ok ()))
+        ((Ok {kind (File) :path}) :when (set/contains expected path) (variant _ Ok ()))
+        ((Ok {:path}) (raise (text/format path ": unexpected vendor entry")))
+        ((Err {:path}) (raise (text/format path ": cannot read directory"))))))))
+
+(fn/private save [(file text/T) (source text/T)] (result/T unit/T text/T)
+  (let/* [
+    (data (try/result (utf8/encode source) :map-error (lambda [_] (text/format file ": invalid Unicode"))))
+    (_ (try/result (cli/ensure-directory (path/parent file))
+      :map-error (lambda [_] (text/format file ": cannot create directory"))))]
+    (result/map-error (cli/with-create-new file (lambda [writer] (cli/write-chunk writer data)))
+      (lambda [_] (text/format file ": cannot create file")))))
+
+(fn/private export-files [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
+  (do
+    (try/result (cli/create-directory "vendor") :map-error (lambda [_] "cannot create a new vendor directory"))
+    (array/try-for-each (map/entries snapshots) (lambda [[_ snapshot]] (result/T unit/T text/T)
+      (array/try-for-each (map/entries (get snapshot sources)) (lambda [[key source]] (result/T unit/T text/T)
+        (match (map/get files key)
+          ((Some dest) (save dest source))
+          (_ (raise (text/format key ": missing vendor destination"))))))))))
+
+(fn/private run [(stage bool/T)] (result/T text/T text/T)
+  (let/* [
+    (raw (try/result (read "pins/dx.lock")))
+    (doc (try/result ((json/read-as lock/Document) raw) :map-error (lambda [_] "pins/dx.lock: invalid lockfile")))
+    (root (try/result (manifest/read (try/result (read "pins/lib.dx")) :directory "pins")
+      :map-error (lambda [why] (manifest/diagnostic "pins/lib.dx" why))))
+    (_ (if (= (array/length (get root dependencies)) 0) () (raise "pins/lib.dx: expected Git dependencies only")))
+    (files (try/result (paths (get doc libraries))))
+    (_ (if stage () (try/result (inventory files))))
+    (load (lambda [(source text/T)] (result/T text/T text/T)
+      (match (map/get files source)
+        ((Some file) (read (if stage source file)))
+        (_ (raise "unknown vendor input")))))
+    (plan (try/result (lock/resolve "pins" root (variant _ Some raw) load)))
+    (snapshots (get plan snapshots))
+    (_ (if (= (map/size snapshots) (map/size (get doc libraries))) () (raise "pins/dx.lock: unreachable library")))]
+    (do
+      (if stage (try/result (export-files snapshots files)) ())
+      (variant _ Ok (text/format (if stage "Staged " "Verified ") (map/size snapshots)
+        (if (= (map/size snapshots) 1) " library and " " libraries and ")
+        (map/size files) (if (= (map/size files) 1) " file" " files"))))))
+
+; Verifies vendor against pins or exports validated cache contents into a fresh vendor directory.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array (:as (:or "check" "stage") mode))
+      (match (run (text/= mode "stage"))
+        ((Ok message) (cli/println message))
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+    (_ (do (cli/eprintln "expected check or stage") (cli/exit 2)))))

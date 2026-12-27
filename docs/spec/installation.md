@@ -108,7 +108,7 @@ One batch rebuilds the supplied compiler and its resident companion while the ot
 The package includes the companion only when the rebuilt compiler matches the supplied bytes.
 In that case a failure to build the companion stops publication.
 Target discovery, dependency reporting and the three test helpers share a batch.
-The flow checker, help reader and [example generator](../../pkg/operation.dx) share another.
+The flow checker, help reader and [example generator](../../support/operation.dx) share another.
 The [batch decoder](../../tools/unpack-builds.dx) checks the compiled commands before the generator writes the numbered examples for the installed reader.
 The packager creates the destination only after these steps succeed and refuses an existing path.
 The [release script](../../tools/release.sh) adds the reproducible archive and checksums without invoking Node.

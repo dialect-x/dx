@@ -1,0 +1,129 @@
+{
+  "version": 2,
+  "roots": {
+    "analysis": "analysis",
+    "documentation": "documentation",
+    "frame": "frame",
+    "html": "html",
+    "physics": "physics",
+    "stream": "stream",
+    "technical-analysis": "technical-analysis"
+  },
+  "libraries": {
+    "analysis": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "7602fec3a3d2c9012eaa1acd5d89810030e316d98291e60c2c8863324d6dba74",
+      "files": [
+        "batch.dx",
+        "batch.test.dx",
+        "binding.dx",
+        "call.dx",
+        "call.test.dx",
+        "check.dx",
+        "combined.dx",
+        "diagnostic.dx",
+        "flow.dx",
+        "lib.dx",
+        "lint.dx",
+        "lint.test.dx",
+        "snapshot.dx"
+      ],
+      "dependencies": {},
+      "directory": "incubator/tooling/analysis"
+    },
+    "documentation": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "33600939eab5a5e288ba7535fb5af59f58aab9265d4e26c272377b31a75acf72",
+      "files": [
+        "check.dx",
+        "check.test.dx",
+        "declaration.dx",
+        "declaration.test.dx",
+        "lib.dx",
+        "link.dx",
+        "link.test.dx",
+        "location.dx",
+        "navigation.dx",
+        "navigation.test.dx",
+        "tag.dx",
+        "tag.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/tooling/documentation"
+    },
+    "frame": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "842e36a56f7e6b852da1b508826ffdb2355a8f0ee32a1d2265ca123609fddc55",
+      "files": [
+        "batch.dx",
+        "canvas.dx",
+        "canvas.test.dx",
+        "lib.dx",
+        "rectangle.dx",
+        "rectangle.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/graphics/frame"
+    },
+    "html": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "6980f70509e8f49b3d6c5d5f3c388f2d954ad094fe423b3a47b49c871a72e79e",
+      "files": [
+        "lib.dx",
+        "view.dx",
+        "view.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/web/html"
+    },
+    "physics": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "cf1d84056a066b59bad0c9f795267b9673cce6c8e62f7b3b0a1b3e5bed9e4aba",
+      "files": [
+        "lib.dx",
+        "motion.dx",
+        "motion.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/simulation/physics"
+    },
+    "stream": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "58e15d1579d7502e6e47bdfdfd6b1c0609a4c2a62112e82125f23eab2840369d",
+      "files": [
+        "chunk.dx",
+        "chunk.test.dx",
+        "lib.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/io/stream"
+    },
+    "technical-analysis": {
+      "repository": "https://github.com/dialect-x/pkg.git",
+      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
+      "digest": "0ed6b9ad82a712ff3435780e392ca3e278f5e747cec8bcf902d59e20d1e1438a",
+      "files": [
+        "bar.dx",
+        "bar.test.dx",
+        "crossing.dx",
+        "crossing.test.dx",
+        "indicator.dx",
+        "indicator.test.dx",
+        "kernel.dx",
+        "lib.dx",
+        "series.dx",
+        "series.test.dx",
+        "tape.dx",
+        "tape.test.dx"
+      ],
+      "dependencies": {},
+      "directory": "stable/finance/technical-analysis"
+    }
+  }
+}

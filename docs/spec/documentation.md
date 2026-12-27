@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-The [dX link checker](../../pkg/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
+The [dX link checker](../../support/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
 Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages for a focused check.
 Run `tests/commands.sh documentation` for [declaration summaries, broken links and route diagnostics](../../tests/commands/documentation.sh).
 
@@ -11,16 +11,16 @@ The [glossary](../../docs/glossary.md) connects terms to examples and implementa
 The [bootstrap checks](../../tests/bootstrap.mjs) use `dx test --markdown` to discover guide examples in nested directories.
 The [checker tests](../../tests/check-session.mjs) also use the [guide reader](../../tools/guide-example.dx) to check every closed dX fence containing `:effects [`, including examples without named tests.
 
-[Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../pkg/catalog.dx).
+[Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../support/catalog.dx).
 The [operation verifier](../../verify/help-operation.dx) compares the source spans between corresponding namespace prefixes in each template and installed example.
 It checks the expected filenames and directory count so missing and unexpected files fail the comparison.
 The [release checks](../../tests/help-examples.sh) also compile the examples and exercise the generic array calls with concrete types.
 They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
-The formatter and test runner share the [dX documentation reader](../../pkg/documentation/README.md) for closed Markdown fences and marked source examples.
-The portable distribution includes a [host adapter](../../pkg/documentation-reader.dx) in `lib/documentation-reader.wasm` for the Node test runner.
+The formatter and test runner share the [dX documentation reader](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md) for closed Markdown fences and marked source examples.
+The portable distribution includes a [host adapter](../../support/documentation-reader.dx) in `lib/documentation-reader.wasm` for the Node test runner.
 Native installation removes it with the fallback runner.
-Run `./dx test pkg/documentation-reader.test.dx` to [check UTF-16 ranges, split surrogate pairs and invalid input offsets](../../pkg/documentation-reader.test.dx).
+Run `./dx test support/documentation-reader.test.dx` to [check UTF-16 ranges, split surrogate pairs and invalid input offsets](../../support/documentation-reader.test.dx).
 It formats closed `dx` and `lisp` fragments in place and numbers closed `dx` examples before filtering by content.
 The [compiler inventory](../../tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
 The [signature checks](../../tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.
@@ -35,19 +35,19 @@ The launcher loads [command help](../../tools/command-help.sh) on demand for `dx
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.
 These paths and the plain `dx help std` module index require only Bash.
 
-The packaged [help command](../../pkg/help.dx) uses [the dX catalog](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
+The packaged [help command](../../support/help.dx) uses [the dX catalog](../../support/catalog.dx) to select declarations and render plain text and S-expressions.
 Wasmtime runs the command with the prepared examples in declaration order.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
-On Linux amd64 a [seeded checkout](launcher.md) builds the [checkout entry point](../../pkg/checkout-help.dx) for the same reader.
-It expands the [operation examples](../../pkg/operation.dx) for each requested module from the live templates.
+On Linux amd64 a [seeded checkout](launcher.md) builds the [checkout entry point](../../support/checkout-help.dx) for the same reader.
+It expands the [operation examples](../../support/operation.dx) for each requested module from the live templates.
 Before the first compiler download, Wasmtime can run the [checkout snapshot](../../tools/offline/help.wasm) on the same inputs.
 The [snapshot builder](../../tools/offline-help.sh) rebuilds the current compiler from the seed pinned in `tools/seed.txt` and uses it to reproduce that command.
 The release workflow checks its bytes before packaging.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
-The [documentation checker](../../pkg/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
-The [signature reader](../../pkg/documentation/declaration.dx) and [help catalog](../../pkg/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.
+The [documentation checker](../../support/vendor/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
+The [signature reader](../../support/vendor/documentation/declaration.dx) and [help catalog](../../support/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.
 The visitor receives the complete declaration, bare name token and visible signature fields in source order.
 The catalog calls `comment/compact-fields` only for matching signatures to preserve token spelling while removing comments and normalizing the spacing between fields.
 A limited read validates only the requested fields.
@@ -55,8 +55,8 @@ The [field tests](../../tests/comment.test.dx) distinguish an unfinished field f
 
 Run `tools/check-docs.sh` to check public documentation in maintained modules.
 Pass relative module paths to shorten the feedback loop or use `--list` to inspect the inventory.
-The [pure checker](../../pkg/documentation/check.dx) reads declarations after a script shebang and keeps source line numbers.
-The [tests](../../pkg/documentation/check.test.dx) cover parameter names, Markdown fences and tags that share a prefix with flow annotations.
+The [pure checker](../../support/vendor/documentation/check.dx) reads declarations after a script shebang and keeps source line numbers.
+The [tests](../../support/vendor/documentation/check.test.dx) cover parameter names, Markdown fences and tags that share a prefix with flow annotations.
 
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
@@ -91,18 +91,18 @@ The [goals](../../spec.md#design-goals) and [milestones](milestones.md) describe
 
 ## Documentation and independent libraries
 
-Use [pkg/](../../pkg) for libraries with their own manifests and public namespaces.
-[Static HTML views](../../pkg/html) compose escaped text without browser dependencies.
+The [package repository](https://github.com/dialect-x/pkg) contains libraries with independent manifests and public namespaces.
+[Static HTML views](https://github.com/dialect-x/pkg/tree/main/stable/web/html) compose escaped text without browser dependencies.
 Keep rendering pure and allow a future interactive host to supply events and effects separately.
 
 `std/comment` reads declaration ranges and edits leading and tail comments.
-The [documentation package](../../pkg/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
+The [documentation package](https://github.com/dialect-x/pkg/tree/main/stable/tooling/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
 Use `tests/commands.sh comment-examples` to compare those positions with the test runner across CRLF, LF and CR input.
 
 Run `tests/commands.sh guide-examples` to [follow the plugin catalog and test the published example alongside nested guides](../../tests/commands/guide-examples.sh).
 Run `tests/commands.sh manual` for [HTML rendering, Markdown section searches and extraction](../../tests/commands/manual.sh).
-Run `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](../../pkg/README.md#generating-an-api-page).
-The command consumes the documentation and HTML libraries through a [local manifest](../../pkg/lib.dx).
+Run `./dx run support/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](../../support/README.md#generating-an-api-page).
+The command consumes the documentation and HTML libraries through a [local manifest](../../support/lib.dx).
 It renders paragraphs, headings, inline code and fenced examples and links diagnostics to the affected sections.
-Use `./dx test pkg tests/comment.test.dx` to check field ranges, signature extraction, Markdown and rendering.
+Use `./dx test support tests/comment.test.dx` to check field ranges, signature extraction, Markdown and rendering.
 Defer browser state, messages and update loops until a page needs interaction.

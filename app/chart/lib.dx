@@ -1,6 +1,6 @@
 ; Renders a price chart and technical indicators as a frame component.
 (library "chart"
-  (depend frame (path "../../pkg/frame"))
-  (depend ta (path "../../pkg/technical-analysis"))
+  (depend frame (path "../../support/vendor/frame"))
+  (depend ta (path "../../support/vendor/technical-analysis"))
   (target chart (component "scene.dx")
     (world "dx:frame/scene@0.1.0" (path "../../wit/frame/0.1.0"))))

@@ -30,18 +30,18 @@ When adding a launcher dependency, include it in `tools/distribute.sh` and exerc
 For a new bundled compiler command, update the package inventory in `tests/launcher.mjs` and [register its compiler graph](../migration/comparisons.md).
 Run `tests/commands.sh --compiler FILE.wasm launcher source-emission` to check both.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
-The distributor builds `lib/documentation-reader.wasm` from [the example reader](../../../../../pkg/documentation-reader.dx) using the supplied compiler.
-Run `./dx test pkg/documentation-reader.test.dx` for page transfers and `tests/commands.sh doc-test` for the host interface.
-Build the checkout reader and packaged reader as modules so the exports in `pkg/documentation-reader.dx` include the shared transfer page and its helpers.
+The distributor builds `lib/documentation-reader.wasm` from [the example reader](../../../../../support/documentation-reader.dx) using the supplied compiler.
+Run `./dx test support/documentation-reader.test.dx` for page transfers and `tests/commands.sh doc-test` for the host interface.
+Build the checkout reader and packaged reader as modules so the exports in `support/documentation-reader.dx` include the shared transfer page and its helpers.
 After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
-The installed [help command](../../../../../pkg/help.dx) uses [the catalog](../../../../../pkg/catalog.dx) for a single module on stdin.
+The installed [help command](../../../../../support/help.dx) uses [the catalog](../../../../../support/catalog.dx) for a single module on stdin.
 Run `bash tests/help-catalog.sh` to compare fresh checkout and installed readers with the pinned snapshot on small inputs in both output formats.
 The distributor expands the examples once and the installed reader consumes numbered files in declaration order.
 Run `bash tests/help-examples.sh BUNDLE` to check the installed examples and execute the array checks in Wasmtime.
 Run `bash tests/help-examples.sh BUNDLE --sources` for the independent [template comparison](../../../../../verify/help-operation.dx) alone.
-When adding a numbered example to [the generator](../../../../../pkg/operation.dx), update the verifier and the expected counts in the shell test.
+When adding a numbered example to [the generator](../../../../../support/operation.dx), update the verifier and the expected counts in the shell test.
 The checkout reader expands the same templates in memory.
 Check that a template edit with an unchanged timestamp reaches both the module and library search without recompiling the reader.
 When changing the help command’s imports, check its `build-inputs` report with [the dX unpacker](../../../../../tools/help-build.dx).
@@ -60,7 +60,7 @@ The [capture script](../../../../../tests/offline-help.sh) blocks Node and suppl
 The [dX verifier](../../../../../verify/help.dx) checks the captured streams and exit statuses using the selected compiler.
 When adding a direct help alias, reuse `command_forms` and check both flags against the topic page.
 Keep the dispatch limited to commands that accept help flags so `dx search --help` remains a literal search.
-When a change affects [the checkout reader](../../../../../pkg/checkout-help.dx) or the example generator, use `tools/seed.sh PINNED.wasm` in a private directory to obtain the pinned release.
+When a change affects [the checkout reader](../../../../../support/checkout-help.dx) or the example generator, use `tools/seed.sh PINNED.wasm` in a private directory to obtain the pinned release.
 Run `tools/offline-help.sh --write PINNED.wasm` to refresh the checkout snapshot, then `tools/offline-help.sh --check PINNED.wasm` to verify its bytes.
 The snapshot builder uses a compiler rebuilt from the pinned seed so the reader can use the current package conventions.
 Verify the full catalog with `bash tests/offline-help.sh` before publishing.

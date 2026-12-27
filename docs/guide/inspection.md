@@ -10,17 +10,17 @@ Use `--search` to match public names and their documentation, including lines be
 Structured results keep the locations in the original source.
 
 ```sh
-./dx help --file pkg/catalog.dx
-./dx help --file pkg/catalog.dx catalog
-./dx help --file pkg/catalog.dx --search 'structured local'
-./dx help --sexp --file - --search 'structured local' < pkg/catalog.dx | ./dx select --forms '(form location)' -
-./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
+./dx help --file support/catalog.dx
+./dx help --file support/catalog.dx catalog
+./dx help --file support/catalog.dx --search 'structured local'
+./dx help --sexp --file - --search 'structured local' < support/catalog.dx | ./dx select --forms '(form location)' -
+./dx help --sexp --file - < support/catalog.dx | ./dx select --forms '(form fn)' -
 ```
 
-Run the [manual generator](../../pkg/README.md#generating-an-api-page) on a dX source file to create a self-contained HTML document.
+Run the [manual generator](../../support/README.md#generating-an-api-page) on a dX source file to create a self-contained HTML document.
 
 ```sh
-./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html
+./dx run support/manual.dx std/comment < std/comment.dx > comment.html
 ```
 
 Open `comment.html` in a browser to read the module overview, navigate public signatures and follow documentation warnings.
@@ -86,7 +86,7 @@ Here the compiler finds three occurrences of the local `files` and skips the par
 The search includes the declaration when present and covers only the same spelling in the current file.
 For a file-wide view, [`./dx bindings tools/find-files.dx`](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) links local reads to their declarations before optimization.
 Use [`./dx calls tools/find-files.dx`](../../.claude/skills/dx/references/commands/analysis.md#call-snapshots) to see which function a call reaches and which parameter receives each argument.
-Add `--bindings` before the filename to [trace results through local names](../../pkg/README.md#checking-unit-annotations).
+Add `--bindings` before the filename to [trace results through local names](../../support/README.md#checking-unit-annotations).
 For repeated analysis, start `./dx check --stdio FILE` and send `bindings`, `calls` or `calls --bindings` on separate lines.
 
 To preview a local rename, give the same anchor and a new name.

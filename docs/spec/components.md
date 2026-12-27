@@ -554,7 +554,7 @@ See the [size measurement](../../bench/size.md#generated-wasi-adapters) for the 
 ### Chunked streams
 
 WASI 0.2 limits a flushed write to 4,096 bytes and returns input in chunks of any size.
-The [`stream/chunk`](../../pkg/stream/chunk.dx) library handles both through functions that wrap the generated calls.
+The [`stream/chunk`](../../support/vendor/stream/chunk.dx) library handles both through functions that wrap the generated calls.
 
 ```lisp
 (chunk/write-all bytes 4096 (lambda [part]

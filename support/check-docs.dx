@@ -48,7 +48,7 @@
     (state (new State inventory 0 false))]
     (do
       (if (or inventory (= (array/length args) 0))
-        (array/for-each (array/literal text/T "std" "pkg" "compiler" "tools" "app" "bench") (lambda [path] (walk state path)))
+        (array/for-each (array/literal text/T "std" "support" "compiler" "tools" "app" "bench") (lambda [path] (walk state path)))
         (array/for-each args (lambda [path] (file state path))))
       (if (get state failed) (cli/exit 1)
         (if inventory () (cli/println (text/format (get state count) " documented dX declarations")))))))
