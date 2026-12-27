@@ -29,7 +29,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.12.0 | [Generic callback factories](https://github.com/dialect-x/dx/milestone/13) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.12.0) |
 | v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.13.0) |
 | v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.14.0) |
-| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Next release](#v0150-release-milestone) |
+| v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.15.0) |
+| v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Next release](#v0160-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -211,8 +212,24 @@ Use [generic methods](methods.md) in a library and [verify which calls reach the
 - Run the [outbox](../../releases/v0.15.0.md) and [order](../guide/method-effects.md) examples with the packaged compiler on Linux amd64, Linux ARM64 and Apple Silicon macOS.
   Verify that an [upgrade from v0.14.0](self-checks.md#release-checks) accepts the same source at the same path with the same cache.
 
-The [development rehearsal](https://github.com/dialect-x/dx/actions/runs/52041379608) checked the packaged example and the upgrade on both platforms.
-It left the [latest download](https://github.com/dialect-x/dx/releases/latest) at v0.14.0.
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52096896739) passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52100811649) passed on Linux amd64 and Apple Silicon macOS.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.15.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
+
+## v0.16.0 release milestone
+
+Change a library module, check its callers and run their tests before saving the change.
+
+- Resolve a [module in its library](commands.md#checking-a-file-as-a-library-module) for inspection and structural edits.
+  Use the same name, imports and source positions on disk and in an editor buffer.
+- Check a draft through a saved caller and a saved suite, including indirect imports and a sibling library.
+  Distinguish project files under `std/` from the standard library and keep locked Git snapshots immutable.
+- Report an incompatible call at its use and a failed comparison at its test expression.
+  Confirm a rejected edit leaves the project files and saved test results intact.
+- Apply a passing revision, rebuild the consumer and compare its behavior with the preview.
+  Check repeated edits with warm caches, including a change that preserves file size and modification time.
+- Run the complete example with a source checkout and the installed tools without Node.
+  Check an upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

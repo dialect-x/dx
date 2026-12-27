@@ -31,9 +31,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.14.0](https://github.com/dialect-x/dx/releases/tag/v0.14.0).
-The public compiler rebuilds itself byte for byte at `5e402c1d`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52029486916) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.15.0](https://github.com/dialect-x/dx/releases/tag/v0.15.0).
+The public compiler rebuilds itself byte for byte at `e4174f7a`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52100811649) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -187,15 +187,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.15.0 milestone](docs/spec/milestones.md#v0150-release-milestone) covers [generic methods](docs/spec/methods.md) and their host effects.
-The compiler now infers method arguments or accepts explicit types on calls and references.
-The [order example](docs/guide/method-effects.md) separates the work of preparing a callback from the host calls made when invoking it.
-[Reference queries](docs/guide/method-effects.md#inspect-a-call-and-its-permissions) connect the method declaration with implementations, effect grants and calls in the file.
-Use `dx effects --stdin-file order.dx commit` to review the host calls of a proposed edit before saving it.
-The [running project check](docs/guide/method-effects.md#check-an-edit-without-restarting) follows changes to an imported implementation through the checker, the builder and the executed host calls.
-The [development build at `2777a20a`](https://github.com/dialect-x/dx/actions/runs/52084975792) passed installation and upgrade checks on Linux amd64, Linux ARM64 and Apple Silicon macOS using the v0.14.0 seed.
-The [v0.15.0 release notes](releases/v0.15.0.md) include a runnable outbox and the upgrade steps for linked Wasm modules.
-Next, verify the [candidate](docs/spec/organization.md#publishing-a-milestone) on all three native runners and compare the packaged files with the local build.
+The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
+The [order example](docs/guide/method-effects.md) shows how to inspect a method and its host calls before editing it.
+Use `dx effects --stdin-file order.dx commit` to review the host calls of a proposed edit without saving it.
+Next, check a revised module under its library name, follow the change through a saved caller and run the caller's tests against those same bytes.
+Require a failed check or test to leave the project and its saved results unchanged.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

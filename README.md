@@ -9,6 +9,8 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 
 Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
 Use Bash 5 and GNU mv on Linux or the system Bash and Perl on Apple Silicon macOS.
+On ARM64, use v0.15.0 or later for native builds and provider composition.
+When [upgrading from v0.14.0](docs/guide/installation.md#upgrading-from-v0140), rebuild both sides of a Wasm import if they exchange `glob/T` or `semver/T`.
 For releases through v0.13.0, use Linux amd64 with wasm-tools or Apple Silicon macOS to work without Node.
 Install [wasm-tools](https://github.com/bytecodealliance/wasm-tools) for component builds, source maps or the optional native hosts on Linux amd64.
 To [upgrade from v0.3.0](docs/guide/installation.md#upgrading-from-v030) or an Apple Silicon release before v0.9.0 without Node, rerun the installer below.
@@ -118,7 +120,7 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum without Node.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.14.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.15.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
