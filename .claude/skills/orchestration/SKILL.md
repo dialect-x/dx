@@ -26,6 +26,10 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
+For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
+Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
+Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
+For a read-only review, ask for a specific counterexample and verify it against the real code and a deliberately incorrect alternative.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
 Run negative controls in a separate copy while a worker still owns its checkout, even after it reports a file ready for review.
 Use the [test migration checklist](references/test-migrations.md) for checkout isolation, command traces, resident sessions and Node removal.
@@ -273,7 +277,8 @@ Give an independent `gpt-6.3-astra` reviewer at `medium` effort the same inputs 
 For a large implementation, sample one self-contained behavior.
 Compare both answers against the same evidence, including missing cases, incorrect assumptions, rework and verification time.
 Record the revision, host, sampled behavior, full model identifiers, reasoning efforts and verified discrepancies in `.local`.
-When usage is available, include review and correction costs in the comparison.
+Track accepted results, retries, requests, tool calls and the primary agent’s review and correction effort.
+Record how many replies supplied usage and leave missing costs unknown.
 A matching result alone establishes no cost saving.
 
 At the [retrospective](../../../AGENTS.md#periodic-retrospective), narrow a role when errors recur or checking costs outweigh the savings.
