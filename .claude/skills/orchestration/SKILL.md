@@ -119,6 +119,7 @@ For a [checkout launcher change](../../../tests/local-compiler.mjs), trace proce
 Give each [first listing or target lookup](../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
 Count both `build` and `build-inputs` for lookup.dx in the [warm checkout checks](../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 Trace the same test request on each pass because [explicit Markdown tests](../../../tools/test-command.sh) use a separate cache from saved dX suites.
+For [Markdown batches](../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 For [portable test batches](../../../tools/test-portable.sh), deliberately reuse one module instance across calls that mutate a global.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.

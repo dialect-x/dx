@@ -45,6 +45,7 @@ cat >>engine/wasmtime <<'SH'
 case " $* " in
   *'/test-record.wasm --page '*) echo page >>"$TRACE" ;;
   *'/test-record.wasm --pages '*) echo siblings >>"$TRACE" ;;
+  *' --table --fences '*) echo fences >>"$TRACE" ;;
   *' --test-block tests '*) echo compile >>"$TRACE" ;;
 esac
 exec "$RUNTIME" "$@"
@@ -58,3 +59,23 @@ invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\nok pages/single
   test pages/sample.md pages/single.md
 [[ ! -s err && ! -e lib/test-record.wasm ]] || exit 1
 printf '%s\n' page siblings | cmp - reader
+
+# Each fence keeps its own declarations across the sixteen-slot batch boundary.
+many=
+set -C
+for (( i=0; i<18; i++ )); do
+  # Only the final fence needs the scalar evaluator.
+  expr='(answer)'
+  if (( i == 17 )); then expr='(compile (answer))'; fi
+  printf '~~~dx\n(fn/private answer [] i32/T %s)\n(test "item %s" (= %s %s))\n~~~\n' "$i" "$i" "$expr" "$i"
+  many+="ok pages/many.md · item $i"$'\n'
+done >pages/many.md
+set +C
+many+=$'18 passed, 0 failed, 0 file errors\n'
+invoke 0 "$many" test --jobs 1 --filter item pages/many.md
+[[ ! -s err ]] || exit 1
+invoke 0 "$many" test --jobs 1 --filter item pages/many.md
+[[ ! -s err ]] || exit 1
+invoke 0 "$many" test --jobs 2 pages/many.md
+[[ ! -s err ]] || exit 1
+printf '%s\n' page siblings page fences fences compile page page fences fences compile | cmp - reader

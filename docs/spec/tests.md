@@ -267,6 +267,13 @@ On a failed group it resumes individual calls at the first seed of that group to
 Tables with host imports always run individually so their output and exits are observed only once.
 The [checkout checks](../../tests/commands/checkout-suite.sh) count launches and verify isolated globals, seed wraparound, later failures, ordered output and the fallback without script support.
 
+When a saved page has at least two missing fences per worker, the [launcher](../../tools/test-command.sh) distributes them across `--table --fences` requests.
+Each request contains at most 16 fences.
+The [compiler](../../compiler/lookup.dx) shares parsed imports while loading each padded block as an independent entry under its original filename.
+It stages each module and input record before writing the source that marks the slot complete.
+The launcher checks the captured source before using the slot and prepares any missing or changed slot individually.
+A single remaining fence and all fences from unsaved pages keep their individual requests.
+
 The launcher stages all results before printing so a source checkout can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.
