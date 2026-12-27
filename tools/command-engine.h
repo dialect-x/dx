@@ -35,15 +35,27 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
 }
 
 #ifdef _GNU_SOURCE
+#ifdef __APPLE__
+#include <unistd.h>
+#endif
+
+static inline const char *cache_variable(const char *name) {
+#ifdef __APPLE__
+  return issetugid() ? NULL : getenv(name);
+#else
+  return secure_getenv(name);
+#endif
+}
+
 // Keep empty environments from falling back to the account database.
 static inline bool cache_location(const char *name) {
-  const char *path = secure_getenv(name);
-  if (!path) path = secure_getenv("HOME");
+  const char *path = cache_variable(name);
+  if (!path) path = cache_variable("HOME");
   return path && *path == '/';
 }
 
 static inline bool native_cache_enabled(void) {
-  const char *cache = secure_getenv("DX_NATIVE_CACHE");
+  const char *cache = cache_variable("DX_NATIVE_CACHE");
   return (!cache || strcmp(cache, "0")) &&
     cache_location("XDG_CACHE_HOME") && cache_location("XDG_CONFIG_HOME");
 }

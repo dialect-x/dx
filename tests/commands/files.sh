@@ -117,7 +117,7 @@ if [[ ${1-} == --native ]]; then
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   mkdir -p 'test sdk/lib'
   ln -s "$sdk/include" 'test sdk/include'
-  for library in libwasmtime.so libwasmtime.a; do
+  for library in libwasmtime.so libwasmtime.dylib libwasmtime.a; do
     [[ -f $sdk/lib/$library ]] || continue
     ln -s "$sdk/lib/$library" "test sdk/lib/$library"
     WASMTIME_C_API="$work/test sdk" "$repo/dx" run --write-dir 'write dir' \

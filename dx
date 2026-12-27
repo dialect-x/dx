@@ -3465,7 +3465,7 @@ replace_core() {
   fi
   if [[ $format == native ]]; then
     if ! native_destination "$destination"; then echo "Invalid output path: $output" >&2; exit 2; fi
-    chmod 755 -- "$source" || exit 1
+    chmod -- 755 "$source" || exit 1
   elif [[ -f $destination ]]; then
     if apple_tools; then
       local permissions
@@ -3556,14 +3556,25 @@ elif [[ $format == wat ]]; then
   publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
+    if [[ $OSTYPE == darwin* && ( $HOSTTYPE == arm64 || $HOSTTYPE == aarch64 ) &&
+          ( $format == native || -n $grant_dir ) ]]; then
+      if [[ $process == true || $tcp == true ]]; then
+        echo 'Embedded process and TCP imports require Linux x86-64.' >&2
+        exit 2
+      fi
+      # A directory grant uses the embedded clock even on hosts with a portable clock adapter.
+      if (( needs_clock )); then host_flags=(-DDX_CLOCK); fi
+    elif [[ $OSTYPE != linux* || $HOSTTYPE != x86_64 ]]; then
+      echo 'The embedded command runner currently supports Linux x86-64.' >&2
+      exit 2
+    fi
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
     if ! wasm-tools validate --features all,-stack-switching "$work/command.wasm"; then
       echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
       exit 2
     fi
     # The entry point selects directory permissions independently of retained imports.
-    if [[ $mode == run ]]; then
+    if [[ $mode == run && $OSTYPE == linux* ]]; then
       script_imports=wasi
       if [[ $process == true ]]; then
         script_imports=process-host
@@ -3595,10 +3606,19 @@ else
     # Keep distributed commands independent of that installation, including when both libraries exist.
     runtime=$sdk/lib/libwasmtime.a
     optimization=-O2
+    if [[ $OSTYPE == darwin* ]]; then
+      link_flags=(-Wl,-dead_strip)
+      if [[ $mode == run && -f $sdk/lib/libwasmtime.dylib ]]; then
+        runtime=$sdk/lib/libwasmtime.dylib
+        link_flags=(-Xlinker -rpath -Xlinker "$sdk/lib")
+      fi
+    else
+      link_flags=(-s -pthread -ldl -lm)
+      if [[ $mode == run && -f $sdk/lib/libwasmtime.so ]]; then runtime=$sdk/lib/libwasmtime.so; fi
+    fi
     if [[ $mode == run ]]; then
       host_flags+=(-DDX_SCRIPT)
       if (( ${#map_flags[@]} )); then host_flags+=(-DDX_TRACE); fi
-      if [[ -f $sdk/lib/libwasmtime.so ]]; then runtime=$sdk/lib/libwasmtime.so; fi
       optimization=-O0
     fi
     [[ -f $runtime ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
@@ -3609,8 +3629,8 @@ else
     if [[ $format == native ]]; then
       xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
     fi
-    "${CC:-cc}" "${host_flags[@]}" "$optimization" -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
-      "$runtime" -pthread -ldl -lm -o "$work/command.bin"
+    "${CC:-cc}" ${host_flags[@]+"${host_flags[@]}"} "$optimization" -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
+      "$runtime" "${link_flags[@]}" -o "$work/command.bin"
     if [[ $mode == run ]]; then
       # Wasmtime includes the executable mtime in its module cache namespace.
       # Use the linked engine's timestamp across temporary script hosts.

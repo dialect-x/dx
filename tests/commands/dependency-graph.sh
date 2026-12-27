@@ -45,7 +45,7 @@ def names(data, *args):
 
 
 with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
-    work = Path(directory)
+    work = Path(directory).resolve()
     fixture = work / 'fixture.dx'
     help_text = run('./dx', 'run', tool, '-h')
     assert help_text == run('./dx', 'run', tool, '--help')
