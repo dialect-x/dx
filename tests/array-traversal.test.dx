@@ -466,6 +466,20 @@
       (match (array/try-init 5 make) ((Err message) (text/= message "stop")) (_ false))
       (= (array/get count 0) 3))))
 
+(test "fallible initialization stops at a growth boundary without reserving the requested length"
+  (array/all (array/literal _ 0 1 15 16 17 63 64 65 255 256 257 1024) (lambda [stop]
+    (let/* [
+      (failure (array/literal _ stop))
+      (count (array/literal _ 0))
+      (out (array/try-init 2147483647 (lambda [i] (r/T i64/T (array/T i32/T))
+        (do
+          (if (!= i (array/get count 0)) (trap) ())
+          (array/set count 0 (+ i 1))
+          (if (= i stop) (raise failure) (variant _ Ok (i64/from-i32 i)))))))]
+      (match out
+        ((Err err) (and (ref/same failure err) (= (array/get count 0) (+ stop 1))))
+        (_ false))))))
+
 (test "find-map returns the first transformed hit and visits each earlier slot once"
   (let/* [
     (seen (array/literal _ 0))
