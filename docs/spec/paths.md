@@ -31,6 +31,7 @@ The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix f
 [Semantic versions](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
 The [latest command](../../app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
+When a Wasm import or export uses `glob/T` or `semver/T`, follow the [upgrade instructions for opaque records](../../verify/abi.md#opaque-records-across-upgrades).
 
 The [replace command](../../app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
 It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.

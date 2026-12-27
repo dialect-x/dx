@@ -75,6 +75,20 @@ A subdirectory prefix or a library qualification changes the logical owner.
 The [launcher checks](../tests/launcher.mjs) pass a record and a table between matching builds and reject an identical shape under a different key or file.
 
 
+## Opaque records across upgrades
+
+An opaque record hides its fields in dX source.
+Its field layout still contributes to the type of a Wasm import or export.
+
+The layouts of [compiled globs and parsed versions](../docs/spec/paths.md) changed after v0.14.0.
+Rebuild both modules together if they pass `glob/T` or `semver/T` across a module boundary.
+Wasmtime rejects the typed import when a v0.14.0 producer supplies either record to a new consumer or a new producer supplies it to a v0.14.0 consumer.
+A command that keeps these records inside one module needs no source changes.
+
+For independent upgrades, exchange the pattern or version as `text/T`.
+Call `glob/try-compile` or `semver/try-parse` in the receiving module.
+The receiving module can reuse the result for later matches or comparisons.
+
 ## Scalar array identity
 
 Run `verify/abi.sh scalar-arrays --compiler FILE.wasm` to exercise all seven scalar element types without Node.

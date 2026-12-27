@@ -18,6 +18,8 @@ Run unsaved tests with `./dx test -` or give them a library path with `./dx test
 On Linux amd64, Linux ARM64 and Apple Silicon macOS, use the [Wasmtime C SDK](docs/guide/scripts.md#native-build-tools) to build native executables or run source scripts with a directory grant.
 For native builds and [provider composition](docs/spec/providers.md#composing-a-guest) on ARM64, use the checkout or a toolchain built from it until the next release after v0.14.0.
 
+When upgrading from v0.14.0, [rebuild both Wasm modules](verify/abi.md#opaque-records-across-upgrades) if they exchange `glob/T` or `semver/T`.
+
 The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
 The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
 General row unification and quantification remain planned.
