@@ -250,7 +250,7 @@ case $mode in
         printf ']' >"$work/sample/node_modules/skip.dx"
         printf ']' >"$work/sample/last.dx"
         "${checker[@]}" "$work/sample::." "$work/check.wasm" >"$work/issues" 2>&1 || status=$?
-        [[ $status == 1 ]]
+        [[ $status == 1 ]] || { echo "Expected the source checker to reject the sample with status 1, got $status" >&2; exit 1; }
         cmp - "$work/issues" <<'EXPECTED'
 .claude/Bad_Name.dx must use lowercase words separated by hyphens
 .claude/Bad_Name.dx
@@ -631,31 +631,39 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/modu
 for fixture in "${fixtures[@]}"; do
   wasm-tools validate --features all "$work/$fixture.wasm"
 done
-resume=(wasmtime run -W stack-switching=y --invoke)
-for entry in start-job direct indirect handler; do
-  [[ $("${resume[@]}" "$entry" "$work/void.wasm") == 42 ]]
-done
-[[ $("${resume[@]}" echo "$work/cont.wasm" 42) == 42 ]]
-[[ $("${resume[@]}" through-global "$work/cont.wasm") == 42 ]]
-[[ $("${resume[@]}" order "$work/cont.wasm") == 12 ]]
-[[ $("${resume[@]}" bound "$work/cont.wasm") == 123234 ]]
-for export_name in twice bind-consumes; do
-  if "${resume[@]}" "$export_name" "$work/cont.wasm" 2> "$work/cont-trap"; then
-    exit 1
-  fi
-  grep -q 'continuation already consumed' "$work/cont-trap"
-done
-[[ $("${resume[@]}" run "$work/suspend.wasm" 1) == 111 ]]
-[[ $("${resume[@]}" run "$work/suspend.wasm" 0) == 11 ]]
-[[ $("${resume[@]}" abandon "$work/suspend.wasm") == 1 ]]
-[[ $("${resume[@]}" nested "$work/suspend.wasm") == 42 ]]
-[[ $("${resume[@]}" transfer "$work/switch.wasm" 0) == 40 ]]
-[[ $("${resume[@]}" transfer "$work/switch.wasm" 1) == 42 ]]
-[[ $("${resume[@]}" no-reply "$work/switch.wasm") == 9 ]]
-[[ $("${resume[@]}" multiple "$work/switch.wasm") == 42 ]]
-[[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
-[[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
-[[ $(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm") == 42 ]]
+# Reuse the engine but instantiate a fresh module for every call.
+# Several entries update a global that starts at zero.
+void_calls=$(binary_module "$work/void")
+continuations=$(binary_module "$work/cont")
+suspend=$(binary_module "$work/suspend")
+switches=$(binary_module "$work/switch")
+replies=$(binary_module "$work/replies")
+cat > "$work/continuations.wast" <<WAST
+$void_calls (assert_return (invoke "start-job") (i32.const 42))
+$void_calls (assert_return (invoke "direct") (i32.const 42))
+$void_calls (assert_return (invoke "indirect") (i32.const 42))
+$void_calls (assert_return (invoke "handler") (i32.const 42))
+$continuations (assert_return (invoke "echo" (i32.const 42)) (i32.const 42))
+$continuations (assert_return (invoke "through-global") (i32.const 42))
+$continuations (assert_return (invoke "order") (i32.const 12))
+$continuations (assert_return (invoke "bound") (i32.const 123234))
+$continuations (assert_trap (invoke "twice") "continuation already consumed")
+$continuations (assert_trap (invoke "bind-consumes") "continuation already consumed")
+$suspend (assert_return (invoke "run" (i32.const 1)) (i32.const 111))
+$suspend (assert_return (invoke "run" (i32.const 0)) (i32.const 11))
+$suspend (assert_return (invoke "abandon") (i32.const 1))
+$suspend (assert_return (invoke "nested") (i32.const 42))
+$switches (assert_return (invoke "transfer" (i32.const 0)) (i32.const 40))
+$switches (assert_return (invoke "transfer" (i32.const 1)) (i32.const 42))
+$switches (assert_return (invoke "no-reply") (i32.const 9))
+$switches (assert_return (invoke "multiple") (i32.const 42))
+$switches (assert_return (invoke "escaping") (i32.const 42))
+$replies (assert_return (invoke "run") (i32.const 42))
+WAST
+wasmtime wast -W stack-switching=y "$work/continuations.wast"
+# Keep the imported worker on the CLI path and check the process status as well as its result.
+answer=$(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm")
+[[ $answer == 42 ]] || { echo "Expected the continuation client to return 42, got $answer" >&2; exit 1; }
 if [[ $mode == modules ]]; then
   echo 'Wasm module fixtures passed'
   exit 0
