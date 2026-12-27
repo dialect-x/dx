@@ -1,6 +1,6 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
-(import std/hex)
 (import std/json)
 (import std/list)
 (import std/result)
@@ -12,18 +12,25 @@
 (fn/private (require A E) [(value (result/T A E))] A
   (match value ((Ok item) item) (_ (do (cli/exit 2) (trap)))))
 
-; Encode every byte so the test label can never change the wrapper's syntax.
-(fn/private escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
-  (if (= at (text/code-unit-length digits)) (text/of-builder out)
-    (do
-      (text/append out "\\")
-      (text/append out (text/slice digits at (+ at 2)))
-      (escape out digits (+ at 2)))))
+; Encode every byte so neither a test name nor a binary can change the WAT syntax.
+(fn/private escape [(bytes byte-array/T) (out byte-array/T) (at i32/T)] byte-array/T
+  (if (= at (byte-array/length bytes)) out
+    (let/* [
+      (byte (byte-array/get bytes at))
+      (digits "0123456789abcdef")
+      (i (* 3 at))]
+      (do
+        (byte-array/set out (+ i 1) (text/code-unit-at digits (i32/>>> byte 4)))
+        (byte-array/set out (+ i 2) (text/code-unit-at digits (i32/& byte 15)))
+        (escape bytes out (+ at 1))))))
+
+(fn/private literal [(bytes byte-array/T)] byte-array/T
+  (escape bytes (byte-array/repeat 92 (* 3 (byte-array/length bytes))) 0))
 
 ; Returns a WAT string body with one escape per UTF-8 byte of the export name.
 (fn table-name [(name text/T)] text/T
   (match (utf8/encode name)
-    ((Ok bytes) (escape (text/builder) (hex/encode bytes) 0))
+    ((Ok bytes) (require (utf8/decode (literal bytes))))
     (_ (trap))))
 
 ; The case returns zero for success and one for an unannotated failure.
@@ -60,18 +67,13 @@
       (text/replace (text/replace (text/replace template "dx.test:" name)
         ";; Readers." (text/of-builder imports)) ";; Comparisons." (text/of-builder body)))))
 
-; The resident compiler retains its own locations and sends only a nonempty table.
 (fn/private locations [(bytes byte-array/T)] i32/T
-  (match (cli/args)
-    ((:array "--session") -1)
-    ((:array)
-      (match (require (wasm/custom-sections bytes "dx.test-list"))
-        ((:array data)
-          (do
-            (require (cli/write-file "listing" data))
-            (match (require (json/read (require (utf8/decode data))))
-              ((Array rows) (array/length rows)) (_ (trap)))))
-        (_ (trap))))
+  (match (require (wasm/custom-sections bytes "dx.test-list"))
+    ((:array data)
+      (do
+        (require (cli/write-file "listing" data))
+        (match (require (json/read (require (utf8/decode data))))
+          ((Array rows) (array/length rows)) (_ (trap)))))
     (_ (trap))))
 
 ; Keep missing imports in the report stream so later suites can run.
@@ -87,14 +89,72 @@
               (do (require (cli/write-file "missing" (require (utf8/encode (json/quote message))))) " missing"))
             (_ (do (cli/exit 2) ""))))))))
 
-; Prepares a Wasmtime adapter and any source locations needed by the reporter.
-(fn main [] unit/T
+; The resident compiler retains its own locations and sends only a nonempty table.
+(fn/private prepare-table [(resident bool/T)] unit/T
   (let/* [
     (bytes (require (cli/read-file-bytes "suite.wasm" 67108864)))
-    (count (locations bytes))
+    (count (if resident -1 (locations bytes)))
     (mode (if (= count 0) "" (prepare bytes (require (wasm/imports bytes)))))]
     (do
       (if (or (= count 0) (text/= mode " missing")) ()
         (let wat (wrapper (require (cli/read-stdin-text)) (require (wasm/exports bytes)))
           (require (cli/write-file "case.wat" (require (utf8/encode wat))))))
       (cli/println (text/format count mode)))))
+
+(fn/private integer [(arg text/T)] i32/T
+  (match (text/parse-i32 arg)
+    ((Some n) n)
+    (_ (trap))))
+
+; Keep each invocation private while sharing compilation of the two definitions.
+(fn/private assertions [(out text/Builder) (argument i32/T) (count i32/T)] text/T
+  (if (= count 0) (text/of-builder out)
+    (do
+      (text/append out (text/format
+        "(module instance $case $suite)\n(register \"suite\" $case)\n"
+        "(module instance $runner $adapter)\n"
+        "(assert_return (invoke $runner \"check\" (i32.const " argument ")) (i32.const 1))\n"))
+      (assertions out (+ argument 1) (- count 1)))))
+
+; A script retains every instance, including tables and linear memory.
+; The compiler appends one fixed test table after all user tables.
+; A fixed single page has count, flags, minimum and maximum all one.
+(fn/private small-instance [(bytes byte-array/T)] bool/T
+  (list/all (require (wasm/sections bytes)) (lambda [section]
+    (match (get section id)
+      (4 (and (> (get section length) 0) (= (byte-array/get bytes (get section payload-offset)) 1)))
+      (5 (and (= (get section length) 4)
+        (= (byte-array/get-i32-le bytes (get section payload-offset)) 0x01010101)))
+      (_ true)))))
+
+; Reuse the exact callback types and escaped table name of the single-case adapter.
+; A property fixes the slot and varies the seed.
+; Ordinary calls check the listing size and use the argument as the slot.
+(fn/private batch [(property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] unit/T
+  (let/* [
+    (bytes (require (cli/read-file-bytes "suite.wasm" 4194304)))
+    (template (require (cli/read-stdin-text)))
+    (prefix (match (text/split-once template ";; Results.")
+      ((Some parts) (get parts first))
+      (_ (trap))))
+    (call (if property
+      (text/format "(call_indirect (type $property) (local.get 0) (i32.const " slot-or-size "))")
+      (text/format "(if (i32.ne (table.size) (i32.const " slot-or-size ")) (then unreachable))\n"
+        "(call_indirect (type $single) (local.get 0))")))]
+    (do
+      (if (or (< count 1) (> count 128) (! (small-instance bytes))) (trap) ())
+      (cli/print "(module definition $suite binary \"")
+      (require (cli/write-chunk (cli/stdout) (literal bytes)))
+      (cli/print (text/format "\")\n"
+        (text/replace prefix "(module" "(module definition $adapter")
+        "(func (export \"check\") (param i32) (result i32)\n" call "))\n"
+        (assertions (text/builder) first count))))))
+
+; Prepares a Wasmtime adapter and any source locations needed by the reporter.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (prepare-table false))
+    ((:array "--session") (prepare-table true))
+    ((:array "--property" slot first count) (batch true (integer slot) (integer first) (integer count)))
+    ((:array "--tests" size first count) (batch false (integer size) (integer first) (integer count)))
+    (_ (trap))))

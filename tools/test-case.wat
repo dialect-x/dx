@@ -4,6 +4,7 @@
   (rec (type $property (func (param i32) (result i32))) (type (func (param i32 i64))))
   (type $text (array (mut i16)))
   (import "suite" "dx.test:" (table 0 funcref))
+  ;; Results.
   (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
   ;; Readers.
   (memory (export "memory") 1)
