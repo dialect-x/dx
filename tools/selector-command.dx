@@ -7,11 +7,12 @@
 
 (struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
   (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
-  (workspace i32/T :default -1)])
+  (workspace i32/T :default -1) (library text/T :default "")])
 
 ; Holds a checked selector command with zero-based argument indices.
-; The workspace index is -1 when the command uses the default import roots.
-(struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (write bool/T) (check bool/T)])
+; The workspace index is -1 when the command omits its grant and library holds the selected lookup flag or an empty string.
+(struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (library text/T)
+  (write bool/T) (check bool/T)])
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct Spans [(prefix text/T) (forms (array/T reader/Form))])
@@ -23,7 +24,7 @@
 (struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 (fn/private usage [] text/T
-  "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...")
+  "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY} FILE...")
 
 ; Rejects malformed host text before parsing the selector.
 (fn try-query [(expression text/T)] (result/T selector/Request text/T)
@@ -43,11 +44,12 @@
 
 ; Checks the target kind after parsing options and the query.
 (fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
-  (let {:check :write :mode} command
+  (let {:check :write :mode :library} command
     (match kind
       ("file" (variant _ Ok ()))
       ("missing" :when (or write check (text/= mode "source")) (raise (text/format "Cannot open select path: " path)))
       (_ :when write (raise "Cannot write a directory, link or stream"))
+      ("stream" :when (! (text/= library "")) (raise (text/format library " requires a named source")))
       ("stream" (variant _ Ok ()))
       (_ :when (or check (text/= mode "source")) (raise "Expected one regular file or -"))
       (_ (variant _ Ok ())))))
@@ -55,10 +57,10 @@
 ; Resolve flag conflicts before parsing the query and check its operation before opening any input.
 (fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T)] (result/T Command text/T)
   (let/* [
-    ({:json :forms :spans :source :write :check :workspace} flags)
+    ({:json :forms :spans :source :write :check :workspace :library} flags)
     (_ (if (or
       (and (or write check source) (! (= (- count first) 1)))
-      (and (>= workspace 0) (! check))
+      (and (! check) (or (>= workspace 0) (! (text/= library ""))))
       (and source (or forms spans json write))
       (and spans (or forms json write))) (raise (usage)) ()))
     (_ (if (and forms json) (raise "--forms requires a read-only query without --json") ()))
@@ -70,7 +72,7 @@
       (_ "preview")))
     (request (try/result (try-query expression)))
     (_ (try/result (try-validate request mode write check)))]
-    (variant _ Ok (new Command request mode first workspace write check))))
+    (variant _ Ok (new Command request mode first workspace library write check))))
 
 (type/alias/private Argument (-> i32/T text/T))
 
@@ -85,6 +87,8 @@
           ("--source" (options count arg next (with flags {source true})))
           ("--write" (options count arg next (with flags {write true})))
           ("--check" (options count arg next (with flags {check true})))
+          ((:or "--find-library" "--as-module") :when (text/= (get flags library) "")
+            (options count arg next (with flags {library value})))
           ("--workspace" :when (< (get flags workspace) 0)
             (let path (apply arg next)
               (if (or (text/= path "") (text/starts-with path "--")) (raise (usage))

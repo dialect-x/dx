@@ -36,6 +36,7 @@ The [formatter tests](../../tests/formatter.test.dx) distinguish a named test fr
 Use `dx select --check` to validate a structural patch before previewing it or `--check --write` to apply it to one file.
 The compiler checks the complete revision under the entry’s own name with its original import resolution.
 Use `--workspace DIR` to grant access to sibling libraries.
+Add [`--find-library` or `--as-module`](commands.md#finding-the-library-for-a-nested-entry) to use the enclosing library for a named entry.
 The original file can contain a type error that the patch repairs.
 A failed check produces no edit records and leaves the file unchanged.
 

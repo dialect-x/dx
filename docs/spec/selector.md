@@ -83,10 +83,12 @@ No match returns status 1 and an error returns status 2.
 Use `--json` with `--write` to receive the same structured match rows as a preview.
 With `--compiler FILE.wasm`, the launcher prepares the selector with that compiler before reading the file.
 
-For one regular `.dx` file on Linux, `dx select --check PATCH FILE` checks the complete staged revision before printing the match listing.
+For one regular `.dx` file, `dx select --check PATCH FILE` checks the complete staged revision before printing the match listing.
 Use `--source --check` to print the checked source or `--json --check --write` to apply it and print structured matches.
 The [launcher](launcher.md) supplies the revision on stdin to `check-source` with the same entry path and import roots as a file inspection.
-It checks even an unchanged match against current dependencies.
+Add `--find-library` to use the nearest library's imports or [`--as-module`](commands.md#checking-a-file-as-a-library-module) to check under the module's import name.
+Both options require a named source and stop at the workspace boundary.
+The checker validates even an unchanged match against current dependencies.
 A miss skips the checker and a failed check leaves the file untouched without printing a listing.
 
 The [search command](../../tools/search.dx) reads one regular file or stdin directly without a directory grant.

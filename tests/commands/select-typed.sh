@@ -72,3 +72,43 @@ expected=$'\r\n(fn answer [] bool/T true) ; original\r\n'
 checked 0 "$expected" "$edited" --source "$inline"
 removed="$file:1:1: (import dep) => <removed>"$'\n'"$file:2:22: (dep/enabled) => true"$'\n'
 checked 0 "$removed" "$expected" --write "$inline"
+
+# Check an imported module under its qualified name and an ordinary entry under its own name.
+mkdir -p shop/src/menu shop/tests
+printf '%s\n' '(library "shop" (source "src") (expose menu/items))' >shop/lib.dx
+printf '%s\n' '(fn width [] i32/T 42)' >shop/src/view.dx
+file=shop/src/menu/items.dx
+original=$'(import view)\n(fn select [] i32/T (select (view/width) 0 true))\n'
+printf %s "$original" >"$file"
+replace_fixture edited "$original" '0 true' '1 true'
+change='(replace (atom 0) 1 :expect 1)'
+preview="$file:2:42: 0 => 1"$'\n'
+checked 0 "$preview" "$original" --as-module "$change"
+checked 0 "$edited" "$original" --workspace shop --as-module --source "$change"
+checked 2 '' "$original" --workspace shop --find-library --write "$change"
+grep -Fq "$work/$file:2:5: 'select' is reserved" err
+checked 2 '' "$original" --workspace shop/src --as-module --write "$change"
+grep -Fq -- '--as-module requires a module in a library' err
+checked 2 '' "$original" --workspace shop/tests --as-module --write "$change"
+grep -Fq 'Expected an entry inside the granted workspace' err
+checked 2 '' "$original" --as-module --write '(replace (atom 0) true)'
+grep -Fq "$work/$file:2:42: argument 2 of 'select' expects i32/T, got bool/T" err
+checked 0 "$preview" "$edited" --as-module --write "$change"
+# Even an unchanged revision must see a change to the imported file.
+printf '%s\n' '(fn width [] bool/T false)' >shop/src/view.dx
+checked 2 '' "$edited" --as-module --write '(replace (atom 1) 1)'
+grep -Fq "$work/$file:2:" err
+printf '%s\n' '(fn width [] i32/T 42)' >shop/src/view.dx
+file=shop/tests/use.dx
+original=$'(import view)\n(fn example [] i32/T (view/width))\n'
+printf %s "$original" >"$file"
+replace_fixture edited "$original" '(view/width)' '(+ 1 (view/width))'
+change='(rewrite (form view/width) (+ 1 (:use)))'
+checked 2 '' "$original" --as-module --source "$change"
+grep -Fq 'expected a local .dx module under shop/src' err
+checked 0 "$edited" "$original" --find-library --source "$change"
+checked 0 "$file:2:22: (view/width) => (+ 1 (view/width))"$'\n' "$edited" --workspace shop --find-library --write "$change"
+for option in --as-module --find-library; do
+  invoke 2 '' "$file" select --compiler "$compiler" --check "$option" "$change" -
+  grep -Fq -- "$option requires a named source" err
+done

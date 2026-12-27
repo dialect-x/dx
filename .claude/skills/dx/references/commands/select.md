@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module]] [--write] QUERY} FILE...` with a quoted S-expression.
 Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
@@ -16,6 +16,9 @@ Use [the recommended wasm-tools version](../../../../../docs/guide/scripts.md) t
 On Linux amd64, `./dx select --compiler dx.wasm --check --write PATCH FILE` uses the chosen compiler for the selector and the complete revision.
 A failed check leaves the file untouched and prints no match rows.
 Omit `--write` to preview matches or use `--source` to inspect the checked source.
+For a named file in a library, use [`--as-module`](../../../../../docs/spec/commands.md#checking-a-file-as-a-library-module) to check a patch under the file's import name.
+Use `--find-library` for a nested test or command that needs the same imports.
+Both options search up to `--workspace DIR` or the working directory by default.
 On Linux, pass 2 to 64 regular files together to reuse one selector without granting access to their directories.
 The [launcher](../../../../../docs/spec/launcher.md) can batch up to 512 KiB in total.
 It reads the batch before printing matches, keeps repeated paths and decodes only selected sources.

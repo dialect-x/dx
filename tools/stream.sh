@@ -816,8 +816,8 @@ select_edit() (
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
-  local selector_compiler=$selector_compiler
-  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|check|write|apply)$'
+  local selector_compiler=$selector_compiler find_library=0 library_option=
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|check|write|apply)( --(find-library|as-module))?$'
   if (( $# )); then target=${!#}; fi
   if [[ $target == - ]]; then kind=stream
   elif [[ -L $target ]]; then kind=other
@@ -827,10 +827,11 @@ select_plan() {
   prepare_query_command select "$selector_compiler"
   plan=$("${plain_compiler[@]}" "$run_module" plan "$kind" "$@" </dev/null) || exit 2
   [[ $plan =~ $pattern ]] || { echo 'Invalid selector plan' >&2; exit 2; }
-  IFS=' ' read -r first wi view action <<< "$plan"
+  IFS=' ' read -r first wi view action library_option <<< "$plan"
   (( first < $# && wi < first - 1 )) || exit 2
   query=${!first}
   if (( wi >= 0 )); then wi=$((wi + 1)); workspace=${!wi}; fi
+  if [[ -n $library_option ]]; then enable_library_search "$library_option"; fi
   shift "$first"
   case $action in
     read)

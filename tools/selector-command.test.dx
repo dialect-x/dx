@@ -16,6 +16,22 @@
       ((Ok {request {action (Replace _)} mode "details" first 6 workspace 2 write true check true}) true)
       (_ false))))
 
+(test "checked patches distinguish library imports from a module namespace"
+  (and
+    (match (command (array/literal _ "--check" "--as-module" "--workspace" "a λ" "--write" "(remove (atom x))"))
+      ((Ok {mode "preview" first 6 workspace 3 library "--as-module" write true check true}) true)
+      (_ false))
+    (match (command (array/literal _ "--find-library" "--source" "--check" "(remove (atom x))"))
+      ((Ok (:as {mode "source" first 4 workspace -1 library "--find-library" write false} parsed))
+        (and
+          (match (selector-command/try-target parsed "stream" "-")
+            ((Err "--find-library requires a named source") true)
+            (_ false))
+          (match (selector-command/try-target parsed "file" "app/src/use.dx")
+            ((Ok _) true)
+            (_ false))))
+      (_ false))))
+
 (test "selector flag errors take precedence over a malformed query"
   (let usage (lambda [(args (array/T text/T)) (paths i32/T)]
     (match (command args paths)
@@ -24,6 +40,10 @@
     (and
       (usage (array/literal _ "--check" "(") 2)
       (usage (array/literal _ "--workspace" "app" "(") 1)
+      (usage (array/literal _ "--as-module" "(") 1)
+      (usage (array/literal _ "--find-library" "--write" "(") 1)
+      (usage (array/literal _ "--check" "--as-module" "--find-library" "(") 1)
+      (usage (array/literal _ "--as-module" "--check" "--as-module" "(") 1)
       (usage (array/literal _ "--workspace" "a" "--check" "--workspace" "b" "(") 1)
       (usage (array/literal _ "--spans" "--json" "--forms" "(") 1)
       (match (command (array/literal _ "--forms" "--json" "("))
