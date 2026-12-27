@@ -68,6 +68,37 @@ Run the following commands in Bash and check for 6,145 passes and SHA-256 `762bf
 )
 ```
 
+### First evaluator reply
+
+With the [development archive at `90f54094`](https://github.com/dialect-x/dx/actions/runs/52052838957), the [installed session checks](../tests/portable-check.sh) timed out twice in the ARM64 Linux guest.
+Both attempts waited 15 seconds for the first reply to `21` followed by a carriage return.
+The native Linux control passed both times.
+
+A fresh VM used the same [QEMU settings](#arm64-linux-under-qemu) and let the first evaluator request finish.
+Each evaluator process had a new dX cache and shared the Wasmtime cache with the next process.
+The unchanged suite then passed, including recovery after a worker closed its input.
+
+| Operation | Native Linux amd64 | QEMU Linux ARM64 |
+|---|---:|---:|
+| First reply with an empty engine cache | 2.267 s | 26.717 s |
+| First reply in a second process | 0.053 s | 0.858 s |
+| Complete session suite after both replies | 4.122 s | 49.636 s |
+
+To reproduce this comparison, start from a clean checkout of [`90f54094`](https://github.com/dialect-x/dx/commit/90f540943dab6d27e6def8d46c8809fdebc222c21a6664e43ae680c25b0c1a43) and leave `DX_COMPILER` unset.
+On Linux amd64 run `tools/seed.sh` and `tools/release.sh "$(node tools/local-compiler.mjs)" release`.
+The SHA-256 of `release/dx-tools.tar.gz` was `3a8d96d65bbab54a18ae0b7dac16d1724e57e46c27c71b013cfcdddfab6f3dd4`.
+Extract the archive on each machine and set `tools` to the absolute path of the extracted `dx-tools` directory.
+
+1. Start with empty `HOME`, `XDG_CACHE_HOME` and `DX_CACHE_DIR` directories.
+   Run `bash tests/portable-check.sh "$tools"` twice.
+2. Start again with empty caches.
+   Launch `"$tools/dx" eval --stdio` with the [request and reply pipes](../tests/portable-check.sh).
+   Time the interval from `printf '21\r'` to the first complete JSON line, keeping stdin open until the reply arrives.
+   Allow up to 180 seconds for this measurement and check that the result is `21` of type `i32/T`.
+3. Close stdin and wait for the evaluator to exit.
+   Repeat the measurement with a new `DX_CACHE_DIR` and the same `XDG_CACHE_HOME`.
+   Run `bash tests/portable-check.sh "$tools"` again with its original 15-second deadline.
+
 ## Runner availability
 
 Of 43 Apple Silicon job attempts for releases and candidates from v0.4.0 through v0.14.0, 13 waited 900 to 901 seconds without acquiring a runner.
