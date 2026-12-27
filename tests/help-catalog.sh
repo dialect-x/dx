@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compares the pinned help snapshot with a fresh build on the same synthetic library.
+# Compares the pinned snapshot with fresh checkout and installed readers on the same synthetic library.
 set -euCo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -9,18 +9,33 @@ trap 'rm -rf -- "$work"' EXIT
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 offline=$repo/tools/offline
 mkdir "$work/std" "$work/operations"
-"${engine[@]}" --dir "$repo/pkg::." --dir "$repo/std::std" "$compiler" \
-  --std-preopen --entry help.dx --library build </dev/null > "$work/live.wasm"
-"${engine[@]}" --dir "$work/operations" --dir "$repo/tools/builtin" "$offline/operation-example.wasm"
+for name in help checkout-help operation; do
+  "${engine[@]}" --dir "$repo/pkg::." --dir "$repo/std::std" "$compiler" \
+    --std-preopen --entry "$name.dx" --library build </dev/null > "$work/$name.wasm"
+done
+"${engine[@]}" --dir "$work/operations" --dir "$repo/tools/builtin" "$work/operation.wasm"
 printf '%s\r\n' '; @module' '; 🙂 Index.' '' '; Keeps "x".' '; Uses ΟΣ.' '(fn get [] i32/T 1)' > "$work/source"
 
 compare() {
-  local expected=$1 reader status output="$work/live"
+  local expected=$1 reader status output
+  local -a request
   shift
-  for reader in "$work/live.wasm" "$offline/help.wasm"; do
+  for reader in "$work/help.wasm" "$work/checkout-help.wasm" "$offline/help.wasm"; do
+    if [[ $reader == "$work/help.wasm" ]]; then
+      request=(--dir "$work/std" --dir "$work/operations" "$reader" "$@")
+      output=$work/installed
+    else
+      if [[ $1 == library ]]; then
+        request=(--dir "$work/std" --dir "$repo/tools/builtin" "$reader" "$@")
+      elif [[ $2 == module ]]; then
+        request=(--dir "$repo/tools/builtin" "$reader" "${@:1:4}")
+      else
+        request=("$reader" "$@")
+      fi
+      output=$work/offline
+    fi
     status=0
-    "${engine[@]}" --dir "$work/std" --dir "$work/operations" "$reader" "$@" \
-      < "$work/source" >| "$output" 2>| "$work/error" || status=$?
+    "${engine[@]}" "${request[@]}" < "$work/source" >| "$output" 2>| "$work/error" || status=$?
     if [[ $status != "$expected" ]]; then
       echo "$reader failed for $1 $2 $3 with status $status" >&2
       cat "$work/error" >&2
@@ -32,9 +47,8 @@ compare() {
       [[ ! -s $output ]]
       printf 'No standard library documentation matches %s.\n' "$3" | cmp - "$work/error"
     fi
-    output=$work/offline
+    if [[ $output != "$work/installed" ]]; then cmp "$work/installed" "$output"; fi
   done
-  cmp "$work/live" "$work/offline"
 }
 
 for format in plain sexp; do

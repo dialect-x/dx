@@ -74,13 +74,12 @@ Large project checks, inspections and builds share a [compiler heap setting](../
 The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
-The [checkout helper](../../tools/checkout-help.sh) uses `lib/dx.wasm` on Linux amd64 to build the [dX help command](../../pkg/help.dx) and the [operation example generator](../../tools/operation-example.dx) in parallel.
-The [build report reader](../../tools/help-build.dx) unpacks the two `build-inputs` replies and combines their input lists.
-If a shared dependency has different checksums in the two replies, preparation fails.
-Before publication the launcher compares both reports against current files and rechecks the seed, lock file, build report reader and example templates.
-The reader and generated examples are published together under `dx-help-v2` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
+On Linux amd64 the [checkout helper](../../tools/checkout-help.sh) builds the [checkout reader](../../pkg/checkout-help.dx) with `lib/dx.wasm`.
+The [report reader](../../tools/help-build.dx) extracts the command and its input checksums from one `build-inputs` reply.
+Before publication the launcher compares those checksums against the current files and rechecks the seed, lock file and report reader.
+It caches the reader under `dx-help-v3` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
 The saved list identifies which paths to hash on the next request.
-Each hit verifies the reader and example bytes before use.
+Each hit verifies the reader bytes before use.
 An edit to a standard module outside those dependencies changes the live page without rebuilding the reader.
 Preparation leaves stdin untouched and ignores `DX_COMPILER`.
 The launcher checks module help syntax before starting the reader.
@@ -91,16 +90,17 @@ The launcher skips `.test.dx` files and sorts names after removing `.dx` so `byt
 It runs before reader preparation and leaves stdin untouched.
 
 `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
-The [dX help command](../../pkg/help.dx) reads one source on stdin without directory grants.
-The launcher supplies the same built-in examples for checkout and installed standard modules.
-For `dx help --search TERM` and `dx help --sexp std`, the command requests directory listings and file reads under `std` and the prepared examples directory.
-It sorts module names before reading the examples in numbered order and waits for every page before printing.
+The [shared help reader](../../pkg/help.dx) reads one source on stdin.
+The checkout reader expands [operation examples](../../pkg/operation.dx) directly from the live templates needed for each standard module.
+Changing a template updates module pages and search results without rebuilding the reader.
+The installed reader uses the numbered examples that the same code produces during packaging.
+For `dx help --search TERM` and `dx help --sexp std`, the reader sorts the module names under `std` and reads every page before printing.
 The dX reader replaces malformed UTF-8 in a standard module for both direct queries and full searches.
 Local files and unsaved sources report invalid UTF-8.
 Installed declaration queries require Wasmtime and report a failure if the reader cannot load the requested documentation.
 Before seed installation or when the checkout cache is unavailable, Wasmtime runs [the offline reader](../../tools/offline/help.wasm).
-For library queries the [example generator](../../tools/offline/operation-example.wasm) expands the live templates in a temporary directory removed on exit.
-Reading a local file or stdin skips that step.
+The snapshot handles both single modules and library searches in one invocation without scratch files.
+Local files and stdin require no template directory.
 If Wasmtime is unavailable, declaration queries report status 2 and the module name index still works.
 Help never needs a compiler rebuild.
 

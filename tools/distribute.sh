@@ -49,9 +49,11 @@ compile_entry() {
 compile_entry tools unpack-builds build > "$work/unpack.wasm"
 compile_entry compiler target-entry build -- --batch dependency-report.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
-compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
+compile_entry pkg check-flow build -- --batch help.dx operation.dx |
+  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" check-flow.wasm help.wasm operation.wasm
+"${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation.wasm" || exit 1
+rm -- "$out/lib/operation.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
-compile_entry pkg help build > "$out/lib/help.wasm"
 
 compile_entry compiler test-wrapper build > "$out/lib/test-wrapper.wasm"
 compile_entry compiler test-output build > "$out/lib/test-output.wasm"
@@ -69,8 +71,8 @@ if compile_entry compiler lookup build >"$work/lookup.wasm" 2>"$work/lookup-erro
   done >"$out/lib/resident-compiler.sha256"
 fi
 
-entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
-outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+entries=(test-files.dx session-line.dx component-input.dx component-report.dx select.dx lint-files.dx search.dx trace.dx mapped.dx)
+outputs=(preview.wasm test-files.wasm session-line.wasm component-input.wasm component-report.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then
@@ -87,8 +89,6 @@ if [[ -n $name || -z $previous ]]; then
 fi
 compile_entry tools preview build -- --batch "${entries[@]}" |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" "${outputs[@]}"
-"${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation-example.wasm"
-rm -- "$out/lib/operation-example.wasm"
 
 # Claim the destination exclusively after every build has succeeded.
 mkdir -- "$destination"

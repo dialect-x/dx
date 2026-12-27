@@ -37,13 +37,14 @@ After changing fence or example handling, run `tests/commands.sh doc-test launch
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
 The installed [help command](../../../../../pkg/help.dx) uses [the catalog](../../../../../pkg/catalog.dx) for a single module on stdin.
-Run `bash tests/help-catalog.sh` to compare a fresh build with the pinned snapshot on small inputs in both output formats.
+Run `bash tests/help-catalog.sh` to compare fresh checkout and installed readers with the pinned snapshot on small inputs in both output formats.
 The distributor expands the examples once and the installed reader consumes numbered files in declaration order.
 Run `bash tests/help-examples.sh BUNDLE` to check the installed examples and execute the array checks in Wasmtime.
 Run `bash tests/help-examples.sh BUNDLE --sources` for the independent [template comparison](../../../../../verify/help-operation.dx) alone.
-When adding a numbered example to [the generator](../../../../../tools/operation-example.dx), update the verifier and the expected counts in the shell test.
-The [checkout helper](../../../../../tools/checkout-help.sh) prepares the same examples with the seed on Linux amd64.
-When changing the help command’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
+When adding a numbered example to [the generator](../../../../../pkg/operation.dx), update the verifier and the expected counts in the shell test.
+The checkout reader expands the same templates in memory.
+Check that a template edit with an unchanged timestamp reaches both the module and library search without recompiling the reader.
+When changing the help command’s imports, check its `build-inputs` report with [the dX unpacker](../../../../../tools/help-build.dx).
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.
 Capture new help cases in [offline-help.sh](../../../../../tests/offline-help.sh) and check the pages in [the dX verifier](../../../../../verify/help.dx).
 Use [the shared inputs](../../../../../tests/help-inputs.sh) for edits that compare help locations with selector spans and type queries.
@@ -59,8 +60,8 @@ The [capture script](../../../../../tests/offline-help.sh) blocks Node and suppl
 The [dX verifier](../../../../../verify/help.dx) checks the captured streams and exit statuses using the selected compiler.
 When adding a direct help alias, reuse `command_forms` and check both flags against the topic page.
 Keep the dispatch limited to commands that accept help flags so `dx search --help` remains a literal search.
-When a change affects [the checkout reader](../../../../../pkg/help.dx) or the example generator, use `tools/seed.sh PINNED.wasm` in a private directory to obtain the pinned release.
-Run `tools/offline-help.sh --write PINNED.wasm` to refresh the checkout snapshots, then `tools/offline-help.sh --check PINNED.wasm` to compare both outputs.
+When a change affects [the checkout reader](../../../../../pkg/checkout-help.dx) or the example generator, use `tools/seed.sh PINNED.wasm` in a private directory to obtain the pinned release.
+Run `tools/offline-help.sh --write PINNED.wasm` to refresh the checkout snapshot, then `tools/offline-help.sh --check PINNED.wasm` to verify its bytes.
 The snapshot builder uses a compiler rebuilt from the pinned seed so the reader can use the current package conventions.
 Verify the full catalog with `bash tests/offline-help.sh` before publishing.
 Check selection for a caller with its own `lib/dx.wasm`.

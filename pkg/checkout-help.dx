@@ -1,0 +1,18 @@
+(import help)
+(import operation)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Reads checkout documentation with the live operation templates for each module.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "library" format term)
+      (help/library format term (lambda [page name]
+        (help/add-examples page (operation/examples 4 name)))))
+    ((:array format kind path query)
+      (help/show format kind path query
+        (if (and (text/= kind "module") (text/starts-with path "std/"))
+          (operation/examples 3 (text/slice path 4 (text/code-unit-length path)))
+          (array/literal text/T))))
+    (_ (cli/exit 4))))

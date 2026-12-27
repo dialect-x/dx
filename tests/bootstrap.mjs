@@ -92,9 +92,7 @@ async function verify() {
     hostChecks.add(join(repo, 'verify', file))
   }
   hostChecks.add(join(repo, 'bench/callback-input.sh'))
-  for (const name of ['help.wasm', 'operation-example.wasm']) {
-    hostChecks.add(join(repo, 'tools/offline', name))
-  }
+  hostChecks.add(join(repo, 'tools/offline/help.wasm'))
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
   if (includeNative) {
     hostChecks.add(join(repo, 'tests/csv-reference.py'))
