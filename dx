@@ -2334,7 +2334,9 @@ if (( stdio )) && [[ -n $local_seed ]]; then
 fi
 if [[ $mode == check ]]; then
   if (( find_library )) && [[ $1 == --target || $1 == - ]]; then usage; exit 2; fi
-  if [[ $1 == --target || $1 == --stdin-file ]]; then
+  if [[ $1 == --stdin-import ]]; then
+    [[ $# == 3 && $2 == *.dx && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
+  elif [[ $1 == --target || $1 == --stdin-file ]]; then
     [[ $# == 2 ]] || { usage; exit 2; }
   elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
 fi
@@ -2441,8 +2443,13 @@ check_command_target() (
 )
 # A named buffer follows the stdin path through compilation and publication.
 buffer_label=
+buffer_import=
 buffer_source=()
-if [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
+if [[ $mode == check && ${1-} == --stdin-import ]]; then
+  buffer_import=$2
+  buffer_label=$3
+  set -- -
+elif [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
   [[ ${2-} == *.dx && $2 != -* ]] || { usage; exit 2; }
   buffer_label=$2
   shift 2
@@ -2771,10 +2778,24 @@ prepare_stdin() {
     local -a source=()
     lexical_source "$buffer_label"
     label=$resolved
+    if [[ -n $buffer_import ]]; then
+      physical_directory "${resolved%/*}/" || { echo "Cannot resolve entry: $buffer_label" >&2; exit 1; }
+      label=${root%/}/${resolved##*/}
+    fi
     stream_arguments "$label" "$workspace" && workspace_entry --skip-size || {
       echo "Cannot resolve input buffer: $label" >&2
       exit 1
     }
+    if [[ -n $buffer_import ]]; then
+      [[ -f $label && ! -L $label && -r $label ]] || { echo "Cannot read entry: $buffer_label" >&2; exit 1; }
+      lexical_source "$buffer_import"
+      stream_arguments "$resolved" && physical_directory "${resolved%/*}/" ||
+        { echo "Cannot resolve import: $buffer_import" >&2; exit 1; }
+      resolved=${root%/}/${resolved##*/}
+      [[ $resolved == "${dir%/}/"* ]] || { echo "Expected --stdin-import inside the import root: $dir" >&2; exit 1; }
+      [[ $resolved != "$label" ]] || { echo 'Use --stdin-file to replace the entry itself.' >&2; exit 2; }
+      buffer_import=${resolved#"${dir%/}/"}
+    fi
     buffer_source=("${source[@]}")
     requested=$dir
     if [[ $mode == build && -n $output ]]; then
@@ -2839,6 +2860,18 @@ query_stream() {
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
   args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen ${buffer_source[@]+"${buffer_source[@]}"})
   args+=("$1")
+  if [[ -n $buffer_import ]]; then
+    if "${args[@]}" -- --import-buffer "$buffer_import" "$root" "$repo" >"$work/result" 2>"$work/error"; then
+      printf 'ok\n' | cmp -s - "$work/result" || { echo 'Compiler did not confirm the import check.' >&2; exit 1; }
+      return 0
+    elif [[ $? == 1 ]] && ! IFS= read -r -d '' message <"$work/error" &&
+         [[ $message == "check takes no names or --from"$'\n' ]]; then
+      echo 'The selected compiler does not support --stdin-import.' >&2
+      exit 1
+    fi
+    cat "$work/error" >&2
+    exit 1
+  fi
   if [[ -n $buffer_label ]]; then
     if "${args[@]}" -- --buffer "$root" "$repo" >"$2" 2>"$work/error"; then return 0; fi
     cat "$work/error" >&2

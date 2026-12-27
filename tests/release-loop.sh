@@ -29,6 +29,15 @@ check_nested_library() (
   printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
   "$1" check --find-library lib/tests/value.test.dx
   expect_status 0 "$1" check --as-module lib/src/answer.dx
+  "$1" check --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx <<'DX'
+(fn value [] i32/T 43)
+DX
+  expect_status 1 "$1" check --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx \
+    > rejected.out 2> rejected.err <<'DX'
+(fn value [] bool/T false)
+DX
+  [[ ! -s rejected.out ]] || exit 1
+  grep -Fq "$(pwd -P)/lib/tests/value.test.dx:2:" rejected.err
   expect '(-> i32/T)' "$1" type --as-module lib/src/answer.dx 2 5
   expect '(effects)' "$1" effects --as-module lib/src/answer.dx select
   expect $'(fn value [] i32/T 42)\n(fn select [] i32/T (select 42 1 true))' \
@@ -1691,6 +1700,17 @@ check_git_fetch() (
   cmp original app/dx.lock
   cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
   mv 'pin λ' offline
+  # A pinned source must come from the verified snapshot even if stdin names its exact path.
+  printf '%s\n' '(import p/api)' '(fn cost [] i32/T (api/value))' > app/cost.dx
+  dx check --workspace . app/cost.dx
+  expect_status 1 dx check --workspace . --stdin-import "$snapshot/api.dx" app/cost.dx \
+    > locked.out 2> locked.err <<'DX'
+(fn value [] i32/T 99)
+DX
+  [[ ! -s locked.out ]] || exit 1
+  grep -Fxq "$snapshot/api.dx: not an editable import of app/cost.dx" locked.err
+  cmp offline/api.dx "$snapshot/api.dx"
+  cmp original app/dx.lock
   dx deps --workspace . --json --wit --provider-dependency p app > pinned-providers.json
   grep -Fq "\"repository\":\"../pin λ\",\"commit\":\"$commit\"" pinned-providers.json
   grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json

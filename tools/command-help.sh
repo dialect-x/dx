@@ -31,7 +31,7 @@ command_forms() {
     syntax+=("${forms[@]}")
   done
   syntax+=(
-    'dx check [--compiler FILE.wasm [--workspace DIR]] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | -)'
+    'dx check [--compiler FILE.wasm [--workspace DIR]] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
@@ -361,6 +361,7 @@ Use --workspace DIR for local imports.\
  Source maps require a source file."
 describe check 'Check types and diagnostics.' "$source_note" \
 'Use --stdin-file FILE.dx to check stdin with the imports and diagnostic path of FILE.dx.
+Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revision of one of its imports.
 Use --find-library to check nested entries in the closest library within the workspace.
 Use --as-module to check a named .dx file under its import name in that library.
 With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.

@@ -147,7 +147,8 @@
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
   (overlay (option/T text/T) :default (variant _ None))
-  (example (option/T text/T) :default (variant _ None))] (result/T source/Program text/T)
+  (example (option/T text/T) :default (variant _ None))
+  (import-source (option/T source/Source) :default (variant _ None))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -181,7 +182,8 @@
             (_ (raise (text/format path ": --as-module requires a module in a library"))))
           ""))]
         (result/map-error (source/load-entry path load standard block (option/map graph library/resolver)
-          :reuse reuse :overlay buffer :workspace-entry (or find (option/is-some owner)) :entry-name name)
+          :reuse reuse :overlay buffer :workspace-entry (or find (option/is-some owner)) :entry-name name
+          :import-source import-source)
           source/format-error)))
     ((None)
       (if (or (get input library) (get input find-library) (option/is-some (get input library-root)))
@@ -396,6 +398,7 @@
   (test-filter text/T :default "")
   (group (option/T suite/Group) :optional)
   (buffer bool/T :default false)
+  (import-source (option/T source/Source) :optional)
   (saved (option/T Listing) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
@@ -464,7 +467,7 @@
       (_ (variant _ None))))
     (original (try/result (program request (match query
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
-      (_ (variant _ None))) :reuse reuse :overlay overlay :example example)))
+      (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source)))
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
     (inputs (match saved
       ((Some record)
@@ -1448,6 +1451,15 @@
       (do
         (try/result (show-diagnostic entry (locations root standard false)
           (batch entry owner query (array/literal text/T))))
+        (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
+    ; Only a loader that reached the selected file can confirm a check against an unsaved import.
+    ((:array "--import-buffer" file root standard)
+      :when (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block))
+        (option/is-none owner) (match query ((Check) true) (_ false)))
+      (let/* [
+        (code (try/result (stream-source entry)))
+        (_ (try/result (show-diagnostic entry (locations root standard false)
+          (batch entry owner query (array/literal text/T) :import-source (source/create file code)))))]
         (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
     ((:array "--buffer" root standard)
       :when (and (option/is-some (get entry entry)) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))

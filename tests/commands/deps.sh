@@ -416,6 +416,15 @@ check_named_module() (
   capture 0 "${named[@]}" "$file"
   capture 0 "${named[@]}" "$file"
   check_module_queries "$file"
+  "${named[@]}" --stdin-import app/src/view.dx "$file" <<< '(fn width [] i32/T 5)'
+  local failed=0
+  "${named[@]}" --stdin-import app/src/view.dx "$file" >"$stdout" 2>"$stderr" <<'DX' || failed=$?
+(fn width [] bool/T true)
+DX
+  [[ $failed == 1 ]]
+  cmp /dev/null "$stdout"
+  expect_text "$stderr" "$file:2:"
+  expect_text "$stderr" "argument 2 of 'select' expects bool/T"
   invoke 1 check "${compiler[@]}" --workspace . --find-library "$file"
   expect_text "$stderr" "$file:2:5: $reserved"
   capture 1 "${named[@]}" app/tests/other.dx
@@ -493,6 +502,9 @@ check_library_context() (
   expect_text "$stderr" 'view.dx: not found'
   invoke 0 definition "${context[@]}" "$test" --select '(atom view/width)'
   expect_text "$stdout" "$PWD/app/src/view.dx:2:5"
+  "$repo/dx" check "${compiler[@]}" --workspace loose --find-library --stdin-import loose/std/value.dx loose/std/answer.dx <<'DX'
+(fn width [] i32/T 7)
+DX
   invoke 0 rename "${compiler[@]}" --workspace loose --find-library --edits loose/std/answer.dx 2 26 y
   expect_text "$stdout" '"replacement":"y"'
   invoke 0 check "${context[@]}" app/src/view.dx

@@ -118,6 +118,26 @@ An internal module need not appear in `expose`.
 The file must belong to the library's source directory and its import path cannot start with `std` or a dependency alias.
 Use `--find-library` for an ordinary entry such as a test suite or command that only needs the library's import resolution.
 
+### Checking a change to an imported module
+
+Use `dx check --stdin-import MODULE.dx ENTRY` to type-check a saved program against one proposed dependency.
+For example, check that the callers of a changed price function still accept its return type.
+
+```sh
+dx check --workspace . --find-library --stdin-import shop/src/price.dx shop/tests/order.test.dx < draft.dx
+```
+
+The checker resolves the entry and its imports exactly as for a saved check.
+It substitutes the supplied text only when the loader requests that project path, including through a transitive import.
+The new text can add or remove imports.
+The parent directory must exist but the module itself can be new.
+The command reports errors in the file that contains each invalid use.
+
+The check fails if the entry does not reach the named module.
+A [locked Git dependency](../../.claude/skills/dx/references/commands/dependencies.md) or a standard library import cannot be replaced.
+Use [`--stdin-file`](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) to supply a revision of the entry itself.
+Neither command saves changes to the project.
+
 ## Namespace checks on exports
 
 Checks and builds validate explicit exports in each declaring namespace.

@@ -109,6 +109,64 @@
         (text/= actual code))
       (_ false))))
 
+(test "a changed import can add dependencies without altering the next saved graph"
+  (let/* [
+    (cache (source/cache))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("app/main.dx" (variant _ Ok "(import middle)"))
+        ("app/middle.dx" (variant _ Ok "(import price)"))
+        ("app/price.dx" (variant _ Ok "(fn value [] i32/T 40)"))
+        ("app/tax.dx" (variant _ Ok "(fn value [] i32/T 2)"))
+        (_ (raise file)))))
+    (load (lambda [(edit (option/T source/Source))]
+      (source/load-entry "app/main.dx" read false (variant _ None) (variant _ None)
+        :reuse (variant _ Some cache) :import-source edit)))
+    (saved (lambda []
+      (match (apply load (variant _ None))
+        ((Ok {units (:array _ _ {source {path "app/price.dx" text "(fn value [] i32/T 40)"}})}) true)
+        (_ false))))
+    (edit (lambda [(name text/T) (code text/T)] (apply load (variant _ Some (source/create name code)))))]
+    (and
+      (apply saved)
+      (match (apply edit "app/price.dx" "(import tax)")
+        ((Ok {units (:array _ _ {source {path "app/price.dx" text "(import tax)"}} {source {path "app/tax.dx"}})}) true)
+        (_ false))
+      (match (apply edit "app/price.dx" "(import absent)")
+        ((Err (Import _ _ "app/absent.dx" _)) true)
+        (_ false))
+      (match (apply edit "app/tax.dx" "(")
+        ((Err (Unavailable "app/tax.dx" "not an editable import of app/main.dx")) true)
+        (_ false))
+      (match (apply edit "app/main.dx" "(import price)")
+        ((Err (Unavailable "app/main.dx" _)) true)
+        (_ false))
+      (apply saved))))
+
+(test "an import buffer only replaces a project file read by the resolver"
+  (let/* [
+    (edit (variant option/T Some (source/create "std/text.dx" "(fn revised [] i32/T 1)")))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("./std/main.dx" (variant _ Ok "(import text) (import std/text :as standard)"))
+        ("std/text.dx" (variant _ Ok "(fn original [] i32/T 2)"))
+        ("main.dx" (variant _ Ok "(import text)"))
+        (_ (raise file)))))
+    (locked (new source/Resolver
+      (lambda [_ _ _] (variant _ Ok "pkg/text"))
+      (lambda [_] "std/text.dx")
+      (lambda [_ _ _] (variant _ Ok "(fn pinned [] i32/T 3)"))))]
+    (and
+      (match (source/load-entry "std/main.dx" read true (variant _ None) (variant _ None)
+        :workspace-entry true :import-source edit)
+        ((Ok {units (:array _
+          {source {path "./std/text.dx" text "(fn revised [] i32/T 1)"}}
+          {source {path "std/text.dx" text "(fn original [] i32/T 2)"}})}) true)
+        (_ false))
+      (match (source/load-entry "main.dx" read true (variant _ None) (variant _ Some locked) :import-source edit)
+        ((Err (Unavailable "std/text.dx" "not an editable import of main.dx")) true)
+        (_ false)))))
+
 (test "entry overlays reuse unchanged imports and restore the saved source"
   (let/* [
     (cache (source/cache))

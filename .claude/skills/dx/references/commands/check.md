@@ -98,6 +98,7 @@ The checker skips ambiguous matches and leaves an already bound prefix alone.
 
 Use `./dx check --workspace . --stdin-file app/main.dx` to check an unsaved revision from stdin.
 The [named buffer](scripts.md#named-source-buffers) uses the imports and diagnostic path of the named file without replacing it.
+Use [`--stdin-import MODULE.dx ENTRY`](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) to check a saved entry with a revision of a direct or transitive import instead.
 
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 On Linux amd64 with Bash 5 and procfs, a checkout with only the compiler seed in `lib/` can start the [portable checker](../../../../../docs/spec/sessions.md) without Node.

@@ -42,6 +42,40 @@ invoke 2 "$module" "${build[@]}" -o "alias/${file##*/}"
 printf '%s' "$module" >"$file"
 "$repo/dx" build --workspace . --module "$file" -o saved.wasm
 cmp saved.wasm first.wasm
+# Check the program through an edited dependency across a library boundary.
+against=(check --workspace . --stdin-import numbers/math.dx "$file")
+invoke 0 '(fn answer [] i32/T 99)' "${against[@]}"
+[[ ! -s out ]] || exit 1
+invoke 1 '(fn answer [] bool/T true)' "${against[@]}"
+grep -Fxq "$PWD/$file:3:32: argument 1 of '+' expects i32/T, got bool/T" err
+invoke 1 '(fn answer [] i32/T bad)' "${against[@]}"
+grep -Fxq "$PWD/numbers/math.dx:1:21: unbound name 'bad'" err
+invoke 1 '(' check --workspace . --stdin-import numbers/other.dx "$file"
+grep -Fq "numbers/other.dx: not an editable import of $file" err
+invoke 1 '(' check --workspace . --stdin-import numbers/lib.dx "$file"
+grep -Fq 'not an editable import' err
+invoke 2 "$module" check --workspace . --stdin-import "numbers/../$file" "$file"
+grep -Fq -- '--stdin-file' err
+invoke 2 '' check --workspace . --stdin-import numbers/math.dx
+invoke 2 '' check --workspace . --stdin-import - "$file"
+invoke 2 '' check --workspace . --stdin-import numbers/math.dx -
+invoke 2 '' check --workspace . --stdin-import data.json "$file"
+# An import outside the grant must leave the input unread.
+status=0
+exec 6<numbers/math.dx
+"$repo/dx" check --workspace app --stdin-import numbers/math.dx "$file" <&6 >|out 2>|err || status=$?
+[[ $status == 1 && ! -s out ]] || exit 1
+grep -Fq 'Expected --stdin-import inside the import root' err
+cmp - numbers/math.dx <&6
+exec 6<&-
+echo '(fn answer [] i32/T 41)' | cmp - numbers/math.dx
+printf %s "$module" | cmp - "$file"
+# The entry can import a module that has not yet been saved.
+mv numbers/math.dx previous
+invoke 0 '(fn answer [] i32/T 41)' "${against[@]}"
+[[ ! -e numbers/math.dx && ! -s out ]] || exit 1
+mv previous numbers/math.dx
+"$repo/dx" check --workspace . "$file"
 echo '(fn value [] i32/T 7)' >|"$file"
 ln "$file" original
 # All queries must resolve the same unsaved revision while the saved file keeps its original links.
