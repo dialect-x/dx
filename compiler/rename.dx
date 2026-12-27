@@ -74,8 +74,7 @@
     (revised (try/result (if stream
       (let source (source/create entry code)
         (if standard (source/single source :read load :reuse reuse) (source/single source :reuse reuse)))
-      (source/load-entry entry load standard (variant _ None) (get input resolver)
-        :reuse reuse :entry-name (get input entry))) :map-error source/format-error))
+      (source/reload-entry input entry load standard reuse)) :map-error source/format-error))
     (after (try/result (match reuse
       ((Some _) (pipeline/prepare-preview before revised))
       (_ (pipeline/prepare revised "function" "")))))

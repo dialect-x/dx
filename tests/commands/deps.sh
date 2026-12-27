@@ -430,6 +430,7 @@ check_library_context() (
   write nested/second/tests/width.test.dx $'(import view)
 (test "second width" (= (view/width) 4))'
   write nested/loose/std/value.dx '(fn width [] i32/T 5)'
+  write nested/loose/std/answer.dx $'(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 2)))'
   write nested/loose/std/local.test.dx $'(import value)
 (test "loose width" (= (value/width) 5))'
   cd nested
@@ -481,6 +482,25 @@ DX
   expect_text "$stdout" 'ok loose/std/local.test.dx · loose width'
   invoke 0 test "${compiler[@]}" --workspace loose --find-library 'loose/std/local.test.dx'
   expect_text "$stdout" 'ok loose/std/local.test.dx · loose width'
+
+  # A project directory named std keeps its own siblings when the preview reloads the entry.
+  "$repo/dx" check "${compiler[@]}" --workspace loose --find-library --stdio loose/std/answer.dx > "$stdout" 2> "$stderr" <<'REQUESTS'
+check
+rename 2 26 y
+patch (replace (atom 2) 1)
+check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" rename 2 26 v
+check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" patch (replace (atom 3) 4)
+check
+REQUESTS
+  cmp /dev/null "$stderr"
+  cmp - "$stdout" <<'EXPECTED'
+{"ok":true}
+{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let y (value/width) (+ y 2)))"}
+{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 1)))"}
+{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let v (value/width) (+ v 3)))"}
+{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 4)))"}
+{"ok":true}
+EXPECTED
 
   python3 -I - "$repo/dx" "$seed" <<'PY_SESSION'
 import json

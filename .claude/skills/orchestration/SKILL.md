@@ -104,7 +104,7 @@ For [external projects](../../../tests/commands/project-fixture.sh), run with `T
 For [reference queries](../dx/references/commands/types.md), start at both the declaration and a use and compare all returned spans.
 Include an unrelated declaration with the same spelling because checking only uses can miss a declaration with no definition target.
 When changing [entry namespaces](../../../docs/spec/commands.md#checking-a-file-as-a-library-module), check a saved file and an unsaved edit through both rename and patch previews.
-Each preview reloads the edited graph and can lose the namespace even when `check-source` succeeds.
+Include a workspace with [local siblings under `std/`](../../../tests/commands/deps.sh) because a preview can lose the project path even when `check-source` succeeds.
 For timed sessions and [native hosts](../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Hold stdin open without sending bytes to check the native reader's deadline.

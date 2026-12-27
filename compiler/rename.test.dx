@@ -87,6 +87,29 @@
           (_ false)))
       (_ false))))
 
+(test "rename and patch previews preserve a project directory named std"
+  (let/* [
+    (entry "std/answer.dx")
+    (code "(import width)\n(fn answer [] i32/T (let x (width/count) (+ x 2)))")
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("./std/answer.dx" (variant _ Ok code))
+        ("./std/width.dx" (variant _ Ok "(fn count [] i32/T 40)"))
+        (_ (variant _ Err file)))))
+    (documents (source/cache))
+    (input (match (source/load-entry entry load true (variant _ None) (variant _ None)
+      :reuse (variant _ Some documents) :workspace-entry true)
+      ((Ok graph) graph) (_ (trap))))
+    (before (match (pipeline/prepare input "function" "" :editor true)
+      ((Ok prepared) prepared) (_ (trap))))]
+    (and
+      (match (rename/preview-prepared before entry true (variant _ Coordinates 2 26) "n")
+        ((Ok "(import width)\n(fn answer [] i32/T (let n (width/count) (+ n 2)))") true)
+        (_ false))
+      (match (pipeline/preview-patch before "(replace (atom 2) 3)" entry load true documents)
+        ((Ok "(import width)\n(fn answer [] i32/T (let x (width/count) (+ x 3)))") true)
+        (_ false)))))
+
 (test "local rename preserves shadowing and shifts later binders across CRLF and Unicode"
   (match (preview "(fn f [(x i32/T)] i32/T\r\n  (let x (+ x 1) (do \"🙂 x\" x))) ; x" 9 "amount")
     ((Ok "(fn f [(amount i32/T)] i32/T\r\n  (let x (+ amount 1) (do \"🙂 x\" x))) ; x") true)
