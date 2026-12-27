@@ -37,11 +37,35 @@ cached() {
   cmp "$plain" "$work/$1.wasm"
 }
 cached initial
-PATH="$work/blocked:$PATH" cached warm
 cache=$DX_CACHE_DIR/dx-checkout-v1
-# A restored copy cannot alias the persistent cache or the next caller's output.
 set -- "$cache"/*.wasm
-[[ $# == 1 && -f $1 && ! $1 -ef $work/warm.wasm ]] || exit 1
+[[ $# == 1 && -f $1 ]] || exit 1
+# A hit must not copy sources and a miss must key the exact copy used for the build.
+export DX_COPY
+DX_COPY=$(type -P cp)
+cat > "$work/bin/cp" <<'SH'
+#!/bin/bash
+set -eu
+for arg; do
+  if [[ $arg == */compiler/*.dx ]]; then
+    probe=${arg%/*}/cache-probe.dx
+    [[ -f $probe && $(<"$probe") == '; Before the edit.' ]] || exit 92
+    printf '; After the edit.\n' > "$probe"
+    break
+  fi
+done
+exec "$DX_COPY" "$@"
+SH
+chmod +x "$work/bin/cp"
+PATH="$work/blocked:$PATH" cached warm
+probe=$checkout/compiler/cache-probe.dx
+printf '; Before the edit.\n' > "$probe"
+cached changed
+grep -Fxq '; After the edit.' "$probe"
+PATH="$work/blocked:$PATH" cached edited
+rm "$probe" "$work/bin/cp"
+# A restored copy cannot alias the persistent cache or the next caller's output.
+[[ ! $1 -ef $work/warm.wasm ]] || exit 1
 printf 'damaged' >| "$1"
 cached repaired
 cmp "$1" "$plain"
@@ -117,7 +141,8 @@ if [[ $OSTYPE == darwin* ]]; then
   cat > "$work/bin/wasmtime" <<'SH'
 #!/bin/bash
 case " $* " in
-  *' --entry lookup.dx build '*|*' --entry compiler/lookup.dx build '*)
+  # Rebuilding with build-inputs is just as expensive as a plain build.
+  *' --entry lookup.dx build'*|*' --entry compiler/lookup.dx build'*)
     echo 'Unexpected compiler rebuild' >> "$DX_UNEXPECTED"
     exit 91 ;;
 esac

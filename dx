@@ -561,7 +561,7 @@ large_inspection() {
 # Copy a verified checkout compiler before consuming any source on stdin.
 cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
-  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null || return 1
+  [[ ! -L $repo/compiler ]] && can_cache_tool || return 1
   # A save or undo can make every timestamp newer without changing any input bytes.
   if cached_entry --parallel "${2-}"; then return 0; fi
   local key
@@ -648,7 +648,7 @@ bootstrap_session() {
   local cache=${DX_CACHE_DIR:-$repo/_build} mode=run local_seed= entry=$repo/compiler/lookup.dx compiler_choice=default
   release_stream_tool
   work=
-  [[ ! -L $repo/compiler ]] && commands_available sha256sum wasm-tools mv rm || return 2
+  [[ ! -L $repo/compiler ]] && can_cache_tool && commands_available wasm-tools mv rm || return 2
   if [[ $cache != /* || /$cache/ == */../* ]] ||
       ! mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" 2>/dev/null ||
       ! stream_work "$cache/.bootstrap-XXXXXXXX"; then
