@@ -36,6 +36,7 @@ timings=false
 preview=false
 all_scripts=false
 mixed=false
+needs_native=false
 changed=
 jobs=
 names=()
@@ -47,7 +48,12 @@ select_script() {
     [[ $seen != "$1" ]] || return 0
   done
   while read -r scope name kind script flag; do
-    [[ $kind == script && $name == "$1" ]] || continue
+    [[ $name == "$1" ]] || continue
+    if [[ $kind != script ]]; then
+      # A named native Bash group with no substitutions can use the same worker.
+      [[ ${2-} == --named && $scope == native && $kind == bash && -z $flag ]] || continue
+      needs_native=true
+    fi
     names+=("$name")
     scripts+=("$script")
     flags+=("$flag")
@@ -185,10 +191,12 @@ while (( $# )); do
       fi
       [[ $jobs =~ ^[1-9][0-9]{0,14}$ ]] || full_suite ;;
     -*|'') full_suite ;;
-    *) select_script "$1" || full_suite ;;
+    *) select_script "$1" --named || full_suite ;;
   esac
   shift
 done
+# A group name can precede --native.
+if "$needs_native" && ! "$native"; then full_suite; fi
 if "$all_scripts"; then
   if [[ -n $changed ]] || (( ${#names[@]} )); then
     echo 'Use --scripts without --changed or group names' >&2

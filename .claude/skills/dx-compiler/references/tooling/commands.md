@@ -15,6 +15,9 @@ The `emit` and `edit` runners select individual emission checks and checker scen
 Register a focused shell group as `all NAME script PATH` with an optional `--native` flag.
 Use `--check` for proof inputs without the solver and `--compiler` to pass the selected compiler as a command argument.
 The `--exports` flag forwards the selected compiler to the Wasm runner.
+An explicit `--native` selection can include a `native NAME bash PATH` group without starting Node.
+For example, `tests/commands.sh --native clock process-host` runs both Bash scripts directly.
+An extra argument in the inventory or a mixed request still uses the full runner.
 Run `tests/commands.sh script-runner GROUP` with Node blocked and `tests/commands.sh command-runner GROUP` for mixed dispatch.
 After moving a handler, check both a single file and discovery with the installed launcher and Node blocked.
 After changing [package contents](../../../../../tools/distribute.sh), run `node tests/launcher.mjs --compiler FILE.wasm --listings` to check the exact Wasm inventory and the listing paths with and without the test helpers.

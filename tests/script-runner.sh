@@ -86,6 +86,7 @@ all command-exports script tests/run-wasm.sh --exports
 native extra bash extra.sh
 all after wasi tests/after.mjs
 GROUPS
+printf '%s\n' '[[ $# == 0 && -f $DX_COMPILER ]] && echo extra' > ../extra.sh
 printf '%s\n' 'echo inventory' > inventory.sh
 printf '%s\n' 'printf "%s\\n" "$@"' > flags.sh
 cat > slow.sh <<'SH'
@@ -114,6 +115,17 @@ printf '%s\n' "$work/candidate compiler.wasm" --native second 'dX command checks
 bash "$runner" "${selected[@]}" proof model > flags
 printf '%s\n' --check --compiler "$work/candidate compiler.wasm" 'dX command checks passed' | cmp - flags
 bash "$runner" --native "${selected[@]}" proof model | cmp - flags
+# A native Bash group needs the native selection even when the flag follows the name.
+bash "$runner" "${selected[@]}" extra --native second extra > named
+printf '%s\n' extra second 'dX command checks passed' | cmp - named
+status=0
+calls="$work/disabled" bash "$runner" "${selected[@]}" extra || status=$?
+[[ $status == 39 ]] || exit 1
+printf '%s\n' "${runner%.sh}.mjs" "${selected[@]}" extra | cmp - disabled
+status=0
+calls="$work/native-mix" bash "$runner" --native "${selected[@]}" extra before || status=$?
+[[ $status == 39 ]] || exit 1
+printf '%s\n' "${runner%.sh}.mjs" --native "${selected[@]}" extra before | cmp - native-mix
 status=0
 bash "$runner" "${selected[@]}" --jobs 1 bad second > continued 2> errors || status=$?
 [[ $status == 1 ]] || exit 1
