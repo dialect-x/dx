@@ -231,6 +231,26 @@ It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31
 After every batch it checks that each result is distinct from its input and compares every element with the expected value.
 Each line gives the length, input shape and median batch time in milliseconds over 15 samples after four warmups.
 
+## Array growth
+
+Run `./dx run --allow-clock bench/array-growth.dx` to measure [fallible array operations and partitioning](../docs/spec/collections.md).
+The [driver](array-growth.dx) reports median batch times in milliseconds over 15 samples after four warmups.
+It builds each input before timing.
+
+| Batch | Entries | Array operations | Callback result |
+| --- | ---: | ---: | --- |
+| `empty` | 0 | 8,192 | No call |
+| `single` | 1 | 8,192 | Success |
+| `small` | 8 | 4,096 | Success |
+| `medium` | 256 | 128 | Success |
+| `large` | 32,769 | 1 | Success |
+| `early` | 4,097 | 2,048 | Error at index 7 |
+| `last` | 4,097 | 8 | Error at index 4,096 |
+
+Each batch runs separately for `array/try-init`, `array/try-map` and `array/try-map-indexed`.
+The driver checks each output length and a sum of the first and last values or the first error index.
+The `partition` case splits 65,536 alternating even and odd values and checks both sides in order after timing.
+
 ## Array filters
 
 Run `./dx run --allow-clock bench/array-filter.dx` to time [filtering](../docs/spec/collections.md) with the checkout compiler.

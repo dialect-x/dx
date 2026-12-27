@@ -115,8 +115,7 @@
       (next (+ index 1))]
       (if (! (keep index item)) (filter-indexed-from items keep out next count)
         (if (= count (array/length out))
-          (let limit (+ count (- (array/length items) index))
-            (filter-indexed-from items keep (extend-output out count limit item) next (+ count 1)))
+          (filter-indexed-from items keep (grow-output out (- (array/length items) index) item) next (+ count 1))
           (do (array/set out count item)
             (filter-indexed-from items keep out next (+ count 1))))))))
 
@@ -133,8 +132,7 @@
       (next (+ index 1))]
       (if (! (keep item)) (filter-from items keep out next count)
         (if (= count (array/length out))
-          (let limit (+ count (- (array/length items) index))
-            (filter-from items keep (extend-output out count limit item) next (+ count 1)))
+          (filter-from items keep (grow-output out (- (array/length items) index) item) next (+ count 1))
           (do (array/set out count item)
             (filter-from items keep out next (+ count 1))))))))
 
@@ -151,8 +149,7 @@
       ((None) (filter-map-from items transform out (+ index 1) count))
       ((Some value)
         (if (= count (array/length out))
-          (let limit (+ count (- (array/length items) index))
-            (filter-map-from items transform (extend-output out count limit value) (+ index 1) (+ count 1)))
+          (filter-map-from items transform (grow-output out (- (array/length items) index) value) (+ index 1) (+ count 1))
           (do (array/set out count value)
             (filter-map-from items transform out (+ index 1) (+ count 1))))))))
 
@@ -166,10 +163,13 @@
     ; Grow fourfold while the new capacity stays well below the limit without overflowing.
     (if (< used (i32/shift-right-unsigned limit 3)) (* used 4) limit)))
 
-(fn/private (extend-output B) [(out (array/T B)) (index i32/T) (length i32/T) (item B)] (array/T B)
-  (if (< index (array/length out)) (do (array/set out index item) out)
-    (let grown (array/repeat item (output-capacity index length))
-      (do (array/copy grown 0 out 0 index) grown))))
+; Grows a full output and initializes the next slot with the current item.
+; The remaining input includes the current item and bounds the number of additional slots.
+(fn/private (grow-output B) [(out (array/T B)) (remaining i32/T) (item B)] (array/T B)
+  (let/* [
+    (used (array/length out))
+    (grown (array/repeat item (output-capacity used (+ used remaining))))]
+    (do (array/copy grown 0 out 0 used) grown)))
 
 (fn/private (partition-from T) [(items (array/T T)) (keep (-> T bool/T)) (index i32/T)
   (matched (array/T T)) (count i32/T) (remaining (array/T T))] (pair/T (array/T T) (array/T T))
@@ -181,9 +181,13 @@
       (let item (array/get items index)
         (if (keep item)
           (partition-from items keep (+ index 1)
-            (extend-output matched count (- length other) item) (+ count 1) remaining)
-          (partition-from items keep (+ index 1)
-            matched count (extend-output remaining other (- length count) item)))))))
+            (if (= count (array/length matched))
+              (grow-output matched (- length index) item)
+              (do (array/set matched count item) matched)) (+ count 1) remaining)
+          (partition-from items keep (+ index 1) matched count
+            (if (= other (array/length remaining))
+              (grow-output remaining (- length index) item)
+              (do (array/set remaining other item) remaining))))))))
 
 ; Splits the elements by calling `keep` once per slot from left to right.
 ; @returns fresh arrays of matches and nonmatches in their original order.
@@ -193,8 +197,12 @@
 (fn/private (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
   (if (= index length) (variant _ Ok out)
-    (let item (try/result (make index))
-      (try-init-rest length make (extend-output out index length item) (+ index 1)))))
+    (let/* [
+      (item (try/result (make index)))
+      (slots (if (= index (array/length out))
+        (grow-output out (- length index) item)
+        (do (array/set out index item) out)))]
+      (try-init-rest length make slots (+ index 1)))))
 
 ; Builds an array when generating an element can fail.
 ; Visits indices in order and grows the output only after successful calls.
@@ -205,8 +213,12 @@
 (fn/private (try-map-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (if (= index (array/length items)) (variant _ Ok out)
-    (let item (try/result (transform (array/get items index)))
-      (try-map-rest items (extend-output out index (array/length items) item) (+ index 1) transform))))
+    (let/* [
+      (item (try/result (transform (array/get items index))))
+      (slots (if (= index (array/length out))
+        (grow-output out (- (array/length items) index) item)
+        (do (array/set out index item) out)))]
+      (try-map-rest items slots (+ index 1) transform))))
 
 ; Transforms elements in ascending index order until the first error.
 ; @returns the fresh array or the first error.
@@ -216,8 +228,12 @@
 (fn/private (try-map-indexed-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
   (if (= index (array/length items)) (variant _ Ok out)
-    (let item (try/result (transform index (array/get items index)))
-      (try-map-indexed-rest items (extend-output out index (array/length items) item) (+ index 1) transform))))
+    (let/* [
+      (item (try/result (transform index (array/get items index))))
+      (slots (if (= index (array/length out))
+        (grow-output out (- (array/length items) index) item)
+        (do (array/set out index item) out)))]
+      (try-map-indexed-rest items slots (+ index 1) transform))))
 
 ; Transforms each element with its zero-based index in ascending order.
 ; Reads each slot immediately before calling `transform` and stops at the first error.
@@ -506,7 +522,7 @@
     (if (= start length) (variant _ Ok out)
       (let/* [
         (item (try/result (transform (vector/get xs start))))
-        (grown (extend-output out start length item))
+        (grown (grow-output out (- length start) item))
         (next (+ start 1))
         (_ (try/result (vector/try-map-range-into xs next (array/length grown) grown next transform)))]
         (try-map-vector-rest xs grown length transform)))))

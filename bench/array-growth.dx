@@ -1,0 +1,64 @@
+(import sample)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private repeat [(run (-> i32/T)) (n i32/T) (total i32/T)] i32/T
+  (if (= n 0) total
+    (repeat run (- n 1) (+ total (run)))))
+
+(fn/private measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
+  (sample/measure name (lambda [] (repeat run rounds 0))
+    (lambda [sum] (= sum (* rounds expected)))))
+
+(fn/private score [(out (array/T i32/T))] i32/T
+  (let n (array/length out)
+    (if (= n 0) 0
+      (+ n (+ (array/get out 0) (array/get out (- n 1)))))))
+
+(fn/private accept [(n i32/T) (stop i32/T)] (result/T i32/T i32/T)
+  (if (< n stop) (variant _ Ok (+ n 1))
+    (if (= n stop) (raise n) (trap))))
+
+(fn/private inspect [(out (result/T (array/T i32/T) i32/T)) (size i32/T) (stop i32/T)] i32/T
+  (match out
+    ((Ok items) :when (and (= stop size) (= (array/length items) size)) (score items))
+    ((Err n) :when (and (< stop size) (= n stop)) n)
+    (_ (trap))))
+
+(fn/private check [(name text/T) (size i32/T) (rounds i32/T) (stop i32/T)] unit/T
+  (let/* [
+    (xs (array/init size (lambda [i] i)))
+    (expected (if (< stop size) stop (if (= size 0) 0 (+ 1 (* size 2)))))]
+    (do
+      (measure (text/format name "-init") rounds expected (lambda []
+        (inspect (array/try-init size (lambda [i] (accept i stop))) size stop)))
+      (measure (text/format name "-map") rounds expected (lambda []
+        (inspect (array/try-map xs (lambda [n] (accept n stop))) size stop)))
+      (measure (text/format name "-indexed") rounds expected (lambda []
+        (inspect (array/try-map-indexed xs (lambda [i n]
+          (if (= i n) (accept n stop) (trap)))) size stop))))))
+
+(fn/private in-order [(items (array/T i32/T)) (first i32/T)] bool/T
+  (= (array/fold items first (lambda [expected value]
+    (if (= expected value) (+ expected 2) (trap)))) (+ first 65536)))
+
+(fn/private partition [] unit/T
+  (let xs (array/init 65536 (lambda [i] i))
+    (sample/measure "partition"
+      (lambda [] (array/partition xs (lambda [i] (= (i32/& i 1) 0))))
+      (lambda [parts]
+        (let [even odd] parts
+          (and (in-order even 0) (in-order odd 1)))))))
+
+; Measures successful and failing array builds and a partition with alternating matches.
+(fn main [] unit/T
+  (do
+    (check "empty" 0 8192 0)
+    (check "single" 1 8192 1)
+    (check "small" 8 4096 8)
+    (check "medium" 256 128 256)
+    (check "large" 32769 1 32769)
+    (check "early" 4097 2048 7)
+    (check "last" 4097 8 4096)
+    (partition)))
