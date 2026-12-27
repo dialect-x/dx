@@ -257,11 +257,38 @@
     (line (text/format "check-source  " (json/quote code)))]
     (and
       (match (session-request/try-parse line)
-        ((Ok {source source query "check"}) (text/= source code))
+        ((Ok {source source query "check" file (None)}) (text/= source code))
         (_ false))
       (match (session-request/try-parse (text/format line "  " query))
         ((Ok {source source query actual}) (and (text/= source code) (text/= actual query)))
         (_ false)))))
+
+(test "import drafts decode the path and text separately and preserve selector whitespace"
+  (let/* [
+    (file "lib with spaces/🛒.dx")
+    (code "(fn title [] text/T\n  \"a  b\")\r\n")
+    (query "type --select (inside (form fn answer)  (atom name))")
+    (line (text/format "check-import  " (json/quote file) "\t" (json/quote code)))]
+    (and
+      (match (session-request/try-checker line)
+        ((Ok actual) (text/= actual line))
+        (_ false))
+      (match (session-request/try-parse line)
+        ((Ok {file (Some path) source value query "check"}) (and (text/= file path) (text/= value code)))
+        (_ false))
+      (match (session-request/try-parse (text/format line "  " query))
+        ((Ok {file (Some path) source value query actual})
+          (and (text/= file path) (text/= value code) (text/= actual query)))
+        (_ false)))))
+
+(test "import drafts exclude invalid paths, joined strings and non-checker requests"
+  (array/all (array/literal text/T "check-import " "check-import 1 \"\"" "check-import \"a.dx\""
+    "check-import \"/a.dx\" \"\"" "check-import \"../a.dx\" \"\"" "check-import \"a.json\" \"\""
+    "check-import \"a.dx\"\"x\"" "check-import \"a.dx\" false" "check-import \"a.dx\" \"\"type 1 1"
+    "check-import \"a.dx\" \"\" build" "check-import \"a.dx\" \"\" eval 1"
+    "check-import \"a.dx\" \"\" check-source \"\"" "check-import \"a.dx\" \"\" check-import \"b.dx\" \"\"")
+    (lambda [line]
+      (match (session-request/try-parse line) ((Err _) true) (_ false)))))
 
 (test "unsaved patches preserve simultaneous clauses and literal spacing"
   (let query "patch (replace (atom a) \"a  b\") (replace (atom b) a)"

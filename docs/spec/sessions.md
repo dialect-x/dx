@@ -60,7 +60,9 @@ The session also checks whether a previously absent lockfile appeared.
 A changed or unreadable input invalidates the replies for that revision.
 The first unsaved edit shares the saved syntax and checked baseline but keeps later replacements separate.
 When an unsaved edit changes the set of source paths, the checker can retain one previous working copy for undo.
-The first and most recent texts of that copy guide selection.
+The first and most recent edits of that copy guide selection.
+A [dependency draft](commands.md#checking-a-change-to-an-imported-module) matches only when both the path and the supplied bytes agree.
+Identical text supplied as the entry or as a different dependency starts a distinct check.
 The checker still revalidates the recorded inputs before using a reply and resolves imports again for changed text.
 Returning to disk drops both working copies and revalidates every saved input in its original read order, including imports absent from the last edit.
 This also preserves the baseline for the next edit after undo.

@@ -12,7 +12,8 @@ Rename rechecks edited text against the original dependency snapshot.
 The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
 Resident sessions use a file path to resolve imports.
 Send `check-source` followed by a JSON string to `dx check --stdio FILE` to check one unsaved revision.
-Append a checker query after the JSON string to inspect the same revision, for example `type --with-definition --select (atom total)`.
+Send [`check-import`](commands.md#checking-a-change-to-an-imported-module) with a JSON path and a JSON source string to check a saved caller against an unsaved dependency.
+Append a checker query after the last string to inspect the entry, for example `type --with-definition --select (atom total)`.
 The next plain request reads the saved file.
 Use `bench/query-session.sh --unsaved` to time mixed queries on the same unsaved source.
 Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.

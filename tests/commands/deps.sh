@@ -452,6 +452,7 @@ check-source "(fn select [] i32/T 42) (fn/private bad [] i32/T false)"
 check-source "(fn select [] i32/T 42) (test \"bad\" 0)"
 check-source "(fn select [(x i32/T)] i32/T x)" rename --offset 13 y
 check-source "(fn select [] i32/T 1)" patch (replace (atom 1) 2)
+check-import "app/src/view.dx" "(fn width [] i32/T 5)" patch (replace (atom 0) 3)
 check
 REQUESTS
   cmp /dev/null "$stderr"
@@ -466,6 +467,7 @@ REQUESTS
 {"ok":false,"diagnostic":"$PWD/$file:1:37: test expects bool/T, got i32/T"}
 {"ok":true,"source":"(fn select [(y i32/T)] i32/T y)"}
 {"ok":true,"source":"(fn select [] i32/T 2)"}
+{"ok":true,"source":"(import view)\n(fn select [] i32/T (let x (view/width) (select x 3 true)))"}
 {"ok":true}
 EXPECTED
   printf '%s' "$saved" | cmp - "$file"
@@ -555,6 +557,7 @@ rename 2 26 y
 patch (replace (atom 2) 1)
 check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" rename 2 26 v
 check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" patch (replace (atom 3) 4)
+check-import "std/value.dx" "(fn width [] i32/T 5)" patch (replace (atom 2) 5)
 check
 REQUESTS
   cmp /dev/null "$stderr"
@@ -564,6 +567,7 @@ REQUESTS
 {"ok":true,"source":"(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 1)))"}
 {"ok":true,"source":"(import value)\n(fn answer [] i32/T (let v (value/width) (+ v 3)))"}
 {"ok":true,"source":"(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 4)))"}
+{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 5)))"}
 {"ok":true}
 EXPECTED
 

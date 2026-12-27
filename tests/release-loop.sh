@@ -102,6 +102,20 @@ check_updated_consumer() (
   "$1" build --workspace . client/order.dx -o order.wasm
   expect 43 wasmtime order.wasm
   cp -p "$module" original
+  "$1" check --workspace . --stdio client/order.dx > caller.replies <<'REQUESTS'
+check
+check-import "lib/src/answer.dx" "(fn value [] bool/T true)"
+check-import "lib/src/answer.dx" "(fn value [] i32/T 44)"
+check-import "std/text.dx" ""
+check
+REQUESTS
+  cmp - caller.replies <<EXPECTED
+{"ok":true}
+{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:23: argument 1 of '+' expects i32/T, got bool/T"}
+{"ok":true}
+{"ok":false,"diagnostic":"std/text.dx: not an editable import of client/order.dx"}
+{"ok":true}
+EXPECTED
   "$1" select --check --workspace . --as-module --against client/order.dx --source "$patch" "$module" > preview
   expect $'ok client/order.test.dx · total\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --stdin-import "$module" "$suite" < preview

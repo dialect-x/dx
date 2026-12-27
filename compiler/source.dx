@@ -323,6 +323,17 @@
 ; Observe the actual loader call because a resolver may provide an immutable snapshot at the same path.
 (struct/private Replacement [(file text/T) (code text/T) (mut used bool/T)])
 
+(fn/private replace-import [(read Loader) (edit Replacement)] Loader
+  (lambda [(file text/T)] (result/T text/T text/T)
+    (if (text/= file (get edit file))
+      (do (set edit used true) (variant _ Ok (get edit code)))
+      (apply read file))))
+
+; Reuses a checked dependency draft when a second edit reloads the entry.
+; The new entry may drop the import entirely.
+(fn with-import [(read Loader) (draft Source)] Loader
+  (replace-import read (new Replacement (local-path (get draft path)) (get draft text) false)))
+
 (fn/private load-dependencies [(state State) (root text/T) (read Loader) (owner text/T) (first Registered)
   (change (option/T Source))] (result/T unit/T Error)
   (match change
@@ -334,11 +345,7 @@
         (_ (if (and (module/valid-path path) (text/ends-with path ".dx") (! (text/= entry target))) ()
           (raise (variant Error Unavailable path "expected a relative .dx import distinct from the entry"))))
         (edit (new Replacement target text false))
-        (load (lambda [(file text/T)] (result/T text/T text/T)
-          (if (text/= file (get edit file))
-            (do (set edit used true) (variant _ Ok (get edit code)))
-            (apply read file))))
-        (_ (try/result (dependencies state root load owner first)))]
+        (_ (try/result (dependencies state root (replace-import read edit) owner first)))]
         (if (get edit used) (variant _ Ok ())
           (raise (variant Error Unavailable path (text/format "not an editable import of " entry))))))))
 

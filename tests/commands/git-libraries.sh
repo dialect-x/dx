@@ -129,6 +129,17 @@ PY
   rm "$cached/host/compact/provider.json"
   cp "$lib.offline/host/compact/provider.json" "$cached/host/compact/provider.json"
   check 0 check "$entry"
+  # The loader must keep the locked snapshot even when a draft names its cache path.
+  check 0 check --stdio "$entry" <<REQUESTS
+check-import "$value" "("
+check
+REQUESTS
+  cmp /dev/null ../err
+  cmp - ../out <<EXPECTED
+{"ok":false,"diagnostic":"$value: not an editable import of main.dx"}
+{"ok":true}
+EXPECTED
+  cmp ../source "$value"
   check 0 build "$entry" -o app.wasm --source-map
   python3 -I - "$value" "$cached/$settings" <<'PY'
 import json

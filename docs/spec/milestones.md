@@ -225,6 +225,7 @@ The [installed project checks](../../tests/release-loop.sh) also rebuild a comma
 - Resolve a [module in its library](commands.md#checking-a-file-as-a-library-module) for inspection and structural edits.
   Use the same name, imports and source positions on disk and in an editor buffer.
 - Check a draft through a saved caller and a saved suite, including indirect imports and a sibling library.
+  Repeat the check in an [open session](sessions.md) and return to the saved files after a rejected draft.
   Distinguish project files under `std/` from the standard library and keep locked Git snapshots immutable.
 - Report an incompatible call at its use and a failed comparison at its test expression.
   Confirm a rejected edit leaves the project files and saved test results intact.

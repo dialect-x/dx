@@ -682,11 +682,13 @@
       (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved follow)
       (new Watched 3 path saved follow))))
 
-(struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
+(enum/private Overlay (Entry text/T) (Import source/Source))
+
+(struct/private Snapshot [(overlay (option/T Overlay)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
   (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
-(struct/private Revision [(anchor (option/T text/T)) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+(struct/private Revision [(anchor (option/T Overlay)) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
   (sources (map/T text/T CachedFile))])
 (struct/private SessionCache [(input Input) (same-request bool/T) (mut saved Revision) (mut active Revision) (mut undo (option/T Revision))
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
@@ -732,12 +734,15 @@
       (vector/push (get edit inputs) (get file watch))
       (variant _ Ok (get file content)))))
 
-; An unsaved revision replaces only the entry for one request.
-; Only identical revisions can share replies.
-(fn/private same-entry [(previous (option/T text/T)) (overlay (option/T text/T))] bool/T
+; A revision may supply the entire entry or one named dependency.
+; Only identical revisions of the same file can share replies.
+(fn/private same-overlay [(previous (option/T Overlay)) (overlay (option/T Overlay))] bool/T
   (match previous
-    ((Some old) (match overlay ((Some current) (text/= old current)) (_ false)))
-    (_ (match overlay ((None) true) (_ false)))))
+    ((None) (option/is-none overlay))
+    ((Some (Entry text)) (match overlay ((Some (Entry next)) (text/= text next)) (_ false)))
+    ((Some (Import old)) (match overlay
+      ((Some (Import next)) (and (text/= (get old path) (get next path)) (text/= (get old text) (get next text))))
+      (_ false)))))
 
 (fn/private fork-revision [(previous Revision)] Revision
   (new Revision (variant _ None) (variant _ None) (get previous documents)
@@ -745,22 +750,22 @@
 
 ; The first and latest texts of a previous import set are hints, never validation.
 ; Retain at most one alternate and discard both working copies on a disk request.
-(fn/private select-revision [(cache SessionCache) (overlay (option/T text/T))] Revision
+(fn/private select-revision [(cache SessionCache) (overlay (option/T Overlay))] Revision
   (let active (get cache active)
     (match overlay
       ((None) (do (set cache undo (variant _ None)) (get cache saved)))
       (_ :when (ref/same active (get cache saved)) (fork-revision active))
       (_ :when (get cache same-request) active)
       (_ (match (get cache undo)
-        ((Some previous) :when (or (same-entry (get previous anchor) overlay)
+        ((Some previous) :when (or (same-overlay (get previous anchor) overlay)
           (match (get previous current)
-            ((Some item) (same-entry (get item overlay) overlay))
+            ((Some item) (same-overlay (get item overlay) overlay))
             (_ false)))
           (do (set cache undo (variant _ Some active)) previous))
         (_ active))))))
 
 (fn/private snapshot [(cache SessionCache) (kind Query) (name text/T)
-  (overlay (option/T text/T) :default (variant _ None))]
+  (overlay (option/T Overlay) :default (variant _ None))]
   (result/T Snapshot text/T)
   (let/* [
     (entry (get cache input))
@@ -768,7 +773,7 @@
     (_ (set cache active active))
     (changed (match (get active current)
       ((None) -1)
-      ((Some previous) :when (! (same-entry (get previous overlay) overlay)) -1)
+      ((Some previous) :when (! (same-overlay (get previous overlay) overlay)) -1)
       ((Some previous) :when (get cache same-request) (return (variant _ Ok previous)))
       ((Some previous)
         (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
@@ -787,12 +792,13 @@
         (let local (if (and (get entry find-library) (text/starts-with path "std/")) (text/format "./" path) path)
           (variant option/T Some (try/result (read-source edit entry local)
             :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why)))))))
-      (_ overlay)))
+      (_ (match overlay ((Some (Entry code)) (variant option/T Some code)) (_ (variant _ None))))))
+    (change (match overlay ((Some (Import file)) (variant option/T Some file)) (_ (variant _ None))))
     (block (match content
       ((Some code) :when (and (get cache examples) (text/contains code "@example")) (comment/maybe-example-source code))
       (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
-      :reuse (variant _ Some documents) :overlay content :example block)))
+      :reuse (variant _ Some documents) :overlay content :example block :import-source change)))
     (paths (get edit sources))
     ; A new path or a smaller set means the previous import set may be useful for undo.
     ; A dependency edit under the same text invalidates that revision in place.
@@ -815,14 +821,17 @@
 (struct/private PreviewReads [(mut covered bool/T)])
 
 ; Only the current snapshot's sources have already passed byte validation.
-(fn/private preview-loader [(cache SessionCache) (reads PreviewReads)] source/Loader
-  (lambda [(path text/T)] (result/T text/T text/T)
+(fn/private preview-loader [(cache SessionCache) (reads PreviewReads) (overlay (option/T Overlay))] source/Loader
+  (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match (map/get (get (get cache active) sources) path)
       ((Some file) (variant _ Ok (get file content)))
-      (_ (do (set reads covered false) (read (get (get cache input) separate) path))))))
+      (_ (do (set reads covered false) (read (get (get cache input) separate) path)))))
+    (match overlay
+      ((Some (Import file)) (source/with-import load file))
+      (_ load))))
 
 ; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
-(fn/private inspect-bytes [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
+(fn/private inspect-bytes [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
   (kind Query) (name text/T) (reads (option/T PreviewReads))
   (run (-> pipeline/Prepared (array/T InputFile) (result/T byte-array/T text/T)))] (result/T byte-array/T text/T)
   (let/* [
@@ -839,7 +848,7 @@
       (map/put (get state answers) line answer)
       (variant _ Ok answer))))
 
-(fn/private inspect [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
+(fn/private inspect [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
   (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T InputFile) (result/T text/T text/T)))
   (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
   (inspect-bytes cache overlay line kind name reads
@@ -847,7 +856,7 @@
 
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
-(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))
+(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T Overlay) :default (variant _ None))
   (publish bool/T :default false) (once bool/T :default false)]
   (result/T byte-array/T text/T)
   (inspect-bytes cache overlay (if once (if plain "module-once" "build-once") (if plain "module" "build"))
@@ -909,7 +918,7 @@
 ; Preserve the original bytes of every successful query and diagnostic.
 (fn/private inspected [(cache SessionCache) (request session-request/Inspection)] (result/T byte-array/T text/T)
   (let/* [
-    (overlay (variant (option/T text/T) Some (get request source)))
+    (overlay (variant (option/T Overlay) Some (variant _ Entry (get request source))))
     (parts ((vector/create byte-array/T)))
     (tab (byte-array/literal 9))]
     (do
@@ -933,9 +942,13 @@
   (result/T byte-array/T text/T)
   (let line (if checker (try/result (session-request/try-checker input)) input)
     (match line
-      (_ :when (text/starts-with line "check-source ")
-        (let request (try/result (session-request/try-parse line))
-          (query-reply cache (get request query) (variant _ Some (get request source)))))
+      (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import "))
+        (let/* [
+          (request (try/result (session-request/try-parse line)))
+          (revision (match (get request file)
+            ((None) (variant Overlay Entry (get request source)))
+            ((Some file) (variant _ Import (source/create file (get request source))))))]
+          (query-reply cache (get request query) (variant _ Some revision))))
       (_ :when (and batch (text/starts-with line "inspect-source "))
         (inspected cache (try/result (session-request/try-inspect line))))
       (_ (query-reply cache line (variant _ None))))))
@@ -961,7 +974,7 @@
     (if (get module strings) (text-reader cache) "")
     ",\"wasm\":\"")))
 
-(fn/private query-reply [(cache SessionCache) (line text/T) (overlay (option/T text/T))]
+(fn/private query-reply [(cache SessionCache) (line text/T) (overlay (option/T Overlay))]
   (result/T byte-array/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
@@ -989,7 +1002,7 @@
             (lambda [prepared _]
               (let code (try/result (pipeline/preview-patch prepared
                 (text/slice line 6 (text/code-unit-length line))
-                (option/value-or (get (get cache input) entry) "") (preview-loader cache reads)
+                (option/value-or (get (get cache input) entry) "") (preview-loader cache reads overlay)
                 (get (get cache input) standard) (get (get cache active) documents)))
                 (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))
             :reads reads)))
@@ -1097,7 +1110,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps validated replies and checked bodies local to one session.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (examples bool/T :default false)] SessionCache

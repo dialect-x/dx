@@ -109,7 +109,7 @@ dx select --check --workspace . --as-module --source '(replace (atom 42) 43 :exp
 ```
 
 The file stays the entry for private declarations, test bodies and diagnostic locations.
-The session uses the same module context for `check`, `check-source`, rename previews and structural patches.
+The session uses the same module context for `check`, `check-source`, `check-import`, rename previews and structural patches.
 A single inspection or `dx select --check` uses that context when given `--as-module`.
 Use `--stdin-file FILE.dx` in place of the filename to supply the entry on stdin while resolving its imports from disk.
 The parent directory must exist and the command leaves the named file untouched.
@@ -137,6 +137,22 @@ The check fails if the entry does not reach the named module.
 A [locked Git dependency](../../.claude/skills/dx/references/commands/dependencies.md) or a standard library import cannot be replaced.
 Use [`--stdin-file`](../../.claude/skills/dx/references/commands/scripts.md#named-source-buffers) to supply a revision of the entry itself.
 Neither command saves changes to the project.
+
+For repeated edits, keep [a checker session](sessions.md) open on the saved caller.
+Send `check-import` with two JSON strings containing the path relative to the import root and the complete replacement text.
+The [quantity discount example](../guide/inspection.md#test-a-module-before-saving-it) supplies the project for these requests.
+
+```sh
+dx check --workspace . --find-library --stdio shop/tests/order.test.dx <<'EOF'
+check-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] bool/T false)"
+check-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 8)" type --select (atom cart/total)
+check
+EOF
+```
+
+The first reply points to the multiplication in `cart.dx` that needs an integer price.
+The second reports the type of `cart/total` at both calls in the saved tests using the revised price function.
+The final request checks the project on disk.
 
 Use `dx build --stdin-import MODULE.dx ENTRY` to [build the saved consumer](../guide/inspection.md#test-a-module-before-saving-it) with the same replacement.
 The compiler reads the draft when resolving the import, including for compile-time expressions.

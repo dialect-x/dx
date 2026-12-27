@@ -191,6 +191,7 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
 The [quantity discount example](docs/guide/inspection.md#test-a-module-before-saving-it) catches a change that passes the type checker and fails a boundary test.
 Use `--stdin-import MODULE.dx ENTRY` with `dx check`, `dx test` or `dx build` to try a replacement without saving it.
+Send [`check-import`](docs/spec/commands.md#checking-a-change-to-an-imported-module) to `dx check --stdio` for repeated edits under the same caller.
 Use `dx select --check --as-module --test SUITE.dx --write PATCH MODULE.dx` to require passing tests before saving the checked bytes.
 The [installed project check](tests/release-loop.sh) compares the preview build with a sibling command rebuilt after a same-size edit with its original timestamp.
 Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.

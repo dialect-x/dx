@@ -59,7 +59,8 @@
       (_ false))))
 
 (fn/private contains [(name text/T) (terms (array/T text/T))] unit/T
-  (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0))) name))
+  (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0)))
+    (text/format name " expected one line containing " (text/join terms " then "))))
 
 (fn/private includes [(name text/T) (part text/T)] unit/T
   (require (text/contains (page name) part) (text/format name " missing " part)))
@@ -359,6 +360,8 @@
       (contains "topic-build" (array/literal _ "-o FILE" "-o -" "stdout"))
       (includes "topic-check" "--stdin-file FILE.dx")
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
+      (contains "topic-check" (array/literal _ "check-import" "two JSON strings" "proposed source"))
+      (contains "topic-check" (array/literal _ "import root" "--workspace"))
       (require (ordered test (array/literal _ "Use - to read one test suite from stdin" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-eval" (array/literal _ "i31/from-i32"))
       (contains "topic-eval" (array/literal _ "--timeout MS before --stdio"))

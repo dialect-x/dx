@@ -209,6 +209,8 @@ suite=shop/tests/order.test.dx
 dx test --find-library "$suite"
 ```
 
+For repeated edits, [keep a checker open](../spec/commands.md#checking-a-change-to-an-imported-module) and send each proposed price function with `check-import`.
+
 First try changing only the number.
 The new comparison still returns a boolean, so the type check succeeds.
 Run the suite against the preview to catch the change in behavior.

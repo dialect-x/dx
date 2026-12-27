@@ -373,7 +373,9 @@ Use --stdin-import MODULE.dx ENTRY to check a saved program with a proposed revi
 Use --find-library to check nested entries in the closest library within the workspace.
 Use --as-module to check a named .dx file under its import name in that library.
 With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
-Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
+Use check-import followed by two JSON strings for an import path and its proposed source.
+Give the path relative to the import root, for example the workspace for a library checked with --workspace.
+Append a checker query to inspect the entry, for example type --with-definition --select (atom main).
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
 Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.
 Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.

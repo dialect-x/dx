@@ -123,10 +123,21 @@ The checker resolves imports from the original entry location and validates the 
 Use `check-source` on the named entry when module identity matters.
 For example, `try/result` inside `std/result.dx` needs the identity `std/result` even when checking an unsaved replacement.
 It never writes the revision to disk.
-Append a space and a `type`, `definition`, `references`, `rename`, `effects`, `bindings` or `calls` query to inspect that revision.
+
+To [try a dependency edit](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) in the same session, send `check-import "src/price.dx" "(fn price [] i32/T 8)"`.
+The first JSON string names a direct or transitive project import and the second supplies its complete source.
+Use a `.dx` path relative to the import root, without `.` or `..` components.
+By default, use the directory containing the entry.
+For a library with `--workspace DIR`, use `DIR`.
+With `--find-library` or `--as-module`, use the workspace or the working directory when no workspace was given.
+Only the current request sees the dependency edit.
+A plain `check` uses the saved files.
+
+Append a space and a `type`, `definition`, `references`, `rename`, `patch`, `effects`, `bindings` or `calls` query to inspect either revision.
+Queries and patches still target the entry when you supply an imported file.
 Use the same arguments as a saved query, including `--with-definition` and `--select` where supported.
 Offsets and spans refer to the decoded source in UTF-16 code units.
-Repeat the source string for each request that needs it.
+Repeat the draft and its path where applicable for each request that needs it.
 The following session checks an invalid revision, inspects the corrected version and returns to the saved file.
 
 ```sh
