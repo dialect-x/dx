@@ -62,6 +62,14 @@
 (fn encoded-length [(s text/T)] i64/T
   (match (utf8/encoded-length s) ((Ok n) n) ((Err at) (i64/from-i32 (- -1 at)))))
 
+; Checks the boundary escapes after tripling the length of a reserved component.
+(fn reserved-component [] bool/T
+  (match (url/encode-component (ref/cast text/T (u16-array/repeat 47 131072)))
+    ((Ok s)
+      (and (= (text/code-unit-length s) 393216)
+        (text/starts-with s "%2F") (text/ends-with s "%2F")))
+    (_ false)))
+
 ; Checks a query for malformed text.
 (fn query-error [(s text/T)] i32/T
   (match (url/read-query s) ((Err (InvalidText at)) at) (_ -1)))

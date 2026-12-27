@@ -23,3 +23,11 @@ exchange() {
   exchange '$b' '$a'
 } >"$work/exchange.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -O gc-heap-initial-size=134217728 "$work/exchange.wast"
+
+# Fit the source and percent-encoded output without a 32-bit staging array.
+{
+  binary_module provider
+  echo '(assert_return (invoke "reserved-component") (i32.const 1))'
+} >"$work/component.wast"
+wasmtime wast -W gc=y,function-references=y,tail-call=y \
+  -O gc-heap-initial-size=4194304,gc-heap-reservation=4194304,gc-heap-may-move=n "$work/component.wast"

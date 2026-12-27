@@ -67,6 +67,14 @@ The [sample helper](sample.dx) checks the complete output after timing and repor
 
 Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/provider.dx) on a fixed 3 MiB heap with garbage collection disabled.
 
+## URL components and form queries
+
+Run `./dx run --allow-clock bench/url.dx` to compare [component and query conversions](../std/url.dx).
+The [driver](url.dx) checks both directions for long components with plain text, mixed punctuation, reserved characters, Unicode and a single trailing escape.
+It also reads and writes 2,048 ordered fields per batch, including empty pairs and form spaces.
+The [sample helper](sample.dx) verifies the results after timing.
+Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes](../tests/wasm/utf8/provider.dx) on a fixed 4 MiB heap.
+
 ## CSV writing
 
 Run `./dx run --allow-clock bench/csv-write.dx` to measure [CSV serialization](../std/csv.dx).

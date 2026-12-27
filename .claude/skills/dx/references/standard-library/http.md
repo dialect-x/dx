@@ -12,6 +12,8 @@ Component decoding preserves a literal plus sign.
 It separates fields at ampersands and splits each field at its first equals sign before decoding.
 It preserves repeated names and their order, skips empty segments and assigns a bare name an empty value.
 In form data a plus sign represents a space and `%2B` represents a plus sign.
+The reader validates the raw UTF-16 of each field before decoding its name and value.
+An error in an earlier field takes precedence over malformed text in a later one.
 Malformed escapes and invalid UTF-8 return errors with zero-based offsets in the original UTF-16 input.
 
 ```dx
