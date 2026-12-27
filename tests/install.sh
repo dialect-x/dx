@@ -476,7 +476,8 @@ printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/pr
 chmod +x sample.dx
 [[ $(./sample.dx) == 42 ]] || exit 1
 [[ $(dx run sample.dx) == 42 ]] || exit 1
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]]; then
   # Check the managed launcher first and then exercise a direct copy of the unmodified installation.
   # Bash 3.2 propagates failure from a function call even when it would ignore a bare subshell.
   check_portable_install() (

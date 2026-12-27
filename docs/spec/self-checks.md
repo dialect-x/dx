@@ -50,10 +50,19 @@ Check the full conformance suite including failing programs, diagnostic location
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 Use the [release checklist](organization.md#publishing-a-milestone) to match the version to its GitHub milestone, acceptance checks and notes.
-Run `gh workflow run compiler-release.yml --ref main` to rehearse an unversioned build on Linux amd64 and Apple Silicon macOS.
-This manual check verifies the published roadmap, builds the package twice and tests it on both platforms.
-It also [times the installed test workers](../../bench/tests.md#installed-test-workers) with the same inputs on both platforms.
+Run `gh workflow run compiler-release.yml --ref main` to rehearse an unversioned build on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+This manual check verifies the published roadmap, builds the package twice and tests the same archive on all three runners.
+It also [times the installed test workers](../../bench/tests.md#installed-test-workers) with the same inputs on each machine.
 The timings have no pass threshold and tagged releases skip this benchmark.
+
+Run `gh workflow run compiler-release.yml --ref main -f linux_arm64_only=true` for a focused Linux ARM64 check.
+The Linux amd64 verification job still builds and verifies the archive.
+Only the native [Ubuntu ARM64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) downloads it for testing.
+The job checks the runner architecture, runs the [portable checkout](../../tests/checkout-portable.sh) without Node and compares one-shot and resident builds.
+It also reproduces the package, upgrades from the pinned seed and checks native executables, directory grants and C hosts with the ARM64 Wasmtime SDK.
+Manual rehearsals and numbered candidates run this job.
+The final tag repeats the Linux amd64 and Apple Silicon publication checks.
+
 On macOS the rehearsal runs [command fixtures](../../tests/command-groups.txt) that exercise physical paths, closed pipes, long substitutions and empty argument lists under Bash 3.2.
 It also [filters saved tests and checks unsaved buffers](tests.md#unsaved-native-tests) with an explicit compiler.
 With `sha256sum` and `wasm-tools`, the [portable checkout checks](tests.md#portable-test-execution) exercise stdin, saved suites, workspaces, batches, Markdown and live sessions.
@@ -85,8 +94,8 @@ The [download tests](../../tests/release-downloads.sh) exercise the same command
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
 Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
 For a cancellation before the first step, [check runner availability](../../bench/tests.md#runner-availability) before retrying.
-The [macOS job](../../.github/workflows/compiler-release.yml) runs `tests/checkout-portable.sh --test --jobs 3` as a separate step.
-It blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
+Both [ARM64 jobs](../../.github/workflows/compiler-release.yml) run `tests/checkout-portable.sh --test --jobs 3` as a separate step.
+This blocks Node, npm and npx for discovery, compilation and execution of the full checkout suite.
 Compare the duration of this step with time spent waiting for a runner.
 The [clock checks](../../tests/commands/clock.sh) run a timed command with and without its grant and verify the source location of a trap after a clock read.
 The [streaming checks](../../tests/stdio-session.sh) read replies while the input pipe is open and reject trailing output.
@@ -96,7 +105,7 @@ Without the Linux tool cache, the checkout builds the [manifest reader](../../co
 The [component checks](../../tests/commands/component.sh) compare both transitive WIT and component target reports with a restricted tool path.
 The [checkout check](../../tests/checkout-portable.sh) blocks Node and compares a component target report from the automatically rebuilt compiler with one from an explicit compiler.
 The Apple Silicon job also [builds a component and checks retained imports](../../tests/commands/component-boolean.sh) and [runs both WASI line counters](../../tests/commands/line-count.sh).
-The Linux jobs run in parallel on the same downloaded candidate.
+The Linux amd64 bootstrap jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks.
 Another checks the installer and an external project with Node blocked and runs the [Node reference checks](../../tests/release-node.sh) separately.
 The [command planner](../../tools/release-group.dx) assigns session checks, integration checks and the remaining commands to three isolated checkouts.
@@ -106,14 +115,14 @@ All emission checks stay together so the runner compares the standalone compiler
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 Run `tests/release.sh release` in a checkout of the release tag with its four downloads in `release/`.
-The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on Linux amd64 with Bash 5 and Apple Silicon macOS with Apple's Bash.
+The [archive test](../../tests/release.sh) blocks Node, npm and npx throughout the rehearsal on both Linux architectures with Bash 5 and Apple Silicon macOS with Apple's Bash.
 It checks both published digests and the release channel before running two independent checks.
 The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
 The project check [reproduces the extracted toolchain](../guide/compiler.md#reproduce-a-downloaded-toolchain) before the first installed command can change it.
 The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded launcher exercise the same [shipment program](../guide/installation.md#test-the-unpacked-archive) and [imported value](../guide/installation.md#repeat-commands-after-an-edit).
 The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
 
-Both hosted platforms use `tests/release.sh --from-seed release` to exercise an upgrade from the [pinned release](../../tools/seed.txt).
+All three runners use `tests/release.sh --from-seed release` to exercise an upgrade from the [pinned release](../../tools/seed.txt).
 Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
@@ -143,7 +152,7 @@ Reject malformed selectors before contacting GitHub, a mismatched version in the
 Keep one checker running across a failed download, a saved checksum mismatch and a failed sample build.
 Alternate valid and invalid edits in an imported file to verify that the session still reads its dependencies.
 Check that the next upgrade uses the latest release route.
-The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on both platforms.
+The external project builds the [component example](../../releases/v0.6.0.md) from its published WIT and dX sources with wasm-tools on all three runners.
 Run the generated component with Wasmtime and check both nonempty and empty results.
 The [installed tools](../../tests/release-loop.sh) also build the [Wasm reader example](../../releases/v0.7.0.md) in a fresh installation and after an upgrade.
 Check the exported name, the section size and the diagnostic for truncated input.

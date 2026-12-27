@@ -15,7 +15,7 @@ Tag a release when the whole workflow passes its exit checks.
 Keep the [release roadmap](milestones.md#release-roadmap) focused on the next few milestones and describe later experiments by topic.
 Reserve patch releases for fixes that users need before the next milestone.
 
-While the version is `unreleased`, use `gh workflow run compiler-release.yml --ref main` to [check development builds on both platforms](self-checks.md#release-checks).
+While the version is `unreleased`, use `gh workflow run compiler-release.yml --ref main` to [check development builds on all three runners](self-checks.md#release-checks).
 This manual run creates a temporary build artifact and leaves tags, releases and the latest installer unchanged.
 
 1. Open a [GitHub milestone](https://github.com/dialect-x/dx/milestones) named after the intended version, such as `v0.6.0`.
@@ -32,7 +32,7 @@ This manual run creates a temporary build artifact and leaves tags, releases and
    Fetch the destination, review the final commit and push an annotated `vX.Y.Z-rc.N` tag pointing at that exact revision.
 4. Follow the [compiler milestone](../../.github/workflows/compiler-release.yml) and [Tree-sitter](../../.github/workflows/tree-sitter.yml) workflows.
    A numbered candidate runs both workflows and skips publication.
-   The compiler workflow checks the milestone, builds the package twice and [tests it on both platforms](self-checks.md).
+   The compiler workflow checks the milestone, builds the package twice and [tests it on Linux amd64, Linux ARM64 and Apple Silicon macOS](self-checks.md#release-checks).
    If GitHub reports that a runner never acquired the job and no steps ran, retry the failed jobs on the same revision.
    If a job fails, preserve the tag and give any code fix a new candidate number.
    After both workflows pass, push an annotated `vX.Y.Z` tag at the verified candidate commit to repeat the checks and publish.

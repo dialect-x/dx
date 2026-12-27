@@ -2,6 +2,11 @@ name: Compiler milestone
 
 on:
   workflow_dispatch:
+    inputs:
+      linux_arm64_only:
+        description: Check the verified package on Linux ARM64 only
+        type: boolean
+        default: false
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
@@ -9,7 +14,62 @@ permissions:
   contents: read
 
 jobs:
+  linux-arm64:
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref_name, '-rc.')
+    needs: verify
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: '48.0.11'
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: '1.264.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiler
+          path: release
+      - name: Check the native runner and the Linux amd64 package
+        run: |
+          test "$RUNNER_ARCH" = ARM64
+          test "$(uname -sm)" = 'Linux aarch64'
+          test "$HOSTTYPE" = aarch64
+          test "$BASH_VERSINFO" -ge 5
+          tools/check-release.sh --local release
+          tools/seed.sh
+      - name: Check the portable checkout without Node
+        run: tests/checkout-portable.sh --compiler lib/dx.wasm
+      - name: Run all checkout tests without Node on Linux ARM64
+        run: |
+          set -o pipefail
+          tests/checkout-portable.sh --test --jobs 3 | tee "$RUNNER_TEMP/checkout-tests"
+          grep -Eq '^[1-9][0-9]* passed, 0 failed, 0 file errors$' "$RUNNER_TEMP/checkout-tests"
+      - name: Check portable suites, temporary files and both build modes
+        run: |
+          tests/commands.sh --compiler "$PWD/release/dx.wasm" --jobs 3 --timings \
+            checkout-suite checkout-workspace launcher build-session
+      - name: Prepare the Linux ARM64 Wasmtime C API
+        run: bash .github/wasmtime-c-api.sh
+      - name: Reproduce, install and upgrade the archive without Node on Linux ARM64
+        run: tests/release.sh --jobs 2 --from-seed release --native
+      - name: Check native executables, directory grants and Wasmtime hosts
+        run: |
+          tests/commands.sh --native --compiler "$PWD/release/dx.wasm" --jobs 2 --timings \
+            files environment dependency-graph packaging run-map clock \
+            component-string component-host extension
+      - name: Compare installed test workers on Linux ARM64
+        if: github.event_name == 'workflow_dispatch'
+        run: bench/portable-tests.sh release
+
   apple-silicon:
+    if: github.event_name == 'push' || !inputs.linux_arm64_only
     needs: verify
     runs-on: macos-26
     timeout-minutes: 30
@@ -181,6 +241,7 @@ jobs:
           if-no-files-found: error
 
   bootstrap:
+    if: github.event_name == 'push' || !inputs.linux_arm64_only
     needs: verify
     name: bootstrap (${{ matrix.suite }})
     strategy:

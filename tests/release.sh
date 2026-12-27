@@ -22,7 +22,8 @@ cleanup() {
 }
 trap cleanup EXIT
 # Detect even a failed probe whose caller falls back to another implementation.
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 ) ]]; then
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $BASH_VERSINFO -ge 5 &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]]; then
   cat > "$work/node" <<'BLOCK'
 #!/bin/sh
 echo "Unexpected invocation: $0 ${1-}" >> "${0%/*}/calls"

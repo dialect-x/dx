@@ -10,7 +10,10 @@ mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+portable=false
+if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* &&
+    ( $HOSTTYPE == x86_64 || $HOSTTYPE == aarch64 || $HOSTTYPE == arm64 ) ) ]]; then
+  portable=true
   mkdir "$work/no-node"
   : > "$work/no-node/calls"
   cat > "$work/no-node/node" <<'BLOCK'
@@ -26,7 +29,7 @@ fi
 # Compare a pristine archive before any command creates its own cache.
 bash "$tests/../tools/bootstrap.sh" --check-package "$bundle" "$release/dx.wasm"
 bash "$tests/offline-help.sh" --package "$bundle" "${@:2}"
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+if "$portable"; then
   bash "$tests/portable-check.sh" "$bundle"
   bash "$tests/portable-cache.sh" "$bundle"
   bash "$tests/portable-suite.sh" "$bundle"
@@ -43,7 +46,7 @@ export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
 [[ $(command -v dx) == "$bundle/dx" ]] || exit 1
 source "$tests/release-loop.sh"
-if [[ $OSTYPE == darwin* || ( $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+if "$portable"; then
   # Call a function so Bash 3.2 stops the parent script if the subshell fails.
   check_portable_project() (
     work=$work/portable

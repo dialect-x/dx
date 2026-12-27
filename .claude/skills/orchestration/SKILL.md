@@ -61,7 +61,9 @@ When timing the same Wasm gives different results across runs, repeat both versi
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
 When checking the [embedded runner cache](../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
 Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
-Before testing cache hits [under QEMU](../../../bench/tests.md#first-evaluator-reply), compare the guest clock with the modification times of the archived inputs.
+Use the [native ARM64 rehearsal](../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.
+Check the runner architecture and the number of tests that ran because a platform guard can skip a suite with status zero.
+When investigating [cache misses](../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.
 An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
@@ -139,8 +141,7 @@ For a timeout on the first checkout request, repeat the hosted groups with a col
 Time automatic compiler selection separately from the warm requests before changing a deadline.
 For a cancelled job, [check the runner assignment and steps](../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.
-When an emulated run disagrees with native execution, repeat the smallest command with the same resource limits and a cold cache.
-Keep native coverage for operating system and shell behavior.
+Verify operating system and shell behavior on the target platform with a cold cache.
 
 Review a [planned release](../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
 Group its related changes in one milestone and keep later prototypes unversioned.

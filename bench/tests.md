@@ -10,8 +10,8 @@ It times twelve library suites with one worker and then with up to three workers
 Each setting starts with a separate empty dX and Wasmtime cache and repeats the same request.
 The comparison checks every output byte across the four runs and matches the test names against a separate listing.
 
-The [manual release workflow](../docs/spec/self-checks.md#release-checks) runs the same archive on Linux amd64 and Apple Silicon macOS.
-Compare the SHA-256 of `1-cold` in both logs before comparing elapsed times.
+The [manual release workflow](../docs/spec/self-checks.md#release-checks) runs the same archive on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+Compare the SHA-256 of `1-cold` across the logs before comparing elapsed times.
 Each time describes a single invocation and excludes runner assignment, setup and package extraction.
 Use repeated runs on an idle machine to estimate a speedup.
 
@@ -56,7 +56,7 @@ Other builds ran on the host during both trials.
 The native Mac took [341 seconds for the candidate](https://github.com/dialect-x/dx/actions/runs/52027063657/job/160865381228) and [354 seconds for the final tag](https://github.com/dialect-x/dx/actions/runs/52029486916/job/160878648334) for the corresponding checkout test step.
 Its launcher and cache setup differ from the installed command.
 Both guest runs took longer than the 30 minutes allowed for the entire Mac job.
-Use the Linux guest to investigate ARM64 code generation.
+Use the [native Linux ARM64 job](../docs/spec/self-checks.md#release-checks) for new measurements.
 Keep the [native macOS checks](../docs/spec/self-checks.md#release-checks) for Apple's Bash, system utilities and filesystem.
 
 Another trial used the archive from the [development rehearsal at `73748453`](https://github.com/dialect-x/dx/actions/runs/52056072786) with the guest clock set to the host time.

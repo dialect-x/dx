@@ -7,6 +7,11 @@ case $(uname -sm) in
     digest=e19c436df3926a5e7010fd2540e21e6d6d6e4542278bb4e8a332c8020844b8b6
     checksum=(sha256sum)
     shared=so ;;
+  'Linux aarch64')
+    target=aarch64-linux
+    digest=38131da38244a637381e984a5423272f0049a89c0153cfd5e13ceee057d017b4
+    checksum=(sha256sum)
+    shared=so ;;
   'Darwin arm64')
     target=aarch64-macos
     digest=b9136e7a23ba1755546630808ebee3a23492f27acfdf9eb0630a582738bcede4

@@ -7,7 +7,7 @@ The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone com
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
 On a [fresh checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler) on Linux amd64, Linux ARM64 or Apple Silicon macOS, run `tools/bootstrap.sh` to build and verify both compilers without Node.
-The [ARM64 Linux checks](bench/tests.md#full-test-discovery) use QEMU and the macOS checks run on Apple Silicon.
+The [milestone rehearsals](docs/spec/self-checks.md#release-checks) run on native Linux amd64, Linux ARM64 and Apple Silicon macOS runners.
 Run `tools/seed.sh` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
