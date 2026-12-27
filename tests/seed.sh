@@ -46,10 +46,14 @@ CURL
 chmod +x bin/{curl,node}
 export PATH="$PWD/bin:$PATH"
 reject_seed() {
-  local status=$1
+  local expected=$1 status=0
   shift
-  if tools/seed.sh "$@" >| output 2>| error; then exit 1; else [[ $? == "$status" ]]; fi
-  [[ ! -s output && ! -e failed.wasm ]]
+  tools/seed.sh "$@" >| output 2>| error || status=$?
+  if [[ $status != "$expected" || -s output || -e failed.wasm ]]; then
+    printf 'Expected seed failure %s without output but got status %s for %s\n' "$expected" "$status" "$*" >&2
+    cat output error >&2
+    exit 1
+  fi
 }
 reject_seed 2 --latest
 mkdir directory
@@ -58,13 +62,13 @@ for target in dx.wasm directory dangling; do
   reject_seed 1 "$target"
   grep -Fq 'Output already exists' error
 done
-[[ ! -e requests && -L dangling && ! -e absent ]]
+[[ ! -e requests && -L dangling && ! -e absent ]] || exit 1
 failure=download reject_seed 22 failed.wasm
 failure=corrupt reject_seed 1 failed.wasm
 grep -Fq 'checksum mismatch' error
 tools/seed.sh >/dev/null
 cmp dx.wasm lib/dx.wasm
-[[ $(wc -l < requests) -eq 3 ]]
+[[ $(wc -l < requests) -eq 3 ]] || exit 1
 for reason in download checksum; do failure=$reason reject_seed 22 --latest failed.wasm; done
 for reason in corrupt name; do
   failure=$reason reject_seed 1 --latest failed.wasm
@@ -81,6 +85,6 @@ second=$!
 a=0 b=0
 wait "$first" || a=$?
 wait "$second" || b=$?
-[[ -f a && -f b && ( $a:$b == 0:1 || $a:$b == 1:0 ) ]]
+[[ -f a && -f b && ( $a:$b == 0:1 || $a:$b == 1:0 ) ]] || exit 1
 cmp dx.wasm 'new lib/command.wasm'
-[[ -z $(find . -name '.seed-*' -print -quit) ]]
+[[ -z $(find . -name '.seed-*' -print -quit) ]] || exit 1

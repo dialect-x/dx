@@ -152,9 +152,10 @@ exec 3>&-
 reply "$ok"
 finish_session
 cmp saved.wasm result.wasm
-if [[ $OSTYPE == darwin* ]]; then [[ $(stat -f %Lp result.wasm) == 640 ]]
-else [[ $(stat -c %a result.wasm) == 640 ]]
+if [[ $OSTYPE == darwin* ]]; then permissions=$(stat -f %Lp result.wasm)
+else permissions=$(stat -c %a result.wasm)
 fi
+[[ $permissions == 640 ]] || exit 1
 
 # Verify reuse independently of the responses and keep the compiler pinned through edits.
 engine=$(type -P wasmtime)

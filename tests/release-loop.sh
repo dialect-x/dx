@@ -1606,9 +1606,9 @@ check_git_fetch() (
   second=$!
   wait "$first" || status=1
   wait "$second" || status=1
-  [[ $status == 0 && $(<first) == "pin $commit" && $(<second) == "pin $commit" ]]
+  [[ $status == 0 && $(<first) == "pin $commit" && $(<second) == "pin $commit" ]] || exit 1
   local snapshot
-  for snapshot in app/_build/dx-deps/*; do [[ ! -e $snapshot/snapshot ]]; done
+  for snapshot in app/_build/dx-deps/*; do [[ ! -e $snapshot/snapshot ]] || exit 1; done
   cmp original app/dx.lock
   cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
   mv 'pin λ' offline
@@ -1641,11 +1641,11 @@ check_git_fetch() (
         --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]
     )
   fi
-  if dx fetch --workspace . app > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
+  expect_status 1 dx fetch --workspace . app > stdout 2> stderr
   cmp original app/dx.lock
-  [[ ! -e dx.lock && ! -s stdout ]]
+  [[ ! -e dx.lock && ! -s stdout ]] || exit 1
   local job
-  for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
+  for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]] || exit 1; done
 )
 
 # Check a cross-library trap against the published frames and the runtime's status.
@@ -1761,7 +1761,7 @@ check_effect_example() (
     dx effects --workspace . demo/delay.dx prepare nanos deadline
   sed 's/\[clock\/read-nanoseconds\]/[]/' demo/delay.dx > demo/denied.dx
   if dx check --workspace . demo/denied.dx > out 2> error; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fq 'cannot verify :effects []: deadline -> pipeline/chain -> from-now -> clock/read-nanoseconds -> wasi:clocks/monotonic-clock@0.2.0.now' error
   check_effect_clock "${1-}"
 )
@@ -1794,7 +1794,7 @@ check_reader_example() (
   dx size counter.wasm > sections
   grep -Eq $'^7\texport\t[0-9]+\t[0-9]+\t13\tnull$' sections
   if dx run inspect.dx </dev/null > out 2> error; then exit 1; fi
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   grep -Fxq 'Cannot read exports' error
 )
 
@@ -1959,18 +1959,18 @@ SH
   ln widget.component.wasm previous.wasm
   mv widget.dx valid.dx
   sed 's|(compile (+ 1 1))|(compile (i32// 1 0))|' valid.dx > widget.dx
-  if dx build --workspace ../.. --target widget > trap-out 2> trap-err; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s trap-out && widget.component.wasm -ef previous.wasm ]]
+  expect_status 1 dx build --workspace ../.. --target widget > trap-out 2> trap-err
+  [[ ! -s trap-out && widget.component.wasm -ef previous.wasm ]] || exit 1
   grep -Fq 'compile-time expression trapped' trap-err
   mv valid.dx widget.dx
 
   # Even a symlink to identical WIT inside the workspace must fail before publication.
   mv "$wit/widget.wit" ../../original.wit
   ln -s ../../../original.wit "$wit/widget.wit"
-  if dx build --workspace ../.. --target widget > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s stdout ]]
+  expect_status 1 dx build --workspace ../.. --target widget > stdout 2> stderr
+  [[ ! -s stdout ]] || exit 1
   grep -Fq 'Expected a regular WIT file:' stderr
-  [[ widget.component.wasm -ef previous.wasm ]]
+  [[ widget.component.wasm -ef previous.wasm ]] || exit 1
   cmp widget.component.wasm expected.wasm
 )
 

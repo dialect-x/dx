@@ -4,10 +4,10 @@ set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -- "$1" && pwd -P)
 if [[ ${3-} == --compare ]]; then
-  [[ -x $root/lib/test-host ]]
+  [[ -x $root/lib/test-host ]] || exit 1
   mode=native
 else
-  [[ ! -e $root/lib/test-host ]]
+  [[ ! -e $root/lib/test-host ]] || exit 1
   mode=portable
   mkdir -- "$2" "$2/streams" "$2/pages"
 fi
@@ -147,9 +147,9 @@ fi
 exercise files 0 files.dx
 grep -Fxq 'denied' "$mode-files.out"
 grep -Fxq 'open' "$mode-files.out"
-[[ $(<"$mode-files.err") == closed && ! -e new && ! -e other && ! -e new.dx-stage ]]
+[[ $(<"$mode-files.err") == closed && ! -e new && ! -e other && ! -e new.dx-stage ]] || exit 1
 exercise missing 1 missing.dx
-[[ ! -s $mode-missing.out ]]
+[[ ! -s $mode-missing.out ]] || exit 1
 grep -Fxq 'missing.dx: Missing test host function "démø" "line\n\"pulse"' "$mode-missing.err"
 exercise mismatch 1 mismatch.dx
 [[ ! -s $mode-mismatch.out && $(<"$mode-mismatch.err") == 'mismatch.dx: Incompatible WASI test import' ]] || exit 1
@@ -175,16 +175,24 @@ for file in output.test.dx resident.dx missing.dx files.dx mismatch.dx clock.dx;
   [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") -eq 5 ]] || exit 1
   if [[ $mode == native ]]; then cmp "portable-$file.out" "native-$file.out"; fi
 done
-[[ $(grep -Fc 'case 2 of 3, replay with --seed 1 --cases 1' "$mode-output.test.dx.out") == 3 ]]
-[[ $(grep -Fc 'start:ok resident.dx · first\nstart:start:ok resident.dx · last' "$mode-resident.dx.out") == 3 ]]
-[[ $(grep -Fc '2 passed, 1 failed, 0 file errors' "$mode-resident.dx.out") == 3 ]]
-[[ $(grep -Fc 'FAIL bounds (array element access out of bounds)' "$mode-resident.dx.out") == 3 ]]
 
-[[ $(grep -Fc 'Missing test host function' "$mode-missing.dx.out") == 3 ]]
-[[ $(grep -Fc 'Incompatible WASI test import' "$mode-mismatch.dx.out") == 3 ]] || exit 1
-[[ $(grep -Fc '2 passed, 0 failed, 0 file errors' "$mode-clock.dx.out") == 3 ]] || exit 1
-
-[[ $(grep -Fc '3 passed, 0 failed, 0 file errors' "$mode-files.dx.out") == 3 ]]
+# Each stream has three test replies and two listings.
+check_replies() {
+  local file=$mode-$1.out matches
+  matches=$(grep -Fc "$2" "$file") || matches=0
+  if [[ $matches != 3 ]]; then
+    printf 'Expected three replies containing %s in %s but found %s\n' "$2" "$file" "$matches" >&2
+    exit 1
+  fi
+}
+check_replies output.test.dx 'case 2 of 3, replay with --seed 1 --cases 1'
+check_replies resident.dx 'start:ok resident.dx · first\nstart:start:ok resident.dx · last'
+check_replies resident.dx '2 passed, 1 failed, 0 file errors'
+check_replies resident.dx 'FAIL bounds (array element access out of bounds)'
+check_replies missing.dx 'Missing test host function'
+check_replies mismatch.dx 'Incompatible WASI test import'
+check_replies clock.dx '2 passed, 0 failed, 0 file errors'
+check_replies files.dx '3 passed, 0 failed, 0 file errors'
 
 cd ../pages
 # The reporter reserves each fence's error file for compiler diagnostics.
@@ -227,7 +235,7 @@ exercise draft 1 --stdin-file draft.md
 grep -Fxq 'ok draft.md · output' "$mode-draft.out"
 grep -Fxq 'draft.md:9:14: FAIL fail (returned false)' "$mode-draft.err"
 exercise single 0 single.md
-[[ ! -s $mode-single.err ]]
+[[ ! -s $mode-single.err ]] || exit 1
 grep -Fxq 'trace' "$mode-single.out"
 exercise mixed 1 broken.md multi.md examples
 grep -Fxq 'ok broken.md · three' "$mode-mixed.out"
@@ -238,7 +246,7 @@ grep -Fxq 'broken.md:4:13: test expects bool/T, got i32/T' "$mode-mixed.err"
 grep -Fxq 'broken.md:8:13: test expects bool/T, got i32/T' "$mode-mixed.err"
 grep -Fxq 'multi.md:9:14: FAIL fail (returned false)' "$mode-mixed.err"
 exercise filtered 0 --filter output multi.md
-[[ ! -s $mode-filtered.err ]]
+[[ ! -s $mode-filtered.err ]] || exit 1
 grep -Fxq '1 passed, 0 failed, 0 file errors' "$mode-filtered.out"
 exercise absent 1 --filter absent multi.md
 grep -Fxq 'No tests match "absent"' "$mode-absent.err"

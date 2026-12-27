@@ -20,7 +20,7 @@ exit 45
 BLOCK
 chmod +x "$work/bin/node"
 if $package; then
-  [[ -f $root/lib/help.wasm && ! -e $root/tools/bootstrap.sh ]]
+  [[ -f $root/lib/help.wasm && ! -e $root/tools/bootstrap.sh ]] || exit 1
   for file in help.mjs builtin-help.mjs checkout-catalog.mjs; do
     [[ ! -e $root/tools/$file ]] || { echo "Unexpected packaged helper $file" >&2; exit 1; }
   done
@@ -42,7 +42,7 @@ fi
   printf '%s\n' 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.' '' \
     std/byte std/byte-array std/byte-array-get std/byte2 > "$work/expected"
   PATH=$index/bin "$index/dx" help std > "$work/names" 2> "$work/names.err"
-  [[ ! -s $work/names.err ]]
+  [[ ! -s $work/names.err ]] || exit 1
   cmp "$work/expected" "$work/names"
   # Only Bash and a checksum reader are available, even outside the toolchain.
   if type -P sha256sum >/dev/null; then ln -s "$(type -P sha256sum)" "$index/bin/sha256sum"
@@ -61,13 +61,13 @@ fi
     local expected=$1
     shift
     PATH=$index/bin "$index/dx" --version "$@" >| actual 2>| err
-    [[ ! -s err && ! -e $DX_CACHE_DIR ]]
+    [[ ! -s err && ! -e $DX_CACHE_DIR ]] || exit 1
     printf '%s\n' "$expected" | cmp - actual
   }
   bad_version() {
     local status=0
     PATH=$index/bin "$index/dx" --version "$@" >| actual 2>| err || status=$?
-    [[ $status == 2 && ! -s actual && ! -e $DX_CACHE_DIR ]]
+    [[ $status == 2 && ! -s actual && ! -e $DX_CACHE_DIR ]] || exit 1
     grep -Fq 'readable' err
   }
   version_line "dX v1.2.3 sha256:$seed"
@@ -100,7 +100,7 @@ fi
     fi
     if [[ $version == unreleased ]]; then version=; fi
     [[ $(PATH=$index/bin "$root/dx" --version) == "dX${version:+ $version} sha256:${sum%% *}" ]] || exit 1
-    [[ $(PATH=$index/bin DX_COMPILER="$PWD/custom compiler.wasm" "$root/dx" --version) == "dX sha256:$custom" ]]
+    [[ $(PATH=$index/bin DX_COMPILER="$PWD/custom compiler.wasm" "$root/dx" --version) == "dX sha256:$custom" ]] || exit 1
   fi
 )
 
@@ -254,7 +254,7 @@ if $package; then
     cd "$work/pages"
     # A relative launcher must not print a directory selected through CDPATH.
     (cd "${root%/*}" && CDPATH=. bash "${root##*/}/dx" help test) > relative 2> relative.err
-    [[ ! -s relative.err ]]
+    [[ ! -s relative.err ]] || exit 1
     cmp relative topic-test.out
     # Check the module index independently of both installed help paths.
     for path in "$root"/std/*.dx; do
@@ -272,7 +272,7 @@ if $package; then
     "$root/dx" select --spans '(name (form fn))' - < "$buffer" > names
     offsets=()
     while read -r tag line start end; do
-      [[ $tag == '(location' && $end == *')' ]]
+      [[ $tag == '(location' && $end == *')' ]] || exit 1
       offsets+=("${end%?}")
     done < locations
     "$root/dx" type --with-definition - --offsets "${offsets[@]}" < "$buffer" > definitions

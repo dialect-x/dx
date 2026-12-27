@@ -20,7 +20,7 @@ buffer() {
     cat out err >&2
     exit 1
   fi
-  if (( ! status )); then [[ ! -s err ]]; fi
+  if (( ! status )); then [[ ! -s err ]] || exit 1; fi
 }
 
 # The file is absent and only its parent supplies sibling imports.
@@ -34,7 +34,7 @@ printf '%s\n' "$page:4:15 first" "$page:10:16 second" | cmp - out
 buffer 0 --filter second < draft
 printf '%s\n' "ok $page · second" '1 passed, 0 failed, 0 file errors' | cmp - out
 buffer 0 < draft
-[[ ! -e $page ]]
+[[ ! -e $page ]] || exit 1
 cp draft "$page"
 "$dx" test "$page" > saved
 cmp saved out
@@ -56,13 +56,13 @@ for mode in run list; do
   args=()
   if [[ $mode == list ]]; then args+=(--list); fi
   buffer 1 ${args[@]+"${args[@]}"} </dev/null
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf 'No tests found\n' | cmp - err
   printf '\377' | buffer 1 ${args[@]+"${args[@]}"}
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf '%s: invalid UTF-8\n' "$page" | cmp - err
   printf '%s\r\n' '🙂' '~~~dx' '(test "bad" 42)' '~~~' | buffer 1 ${args[@]+"${args[@]}"}
-  [[ ! -s out ]]
+  [[ ! -s out ]] || exit 1
   printf '%s:3:13: test expects bool/T, got i32/T\n' "$page" | cmp - err
 done
 records | cmp - before
@@ -82,7 +82,7 @@ for mode in run list; do
   cmp expected err
   status=0
   "$dx" test ${args[@]+"${args[@]}"} "$page" >| out 2>| err || status=$?
-  [[ $status == 1 ]]
+  [[ $status == 1 ]] || exit 1
   cmp expected err
 done
 
@@ -99,4 +99,4 @@ buffer 0 --workspace lib --list < example
 printf '%s\n' "$page:3:19 workspace" | cmp - out
 buffer 0 --workspace lib < example
 grep -Fxq "ok $page · workspace" out
-[[ ! -e $page ]]
+[[ ! -e $page ]] || exit 1

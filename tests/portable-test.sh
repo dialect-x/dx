@@ -3,7 +3,7 @@
 set -euCo pipefail
 unset DX_COMPILER CDPATH
 root=$(cd -- "$1" && pwd -P)
-[[ ! -e $root/lib/test-host ]]
+[[ ! -e $root/lib/test-host ]] || exit 1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -28,9 +28,12 @@ DX
 [[ ! -s err ]] || { cat err >&2; exit 1; }
 grep -Fx 'ok first.test.dx · quote " 🌍' out
 grep -Fx '1 passed, 0 failed, 0 file errors' out
-[[ $("$dx" test --list --filter isolated | wc -l) -eq 1 ]]
+"$dx" test --list --filter isolated > filtered-list
+[[ $(wc -l < filtered-list) -eq 1 ]] || exit 1
 reject() {
-  if "$dx" test "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
+  local status=0
+  "$dx" test "$@" >| out 2>| err || status=$?
+  [[ $status == 1 ]] || exit 1
 }
 reject --jobs 1 --seed 2147483647 --cases 3
 grep -Fx 'ok first.test.dx · isolated (3 cases)' out
@@ -72,9 +75,9 @@ printf '%s\n' '(import/fn pulse "wasi_snapshot_preview1" "missing" [] i32/T)' \
   '(test "calls" (= (pulse) 42))' '(test "pure" true)' > imports/b.test.dx
 echo '(test "after" true)' > imports/c.test.dx
 reject --filter absent imports/a.test.dx
-[[ ! -s out && $(<err) == 'No tests match "absent"' ]]
+[[ ! -s out && $(<err) == 'No tests match "absent"' ]] || exit 1
 reject imports/a.test.dx
-[[ ! -s out && $(<err) == 'imports/a.test.dx: Missing test host global "theme" "seed"' ]]
+[[ ! -s out && $(<err) == 'imports/a.test.dx: Missing test host global "theme" "seed"' ]] || exit 1
 "$dx" test --filter pure imports/b.test.dx >| out
 grep -Fx 'ok imports/b.test.dx · pure' out
 reject imports
