@@ -124,6 +124,8 @@ On macOS with `sha256sum`, `wasm-tools` and Perl, it can do so with an explicit 
 A private compiler can move between requests.
 On macOS the launcher copies the compiler from its real path and records the hash of that copy under a stable descriptor name.
 It opens the current compiler on that descriptor to verify a cache hit.
+For checkout tools, a saved path and key can avoid hashing the entry path again.
+If the hinted lookup fails, the launcher reopens the compiler before trying a different key derived from the path.
 The [portable checkout checks](../../tests/checkout-portable.sh) cover edits with restored timestamps, a damaged command and a retained clock import.
 The launcher uses native build, test and script hosts from `lib/` only on Linux amd64.
 A checkout copied to either ARM platform uses the portable tools even when those executables are present.

@@ -121,6 +121,8 @@ For [component reports](../../../tests/commands/component.sh), compare a cold ch
 For batched input checks, change a file in a full batch and one in the last partial batch while preserving size and modification time.
 Verify each change invalidates the cached result and restoring the bytes permits reuse.
 Check both `deps --json --wit` and `deps --json --target NAME` because only the target also requires the component input reader.
+On macOS, alternate these queries twice with distinct seed and checkout compiler bytes and count builds of `component-report.dx`.
+Repeating either query alone can hide eviction of the other build.
 Repeat the target query in the [checkout check](../../../tests/checkout-portable.sh) with Node blocked and `DX_COMPILER` unset because the command runner exports a compiler.
 Trace which Wasm module resolves a local component and one with a named WIT dependency because identical output can hide a fallback to the full compiler.
 The archive ships prebuilt helpers and can pass even when the checkout cannot build them.

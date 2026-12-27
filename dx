@@ -358,7 +358,7 @@ script_features() {
   case -$1- in *-tcp-*) tcp=true ;; esac
   command_imports="$clock $process $tcp"
 }
-# The portable query helpers can also use the checksum program supplied by macOS.
+# The portable checkout tools can also use the checksum program supplied by macOS.
 proof_sum=(sha256sum)
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
@@ -554,15 +554,16 @@ entry_hint() {
 cached_entry() {
   local hint=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1/${entry##*/}.key key canonical status
   if entry_hint; then
-    cached_inputs --key "$key" "$@" && return 0 || status=$?
+    # On macOS each attempt needs a fresh compiler descriptor, including the canonical retry.
+    file_proof cached_inputs --key "$key" "$@" && return 0 || status=$?
     # An entry newer than the cache rules out the canonical key too.
     if [[ ${1-} == --check-times && $entry -nt ${hint%/*} ]]; then return "$status"; fi
     # Retry a wrong key without checking a stale proof twice after an edit.
-    canonical=$(printf '%s' "$entry" | sha256sum) || return 1
+    canonical=$(printf '%s' "$entry" | "${proof_sum[@]}") || return 1
     [ "${canonical%% *}" != "$key" ] || return "$status"
-    cached_inputs --key "${canonical%% *}" "$@"
+    file_proof cached_inputs --key "${canonical%% *}" "$@"
   else
-    cached_inputs "$@"
+    file_proof cached_inputs "$@"
   fi
 }
 # Report available KiB only when every visible control group is unlimited.
@@ -956,7 +957,8 @@ refresh_file() (
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       rename_output "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
       # Publish lookup hints for direct checks and checkout tools built without saveProof.
-      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == recover || ${1-} == preview || ${1-} == mapped ) &&
+      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == --tool || ${1-} == search ||
+            ${1-} == select || ${1-} == recover || ${1-} == preview || ${1-} == mapped ) &&
             ( -n $first_proof || ! -f $cache/${entry##*/}.key ) ]]; then
         save_entry_hint "$base"
       fi
@@ -1001,16 +1003,21 @@ refresh_file() (
 # Keep the helper private even when the checkout can verify a previous build.
 private_checkout_tool() {
   run_module=$work/$2.wasm
-  if [[ ${4-} == --query ]] && ! type -P sha256sum >/dev/null; then
+  if ! type -P sha256sum >/dev/null; then
     local -a proof_sum=(shasum -a 256)
   fi
   # Expression displays import the evaluated function and cannot produce a run record.
   if [[ $OSTYPE == darwin* && $2 != eval-* && -f $repo/tools/bootstrap.sh && ! -L $repo/$3 ]] &&
       commands_available "${proof_sum[0]}" wasm-tools; then
     local standalone=$1 entry=$repo/$3/$2.dx mode=run local_seed= compiler_choice=default
-    file_proof cached_inputs 2>/dev/null && return 0
+    # A WIT index uses the seed while target resolution uses the rebuilt compiler.
+    # Keep their helper builds separate so alternating queries can reuse both.
+    if [[ $1 == "$repo/lib/dx.wasm" ]]; then
+      local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/dx-seed-tools
+    fi
+    cached_entry 2>/dev/null && return 0
     if [[ ${4-} != --query ]] || query_validator "$2"; then
-      file_proof refresh_file </dev/null 2>/dev/null && return 0
+      file_proof refresh_file --tool </dev/null 2>/dev/null && return 0
     fi
   fi
   "${plain_compiler[@]}" --dir "$repo/$3::." --dir "$repo/std::std" "$1" \
@@ -2798,9 +2805,9 @@ reuse_file() {
     fi
     return 1
   fi
-  local verify=cached_inputs
-  if [[ $mode == check && -n $local_seed ]]; then verify=cached_entry; fi
-  if file_proof "$verify" --check-times 2>/dev/null; then return 0
+  local -a verify=(file_proof cached_inputs)
+  if [[ $mode == check && -n $local_seed ]]; then verify=(cached_entry); fi
+  if "${verify[@]}" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
   local kind status

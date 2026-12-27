@@ -822,7 +822,9 @@ The self-hosted compiler resolves a typed target and reports the entry, world an
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
 
 On Linux amd64, Linux ARM64 and Apple Silicon macOS the [component launcher](../../tools/component-command.sh) passes the compiler reply to a [dX decoder](../../tools/component-input.dx).
-On macOS a checkout uses the current compiler for `dx deps --json --target NAME` and builds both readers in a private directory.
+On macOS a checkout uses the current compiler for `dx deps --json --target NAME` and the seed for `dx deps --json --wit` by default.
+With `wasm-tools` and either `sha256sum` or `shasum`, the launcher keeps the seed’s helper builds under `dx-seed-tools` in the cache so the two queries can reuse their own report readers.
+It verifies the compiler, inputs and a private copy of the reader before each reuse.
 The same launcher supports provider selection, composition plans, pinned providers and component bundles on all three platforms.
 Bundle inspection and invocation use the same report reader as component targets.
 An installed toolchain uses the readers supplied in its archive.
