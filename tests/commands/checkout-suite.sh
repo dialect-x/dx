@@ -16,11 +16,7 @@ chmod +x bin/node
 PATH="$work/bin:$PATH" invoke 0 $'0\n' test
 PATH="$work/bin:$PATH" invoke 0 $'3\n<--filter>\n<>\n<two words.test.dx>\n' test --filter '' 'two words.test.dx'
 rm lib/test-host
-if [[ $OSTYPE == darwin* ]] && type -P wasm-tools >/dev/null && type -P sha256sum >/dev/null; then
-  block_node
-else
-  "$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
-fi
+verified_test_checkout || exit 0
 export DX_CACHE_DIR="$work/cache"
 mkdir -p "$DX_CACHE_DIR/dx-test-v1"
 printf untouched >"$DX_CACHE_DIR/dx-test-v1/marker"

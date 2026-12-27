@@ -62,6 +62,7 @@ For warm launcher comparisons, start with private empty Wasmtime caches and warm
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
 Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
 For new launcher dependencies, run [the direct build checks](../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
 They exercise the installed launcher on a private path that must include each required utility.
 For [component reports](../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
@@ -92,6 +93,8 @@ Trace the same test request on each pass because [explicit Markdown tests](../..
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
 Check stderr and fallback calls even when the full test output matches.
+When tracing the [scalar evaluator](../../../tools/scalar-exchange.sh), embed the real Wasmtime path in the wrapper because only `PATH` survives.
+Run [the compile-time tests](../../../tests/compile.test.dx) through the wrapper before tracing the full checkout.
 Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
 Break a [release example](../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.
 For a [line protocol](../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.

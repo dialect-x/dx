@@ -2,7 +2,7 @@
 # Checks individual replies across live edits in a portable checkout test session.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+verified_test_checkout || exit 0
 source "$repo/tests/commands/query-fixture.sh"
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
@@ -21,7 +21,7 @@ printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
 change() {
   printf '(fn answer [] i32/T %s)\n' "$1" >provider/api.dx
-  touch -d @1 provider/api.dx
+  touch -t 200001010000 provider/api.dx
 }
 printf 'list\ntest\ntest\n' >initial.requests
 printf 'invalid\ntest\n' >changed.requests
@@ -47,7 +47,7 @@ exercise() {
   check_replies restored
   stop_session
   printf 'worker\n' | cmp - workers
-  [[ ! -e node-called && ! -e lib/session-line.wasm && ! -e lib/test-wrapper.wasm ]]
+  [[ ! -e node-called && ! -e lib/session-line.wasm && ! -e lib/test-wrapper.wasm ]] || exit 1
 }
 exercise
 exercise --compiler "$compiler"

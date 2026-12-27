@@ -2,7 +2,7 @@
 # Checks saved and unsaved pages with the checkout reader and no installed test host.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+verified_test_checkout || exit 0
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
@@ -10,12 +10,12 @@ mkdir pages
 page() {
   printf '%s\r\n' '# Page' '' '```dx' '(test "one" true)' '```' '' \
     '```dx' "(test \"two\" $1)" '```' >pages/sample.md
-  touch -d @1 pages/sample.md
+  touch -t 200001010000 pages/sample.md
 }
 check_page() {
   invoke 0 $'pages/sample.md:8:13 two\n' test "$@" --list --filter two pages/sample.md
   invoke 0 $'ok pages/sample.md · one\n1 passed, 0 failed, 0 file errors\n' test "$@" --filter one pages/sample.md
-  [[ ! -s err ]]
+  [[ ! -s err ]] || exit 1
   invoke 1 $'ok pages/sample.md · one\n1 passed, 1 failed, 0 file errors\n' test "$@" pages/sample.md
   printf '%s\n' 'pages/sample.md:8:13: FAIL two (returned false)' '  false' | cmp - err
 }
@@ -36,4 +36,4 @@ invoke 0 $'pages/sample.md:8:13 two\n' test --list --filter two --stdin-file pag
 invoke 1 $'ok pages/sample.md · one\n1 passed, 1 failed, 0 file errors\n' test --stdin-file pages/sample.md <buffer
 grep -Fxq 'pages/sample.md:8:13: FAIL two (returned false)' err
 invoke 0 $'ok pages/sample.md · two\n1 passed, 0 failed, 0 file errors\n' test --filter two pages/sample.md
-[[ ! -s err && ! -e lib/test-files.wasm && ! -e "$DX_CACHE_DIR/dx-test-v1" ]]
+[[ ! -s err && ! -e lib/test-files.wasm && ! -e "$DX_CACHE_DIR/dx-test-v1" ]] || exit 1

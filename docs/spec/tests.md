@@ -194,6 +194,9 @@ The portable tables stay separate from tables built for the native host.
 Run `tests/commands.sh checkout-portable` for [discovery, listings, editor buffers, Markdown and sessions](../../tests/checkout-portable.sh) with both selections.
 The check blocks Node and verifies that a broken compiler edit stops automatic selection while the explicit command still works.
 
+The focused checkout tests below also exercise verified helper reuse on Apple Silicon macOS and on Linux amd64 and ARM64 with Bash 5.
+They require `sha256sum` and `wasm-tools` and block Node while checking the portable paths.
+
 With Bash 5 on Linux amd64 or ARM64, a source checkout with only the compiler seed in `lib/` can run `dx test -` and `dx test --stdin-file FILE.dx` without Node.
 The launcher uses the native test host when installed.
 Otherwise it verifies the [table adapter generator](../../compiler/test-wrapper.dx) and [reporter](../../compiler/test-output.dx) against the selected compiler before consuming stdin.

@@ -2,7 +2,7 @@
 # Runs ordered batches with only a compiler seed and no installed test helpers.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+verified_test_checkout || exit 0
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
@@ -25,19 +25,19 @@ rm err.test.dx
 printf '%s\n' '(test "alpha" true)' >a.test.dx
 printf '%s\n' '(fn value [] i32/T 42)' >'sub dir/dep.dx'
 printf '%s\n' '(import dep)' '(test "gamma" (= (compile (dep/value)) 42))' >'sub dir/c.test.dx'
-touch -d @1 'sub dir/dep.dx'
+touch -t 200001010000 'sub dir/dep.dx'
 all=$'ok a.test.dx · alpha\nok b.test.dx · beta\nok sub dir/c.test.dx · gamma\n3 passed, 0 failed, 0 file errors\n'
 invoke 0 "$all" test
-[[ ! -s err ]]
+[[ ! -s err ]] || exit 1
 tables=("$DX_CACHE_DIR"/portable/dx-test-v1/*.wasm)
-[[ ${#tables[@]} -ge 3 && -f ${tables[0]} ]]
+[[ ${#tables[@]} -ge 3 && -f ${tables[0]} ]] || exit 1
 mkdir originals
 ln "${tables[@]}" originals/
 invoke 0 "$all" test
-for file in "${tables[@]}"; do [[ $file -ef originals/${file##*/} ]]; done
+for file in "${tables[@]}"; do [[ $file -ef originals/${file##*/} ]] || exit 1; done
 invoke 0 $'ok sub dir/c.test.dx · gamma\n1 passed, 0 failed, 0 file errors\n' test --filter gamma .
 printf '%s\n' '(fn value [] i32/T 43)' >'sub dir/dep.dx'
-touch -d @1 'sub dir/dep.dx'
+touch -t 200001010000 'sub dir/dep.dx'
 invoke 1 $'ok a.test.dx · alpha\nok b.test.dx · beta\n2 passed, 1 failed, 0 file errors\n' test .
 grep -Fxq '    actual: 43' err
-[[ ! -e "$DX_CACHE_DIR/dx-test-v1" && ! -e "$work/lib/test-files.wasm" ]]
+[[ ! -e "$DX_CACHE_DIR/dx-test-v1" && ! -e "$work/lib/test-files.wasm" ]] || exit 1
