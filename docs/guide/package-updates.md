@@ -17,7 +17,6 @@ The example creates a temporary directory and uses local repositories only.
 ```sh
 unset DX_COMPILER
 export PATH="$PWD:$PATH"
-policy="$PWD/app/pin-age.dx"
 lab=$(mktemp -d)
 cd "$lab"
 mkdir -p registry/stable/{shipping,rates,currency} shop review
@@ -115,38 +114,32 @@ diff -u ../review/lib.dx lib.dx || test "$?" = 1
 
 Both Git dates on the new commit say 2001.
 The shop first observed the new pins at noon on Monday, December 28, 2026.
-The [example policy](../../app/pin-age.dx) requires 48 hours from that observation.
-The dates below simulate the consumer’s clock.
-This optional check runs separately from `dx fetch`.
+It waits 48 hours before accepting them.
+Use a development checkout with [pin observations](../spec/dependencies.md#checking-the-age-of-git-pins) for this optional step.
+
+These commands simulate the consumer’s clock.
+In a real review, use a trusted clock and keep the observations and accepted lock outside the proposed checkout.
 
 ```sh
-{
-  printf '2026-12-28T12:00:00Z\t'
-  cat ../review/proposal
-} > ../review/observations
-cat ../review/proposal ../review/observations > ../review/input
+dx deps --compare-lock ../review/dx.lock --observe-at 2026-12-28T12:00:00Z > ../review/observations
 status=0
-dx run "$policy" 2026-12-30T11:59:59Z < ../review/input || status=$?
+dx deps --compare-lock ../review/dx.lock --min-age 48h \
+  --as-of 2026-12-30T11:59:59Z --observations ../review/observations || status=$?
 test "$status" = 1
-dx run "$policy" 2026-12-30T12:00:00Z < ../review/input
+dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+  --as-of 2026-12-30T12:00:00Z --observations ../review/observations > ../review/ready
+cmp ../review/ready ../review/proposal
 ```
 
-The first call lists both waiting packages on stderr and exits with status 1.
-At the cutoff the program prints `No new pin is waiting.`
-A missing observation also blocks the pin.
-A malformed time, future observation or unreadable report stops the example with status 2.
+The first check lists the shipping library and its rates dependency on stderr.
+One second later both have waited long enough.
+The last check prints the original comparison and `cmp` succeeds silently.
+Currency kept its pin, so it needs no new observation.
 
-Use the one-line output of a successful `dx deps --json --compare-lock` against the accepted lock as the first input line.
-Follow it with zero or more earlier reports, each prefixed by a trusted observation time and a tab.
-For another proposal, regenerate the first line and keep the history under consumer control.
-Use the same project and registry locations for all observations.
-The example matches the repository, normalized directory, full commit and inventory digest.
-The earliest matching observation starts the wait for each direct or transitive pin.
-The example ignores removals and nickname changes.
-Use a trusted copy of the tool and keep the candidate unchanged during review.
-The example trusts the caller to supply genuine reports, a protected history and a reliable clock.
-It cannot establish when a revision first became public.
-See [evidence for a waiting period](../spec/package-policy.md#proposed-opt-in-waiting-period) for the limits of this approach.
+If another proposal replaces just one pin, append a fresh observation with `>>` after verifying the change.
+The earliest matching observation starts the wait for each exact pin.
+An older record for the same library cannot shorten the wait for a different revision.
+See [evidence for a waiting period](../spec/package-policy.md#opt-in-waiting-period) for the limits of this approach.
 
 ## Replay the accepted lock
 

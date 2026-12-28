@@ -357,6 +357,56 @@ See [package selection](package-policy.md#when-is-a-new-dependency-old-enough) b
 
 Run `./dx test compiler/lock-change.test.dx` and `tests/commands.sh deps git-graph` for the report, offline checks and shared dependency paths.
 
+### Checking the age of Git pins
+
+Use a trusted toolchain and an accepted lock from outside the proposed checkout.
+The [shipping walkthrough](../guide/package-updates.md#try-a-consumer-waiting-period) shows the complete review.
+Supply times from the consumer’s clock as RFC 3339 timestamps with an offset and up to nine fractional digits.
+
+```sh
+dx deps --compare-lock ../review/dx.lock --observe-at "$seen" >> ../review/observations
+dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+  --as-of "$now" --observations ../review/observations
+```
+
+Both commands check the current project and every installed snapshot before comparing the locks.
+The baseline and observation file can live outside the workspace.
+Use `-` for either file to read it from stdin.
+The commands leave the project, its lock and the supplied files unchanged.
+Shell redirection controls where the observation goes.
+
+`--observe-at TIME` writes one compact JSON object followed by a newline.
+The object has format `dx-pin-observation-v1`, an `observedAt` timestamp in UTC and a `pins` array in comparison order.
+Each entry contains exactly the `repository`, normalized `directory`, full `commit` and inventory `digest` from the new side of a changed package.
+An observation covers direct and transitive pins.
+Removals and changes to nickname bindings alone contribute no pins.
+The command can record an empty array.
+
+`--min-age AGE --as-of TIME --observations FILE` reads one observation per line.
+Use a positive decimal integer up to 2147483647 followed by `s`, `m`, `h` or `d`.
+A day means 86,400 seconds.
+The launcher stages the two inputs in a temporary file and checks that both reads succeeded.
+The [reader](../../compiler/pin-observation.dx) checks every record but keeps timestamps only for the pins under review.
+See the [history benchmark](../../bench/heap.md#reviewing-a-long-observation-history) for the cost of a long review.
+It rejects future observations, invalid times, malformed pins and extra or repeated fields.
+An empty file supplies no evidence.
+
+All four fields must match.
+A new revision needs its own observation even if the bytes and directory are unchanged.
+The oldest matching timestamp wins regardless of record order.
+At the exact cutoff the command returns the ordinary comparison, including its usual JSON format with `--json`.
+Missing or recent observations give status 1, no comparison on stdout and a diagnostic for each waiting pin on stderr.
+An invalid history also gives status 1.
+Use the command’s exit status before acting on its output.
+
+Keep each history under the consumer’s control and within one project where relative repository paths have a consistent meaning.
+The check cannot authenticate the clock, history or baseline supplied by the caller.
+It establishes how long this consumer has known a source.
+Review permissions, editable paths and binary builds separately.
+Plain comparisons, fetches and offline replays have no age requirement.
+
+Run `./dx test compiler/pin-observation.test.dx compiler/lock-change.test.dx` and `tests/commands.sh deps git-graph` for the boundary, errors and installed graph.
+
 ## Indexing packages offline
 
 Run `dx deps --json --package-index [DIR]` with wasm-tools on `PATH` to combine the library graph, versioned WIT contracts and checked provider declarations.

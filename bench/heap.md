@@ -102,6 +102,54 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 )
 ```
 
+## Reviewing a long observation history
+
+The [dependency reporter](../compiler/dependency-report.dx) starts with a 4 MiB Wasmtime GC heap for all its queries.
+The [age check](../docs/spec/dependencies.md#checking-the-age-of-git-pins) streams the history and keeps the earliest timestamp only for each changed pin.
+The launcher uses temporary disk space proportional to both inputs.
+Check memory and elapsed time together because a small heap can spend more time collecting short-lived JSON objects.
+
+In a checkout, set `checkout=$PWD` before following the [shipping example](../docs/guide/package-updates.md#try-a-consumer-waiting-period) through the waiting period.
+For a 499-byte first record, run the example with `GIT_DEFAULT_HASH=sha256` exported before creating the repository.
+Stay in the shop directory.
+The [generator](pin-history.dx) keeps the original observation first and changes the revision of both pins in each remaining record.
+These synthetic records are only for benchmarking.
+Keep them in the disposable example directory.
+
+```sh
+(
+  set -euCo pipefail
+  sample=$(mktemp -d "$lab/observations-XXXXXXXX")
+  export DX_CACHE_DIR="$sample/cache"
+  dx run "$checkout/bench/pin-history.dx" "$second" < ../review/observations > "$sample/rows"
+  test "$(wc -l < "$sample/rows")" -eq 65537
+  for n in 1 4097 65537; do
+    head -n "$n" "$sample/rows" > "$sample/$n"
+    time dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+      --as-of 2026-12-30T12:00:00Z --observations "$sample/$n" > "$sample/report-$n"
+    cmp "$sample/report-$n" ../review/proposal
+  done
+)
+```
+
+To compare heaps, use two fresh copies of the same tool archive.
+Remove `-O gc-heap-initial-size=4194304` from `run_dependency_report` in one copy.
+Give each copy a private dX cache, warm both commands and alternate execution order.
+Run the memory measurement separately and compare each report with the same proposal.
+
+On Linux amd64 with Wasmtime 48.0.11 and a Ryzen 9 7950X3D, the following medians use one CPU and a fresh Wasmtime cache warmed before sampling.
+The large history occupied 32,702,963 bytes.
+
+| Records | Pairs | Default (ms) | 4 MiB (ms) | Default peak RSS (MiB) | 4 MiB peak RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 24 | 14.4 | 14.1 | 21.7 | 21.8 |
+| 4,097 | 24 | 81.5 | 44.2 | 21.7 | 25.8 |
+| 65,537 | 6 | 1,090.1 | 482.3 | 21.8 | 25.6 |
+
+On a different CPU core with an existing Wasmtime cache, the single record took 14.6 and 17.3 ms over 16 pairs.
+The large history took 1,151 and 765 ms over ten pairs.
+The improvement was consistent for large histories only.
+
 ## Compiler startup on macOS
 
 On macOS the shell launcher, bootstrap and distribution scripts pass `-C native-unwind-info=n` to Wasmtime for compiler work.

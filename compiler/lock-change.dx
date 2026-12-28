@@ -1,5 +1,6 @@
 (import lock)
 (import manifest)
+(import pin-observation :as observation)
 (import std/array)
 (import std/digraph)
 (import std/iter)
@@ -39,9 +40,8 @@
           (repo (get entry repository))
           (directory (lock/package-directory entry))
           (commit (get entry commit))
-          (_ (if (and (manifest/valid-name name) (manifest/git-repository repo) (manifest/git-directory directory)
-            (or (manifest/valid-hex commit 40) (manifest/valid-hex commit 64))
-            (manifest/valid-hex (get entry digest) 64) (inventory (get entry files))) ()
+          (_ (if (and (manifest/valid-name name)
+            (lock/valid-source repo directory commit (get entry digest)) (inventory (get entry files))) ()
             (raise (text/format "invalid Git package " (json/quote name)))))
           (_ (if (set/insert packages (lock/package-key repo directory)) ()
             (raise (text/format "duplicate Git package " (json/quote name)))))
@@ -190,15 +190,36 @@
     " " (json/quote (get change nickname))
     (target "before" (get change before)) (target "after" (get change after)) ")"))
 
+; Chooses a normal comparison, a timestamped observation or a minimum age check.
+(enum Review (Compare) (Observe text/T) (Minimum text/T text/T))
+
+(fn/private candidates [(changes Report)] (array/T observation/Candidate)
+  (array/filter-map (get changes packages) (lambda [change]
+    (match (get change after)
+      ((Some pin)
+        (variant option/T Some (new observation/Candidate (get change name)
+          (new observation/Pin (get pin repository) (get pin directory) (get pin commit) (get pin digest)))))
+      (_ (variant _ None))))))
+
 ; Compares a supplied baseline with the same lock bytes used to resolve the project offline.
 ; A current project without Git dependencies has an empty graph.
-(fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)] (result/T text/T text/T)
+(fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)
+  (review Review :default (variant _ Compare))
+  (history (option/T (iter/T (result/T text/T text/T))) :optional)]
+  (result/T text/T text/T)
   (let/* [
     (left (try/result (read baseline) :map-error (lambda [why] (text/format "baseline dx.lock: " why))))
     (right (match input
       ((Some raw) (try/result (read raw) :map-error (lambda [why] (text/format "current dx.lock: " why))))
       (_ (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create)))))
-    (changes (compare left right))]
+    (changes (compare left right))
+    (_ (match review
+      ((Observe at) (return (observation/record at (candidates changes))))
+      ((Minimum age at)
+        (match history
+          ((Some lines) (try/result (observation/check age at lines (candidates changes))))
+          (_ (raise "missing pin observation history"))))
+      ((Compare) ())))]
     (if json (result/map-error (json/write changes) (lambda [_] "Cannot encode lock comparison"))
       (variant _ Ok (text/format "(lock-changes"
         (text/join (array/map (get changes packages) describe-package) "")

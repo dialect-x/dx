@@ -103,6 +103,11 @@ A renamed nickname can change only the bindings.
 The command verifies current snapshots and requires no old cache.
 Review the root manifest separately for repository grants and editable dependencies.
 
+For an [optional waiting period](../../../../../docs/spec/dependencies.md#checking-the-age-of-git-pins), use `--compare-lock FILE --observe-at TIME` to record one verified observation.
+Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to require a matching observation before printing the comparison.
+Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.
+Check the status before using the output.
+
 ## Offline package index
 
 Use [`dx deps --json --package-index`](../../../../../docs/spec/dependencies.md#indexing-packages-offline) to check every package in a library graph.

@@ -1,0 +1,28 @@
+(import std/cli)
+(import std/iter)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(fn/private revision [(i i32/T)] text/T
+  (match (utf8/encode (text/of-i32 i))
+    ((Ok data) (sha256/hex data))
+    (_ (trap))))
+
+(fn/private field [(commit text/T)] text/T
+  (text/format "\"commit\":\"" commit "\""))
+
+; Expands one shipping observation into a benchmark history with 65,536 unrelated revisions.
+; The synthetic rows are test data and cannot establish when a real source was observed.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array commit)
+      (match (cli/read-stdin-text)
+        ((Ok line) :when (text/contains line (field commit))
+          (let row (text/trim-end line)
+            (do
+              (cli/println row)
+              (iter/for-each (iter/range 0 65536) (lambda [i]
+                (cli/println (text/replace row (field commit) (field (revision i)))))))))
+        (_ (do (cli/eprintln "Expected a shipping observation with that commit.") (cli/exit 1)))))
+    (_ (do (cli/eprintln "Expected the shipping revision.") (cli/exit 2)))))

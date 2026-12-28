@@ -15,7 +15,7 @@ Run the test by filename with the same dX installation.
 Compare a distinguishing value from the intended module when the names overlap.
 For a library, start at the workspace root and check the paths against its manifest.
 
-The [pin age suite](../../../../app/pin-age.test.dx) imports its sibling [pin-age](../../../../app/pin-age.dx).
+The [batch supervision suite](../../../../app/supervise.test.dx) imports its sibling [supervise](../../../../app/supervise.dx).
 This example takes only those two files from the Git index.
 It avoids scanning unrelated application manifests.
 Run it with Bash from the dX checkout root with `thin` on your path.
@@ -32,19 +32,19 @@ Changing `DX` can bypass [thin’s cached engine](https://github.com/mirek/thin#
   cd app
   export THIN_READ="$PWD"
   thin dx
-  thin snapshot --entry pin-age.test.dx --list --json
-  thin snapshot --entry pin-age.test.dx "$job/work"
-  cmp pin-age.dx "$job/work/pin-age.dx"
-  cmp pin-age.test.dx "$job/work/pin-age.test.dx"
-  thin dx test --workspace . pin-age.test.dx > "$job/direct"
+  thin snapshot --entry supervise.test.dx --list --json
+  thin snapshot --entry supervise.test.dx "$job/work"
+  cmp supervise.dx "$job/work/supervise.dx"
+  cmp supervise.test.dx "$job/work/supervise.test.dx"
+  thin dx test --workspace . supervise.test.dx > "$job/direct"
   cd "$job/work"
   export THIN_READ="$PWD"
-  thin test --list --json --affected pin-age.dx
+  thin test --list --json --affected supervise.dx
   if [[ $OSTYPE == linux* && -L /proc/self/fd/2 ]]; then
-    thin test --affected pin-age.dx > "$job/affected"
+    thin test --affected supervise.dx > "$job/affected"
     sed '1d' "$job/affected" | cmp - "$job/direct"
   else
-    thin dx test --workspace . pin-age.test.dx > "$job/copied"
+    thin dx test --workspace . supervise.test.dx > "$job/copied"
     cmp "$job/copied" "$job/direct"
   fi
   cat "$job/direct"
@@ -83,6 +83,8 @@ In that case run the selected suites directly with the checkout compiler.
 Use the [path list below](#find-callers-of-a-standard-module) with `thin affected --test-plan lock.dx` under the same grant and prefix each suite with `compiler/`.
 Substitute `derive.dx` to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
 Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) separately.
+If `uncovered` contains both [dependency-report](../../../../compiler/dependency-report.dx) and [lookup](../../../../compiler/lookup.dx), exercise the same project through the default launcher and `--compiler` with a fresh command.
+The default launcher can use the smaller reporter while an explicit compiler handles the query itself.
 
 ## Select libraries by subject
 
@@ -258,7 +260,7 @@ A [splice](../../dx/references/commands/rewrite.md#insert-sibling-forms) preserv
 Check the paths in both plans because the imports can change.
 The comparison runs the proposed suites against the original implementation and the revision.
 Check the reported false assertions against the intended failure locations and run any uncovered callers separately.
-For [the waiting period](../../../../app/pin-age.test.dx), a test one nanosecond after the cutoff can pass on both implementations.
+For [the waiting period](../../../../compiler/pin-observation.test.dx), a test one nanosecond after the cutoff can pass on both implementations.
 Testing the exact cutoff exposes a strict comparison that would delay acceptance.
 A successful comparison can still miss a second mistake in the same file.
 

@@ -32,6 +32,9 @@ The [roadmap check](../../../../tests/release-downloads.sh) must run before the 
 
 ## Upgrades and portability
 
+When a release adds fields to [registry listings](../../../../docs/spec/dependencies.md#discovering-packages), check each new field against its declaration.
+Then omit only those fields and compare the remaining records in order with the previous toolchain on the same collection.
+
 For [package upgrades](../../../../tests/release-loop.sh), save the lock and dependency report with the old toolchain before switching.
 Use the upgraded toolchain to compare a fresh fetch with offline reuse of the old cache, including the built programs.
 

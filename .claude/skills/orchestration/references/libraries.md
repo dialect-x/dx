@@ -24,6 +24,10 @@ Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verif
 For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
 
+When a parser expects a one-unit prefix or suffix, test a supplementary character in that position.
+Check that the [ordinary command](../../../../tests/commands/deps.sh) reports invalid input without trapping.
+Inspect the raw unit before using [`text/slice`](../../dx/references/standard-library/text.md) at a boundary that could divide a surrogate pair.
+
 ## Shared text and pattern order
 
 When skipping a [shared prefix](../../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.

@@ -20,6 +20,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
 | [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
+| [Check a waiting period](dependencies.md#checking-the-age-of-git-pins) | `dx deps --compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` | Checks each new or changed source against the consumer’s history. |
 | Inspect component providers | `dx deps --json --package-index DIR` | Requires checked WIT packages and reports the contracts and provider declarations. |
 
 [Git libraries](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) use full commits and optional package directories.
@@ -49,11 +50,13 @@ Even a correctly signed object can describe an earlier date.
 The Git timestamp in a [Go pseudo-version](https://go.dev/ref/mod#pseudo-versions) identifies a revision but gives no lower bound on the time it has been public.
 A timestamp checked into a package's own repository has the same problem.
 
-### Proposed opt-in waiting period
+### Opt-in waiting period
 
-Try the [shipping example](../guide/package-updates.md#try-a-consumer-waiting-period) with a backdated commit and the [48-hour check](../../app/pin-age.dx).
-The example is a separate consumer program.
-Neither `dx fetch` nor `dx deps` enforces a minimum age.
+Try the [shipping example](../guide/package-updates.md#try-a-consumer-waiting-period) with a backdated commit and a [48-hour check](dependencies.md#checking-the-age-of-git-pins).
+Use `dx deps --compare-lock` with `--observe-at` to record an observation and with `--min-age` to require enough history.
+The consumer supplies both times and the history.
+The commands make no claim about publication dates.
+Ordinary fetches and comparisons have no waiting period.
 
 Start with an [offline comparison](dependencies.md#comparing-git-locks) between a trusted baseline lock and the candidate graph.
 A contributor may change both the manifest and the proposed lock in one patch.
