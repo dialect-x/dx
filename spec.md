@@ -204,7 +204,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Try the [printer example](releases/v0.19.0.md) in an empty directory with the v0.19.0 toolchain.
+The [v0.19.0 candidate](https://github.com/dialect-x/dx/actions/runs/52336079078) at `bcdcf289` groups offline deployment review and package test selection.
+Try the [printer example](releases/v0.19.0.md) with the candidate or a current checkout.
 Use `dx build --export-pinned-provider` to move one provider build alongside the [locked sources](docs/spec/dependencies.md#exporting-reviewed-snapshots).
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
 Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
@@ -213,7 +214,8 @@ The [upgrade test](tests/deployment.sh) also checks a provider shared by two com
 Use [`dx deps --registry --affected PACKAGE`](docs/spec/dependencies.md#selecting-affected-packages) to find a changed library and its local consumers.
 Pipe [`--print0` into `dx test --workspace . --files0-from -`](docs/spec/tests.md#reading-test-paths) at the collection root to run their tests.
 
-Verify the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.18.0.
+The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52330002497) at `024539ca` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.18.0.
+Check the [candidate](docs/spec/milestones.md#v0190-release-milestone) on the same hosts before publication.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

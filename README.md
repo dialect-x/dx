@@ -100,8 +100,9 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 Use `dx deps --compare-lock` to [review a Git package update](docs/guide/package-updates.md) offline.
-The [warehouse example](releases/v0.18.0.md) moves the reviewed packages to a second project without Git.
-Try the [v0.19.0 printer example](releases/v0.19.0.md) to take a component and its provider offline and reproduce the build byte for byte.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.18.0.
+Try its [warehouse example](releases/v0.18.0.md) to transfer reviewed packages and build a second project without Git.
+Use a current checkout or the [v0.19.0 candidate](https://github.com/dialect-x/dx/tree/v0.19.0-rc.1) for the [printer example](releases/v0.19.0.md) with a component and its provider.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
