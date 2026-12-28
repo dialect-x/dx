@@ -169,3 +169,23 @@ cmp dx.lock ../shop/dx.lock
 
 The fresh shop prints `7 CHF` and keeps the accepted lock byte for byte.
 Replaying an accepted lock needs no age check.
+
+## Check what a lock leaves out
+
+An empty comparison can accompany a new repository grant or an editable dependency.
+Try both edits in a disposable copy while the registry is still offline.
+
+```sh
+cp -R ../replay ../draft
+cd ../draft
+mkdir discount
+echo '(library "discount")' > discount/lib.dx
+sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' ../replay/lib.dx >| lib.dx
+dx deps --compare-lock ../replay/dx.lock
+dx fetch --plan
+cmp dx.lock ../replay/dx.lock
+```
+
+The comparison prints `(lock-changes)` because the Git pins and their bindings have stayed the same.
+The [direct plan](../spec/dependencies.md#resolving-dependencies) lists `../extra` in `allowed` and the new `local` nickname for `discount` in `paths`.
+Read the editable sources and review who controls the extra repository before accepting either change.

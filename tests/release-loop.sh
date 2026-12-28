@@ -1797,6 +1797,120 @@ JSON
   [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]]
 )
 
+# Replay the shipping example using only the accepted files and a new set of snapshots.
+check_package_review() (
+  local root=${BASH_SOURCE[0]%/*}/.. first second rates
+  local guide=$root/docs/guide/package-updates.md policy=$root/app/pin-age.dx
+  mkdir "$work/package review"
+  cd "$work/package review"
+  mkdir -p registry/stable/{shipping,rates,currency} shop review replay blocked
+  git init -q --template= registry
+  revision() {
+    git -C registry add .
+    git -C registry -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
+      -c core.hooksPath=/dev/null commit -qm "$1"
+    git -C registry rev-parse HEAD
+  }
+  pin_shipping() {
+    cat >| shop/lib.dx <<DX
+(library "shop"
+  (depend billing (git "../registry" "$1" "stable/shipping"))
+  (depend preview (git "../registry" "$1" "stable/shipping"))
+  (depend currency (git "../registry" "$first" "stable/currency")))
+DX
+  }
+  # Read the dX examples as data without running shell text from the guide.
+  release_example "$guide" sh 1 > libraries
+  release_example "$guide" sh 2 > client
+  sed -n '/^cat > shipping\/quote\.dx /,/^DX$/p' libraries | sed '1d;$d' > registry/stable/shipping/quote.dx
+  sed -n '/^cat > main\.dx /,/^DX$/p' client | sed '1d;$d' > shop/main.dx
+  sed -n '/^cat > quote\.test\.dx /,/^DX$/p' client | sed '1d;$d' > shop/quote.test.dx
+  echo '(library "currency" (expose label))' > registry/stable/currency/lib.dx
+  echo '(fn code [] text/T "CHF") ; Returns the currency code.' > registry/stable/currency/label.dx
+  echo '(library "rates" (expose table))' > registry/stable/rates/lib.dx
+  echo '(fn base [] i32/T 5) ; Returns the base fee.' > registry/stable/rates/table.dx
+  echo '(library "shipping" (depend fees (path "../rates")) (expose quote))' > registry/stable/shipping/lib.dx
+  first=$(revision initial)
+  pin_shipping "$first"
+  dx deps --registry registry > listing
+  grep -F '(directory ' listing > directories
+  printf '    (directory "stable/%s")\n' currency rates shipping | cmp - directories
+  dx fetch shop > first
+  cp shop/lib.dx shop/dx.lock review/
+  expect '5 CHF' dx run shop/main.dx
+  echo '(fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
+  second=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z revision updated)
+  pin_shipping "$second"
+  dx fetch shop > second
+  printf 'currency %s\nrates %s\nshipping %s\n' "$first" "$second" "$second" | cmp - second
+  cp shop/{lib.dx,dx.lock,main.dx,quote.test.dx} replay/
+  dx fetch --locked replay | cmp - second
+  cmp shop/dx.lock replay/dx.lock
+
+  # Block even a Git probe that fails silently and falls back to the local snapshot.
+  mv registry offline
+  printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
+  chmod +x blocked/git
+  export PATH="$PWD/blocked:$PATH"
+  cd replay
+  dx deps --compare-lock ../review/dx.lock > changes
+  grep -F '(via ' changes | sed 's/))*$/)/' > paths
+  printf '      (via "billing"%s)\n' ' "fees"' ' "fees"' '' '' | cmp - paths
+  dx deps --json --compare-lock - < ../review/dx.lock > proposal
+  { cat proposal; printf '2026-12-28T12:00:00Z\t'; cat proposal; } > observations
+  expect_status 1 dx run "$policy" 2026-12-30T11:59:59Z < observations > early 2> waiting
+  [[ ! -s early ]] || exit 1
+  printf '%s needs 48 hours from 2026-12-28T12:00:00Z.\n' rates shipping | cmp - waiting
+  expect 'No new pin is waiting.' dx run "$policy" 2026-12-30T12:00:00Z < observations
+  dx test quote.test.dx > results
+  grep -Fxq '1 passed, 0 failed, 0 file errors' results
+  dx build main.dx -o shop.wasm
+  expect '7 CHF' wasmtime run -W gc=y,function-references=y,tail-call=y shop.wasm
+  expect '7 CHF' dx run main.dx
+
+  # Stale declarations and missing or changed snapshots must fail even with warm command caches.
+  reject_review() {
+    local reason=$1
+    shift
+    expect_status 1 dx "$@" >| out 2>| err
+    [[ ! -s out && ! -e dx.lock.dx-stage ]] || exit 1
+    grep -Fq "$reason" err
+    cmp ../shop/dx.lock dx.lock
+  }
+  cp ../review/lib.dx lib.dx
+  reject_review "stale Git dependency 'billing'" deps --compare-lock ../review/dx.lock
+  cp ../shop/lib.dx lib.dx
+  set -- _build/dx-deps/*/table.dx
+  [[ $# == 1 && -f $1 ]] || exit 1
+  rates=${1%/*}
+  mv "$rates" ../missing
+  reject_review 'lib.dx: not found' build main.dx -o rejected.wasm
+  [[ ! -e rejected.wasm ]] || exit 1
+  mv ../missing "$rates"
+  cp -p "$rates/table.dx" ../saved
+  sed 's/T 7)/T 4)/' ../saved >| "$rates/table.dx"
+  touch -r ../saved "$rates/table.dx"
+  reject_review 'differs from dx.lock' test quote.test.dx
+  reject_review 'differs from dx.lock' run main.dx
+  reject_review 'differs from dx.lock' deps --json --compare-lock ../review/dx.lock
+  cp -p ../saved "$rates/table.dx"
+  expect '7 CHF' dx run main.dx
+  cmp ../shop/dx.lock dx.lock
+
+  # An unchanged lock can accompany a new repository grant and an editable dependency.
+  cp -R ../replay ../draft
+  cd ../draft
+  mkdir discount
+  echo '(library "discount")' > discount/lib.dx
+  sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' ../replay/lib.dx >| lib.dx
+  expect '(lock-changes)' dx deps --compare-lock ../replay/dx.lock
+  dx fetch --plan > plan
+  grep -Fq '"allowed":["../extra"]' plan
+  grep -Fq '"paths":[{"nickname":"local","directory":"discount"}]' plan
+  cmp ../shop/dx.lock dx.lock
+  [[ ! -e ../blocked/calls ]] || exit 1
+)
+
 # Fetch a provider with imported data under the installed launcher's Node blocker.
 check_git_fetch() (
   local source=${BASH_SOURCE[0]%/*}/..

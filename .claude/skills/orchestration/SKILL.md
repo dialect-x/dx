@@ -210,6 +210,8 @@ Trace the same test request on each pass because [explicit Markdown tests](../..
 For [Markdown batches](../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.
 When testing a page offset, put two fences on a page after the first full group and count compiler calls on a warm run.
 A single fence can reuse its own cache entry even when the group reader restores the wrong position.
+Compare the same shell and compiler selection across revisions and count `--table --fences` calls alongside the saved proofs.
+A grouped reader can run successfully on an empty cache.
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 For [macOS checkout batches](../../../tests/checkout-portable.sh), switch from automatic selection to an identical compiler supplied with `--compiler` and count compilations.
 A correct report can hide a cache miss when a record contains the compiler's temporary path.

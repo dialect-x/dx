@@ -131,6 +131,11 @@ The project check [reproduces the extracted toolchain](../guide/compiler.md#repr
 The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded launcher exercise the same [shipment program](../guide/installation.md#test-the-unpacked-archive) and [imported value](../guide/installation.md#repeat-commands-after-an-edit).
 The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
 
+The checkout, extracted archive and upgraded command replay the [shipping example](../guide/package-updates.md) in a fresh project.
+After `dx fetch --locked`, the check blocks Git, applies the [example waiting period](../../app/pin-age.dx) to a backdated change and compares the built command with `dx run`.
+Stale declarations, a missing snapshot and a same-size edit with the original timestamp must all fail without rewriting the lock.
+A separate draft demonstrates a new repository grant and editable dependency visible in `dx fetch --plan` despite an unchanged lock.
+
 All three runners use `tests/release.sh --from-seed release` to exercise an upgrade from the [pinned release](../../tools/seed.txt).
 Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
