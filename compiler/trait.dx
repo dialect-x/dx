@@ -129,13 +129,16 @@
   (let requests (try/result (derive/validate index item (lambda [required field check]
     (satisfies index (array/literal signature/Bound) required field check))))
     (array/try-for-each requests (lambda [(request derive/Request)] (result/T unit/T signature/Error)
-      (let explicit (symbol/implementations index (get request trait) (lambda [impl] (variant (option/T symbol/Implementation) Some impl)))
-        (array/try-for-each explicit (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
+      (let/* [
+        (trait (get request trait))
+        (explicit (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl))))
+        (_ (try/result (array/try-for-each explicit (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
           (let receiver (try/result (receiver-pattern index impl))
             (if (overlap/matches type receiver)
-              (raise (conflict index (get request trait) (receiver-site impl receiver)
+              (raise (conflict index trait (receiver-site impl receiver)
                 (new Receiver type (get item source) (get request token) (get item owner)) :derived true))
-              (variant _ Ok ()))))))))))
+              (variant _ Ok ())))))))]
+        (variant _ Ok (symbol/remember-evidence index trait type)))))))
 
 (fn/private method-header [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
   (match (member (get trait form) name)
@@ -1166,8 +1169,9 @@
       ((:array)
         (match (get receiver head)
           ((Named item)
-            (let gap (try/result (derive/check index (get item owner) trait receiver
-              (lambda [required type check] (satisfies index (array/literal signature/Bound) required type check))))
+            (let gap (if (symbol/has-evidence index trait receiver) (variant (option/T text/T) None)
+              (try/result (derive/check index (get item owner) trait receiver
+                (lambda [required type check] (satisfies index (array/literal signature/Bound) required type check)))))
               (match gap
                 ((None)
                   (match trait

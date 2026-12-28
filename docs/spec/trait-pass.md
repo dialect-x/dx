@@ -86,6 +86,11 @@ Requirements propagate through fields and payloads until recursive declarations 
 The checker records which declarations use each generic declaration and revisits those callers when a new pair appears.
 Each pass visits pending declarations in discovery order and leaves newly discovered declarations for the next pass.
 That order determines which error appears first.
+
+A successful declaration check establishes evidence for a closed receiver after checking for overlapping implementations.
+A later bound or method on the same receiver can reuse that evidence in the same pass.
+Method lookup still checks for an explicit implementation first.
+Generic declarations with unresolved parameters, active projections and editor queries that collect source positions require fresh checks.
 The [diagnostic tests](../../tests/commands/derived-traits.sh) cover recursive payloads, reordered aliases, repeated fields, independent missing bounds and bounded output for deeply nested applications.
 A container can require a different trait than the one being derived, as when equality on a set requires hashing for its elements.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` to check executable cases and rejection diagnostics.

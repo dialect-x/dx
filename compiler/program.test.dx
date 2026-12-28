@@ -39,6 +39,26 @@
     (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "only the derived receiver gets evidence when two declarations share an offset"
+  (let/* [
+    (input (load-program "(import std/equal) (struct Row [] :derive [equal/Eq]) (import dep)"
+      "(import std/equal) (struct Row [])"))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (lookup (lambda [(kind symbol/Kind) (name text/T)]
+      (match (symbol/lookup index (get input entry) kind name) ((Ok item) item) (_ (trap)))))
+    (row (lambda [(name text/T)]
+      (let item (apply lookup (variant symbol/Kind Type) name)
+        (signature/make (get item source) (get item token) name (variant _ Named item) (array/literal _)))))
+    (eq (apply lookup (variant symbol/Kind Trait) "equal/Eq"))
+    (local (apply row "Row"))
+    (other (apply row "dep/Row"))]
+    (and
+      (= (signature/type-key local) (signature/type-key other))
+      (! (symbol/has-evidence index eq local))
+      (result/is-ok (program/check input index))
+      (symbol/has-evidence index eq local)
+      (! (symbol/has-evidence index eq other)))))
+
 (test "native storage checks distinguish signatures at the same declaration offset"
   (let/* [
     (load (lambda [(declaration text/T)]
