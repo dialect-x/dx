@@ -311,6 +311,10 @@ cp ../original dx.lock
 # Only one parent sees the changed leaf, so the conflict must name both paths.
 next=$(snapshot right "$(depend data ../common "$other")" "$reader")
 plan "$next"
+check 1 fetch --print-lock
+cmp /dev/null ../out
+grep -Fq "app -> left -> common at $shared and app -> right -> data at $other" ../err
+cmp dx.lock ../original
 check 1 fetch
 grep -Fq "app -> left -> common at $shared and app -> right -> data at $other" ../err
 outside=$(snapshot right "$(depend data ../../outside "$shared")" "$reader")
@@ -326,7 +330,47 @@ cmp dx.lock ../original
 # Both parents now select a revision that changes only the leaf's CSV table.
 updated=$(snapshot left "$(depend model ../common "$other")" "$factory")
 plan "$next" "$allow" "$updated"
+# Leave the accepted graph in place during the review, including a rejected candidate.
+check 0 fetch --print-lock
+mv ../out '../proposed lock'
+cmp dx.lock ../original
+review_proposed_lock() (
+  export PATH="$work/blocked:$PATH"
+  check 1 deps --compare-lock ../original
+  cmp /dev/null ../out
+  grep -Fq 'stale Git dependency' ../err
+  check 0 deps --json --compare-lock ../original --candidate - < '../proposed lock'
+  mv ../out ../proposed-changes
+  check 0 deps --compare-lock - --candidate '../proposed lock' --observe-at 2026-12-28T12:00:00Z < ../original
+  mv ../out ../proposed-history
+  check 1 deps --compare-lock ../original --candidate '../proposed lock' --min-age 2d \
+    --as-of 2026-12-30T11:59:59Z --observations ../proposed-history
+  cmp /dev/null ../out
+  [[ $(grep -c 'Wait until' ../err) == 3 ]] || exit 1
+  check 0 deps --workspace .. --json --compare-lock ../original --candidate '../proposed lock' --min-age 2d \
+    --as-of 2026-12-30T12:00:00Z --observations - . < ../proposed-history
+  cmp ../out ../proposed-changes
+  # The original CSV is still intact when the candidate's copy changes.
+  changed=$(grep -lFx changed "$cache"/*/names.csv)
+  grep -Fxq shared "$cache/$digest/names.csv"
+  mv "$changed" ../pending.csv
+  printf 'title\nedited\n' > "$changed"
+  check 1 deps --compare-lock ../original --candidate '../proposed lock' --observe-at 2026-12-28T12:00:00Z
+  cmp /dev/null ../out
+  grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
+  mv ../pending.csv "$changed"
+  check 1 deps --compare-lock ../original --candidate ../original
+  cmp /dev/null ../out
+  grep -Fq 'stale Git dependency' ../err
+  check 1 deps --compare-lock ../original --candidate - </dev/null
+  cmp /dev/null ../out
+  grep -Fq 'candidate lock:' ../err
+  [[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]] || exit 1
+  cmp dx.lock ../original
+)
+review_proposed_lock
 check 0 fetch
+cmp dx.lock '../proposed lock'
 python3 -I - "$other" "$digest" <<'PY'
 import json
 import pathlib
@@ -343,6 +387,7 @@ printf 'changed\n' | cmp - ../out
 cp dx.lock ../updated
 PATH="$work/blocked:$PATH" check 0 deps --json --compare-lock ../original
 mv ../out ../changes
+cmp ../changes ../proposed-changes
 PATH="$work/blocked:$PATH" check 0 deps --workspace .. --compare-lock - --json . < ../original
 cmp ../changes ../out
 cmp ../updated dx.lock
@@ -369,6 +414,7 @@ PY
   ready=2026-12-30T12:00:00Z
   check 0 deps --compare-lock ../original --observe-at 2026-12-28T13:00:00+01:00
   mv ../out '../pin history'
+  cmp '../pin history' ../proposed-history
   cp '../pin history' ../saved-history
   [[ $(wc -l < '../pin history') -eq 1 && ! -s ../err ]]
   grep -Fq '"observedAt":"2026-12-28T12:00:00Z"' '../pin history'

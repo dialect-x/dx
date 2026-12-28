@@ -7,8 +7,8 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use a [dX checkout](compiler.md#select-a-checkout-compiler) at v0.17.0 or later with Git and Bash.
-To try the comparison with only the installed tools, follow the [invoice example](../../releases/v0.17.0.md).
+Use a current [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash for `--print-lock`, `--candidate` and the waiting period.
+With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
 Run the blocks in order in the same shell, starting in the checkout root.
 The example creates a temporary directory and uses local repositories only.
 
@@ -85,16 +85,26 @@ Keep them and any timing evidence outside the proposed change.
 
 ## See the effect of one edit
 
+Save the proposed lock separately so the shop keeps its accepted lock during review.
+
 ```sh
 echo '(fn base [] i32/T 7) ; Returns the base fee.' >| ../registry/stable/rates/table.dx
 GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z \
   git -C ../registry commit -qam "Change the base fee"
 second=$(git -C ../registry rev-parse HEAD)
 pin_shipping "$second"
-dx fetch
-dx deps --compare-lock ../review/dx.lock
-dx deps --json --compare-lock ../review/dx.lock > ../review/proposal
+dx fetch --plan --compare ../review/lib.dx
+dx fetch --print-lock > ../review/candidate.lock
+cmp dx.lock ../review/dx.lock
+review=(--compare-lock ../review/dx.lock --candidate ../review/candidate.lock)
+dx deps "${review[@]}"
+dx deps --json "${review[@]}" > ../review/proposal
 ```
+
+The [direct plan](../spec/dependencies.md#comparing-root-fetch-plans) shows both nicknames for shipping and the two revisions now allowed for this repository.
+The [fetch](../spec/dependencies.md#preparing-a-candidate-lock) installs verified snapshots and prints the proposed lock.
+The current `dx.lock` still has the old pins.
+Ordinary builds will reject the changed manifest until you accept the proposed lock or restore the original manifest.
 
 The [comparison](../spec/dependencies.md#comparing-git-locks) runs offline.
 It reports `shipping` once with a new commit and the same digest.
@@ -115,20 +125,21 @@ diff -u ../review/lib.dx lib.dx || test "$?" = 1
 Both Git dates on the new commit say 2001.
 The shop first observed the new pins at noon on Monday, December 28, 2026.
 It waits 48 hours before accepting them.
-Use a development checkout with [pin observations](../spec/dependencies.md#checking-the-age-of-git-pins) for this optional step.
+Skip to [replay](#replay-the-accepted-lock) if your policy does not require [pin observations](../spec/dependencies.md#checking-the-age-of-git-pins).
 
 These commands simulate the consumer’s clock.
 In a real review, use a trusted clock and keep the observations and accepted lock outside the proposed checkout.
 
 ```sh
-dx deps --compare-lock ../review/dx.lock --observe-at 2026-12-28T12:00:00Z > ../review/observations
+dx deps "${review[@]}" --observe-at 2026-12-28T12:00:00Z > ../review/observations
 status=0
-dx deps --compare-lock ../review/dx.lock --min-age 48h \
+dx deps "${review[@]}" --min-age 48h \
   --as-of 2026-12-30T11:59:59Z --observations ../review/observations || status=$?
 test "$status" = 1
-dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+dx deps --json "${review[@]}" --min-age 48h \
   --as-of 2026-12-30T12:00:00Z --observations ../review/observations > ../review/ready
 cmp ../review/ready ../review/proposal
+cmp dx.lock ../review/dx.lock
 ```
 
 The first check lists the shipping library and its rates dependency on stderr.
@@ -143,11 +154,14 @@ See [evidence for a waiting period](../spec/package-policy.md#opt-in-waiting-per
 
 ## Replay the accepted lock
 
-After review, copy only the accepted inputs to a new directory.
+After review, install the exact lock you checked and copy the accepted inputs to a new directory.
 The locked fetch can contact Git.
 Move the registry away before testing, building and running.
 
 ```sh
+cmp dx.lock ../review/dx.lock
+mv ../review/candidate.lock dx.lock
+dx deps --json --compare-lock ../review/dx.lock | cmp - ../review/proposal
 mkdir ../replay
 cp lib.dx dx.lock main.dx quote.test.dx ../replay/
 cd ../replay
@@ -165,7 +179,6 @@ Replaying an accepted lock needs no age check.
 
 ## Restore from another project
 
-Use a checkout at v0.18.0 or later for this step.
 For a shorter example with just the installed tools, see [Move a build offline](../../releases/v0.18.0.md#move-a-build-offline).
 With the registry still offline, copy the reviewed inputs into a third project.
 The original shop still has snapshots from both revisions.
@@ -201,7 +214,6 @@ If a dependency supplies a component, [transfer the provider build](deployment.m
 
 An empty comparison can accompany a new repository grant or an editable dependency.
 Try both edits in a disposable copy while the registry is still offline.
-The `--compare` step needs a development build.
 
 ```sh
 cp -R ../replay ../draft

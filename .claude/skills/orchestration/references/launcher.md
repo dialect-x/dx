@@ -7,6 +7,10 @@ Running only the parent script with Apple's Bash can leave child launchers on Ho
 
 For a [Bash 3.2 test run](../../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
 
+For a Linux amd64 check of Bash 3.2 session handling, use the [installed tools](../../../../docs/guide/installation.md) and compare them with a Bash 5 checkout.
+Only the installed Linux launcher selects [named pipes](../../../../tools/portable-session.sh) on Bash 3.2.
+Check the macOS checkout separately on Apple Silicon.
+
 For timed sessions and [native hosts](../../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
 Run `tests/commands.sh --native clock process-host` on Linux ARM64 and Apple Silicon after changing [process imports](../../../../tools/process-host.h).

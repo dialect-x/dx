@@ -2235,11 +2235,12 @@ dependencies() {
     exit
   fi
   local -a report_options=()
-  local baseline= observations= restore_from= export_to=
+  local baseline= candidate= observations= restore_from= export_to=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
     case ${1-} in
+      --print-lock) query=fetch-print-lock; shift ;;
       --locked)
         query=fetch-locked
         shift
@@ -2293,13 +2294,22 @@ dependencies() {
     baseline=$2
     shift 2
     if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
+    if [[ ${1-} == --candidate ]]; then
+      [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
+      candidate=$2
+      shift 2
+      if [[ $candidate != - && ( ! -f $candidate || ! -r $candidate ) ]]; then
+        echo 'Expected a readable --candidate file or - for stdin.' >&2
+        exit 1
+      fi
+    fi
     if [[ ${1-} == --observe-at ]]; then
       [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       report_options=(--observe-at "$2")
       shift 2
     elif [[ ${1-} == --min-age ]]; then
       [[ $# -ge 6 && -n $2 && $2 != -* && $3 == --as-of && -n $4 && $4 != -* &&
-        $5 == --observations && -n $6 && ( $6 != -* || ( $6 == - && $baseline != - ) ) ]] || { usage; exit 2; }
+        $5 == --observations && -n $6 && ( $6 != -* || ( $6 == - && $baseline != - && $candidate != - ) ) ]] || { usage; exit 2; }
       report_options=(--min-age "$2" --as-of "$4")
       observations=$6
       shift 6
@@ -2519,7 +2529,7 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
-  if [[ $query == fetch || $query == fetch-locked || $query == fetch-offline || $query == fetch-export ]]; then
+  if [[ $query == fetch || $query == fetch-locked || $query == fetch-print-lock || $query == fetch-offline || $query == fetch-export ]]; then
     source "$repo/tools/fetch.sh"
     exit
   fi
@@ -2531,13 +2541,20 @@ dependencies() {
     "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan ${report_options[@]+"${report_options[@]}"}
     exit
   fi
-  # Pass only the selected bytes without granting either parent directory to the project.
-  if [[ -n $observations ]]; then
+  # Pass only the selected bytes and check every read before starting the comparison.
+  if [[ -n $candidate || -n $observations ]]; then
     [[ -n $work ]] || create_work
+    if [[ -n $candidate ]]; then report_options=(--candidate ${report_options[@]+"${report_options[@]}"}); fi
     {
-      cat "$baseline"
-      printf '\0'
-      cat "$observations"
+      cat "$baseline" || exit $?
+      if [[ -n $candidate ]]; then
+        printf '\0' || exit $?
+        cat "$candidate" || exit $?
+      fi
+      if [[ -n $observations ]]; then
+        printf '\0' || exit $?
+        cat "$observations" || exit $?
+      fi
     } > "$work/lock-review"
     exec < "$work/lock-review"
   elif [[ -n $baseline && $baseline != - ]]; then

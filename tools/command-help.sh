@@ -4,10 +4,10 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan [--compare FILE]] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan [--compare FILE] | --print-lock] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...]] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--observe-at TIME | --min-age AGE --as-of TIME --observations FILE] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | --min-age AGE --as-of TIME --observations FILE] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
@@ -84,6 +84,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
       'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
       'Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin.' \
+      'Use --print-lock to fetch and verify packages and print the proposed lock without replacing dx.lock.' \
       'Use --locked to reproduce an existing lock without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \
       'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' ;;
@@ -102,6 +103,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.' \
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
+      'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
       'Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.' \
       'Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.' \
       'Use --json --package-index to check every package in the offline library graph.' \
@@ -432,6 +434,7 @@ describe deps 'List dependencies.' \
 Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
+Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.
 Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.
 Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.
 Use --json --package-index to check every package in the offline library graph.

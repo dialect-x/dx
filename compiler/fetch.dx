@@ -183,16 +183,25 @@
       (restore/stage (get (get snapshot entry) digest) cache snapshot)))))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
-; Drives one Git fetch through the host and reports installed provider revisions in name order.
-(fn run [(dir text/T) (locked bool/T)] (result/T (array/T text/T) text/T)
+; Chooses whether to replace the lock, check it or print a proposed replacement.
+(enum Mode (Install) (Locked) (PrintLock))
+
+; Fetches and verifies the snapshots before returning the requested report to the launcher.
+(fn run [(dir text/T) (mode Mode)] (result/T (array/T text/T) text/T)
   (let/* [
+    (locked (match mode ((Locked) true) (_ false)))
     (file (path/resolve dir "lib.dx"))
     (root (try/result (manifest/read (try/result (read file)) :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (old (try/result (previous dir)))
     (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines) (variant _ None)))
     (candidate (try/result (fetch-graph/resolve root old locked (lambda [pin] (obtain host pin)))))
-    (_ (try/result (validate dir (get candidate bytes) (! locked))))
+    (bytes (get candidate bytes))
+    (_ (try/result (validate dir bytes (match mode ((Install) true) (_ false)))))
+    ; Both launchers terminate each reply with a newline.
+    (_ (match mode
+      ((PrintLock) (return (variant _ Ok (array/literal text/T "done" (text/trim-end bytes)))))
+      (_ ())))
     (entries (map/entries (get (get candidate document) libraries)))]
     (variant _ Ok (array/prepend "done"
       (array/map entries (lambda [[name entry]] (text/format name " " (get entry commit))))))))
@@ -202,7 +211,9 @@
   (let reply (match (cli/args)
     ((:array dir "fetch-offline") (offline dir))
     ((:array dir "fetch-export") (export-snapshots dir))
-    ((:array dir (:as (:or "fetch" "fetch-locked") query)) (run dir (text/= query "fetch-locked")))
+    ((:array dir "fetch") (run dir (variant _ Install)))
+    ((:array dir "fetch-locked") (run dir (variant _ Locked)))
+    ((:array dir "fetch-print-lock") (run dir (variant _ PrintLock)))
     (_ (do (cli/exit 2) (trap))))
     (match reply
       ((Ok lines) (cli/println (text/join lines "\n")))

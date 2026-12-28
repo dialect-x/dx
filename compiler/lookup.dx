@@ -7,7 +7,6 @@
 (import function)
 (import library)
 (import library-input)
-(import lock-change)
 (import registry)
 (import git-blob)
 (import fetch)
@@ -45,7 +44,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -86,6 +85,7 @@
     ((Fetch) "fetch")
     ((FetchBlobs) "fetch-blobs")
     ((FetchLocked) "fetch-locked")
+    ((FetchPrintLock) "fetch-print-lock")
     ((FetchOffline) "fetch-offline")
     ((FetchExport) "fetch-export")
     ((CheckLock) "check-lock")
@@ -100,7 +100,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -412,7 +412,7 @@
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
   (registry-filter registry/Filter :default (variant _ All))
-  (review lock-change/Review :default (variant _ Compare))
+  (review-options (array/T text/T) :default (array/literal _))
   (compare-plan bool/T :default false)
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (rename-format RenameFormat :default (variant _ QuotedSource))
@@ -423,7 +423,7 @@
   (saved (option/T Listing) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock)) true) (_ false)))
+    (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -449,9 +449,9 @@
           (dir (option/value-or (get request entry) "."))
           (output (try/result (match query ((FetchExport) (fetch/export-snapshots dir)) (_ (fetch/offline dir)))))]
           (return (variant _ Ok (variant _ Lines output)))))
-      ((:or (Fetch) (FetchLocked))
+      ((:or (Fetch) (FetchLocked) (FetchPrintLock))
         (let output (try/result (fetch/run (option/value-or (get request entry) ".")
-          (match query ((FetchLocked) true) (_ false))))
+          (match query ((FetchLocked) (variant _ Locked)) ((FetchPrintLock) (variant _ PrintLock)) (_ (variant _ Install)))))
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (FetchPlan) (CheckLock) (PublishLock))
         (let/* [
@@ -478,7 +478,7 @@
         (let/* [
           (dir (option/value-or (get request entry) "."))
           (report (try/result (library-input/report dir manifest-root (spelling query)
-            :filter registry-filter :review review)))]
+            :filter registry-filter :options review-options)))]
           (return (variant _ Ok (match query
             ((RegistryPaths) (variant _ Bytes (encoded report)))
             (_ (variant _ Lines (array/literal text/T report))))))))
@@ -1560,15 +1560,12 @@
       (batch entry owner query (array/literal text/T) :manifest-root root :registry-filter (variant _ Affected directories)))
     ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
       (batch entry owner query (array/literal text/T) :compare-plan true))
-    ((:array "--manifest-root" root "--observe-at" at)
+    ((:array "--manifest-root" root :rest options)
       :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
-      (batch entry owner query (array/literal text/T) :manifest-root root :review (variant _ Observe at)))
-    ((:array "--manifest-root" root "--min-age" age "--as-of" at)
-      :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
-      (batch entry owner query (array/literal text/T) :manifest-root root :review (variant _ Minimum age at)))
+      (batch entry owner query (array/literal text/T) :manifest-root root :review-options options))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
-      :when (match query ((:or (Target) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson)) true) (_ false))
+      :when (match query ((:or (Target) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query arguments :manifest-root root))
     ((:array "--library-proof" root standard compiler)
       :when (and (get entry library) (get entry separate) (option/is-none owner)
@@ -2292,6 +2289,6 @@
           find-library (or find (get input as-module)) library-root owner})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Registry) (variant _ RegistryJson) (variant _ RegistryPaths) (variant _ CompareLock) (variant _ CompareLockJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ FetchOffline) (variant _ FetchExport) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Registry) (variant _ RegistryJson) (variant _ RegistryPaths) (variant _ CompareLock) (variant _ CompareLockJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ FetchPrintLock) (variant _ FetchOffline) (variant _ FetchExport) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests, inspect ROOT STANDARD for resolved diagnostics or publish ROOT STANDARD for binary builds.")
       run)))

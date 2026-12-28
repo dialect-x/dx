@@ -21,7 +21,7 @@ fetch_host() (
         jobs+=("$private")
         printf '%s\n' "${private##*/}" >&3 ;;
       fetch)
-        [[ ( $query == fetch || $query == fetch-locked ) && -z $job ]] || exit 1
+        [[ ( $query == fetch || $query == fetch-locked || $query == fetch-print-lock ) && -z $job ]] || exit 1
         IFS= read -r commit
         [[ $commit =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || exit 1
         IFS= read -r source

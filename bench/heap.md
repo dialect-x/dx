@@ -106,12 +106,12 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 
 The [dependency reporter](../compiler/dependency-report.dx) starts with a 4 MiB Wasmtime GC heap for all its queries.
 The [age check](../docs/spec/dependencies.md#checking-the-age-of-git-pins) streams the history and keeps the earliest timestamp only for each changed pin.
-The launcher uses temporary disk space proportional to both inputs.
+The launcher uses temporary disk space proportional to the combined size of the inputs.
 Check memory and elapsed time together because a small heap can spend more time collecting short-lived JSON objects.
 
 In a checkout, set `checkout=$PWD` before following the [shipping example](../docs/guide/package-updates.md#try-a-consumer-waiting-period) through the waiting period.
 For a 499-byte first record, run the example with `GIT_DEFAULT_HASH=sha256` exported before creating the repository.
-Stay in the shop directory.
+Stay in the shop directory with the proposed lock in `../review/candidate.lock`.
 The [generator](pin-history.dx) keeps the original observation first and changes the revision of both pins in each remaining record.
 These synthetic records are only for benchmarking.
 Keep them in the disposable example directory.
@@ -125,7 +125,7 @@ Keep them in the disposable example directory.
   test "$(wc -l < "$sample/rows")" -eq 65537
   for n in 1 4097 65537; do
     head -n "$n" "$sample/rows" > "$sample/$n"
-    time dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+    time dx deps --json --compare-lock ../review/dx.lock --candidate ../review/candidate.lock --min-age 48h \
       --as-of 2026-12-30T12:00:00Z --observations "$sample/$n" > "$sample/report-$n"
     cmp "$sample/report-$n" ../review/proposal
   done
@@ -138,6 +138,7 @@ Give each copy a private dX cache, warm both commands and alternate execution or
 Run the memory measurement separately and compare each report with the same proposal.
 
 On Linux amd64 with Wasmtime 48.0.11 and a Ryzen 9 7950X3D, the following medians use one CPU and a fresh Wasmtime cache warmed before sampling.
+The measurements used an already installed candidate and omitted `--candidate`.
 The large history occupied 32,702,963 bytes.
 
 | Records | Pairs | Default (ms) | 4 MiB (ms) | Default peak RSS (MiB) | 4 MiB peak RSS (MiB) |

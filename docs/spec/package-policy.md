@@ -16,6 +16,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | [Review direct declarations](dependencies.md#comparing-root-fetch-plans) | `dx fetch --plan --compare FILE [DIR]` | Compares direct Git pins, editable paths and repository grants offline. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
+| [Propose a new lock](dependencies.md#preparing-a-candidate-lock) | `dx fetch --print-lock DIR` | Installs verified snapshots and prints the proposed lock while keeping the project lock intact. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
 | [Export reviewed packages](dependencies.md#exporting-reviewed-snapshots) | `dx fetch --locked --export SNAPSHOTS DIR` | Writes a new directory containing just the locked inventories. |
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
@@ -31,6 +32,7 @@ Local path dependencies remain editable.
 Pinning an application’s dependencies does not freeze the application or its editable neighbors.
 
 For a reproducible build, review the manifest and lock together.
+Use `dx deps --compare-lock ACCEPTED --candidate PROPOSED` to verify the proposed graph offline before installing its lock.
 Use `dx fetch --locked` with access to Git or [restore from another project](../guide/package-updates.md#restore-from-another-project) with `--locked --from SNAPSHOTS`.
 Use `dx fetch --locked --export SNAPSHOTS` to transfer a reviewed set without exposing other revisions cached by the source project.
 Once populated, the project can check and build offline without retaining access to the source.

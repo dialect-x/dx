@@ -220,6 +220,13 @@ for file in "$baseline" "$history"; do
     --min-age 1h --as-of "$at" --observations "$history"
   expect_text "$stderr" 'late read failure'
 done
+candidate="$checks/candidate lock"
+cp "$baseline" "$candidate"
+for file in "$baseline" "$candidate" "$history"; do
+  PATH="$checks/reader:$PATH" FAIL_AFTER=$file deps 61 "${compiler[@]}" --compare-lock "$baseline" \
+    --candidate "$candidate" --min-age 1h --as-of "$at" --observations "$history"
+  expect_text "$stderr" 'late read failure'
+done
 # Cross multiple reads before and after the NUL without changing either JSON value.
 printf '%131072s' '' > "$checks/long lock"
 cat "$baseline" >> "$checks/long lock"
@@ -240,6 +247,14 @@ deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age 48h --as-of "$at" -
 expect_text "$stderr" 'pin observation history: invalid UTF-8 at byte 1'
 deps 1 "${compiler[@]}" --compare-lock "$checks/invalid" --min-age 48h --as-of "$at" --observations "$history"
 expect_text "$stderr" 'baseline dx.lock: invalid UTF-8 at byte 1'
+deps 1 "${compiler[@]}" --compare-lock "$checks/long lock" --candidate "$checks/invalid" --min-age 48h --as-of "$at" --observations "$history"
+expect_text "$stderr" 'candidate dx.lock: invalid UTF-8 at byte 1'
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --candidate "$checks"
+expect_text "$stderr" 'readable --candidate file'
+deps 2 "${compiler[@]}" --compare-lock - --candidate -
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate - --min-age 1h --as-of "$at" --observations -
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate "$candidate" --candidate "$candidate"
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age '2🕐' --as-of "$at" --observations "$history"
 expect_text "$stderr" 'expected a positive integer and s, m, h or d for --min-age'
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --observe-at 2001-01-01

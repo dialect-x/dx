@@ -58,7 +58,14 @@ exercise() (
   reject 'full lowercase commit ID' fetch
   plan "$first"
   reject dx.lock check "$entry"
+  check 0 fetch --print-lock .
+  [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
+  mv ../out "../candidate-$format"
+  printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
+    check 0 deps --compare-lock - --candidate "../candidate-$format"
+  grep -Fq '(package "messages"' ../out
   check 0 fetch
+  cmp dx.lock "../candidate-$format"
   printf 'messages %s\n' "$first" | cmp - ../out
   cp dx.lock ../original
   digest=$(python3 -I - "$first" "$settings" <<'PY'

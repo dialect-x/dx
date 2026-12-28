@@ -253,6 +253,31 @@ When two fetches install the same digest, both use the winning directory and ver
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
+
+### Preparing a candidate lock
+
+Use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
+Like an ordinary fetch, it contacts Git, reads any existing lock and installs verified snapshots under `_build/dx-deps`.
+On success it prints the exact version 2 lock an ordinary fetch would write, including the final newline.
+It leaves a missing lock absent and an existing lock untouched.
+Failed resolution can leave complete verified snapshots in the cache for reuse.
+
+Save the output in a new file.
+Redirecting output to `dx.lock` would truncate it before dX starts.
+For example, with a trusted baseline in `../review/accepted.lock`, run these commands from the proposed project.
+
+```sh
+dx fetch --print-lock > ../review/candidate.lock &&
+  dx deps --json --compare-lock ../review/accepted.lock --candidate ../review/candidate.lock
+```
+
+The [comparison](#comparing-git-locks) checks the proposed graph offline.
+You can require an [observation period](#checking-the-age-of-git-pins) for the same file.
+Keep the accepted and proposed files separate until you finish the review.
+Use the reviewed bytes for the new `dx.lock` and commit them with `lib.dx`.
+To reject the proposal, restore the accepted manifest.
+See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edit) for both the review and the first build with the accepted lock.
+
 ### Exporting reviewed snapshots
 
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
@@ -339,6 +364,11 @@ The launcher reads `FILE` relative to the caller or reads standard input for `-`
 It passes the bytes to the reporter without granting the file’s parent directory.
 Use the same project root for both revisions so that relative repository names have the same meaning.
 
+Add `--candidate FILE` immediately after the baseline to use a [proposed lock](#preparing-a-candidate-lock) in place of the project’s `dx.lock`.
+The compiler resolves the project against those bytes and compares the same bytes with the baseline.
+A missing or unreadable candidate, a stale declaration or a damaged snapshot fails the comparison.
+The project lock can remain at the accepted revision during the review.
+
 For example, start at the root of a Git checkout with a reviewed `dx.lock` in `HEAD`.
 After editing the pins in `lib.dx`, fetch the new graph and inspect the changes.
 
@@ -404,8 +434,8 @@ dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
 ```
 
 Both commands check the current project and every installed snapshot before comparing the locks.
-The baseline and observation file can live outside the workspace.
-Use `-` for either file to read it from stdin.
+The baseline, optional candidate and observation file can live outside the workspace.
+Use `-` for at most one file to read it from stdin.
 The commands leave the project, its lock and the supplied files unchanged.
 Shell redirection controls where the observation goes.
 
@@ -419,7 +449,7 @@ The command can record an empty array.
 `--min-age AGE --as-of TIME --observations FILE` reads one observation per line.
 Use a positive decimal integer up to 2147483647 followed by `s`, `m`, `h` or `d`.
 A day means 86,400 seconds.
-The launcher stages the two inputs in a temporary file and checks that both reads succeeded.
+The launcher stages the inputs in a private temporary file and checks that every read succeeded.
 The [reader](../../compiler/pin-observation.dx) checks every record but keeps timestamps only for the pins under review.
 See the [history benchmark](../../bench/heap.md#reviewing-a-long-observation-history) for the cost of a long review.
 It rejects future observations, invalid times, malformed pins and extra or repeated fields.

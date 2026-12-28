@@ -312,46 +312,65 @@
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
 (type/alias/private Chunks (iter/T (result/T text/T cli/TextReadError)))
-(type/alias/private History (iter/T (result/T text/T text/T)))
 
-; Reports byte offsets within the observation file even when both inputs share a chunk.
-(fn/private history-error [(start i64/T) (error cli/TextReadError)] text/T
-  (text/format "pin observation history: " (read-error
+(struct/private Stream [(chunks Chunks) (start i64/T)])
+
+; Holds the accepted lock, an optional proposed lock and a lazy observation history.
+(struct LockReview [(baseline text/T) (candidate (option/T text/T)) (review lock-change/Review) (history (iter/T (result/T text/T text/T)))])
+
+; Reports byte offsets within each input even when several share a chunk.
+(fn/private input-error [(label text/T) (start i64/T) (error cli/TextReadError)] text/T
+  (text/format label ": " (read-error
     (match error
       ((InvalidUtf8 at) (variant _ InvalidUtf8 (i64/- at start)))
       (_ error)))))
 
-; Buffers the baseline up to the raw NUL and streams the remaining lines.
-; Neither JSON input can contain a raw NUL.
-(fn/private split-review [(chunks Chunks) (prefix text/Builder)] (result/T (pair/T text/T History) text/T)
-  (match (iter/next chunks)
-    ((None) (raise "missing pin observation history"))
-    ((Some (Err why)) (raise (text/format "baseline dx.lock: " (read-error why))))
+; A raw NUL marks the end of each lock that has another input after it.
+(fn/private next-lock [(input Stream) (label text/T) (last bool/T) (prefix text/Builder)]
+  (result/T (pair/T text/T Stream) text/T)
+  (match (iter/next (get input chunks))
+    ((None)
+      (if last (variant _ Ok (pair/make (text/of-builder prefix) input))
+        (raise (text/format label ": missing input separator"))))
+    ((Some (Err why)) (raise (input-error label (get input start) why)))
     ((Some (Ok part))
-      (let end (text/scan-to-unit part 0)
+      (let end (if last (text/code-unit-length part) (text/scan-to-unit part 0))
         (if (= end (text/code-unit-length part))
-          (do (text/append prefix part) (split-review chunks prefix))
+          (do (text/append prefix part) (next-lock input label last prefix))
           (let/* [
             (_ (text/append prefix (text/slice-code-units part 0 end)))
-            (baseline (text/of-builder prefix))
-            (length (try/result (utf8/encoded-length baseline) :map-error (lambda [_] "invalid baseline text")))
-            (start (i64/+ length (i64/from-i32 1)))
+            (value (text/of-builder prefix))
+            (length (try/result (utf8/encoded-length value) :map-error (lambda [_] "invalid lock text")))
+            (start (i64/+ (get input start) (i64/+ length (i64/from-i32 1))))
             (rest (text/slice-code-units part (+ end 1) (text/code-unit-length part)))
-            (first (iter/of-array (array/literal (result/T text/T text/T) (variant _ Ok rest))))
-            (more (iter/map chunks (lambda [chunk]
-              (result/map-error chunk (lambda [why] (history-error start why))))))]
-            (variant _ Ok (pair/make baseline (text/try-lines (iter/chain first more))))))))))
+            (first (iter/of-array (array/literal (result/T text/T cli/TextReadError) (variant _ Ok rest))))]
+            (variant _ Ok (pair/make value (new Stream (iter/chain first (get input chunks)) start)))))))))
 
-(fn/private review-input [(review lock-change/Review)] (result/T (pair/T text/T History) text/T)
-  (match review
-    ((Minimum _ _) (split-review (cli/stdin-chunks) (text/builder)))
-    (_ (let baseline (try/result (cli/read-stdin-text) :map-error (lambda [why]
-      (text/format "baseline dx.lock: " (read-error why))))
-      (variant _ Ok (pair/make baseline (iter/of-array (array/literal (result/T text/T text/T)))))))))
+; Decodes the launcher's lock comparison inputs and streams any remaining observation lines.
+(fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))] (result/T LockReview text/T)
+  (let/* [
+    ([proposed flags] (match options
+      ((:array "--candidate" :rest rest) (pair/make true rest))
+      (_ (pair/make false options))))
+    (review (match flags
+      ((:array) (variant lock-change/Review Compare))
+      ((:array "--observe-at" at) (variant _ Observe at))
+      ((:array "--min-age" age "--as-of" at) (variant _ Minimum age at))
+      (_ (raise "unexpected lock comparison options"))))
+    (history (match review ((Minimum _ _) true) (_ false)))
+    (input (new Stream chunks (i64/from-i32 0)))
+    ([baseline rest] (try/result (next-lock input "baseline dx.lock" (! (or proposed history)) (text/builder))))
+    ([candidate tail] (if proposed
+      (let [value remaining] (try/result (next-lock rest "candidate dx.lock" (! history) (text/builder)))
+        (pair/make (variant option/T Some value) remaining))
+      (pair/make (variant _ None) rest)))
+    (lines (text/try-lines (iter/map (get tail chunks) (lambda [chunk]
+      (result/map-error chunk (lambda [why] (input-error "pin observation history" (get tail start) why)))))))]
+    (variant _ Ok (new LockReview baseline candidate review lines))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (fn report [(dir text/T) (workspace text/T) (query text/T)
-  (filter registry/Filter :default (variant _ All)) (review lock-change/Review :default (variant _ Compare))]
+  (filter registry/Filter :default (variant _ All)) (options (array/T text/T) :default (array/literal _))]
   (result/T text/T text/T)
   (let json (text/ends-with query "-json")
     (match query
@@ -366,8 +385,12 @@
           :filter filter))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
-          ([baseline history] (try/result (review-input review)))
-          (input (try/result (lockfile (path/resolve dir "dx.lock"))))
-          (_ (try/result (library/resolve dir read input workspace)))]
-          (lock-change/report baseline input json :review review :history history)))
+          (inputs (try/result (review-input (cli/stdin-chunks) options)))
+          (candidate (get inputs candidate))
+          (input (match candidate
+            ((Some _) candidate)
+            (_ (try/result (lockfile (path/resolve dir "dx.lock"))))))
+          (_ (try/result (library/resolve dir read input workspace) :map-error (lambda [why]
+            (if (option/is-some candidate) (text/format "candidate lock: " why) why))))]
+          (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history))))
       (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))

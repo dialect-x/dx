@@ -1873,6 +1873,13 @@ check_package_transfer() (
   dx deps --json fresh | cmp - review/graph
   dx build fresh/main.dx -o fresh/shop.wasm
 
+  # Propose the same update with the upgraded compiler while keeping the first lock in place.
+  mkdir pending
+  cp review/dx.lock replay/lib.dx pending/
+  dx fetch --print-lock pending > review/candidate.lock
+  cmp review/accepted.lock review/candidate.lock
+  cmp review/dx.lock pending/dx.lock
+
   # Block even a Git probe that fails silently and falls back to the local snapshot.
   mv registry offline
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
@@ -1900,6 +1907,11 @@ check_package_transfer() (
   grep -Fq '"shipping" at ' waiting
   dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
     --as-of 2026-12-30T12:00:00Z --observations ../review/observations | cmp - proposal
+  dx deps --compare-lock ../review/dx.lock --candidate ../review/candidate.lock \
+    --observe-at 2026-12-28T12:00:00Z ../pending | cmp - ../review/observations
+  dx deps --json --compare-lock ../review/dx.lock --candidate - --min-age 48h \
+    --as-of 2026-12-30T12:00:00Z --observations ../review/observations ../pending < ../review/candidate.lock | cmp - proposal
+  cmp ../review/dx.lock ../pending/dx.lock
   cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results
   grep -Fxq '1 passed, 0 failed, 0 file errors' results

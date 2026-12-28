@@ -103,6 +103,10 @@ A renamed nickname can change only the bindings.
 The command verifies current snapshots and requires no old cache.
 Review the root manifest separately for repository grants and editable dependencies.
 
+To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.
+After a successful fetch, pass this file as `--candidate FILE` immediately after `--compare-lock BASELINE`.
+Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.
+
 For an [optional waiting period](../../../../../docs/spec/dependencies.md#checking-the-age-of-git-pins), use `--compare-lock FILE --observe-at TIME` to record one verified observation.
 Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to require a matching observation before printing the comparison.
 Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.

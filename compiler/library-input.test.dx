@@ -1,6 +1,62 @@
 (import library-input)
 (import std/array)
+(import std/cli)
+(import std/iter)
+(import std/result)
 (import std/text)
+
+(fn/private parts [(values (array/T text/T))] (iter/T (result/T text/T cli/TextReadError))
+  (iter/map (iter/of-array values) (lambda [value] (variant result/T Ok value))))
+
+(fn/private check-age [] (array/T text/T)
+  (array/literal _ "--candidate" "--min-age" "2d" "--as-of" "2026-12-30T12:00:00Z"))
+
+(test "candidate and history boundaries survive every split and empty chunk"
+  (let input "oldé\u0000newλ\u0000first\r\nnext\n"
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length input))) (lambda [at]
+      (let chunks (parts (array/literal _ (text/slice input 0 at) "" (text/slice input at (text/code-unit-length input))))
+        (match (library-input/review-input chunks (check-age))
+          ((Ok {baseline "oldé" candidate (Some "newλ") review (Minimum "2d" "2026-12-30T12:00:00Z") history rows})
+            (match (array/of-iter rows)
+              ((:array (Ok "first") (Ok "next")) true)
+              (_ false)))
+          (_ false)))))))
+
+(test "a candidate alone occupies the rest of the input and an empty one stays present"
+  (and
+    (match (library-input/review-input (parts (array/literal _ "first\u0000se" "cond")) (array/literal _ "--candidate"))
+      ((Ok {baseline "first" candidate (Some "second") review (Compare)}) true)
+      (_ false))
+    (match (library-input/review-input (parts (array/literal _ "first\u0000"))
+      (array/literal _ "--candidate" "--observe-at" "time"))
+      ((Ok {baseline "first" candidate (Some "") review (Observe "time")}) true)
+      (_ false))
+    (match (library-input/review-input (parts (array/literal _ "accepted")) (array/literal text/T))
+      ((Ok {baseline "accepted" candidate (None)}) true)
+      (_ false))))
+
+(test "a truncated review cannot silently select the project lock"
+  (and
+    (result/is-err (library-input/review-input (parts (array/literal _ "old")) (array/literal _ "--candidate")))
+    (result/is-err (library-input/review-input (parts (array/literal _ "old\u0000new")) (check-age)))
+    (result/is-err (library-input/review-input (parts (array/literal _ "old\u0000new"))
+      (array/literal _ "--candidate" "--candidate")))))
+
+(fn/private broken-input [(prefix text/T) (at i32/T)] (iter/T (result/T text/T cli/TextReadError))
+  (iter/of-array (array/literal (result/T text/T cli/TextReadError)
+    (variant _ Ok prefix) (variant _ Err (variant _ InvalidUtf8 (i64/from-i32 at))))))
+
+(test "byte offsets restart after each Unicode lock and late history errors stay visible"
+  (and
+    (match (library-input/review-input (broken-input "🌱\u0000é" 7) (check-age))
+      ((Err "candidate dx.lock: invalid UTF-8 at byte 2") true)
+      (_ false))
+    (match (library-input/review-input (broken-input "🌱\u0000é\u0000ok\n" 11) (check-age))
+      ((Ok {history rows})
+        (match (array/of-iter rows)
+          ((:array (Ok "ok") (Err "pin observation history: invalid UTF-8 at byte 3")) true)
+          (_ false)))
+      (_ false))))
 
 (fn/private package [(paths text/T)] text/T
   (text/format "(library \"app\" (depend clock (path \"../time\"))"
