@@ -29,6 +29,10 @@ cat > bin/curl <<'FAKE'
 set -eu
 while [[ $1 != https://* ]]; do shift; done
 [[ $1 == https://github.com/dialect-x/dx/releases/"${DX_TEST_ROUTE-latest/download}"/* && $2 == -o ]] || exit 1
+if [[ -n ${DX_TEST_TMPDIR-} && ! ${3%/*}/.. -ef $DX_TEST_TMPDIR ]]; then
+  echo 'Expected the installer to download into a private directory under TMPDIR.' >&2
+  exit 1
+fi
 printf '%s\n' "${1##*/}" >> "$HOME/downloads"
 case ${FAULT-}:${1##*/} in
   invalid:*.sha256) printf 'not a digest\n' > "$3" ;;
@@ -210,7 +214,9 @@ check_selected_release() (
   grep -Fq 'Expected dX v1.2.3' wrong-download.log
   [[ ! -L $bin && -z $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -print -quit) ]] || exit 1
   : >| "$HOME/downloads"
-  install_version --sha256 "$archive"
+  mkdir 'download space'
+  TMPDIR='download space/' DX_TEST_TMPDIR="$PWD/download space" install_version --sha256 "$archive"
+  rmdir 'download space'
   current=$(readlink "$bin")
   read -r selected _ < "$RELEASE/dx.wasm.sha256"
   [[ $(dx --version) == "dX $version sha256:$selected" ]] || exit 1

@@ -108,7 +108,10 @@ install_dx() (
       exit 1
     fi
   fi
-  work=$(mktemp -d)
+  # Keep a relative scratch directory valid when the smoke test changes directories.
+  local TMPDIR=${TMPDIR:-/tmp}
+  if [[ $TMPDIR != /* ]]; then TMPDIR=$PWD/$TMPDIR; fi
+  work=$(mktemp -d "${TMPDIR%/}/dx-install-XXXXXXXX")
   trap 'rm -rf -- "$work"; if [[ -n $stage && ! $bin -ef $stage/launch ]]; then rm -rf -- "$stage"; fi; if [[ -n $link ]]; then rm -rf -- "$link"; fi' EXIT
   fetch_dx() {
     curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 "$1" -o "$2"
