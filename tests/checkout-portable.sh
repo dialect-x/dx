@@ -281,6 +281,12 @@ if [[ -n ${DX_SUITE_TRACE-} ]]; then
     *' --table --fences '*) echo fences >> "$DX_SUITE_TRACE" ;;
     *' --save-fences '*) echo save >> "$DX_SUITE_TRACE" ;;
     *' --table --proof '*) echo single >> "$DX_SUITE_TRACE" ;;
+    *' wast '*'/case.wast '*)
+      "$DX_ENGINE" "$@" || exit 1
+      for script in "$@"; do
+        if [[ $script == */case.wast ]]; then echo checked; fi
+      done >> "$DX_SUITE_TRACE"
+      exit 0 ;;
     *' --invoke run case.wat '*) echo run >> "$DX_SUITE_TRACE" ;;
   esac
 fi
@@ -442,10 +448,12 @@ check_sibling_suites() (
   printf '%s\n' '(test "other 3" true)' >| right/item-3.test.dx
   touch -r original right/item-3.test.dx
   expect "${result/right 3/other 3}" "$dx" test --jobs 2 left right
-  [[ $(grep -cx run "$DX_SUITE_TRACE") == 57 ]] || exit 1
+  # Both schedulers must check the first 16 suites of each selection in scripts.
+  [[ $(grep -cx checked "$DX_SUITE_TRACE") -ge 48 ]] || exit 1
+  [[ $(grep -Ecx 'run|checked' "$DX_SUITE_TRACE") == 57 ]] || exit 1
   # The large suite and the edit each need one independent compilation.
   printf 'group\ngroup\nsingle\nsingle\n' > expected
-  grep -vx run "$DX_SUITE_TRACE" | LC_ALL=C sort | cmp - expected
+  grep -Evx 'run|checked' "$DX_SUITE_TRACE" | LC_ALL=C sort | cmp - expected
 )
 # Check both test paths even when the checkout cannot cache suites.
 check_compiler_suite() (

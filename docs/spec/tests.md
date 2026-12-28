@@ -297,6 +297,12 @@ A property in that range, a failed assertion or an unsupported script sends the 
 The same fallback applies if the adapter cannot prepare a script.
 A resident table has no listing and starts each test individually.
 
+A group of at least eight prepared suites can also share a Wasmtime invocation across [single-test modules](../../tests/portable-test.sh).
+Each worker considers up to 16 of its suites at a time.
+It runs four or more eligible scripts together, with separate module definitions and instances for each file.
+Each module must be at most 64 KiB and meet the same import, table and memory restrictions as a batch within one suite.
+If any script fails, the runner retries those suites individually and reports results in source order.
+
 The first individual call identifies a property and checks its first seed.
 The runner can then group the remaining seeds for that slot.
 On a failed group it resumes individual calls at the first seed of that group to recover the earliest failure and its operands.

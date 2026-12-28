@@ -228,6 +228,8 @@ To check isolation in [module tests](../../../tests/run-wasm.sh) and [portable t
 For WAST assertions, change an expected return value and a trap message separately and require both runs to fail.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
 Check that tests growing a table or linear memory run individually because a script keeps all instances alive.
+For [guide timings](../../../tests/commands/guide-examples.sh), block Node and use physical absolute input paths on both sides.
+A logical path through `/var` on macOS can select a different runner from its resolved path under `/private/var`.
 When [suite preparation](../../../tests/portable-test.sh) can retry, interrupt a group after the first reply and check that every case still runs exactly once.
 For helpers shared with a command, [check stderr with the Node test runner](../dx-compiler/references/tooling/testing.md) to catch unexpected WASI imports.
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.

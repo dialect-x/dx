@@ -147,8 +147,26 @@ grep -Fx '4 passed, 0 failed, 0 file errors' order
 export DX_ENGINE=$(type -P wasmtime) DX_BARRIER=$work
 printf '%s\n' '#!/bin/sh' 'echo 2' > bin/nproc
 cp bin/nproc bin/sysctl
+# Each test listing and import diagnostic is a single JSON value.
+export DX_CAT=$(type -P cat) DX_CHECK_OS=$OSTYPE
+cat > bin/cat <<'SH'
+#!/bin/sh
+case " $* " in
+  *' listing '*|*' missing '*) echo external-read >> "$DX_BARRIER/events" ;;
+esac
+exec "$DX_CAT" "$@"
+SH
 cat > bin/wasmtime <<'SH'
 #!/bin/sh
+case " $* " in
+  *'/test-wrapper.wasm '*|*'/test-files.wasm '*|*'/test-record.wasm '*|*'/test-output.wasm '*)
+    case "$DX_CHECK_OS $* " in
+      darwin*' -C native-unwind-info=n '*) ;;
+      darwin*|*' native-unwind-info=n '*) echo helper-options >> "$DX_BARRIER/events" ;;
+    esac ;;
+  *' --invoke run case.wat '*)
+    case " $* " in *' native-unwind-info=n '*) echo guest-options >> "$DX_BARRIER/events" ;; esac ;;
+esac
 case " $* " in
   *'/test-wrapper.wasm --tables '*)
     echo group >> "$DX_BARRIER/events"
@@ -157,6 +175,12 @@ case " $* " in
       exit 1
     fi ;;
   *'/test-wrapper.wasm '*) echo single >> "$DX_BARRIER/events" ;;
+  *' wast '*'/case.wast '*)
+    echo scripts >> "$DX_BARRIER/events"
+    if test -f "$DX_BARRIER/individual"; then exit 1; fi
+    "$DX_ENGINE" "$@" || exit 1
+    echo checked >> "$DX_BARRIER/events"
+    exit 0 ;;
   *' --invoke run case.wat '*)
     echo run >> "$DX_BARRIER/events"
     if test -f "$DX_BARRIER/interrupt"; then exec "$DX_ENGINE" "$@"; fi
@@ -191,3 +215,59 @@ PATH=$work/bin:$PATH "$dx" test --jobs 1 workers > recovered 2>| err
 [[ ! -s err ]] || exit 1
 cmp order recovered
 printf '%s\n' group single run single run single run single run | cmp - events
+
+# Check independent scripts and keep a suite with captured output out of the replay.
+rm interrupt
+mkdir scripts
+for (( i=10; i<30; i++ )); do
+  printf '(test "item %s" true)\n' "$i" >"scripts/$i.test.dx"
+done
+printf '%s\n' '(import std/cli)' '(test "writes" (do (cli/println "from test") true))' >| scripts/10.test.dx
+echo '(memory heap 1 2) (test "linear" (= (memory/size heap) 1))' >| scripts/11.test.dx
+echo '(table slots funcref 1) (test "grow" (= (table/grow slots (ref/null-func) 4) 1))' >| scripts/14.test.dx
+: >| events
+PATH=$work/bin:$PATH "$dx" test --jobs 1 scripts > success 2>| err
+grep -Fxq '20 passed, 0 failed, 0 file errors' success
+[[ ! -s err && $(grep -Fxc 'from test' success) == 1 ]] || exit 1
+printf '%s\n' group scripts checked scripts checked run run run | cmp - events
+
+# A strided worker can finish first without changing the report order.
+: >| events
+PATH=$work/bin:$PATH "$dx" test --jobs 2 scripts >| out 2>| err
+cmp success out
+[[ ! -s err ]] || exit 1
+printf '%s\n' checked checked group run run run scripts scripts > expected
+LC_ALL=C sort events | cmp - expected
+
+# The second script group contains a property that fails on its second seed.
+printf '%s\n' '(test "step" [seed] (= seed 2147483647))' >| scripts/29.test.dx
+: >| events
+PATH=$work/bin:$PATH reject --jobs 1 --seed 2147483647 --cases 3 scripts
+grep -Fxq '19 passed, 1 failed, 0 file errors' out
+grep -Fxq '  case 2 of 3, replay with --seed -2147483648 --cases 1' err
+printf '%s\n' group scripts checked scripts run run run run run run run run | cmp - events
+cp out grouped
+cp err diagnostics
+: > individual
+: >| events
+PATH=$work/bin:$PATH reject --jobs 2 --seed 2147483647 --cases 3 scripts
+cmp grouped out
+cmp diagnostics err
+[[ $(grep -c '^run$' events) == 21 ]] || exit 1
+
+# A false assertion and a trap must each trigger a replay of their group.
+rm individual
+echo '(test "no" false)' >| scripts/12.test.dx
+echo '(test "divide" (= (i32/div 1 0) 0))' >| scripts/29.test.dx
+: >| events
+PATH=$work/bin:$PATH reject --jobs 2 scripts
+grep -Fxq '18 passed, 2 failed, 0 file errors' out
+grep -Fq 'FAIL no (returned false)' err
+grep -Fq 'FAIL divide (divide by zero)' err
+[[ $(grep -c '^scripts$' events) == 2 && $(grep -c '^run$' events) == 20 ]] || exit 1
+cp out failed
+cp err trapped
+: > individual
+PATH=$work/bin:$PATH reject --jobs 1 scripts
+cmp failed out
+cmp trapped err

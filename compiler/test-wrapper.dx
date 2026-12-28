@@ -100,7 +100,14 @@
     (do
       (if (or (= count 0) (text/= mode " missing")) ()
         (let wat (wrapper template (require (wasm/exports bytes)))
-          (require (cli/write-file (text/format dir "case.wat") (require (utf8/encode wat))))))
+          (do
+            (require (cli/write-file (text/format dir "case.wat") (require (utf8/encode wat))))
+            ; Only a grouped table without imports can replay an unsuccessful script.
+            (if (and (= count 1) (text/= mode "") (! (text/= dir ""))
+              (<= (byte-array/length bytes) 65536) (small-instance bytes))
+              (require (cli/with-create-new (text/format dir "case.wast")
+                (lambda [writer] (script writer bytes wat false 1 0 1))))
+              ()))))
       (cli/println (text/format count mode)))))
 
 (fn/private integer [(arg text/T)] i32/T
@@ -132,10 +139,9 @@
 ; Reuse the exact callback types and escaped table name of the single-case adapter.
 ; A property fixes the slot and varies the seed.
 ; Ordinary calls check the listing size and use the argument as the slot.
-(fn/private batch [(property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] unit/T
+(fn/private script [(writer cli/Writer) (bytes byte-array/T) (template text/T)
+  (property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] (result/T unit/T i32/T)
   (let/* [
-    (bytes (require (cli/read-file-bytes "suite.wasm" 4194304)))
-    (template (require (cli/read-stdin-text)))
     (prefix (match (text/split-once template ";; Results.")
       ((Some parts) (get parts first))
       (_ (trap))))
@@ -144,13 +150,17 @@
       (text/format "(if (i32.ne (table.size) (i32.const " slot-or-size ")) (then unreachable))\n"
         "(call_indirect (type $single) (local.get 0))")))]
     (do
-      (if (or (< count 1) (> count 128) (! (small-instance bytes))) (trap) ())
-      (cli/print "(module definition $suite binary \"")
-      (require (cli/write-chunk (cli/stdout) (literal bytes)))
-      (cli/print (text/format "\")\n"
+      (require (cli/write-chunk writer (require (utf8/encode "(module definition $suite binary \""))))
+      (require (cli/write-chunk writer (literal bytes)))
+      (cli/write-chunk writer (require (utf8/encode (text/format "\")\n"
         (text/replace prefix "(module" "(module definition $adapter")
         "(func (export \"check\") (param i32) (result i32)\n" call "))\n"
-        (assertions (text/builder) first count))))))
+        (assertions (text/builder) first count))))))))
+
+(fn/private batch [(property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] unit/T
+  (let bytes (require (cli/read-file-bytes "suite.wasm" 4194304))
+    (if (or (< count 1) (> count 128) (! (small-instance bytes))) (trap)
+      (require (script (cli/stdout) bytes (require (cli/read-stdin-text)) property slot-or-size first count)))))
 
 ; Prepares a Wasmtime adapter and any source locations needed by the reporter.
 (fn main [] unit/T
