@@ -24,6 +24,10 @@ Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verif
 For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
 
+When a decoder reads several ASCII units at once, try a non-ASCII unit with a valid low byte in each position.
+For [Base64](../../../../tests/base64.test.dx), narrowing `Ł` to `A` must fail the test even after a valid prefix.
+Check the emitted bytes and error offset across [chunk splits](../../../../tests/wasm/base64/check.dx) and [time inputs on both sides of the shortcut](../../../../bench/workloads.md#base64-decoding).
+
 When a parser expects a one-unit prefix or suffix, test a supplementary character in that position.
 Check that the [ordinary command](../../../../tests/commands/deps.sh) reports invalid input without trapping.
 Inspect the raw unit before using [`text/slice`](../../dx/references/standard-library/text.md) at a boundary that could divide a surrogate pair.

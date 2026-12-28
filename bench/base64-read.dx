@@ -1,0 +1,46 @@
+(import sample)
+(import std/array)
+(import std/base64)
+(import std/byte-array)
+(import std/equal)
+(import std/text)
+
+(fn/private read [(s text/T)] byte-array/T
+  (match (base64/decode s) ((Ok data) data) (_ (trap))))
+
+(fn/private resume [(head text/T) (tail text/T)] byte-array/T
+  (let d (base64/decoder)
+    (do
+      (match (base64/decode-chunk d head)
+        ((Ok part) (if (= (byte-array/length part) 0) () (trap)))
+        (_ (trap)))
+      (match (base64/decode-chunk d tail)
+        ((Ok data) (match (base64/finish-decode d) ((Ok _) data) (_ (trap))))
+        (_ (trap))))))
+
+(fn/private batch [(name text/T) (count i32/T) (expected byte-array/T) (split i32/T :default 0)] unit/T
+  (let/* [
+    (s (base64/encode expected))
+    (head (text/slice-code-units s 0 split))
+    (tails (array/repeat (text/slice-code-units s split (text/code-unit-length s)) count))
+    (decode (if (= split 0) read (lambda [(tail text/T)] (resume head tail))))]
+    (sample/measure name
+      (lambda [] (array/map tails decode))
+      (lambda [results] (array/all results (lambda [data] (equal/same data expected)))))))
+
+; Measures complete Base64 inputs and chunks that start inside a group.
+(fn main [] unit/T
+  (let/* [
+    (short (byte-array/literal 251 255 255))
+    (mixed (byte-array/of-array (array/init 196608 (lambda [i] (i32/& i 255)))))]
+    (do
+      (batch "one-byte" 4096 (byte-array/literal 0))
+      (batch "two-bytes" 4096 (byte-array/literal 0 255))
+      (batch "triple" 4096 short)
+      (batch "split-triple" 4096 short :split 1)
+      (batch "three-groups" 4096 (byte-array/repeat 248 9))
+      (batch "four-groups" 4096 (byte-array/repeat 248 12))
+      (batch "medium" 512 (byte-array/repeat 248 385))
+      (batch "zeros" 1 (byte-array/repeat 0 196608))
+      (batch "mixed" 1 mixed)
+      (batch "split-mixed" 1 mixed :split 2))))

@@ -227,6 +227,15 @@ The [driver](hex-write.dx) encodes 4,096 buffers of up to 32 bytes, 512 buffers 
 Each sample checks every digit against a repeated pattern after timing.
 Use `tests/run-wasm.sh bytes` to [encode 256 KiB](../tests/wasm/bytes/field.dx) on a fixed 4 MiB heap.
 
+## Base64 decoding
+
+Run `./dx run --allow-clock bench/base64-read.dx` to measure [Base64 decoding](../std/base64.dx) on whole and split inputs.
+The [driver](base64-read.dx) encodes each input before timing and checks every decoded byte afterward.
+It measures 4,096 short strings per batch, 512 strings with 385 output bytes each and individual 192 KiB outputs.
+Compare three and four groups to see the transition from individual digits to groups of four.
+The split cases leave one or two digits in the decoder before the rest arrives.
+Use `tests/run-wasm.sh base64` to check the emitted prefix and error offset across every split of the [malformed examples](../tests/wasm/base64/check.dx).
+
 ## DEFLATE decoding
 
 Run `./dx run --allow-clock bench/deflate-read.dx` to measure complete [raw DEFLATE streams](../std/deflate.dx).
