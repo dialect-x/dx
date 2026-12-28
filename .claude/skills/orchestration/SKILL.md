@@ -93,6 +93,8 @@ For [malformed UTF-16 tests](../../../tests/semver.test.dx), assemble the input 
 Using `text/format` on an isolated surrogate can trap before the call under test.
 For [hash set operations](../../../tests/map.test.dx), compare membership with an independent model and mutate each result to check that the inputs stay unchanged.
 Run [repeated copies](../../../tests/wasm/iterators/map.dx) after deleting all but one member because ordinary dense cases can hide the cost of retaining empty buckets.
+For [map intersections](../../../bench/workloads.md#map-intersections), put that survivor at either end of the table and reverse the arguments.
+Check which key object and value survive when a scan changes direction.
 For [range operations](../../../tests/range-set.test.dx), use distinct endpoint objects that compare equal.
 Change the selected object in one operation at a time and require its identity check to fail even when membership is unchanged.
 When skipping a [shared prefix](../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.

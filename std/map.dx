@@ -266,11 +266,58 @@
     (if (or (ref/same left right) (= (size right) 0)) (copy-for-merge left)
       (copy-matches right left (copy-for-merge left) false))))
 
+; Checks whether a sparse scan will finish within a bounded prefix without calling key operations.
+(fn/private (fits-prefix K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)
+  (chain (Chain K V)) (remaining i32/T)] bool/T
+  (if (= remaining 0) true
+    (match chain
+      (null
+        (let next (first-bucket buckets i end)
+          (and (< next end)
+            (fits-prefix buckets (+ next 1) end (array/get buckets next) remaining))))
+      ((non-null entry) (fits-prefix buckets i end (get entry next) (- remaining 1))))))
+
+; Estimates the cost of one lookup as eight bucket checks.
+; A smaller map can still finish early if deletions left all its entries near the start.
+(fn/private (prefer-smaller K V W) [(small (T K V)) (large (T K W))] bool/T
+  (let/* [
+    (buckets (get small buckets))
+    (capacity (array/length buckets))]
+    (or
+      (<= (+ (size small) (i32/>>> capacity 3))
+        (+ (size large) (i32/>>> (array/length (get large buckets)) 3)))
+      (fits-prefix buckets 0 (if (< capacity (size large)) capacity (size large))
+        (ref/null (Entry K V)) (size small)))))
+
+; A scan of the right side still copies the original left key and value.
+(fn/private (copy-found (K equal/Eq) V W) [(buckets (array/T (Chain K W))) (i i32/T)
+  (chain (Chain K W)) (remaining i32/T) (left (array/T (Chain K V))) (out (T K V))] (T K V)
+  (if (= remaining 0) out
+    (match chain
+      (null
+        (if (= i (array/length buckets)) out
+          (copy-found buckets (+ i 1) (array/get buckets i) remaining left out)))
+      ((non-null entry)
+        (let/* [
+          (code (get entry code))
+          (found (find-entry (array/get left (slot left code)) (get entry key) code))]
+          (do
+            (match found
+              (null ())
+              ((non-null item) (insert out (get item key) code (get item value))))
+            (copy-found buckets i (get entry next) (- remaining 1) left out)))))))
+
 ; Copies the left mappings whose keys also occur in the right map.
 (fn (intersection (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
   (if (or (= (size left) 0) (= (size right) 0)) ((create K V))
     (if (ref/same (eq/of-ref left) (eq/of-ref right)) (copy-for-merge left)
-      (copy-matches left right ((create K V)) true))))
+      (let scan-left (if (<= (size left) (size right))
+        (prefer-smaller left right)
+        (! (prefer-smaller right left)))
+        (if scan-left (copy-matches left right ((create K V)) true)
+          (let buckets (get right buckets)
+            (copy-found buckets (first-bucket buckets 0 (array/length buckets))
+              (ref/null (Entry K W)) (size right) (get left buckets) ((create K V)))))))))
 
 ; Copies the left mappings whose keys do not occur in the right map.
 (fn (difference (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)

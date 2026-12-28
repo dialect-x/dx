@@ -1,0 +1,47 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/text)
+
+(type/alias/private Index (map/T i32/T i32/T))
+
+(fn/private index-range [(start i32/T) (count i32/T)] Index
+  (let items ((map/create i32/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 count) (lambda [i] (map/put items (+ start i) i)))
+      items)))
+
+(fn/private measure [(name text/T) (rounds i32/T) (left Index) (right Index) (expected i32/T)] unit/T
+  (let common (map/intersection left right)
+    (do
+      (if (and (= (map/size common) expected)
+        (array/all (map/entries-unsorted common) (lambda [[key value]]
+          (and (map/contains-entry left key value) (map/contains right key))))) () (trap))
+      (sample/measure-sum name rounds expected (lambda [] (map/size (map/intersection left right)))))))
+
+(fn/private workload [(name text/T) (rounds i32/T) (remove-start i32/T) (remove-end i32/T)
+  (start i32/T) (count i32/T) (expected i32/T)] sample/Workload
+  (new sample/Workload name
+    (lambda [label]
+      (let/* [
+        (original (index-range 0 8192))
+        (other (index-range start count))]
+        (do
+          (iter/for-each (iter/range remove-start remove-end) (lambda [i] (do (map/remove original i) ())))
+          (measure (text/format label "-left") rounds original other expected)
+          (measure (text/format label "-right") rounds other original expected))))))
+
+; Compares both argument orders after growth and deletions while checking the retained left mappings.
+(fn main [] unit/T
+  (sample/run "map intersection" (array/literal sample/Workload
+    (workload "first" 256 1 8192 0 4 1)
+    (workload "last" 256 0 8191 8190 4 1)
+    (workload "tiny" 32 0 0 8190 4 2)
+    (workload "miss" 32 0 0 8192 4 0)
+    (workload "quarter" 4 0 0 1024 2048 2048)
+    (workload "half" 2 0 0 4096 4096 4096)
+    (workload "dense" 1 0 0 1 8192 8191)
+    (workload "grown" 1 0 0 1 8193 8191)
+    (workload "early" 16 1 8192 0 4096 1)
+    (workload "late" 16 0 8191 0 4096 0))))

@@ -213,6 +213,29 @@
       (map/remove right b)
       (retains-key two b 20))))
 
+(test "intersection keeps both left objects when a smaller table probes a collision chain"
+  (let/* [
+    (left ((map/create Key i32/T)))
+    (right ((map/create Key text/T)))
+    (first (new Key 1))
+    (last (new Key 2))
+    (_ (map/put left first 10))
+    (_ (iter/for-each (iter/range 3 35) (lambda [i] (map/put left (new Key i) i))))
+    (_ (map/put left last 20))
+    (_ (map/put right (new Key 2) "two"))
+    (_ (map/put right (new Key 0) "absent"))
+    (_ (map/put right (new Key 1) "one"))
+    (common (map/intersection left right))]
+    (and
+      (= 2 (map/size common))
+      (retains-key common first 10)
+      (retains-key common last 20)
+      (map/remove common first)
+      (map/remove left last)
+      (retains-key left first 10)
+      (retains-key common last 20)
+      (= 3 (map/size right)))))
+
 (struct/private Counted [(mut calls i32/T)])
 
 (fn/private count-hash [(item Counted)] i32/T
@@ -223,7 +246,7 @@
 (impl equal/Eq Counted (equal same-counted))
 (impl hash/Hash Counted (hash count-hash))
 
-(test "set operations reuse stored hashes across collisions"
+(test "map and set operations reuse stored hashes across collisions"
   (let/* [
     (a (new Counted 0))
     (b (new Counted 0))
@@ -232,12 +255,18 @@
     (_ (set/insert left a))
     (_ (set/insert right b))
     (_ (set/insert right a))
+    (labels ((map/create Counted text/T)))
+    (selected ((map/create Counted i32/T)))
+    (_ (map/put labels a "first"))
+    (_ (map/put labels b "second"))
+    (_ (map/put selected a 1))
     (before (+ (get a calls) (get b calls)))]
     (and
       (= (set/size (set/union left right)) 2)
       (= (set/size (set/intersection left right)) 1)
       (= (set/size (set/difference right left)) 1)
       (set/is-subset left right)
+      (= (map/size (map/intersection labels selected)) 1)
       (= before (+ (get a calls) (get b calls))))))
 
 (test "map previews bound collision chains and snapshot current values"
@@ -359,6 +388,42 @@
 
 (impl equal/Eq Watched (equal probe-equal))
 (impl hash/Hash Watched (hash probe-hash))
+
+(test "a single intersection probe can stop at the matching head of a long chain"
+  (let/* [
+    (left ((map/create Watched i32/T)))
+    (right ((map/create Watched text/T)))
+    (_ (iter/for-each (iter/range 0 32) (lambda [i] (map/put left (new Watched false) i))))
+    (keys (map/keys-unsorted left))
+    (head (array/get keys 0))
+    (tail (array/get keys 31))
+    (_ (map/put right head "found"))
+    (_ (set tail sealed true))
+    (common (map/intersection left right))
+    (_ (set tail sealed false))]
+    (and
+      (= (map/size common) 1)
+      (map/contains-entry common head (map/get-or left head -1)))))
+
+(test "an intersection can finish early after removing most entries from a large map"
+  (let/* [
+    (kept (new Watched false))
+    (skip (new Watched false))
+    (left ((map/create Watched i32/T)))
+    (right ((map/create Watched text/T)))
+    (removed (array/init 32 (lambda [_] (new Watched false))))
+    (_ (array/for-each removed (lambda [item] (map/put left item 0))))
+    (_ (map/put left kept 42))
+    (_ (array/for-each removed (lambda [item] (do (map/remove left item) ()))))
+    (_ (map/put right skip "unrelated"))
+    (_ (map/put right kept "present"))
+    (_ (set skip sealed true))
+    (common (map/intersection left right))
+    (_ (set skip sealed false))]
+    (and
+      (= 1 (map/size left))
+      (= 1 (map/size common))
+      (map/contains-entry common kept 42))))
 
 (test "clones and self operations on a dense set preserve membership without invoking key operations"
   (let/* [

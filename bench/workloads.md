@@ -221,6 +221,25 @@ For example, run `./dx run --allow-clock bench/map-clone.dx workspace` to copy 4
 Run `./dx run --allow-clock bench/map-clone.dx sources workspace` to copy paths to source text first.
 Earlier allocations can change the time for the same input, so compare both the full run and the isolated case with the same initial heap.
 
+## Map intersections
+
+Run `./dx run --allow-clock bench/map-intersection.dx` to measure [intersections](../std/map.dx) in both argument orders.
+The [driver](map-intersection.dx) first inserts 8,192 consecutive integer keys into a map.
+The `-left` and `-right` suffixes show which argument holds that map.
+Before timing, the driver checks that every shared key keeps its left value.
+It then checks the sum of the sizes over each batch.
+
+Use `./dx run --allow-clock bench/map-intersection.dx first last` to leave just one member in the first or last bucket and intersect with four keys.
+The `early` and `late` cases use the same deletions with 4,096 keys on the other side.
+Compare these with `tiny` and `miss` for four keys against the original full map.
+The remaining cases keep all 8,192 entries and vary the other map from 2,048 to 8,193 entries.
+Compare the two orders of a case because batch sizes differ between cases.
+
+The implementation estimates that eight bucket checks cost about as much as probing one key.
+When that estimate favors the map with more entries, it checks a prefix of the sparser map first.
+This helps after deletions near the end and adds work when the surviving entries lie just beyond the prefix.
+For small inputs, include the cost of choosing a scan direction when comparing revisions.
+
 ## Map previews
 
 Run `./dx run --allow-clock bench/map-preview.dx` to time [map](../std/map.dx), [set](../std/set.dx), [graph](../std/digraph.dx) and [radix trie](../std/radix-trie.dx) snapshots.
