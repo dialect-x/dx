@@ -210,11 +210,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Try the [box office example](releases/v0.20.0.md) in an empty directory with the v0.20.0 toolchain.
+The [v0.20.0 candidate](https://github.com/dialect-x/dx/actions/runs/52397010718) at `113d87db` groups the commands for reviewing and accepting a Git package update.
+Try the [box office example](releases/v0.20.0.md) with the candidate or a current checkout.
 Use `dx fetch --print-lock` and `dx deps --compare-lock BASE --candidate FILE --files` to see which files would change before replacing the lock.
 The [shipping example](docs/guide/package-updates.md) also checks a waiting period, installs the reviewed proposal with `dx fetch --accept-lock FILE` and runs the affected tests offline.
 
-Verify the [v0.20.0 Git update review](docs/spec/milestones.md#v0200-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.19.0.
+The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52383455535) at `651f3ad3` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.19.0.
+Check the [candidate](docs/spec/milestones.md#v0200-release-milestone) on the same hosts before publication.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

@@ -99,8 +99,9 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-Try the [v0.20.0 box office example](releases/v0.20.0.md) to [review a Git package update](docs/guide/package-updates.md) before replacing the lock.
-The [v0.19.0 printer example](releases/v0.19.0.md) moves a component provider between projects and compares the two deployments offline.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.19.0.
+Try its [printer example](releases/v0.19.0.md) to move a component provider between projects and compare the two deployments offline.
+Use a current checkout or the [v0.20.0 candidate](https://github.com/dialect-x/dx/tree/v0.20.0-rc.1) for the [box office example](releases/v0.20.0.md) to review a Git package update before replacing the lock.
 The [warehouse example](releases/v0.18.0.md) shows how to transfer reviewed source packages and build a second project without Git.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
