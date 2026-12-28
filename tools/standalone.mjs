@@ -378,7 +378,7 @@ export function validateWithWasmtime(path, bytes) {
         !reason.includes('Unsupported feature: unsupported heap type Exact(')) throw error
     try {
       const features = 'stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic'
-      execFileSync('wasm-tools', ['validate', '--features', features, '-'], {input: bytes, stdio: 'pipe'})
+      execFileSync('wasm-tools', ['validate', '--features', features, path], {stdio: ['ignore', 'pipe', 'pipe']})
     } catch (validation) {
       if (validation.code === 'ENOENT') throw error
       throw validation
