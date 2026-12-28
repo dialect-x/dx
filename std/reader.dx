@@ -226,12 +226,6 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
-; Compares units 1 through i after the caller has checked unit 0.
-(fn/private same-after-first [(s text/T) (start i32/T) (name text/T) (i i32/T)] bool/T
-  (or (<= i 0)
-    (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
-      (same-after-first s start name (- i 1)))))
-
 (fn/private symbol-slot [(n i32/T) (first i32/T) (last i32/T)] i32/T
   (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))
 
@@ -246,7 +240,7 @@
         :when (and (= (text/code-unit-length name) n)
           (= (text/code-unit-at name 0) first)
           (= (text/code-unit-at name (- n 1)) last)
-          (same-after-first s start name (- n 2))) hit)
+          (same-units name s 1 (- n 2) start)) hit)
       ((non-null (Keyword target))
         (let value (atom (text/slice-code-units s start end))
           (do
@@ -379,10 +373,11 @@
       (raise (variant Error Unclosed (get frame start) (get frame close))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (text/line-end s (+ at 1)) items frame out mode))
         (32 (scan s (+ at 1) items frame out mode))
-        (_ :when (separator c) (scan s (after-indent s (+ at 1)) items frame out mode))
-        (_ :when (and (match mode ((Single _) true) (_ false)) (> (get items size) 0) (ref/is-null (get frame parent)))
+        (10 (scan s (after-indent s (+ at 1)) items frame out mode))
+        (59 (scan s (text/line-end s (+ at 1)) items frame out mode))
+        (_ :when (and (ref/is-null (get frame parent)) (> (get items size) 0)
+          (match mode ((Single _) true) (_ false)) (! (separator c)))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
           (scan s (+ at 1) items (open-group items frame at c) out mode))
@@ -400,6 +395,9 @@
                   (match mode ((Roots) ()) (_ (finish mode items parent out item)))
                   (scan s (+ at 1) items parent out mode))))
             (_ (raise (variant Error UnexpectedClose at c)))))
+        ; Comma is the last ASCII separator.
+        (_ :when (and (! (i32/less-unsigned (- c 45) 83)) (separator c))
+          (scan s (after-indent s (+ at 1)) items frame out mode))
         (_
           (let item
             (if (= c 34)
@@ -448,14 +446,15 @@
   (if (and (< i limit) (= (text/code-unit-at a i) (text/code-unit-at b i)))
     (common-prefix a b (+ i 1) limit) i))
 
-; Compare two units per step so the shift costs one addition per pair.
-(fn/private same-suffix [(a text/T) (b text/T) (start i32/T) (i i32/T) (delta i32/T)] bool/T
+; Compares units from start through i against the same range shifted by delta in b.
+; Check two units per step so the shift costs one addition per pair.
+(fn/private same-units [(a text/T) (b text/T) (start i32/T) (i i32/T) (delta i32/T)] bool/T
   (or (< i start)
     (let j (+ i delta)
       (and (= (text/code-unit-at a i) (text/code-unit-at b j))
         (or (= i start)
           (and (= (text/code-unit-at a (- i 1)) (text/code-unit-at b (- j 1)))
-            (same-suffix a b start (- i 2) delta)))))))
+            (same-units a b start (- i 2) delta)))))))
 
 ; Roots and written occurrences both follow closing order.
 (fn/private through [(items (array/T Form)) (end i32/T)] i32/T
@@ -523,7 +522,7 @@
     (_ (match (text/code-unit-at source (- limit 1))
       ((:or 41 93 125) ())
       (_ (return (variant _ None)))))
-    (_ (if (! (same-suffix previous source stop (- size 1) delta)) (return (variant _ None)) ()))
+    (_ (if (! (same-units previous source stop (- size 1) delta)) (return (variant _ None)) ()))
     ; A token can extend past the boundary, so require the closing delimiter at the exact offset.
     (partial (try/option (option/of-result (resume source at limit roots count (vector/create)))))
     (_ (if (!= (array/length (get partial roots)) (+ count 1)) (return (variant _ None)) ()))
@@ -685,7 +684,7 @@
 (fn/private same-token-tail [(s text/T) (start i32/T) (end i32/T) (word text/T)] bool/T
   (let size (- end start)
     (and (= size (text/code-unit-length word))
-      (same-after-first s start word (- size 1)))))
+      (same-units word s 1 (- size 1) start))))
 
 (fn/private record-atom [(s text/T) (start i32/T) (end i32/T) (atoms Atoms)] unit/T
   (if (same-token-tail s start end (get atoms word)) (vector/push (get atoms starts) start) ()))
@@ -793,8 +792,7 @@
 (fn/private token-at [(s text/T) (at i32/T) (word text/T)] bool/T
   (and (< at (text/code-unit-length s))
     (= (text/code-unit-at s at) (text/code-unit-at word 0))
-    (let size (text/code-unit-length word)
-      (and (= (- (atom-end s at) at) size) (same-after-first s at word (- size 1))))))
+    (same-token-tail s at (atom-end s at) word)))
 
 ; A grouped name starts with its first written child.
 ; Leave braces to the parser because a shorthand field can stand for two symbols.
