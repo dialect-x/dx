@@ -232,6 +232,22 @@ A query can return [a checker error](https://github.com/mirek/thin/issues/24) as
 If the query fails, inspect the `checker` result from `THIN_CHECK=1 thin doctor` under the same read grant.
 When the checker is unavailable, use `thin dx help std/array sorted` for thin’s installation or `./dx help std/array sorted` for this checkout.
 
+## Compare standard interfaces
+
 Save the module’s API once and read its pages in the same `thin query --json` invocation.
 Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
-Compare names and signatures in order with `dx help` from the same installation, including built-ins such as `text/format`.
+For example, [`std/wasm`](../../../../std/wasm.dx) needs more than one page even at the limit of 100 rows.
+
+Compare each module’s ordered names and signatures with [structured help](../../dx/references/commands/scripts.md) from the same installation.
+In the commands below, set `DX` to the absolute launcher path reported by `thin dx`.
+
+```bash
+"$DX" help --sexp std | "$DX" select --forms '(nth (form member) 1)' -
+"$DX" help --sexp std | "$DX" select --forms '(nth (form member) 2)' -
+```
+
+The first command lists the qualified names and the second lists their signatures.
+Use `std/glob` in place of `std` to check just that module.
+This keeps the `builtin` form for operations such as `text/format` and skips examples in documentation.
+Check changes of declaration kind even when a name stays the same.
+For example, changing `glob/T` from `struct/opaque` to `enum/opaque` required [testing both directions of a Wasm upgrade](../../../../verify/abi.md#opaque-records-across-upgrades).
