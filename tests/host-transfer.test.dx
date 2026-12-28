@@ -1,4 +1,5 @@
 (import std/equal)
+(import std/iter)
 (import std/text)
 (import std/transfer)
 
@@ -9,6 +10,34 @@
       (transfer/write-bytes (byte-array/literal) 0 0)
       (transfer/read-bytes out 2 2)
       (equal/same out (byte-array/literal 4 5 255 0 8)))))
+
+(test "each byte transfer preserves both sides of the requested range"
+  (let input (byte-array/literal 72 0 255 2 129 4 64 6 128 8 254 10 11 97)
+    (iter/all (iter/range 0 13) (lambda [n]
+      (let/* [
+        (out (byte-array/repeat 42 15))
+        (_ (memory/fill transfer/page 0 37 13))
+        (_ (transfer/write-bytes input 1 n))
+        (_ (transfer/read-bytes out 2 n))]
+        (and
+          (iter/all (iter/range 0 13) (lambda [i]
+            (= (memory/load-byte transfer/page i)
+              (if (< i n) (byte-array/get input (+ 1 i)) 37))))
+          (iter/all (iter/range 0 15) (lambda [i]
+            (= (byte-array/get out i)
+              (if (and (>= i 2) (< i (+ 2 n))) (byte-array/get input (- i 1)) 42))))))))))
+
+(test "text transfers stop at the requested code unit even inside a surrogate pair"
+  (let/* [
+    (s "!λ🙂abc𐀀漢def")
+    (length (text/code-unit-length s))]
+    (iter/all (iter/range 0 length) (lambda [n]
+      (do
+        (memory/fill transfer/page 0 255 (* 2 length))
+        (transfer/write-text s 1 n)
+        (iter/all (iter/range 0 length) (lambda [i]
+          (= (memory/load-u16 transfer/page (* 2 i))
+            (if (< i n) (text/code-unit-at s (+ 1 i)) 65535)))))))))
 
 (test "text transfers can split a surrogate pair across pages"
   (let out (transfer/byte-buffer 4)
