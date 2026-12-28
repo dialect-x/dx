@@ -131,7 +131,6 @@ An empty list gives status 1 without running the rest of the collection.
 
 For a package that targets a released compiler, check the thin plan with thin's pinned toolchain and run the selection with the package's declared release.
 Setting `DX` for a source build of thin can also change the compiler used to build thin itself.
-When a [checkout](../../../../tests/checkout-portable.sh) finds no tests in a nonempty pipe, compare the same bytes in a file and through stdin with automatic and explicit compiler selection.
 
 Compare `tests` against the suites owned by the selected libraries.
 The [library query](https://github.com/mirek/thin/blob/main/docs/queries.md#run-a-librarys-own-tests) follows imports to other manifests without adding their own suites.
