@@ -56,3 +56,18 @@
     (wit-id/is-identifier "html5-view")
     (array/all (array/literal _ "" "-a" "a-" "a--b" "a-2" "2" "a_b" "π" "A" "a/b" "a.b")
       (lambda [name] (! (wit-id/is-identifier name))))))
+
+(test "digits preserve the case of a word and hyphens reset it"
+  (and
+    (wit-id/is-label "A0B-v2x-DNS")
+    (wit-id/is-identifier "a0b-v2x")
+    (! (wit-id/is-identifier "a0b-DNS"))
+    (! (wit-id/is-label "A0b"))
+    (! (wit-id/is-label "a0B"))
+    (! (wit-id/is-label "A0--B"))
+    (! (wit-id/is-label "a0-1B"))))
+
+(test "an unpaired surrogate cannot start or continue a word"
+  (and
+    (! (wit-id/is-label (ref/cast text/T (u16-array/literal 65 45 55296 90))))
+    (! (wit-id/is-identifier (ref/cast text/T (u16-array/literal 97 48 56320))))))

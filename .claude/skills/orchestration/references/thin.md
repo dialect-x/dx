@@ -184,6 +184,11 @@ Keep those inputs available when running the original tests.
 Nested suites, other workspaces and callers outside the copy need separate checks.
 Remove the printed directory after review.
 
+For a standard module such as [WIT names](../../../../std/wit-id.dx), run `./dx select '(form import std/wit-id)' std tests tools compiler` to find the direct callers first.
+For each additional loose directory, replace `tests` in both the archive pattern and `--loose-root`.
+Use `THIN_SCAN_MIB=8` for the combined compiler and standard library sources.
+Check that the result includes indirect callers such as [the library tests](../../../../compiler/library.test.dx) through [the manifest reader](../../../../compiler/manifest.dx).
+
 ## Check the assigned copy
 
 Use the same import root, dX executable and file selection when preparing the assignment.

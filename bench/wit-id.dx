@@ -1,0 +1,51 @@
+(import sample)
+(import std/option)
+(import std/text)
+(import std/wit-id)
+
+(fn/private check [(name text/T) (accept (-> text/T bool/T)) (s text/T) (valid bool/T)
+  (rounds i32/T :default 16384)] unit/T
+  (sample/measure-sum name rounds (if valid 1 0) (lambda [] (if (accept s) 1 0))))
+
+(fn/private package [(s text/T)] bool/T
+  (option/is-some (wit-id/parse-package s)))
+
+(fn/private member [(s text/T)] bool/T
+  (option/is-some (wit-id/parse s)))
+
+; Checks identifiers, labels, resource members and exact component versions.
+(fn main [] unit/T
+  (let/* [
+    (words (text/format (text/repeat "request2-" 256) "end"))
+    (long (text/repeat "abc123" 512))
+    (broken (ref/cast text/T (u16-array/literal 97 45 55296 98)))]
+    (do
+      (check "id-short" wit-id/is-identifier "io" true)
+      (check "id-word" wit-id/is-identifier "viewport" true)
+      (check "id-words" wit-id/is-identifier "wasi-http2-proxy" true)
+      (check "id-upper" wit-id/is-identifier "HTTP" false)
+      (check "id-digit" wit-id/is-identifier "host-2" false)
+      (check "id-empty" wit-id/is-identifier "" false)
+      (check "id-long" wit-id/is-identifier long true 64)
+      (check "id-many" wit-id/is-identifier words true 64)
+      (check "label-short" wit-id/is-label "A" true)
+      (check "label-word" wit-id/is-label "read" true)
+      (check "label-acronym" wit-id/is-label "HTTP2-request-URI" true)
+      (check "label-mixed" wit-id/is-label "DNS2x" false)
+      (check "label-broken" wit-id/is-label broken false)
+      (check "label-first" wit-id/is-label (text/format "-" words) false 256)
+      (check "label-last" wit-id/is-label (text/format words "-") false 256)
+      (check "function" wit-id/is-function-name "check-write" true)
+      (check "constructor" wit-id/is-function-name "[constructor]file" true 8192)
+      (check "method" wit-id/is-function-name "[method]output-stream.check-write" true 8192)
+      (check "static" wit-id/is-function-name "[static]file.open" true 8192)
+      (check "method-extra" wit-id/is-function-name "[method]a.b.c" false 8192)
+      (check "method-incomplete" wit-id/is-function-name "[method]file" false 8192)
+      (check "package" package "dx:viewport@0.1.0" true 2048)
+      (check "package-extra" package "dx:viewport:view@0.1.0" false 2048)
+      (check "package-two-versions" package "dx:viewport@1.0.0@2.0.0" false 2048)
+      (check "member" member "wasi:io/streams@0.2.3" true 2048)
+      (check "member-version" member "dx:my-lib/http-server@1.2.3-rc.1+build.007" true 2048)
+      (check "member-extra" member "dx:io/writer/extra@1.0.0" false 2048)
+      (check "member-two-versions" member "dx:io/writer@1.0.0@2.0.0" false 2048)
+      (check "member-no-version" member "dx:io/writer" false 2048))))
