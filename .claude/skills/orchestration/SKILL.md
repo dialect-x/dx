@@ -14,7 +14,7 @@ The primary agent owns design decisions, review, integration and publication.
 | Task | Model | Reasoning effort | Verification |
 | --- | --- | --- | --- |
 | Locate callers or list explicit fixture cases | `gpt-6-luna` | `medium` | Check tracked references and indices mechanically. Exclude inferred signatures and execution counts. |
-| Write a single regression test from a signature and example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
+| Test one pure call against a fixed example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
 | Implement a bounded fast path with existing helpers | `gpt-6.1-terra` | `medium` | Run model checks and time both the shortcut and the path that still does all the work. |
 | Design independent tests for boundary behavior | `gpt-6.2-sol` | `medium` | Remove duplicate coverage and break each new case independently. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
@@ -52,7 +52,9 @@ For a helper that runs as a separate program, exercise its [launcher](../../../t
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
 When changing a traversal, give the worker both visit orders and one syntax example.
 Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
+Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
+For range writes, vary the destination offset independently and check untouched bytes on both sides.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
@@ -145,11 +147,15 @@ When checking the [embedded runner cache](../../../tests/commands/directory.sh),
 Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
 Use the [native ARM64 rehearsal](../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.
 Check the runner architecture and the number of tests that ran because a platform guard can skip a suite with status zero.
+Before running the [scalar evaluator](../../../tools/scalar-exchange.sh) under emulation, try `(ulimit -c 0 && ulimit -f 4 && wasmtime --version)` in Bash.
+If the engine receives `SIGXFSZ` before loading a guest, repeat the check on the native host with the same limit.
 When investigating [cache misses](../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.
 An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
 For a [trait lookup](../../../bench/generics.md#trait-receivers) change, hold the calls fixed and vary how many unrelated implementations share the trait.
 Measure the self-build and an application that uses the affected feature because their costs can differ sharply.
+For stdout changes, count successful writes with the [command fixture](../../../tests/fixture.mjs) and compare the bytes.
+Time the command separately because the observer checks the output file size after every write.
 For [paired launcher benchmarks](../../../bench/launch.md#warm-command-launches), run both commands outside their checkouts with the same absolute input paths.
 Swap the launchers and time plain scripts separately from `--grants` because a preceding host build can slow the next launch.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
