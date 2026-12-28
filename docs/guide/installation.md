@@ -145,6 +145,13 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.16.0
+
+If one Wasm module passes a compiled `glob/T` pattern to another, rebuild both with the same toolchain.
+The [representation of a compiled pattern](../../verify/abi.md#opaque-records-across-upgrades) changed after v0.16.0.
+To upgrade the modules independently, pass the pattern as `text/T` and call `glob/try-compile` in the receiving module.
+A program that keeps compiled patterns inside one module needs no source changes.
+
 ## Upgrading from v0.15.0
 
 Upgrade the launcher and compiler together and clear any old `DX_COMPILER` override.

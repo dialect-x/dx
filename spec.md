@@ -26,6 +26,7 @@ With that SDK, v0.16.0 and later can [run, capture and measure child processes](
 Run `bash tools/build-host.sh` on either ARM64 system to [reuse the embedded runner](docs/guide/scripts.md#native-build-tools) across invocations.
 Interactive child sessions require Linux.
 
+If two Wasm modules exchange compiled `glob/T` patterns, rebuild both when [upgrading from v0.16.0](docs/guide/installation.md#upgrading-from-v0160).
 When [upgrading from v0.15.0](docs/guide/installation.md#upgrading-from-v0150), restart open sessions and update local paths into the former `pkg/` directory.
 When upgrading from v0.14.0, [rebuild both Wasm modules](verify/abi.md#opaque-records-across-upgrades) if they exchange `glob/T` or `semver/T`.
 

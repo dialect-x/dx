@@ -22,8 +22,12 @@ The pure traversal accepts a supplied reader so the same code can be tested with
 [Path patterns](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns) compile once with `glob/try-compile`.
 An invalid escape or unpaired surrogate in a pattern reports the first offending UTF-16 offset.
 A path containing an unpaired surrogate never matches.
+`glob/try-compile` keeps a copy of the pattern when it has no wildcards or escapes.
+Otherwise it copies the directory prefix up to the first component with a wildcard or escape.
+Consecutive unescaped stars act like one star unless the entire component is `**`.
 The pure `glob/matches` function scans ranges of the path without copying components or allocating a row per match.
-At each level it checks the fixed suffix from the end, then scans forward up to the final star.
+It compares a pattern without wildcards or escapes in one step.
+For other patterns, it checks the fixed suffix from the end at each level, then scans forward up to the final star.
 On a mismatch it grows only the most recent star by one scalar or component.
 This uses constant extra space and can revisit a partial match between stars.
 The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
@@ -31,7 +35,7 @@ The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix f
 [Semantic versions](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
 The [latest command](../../app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
-When a Wasm import or export uses `glob/T` or `semver/T`, follow the [upgrade instructions for opaque records](../../verify/abi.md#opaque-records-across-upgrades).
+When a Wasm import or export uses `glob/T` or `semver/T`, follow the [upgrade instructions for opaque types](../../verify/abi.md#opaque-records-across-upgrades).
 
 The [replace command](../../app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
 It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.

@@ -74,8 +74,9 @@ Send `results` and require `false` on the intended label and `pass` after the fi
 A trap can produce the same exit status and failure count.
 For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
 When Wasmtime rejects two identical printed signatures, compare their recursive type groups, including [markers for unit results](../../../docs/spec/external.md).
-When an [opaque record layout](../../../verify/abi.md#opaque-records-across-upgrades) changes, link a producer and consumer built with each toolchain and test both mixed pairs.
+When the [representation of an opaque type](../../../verify/abi.md#opaque-records-across-upgrades) changes, link a producer and consumer built with each toolchain and test both mixed pairs.
 Check the recommended migration with the same inputs before documenting it.
+For a typed import that fails to link, repeat the test with an unchanged type to distinguish a layout change from a general toolchain incompatibility.
 When a test expects a raw boolean result of `1`, [try returning `2`](references/test-migrations.md#callbacks-and-fixtures) as well as `0`.
 When a provider returns fixed values, [count calls](../../../tests/wasm/wide-recovery/run.sh) around each invocation and check that skipped and repeated calls both fail.
 When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.
