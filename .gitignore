@@ -2,6 +2,7 @@
 /target/
 /lib/dx.wasm
 /lib/adapter.wasm
+/lib/bootstrap.wasm
 /lib/eval-*.wasm
 /lib/build-host
 /lib/linux-arm64/
