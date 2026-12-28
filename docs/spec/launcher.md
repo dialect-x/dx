@@ -143,6 +143,8 @@ Both candidates must pass the same checks on the private binary, seed and source
 
 With a native build host, [checkout commands](../../tests/checkout-commands.sh) can also rebuild when the shared cache cannot be created.
 The launcher keeps the verified compiler in a private copy or pins it with an open file descriptor before removing the temporary directory.
+On Linux the descriptor path names the shell that opened it, including when that shell is a subshell.
+On Bash 3.2 the launcher reads that process ID from `/proc/self/stat` and uses a free literal descriptor.
 A named target uses the same compiler for its manifest and source.
 A failed rebuild stops the command before it can replace an output.
 An explicit `--compiler` bypasses the checkout rebuild.

@@ -1727,15 +1727,32 @@ manifest_compiler() {
   if [[ ${1-} == --published ]]; then return 2; fi
   node "$repo/tools/local-compiler.mjs" --save-run
 }
+# Return a Linux descriptor path owned by the shell opening the file or directory.
+pin_input() {
+  local fd owner=${BASHPID-} rest
+  if [[ -n $owner ]] && (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )); then
+    { exec {fd}<"$1"; } 2>/dev/null || return 1
+  else
+    # Bash 3.2 lacks BASHPID and $$ still names the parent in a subshell.
+    [[ -r $1 ]] && IFS=' ' read -r owner rest </proc/self/stat || return 1
+    fd=10
+    while [[ -L /proc/$owner/fd/$fd ]]; do ((fd+=1)); done
+    # Only the internal descriptor number enters the expression, leaving the path as a quoted argument.
+    eval "exec $fd"'<"$1"' || return 1
+  fi
+  pinned_input=/proc/$owner/fd/$fd
+}
 # An open descriptor keeps the verified bytes alive after removing the temporary directory.
 session_compiler() {
-  local work= published fd
+  local work= published pinned_input
   if verified_checkout || bootstrap_session "" --private; then
-    if exec {fd}<"$work/dx.wasm"; then
-      standalone=$published
-      # A subshell owns its new descriptors even though $$ still names its parent.
-      session_image=/proc/${BASHPID:-$$}/fd/$fd
+    if ! pin_input "$work/dx.wasm"; then
+      release_stream_tool
+      echo 'Cannot keep the verified checkout compiler open.' >&2
+      exit 1
     fi
+    standalone=$published
+    session_image=$pinned_input
   elif [[ $? == 1 ]]; then
     release_stream_tool
     exit 1
@@ -2788,7 +2805,7 @@ resident_session() {
   fi
   exec "$host" "$kind" "$entry" "${output-}" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}" \
     "$session_root" "$repo/std" "${entry%/*}/lib.dx" "$repo/tools" "$session_image" "$repo" \
-    "${plain_compiler[@]}" "${extra[@]}"
+    "${plain_compiler[@]}" ${extra[@]+"${extra[@]}"}
 }
 native_session() {
   local label=$entry compiler=$standalone dir heap
@@ -3182,7 +3199,7 @@ fi
 # Pass the same grants and pinned checkout generation to both publishers.
 publish_build() {
   "$host" "$@" "${session[@]:1}" "$session_root" "$repo/std" "${DX_TARGET_LIBRARY:-${entry%/*}}/lib.dx" "$repo/tools" \
-    "${plain_compiler[@]}" "${build_env[@]}" --env DX_SCALAR_HOST=binary --dir "$session_root::." --dir "$repo/std::std" \
+    "${plain_compiler[@]}" ${build_env[@]+"${build_env[@]}"} --env DX_SCALAR_HOST=binary --dir "$session_root::." --dir "$repo/std::std" \
     "$session_image" --std-preopen "${session_source[@]}" session publish "$session_root" "$repo"
 }
 # Verify the entire frame before asking the publisher to check aliases and validate the module again.
@@ -3258,20 +3275,12 @@ check_destination() {
 # Pin the parent before compiling so redirected directory links cannot move publication or cleanup.
 output_parent=
 stage_output() {
-  local directory=. fd parent
+  local directory=. pinned_input
   [[ $mode == build && -n $output ]] && linux_tools || return 1
   if [[ $output == */* ]]; then directory=${output%/*}/; fi
-  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )); then
-    { exec {fd}<"$directory"; } 2>/dev/null || return 1
-  else
-    # Before Bash 4.1 a redirection needs a literal descriptor number.
-    [[ ! -L /proc/$$/fd/9 && -d $directory && -r $directory ]] || return 1
-    { exec 9<"$directory"; } 2>/dev/null || return 1
-    fd=9
-  fi
-  parent=/proc/${BASHPID:-$$}/fd/$fd
-  work=$(mktemp -d "$parent/.dx-build-XXXXXXXX" 2>/dev/null) || return 1
-  output_parent=$parent
+  pin_input "$directory" || return 1
+  work=$(mktemp -d "$pinned_input/.dx-build-XXXXXXXX" 2>/dev/null) || return 1
+  output_parent=$pinned_input
 }
 if [[ $mode == build && ( $format == wasm || $format == wat ) && $entry != - &&
       ${#map_flags[@]} == 0 && -f ${entry%/*}/lib.dx ]] && check_destination; then

@@ -94,4 +94,21 @@ printf '%s\n' '(library "example" (target app (command "answer.dx")))' > lib.dx
 dx check --target app
 dx build --target app -o target.wasm
 [[ $(dx run --target app) == 42 ]]
+
+# Exercise the Bash 3.2 path on modern Linux with inherited descriptors.
+# The publisher runs in a subshell whose $$ still refers to the parent.
+printf '%s\n' 'unset BASHPID BASH_ENV' > "$work/legacy-shell"
+BASH_ENV="$work/legacy-shell" dx run answer.dx 10<answer.test.dx > legacy-result 2> legacy-error
+[[ $(<legacy-result) == 42 && ! -s legacy-error ]]
+printf 'check\n' | BASH_ENV="$work/legacy-shell" dx check --stdio answer.dx > legacy-check
+[[ $(<legacy-check) == '{"ok":true}' ]]
+# The verified checkout and its seed disagree on the missing import.
+printf '%s\n' '(import absent)' '(fn main [] unit/T ())' > broken.dx
+if BASH_ENV="$work/legacy-shell" dx build broken.dx -o answer.wasm \
+    7<answer.dx 9<answer.dx 10<answer.dx 11<answer.dx >| result 2>| diagnostic; then
+  exit 1
+else [[ $? == 1 ]]
+fi
+[[ ! -s result && $(<diagnostic) == *'absent.dx: checkout missing' ]]
+cmp original.wasm answer.wasm
 [[ -z $(find "$TMPDIR" -mindepth 1 -print -quit) ]]
