@@ -9,6 +9,7 @@
 (import std/map)
 (import std/markdown)
 (import std/path)
+(import std/result)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -47,16 +48,22 @@
   (text/format (ref/cast text/T (u16-array/repeat 10 (get block line)))
     (text/slice-code-units source (get block start) (get block end))))
 
+(fn/private (require A E) [(item (result/T A E))] A
+  (match item ((Ok value) value) (_ (do (cli/exit 2) (trap)))))
+
+(fn/private save [(path text/T) (value text/T)] unit/T
+  (let data (require (utf8/encode value))
+    (require (cli/with-create-new path (lambda [writer] (cli/write-chunk writer data))))))
+
 ; Write each padded source once in the launcher's private directory.
 (fn/private extract [(dir text/T) (source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
-  (if (= i (array/length blocks)) (if (text/= dir "") (cli/println i) (field (text/format i)))
-    (let/* [
-      (name (if (= (array/length blocks) 1) "input" (text/format i ".block")))
-      (body (padded source (array/get blocks i)))
-      (data (match (utf8/encode body) ((Ok bytes) bytes) (_ (return (cli/exit 2)))))]
-      (match (cli/with-create-new (text/format dir name) (lambda [writer] (cli/write-chunk writer data)))
-        ((Ok _) (extract dir source blocks (+ i 1)))
-        (_ (cli/exit 2))))))
+  (if (= i (array/length blocks))
+    (if (text/= dir "") (cli/println i) (save (text/format dir "count") (text/format i)))
+    (let name (if (= (array/length blocks) 1) "input" (text/format i ".block"))
+      (do
+        (require (cli/create-directory (text/format dir i)))
+        (save (text/format dir name) (padded source (array/get blocks i)))
+        (extract dir source blocks (+ i 1))))))
 
 (fn/private example [(dir text/T) (source text/T) (listing bool/T)] unit/T
   (let blocks ((vector/create markdown/CodeBlock))
@@ -67,20 +74,16 @@
           (lambda [block] (json/quote (padded source block)))) ",") "]"))
         (extract dir source (array/of-vector blocks) 0)))))
 
-; Extract sibling pages from one directory grant into separate numbered workspaces.
-(fn/private pages [(files Files) (i i32/T)] unit/T
-  (if (= i (vector/length (get files order))) ()
-    (let key (vector/get (get files order) i)
-      (match (path/file-name key)
-        ((Some leaf)
-          (match (cli/read-file-text-at 4 leaf :follow false)
-            ((Ok source)
-              (do
-                (match (map/get (get files labels) key) ((Some name) (field name)) (_ (trap)))
-                (example (text/format (+ i 1) "/") source false)
-                (pages files (+ i 1))))
-            (_ (cli/exit 2))))
-        (_ (cli/exit 2))))))
+; Discovery already resolved duplicates and assigned each page its position in the report.
+(fn/private pages [(names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
+  (if (= i (array/length names)) ()
+    (let/* [
+      (dir (text/format (+ first i)))
+      (source (require (cli/read-file-text-at 4 (array/get names i) :follow false)))]
+      (do
+        (require (cli/create-directory dir))
+        (example (text/format dir "/") source false)
+        (pages names first (+ i 1))))))
 
 ; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
 (fn/private paths [(args (array/T text/T)) (markdown bool/T)] unit/T
@@ -139,8 +142,9 @@
           ((Ok source) (example "" source (text/= mode "--examples")))
           ((Err (InvalidUtf8 _)) (cli/exit 3))
           (_ (cli/exit 2))))
-      ((:array "--pages" cwd :rest names)
-        (let files (new Files cwd (vector/create) (map/create))
-          (do (collect files names 0 4 false) (pages files 0))))
+      ((:array "--pages" first :rest names)
+        (match (text/parse-i32 first)
+          ((Some start) (pages names start 0))
+          (_ (cli/exit 2))))
       ((:array "--markdown" :rest names) (paths names true))
       (_ (paths args false)))))

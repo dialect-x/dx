@@ -44,6 +44,9 @@ printf '#!/usr/bin/env bash\nRUNTIME=%q\nTRACE=%q\n' "$(type -P wasmtime)" "$wor
 cat >>engine/wasmtime <<'SH'
 case " $* " in
   *'/test-record.wasm --page '*) echo page >>"$TRACE" ;;
+  *'/test-files.wasm --pages '*)
+    echo extract >>"$TRACE"
+    if [[ -f $TRACE.interrupt ]]; then "$RUNTIME" "$@"; exit 1; fi ;;
   *'/test-record.wasm --pages '*) echo siblings >>"$TRACE" ;;
   *' --table --fences '*) echo fences >>"$TRACE" ;;
   *' --test-block tests '*) echo compile >>"$TRACE" ;;
@@ -58,7 +61,7 @@ invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\n2 passed, 0 fai
 invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\nok pages/single.md · one\n3 passed, 0 failed, 0 file errors\n' \
   test pages/sample.md pages/single.md
 [[ ! -s err && ! -e lib/test-record.wasm ]] || exit 1
-printf '%s\n' page siblings | cmp - reader
+printf '%s\n' page extract siblings | cmp - reader
 
 # Each fence keeps its own declarations across the sixteen-slot batch boundary.
 many=
@@ -78,4 +81,34 @@ invoke 0 "$many" test --jobs 1 --filter item pages/many.md
 [[ ! -s err ]] || exit 1
 invoke 0 "$many" test --jobs 2 pages/many.md
 [[ ! -s err ]] || exit 1
-printf '%s\n' page siblings page fences fences compile page page fences fences compile | cmp - reader
+printf '%s\n' page extract siblings page fences fences compile page page fences fences compile | cmp - reader
+
+# Keep positions across empty pages, the 32-page boundary and a change of import directory.
+mkdir -p tree/a tree/b
+for (( i=0; i<32; i++ )); do printf 'Prose only.\n' >"tree/a/$i.md"; done
+expected=
+for side in a b; do
+  value=1
+  if [[ $side == b ]]; then value=2; fi
+  echo "(fn value [] i32/T $value)" >"tree/$side/local.dx"
+  printf 'No tests.\n' >"tree/$side/note.md"
+  for leaf in first last; do
+    printf '~~~dx\n(import local)\n(test "%s" (= (local/value) %s))\n~~~\n' "$leaf" "$value"
+    expected+="ok tree/$side/page.md · $leaf"$'\n'
+  done >"tree/$side/page.md"
+done
+expected+=$'4 passed, 0 failed, 0 file errors\n'
+invoke 0 "$expected" test --markdown tree
+[[ ! -s err ]] || exit 1
+: > reader
+invoke 0 "$expected" test --jobs 2 --markdown tree
+[[ ! -s err ]] || exit 1
+printf '%s\n' extract siblings extract siblings extract siblings | cmp - reader
+
+# A failed group can leave directories and output files behind.
+: > reader.interrupt
+: > reader
+invoke 0 $'ok pages/sample.md · one\nok pages/sample.md · two\nok pages/single.md · one\n3 passed, 0 failed, 0 file errors\n' \
+  test --jobs 1 pages/sample.md pages/single.md
+[[ ! -s err ]] || exit 1
+printf '%s\n' extract page page | cmp - reader
