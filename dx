@@ -3993,7 +3993,7 @@ else
     fi
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
     if ! wasm-tools validate --features all,-stack-switching "$work/command.wasm"; then
-      echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
+      echo 'The embedded runner requires a module valid without stack switching. Build portable Wasm for a runtime with stack switching support.' >&2
       exit 2
     fi
     # The entry point selects directory permissions independently of retained imports.

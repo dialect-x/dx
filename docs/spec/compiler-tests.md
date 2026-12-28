@@ -35,7 +35,10 @@ Run [`tests/commands.sh codec`](../../tests/commands/codec.sh) for query strings
 The [`json-directory` group](../../tests/commands/json-directory.sh) checks recursive validation, progress reports and staged JSON writes.
 Edits to `app/check-config.dx` select both groups because the directory validator imports the same checks.
 Run [`tests/commands.sh compression`](../../tests/commands/compression.sh) to compare checksums, raw DEFLATE, gzip and zlib streams with Python’s standard library without Node.
-Run [`tests/commands.sh proposals`](../../tests/commands/proposals.sh) without Node to exercise continuations, custom page sizes and wide arithmetic on Wasmtime.
+Run [`tests/commands.sh proposals`](../../tests/commands/proposals.sh) without Node to check continuations, custom page sizes and wide arithmetic.
+Wasmtime 48 runs the continuation examples on x86-64.
+On ARM64 the group compares one-shot and resident builds, validates the Wasm with stack switching enabled and checks that `dx run` reports disabled stack switching.
+Custom page sizes and wide arithmetic run on both architectures.
 Add `--native` to check native builds and the expected stack switching diagnostic.
 Use [`bash tests/commands/descriptors.sh --check`](../../tests/commands/descriptors.sh) for exact reference and custom descriptor validation with `wasm-tools`.
 The full `descriptors` group also checks linking, execution and diagnostics with Node.

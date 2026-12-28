@@ -66,13 +66,34 @@ check_exit_42() {
     return 1
   fi
 }
-check_exit_42 "$repo/dx" run continuation.dx
-"$repo/dx" build continuation.dx -o continuation.wasm
-check_exit_42 wasmtime run -W stack-switching=y continuation.wasm
+check_continuation() {
+  local name=$1 status=0
+  "$repo/dx" build "$name.dx" -o "$name.wasm"
+  case $MACHTYPE in
+    arm64-*|aarch64-*)
+      # Wasmtime 48 cannot execute continuations on ARM64.
+      printf 'build\n' | "$repo/dx" build --stdio "$name.dx" -o "$name-resident.wasm" > replies
+      printf '%s\n' '{"ok":true}' | cmp - replies
+      cmp "$name.wasm" "$name-resident.wasm"
+      wasm-tools validate --features stack-switching "$name.wasm"
+      "$repo/dx" run "$name.dx" 2>err || status=$?
+      if [[ $status != 1 ]] || ! grep -Fq 'cannot define continuation types when stack switching is disabled' err; then
+        printf 'Expected disabled stack switching for %s.dx with status 1, got status %s.\n' "$name" "$status" >&2
+        cat err >&2
+        exit 1
+      fi
+      ;;
+    *)
+      check_exit_42 "$repo/dx" run "$name.dx"
+      check_exit_42 wasmtime run -W stack-switching=y "$name.wasm"
+      ;;
+  esac
+}
+check_continuation continuation
 if [[ ${1-} == --native ]]; then
   status=0
   "$repo/dx" build continuation.dx --format native -o continuation 2>err || status=$?
-  if [[ $status != 2 || -e continuation ]] || ! grep -q 'without stack switching' err; then
+  if [[ $status != 2 || -e continuation ]] || ! grep -Fq 'without stack switching. Build portable Wasm for a runtime with stack switching support.' err; then
     printf 'Expected the native continuation build to reject stack switching with status 2 and no output file, got status %s.\n' "$status" >&2
     cat err >&2
     exit 1
@@ -131,9 +152,7 @@ cat > exceptional.dx <<'DX'
 (fn main [] unit/T
   (cli/exit (if (= (run false) 42) (run true) 1)))
 DX
-check_exit_42 "$repo/dx" run exceptional.dx
-"$repo/dx" build exceptional.dx -o exceptional.wasm
-check_exit_42 wasmtime run -W stack-switching=y exceptional.wasm
+check_continuation exceptional
 cat > transfer.dx <<'DX'
 (module/exports explicit)
 (import std/cli)
@@ -165,6 +184,4 @@ cat > transfer.dx <<'DX'
       (d (cont/resume (cont/new (ref/func ignored)) (:on handoff :switch)))]
     (cli/exit (if (and (= a b) (= b c) (= c d)) d 1))))
 DX
-check_exit_42 "$repo/dx" run transfer.dx
-"$repo/dx" build transfer.dx -o transfer.wasm
-check_exit_42 wasmtime run -W stack-switching=y transfer.wasm
+check_continuation transfer
