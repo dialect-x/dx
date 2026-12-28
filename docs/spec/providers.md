@@ -212,6 +212,9 @@ Each file entry records the SHA-256 digest of the verified published bytes, incl
 The store is `_build/dx-provider-artifacts/KEY/out/TARGET/TRIPLE/PROFILE/ID` under the consuming package.
 `KEY` is the SHA-256 digest of the repository, commit and inventory digest joined by NUL bytes.
 The command leaves the dependency snapshot and the stage untouched.
+Publishing another triple or profile for the same pin keeps the previous inventory available and leaves `dx.lock` unchanged.
+Lookup requires the requested triple and profile and verifies the selected files.
+The [provider tests](../../tests/commands/provider.sh) check that a missing musl build cannot use a glibc build and that corrupt metadata in one variant leaves the others usable.
 The published files can then be inspected with `--artifacts` or used for composition.
 If the requested build target is a declared component target in the pinned package, publication checks the selected implementation against that target's world and WIT directories.
 An external build label selects the package's root `wit/` contract.

@@ -150,6 +150,10 @@ Cargo's [links field](https://doc.rust-lang.org/cargo/reference/build-scripts.ht
 dX already separates [runtime requirements and grants](providers.md) from the [artifact triple and profile](providers.md#locating-published-artifacts).
 A Linux process can request a Wasm component for a different runtime.
 The [pinned provider flow](providers.md#publishing-artifacts-for-a-pinned-dependency) records the selected Git identity and checks file digests.
+The consumer can already keep several builds of the same pin under different triples and profiles without changing `dx.lock`.
+For example, asking for `aarch64-unknown-linux-musl` with only an `aarch64-unknown-linux-gnu` build available reports a missing inventory.
+The triple is an explicit lookup key.
+Checking the inventory and file digests alone cannot establish that a native binary runs on the requested machine.
 Reuse these contracts for native downloads before introducing another package format.
 
 ### Proposed target selection

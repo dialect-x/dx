@@ -818,6 +818,22 @@ def check_pinned_resolution(root):
         'files': [{**item, 'path': str(relative.parent / item['path'])} for item in data['files']],
     }]
     assert not (guest / f"_build/dx-deps/{pin['digest']}/out").exists()
+    # Vary each build coordinate while holding the runtime request and Git pin fixed.
+    lock_bytes = (guest / 'dx.lock').read_bytes()
+    variants = []
+    for machine, profile in [('aarch64-unknown-linux-gnu', 'release'), (triple, 'debug')]:
+        variant = {**identity, 'triple': machine, 'profile': profile}
+        marker = f'{machine} {profile}\n'.encode()
+        (stage / 'build.txt').write_bytes(marker)
+        candidate.write_text(json.dumps({**inventory, 'provider': variant}))
+        run(0, 'build', '--workspace', workspace, '--publish-pinned-provider',
+            'pinned', 'metrics', machine, profile, 'default', candidate, cwd=guest)
+        variants.append((variant, marker))
+    candidate.write_text(json.dumps(inventory))
+    (stage / 'build.txt').write_text('provider metadata\n')
+    assert (guest / 'dx.lock').read_bytes() == lock_bytes
+    assert 'Expected a published provider inventory' in run(
+        1, *command, *picked, *grant, *target, '--artifacts', 'aarch64-unknown-linux-musl', 'release', guest, invalid=True)
     compose = ['--workspace', workspace, '--target', 'widget', '--compose-providers', 'linux-x86-64',
                triple, 'release', *features('wasmtime-48', 'component-model'), '--provider-dependency', 'pinned',
                *target, *picked, *grant]
@@ -840,6 +856,13 @@ def check_pinned_resolution(root):
     metadata = published.parent / data['files'][2]['path']
     metadata.write_text('different provider metadata\n')
     assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
+    for variant, marker in variants:
+        alternate, = json.loads(run(0, *command, *picked, *grant, *target, '--artifacts',
+                                    variant['triple'], variant['profile'], guest))['artifacts']
+        assert alternate['git'] == pin and alternate['build'] == variant
+        record, = [item for item in alternate['files'] if item['role'] == 'metadata']
+        assert record['sha256'] == hashlib.sha256(marker).hexdigest()
+        assert (guest / record['path']).read_bytes() == marker
     metadata.write_bytes((stage / 'build.txt').read_bytes())
     unhashed = {**data, 'files': [{key: item[key] for key in ('role', 'path')} for item in data['files']]}
     published.write_text(json.dumps(unhashed, separators=(',', ':')))
