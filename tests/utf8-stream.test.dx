@@ -65,6 +65,13 @@
       (match value ((Ok "A¢€🙂Z") true) (_ false))
       (match short ((Err 7) true) (_ false)))))
 
+(test "UTF-8 ASCII copies keep each lane and tail at a nonzero range offset"
+  (let data (byte-array/literal 255 0 33 34 65 90 120 126 127 48 57 99 32 13 10 123 125 255)
+    (iter/all (iter/range 0 17) (lambda [n]
+      (match (utf8/decode-range data 1 (+ n 1))
+        ((Ok value) (text/= value (text/prefix-code-units "\u0000!\"AZx~\u007f09c \r\n{}" n)))
+        (_ false))))))
+
 (test "UTF-8 range scans preserve offsets in every lane of an ASCII prefix"
   (iter/all (iter/range 0 17) (lambda [n]
     (let/* [

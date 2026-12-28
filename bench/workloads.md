@@ -220,6 +220,7 @@ Use `tests/run-wasm.sh bytes` to [encode 256 KiB](../tests/wasm/bytes/field.dx) 
 
 Run `./dx run --allow-clock bench/utf8-read.dx` to compare [UTF-8 readers](../std/utf8.dx).
 The [driver](utf8-read.dx) measures 8,192 short strings per batch and one large buffer per sample for each remaining case.
+The `names` case cycles through 16 ASCII names and paths 512 times and checks the total decoded length.
 It builds the input outside the timed interval and checks each final result afterward.
 Each scalar count includes formatting the result as decimal text and each chunk starts with a fresh decoder.
 The last case replaces one invalid lead byte per output character.

@@ -1,4 +1,5 @@
 (import sample)
+(import std/array)
 (import std/text)
 (import std/utf8)
 
@@ -25,10 +26,16 @@
   (let/* [
     (short (bytes "a/b.dx"))
     (id (bytes "café🙂"))
+    (names (array/map (array/literal text/T
+      "id" "scope" "project" "README.md" "x" "title" "tests/json-format.test.dx" "/"
+      ".git" "--check" "cmd-args" "key" "content-type" "/dev/stdin" "tools" "/usr/bin/wasmtime") bytes))
     (bad (byte-array/repeat 255 131072))]
     (do
       (sample/measure-text "short" "a/b.dx" (lambda [] (strict short 8192)))
       (sample/measure-text "short-id" "café🙂" (lambda [] (strict id 8192)))
+      (sample/measure-sum "names" 512 121 (lambda []
+        (array/fold names 0 (lambda [total input]
+          (+ total (text/code-unit-length (strict input 1)))))))
       (valid "ascii" (text/repeat "abcdefgh" 16384) 131072)
       (valid "two" (text/repeat "é" 65536) 65536)
       (valid "three" (text/repeat "語" 43690) 43690)
