@@ -148,6 +148,7 @@ Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) t
 
 Use `dx deps --compare-lock FILE [DIR]` to review a proposed dependency update against an earlier version 2 lock.
 Select a baseline you trust independently of the proposed change.
+The [shipping example](../guide/package-updates.md) follows a price change through two packages in the same registry.
 The launcher reads `FILE` relative to the caller or reads standard input for `-`.
 It passes the bytes to the reporter without granting the file’s parent directory.
 Use the same project root for both revisions so that relative repository names have the same meaning.

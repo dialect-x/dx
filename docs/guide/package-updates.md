@@ -1,0 +1,171 @@
+# Review a Git package update offline
+
+[Documentation](../index.md#walkthroughs) · [Git locks](../spec/dependencies.md#comparing-git-locks) · [Package selection](../spec/package-policy.md)
+
+A shop quotes a shipping fee and prints a currency.
+The fee changes in a dependency of the shipping library.
+Update that library while keeping the currency at its original commit.
+Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
+
+Use a [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash.
+The comparison command was added after v0.16.0.
+Run the blocks in order in the same shell, starting in the checkout root.
+The example creates a temporary directory and uses local repositories only.
+
+## Create a registry
+
+```sh
+unset DX_COMPILER
+export PATH="$PWD:$PATH"
+policy="$PWD/app/pin-age.dx"
+lab=$(mktemp -d)
+cd "$lab"
+mkdir -p registry/stable/{shipping,rates,currency} shop review
+git init -q registry
+git -C registry config user.name Example
+git -C registry config user.email example@example.invalid
+git -C registry config commit.gpgSign false
+cd registry/stable
+echo '(library "currency" (expose label))' > currency/lib.dx
+echo '(fn code [] text/T "CHF") ; Returns the currency code.' > currency/label.dx
+echo '(library "rates" (expose table))' > rates/lib.dx
+echo '(fn base [] i32/T 5) ; Returns the base fee.' > rates/table.dx
+echo '(library "shipping" (depend fees (path "../rates")) (expose quote))' > shipping/lib.dx
+cat > shipping/quote.dx <<'DX'
+(import fees/table)
+; Returns the shipping fee.
+(fn amount [] i32/T (table/base))
+DX
+git add .
+git commit -qm "Quote a shipping fee"
+first=$(git rev-parse HEAD)
+cd "$lab/shop"
+dx deps --registry ../registry
+```
+
+The [registry listing](../spec/dependencies.md#discovering-packages) shows three libraries.
+The shop selects two directories explicitly.
+Shipping pulls in `rates` through its sibling path, so both will use the same revision.
+
+## Save a trusted starting point
+
+```sh
+pin_shipping() {
+  cat >| lib.dx <<DX
+(library "shop"
+  (depend billing (git "../registry" "$1" "stable/shipping"))
+  (depend preview (git "../registry" "$1" "stable/shipping"))
+  (depend currency (git "../registry" "$first" "stable/currency")))
+DX
+}
+pin_shipping "$first"
+cat > main.dx <<'DX'
+(import billing/quote)
+(import currency/label)
+(import std/cli)
+(import std/text)
+
+; Prints the fee and currency.
+(fn main [] unit/T (cli/println (text/format (quote/amount) " " (label/code))))
+DX
+cat > quote.test.dx <<'DX'
+(import billing/quote)
+(import preview/quote :as preview)
+(test "preview agrees with billing" (= (preview/amount) (quote/amount)))
+DX
+dx fetch
+dx run main.dx
+dx test quote.test.dx
+cp lib.dx dx.lock ../review/
+```
+
+The shop prints `5 CHF`.
+The lock records two nicknames for one shipping library.
+In a real review, take the accepted manifest and lock from a trusted revision.
+Keep them and any timing evidence outside the proposed change.
+
+## See the effect of one edit
+
+```sh
+echo '(fn base [] i32/T 7) ; Returns the base fee.' >| ../registry/stable/rates/table.dx
+GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z \
+  git -C ../registry commit -qam "Change the base fee"
+second=$(git -C ../registry rev-parse HEAD)
+pin_shipping "$second"
+dx fetch
+dx deps --compare-lock ../review/dx.lock
+dx deps --json --compare-lock ../review/dx.lock > ../review/proposal
+```
+
+The [comparison](../spec/dependencies.md#comparing-git-locks) runs offline.
+It reports `shipping` once with a new commit and the same digest.
+The path to `rates` is `billing` followed by `fees`.
+Its digest changed, although all its file names stayed the same.
+The pinned currency and the nickname bindings are unchanged.
+
+Inspect the changed sources and check the manifest separately.
+Review any new `allow-git` grants and editable paths even when a lock comparison is empty.
+
+```sh
+git -C ../registry diff "$first" "$second" -- stable
+diff -u ../review/lib.dx lib.dx || test "$?" = 1
+```
+
+## Try a consumer waiting period
+
+Both Git dates on the new commit say 2001.
+The shop first observed the new pins at noon on Monday, December 28, 2026.
+The [example policy](../../app/pin-age.dx) requires 48 hours from that observation.
+The dates below simulate the consumer’s clock.
+This optional check runs separately from `dx fetch`.
+
+```sh
+{
+  printf '2026-12-28T12:00:00Z\t'
+  cat ../review/proposal
+} > ../review/observations
+cat ../review/proposal ../review/observations > ../review/input
+status=0
+dx run "$policy" 2026-12-30T11:59:59Z < ../review/input || status=$?
+test "$status" = 1
+dx run "$policy" 2026-12-30T12:00:00Z < ../review/input
+```
+
+The first call lists both waiting packages on stderr and exits with status 1.
+At the cutoff the program prints `No new pin is waiting.`
+A missing observation also blocks the pin.
+A malformed time, future observation or unreadable report stops the example with status 2.
+
+Use the one-line output of a successful `dx deps --json --compare-lock` against the accepted lock as the first input line.
+Follow it with zero or more earlier reports, each prefixed by a trusted observation time and a tab.
+For another proposal, regenerate the first line and keep the history under consumer control.
+Use the same project and registry locations for all observations.
+The example matches the repository, normalized directory, full commit and inventory digest.
+The earliest matching observation starts the wait for each direct or transitive pin.
+The example ignores removals and nickname changes.
+Use a trusted copy of the tool and keep the candidate unchanged during review.
+The example trusts the caller to supply genuine reports, a protected history and a reliable clock.
+It cannot establish when a revision first became public.
+See [evidence for a waiting period](../spec/package-policy.md#proposed-opt-in-waiting-period) for the limits of this approach.
+
+## Replay the accepted lock
+
+After review, copy only the accepted inputs to a new directory.
+The locked fetch can contact Git.
+Move the registry away before testing, building and running.
+
+```sh
+mkdir ../replay
+cp lib.dx dx.lock main.dx quote.test.dx ../replay/
+cd ../replay
+dx fetch --locked
+mv ../registry ../offline
+dx deps
+dx test quote.test.dx
+dx build main.dx -o shop.wasm
+dx run main.dx
+cmp dx.lock ../shop/dx.lock
+```
+
+The fresh shop prints `7 CHF` and keeps the accepted lock byte for byte.
+Replaying an accepted lock needs no age check.
