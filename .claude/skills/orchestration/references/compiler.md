@@ -62,7 +62,8 @@ An unrelated import can supply a missing dependency of the generated wrapper.
 ## Runtime features and component caches
 
 When changing Wasmtime features, check both the [shell launcher](../../../../dx) and the [Node fallback](../../../../tools/standalone.mjs) on each affected architecture.
-On ARM64, compare one-shot and resident continuation builds before checking that Wasmtime 48 reports disabled stack switching at run time.
+Run the [proposal checks](../../../../tests/commands/proposals.sh) on ARM64 and x86-64.
+ARM64 verifies matching continuation builds and the Wasmtime 48 diagnostic, so keep the x86-64 run for execution coverage.
 
 For [component reports](../../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
 For batched input checks, change a file in a full batch and one in the last partial batch while preserving size and modification time.
