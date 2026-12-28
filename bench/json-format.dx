@@ -1,0 +1,26 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(struct/private Row [(label text/T) (ids (array/T i32/T))] :derive [json/Encode])
+
+(fn/private compact [(rows (array/T Row))] text/T
+  (match (json/write rows) ((Ok s) s) (_ (trap))))
+
+(fn/private format-source [(source text/T)] text/T
+  (match (json/try-format source) ((Ok s) s) (_ (trap))))
+
+; Compares source formatting and two ways to indent the same records.
+(fn main [] unit/T
+  (let/* [
+    (count 4096)
+    (rows (array/repeat (new Row "a\nb" (array/literal i32/T 3 7)) count))
+    (source (compact rows))
+    (row "  {\n    \"label\": \"a\\nb\",\n    \"ids\": [\n      3,\n      7\n    ]\n  }")
+    (expected (text/format "[\n" (text/join (array/repeat row count) ",\n") "\n]"))]
+    (do
+      (sample/measure-text "format-source" expected (lambda [] (format-source source)))
+      (sample/measure-text "write-format" expected (lambda [] (format-source (compact rows))))
+      (sample/measure-text "write-pretty" expected (lambda []
+        (match (json/write-pretty rows) ((Ok s) s) (_ (trap))))))))

@@ -282,6 +282,30 @@ The writer detects cycles in an existing JSON tree.
 A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references.
 The writer validates number tokens even when an encoder supplies them directly.
 
+## Write indented JSON
+
+Use `json/write-pretty` to indent a value that implements `json/Encode`.
+The result has the same `json/WriteError` cases as `json/write`.
+The writer puts each member or element on its own line, keeps empty containers inline and leaves the final newline to the caller.
+It uses two spaces per level and caps indentation at 64 levels.
+
+```dx
+(import std/json)
+(import std/text)
+
+(struct Page [(name text/T) (ids (array/T i32/T))] :derive [json/Encode])
+
+(test "write an empty list inside a record"
+  (match (json/write-pretty (new Page "draft" (array/literal i32/T)))
+    ((Ok s) (text/= s "{\n  \"name\": \"draft\",\n  \"ids\": []\n}"))
+    (_ false)))
+```
+
+A text argument becomes a quoted JSON string.
+As with `json/quote`, the writer escapes isolated UTF-16 surrogates from a host.
+The reader rejects these even when escaped.
+Use `json/try-format` below when the input is a document that needs validation.
+
 ## Formatting JSON source
 
 Use `json/try-format` to change whitespace while keeping duplicate keys, member order, numeric spellings and string escapes intact.

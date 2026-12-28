@@ -190,6 +190,10 @@ The [sample helper](sample.dx) checks the complete output after timing and repor
 
 Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/provider.dx) on a fixed 3 MiB heap with garbage collection disabled.
 
+Run `./dx run bench/json-format.dx` to compare indented output for 4,096 records with escaped text and nested arrays.
+The [formatting driver](json-format.dx) times `json/try-format` on precomputed source, then times `json/write` followed by `json/try-format` and finally `json/write-pretty` on the same records.
+Each path checks the complete output against independently assembled text.
+
 ## URL components and form queries
 
 Run `./dx run --allow-clock bench/url.dx` to compare [component and query conversions](../std/url.dx).
