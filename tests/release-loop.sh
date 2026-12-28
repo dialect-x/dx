@@ -2327,8 +2327,9 @@ check_component_target() (
   mkdir lib
   printf '\000asm\001\000\000\000' > runtime.wasm
   printf '\000asm\001\000\000\000' > lib/math.wasm
-  dx deps --workspace ../.. --json --wit --target widget \
-    --check-provider-artifacts x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json | cmp - candidate.json
+  local check_artifacts=(deps --workspace ../.. --json --wit --target widget
+    --check-provider-artifacts x86_64-unknown-linux-gnu release viewport-wasmtime)
+  dx "${check_artifacts[@]}" candidate.json | cmp - candidate.json
   printf '%s\n' '{"targets":[{"triple":"x86_64-unknown-linux-gnu","program":"./build-provider.sh","args":["--features","small runtime"]}]}' \
     > host/viewport-wasmtime/build.json
   dx deps --workspace ../.. --json --wit --target widget \
@@ -2338,7 +2339,7 @@ check_component_target() (
   dx build --workspace ../.. --target widget \
     --publish-provider x86_64-unknown-linux-gnu release viewport-wasmtime candidate.json
   local publication=out/widget/x86_64-unknown-linux-gnu/release/viewport-wasmtime
-  test -s "$publication/artifacts.json"
+  dx "${check_artifacts[@]}" "$publication/artifacts.json" > previous-provider.json
   cmp runtime.wasm "$publication"/builds/*/runtime.wasm
   cmp lib/math.wasm "$publication"/builds/*/lib/math.wasm
   (
@@ -2358,9 +2359,10 @@ SH
     )
     chmod +x build-provider.sh
   )
-  cp "$publication/artifacts.json" previous-provider.json
   dx build --workspace ../.. --target widget --build-provider x86_64-unknown-linux-gnu release viewport-wasmtime
-  ! cmp -s "$publication/artifacts.json" previous-provider.json
+  # Compare checked inventories so whitespace alone cannot masquerade as a new build.
+  dx "${check_artifacts[@]}" "$publication/artifacts.json" > rebuilt-provider.json
+  expect_status 1 cmp -s previous-provider.json rebuilt-provider.json
   local generation
   for generation in "$publication"/builds/*; do
     cmp runtime.wasm "$generation/runtime.wasm"

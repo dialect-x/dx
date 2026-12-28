@@ -29,6 +29,8 @@ Keep shared release fixtures in `tests/release-loop.sh` so installation and extr
 On Bash 3.2, `set -e` can continue after a failed bare subshell.
 For an isolated check, define `check_case() ( ... )` and call `check_case` as a standalone command.
 Force a failure inside the check and verify that the enclosing script exits before the next step.
+When files must differ in the release checks, use `expect_status 1 cmp -s before after` to reject equal files and comparison errors.
+A standalone `! cmp -s before after` lets the script continue in both cases under `set -e` on Bash 3.2 and 5.
 Run `tests/commands.sh lint` to check the release example and annotation cases against a checkout.
 When changing manifest syntax or diagnostics, run `./dx test compiler/manifest.test.dx` before the `deps` and `libraries` command groups.
 For launcher changes with a portable fallback, use `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP` to exercise it in a clean checkout without the local build host.
