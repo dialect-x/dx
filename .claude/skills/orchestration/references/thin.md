@@ -173,15 +173,18 @@ Follow the importing library’s nickname to its target in `dx.lock` and compare
 Compare `thin test --locked --affected FILE` with `thin dx test --workspace . FILE` and check that the lock remains unchanged.
 If an older thin rejects the shared installation or the explicit pin, verify the graph and run the suite directly before assigning work.
 
-To [prepare a worker copy](https://github.com/mirek/thin/blob/main/docs/edits.md#copy-a-project-with-installed-git-packages), review the staged `lib.dx`, `dx.lock` and selected sources in the consumer.
-Set `THIN_READ` to that project and compare `thin snapshot --locked --entry FILE --list --json` with the files written by `thin snapshot --locked --entry FILE NEW-DIR`.
-Check the rewritten manifest and the derived sources under `thin-deps/` against the listed paths and object IDs.
+For a standalone assignment, set `THIN_READ` to the original consumer and review its staged `lib.dx`, `dx.lock` and entry points.
+Preview the selection with `thin snapshot --locked --entry FILE --list --json`.
 If a small snapshot fails at [Git rev-parse](https://github.com/mirek/thin/issues/45), try `git --no-lazy-fetch rev-parse --show-object-format` in the same checkout before raising limits.
 
 For a [locked assignment](https://github.com/mirek/thin/blob/fe79af40a2a200d6f68fd24e2df4d3ea78f846ae15dc19a8bf9282bc46b819a6/docs/sessions.md#assign-a-project-with-installed-git-packages), keep `THIN_READ` on the original consumer and pass `--locked --entry FILE` to `thin assign prepare`.
-Repeat `--entry` for each required consumer.
-Check the [assigned copy](#check-the-assigned-copy) before starting a worker.
-After review, test the selected edits against the original installation and rerun `thin test --locked --affected FILE` there.
+Repeat `--entry` for each required consumer in both commands.
+Compare the plan’s manifest and lock IDs with `git rev-parse :lib.dx :dx.lock`.
+Check the rewritten manifest and `thin-deps/` in the [assigned copy](#check-the-assigned-copy) against the paths, sizes and object IDs in the preview.
+
+After reviewing a proposal, run `thin assign test "$job" --turn N ID --destination --list --json` from the original project.
+Check for affected tests outside the worker’s copy, then repeat with `--destination` alone after the proposal ID.
+Keep [approval](https://github.com/mirek/thin/blob/fe79af40a2a200d6f68fd24e2df4d3ea78f846ae15dc19a8bf9282bc46b819a6/docs/edits.md#approve-a-locked-assignment) in the original checkout and apply changes only to existing project modules.
 
 ## Find callers of a standard module
 
@@ -253,7 +256,7 @@ Before combining the scans, verify that the original manifest and loose imports 
 
 Use the same import root, dX executable and file selection when preparing the assignment.
 Review the model, fallback, request and tool limits, file list and actual bytes before starting it.
-For checked work, inspect the `checker` result of `THIN_CHECK=1 thin doctor --json` under the same read grant.
+For checked work, run `THIN_CHECK=1 thin doctor --json` under the same read grant and require a `checker` entry with `ok` set to `true` in the `checks` array.
 The default report can pass without testing the checker.
 If a known good profile [fails to load](https://github.com/mirek/thin/issues/44), run `env -i "$(node -p process.execPath)" --version` to check that the Node executable can start in an empty environment.
 Run `thin assign check DIR` to type-check the selected sources.

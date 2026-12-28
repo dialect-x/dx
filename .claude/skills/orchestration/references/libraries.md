@@ -16,13 +16,13 @@ For a [line reader that closes on failure](https://github.com/dialect-x/pkg/blob
 ## Packages with native adapters
 
 Build a small consumer with `dx build --module` after [fetching the pinned package](thin.md#check-a-locked-project) under a different nickname.
-If the package has a portable interface, instantiate that module in [plain Wasmtime](https://github.com/dialect-x/pkg/blob/7fee4bfa8c8f29b9228c8c8f03074f596182a02960aa593547595e2c0d7c3ffb/incubator/io/mapped-file/tools/test-host.sh).
+If the package has a portable interface, instantiate that module in [plain Wasmtime](https://github.com/dialect-x/pkg/blob/2027a3005a6c4b8cf2bf50c199c2e0e46f373193c69221bdaeec99f8fbf2d76e/incubator/io/mapped-file/tools/test-host.sh).
 A command can discard a host import that a standalone module retains.
 
-Run a second consumer against the [native adapter](https://github.com/dialect-x/pkg/blob/d18ecbf5ae5cb1fe8f252106c11f640185f2715c197088fa3071364da94b5279/incubator/vendor/sqlite/tools/test-host.sh) from the same revision as its dX sources.
+Run a second consumer against the [native adapter](https://github.com/dialect-x/pkg/blob/2027a3005a6c4b8cf2bf50c199c2e0e46f373193c69221bdaeec99f8fbf2d76e/incubator/vendor/sqlite/tools/test-host.sh) from the same revision as its dX sources.
 The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
-A memory can survive without its export when an imported module names a page [declared in another namespace](../../../../docs/spec/wasm-imports.md).
+Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
 
 ## Text builders and malformed UTF-16
 

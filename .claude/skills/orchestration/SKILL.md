@@ -72,6 +72,7 @@ For a focused regression, select the test and its imports for the worker and che
 When [selecting libraries from a registry](references/thin.md#select-libraries-by-subject), compare the selected test files with the requested directories because the manifest list also includes dependencies.
 For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
+For a standalone locked assignment, check the staged pins during preparation and test a proposal with `--destination` in the original project.
 For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
 Verify a caller reached through a sibling even if `uncovered` is empty because a direct caller can hide a missing import.
@@ -114,6 +115,10 @@ A trap can produce the same exit status and failure count.
 Review each new library suite with `./dx test FILE.test.dx` before integration.
 When checking a package, compare the public modules in its [declaration](../dx/references/commands/dependencies.md) with the imports reached by its tests.
 A passing suite can omit a public module, while standalone tools can legitimately fall outside both sets.
+When replaying a package suite as a pinned consumer, qualify every public sibling import and preserve its alias.
+Compare the selected names and results with the original suite.
+Check `dx fetch --locked` with Git available, then [restore offline](../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) in a separate project using `--locked --from` with Git blocked.
+Compare both locks with the original.
 
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 
