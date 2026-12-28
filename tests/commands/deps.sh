@@ -200,6 +200,56 @@ deps 0 "${compiler[@]}" --compare-lock "$baseline"
 expect_stdout '(lock-changes)'
 deps 0 "${granted[@]}" --compare-lock "$baseline" --json .
 expect_stdout '{"format":"dx-lock-changes-v1","packages":[],"bindings":[]}'
+at=2026-12-28T12:00:00Z
+deps 0 "${granted[@]}" --compare-lock "$baseline" --observe-at "$at"
+expect_stdout '{"format":"dx-pin-observation-v1","observedAt":"2026-12-28T12:00:00Z","pins":[]}'
+history="$checks/observation history"
+cp "$stdout" "$history"
+deps 0 "${compiler[@]}" --compare-lock "$baseline" --min-age 48h --as-of "$at" --observations "$history"
+expect_stdout '(lock-changes)'
+# A reader can return a valid prefix and still fail before EOF.
+mkdir "$checks/reader"
+cat > "$checks/reader/cat" <<'SH'
+#!/bin/sh
+/bin/cat "$@" || exit 62
+if [ "$1" = "$FAIL_AFTER" ]; then echo 'late read failure' >&2; exit 61; fi
+SH
+chmod +x "$checks/reader/cat"
+for file in "$baseline" "$history"; do
+  PATH="$checks/reader:$PATH" FAIL_AFTER=$file deps 61 "${compiler[@]}" --compare-lock "$baseline" \
+    --min-age 1h --as-of "$at" --observations "$history"
+  expect_text "$stderr" 'late read failure'
+done
+# Cross multiple reads before and after the NUL without changing either JSON value.
+printf '%131072s' '' > "$checks/long lock"
+cat "$baseline" >> "$checks/long lock"
+printf '%131072s' '' > "$checks/long observation"
+cat "$history" >> "$checks/long observation"
+deps 0 "${compiler[@]}" --compare-lock "$checks/long lock" --min-age 1h --as-of "$at" --observations "$checks/long observation"
+expect_stdout '(lock-changes)'
+offset=$(wc -c < "$checks/long observation")
+printf '\377' >> "$checks/long observation"
+deps 1 "${compiler[@]}" --compare-lock "$checks/long lock" --min-age 1h --as-of "$at" --observations "$checks/long observation"
+expect_text "$stderr" "pin observation history: invalid UTF-8 at byte $((offset))"
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age 1h --as-of "$at" --observations "$checks/absent"
+expect_text "$stderr" 'readable --observations file'
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age 1h --as-of "$at" --observations "$checks"
+expect_text "$stderr" 'readable --observations file'
+printf 'x\377' > "$checks/invalid"
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age 48h --as-of "$at" --observations "$checks/invalid"
+expect_text "$stderr" 'pin observation history: invalid UTF-8 at byte 1'
+deps 1 "${compiler[@]}" --compare-lock "$checks/invalid" --min-age 48h --as-of "$at" --observations "$history"
+expect_text "$stderr" 'baseline dx.lock: invalid UTF-8 at byte 1'
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age '2🕐' --as-of "$at" --observations "$history"
+expect_text "$stderr" 'expected a positive integer and s, m, h or d for --min-age'
+deps 1 "${compiler[@]}" --compare-lock "$baseline" --observe-at 2001-01-01
+expect_text "$stderr" 'RFC 3339'
+deps 2 "${compiler[@]}" --compare-lock - --min-age 48h --as-of "$at" --observations -
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --min-age 48h --as-of "$at"
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --min-age 48h --observations "$history"
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --observe-at "$at" --observe-at "$at"
+deps 2 "${compiler[@]}" --observe-at "$at"
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --observe-at
 deps 1 "${compiler[@]}" --compare-lock "$checks/absent"
 expect_text "$stderr" 'readable --compare-lock file'
 deps 1 "${compiler[@]}" --compare-lock -

@@ -1864,7 +1864,7 @@ DX
 
 # Compare a fresh Git fetch and an offline transfer after a possible compiler upgrade.
 check_package_transfer() (
-  local policy=${BASH_SOURCE[0]%/*}/../app/pin-age.dx rates
+  local rates
   cd "$work/package review"
   mkdir fresh
   cp replay/{lib.dx,dx.lock,main.dx} fresh/
@@ -1892,11 +1892,15 @@ check_package_transfer() (
   grep -F '(via ' changes | sed 's/))*$/)/' > paths
   printf '      (via "billing"%s)\n' ' "fees"' ' "fees"' '' '' | cmp - paths
   dx deps --json --compare-lock - < ../review/dx.lock > proposal
-  { cat proposal; printf '2026-12-28T12:00:00Z\t'; cat proposal; } > observations
-  expect_status 1 dx run "$policy" 2026-12-30T11:59:59Z < observations > early 2> waiting
-  [[ ! -s early ]] || exit 1
-  printf '%s needs 48 hours from 2026-12-28T12:00:00Z.\n' rates shipping | cmp - waiting
-  expect 'No new pin is waiting.' dx run "$policy" 2026-12-30T12:00:00Z < observations
+  dx deps --compare-lock ../review/dx.lock --observe-at 2026-12-28T12:00:00Z > ../review/observations
+  expect_status 1 dx deps --compare-lock ../review/dx.lock --min-age 48h \
+    --as-of 2026-12-30T11:59:59Z --observations ../review/observations > early 2> waiting
+  [[ ! -s early && $(grep -c 'Wait until 2026-12-30T12:00:00Z.' waiting) == 2 ]] || exit 1
+  grep -Fq '"rates" at ' waiting
+  grep -Fq '"shipping" at ' waiting
+  dx deps --json --compare-lock ../review/dx.lock --min-age 48h \
+    --as-of 2026-12-30T12:00:00Z --observations ../review/observations | cmp - proposal
+  cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results
   grep -Fxq '1 passed, 0 failed, 0 file errors' results
   dx build main.dx -o shop.wasm

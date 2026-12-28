@@ -1,0 +1,114 @@
+(import pin-observation :as age)
+(import std/array)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(fn/private pin [(repository text/T :default "../repo") (directory text/T :default "stable/cache")
+  (commit text/T :default "a") (digest text/T :default "b") (width i32/T :default 40)] age/Pin
+  (new age/Pin repository directory (text/repeat commit width) (text/repeat digest 64)))
+
+(fn/private change [(source age/Pin) (name text/T :default "cache")] (array/T age/Candidate)
+  (array/literal _ (new age/Candidate name source)))
+
+(fn/private record [(time text/T) (source age/Pin)] text/T
+  (match (age/record time (change source)) ((Ok row) row) (_ (trap))))
+
+(fn/private first [] text/T "2026-12-31T23:00:00.5-01:00")
+(fn/private now [] text/T "2027-01-03T00:00:00.5Z")
+(fn/private review [(age text/T) (time text/T) (history text/T) (changes (array/T age/Candidate))]
+  (result/T unit/T text/T)
+  (age/check age time
+    (text/try-lines (iter/of-array (array/literal (result/T text/T text/T) (variant _ Ok history))))
+    changes))
+
+(fn/private check [(history text/T) (age text/T :default "48h") (time text/T :default "2027-01-03T00:00:00.5Z")]
+  (result/T unit/T text/T)
+  (review age time history (change (pin))))
+
+(test "a pin observation normalizes the time and contains only the identity fields"
+  (text/= (record (first) (pin))
+    (text/format "{\"format\":\"dx-pin-observation-v1\",\"observedAt\":\"2027-01-01T00:00:00.5Z\","
+      "\"pins\":[{\"repository\":\"../repo\",\"directory\":\"stable/cache\","
+      "\"commit\":\"" (text/repeat "a" 40) "\",\"digest\":\"" (text/repeat "b" 64) "\"}]}")))
+
+(test "a new pin waits through the last nanosecond and passes at the boundary in any offset"
+  (let history (record (first) (pin))
+    (and
+      (array/all (array/literal text/T "2d" "48h" "2880m" "172800s")
+        (lambda [age] (result/is-ok (check history :age age :time "2027-01-02T19:00:00.500-05:00"))))
+      (match (check history :time "2027-01-03T00:00:00.499999999Z")
+        ((Err why) (text/contains why "Wait until 2027-01-03T00:00:00.5Z."))
+        (_ false)))))
+
+(test "repeated observations in any order preserve the first sighting across renamed dependencies"
+  (let/* [
+    (early (record (first) (pin)))
+    (late (record (now) (pin)))]
+    (array/all (array/literal text/T (text/format early "\n" late "\n")
+      (text/format late "\r\n" early "\r\n" early))
+      (lambda [history] (result/is-ok (review "48h" (now) history (change (pin) :name "renamed")))))))
+
+(test "all four identity fields must agree before reusing an observation"
+  (let history (record (first) (pin))
+    (array/all (array/literal age/Pin
+      (pin :repository "../other")
+      (pin :directory "incubator/cache")
+      (pin :commit "c")
+      (pin :digest "d")
+      (pin :width 64))
+      (lambda [other]
+        (match (review "1s" (now) history (change other))
+          ((Err why)
+            (and (text/contains why "has no observation") (text/contains why (get other digest))))
+          (_ false))))))
+
+(test "the whole file must be valid even after a matching observation"
+  (let/* [
+    (row (record (first) (pin)))
+    (future (record "2027-01-03T00:00:00.500000001Z" (pin :width 64)))]
+    (array/all (array/literal text/T future "\n" "{}" (text/format row "x")
+      (text/replace row "v1" "v2")
+      (text/replace row "stable/cache" "stable/../cache")
+      (text/replace row (text/repeat "a" 40) (text/repeat "a" 39))
+      (text/replace row (text/repeat "b" 64) (text/repeat "z" 64))
+      (text/replace row "../repo" ".././repo")
+      (text/replace row "\"observedAt\"" "\"observedAt\":null,\"observedAt\"")
+      (text/replace row "\"pins\"" "\"unknown\":0,\"pins\"")
+      (text/replace row "\"directory\"" "\"directory\":\".\",\"directory\"")
+      (text/replace row "\"digest\"" "\"other\""))
+      (lambda [invalid]
+        (match (check (text/format row "\n" invalid))
+          ((Err why) (text/starts-with why "pin observation line 2: "))
+          (_ false))))))
+
+(test "an observation stream can split records and still fail after an exact match"
+  (let/* [
+    (row (record (first) (pin)))
+    (chunks (iter/of-array (array/literal (result/T text/T text/T)
+      (variant _ Ok (text/slice row 0 8))
+      (variant _ Ok (text/format (text/slice row 8 (text/code-unit-length row)) "\r"))
+      (variant _ Ok "\n")
+      (variant _ Err "read failed"))))]
+    (match (age/check "1s" (now) (text/try-lines chunks) (change (pin)))
+      ((Err "read failed") true)
+      (_ false))))
+
+(test "an empty history passes only when no new source needs an observation"
+  (and (result/is-ok (review "1s" (now) "" (array/literal _)))
+    (result/is-err (check ""))
+    (result/is-err (review "1s" (now) "bad" (array/literal _)))
+    (result/is-err (age/record "2026-01-02" (change (pin))))))
+
+(test "age checks reject invalid intervals and clocks even for an empty selection"
+  (and
+    (array/all (array/literal text/T "" "d" "0h" "-1m" "1.5d" "48" "1H" "1w" " 5s" "2🕐" "🕐h" "2147483648d")
+      (lambda [value] (result/is-err (review value (now) "" (array/literal _)))))
+    (result/is-err (review "1s" "2027-01-03T00:00:00" "" (array/literal _)))))
+
+(test "long waits keep whole seconds and fail closed beyond the last supported year"
+  (let latest "9999-12-31T23:59:59Z"
+    (and
+      (result/is-ok (check (record "0001-01-01T00:00:00Z" (pin)) :age "2147483647s" :time latest))
+      (result/is-err (check (record latest (pin)) :age "1s" :time latest))
+      (result/is-err (check (record (first) (pin)) :age "2147483647d" :time latest)))))

@@ -7,6 +7,7 @@
 (import function)
 (import library)
 (import library-input)
+(import lock-change)
 (import registry)
 (import git-blob)
 (import fetch)
@@ -410,6 +411,7 @@
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
   (registry-filter registry/Filter :default (variant _ All))
+  (review lock-change/Review :default (variant _ Compare))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
@@ -470,7 +472,8 @@
       ((:or (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (report (try/result (library-input/report dir manifest-root (spelling query) :filter registry-filter)))]
+          (report (try/result (library-input/report dir manifest-root (spelling query)
+            :filter registry-filter :review review)))]
           (return (variant _ Ok (match query
             ((RegistryPaths) (variant _ Bytes (encoded report)))
             (_ (variant _ Lines (array/literal text/T report))))))))
@@ -1550,6 +1553,12 @@
     ((:array "--manifest-root" root "--affected" :rest directories)
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root :registry-filter (variant _ Affected directories)))
+    ((:array "--manifest-root" root "--observe-at" at)
+      :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
+      (batch entry owner query (array/literal text/T) :manifest-root root :review (variant _ Observe at)))
+    ((:array "--manifest-root" root "--min-age" age "--as-of" at)
+      :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
+      (batch entry owner query (array/literal text/T) :manifest-root root :review (variant _ Minimum age at)))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
       :when (match query ((:or (Target) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson)) true) (_ false))

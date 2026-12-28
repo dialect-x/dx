@@ -8,6 +8,7 @@
 (import std/array)
 (import std/base64)
 (import std/cli)
+(import std/iter)
 (import std/json)
 (import std/map)
 (import std/option)
@@ -310,8 +311,47 @@
           pin "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
+(type/alias/private Chunks (iter/T (result/T text/T cli/TextReadError)))
+(type/alias/private History (iter/T (result/T text/T text/T)))
+
+; Reports byte offsets within the observation file even when both inputs share a chunk.
+(fn/private history-error [(start i64/T) (error cli/TextReadError)] text/T
+  (text/format "pin observation history: " (read-error
+    (match error
+      ((InvalidUtf8 at) (variant _ InvalidUtf8 (i64/- at start)))
+      (_ error)))))
+
+; Buffers the baseline up to the raw NUL and streams the remaining lines.
+; Neither JSON input can contain a raw NUL.
+(fn/private split-review [(chunks Chunks) (prefix text/Builder)] (result/T (pair/T text/T History) text/T)
+  (match (iter/next chunks)
+    ((None) (raise "missing pin observation history"))
+    ((Some (Err why)) (raise (text/format "baseline dx.lock: " (read-error why))))
+    ((Some (Ok part))
+      (let end (text/scan-to-unit part 0)
+        (if (= end (text/code-unit-length part))
+          (do (text/append prefix part) (split-review chunks prefix))
+          (let/* [
+            (_ (text/append prefix (text/slice-code-units part 0 end)))
+            (baseline (text/of-builder prefix))
+            (length (try/result (utf8/encoded-length baseline) :map-error (lambda [_] "invalid baseline text")))
+            (start (i64/+ length (i64/from-i32 1)))
+            (rest (text/slice-code-units part (+ end 1) (text/code-unit-length part)))
+            (first (iter/of-array (array/literal (result/T text/T text/T) (variant _ Ok rest))))
+            (more (iter/map chunks (lambda [chunk]
+              (result/map-error chunk (lambda [why] (history-error start why))))))]
+            (variant _ Ok (pair/make baseline (text/try-lines (iter/chain first more))))))))))
+
+(fn/private review-input [(review lock-change/Review)] (result/T (pair/T text/T History) text/T)
+  (match review
+    ((Minimum _ _) (split-review (cli/stdin-chunks) (text/builder)))
+    (_ (let baseline (try/result (cli/read-stdin-text) :map-error (lambda [why]
+      (text/format "baseline dx.lock: " (read-error why))))
+      (variant _ Ok (pair/make baseline (iter/of-array (array/literal (result/T text/T text/T)))))))))
+
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
-(fn report [(dir text/T) (workspace text/T) (query text/T) (filter registry/Filter :default (variant _ All))]
+(fn report [(dir text/T) (workspace text/T) (query text/T)
+  (filter registry/Filter :default (variant _ All)) (review lock-change/Review :default (variant _ Compare))]
   (result/T text/T text/T)
   (let json (text/ends-with query "-json")
     (match query
@@ -326,8 +366,8 @@
           :filter filter))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
-          (baseline (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read baseline dx.lock")))
+          ([baseline history] (try/result (review-input review)))
           (input (try/result (lockfile (path/resolve dir "dx.lock"))))
           (_ (try/result (library/resolve dir read input workspace)))]
-          (lock-change/report baseline input json)))
+          (lock-change/report baseline input json :review review :history history)))
       (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))

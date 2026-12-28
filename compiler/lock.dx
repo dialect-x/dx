@@ -51,6 +51,12 @@
 (fn package-directory [(entry Entry)] text/T
   (option/value-or (get entry directory) "."))
 
+; Checks the four source identity fields shared by lock comparisons and pin observations.
+(fn valid-source [(repository text/T) (directory text/T) (commit text/T) (digest text/T)] bool/T
+  (and (manifest/git-repository repository) (manifest/git-directory directory)
+    (or (manifest/valid-hex commit 40) (manifest/valid-hex commit 64))
+    (manifest/valid-hex digest 64)))
+
 ; Maps root aliases and all reachable provider names in a versioned lockfile.
 (struct Document [(version i32/T) (roots (map/T text/T text/T))
   (libraries (map/T text/T Entry))] :derive [json/Decode json/Encode])

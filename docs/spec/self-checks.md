@@ -136,7 +136,7 @@ For the managed installation the pinned release fetches both revisions and saves
 The upgraded toolchain runs `dx fetch --locked` in a fresh project.
 With Git blocked it [exports only the selected snapshots](dependencies.md#exporting-reviewed-snapshots) from the original cache and restores them in a third project.
 The fresh fetch and the restored project must reproduce the saved lock and graph and build identical Wasm with the same compiler.
-The restored project then loses access to both sources and applies the [example waiting period](../../app/pin-age.dx) to a backdated change.
+The restored project then loses access to both sources and applies the [consumer waiting period](dependencies.md#checking-the-age-of-git-pins) to a backdated change.
 The built command must give the same answer as `dx run`.
 Stale declarations, a missing snapshot and a same-size edit with the original timestamp must all fail without rewriting the lock.
 A separate draft demonstrates a new repository grant and editable dependency visible in `dx fetch --plan` despite an unchanged lock.

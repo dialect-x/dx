@@ -1,0 +1,116 @@
+(import lock)
+(import std/array)
+(import std/equal)
+(import std/hash)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+(import std/timestamp)
+
+; Identifies a verified source independently of its nickname and local cache.
+(struct Pin [(repository text/T) (directory text/T) (commit text/T) (digest text/T)]
+  :derive [equal/Eq hash/Hash json/Decode json/Encode])
+
+; Associates a changed source with its name in the candidate lock.
+(struct Candidate [(name text/T) (pin Pin)])
+
+(struct/private Observation [(format text/T) (observedAt text/T) (pins (array/T Pin))]
+  :derive [json/Decode json/Encode])
+
+(fn/private instant [(value text/T)] (result/T timestamp/T text/T)
+  (result/map-error (timestamp/try-parse value)
+    (lambda [_] (text/format "expected an RFC 3339 time with an offset, got " (json/quote value)))))
+
+(fn/private period [(age text/T)] (result/T i64/T text/T)
+  (let/* [
+    (end (- (text/code-unit-length age) 1))
+    ; An invalid suffix can end with a supplementary character.
+    (scale (if (< end 1) 0
+      (match (text/slice-code-units age end (+ end 1)) ("s" 1) ("m" 60) ("h" 3600) ("d" 86400) (_ 0))))
+    (n (if (= scale 0) 0 (option/value-or (text/parse-i32 (text/slice age 0 end)) 0)))]
+    (if (> n 0) (variant _ Ok (i64/* (i64/from-i32 n) (i64/from-i32 scale)))
+      (raise "expected a positive integer and s, m, h or d for --min-age"))))
+
+; Records one observation of the added and replaced sources in a verified lock comparison.
+(fn record [(time text/T) (changes (array/T Candidate))] (result/T text/T text/T)
+  (let/* [
+    (at (try/result (instant time)))
+    (pins (array/map changes (lambda [change] (get change pin))))
+    (row (new Observation "dx-pin-observation-v1" (timestamp/format at) pins))]
+    (result/map-error (json/write row) (lambda [_] "cannot encode pin observation"))))
+
+(fn/private valid [(pin Pin)] bool/T
+  (lock/valid-source (get pin repository) (get pin directory) (get pin commit) (get pin digest)))
+
+; All fields are required, so checking the member counts also excludes repeated and extra keys.
+(fn/private exact [(value json/T)] bool/T
+  (match value
+    ((Object (:array _ _ _))
+      (match (json/field value "pins")
+        ((Some (Array pins))
+          (array/all pins (lambda [pin] (match pin ((Object (:array _ _ _ _)) true) (_ false)))))
+        (_ false)))
+    (_ false)))
+
+(fn/private read [(line text/T)] (result/T Observation text/T)
+  (let value (try/result (json/read line) :map-error (lambda [_] "invalid JSON"))
+    (match ((json/decode Observation) value)
+      ((Ok (:as {format "dx-pin-observation-v1" pins pins} row))
+        :when (and (exact value) (array/all pins valid))
+        (variant _ Ok row))
+      (_ (raise "expected a dx-pin-observation-v1 record with exact source pins")))))
+
+(fn/private add [(seen (map/T Pin (option/T timestamp/T))) (now timestamp/T) (line text/T)] (result/T unit/T text/T)
+  (let/* [
+    (row (try/result (read line)))
+    (at (try/result (instant (get row observedAt))))
+    (_ (match (order/compare at now)
+      ((Greater) (raise (text/format "observation at " at " is later than " now)))
+      (_ ())))]
+    (variant _ Ok (array/for-each (get row pins) (lambda [pin]
+      (match (map/get seen pin)
+        ((Some first) (map/put seen pin (variant _ Some (order/min at (option/value-or first at)))))
+        (_ ())))))))
+
+(fn/private describe [(change Candidate)] text/T
+  (let pin (get change pin)
+    (text/format (json/quote (get change name)) " at " (get pin commit)
+      " in " (json/quote (get pin repository)) " " (json/quote (get pin directory))
+      " with digest " (get pin digest))))
+
+(fn/private blocked [(seen (map/T Pin (option/T timestamp/T))) (now timestamp/T) (seconds i64/T) (change Candidate)]
+  (option/T text/T)
+  (match (map/get-or seen (get change pin) (variant _ None))
+    ((None)
+      (variant _ Some (text/format (describe change) " has no observation. Record the verified pin with --observe-at.")))
+    ((Some first)
+      (match (timestamp/maybe-of-unix-seconds (i64/+ (timestamp/unix-seconds first) seconds)
+        :nanosecond (timestamp/nanosecond first))
+        ((Some until)
+          (match (order/compare now until)
+            ((Less)
+              (variant _ Some (text/format (describe change) " was first observed at " first ". Wait until " until ".")))
+            (_ (variant _ None))))
+        (_ (variant _ Some (text/format (describe change) " would require a date beyond year 9999.")))))))
+
+; Requires the earliest matching observation of each candidate to be at least the requested age.
+; Validates every line but retains only pins in the current comparison.
+(fn check [(age text/T) (time text/T) (history (iter/T (result/T text/T text/T)))
+  (changes (array/T Candidate))]
+  (result/T unit/T text/T)
+  (let/* [
+    (seconds (try/result (period age)))
+    (now (try/result (instant time)))
+    (seen ((map/create Pin (option/T timestamp/T))))
+    (_ (array/for-each changes (lambda [change] (map/put seen (get change pin) (variant _ None)))))
+    (_ (try/result (iter/try-fold history 1 (lambda [number item]
+      (let line (try/result item)
+        (result/map (result/map-error (add seen now line)
+          (lambda [why] (text/format "pin observation line " number ": " why))) (lambda [_] (+ number 1))))))))
+    (waiting (array/filter-map changes (lambda [change] (blocked seen now seconds change))))]
+    (if (= (array/length waiting) 0) (variant _ Ok ())
+      (raise (text/join waiting "\n")))))

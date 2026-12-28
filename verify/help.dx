@@ -303,6 +303,8 @@
         "Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths."
         "Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte."
         "Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin."
+        "Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time."
+        "Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison."
         "Use --json --package-index to check every package in the offline library graph."
         "Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build."
         "Use --bundle DIR --json to verify a composed bundle and print its stored plan."

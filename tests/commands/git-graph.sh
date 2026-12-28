@@ -262,6 +262,9 @@ PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
 [[ ! -s ../out && ! -e ../blocked/called ]]
 grep -Fq "$digest" ../err
 grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
+PATH="$work/blocked:$PATH" check 1 deps --compare-lock ../original --observe-at 2026-12-28T12:00:00Z
+[[ ! -s ../out && ! -e ../blocked/called ]]
+grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
 cmp dx.lock ../original
 mv ../original.csv "$cache/$digest/names.csv"
 plan "$right" ''
@@ -334,24 +337,36 @@ expected = [
 assert json.loads(Path('../changes').read_bytes()) == dict(format='dx-lock-changes-v1', packages=expected, bindings=[])
 PY
 
-# A backdated leaf still needs a consumer observation for this exact pin.
-age=$repo/app/pin-age.dx
-check 0 test "$repo/app/pin-age.test.dx"
-grep -Fq 'all four identity fields must agree' ../out
-PATH="$work/blocked:$PATH" check 1 run "$age" 2026-12-30T12:00:00Z < ../changes
-[[ ! -s ../out ]]
-printf '%s has no observation for this pin.\n' common left right | cmp - ../err
-{
-  cat ../changes
-  printf '2026-12-28T12:00:00Z\t'
-  cat ../changes
-} > ../review
-PATH="$work/blocked:$PATH" check 1 run "$age" 2026-12-30T11:59:59Z < ../review
-printf '%s needs 48 hours from 2026-12-28T12:00:00Z.\n' common left right | cmp - ../err
-PATH="$work/blocked:$PATH" check 0 run "$age" 2026-12-30T12:00:00Z < ../review
-printf 'No new pin is waiting.\n' | cmp - ../out
-[[ ! -s ../err && ! -e ../blocked/called ]]
-cmp ../updated dx.lock
+# A backdated leaf needs its own observation even when the two direct pins have waited.
+(
+  export PATH="$work/blocked:$PATH"
+  early=2026-12-30T11:59:59.999999999Z
+  ready=2026-12-30T12:00:00Z
+  check 0 deps --compare-lock ../original --observe-at 2026-12-28T13:00:00+01:00
+  mv ../out '../pin history'
+  cp '../pin history' ../saved-history
+  [[ $(wc -l < '../pin history') -eq 1 && ! -s ../err ]]
+  grep -Fq '"observedAt":"2026-12-28T12:00:00Z"' '../pin history'
+  check 1 deps --json --compare-lock ../original --min-age 48h --as-of "$ready" --observations - </dev/null
+  [[ ! -s ../out && $(grep -c 'has no observation' ../err) == 3 ]]
+  grep -Fq "\"common\" at $other " ../err
+  check 1 deps --compare-lock - --min-age 2d --as-of "$early" --observations '../pin history' < ../original
+  [[ ! -s ../out && $(grep -c "Wait until $ready." ../err) == 3 ]]
+  grep -Fq "\"common\" at $other " ../err
+  sed "s/$other/$shared/" '../pin history' > ../prior
+  check 1 deps --compare-lock ../original --min-age 2d --as-of "$ready" --observations ../prior
+  [[ ! -s ../out && $(wc -l < ../err) -eq 1 ]]
+  grep -Fq "\"common\" at $other " ../err
+  grep -Fq 'has no observation' ../err
+  check 0 deps --json --compare-lock ../original --min-age 48h --as-of "$ready" --observations - < '../pin history'
+  cmp ../changes ../out
+  [[ ! -s ../err ]]
+  check 0 deps --workspace .. --compare-lock - --min-age 48h --as-of "$ready" --observations '../pin history' . < ../original
+  grep -Fq '(via "factory" "model")' ../out
+  [[ ! -s ../err && ! -e ../blocked/called ]]
+  cmp '../pin history' ../saved-history
+  cmp ../updated dx.lock
+)
 
 mkdir -p "$repos/monorepo/pkg"/{client/wit,events/wit,unused} wit
 printf '%s\n' 'package demo:app@1.0.0; world root {}' >wit/root.wit

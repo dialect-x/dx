@@ -255,7 +255,7 @@ The [invoice example](../../releases/v0.17.0.md) runs outside the checkout with 
   Show direct and transitive changes, both pins, added or removed files and the paths from the root.
   Distinguish a changed commit with identical contents from a change to the inventory.
 - Review changes to repository grants and editable paths alongside the lock.
-  Try the [example waiting period](../../app/pin-age.dx) with a backdated Git commit and explain [which evidence establishes the age of a pin](package-policy.md#when-is-a-new-dependency-old-enough).
+  Try the [example waiting period](https://github.com/dialect-x/dx/blob/v0.17.0/app/pin-age.dx) with a backdated Git commit and explain [which evidence establishes the age of a pin](package-policy.md#when-is-a-new-dependency-old-enough).
 - Populate a clean project with `dx fetch --locked` and run the example, tests and build with Git and Node blocked.
   Reject stale declarations, missing snapshots and altered contents without modifying the accepted lock.
 - Run the workflow with the checkout and installed tools on Linux amd64, Linux ARM64 and Apple Silicon macOS.

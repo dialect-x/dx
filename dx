@@ -1855,6 +1855,11 @@ prepare_manifest_tool() {
   fi
   [[ -f $run_module && ! -L $run_module ]]
 }
+# Share one compiled helper across short queries and long observation histories.
+# A 4 MiB initial heap avoids frequent collections while streaming large inputs.
+run_dependency_report() {
+  "${compiler_runner[@]}" -O gc-heap-initial-size=4194304 --dir "$1::." "$run_module" "$@"
+}
 # Only default compilers use the checkout's manifest tools.
 # Avoid a fresh tool build on each query if the checkout cannot cache it.
 default_manifest_tool() {
@@ -1876,7 +1881,7 @@ target_plan() {
     if "${compiler_runner[@]}" --dir .::. "$run_module" "$directory" "$name" </dev/null; then return 0
     elif [[ $? != 2 ]]; then return 1
     elif prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
-      "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$relative" --target "$name" </dev/null
+      run_dependency_report "$root" "$relative" --target "$name" </dev/null
       return
     fi
   fi
@@ -1955,7 +1960,7 @@ provider_dependency_query() (
   if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
   # Cache the checkout helper even when the caller supplies the compiler explicitly.
   compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
-  "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" "$@"
+  run_dependency_report "$root" "$entry_relative" "$@"
 )
 
 # Checks that a reported provider package is a physical directory in the workspace.
@@ -2229,8 +2234,8 @@ dependencies() {
     use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
-  local -a registry_filter=()
-  local baseline= restore_from= export_to=
+  local -a report_options=()
+  local baseline= observations= restore_from= export_to=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
@@ -2276,6 +2281,21 @@ dependencies() {
     baseline=$2
     shift 2
     if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
+    if [[ ${1-} == --observe-at ]]; then
+      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      report_options=(--observe-at "$2")
+      shift 2
+    elif [[ ${1-} == --min-age ]]; then
+      [[ $# -ge 6 && -n $2 && $2 != -* && $3 == --as-of && -n $4 && $4 != -* &&
+        $5 == --observations && -n $6 && ( $6 != -* || ( $6 == - && $baseline != - ) ) ]] || { usage; exit 2; }
+      report_options=(--min-age "$2" --as-of "$4")
+      observations=$6
+      shift 6
+      if [[ $observations != - && ( ! -f $observations || ! -r $observations ) ]]; then
+        echo 'Expected a readable --observations file or - for stdin.' >&2
+        exit 1
+      fi
+    fi
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
     if [[ $baseline != - && ( ! -f $baseline || ! -r $baseline ) ]]; then
       echo 'Expected a readable --compare-lock file or - for stdin.' >&2
@@ -2291,13 +2311,13 @@ dependencies() {
           if [[ $1 == --json ]]; then query=registry-json; else query=registry-paths; fi
           shift ;;
         --subject)
-          [[ -z ${registry_filter[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          registry_filter=(--subject "$2")
+          [[ -z ${report_options[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          report_options=(--subject "$2")
           shift 2 ;;
         --affected)
-          [[ ${registry_filter[0]-} != --subject && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          if (( ! ${#registry_filter[@]} )); then registry_filter=(--affected); fi
-          registry_filter+=("$2")
+          [[ ${report_options[0]-} != --subject && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          if (( ! ${#report_options[@]} )); then report_options=(--affected); fi
+          report_options+=("$2")
           shift 2 ;;
         *) usage; exit 2 ;;
       esac
@@ -2496,15 +2516,25 @@ dependencies() {
     "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan </dev/null
     exit
   fi
-  # Pass the selected lock bytes without granting its directory to the project.
-  if [[ -n $baseline && $baseline != - ]]; then exec < "$baseline"; fi
+  # Pass only the selected bytes without granting either parent directory to the project.
+  if [[ -n $observations ]]; then
+    [[ -n $work ]] || create_work
+    {
+      cat "$baseline"
+      printf '\0'
+      cat "$observations"
+    } > "$work/lock-review"
+    exec < "$work/lock-review"
+  elif [[ -n $baseline && $baseline != - ]]; then
+    exec < "$baseline"
+  fi
   local run_module
   if default_manifest_tool "$compiler" dependency-report </dev/null 2>/dev/null; then
-    "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query" ${registry_filter[@]+"${registry_filter[@]}"}
+    run_dependency_report "$root" "$entry" "$query" ${report_options[@]+"${report_options[@]}"}
     exit
   fi
   if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root" ${registry_filter[@]+"${registry_filter[@]}"}
+  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root" ${report_options[@]+"${report_options[@]}"}
   exit
 }
 if [[ $mode == deps || $mode == fetch ]]; then dependencies "$@"; fi

@@ -41,8 +41,6 @@ app/median.dx median
 app/motion/lib.dx component motion provider
 app/motion/motion.dx component motion provider
 app/number-lines.dx lines
-app/pin-age.dx checkout-portable git-graph
-app/pin-age.test.dx git-graph
 app/query.dx codec
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
