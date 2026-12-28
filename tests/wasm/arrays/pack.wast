@@ -20,6 +20,8 @@
 (invoke "reset")
 (assert_trap (invoke "write-range" (i32.const -1) (i32.const 0) (i32.const 0)) "unreachable")
 (assert_return (invoke "packed") (i32.const 0x5a5a5a))
+(assert_trap (invoke "write-range" (i32.const 0) (i32.const -1) (i32.const 0)) "unreachable")
+(assert_return (invoke "packed") (i32.const 0x5a5a5a))
 (assert_trap (invoke "write-range" (i32.const 5) (i32.const 5) (i32.const 0)) "unreachable")
 (assert_return (invoke "packed") (i32.const 0x5a5a5a))
 (assert_trap (invoke "write-range" (i32.const 2) (i32.const 1) (i32.const 0)) "unreachable")
