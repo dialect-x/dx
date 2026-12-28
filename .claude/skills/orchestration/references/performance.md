@@ -2,12 +2,13 @@
 
 ## Reproducible comparisons
 
-When an allocation change slows a later [benchmark case](../../../../bench/workloads.md#lexical-paths), run it alone and first in the same sequence with the same heap settings.
-Report both the isolated and full results when the order changes the conclusion.
-
-If a [benchmark](../../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
+If a [benchmark](../../../../bench/workloads.md#lexical-paths) changes sharply after large allocations, run it first and in isolation with the same heap settings.
 For [selector edits](../../../../bench/workloads.md#selector-edits), compare `duplicate` and `pair` separately with their results after the large replacements.
 Report both orders if they disagree.
+
+When [streaming input](../../../../bench/heap.md#reviewing-a-long-observation-history) lowers peak memory but increases elapsed time, time decoding separately.
+Compare initial heap sizes on the same binary with both a short input and a long stream.
+Check the output bytes and measure peak memory separately from timing.
 
 When timing a precompiled [benchmark](../../../../bench/workloads.md), trace `dx run` and match the Wasmtime options on the invocation that runs the script.
 The compiler and the script can use different initial heaps, which can reverse a timing result.

@@ -219,7 +219,10 @@ Check that the result includes indirect callers such as [the library tests](../.
 
 For loose suites in `verify`, include [the fixture reader](../../../../verify/integer/fixture.dx) after `':(glob)verify/*.dx'` in the archive.
 [Array laws](../../../../verify/array-law.dx) and other helpers import it by relative path.
-Check [the nested package](../../../../verify/integer/lib.dx) separately with `./dx test verify/integer` because [component targets](https://github.com/mirek/thin/issues/40) can prevent thin from listing even unrelated tests.
+Check [the nested package](../../../../verify/integer/lib.dx) separately with `./dx test verify/integer`.
+Thin supports a component using [the default WIT directory](https://github.com/mirek/thin/issues/40).
+An [explicit WIT path](https://github.com/mirek/thin/issues/42) can still stop discovery of unrelated tests.
+Before combining these checks, verify the same loose suites and all the nested tests with the original manifest.
 
 ## Check the assigned copy
 
