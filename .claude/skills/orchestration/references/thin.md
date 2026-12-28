@@ -7,7 +7,10 @@ Keep the goal, acceptance decision and integration in the primary session.
 
 For a loose test, start in the directory from which the file resolves its imports.
 A [nested loose test](https://github.com/mirek/thin/issues/18) can pass against a different module if the workspace root and the test directory both contain a file with the imported name.
-Inspect the selected paths and run the test by filename with the same dX installation.
+If thin reports an ambiguous import, [choose the test directory](https://github.com/mirek/thin/blob/main/docs/queries.md#choose-the-root-for-loose-imports) with `--loose-root`.
+For example, `thin test --loose-root demo --list --json --affected demo/value.dx` should select `demo/value.dx` alongside `demo/check.test.dx` when that test imports `value`.
+Inspect `paths` because `--loose-root .` can select the same test with a different module.
+Run the test by filename with the same dX installation.
 Compare a distinguishing value from the intended module when the names overlap.
 For a library, start at the workspace root and check the paths against its manifest.
 
@@ -128,6 +131,10 @@ A failed `thin test --affected` includes dX’s final counts when available.
 If the counts are missing, check for a timeout or an incomplete run before comparing the selected suites by filename.
 Investigate uncovered files separately.
 A standalone helper can have callers outside the import graph.
+
+With the intended read grant, check the `checker` result of `THIN_CHECK=1 thin doctor` before assigning a semantic query.
+A [checker error](https://github.com/mirek/thin/issues/24) can arrive as `"kind":"error"` with exit status zero.
+If the checker is unavailable, inspect a standard declaration locally with `thin dx help std/array sorted` for thin’s installation or `./dx help std/array sorted` for this checkout.
 
 For a complete review of a standard module, save its API once and read its pages in the same `thin query --json` invocation.
 Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
