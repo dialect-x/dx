@@ -16,6 +16,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
+| [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
 | Inspect component providers | `dx deps --json --package-index DIR` | Requires checked WIT packages and reports the contracts and provider declarations. |
 
 [Git libraries](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) use full commits and optional package directories.
@@ -45,7 +46,11 @@ A timestamp checked into a package's own repository has the same problem.
 
 ### Proposed opt-in waiting period
 
-Start with a review of the difference between a trusted baseline lock and the candidate graph.
+Try the [shipping example](../guide/package-updates.md#try-a-consumer-waiting-period) with a backdated commit and the [48-hour check](../../app/pin-age.dx).
+The example is a separate consumer program.
+Neither `dx fetch` nor `dx deps` enforces a minimum age.
+
+Start with an [offline comparison](dependencies.md#comparing-git-locks) between a trusted baseline lock and the candidate graph.
 A contributor may change both the manifest and the proposed lock in one patch.
 Treating every entry in that patch as previously accepted would bypass the waiting period.
 Evaluate changes to direct and transitive pins before accepting a new lock.
@@ -98,10 +103,33 @@ A decentralized Git checkout needs no mandatory publication service.
    The [Go checksum database](https://go.dev/ref/mod#checksum-database) helps detect inconsistent public downloads.
    It does not attest when a specific build was published.
 
+### Snapshot reuse across revisions
+
+One client on Linux amd64 fetched all eight libraries from four revisions of [a package repository](https://github.com/dialect-x/pkg) in order with dX v0.16.0.
+Each step used the package directories from `dx deps --json --registry` on that revision and kept the previous snapshots.
+To repeat the measurement, point each pin at the same local clone, run `dx fetch` after each change and sum the file sizes under `_build/dx-deps`.
+Group those files by content to count distinct bytes.
+The totals include tests and exclude filesystem metadata, Git objects and compiler caches.
+
+| Revision | Change | Current bytes | New snapshots | New file bytes |
+| --- | --- | ---: | ---: | ---: |
+| [5028b438](https://github.com/dialect-x/pkg/commit/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a) | Initial selection | 239,327 | 8 | 239,327 |
+| [a8cb7a26](https://github.com/dialect-x/pkg/commit/a8cb7a260794f4b4ff5f73a49b34f88fa9ff0df469868c7f29ce4dfb05c9b04c) | Move Layout to stable | 239,327 | 1 | 11,905 |
+| [328b60cc](https://github.com/dialect-x/pkg/commit/328b60cc465d39d37f05e96f9fb581b732e89dbc4653fc502decbebd2b564349) | Edit only the guide | 239,327 | 0 | 0 |
+| [d39f3085](https://github.com/dialect-x/pkg/commit/d39f30857b2476bcd6c2e4a7d409b6a555d2697cfd126ff0fa9eb5506faad2a3) | Add a Frame test | 240,876 | 1 | 7,617 |
+
+Four complete copies would contain 958,857 bytes.
+Reusing whole snapshots left 258,849 bytes in the project.
+Storing each distinct file once could save another 17,973 bytes, about 7% of that total.
+All 56 files in the final selection had distinct contents.
+A second project fetching the same lock needed its own 240,876 bytes.
+Its graph stayed valid offline after an edit to the first project's cache caused verification to fail there.
+This small sample suggests measuring reuse across projects separately from duplication within one graph.
+
 ### Proposed storage policy
 
 dX already reuses [Git metadata across consecutive siblings](../../bench/builds.md#packages-in-one-git-repository) and checks each package's own inventory.
-Measure repeated file bytes across projects and versions before adding a shared store.
+Measure cross-project savings and the cost of verifying shared files on larger applications before adding a shared store.
 Keep the project's verified snapshots sufficient for offline use when the shared store is absent.
 
 A shared store could use immutable file contents keyed by digest.
@@ -122,6 +150,10 @@ Cargo's [links field](https://doc.rust-lang.org/cargo/reference/build-scripts.ht
 dX already separates [runtime requirements and grants](providers.md) from the [artifact triple and profile](providers.md#locating-published-artifacts).
 A Linux process can request a Wasm component for a different runtime.
 The [pinned provider flow](providers.md#publishing-artifacts-for-a-pinned-dependency) records the selected Git identity and checks file digests.
+The consumer can already keep several builds of the same pin under different triples and profiles without changing `dx.lock`.
+For example, asking for `aarch64-unknown-linux-musl` with only an `aarch64-unknown-linux-gnu` build available reports a missing inventory.
+The triple is an explicit lookup key.
+Checking the inventory and file digests alone cannot establish that a native binary runs on the requested machine.
 Reuse these contracts for native downloads before introducing another package format.
 
 ### Proposed target selection

@@ -8,6 +8,8 @@ Build [one offline HTML file](../host/README.md#offline-scene-player) to play, p
 Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join-two-inputs-by-line).
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
 
+Use the [48-hour waiting period example](pin-age.dx) to [review a Git package update](../docs/guide/package-updates.md) against observations recorded by the consumer.
+
 ## Count lines through WASI
 
 The [line counter](line-count/main.dx) is a standalone WASI component that needs no dX host.

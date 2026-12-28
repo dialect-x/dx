@@ -1,6 +1,7 @@
 (import git-tree)
 (import library)
 (import lock)
+(import lock-change)
 (import manifest)
 (import registry)
 (import source)
@@ -309,10 +310,18 @@
           pin "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
-; Describes one resolved graph or lists independent libraries under the selected directory.
-(fn report [(dir text/T) (workspace text/T) (json bool/T) (catalog bool/T :default false)] (result/T text/T text/T)
-  (if catalog
-    (registry/report (path/resolve workspace dir)
-      (lambda [name] (cli/read-directory (path/resolve dir name)))
-      (lambda [file] (read-local (path/resolve dir file))) json)
-    (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))
+; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
+(fn report [(dir text/T) (workspace text/T) (query text/T)] (result/T text/T text/T)
+  (let json (text/ends-with query "-json")
+    (match query
+      ((:or "registry" "registry-json")
+        (registry/report (path/resolve workspace dir)
+          (lambda [name] (cli/read-directory (path/resolve dir name)))
+          (lambda [file] (read-local (path/resolve dir file))) json))
+      ((:or "compare-lock" "compare-lock-json")
+        (let/* [
+          (baseline (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read baseline dx.lock")))
+          (input (try/result (lockfile (path/resolve dir "dx.lock"))))
+          (_ (try/result (library/resolve dir read input workspace)))]
+          (lock-change/report baseline input json)))
+      (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))

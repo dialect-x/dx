@@ -36,7 +36,8 @@ item='(import "labels.json" :as cfg) (import "names.csv" :as labels) (struct/opa
 item+='(fn make [] T (new T (immutable-array/get (labels/title) (cfg/row)))) (fn read [(x T)] text/T (get x v))'
 shared=$(snapshot common '' "$item")
 printf 'title\nchanged\n' > "$repos/common/names.csv"
-other=$(snapshot common '' "$item")
+other=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z snapshot common '' "$item")
+[[ $(fixture_git -C "$repos/common" log -1 --format=%at,%ct "$other") == 978307200,978307200 ]]
 factory='(import model/api :as i) (fn make [] i/T (i/make))'
 reader='(import data/api :as d) (fn read [(x d/T)] text/T (d/read x))'
 left=$(snapshot left "$(depend model ../common "$shared")" "$factory")
@@ -85,7 +86,16 @@ printf 'shared\n' | cmp - ../out
 check 0 deps --json
 python3 -I -c 'import json, sys
 assert [lib["name"] for lib in json.load(sys.stdin)["libraries"]] == ["app", "common", "left", "right"]' < ../out
+# Compare offline and refuse a missing transitive snapshot even when the locks are identical.
+mkdir ../blocked
+printf '%s\n' '#!/bin/sh' 'touch "${0%/*}/called"' 'exit 91' > ../blocked/git
+chmod +x ../blocked/git
+PATH="$work/blocked:$PATH" check 0 deps --compare-lock ../original
+printf '(lock-changes)\n' | cmp - ../out
 mv "$cache/$digest" ../missing
+PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
+[[ ! -s ../out && ! -e ../blocked/called ]]
+grep -Fq api.dx ../err
 check 1 run "$entry"
 grep -Fq api.dx ../err
 mv ../missing "$cache/$digest"
@@ -94,6 +104,9 @@ check 1 deps
 grep -Fq 'not allowed by root' ../err
 plan "$right"
 cp ../altered dx.lock
+check 1 deps --compare-lock ../original
+[[ ! -s ../out ]]
+grep -Fq 'stale Git dependency' ../err
 check 1 deps
 grep -Fq 'stale Git dependency' ../err
 mv ../offline ../repos
@@ -133,6 +146,47 @@ assert common['digest'] != sys.argv[2]
 PY
 check 0 run "$entry"
 printf 'changed\n' | cmp - ../out
+# Compare the shared leaf once, selecting its path by nickname on both sides.
+cp dx.lock ../updated
+PATH="$work/blocked:$PATH" check 0 deps --json --compare-lock ../original
+mv ../out ../changes
+PATH="$work/blocked:$PATH" check 0 deps --workspace .. --compare-lock - --json . < ../original
+cmp ../changes ../out
+cmp ../updated dx.lock
+[[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]]
+python3 -I - <<'PY'
+import json
+from pathlib import Path
+
+def side(file, name, path):
+    data = json.loads(Path(file).read_bytes())['libraries'][name]
+    return dict(repository=data['repository'], directory='.', commit=data['commit'], digest=data['digest'], path=path)
+
+expected = [
+    dict(name=name, before=side('../original', name, via), after=side('dx.lock', name, via), added=[], removed=[])
+    for name, via in [('common', ['factory', 'model']), ('left', ['factory']), ('right', ['view'])]
+]
+assert json.loads(Path('../changes').read_bytes()) == dict(format='dx-lock-changes-v1', packages=expected, bindings=[])
+PY
+
+# A backdated leaf still needs a consumer observation for this exact pin.
+age=$repo/app/pin-age.dx
+check 0 test "$repo/app/pin-age.test.dx"
+grep -Fq 'all four identity fields must agree' ../out
+PATH="$work/blocked:$PATH" check 1 run "$age" 2026-12-30T12:00:00Z < ../changes
+[[ ! -s ../out ]]
+printf '%s has no observation for this pin.\n' common left right | cmp - ../err
+{
+  cat ../changes
+  printf '2026-12-28T12:00:00Z\t'
+  cat ../changes
+} > ../review
+PATH="$work/blocked:$PATH" check 1 run "$age" 2026-12-30T11:59:59Z < ../review
+printf '%s needs 48 hours from 2026-12-28T12:00:00Z.\n' common left right | cmp - ../err
+PATH="$work/blocked:$PATH" check 0 run "$age" 2026-12-30T12:00:00Z < ../review
+printf 'No new pin is waiting.\n' | cmp - ../out
+[[ ! -s ../err && ! -e ../blocked/called ]]
+cmp ../updated dx.lock
 
 mkdir -p "$repos/monorepo/pkg"/{client/wit,events/wit,unused} wit
 printf '%s\n' 'package demo:app@1.0.0; world root {}' >wit/root.wit

@@ -55,6 +55,21 @@
 (struct Document [(version i32/T) (roots (map/T text/T text/T))
   (libraries (map/T text/T Entry))] :derive [json/Decode json/Encode])
 
+; Checks a successfully decoded version 2 document for extra or repeated fields.
+; The decoder requires every other field and already rejects repeated map keys.
+(fn exact-fields [(value json/T)] bool/T
+  (match value
+    ((Object fields) :when (= (array/length fields) 3)
+      (match (json/field value "libraries")
+        ((Some (Object entries))
+          (array/all entries (lambda [item]
+            (match (get item value)
+              ((Object fields)
+                (= (array/length fields) (if (option/is-some (json/field (get item value) "directory")) 6 5)))
+              (_ false)))))
+        (_ false)))
+    (_ false)))
+
 ; Retains the verified sources and manifest for a single compilation.
 (struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
 
@@ -65,7 +80,8 @@
   (let data (try/result (utf8/encode text) :map-error (lambda [at] (text/format "invalid Unicode at offset " at)))
     (variant _ Ok (sha256/hex data))))
 
-(fn/private valid [(previous text/T) (file text/T)] bool/T
+; Checks that one staged file is eligible and strictly follows its predecessor.
+(fn valid-file [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
     (module/valid-path file) (or (git-tree/source-path file) (module/data-path file) (text/ends-with file ".wit"))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
@@ -109,7 +125,7 @@
     (_ (if (text/= directory ".") () (vector/push lines (text/format "package " directory "\n"))))
     (_ (try/result (array/try-fold files "" (lambda [(previous text/T) (file text/T)] (result/T text/T text/T)
       (let/* [
-        (_ (if (valid previous file) () (raise (text/format dir ": invalid dx.lock file inventory"))))
+        (_ (if (valid-file previous file) () (raise (text/format dir ": invalid dx.lock file inventory"))))
         (path (path/join dir file))
         (text (try/result (apply load path) :map-error (lambda [why] (text/format path ": " why))))
         (digest (try/result (hash text)))]
@@ -293,18 +309,20 @@
 ; Maps every root grant to its explicitly pinned commits, with an empty set for a grant alone.
 (type/alias Permissions (map/T text/T (set/T text/T)))
 
+; Records a revision selected directly by the root.
+(fn allow-revision [(allowed Permissions) (repo text/T) (commit text/T)] unit/T
+  (let commits (match (map/get allowed repo)
+    ((Some known) known)
+    (_ (let fresh ((set/create text/T)) (do (map/put allowed repo fresh) fresh))))
+    (do (set/insert commits commit) ())))
+
 ; Collects the authorized repositories and revisions before visiting any transitive edges.
 (fn permissions [(root manifest/T)] Permissions
   (let allowed ((map/create text/T (set/T text/T)))
     (do
       (array/for-each (get root allowed) (lambda [repo] (map/put allowed repo (set/create))))
       (array/for-each (get root git) (lambda [pin]
-        (let/* [
-          (repo (get pin repository))
-          (commits (match (map/get allowed repo)
-            ((Some known) known)
-            (_ (let fresh ((set/create text/T)) (do (map/put allowed repo fresh) fresh)))))]
-          (do (set/insert commits (get pin commit)) ()))))
+        (allow-revision allowed (get pin repository) (get pin commit))))
       allowed)))
 
 ; Accepts distinct revisions in one repository only when the root explicitly selects both.

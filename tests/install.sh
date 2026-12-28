@@ -139,6 +139,7 @@ check_seed_upgrade() (
   dx upgrade --check
   dx check order.dx
   run_projects after "$next"
+  work=$HOME/after check_package_review
   expect "dX $seed sha256:$compiler" "$current" --version
   [[ ! -s node.log ]] || exit 1
   echo "Verified three projects across an upgrade from $seed to $package_version"

@@ -35,6 +35,7 @@ General row unification and quantification remain planned.
 [Host grants](.claude/skills/dx/references/commands/grants.md) control access at runtime.
 
 Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
+Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
@@ -198,10 +199,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.17.0 milestone](docs/spec/milestones.md#v0170-release-milestone) covers reviewing a Git package update offline.
-Use [registry discovery](docs/spec/dependencies.md#discovering-packages) to choose packages by directory and `dx fetch --locked` to populate a project from its reviewed lock.
-Next, compare the verified graph with a separately trusted lock.
-Show direct and transitive changes with both revisions, file inventories and paths from the root.
-Keep the [decision about when to accept a revision](docs/spec/package-policy.md#when-is-a-new-dependency-old-enough) with the consumer.
+In the [shipping example](docs/guide/package-updates.md), use `dx deps --compare-lock` to trace a fee change through two packages while a third stays pinned.
+The [optional waiting period](app/pin-age.dx) uses the consumer’s first observation of each new pin and its contents.
+The [replay check](docs/spec/self-checks.md#release-checks) blocks Git and Node after a locked fetch and rejects stale declarations, missing snapshots and changed files.
+Next, exercise the same update on all three native runners and after upgrading from v0.16.0.
+Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

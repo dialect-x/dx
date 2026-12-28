@@ -67,38 +67,40 @@
       (text/replace (text/replace (text/replace template "dx.test:" name)
         ";; Readers." (text/of-builder imports)) ";; Comparisons." (text/of-builder body)))))
 
-(fn/private locations [(bytes byte-array/T)] i32/T
+(fn/private locations [(dir text/T) (bytes byte-array/T)] i32/T
   (match (require (wasm/custom-sections bytes "dx.test-list"))
     ((:array data)
       (do
-        (require (cli/write-file "listing" data))
+        (require (cli/write-file (text/format dir "listing") data))
         (match (require (json/read (require (utf8/decode data))))
           ((Array rows) (array/length rows)) (_ (trap)))))
     (_ (trap))))
 
 ; Keep missing imports in the report stream so later suites can run.
-(fn/private prepare [(bytes byte-array/T) (items (list/T wasm/Import))] text/T
+(fn/private prepare [(dir text/T) (bytes byte-array/T) (items (list/T wasm/Import))] text/T
   (match items
     ((Empty) "")
     (_
       (match (test-capture/adapt bytes items)
-        ((Some adapted) (do (require (cli/write-file "adapted.wasm" adapted)) " capture"))
+        ((Some adapted) (do (require (cli/write-file (text/format dir "adapted.wasm") adapted)) " capture"))
         (_
           (match (test-capture/missing items)
             ((Some message)
-              (do (require (cli/write-file "missing" (require (utf8/encode (json/quote message))))) " missing"))
+              (do
+                (require (cli/write-file (text/format dir "missing") (require (utf8/encode (json/quote message)))))
+                " missing"))
             (_ (do (cli/exit 2) ""))))))))
 
 ; The resident compiler retains its own locations and sends only a nonempty table.
-(fn/private prepare-table [(resident bool/T)] unit/T
+(fn/private prepare-table [(dir text/T) (template text/T) (resident bool/T)] unit/T
   (let/* [
-    (bytes (require (cli/read-file-bytes "suite.wasm" 67108864)))
-    (count (if resident -1 (locations bytes)))
-    (mode (if (= count 0) "" (prepare bytes (require (wasm/imports bytes)))))]
+    (bytes (require (cli/read-file-bytes (text/format dir "suite.wasm") 67108864)))
+    (count (if resident -1 (locations dir bytes)))
+    (mode (if (= count 0) "" (prepare dir bytes (require (wasm/imports bytes)))))]
     (do
       (if (or (= count 0) (text/= mode " missing")) ()
-        (let wat (wrapper (require (cli/read-stdin-text)) (require (wasm/exports bytes)))
-          (require (cli/write-file "case.wat" (require (utf8/encode wat))))))
+        (let wat (wrapper template (require (wasm/exports bytes)))
+          (require (cli/write-file (text/format dir "case.wat") (require (utf8/encode wat))))))
       (cli/println (text/format count mode)))))
 
 (fn/private integer [(arg text/T)] i32/T
@@ -153,8 +155,11 @@
 ; Prepares a Wasmtime adapter and any source locations needed by the reporter.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array) (prepare-table false))
-    ((:array "--session") (prepare-table true))
+    ((:array) (prepare-table "" (require (cli/read-stdin-text)) false))
+    ((:array "--session") (prepare-table "" (require (cli/read-stdin-text)) true))
+    ((:array "--tables" :rest paths)
+      (let template (require (cli/read-stdin-text))
+        (array/for-each paths (lambda [path] (prepare-table (text/format path "/") template false)))))
     ((:array "--property" slot first count) (batch true (integer slot) (integer first) (integer count)))
     ((:array "--tests" size first count) (batch false (integer size) (integer first) (integer count)))
     (_ (trap))))

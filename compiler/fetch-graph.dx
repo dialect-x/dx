@@ -104,22 +104,6 @@
 (fn/private serialize [(doc lock/Document)] (result/T text/T text/T)
   (result/map-error (json/write doc) (lambda [_] "Cannot encode dx.lock")))
 
-; Derived decoders accept extra fields but locked fetches compare the entire document.
-(fn/private exact-fields [(value json/T)] bool/T
-  (and
-    (match value
-      ((Object fields) (array/all fields (lambda [item]
-        (match (get item key) ((:or "version" "roots" "libraries") true) (_ false)))))
-      (_ false))
-    (match (json/field value "libraries")
-      ((Some (Object entries))
-        (array/all entries (lambda [entry]
-          (match (get entry value)
-            ((Object fields) (array/all fields (lambda [item]
-              (match (get item key) ((:or "repository" "commit" "digest" "files" "dependencies" "directory") true) (_ false)))))
-            (_ false)))))
-      (_ false))))
-
 ; Carries a fully traversed graph and its deterministic lockfile text.
 (struct Candidate [(document lock/Document) (bytes text/T)])
 
@@ -135,7 +119,7 @@
         (let value (try/result (json/read raw) :map-error (lambda [_] "Invalid dx.lock"))
           (match ((json/decode lock/Document) value)
             ((Ok doc) :when (= (get doc version) 2)
-              (if (and locked (! (exact-fields value))) (raise "Resolved graph differs from dx.lock") doc))
+              (if (and locked (! (lock/exact-fields value))) (raise "Resolved graph differs from dx.lock") doc))
             (_ (raise "Unsupported dx.lock")))))))
     (prior ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each (map/entries-unsorted (get previous libraries))

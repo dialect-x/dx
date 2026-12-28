@@ -244,33 +244,46 @@ session_test_request() {
   fi
 }
 
-# Keep the wrapper and case files private to the suite that owns them.
+# Prepare bounded groups before starting any cases so a failed group can fall back safely.
+prepare_tables() {
+  local i lines line
+  local -a dirs=("${@#"$stage/"}")
+  for (( i=0; i<${#dirs[@]}; i+=32 )); do
+    set -- "${dirs[@]:i:32}"
+    lines=$(prepare_table "$stage" --tables "$@") || return 1
+    while IFS= read -r line; do plans+=("$line"); done <<< "$lines"
+    (( ${#plans[@]} == i + $# )) || return 1
+  done
+}
+
 portable_suite() {
-  local plan
-  plan=$(prepare_table "$1") && portable_rows "$1" "$plan" || return 2
+  local dir=${suites[$1]} plan=${plans[$1]-}
+  if [[ -z $plan ]]; then plan=$(prepare_table "$dir") || return 2; fi
+  portable_rows "$dir" "$plan" || return 2
 }
 # Older Bash waits for a whole batch, so let each worker advance independently.
 portable_worker() {
   local slot=$1
   while (( slot < ${#suites[@]} )); do
-    portable_suite "${suites[slot]}" >| "${parts[slot]}" || return 2
+    portable_suite "$slot" >| "${parts[slot]}" || return 2
     slot=$((slot + limit))
   done
 }
 # Stage all rows before reporting so an unsupported module can redirect the entire request.
 portable_report() {
-  local suite limit=1 retry=0 failed=0 i=0
-  local -a pids=() parts=()
+  local limit=1 retry=0 failed=0 i=0
+  local -a pids=() parts=() plans=()
   if [[ $1 == --batch || $1 == --page ]]; then limit=$4; shift 4; else set -- "$stage"; fi
+  local -a suites=("$@")
+  if (( $# >= 4 )); then prepare_tables "$@" || plans=(); fi
   : >| "$stage/rows" || return 2
   if (( limit < 2 || $# < 2 )); then
-    for suite in "$@"; do portable_suite "$suite" >> "$stage/rows" || return 2; done
+    for ((i=0; i<$#; i++)); do portable_suite "$i" >> "$stage/rows" || return 2; done
   else
-    local -a suites=("$@")
     for ((i=0; i<$#; i++)); do parts+=("$stage/rows.$i"); done
     if can_wait_for_any; then
       for ((i=0; i<$#; i++)); do
-        portable_suite "${suites[i]}" >| "${parts[i]}" &
+        portable_suite "$i" >| "${parts[i]}" &
         pids+=("$!")
         if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
       done

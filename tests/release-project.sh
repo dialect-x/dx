@@ -60,6 +60,7 @@ if "$portable"; then
     check_nested_library dx
     check_evaluation "$bundle/lib/dx.wasm"
     check_git_fetch "$bundle/lib/dx.wasm"
+    check_package_review
     check_component_target "$bundle/lib/dx.wasm"
   )
   check_portable_project

@@ -150,7 +150,16 @@ cp bin/nproc bin/sysctl
 cat > bin/wasmtime <<'SH'
 #!/bin/sh
 case " $* " in
+  *'/test-wrapper.wasm --tables '*)
+    echo group >> "$DX_BARRIER/events"
+    if test -f "$DX_BARRIER/interrupt"; then
+      echo 1
+      exit 1
+    fi ;;
+  *'/test-wrapper.wasm '*) echo single >> "$DX_BARRIER/events" ;;
   *' --invoke run case.wat '*)
+    echo run >> "$DX_BARRIER/events"
+    if test -f "$DX_BARRIER/interrupt"; then exec "$DX_ENGINE" "$@"; fi
     if grep -q earlier listing; then
       i=0
       while [ "$i" -lt 100 ]; do
@@ -173,3 +182,12 @@ chmod +x bin/*
 PATH=$work/bin:$PATH "$dx" test --jobs 2 workers > parallel 2>| err
 [[ -f earlier && -f later && ! -s err ]] || exit 1
 cmp order parallel
+printf '%s\n' group run run run run | cmp - events
+
+# A partial plan must fall back before any test runs.
+: > interrupt
+: >| events
+PATH=$work/bin:$PATH "$dx" test --jobs 1 workers > recovered 2>| err
+[[ ! -s err ]] || exit 1
+cmp order recovered
+printf '%s\n' group single run single run single run single run | cmp - events

@@ -311,10 +311,10 @@
     (let _ (restore page i (= size 1)) (restore-page page size (+ i 1)))))
 
 ; Share digests only for pages whose imports resolve through the same preopens.
-(fn/private restore-pages [(page Suite) (names (array/T text/T)) (i i32/T)] unit/T
+(fn/private restore-pages [(page Suite) (names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let/* [
-      (stage (text/format (+ i 1) "/"))
+      (stage (text/format (+ first i) "/"))
       (entry (path/join (get page entry) (array/get names i)))
       (count (match (cli/read-file-text-at 6 (text/format stage "count"))
         ((Ok value) (text/parse-i32 value))
@@ -323,7 +323,7 @@
         (match count
           ((Some size) (restore-page (with page {stage stage entry entry}) size 0))
           (_ (cli/exit 2)))
-        (restore-pages page names (+ i 1))))))
+        (restore-pages page names first (+ i 1))))))
 
 ; A saved suite can run without loading the compiler only after every input matches.
 (fn/private verified-source [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T :default true)] (option/T text/T)
@@ -518,8 +518,10 @@
         (_ (cli/exit 2))))
     ((:array "--run" entry mode file seed cases)
       (match (run-saved entry (text/= mode "library") file seed cases) ((Some _) ()) (_ (cli/exit 2))))
-    ((:array "--pages" dir std compiler filter :rest names)
-      (restore-pages (new Suite "" dir compiler filter (root dir 5) (root std 4)) names 0))
+    ((:array "--pages" first dir std compiler filter :rest names)
+      (match (text/parse-i32 first)
+        ((Some start) (restore-pages (new Suite "" dir compiler filter (root dir 5) (root std 4)) names start 0))
+        (_ (cli/exit 2))))
     ((:array "--page" entry std compiler filter count)
       (match (text/parse-i32 count)
         ((Some size) (restore-page (new Suite "" entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))

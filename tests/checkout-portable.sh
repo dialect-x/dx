@@ -565,6 +565,7 @@ checkout_examples() (
   check_archive_example "$plain"
   check_script_example
   check_custom_build "$plain"
+  check_package_review
 )
 checkout_examples
 printf '%s\n' 'package dx:portable@0.1.0;' 'world reply { export answer: func() -> s32; }' > reply.wit

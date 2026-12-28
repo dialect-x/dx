@@ -84,6 +84,16 @@ For example, list every dependency edge with jq.
 
 A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
 
+## Reviewing a changed lock
+
+Use `dx deps --compare-lock FILE [DIR]` to [compare Git pins and nickname bindings](../../../../../docs/spec/dependencies.md#comparing-git-locks) offline.
+Pass `-` to read a baseline from standard input.
+For example, run `git show HEAD:dx.lock | dx deps --json --compare-lock -` at the project root after fetching the proposed dependencies.
+The `dx-lock-changes-v1` report lists each changed package once with its shortest path on either side.
+A renamed nickname can change only the bindings.
+The command verifies current snapshots and requires no old cache.
+Review the root manifest separately for repository grants and editable dependencies.
+
 ## Offline package index
 
 Use [`dx deps --json --package-index`](../../../../../docs/spec/dependencies.md#indexing-packages-offline) to check every package in a library graph.
