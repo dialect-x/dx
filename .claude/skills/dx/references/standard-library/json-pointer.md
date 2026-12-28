@@ -45,7 +45,8 @@ The parser does not accept URI fragments such as `#/servers/0`.
 
 Use `pointer/token-count` to check a depth limit before resolving a pointer.
 Use `pointer/maybe-token` with a zero-based position, including the position from a lookup error.
-An empty key gives `(Some "")`. An index outside the pointer gives `(None)`.
+An empty key gives `(Some "")`.
+An index outside the pointer gives `(None)`.
 
 ```dx
 (import std/json-pointer :as pointer)

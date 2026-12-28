@@ -76,7 +76,8 @@
   (if (= (text/code-unit-length s) 0) (variant _ Ok (new T s (array/literal text/T)))
     (if (= (text/code-unit-at s 0) 47) (scan s (vector/create) 1 1 0) (raise 0))))
 
-; Returns the number of decoded reference tokens. The root pointer has none.
+; Returns the number of decoded reference tokens.
+; The root pointer has none.
 (fn token-count [(pointer T)] i32/T
   (array/length (get pointer tokens)))
 
