@@ -1,0 +1,81 @@
+(import sample)
+(import std/equal)
+(import std/hash)
+(import std/iter)
+(import std/set)
+(import std/text)
+
+(struct/private Key [(id i32/T)] :derive [equal/Eq])
+(fn/private collide [(_ Key)] i32/T 0)
+(impl hash/Hash Key (hash collide))
+
+(fn/private (measure Item) [(name text/T) (rounds i32/T) (count i32/T)
+  (run (-> (set/T Item)))] unit/T
+  (sample/measure-sum name rounds count (lambda [] (set/size (run)))))
+
+(fn/private (compare (Item hash/Hash)) [(label text/T) (rounds i32/T) (left (set/T Item))
+  (right (set/T Item)) (both i32/T)] unit/T
+  (let only (- (set/size left) both)
+    (do
+      (measure (text/format label "-union") rounds (+ only (set/size right))
+        (lambda [] (set/union left right)))
+      (measure (text/format label "-intersection") rounds both
+        (lambda [] (set/intersection left right)))
+      (measure (text/format label "-difference") rounds only
+        (lambda [] (set/difference left right)))
+      (sample/measure-sum (text/format label "-subset") rounds (if (= only 0) 1 0)
+        (lambda [] (if (set/is-subset left right) 1 0))))))
+
+(fn/private sparse [(size i32/T) (keep i32/T)] (set/T i32/T)
+  (let s (set/of-iter (iter/range 0 size))
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [i]
+        (if (= i keep) () (do (set/remove s i) ()))))
+      s)))
+
+(fn/private keys [(start i32/T) (n i32/T)] (set/T Key)
+  (set/of-iter (iter/map (iter/range start (+ start n)) (lambda [i] (new Key i)))))
+
+(fn/private names [(start i32/T) (n i32/T)] (set/T text/T)
+  (set/of-iter (iter/map (iter/range start (+ start n)) (lambda [i]
+    (text/format "compiler/source/generated/module-" (text/of-i32 i) ".dx")))))
+
+; Measures fresh set operations and subset checks on equal, overlapping and uneven inputs.
+(fn main [] unit/T
+  (let/* [
+    (n 8192)
+    (empty ((set/create i32/T)))
+    (tiny (set/of-iter (iter/range 0 4)))
+    (large (set/of-iter (iter/range 0 n)))
+    (half (set/of-iter (iter/range 4096 12288)))]
+    (do
+      (compare "tiny" 2048 tiny (set/of-iter (iter/range 2 6)) 2)
+      (compare "edge" 512 (set/of-iter (iter/range 0 9)) tiny 4)
+      (compare "equal" 1 large (set/of-iter (iter/range 0 n)) n)
+      (compare "overlap" 1 large half 4096)
+      (compare "disjoint" 1 large (set/of-iter (iter/range n (* 2 n))) 0)
+      (compare "same" 1 large large n)
+      (compare "empty" 1 large empty 0)
+      (compare "small-left" 1 tiny large 4)
+      (compare "small-right" 1 large tiny 4)
+      (compare "small-left-miss" 1 (set/of-iter (iter/range n (+ n 4))) large 0)
+      (compare "quarter-left" 1 (set/of-iter (iter/range 0 2048)) large 2048)
+      (compare "quarter-left-miss" 1 (set/of-iter (iter/range n (+ n 2048))) large 0)
+      (compare "half-left" 1 (set/of-iter (iter/range 0 4096)) large 4096)
+      (compare "half-left-miss" 1 (set/of-iter (iter/range n (+ n 4096))) large 0)
+      (compare "sparse-first" 64 (sparse n 0) empty 0)
+      (compare "sparse-last" 64 (sparse n (- n 1)) empty 0)
+      (compare "sparse-right" 32 tiny (sparse n (- n 1)) 0)
+      (compare "sparse-both" 16 (sparse n 0) (sparse n 0) 1)
+      (compare "quarter-right" 1 large (set/of-iter (iter/range 0 2048)) 2048)
+      (compare "half-right" 1 large (set/of-iter (iter/range 0 4096)) 4096)
+      (compare "near-full" 1 large (set/of-iter (iter/range 0 (- n 1))) (- n 1))
+      (compare "text" 2 (names 0 2048) (names 1024 2048) 1024)
+      (compare "text-left" 2 (names 0 64) (names 0 2048) 64)
+      (compare "text-half" 2 (names 0 1024) (names 0 2048) 1024)
+      (compare "text-half-miss" 2 (names 0 1024) (names 1024 2048) 0)
+      (compare "text-miss" 2 (names 0 512) (names 512 2048) 0)
+      (compare "collision" 2 (keys 0 192) (keys 96 192) 96)
+      (compare "collision-half" 2 (keys 0 96) (keys 0 192) 96)
+      (compare "collision-half-miss" 2 (keys 0 96) (keys 96 192) 0)
+      (compare "collision-left" 2 (keys 0 48) (keys 0 192) 48))))

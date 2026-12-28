@@ -7,6 +7,8 @@
 (import std/equal)
 (import std/hash)
 (import std/vector)
+(import std/bool)
+(import std/gen)
 
 (struct/private Payload [(value i32/T)])
 
@@ -58,6 +60,35 @@
           (! (map/contains-entry table "Aa" empty))
           (map/contains-entry table "Aa" answer)
           (! (map/contains-entry table "BB" answer)))))))
+
+(test "heterogeneous map intersection and difference"
+  (let/* [
+    (left ((map/create text/T (Nullable Payload))))
+    (right ((map/create text/T i32/T)))
+    (empty (ref/null Payload))
+    (item (ref/nullable (new Payload 42)))
+    (_ (map/put left "Aa" empty))
+    (_ (map/put left "BB" item))
+    (_ (map/put right "Aa" 1))
+    (same (map/intersection left right))
+    (only (map/difference left right))]
+    (and
+      (= (map/size same) 1)
+      (map/contains-entry same "Aa" empty)
+      (map/is-key-subset same right)
+      (map/is-key-subset right left)
+      (! (map/is-key-subset only right))
+      (= (map/size only) 1)
+      (map/contains-entry only "BB" item)
+      (map/remove same "Aa")
+      (! (map/contains same "Aa"))
+      (map/remove only "BB")
+      (! (map/contains only "BB"))
+      (= (map/size left) 2)
+      (map/contains-entry left "Aa" empty)
+      (map/contains-entry left "BB" item)
+      (= (map/size right) 1)
+      (map/contains-entry right "Aa" 1))))
 
 (test "ordered keys need no ordering implementation for the values"
   (let table ((map/create text/T Payload))
@@ -122,6 +153,92 @@
 (struct/private Key [(id i32/T)] :derive [equal/Eq])
 (fn/private collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
+
+(fn/private key-set [(xs (array/T i32/T))] (set/T Key)
+  (let s ((set/create Key))
+    (do (array/for-each xs (lambda [i] (do (set/insert s (new Key i)) ()))) s)))
+
+(fn/private set-agrees [(items (set/T Key)) (member (-> i32/T bool/T))] bool/T
+  (and
+    (= (set/size items)
+      (iter/fold (iter/range 0 33) 0 (lambda [n i] (if (member i) (+ n 1) n))))
+    (iter/all (iter/range 0 33) (lambda [i]
+      (bool/= (set/contains items (new Key i)) (member i))))))
+
+(test "set algebra with colliding keys agrees with independent membership counts" [seed]
+  (let/* [
+    (g (gen/array (gen/integer 0 32) 65))
+    ([xs ys] (gen/sample (gen/both g g) seed))
+    (left (key-set xs))
+    (right (key-set ys))
+    (in-left (lambda [(i i32/T)] bool/T (array/any xs (lambda [j] (= j i)))))
+    (in-right (lambda [(i i32/T)] bool/T (array/any ys (lambda [j] (= j i)))))]
+    (and
+      (set-agrees (set/union left right) (lambda [i] (or (in-left i) (in-right i))))
+      (set-agrees (set/intersection left right) (lambda [i] (and (in-left i) (in-right i))))
+      (set-agrees (set/difference left right) (lambda [i] (and (in-left i) (! (in-right i)))))
+      (bool/= (set/is-subset left right) (array/all xs in-right))
+      (bool/= (set/is-subset right left) (array/all ys in-left))
+      (set-agrees left in-left)
+      (set-agrees right in-right))))
+
+(fn/private retains-key [(table (map/T Key i32/T)) (key Key) (value i32/T)] bool/T
+  (array/any (map/entries-unsorted table) (lambda [[k v]] (and (ref/same k key) (= value v)))))
+
+(test "map union keeps the left key and value and leaves both maps independent"
+  (let/* [
+    (left ((map/create Key i32/T)))
+    (right ((map/create Key i32/T)))
+    (a (new Key 1))
+    (b (new Key 1))
+    (c (new Key 2))
+    (_ (map/put left a 10))
+    (_ (map/put right b 20))
+    (_ (map/put right c 30))
+    (one (map/union left right))
+    (two (map/union right left))
+    (common (map/intersection right left))]
+    (and
+      (= (map/size one) 2)
+      (= (map/size two) 2)
+      (retains-key one a 10)
+      (retains-key one c 30)
+      (retains-key two b 20)
+      (= (map/size common) 1)
+      (retains-key common b 20)
+      (map/remove one a)
+      (map/remove two c)
+      (retains-key left a 10)
+      (retains-key right c 30)
+      (map/remove right b)
+      (retains-key two b 20))))
+
+(struct/private Counted [(mut calls i32/T)])
+
+(fn/private count-hash [(item Counted)] i32/T
+  (do (set item calls (+ 1 (get item calls))) 0))
+
+(fn/private same-counted [(a Counted) (b Counted)] bool/T (ref/same a b))
+
+(impl equal/Eq Counted (equal same-counted))
+(impl hash/Hash Counted (hash count-hash))
+
+(test "set operations reuse stored hashes across collisions"
+  (let/* [
+    (a (new Counted 0))
+    (b (new Counted 0))
+    (left ((set/create Counted)))
+    (right ((set/create Counted)))
+    (_ (set/insert left a))
+    (_ (set/insert right b))
+    (_ (set/insert right a))
+    (before (+ (get a calls) (get b calls)))]
+    (and
+      (= (set/size (set/union left right)) 2)
+      (= (set/size (set/intersection left right)) 1)
+      (= (set/size (set/difference right left)) 1)
+      (set/is-subset left right)
+      (= before (+ (get a calls) (get b calls))))))
 
 (test "map previews bound collision chains and snapshot current values"
   (let/* [
@@ -242,6 +359,58 @@
 
 (impl equal/Eq Watched (equal probe-equal))
 (impl hash/Hash Watched (hash probe-hash))
+
+(test "clones and self operations on a dense set preserve membership without invoking key operations"
+  (let/* [
+    (keys (array/init 19 (lambda [_] (new Watched false))))
+    (items (set/of-iter (iter/of-array keys)))
+    (before (set/values-unsorted items))
+    (_ (array/for-each keys (lambda [key] (set key sealed true))))
+    (copy (set/clone items))
+    (after (set/values-unsorted copy))
+    (both (set/intersection items items))
+    (either (set/union items items))
+    (only (set/difference items items))
+    (subset (set/is-subset items items))
+    (_ (array/for-each keys (lambda [key] (set key sealed false))))
+    (first (array/get keys 0))]
+    (and
+      subset
+      (= (array/length after) 19)
+      (iter/all (iter/range 0 19) (lambda [i] (ref/same (array/get before i) (array/get after i))))
+      (= 19 (set/size both))
+      (= 19 (set/size either))
+      (= 0 (set/size only))
+      (set/remove copy first)
+      (set/remove both first)
+      (set/remove either first)
+      (set/insert only first)
+      (set/contains items first)
+      (set/remove items (array/get keys 1))
+      (set/contains copy (array/get keys 1)))))
+
+(test "set union keeps the first equal object and allocates fresh empty and nonempty results"
+  (let/* [
+    (first (new Key 4))
+    (empty ((set/create Key)))
+    (left ((set/create Key)))
+    (_ (set/insert left first))
+    (right (key-set (array/literal i32/T 4 2 3 1)))
+    (joined (set/union left right))
+    (pair (set/union left (key-set (array/literal i32/T 4))))]
+    (and
+      (= (set/size joined) 4)
+      (array/any (set/values-unsorted pair) (lambda [key] (ref/same key first)))
+      (array/any (set/values-unsorted joined) (lambda [key] (ref/same key first)))
+      (set/remove joined first)
+      (set/remove (set/union left empty) first)
+      (set/remove (set/union empty right) first)
+      (set/remove (set/difference left empty) first)
+      (set/insert (set/union empty empty) first)
+      (set/insert (set/intersection empty left) first)
+      (= 0 (set/size empty))
+      (set/contains left first)
+      (set/contains right first))))
 
 (test "entry membership skips value equality for a missing key"
   (let table ((map/create text/T Watched))

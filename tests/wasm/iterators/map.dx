@@ -34,3 +34,25 @@
     (do
       (insert items 63 512)
       (check items 64 1 63 8192))))
+
+(fn/private trim [(items (set/T i32/T)) (i i32/T) (keep i32/T)] unit/T
+  (if (< i 0) ()
+    (do
+      (if (= i keep) () (do (set/remove items i) ()))
+      (trim items (- i 1) keep))))
+
+(fn/private copies [(items (set/T i32/T)) (empty (set/T i32/T)) (keep i32/T) (n i32/T)] bool/T
+  (or (= n 0)
+    (let copy (set/union items empty)
+      (and (= (set/size copy) 1) (set/remove copy keep)
+        (copies items empty keep (- n 1))))))
+
+(fn/private copy-at [(keep i32/T)] bool/T
+  (let items ((set/create i32/T))
+    (do
+      (insert items 0 8192)
+      (trim items 8191 keep)
+      (copies items ((set/create i32/T)) keep 64))))
+
+; Copies one live member repeatedly at either end of a large set of buckets.
+(fn sparse-union [] bool/T (and (copy-at 0) (copy-at 8191)))

@@ -36,8 +36,10 @@ For a bounded edit, preflight the selected files with the same compiler and sand
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 For example, `thin query` can exit successfully after returning a failed job or a timeout.
 Inspect uncovered files in the affected test list.
+When a workspace index treats `std/` imports as external, run the named library suites even if no affected tests are listed.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
+For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
@@ -89,6 +91,8 @@ For [graph walks](../../../tests/wasm/trees/walk.dx), check a long cycle and a d
 Keeping the old queue can pass the dense case and copying each neighbor list can pass the cycle.
 For [malformed UTF-16 tests](../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
+For [hash set operations](../../../tests/map.test.dx), compare membership with an independent model and mutate each result to check that the inputs stay unchanged.
+Run [repeated copies](../../../tests/wasm/iterators/map.dx) after deleting all but one member because ordinary dense cases can hide the cost of retaining empty buckets.
 For [range operations](../../../tests/range-set.test.dx), use distinct endpoint objects that compare equal.
 Change the selected object in one operation at a time and require its identity check to fail even when membership is unchanged.
 When skipping a [shared prefix](../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.

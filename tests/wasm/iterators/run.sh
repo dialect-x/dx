@@ -38,6 +38,9 @@ for scenario in dense sparse last-bucket; do
   check_heap_i32 map "$scenario" 2097152 1
 done
 
+# Copying all 8,192 buckets each time would exhaust the heap at either position.
+check_heap_i32 map sparse-union 2097152 1
+
 # The input array fits, but creating a receive result at every idle slot exhausts this heap.
 compile_fixture channel.dx std/*.dx >"$work/channel.wasm"
 binary_module channel >"$work/channel.wast" || exit 1

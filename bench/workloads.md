@@ -253,6 +253,22 @@ The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 
 A timed batch contains 2, 16, 128 and 128 operations respectively.
 The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
 
+## Hash set operations
+
+Run `./dx run --allow-clock bench/set-operations.dx` to compare [union, intersection, difference and subset checks](../std/set.dx).
+The [driver](set-operations.dx) prepares the two sets outside each timed batch.
+Each batch checks the sum of the result sizes or the number of successful subset checks.
+The [sample helper](sample.dx) reports median batch milliseconds over 15 samples after four warmups.
+
+Compare `equal` with `same` to distinguish two sets of 8,192 integers from two references to one set.
+The small and uneven cases include nine elements just after the first growth and four elements on either side of a large set.
+The sparse cases leave a single member after 8,191 removals.
+Compare a quarter and half of the larger set on either side of a union.
+The text keys share a long prefix and all keys in the collision case have the same hash.
+
+Run `tests/run-wasm.sh iterators` for [repeated unions on a fixed heap](../tests/wasm/iterators/map.dx).
+The test keeps the first or the last member and removes it from each fresh result.
+
 ## Range sets
 
 Run `./dx run --allow-clock bench/range-merge.dx` to time [range set operations](../std/range-set.dx).
