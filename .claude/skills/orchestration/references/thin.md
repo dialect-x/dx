@@ -106,6 +106,10 @@ Use [`--std-root`](https://github.com/mirek/thin/blob/main/docs/queries.md#find-
 The option only changes discovery.
 Run the selected suites with the dX installation that contains the intended standard library.
 
+The [thin launcher](https://github.com/mirek/thin/blob/main/thin) uses Node even for `thin test --list`.
+For a run with Node blocked, use the loop below with `thin affected --tests --print0`.
+Compare the selected names with the `tests` array from a separate listing on the same files and check `uncovered` there.
+
 This Bash example checks the committed version of [lookup](../../../../std/lookup.dx) against the loose suites directly under [tests](../../../../tests).
 It places those suites and their local imports at the root of the copy.
 Run it from the dX checkout with `thin` on your path.
