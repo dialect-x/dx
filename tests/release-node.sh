@@ -29,7 +29,8 @@ reject_output 'Usage:' --native --shared-adapter "$release/dx.wasm"
 reject_output 'Usage:' --commands-only --shared-adapter ''
 bash "$tests/../tools/check-release.sh" --local "$release"
 if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-  work=$(mktemp -d)
+  source "$tests/../tools/scratch.sh"
+  work=$(scratch_directory release-node)
   trap 'rm -rf -- "$work"' EXIT
   mkdir "$work/installed tools" "$work/home"
   tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"

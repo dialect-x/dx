@@ -43,8 +43,8 @@ if [[ -n $package ]]; then
     echo "Expected an executable launcher at $out/dx" >&2
     exit 1
   fi
-  work=$(mktemp -d)
-  work=$(cd -P -- "$work" && pwd)
+  source "$repo/tools/scratch.sh"
+  work=$(scratch_directory package)
 else
   if [[ -e $out || -L $out ]]; then echo "Output already exists: $out" >&2; exit 1; fi
   work=$(mktemp -d "${out%/*}/.bootstrap-XXXXXXXX")

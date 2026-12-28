@@ -43,6 +43,8 @@ Keep one checker open across those failures and verify that it sees a dependency
 
 For a portable [release rehearsal](../../../../tests/release.sh), block Node before the download checks and check the log after the installers exit.
 Run `tests/release.sh --from-seed DIRECTORY` to exercise the published updater before changing the seed.
+When tracing temporary files, compare the same archive with and without `--from-seed`.
+Trace `dx upgrade --check` and `dx upgrade` separately because the installed version runs both until the launcher switches.
 
 As a negative control, give [the installer test](../../../../tests/install.sh) a different archive with `--previous FILE DIRECTORY` and require a checksum failure before the switch.
 Exercise the checkout and installed launcher separately because Apple's Bash can select a different host for the same build.

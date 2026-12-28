@@ -2,9 +2,10 @@
 # Supplies GitHub's version tags, public releases and milestones to the dX roadmap check.
 set -euCo pipefail
 unset CDPATH
+source "${BASH_SOURCE[0]%/*}/scratch.sh"
 cd -P -- "${BASH_SOURCE[0]%/*}/.."
 api=repos/dialect-x/dx
-work=$(mktemp -d)
+work=$(scratch_directory milestones)
 trap 'rm -rf -- "$work"' EXIT
 {
   gh api "$api/tags?per_page=100" --paginate --jq '.[] | ([.name, "tag"], [.name, "commit", .commit.sha]) | @tsv'

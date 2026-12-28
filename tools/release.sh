@@ -5,7 +5,8 @@ if [[ $# != 2 ]]; then
   exit 2
 fi
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-work=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory release)
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/dx.wasm"
 bash "$repo/tools/distribute.sh" "$work/dx.wasm" "$work/dx-tools"

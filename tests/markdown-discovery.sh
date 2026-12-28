@@ -4,8 +4,8 @@ set -euCo pipefail
 unset CDPATH
 root=$(cd -- "${1:-$(dirname -- "$0")/..}" && pwd)
 if (( $# )); then unset DX_COMPILER; fi
-work=$(mktemp -d)
-work=$(cd "$work" && pwd)
+source "$(dirname -- "$0")/../tools/scratch.sh"
+work=$(scratch_directory markdown-discovery)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export DX_CACHE_DIR=$work/cache

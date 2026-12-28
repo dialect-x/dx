@@ -2,7 +2,8 @@
 # Exercises seed publication with a local release and no Node runtime.
 set -euCo pipefail
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
-work=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory seed)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work"/{tools,bin}
 cp "$repo/tools/seed.sh" "$work/tools/"

@@ -3,8 +3,8 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -P -- "$1" && pwd)
-work=$(mktemp -d)
-work=$(cd -P -- "$work" && pwd)
+source "$(dirname -- "$0")/../tools/scratch.sh"
+work=$(scratch_directory portable-cache)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir bin 'my project'

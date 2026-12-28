@@ -11,7 +11,8 @@ if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
 fi
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
-work=$(mktemp -d)
+source "$tests/../tools/scratch.sh"
+work=$(scratch_directory release)
 installer=
 cleanup() {
   if [[ -n $installer ]]; then wait "$installer" || :; fi

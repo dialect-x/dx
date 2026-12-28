@@ -9,9 +9,9 @@ if [[ ${1-} == --package ]]; then
 fi
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 root=$(cd -- "${1:-$repo}" && pwd)
-work=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory offline-help)
 trap 'wait; rm -rf -- "$work"' EXIT
-work=$(cd "$work" && pwd)
 mkdir "$work/pages" "$work/bin"
 cat > "$work/bin/node" <<'BLOCK'
 #!/bin/sh

@@ -6,8 +6,8 @@ root=$(cd -P -- "$1" && pwd)
 tests=$(cd -P -- "${BASH_SOURCE[0]%/*}" && pwd)
 source "$tests/release-loop.sh"
 page=$tests/../docs/guide/installation.md
-work=$(mktemp -d)
-work=$(cd -P -- "$work" && pwd)
+source "$tests/../tools/scratch.sh"
+work=$(scratch_directory portable-suite)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir bin 'my tests'

@@ -5,7 +5,8 @@ unset CDPATH
 repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 package=$(cd -P -- "$1" && pwd)
 export package
-work=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory release-downloads)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 # Compare every archive member, including duplicate paths and directory entries.
@@ -46,6 +47,10 @@ cat > bin/curl <<'CURL'
 set -euCo pipefail
 while [[ $1 != -o ]]; do shift; done
 url=${3#https://github.com/dialect-x/dx/releases/}
+if [[ ! ${2%/*}/../.. -ef $TMPDIR ]]; then
+  echo 'Expected the release checker to download under TMPDIR.' >&2
+  exit 1
+fi
 echo "$url" >> requests
 case $url in
   download/v1.2.3/*|latest/download/*) ;;
@@ -72,7 +77,9 @@ reject 2 --latest --local "$package"
 "$check" --local "$package" >/dev/null
 [[ ! -e requests ]] || exit 1
 files=(dx.wasm dx.wasm.sha256 dx-tools.tar.gz dx-tools.tar.gz.sha256)
-"$check" v1.2.3 "$package" >/dev/null
+mkdir 'download scratch'
+TMPDIR='download scratch/' "$check" v1.2.3 "$package" >/dev/null
+rmdir 'download scratch'
 printf 'download/v1.2.3/%s\n' "${files[@]}" > expected
 cmp requests expected
 : >| requests
@@ -163,7 +170,7 @@ if [[ $OSTYPE == darwin* && ${2-} != --checkout ]]; then
   export launcher="$work/dx-tools/dx"
 fi
 mkdir -p tools docs/spec releases
-cp "$repo/tools/check-milestones.sh" "$repo/tools/release-plan.dx" tools/
+cp "$repo/tools/check-milestones.sh" "$repo/tools/release-plan.dx" "$repo/tools/scratch.sh" tools/
 printf '%s\n' '#!/bin/sh' 'exec "$launcher" "$@"' > dx
 cat > bin/gh <<'GH'
 #!/usr/bin/env bash
