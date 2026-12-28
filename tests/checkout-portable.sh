@@ -375,6 +375,15 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]] || exit 1
   )
 fi
+# A checkout can start a second launcher after rebuilding the compiler.
+check_piped_listing() {
+  printf 'guide.md\0greet.test.dx\0' | "$dx" test "$@" --list --files0-from - >| observed
+  printf '%s\n' 'guide.md:4:13 doc' 'greet.test.dx:1:13 yes' | cmp - observed
+}
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  # Exercise the macOS launcher branch on Linux before waiting for a native runner.
+  OSTYPE=darwin check_piped_listing
+fi
 checkout_tests() {
   local summary='1 passed, 0 failed, 0 file errors'
   DX_REPORTER_BUILDS=$work/reporter-builds "$dx" test "$@" greet.test.dx >| observed
@@ -383,6 +392,7 @@ checkout_tests() {
   "$dx" test "$@" >| observed
   cmp expected observed
   [[ $("$dx" test "$@" --list) == 'greet.test.dx:1:13 yes' ]] || exit 1
+  check_piped_listing "$@"
   "$dx" test "$@" - < greet.test.dx >| observed
   printf '%s\n' 'ok <stdin> · yes' "$summary" >| expected
   cmp expected observed

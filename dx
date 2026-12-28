@@ -342,7 +342,6 @@ if [[ $mode == locate || $mode == size ]]; then
     set -- "$reader" "$@"
   fi
 fi
-if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
 runtime_features() {
   # Wasmtime 48 rejects stack switching on ARM64 even for ordinary commands.
   features=gc=y,function-references=y,tail-call=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y
@@ -1527,8 +1526,10 @@ verify_compiler_tool() {
   local DX_CACHE_DIR=$work
   refresh_file --compiler-tool && cached_inputs
 }
-if [[ $mode == test && -n $local_seed && $OSTYPE == darwin* ]]; then
-  run_checkout_command "$@"
+if [[ $mode == test ]]; then
+  # Select the checkout compiler before the test parser consumes a path list from stdin.
+  if [[ -n $local_seed && $OSTYPE == darwin* ]]; then run_checkout_command "$@"; fi
+  source "$repo/tools/test-command.sh"
 fi
 if [[ $mode == test && $listing != run ]]; then
   if [[ $listing == page ]]; then
