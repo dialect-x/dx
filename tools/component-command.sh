@@ -200,13 +200,13 @@ component_manifest() {
 component_artifacts() (
   set -eo pipefail
   local inventory=$1 decoder=$3 copy_to=${4-} stage output manifest role path parent file header copied
-  local requirements=${5-} record_digests=${6-} contract=${7-} graph=${8-} expected digest imports
+  local requirements=${5-} record_digests=${6-} contract=${7-} graph=${8-} expected digest imports destination
   local -a inspect
   stage=$(cd -P -- "${inventory%/*}/" && pwd -P)
   inventory="${stage%/}/${inventory##*/}"
   IFS= read -r output
   IFS= read -r manifest
-  while IFS=$'\t' read -r role path expected; do
+  while IFS=$'\t' read -r role path expected destination; do
     file="${stage%/}/$path"
     parent=${file%/*}
     while [[ $parent != "${stage%/}" ]]; do
@@ -221,7 +221,7 @@ component_artifacts() (
       return 1
     fi
     if [[ -n $copy_to ]]; then
-      copied=$copy_to/$path
+      copied=$copy_to/${destination:-$path}
       mkdir -p -- "${copied%/*}"
       cp -p -- "$file" "$copied"
       file=$copied
@@ -735,8 +735,9 @@ component_command() (
       action=--adapters
       plan=("${entry##*/}" "${selection[1]}")
       selection=()
-    elif [[ ${selection[0]-} == --publish-pinned-provider ]]; then
+    elif [[ ${selection[0]-} == --publish-pinned-provider || ${selection[0]-} == --import-pinned-provider ]]; then
       action=--check-pinned-provider-artifacts
+      if [[ ${selection[0]} == --import-pinned-provider ]]; then action=--import-pinned-provider; fi
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")
       plan=("${selection[@]:5}" "${pin[@]}")

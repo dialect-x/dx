@@ -152,6 +152,7 @@ Use [`dx deps --bundle DIR --json`](../../../../../docs/spec/providers.md#inspec
 Use `dx deps --bundle DIR --wit` to see the verified component's exports and add `--json` for the WIT graph.
 Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with a dependency's published build.
 Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
+To transfer one published variant, use [`dx build --import-pinned-provider`](../../../../../docs/spec/providers.md#importing-a-published-provider) with its reviewed inventory and the same target, triple, profile and ID.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.
 Use [`dx run --bundle DIR --invoke CALL`](../../../../../docs/spec/providers.md#running-a-published-bundle) to run a published bundle without the original sources and provider builds.
 For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.

@@ -94,10 +94,13 @@
       (result/is-err (component-report/process args (text/replace source "true" "false")))
       (result/is-err (component-report/process args (text/replace source "compact" "../outside"))))))
 
-(test "addressing a provider inventory preserves nested paths and artifact roles"
-  (let source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
+(fn/private web-stage [] text/T
+  (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
     "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"
-    "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}")
+    "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}"))
+
+(test "addressing a provider inventory preserves nested paths and artifact roles"
+  (let source (web-stage)
     (match (component-report/process (array/literal _ "--address-provider-artifacts" "builds/one") source)
       ((Ok {ready true :output}) (text/= output (text/replace (text/replace source "canvas.wasm" "builds/one/canvas.wasm")
         "aux/math.wasm" "builds/one/aux/math.wasm")))
@@ -108,17 +111,60 @@
     ((Ok bytes) (base64/encode bytes))
     (_ (trap))))
 
+(fn/private web-provider [] text/T
+  (text/format "{\"id\":\"web\",\"module\":\"dx:view/size@1.0.0\",\"platform\":\"browser\","
+    "\"abi\":\"core\",\"features\":[],\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"width\"}]}"))
+
+(fn/private web-contract [] text/T
+  (text/replace (graph) "\"name\":\"dx:view@1.0.0\""
+    "\"name\":\"dx:view@1.0.0\",\"interfaces\":{\"size\":0},\"worlds\":{}"))
+
+(fn/private web-publication [] text/T
+  (let/* [
+    (args (array/literal _ "--address-provider-artifacts" "builds/one" "repo" (text/repeat "a" 40) (text/repeat "b" 64)))
+    (source (text/format (web-stage) "\n" (text/repeat "c" 64) "\n" (text/repeat "d" 64)))]
+    (match (component-report/process args source)
+      ((Ok {ready true :output}) output)
+      (_ (trap)))))
+
+(fn/private import-web [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (args (array/literal _ "--import-pinned-provider" "wit-json" "package dx:view@1.0.0;"
+      "" "draw" "wasm32-unknown-unknown" "release" "web" "published.json" "repo" (text/repeat "a" 40) (text/repeat "b" 64)))
+    (input (text/format (encoded-line source) "\n" (encoded-line (web-provider)) "\thost/web/provider.json\n\n"
+      (web-contract)))]
+    (result/map (component-report/process args input) (lambda [reply] (get reply output)))))
+
+(test "a provider import checks each published path and preserves the nested stage names"
+  (match (import-web (web-publication))
+    ((Ok output)
+      (text/ends-with output (text/format "/web\n" (web-stage) "\n" (encoded-line (web-provider))
+        "\ncore\tbuilds/one/canvas.wasm\t" (text/repeat "c" 64) "\tcanvas.wasm"
+        "\ncore\tbuilds/one/aux/math.wasm\t" (text/repeat "d" 64) "\taux/math.wasm")))
+    (_ false)))
+
+(test "a provider import requires one published build matching the pin and requested profile"
+  (let/* [
+    (published (web-publication))
+    (reject (lambda [(from text/T) (to text/T)] (result/is-err (import-web (text/replace published from to)))))]
+    (and
+      (result/is-err (import-web (web-stage)))
+      (reject "builds/one/aux" "builds/two/aux")
+      (reject "builds/one/" "")
+      (reject "release" "debug")
+      (reject "\"repo\"" "\"other\"")
+      (reject (text/repeat "a" 40) (text/repeat "e" 40))
+      (reject (text/repeat "b" 64) (text/repeat "e" 64))
+      (reject (text/repeat "d" 64) "invalid")
+      (reject "\"commit\":" "\"extra\":true,\"commit\":"))))
+
 (test "provider inventories and builder declarations must match the planned destination"
   (let/* [
     (args (array/literal _ "--check-provider-artifacts" "wit-json" "package dx:view@1.0.0;"
       "" "draw" "wasm32-unknown-unknown" "release" "web" "candidate.json" "host/web/provider.json"))
-    (provider (text/format "{\"id\":\"web\",\"module\":\"dx:view/size@1.0.0\",\"platform\":\"browser\","
-      "\"abi\":\"core\",\"features\":[],\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"width\"}]}"))
-    (contract (text/replace (graph) "\"name\":\"dx:view@1.0.0\""
-      "\"name\":\"dx:view@1.0.0\",\"interfaces\":{\"size\":0},\"worlds\":{}"))
-    (source (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"target\":\"draw\","
-      "\"triple\":\"wasm32-unknown-unknown\",\"profile\":\"release\",\"id\":\"web\"},"
-      "\"files\":[{\"role\":\"core\",\"path\":\"canvas.wasm\"},{\"role\":\"core\",\"path\":\"aux/math.wasm\"}]}"))
+    (provider (web-provider))
+    (contract (web-contract))
+    (source (web-stage))
     (builder-args (array/literal _ "--plan-provider-build" "wit-json" "package dx:view@1.0.0;"
       "" "draw" "wasm32-unknown-unknown" "release" "web" "host/web/build.json" "host/web/provider.json"))
     (builder (text/format "{\"targets\":[{\"triple\":\"wasm32-unknown-unknown\",\"program\":\"./compile.sh\","

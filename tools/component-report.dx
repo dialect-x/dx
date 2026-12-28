@@ -334,12 +334,13 @@
         (match value
           ((Object (:array _ _ _ _))
             (match (json/field value "git")
-              ((Some raw)
+              ((Some (:as (Object (:array _ _ _)) raw))
                 (let git (try/result ((json/decode GitPin) raw) :map-error text/of)
                   (if (and (text/= (get git repository) (get expected repository))
                     (text/= (get git commit) (get expected commit)) (text/= (get git digest) (get expected digest)))
                     "dx-pinned-artifacts-v1"
                     (raise "Provider inventory does not match the verified Git pin"))))
+              ((Some _) (raise "Expected exactly repository, commit and digest in provider Git pin"))
               (_ (raise "Expected Git pin in provider inventory"))))
           (_ (raise "Expected exactly format, provider, git and files in pinned provider inventory"))))
       (_ (match value
@@ -370,20 +371,51 @@
           (variant _ Ok ())))))
       (variant _ Ok (new CheckedInventory data digests)))))
 
+; Keeps the original names while discarding exactly one publisher's build directory.
+(fn/private imported-stage [(inventory Inventory)] (result/T Inventory text/T)
+  (let/* [
+    (files (get inventory files))
+    (prefix (match (text/split (get (array/get files 0) path) "/")
+      ((:array "builds" key _ :rest _) (text/format "builds/" key "/"))
+      (_ (raise "Expected a published provider build directory"))))
+    (relative (try/result (array/try-map files (lambda [file] (result/T Artifact text/T)
+      (let path (get file path)
+        (if (text/starts-with path prefix)
+          (variant _ Ok (new Artifact (get file role)
+            (text/slice-code-units path (text/code-unit-length prefix) (text/code-unit-length path))))
+          (raise "Expected all provider artifacts in the same published build directory")))))))]
+    (variant _ Ok (new Inventory "dx-artifacts-v1" (get inventory provider) relative))))
+
+; Sends the host a role and source path followed by an optional digest and copy destination.
+(fn/private artifact-rows [(checked CheckedInventory) (destinations (array/T Artifact))] text/T
+  (let/* [
+    (files (get (get checked inventory) files))
+    (digests (get checked digests))]
+    (text/join (array/init (array/length files) (lambda [i]
+      (let/* [
+        (file (array/get files i))
+        (row (text/format (get file role) "\t" (get file path)))]
+        (if (= (array/length digests) 0) row
+          (text/format row "\t" (array/get digests i)
+            (if (= (array/length destinations) 0) ""
+              (text/format "\t" (get (array/get destinations i) path)))))))) "\n")))
+
 (fn/private checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
-  (identity ProviderIdentity)] (result/T text/T text/T)
+  (identity ProviderIdentity) (incoming (option/T GitPin) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (id (get identity id))
     (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
       (raise (text/format "Unknown planned provider " (json/quote id)))))
-    (checked (try/result (check-inventory identity (get candidate source))
+    (checked (try/result (check-inventory identity (get candidate source) :pin incoming)
       :map-error (lambda [why] (text/format (get candidate path) ": " why))))
-    (data (get checked inventory))
+    (data (match incoming
+      ((Some _) (try/result (imported-stage (get checked inventory))))
+      (_ (get checked inventory))))
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
     (selected (try/result (selected-provider files id)))
     (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
-    (paths (array/map (get data files) (lambda [file] (text/format (get file role) "\t" (get file path)))))]
-    (variant _ Ok (text/format output "\n" encoded "\n" (text/join paths "\n")))))
+    (paths (artifact-rows checked (get data files)))]
+    (variant _ Ok (text/format output "\n" encoded "\n" paths))))
 
 (fn/private pinned-files [(files (array/T Artifact)) (digests (array/T text/T))] (array/T PinnedArtifact)
   (array/init (array/length files) (lambda [i]
@@ -480,10 +512,6 @@
       :map-error (lambda [why] (text/format inventory ": " why))))
     (files (get (get checked inventory) files))
     (digests (get checked digests))
-    (paths (match pin
-      ((Some _) (array/map (pinned-files files digests) (lambda [file]
-        (text/format (get file role) "\t" (get file path) "\t" (get file sha256)))))
-      (_ (array/map files (lambda [file] (text/format (get file role) "\t" (get file path)))))))
     (prefixed (array/map files (lambda [file] (new Artifact (get file role) (text/format dir (get file path))))))
     (output (try/result (match pin
       ((Some git) (json/write (new PublishedPinnedArtifacts id git identity inventory (pinned-files prefixed digests))))
@@ -492,7 +520,7 @@
         (json/write (new PublishedDependencyArtifacts id (new PublishedDependency nickname directory)
           identity inventory prefixed)))))
       :map-error (lambda [_] "Cannot encode published provider files")))]
-    (variant _ Ok (text/format output "\n" manifest "\n" (text/join paths "\n")))))
+    (variant _ Ok (text/format output "\n" manifest "\n" (artifact-rows checked (array/literal Artifact))))))
 
 (struct/private Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
 (struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
@@ -762,14 +790,18 @@
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--check-pinned-provider-artifacts" "wit-json" header world target triple profile id path repository commit digest)
+    ((:array (:as (:or "--check-pinned-provider-artifacts" "--import-pinned-provider") action)
+      "wit-json" header world target triple profile id path repository commit digest)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
         (candidate (try/result (manifest path input)))
         (files (try/result (locked-manifests input)))
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
-        (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))
-        (prefix (try/result (artifact-prefix target triple profile (optional-pin repository commit digest))))]
+        (pin (variant (option/T GitPin) Some (new GitPin repository commit digest)))
+        (incoming (if (text/= action "--import-pinned-provider") pin (variant _ None)))
+        (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id)
+          :incoming incoming)))
+        (prefix (try/result (artifact-prefix target triple profile pin)))]
         (variant _ Ok (new provider-report/Reply true (text/format prefix id "\n" output)))))
     ((:array "--check-provider-component" path :rest flags)
       (let/* [

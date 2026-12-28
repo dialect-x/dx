@@ -225,6 +225,34 @@ The launcher reads the target declaration and all pinned WIT inputs from the ver
 Both workflows verify the digests on the copies they inspect or compose.
 Republish a stage to replace a pinned inventory created before file digests were recorded.
 
+## Importing a published provider
+
+Use `dx build --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the receiving package to copy one reviewed build for a direct Git dependency.
+First [restore the locked sources](../guide/package-updates.md#restore-from-another-project).
+The source snapshots include the provider declaration and WIT.
+The build travels separately.
+
+On the sending side, find the `inventory` path in the [artifact report](#locating-published-artifacts).
+Use that `artifacts.json` directly if the other project is accessible.
+Otherwise copy it and only the files listed in it, keeping their paths relative to the inventory.
+For example, with the reviewed inventory in `../delivery` and a dependency named `display`, run the following from the receiving package.
+
+```sh
+dx build --workspace ../.. --import-pinned-provider display metrics wasm32-unknown-unknown release compact ../delivery/artifacts.json
+```
+
+The receiver matches the repository, commit and source digest against its own verified lock.
+The target, triple, profile and provider ID must agree with the request.
+The input must be a `dx-pinned-artifacts-v1` inventory with file digests and one `builds/NAME/` directory.
+dX checks the copied bytes, including metadata, and the component exports before replacing the destination inventory.
+Each import replaces the sender’s build directory name and preserves the paths beneath it.
+A failed check leaves the previous publication usable.
+
+Review the inventory itself through a trusted channel.
+Its digests bind the files to that inventory and cannot establish who built them.
+Importing a build leaves `dx.lock` and other variants unchanged, runs no builder or guest and grants no permission to use the provider.
+Use [provider resolution](#resolving-providers-from-dependencies) to check the selection and grants in the receiving project.
+
 ## Composing a guest
 
 Use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.

@@ -176,6 +176,7 @@ Repeat `--provider-dependency NAME` with `--resolve` to [compare editable, pinne
 Use `--provider-target NAME TARGET` with `--artifacts TRIPLE PROFILE` to [verify published files owned by a selected dependency](docs/spec/providers.md#locating-published-artifacts).
 Use the same dependency and build target flags with [`dx build --compose-providers`](docs/spec/providers.md#composing-a-guest) and [`dx run --compose-providers`](docs/spec/providers.md#running-a-composed-guest) to use those components.
 Use [`dx build --publish-pinned-provider`](docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish checked files for a Git pin from the consuming package before composing with them.
+Use [`dx build --import-pinned-provider`](docs/spec/providers.md#importing-a-published-provider) to copy one previously published build for the same verified pin without running its builder.
 Pinned provider artifact reports and composition verify the per-file digests recorded at publication.
 
 Git snapshots now include [root WIT and provider manifests](docs/spec/dependencies.md) alongside dX sources.

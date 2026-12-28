@@ -172,6 +172,7 @@ dX already separates [runtime requirements and grants](providers.md) from the [a
 A Linux process can request a Wasm component for a different runtime.
 The [pinned provider flow](providers.md#publishing-artifacts-for-a-pinned-dependency) records the selected Git identity and checks file digests.
 The consumer can already keep several builds of the same pin under different triples and profiles without changing `dx.lock`.
+Use [`--import-pinned-provider`](providers.md#importing-a-published-provider) to copy a reviewed variant to a consumer that has already verified the same pin.
 For example, asking for `aarch64-unknown-linux-musl` with only an `aarch64-unknown-linux-gnu` build available reports a missing inventory.
 The triple is an explicit lookup key.
 Checking the inventory and file digests alone cannot establish that a native binary runs on the requested machine.

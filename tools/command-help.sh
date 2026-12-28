@@ -42,6 +42,7 @@ command_forms() {
     'dx run --bundle DIR --invoke CALL'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... [--verify-plan FILE] (-o OUTPUT | --out-dir DIR)'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
     'dx build [--compiler FILE.wasm] [--workspace DIR] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
@@ -369,6 +370,7 @@ Use --provider-dependency NAME and --provider-target NAME TARGET to use a publis
 Use --target NAME --build-provider TRIPLE PROFILE ID to run a declared provider builder and publish its output.
 Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
 Use --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to publish a completed stage for a Git dependency.
+Use --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to copy a published build after checking its Git pin and file digests.
 Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.
 For Wasm and WAT, -, --stdin-file and --stdin-import write to stdout by default.
 Use -o FILE to choose a path or -o - to send a one-shot core Wasm or WAT build to stdout.

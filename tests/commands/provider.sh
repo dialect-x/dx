@@ -843,6 +843,28 @@ def check_pinned_resolution(root):
     assert run(0, 'run', *compose, '--invoke', 'center(50)', cwd=guest).strip() == '75'
     composed_bytes = output.read_bytes()
     previous = published.read_bytes()
+    # Restore only the locked sources before importing a selected build into a second consumer.
+    peer = workspace / 'second guest'
+    shutil.copytree(guest, peer, ignore=shutil.ignore_patterns('_build', 'widget.wasm'))
+    run(0, 'fetch', '--workspace', workspace, '--locked', '--from', guest / '_build/dx-deps', peer)
+    peer_lookup = [*lookup[:-1], peer]
+    assert 'Expected a published provider inventory' in run(1, *peer_lookup, invalid=True)
+    receive = ['build', '--workspace', workspace, '--import-pinned-provider',
+               'pinned', 'metrics', triple, 'release', 'default', published]
+    assert 'Expected exactly format, provider, git and files' in run(1, *receive[:-1], candidate, cwd=peer, invalid=True)
+    run(0, *receive, cwd=peer)
+    received = peer / relative
+    # A second import from the same destination must replace just the generation prefix.
+    run(0, *receive[:-1], received, cwd=peer)
+    saved = received.read_bytes()
+    imported, = json.loads(run(0, *peer_lookup))['artifacts']
+    assert imported['git'] == pin and imported['build'] == identity
+    assert [f['sha256'] for f in imported['files']] == [f['sha256'] for f in data['files']]
+    assert [Path(f['path']).parts[2:] for f in json.loads(saved)['files']] == [
+        Path(f['path']).parts for f in inventory['files']]
+    assert 'Expected a published provider inventory' in run(
+        1, *command, *picked, *grant, *target, '--artifacts', triple, 'debug', peer, invalid=True)
+    assert published.read_bytes() == previous
     component = published.parent / data['files'][1]['path']
     valid_component = component.read_bytes()
     other = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', 'provider', guest / 'wit', '-'],
@@ -852,10 +874,14 @@ def check_pinned_resolution(root):
     assert 'Published provider artifact digest mismatch' in run(
         1, 'build', *compose, '-o', output, cwd=guest, invalid=True)
     assert output.read_bytes() == composed_bytes
+    assert 'Published provider artifact digest mismatch' in run(1, *receive, cwd=peer, invalid=True)
+    assert received.read_bytes() == saved
     component.write_bytes(valid_component)
     metadata = published.parent / data['files'][2]['path']
     metadata.write_text('different provider metadata\n')
     assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
+    assert 'Published provider artifact digest mismatch' in run(1, *receive, cwd=peer, invalid=True)
+    assert received.read_bytes() == saved
     for variant, marker in variants:
         alternate, = json.loads(run(0, *command, *picked, *grant, *target, '--artifacts',
                                     variant['triple'], variant['profile'], guest))['artifacts']
@@ -877,6 +903,12 @@ def check_pinned_resolution(root):
     data['git']['commit'] = '0' * len(pin['commit'])
     published.write_text(json.dumps(data))
     assert 'Provider inventory does not match the verified Git pin' in run(1, *lookup, invalid=True)
+    assert 'Provider inventory does not match the verified Git pin' in run(1, *receive, cwd=peer, invalid=True)
+    assert received.read_bytes() == saved
+    # The imported build still composes with the same bytes after the producer has changed.
+    rebuilt = peer / 'widget.wasm'
+    run(0, 'build', *compose, '-o', rebuilt, cwd=peer)
+    assert rebuilt.read_bytes() == composed_bytes and (peer / 'dx.lock').read_bytes() == lock_bytes
     published.write_bytes(previous)
     digest = lock['libraries']['old-implementation']['digest']
     (guest / f'_build/dx-deps/{digest}/host/default/provider.json').write_text(manifest)

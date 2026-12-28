@@ -279,6 +279,8 @@ Finish with a second copy that can check, test and build the same application of
 - Reuse matching inventories across projects and revisions while keeping each selected library’s identity.
   Check aliases, independent directories, a shared transitive dependency and an editable neighbor.
   Compare the restored report and program output with a clean locked fetch.
+- Transfer one [published provider build](providers.md#importing-a-published-provider) separately from the sources and compare the composed components.
+  Check the selected variant and reject mismatched pins or file digests without replacing a working build.
 - Reject a malformed or stale lock, a missing snapshot and altered contents before installing an invalid package.
   Leave existing snapshots intact.
   Verify that editing or removing either copy cannot affect the other.
