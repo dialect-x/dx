@@ -32,15 +32,13 @@ Give each worker the relevant revision, input paths, exact output boundary, acce
 Provide only the context needed for that assignment.
 For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
 Confirm the returned page includes the last declaration the worker needs.
-For a complete review of a standard module, save its API once and read its pages in the same `thin query --json` invocation.
-Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
-Compare names and signatures in order with `dx help` from the same installation, including built-ins such as `text/format`.
+For an API review, [check all result pages](references/thin.md#check-the-result) against the same installation’s `dx help`.
 
+Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
+A nested loose test can pass against a same-named module at the wrong import root.
+When reusing a plan, [compare the original selection](references/thin.md#check-the-assigned-copy) with both the Git index and working files.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
-For example, `thin query` can exit successfully after returning a failed job or a timeout.
-A failed `thin test --affected` can show the assertion without the result counts.
-If the counts matter, get the selected suites with `thin test --list --json --affected` and run those suites directly with the same dX installation.
 Inspect uncovered files in the affected test list.
 When a workspace index treats `std/` imports as external, run the named library suites even if no affected tests are listed.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
