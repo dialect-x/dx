@@ -1,6 +1,10 @@
 # Hash standard input or a bounded batch of named files in order.
 component_checksum() {
   if type -P sha256sum >/dev/null; then sha256sum "$@"
+  elif [[ $OSTYPE == darwin* && $# == 0 ]] && type -P openssl >/dev/null; then
+    # Preserve the stdin marker in existing component records.
+    local value
+    value=$(portable_digest) && printf '%s  -\n' "$value"
   else shasum -a 256 "$@"
   fi
 }
@@ -43,18 +47,24 @@ component_package() {
       echo "Expected a regular WIT file: $file" >&2
       return 1
     fi
-    name=${file##*/}
-    cp -- "$file" "$dest/"
     if (( ${#digests[@]} )); then
+      name=${file##*/}
+      cp -- "$file" "$dest/"
       sum=$(component_checksum <"$dest/$name")
       if [[ ${sum%% *} != "${digests[count]}" ]]; then
         echo "Git dependency content differs from dx.lock: $file" >&2
         return 1
       fi
+      (( ++count ))
     fi
-    sources+=("$file")
-    (( ++count ))
   done
+  # Unpinned packages can stage several files at once without checking a lock after each copy.
+  if (( ! ${#digests[@]} )); then
+    for (( count=0; count<${#files[@]}; count+=64 )); do
+      cp -- "${files[@]:count:64}" "$dest/"
+    done
+  fi
+  sources+=("${files[@]}")
 }
 
 # Replace staged paths in diagnostics, matching longer dependency indices first.
@@ -161,7 +171,7 @@ component_snapshot() {
     source_error "$root" "$entry" 'Component compilation failed.' <"$work/error"
     return 1
   fi
-  "${wasm_runner[@]}" "$decoder" <"$work/reply" >"$work/frame"
+  "${compiler_runner[@]}" "$decoder" <"$work/reply" >"$work/frame"
   if ! component_frame <"$work/frame"; then
     echo 'Component inputs changed or could not be verified.' >&2
     return 1
@@ -268,7 +278,7 @@ component_artifacts() (
           else
             wasm-tools component wit --no-docs --json "$file"
           fi
-        } | "${wasm_runner[@]}" "$decoder" --check-provider-component "$file" ${inspect[@]+"${inspect[@]}"} >"$imports"
+        } | "${compiler_runner[@]}" "$decoder" --check-provider-component "$file" ${inspect[@]+"${inspect[@]}"} >"$imports"
       fi
     fi
   done
@@ -382,7 +392,7 @@ component_publish() (
   if (( $# )); then digests=$transaction/digests; fi
   component_artifacts "$inventory" "$report" "$decoder" "$generation" "" "$digests" "$contract" >"$transaction/checked"
   if [[ -n $digests ]]; then cat "$digests" >>"$transaction/checked"; fi
-  "${wasm_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" "$@" \
+  "${compiler_runner[@]}" "$decoder" --address-provider-artifacts "builds/$key" "$@" \
     <"$transaction/checked" >"$transaction/artifacts.json"
   IFS= read -r source_json <"$transaction/artifacts.json"
   prefix=${source_json%\"files\":*}
@@ -465,7 +475,7 @@ component_published() {
   local output id key inventory dir item separator= role path digest provider_stage build_target nickname base relative requirements
   local -a items=() git=()
   IFS= read -r output <"$resolution"
-  "${wasm_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" ${build_targets[@]+"${build_targets[@]}"} \
+  "${compiler_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" ${build_targets[@]+"${build_targets[@]}"} \
     <"$resolution" >"$work/locations"
   while IFS=$'\t' read -r id build_target inventory; do
     [[ -n $id ]] || continue
@@ -502,7 +512,7 @@ component_published() {
       return 1
     fi
     cat "$work/provider-frames/${id/\//:}" "$inventory" |
-      "${wasm_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" "${git[@]}" >"$work/published"
+      "${compiler_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" "${git[@]}" >"$work/published"
     provider_stage=
     requirements=
     if [[ -n $copy_to ]]; then
@@ -563,7 +573,7 @@ component_closure() {
       for graph in ${before[@]+"${before[@]}"}; do cat "$graph" || exit 1; done
       printf '\n'
       cat "$work/request"
-    } | "${wasm_runner[@]}" "$run_module" --compose-round "$phase" deps-json \
+    } | "${compiler_runner[@]}" "$run_module" --compose-round "$phase" deps-json \
       "$target" "$world" "$entry" "${selection[@]}" >"$work/resolution" 2>"$work/diagnostic"; then
       component_report_failure
     fi
@@ -752,11 +762,11 @@ component_command() (
       component_manifest "$builder" "provider build declaration" >"$work/builder"
       if [[ -z $publish ]]; then
         cat "$work/builder" "$work/graph" |
-          "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}"
+          "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}"
         exit
       fi
       cat "$work/builder" "$work/graph" |
-        "${wasm_runner[@]}" "$decoder" --provider-build-frame "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/argv"
+        "${compiler_runner[@]}" "$decoder" --provider-build-frame "$artifact" "$header" "$world" "${plan[@]}" "${selection[@]}" >"$work/argv"
       build_dir=$(component_output_directory "$publish")
       stage=$(mktemp -d -- "$build_dir/.dx-build-XXXXXXXX")
       cleanup_on_exit "$work" "$stage"
@@ -769,7 +779,7 @@ component_command() (
       { base64 <"$work/contract" | tr -d '\n'; printf '\n'; } >"$work/contract-frame"
       component_manifest "$candidate" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
-        "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
+        "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
       if (( ${#pin[@]} )); then
         {
           IFS= read -r publish
@@ -782,18 +792,18 @@ component_command() (
         component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
       fi
     elif [[ -n $adapters ]]; then
-      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
+      "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
       path=${root%/}/$entry
       component_adapters "$adapters" "$work/adapters" "${path%/*}"
     else
-      "${wasm_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" \
+      "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" \
         ${plan[@]+"${plan[@]}"} ${selection[@]+"${selection[@]}"} <"$work/graph"
     fi
     exit
   fi
   if (( ${#packages[@]} > 1 )); then
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
-    "${wasm_runner[@]}" "$decoder" --world "$world" "${packages[0]}" <"$work/header"
+    "${compiler_runner[@]}" "$decoder" --world "$world" "${packages[0]}" <"$work/header"
   fi
   if [[ ${selection[2]-} == --discover-providers ]]; then
     local -a requested=("${selection[@]}")
@@ -848,10 +858,10 @@ component_command() (
     component_report >"$work/request"
     if [[ $artifact == compose ]]; then
       component_closure
-      "${wasm_runner[@]}" --dir "$work::." "$run_module" --compose-component ${composition_plan[@]+"${composition_plan[@]}"} \
+      "${compiler_runner[@]}" --dir "$work::." "$run_module" --compose-component ${composition_plan[@]+"${composition_plan[@]}"} \
         <"$work/deployment" >"$work/compose"
       component_tool validate "$work/compose"
-      "${wasm_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
+      "${compiler_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
       if (( report_plan )); then
         cat "$work/composition-plan.json"
         exit
@@ -861,7 +871,7 @@ component_command() (
         exit
       fi
     else
-      local -a report_command=("${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" ${selection[@]+"${selection[@]}"})
+      local -a report_command=("${compiler_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" ${selection[@]+"${selection[@]}"})
       if [[ -n $published_triple ]]; then
         "${report_command[@]}" <"$work/request" >"$work/resolution" 2>"$work/diagnostic" || component_report_failure
         component_published "$run_module" "$work/resolution" "$target" "$published_triple" "$published_profile"
@@ -914,7 +924,7 @@ use_component_bundle() (
   prepare_component_reader component-report "$1"
   mkdir -- "$work/verified"
   if [[ $action == plan ]]; then request=--bundle-report; fi
-  "${wasm_runner[@]}" --dir "$work/verified::." --dir "$bundle::bundle" "$run_module" "$request" \
+  "${compiler_runner[@]}" --dir "$work/verified::." --dir "$bundle::bundle" "$run_module" "$request" \
     </dev/null >"$work/component.wasm"
   wasm-tools validate "$work/component.wasm"
   case $action in

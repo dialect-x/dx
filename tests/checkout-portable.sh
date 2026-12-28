@@ -590,6 +590,14 @@ engine=$(type -P wasmtime)
   printf 'plans=%q\n' "$work/plans"
   cat <<'SH'
 case " $* " in
+  *'/target-entry.wasm '*|*'/dependency-report.wasm '*|*'/component-input.wasm '*|*'/component-report.wasm '*)
+    if [[ $OSTYPE == darwin* ]]; then
+      [[ " $* " == *' -C native-unwind-info=n '* ]] || echo missing-option >> "$plans"
+    elif [[ " $* " == *' native-unwind-info=n '* ]]; then
+      echo unexpected-option >> "$plans"
+    fi ;;
+esac
+case " $* " in
   *'/target-entry.wasm '*) echo target >> "$plans" ;;
   *'/dependency-report.wasm '*' --target '*) echo bound >> "$plans" ;;
   *'/dependency-report.wasm '*' deps-json '*) echo report >> "$plans" ;;

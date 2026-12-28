@@ -51,7 +51,7 @@ def matches(pattern, text):
     assert re.search(pattern, text, re.ASCII), text
 
 
-def warm_launcher(directory, app):
+def warm_launcher(directory, app, env=os.environ):
     # Allows target discovery and WIT validation while guarding against recompilation.
     warm = directory / "warm"
     warm.mkdir()
@@ -65,9 +65,9 @@ done
 PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
 """, 0o755)
     return launcher(app, {
-        **os.environ,
-        "PATH": f"{warm}:{os.environ['PATH']}",
-        "DX_ORIGINAL_PATH": os.environ["PATH"],
+        **env,
+        "PATH": f"{warm}:{env['PATH']}",
+        "DX_ORIGINAL_PATH": env["PATH"],
     })
 
 
@@ -84,6 +84,41 @@ def wit_index(directory):
     }
     (package / "wit" / "metrics.wit").write_bytes(b"package dx:viewport;\ninterface metrics { width: func() -> s32; }\n")
     matches(r"Expected a versioned WIT package", run(1, "deps", "--wit", "viewport"))
+
+
+def wit_batches(directory):
+    # Count copies of the staged interfaces separately from tool and cache copies.
+    wit = directory / "wit"
+    wit.mkdir(parents=True)
+    helper = directory / "bin"
+    helper.mkdir()
+    calls = directory / "calls"
+    put(helper / "cp", b"""#!/bin/bash
+set -eu
+count=0
+for file; do
+  if [[ $file == *.wit ]]; then (( ++count )); fi
+done
+if (( count )); then echo "$count" >> "$WIT_COPIES"; fi
+exec "$WIT_CP" "$@"
+""", 0o700)
+    run = launcher(directory, {**os.environ, "WIT_COPIES": str(calls), "WIT_CP": shutil.which("cp"),
+                               "PATH": str(helper) + os.pathsep + os.environ["PATH"]})
+    names = [f"part-{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(67)]
+    for name in names:
+        put(wit / f"file {name}.wit", f"package dx:many@0.1.0; interface {name} {{}}\n".encode())
+    request = ("deps", "--json", "--wit", ".")
+    report = json.loads(run(0, *request))
+    assert sorted(report["interfaces"]) == [f"dx:many/{name}@0.1.0" for name in names]
+    assert calls.read_text().splitlines() == ["64", "3"]
+    # A symlink is invalid in both the first batch and the final partial one.
+    for name in (names[0], names[-1]):
+        path = wit / f"file {name}.wit"
+        path.rename(directory / "original")
+        path.symlink_to(directory / "original")
+        assert "Expected a regular WIT file" in run(1, *request)
+        path.unlink()
+        (directory / "original").rename(path)
 
 
 def input_batches(directory, wit):
@@ -560,7 +595,20 @@ world api {
     # Component targets also need a checksum for the compiler and the input reader.
     (portable / "shasum").symlink_to(shutil.which("shasum"))
     inspect = (*scope, "--json", "--target", "api")
-    assert uncached(0, "deps", *inspect) == run(0, "deps", *inspect)
+    expected = run(0, "deps", *inspect)
+    assert uncached(0, "deps", *inspect) == expected
+    if sys.platform == "darwin" and shutil.which("openssl"):
+        # Reuse the component record with the fallback tool for streamed inputs.
+        trace = root / "streamed"
+        put(portable / "openssl", b"""#!/bin/sh
+echo digest >> "$WIT_LOG"
+exec "$WIT_OPENSSL" "$@"
+""", 0o700)
+        hit = warm_launcher(portable, app, {
+            **os.environ, "PATH": str(portable), "WIT_LOG": str(trace), "WIT_OPENSSL": shutil.which("openssl"),
+        })
+        assert hit(0, "deps", *inspect) == expected
+        assert trace.is_file()
     output = app / "answer.component.wasm"
     run(0, "check", *target)
     run(0, "build", *target)
@@ -3737,6 +3785,7 @@ def check_composition(directory, selected):
 
 def check_all(directory):
     wit_index(directory)
+    wit_batches(directory / "large WIT package")
     wit = Path("wit/motion/0.1.0")
     world = "dx:motion/simulation@0.1.0"
     core = directory / "motion.wasm"
