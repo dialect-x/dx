@@ -17,6 +17,18 @@
       (text/= (cache-record/slot dir entry) (text/format (sha256/hex encoded) ".bin"))
       (! (text/= (cache-record/slot dir entry) (cache-record/slot (text/format dir "/") "project/my suite.test.dx"))))))
 
+(test "fence slots separate full and filtered pages and preserve the focused key"
+  (let entry "/work/λ notes.md"
+    (and
+      (text/= (cache-record/fence-slot entry "" 0 :single true)
+        (cache-record/text-digest "/work/λ notes.md\u0000"))
+      (text/= (cache-record/fence-slot entry "" 0)
+        (cache-record/text-digest "/work/λ notes.md\u0000.0"))
+      (text/= (cache-record/fence-slot entry "a" 17)
+        (cache-record/text-digest "/work/λ notes.md\u0000selected.17"))
+      (text/= (cache-record/fence-slot entry "a" 0 :single true)
+        (cache-record/text-digest "/work/λ notes.md\u0000selected")))))
+
 (test "a saved check and build bind their inputs and the complete publication frame"
   (let/* [
     (check (cache-record/check-proof "main.dx" "/app" "/std" "compiler" "inputs"))

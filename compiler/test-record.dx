@@ -183,17 +183,15 @@
     (stage (get page stage))
     (entry (get page entry))
     (filter (get page filter))
-    ; Single fences share the focused runner’s key and input name.
-    (suffix (if single "" (text/format "." i)))
-    (key (cache-record/text-digest (text/format entry "\u0000" (if (text/= filter "") "" "selected") suffix)))
+    (key (cache-record/fence-slot entry filter i :single single))
     (source (try/option (bytes 6 (text/format stage (if single "input" (text/format i ".block"))))))
     (module (try/option (verified-module page key source true)))]
     (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
 
 ; A verified cache hit returns the bytes that were checked even during another publication.
-(fn/private saved-module [(key text/T)] (option/T byte-array/T)
+(fn/private saved-module [(key text/T) (fd i32/T :default 3)] (option/T byte-array/T)
   (let/* [
-    (module (try/option (bytes 3 (text/format key ".wasm"))))
+    (module (try/option (bytes fd (text/format key ".wasm"))))
     (header (try/option (byte-array/slice module 0 8)))]
     (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) (variant _ Some module) (variant _ None))))
 
@@ -210,12 +208,11 @@
       (variant _ None))))
 
 ; Compares the ordered input hashes for a loose file or a padded Markdown fence.
-(fn/private verified-inputs [(suite Suite) (lines (array/T text/T)) (source byte-array/T) (kind RecordKind)
+(fn/private verified-inputs [(suite Suite) (lines (array/T text/T)) (digest text/T) (kind RecordKind)
   (first text/T)] (option/T unit/T)
   (let/* [
     (entry (get suite entry))
     (filter (get suite filter))
-    (digest (sha256/hex source))
     (line (array/get lines 0))
     (proof (match kind
       ((Command) line)
@@ -242,7 +239,7 @@
     (lines (try/option (input-lines key)))
     (module (try/option (saved-module key)))
     (kind (if fence (variant RecordKind Fence) (variant RecordKind Tests)))
-    (_ (try/option (verified-inputs suite lines source kind (sha256/hex module))))]
+    (_ (try/option (verified-inputs suite lines (sha256/hex source) kind (sha256/hex module))))]
     (variant _ Some module)))
 
 ; A check binds the standard preopen and a run binds the emitted module.
@@ -256,7 +253,7 @@
     (module (if run (saved-module key) (variant _ None)))
     (_ (if (and run (option/is-none module)) (return (variant _ None)) ()))
     (suite (new Suite "" entry snapshot "" (root dir 4) (root std 5)))
-    (_ (try/option (verified-inputs suite lines source (variant RecordKind Command) (cache-record/input-digest std module))))]
+    (_ (try/option (verified-inputs suite lines (sha256/hex source) (variant RecordKind Command) (cache-record/input-digest std module))))]
     (do
       (match module ((Some bytes) (cli/write-bytes bytes)) ((None) (cli/println "ok")))
       (variant _ Some ()))))
@@ -306,9 +303,33 @@
       (if (>= step (- (array/length items) i)) ()
         (restore-suites request stage items (+ i step) step)))))
 
-(fn/private restore-page [(page Suite) (size i32/T) (i i32/T)] unit/T
+; A staged source marks a complete compiler result and must match the padded fence.
+; Verify each module with the same input hashes used on a later cache hit.
+(fn/private save-fence [(page Suite) (i i32/T)] (option/T unit/T)
+  (let/* [
+    (source (try/option (bytes 6 (text/format i ".source"))))
+    (block (try/option (bytes 6 (text/format i ".block"))))
+    (_ (if (equal/same source block) () (return (variant _ None))))
+    (module (try/option (saved-module (text/format i) :fd 6)))
+    (record (try/option (bytes 6 (text/format i ".inputs"))))
+    (input (try/option (option/of-result (utf8/decode record))))
+    (parts (try/option (text/split-once input "\n")))
+    (digest (sha256/hex module))
+    (_ (if (text/= (get parts first) (text/format "dx-test-v1 " digest)) () (return (variant _ None))))
+    (hash (sha256/hex source))
+    (data (text/format hash " " (get parts second)))
+    (_ (try/option (verified-inputs page (text/split data "\n") hash (variant RecordKind Fence) digest)))
+    (key (cache-record/fence-slot (get page entry) (get page filter) i))
+    (proof (try/option (option/of-result (utf8/encode (text/format data "\n")))))
+    (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format i "/suite.wasm") module))))
+    (_ (try/option (option/of-result (cli/replace-file-at 3 (text/format key ".wasm") module))))]
+    (option/of-result (cli/replace-file-at 3 (text/format key ".inputs") proof))))
+
+(fn/private page-fences [(page Suite) (size i32/T) (i i32/T) (save bool/T)] unit/T
   (if (>= i size) ()
-    (let _ (restore page i (= size 1)) (restore-page page size (+ i 1)))))
+    (do
+      (if save (save-fence page i) (restore page i (= size 1)))
+      (page-fences page size (+ i 1) save))))
 
 ; Share digests only for pages whose imports resolve through the same preopens.
 (fn/private restore-pages [(page Suite) (names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
@@ -321,7 +342,7 @@
         (_ (variant _ None))))]
       (do
         (match count
-          ((Some size) (restore-page (with page {stage stage entry entry}) size 0))
+          ((Some size) (page-fences (with page {stage stage entry entry}) size 0 false))
           (_ (cli/exit 2)))
         (restore-pages page names first (+ i 1))))))
 
@@ -522,9 +543,11 @@
       (match (text/parse-i32 first)
         ((Some start) (restore-pages (new Suite "" dir compiler filter (root dir 5) (root std 4)) names start 0))
         (_ (cli/exit 2))))
-    ((:array "--page" entry std compiler filter count)
+    ((:array (:as (:or "--page" "--save-fences") mode) entry std compiler filter count)
       (match (text/parse-i32 count)
-        ((Some size) (restore-page (new Suite "" entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
+        ((Some size) :when (or (text/= mode "--page") (> size 1))
+          (page-fences (new Suite "" entry compiler filter (root (path/parent entry) 5) (root std 4))
+            size 0 (text/= mode "--save-fences")))
         (_ (cli/exit 2))))
     ((:array mode cwd std compiler filter :rest names)
       (let/* [

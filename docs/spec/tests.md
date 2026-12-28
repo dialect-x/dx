@@ -308,6 +308,11 @@ Each request contains at most 16 fences.
 The [compiler](../../compiler/lookup.dx) shares parsed imports while loading each padded block as an independent entry under its original filename.
 It stages each module and input record before writing the source that marks the slot complete.
 The launcher checks the captured source before using the slot and prepares any missing or changed slot individually.
+For a loose page, the [record reader](../../compiler/test-record.dx) verifies the staged modules together against the compiler, padded source, filter and imported files.
+It places each verified module in its test directory before publishing the module and input record in the cache.
+Two filtered selections share the same slot for a fence.
+If a [write stops between the two renames](../../tests/markdown-discovery.sh), the next lookup treats the mismatched pair as a miss.
+The saved module contains the tests and each run executes them again.
 A single remaining fence and all fences from unsaved pages keep their individual requests.
 
 The launcher stages all results before printing so a source checkout can redirect an unsupported suite to the general runner without duplicating output.

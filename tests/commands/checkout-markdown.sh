@@ -48,6 +48,7 @@ case " $* " in
     echo extract >>"$TRACE"
     if [[ -f $TRACE.interrupt ]]; then "$RUNTIME" "$@"; exit 1; fi ;;
   *'/test-record.wasm --pages '*) echo siblings >>"$TRACE" ;;
+  *'/test-record.wasm --save-fences '*) echo save >>"$TRACE" ;;
   *' --table --fences '*) echo fences >>"$TRACE" ;;
   *' --test-block tests '*) echo compile >>"$TRACE" ;;
 esac
@@ -81,7 +82,7 @@ invoke 0 "$many" test --jobs 1 --filter item pages/many.md
 [[ ! -s err ]] || exit 1
 invoke 0 "$many" test --jobs 2 pages/many.md
 [[ ! -s err ]] || exit 1
-printf '%s\n' page extract siblings page fences fences compile page page fences fences compile | cmp - reader
+printf '%s\n' page extract siblings page fences fences save compile page page fences fences save compile | cmp - reader
 
 # Keep positions across empty pages, the 32-page boundary and a change of import directory.
 mkdir -p tree/a tree/b

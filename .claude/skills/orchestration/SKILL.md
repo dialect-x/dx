@@ -19,6 +19,7 @@ The primary agent owns design decisions, review, integration and publication.
 | Design independent tests for boundary behavior | `gpt-6.2-sol` | `medium` | Remove duplicate coverage and break each new case independently. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
 | Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
+| Find a counterexample for a dependency or cache rule | `gpt-6.2-sol` | `medium` | Reproduce the sequence in the real tool and show which wrong result the case detects. |
 | Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
 | Independently review a sample or resolve ambiguous semantics | `gpt-6.3-astra` | `medium` | Check conclusions against source and executable evidence. |
 
@@ -29,8 +30,11 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
-For a source lookup, check that the returned page includes the last declaration the worker needs.
+For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
+Confirm the returned page includes the last declaration the worker needs.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
+Inspect uncovered files in the affected test list.
+For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
@@ -212,6 +216,9 @@ When testing a page offset, put two fences on a page after the first full group 
 A single fence can reuse its own cache entry even when the group reader restores the wrong position.
 Compare the same shell and compiler selection across revisions and count `--table --fences` calls alongside the saved proofs.
 A grouped reader can run successfully on an empty cache.
+When a [cache slot](../../../tests/markdown-discovery.sh) holds a module and a separate proof, interrupt publication between the two renames.
+Use two selections with different compiled bytes and check for a miss followed by a hit after repair.
+Repeat the [installed check](../../../tests/release-project.sh) before and after installing the native test host because its tables use a separate directory.
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 For [macOS checkout batches](../../../tests/checkout-portable.sh), switch from automatic selection to an identical compiler supplied with `--compiler` and count compilations.
 A correct report can hide a cache miss when a record contains the compiler's temporary path.

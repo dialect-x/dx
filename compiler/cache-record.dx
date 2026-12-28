@@ -19,6 +19,11 @@
     ((Some bytes) (sha256/hex bytes))
     ((None) (text-digest (text/format standard "\n")))))
 
+; Shares a single fence with focused execution and gives each sibling its own slot.
+(fn fence-slot [(entry text/T) (filter text/T) (index i32/T) (single bool/T :default false)] text/T
+  (text-digest (text/format entry "\u0000" (if (text/= filter "") "" "selected")
+    (if single "" (text/format "." index)))))
+
 ; Selects the v4 record for one installation and physical entry.
 (fn slot [(standard text/T) (entry text/T)] text/T
   (text/format (text-digest (text/format "standalone\u0000" standard "\u0000" entry)) ".bin"))

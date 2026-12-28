@@ -50,3 +50,59 @@ if (( ! $# )); then
   wasmtime run --dir .::. guide.wasm match > examples
   printf '%s\n' '{"path":"nested/with space.MD","index":2,"line":8,"source":"(match \"🙂\")\r\n"}' | cmp - examples
 fi
+
+# Two filters share each numbered cache slot in the installed command.
+if (( $# )); then
+  export DX_CACHE_DIR="$work/filtered" TRACE="$work/trace"
+  export RUNTIME
+  RUNTIME=$(type -P wasmtime)
+  mkdir "$work/bin"
+  cat > "$work/bin/wasmtime" <<'SH'
+#!/bin/sh
+case " $* " in
+  *' --table --fences '*) echo compile >>"$TRACE" ;;
+  *'/test-record.wasm --save-fences '*) echo save >>"$TRACE" ;;
+esac
+exec "$RUNTIME" "$@"
+SH
+  chmod +x "$work/bin/wasmtime"
+  export PATH="$work/bin:$PATH"
+  for slot in one two; do
+    printf '~~~dx\n(test "red %s" true)\n(test "blue %s" false)\n~~~\n' "$slot" "$slot"
+  done > filter.md
+  check_red_filter() {
+    "$dx" test --jobs 1 --filter red filter.md >| result
+    grep -Fxq '2 passed, 0 failed, 0 file errors' result
+  }
+  check_red_filter
+  check_red_filter
+  printf '%s\n' compile save | cmp - "$TRACE"
+  # The release check repeats this test after installing the native host.
+  tables=$DX_CACHE_DIR/portable/dx-test-v1
+  if [[ -x $root/lib/test-host ]]; then tables=$DX_CACHE_DIR/dx-test-v1; fi
+  slots=("$tables"/*.inputs)
+  if [[ ${#slots[@]} != 2 ]]; then
+    echo "Expected two fence input records in $tables" >&2
+    exit 1
+  fi
+  # Reserve the staging paths so blue modules sit beside red input records.
+  for path in "${slots[@]}"; do
+    cp "$path" "$path.original"
+    cp "${path%.inputs}.wasm" "$path.module"
+    echo busy > "$path.dx-stage"
+  done
+  status=0
+  "$dx" test --jobs 1 --filter blue filter.md > blue 2> failures || status=$?
+  [[ $status == 1 ]] || exit 1
+  grep -Fxq '0 passed, 2 failed, 0 file errors' blue
+  for path in "${slots[@]}"; do
+    cmp "$path" "$path.original"
+    if cmp -s "$path.module" "${path%.inputs}.wasm"; then exit 1; fi
+    grep -Fxq busy "$path.dx-stage"
+    rm "$path.dx-stage"
+  done
+  # The interrupted pair must miss once and the repaired pair must hit.
+  check_red_filter
+  check_red_filter
+  printf '%s\n' compile save compile save compile save | cmp - "$TRACE"
+fi

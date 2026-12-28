@@ -278,6 +278,8 @@ if [[ -n ${DX_SUITE_TRACE-} ]]; then
     *' --entry saved.test.dx '*'test-list '*) echo list >> "$DX_SUITE_TRACE" ;;
     *' --entry saved.test.dx '*'--test-block '*) echo compile >> "$DX_SUITE_TRACE" ;;
     *' --siblings '*) echo group >> "$DX_SUITE_TRACE" ;;
+    *' --table --fences '*) echo fences >> "$DX_SUITE_TRACE" ;;
+    *' --save-fences '*) echo save >> "$DX_SUITE_TRACE" ;;
     *' --table --proof '*) echo single >> "$DX_SUITE_TRACE" ;;
     *' --invoke run case.wat '*) echo run >> "$DX_SUITE_TRACE" ;;
   esac
@@ -383,6 +385,18 @@ checkout_tests() {
   printf '%s\n' '{"status":0,"stdout":"ok greet.test.dx · yes\n1 passed, 0 failed, 0 file errors\n","stderr":""}' >| expected
   cmp expected observed
 }
+# A new private compiler path with identical bytes must reuse each prepared fence.
+check_saved_page() (
+  mkdir "$work/saved page"
+  cd -P "$work/saved page"
+  export DX_SUITE_TRACE=$work/page-trace
+  printf '~~~dx\n(test "%s" true)\n~~~\n' one two > saved.md
+  local expected=$'ok saved.md · one\nok saved.md · two\n2 passed, 0 failed, 0 file errors'
+  expect "$expected" "$dx" test --jobs 1 saved.md
+  expect "$expected" "$dx" test --jobs 1 saved.md
+  expect "$expected" "$dx" test --compiler "$plain" --jobs 1 saved.md
+  printf 'fences\nsave\nrun\nrun\nrun\nrun\nrun\nrun\n' | cmp - "$DX_SUITE_TRACE"
+)
 # Exercise bulk listing verification from a physical directory after the linked project checks.
 check_saved_suite() (
   # An unrelated compiler directory keeps the ordinary test heap.
@@ -468,6 +482,7 @@ if [[ $OSTYPE == darwin* ]]; then
     check_sibling_suites
   fi
   check_compiler_suite
+  check_saved_page
   rm "$work/bin/wasmtime"
 fi
 check_nested_library "$dx"

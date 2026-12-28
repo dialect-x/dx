@@ -1008,10 +1008,14 @@ page_test() (
   elif (( portable_checkout )); then
     stream_work || exit 2
     cp -- "$test_compiler" "$work/dx.wasm" || exit 2
-    if apple_tools; then snapshot=$(shasum -a 256 <"$work/dx.wasm") || exit 2
-    else snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
+    if apple_tools; then
+      snapshot=$(shasum -a 256 <"$work/dx.wasm") || exit 2
+      # The macOS launcher also passes a temporary compiler when only shasum is available.
+      test_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
+    else
+      snapshot=$(sha256sum <"$work/dx.wasm") || exit 2
+      test_stamp="${snapshot%% *}  $test_compiler"
     fi
-    test_stamp="${snapshot%% *}  ${checkout_identity:-$test_compiler}"
     test_compiler=$work/dx.wasm
   fi
   if (( portable_checkout )); then
@@ -1204,7 +1208,7 @@ prepare_input_fence() {
 }
 # Share the compiler and parsed imports across missing fences from one saved page.
 prepare_fences() (
-  local k dir entry heap compiler=$session_image width
+  local k dir entry heap compiler=$session_image width cache=$DX_CACHE_DIR/$test_table_dir
   local -a source=() pending=() pids=()
   for (( k=0; k<count; k++ )); do
     [[ -f $stage/$k/suite.wasm ]] || pending+=("$k")
@@ -1220,7 +1224,13 @@ prepare_fences() (
     pids+=("$!")
     if (( ${#pids[@]} == limit )); then collect_listings || return 1; fi
   done
-  collect_listings
+  collect_listings || return 1
+  # A missing compiler result or failed publication leaves the focused path available.
+  if page_cache_ready && loose_page; then
+    umask 077
+    "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
+      "$test_record" --save-fences "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
+  fi
 )
 # A single fence uses the same cache key as a focused page invocation.
 prepare_page() {
@@ -1323,9 +1333,9 @@ run_pages() {
   local pages=$work
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
-  # Restore all fences on a page from one verified set of import hashes.
-  if (( portable_checkout && ! stdin_page )) && [[ -d $DX_CACHE_DIR/$test_table_dir ]] &&
-      { ! fifo_sessions || [[ -n $checkout_identity ]]; }; then
+  # A cold checkout can publish batched fences before the first cache lookup.
+  if (( portable_checkout && ! stdin_page )) &&
+      { [[ -z $count || -d $DX_CACHE_DIR/$test_table_dir ]] || (( count >= 2 * limit )); }; then
     local run_module
     if work=${portable_reader%/*} compiler_choice=default \
         prepare_compiler_tool "$portable_image" test-record </dev/null 2>/dev/null; then
