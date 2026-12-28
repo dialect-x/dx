@@ -1,0 +1,57 @@
+(import sample)
+(import std/array)
+(import std/equal)
+(import std/hash)
+(import std/iter)
+(import std/map)
+(import std/text)
+
+(fn/private (measure (K hash/Hash) (V equal/Eq))
+  [(name text/T) (rounds i32/T) (table (map/T K V))] unit/T
+  (let copy (map/clone table)
+    (do
+      (if (array/all (map/entries-unsorted table) (lambda [[key value]]
+        (map/contains-entry copy key value))) () (trap))
+      (sample/measure-sum name rounds (map/size table) (lambda [] (map/size (map/clone table)))))))
+
+(fn/private numbers [(name text/T) (rounds i32/T) (size i32/T) (stride i32/T)
+  (first i32/T) (end i32/T)] unit/T
+  (let table ((map/create i32/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [i] (map/put table (* i stride) i)))
+      (iter/for-each (iter/range first end) (lambda [i] (do (map/remove table (* i stride)) ())))
+      (measure name rounds table))))
+
+(fn/private files [(name text/T) (rounds i32/T) (size i32/T)] unit/T
+  (let table ((map/create text/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [i]
+        (map/put table (text/format "example/source/generated/module-" (text/of-i32 i) ".dx") i)))
+      (measure name rounds table))))
+
+(fn/private documents [(name text/T) (rounds i32/T) (size i32/T)] unit/T
+  (let table ((map/create text/T text/T))
+    (do
+      (iter/for-each (iter/range 0 size) (lambda [i]
+        (map/put table (text/format "src/features/editor/modules/module-" (text/of-i32 i) ".dx")
+          (text/format "(fn value [] i32/T " (text/of-i32 i) ")"))))
+      (measure name rounds table))))
+
+; Measures independent table copies with cached hashes and different bucket layouts.
+(fn main [] unit/T
+  (do
+    (numbers "empty" 4096 0 1 0 0)
+    (numbers "one" 4096 1 1 0 0)
+    (numbers "full" 2048 8 1 0 0)
+    (numbers "grown" 1024 9 1 0 0)
+    (numbers "dense" 2 8192 1 0 0)
+    (numbers "half" 2 8193 1 0 0)
+    (numbers "chain" 16 1024 65536 0 0)
+    (numbers "first" 16 8192 1 1 8192)
+    (numbers "last" 16 8192 1 0 8191)
+    (numbers "cleared" 16 8192 1 0 8192)
+    (files "edits" 256 64)
+    (files "workspace" 4 4096)
+    (documents "sources" 4 4096)
+    (documents "odd" 4 4100)
+    (documents "project" 1 16448)))
