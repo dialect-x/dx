@@ -334,6 +334,7 @@ For a large implementation, sample one self-contained behavior.
 Compare both answers against the same evidence, including missing cases, incorrect assumptions, rework and verification time.
 Record the revision, host, sampled behavior, full model identifiers, reasoning efforts and verified discrepancies in `.local`.
 Track accepted results, retries, requests, tool calls and the primary agent’s review and correction effort.
+Before removing thin jobs, [record the timing samples](references/thin.md#measure-a-handoff) and count failed checks separately.
 Record how many replies supplied usage and leave missing costs unknown.
 If a provider reports all requests together on the final answer, count that total once and record which requests it covers.
 A matching result alone establishes no cost saving.

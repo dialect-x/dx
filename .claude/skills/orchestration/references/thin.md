@@ -162,6 +162,19 @@ Compare every copied source and the complete skill with the intended revision.
 Linked references stay outside the selection.
 Review any changes against the original checkout again before adoption.
 
+## Measure a handoff
+
+For [thin timing](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-time-to-a-checked-proposal), give each comparison its own private directory outside the source grant.
+Before preparing the jobs, run `samples=$(mktemp -d "${TMPDIR:-/tmp}/thin-time.XXXXXXXX")` with an absolute temporary root and export `THIN_TIMING_DIR="$samples"`.
+Once the jobs have finished, run `thin retro --json --timing --samples "$samples" --job "$first" --job "$second"` before cleaning up.
+Omit `--samples "$samples"` to measure only the events in the selected journals.
+Unset `THIN_TIMING_DIR` when the comparison ends.
+
+Check the sample counts for the first successful result, first checked proposal and end of turn.
+A turn can end without a successful tool call.
+The local samples cover commands such as `assign check` and `test --proposal` and carry no session IDs.
+Report failed commands alongside the successful timings and record the time spent reading and correcting the work separately.
+
 ## Check the result
 
 Inspect the answer, summary and actual diff even when the worker reports success.
