@@ -7,7 +7,7 @@ import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, write
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
-import {commandResult} from './fixture.mjs'
+import {assemble as wasmBytes, commandResult, printWat, validateWasm} from './fixture.mjs'
 import {takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
@@ -178,9 +178,8 @@ function query(input, status = 0, options = {}) {
   return Buffer.from(result.bytes)
 }
 
-function assemble(wat) {
-  const reference = execFileSync('wasm-tools', ['parse', '-'], {input: wat})
-  return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports
+function wasmExports(wat) {
+  return new WebAssembly.Instance(new WebAssembly.Module(wasmBytes(wat))).exports
 }
 
 function compareEmission(input, cases, {
@@ -232,7 +231,7 @@ function checkScalarMatches(min, max) {
   // Even a pure subject must run only once across multiple tests and arms.
   const subject = compareEmission('(fn/private step [(x i32/T)] i32/T (+ x 1)) ' +
     '(fn f [(x i32/T)] i32/T (match (step x) ((:or 1 3) 7) ((:range 4 8) 9) (_ 0)))', boundaries, {results: [0, 0, 0, 0, 7, 0, 7, 9, 9, 0, 0]})
-  const wat = execFileSync('wasm-tools', ['print', '-'], {input: subject, encoding: 'utf8'})
+  const wat = printWat(subject)
   assert.equal(wat.match(/\bcall \d+/g)?.length, 1)
   assert.doesNotMatch(wat, /\(array /)
   compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]], {results: [7, 7, 7]})
@@ -424,7 +423,7 @@ function checkReader(min, max, pack, read) {
   const diagnostic = emit('diagnostic')
   const label = pack('src/🙂/位置.dx')
   const advance = emit('advance')
-  const position = assemble(`(module
+  const position = wasmExports(`(module
     (type $p (struct (field i32) (field i32)))
     (func (export "row") (param (ref $p)) (result i32) (struct.get $p 0 (local.get 0)))
     (func (export "col") (param (ref $p)) (result i32) (struct.get $p 1 (local.get 0))))`)
@@ -479,15 +478,15 @@ function checkFormatting(min, max, pack, read) {
     wide.map(n => [n]), {results: wide.map(n => `${n}/-1/${n}`)})
   const numbers = compare('(fn f [(n i32/T)] text/T (text/format n))', values.map(n => [n]),
     {results: values.map(String)})
-  const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
-  assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
+  assert.doesNotMatch(printWat(numbers), /\(data |\(start |\(array \(mut i32\)/)
   compare('(fn f [] text/T (text/format))', [[]], {results: ['']})
   // A text fragment needs a validating tail call while a single number falls through.
   const formatted = compare(`(fn f [(n i32/T)] text/T
     (match n (0 (text/format n "!")) (1 (text/format n)) (_ "other")))`,
     [[0], [1], [2]], {results: ['0!', '1', 'other']})
-  assert.match(listing(formatted), /\breturn_call\b/)
-  assert.doesNotMatch(listing(formatted), /\breturn_call\b[^\n]*\n\s*return\b/)
+  const formattedWat = printWat(formatted)
+  assert.match(formattedWat, /\breturn_call\b/)
+  assert.doesNotMatch(formattedWat, /\breturn_call\b[^\n]*\n\s*return\b/)
   compareEmission(`(import std/text)
 (global (mut visits) i32/T 0)
 (struct Count [])
@@ -511,7 +510,7 @@ function checkFormatting(min, max, pack, read) {
       [pack('\udfff'), pack('🙂')], [pack('a'), pack('\udfff')], [pack('\udc00'), pack('\udc00')],
       [pack('\ud800\udbff'), pack('\udfff')], [pack('🙂'), pack('\udc00')],
     ]})
-  assert.doesNotMatch(listing(joined), /i32\.(div_s|rem_s)/)
+  assert.doesNotMatch(printWat(joined), /i32\.(div_s|rem_s)/)
   // Reusing one fragment reaches the signed limit and wraps a full 32-bit sum with small inputs.
   const repeated = compare(`(fn f [(n i32/T)] text/T
     (let part (ref/cast text/T (u16-array/repeat 97 n))
@@ -519,7 +518,7 @@ function checkFormatting(min, max, pack, read) {
     {results: ['a'.repeat(1024)], traps: [[1 << 21], [1 << 22]]})
   // One overflow branch keeps V8's peak memory low on long argument lists.
   // Check the accumulated sign before allocation since an oversized allocation or copy can also trap.
-  const measure = listing(repeated).split('array.new_default')[0]
+  const measure = printWat(repeated).split('array.new_default')[0]
   assert.equal(measure.match(/\bunreachable\b/g)?.length, 1)
   assert.match(measure, /i32\.or\s+i32\.const 0\s+i32\.lt_s\s+if\b/)
   compare(`(struct Counter [(mut n i32/T)])
@@ -892,7 +891,7 @@ function checkRecords(read) {
     (fn f [(n i32/T)] i32/T
       (let p (if (< n 0) (new Point 1 2) (new Point n 3))
         (get (pick :b (new Point 4 5) :a p) y)))`, [[-1], [0], [1]], {results: [2, 5, 3]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: layout, encoding: 'utf8'})
+  const listing = printWat(layout)
   assert.match(listing, /\(struct \(field \(mut i32\)\) \(field i32\)\)/)
   assert.doesNotMatch(listing, /\(array /)
   compareEmission(point + `(fn f [] text/T
@@ -995,7 +994,7 @@ function checkCallbacks(pack, read) {
     (fn invoke [(p (-> i32/T bool/T)) (x i32/T)] bool/T (p x))
     (fn wrong [] (-> i32/T i32/T) (lambda [x] x))`
   // The marker distinguishes a boolean result from an integer with the same Wasm representation.
-  const host = assemble(`(module
+  const host = wasmExports(`(module
     (rec
       (type $test (func (param (ref $predicate) i32) (result i32)))
       (type $predicate (sub (struct (field (ref $test)))))
@@ -1145,7 +1144,7 @@ function checkArrayWrites(pack, read) {
 
 function checkIntArrays(min, max, readText) {
   // Build arrays outside dX to check element width, mutability and reference identity across modules.
-  const ints = assemble(`(module
+  const ints = wasmExports(`(module
     (type $a (array (mut i32)))
     (func (export "make") (param i32) (result (ref $a)) (array.new_default $a (local.get 0)))
     (func (export "put") (param (ref $a) i32 i32) (array.set $a (local.get 0) (local.get 1) (local.get 2)))
@@ -1174,7 +1173,7 @@ function checkIntArrays(min, max, readText) {
     const explicit = `(fn f [(n i32/T)] (array/T ${type}) (array/new-default ${type} n))`
     const bytes = query(explicit, 0, {kind: 'emit'})
     assert.deepEqual(query(explicit.replace('new-default ' + type, 'new-default _'), 0, {kind: 'emit'}), bytes)
-    const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+    const listing = printWat(bytes)
     assert.match(listing, /local\.get 0\s+array\.new_default/)
   }
   const inferred = `
@@ -1210,7 +1209,7 @@ function checkIntArrays(min, max, readText) {
   const empty = pack()
   const bytes = compareEmission('(fn/private (id A) [(x A)] A x) ' +
     '(fn f [(a (array/T i32/T))] (array/T i32/T) (id a))', [[xs], [empty]], {results: [xs, empty]})
-  const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const wat = printWat(bytes)
   assert.match(wat, /\(array \(mut i32\)\)/)
   assert.doesNotMatch(wat, /\bi16\b/)
   compareEmission('(fn f [(a (array/T i32/T))] i32/T (array/length a))', [[xs], [empty]], {results: [3, 0]})
@@ -1250,8 +1249,11 @@ function checkIntArrays(min, max, readText) {
     [[empty], [pack(65, 66)]], {read: readText, results: ['empty', 'AB']})
 }
 
+// The adapter has no state and allocates a fresh array for every input.
+let cachedTextAdapter
 function textAdapter() {
-  const text = assemble(`(module
+  if (cachedTextAdapter) return cachedTextAdapter
+  const text = wasmExports(`(module
     (type $t (array (mut i16)))
     (func (export "make") (param i32) (result (ref $t)) (array.new_default $t (local.get 0)))
     (func (export "put") (param (ref $t) i32 i32) (array.set $t (local.get 0) (local.get 1) (local.get 2)))
@@ -1265,7 +1267,8 @@ function textAdapter() {
   function read(value) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
-  return {pack, read}
+  cachedTextAdapter = {pack, read}
+  return cachedTextAdapter
 }
 
 function checkTextOperations(min, max, pack, read) {
@@ -1388,7 +1391,7 @@ function checkVectors() {
     const bytes = query(source, 0, {kind: 'emit', name})
     const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     return {actual}
-  }, assemble)
+  }, wasmExports)
 }
 
 function checkNativeArithmetic() {
@@ -1411,7 +1414,7 @@ function checkNativeArithmetic() {
     [[0, 0], [-1, 1], [513, 1]], {standard: true, results: [2n, 510n, 2n]})
   writeFileSync(entry, readFileSync(new URL('./wasm/wide/native.dx', import.meta.url)))
   const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'run'})
-  execFileSync('wasm-tools', ['validate', '--features', 'wide-arithmetic'], {input: bytes})
+  validateWasm(bytes, 'wide-arithmetic')
   const file = join(work, 'wide-arithmetic.wasm')
   writeFileSync(file, bytes)
   const result = execFileSync('wasmtime', ['run', '-W', 'wide-arithmetic=y', '--invoke', 'run', file],
@@ -1443,7 +1446,7 @@ function checkScalarEmission() {
 (fn f [(n i32/T)] i32/T
   (if (= (do (global/set ticks (+ (global/get ticks) 1)) (i32// 3 n)) 0)
     (global/get ticks) 0))`, [[4], [1], [-4]], {results: [1, 0, 3], traps: [[0]]})
-  const emitted = execFileSync('wasm-tools', ['print', '-'], {input: hits, encoding: 'utf8'})
+  const emitted = printWat(hits)
   assert.match(emitted, /i32\.div_s\s+i32\.eqz\b/)
   // Keep NaN payloads in Wasm until both words have been inspected.
   const words = [[0, 1], [-2147483648, 0], [0x7ff00000, 1], [0x7ff80000, -1], [-524288, 42]]
@@ -1694,7 +1697,7 @@ function checkBindings() {
   const params = Array.from({length: 127}, (_, i) => `(n${i} i32/T)`).join(' ')
   const code = compareEmission(`(fn f [${params}] i32/T
     (let x (+ n0 1) (let y (+ x 1) (+ y x))))`, [Array(127).fill(20)], {results: [43]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: code, encoding: 'utf8'})
+  const listing = printWat(code)
   assert.match(listing, /local\.tee 127\b/)
   assert.match(listing, /local\.tee 128\b/)
   // Slots 128 and 256 share the first encoded byte but refer to different values.
@@ -1726,12 +1729,12 @@ function checkExceptionHandlers() {
   const receiver = query(`${declarations}
 (import/tag received "p" "event" :wasm/type Second)
 (fn send [] unit/T (throw received 42))`, 0, {kind: 'emit', name: ['send']})
-  const foreign = execFileSync('wasm-tools', ['parse', '-'], {input: `(module ${group}
+  const foreign = wasmBytes(`(module ${group}
     (import "p" "event" (tag $event (type $b)))
-    (func (export "send") i32.const 42 throw $event))`})
+    (func (export "send") i32.const 42 throw $event))`)
   for (const provider of [
     new WebAssembly.Instance(new WebAssembly.Module(local)).exports,
-    assemble(`(module ${group} (tag (export "first") (type $a)) (tag (export "second") (type $b)))`),
+    wasmExports(`(module ${group} (tag (export "first") (type $a)) (tag (export "second") (type $b)))`),
   ]) {
     for (const bytes of [receiver, foreign]) {
       const module = new WebAssembly.Module(bytes)
@@ -1747,7 +1750,7 @@ function checkExceptionHandlers() {
 (export "own" (tag local))
 (fn send [] bool/T (throw received 5))
 (fn propagate [(e (Nullable exception))] i32/T (rethrow e))`, 0, {kind: 'module', name: []})
-  const wat = execFileSync('wasm-tools', ['print', '-'], {input: tagged, encoding: 'utf8'})
+  const wat = printWat(tagged)
   assert.match(wat, /\(export "own" \(tag 1\)\)/)
   assert.match(wat, /\bthrow 0\b/)
   assert.match(wat, /\(param exnref\)\s+\(result i32\)\s+local\.get 0\s+throw_ref/)
@@ -1868,13 +1871,13 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
     (memory/store-v128 b :offset 130 :align 1 1 (i32x4/replace-lane (i32x4/splat x) 3 45))
     ${body}))`).join('\n')}`
   // Use disjoint ranges in a single memory and fold the address into the offset.
-  const expected = assemble(`(module (memory 1)
+  const expected = wasmExports(`(module (memory 1)
     (func $init (param i32)
       (v128.store (i32.const 0) (v128.const i32x4 42 42 42 42))
       (v128.store (i32.const 131) (i32x4.replace_lane 3 (i32x4.splat (local.get 0)) (i32.const 45))))
     ${instructions.join('\n')})`)
   const bytes = query(source, 0, {kind: 'emit', name: [...functions.keys()]})
-  const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const printed = printWat(bytes)
   assert.match(printed, /v128\.store 1 offset=130 align=1/)
   assert.match(printed, /v128\.load32_lane 1 offset=130 3/)
   assert.match(printed, /v128\.store64_lane align=1 1/)
@@ -1926,7 +1929,7 @@ function checkMemory64() {
   assert.throws(() => api.wide(1n), WebAssembly.RuntimeError)
   assert.throws(() => api.real(1n), WebAssembly.RuntimeError)
   assert.throws(() => api.narrow(1), WebAssembly.RuntimeError)
-  const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const printed = printWat(bytes)
   for (const op of ['i32.load8_u', 'f64.load']) {
     assert.ok(printed.includes(op + ' offset=18446744073709551615'), printed)
   }
@@ -1959,11 +1962,11 @@ function checkMemoryLimits() {
     (memory 2147483647 2147483648 shared (pagesize 1))
     (memory 4294967295 (pagesize 1)))`
   function memories(input) {
-    execFileSync('wasm-tools', ['validate', '--features', 'custom-page-sizes'], {input})
-    return execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+    validateWasm(input, 'custom-page-sizes')
+    return printWat(input)
       .split('\n').filter(line => line.includes('(memory '))
   }
-  const expected = memories(execFileSync('wasm-tools', ['parse', '-'], {input: limits}))
+  const expected = memories(wasmBytes(limits))
   assert.equal(expected.length, 6)
   assert.deepEqual(memories(bytes), expected)
 
@@ -1998,7 +2001,7 @@ function checkMemory() {
   (do
     (memory/store-i64-as-i${bits} m 1 value)
     (if signed (memory/load-i${bits}-as-i64 m 1) (memory/load-u${bits}-as-i64 m 1))))`, args, {results})
-    const wat = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+    const wat = printWat(input)
     for (const op of [`store${bits}`, `load${bits}_s`, `load${bits}_u`]) {
       assert.ok(wat.includes(`i64.${op}`), wat)
     }
@@ -2022,7 +2025,7 @@ function checkMemory() {
     (memory/store-byte a 0 42)
     (memory/store-i64-as-i16 b :align 1 :offset 130 0 v)
     (memory/load-i16-as-i64 b :offset 130 0)))`, [[0n], [-1n], [65537n]], {results: [0n, -1n, 1n]})
-  const printed = execFileSync('wasm-tools', ['print', '-'], {input: packed, encoding: 'utf8'})
+  const printed = printWat(packed)
   assert.match(printed, /i64\.store16 1 offset=130 align=1/)
   assert.match(printed, /i64\.load16_s 1 offset=130\s*$/m)
   compareEmission(`(type/alias Word i32/T)
@@ -2058,7 +2061,7 @@ function checkMemory() {
   const active = query('(memory a 1) (data a 0 [1]) (fn f [] i32/T (memory/load-byte a 0))', 0, {kind: 'emit'})
   const initialized = new WebAssembly.Module(active)
   assert.equal(new WebAssembly.Instance(initialized).exports.f(), 1)
-  assert.doesNotMatch(execFileSync('wasm-tools', ['print', '-'], {input: active, encoding: 'utf8'}), /\(start /)
+  assert.doesNotMatch(printWat(active), /\(start /)
   assert.match(query('(memory a 1) (data a 0 [256]) (fn f [] i32/T 1)', 1,
     {kind: 'emit'}), /expected a byte/)
 }
@@ -2092,7 +2095,7 @@ function checkGenericAliases() {
     (unused id)
     (id 0)]
     (if (keep :value true) (apply again n) id)))`, [[42], [-3]], {results: [42, -3]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: direct, encoding: 'utf8'})
+  const listing = printWat(direct)
   assert.doesNotMatch(listing, /call_ref|ref\.func/)
 
   compareEmission(id + `
@@ -2155,7 +2158,7 @@ function checkNativeReferences() {
   const bytes = query(source, 0, {kind: 'emit', name})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   // Boolean and integer functions have the same machine signature but different recursion groups.
-  const peer = assemble(`(module
+  const peer = wasmExports(`(module
     (rec
       (type $flag (func (param i32) (result i32)))
       (type $marker (func (param i64 i64))))
@@ -2218,7 +2221,7 @@ function checkExports() {
   const bytes = query(source, 0, {kind: 'emit', name})
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name), name)
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const listing = printWat(bytes)
   assert.equal(listing.match(/^  \(func /gm).length, 5, listing)
   const actual = new WebAssembly.Instance(module).exports
   assert.equal(actual.first(41), 42)
@@ -2294,10 +2297,9 @@ function checkStaticMethods() {
 function checkJumpTables() {
   const min = -(2 ** 31)
   const max = 2 ** 31 - 1
-  const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   function integers(arms, inputs, results, table) {
     const bytes = compareEmission(`(fn f [(n i32/T)] i32/T (match n ${arms}))`, inputs.map(n => [n]), {results})
-    const wat = listing(bytes)
+    const wat = printWat(bytes)
     if (table) {
       assert.match(wat, /br_table/)
       assert.doesNotMatch(wat, /i32\.eq\b/)
@@ -2312,7 +2314,7 @@ function checkJumpTables() {
   integers('(0 1) (255 2) (_ 3)', [0, 1, 255], [1, 3, 2], false)
   integers('(0 :when false 1) (0 2) (1 3) (_ 4)', [0, 1, 2], [2, 3, 4], false)
   // A direct return, a tail call and a loop restart already leave the arm.
-  const transfers = listing(compareEmission(`
+  const transfers = printWat(compareEmission(`
 (fn/private add [(x i32/T)] i32/T (+ x 1))
 (fn f [(n i32/T)] i32/T
   (match n (0 (return 42)) (1 (add n)) (2 (f (- n 2))) (_ (trap))))`, [[0], [1], [2]],
@@ -2338,7 +2340,7 @@ function checkJumpTables() {
     15))`, indices.map(i => [i]), {
     results: indices.map(i => i >= 0 && i <= 256 && i % 2 === 0 ? 42 : 15),
   })
-  const directWat = listing(direct)
+  const directWat = printWat(direct)
   assert.match(directWat, /local\.get 0\s+br_table\b/)
   assert.doesNotMatch(directWat, /i32\.const 0\b|\bblock \(result|\bdrop\b/)
   assert.equal(directWat.match(/\bblock\b/g)?.length, 2)
@@ -2349,7 +2351,7 @@ function checkJumpTables() {
   (block :outer i32/T
     (+ 42 (block :inner i32/T
       (match n (0 (leave :inner 0)) (_ (leave :outer 0)))))))`, [[0], [1], [-1]], {results: [42, 0, 0]})
-  assert.match(listing(valued), /i32\.const 0\s+local\.get 0\s+br_table\b/)
+  assert.match(printWat(valued), /i32\.const 0\s+local\.get 0\s+br_table\b/)
   compareEmission(`
 (fn f [(n i32/T)] i32/T
   (block :out i32/T
@@ -2360,11 +2362,11 @@ function checkJumpTables() {
       (_ (leave :out 42)))))`, [[0], [1], [2]], {results: [7, 19, 42]})
   const sparse = compareEmission(`(fn f [(x i32/T)] i32/T
     (match x ((:or 1 256 65536) 42) (_ -1)))`, [[1], [256], [65536], [0]], {results: [42, 42, 42, -1]})
-  assert.equal(listing(sparse).match(/\bbr_if 0\b/g)?.length, 3)
+  assert.equal(printWat(sparse).match(/\bbr_if 0\b/g)?.length, 3)
   const loop = compareEmission(`
 (fn f [(n i32/T)] i32/T
   (match n (1 41) (-1 0) (0 42) (_ (f (- n 2)))))`, [[100000], [99999]], {results: [42, 41]})
-  assert.match(listing(loop), /loop [\s\S]*br_table[\s\S]*local\.set 0\s+br 0\b/)
+  assert.match(printWat(loop), /loop [\s\S]*br_table[\s\S]*local\.set 0\s+br 0\b/)
 
   const {pack} = textAdapter()
   const labels = '((:or "" "a" "bb" "ccc" "dddd" "eeeee" "ffffff" "ggggggg" "hhhhhhhh" "iiiiiiiii") 1)'
@@ -2373,8 +2375,8 @@ function checkJumpTables() {
       ' ("🙂" 2) ("0123456789" 4) (_ 0)))',
       ['', 'a', 'iiiiiiiii', '0123456789', '🙂', '\ud83d', 'gap', 'x'.repeat(18)].map(s => [pack(s)]),
       {results: [1, 1, 1, 4, 2, 0, 0, 0]})
-    if (table) assert.match(listing(text), /array\.len\s+br_table\b/)
-    else assert.doesNotMatch(listing(text), /br_table/)
+    if (table) assert.match(printWat(text), /array\.len\s+br_table\b/)
+    else assert.doesNotMatch(printWat(text), /br_table/)
   }
   // A low-level cast can change the contents of a pooled literal without changing its length.
   const sameLength = compareEmission(`
@@ -2386,8 +2388,9 @@ function checkJumpTables() {
       ((:or "family-b" "family-c" "family-d" "family-e" "family-f" "family-g"
         "family-h" "family-i" "family-j" "family-k" "family-l" "family-z") 2)
       (_ 0))))`, ['family-a', 'family-b', 'family-z', 'other'].map(s => [pack(s)]), {results: [0, 2, 1, 0]})
-  assert.match(listing(sameLength), /array\.len\s+i32\.const 8\s+i32\.ne\s+br_if/)
-  assert.doesNotMatch(listing(sameLength), /br_table/)
+  const sameLengthWat = printWat(sameLength)
+  assert.match(sameLengthWat, /array\.len\s+i32\.const 8\s+i32\.ne\s+br_if/)
+  assert.doesNotMatch(sameLengthWat, /br_table/)
 
   const source = `
 (enum E (A i32/T) (B) (C i32/T) (D))
@@ -2397,11 +2400,11 @@ function checkJumpTables() {
     (match item ((C x) (- 0 x)) ((D) 4) ((A x) x) `
   for (const end of ['(_ 2)', '((B) 2)']) {
     const bytes = compareEmission(source + end + ')))', [[-3], [0], [1], [7]], {results: [3, 2, 4, 7]})
-    assert.match(listing(bytes), /struct\.get \d+ 0\s+br_table/)
+    assert.match(printWat(bytes), /struct\.get \d+ 0\s+br_table/)
   }
   const nested = compareEmission(source.replace('((C x) (- 0 x))', '((C -3) 3)') + '(_ 2))))',
     [[-3], [-4], [0], [1], [7]], {results: [3, 2, 2, 4, 7]})
-  assert.doesNotMatch(listing(nested), /br_table/)
+  assert.doesNotMatch(printWat(nested), /br_table/)
 
   const fields = compareEmission(`
 (enum Row (Pair i32/T i32/T) (Single i32/T))
@@ -2411,7 +2414,7 @@ function checkJumpTables() {
       ((Pair _ x) :when (> x 0) x)
       ((Pair _ _) 42)
       ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 42, 5]})
-  const wat = listing(fields)
+  const wat = printWat(fields)
   assert.doesNotMatch(wat, /br_table|i32\.and\b/)
   assert.match(wat, /struct\.get \d+ 0\s+i32\.eqz\b/)
   assert.match(wat, /struct\.get \d+ 0\s+i32\.const 1\s+i32\.eq\b/)
@@ -2423,7 +2426,7 @@ function checkJumpTables() {
   (let item (if (< n 0) (variant Row Single n)
     (if (= n 0) (variant Row Empty) (variant Row Pair 7 n)))
     (match item ((Empty) 0) ((Pair _ x) x) ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 0, 5]})
-  const dense = listing(table)
+  const dense = printWat(table)
   assert.match(dense, /struct\.get \d+ 0\s+br_table/)
   for (const body of [wat, dense]) assert.doesNotMatch(body, /struct\.get \d+ 1\b/)
 
@@ -2434,11 +2437,11 @@ function checkJumpTables() {
   (let item (if (< n 0) (variant Row Single n) (variant Row Pair 7 n))
     (match item ((:or (Pair _ x) (Single x)) x))))`, [[-3], [0], [5]], {results: [-3, 0, 5]})
   // A foreign module can supply Pair fields with the tag of Single.
-  for (const body of [wat, dense, listing(shared)]) {
+  for (const body of [wat, dense, printWat(shared)]) {
     assert.match(body, /struct\.get \d+ 2\b/)
     const changed = body.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1')
     assert.notEqual(changed, body)
-    assert.throws(() => assemble(changed).f(5), WebAssembly.RuntimeError)
+    assert.throws(() => wasmExports(changed).f(5), WebAssembly.RuntimeError)
   }
 }
 
@@ -2473,7 +2476,7 @@ function checkPackedFields() {
     (do (set p tag x)
       (+ (get p tag) (i32/sign-extend-16 (get p size))))))`,
     [[-1, 65535], [256, 32768], [42, -65536]], {results: [254, -32768, 42]})
-  const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const wat = printWat(bytes)
   assert.match(wat, /\(mut i8\)/)
   assert.match(wat, /\(field i16\)/)
   assert.match(wat, /struct\.get_u/)
@@ -2527,8 +2530,8 @@ function checkReferenceTables() {
   const large = query(`
 (table huge i64/T funcref (i64/literal "-9223372036854775808") (i64/literal "-1"))
 (export "huge" (table huge))`, 0, {kind: 'module', name: []})
-  execFileSync('wasm-tools', ['validate', '-'], {input: large})
-  const layout = execFileSync('wasm-tools', ['print', '-'], {input: large, encoding: 'utf8'})
+  validateWasm(large)
+  const layout = printWat(large)
   assert.match(layout, /i64 9223372036854775808 18446744073709551615 funcref/)
 
   compareEmission(`
@@ -2637,7 +2640,7 @@ function checkReferenceTables() {
 function checkNativeExchange() {
   const source = readFile('tests/fixtures/native-reference.dx')
   const modules = [compileInspector(source, ['supply', 'consume', 'count'])]
-  const peer = assemble(`(module
+  const peer = wasmExports(`(module
     (rec
       (type $split (func (param i32) (result i32 i64 i32)))
       (type $marker (func (param i32 i32 i32 i64))))
@@ -3039,7 +3042,7 @@ function checkLocalProjections() {
     (if (first true (array/set state 0 (+ n 1)))
       (project (first (array/get state 0) (array/set state 0 0)))
       0)))`, [[41], [0], [-2]], {results: [42, 1, -1]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const listing = printWat(bytes)
   assert.doesNotMatch(listing, /call_ref|ref\.func/)
 
   compareEmission(`
@@ -3189,7 +3192,7 @@ function checkNullableValues() {
     ['(_ 42)', 0],
   ]) {
     const input = query(`(fn f [(x (Nullable i31/T))] i32/T (match x ${arms}))`, 0, {kind: 'emit'})
-    const wat = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+    const wat = printWat(input)
     assert.equal(wat.match(/\bref\.is_null\b/g)?.length ?? 0, count, wat)
   }
   compareEmission(`
@@ -3220,7 +3223,7 @@ function checkNamedBlocks() {
     ['(Nullable eq/T)', /\bselect \(result eqref\)/],
   ]) {
     const input = query(`(fn f [(x ${type}) (y ${type}) (b bool/T)] ${type} (select x y b))`, 0, {kind: 'emit'})
-    assert.match(execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'}), instruction)
+    assert.match(printWat(input), instruction)
   }
   for (const [expr, results] of [
     ['(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))', [6, 42]],
@@ -3378,7 +3381,7 @@ function checkBytePatterns() {
     (_ -1)))
 (fn f [(x i32/T)] i32/T
   (read (byte-array/repeat 255 x)))`, [[0], [1], [2], [5]], {results: [-1, -1, 255, 255]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  const listing = printWat(bytes)
   assert.equal(listing.match(/array\.get_u/g)?.length, 1)
   const prefix = '(fn f [(xs byte-array/T)] i32/T (match xs '
   for (const [arms, diagnostic] of [
@@ -3474,7 +3477,7 @@ function checkFloatingPoint() {
     const unary = ['abs', 'neg', 'ceil', 'floor', 'trunc', 'nearest', 'sqrt']
     const binary = ['add', 'sub', 'mul', 'div', 'min', 'max', 'copysign']
     const tests = ['eq', 'ne', 'lt', 'gt', 'le', 'ge']
-    const reference = assemble(`(module
+    const reference = wasmExports(`(module
       ${[...unary, ...binary, ...tests].map(op => `
         (func (export "${op}") (param ${type} ${type}) (result ${tests.includes(op) ? 'i32' : type})
           local.get 0 ${unary.includes(op) ? '' : 'local.get 1'} ${type}.${op})`).join('')}
@@ -3748,7 +3751,7 @@ function checkContinuations() {
     (cont/resume k (new Node (ref/nullable k)))))`, 0, {kind: 'emit'})
   writeFileSync(file, recursive)
   validateWithWasmtime(file, recursive)
-  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: recursive})
+  validateWasm(recursive, 'stack-switching')
 
   function run(input, trap, modules = {}) {
     for (const [name, source] of Object.entries(modules)) {
@@ -3759,7 +3762,7 @@ function checkContinuations() {
     for (const name of Object.keys(modules)) rmSync(join(dir, name + '.dx'))
     const binaries = [bytes]
     for (const binary of binaries) {
-      execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: binary})
+      validateWasm(binary, 'stack-switching')
       writeFileSync(file, binary)
       const result = spawnSync('wasmtime', ['run', ...features, '-W', 'stack-switching=y', '--invoke', 'f', file], {encoding: 'utf8'})
       if (trap) {
@@ -3785,8 +3788,8 @@ function checkContinuations() {
     (classify (eq/of-ref (variant (o/T (FnRef i32/T bool/T)) None)))))`)
   const pass = query(`(import/fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
 (fn f [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))`, 0, {kind: 'emit'})
-  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: pass})
-  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: pass, encoding: 'utf8'}),
+  validateWasm(pass, 'stack-switching')
+  assert.match(printWat(pass),
     /"host" "pass".*\(param \(ref (\d+)\)\) \(result \(ref null \1\)\)/)
   run(`(import std/cont :as c)
 (fn/private (prefix A B R) [(k (c/T A B R)) (a A)] (c/T B R) (c/bind k a))
@@ -3818,7 +3821,6 @@ function checkContinuations() {
 (fn/private peer [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
   (cont/resume back (i64/literal "30") true 12))`
   const reply = '(cont/switch (cont/new (ref/func peer)) move)'
-  const print = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   for (const [pattern, result, drops] of [
     ['[a [flag b]]', '(if flag (+ (i64/low-bits a) b) 0)', 0],
     ['[_ _]', '42', 3],
@@ -3827,7 +3829,7 @@ function checkContinuations() {
     const bytes = run(`${transfer}
 (fn/private work [] i32/T (let ${pattern} ${reply} ${result}))
 (fn f [] i32/T (cont/resume (cont/new (ref/func work)) (:on move :switch)))`)
-    const wat = print(bytes)
+    const wat = printWat(bytes)
     assert.doesNotMatch(wat, /struct\.(new|get)/)
     assert.equal(wat.match(/\bswitch \d+/g)?.length, 1)
     assert.equal(wat.match(/\bdrop\b/g)?.length ?? 0, drops)
@@ -3838,8 +3840,8 @@ function checkContinuations() {
   ]) {
     writeFileSync(entry, `${transfer}\n(fn f [] ${type} ${expression})`)
     const bytes = query('', 0, {kind: 'emit', standard: true, root: dir, file: 'main.dx'})
-    execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: bytes})
-    const wat = print(bytes)
+    validateWasm(bytes, 'stack-switching')
+    const wat = printWat(bytes)
     assert.equal(wat.match(/struct\.new/g)?.length, pairs)
     assert.doesNotMatch(wat, /struct\.get/)
   }
@@ -3859,7 +3861,7 @@ function checkContinuations() {
           (:on first [k] (leave :skip k))) (trap)))
       (trap)))
     (cont/resume next)))`)
-  assert.match(print(forwarded), /\(on \d+ switch\) \(on \d+ 1\b.*\(on \d+ 0\b.*\(on \d+ 0\b/)
+  assert.match(printWat(forwarded), /\(on \d+ switch\) \(on \d+ 1\b.*\(on \d+ 0\b.*\(on \d+ 0\b/)
   // An outer continuation with the same signature still needs the handler body.
   run(`(tag pause [])
 (fn/private other [] i32/T 42)
@@ -3881,14 +3883,14 @@ function checkContinuations() {
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func worker))
     (:on ask [n rest] (cont/resume rest n (i64/literal "2")))))`)
-  assert.doesNotMatch(print(namedReplies), /struct\.(new|get)/)
+  assert.doesNotMatch(printWat(namedReplies), /struct\.(new|get)/)
   const suspended = run(`(import std/pair)
 (tag ask [i32/T] [i32/T i64/T i32/T])
 (fn/private work [] i32/T (let [first _] (cont/suspend ask 40) first))
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on ask [n rest] (cont/resume rest (+ n 2) (i64/literal "7") 8))))`)
-  assert.doesNotMatch(print(suspended), /struct\.(new|get)/)
+  assert.doesNotMatch(printWat(suspended), /struct\.(new|get)/)
   // The last reply can itself be a pair reference rather than two more native slots.
   run(`(import std/pair)
 (tag ask [] [i32/T (pair/T i32/T i32/T)])
@@ -3903,11 +3905,11 @@ function checkContinuations() {
 (fn/private work [] (pair/T i32/T (pair/T i64/T i32/T))
   (pair/make 42 (pair/make (i64/literal "7") 8)))
 (fn f [] i32/T (let [first _] (cont/resume (cont/new (ref/values work))) first))`)
-  assert.doesNotMatch(print(resumed), /struct\.(new|get)/)
+  assert.doesNotMatch(printWat(resumed), /struct\.(new|get)/)
   const imported = query(`(import/tag ask "worker" "ask" [i32/T] i64/T)
 (fn f [] i64/T (cont/suspend ask 42))`, 0, {kind: 'emit'})
-  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: imported})
-  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: imported, encoding: 'utf8'}),
+  validateWasm(imported, 'stack-switching')
+  assert.match(printWat(imported),
     /\(import "worker" "ask" \(tag/)
   // Wasmtime 48 cannot execute a switch that replies with a typed function reference.
   const typed = query(`(tag handoff [] i32/T)
@@ -3917,7 +3919,7 @@ function checkContinuations() {
 (fn/private work [] i32/T (apply (cont/switch (cont/new (ref/func peer)) handoff)))
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))`, 0, {kind: 'emit'})
-  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: typed})
+  validateWasm(typed, 'stack-switching')
   run(`(import std/pair)
 (tag handoff [] i32/T)
 (fn/private peer [(back (cont/T i32/T i64/T i32/T))] i32/T
@@ -3988,15 +3990,16 @@ function checkContinuations() {
 (fn/private work [] i32/T :wasm/type Step 42)
 (fn/private make [] Job (cont/new (ref/func work)))
 (fn f [] i32/T (cont/resume (make)))`)
-  assert.match(print(finalJob), /\(sub \(func /)
-  assert.doesNotMatch(print(finalJob), /\(sub \(cont /)
+  const finalJobWat = printWat(finalJob)
+  assert.match(finalJobWat, /\(sub \(func /)
+  assert.doesNotMatch(finalJobWat, /\(sub \(cont /)
 
   // Selecting only the child retains its unused parent through the heap layout.
   const childJob = run(`(cont/type/private Root (FnRef i32/T i32/T) :wasm/open)
 (cont/type/private Child (FnRef i32/T i32/T) :wasm/parent Root)
 (fn/private inc [(n i32/T)] i32/T (+ n 1))
 (fn f [] i32/T (cont/resume (as Child (cont/new (ref/func inc))) 41))`)
-  assert.match(print(childJob), /\(sub \(cont (\d+)\)\)[\s\S]*\(sub final \d+ \(cont \1\)\)/)
+  assert.match(printWat(childJob), /\(sub \(cont (\d+)\)\)[\s\S]*\(sub final \d+ \(cont \1\)\)/)
 
   // Both the callback and the continuation have a declared parent in another module.
   run(`(import jobs)
@@ -4034,7 +4037,7 @@ function checkContinuations() {
 (fn f [] i32/T
   (let [x y] (cont/resume (prepare) 2)
     (+ x y)))`)
-  assert.match(print(boundJob), /\(sub \(cont \d+\)\)/)
+  assert.match(printWat(boundJob), /\(sub \(cont \d+\)\)/)
   // Factory returns a reference to a declaration inside its signature.
   // Restore the result slots before destructuring, handling a suspension or injecting an exception.
   run(`(import std/pair)
@@ -4290,7 +4293,7 @@ function checkCore() {
     '(fn/private (relay A) [(v A)] A (id v)) ' +
     '(fn f [(x i32/T)] i32/T (if (relay (< x 0)) (relay x) ((id i32/T) (+ x 1))))',
     [[-1], [0], [max]], {results: [-1, 1, min]})
-  const listing = execFileSync('wasm-tools', ['print', '-'], {input: generic, encoding: 'utf8'})
+  const listing = printWat(generic)
   assert.equal(listing.match(/^  \(func /gm)?.length, 5)
   compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
     '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]], {results: [0, 1, 1]})
