@@ -13,6 +13,17 @@ When a streaming API exposes counters to callbacks, read them inside a callback 
 Move the counter update past the callback to confirm the test detects the difference.
 For a [line reader that closes on failure](https://github.com/dialect-x/pkg/blob/cd968e0760c264823cb77d4fa255be783598530d325c7a95a53994a264df7417/incubator/io/line-reader/line.test.dx), reject a final line without a delimiter and check both the returned error and the next call.
 
+## Packages with native adapters
+
+Build a small consumer with `dx build --module` after [fetching the pinned package](thin.md#check-a-locked-project) under a different nickname.
+If the package has a portable interface, instantiate that module in [plain Wasmtime](https://github.com/dialect-x/pkg/blob/7fee4bfa8c8f29b9228c8c8f03074f596182a02960aa593547595e2c0d7c3ffb/incubator/io/mapped-file/tools/test-host.sh).
+A command can discard a host import that a standalone module retains.
+
+Run a second consumer against the [native adapter](https://github.com/dialect-x/pkg/blob/d18ecbf5ae5cb1fe8f252106c11f640185f2715c197088fa3071364da94b5279/incubator/vendor/sqlite/tools/test-host.sh) from the same revision as its dX sources.
+The installed dX files omit the C adapter.
+If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
+A memory can survive without its export when an imported module names a page [declared in another namespace](../../../../docs/spec/wasm-imports.md).
+
 ## Text builders and malformed UTF-16
 
 Before splitting a helper in [verified code](../../../../verify/README.md), check which source patterns and Wasm instructions the proof driver recognizes.

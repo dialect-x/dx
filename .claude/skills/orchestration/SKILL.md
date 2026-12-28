@@ -60,7 +60,7 @@ Check `thin dx` before overriding `DX` because the launcher path affects whether
 For a [named session](references/thin.md#measure-a-handoff), check the `flock` result from `thin doctor --json` even when the command succeeds.
 For a nested loose test, set the [import root](references/thin.md#check-the-import-root) explicitly when two directories supply the same module.
 When reusing a plan, [compare the original selection](references/thin.md#check-the-assigned-copy) with both the Git index and working files.
-For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
+For a bounded edit, [check the sandbox](references/thin.md#check-the-assigned-copy) and the selected files with the compiler the worker will use.
 
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 Inspect uncovered files in the affected test list.
@@ -72,6 +72,7 @@ For a focused regression, select the test and its imports for the worker and che
 When [selecting libraries from a registry](references/thin.md#select-libraries-by-subject), compare the selected test files with the requested directories because the manifest list also includes dependencies.
 For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
+For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
 Verify a caller reached through a sibling even if `uncovered` is empty because a direct caller can hide a missing import.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.

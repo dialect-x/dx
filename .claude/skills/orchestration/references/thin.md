@@ -176,9 +176,12 @@ If an older thin rejects the shared installation or the explicit pin, verify the
 To [prepare a worker copy](https://github.com/mirek/thin/blob/main/docs/edits.md#copy-a-project-with-installed-git-packages), review the staged `lib.dx`, `dx.lock` and selected sources in the consumer.
 Set `THIN_READ` to that project and compare `thin snapshot --locked --entry FILE --list --json` with the files written by `thin snapshot --locked --entry FILE NEW-DIR`.
 Check the rewritten manifest and the derived sources under `thin-deps/` against the listed paths and object IDs.
-In a subshell, enter the private copy, reset `THIN_READ` to `$PWD` and initialize Git.
-Stage only the reviewed files there and run `thin assign prepare` and `thin assign check` before starting a worker.
-Apply only the intended project edits to the original sources and rerun `thin test --locked --affected FILE` there.
+If a small snapshot fails at [Git rev-parse](https://github.com/mirek/thin/issues/45), try `git --no-lazy-fetch rev-parse --show-object-format` in the same checkout before raising limits.
+
+For a [locked assignment](https://github.com/mirek/thin/blob/fe79af40a2a200d6f68fd24e2df4d3ea78f846ae15dc19a8bf9282bc46b819a6/docs/sessions.md#assign-a-project-with-installed-git-packages), keep `THIN_READ` on the original consumer and pass `--locked --entry FILE` to `thin assign prepare`.
+Repeat `--entry` for each required consumer.
+Check the [assigned copy](#check-the-assigned-copy) before starting a worker.
+After review, test the selected edits against the original installation and rerun `thin test --locked --affected FILE` there.
 
 ## Find callers of a standard module
 
@@ -250,11 +253,16 @@ Before combining the scans, verify that the original manifest and loose imports 
 
 Use the same import root, dX executable and file selection when preparing the assignment.
 Review the model, fallback, request and tool limits, file list and actual bytes before starting it.
+For checked work, inspect the `checker` result of `THIN_CHECK=1 thin doctor --json` under the same read grant.
+The default report can pass without testing the checker.
+If a known good profile [fails to load](https://github.com/mirek/thin/issues/44), run `env -i "$(node -p process.execPath)" --version` to check that the Node executable can start in an empty environment.
 Run `thin assign check DIR` to type-check the selected sources.
+
 Run `THIN_READ="$PWD" thin assign diff DIR --json` from the original selection root before reusing a plan.
 Require a successful exit and `same` equal to `total`.
 The comparison covers the original paths in the Git index.
-Check unstaged edits and newly required imports separately.
+For a locked assignment, count the selected project sources, `lib.dx` and `dx.lock` even when the worker copy has more files under `thin-deps/`.
+Check unstaged edits, newly required imports and the current installation separately.
 
 For a missing syntax example, query the relevant forms together under the same read grant.
 For example, run `THIN_READ="$PWD" thin query --json '(help "struct")' '(help "new")' '(help "get")'` before a record assignment.
