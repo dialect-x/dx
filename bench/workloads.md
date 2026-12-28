@@ -448,6 +448,7 @@ The fallible callback reuses a single success value.
 
 Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
 The [driver](array-sort.dx) prepares ordered, reversed, shuffled and equal inputs, shuffled groups of four equal keys, arrays with swapped endpoints and two sorted halves of even and odd values.
+The `last-low` case puts the smallest value at the end of an otherwise ordered array to measure reuse of a long sorted prefix.
 Each shuffled batch uses a separate reproducible seed for every array.
 It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31, 16 of length 1,024 and one of length 65,536.
 After every batch it checks that each result is distinct from its input and compares every element with the expected value.
