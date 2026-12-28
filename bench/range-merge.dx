@@ -1,0 +1,36 @@
+(import sample)
+(import std/array)
+(import std/range-set :as r)
+
+(fn/private spans [(size i32/T) (offset i32/T)] (r/T i32/T)
+  (r/of-array (array/init size (lambda [i]
+    (let start (+ offset (* i 4))
+      (new r/Range start (+ start 2)))))))
+
+(fn/private run [(name text/T) (rounds i32/T) (count i32/T) (produce (-> (r/T i32/T)))] unit/T
+  (sample/measure-sum name rounds count (lambda [] (r/size (produce)))))
+
+; Measures normalized interval merges with a long suffix and with interleaved endpoints.
+(fn main [] unit/T
+  (let/* [
+    (count 32768)
+    (many (spans count 0))
+    (shifted (spans count 1))
+    (cut (r/single 1 5))
+    (touch (spans count 2))
+    (last (* (- count 2) 4))
+    (late (r/single (+ last 1) (+ last 5)))
+    (small (spans 2 0))
+    (pair (spans 2 1))]
+    (do
+      (run "tiny-union" 4096 2 (lambda [] (r/union small pair)))
+      (run "interleaved-union" 1 count (lambda [] (r/union many shifted)))
+      (run "interleaved-intersection" 1 count (lambda [] (r/intersection many shifted)))
+      (run "interleaved-difference" 1 count (lambda [] (r/difference many shifted)))
+      (run "touching" 1 1 (lambda [] (r/union many touch)))
+      (run "coincident" 1 count (lambda [] (r/union many many)))
+      (run "early-union" 1 (- count 1) (lambda [] (r/union many cut)))
+      (run "late-union" 1 (- count 1) (lambda [] (r/union late many)))
+      (run "late-intersection" 8 2 (lambda [] (r/intersection many late)))
+      (run "early-difference" 1 count (lambda [] (r/difference many cut)))
+      (run "late-difference" 1 count (lambda [] (r/difference many late))))))

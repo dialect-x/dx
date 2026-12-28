@@ -96,7 +96,8 @@ Overlaps and touching intervals merge into one range.
 `range-set/size` counts the normalized ranges and `range-set/ranges` returns a fresh array in order.
 `range-set/maybe-at` reads a single interval by zero-based position in constant time and returns `None` outside the set.
 Membership uses binary search.
-Union, intersection and difference each scan both sets of endpoints once and preserve the inputs.
+Union, intersection and difference preserve the inputs and take at most linear time in the number of ranges.
+The [merge](../../../../../std/range-set.dx) skips leading intervals before the other set begins and copies or discards the remaining endpoints when one set runs out.
 
 ```dx
 (import std/range-set :as r)

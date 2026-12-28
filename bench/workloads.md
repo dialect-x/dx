@@ -226,6 +226,17 @@ The dense, spread, sparse and distant cases use strides of 1, 16, 256 and 4,096 
 A timed batch contains 2, 16, 128 and 128 operations respectively.
 The [sample helper](sample.dx) reports the median of 15 batches in milliseconds after four warmups.
 
+## Range sets
+
+Run `./dx run --allow-clock bench/range-merge.dx` to time [range set operations](../std/range-set.dx).
+The [driver](range-merge.dx) builds 32,768 disjoint intervals before timing union, intersection and difference.
+Shifting a copy by one produces interleaved endpoints and shifting by two makes every interval touch its neighbors.
+Merging one short interval near either end tests the cost of processing long runs from one input.
+Each sample checks the number of output ranges.
+Times are medians in milliseconds over fifteen samples after four warmups.
+The tiny union runs 4,096 times per sample and the late intersection runs eight times.
+Each other sample runs once.
+
 ## Queue collection
 
 Run `./dx run --allow-clock bench/collect-queue.dx` to time [queues](../std/queue.dx) and [lists](../std/list.dx) collected from integer ranges.
