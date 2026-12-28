@@ -346,13 +346,24 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   writeFileSync(lookup, source)
   await compareAt(cwd, 1, '--list', '--filter', 'absent', page)
 
+  // A stale installation can run the page with private helpers while evaluation checks the host separately.
+  const report = await compareAt(cwd, 0, page)
+  const listing = await compareAt(cwd, 0, '--list', page)
   for (const name of ['tools/test-files.dx', 'lib/test-record.wasm', 'tools/test-host.c', 'lib/test-host']) {
     const helper = join(cwd, name)
     const original = readFileSync(helper)
-    writeFileSync(helper, Buffer.concat([original, Buffer.from('\n')]))
+    const changed = Buffer.concat([original, Buffer.from('\n')])
+    writeFileSync(helper, changed)
     utimesSync(helper, 1, 1)
-    const stale = run(blocked)
-    assert.equal(stale.status, 45, name)
+    const checkPage = (expected, environment, ...args) => {
+      const {status, stdout, stderr} = run(environment, ...args)
+      assert.deepEqual({status, stdout, stderr}, expected, name)
+    }
+    checkPage(report, blocked)
+    checkPage(report, blocked, '--compiler', compiler)
+    checkPage(listing, {...blocked, DX_COMPILER: compiler}, '--list')
+    if (name === 'tools/test-files.dx') checkPage(report, env)
+    assert.deepEqual(readFileSync(helper), changed, name)
     const evaluation = spawnSync(launcher, ['eval', '--stdio'], {cwd, env: blocked, input: '42', encoding: 'utf8'})
     if (name === 'tools/test-host.c' || name === 'lib/test-host') {
       assert.equal(evaluation.status, 45, name)
@@ -361,14 +372,6 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     } else {
       assert.equal(evaluation.status, 0, evaluation.stderr)
       assert.equal(evaluation.stdout, '{"ok":true,"type":"i32/T","value":"42"}\n')
-    }
-    assert.equal(stale.stdout, '')
-    assert.equal(run(blocked, '--compiler', compiler).status, 45, name)
-    assert.equal(run({...blocked, DX_COMPILER: compiler}, '--list').status, 45, name)
-    if (name === 'tools/test-files.dx') {
-      const fallback = run(env)
-      assert.equal(fallback.status, 0, fallback.stderr)
-      assert.match(fallback.stdout, /2 passed/)
     }
     writeFileSync(helper, original)
   }

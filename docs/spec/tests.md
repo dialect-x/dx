@@ -57,6 +57,11 @@ Workers use a single compiler snapshot and resolve imports relative to each sour
 For requests with Markdown pages, `--compiler` and `DX_COMPILER` share a separate cache under `explicit/dx-test-v1` so they cannot evict the default compiler's suites.
 The [cache checks](../../tests/commands/markdown-cache.sh) change one fence and then its neighbor’s import while preserving file sizes and timestamps.
 The launcher verifies checkout helpers before using either compiler selection.
+On Linux amd64, an edit to a shared input can invalidate an installed test reader.
+When a directory walk needs a new reader, the launcher builds a private copy with the selected compiler and shares it across the suites.
+A focused saved file containing `@example` and a Markdown page can also run before a refresh.
+These requests use the portable helpers and keep their compiled tables separate from native tables.
+The [checkout checks](../../tests/checkout-commands.sh) exercise both compiler choices with an unusable installed reader and Node blocked.
 The launcher reports an empty selection only after combining listings from all files.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.

@@ -243,6 +243,9 @@ Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 If a native test unexpectedly falls back to Node after library edits, run `tools/test-host.sh --check` and use `tools/test-host.sh --refresh` for stale helpers.
 Run `tests/commands.sh --native checkout-commands` to verify that imported modules invalidate the helpers and unrelated edits leave them current.
+When changing the handling of stale test helpers, also run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs pages` with a current compiler.
+The [page checks](../../../../../tests/test-host.mjs) change the reader source, record module, native host source and executable separately.
+Check the Markdown output and the evaluator’s fallback independently.
 
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
 The same command accepts `core`, `scalarStream`, `unsaved`, `checks`, `mixed`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules`, `loose`, `pool` and `pages` in any combination.

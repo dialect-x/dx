@@ -344,13 +344,16 @@ run_input_snapshot() (
   else exit 2
   fi
 )
+# Only a checkout can verify installed helpers against their source inputs.
+test_helpers_stale() {
+  [[ -f $repo/tools/bootstrap.sh ]] && ! "$repo/tools/test-host.sh" --check </dev/null 2>/dev/null
+}
 # Status 3 tells the caller to compile the original bytes.
 read_module_examples() {
   local reader=$repo/lib/test-files.wasm snapshot_compiler=${3-}
-  if [[ -z $portable_reader && $portable_checkout == 0 && -f $repo/tools/bootstrap.sh ]] &&
-      ! "$repo/tools/test-host.sh" --check </dev/null 2>/dev/null; then
-    # The caller supplies its pinned compiler when it has already consumed stdin.
-    [[ -n $snapshot_compiler ]] && select_portable_tests && prepare_test_helpers "$snapshot_compiler" </dev/null || return 1
+  if [[ -z $portable_reader && $portable_checkout == 0 ]] && test_helpers_stale; then
+    # Drafts already have a compiler snapshot and saved files can prepare one here.
+    select_portable_tests && prepare_test_helpers "$snapshot_compiler" </dev/null || return 1
   fi
   if [[ -n $portable_reader ]]; then reader=$portable_reader
   elif (( portable_checkout )); then
@@ -493,7 +496,13 @@ run_focused_test() (
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi
     if ! file_excludes '@example' "$work/source"; then
+      local was_portable=$portable_tests
       expand_module_examples || exit 2
+      # Keep tables built for the portable reporter separate from native literal pools.
+      if (( ! was_portable && portable_tests )); then
+        cache=${DX_CACHE_DIR:-$repo/_build}/portable/$test_table_dir
+        mkdir -p -- "$cache" || exit 2
+      fi
     fi
   fi
   local filter_hint= prepared=${7-}
@@ -912,6 +921,10 @@ read_test_records() {
 }
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
+  # A cached single-file listing skips the walk and Markdown has already checked its reader.
+  if (( discover )) && [[ -z $portable_reader ]] && test_helpers_stale; then
+    prepare_test_reader "$session_image" || return 2
+  fi
   "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "${portable_reader:-$repo/lib/test-files.wasm}" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   read_test_records files <"$work/files" || return 2
@@ -992,11 +1005,9 @@ page_test() (
   if [[ $compiler_choice == explicit ]]; then
     local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
   fi
-  if (( ! portable_checkout )) && [[ -f $repo/tools/bootstrap.sh ]] &&
-      ! { [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null; }; then
-    (( find_library )) || exit 2
-    portable_checkout=1 portable_tests=1 test_table_dir=portable/dx-test-v1-${library_option#--}
-    source "$repo/tools/test-portable.sh"
+  if (( ! portable_checkout )) && test_helpers_stale; then
+    select_portable_tests || exit 2
+    test_table_dir=portable/$test_table_dir
   fi
   if [[ -n $local_seed ]]; then
     stream_work || exit 2

@@ -18,10 +18,12 @@ bash "$work/tools/test-host.sh" --check
 cp "$work/lib/test-host.inputs" "$work/stamp"
 sed -i 's| ./std/command.dx | |' "$work/lib/test-host.inputs"
 if bash "$work/tools/test-host.sh" --check; then exit 1; fi
-# A draft with a marked example must still run before the native helpers are refreshed.
+# An unusable walker must never consume a marked example or a directory listing.
+mv "$work/lib/test-files.wasm" "$work/walker"
+printf 'stale' >"$work/lib/test-files.wasm"
 (
   cd "$work/app"
-  CC=false dx test --compiler "$work/lib/dx.wasm" --stdin-file price.dx >examples <<'DX'
+  cat >price.source <<'DX'
 ; Returns the test price.
 ; @example
 ; ```dx
@@ -30,10 +32,41 @@ if bash "$work/tools/test-host.sh" --check; then exit 1; fi
 (fn price [] i32/T 42)
 (test "ordinary" true)
 DX
+  CC=false dx test --compiler "$work/lib/dx.wasm" --stdin-file price.dx <price.source >examples
   grep -Fxq 'ok price.dx · price' examples
   grep -Fxq '2 passed, 0 failed, 0 file errors' examples
   [[ ! -e price.dx ]] || exit 1
+
+  # Check saved files and discovery with the same stale helpers and both compiler choices.
+  mkdir marked
+  cp price.source marked/price.test.dx
+  echo '(test "literal @example" true)' >marked/label.test.dx
+  printf '%s\n' 'ok marked/price.test.dx · price' 'ok marked/price.test.dx · ordinary' \
+    '2 passed, 0 failed, 0 file errors' >expected
+  printf '%s\n' '# Prices' '' '```dx' '(test "guide" true)' '```' >guide.md
+  for choice in default explicit; do
+    args=()
+    if [[ $choice == explicit ]]; then args=(--compiler "$work/lib/dx.wasm"); fi
+    CC=false dx test "${args[@]}" --list marked >"$choice.list"
+    printf '%s\n' 'marked/label.test.dx:1:26 literal @example' 'marked/price.test.dx:4:17 price' \
+      'marked/price.test.dx:7:18 ordinary' | cmp - "$choice.list"
+    saved_cache=$work/$choice-cache
+    CC=false DX_CACHE_DIR=$saved_cache dx test "${args[@]}" marked/price.test.dx >"$choice.saved"
+    cmp expected "$choice.saved"
+    # A focused fallback must never publish a portable suite to the native cache.
+    [[ -n $(find "$saved_cache/portable/dx-test-v1" -name '*.wasm' -print -quit) ]]
+    [[ -z $(find "$saved_cache/dx-test-v1" -name '*.wasm' -print -quit) ]]
+    CC=false dx test "${args[@]}" marked >"$choice.batch"
+    printf '%s\n' 'ok marked/label.test.dx · literal @example' 'ok marked/price.test.dx · price' \
+      'ok marked/price.test.dx · ordinary' '3 passed, 0 failed, 0 file errors' | cmp - "$choice.batch"
+    CC=false dx test "${args[@]}" --list guide.md >"$choice.guide-list"
+    printf '%s\n' 'guide.md:4:15 guide' | cmp - "$choice.guide-list"
+    CC=false dx test "${args[@]}" guide.md >"$choice.guide"
+    printf '%s\n' 'ok guide.md · guide' '1 passed, 0 failed, 0 file errors' | cmp - "$choice.guide"
+  done
 )
+printf 'stale' | cmp - "$work/lib/test-files.wasm"
+mv "$work/walker" "$work/lib/test-files.wasm"
 if bash "$work/tools/test-host.sh" --check; then exit 1; fi
 mv "$work/stamp" "$work/lib/test-host.inputs"
 # An unused library edit leaves the helpers current until a helper imports it.
