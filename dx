@@ -2196,7 +2196,7 @@ pinned_provider() (
     [[ $inventory == /* ]] || inventory=$dir/$inventory
   fi
   component_target "$compiler" "$root" "" "" wit-json "" \
-    "$action" 8 "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
+    "$action" 8 "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" "${@:6}" \
     -- "$world" "${rebased[@]}"
   if [[ $action == --export-pinned-provider ]]; then publish_directory_export; fi
 )
@@ -2791,7 +2791,13 @@ target_name=
 if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
     ${1-} == --import-pinned-provider || ${1-} == --export-pinned-provider ) ]]; then
   require_provider_tools
-  [[ $# == 7 && $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
+  [[ $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
+  if [[ $# == 9 && $1 == --import-pinned-provider && $8 == --verify-inventory ]]; then
+    set -- "${@:1:7}" "$9"
+  elif [[ $# != 7 ]]; then
+    usage
+    exit 2
+  fi
   for field in "${@:2}"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done
   if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
   pinned_provider "$standalone" "${workspace-}" "$@"

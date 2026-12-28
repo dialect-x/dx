@@ -219,7 +219,9 @@ A Linux process can request a Wasm component for a different runtime.
 The [pinned provider flow](providers.md#publishing-artifacts-for-a-pinned-dependency) records the selected Git identity and checks file digests.
 The consumer can already keep several builds of the same pin under different triples and profiles without changing `dx.lock`.
 Use [`--export-pinned-provider`](providers.md#exporting-a-published-provider) to transfer a single inventory and its verified files independently of the sources.
+In the development checkout, [compare the inventories](providers.md#choosing-a-provider-build) before acquiring the files and select one exact triple and profile.
 Use [`--import-pinned-provider`](providers.md#importing-a-published-provider) to copy a reviewed variant to a consumer that has already verified the same pin.
+Add `--verify-inventory REVIEWED` to reject changes to the delivery even when the replacement files match the new digests.
 For example, asking for `aarch64-unknown-linux-musl` with only an `aarch64-unknown-linux-gnu` build available reports a missing inventory.
 The triple is an explicit lookup key.
 Checking the inventory and file digests alone cannot establish that a native binary runs on the requested machine.
@@ -234,9 +236,9 @@ Reuse these contracts for native downloads before introducing another package fo
 - Describe each variant with its owning pin, provider, target triple, ABI, profile, required CPU features, minimum OS or libc version, size and digest.
   Record the selected files for each requested target separately from the portable source inventory.
   Keep those selections reviewable without rewriting the lock when switching hosts.
-- Resolve from metadata before downloading.
+- Extend the [offline inventory selection](providers.md#choosing-a-provider-build) to remote downloads.
   Acquire files for requested targets only and allow explicit prefetch of a deployment matrix.
-  Reject a missing or ambiguous match with the incompatible fields.
+  Resolve the full request before downloading and report every missing or ambiguous match.
   Require an explicit choice for competing providers and an explicit command to run a [builder](components.md#running-a-provider-builder).
 - Verify sizes and digests before publishing or running anything.
   Give each replacement file its own age decision.

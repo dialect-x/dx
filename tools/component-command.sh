@@ -720,7 +720,7 @@ component_command() (
   decoder=$run_module
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
-    local dir delivery= inventory_copy=
+    local dir delivery= inventory_copy= reviewed=
     local -a plan=() pin=() inventories=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -779,6 +779,7 @@ component_command() (
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")
       candidate=${selection[9]}
+      reviewed=${selection[10]-}
       if [[ $action == --publish-pinned-provider ]]; then
         action=--check-pinned-provider-artifacts
       elif [[ $action == --export-pinned-provider ]]; then
@@ -831,6 +832,14 @@ component_command() (
     if [[ -n $candidate ]]; then
       component_base64 <"$work/contract" >"$work/contract-frame"
       component_manifest "${inventory_copy:-$candidate}" "provider inventory" >"$work/inventory"
+      if [[ -n $reviewed ]]; then
+        # Compare the exact bytes supplied to the decoder without reopening the delivery.
+        component_manifest "$reviewed" "reviewed provider inventory" >"$work/reviewed"
+        if ! cmp -s "$work/reviewed" "$work/inventory"; then
+          echo 'Provider delivery differs from the reviewed inventory.' >&2
+          exit 1
+        fi
+      fi
       cat "$work/inventory" "$work/graph" |
         "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
       if (( ${#pin[@]} )); then

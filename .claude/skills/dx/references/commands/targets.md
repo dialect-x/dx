@@ -155,6 +155,7 @@ Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md
 Use [`dx build --export-pinned-provider`](../../../../../docs/spec/providers.md#exporting-a-published-provider) to put the chosen build and its inventory in a new directory.
 Before transferring files, [review the inventories](../../../../../docs/spec/providers.md#choosing-a-provider-build) with `dx deps --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE] FILE ...`.
 On the receiving side, use [`dx build --import-pinned-provider`](../../../../../docs/spec/providers.md#importing-a-published-provider) with its reviewed inventory and the same target, triple, profile and ID.
+Add `--verify-inventory REVIEWED` with a separate copy of the selected inventory to reject replacement files accompanied by new digests.
 [Compare the saved plans](../../../../../docs/spec/providers.md#comparing-composition-plans) with `dx deps --compare-plan BEFORE AFTER`.
 Pass the reviewed receiving plan to `--verify-plan` when building or running, even when only local paths changed.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.

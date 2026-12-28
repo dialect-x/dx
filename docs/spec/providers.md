@@ -299,6 +299,19 @@ dX checks the copied bytes, including metadata, and the component exports before
 Each import replaces the sender’s build directory name and preserves the paths beneath it.
 A failed check leaves the previous publication usable.
 
+In the development checkout, add `--verify-inventory REVIEWED` to compare the delivery with a separate copy of the [inventory you selected](#choosing-a-provider-build).
+For example, keep `../offers/arm/artifacts.json` from the review and transfer the full build to `../delivery`.
+
+```sh
+dx build --workspace ../.. --import-pinned-provider display metrics aarch64-unknown-linux-gnu release compact \
+  ../delivery/artifacts.json --verify-inventory ../offers/arm/artifacts.json
+```
+
+The delivered inventory must match the reviewed bytes exactly, including whitespace and generation paths.
+A rebuild with new paths needs another review even if the files have identical digests.
+The importer checks this before copying any artifacts and still checks every copied file against its recorded digest.
+Keep the review copy outside the delivery directory so a transfer cannot replace it.
+
 If you use [`--verify-plan`](#verifying-a-recorded-composition-plan), record and review a fresh plan in the receiving package.
 A change to the build directory alone changes the artifact paths in the plan even when every component digest stays the same.
 

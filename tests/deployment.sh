@@ -40,6 +40,7 @@ DX
       wasm-tools component new - -o "../$dir/code.wasm"
     dx build --workspace .. --publish-pinned-provider remote chain "$triple" release "$id" "../$dir/artifacts.json"
   done
+  dx build --workspace .. --publish-pinned-provider remote chain "$triple" debug leaf ../leaf-provider/debug.json
   dx deps "${inspect[@]}" > ../original.json
   dx build "${compose[@]}" --verify-plan ../original.json -o ../original.wasm
   expect 85 wasmtime run --invoke 'answer()' ../original.wasm
@@ -75,15 +76,28 @@ transfer() (
   for id in "${providers[@]}"; do
     dx build --workspace .. --export-pinned-provider remote chain "$triple" release "$id" "../$id"
   done
+  dx build --workspace .. --export-pinned-provider remote chain "$triple" debug leaf ../debug
+  # Leave just the two inventories available for the leaf review.
+  cp ../leaf/artifacts.json ../reviewed.json
+  cp ../debug/artifacts.json ../debug.json
+  mv ../leaf ../debug "../$removed/"
   cd '../second guest'
+  dx deps --workspace .. --json --provider-variants remote chain leaf --select "$triple" release \
+    ../debug.json ../reviewed.json > choice
+  grep -Fq '"inventory":"../reviewed.json"' choice
+  if grep -Fq 'debug.json' choice || [[ -e _build/dx-provider-artifacts ]]; then exit 1; fi
+  mv "../$removed/leaf" ..
   local receive=(--workspace .. --import-pinned-provider remote chain)
-  for id in "${providers[@]}" leaf; do
+  source=../leaf/artifacts.json
+  dx build "${receive[@]}" "$triple" release leaf "$source" --verify-inventory ../reviewed.json
+  for id in "${providers[@]}"; do
     dx build "${receive[@]}" "$triple" release "$id" "../$id/artifacts.json"
   done
   dx deps "${inspect[@]}" > ../received.json
   echo "Retain this output on failure" > previous
   cp previous answer.wasm
-  source=../leaf/artifacts.json
+  reject 'Provider delivery differs from the reviewed inventory' "${receive[@]}" "$triple" release leaf "$source" \
+    --verify-inventory ../debug.json
   local wrong='Provider inventory does not match the planned destination'
   reject "$wrong" "${receive[@]}" "$triple" debug leaf "$source"
   reject "$wrong" "${receive[@]}" x86_64-unknown-linux-musl release leaf "$source"
@@ -93,7 +107,8 @@ transfer() (
   other=${files[1]}
   cp "$file" ../saved
   cp "$other" "$file"
-  reject 'Published provider artifact digest mismatch' "${receive[@]}" "$triple" release leaf "$source"
+  reject 'Published provider artifact digest mismatch' "${receive[@]}" "$triple" release leaf "$source" \
+    --verify-inventory ../reviewed.json
   cp ../saved "$file"
   printf x >> "$file"
   reject 'Published provider artifact digest mismatch' "${receive[@]}" "$triple" release leaf "$source"

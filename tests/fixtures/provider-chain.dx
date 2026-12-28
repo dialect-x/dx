@@ -43,14 +43,16 @@
           "\"platform\":\"linux-x86-64\",\"abi\":\"component\",\"features\":[\"component-model\"],"
           "\"functions\":[" (if (text/= name "types") "" read) "]}")))))
 
+(fn/private inventory [(triple text/T) (id text/T) (profile text/T)] text/T
+  (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"id\":\"" id
+    "\",\"target\":\"chain\",\"triple\":\"" triple "\",\"profile\":\"" profile "\"},"
+    "\"files\":[{\"role\":\"component\",\"path\":\"code.wasm\"}]}"))
+
 (fn/private stage [(triple text/T) (world text/T) (id text/T) (code text/T)] unit/T
   (do
     (directory world)
     (save (text/format world "/code.wat") code)
-    (save (text/format world "/artifacts.json")
-      (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"id\":\"" id
-        "\",\"target\":\"chain\",\"triple\":\"" triple "\",\"profile\":\"release\"},"
-        "\"files\":[{\"role\":\"component\",\"path\":\"code.wasm\"}]}"))))
+    (save (text/format world "/artifacts.json") (inventory triple id "release"))))
 
 (fn/private link [(triple text/T) (world text/T) (id text/T) (dependency text/T)] unit/T
   (stage triple world id (text/format "(module (import \"demo:chain/" dependency "@1.0.0\" \"read\" (func $read (result i32))) "
@@ -85,7 +87,8 @@
       (stage triple "type-provider" "types" "(module)")
       (link triple "top-provider" "top" "leaf")
       (link triple "other-provider" "other" "leaf")
-      (if pinned ()
+      (if pinned
+        (save "leaf-provider/debug.json" (inventory triple "leaf" "debug"))
         (do
           (manifest "app" "alternative" "leaf")
           (link triple "cycle-top" "top" "other")

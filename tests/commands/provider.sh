@@ -901,12 +901,27 @@ def check_pinned_resolution(root):
     receive = ['build', '--workspace', workspace, '--import-pinned-provider',
                'pinned', 'metrics', triple, 'release', 'default', published]
     assert 'Expected exactly format, provider, git and files' in run(1, *receive[:-1], candidate, cwd=peer, invalid=True)
-    run(0, *receive[:-1], report['variants'][0]['inventory'], cwd=peer)
+    # Compare an independent review copy before importing any of the build files.
+    reviewed = Path('../reviewed inventory.json')
+    shutil.copyfile(report['variants'][0]['inventory'], peer / reviewed)
+    verify = ['--verify-inventory', reviewed]
+    mismatch = 'Provider delivery differs from the reviewed inventory'
+    assert mismatch in run(1, *receive, '--verify-inventory', inputs[0], cwd=peer, invalid=True)
+    assert 'Expected a regular reviewed provider inventory' in run(
+        1, *receive, '--verify-inventory', linked, cwd=peer, invalid=True)
+    for invalid in [[*receive, '--verify-inventory'], [*receive, *verify, 'extra'], [*send, linked, *verify]]:
+        run(2, *invalid, cwd=peer, invalid=True)
+    assert not (peer / '_build/dx-provider-artifacts').exists()
+    run(0, *receive[:-1], report['variants'][0]['inventory'], *verify, cwd=peer)
     shutil.rmtree(delivery)
     received = peer / relative
     # A second import from the same destination must replace just the generation prefix.
     run(0, *receive[:-1], received, cwd=peer)
     saved = received.read_bytes()
+    # Even a valid local replacement with the same content has different generation paths.
+    before = set(received.parent.rglob('*'))
+    assert mismatch in run(1, *receive[:-1], received, *verify, cwd=peer, invalid=True)
+    assert received.read_bytes() == saved and set(received.parent.rglob('*')) == before
     imported, = json.loads(run(0, *peer_lookup))['artifacts']
     assert imported['git'] == pin and imported['build'] == identity
     assert [f['sha256'] for f in imported['files']] == [f['sha256'] for f in data['files']]
@@ -932,8 +947,14 @@ def check_pinned_resolution(root):
     assert 'Published provider artifact digest mismatch' in run(1, *send, delivery, cwd=guest, invalid=True)
     assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
     assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
-    assert 'Published provider artifact digest mismatch' in run(1, *receive, cwd=peer, invalid=True)
-    assert received.read_bytes() == saved
+    assert 'Published provider artifact digest mismatch' in run(1, *receive, *verify, cwd=peer, invalid=True)
+    # A replacement file and its new digest can agree while the reviewed inventory stays unchanged.
+    changed = json.loads(previous)
+    changed['files'][2]['sha256'] = hashlib.sha256(metadata.read_bytes()).hexdigest()
+    published.write_bytes(json.dumps(changed).encode())
+    assert mismatch in run(1, *receive, *verify, cwd=peer, invalid=True)
+    assert received.read_bytes() == saved and set(received.parent.rglob('*')) == before
+    published.write_bytes(previous)
     for variant, marker in variants:
         alternate, = json.loads(run(0, *command, *picked, *grant, *target, '--artifacts',
                                     variant['triple'], variant['profile'], guest))['artifacts']
