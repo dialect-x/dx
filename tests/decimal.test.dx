@@ -36,6 +36,44 @@
 (test "a nonzero digit beyond binary64 precision still makes a fraction"
   (! (decimal/is-integer (text/format "1." (text/repeat "0" 1000) "1"))))
 
+(test "exact decimal shifts retain every unsigned bit through the maximum"
+  (and
+    (match (decimal/parse-u64 "1844674407370955161.5e1")
+      ((Some value) (i64/= value (i64/literal "-1")))
+      (_ false))
+    (match (decimal/parse-u64 "92233720368547758080e-1")
+      ((Some value) (i64/= value (i64/literal "-9223372036854775808")))
+      (_ false))
+    (match (decimal/parse-u64 "9007199254740993.0")
+      ((Some value) (i64/= value (i64/literal "9007199254740993")))
+      (_ false))))
+
+(test "integer decimal syntax accepts signed zero, empty places and leading zeroes"
+  (and
+    (array/all (array/literal text/T "0" "-0.0" "-0e-999999999999" "+.0")
+      (lambda [s] (match (decimal/parse-u64 s) ((Some n) (i64/= n (i64/from-i32 0))) (_ false))))
+    (array/all (array/literal text/T "+.5e1" "5." "000.0005e4" "50e-1" "00000500.00E-2")
+      (lambda [s] (match (decimal/parse-u64 s) ((Some n) (i64/= n (i64/from-i32 5))) (_ false))))))
+
+(test "unsigned decimal conversion rejects invalid syntax, negatives, fractions and overflow"
+  (array/all (array/literal text/T "" "." "+." "1e" "1e-" "0e" "0x1" "1.0x" " 1" "1 " "４" "-1" "-.01e2"
+    "1.23e1" "10e-2" "1e-999999999999" "1e999999999999" "18446744073709551616"
+    "1844674407370955161.6e1" "18446744073709551620" "1e20" "18446744073709551615.1"
+    (text/format "1." (text/repeat "0" 1000) "1"))
+    (lambda [s] (match (decimal/parse-u64 s) ((None) true) (_ false)))))
+
+(test "decimal shifts agree with parsing the unscaled digits" [seed]
+  (let/* [
+    ([high low] (gen/sample (gen/both (gen/integer) (gen/integer)) seed))
+    (positive (i64/& (i64/from-bits high low) (i64/literal "9223372036854775807")))
+    (digits (text/of-i64 positive))]
+    (array/all (array/literal text/T digits (text/format "1" digits) (text/format "2" digits))
+      (lambda [raw]
+        (let shifted (decimal/parse-u64 (text/format "0." raw "e" (text/code-unit-length raw)))
+          (match (text/parse-u64 raw)
+            ((Some n) (match shifted ((Some v) (i64/= n v)) (_ false)))
+            (_ (match shifted ((None) true) (_ false)))))))))
+
 (test "signed i32 decimal parsing round trips both limits and rejects overflow"
   (and
     (array/all (array/literal text/T "-2147483648" "-1000000000" "-999999999" "-10" "-9"

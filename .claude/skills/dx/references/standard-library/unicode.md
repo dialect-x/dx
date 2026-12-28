@@ -156,6 +156,26 @@ For example, `"-0042"` yields `Some -42`, while `"+42"` and `"2147483648"` yield
 For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"9007199254740993"`.
 [Implementation](../../../../../std/text.dx)
 
+Use `decimal/parse-u64` when an unsigned field can include a decimal point or exponent.
+The result must be an exact whole number from 0 through 18446744073709551615.
+Both signs of zero give zero.
+A fractional tail still fails even when a floating-point conversion would round it away.
+The parser accepts decimal syntax such as `+.5e1`.
+For a restricted wire format, check its grammar first.
+
+```dx
+(import std/decimal)
+
+(test "an unsigned counter retains the last digit above binary64 precision"
+  (and
+    (match (decimal/parse-u64 "900719925474099.3e1")
+      ((Some n) (i64/= n (i64/literal "9007199254740993")))
+      (_ false))
+    (match (decimal/parse-u64 "1.0000000000000001")
+      ((None) true)
+      (_ false))))
+```
+
 Use [`text/of-f32` and `text/of-f64`](../numerics/scalars.md#floating-point-values) for shortest round-trip decimal output.
 Both widths implement `text/Display`.
 Read finite values with `f32/of-text` or `f64/of-text` from the corresponding namespace.
