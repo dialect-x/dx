@@ -22,6 +22,9 @@
 (struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
   (targets (array/T text/T)) (subjects (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
+; Chooses a readable listing, a JSON report or NUL-terminated relative directories.
+(enum Format (Text) (Json) (Paths))
+
 (struct/private Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
 
 ; Treats a subject as a label, including when a directory supplies it.
@@ -109,14 +112,18 @@
 ; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
 ; An empty subject includes every package.
-(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (json bool/T)
+(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (style Format)
   (subject text/T :default "")] (result/T text/T text/T)
   (let/* [
     (all (text/= subject ""))
     (_ (if (or all (valid-subject subject)) () (raise "Expected one registry subject name")))
     (items (try/result (visit (list/prepend "." (list/empty)) workspace read load (vector/create))))
     (packages (if all items (array/filter items (lambda [item] (matches item subject)))))]
-    (if json
-      (result/map-error (json/write (new Report "dx-registry-v1" packages))
-        (lambda [_] "cannot encode the package registry"))
-      (variant _ Ok (text/format "(registry" (text/join (array/map packages describe) "") ")")))))
+    (match style
+      ((Paths)
+        (variant _ Ok (text/join (array/map packages
+          (lambda [item] (text/format (get item directory) "\u0000"))) "")))
+      ((Json)
+        (result/map-error (json/write (new Report "dx-registry-v1" packages))
+          (lambda [_] "cannot encode the package registry")))
+      ((Text) (variant _ Ok (text/format "(registry" (text/join (array/map packages describe) "") ")"))))))

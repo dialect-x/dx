@@ -30,6 +30,8 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
+For a test of a new output format, give the worker the exact expected bytes and an example in that format.
+Check the empty output and the final separator independently.
 For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
 Confirm the returned page includes the last declaration the worker needs.
 Before assigning an API review, [verify checker availability](references/thin.md#check-the-result) and compare the result pages with the same installation’s [structured help](references/thin.md#compare-standard-interfaces).
@@ -46,6 +48,7 @@ For a bug fix with a changed test, [run the proposed assertions on both revision
 With Node blocked, [select suites with `thin affected`](references/thin.md#find-callers-of-a-standard-module) and run them directly with dX.
 Check the [size of selected compiler files](references/thin.md#select-compiler-tests) and their total before staging them.
 For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
+When [selecting libraries from a registry](references/thin.md#select-libraries-by-subject), compare the selected test files with the requested directories because the manifest list also includes dependencies.
 For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
@@ -103,7 +106,8 @@ When a [launcher change](../../../docs/spec/launcher.md) shares code between che
 A warm run can hide the cost of compiling code used only by the other entry point.
 After an emitter change, run [the portable checkout check](../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
 The seed can emit different bytes on its first pass, so compare the checkout compiler’s own build with the [verified bootstrap](../../../tools/bootstrap.sh).
-Before merging a compiler or standard library change, run [the offline help check](../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
+For [command help](../../../tools/command-help.sh), include [the expected output](../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
+Before merging a compiler or standard library change, check [the compiled help reader](../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../tests/offline-help.sh) with Bash.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.

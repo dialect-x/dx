@@ -1751,6 +1751,9 @@ DX
   local result='{"format":"dx-registry-v1","packages":[{"name":"shape","directory":"visual/shape","source":".","expose":[],"targets":[],"subjects":["ui"]}]}'
   expect "$result" dx deps --json --registry --subject visual collections
   expect "$result" dx deps --compiler "$1" --json --registry --subject ui collections
+  printf 'visual/shape\0' > directories
+  dx deps --registry --print0 --subject ui collections | cmp - directories
+  dx deps --compiler "$1" --print0 --registry --subject visual collections | cmp - directories
   (cd app && expect "$expected" dx fetch --plan <<< ignored)
   [[ ! -e app/dx.lock && ! -e app/_build ]]
   echo untouched > app/dx.lock

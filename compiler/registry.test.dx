@@ -29,7 +29,7 @@
     (_ (trap)))))
 
 (test "an ordinary lib.dx permits nested packages with the same name in path order"
-  (match (registry/report "/registry" scan load true)
+  (match (registry/report "/registry" scan load (variant _ Json))
     ((Ok output)
       (text/= output (text/format "{\"format\":\"dx-registry-v1\",\"packages\":["
         "{\"name\":\"same\",\"directory\":\"one two/v2\",\"source\":\"src\","
@@ -39,19 +39,19 @@
 
 (test "a root package hides fixtures and escapes its display name"
   (match (registry/report "." scan (lambda [file]
-    (if (text/= file "lib.dx") (variant _ Ok "(library \"it\\\"s here\")") (trap))) false)
+    (if (text/= file "lib.dx") (variant _ Ok "(library \"it\\\"s here\")") (trap))) (variant _ Text))
     ((Ok output)
       (text/= output "(registry\n  (library \"it\\\"s here\"\n    (directory \".\")\n    (source \".\")))"))
     (_ false)))
 
 (test "an empty registry needs no source reads"
   (match (registry/report "." (lambda [_] (variant _ Ok (array/literal directory/Entry)))
-    (lambda [_] (trap)) false)
+    (lambda [_] (trap)) (variant _ Text))
     ((Ok "(registry)") true)
     (_ false)))
 
 (fn/private rejects [(file text/T) (input (result/T text/T text/T))] bool/T
-  (match (registry/report "." scan (lambda [name] (if (text/= name file) input (load name))) true)
+  (match (registry/report "." scan (lambda [name] (if (text/= name file) input (load name))) (variant _ Json))
     ((Err message) (text/starts-with message (text/format file ":")))
     (_ false)))
 
@@ -63,7 +63,7 @@
 
 (test "a directory listing failure identifies the missing subtree"
   (match (registry/report "." (lambda [path]
-    (if (text/= path "one two") (raise (variant _ Io 1)) (scan path))) load false)
+    (if (text/= path "one two") (raise (variant _ Io 1)) (scan path))) load (variant _ Text))
     ((Err "one two: cannot list directory") true)
     (_ false)))
 
@@ -74,18 +74,32 @@
       "; @subject declaration\r\n(library \"shapes\")"))
     (load file)))
 
+(test "registry paths keep both directories for packages with the same name"
+  (match (registry/report "." scan load (variant _ Paths))
+    ((Ok "one two/v2\u0000β\u0000") true)
+    (_ false)))
+
+(test "a repeated registry label produces one terminated path and a miss produces no bytes"
+  (and
+    (match (registry/report "." scan tagged (variant _ Paths) :subject "ui")
+      ((Ok "one two/v2\u0000") true)
+      (_ false))
+    (match (registry/report "." scan tagged (variant _ Paths) :subject "UI")
+      ((Ok "") true)
+      (_ false))))
+
 (test "registry subjects retain one canonical path for directories and extra labels"
   (let expected (text/format "{\"format\":\"dx-registry-v1\",\"packages\":[{\"name\":\"shapes\","
     "\"directory\":\"one two/v2\",\"source\":\".\",\"expose\":[],\"targets\":[],\"subjects\":[\"ui\",\"web\"]}]}")
     (array/all (array/literal text/T "one two" "ui" "web") (lambda [subject]
-      (match (registry/report "." scan tagged true :subject subject)
+      (match (registry/report "." scan tagged (variant _ Json) :subject subject)
         ((Ok output) (text/= output expected))
         (_ false))))))
 
 (test "registry subjects skip fenced examples and match only complete names above the package"
   (array/all (array/literal text/T "one" "v2" "shapes" "UI" "example" "declaration" "β" "link" "fixture")
     (lambda [subject]
-      (match (registry/report "/example" scan tagged false :subject subject)
+      (match (registry/report "/example" scan tagged (variant _ Text) :subject subject)
         ((Ok "(registry)") true)
         (_ false)))))
 
@@ -94,7 +108,7 @@
     (match file
       ("one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject one two\n\n(library \"first\")"))
       ("β/lib.dx" (variant _ Ok "; @module\n; @subject one two\n(library \"second\")"))
-      (_ (load file)))) false :subject "one two")
+      (_ (load file)))) (variant _ Text) :subject "one two")
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"first\"\n    (directory \"one two/v2\")\n"
         "    (source \".\")\n    (subjects \"one two\")))")))
@@ -103,7 +117,7 @@
 (test "a registry filter keeps the root package and ignores nested fixtures"
   (match (registry/report "." scan (lambda [file]
     (if (text/= file "lib.dx") (variant _ Ok "; @module\n; @subject 計測\n\n(library \"root\")") (trap)))
-    false :subject "計測")
+    (variant _ Text) :subject "計測")
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"root\"\n    (directory \".\")\n"
         "    (source \".\")\n    (subjects \"計測\")))")))
@@ -114,6 +128,6 @@
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject ../outside\n\n(library \"a\")"))
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject\n\n(library \"a\")"))
     (match (registry/report "." scan (lambda [file]
-      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) false :subject "ui")
+      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) (variant _ Text) :subject "ui")
       ((Err why) (text/starts-with why "β/lib.dx:"))
       (_ false))))

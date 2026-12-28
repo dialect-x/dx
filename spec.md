@@ -209,6 +209,7 @@ Try the [warehouse example](releases/v0.18.0.md) with the candidate or a current
 The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52288594468) at `54458293` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.17.0.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 
+Use [`dx deps --registry --print0`](docs/spec/dependencies.md#passing-package-directories-to-another-command) to pass matching directories to a test run without splitting paths.
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
 Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
 The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.

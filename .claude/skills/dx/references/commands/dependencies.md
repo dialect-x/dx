@@ -4,6 +4,7 @@
 
 Use `./dx deps --registry DIR` to [list independent packages](../../../../../docs/spec/dependencies.md#discovering-packages) in any checkout before selecting one.
 Add `--json` to read the `dx-registry-v1` report.
+Use [`--print0`](../../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) for NUL-terminated relative directories and check for an empty selection before passing them to `dx test`.
 Use [`--registry --subject NAME DIR`](../../../../../docs/spec/dependencies.md#finding-a-package-by-subject) to match a parent directory or an extra `@subject` in a library header.
 Leave an empty line between the `; @module` block and the library form so dX recognizes the header.
 Start at the collection root and pin the reported directory even when several subjects lead to it.

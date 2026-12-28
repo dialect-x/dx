@@ -108,6 +108,38 @@ Adding a label edits the manifest file, so commit it and review the new pin befo
   The filter still checks every library declaration in the selected tree.
   It never follows a link or turns a subject into a fetch path.
 
+### Passing package directories to another command
+
+Use `dx deps --registry --print0 DIR` to get only the relative directories, in the same order as the [JSON report](#discovering-packages).
+Each directory ends with a NUL byte, including the last one.
+No matches produce zero bytes.
+Choose either `--print0` or `--json`.
+Both accept the same subject filter and check the whole tree before writing any output.
+
+For example, run this Bash script at the collection root to [test](tests.md) the directories that match `ui`.
+It keeps spaces and newlines inside each argument.
+The empty check matters because `dx test` with no paths would search the whole collection.
+
+```bash
+(
+  set -eu
+  paths=$(mktemp)
+  trap 'rm -f -- "$paths"' EXIT
+  dx deps --registry --subject ui --print0 . > "$paths"
+  set --
+  while IFS= read -r -d '' package; do
+    set -- "$@" "$package"
+  done < "$paths"
+  if (( $# )); then
+    dx test --workspace . -- "$@"
+  fi
+)
+```
+
+Read the file with `read -d ''` because shell variables cannot hold the NUL separators.
+If you scan a subtree such as `stable`, prefix each path with `stable/` before using it at the collection root.
+The scan stops at each library, while the test runner descends into the selected directories.
+
 ## Resolving dependencies
 
 [`dx deps`](../../.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.

@@ -9,9 +9,9 @@
     ((Ok fields) (cli/println (text/join fields "\n")))
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
 
-(fn/private print-report [(reply (result/T text/T text/T))] unit/T
+(fn/private print-report [(reply (result/T text/T text/T)) (raw bool/T :default false)] unit/T
   (match reply
-    ((Ok report) (cli/println report))
+    ((Ok report) (if raw (cli/print report) (cli/println report)))
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
 
 ; Reports a target plan or dependency metadata within the caller's workspace preopen.
@@ -22,15 +22,13 @@
     ((:array root dir "--root-wit")
       (print-lines (library-input/root-wit-lines dir root)))
     ((:array root dir "--package-index" nickname)
-      (match (library-input/package-index-frame dir root nickname)
-        ((Ok frame) (cli/print frame))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+      (print-report (library-input/package-index-frame dir root nickname) :raw true))
     ((:array root dir "--provider-resolution" :rest nicknames)
       (print-lines (library-input/provider-resolution-lines dir nicknames root)))
     ((:array root dir "--provider-index" nickname target)
       (print-lines (library-input/provider-index-lines dir nickname root target)))
-    ((:array root dir (:as (:or "registry" "registry-json") query) "--subject" name)
-      (print-report (library-input/report dir root query :subject name)))
-    ((:array root dir (:as (:or "deps" "deps-json" "registry" "registry-json" "compare-lock" "compare-lock-json") query))
-      (print-report (library-input/report dir root query)))
+    ((:array root dir (:as (:or "registry" "registry-json" "registry-paths") query) "--subject" name)
+      (print-report (library-input/report dir root query :subject name) :raw (text/= query "registry-paths")))
+    ((:array root dir (:as (:or "deps" "deps-json" "registry" "registry-json" "registry-paths" "compare-lock" "compare-lock-json") query))
+      (print-report (library-input/report dir root query) :raw (text/= query "registry-paths")))
     (_ (cli/exit 2))))

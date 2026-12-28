@@ -102,6 +102,13 @@ cmp - "$stdout" <<'DX'
 DX
 deps 0 "${granted[@]}" --json --registry "$PWD"
 expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory":"Z","source":".","expose":[],"targets":[]},{"name":"same","directory":"one two/v2","source":"src","expose":["a/b","z"],"targets":["tool"]}]}'
+# Keep the package directory as one argument even if the display name is repeated.
+deps 0 "${granted[@]}" --print0 --registry "$PWD"
+printf '%s\0' Z 'one two/v2' | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --print0 empty
+cmp /dev/null "$stdout"
+deps 0 "${compiler[@]}" --registry --print0 Z
+printf '.\0' | cmp - "$stdout"
 deps 0 "${compiler[@]}" --registry --json empty
 expect_stdout '{"format":"dx-registry-v1","packages":[]}'
 deps 0 "${granted[@]}" --registry Z
@@ -114,6 +121,10 @@ expect_text "$stderr" 'inside the granted workspace'
 deps 2 "${compiler[@]}" --registry --target tool
 deps 2 "${compiler[@]}" --json --registry --package-index
 deps 2 "${compiler[@]}" --registry Z empty
+deps 2 "${compiler[@]}" --print0
+deps 2 "${compiler[@]}" --json --registry --print0
+deps 2 "${compiler[@]}" --print0 --registry --subject ui --json
+deps 2 "${compiler[@]}" --registry --print0 --print0
 deps 2 "${compiler[@]}" --registry --subject
 deps 2 "${compiler[@]}" --registry --subject --json
 deps 2 "${compiler[@]}" --registry --subject ui --subject web
@@ -131,10 +142,20 @@ deps 0 "${compiler[@]}" --registry --subject ui stable/ui
 expect_stdout '(registry)'
 deps 0 "${compiler[@]}" --registry --json --subject ui stable
 expect_text "$stdout" '"directory":"format/vector"'
+# Preserve even a trailing newline and keep paths relative to the selected tree.
+unusual=$'β\ttools \n'
+mkdir "stable/ui/$unusual"
+put "$registry/stable/ui/$unusual" $'; @module\n; @subject ui\n\n(library "pane")'
+deps 0 "${granted[@]}" --registry --subject ui --print0 stable
+printf '%s\0' format/vector "ui/$unusual" | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --print0 --subject missing .
+cmp /dev/null "$stdout"
 [[ ! -e stable/format/vector/dx.lock && ! -e stable/format/vector/_build ]]
 mkdir broken
 put "$registry/broken" '(library "bad" (expose x x))'
 deps 1 "${compiler[@]}" --json --registry
+expect_text "$stderr" 'broken/lib.dx:'
+deps 1 "${compiler[@]}" --registry --print0 --subject ui
 expect_text "$stderr" 'broken/lib.dx:'
 deps 1 "${compiler[@]}" --json --registry --subject ui
 expect_text "$stderr" 'broken/lib.dx:'

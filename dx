@@ -2259,6 +2259,9 @@ dependencies() {
       exit 0
     fi
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+  elif [[ ${1-} == --print0 && ${2-} == --registry ]]; then
+    query=deps-paths
+    shift
   elif [[ ${1-} == --json ]]; then
     query=deps-json
     shift
@@ -2280,12 +2283,19 @@ dependencies() {
   elif [[ $mode == deps && ${1-} == --registry ]]; then
     query=registry${query#deps}
     shift
-    if [[ $query == registry && ${1-} == --json ]]; then query=registry-json; shift; fi
-    if [[ ${1-} == --subject ]]; then
-      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-      registry_filter=(--subject "$2")
-      shift 2
-    fi
+    while [[ ${1-} == --* ]]; do
+      case $1 in
+        --json|--print0)
+          [[ $query == registry ]] || { usage; exit 2; }
+          if [[ $1 == --json ]]; then query=registry-json; else query=registry-paths; fi
+          shift ;;
+        --subject)
+          [[ -z ${registry_filter[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          registry_filter=(--subject "$2")
+          shift 2 ;;
+        *) usage; exit 2 ;;
+      esac
+    done
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   elif [[ $query == deps-json && ${1-} == --package-index ]]; then
     query=package-index

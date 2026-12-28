@@ -314,10 +314,15 @@
 (fn report [(dir text/T) (workspace text/T) (query text/T) (subject text/T :default "")] (result/T text/T text/T)
   (let json (text/ends-with query "-json")
     (match query
-      ((:or "registry" "registry-json")
+      ((:or "registry" "registry-json" "registry-paths")
         (registry/report (path/resolve workspace dir)
           (lambda [name] (cli/read-directory (path/resolve dir name)))
-          (lambda [file] (read-local (path/resolve dir file))) json :subject subject))
+          (lambda [file] (read-local (path/resolve dir file)))
+          (match query
+            ("registry-paths" (variant _ Paths))
+            ("registry-json" (variant _ Json))
+            (_ (variant _ Text)))
+          :subject subject))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
           (baseline (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read baseline dx.lock")))

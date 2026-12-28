@@ -84,6 +84,18 @@ Use the [loop below](#find-callers-of-a-standard-module) with `thin affected --t
 Substitute `derive.dx` to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
 Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) separately.
 
+## Select libraries by subject
+
+With a development build of dX, use the [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
+Keep the same working directory and set `THIN_READ` to that copy.
+In the Bash loop, replace `set -- "$@" "$package"` with `set -- "$@" --library "$package"`.
+For a nonempty selection, run `thin test --list --json "$@"` first and then `thin test "$@"` on a host that supports execution.
+
+Compare `tests` against the suites owned by the selected libraries.
+The [library query](https://github.com/mirek/thin/blob/main/docs/queries.md#run-a-librarys-own-tests) follows imports to other manifests without adding their own suites.
+Strip only the `Library unit-test files N` header after checking the count.
+Compare the remaining names and results in the order of the listed files, retaining assertion order inside each suite.
+
 ## Check a locked project
 
 On Linux with descriptor paths, thin can [verify an installed version 2 lock](https://github.com/mirek/thin/blob/main/docs/queries.md#use-an-installed-git-dependency-offline) before selecting tests.
