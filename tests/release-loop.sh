@@ -1802,10 +1802,9 @@ JSON
   [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]]
 )
 
-# Replay the shipping example using only the accepted files and a new set of snapshots.
-check_package_review() (
-  local root=${BASH_SOURCE[0]%/*}/.. first second rates
-  local guide=$root/docs/guide/package-updates.md policy=$root/app/pin-age.dx
+# Save the shipping example and reviewed graph with the compiler that accepted the update.
+prepare_package_review() (
+  local guide=${BASH_SOURCE[0]%/*}/../docs/guide/package-updates.md first second
   mkdir "$work/package review"
   cd "$work/package review"
   mkdir -p registry/stable/{shipping,rates,currency} shop review replay blocked
@@ -1848,24 +1847,38 @@ DX
   pin_shipping "$second"
   dx fetch shop > second
   printf 'currency %s\nrates %s\nshipping %s\n' "$first" "$second" "$second" | cmp - second
+  cp shop/dx.lock review/accepted.lock
+  expect '7 CHF' dx run shop/main.dx
+  dx deps --json shop > review/graph
   cp shop/{lib.dx,dx.lock,main.dx,quote.test.dx} replay/
-  dx fetch --locked replay | cmp - second
-  cmp shop/dx.lock replay/dx.lock
+)
+
+# Compare a fresh Git fetch and an offline transfer after a possible compiler upgrade.
+check_package_transfer() (
+  local policy=${BASH_SOURCE[0]%/*}/../app/pin-age.dx rates
+  cd "$work/package review"
+  mkdir fresh
+  cp replay/{lib.dx,dx.lock,main.dx} fresh/
+  dx fetch --locked fresh | cmp - second
+  cmp review/accepted.lock fresh/dx.lock
+  dx deps --json fresh | cmp - review/graph
+  dx build fresh/main.dx -o fresh/shop.wasm
 
   # Block even a Git probe that fails silently and falls back to the local snapshot.
   mv registry offline
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
-  mv replay/_build/dx-deps fetched
   dx fetch --locked --export 'reviewed packages' shop | cmp - second
-  diff -r fetched 'reviewed packages'
+  diff -r fresh/_build/dx-deps 'reviewed packages'
   mv shop/_build/dx-deps shop-snapshots
   dx fetch --locked --from 'reviewed packages' replay | cmp - second
-  diff -r fetched replay/_build/dx-deps
-  cmp shop/dx.lock replay/dx.lock
+  diff -r fresh/_build/dx-deps replay/_build/dx-deps
+  cmp review/accepted.lock shop/dx.lock
+  cmp review/accepted.lock replay/dx.lock
   mv 'reviewed packages' transferred
   cd replay
+  dx deps --json | cmp - ../review/graph
   dx deps --compare-lock ../review/dx.lock > changes
   grep -F '(via ' changes | sed 's/))*$/)/' > paths
   printf '      (via "billing"%s)\n' ' "fees"' ' "fees"' '' '' | cmp - paths
@@ -1878,6 +1891,7 @@ DX
   dx test quote.test.dx > results
   grep -Fxq '1 passed, 0 failed, 0 file errors' results
   dx build main.dx -o shop.wasm
+  cmp ../fresh/shop.wasm shop.wasm
   expect '7 CHF' wasmtime run -W gc=y,function-references=y,tail-call=y shop.wasm
   expect '7 CHF' dx run main.dx
 
@@ -1923,6 +1937,12 @@ DX
   cmp ../shop/dx.lock dx.lock
   [[ ! -e ../blocked/calls ]] || exit 1
 )
+
+# Exercise the full review with one checkout or extracted archive.
+check_package_review() {
+  prepare_package_review
+  check_package_transfer
+}
 
 # Fetch a provider with imported data under the installed launcher's Node blocker.
 check_git_fetch() (

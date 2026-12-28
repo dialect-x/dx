@@ -155,4 +155,7 @@ Give repeated invocations separate output paths and change just the second expec
 Deliberately perturb one result to confirm the new check detects the error.
 For a Bash function that relies on `set -e`, run the negative control in a separate Bash process and check its exit status.
 Calling the function as an `if` condition disables early exit inside it and can hide a failed assertion.
+When wrapping `cmp` to trace a failure under Bash 3.2, resolve its executable with `type -P cmp` before defining the wrapper.
+In a subshell with `set -e`, `command cmp "$@" || status=$?` can exit before recording the failure.
+Check the logged operands and return the original status.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.

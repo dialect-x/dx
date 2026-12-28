@@ -281,6 +281,8 @@ Break a [release example](../../../tests/release-loop.sh) locally and check that
 For a [line protocol](../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.
 Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
 For a [terminal interrupt](../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
+For [package upgrades](../../../tests/release-loop.sh), save the lock and dependency report with the old toolchain before switching.
+Use the upgraded toolchain to compare a fresh fetch with offline reuse of the old cache, including the built programs.
 For an [installer change](../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Keep one checker open across those failures and verify that it sees a dependency error and its repair.
 When changing the session host, exercise the installed Linux checker with Node blocked under both Bash 5 and an older Bash that uses named pipes.

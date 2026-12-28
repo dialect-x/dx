@@ -121,6 +121,7 @@ check_seed_upgrade() (
     check_script_example
   )
   run_projects before "$current"
+  work=$HOME/before prepare_package_review
   # Keep the source path and cache fixed while the managed compiler changes.
   work=$HOME/before release_example "$repo/docs/guide/method-effects.md" dx > order.dx
   if [[ $seed == v0.14.0 ]]; then
@@ -139,10 +140,10 @@ check_seed_upgrade() (
   dx upgrade --check
   dx check order.dx
   run_projects after "$next"
-  work=$HOME/after check_package_review
+  work=$HOME/before check_package_transfer
   expect "dX $seed sha256:$compiler" "$current" --version
   [[ ! -s node.log ]] || exit 1
-  echo "Verified three projects across an upgrade from $seed to $package_version"
+  echo "Verified examples and offline package transfer across an upgrade from $seed to $package_version"
 )
 if [[ -n $previous ]]; then check_seed_upgrade; fi
 named=$RELEASE

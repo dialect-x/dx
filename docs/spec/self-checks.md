@@ -131,10 +131,12 @@ The project check [reproduces the extracted toolchain](../guide/compiler.md#repr
 The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded launcher exercise the same [shipment program](../guide/installation.md#test-the-unpacked-archive) and [imported value](../guide/installation.md#repeat-commands-after-an-edit).
 The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
 
-The checkout, extracted archive and upgraded command replay the [shipping example](../guide/package-updates.md) in a fresh project.
-After `dx fetch --locked`, the check blocks Git and [exports the selected snapshots](dependencies.md#exporting-reviewed-snapshots) from a project with an older revision still cached.
-It compares the export with the fresh Git fetch and restores the same lock in another project.
-It then removes access to both sources and applies the [example waiting period](../../app/pin-age.dx) to a backdated change.
+The checkout and extracted archive each replay the [shipping example](../guide/package-updates.md) in a fresh project.
+For the managed installation the pinned release fetches both revisions and saves the accepted lock and graph before the upgrade.
+The upgraded toolchain runs `dx fetch --locked` in a fresh project.
+With Git blocked it [exports only the selected snapshots](dependencies.md#exporting-reviewed-snapshots) from the original cache and restores them in a third project.
+The fresh fetch and the restored project must reproduce the saved lock and graph and build identical Wasm with the same compiler.
+The restored project then loses access to both sources and applies the [example waiting period](../../app/pin-age.dx) to a backdated change.
 The built command must give the same answer as `dx run`.
 Stale declarations, a missing snapshot and a same-size edit with the original timestamp must all fail without rewriting the lock.
 A separate draft demonstrates a new repository grant and editable dependency visible in `dx fetch --plan` despite an unchanged lock.
