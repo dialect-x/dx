@@ -37,6 +37,10 @@ An empty expansion under `set -u` can [stop the script with status zero](../../.
 Use explicit exits for failed `[[ ... ]]` assertions and [call subshells through named functions](../../dx-compiler/references/tooling/commands.md) because Bash 3.2 can ignore both failures under `set -e`.
 Break a [release example](../../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.
 
+When injecting an external command failure into [expect_status](../../../../tests/release-loop.sh), use a temporary executable on `PATH`.
+On Bash 3.2 with `set -e`, a shell function wrapping `cmp` can exit before the caller handles status 1.
+Verify that different files pass and that a comparison error stops the script with a diagnostic reporting status 2.
+
 ## Portable tools and native runners
 
 When checking the [embedded runner cache](../../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
