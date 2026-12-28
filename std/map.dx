@@ -206,6 +206,70 @@
     (if (ref/is-null chain) (variant _ None)
       (variant _ Some (get (ref/require-non-null chain) value)))))
 
+; A missing destination checks that every key is present and stops on the first miss.
+; Each input already has distinct keys, so a selected entry needs no second lookup.
+(fn/private (scan-keys (K equal/Eq) V W) [(buckets (array/T (Chain K V))) (i i32/T)
+  (chain (Chain K V)) (remaining i32/T) (other (array/T (Chain K W)))
+  (out (Nullable (T K V))) (keep-present bool/T)] bool/T
+  (if (= remaining 0) true
+    (match chain
+      (null (and (< i (array/length buckets))
+        (scan-keys buckets (+ i 1) (array/get buckets i) remaining other out keep-present)))
+      ((non-null entry)
+        (let/* [
+          (code (get entry code))
+          (key (get entry key))
+          (present (! (ref/is-null (find-entry (array/get other (slot other code)) key code))))]
+          (and
+            (match out
+              (null present)
+              ((non-null table)
+                (do
+                  (if (equal/bool keep-present present) (insert table key code (get entry value)) ())
+                  true)))
+            (scan-keys buckets i (get entry next) (- remaining 1) other out keep-present)))))))
+
+(fn/private (copy-matches (K equal/Eq) V W) [(source (T K V)) (other (T K W))
+  (out (T K V)) (keep-present bool/T)] (T K V)
+  (if (= (size source) 0) out
+    (let buckets (get source buckets)
+      (do
+        (scan-keys buckets (first-bucket buckets 0 (array/length buckets))
+          (ref/null (Entry K V)) (size source) (get other buckets) (ref/nullable out) keep-present)
+        out))))
+
+; Copy dense tables directly and rebuild sparse ones so old deletions do not inflate the result.
+(fn/private (copy-for-merge (K hash/Hash) V) [(source (T K V))] (T K V)
+  (if (= (size source) 0) ((create K V))
+    (if (< (size source) (i32/>>> (array/length (get source buckets)) 2))
+      (copy-matches source ((create K V)) ((create K V)) false)
+      (clone source))))
+
+; Checks whether every key in the left map occurs in the right map, ignoring the values.
+(fn (is-key-subset (K hash/Hash) V W) [(left (T K V)) (right (T K W))] bool/T
+  (or (ref/same (eq/of-ref left) (eq/of-ref right))
+    (and (<= (size left) (size right))
+      (scan-keys (get left buckets) 0 (ref/null (Entry K V)) (size left)
+        (get right buckets) (ref/null (T K V)) true))))
+
+; Combines the mappings into a fresh map, keeping the left key and value on a match.
+(fn (union (K hash/Hash) V) [(left (T K V)) (right (T K V))] (T K V)
+  (if (= (size left) 0) (copy-for-merge right)
+    (if (or (ref/same left right) (= (size right) 0)) (copy-for-merge left)
+      (copy-matches right left (copy-for-merge left) false))))
+
+; Copies the left mappings whose keys also occur in the right map.
+(fn (intersection (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
+  (if (or (= (size left) 0) (= (size right) 0)) ((create K V))
+    (if (ref/same (eq/of-ref left) (eq/of-ref right)) (copy-for-merge left)
+      (copy-matches left right ((create K V)) true))))
+
+; Copies the left mappings whose keys do not occur in the right map.
+(fn (difference (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
+  (if (or (= (size left) 0) (ref/same (eq/of-ref left) (eq/of-ref right))) ((create K V))
+    (if (= (size right) 0) (copy-for-merge left)
+      (copy-matches left right ((create K V)) false))))
+
 ; Returns the first occupied bucket in the scan or its exclusive end.
 (fn/private (first-bucket K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)] i32/T
   (if (= i end) i

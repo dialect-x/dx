@@ -210,6 +210,35 @@ Both tables share the original key and value objects.
             (! (map/contains-entry scores "Lin" 0))))))))
 ```
 
+Use `(map/union left right)` to combine two maps of the same type.
+When keys compare equal, the result keeps the key and value from the left map.
+Use `(map/intersection left right)` to keep left mappings whose keys occur on the right.
+Use `(map/difference left right)` to keep the remaining left mappings.
+All three operations return fresh maps and share the selected key and value objects.
+
+`(map/is-key-subset left right)` checks that every left key also occurs in the right map.
+Like intersection and difference, it ignores the right values, which may have a different type.
+
+```dx
+(import std/map)
+
+(test "apply overrides and find unknown settings"
+  (let/* [
+    (defaults ((map/create text/T i32/T)))
+    (settings ((map/create text/T i32/T)))
+    (known ((map/create text/T text/T)))]
+    (do
+      (map/put defaults "port" 8080)
+      (map/put settings "port" 9000)
+      (map/put settings "debug" 1)
+      (map/put known "port" "listen port")
+      (let valid (map/intersection settings known)
+        (and
+          (map/is-key-subset valid defaults)
+          (map/contains-entry (map/union valid defaults) "port" 9000)
+          (map/contains-entry (map/difference settings known) "debug" 1))))))
+```
+
 Use `(map/keys table)` for a fresh `(array/T K)` of the live keys sorted using `order/Ord`.
 Overwriting a value keeps one key.
 Removing a key excludes it from later snapshots.
@@ -229,6 +258,8 @@ For example, `((set/create i32/T))` makes an empty integer set.
 Members use `hash/Hash` for lookup and its inherited `equal/Eq` for equality.
 Both `set/insert` and `set/remove` return true exactly when membership changes.
 Use `set/contains` for membership and `set/size` for the number of distinct values.
+Use `(set/clone items)` for an independent mutable copy with the same iteration order and preview.
+Cloning shares the member objects and calls neither their hash nor their equality functions.
 `(set/values items)` returns a fresh array sorted using `order/Ord`.
 Use `set/values-unsorted` to enumerate any element type.
 Editing that array leaves the set intact.
@@ -271,6 +302,7 @@ The first unequal heads determine the result, and a proper prefix sorts first.
 Both traversals use bounded call-stack space for list length.
 
 `(set/union left right)` keeps members present in either input.
+When both sets contain equal objects, the union keeps the object from the left input.
 `set/intersection` keeps members present in both.
 `(set/difference left right)` keeps members of the left input that are absent from the right.
 Each returns a fresh set, even when both inputs refer to the same set.
