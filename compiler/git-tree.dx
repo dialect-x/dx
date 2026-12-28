@@ -11,6 +11,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/utf8)
 (import std/vector)
 
 ; Pairs a checked relative path with the full object ID to request from Git.
@@ -18,17 +19,16 @@
 
 ; Recognizes a provider manifest directly inside an implementation directory.
 (fn provider-path [(path text/T)] bool/T
-  (match (text/split path "/")
-    ((:array "host" _ "provider.json") true)
-    (_ false)))
+  (let suffix "/provider.json"
+    (and (text/starts-with path "host/") (text/ends-with path suffix)
+      (= (text/scan-to-unit path 47 (text/code-unit-length "host/"))
+        (- (text/code-unit-length path) (text/code-unit-length suffix))))))
 
 ; Selects dX sources, root WIT files and provider manifests before data import discovery.
 (fn source-path [(path text/T)] bool/T
   (or (text/ends-with path ".dx") (provider-path path)
-    (and (text/ends-with path ".wit")
-      (match (text/split path "/")
-        ((:array "wit" _) true)
-        (_ false)))))
+    (and (text/ends-with path ".wit") (text/starts-with path "wit/")
+      (= (text/scan-to-unit path 47 (text/code-unit-length "wit/")) (text/code-unit-length path)))))
 
 ; Checks a snapshot path and the expected Git object format before staging a file.
 (fn valid-blob [(path text/T) (id text/T) (width i32/T)] bool/T
@@ -47,23 +47,29 @@
 (struct/opaque T [(rows (array/T Row)) (width i32/T) (ordered bool/T)])
 
 ; Git orders UTF-8 bytes while text keys compare UTF-16 code units.
-(fn/private ordered [(rows (array/T Row)) (i i32/T)] bool/T
-  (if (>= i (array/length rows)) true
-    (match (order/compare (get (array/get rows (- i 1)) second) (get (array/get rows i) second))
-      ((Greater) false)
-      (_ (ordered rows (+ i 1))))))
+(fn/private read-rows [(input text/T) (width i32/T) (out (vector/T Row))
+  (at i32/T) (previous text/T) (ordered bool/T)] (result/T T text/T)
+  (if (= at (text/code-unit-length input))
+    (variant _ Ok (new T (array/of-vector out) width ordered))
+    (let/* [
+      (end (text/scan-to-unit input 0 at))
+      (tab (text/scan-to-unit input 9 at))
+      (_ (if (< tab end) () (raise "Invalid Git tree entry")))
+      (path (text/slice-code-units input (+ tab 1) end))
+      (sorted (and ordered (match (order/compare previous path) ((Greater) false) (_ true))))]
+      (do
+        (vector/push out (pair/make (text/slice-code-units input at tab) path))
+        (read-rows input width out (+ end 1) path sorted)))))
 
 ; Parses one NUL-delimited listing for all package and data queries at a revision.
+; Traps on unpaired surrogates in a complete stream with a supported ID width.
 ; A selected file's mode, type and ID are checked when that file is requested.
 (fn read [(input text/T) (width i32/T)] (result/T T text/T)
-  (let/* [
-    (_ (if (and (or (= width 40) (= width 64)) (or (text/= input "") (text/ends-with input "\u0000"))) ()
-      (raise "Invalid Git tree stream")))
-    (lines (if (text/= input "") (array/literal text/T)
-      (text/split (text/slice input 0 (- (text/code-unit-length input) 1)) "\u0000")))
-    (rows (try/result (array/try-map lines (lambda [line]
-      (result/of-option (text/split-once line "\t") "Invalid Git tree entry")))))]
-    (variant _ Ok (new T rows width (ordered rows 1)))))
+  (if (and (or (= width 40) (= width 64)) (or (text/= input "") (text/ends-with input "\u0000")))
+    (match (utf8/encoded-length input)
+      ((Ok _) (read-rows input width ((vector/create Row)) 0 "" true))
+      ((Err _) (trap)))
+    (raise "Invalid Git tree stream")))
 
 ; Narrow ordered listings to a contiguous package and preserve the original order otherwise.
 (fn/private candidates [(tree T) (prefix text/T)] (array/T Row)
