@@ -214,7 +214,7 @@ test_fallback() {
 }
 # Keep the original bytes if the diagnostic stream is not text.
 page_errors() {
-  "${wasm_runner[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" --page-errors "$label" "${source[1]}" <"$1" 2>/dev/null || cat "$1"
+  "${compiler_runner[@]}" "${portable_reader:-$repo/lib/test-files.wasm}" --page-errors "$label" "${source[1]}" <"$1" 2>/dev/null || cat "$1"
 }
 page_root=
 test_diagnostic() {
@@ -359,7 +359,7 @@ read_module_examples() {
     reader=$run_module
   fi
   [[ -f $reader && ! -L $reader ]] || return 1
-  "${wasm_runner[@]}" "$reader" --module <"$1" >"$2" 2>/dev/null
+  "${compiler_runner[@]}" "$reader" --module <"$1" >"$2" 2>/dev/null
 }
 # Keep the physical module for edit detection and compile its examples as one private block.
 expand_module_examples() {
@@ -379,7 +379,7 @@ prepare_file_suite() {
   fi
   if [[ -z $compiler_sum || ! -f $reader || -L $reader ]]; then reader=
   elif [[ -f $base.$kind && ! -L $base.$kind ]] &&
-      "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" --dir "$work/stream::stream" \
+      "${compiler_runner[@]}" --dir "$dir::." --dir "$repo/std::std" --dir "$work/stream::stream" \
         "$reader" "--load-$kind" "${identity[@]}" 2>/dev/null <"$base.$kind" >"$run_module" &&
       core_binary <"$run_module"; then return 0
   fi
@@ -615,7 +615,7 @@ session_test() {
     if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]]; then
       local layout=loose
       if (( ${#source[@]} == 3 )); then layout=library; fi
-      helper=("${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$repo/lib/test-record.wasm"
+      helper=("${compiler_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$repo/lib/test-record.wasm"
         --run "${source[1]}" "$layout" "$label" "$first_seed" "$cases")
     fi
   fi
@@ -708,7 +708,7 @@ list_workspace() (
     digest=${digest%% *}
     grant=(--dir "$cache::cache")
     if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
-        "${wasm_runner[@]}" "${grant[@]}" --dir "$repo/std::std" --dir "$dir::." \
+        "${compiler_runner[@]}" "${grant[@]}" --dir "$repo/std::std" --dir "$dir::." \
         "$repo/lib/test-record.wasm" --workspace "$dir" "$repo/std" "$entry" "$digest" "$label" "$filter" \
         </dev/null >"$work/list" 2>/dev/null; then
       cat "$work/list" || exit 1
@@ -912,7 +912,7 @@ read_test_records() {
 }
 # Only the walker gets all directory grants, and each compiler gets its own source directory.
 discover_test_files() {
-  "${wasm_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "${portable_reader:-$repo/lib/test-files.wasm}" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
+  "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "${portable_reader:-$repo/lib/test-files.wasm}" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   read_test_records files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
@@ -927,7 +927,7 @@ discover_pages() {
 read_page() {
   local mode=$1
   shift
-  "${wasm_runner[@]}" "$@" "${portable_reader:-$repo/lib/test-files.wasm}" "$mode" <"${page_input:-$label}" 2>/dev/null || {
+  "${compiler_runner[@]}" "$@" "${portable_reader:-$repo/lib/test-files.wasm}" "$mode" <"${page_input:-$label}" 2>/dev/null || {
     if [[ $? == 3 && -n $page_input ]]; then
       printf '%s: invalid UTF-8\n' "$label" >&2
       return 3
@@ -1118,7 +1118,7 @@ cached_listings() {
   local count=$((${#files[@]}-1)) start width index error=0 workers=$limit
   local end
   local -a starts=() readers=() chunk=() ready=() result=("${files[0]}")
-  local -a reader=("${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
+  local -a reader=("${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
     "$test_record" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
     if "${reader[@]}" <"$work/files" >"$work/plan"; then
@@ -1190,7 +1190,7 @@ restore_page() {
   local entry dir cache=$DX_CACHE_DIR/$test_table_dir
   local -a source=()
   page_cache_ready && loose_page || return 1
-  "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
+  "${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
     "$test_record" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
 # Compile the padded buffer under its logical label without opening a saved suite.
@@ -1228,7 +1228,7 @@ prepare_fences() (
   # A missing compiler result or failed publication leaves the focused path available.
   if page_cache_ready && loose_page; then
     umask 077
-    "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
+    "${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
       "$test_record" --save-fences "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
   fi
 )
@@ -1281,13 +1281,13 @@ stage_siblings() {
     names+=("${entry##*/}")
   done
   (( ${#names[@]} >= 2 )) || return 1
-  "${wasm_runner[@]}" --dir "$pages::stage" --dir "$dir::." "${portable_reader:-$repo/lib/test-files.wasm}" \
+  "${compiler_runner[@]}" --dir "$pages::stage" --dir "$dir::." "${portable_reader:-$repo/lib/test-files.wasm}" \
     --pages "$first" "${names[@]}" </dev/null || {
       group_end=0
       return 1
     }
   if page_cache_ready; then
-    "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$pages::stage" \
+    "${compiler_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$pages::stage" \
       "$test_record" --pages "$first" "$dir" "$repo/std" "$snapshot" "$filter" "${names[@]}" </dev/null || :
   fi
   group_end=$j
@@ -1411,12 +1411,12 @@ restore_suites() {
   (( ${#slots[@]} > 1 )) && mkdir -- "${slots[@]}" || return 1
   if [[ -n $discovery_workspace ]]; then
     workspace_root "$discovery_workspace" || return 1
-    "${wasm_runner[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$modules::modules" --dir "$stage::stage" \
+    "${compiler_runner[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$modules::modules" --dir "$stage::stage" \
       "$reader" --libraries "$PWD" "$root" "$repo/std" "$digest" "$filter" <"$stage/plan" >/dev/null 2>/dev/null
   else
     if [[ -n $local_seed ]]; then compiler=$standalone; fi
     local count=$((${#slots[@]} / 16)) index pid error=0
-    local -a readers=() command=("${wasm_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std"
+    local -a readers=() command=("${compiler_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std"
       "${grants[@]}" --dir "$stage::stage" "$reader" --local-suites)
     local -a inputs=("$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}")
     (( count <= limit )) || count=$limit

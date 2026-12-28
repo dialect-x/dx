@@ -2,10 +2,12 @@ portable_wrapper=$repo/lib/test-wrapper.wasm
 portable_output=$repo/lib/test-output.wasm
 
 # A successful test script checks every call in a fresh instance.
+run_scripts() {
+  wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y "$@" </dev/null >/dev/null 2>&1
+}
 portable_batch() {
-  "${wasm_runner[@]}" --dir .::. "$portable_wrapper" "$@" < case.wat >| batch.wast 2>/dev/null &&
-    wasmtime wast -W gc=y,function-references=y,tail-call=y,exceptions=y batch.wast \
-      </dev/null >/dev/null 2>&1
+  "${compiler_runner[@]}" --dir .::. "$portable_wrapper" "$@" < case.wat >| batch.wast 2>/dev/null &&
+    run_scripts batch.wast
 }
 
 # Runs test tables with an isolated Wasmtime instance per case.
@@ -118,33 +120,43 @@ portable_case() {
 prepare_table() (
   cd -- "$1" || exit 2
   shift
-  "${wasm_runner[@]}" --dir .::. "$portable_wrapper" "$@" < "$repo/tools/test-case.wat" 2>/dev/null
+  "${compiler_runner[@]}" --dir .::. "$portable_wrapper" "$@" < "$repo/tools/test-case.wat" 2>/dev/null
 )
 
+# Each listing or missing import is one complete JSON value.
+emit_row() {
+  local row
+  row=$(<"$1") && printf '%s\n' "$row"
+}
+
 # A resident table has no listing and signals its last slot in the case header.
-portable_rows() (
-  local count=$2 i=0 capture=0 last=0 batch=128 end
+portable_rows() {
+  local previous=$PWD status=0
+  cd -- "$1" || return 2
+  write_table_rows "$2" || status=$?
+  cd -- "$previous" || return 2
+  return "$status"
+}
+
+write_table_rows() {
+  local count=$1 i=0 capture=0 last=0 batch=128 end
   local -a preload=(--preload suite=suite.wasm)
-  cd -- "$1" || exit 2
   if [[ $count == *" missing" ]]; then
     if [[ $count != "-1 missing" ]]; then
-      cat listing || exit 2
-      printf '\n'
+      emit_row listing || return 2
     fi
-    cat missing || exit 2
-    printf '\n'
-    exit
+    emit_row missing || return 2
+    return
   fi
   if [[ $count == *" capture" ]]; then
     capture=1 count=${count% capture}
     preload=(--preload "capture=$repo/tools/test-capture.wat" --preload suite=adapted.wasm)
   fi
   if [[ $count != -1 ]]; then
-    [[ $count =~ ^[0-9]+$ ]] || exit 2
-    cat listing || exit 2
-    printf '\n'
+    [[ $count =~ ^[0-9]+$ ]] || return 2
+    emit_row listing || return 2
   fi
-  if (( ! count )); then printf '[]\n'; exit; fi
+  if (( ! count )); then printf '[]\n'; return; fi
   while (( ! last && i != count )); do
     # A resident table has no count and captured calls must never be replayed.
     if (( ! capture && batch && count - i >= 8 )); then
@@ -164,14 +176,14 @@ portable_rows() (
     elif [[ $? == 3 ]]; then
       # The dX classifier has checked every name, so only the signature is incompatible.
       printf '{"imports":[]}\n'
-      exit
-    else exit 2
+      return
+    else return 2
     fi
     i=$((i + 1))
   done
-  (( count == -1 || (i == count && (last || ! count)) )) || exit 2
+  (( count == -1 || (i == count && (last || ! count)) )) || return 2
   printf ']\n'
-)
+}
 
 # The worker retains locations and consumes only the ordered rows for this revision.
 test_worker_reply() {
@@ -256,14 +268,39 @@ prepare_tables() {
   done
 }
 
+# A failed assertion or a property sends just this group back through the individual runner.
+check_single_cases() {
+  local first=$1 stride=$2 i j slot
+  if (( ${#plans[@]} < 8 )); then return 0; fi
+  local -a slots=() scripts=()
+  for ((i=first; i<${#suites[@]}; i+=16*stride)); do
+    slots=() scripts=()
+    for ((j=i; j<i+16*stride && j<${#suites[@]}; j+=stride)); do
+      if [[ ${plans[j]} == 1 && -f ${suites[j]}/case.wast ]]; then
+        slots+=("$j")
+        scripts+=("${suites[j]}/case.wast")
+      fi
+    done
+    if (( ${#scripts[@]} >= 4 )) && run_scripts "${scripts[@]}"; then
+      for slot in "${slots[@]}"; do plans[slot]=passed; done
+    fi
+  done
+}
+
 portable_suite() {
   local dir=${suites[$1]} plan=${plans[$1]-}
+  if [[ $plan == passed ]]; then
+    emit_row "$dir/listing" || return 2
+    printf '[[false,0,"","","",""]]\n'
+    return
+  fi
   if [[ -z $plan ]]; then plan=$(prepare_table "$dir") || return 2; fi
   portable_rows "$dir" "$plan" || return 2
 }
 # Older Bash waits for a whole batch, so let each worker advance independently.
 portable_worker() {
   local slot=$1
+  check_single_cases "$slot" "$limit"
   while (( slot < ${#suites[@]} )); do
     portable_suite "$slot" >| "${parts[slot]}" || return 2
     slot=$((slot + limit))
@@ -278,10 +315,12 @@ portable_report() {
   if (( $# >= 4 )); then prepare_tables "$@" || plans=(); fi
   : >| "$stage/rows" || return 2
   if (( limit < 2 || $# < 2 )); then
+    check_single_cases 0 1
     for ((i=0; i<$#; i++)); do portable_suite "$i" >> "$stage/rows" || return 2; done
   else
     for ((i=0; i<$#; i++)); do parts+=("$stage/rows.$i"); done
     if can_wait_for_any; then
+      check_single_cases 0 1
       for ((i=0; i<$#; i++)); do
         portable_suite "$i" >| "${parts[i]}" &
         pids+=("$!")
@@ -299,5 +338,5 @@ portable_report() {
       cat "${parts[@]:i:64}" >> "$stage/rows" || return 2
     done
   fi
-  "${wasm_runner[@]}" --dir "$stage::." "$portable_output" "${report[@]}" < "$stage/rows"
+  "${compiler_runner[@]}" --dir "$stage::." "$portable_output" "${report[@]}" < "$stage/rows"
 }
