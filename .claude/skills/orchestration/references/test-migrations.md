@@ -35,7 +35,12 @@ Also run the groups together to exercise [shared helper builds](../../../../test
 Send shell tracing to a separate descriptor with `BASH_XTRACEFD` so tracing leaves captured diagnostics unchanged.
 When tracing [scalar evaluation](../../../../tools/scalar-exchange.sh), send that descriptor through a pipe to a separate writer because the evaluator limits the size of files it can write.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
+
+When generating combinations for a reader comparison, draw from a fixed set of inputs and collect the results separately.
+Check both the record count and a byte limit before running either reader.
+Sampling earlier results can multiply the input size without changing the number of records.
 For generated fixtures, compare each source revision byte for byte even when the expected diagnostic still matches.
+
 For [source maps](../../../../tests/fixtures/source-map/check.dx), compare the generated offset and the original position independently.
 Check the last one-field segment with `./dx locate --segments` because some readers retain the previous position at the right byte.
 Replace the last gap with a four-field segment at the same byte and verify that the check fails.
