@@ -105,6 +105,7 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 ## Compiler startup on macOS
 
 On macOS the shell launcher, bootstrap and distribution scripts pass `-C native-unwind-info=n` to Wasmtime for compiler work.
+This includes the launcher's target, dependency and component readers.
 On the M1, `sample` showed time in `__deregister_frame` after the compiler returned.
 A guest-only profile ends before this work.
 

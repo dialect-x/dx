@@ -1825,10 +1825,10 @@ target_plan() {
   fi
   if [[ -f lib.dx && ! -L lib.dx ]] && default_manifest_tool "$compiler" target-entry 2>/dev/null; then
     # Status 2 delegates read failures and WIT paths that depend on the package graph.
-    if "${wasm_runner[@]}" --dir .::. "$run_module" "$directory" "$name" </dev/null; then return 0
+    if "${compiler_runner[@]}" --dir .::. "$run_module" "$directory" "$name" </dev/null; then return 0
     elif [[ $? != 2 ]]; then return 1
     elif prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
-      "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$relative" --target "$name" </dev/null
+      "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$relative" --target "$name" </dev/null
       return
     fi
   fi
@@ -1907,7 +1907,7 @@ provider_dependency_query() (
   if [[ $dir != "$root" ]]; then entry_relative=${dir#"${root%/}/"}; fi
   # Cache the checkout helper even when the caller supplies the compiler explicitly.
   compiler_choice=default prepare_manifest_tool "$compiler" dependency-report || { echo 'Cannot prepare dependency reporter.' >&2; exit 1; }
-  "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" "$@"
+  "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry_relative" "$@"
 )
 
 # Checks that a reported provider package is a physical directory in the workspace.
@@ -2081,7 +2081,7 @@ package_index_command() (
         printf '\n'
         for (( slot=1; slot<=count; ++slot )); do cat "$work/contract-$slot"; done
       } >|"$work/contracts"
-      index=$("${wasm_runner[@]}" "$run_module" --index-package ${identity[@]+"${identity[@]}"} <"$work/contracts")
+      index=$("${compiler_runner[@]}" "$run_module" --index-package ${identity[@]+"${identity[@]}"} <"$work/contracts")
       if [[ -n $nickname ]]; then printf '%s\n' "$index"
       else printf '%s%s:%s' "$separator" "$library" "$index"
       fi
@@ -2395,7 +2395,7 @@ dependencies() {
   if [[ -n $baseline && $baseline != - ]]; then exec < "$baseline"; fi
   local run_module
   if default_manifest_tool "$compiler" dependency-report </dev/null 2>/dev/null; then
-    "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
+    "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
     exit
   fi
   if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
