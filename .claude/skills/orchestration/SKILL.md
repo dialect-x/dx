@@ -43,7 +43,8 @@ When a worker runs a test through a task, check the job state, exit code and dis
 Inspect uncovered files in the affected test list.
 For a bug fix with a changed test, [run the proposed assertions on both revisions](references/thin.md#check-a-regression-before-approval) and verify which assertion catches the bug.
 With Node blocked, [select suites with `thin affected`](references/thin.md#find-callers-of-a-standard-module) and run them directly with dX.
-Check the [size of selected compiler files](references/thin.md#select-compiler-tests) before asking a worker to stage them.
+Check the [size of selected compiler files](references/thin.md#select-compiler-tests) and their total before staging them.
+For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
 For [installed Git packages](references/thin.md#check-a-locked-project), check the same lock with the dX executable selected by thin.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.

@@ -60,20 +60,28 @@ Remove it when the review ends.
 
 ## Select compiler tests
 
-Run this from the checkout root to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
+From the checkout root, compare the inputs for [one regression suite](../../../../compiler/lock.test.dx) with the callers of [the resolver](../../../../compiler/lock.dx).
 The [larger scan limits](https://github.com/mirek/thin/blob/main/docs/queries.md#larger-files-during-import-discovery) apply to discovery alone.
 
 ```bash
 (
+  set -eu
   export THIN_READ="$PWD/compiler" THIN_SCAN_MIB=6 THIN_SCAN_FILE_KIB=1024
-  thin test --list --json --affected derive.dx
+  thin test --list --json --affected lock.test.dx
+  thin test --list --json --affected lock.dx
 )
 ```
 
-Check `tests`, `paths` and `uncovered`.
-A complete list can still include files over thin’s 256 KiB staging limit, such as [program.test.dx](../../../../compiler/program.test.dx).
+Check `tests`, `paths` and `uncovered` in both lists.
+Use the first list to [compare a proposed regression](#check-a-regression-before-approval) in a small copy.
+Include any new imports the proposal needs.
+Use the second list to check callers in the full checkout.
+An empty `uncovered` list inside a copy says nothing about omitted callers.
+
+The callers can exceed the 2 MiB staging limit or include files over 256 KiB, such as [program.test.dx](../../../../compiler/program.test.dx).
 In that case run the selected suites directly with the checkout compiler.
-Use the [loop below](#find-callers-of-a-standard-module) with `thin affected --tests --print0 derive.dx` under the same grant and prefix each suite with `compiler/`.
+Use the [loop below](#find-callers-of-a-standard-module) with `thin affected --tests --print0 lock.dx` under the same grant and prefix each suite with `compiler/`.
+Substitute `derive.dx` to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
 Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) separately.
 
 ## Check a locked project
@@ -97,7 +105,8 @@ If `thin dx` selects an older compiler, set `DX` to the absolute path of the com
 
 Check that the list includes the lock, all three manifests, the installed files and the one panel suite.
 Even a listing checks the installed contents.
-For a transitive dependency such as [the invoice example](../../../../docs/guide/package-updates.md), use `dx deps` and `dx test` directly.
+If thin reports a [missing file](https://github.com/mirek/thin/issues/30) under `_build/dx-deps/`, match the directory digest to a library in `dx.lock`.
+For a [transitive dependency](https://github.com/mirek/thin/issues/29) such as [the shipping example](../../../../docs/guide/package-updates.md), use `dx deps` and `dx test` directly.
 
 ## Find callers of a standard module
 
@@ -174,6 +183,8 @@ thin test --proposal "$id" --control --list --json
 thin test --proposal "$id" --control --json
 ```
 
+Compare the original and proposed digests for each file with the sources you intend to test.
+A [splice](../../dx/references/commands/rewrite.md#insert-sibling-forms) preserves whitespace inside the brackets, so a blank line can shift a reported assertion.
 Check the paths in both plans because the imports can change.
 The comparison runs the proposed suites against the original implementation and the revision.
 Check the reported false assertions against the intended failure locations and run any uncovered callers separately.
@@ -188,6 +199,9 @@ Keep approval separate from these checks.
 
 For [thin timing](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-time-to-a-checked-proposal), give each comparison its own private directory outside the source grant.
 Before preparing the jobs, run `samples=$(mktemp -d "${TMPDIR:-/tmp}/thin-time.XXXXXXXX")` with an absolute temporary root and export `THIN_TIMING_DIR="$samples"`.
+Keep state, receipts and logs outside that directory.
+An unrelated file can prevent timing publication after the test succeeds.
+If that happens, check the test result and record the duration as unknown.
 Once the jobs have finished, run `thin retro --json --timing --samples "$samples" --job "$first" --job "$second"` before cleaning up.
 Omit `--samples "$samples"` to measure only the events in the selected journals.
 Unset `THIN_TIMING_DIR` when the comparison ends.
