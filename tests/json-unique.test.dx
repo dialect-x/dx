@@ -1,0 +1,48 @@
+(import std/json)
+(import std/text)
+
+(fn/private unique [(s text/T) (max-depth i32/T)] bool/T
+  (match (json/read s)
+    ((Ok tree) (match (json/check-unique tree max-depth) ((Ok _) true) (_ false)))
+    (_ false)))
+
+(fn/private too-deep [(s text/T) (max-depth i32/T)] bool/T
+  (match (json/read s)
+    ((Ok tree) (match (json/check-unique tree max-depth) ((Err (DepthLimit)) true) (_ false)))
+    (_ false)))
+
+(test "keys are compared by decoded name without altering the input"
+  (match (json/read "{\"a\":1e0,\"\\u0061\":false}")
+    ((Ok tree)
+      (and
+        (match (json/check-unique tree 1) ((Err (DuplicateKey "a")) true) (_ false))
+        (match (json/write tree) ((Ok s) (text/= s "{\"a\":1e0,\"a\":false}")) (_ false))))
+    (_ false)))
+
+(test "each object has its own names, even inside arrays"
+  (and
+    (unique "{\"x\":{\"x\":0},\"X\":[{\"x\":1},{\"x\":2}]}" 3)
+    (match (json/read "{\"ok\":0,\"other\":[{}, {\"k\":0,\"k\":1}]}")
+      ((Ok tree) (match (json/check-unique tree 3) ((Err (DuplicateKey "k")) true) (_ false)))
+      (_ false))))
+
+(test "depth-first checks visit each key before its value"
+  (and
+    (too-deep "{\"x\":[],\"x\":0}" 1)
+    (match (json/read "{\"x\":0,\"x\":[]}")
+      ((Ok tree) (match (json/check-unique tree 1) ((Err (DuplicateKey "x")) true) (_ false)))
+      (_ false))
+    (match (json/read "{\"x\":{},\"x\":0}")
+      ((Ok tree) (match (json/check-unique tree 2) ((Err (DuplicateKey "x")) true) (_ false)))
+      (_ false))))
+
+(test "empty containers consume one level and scalars consume none"
+  (and (unique "null" 0) (too-deep "0" -1) (too-deep "[]" 0) (too-deep "{}" 0)
+    (unique "[{},[],0]" 2) (too-deep "[{}]" 1)))
+
+(test "deep chains and trees with pending siblings work at the exact limit"
+  (let/* [
+    (chain (text/format (text/repeat "[" 10000) "0" (text/repeat "]" 10000)))
+    (tree (text/format (text/repeat "[0," 10000) "0" (text/repeat ",1]" 10000)))]
+    (and (unique chain 10000) (too-deep chain 9999)
+      (unique tree 10000) (too-deep tree 9999))))
