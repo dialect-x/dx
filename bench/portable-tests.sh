@@ -9,8 +9,8 @@ fi
 root=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
 release=$(cd -P -- "$1" && pwd)
 bash "$root/tools/check-release.sh" --local "$release"
-work=$(mktemp -d)
-work=$(cd -P -- "$work" && pwd)
+source "$root/tools/scratch.sh"
+work=$(scratch_directory portable-tests)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 tar -xzf "$release/dx-tools.tar.gz"

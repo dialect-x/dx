@@ -29,7 +29,9 @@ if [[ $version == --local ]]; then
   exit 0
 fi
 
-work=$(mktemp -d)
+parent=${TMPDIR:-/tmp}
+if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
+work=$(mktemp -d "${parent%/}/dx-download-XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 verify_downloads() {
   local url=https://github.com/dialect-x/dx/releases/$1 target=$work/${1##*/} file

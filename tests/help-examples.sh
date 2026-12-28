@@ -4,8 +4,8 @@ set -euCo pipefail
 unset CDPATH GLOBIGNORE
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 root=$(cd -- "$1" && pwd -P)
-work=$(mktemp -d)
-work=$(cd -- "$work" && pwd -P)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory help-examples)
 trap 'rm -rf -- "$work"' EXIT
 export DX_CACHE_DIR=$work/cache
 unset DX_COMPILER

@@ -8,10 +8,9 @@ if [[ $# != 2 || ( $1 != --check && $1 != --write ) ]]; then
 fi
 seed=$2
 [[ $seed == /* ]] || seed=$PWD/$seed
-parent=${TMPDIR:-/tmp}
-if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
+source "$(dirname -- "$0")/scratch.sh"
 cd -- "$(dirname -- "$0")/.."
-work=$(mktemp -d "${parent%/}/dx-help-XXXXXXXX")
+work=$(scratch_directory help)
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$seed" "$work/seed.wasm"
 read -r version expected < tools/seed.txt

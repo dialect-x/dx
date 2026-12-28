@@ -4,7 +4,8 @@ set -euCo pipefail
 unset CDPATH
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 compiler=${DX_COMPILER:-$repo/lib/dx.wasm}
-work=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory help-catalog)
 trap 'rm -rf -- "$work"' EXIT
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 offline=$repo/tools/offline

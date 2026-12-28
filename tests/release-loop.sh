@@ -1621,7 +1621,7 @@ SH
 # Compare sibling listings against independent checks after dependency edits and recovery.
 check_listing_imports() (
   local project file filter
-  project=$(mktemp -d)
+  project=$(mktemp -d "$work/suite-XXXXXXXX")
   trap 'rm -rf -- "$project"' EXIT
   cd "$project"
   printf '%s\n' '(fn value [] i32/T 42)' >value.dx
@@ -1655,7 +1655,7 @@ check_listing_imports() (
 # Finish compiling all selected suites before reporting evaluation errors in discovery order.
 check_suite_slots() (
   local project file jobs
-  project=$(mktemp -d)
+  project=$(mktemp -d "$work/suite-XXXXXXXX")
   trap 'rm -rf -- "$project"' EXIT
   cd "$project"
   for file in a b c d e; do
@@ -1684,7 +1684,7 @@ check_suite_slots() (
 # Check ordered output and diagnostics across more discovery groups than workers.
 check_listing_slots() (
   local project dir
-  project=$(mktemp -d)
+  project=$(mktemp -d "$work/suite-XXXXXXXX")
   trap 'rm -rf -- "$project"' EXIT
   cd "$project"
   for dir in a b c d e; do

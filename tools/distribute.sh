@@ -12,9 +12,8 @@ if [[ -e $destination || -L $destination ]]; then
   echo "Output already exists: $destination" >&2
   exit 1
 fi
-parent=${TMPDIR:-/tmp}
-if [[ $parent != /* ]]; then parent=$PWD/$parent; fi
-work=$(mktemp -d "${parent%/}/dx-distribute-XXXXXXXX")
+source "$repo/tools/scratch.sh"
+work=$(scratch_directory distribute)
 trap 'wait; rm -rf -- "$work"' EXIT
 out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}

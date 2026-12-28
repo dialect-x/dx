@@ -4,7 +4,8 @@ set -euCo pipefail
 unset DX_COMPILER CDPATH
 root=$(cd -- "$1" && pwd -P)
 [[ ! -e $root/lib/test-host ]] || exit 1
-work=$(mktemp -d)
+source "$(dirname -- "$0")/../tools/scratch.sh"
+work=$(scratch_directory portable-test)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export DX_CACHE_DIR=$work/cache

@@ -11,7 +11,8 @@ fi
 export RELEASE=$(cd -- "$1" && pwd)
 sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 unset WASMTIME_C_API
-scratch=$(mktemp -d)
+source "$repo/tools/scratch.sh"
+scratch=$(scratch_directory install-test)
 trap 'rm -rf -- "$scratch"' EXIT
 # Keep the managed home and scratch directories behind a link even on hosts with a physical TMPDIR.
 mkdir "$scratch/physical"

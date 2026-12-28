@@ -3,9 +3,9 @@ set -EeuC -o pipefail
 trap 'echo "Packaged project check failed at ${BASH_SOURCE[0]}:$LINENO (status $?) while running $BASH_COMMAND" >&2' ERR
 tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
-work=$(mktemp -d)
+source "$tests/../tools/scratch.sh"
+work=$(scratch_directory release-project)
 trap 'rm -rf -- "$work"' EXIT
-work=$(cd "$work" && pwd -P)
 mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
