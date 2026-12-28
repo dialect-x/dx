@@ -30,23 +30,46 @@ Verify the checkout without Git or a populated dependency cache.
 tests/commands.sh vendor
 ```
 
-To compare the checkout against Git, stage a separate copy from the lock.
-The following commands leave the checkout untouched.
+Start each comparison or update in a fresh directory.
+Fetch the accepted snapshots first so the [file comparison](../docs/spec/dependencies.md#finding-modified-files) can read both revisions.
 
 ```sh
 work=$(mktemp -d)
 mkdir "$work/pins"
 cp support/pins/lib.dx support/pins/dx.lock "$work/pins/"
 DX_CACHE_DIR="$work/cache" ./dx fetch --locked "$work/pins"
+```
+
+Staging creates a new `vendor` directory and refuses to replace an existing one.
+To check the existing lock against Git, stage the files and expect an empty diff.
+
+```sh
 DX_CACHE_DIR="$work/cache" ./dx run --write-dir "$work" compiler/vendor.dx stage
 diff -ru support/vendor "$work/vendor"
 ```
 
-For an update, start with a new temporary directory and edit its copy of `pins/lib.dx` before fetching.
-Change all pins for one Git repository to the same full commit ID and include any directory moves.
-Run `./dx fetch "$work/pins"` without `--locked` to update the temporary lock.
-Stage the new tree as above and review both the lock and source differences.
-The staging command requires a fresh `vendor` directory and creates files exclusively.
+For an update, edit `$work/pins/lib.dx` after the locked fetch and before staging.
+Independent package directories in one repository can use [different full commit IDs](../docs/spec/dependencies.md#resolving-dependencies).
+For example, updating `stable/graphics/frame` alone can leave the six other pins unchanged.
+Every request for the same package directory must agree on its commit, including sibling dependencies reached by path.
+
+Review the [candidate lock](../docs/spec/dependencies.md#preparing-a-candidate-lock) before changing the temporary lock.
+
+```sh
+DX_CACHE_DIR="$work/cache" ./dx fetch --print-lock "$work/pins" > "$work/candidate.lock" &&
+  DX_CACHE_DIR="$work/cache" ./dx deps --compare-lock "$work/pins/dx.lock" \
+    --candidate "$work/candidate.lock" --files "$work/pins"
+```
+
+After review, [accept the candidate](../docs/spec/dependencies.md#accepting-a-reviewed-lock) and stage the files offline.
+Check the diff for the changes you approved.
+An exit status of 1 from `diff` means that the files differ.
+
+```sh
+DX_CACHE_DIR="$work/cache" ./dx fetch --accept-lock "$work/candidate.lock" "$work/pins" &&
+  DX_CACHE_DIR="$work/cache" ./dx run --write-dir "$work" compiler/vendor.dx stage &&
+  diff -ru support/vendor "$work/vendor"
+```
 
 Apply the reviewed changes to `support/pins` and `support/vendor` together.
 Check the staged files again with `./dx run --read-dir support compiler/vendor.dx check`.
