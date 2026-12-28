@@ -1,0 +1,65 @@
+(import sample)
+(import std/line-index)
+(import std/text)
+
+(fn/private column [(name text/T) (line text/T) (answer i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum name rounds answer (lambda [] (line-index/column-at line (text/code-unit-length line)))))
+
+(fn/private index [(name text/T) (line text/T) (count i32/T) (answer i32/T) (rounds i32/T :default 4)] unit/T
+  (let s (text/repeat line count)
+    (sample/measure-sum name rounds answer (lambda [] (line-index/size (line-index/create s))))))
+
+(fn/private boundary [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
+  (sample/measure-sum name 65536 answer (lambda [] (if (line-index/is-editor-boundary s at) 1 0))))
+
+(fn/private offset [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
+  (let/* [
+    (lines (line-index/create s))
+    (point (new line-index/Position 0 at))]
+    (sample/measure-sum name 32768 answer (lambda []
+      (match (line-index/maybe-utf16-offset lines point) ((Some i) i) (_ -1))))))
+
+; Checks scalar columns, editor boundaries and indexed line counts.
+(fn main [] unit/T
+  (let/* [
+    (source "    (match (text/code-unit-at s i) ((:or 10 13) n) (_ 0))\n")
+    (broken (ref/cast text/T (u16-array/literal 56320 65 55296 13 57343 55296 56320 57343 55296 65)))
+    (edges (ref/cast text/T (u16-array/literal 13 14 55295 55296 56319 56320 57343 57344 65535)))]
+    (do
+      (column "column-empty" "" 1 65536)
+      (column "column-ascii" (text/repeat "a" 65536) 65537 4)
+      (column "column-cjk" (text/repeat "文" 65536) 65537 4)
+      (column "column-tab" (text/repeat "\t" 65536) 65537 4)
+      (column "column-private" (text/repeat "\ue000" 65536) 65537 4)
+      (column "column-mixed" (text/repeat "a🙂" 21845) 43691 4)
+      (column "column-paired" (text/repeat "🙂" 32768) 32769 4)
+      (column "column-broken" broken 6 32768)
+      (column "column-edges" edges 8 32768)
+      (column "column-code" "\r\n  (fn hello [x] (body x))" 26 8192)
+      (column "column-short" "abc\n" 1 65536)
+      (column "column-bare-cr" "abc\r" 1 65536)
+      (column "column-single" "Z" 2 65536)
+      (boundary "boundary-ascii" "apple" 1 1)
+      (boundary "boundary-pair" "a🙂b" 2 0)
+      (boundary "boundary-crlf" "a\r\nb" 2 0)
+      (boundary "boundary-lf" "a\nb" 1 1)
+      (boundary "boundary-low" broken 4 1)
+      (offset "offset-ascii" "apple" 2 2)
+      (offset "offset-pair" "a🙂b" 2 -1)
+      (offset "offset-unpaired" broken 1 1)
+      (index "index-empty" "" 1 1 8192)
+      (index "index-ascii" "abcd" 16384 1)
+      (index "index-cjk" "中文" 32768 1)
+      (index "index-paired" "🙂" 16384 1)
+      (index "index-broken" broken 4096 4097)
+      (index "index-edges" edges 4096 4097)
+      (index "index-short" "abcd\n" 8192 8193)
+      (index "index-newlines" "\n" 16384 16385)
+      (index "index-crlf" "abcd\r\n" 8192 8193)
+      (index "index-bare-cr" "abcd\r" 8192 8193)
+      (index "index-tabs" "\t\t\t\t" 16384 1)
+      (index "index-private" "\ue000" 65536 1)
+      (index "index-ctrl" "\t\n\u000b\u000c\r\u000e" 8192 16385)
+      (index "index-mixed" "abcd\rxyz\r\n🙂\nπ" 4096 12289)
+      (index "index-typical" source 1024 1025)
+      (index "index-one-line" source 1 2 4096))))
