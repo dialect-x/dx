@@ -393,11 +393,18 @@
 
 ; Returns the first matching offset at or after the requested start or -1 on a miss.
 (fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] i32/T
-  ; The first possible ending can exceed signed i32 when adding the start and the last needle offset.
-  (if (i32/less-unsigned at (text/code-unit-length source))
-    (if (= (text/code-unit-at source at) unit) at
-      (find-unit source unit (+ at 1)))
-    -1))
+  ; The first possible ending can exceed signed i32.
+  ; Its overshoot is shorter than the needle, so the signed difference still fits.
+  (let remaining (- (text/code-unit-length source) at)
+    (if (< remaining 4)
+      (if (<= remaining 0) -1
+        (if (= (text/code-unit-at source at) unit) at
+          (find-unit source unit (+ at 1))))
+      (if (= (text/code-unit-at source at) unit) at
+        (if (= (text/code-unit-at source (+ at 1)) unit) (+ at 1)
+          (if (= (text/code-unit-at source (+ at 2)) unit) (+ at 2)
+            (if (= (text/code-unit-at source (+ at 3)) unit) (+ at 3)
+              (find-unit source unit (+ at 4)))))))))
 
 ; Marks up to 63 units immediately before the final unit.
 ; The shift count uses the low six bits of each unit, so collisions can only shorten a skip.
@@ -463,9 +470,10 @@
 ; Traps if the start is negative or past the end.
 (fn scan-to-unit [(source text/T) (unit i32/T) (at i32/T :default 0)] i32/T
   (let length (text/code-unit-length source)
-    (if (i32/greater-unsigned at length) (trap)
+    (if (i32/less-unsigned at length)
       (let end (find-unit source unit at)
-        (if (< end 0) length end)))))
+        (if (< end 0) length end))
+      (if (= at length) length (trap)))))
 
 ; Locates the first occurrence of a substring.
 ; An empty needle matches at zero.

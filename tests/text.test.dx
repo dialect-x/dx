@@ -330,6 +330,17 @@
       (if (text/= (text/slice-code-units source at end) needle) at
         (direct-first source needle (+ at 1))))))
 
+(test "unit scans find the first occurrence from every alignment and short tail"
+  (let/* [
+    (source (ref/cast text/T (units/literal 0 0 55357 56898 97 56898 0 55296 97 97 65535)))
+    (n (text/code-unit-length source))]
+    (iter/all (iter/range 0 (+ n 1)) (lambda [start]
+      (array/all (array/literal i32/T 0 97 98 55296 55357 56898 65535) (lambda [unit]
+        (let/* [
+          (needle (ref/cast text/T (units/literal unit)))
+          (at (direct-first source needle start))]
+          (= (text/scan-to-unit source unit start) (if (< at 0) n at)))))))))
+
 (test "index-of-from agrees with a direct scan at every valid UTF-16 offset"
   (let needles (array/init 63 (lambda [i] (binary-text (+ i 1))))
     (iter/all (iter/range 1 512) (lambda [bits]
