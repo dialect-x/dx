@@ -319,7 +319,9 @@ dx build --workspace ../.. --import-pinned-provider display metrics aarch64-unkn
 The delivered inventory must match the reviewed bytes exactly, including whitespace and generation paths.
 A rebuild with new paths needs another review even if the files have identical digests.
 The importer checks this before copying any artifacts and still checks every copied file against its recorded digest.
-Keep the review copy outside the delivery directory so a transfer cannot replace it.
+Use a separate copy outside the delivery directory so a transfer cannot replace it.
+The importer rejects the delivery file itself and hard links to it.
+You still need to establish the provenance of the review copy.
 
 If you use [`--verify-plan`](#verifying-a-recorded-composition-plan), record and review a fresh plan in the receiving package.
 A change to the build directory alone changes the artifact paths in the plan even when every component digest stays the same.

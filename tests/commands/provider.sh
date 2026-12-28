@@ -916,6 +916,11 @@ def check_pinned_resolution(root):
     reviewed = Path('../reviewed inventory.json')
     shutil.copyfile(report['variants'][0]['inventory'], peer / reviewed)
     verify = ['--verify-inventory', reviewed]
+    same = 'Expected a separate copy of the reviewed provider inventory'
+    alias = workspace / 'linked review.json'
+    os.link(published, alias)
+    for path in [published, alias]:
+        assert same in run(1, *receive, '--verify-inventory', path, cwd=peer, invalid=True)
     mismatch = 'Provider delivery differs from the reviewed inventory'
     assert mismatch in run(1, *receive, '--verify-inventory', inputs[0], cwd=peer, invalid=True)
     assert 'Expected a regular reviewed provider inventory' in run(

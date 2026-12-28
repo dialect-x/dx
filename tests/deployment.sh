@@ -101,6 +101,8 @@ transfer() (
   dx deps "${inspect[@]}" > ../received.json
   echo "Retain this output on failure" > previous
   cp previous answer.wasm
+  reject 'Expected a separate copy of the reviewed provider inventory' "${receive[@]}" "$triple" release leaf "$source" \
+    --verify-inventory "$source"
   reject 'Provider delivery differs from the reviewed inventory' "${receive[@]}" "$triple" release leaf "$source" \
     --verify-inventory ../debug.json
   local wrong='Provider inventory does not match the planned destination'

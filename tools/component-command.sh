@@ -835,6 +835,10 @@ component_command() (
       if [[ -n $reviewed ]]; then
         # Compare the exact bytes supplied to the decoder without reopening the delivery.
         component_manifest "$reviewed" "reviewed provider inventory" >"$work/reviewed"
+        if [[ $reviewed -ef $candidate ]]; then
+          echo 'Expected a separate copy of the reviewed provider inventory.' >&2
+          exit 1
+        fi
         if ! cmp -s "$work/reviewed" "$work/inventory"; then
           echo 'Provider delivery differs from the reviewed inventory.' >&2
           exit 1
