@@ -385,6 +385,11 @@ ln -s "$(type -P git)" "$work/trace-bin/real/git"
 if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/trace"; fi
 # Take back the private listing on the first batch to catch repeated reads for siblings.
 if [ "${3-}" = cat-file ] && [ "${4-}" = --batch ]; then
+  # Each sibling needs one batch and its staging directory must still be absent.
+  if [ -e "$2/snapshot" ] || [ -L "$2/snapshot" ]; then
+    echo 'Unexpected snapshot directory before the first batch' >&2
+    exit 1
+  fi
   if [ -f "$2/tree" ]; then
     mv "$2/tree" "$2/consumed" || exit 1
     printf '%s\n' tree >> "${0%/*}/batches"
@@ -418,7 +423,8 @@ assert lock['libraries']['events']['dependencies'] == {}
 lock['libraries']['events']['directory'] = 'pkg/client'
 pathlib.Path('../wrong-directory.lock').write_text(json.dumps(lock))
 PY
-check 0 fetch --locked
+# When the cache is warm the first sibling leaves a private copy for cleanup.
+PATH="$work/trace-bin:$PATH" check 0 fetch --locked
 cmp ../subdirectory.lock dx.lock
 mv "$repos/monorepo" ../offline-monorepo
 check 0 run "$entry"
