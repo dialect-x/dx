@@ -131,7 +131,26 @@ cmp - "$stdout" <<'DX'
     (source "src")
     (expose "a/b" "z")))
 DX
+# A baseline can live outside the workspace and carries no project grants.
+baseline="$checks/earlier lock"
+printf '%s\n' '{"libraries":{},"version":2,"roots":{}}' > "$baseline"
+deps 0 "${compiler[@]}" --compare-lock "$baseline"
+expect_stdout '(lock-changes)'
+deps 0 "${granted[@]}" --compare-lock "$baseline" --json .
+expect_stdout '{"format":"dx-lock-changes-v1","packages":[],"bindings":[]}'
+deps 1 "${compiler[@]}" --compare-lock "$checks/absent"
+expect_text "$stderr" 'readable --compare-lock file'
+deps 1 "${compiler[@]}" --compare-lock -
+expect_text "$stderr" 'baseline dx.lock: invalid JSON'
+deps 2 "${compiler[@]}" --compare-lock
+deps 2 "${compiler[@]}" --compare-lock --json
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --registry
+deps 2 "${compiler[@]}" --json --compare-lock "$baseline" --target widget
+deps 2 "${compiler[@]}" --json --compare-lock "$baseline" --json
+[[ ! -e dx.lock && ! -e _build ]]
 ln -s ../left external
+deps 1 "${compiler[@]}" --workspace . --compare-lock "$baseline" external
+expect_text "$stderr" 'inside the granted workspace'
 deps 1 "${compiler[@]}" --workspace . external
 expect_text "$stderr" 'inside the granted workspace'
 

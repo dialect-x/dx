@@ -132,11 +132,15 @@
       ((Err why) (and (text/contains why "cycle: app -> right -> right") (= (vector/length requests) 3)))
       (_ false))))
 
-(test "locked fetches reject extra fields before requesting any repositories"
+(test "locked fetches reject extra and repeated fields before requesting any repositories"
   (let/* [
     (requests ((vector/create text/T)))
     (candidate (match (run (root) (vector/create)) ((Ok item) item) (_ (trap))))
     (bytes (get candidate bytes))
-    (old (text/format "{\"extra\":true," (text/slice bytes 1 (text/code-unit-length bytes))))]
-    (and (result/is-err (run (root) requests :locked true :old (variant _ Some old)))
+    (tail (text/slice bytes 1 (text/code-unit-length bytes)))]
+    (and (array/all (array/literal text/T
+      (text/format "{\"extra\":true," tail)
+      (text/format "{\"version\":2," tail)
+      (text/replace bytes "\"digest\":" "\"digest\":\"digest\",\"digest\":"))
+      (lambda [old] (result/is-err (run (root) requests :locked true :old (variant _ Some old)))))
       (= (vector/length requests) 0))))

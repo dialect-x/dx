@@ -16,6 +16,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
+| [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
 | Inspect component providers | `dx deps --json --package-index DIR` | Requires checked WIT packages and reports the contracts and provider declarations. |
 
 [Git libraries](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) use full commits and optional package directories.
@@ -45,7 +46,7 @@ A timestamp checked into a package's own repository has the same problem.
 
 ### Proposed opt-in waiting period
 
-Start with a review of the difference between a trusted baseline lock and the candidate graph.
+Start with an [offline comparison](dependencies.md#comparing-git-locks) between a trusted baseline lock and the candidate graph.
 A contributor may change both the manifest and the proposed lock in one patch.
 Treating every entry in that patch as previously accepted would bypass the waiting period.
 Evaluate changes to direct and transitive pins before accepting a new lock.

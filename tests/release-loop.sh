@@ -1833,6 +1833,9 @@ check_git_fetch() (
   cmp original app/dx.lock
   cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
   mv 'pin λ' offline
+  expect '(lock-changes)' dx deps --workspace . --compare-lock original app
+  expect '{"format":"dx-lock-changes-v1","packages":[],"bindings":[]}' \
+    dx deps --compiler "$1" --workspace . --json --compare-lock - app < original
   # A pinned source must come from the verified snapshot even if stdin names its exact path.
   printf '%s\n' '(import p/api)' '(fn cost [] i32/T (api/value))' > app/cost.dx
   dx check --workspace . app/cost.dx

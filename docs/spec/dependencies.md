@@ -144,6 +144,66 @@ A locked fetch skips publication and needs write access only to the dependency c
 Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
+## Comparing Git locks
+
+Use `dx deps --compare-lock FILE [DIR]` to review a proposed dependency update against an earlier version 2 lock.
+Select a baseline you trust independently of the proposed change.
+The launcher reads `FILE` relative to the caller or reads standard input for `-`.
+It passes the bytes to the reporter without granting the file’s parent directory.
+Use the same project root for both revisions so that relative repository names have the same meaning.
+
+For example, start at the root of a Git checkout with a reviewed `dx.lock` in `HEAD`.
+After editing the pins in `lib.dx`, fetch the new graph and inspect the changes.
+
+```sh
+dx fetch
+git show HEAD:dx.lock | dx deps --compare-lock -
+git diff -- lib.dx dx.lock
+```
+
+Only the fetch step needs the dependency repositories.
+For a proposed lock already in the working tree, use `dx fetch --locked` to populate missing snapshots without rewriting that lock.
+The comparison itself runs offline and leaves the project files and snapshots unchanged.
+It runs [ordinary dependency resolution](#resolving-dependencies) on the current project, including the contents of each locked snapshot.
+It uses the same lock bytes for resolution and comparison.
+The baseline needs no old snapshots.
+The [comparison](../../compiler/lock-change.dx) checks its structure, identities, file lists and dependency graph but cannot verify the old contents.
+
+For a first review, supply an explicit empty baseline.
+
+```sh
+printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' | dx deps --json --compare-lock -
+```
+
+After removing the last Git dependency, remove the stale current lock to compare against an empty graph.
+A successful comparison exits with status zero whether or not the pins changed.
+Equal graphs produce `(lock-changes)` or `{"format":"dx-lock-changes-v1","packages":[],"bindings":[]}`.
+A malformed baseline, missing current snapshot or other resolution failure produces a diagnostic and no report.
+
+The JSON report has two independent lists.
+
+- `packages` compares Git libraries by declared name, sorted by name.
+  Each changed package has a `name`, a `before` and an `after` pin and the sorted sets of `added` and `removed` file names.
+  A missing pin is `null`.
+  Each pin gives the `repository`, normalized `directory`, full `commit`, inventory `digest` and a `path` of dependency nicknames starting at the root.
+  The shortest path wins, with ties broken by nickname order.
+  A shared library appears once, even when several callers reach it.
+  A different commit still appears when its inventory is identical.
+  A rename appears as a removal and an addition.
+- `bindings` compares all root and transitive nickname bindings.
+  Each change has the declaring library’s `owner` name or `null` for the root, the `nickname` and the `before` and `after` library names.
+  A missing binding is `null`.
+  Root bindings come first, followed by library name and then nickname.
+  A changed path alone leaves the package list unchanged.
+
+A digest can change without any file names changing.
+The lock stores a digest of the complete inventory and cannot identify which existing file changed.
+Review the source diff to find those edits and check the root declaration for changes to `allow-git` and editable paths.
+The lock records neither unused grants nor publication times.
+See [package selection](package-policy.md#when-is-a-new-dependency-old-enough) before using a comparison to decide when to accept new pins.
+
+Run `./dx test compiler/lock-change.test.dx` and `tests/commands.sh deps git-graph` for the report, offline checks and shared dependency paths.
+
 ## Indexing packages offline
 
 Run `dx deps --json --package-index [DIR]` with wasm-tools on `PATH` to combine the library graph, versioned WIT contracts and checked provider declarations.

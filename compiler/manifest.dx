@@ -37,7 +37,8 @@
   (input text/T) (directory text/T) (targets (vector/T Target)) (target-names (set/T text/T))
   (mut wit (option/T (array/T text/T)))])
 
-(fn/private name-valid [(name text/T)] bool/T
+; Checks one library name or dependency nickname.
+(fn valid-name [(name text/T)] bool/T
   (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
 
 (fn/private source-end [(path text/T) (end i32/T)] i32/T
@@ -87,6 +88,12 @@
               (variant _ Ok (text/format "https://" (get parts first) "/" dir))
               (raise "invalid relative HTTPS repository")))
           (variant _ Ok (path/resolve origin raw)))))))
+
+; Checks whether a lockfile records the normalized spelling of a repository.
+(fn git-repository [(name text/T)] bool/T
+  (match (repository "." name)
+    ((Ok normalized) (text/= name normalized))
+    (_ false)))
 
 (fn/private expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
@@ -160,7 +167,7 @@
       ((Group 40 (:as (:array _ {value (Symbol name) start pos}
         {value (Group 40 (:array {value (Symbol kind)} {value (Text file) start at}))} :rest) items))
         (let/* [
-          (_ (if (and (name-valid name) (! (text/starts-with name "-"))) () (raise (error pos "invalid target name"))))
+          (_ (if (and (valid-name name) (! (text/starts-with name "-"))) () (raise (error pos "invalid target name"))))
           (_ (if (set/insert (get fields target-names) name) ()
             (raise (error pos (text/format "duplicate target '" name "'")))))
           (_ (if (and (module/valid-path file) (text/ends-with file ".dx")
@@ -217,7 +224,7 @@
         (expose fields items 1))
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
         {value (Group 40 (:array {value (Symbol "path")} {value (Text dir)}))}))
-        :when (and (name-valid name) (relative dir) (set/insert (get fields names) name))
+        :when (and (valid-name name) (relative dir) (set/insert (get fields names) name))
         (variant _ Ok (vector/push (get fields dependencies) (new Dependency name (path/normalize dir)))))
       ((Group 40 (:array {value (Symbol "allow-git")} {value (Text raw)}))
         (let repo (try/result (repository "." raw))
@@ -225,11 +232,11 @@
             (raise "duplicate allow-git repository"))))
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
         {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)}))}))
-        :when (and (name-valid name) (set/insert (get fields names) name))
+        :when (and (valid-name name) (set/insert (get fields names) name))
         (git-dependency fields name raw commit "."))
       ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
         {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)} {value (Text directory)}))}))
-        :when (and (name-valid name) (set/insert (get fields names) name))
+        :when (and (valid-name name) (set/insert (get fields names) name))
         (git-dependency fields name raw commit directory))
       (_ (raise invalid)))))
 
@@ -307,7 +314,7 @@
   (directory text/T :default ".")] (result/T T text/T)
   (match (get doc roots)
     ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
-      :when (name-valid name)
+      :when (valid-name name)
       (let/* [
         (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
           input directory (vector/create) (set/create) (variant _ None)))

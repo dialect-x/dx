@@ -85,7 +85,16 @@ printf 'shared\n' | cmp - ../out
 check 0 deps --json
 python3 -I -c 'import json, sys
 assert [lib["name"] for lib in json.load(sys.stdin)["libraries"]] == ["app", "common", "left", "right"]' < ../out
+# Compare offline and refuse a missing transitive snapshot even when the locks are identical.
+mkdir ../blocked
+printf '%s\n' '#!/bin/sh' 'touch "${0%/*}/called"' 'exit 91' > ../blocked/git
+chmod +x ../blocked/git
+PATH="$work/blocked:$PATH" check 0 deps --compare-lock ../original
+printf '(lock-changes)\n' | cmp - ../out
 mv "$cache/$digest" ../missing
+PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
+[[ ! -s ../out && ! -e ../blocked/called ]]
+grep -Fq api.dx ../err
 check 1 run "$entry"
 grep -Fq api.dx ../err
 mv ../missing "$cache/$digest"
@@ -94,6 +103,9 @@ check 1 deps
 grep -Fq 'not allowed by root' ../err
 plan "$right"
 cp ../altered dx.lock
+check 1 deps --compare-lock ../original
+[[ ! -s ../out ]]
+grep -Fq 'stale Git dependency' ../err
 check 1 deps
 grep -Fq 'stale Git dependency' ../err
 mv ../offline ../repos
@@ -133,6 +145,28 @@ assert common['digest'] != sys.argv[2]
 PY
 check 0 run "$entry"
 printf 'changed\n' | cmp - ../out
+# Compare the shared leaf once, selecting its path by nickname on both sides.
+cp dx.lock ../updated
+PATH="$work/blocked:$PATH" check 0 deps --json --compare-lock ../original
+mv ../out ../changes
+PATH="$work/blocked:$PATH" check 0 deps --workspace .. --compare-lock - --json . < ../original
+cmp ../changes ../out
+cmp ../updated dx.lock
+[[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]]
+python3 -I - <<'PY'
+import json
+from pathlib import Path
+
+def side(file, name, path):
+    data = json.loads(Path(file).read_bytes())['libraries'][name]
+    return dict(repository=data['repository'], directory='.', commit=data['commit'], digest=data['digest'], path=path)
+
+expected = [
+    dict(name=name, before=side('../original', name, via), after=side('dx.lock', name, via), added=[], removed=[])
+    for name, via in [('common', ['factory', 'model']), ('left', ['factory']), ('right', ['view'])]
+]
+assert json.loads(Path('../changes').read_bytes()) == dict(format='dx-lock-changes-v1', packages=expected, bindings=[])
+PY
 
 mkdir -p "$repos/monorepo/pkg"/{client/wit,events/wit,unused} wit
 printf '%s\n' 'package demo:app@1.0.0; world root {}' >wit/root.wit
