@@ -535,6 +535,15 @@ It parses 4,096 typical spellings, 256 versions with wide numbers or 128 version
 Comparisons use parsed versions and include long shared prefixes, mixed identifiers and numeric differences beyond machine precision.
 Use `tests/commands.sh formats` to exercise [selection from stdin](../app/latest.dx) including the first spelling on a tie.
 
+## WIT names
+
+Run `./dx run --allow-clock bench/wit-id.dx` to measure [WIT name validation](../std/wit-id.dx).
+The [driver](wit-id.dx) checks a lowercase identifier, a label that allows uppercase words and a function name with an optional resource prefix.
+Long inputs distinguish scanning one word from processing many hyphenated words.
+The leading and trailing hyphens put an error at opposite ends of equally long labels.
+Package and interface cases include a second version separator to measure rejection before semantic version parsing.
+Compare each row with the same row on the other revision because the batch sizes differ.
+
 ## Line positions
 
 Run `./dx run --allow-clock bench/line-position.dx` to measure [source locations](../std/line-index.dx).

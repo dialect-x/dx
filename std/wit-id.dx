@@ -1,7 +1,6 @@
 ; @module
 ; Validates the WIT names used by dX components and their hosts.
 
-(import std/array)
 (import std/option)
 (import std/pair)
 (import std/semver)
@@ -11,28 +10,24 @@
 ; The path includes the namespace and package but excludes the `@` and version.
 (struct T [(path text/T) (version semver/T)])
 
-(fn/private word [(s text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length s)) (> i 0)
+; Case 0 starts a word, 1 requires lowercase and 2 requires uppercase.
+(fn/private scan [(s text/T) (i i32/T) (case i32/T) (allow-upper bool/T)] bool/T
+  (if (= i (text/code-unit-length s)) (> case 0)
     (match (text/code-unit-at s i)
-      ((:range 97 122) (word s (+ i 1)))
-      ((:range 48 57) (and (> i 0) (word s (+ i 1))))
+      ((:range 97 122) (and (!= case 2) (scan s (+ i 1) 1 allow-upper)))
+      ((:range 65 90) (and allow-upper (!= case 1) (scan s (+ i 1) 2 allow-upper)))
+      ((:range 48 57) (and (> case 0) (scan s (+ i 1) case allow-upper)))
+      (45 (and (> case 0) (scan s (+ i 1) 0 allow-upper)))
       (_ false))))
 
 ; Checks a lowercase identifier with hyphen-separated words that start with a letter.
 (fn is-identifier [(name text/T)] bool/T
-  (array/all (text/split name "-") (lambda [s] (word s 0))))
-
-(fn/private acronym [(s text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length s)) (> i 0)
-    (match (text/code-unit-at s i)
-      ((:range 65 90) (acronym s (+ i 1)))
-      ((:range 48 57) (and (> i 0) (acronym s (+ i 1))))
-      (_ false))))
+  (scan name 0 0 false))
 
 ; Checks a WIT label for a type, field, case or function, such as `status-code` or `DNS-error`.
 ; Each hyphen-separated word is entirely lowercase or entirely uppercase and starts with a letter.
 (fn is-label [(name text/T)] bool/T
-  (array/all (text/split name "-") (lambda [s] (or (word s 0) (acronym s 0)))))
+  (scan name 0 0 true))
 
 ; Checks a WIT function name, including resource names such as `[method]file.read` and `[constructor]file`.
 (fn is-function-name [(name text/T)] bool/T
@@ -40,8 +35,8 @@
     (match (text/split-once name "]")
       ((Some ["[constructor" resource]) (is-label resource))
       ((Some [(:or "[method" "[static") path])
-        (match (text/split path ".")
-          ((:array resource member) (and (is-label resource) (is-label member)))
+        (match (text/split-once path ".")
+          ((Some [resource member]) (and (is-label resource) (is-label member)))
           (_ false)))
       (_ false))
     (is-label name)))
@@ -50,14 +45,21 @@
 (struct Package [(path text/T) (version semver/T)])
 
 (fn/private package-path [(path text/T)] bool/T
-  (match (text/split path ":")
-    ((:array ns lib) (and (is-identifier ns) (is-identifier lib)))
+  (match (text/split-once path ":")
+    ((Some [ns lib]) (and (is-identifier ns) (is-identifier lib)))
     (_ false)))
+
+; Rejects a second version separator before validating the path or parsing the version.
+(fn/private versioned [(id text/T)] (option/T (pair/T text/T text/T))
+  (let parts (text/split-once id "@")
+    (match parts
+      ((Some [_ version]) :when (text/contains version "@") (variant _ None))
+      (_ parts))))
 
 ; Parses a complete `namespace:package@version` without accepting a member path.
 (fn parse-package [(id text/T)] (option/T Package)
-  (match (text/split id "@")
-    ((:array path version) :when (package-path path)
+  (match (versioned id)
+    ((Some [path version]) :when (package-path path)
       (match (semver/try-parse version)
         ((Ok value) (variant _ Some (new Package path value)))
         (_ (variant _ None))))
@@ -65,10 +67,10 @@
 
 ; Parses a complete `namespace:package/name@version` without normalizing the version.
 (fn parse [(id text/T)] (option/T T)
-  (match (text/split id "@")
-    ((:array path version)
-      (match (text/split path "/")
-        ((:array package name) :when (and (package-path package) (is-identifier name))
+  (match (versioned id)
+    ((Some [path version])
+      (match (text/split-once path "/")
+        ((Some [package name]) :when (and (package-path package) (is-identifier name))
           (match (semver/try-parse version)
             ((Ok value) (variant _ Some (new T path value)))
             (_ (variant _ None))))
