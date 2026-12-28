@@ -72,11 +72,17 @@
 ; Keeps at most 256 KiB of checked Git responses per provider.
 ; An empty index entry identifies a file already written to the private directory.
 (struct/opaque Snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
+  (write (-> text/T (array/T Frame) (result/T unit/T text/T)))
   (files (vector/T text/T)) (pending (vector/T Frame)) (index (map/T text/T (option/T Frame))) (mut room i32/T)])
 
-; Prepares a private snapshot with a reader for batches that exceed its memory budget.
+; Stages checked batches with exclusive file creation in a private directory.
 (fn snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))] Snapshot
-  (new Snapshot dir disk (vector/create) (vector/create) (map/create) 262144))
+  (with-storage dir disk save))
+
+; Prepares a snapshot with a reader and a batch writer for the same directory.
+(fn with-storage [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
+  (write (-> text/T (array/T Frame) (result/T unit/T text/T)))] Snapshot
+  (new Snapshot dir disk write (vector/create) (vector/create) (map/create) 262144))
 
 ; Adds a complete checked batch and rejects paths supplied by an earlier batch.
 ; Retained bytes must remain unchanged until staging finishes.
@@ -93,7 +99,7 @@
     (keep (>= remaining 0))]
     (do
       (if keep (set snapshot room remaining)
-        (try/result (save (get snapshot dir) items)))
+        (try/result (apply (get snapshot write) (get snapshot dir) items)))
       (array/for-each items (lambda [item]
         (do
           (vector/push (get snapshot files) (get item path))
@@ -114,7 +120,7 @@
 
 ; Creates the remaining checked files exclusively under the private snapshot directory.
 (fn stage-at [(snapshot Snapshot)] (result/T unit/T text/T)
-  (save (get snapshot dir) (array/of-vector (get snapshot pending))))
+  (apply (get snapshot write) (get snapshot dir) (array/of-vector (get snapshot pending))))
 
 ; Stages one file exclusively and shares checked parent directories across a private snapshot.
 (fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
