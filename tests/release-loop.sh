@@ -1900,8 +1900,8 @@ check_package_transfer() (
     > review/no-files 2> review/file-error
   cmp /dev/null review/no-files
   grep -Fq 'baseline snapshot for "rates"' review/file-error
-  # Follow local dependencies in the reviewed registry while the shop stays offline.
-  (
+  # A failed bare subshell can leave the release checks green on Bash 3.2.
+  check_affected_packages() (
     cd offline
     dx deps --registry --affected stable/rates --print0 . > ../review/affected
     printf 'stable/rates\0stable/shipping\0' | cmp - ../review/affected
@@ -1912,6 +1912,7 @@ check_package_transfer() (
     grep -Fq 'stable/shipping/quote.test.dx · shipping uses the base fee' ../review/package-tests
     grep -Fxq '2 passed, 0 failed, 0 file errors' ../review/package-tests
   )
+  check_affected_packages
   dx fetch --locked --export 'reviewed packages' shop | cmp - second
   diff -r fresh/_build/dx-deps 'reviewed packages'
   mv shop/_build/dx-deps shop-snapshots
@@ -2083,7 +2084,7 @@ DX
     wasm-tools component embed --world provider offline/wit - |
     wasm-tools component new - -o stage/metrics.wasm
   printf '%s\n' '{"format":"dx-artifacts-v1","provider":{"target":"metrics","triple":"wasm32-unknown-unknown","profile":"release","id":"viewport-wasmtime"},"files":[{"role":"component","path":"metrics.wasm"}]}' > stage/artifacts.json
-  (
+  check_pinned_transfer() (
     cd app
     dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
     local -a selection=(--provider-dependency p --provider-target p metrics --feature wasmtime-48
@@ -2110,8 +2111,9 @@ DX
     fi
     grep -Fq "\"sha256\":\"${digest%% *}\"" pinned-artifacts.json
     [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
-      "${selection[@]}" --verify-plan pinned-artifacts.json --invoke 'center(50)') == 175 ]]
+      "${selection[@]}" --verify-plan pinned-artifacts.json --invoke 'center(50)') == 175 ]] || exit 1
   )
+  check_pinned_transfer "$1"
   expect_status 1 dx fetch --workspace . app > stdout 2> stderr
   cmp original app/dx.lock
   [[ ! -e dx.lock && ! -s stdout ]] || exit 1

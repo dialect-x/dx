@@ -26,6 +26,9 @@ Use `bash tests/release-project.sh RELEASE_DIRECTORY` to block Node across the p
 Add `--native` to compare both guest output streams and status with the installed native test host.
 For a focused comparison run `bash tests/guest-output.sh BUNDLE NEW_DIRECTORY` before native installation and repeat with the same directory and `--compare` afterward.
 Keep shared release fixtures in `tests/release-loop.sh` so installation and extracted packages exercise the same inputs.
+On Bash 3.2, `set -e` can continue after a failed bare subshell.
+For an isolated check, define `check_case() ( ... )` and call `check_case` as a standalone command.
+Force a failure inside the check and verify that the enclosing script exits before the next step.
 Run `tests/commands.sh lint` to check the release example and annotation cases against a checkout.
 When changing manifest syntax or diagnostics, run `./dx test compiler/manifest.test.dx` before the `deps` and `libraries` command groups.
 For launcher changes with a portable fallback, use `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP` to exercise it in a clean checkout without the local build host.

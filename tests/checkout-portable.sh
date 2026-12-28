@@ -175,7 +175,8 @@ check_copied_hosts() (
 )
 check_copied_hosts
 if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
-  (
+  # Bash 3.2 can ignore the exit status of a bare subshell under set -e.
+  check_file_proofs() (
     # Exercise a moving private compiler on macOS and explicit selections on Linux ARM64.
     if [[ $OSTYPE == linux* ]]; then export HOSTTYPE=aarch64 DX_COMPILER=$plain; fi
     mkdir 'file proofs'
@@ -211,6 +212,7 @@ if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
     "$dx" run --allow-clock timed.dx
     [[ ! -e $work/unexpected ]] || exit 1
   )
+  check_file_proofs
 fi
 if [[ $OSTYPE == linux* ]]; then
   # Check a cold explicit selection on ARM64 and verify its inputs without restarting Wasmtime.

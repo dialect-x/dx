@@ -268,7 +268,7 @@ check_selected_release() (
   compare_archive 0 dx-tools.tar.gz.sha256
   grep -Fxq "Installed dX archive matches latest (sha256:$archive)" check.out
   # A digest comparison needs no runtime, compiler or unpacker.
-  (
+  check_minimal_upgrade() (
     mkdir check-path
     for tool in bash dirname readlink uname cat mktemp cmp cp rm curl flock sha256sum shasum perl; do
       if command -v "$tool" >/dev/null; then ln -s "$(command -v "$tool")" "check-path/$tool"; fi
@@ -276,6 +276,7 @@ check_selected_release() (
     PATH="$work/check-path" "$bin" upgrade --check > minimal.out
     cmp check.out minimal.out
   )
+  check_minimal_upgrade
   DX_TEST_ROUTE="download/$version" compare_archive 0 dx-tools.tar.gz.sha256 --release "$version" --sha256 "$archive"
   DX_TEST_ROUTE=download/v1.2.3 RELEASE="$work/alternate" compare_archive 3 dx-tools.tar.gz.sha256 --release v1.2.3
   grep -Fxq "Installed dX archive differs from v1.2.3 (sha256:$expected)" check.out
