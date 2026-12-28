@@ -36,11 +36,11 @@
     ((Some parts) (new Target (get parts first) (variant _ Some (get parts second))))))
 
 (fn/private direct [(b i32/T) (form bool/T)] bool/T
-  (match b
-    ((:or (:range 48 57) (:range 65 90) (:range 97 122) 45 46 95) true)
-    ((:or 32 42) form)
-    (126 (! form))
-    (_ false)))
+  ; Setting bit 5 folds the two ASCII letter ranges into one.
+  (or (i32/less-unsigned (- (i32/| b 32) 97) 26)
+    (i32/less-unsigned (- b 48) 10)
+    (i32/less-unsigned (- b 45) 2) (= b 95)
+    (if form (or (= b 32) (= b 42)) (= b 126))))
 
 (fn/private output-size [(data byte-array/T) (form bool/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
   (if (= i (byte-array/length data)) (variant _ Ok n)
@@ -77,13 +77,29 @@
       (if form (copy-form s out prefix 0) (u16-array/copy out 0 (ref/cast u16-array/T s) 0 prefix))
       out)))
 
+(fn/private escape [(s text/T) (form bool/T) (at i32/T)] (result/T text/T Error)
+  (let/* [
+    (end (text/code-unit-length s))
+    ; Skip short prefixes where allocating a slice costs more than encoding them.
+    ; Two bytes per UTF-16 unit must fit in the ASCII bytes saved.
+    (base (if (and (>= at 16) (< (- end at) (i32/>>> at 1))) at 0))
+    (tail (if (= base 0) s (text/slice-code-units s base end)))
+    (data (try/result (utf8/encode tail) :map-error (lambda [i] (variant Error InvalidText (+ base i)))))
+    (start (- at base))
+    (n (try/result (output-size data form start at)))]
+    (variant _ Ok (emit data form start (buffer s form at n) at))))
+
 (fn/private encode [(s text/T) (form bool/T) (at i32/T)] (result/T text/T Error)
   (if (= at (text/code-unit-length s)) (variant _ Ok (ref/cast text/T (buffer s form at at)))
     (if (direct (text/code-unit-at s at) form) (encode s form (+ at 1))
-      (let/* [
-        (data (try/result (utf8/encode s) :map-error (variant/fn Error InvalidText)))
-        (n (try/result (output-size data form at at)))]
-        (variant _ Ok (emit data form at (buffer s form at n) at))))))
+      (escape s form at))))
+
+; The query builder copies each field into the final result.
+(fn/private field-text [(s text/T) (at i32/T)] (result/T text/T Error)
+  (if (= at (text/code-unit-length s)) (variant _ Ok s)
+    (let b (text/code-unit-at s at)
+      (if (= b 32) (encode s true (+ at 1))
+        (if (direct b true) (field-text s (+ at 1)) (escape s true at))))))
 
 ; Percent-encodes one UTF-8 component using uppercase hex and RFC 3986 unreserved characters.
 (fn encode-component [(s text/T)] (result/T text/T Error)
@@ -186,8 +202,8 @@
   (if (= i (array/length items)) (variant _ Ok (text/of-builder out))
     (let/* [
       (item (array/get items i))
-      (name (try/result (encode (get item name) true 0) :map-error (lambda [e] (field-error e i true))))
-      (value (try/result (encode (get item value) true 0) :map-error (lambda [e] (field-error e i false))))
+      (name (try/result (field-text (get item name) 0) :map-error (lambda [e] (field-error e i true))))
+      (value (try/result (field-text (get item value) 0) :map-error (lambda [e] (field-error e i false))))
       (room (- (- 2147483647 (text/builder-length out)) (if (= i 0) 1 2)))]
       (do
         (if (or (> (text/code-unit-length name) room) (> (text/code-unit-length value) (- room (text/code-unit-length name))))

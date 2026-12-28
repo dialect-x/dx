@@ -66,6 +66,45 @@
       ((Ok "%CF%80%2B=a+%26+b&%CF%80%2B=%F0%9F%99%82&=") true)
       (_ false))))
 
+(test "URL components and forms keep the exact edges of the ASCII letters and digits"
+  (let s "@AZ[`az{/09:-._~*"
+    (and
+      (match (uri/encode-component s)
+        ((Ok "%40AZ%5B%60az%7B%2F09%3A-._~%2A") true)
+        (_ false))
+      (match (uri/write-query (array/literal uri/Field (new uri/Field "" s)))
+        ((Ok "=%40AZ%5B%60az%7B%2F09%3A-._%7E*") true)
+        (_ false)))))
+
+(test "form fields keep plain names and shift spaces and escapes independently"
+  (let/* [
+    (raw (units/literal 97 98 99))
+    (plain (ref/cast text/T raw))
+    (fields (array/literal uri/Field
+      (new uri/Field plain "hello world+")
+      (new uri/Field "name* " plain)
+      (new uri/Field " abc" "abcd🙂 ~")))
+    (written (uri/write-query fields))]
+    (do
+      (units/set raw 0 120)
+      (match written
+        ((Ok "abc=hello+world%2B&name*+=abc&+abc=abcd%F0%9F%99%82+%7E") true)
+        (_ false)))))
+
+(test "URL encoding reports the original offset after a plain prefix and spaces"
+  (let/* [
+    (bad (ref/cast text/T (units/literal
+      97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 32 37 56320)))
+    (first (new uri/Field "" "ok"))]
+    (and
+      (match (uri/encode-component bad) ((Err (InvalidText 22)) true) (_ false))
+      (match (uri/write-query (array/literal uri/Field first (new uri/Field bad "")))
+        ((Err (InvalidName 1 22)) true)
+        (_ false))
+      (match (uri/write-query (array/literal uri/Field first (new uri/Field "abc" bad)))
+        ((Err (InvalidValue 1 22)) true)
+        (_ false)))))
+
 (test "URL escape errors point to the percent sign in the original UTF-16 source"
   (and
     (match (uri/decode-component "%") ((Err (InvalidEscape 0)) true) (_ false))

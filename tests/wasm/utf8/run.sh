@@ -24,9 +24,7 @@ exchange() {
 } >"$work/exchange.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y -O gc-heap-initial-size=134217728 "$work/exchange.wast"
 
-# Fit the source and percent-encoded output without a 32-bit staging array.
-{
-  binary_module provider
-  echo '(assert_return (invoke "reserved-component") (i32.const 1))'
-} >"$work/component.wast"
-run_fixed_heap component 4194304
+# Check dense escapes and a single late escape in separate four MiB heaps.
+binary_module provider >"$work/provider.wast" || exit 1
+check_heap_i32 provider reserved-component 4194304 1
+check_heap_i32 provider trailing-escape 4194304 1

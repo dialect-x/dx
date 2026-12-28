@@ -70,6 +70,17 @@
         (text/starts-with s "%2F") (text/ends-with s "%2F")))
     (_ false)))
 
+; Checks a single trailing slash after a long plain prefix on a fixed heap.
+(fn trailing-escape [] bool/T
+  (let input (u16-array/repeat 97 917504)
+    (do
+      (u16-array/set input 917503 47)
+      (match (url/encode-component (ref/cast text/T input))
+        ((Ok s)
+          (and (= (text/code-unit-length s) 917506)
+            (text/starts-with s "aaa") (text/ends-with s "a%2F")))
+        (_ false)))))
+
 ; Checks a query for malformed text.
 (fn query-error [(s text/T)] i32/T
   (match (url/read-query s) ((Err (InvalidText at)) at) (_ -1)))
