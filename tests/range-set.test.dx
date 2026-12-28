@@ -83,6 +83,18 @@
         ((:array {start a end b}) (and (ref/same a lo) (ref/same b hi)))
         (_ false)))))
 
+(test "difference keeps left endpoints where the excluded set touches both ends"
+  (let/* [
+    (lo (new Bound 4))
+    (hi (new Bound 6))
+    (other (r/of-array (array/literal _
+      (new r/Range (new Bound 0) (new Bound 1))
+      (new r/Range (new Bound 2) (new Bound 4))
+      (new r/Range (new Bound 6) (new Bound 8)))))]
+    (match (r/ranges (r/difference (r/single lo hi) other))
+      ((:array {start a end b}) (and (ref/same a lo) (ref/same b hi)))
+      (_ false))))
+
 (test "exhaustion inside an interval preserves the remaining suffix"
   (let/* [
     (inner (r/single 2 4))

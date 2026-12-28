@@ -32,6 +32,8 @@ Provide only the context needed for that assignment.
 For a source lookup, check that the returned page includes the last declaration the worker needs.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
+Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
+For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
 For a read-only review, ask for a specific counterexample and verify it against the real code and a deliberately incorrect alternative.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
@@ -79,6 +81,8 @@ For [graph walks](../../../tests/wasm/trees/walk.dx), check a long cycle and a d
 Keeping the old queue can pass the dense case and copying each neighbor list can pass the cycle.
 For [malformed UTF-16 tests](../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
+For [range operations](../../../tests/range-set.test.dx), use distinct endpoint objects that compare equal.
+Change the selected object in one operation at a time and require its identity check to fail even when membership is unchanged.
 When skipping a [shared prefix](../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.
 When removing [text copies](../../../tests/text.test.dx), compare `ref/same` as well as contents on misses and empty inputs.
 Callers can observe sharing through a packed array reference.
