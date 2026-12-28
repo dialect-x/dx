@@ -46,9 +46,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.17.0](https://github.com/dialect-x/dx/releases/tag/v0.17.0).
-The public compiler rebuilds itself byte for byte at `d6220859`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52262111498) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.18.0](https://github.com/dialect-x/dx/releases/tag/v0.18.0).
+The public compiler rebuilds itself byte for byte at `eee50ef1`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52311915503) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -204,16 +204,15 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.18.0 candidate](https://github.com/dialect-x/dx/actions/runs/52295372684) at `eee50ef1` passed on Linux amd64 and ARM64 and awaits an Apple Silicon runner.
-Try the [warehouse example](releases/v0.18.0.md) with the candidate or a current checkout.
-The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52288594468) at `54458293` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.17.0.
+With [v0.18.0](docs/spec/milestones.md#v0180-release-milestone), use `dx fetch --locked --export` and `dx fetch --locked --from` to transfer reviewed packages between projects.
+Try the [warehouse example](releases/v0.18.0.md) with the installed command.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 
-Use [`dx deps --registry --print0`](docs/spec/dependencies.md#passing-package-directories-to-another-command) to pass matching directories to a test run without splitting paths.
+In a development checkout, use [`dx deps --registry --print0`](docs/spec/dependencies.md#passing-package-directories-to-another-command) to pass matching directories to a test run without splitting paths.
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
 Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
 The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.
-Next, rehearse the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on all three native platforms after v0.18.0 ships.
+Next, rehearse the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.18.0.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

@@ -32,8 +32,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.15.0) |
 | v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.16.0) |
 | v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.17.0) |
-| v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Next release](#v0180-release-milestone) |
-| v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Planned](#v0190-release-milestone) |
+| v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.18.0) |
+| v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Next release](#v0190-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -288,6 +288,10 @@ The [warehouse example](../../releases/v0.18.0.md) walks through the transfer wi
   Verify that editing or removing either copy cannot affect the other.
 - [Measure restoration](../../bench/builds.md#restoring-an-accepted-graph) with a fresh cache and with overlapping projects.
   Test the checkout, an installed toolchain and an upgrade from v0.17.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52295372684) at `eee50ef1` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52311915503) passed on Linux amd64 and Apple Silicon macOS at the same commit.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.18.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
 
 ## v0.19.0 release milestone
 
