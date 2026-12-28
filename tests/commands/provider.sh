@@ -1088,7 +1088,8 @@ world owner { export types; }
                              *features('wasmtime-48', 'component-model'), '--grant', 'read', cwd=app))
     binding = next(row for row in missing['resolution']['bindings'] if row['module'] == 'demo:shared/types@1.0.0')
     assert binding['status'] == 'missing' and binding['functions'] == []
-    report = json.loads(run(0, *inspect, '--artifacts', triple, 'release', '--composition-plan', *providers, cwd=app))
+    inspection = [*inspect, '--artifacts', triple, 'release', '--composition-plan', *providers]
+    report = json.loads(run(0, *inspection, cwd=app))
     binding = next(row for row in report['resolution']['bindings'] if row['selected'] == 'types/types')
     assert binding['status'] == 'ready' and binding['functions'] == []
     edges = [(edge['consumer'], edge['provider']) for edge in report['composition']['edges']
@@ -1099,8 +1100,32 @@ world owner { export types; }
         'consumer': 'screen/main', 'alias': 'publication-state', 'interface': 'demo:shared/types@1.0.0',
         'typeName': 'state', 'provider': 'types/types',
     }, alias
-    assert run(0, 'run', '--target', 'demo', '--compose-providers', 'linux-x86-64', triple, 'release',
-               *providers, '--invoke', 'answer()', cwd=app).strip() == '42'
+    compose = ['run', '--target', 'demo', '--compose-providers', 'linux-x86-64', triple, 'release', *providers]
+    assert run(0, *compose, '--invoke', 'answer()', cwd=app).strip() == '42'
+
+    # A new generation moves the shared type provider in both imports and in the world alias.
+    old_plan, new_plan = workspace / 'old.json', workspace / 'new.json'
+    old_plan.write_text(json.dumps(report))
+    destination = workspace / 'type provider'
+    variant = pinned_types[2:-1]
+    run(0, 'build', '--export-pinned-provider', *variant, destination, cwd=app)
+    run(0, 'build', '--import-pinned-provider', *variant, destination / 'artifacts.json', cwd=app)
+    new_plan.write_text(run(0, *inspection, cwd=app))
+    changes = json.loads(run(0, 'deps', '--json', '--compare-plan', old_plan, new_plan, cwd=workspace))['changes']
+    previous = alias['artifact']
+    current = json.loads(new_plan.read_text())['composition']['typeBindings'][0]['artifact']
+    assert current != previous and (app / current).read_bytes() == original_types
+    pointers = [f'/artifacts/{i}/files/0/path' for i, entry in enumerate(report['artifacts']) if entry['id'] == 'types/types']
+    pointers += [f'/composition/edges/{i}/artifact' for i, edge in enumerate(report['composition']['edges'])
+                 if edge['provider'] == 'types/types']
+    pointers.append('/composition/typeBindings/0/artifact')
+    assert len(pointers) == 4
+    assert changes == [{'kind': 'path', 'pointer': pointer, 'before': previous, 'after': current}
+                       for pointer in pointers], changes
+    verify = [*compose, '--verify-plan']
+    assert 'Composition plan differs from the verified deployment' in run(
+        1, *verify, old_plan, '--invoke', 'answer()', cwd=app, invalid=True)
+    assert run(0, *verify, new_plan, '--invoke', 'answer()', cwd=app).strip() == '42'
 
 
 def check_package_index(root):
