@@ -223,11 +223,13 @@ Use `THIN_SCAN_MIB=8` for the combined compiler and standard library sources.
 Check that the result includes indirect callers such as [the library tests](../../../../compiler/library.test.dx) through [the manifest reader](../../../../compiler/manifest.dx).
 
 For loose suites in `verify`, include [the fixture reader](../../../../verify/integer/fixture.dx) after `':(glob)verify/*.dx'` in the archive.
-[Array laws](../../../../verify/array-law.dx) and other helpers import it by relative path.
-Check [the nested package](../../../../verify/integer/lib.dx) separately with `./dx test verify/integer`.
-Thin supports a component using [the default WIT directory](https://github.com/mirek/thin/issues/40).
-An [explicit WIT path](https://github.com/mirek/thin/issues/42) can still stop discovery of unrelated tests.
-Before combining these checks, verify the same loose suites and all the nested tests with the original manifest.
+For a change to that reader, check that the plan includes [array laws](../../../../verify/array-law.test.dx) and [bit order](../../../../verify/bit-order.test.dx).
+
+Thin recognizes [the explicit WIT path](https://github.com/mirek/thin/issues/42) in [the nested package](../../../../verify/integer/lib.dx).
+Scanning the package and loose suites together can still report [`ambiguous library for verify/integer/fixture.dx`](https://github.com/mirek/thin/issues/43) because both import the reader.
+Keep the loose selection above and list the package separately from the checkout root with `THIN_READ="$PWD" thin test --list --json --library verify/integer`.
+Check for both arithmetic and widening suites and run `./dx test verify/integer`.
+Before combining the scans, verify that the original manifest and loose imports select the same suites as the separate checks.
 
 ## Check the assigned copy
 
