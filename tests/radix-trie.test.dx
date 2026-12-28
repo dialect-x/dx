@@ -53,13 +53,54 @@
       (equal/same (trie/prefixes tree "a/b/c") (array/literal _ "a" "a/" "a/b" "a/b/" "a/b/c"))
       (match (trie/maybe-longest-prefix tree "a/b/z") ((Some "a/b/") true) (_ false)))))
 
+(test "completion matches part of an edge and returns full keys in order"
+  (let/* [
+    (keys (array/literal _ "carpool" "cart" "car" "dog" "carbon" "carpet" "car"))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (snapshot (trie/completions tree "ca" 3))]
+    (and
+      (equal/same snapshot (array/literal _ "car" "carbon" "carpet"))
+      (equal/same (trie/completions tree "carp" 8) (array/literal _ "carpet" "carpool"))
+      (equal/same (trie/completions tree "carpo" 1) (array/literal _ "carpool"))
+      (equal/same (trie/completions tree "cart" 1) (array/literal _ "cart"))
+      (= (array/length (trie/completions tree "carpeX" 5)) 0)
+      (= (array/length (trie/completions tree "carts" 5)) 0)
+      (trie/insert tree "card")
+      (equal/same snapshot (array/literal _ "car" "carbon" "carpet"))
+      (do (array/set snapshot 0 "changed")
+        (equal/same (trie/completions tree "car" 3) (array/literal _ "car" "carbon" "card"))))))
+
+(test "completion includes the empty key and orders branches by scalar value"
+  (let/* [
+    (bmp (ref/cast text/T (u16-array/literal 57344)))
+    (keys (array/literal _ "🍋a" "🍊" "🍋" bmp "a" "" "a"))
+    (tree (trie/of-iter (iter/of-array keys)))]
+    (and
+      (= (array/length (trie/completions (trie/create) "" 3)) 0)
+      (= (array/length (trie/completions tree "a" 0)) 0)
+      (= (array/length (trie/completions tree "" -1)) 0)
+      (equal/same (trie/completions tree "🍋" 2) (array/literal _ "🍋" "🍋a"))
+      (equal/same (trie/completions tree "" 2147483647) (array/literal _ "" "a" bmp "🍊" "🍋" "🍋a")))))
+
+(test "completion follows a deep branch even when the answer is beyond the preview budget"
+  (let/* [
+    (keys (array/init 95 (lambda [i] (text/format (text/repeat "a" i) "z"))))
+    (tree (trie/of-iter (iter/of-array keys)))]
+    (equal/same (trie/completions tree "a" 2)
+      (array/literal _ (array/get keys 94) (array/get keys 93)))))
+
 (fn/private agrees [(tree trie/T) (keys (array/T text/T)) (query text/T)] bool/T
   (let/* [
     (matches (array/filter keys (lambda [key] (text/starts-with query key))))
+    (extensions (array/filter keys (lambda [key] (text/starts-with key query))))
+    (count (array/length extensions))
     (expected (array/any keys (lambda [key] (text/= key query))))
     (wrapped (text/format "🍋" query))]
     (and
       (if expected (trie/contains tree query) (! (trie/contains tree query)))
+      (equal/same (trie/completions tree query 32) extensions)
+      (equal/same (trie/completions tree query 3)
+        (array/init (if (< count 3) count 3) (lambda [i] (array/get extensions i))))
       (equal/same (trie/prefixes tree query) matches)
       (equal/same (trie/prefixes tree wrapped 2) matches)
       (equal/same (trie/maybe-shortest-prefix tree query) (array/maybe-get matches 0))

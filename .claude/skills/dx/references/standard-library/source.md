@@ -4,7 +4,7 @@
 
 Use `std/radix-trie` to find stored keys that start a query, such as routing prefixes or tokens.
 For example, a query for `"/api/v2/list"` can match the stored key `"/api/"`.
-A query for `"/ap"` cannot match that longer key.
+Use `trie/completions` for the reverse lookup when the user has typed only `"/ap"`.
 For a few keys, a linear scan with `text/starts-with` can be faster.
 
 ```dx
@@ -15,6 +15,9 @@ For a few keys, a linear scan with `text/starts-with` can be faster.
   (let routes (trie/of-iter (iter/of-array (array/literal _ "/" "/api/" "/api/v2/")))
     (and
       (! (trie/contains routes "/api/v2/list"))
+      (match (trie/completions routes "/ap" 4)
+        ((:array "/api/" "/api/v2/") true)
+        (_ false))
       (match (trie/preview routes 2)
         ((:array "/" "/api/") true)
         (_ false))
@@ -38,6 +41,13 @@ Matching starts at that position and exact membership checks the whole suffix.
 An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
 The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
+
+Use `(trie/completions routes prefix limit)` to get the first `limit` stored keys that begin with the entire prefix.
+The prefix may end inside a compressed edge.
+An exact match comes first, followed by its extensions in Unicode scalar order.
+An isolated surrogate sorts by its code unit and matches only the same isolated unit.
+An empty prefix starts at the root and a nonpositive limit gives an empty array.
+The limit bounds the result count, but a visited branch can sort more child keys than the result needs.
 
 Use `(trie/preview routes limit)` to inspect up to `limit` distinct keys without querying a specific path.
 The snapshot lists stored prefixes before their extensions and leaves sibling order unspecified.
