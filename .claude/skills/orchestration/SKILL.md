@@ -14,6 +14,9 @@ The primary agent owns design decisions, review, integration and publication.
 | Task | Model | Reasoning effort | Verification |
 | --- | --- | --- | --- |
 | Locate callers or list explicit fixture cases | `gpt-6-luna` | `medium` | Check tracked references and indices mechanically. Exclude inferred signatures and execution counts. |
+| Write a single regression test from a signature and example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
+| Implement a bounded fast path with existing helpers | `gpt-6.1-terra` | `medium` | Run model checks and time both the shortcut and the path that still does all the work. |
+| Design independent tests for boundary behavior | `gpt-6.2-sol` | `medium` | Remove duplicate coverage and break each new case independently. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
 | Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
 | Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
@@ -26,6 +29,7 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
+For a source lookup, check that the returned page includes the last declaration the worker needs.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
@@ -207,6 +211,7 @@ To check isolation in [module tests](../../../tests/run-wasm.sh) and [portable t
 For WAST assertions, change an expected return value and a trap message separately and require both runs to fail.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
 Check that tests growing a table or linear memory run individually because a script keeps all instances alive.
+When [suite preparation](../../../tests/portable-test.sh) can retry, interrupt a group after the first reply and check that every case still runs exactly once.
 For helpers shared with a command, [check stderr with the Node test runner](../dx-compiler/references/tooling/testing.md) to catch unexpected WASI imports.
 For [parallel helper builds](../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
 Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
@@ -236,6 +241,8 @@ For [library callers](../../../docs/spec/commands.md#checking-a-file-as-a-librar
 Verify the ordinary entry rejects the reserved name and the module check reaches the proposed dependency.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
 For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
+For [session shutdown](../../../tests/portable-check.sh), check a worker that stalls after the last reply with stdout open and another that closes it first.
+Include a delayed cleanup marker to catch premature termination.
 If a synchronous [fixture tool](../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
 When counting [compiler warmups](../../../tests/local-compiler.mjs), give each invocation the same available memory and check the heap arguments.
@@ -282,6 +289,7 @@ Compare both answers against the same evidence, including missing cases, incorre
 Record the revision, host, sampled behavior, full model identifiers, reasoning efforts and verified discrepancies in `.local`.
 Track accepted results, retries, requests, tool calls and the primary agent’s review and correction effort.
 Record how many replies supplied usage and leave missing costs unknown.
+If a provider reports all requests together on the final answer, count that total once and record which requests it covers.
 A matching result alone establishes no cost saving.
 
 At the [retrospective](../../../AGENTS.md#periodic-retrospective), narrow a role when errors recur or checking costs outweigh the savings.
