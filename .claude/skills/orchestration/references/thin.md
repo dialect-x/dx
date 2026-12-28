@@ -6,7 +6,10 @@ Keep the goal, acceptance decision and integration in the primary session.
 ## Check the import root
 
 For a loose test, start in the directory from which the file resolves its imports.
-A [nested loose test](https://github.com/mirek/thin/issues/18) can pass against a different module if the workspace root and the test directory both contain a file with the imported name.
+A [nested loose test](https://github.com/mirek/thin/issues/18) can resolve the same name in two directories.
+Thin rejects that ambiguity when it supports `--loose-root`.
+For `demo/value.test.dx` with an import beside the suite, pass [`--loose-root demo`](https://github.com/mirek/thin/blob/main/docs/queries.md#choose-the-root-for-loose-imports) to both `thin snapshot --entry` and `thin test --affected`.
+Keep each filename relative to the original grant, including the `demo/` prefix.
 Inspect the selected paths and run the test by filename with the same dX installation.
 Compare a distinguishing value from the intended module when the names overlap.
 For a library, start at the workspace root and check the paths against its manifest.
@@ -53,6 +56,47 @@ On macOS and other hosts without [Linux descriptor paths](https://github.com/mir
 Both paths check every test name, outcome and the summary in order.
 The printed temporary directory holds the inspected copy, cache and two reports.
 Remove it when the review ends.
+
+## Select compiler tests
+
+Run this from the checkout root to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
+The [larger scan limits](https://github.com/mirek/thin/blob/main/docs/queries.md#larger-files-during-import-discovery) apply to discovery alone.
+
+```bash
+(
+  export THIN_READ="$PWD/compiler" THIN_SCAN_MIB=6 THIN_SCAN_FILE_KIB=1024
+  thin test --list --json --affected derive.dx
+)
+```
+
+Check `tests`, `paths` and `uncovered`.
+A complete list can still include files over thin’s 256 KiB staging limit, such as [program.test.dx](../../../../compiler/program.test.dx).
+In that case run the selected suites directly with the checkout compiler.
+Use the [loop below](#find-callers-of-a-standard-module) with `thin affected --tests --print0 derive.dx` under the same grant and prefix each suite with `compiler/`.
+Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) separately.
+
+## Check a locked project
+
+On Linux with descriptor paths, thin can [verify an installed version 2 lock](https://github.com/mirek/thin/blob/main/docs/queries.md#use-an-installed-git-dependency-offline) before selecting tests.
+Use a project with direct Git dependencies and only visible dX sources in the installed inventories.
+For example, run the following in the [panels project](https://github.com/dialect-x/pkg/blob/1d742ad5c91d3be8c0c6b3b09348b1b7f11a4d52437c9cb157adae8fe03381a2/README.md#update-one-package-at-a-time) after fetching both packages.
+Use dX v0.16.0 or later for independent commits in different directories of one repository.
+If `thin dx` selects an older compiler, set `DX` to the absolute path of the compatible launcher and check the selection again.
+
+```bash
+(
+  set -eu
+  export THIN_READ="$PWD"
+  thin dx
+  thin dx deps --workspace . --json
+  thin test --locked --list --json --affected panels.test.dx
+  thin test --locked --affected panels.test.dx
+)
+```
+
+Check that the list includes the lock, all three manifests, the installed files and the one panel suite.
+Even a listing checks the installed contents.
+For a transitive dependency such as [the invoice example](../../../../docs/guide/package-updates.md), use `dx deps` and `dx test` directly.
 
 ## Find callers of a standard module
 
@@ -129,6 +173,8 @@ If the counts are missing, check for a timeout or an incomplete run before compa
 Investigate uncovered files separately.
 A standalone helper can have callers outside the import graph.
 
-For a complete review of a standard module, save its API once and read its pages in the same `thin query --json` invocation.
+Before reviewing a standard module, check that `THIN_READ="$PWD" THIN_CHECK=1 thin query --json '(page (api "std/array" "sorted"))'` returns a row with the expected name and signature on the selected compiler.
+A query can return an error as data with exit status zero.
+Save the module’s API once and read its pages in the same `thin query --json` invocation.
 Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
 Compare names and signatures in order with `dx help` from the same installation, including built-ins such as `text/format`.

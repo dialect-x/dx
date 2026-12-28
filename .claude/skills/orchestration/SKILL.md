@@ -36,11 +36,13 @@ For an API review, [check all result pages](references/thin.md#check-the-result)
 
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
 Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
-A nested loose test can pass against a same-named module at the wrong import root.
+For a nested loose test, set the [import root](references/thin.md#check-the-import-root) explicitly when two directories supply the same module.
 When reusing a plan, [compare the original selection](references/thin.md#check-the-assigned-copy) with both the Git index and working files.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 Inspect uncovered files in the affected test list.
+Check the [size of selected compiler files](references/thin.md#select-compiler-tests) before asking a worker to stage them.
+For [installed Git packages](references/thin.md#check-a-locked-project), check the same lock with the dX executable selected by thin.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
