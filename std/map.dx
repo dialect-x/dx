@@ -31,19 +31,27 @@
           (set copy next (ref/nullable fresh))
           (clone-tail next fresh))))))
 
-; Copies the mappings in their current iteration order without calling key operations.
-; Changes to either table are independent while referenced keys and values remain shared.
-(fn (clone K V) [(table (T K V))] (T K V)
-  (new (T K V)
-    (array/map (get table buckets) (lambda [chain]
-      (match chain
-        (null chain)
+(fn/private (clone-buckets K V) [(from (array/T (Chain K V))) (out (array/T (Chain K V)))
+  (i i32/T)] (array/T (Chain K V))
+  (if (= i (array/length from)) out
+    (do
+      (match (array/get from i)
+        (null ())
         ((non-null entry)
           (let copy (copy-entry entry)
             (do
-              (clone-tail entry copy)
-              (ref/nullable copy)))))))
-    (get table size)))
+              (array/set out i (ref/nullable copy))
+              (clone-tail entry copy)))))
+      (clone-buckets from out (+ i 1)))))
+
+; Copies the mappings in their current iteration order without calling key operations.
+; Changes to either table are independent while referenced keys and values remain shared.
+(fn (clone K V) [(table (T K V))] (T K V)
+  (let/* [
+    (size (get table size))
+    (from (get table buckets))
+    (out (array/new-default (Chain K V) (array/length from)))]
+    (new (T K V) (if (= size 0) out (clone-buckets from out 0)) size)))
 
 ; Indexes a stream of key and value pairs.
 ; Keeps the last value supplied for each key.

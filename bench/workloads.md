@@ -204,6 +204,18 @@ The other batches check strong connectivity and count components.
 The component count uses separate depth-first passes as a control.
 The [heap checks](../tests/wasm/trees/walk.dx) walk a cycle and a complete graph in separate instances with collection disabled.
 
+## Map copies
+
+Run `./dx run --allow-clock bench/map-clone.dx` to measure [map/clone](../std/map.dx).
+The [driver](map-clone.dx) checks the copied values before timing a batch of independent copies.
+Each batch checks the sum of their sizes.
+The [sample helper](sample.dx) reports median batch milliseconds over 15 samples after four warmups.
+
+Compare eight keys with nine and 8,192 keys with 8,193 to see the effect of a resize.
+The collision case puts 1,024 keys in one bucket.
+The sparse cases keep only the first or last key after 8,191 removals or clear the whole map.
+Text keys model source paths in small and large workspaces.
+
 ## Map previews
 
 Run `./dx run --allow-clock bench/map-preview.dx` to time [map](../std/map.dx), [set](../std/set.dx), [graph](../std/digraph.dx) and [radix trie](../std/radix-trie.dx) snapshots.

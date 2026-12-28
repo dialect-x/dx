@@ -280,6 +280,21 @@
           (! (map/contains table first))
           (! (map/contains copy other)))))))
 
+(test "map clones keep later entries after a collision and copy the last chain"
+  (let/* [
+    (table ((map/create i32/T i32/T)))
+    (keys (array/literal i32/T 0 32 64 7 39 10 15 47 9 1 33 65 13 3 14 31 63))
+    (_ (array/for-each keys (lambda [key] (map/put table key (+ key 1)))))
+    (copy (map/clone table))]
+    (and
+      (= (map/size copy) (array/length keys))
+      (array/all keys (lambda [key] (= (map/get-or copy key -1) (+ key 1))))
+      (map/remove copy 32)
+      (map/remove table 31)
+      (map/contains table 32)
+      (map/contains copy 31)
+      (map/contains copy 63))))
+
 (test "map clones keep empty buckets and sparse previews independent after growth"
   (let/* [
     (table ((map/create i32/T i32/T)))
