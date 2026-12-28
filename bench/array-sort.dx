@@ -35,6 +35,7 @@
       (measure "reversed" (array/init size (lambda [i] (- last i))) ordered false)
       (measure "equal" constant constant false)
       (measure "duplicates" repeated repeated true)
+      (measure "last-low" (array/init size (lambda [i] (if (= i last) 0 (+ i 1)))) ordered false)
       (measure "swapped-ends"
         (array/init size (lambda [i] (if (= i 0) last (if (= i last) 0 i)))) ordered false)
       (measure "interleaved"

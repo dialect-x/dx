@@ -202,7 +202,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-Try the [warehouse example](releases/v0.18.0.md) in an empty directory with the v0.18.0 toolchain.
+The [v0.18.0 candidate](https://github.com/dialect-x/dx/actions/runs/52295372684) at `eee50ef1` passed on Linux amd64 and ARM64 and awaits an Apple Silicon runner.
+Try the [warehouse example](releases/v0.18.0.md) with the candidate or a current checkout.
 The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52288594468) at `54458293` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.17.0.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 

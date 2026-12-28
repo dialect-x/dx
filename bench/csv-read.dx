@@ -4,16 +4,18 @@
 (import std/iter)
 (import std/text)
 
-(fn/private prefix [(name text/T) (input text/T) (limit i32/T) (count i32/T)] unit/T
-  (sample/measure name (lambda [] (csv/read-prefix input limit))
-    (lambda [result]
-      (match result
-        ((Ok rows) (= count (array/length rows)))
-        (_ false)))))
+(fn/private prefix [(name text/T) (input text/T) (limit i32/T) (count i32/T)] sample/Workload
+  (new sample/Workload name (lambda [label]
+    (sample/measure label (lambda [] (csv/read-prefix input limit))
+      (lambda [result]
+        (match result
+          ((Ok rows) (= count (array/length rows)))
+          (_ false)))))))
 
-(fn/private invalid [(name text/T) (input text/T) (expected i32/T)] unit/T
-  (sample/measure name (lambda [] (csv/read-prefix input 1))
-    (lambda [result] (match result ((Err at) (= at expected)) (_ false)))))
+(fn/private invalid [(input text/T) (expected i32/T)] sample/Workload
+  (new sample/Workload "invalid" (lambda [label]
+    (sample/measure label (lambda [] (csv/read-prefix input 1))
+      (lambda [result] (match result ((Err at) (= at expected)) (_ false)))))))
 
 ; Measures complete CSV reads and the validated tail after a limited prefix.
 (fn main [] unit/T
@@ -23,16 +25,19 @@
     (empty (text/repeat "\n" 32768))
     (wide (text/format "first\n" (text/repeat "a," 65536) "b"))
     (quoted (text/format "a\r\n\"" (text/repeat "a\"\"b" 32768) "\""))]
-    (do
+    (sample/run "CSV read" (array/literal sample/Workload
       (prefix "all-plain" plain 16384 16384)
       (prefix "all-escaped" escaped 16384 16384)
-      (sample/measure "stream"
-        (lambda [] (array/try-of-iter (csv/rows (iter/of-array (array/literal _ plain)))))
-        (lambda [result] (match result ((Ok rows) (= 16384 (array/length rows))) (_ false))))
+      (new sample/Workload "stream" (lambda [label]
+        (sample/measure label
+          (lambda [] (array/try-of-iter (csv/rows (iter/of-array (array/literal _ plain)))))
+          (lambda [result] (match result ((Ok rows) (= 16384 (array/length rows))) (_ false))))))
       (prefix "plain" plain 1 1)
       (prefix "escaped" escaped 1 1)
       (prefix "blank" empty 0 0)
       (prefix "wide" wide 1 1)
       (prefix "quoted" quoted 1 1)
       (prefix "mixed" plain 10002 10002)
-      (invalid "invalid" (text/format escaped "abc\"!") (+ (text/code-unit-length escaped) 3)))))
+      (invalid (text/format escaped "abc\"!") (+ (text/code-unit-length escaped) 3))
+      (prefix "letters" (text/repeat "a" 131072) 0 0)
+      (prefix "pairs" (text/repeat "🙂" 65536) 0 0)))))

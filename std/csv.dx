@@ -109,17 +109,19 @@
   (mut prefix text/Builder) (mut chunk text/T) (mut base i64/T) (mut record i64/T)
   (mut at i32/T) (mut after-cr bool/T) (mut done bool/T)])
 
-; Validate the run once before copying it, stopping at a delimiter or an invalid unit.
+; Stops at a delimiter or an invalid surrogate before copying the field.
 (fn/private run-end [(s text/T) (at i32/T) (quoted bool/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
-      (34 at)
       ((:range 55296 56319)
         (if (and (< (+ at 1) (text/code-unit-length s))
           (i32/less-unsigned (- (text/code-unit-at s (+ at 1)) 56320) 1024))
           (run-end s (+ at 2) quoted) at))
+      ; Units above comma and below the first surrogate are always ordinary field content.
+      ((:range 45 55295) (run-end s (+ at 1) quoted))
+      (34 at)
+      ((:or 44 10 13) :when (! quoted) at)
       ((:range 56320 57343) at)
-      ((:or 10 13 44) (if quoted (run-end s (+ at 1) quoted) at))
       (_ (run-end s (+ at 1) quoted)))))
 
 ; A field in one run keeps its slice and leaves the empty builder for the next field.

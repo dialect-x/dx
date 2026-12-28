@@ -429,8 +429,8 @@
     (let/* [
       (item (array/get items i))
       (at (match (compare (array/get items previous) item)
-        ((Greater) (bound-range items item compare start previous true))
-        (_ (bound-range items item compare (+ previous 1) i true))))]
+        ((Greater) (if (= previous start) start (bound-range items item compare start previous true)))
+        (_ (if (= (+ previous 1) i) i (bound-range items item compare (+ previous 1) i true)))))]
       (do
         (if (< at i)
           (do
@@ -452,26 +452,37 @@
             (array/copy items (- end half) saved 0 half)))
         (_ (merge items saved compare 0 start middle end))))))
 
-; Leaves adjacent sorted halves untouched when their boundary keys are in order.
+; Returns the length of the longest nondecreasing prefix.
+(fn/private (ordered-prefix T) [(items (array/T T)) (compare (-> T T order/T)) (i i32/T)] i32/T
+  (if (= i (array/length items)) i
+    (match (compare (array/get items (- i 1)) (array/get items i))
+      ((Greater) i)
+      (_ (ordered-prefix items compare (+ i 1))))))
+
+; Each call extends past the ordered prefix, so only the left half can already be complete.
 (fn/private (sort-range T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
-  (start i32/T) (end i32/T)] unit/T
+  (start i32/T) (end i32/T) (ordered i32/T)] unit/T
   (let length (- end start)
-    (if (<= length (insertion-limit)) (sort-small items compare start (+ start 1) end start)
+    (if (<= length (insertion-limit))
+      (let first (if (> ordered start) ordered (+ start 1))
+        (sort-small items compare start first end (- first 1)))
       (let middle (+ start (i32/>>> length 1))
         (do
-          (sort-range items saved compare start middle)
-          (sort-range items saved compare middle end)
+          (if (< ordered middle) (sort-range items saved compare start middle ordered) ())
+          (sort-range items saved compare middle end ordered)
           (match (compare (array/get items (- middle 1)) (array/get items middle))
             ((Greater) (join-ranges items saved compare start middle end))
             (_ ())))))))
 
 ; Sorts an array in place using a comparator that returns `Less`, `Equal` or `Greater`.
 ; Preserves input order for items that compare equal.
-; Uses at most half the array length in temporary slots.
+; Uses no merge buffer on ordered input and at most half the array length in temporary slots otherwise.
 (fn (sort-with T) [(items (array/T T)) (compare (-> T T order/T))] unit/T
   (let length (array/length items)
     (if (<= length (insertion-limit)) (sort-small items compare 0 1 length 0)
-      (sort-range items (array/repeat (array/get items 0) (i32/>>> length 1)) compare 0 length))))
+      (let ordered (ordered-prefix items compare 1)
+        (if (= ordered length) ()
+          (sort-range items (array/repeat (array/get items 0) (i32/>>> length 1)) compare 0 length ordered))))))
 
 ; Sorts a shallow copy with the supplied comparator.
 ; @returns a fresh array with equal items in their original order.

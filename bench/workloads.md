@@ -197,6 +197,8 @@ Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes](../tests/wasm/u
 Run `./dx run --allow-clock bench/csv-read.dx` to measure [CSV prefix validation](../std/csv.dx).
 The [driver](csv-read.dx) first reads all 16,384 rows with source locations or as a stream.
 It then keeps a prefix and validates the remaining rows, including escaped quotes, blank lines, a wide row and an error near the end.
+The `letters` and `pairs` cases validate 131,072 UTF-16 units in a single field of ASCII letters or supplementary characters.
+Pass one or more case names to control their order, as in `./dx run --allow-clock bench/csv-read.dx pairs letters`.
 The [sample helper](sample.dx) reports median milliseconds over 15 runs after four warmups and checks counts or error offsets outside the timed interval.
 
 Use `tests/run-wasm.sh csv` to check the [error offset after 16,384 discarded rows](../tests/csv-fixture.dx) on a fixed 4 MiB heap with collection disabled.
@@ -449,6 +451,7 @@ The fallible callback reuses a single success value.
 
 Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
 The [driver](array-sort.dx) prepares ordered, reversed, shuffled and equal inputs, shuffled groups of four equal keys, arrays with swapped endpoints and two sorted halves of even and odd values.
+The `last-low` case puts the smallest value at the end of an otherwise ordered array to measure reuse of a long sorted prefix.
 Each shuffled batch uses a separate reproducible seed for every array.
 It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31, 16 of length 1,024 and one of length 65,536.
 After every batch it checks that each result is distinct from its input and compares every element with the expected value.
