@@ -70,6 +70,20 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## Reverse text search
+
+Run `./dx run --allow-clock bench/last-index.dx` to measure [reverse text search](../std/text.dx), [parent paths](../std/path.dx) and [glob matching](../std/glob.dx).
+The [driver](last-index.dx) prepares inputs and compiles glob patterns before timing.
+Each line reports the median batch time in milliseconds over 15 samples after four warmups.
+The last argument at each call gives the number of operations per batch.
+The driver checks the sum of the offsets, parent lengths or match counts.
+
+Compare `suffix` and `next-start` for matches near the end.
+The `absent-mid` case has 65,536 copies of a single unit and a needle that differs in the middle.
+In `later-mismatch` the unit at the first mismatch is common but a later mismatch reveals a rare one.
+The `prefix-table` case forces the prefix search to recover an overlapping match.
+The parent and glob cases use both a short path and a path with a 65,536-unit final component.
+
 ## Text joins
 
 Run `./dx run --allow-clock bench/text-join.dx` to compare [text joins and builder snapshots](../std/text.dx).

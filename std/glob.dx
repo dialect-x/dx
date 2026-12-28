@@ -120,9 +120,7 @@
   (+ (text/scan-to-unit s 47 at) 1))
 
 (fn/private previous-component [(s text/T) (after i32/T)] i32/T
-  (let at (- after 1)
-    (if (or (= at 0) (= 47 (text/code-unit-at s (- at 1)))) at
-      (previous-component s at))))
+  (text/scan-back-to-unit s 47 (- after 1)))
 
 ; Count isolated units separately until a candidate match needs validation.
 (fn/private pair-at [(s text/T) (at i32/T)] bool/T

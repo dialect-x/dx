@@ -198,6 +198,16 @@
 ; Exposes invalid scan offsets to Wasmtime assertions.
 (fn probe-scan [(at i32/T)] i32/T (scan (raw) 97 at))
 
+; Finds a long overlapping match two starts before the end without a prefix table.
+(fn wide-last [] i32/T
+  (let/* [
+    (needle (text/repeat "a" 327680))
+    (source (text/format "b" needle "xx"))]
+    (match (text/last-index-of source needle) ((Some at) at) (_ -1))))
+
+; Checks the exclusive end of a backward unit scan.
+(fn probe-back [(end i32/T)] i32/T (text/scan-back-to-unit (raw) 97 end))
+
 ; Checks the start bounds before matching even an empty needle.
 (fn probe-index [(at i32/T)] i32/T
   (match (text/index-of-from (raw) "" at) ((Some found) found) ((None) -1)))

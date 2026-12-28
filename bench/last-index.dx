@@ -1,0 +1,59 @@
+(import sample)
+(import std/glob)
+(import std/path :as file)
+(import std/text)
+
+(fn/private last [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds expected
+    (lambda []
+      (match (text/last-index-of source needle) ((Some at) at) (_ -1)))))
+
+(fn/private parent [(label text/T) (source text/T) (size i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds size (lambda [] (text/code-unit-length (file/parent source)))))
+
+(fn/private find [(label text/T) (source text/T) (pattern text/T) (rounds i32/T)] unit/T
+  (let compiled (match (glob/try-compile pattern) ((Ok g) g) (_ (trap)))
+    (sample/measure-sum label rounds 1 (lambda [] (if (glob/matches compiled source) 1 0)))))
+
+; Compares reverse searches and paths across close matches and long misses.
+(fn main [] unit/T
+  (let/* [
+    (a (text/repeat "a" 65536))
+    (abc (text/repeat "abc" 21845))
+    (path "src/test/array.test.dx")
+    (joined (text/format "dir/" a))
+    (early (text/format "aaaabaaaaa" a))]
+    (do
+      (last "one-pair" (text/repeat "ab" 32768) "a" 65534 32768)
+      (last "early" (text/format "aaac" a "xabc") "aac" 1 2)
+      (last "next-start" (text/format a "b") "aaaaaaaa" 65528 32768)
+      (last "mixed-move" (text/repeat "xaaab" 13107) "aaaa" -1 2)
+      (last "empty" path "" 22 32768)
+      (last "too-wide" "abc" path -1 32768)
+      (last "prefix-table" (text/format "aaaaabaaaaab" (text/repeat "aaaaabb" 9362) "aaaa") "aaaaabaaaaa" 6 2)
+      (last "wide" (text/format "b" a "xx") a 1 4)
+      (last "padded-surrogate" "and 🙂!" "🙂" 4 32768)
+      (last "padded" "lib/foo.dx " ".dx" 7 32768)
+      (last "common" (text/repeat "xzyyy" 13107) "yyyz" -1 3)
+      (last "final" path "x" 21 32768)
+      (last "extension" path "." 19 32768)
+      (last "suffix" path ".test.dx" 14 32768)
+      (last "name" path "array" 9 32768)
+      (last "root" path "src" 0 16384)
+      (last "path-miss" path "lib" -1 16384)
+      (last "path-unit-miss" path "z" -1 16384)
+      (last "unit-miss" a "b" -1 4)
+      (last "absent-first" a "baaa" -1 4)
+      (last "absent-last" a "aaaab" -1 2)
+      (last "absent-mid" a "aaaaabaaaaa" -1 2)
+      (last "near-begin" early "aaaab" 0 2)
+      (last "near-end" abc "abca" 65529 32768)
+      (last "overlap" a "aaaaa" 65531 32768)
+      (last "mixed-miss" abc "ac" -1 3)
+      (last "mixed-long" abc "abcabcabcabb" -1 2)
+      (last "later-mismatch" (text/format "aaaaabaaaaab" a "axaaaaaaaaa") "aaaaabaaaaa" 6 2)
+      (last "surrogate-miss" (text/repeat "🙂" 32768) "🙃" -1 3)
+      (parent "parent-short" path 8 16384)
+      (parent "parent-deep" joined 3 4)
+      (find "glob-short" path "src/**/*.test.dx" 8192)
+      (find "glob-long" joined "dir/a*a" 4))))

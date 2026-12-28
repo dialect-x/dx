@@ -141,6 +141,24 @@
       (= (text/scan-to-unit raw -1) 6)
       (= (text/scan-to-unit raw 65536) 6))))
 
+(test "a backward scan stops after the last match before the exclusive end"
+  (let raw (ref/cast text/T (units/literal 0 55357 56898 0 55296 65535))
+    (and
+      (= (text/scan-back-to-unit "" 0 0) 0)
+      (= (text/scan-back-to-unit raw 0 0) 0)
+      (= (text/scan-back-to-unit raw 0 1) 1)
+      (= (text/scan-back-to-unit raw 0 3) 1)
+      (= (text/scan-back-to-unit raw 0 :end 4) 4)
+      (= (text/scan-back-to-unit raw 0 6) 4)
+      (= (text/scan-back-to-unit raw 55357 2) 2)
+      (= (text/scan-back-to-unit raw 56898 2) 0)
+      (= (text/scan-back-to-unit raw 56898 5) 3)
+      (= (text/scan-back-to-unit raw 55296 6) 5)
+      (= (text/scan-back-to-unit raw 65535 6) 6)
+      (= (text/scan-back-to-unit raw 61 6) 0)
+      (= (text/scan-back-to-unit raw -1 6) 0)
+      (= (text/scan-back-to-unit raw 65536 6) 0))))
+
 (test "line ends preserve UTF-16 offsets and stop on either half of CRLF"
   (let/* [
     (s "🙂\r\nx\ry\nz")
@@ -280,13 +298,17 @@
 
 (test "last-index-of falls back to prefix search without dropping overlapping matches"
   (let/* [
-    (tail (text/repeat "a" 100000))
+    (plain (text/repeat "a" 100000))
+    ; Each block has a second b where the needle needs its next a.
+    (tail (text/format (text/repeat "aaaaabb" 16384) "aaaa"))
     (needle "aaaaabaaaaa")
     (source (text/format "aaaaabaaaaab" tail))]
     (and
       (match (text/last-index-of source needle) ((Some 6) true) (_ false))
       (match (text/last-index-of tail needle) ((None) true) (_ false))
-      (match (text/last-index-of tail "b") ((None) true) (_ false)))))
+      (match (text/last-index-of (text/format "aaaaabaaaaab" plain) needle) ((Some 6) true) (_ false))
+      (match (text/last-index-of plain needle) ((None) true) (_ false))
+      (match (text/last-index-of plain "b") ((None) true) (_ false)))))
 
 ; Uses each bit after the leading one to select a high or low surrogate.
 (fn/private binary-text [(bits i32/T)] text/T
