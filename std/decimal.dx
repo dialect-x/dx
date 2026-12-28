@@ -166,6 +166,44 @@
         (or (= count zeroes)
           (i64/>= (get d power) (i64/from-i32 (- places zeroes))))))))
 
+; The normalized integer has at most 20 digits.
+; Skip the point, supply any trailing zeroes and check the cutoff before each multiply.
+(fn/private unsigned-digits [(source text/T) (at i32/T) (end i32/T) (left i32/T) (value i64/T)] (option/T i64/T)
+  (if (= left 0) (variant _ Some value)
+    (let/* [
+      (i (if (= (peek source at) 46) (+ at 1) at))
+      (digit (if (< i end) (- (peek source i) 48) 0))
+      (cutoff (i64/literal "1844674407370955161"))]
+      (if (or (i64/greater-unsigned value cutoff) (and (i64/= value cutoff) (> digit 5)))
+        (variant _ None)
+        (unsigned-digits source (if (< i end) (+ i 1) end) end (- left 1) (append-digit value digit))))))
+
+; Reads an exact nonnegative integer using the decimal syntax of `parse-bits`.
+; Preserves all 64 unsigned bits in an `i64/T`, including the high bit.
+; @returns `None` for invalid syntax, fractions, negative nonzero values or overflow.
+(fn parse-u64 [(source text/T)] (option/T i64/T)
+  (let/* [
+    (sign (peek source 0))
+    (start (if (or (= sign 43) (= sign 45)) 1 0))
+    (zero (i64/from-i32 0))
+    (d (new Scanner start 0 0 zero zero false))
+    (_ (digits d source))
+    (whole (get d at))
+    (dot (= (peek source whole) 46))
+    (_ (if dot (do (set d at (+ whole 1)) (digits d source)) ()))
+    (end (get d at))
+    (places (if dot (- end (+ whole 1)) 0))
+    (_ (if (or (and (= start whole) (= places 0)) (! (exponent source d))) (return (variant _ None)) ()))
+    (count (get d digits))
+    (_ (if (= count 0) (return (variant _ Some zero)) ()))
+    ; The scanner skips leading zeroes but retains all trailing ones.
+    (width (i64/+ (i64/from-i32 (- count places)) (get d power)))]
+    (if (or (= sign 45) (i64/<= width zero) (i64/> width (i64/from-i32 20))) (variant _ None)
+      ; A left shift of the point may discard only zeroes.
+      (let n (i64/low-bits width)
+        (if (and (< n count) (> (- count n) (trailing-zeroes source start (- end 1) 0))) (variant _ None)
+          (unsigned-digits source (get d first) end n zero))))))
+
 ; Chooses the precision of a parsed decimal.
 ; Selects the binary32 or binary64 floating-point format.
 (enum Width (Binary32) (Binary64))
