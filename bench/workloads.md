@@ -188,9 +188,11 @@ Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/provider
 
 Run `./dx run --allow-clock bench/url.dx` to compare [component and query conversions](../std/url.dx).
 The [driver](url.dx) checks both directions for long components with plain text, mixed punctuation, reserved characters, Unicode and a single trailing escape.
-It also reads and writes 2,048 ordered fields per batch, including empty pairs and form spaces.
+The extra cases isolate letters, digits and symbols and place an escape near the start or a supplementary scalar at the end.
+It also reads and writes 2,048 ordered fields per batch, including empty pairs, plain names, form spaces and late escapes.
+The `boundary` fields end with an escape after 15 and 16 plain ASCII units to cover both sides of the slicing threshold.
 The [sample helper](sample.dx) verifies the results after timing.
-Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes](../tests/wasm/utf8/provider.dx) on a fixed 4 MiB heap.
+Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes and a single trailing slash in 917,504 units](../tests/wasm/utf8/provider.dx) on separate 4 MiB heaps without collection.
 
 ## CSV reading
 
