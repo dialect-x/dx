@@ -123,7 +123,7 @@ Use `--find-library` for an ordinary entry such as a test suite or command that 
 
 ### Checking several named buffers
 
-In a development build, start one `dx check --workspace DIR --stdio FILE` session for a library and send `check-entry PATH_JSON SOURCE_JSON` for each complete entry.
+With dX v0.20.0 or later, start one `dx check --workspace DIR --stdio FILE` session for a library and send `check-entry PATH_JSON SOURCE_JSON` for each complete entry.
 Use two JSON strings on one line and read one reply before sending the next request.
 Supply nonempty source just as for `--stdin-file`.
 Each reply reports success or a diagnostic, so the caller can stop at the first failure.

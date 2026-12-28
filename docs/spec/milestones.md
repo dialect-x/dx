@@ -325,6 +325,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.19.0) repr
 
 [Review a Git package update](https://github.com/dialect-x/dx/milestone/29) before replacing the accepted lock.
 Start with a working project and an earlier reviewed manifest and lock.
+Try the [box office example](../../releases/v0.20.0.md) in an empty directory with the installed commands.
 Use the [shipping example](../guide/package-updates.md) to follow an edit through a shared dependency.
 
 - [Compare the direct requests](dependencies.md#comparing-root-fetch-plans) before contacting Git.

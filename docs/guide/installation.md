@@ -145,6 +145,17 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.19.0
+
+Upgrade the launcher and compiler together and restart open sessions.
+Keep your existing version 2 locks and installed snapshots.
+Try the [box office example](../../releases/v0.20.0.md) to review a new lock before accepting it.
+
+If you used the `app/pin-age.dx` example, keep its tab-separated history separate.
+The [built-in waiting period](../spec/dependencies.md#checking-the-age-of-git-pins) reads one JSON record per line.
+Start a new history with `--observe-at` when you first review a changed pin.
+Use a trusted clock and keep the records outside the proposed checkout.
+
 ## Upgrading from v0.18.0
 
 Upgrade the launcher and compiler together and restart open sessions.

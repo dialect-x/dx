@@ -285,7 +285,7 @@ A locked fetch skips publication and needs write access only to the dependency c
 
 ### Preparing a candidate lock
 
-Use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
+With dX v0.20.0 or later, use `dx fetch --print-lock [DIR]` to resolve and verify a proposed graph before replacing the project lock.
 Like an ordinary fetch, it contacts Git, reads any existing lock and installs verified snapshots under `_build/dx-deps`.
 On success it prints the exact version 2 lock an ordinary fetch would write, including the final newline.
 It leaves a missing lock absent and an existing lock untouched.
@@ -309,7 +309,7 @@ See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edi
 
 ### Accepting a reviewed lock
 
-Use `dx fetch --accept-lock FILE [DIR]` to install a reviewed version 2 lock offline.
+With dX v0.20.0 or later, use `dx fetch --accept-lock FILE [DIR]` to install a reviewed version 2 lock offline.
 Relative paths start in the calling directory.
 Use `-` for standard input.
 For example, from the shop directory, run the following command after reviewing the proposal.
@@ -374,7 +374,7 @@ Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) t
 
 ## Comparing root fetch plans
 
-In a development build, use `dx fetch --plan --compare FILE [DIR]` to review changes to direct requests and repository grants before contacting Git.
+With dX v0.20.0 or later, use `dx fetch --plan --compare FILE [DIR]` to review changes to direct requests and repository grants before contacting Git.
 Give it the accepted root `lib.dx` or use `-` for standard input.
 The launcher opens `FILE` relative to the caller and passes only its bytes to the compiler.
 The compiler reads both manifests as if they occupied the current root, so moving the baseline outside the workspace leaves relative paths unchanged.

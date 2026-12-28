@@ -13,7 +13,7 @@ With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds chang
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
 Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) with `dx check` or a [source inspection](.claude/skills/dx/references/commands/types.md) to resolve a library source under its import name.
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
-Development builds can [check several named buffers](docs/spec/commands.md#checking-several-named-buffers) in one `dx check --stdio` session while keeping each library's imports separate.
+With dX v0.20.0 or later, [check several named buffers](docs/spec/commands.md#checking-several-named-buffers) in one `dx check --stdio` session while keeping each library's imports separate.
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.
@@ -39,11 +39,11 @@ General row unification and quantification remain planned.
 Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
 Use `dx deps --registry --subject NAME DIR` to [browse by subject](docs/spec/dependencies.md#finding-a-package-by-subject) and keep the same directory in each Git pin.
 Use `dx deps --registry --pin-group PACKAGE DIR` to [find packages to pin together](docs/spec/dependencies.md#finding-packages-to-pin-together) through local dependencies.
-Development builds can [compare direct pins, editable paths and repository grants](docs/spec/dependencies.md#comparing-root-fetch-plans) before downloading anything with `dx fetch --plan --compare FILE [DIR]`.
+With dX v0.20.0 or later, [compare direct pins, editable paths and repository grants](docs/spec/dependencies.md#comparing-root-fetch-plans) before downloading anything with `dx fetch --plan --compare FILE [DIR]`.
 Use `dx fetch --print-lock` to [prepare a candidate](docs/spec/dependencies.md#preparing-a-candidate-lock) and `dx deps --compare-lock BASE --candidate FILE` to verify it without replacing `dx.lock`.
 After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed lock](docs/spec/dependencies.md#accepting-a-reviewed-lock) offline.
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
-In development builds, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
+With v0.20.0 or later, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
@@ -210,15 +210,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.19.0 release](https://github.com/dialect-x/dx/releases/tag/v0.19.0) supports offline deployment review and package test selection.
-Try the [printer example](releases/v0.19.0.md) to move a provider build between projects and compare their composition plans.
-At the registry root, pipe [affected package paths](docs/spec/dependencies.md#selecting-affected-packages) into [the test command](docs/spec/tests.md#reading-test-paths).
+Try the [box office example](releases/v0.20.0.md) in an empty directory with the v0.20.0 toolchain.
+Use `dx fetch --print-lock` and `dx deps --compare-lock BASE --candidate FILE --files` to see which files would change before replacing the lock.
+The [shipping example](docs/guide/package-updates.md) also checks a waiting period, installs the reviewed proposal with `dx fetch --accept-lock FILE` and runs the affected tests offline.
 
-The [v0.20.0 milestone](docs/spec/milestones.md#v0200-release-milestone) covers reviewing a Git update while the accepted lock stays in place.
-Follow the [shipping example](docs/guide/package-updates.md) to compare the manifest, inspect the proposed graph and apply an optional waiting period.
-Exercise the full review through an installed upgrade from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
-Use [the file comparison](docs/spec/dependencies.md#finding-modified-files) to distinguish a source edit from a directory move or a new commit with identical contents.
-Verify the accepted lock and the affected tests in a fresh project with Git unavailable.
+Verify the [v0.20.0 Git update review](docs/spec/milestones.md#v0200-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.19.0.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

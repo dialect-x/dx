@@ -139,7 +139,7 @@ Use the same arguments as a saved query, including `--with-definition` and `--se
 Offsets and spans refer to the decoded source in UTF-16 code units.
 Repeat the draft and its path where applicable for each request that needs it.
 
-For [several independent entries](../../../../../docs/spec/commands.md#checking-several-named-buffers), send `check-entry "app/main.dx" "(fn price [] i32/T 8)"` in a development build.
+For [several independent entries](../../../../../docs/spec/commands.md#checking-several-named-buffers), send `check-entry "app/main.dx" "(fn price [] i32/T 8)"` with dX v0.20.0 or later.
 Use the same import root as `check-import` and omit the trailing query.
 Read one reply before sending the next buffer so you can stop at the first error.
 The next `check` still uses the original file.

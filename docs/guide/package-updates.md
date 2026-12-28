@@ -7,16 +7,16 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use a current [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash for `--print-lock`, `--candidate`, the waiting period and `--accept-lock`.
+Use [dX v0.20.0](../../releases/v0.20.0.md) or later with Git and Bash.
 With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
-Run the blocks in order in the same shell, starting in the checkout root.
+Run the blocks in order in the same shell with `dx` on your path.
+To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
 ## Create a registry
 
 ```sh
 unset DX_COMPILER
-export PATH="$PWD:$PATH"
 lab=$(mktemp -d)
 cd "$lab"
 mkdir -p registry/stable/{shipping,rates,currency} shop review
