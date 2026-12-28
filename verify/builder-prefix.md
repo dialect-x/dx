@@ -16,6 +16,8 @@ Run the following commands with Wasmtime and Z3 on the search path.
 ## What the proof checks
 
 The [shape check](builder-shape.dx) reads the declarations and checks the buffer, the source and destination of each copy, the initial offsets and the final call to `prefix-code-units`.
+It checks the individual stores for one and two units and the bulk copy for longer fragments.
+All three paths advance by the same length expression.
 The [translator](text-prefix.dx) uses the actual capacity, comparison, next fragment index, next offset and final count from those declarations.
 Unsupported operations stop translation.
 

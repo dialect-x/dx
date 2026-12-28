@@ -1,0 +1,54 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(fn/private measure [(name text/T) (expected text/T) (rounds i32/T) (run (-> text/T))] unit/T
+  (do
+    (if (text/= (run) expected) () (trap))
+    (sample/measure-sum name rounds (text/code-unit-length expected) (lambda [] (text/code-unit-length (run))))))
+
+(fn/private compare [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
+  (sep text/T)] unit/T
+  (let/* [
+    (fields (array/init count (lambda [i] (if (= (i32/& i 1) 0) a b))))
+    (builder (text/builder))
+    (_ (iter/for-each (iter/range 0 count) (lambda [i]
+      (do
+        (if (> i 0) (text/append builder sep) ())
+        (text/append builder (array/get fields i))))))
+    (pair (text/format a sep b))
+    (expected (match count
+      (0 "")
+      (1 a)
+      (_ (text/format (text/repeat (text/format pair sep) (- (i32/>>> count 1) 1)) pair))))]
+    (do
+      (measure (text/format name "-array") expected times (lambda [] (text/join fields sep)))
+      (measure (text/format name "-builder") expected
+        (if (= (text/builder-length builder) 0) 65536 times)
+        (lambda [] (text/of-builder builder))))))
+
+(fn/private workload [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
+  (sep text/T)] sample/Workload
+  (new sample/Workload name (lambda [label] (compare label count times a b sep))))
+
+; Checks joined text before timing batches of short and long fragments.
+(fn main [] unit/T
+  (sample/run "text join" (array/literal sample/Workload
+    (workload "zero" 0 65536 "a" "b" "")
+    (workload "one" 1 65536 "a" "b" "")
+    (workload "two" 2 16384 "A" "z" " ")
+    (workload "couple" 2 16384 "abc" "def" "")
+    (workload "short" 8 4096 "abc" "def" "")
+    (workload "shortest" 8 4096 "" "!" "-")
+    (workload "medium" 256 128 "alpha" "beta" ",")
+    (workload "letters" 32768 1 "a" "b" "")
+    (workload "pieces" 32768 1 "abc" "d" "")
+    (workload "words" 32768 1 "abc" "def" " ")
+    (workload "empty" 32768 1 "" "" "")
+    (workload "delimited" 32768 1 "" "" ",")
+    (workload "astral" 32768 1 "🚕" "🚲" "")
+    (workload "mixed" 32768 1 "☀️" "" "🚲")
+    (workload "lines" 4096 2 (text/repeat "z" 64) "" "\r\n")
+    (workload "pairs" 16384 2 "ab" "xy" "\r\n")
+    (workload "wide" 256 4 (text/repeat "xx" 256) "𒀱" "-"))))

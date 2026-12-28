@@ -156,6 +156,14 @@
 (fn probe-replace [(count i32/T)] i32/T
   (text/code-unit-length (text/replace (text/repeat "a" count) "a" (text/repeat "b" 65536))))
 
+; Checks the length limit for repeated fields, separators and their sum with one shared block.
+(fn probe-join [(count i32/T) (part i32/T)] i32/T
+  (let/* [
+    (block (text/repeat "x" 65536))
+    (fields (array/repeat (if (= part 1) "" block) count))
+    (separator (if (= part 0) "" block))]
+    (text/code-unit-length (text/join fields separator))))
+
 ; Checks repetition limits before allocating the output.
 (fn probe-repeat [(count i32/T)] i32/T
   (text/code-unit-length (text/repeat "ab" count)))

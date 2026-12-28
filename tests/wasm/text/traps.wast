@@ -6,6 +6,17 @@
 (assert_trap (invoke "probe-replace" (i32.const 32768)) "unreachable")
 (assert_trap (invoke "probe-replace" (i32.const 65537)) "unreachable")
 
+;; A shared block of 65,536 units drives field and separator totals to 2^31 and 2^32 units.
+(assert_return (invoke "probe-join" (i32.const 2) (i32.const 0)) (i32.const 131072))
+(assert_trap (invoke "probe-join" (i32.const 32768) (i32.const 0)) "unreachable")
+(assert_trap (invoke "probe-join" (i32.const 65536) (i32.const 0)) "unreachable")
+(assert_return (invoke "probe-join" (i32.const 3) (i32.const 1)) (i32.const 131072))
+(assert_trap (invoke "probe-join" (i32.const 32769) (i32.const 1)) "unreachable")
+(assert_trap (invoke "probe-join" (i32.const 65537) (i32.const 1)) "unreachable")
+;; Both totals fit separately.
+(assert_return (invoke "probe-join" (i32.const 2) (i32.const 2)) (i32.const 196608))
+(assert_trap (invoke "probe-join" (i32.const 16385) (i32.const 2)) "unreachable")
+
 (assert_return (invoke "probe-repeat" (i32.const 3)) (i32.const 6))
 (assert_trap (invoke "probe-repeat" (i32.const -1)) "unreachable")
 (assert_trap (invoke "probe-repeat" (i32.const 1073741824)) "unreachable")

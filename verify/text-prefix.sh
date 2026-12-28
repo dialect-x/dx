@@ -18,7 +18,7 @@ check_prefix() {
   else
     ./dx check "$source"
   fi
-  actual=$(./dx run verify/text-prefix.dx "${args[@]}" < "$source" | z3 -in)
+  actual=$(./dx run verify/text-prefix.dx ${args[@]+"${args[@]}"} < "$source" | z3 -in)
   if [[ $actual != "$expected" ]]; then
     printf 'Expected %s for %s, got %s\n' "$expected" "$label" "$actual" >&2
     exit 1

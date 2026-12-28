@@ -18,6 +18,54 @@
     (text/= (text/repeat source 3)
       (ref/cast text/T (units/literal 56898 55357 56898 55357 56898 55357)))))
 
+(test "join preserves empty slots and copies one unit at a time across surrogate boundaries"
+  (let/* [
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (fields (array/literal _ "" high "" low "ab" ""))]
+    (and
+      (text/= (text/join fields "") "🙂ab")
+      (text/= (text/join fields ",")
+        (ref/cast text/T (units/literal 44 55357 44 44 56898 44 97 98 44)))
+      (text/= (text/join (array/literal _ high low) low)
+        (ref/cast text/T (units/literal 55357 56898 56898)))
+      (text/= (text/join (array/literal _ "" "" "") "🚀") "🚀🚀")
+      (ref/same (text/join (array/literal _ high) "unused") high)
+      (text/= (text/join (array/literal text/T) "unused") ""))))
+
+(test "single-unit builder snapshots survive later appends"
+  (let/* [
+    (out (text/builder))
+    (high (ref/cast text/T (units/literal 55357)))
+    (_ (text/append out high))
+    (_ (text/append out ""))
+    (one (text/of-builder out))
+    (_ (text/append out (ref/cast text/T (units/literal 56898))))
+    (two (text/of-builder out))
+    (_ (text/append out "!"))]
+    (and (ref/same one high)
+      (text/= two "🙂")
+      (text/= (text/of-builder out) "🙂!")
+      (= (text/builder-length out) 3))))
+
+(test "text join and builder preserve 2-unit fragments"
+  (let/* [
+    (parts (array/literal _ "ab" "" "CD" "xy"))
+    (expected "ab::::CD::xy")
+    (joined (text/join parts "::"))
+    (out (text/builder))
+    (_ (text/append out "ab"))
+    (_ (text/append out "::"))
+    (_ (text/append out "::"))
+    (prefix (text/of-builder out))
+    (_ (text/append out "CD"))
+    (_ (text/append out "::"))
+    (_ (text/append out "xy"))
+    (built (text/of-builder out))]
+    (and (text/= joined expected)
+      (text/= joined built)
+      (text/= prefix "ab::::"))))
+
 (test "join-iter consumes only remaining fields and preserves empty positions"
   (let fields (iter/of-array (array/literal _ "skip" "" "a" "" "" "b" ""))
     (and
