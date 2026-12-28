@@ -3956,6 +3956,7 @@ ${types}
     path_unlink_file() { throw new Error("unexpected file removal") },
     fd_close() { throw new Error("unexpected file close") },
     fd_readdir() { throw new Error("unexpected directory read") },
+    fd_pread() { throw new Error("unexpected positional read") },
     environ_sizes_get() { return 0 },
     environ_get() { return 0 },
     args_sizes_get() { return 0 },

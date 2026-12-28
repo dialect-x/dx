@@ -1,5 +1,6 @@
 (assert_return (invoke "lifetime") (i32.const 1))
 (assert_return (invoke "limits") (i32.const 1))
+(assert_return (invoke "ranges") (i32.const 1))
 (assert_return (invoke "folds") (i32.const 1))
 (assert_return (invoke "comparisons") (i32.const 1))
 (assert_return (invoke "snapshots") (i32.const 1))

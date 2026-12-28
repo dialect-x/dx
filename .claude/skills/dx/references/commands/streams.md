@@ -95,6 +95,16 @@ These calls return `(result/T byte-array/T cli/ByteReadError)` with `InputLimit`
 Set `:follow false` on a file read to reject a final symlink.
 For hashes and packaged assets, test a file larger than 4,096 bytes and compare the final bytes.
 
+Read a file header with `(cli/read-file-range "image.png" (i64/from-i32 0) 8)`.
+Use `(cli/read-file-range-at directory path offset count)` to select a directory grant.
+Both calls return `(result/T byte-array/T i32/T)` and accept `:follow false` to reject a final symlink.
+The offset is a zero-based `i64` byte position and the count is an `i32` maximum.
+The reader uses WASI `fd_pread` to skip the prefix and retries short reads until it has the requested bytes or reaches EOF.
+It returns fewer bytes at EOF, including an empty array for a range starting past the end.
+A count of zero still opens and closes the file without reading it.
+A negative offset or count fails with errno 28 and a last byte beyond the signed 64-bit range fails with errno 61 before opening the file.
+The first open, read or close error returns its WASI errno.
+
 Use `(cli/file-equals-at directory path bytes)` for a single exact comparison.
 For repeated comparisons, save `(cli/file-content bytes)` once and pass the result to `(cli/file-matches-at directory path saved)`.
 The saved contents are independent of later mutations to the byte array.

@@ -16,6 +16,8 @@
 (import/fn whole "provider" "whole" [i32/T] i32/T)
 ; Reads an asset with an exact limit.
 (import/fn exact "provider" "exact" [] i32/T)
+; Reads a range without following the final symlink.
+(import/fn range-length "provider" "range-length" [i64/T i32/T] i32/T)
 ; Accumulates the lengths of successive reads.
 (import/fn fold "provider" "fold" [] i64/T)
 
@@ -66,6 +68,35 @@
     (bounded 4096 "orrc" (array/literal _ 4096 1) 29 -1000)
     (bounded 10 "orrc" (array/literal _ 1 -5) 29 -5)
     (bounded 10 "orrc" (array/literal _ 1 0) 29 -29)
+    true))
+
+(fn/private expect-range [(n i32/T) (events text/T) (reads (array/T i32/T)) (expected i32/T)
+  (opening i32/T :default 0) (closing i32/T :default 0)] unit/T
+  (do
+    (h/begin events reads :mode "range" :limit n :opening opening :closing closing)
+    (h/expect (= (range-length (i64/literal "4294967294") n) expected))
+    (h/finish)))
+
+; Checks 64-bit offsets across short reads, EOF and the end of a scratch page.
+(fn ranges [] bool/T
+  (do
+    (h/expect (= (range-length (i64/from-i32 -1) 1) -28))
+    (h/expect (= (range-length (i64/from-i32 0) -1) -28))
+    (h/expect (= (range-length (i64/literal "9223372036854775807") 2) -61))
+    (h/begin "o" (array/literal _) :mode "range" :opening 44)
+    (h/expect (= (range-length (i64/literal "9223372036854775807") 1) -44))
+    (h/finish)
+    (expect-range 0 "oc" (array/literal _) 0)
+    (expect-range 7 "o" (array/literal _) -44 :opening 44)
+    (expect-range 7 "opc" (array/literal _ 0) 0)
+    (expect-range 7 "opppc" (array/literal _ 1 3 0) 4)
+    (expect-range 7 "opppc" (array/literal _ 1 3 3) 7)
+    (expect-range 65520 "opc" (array/literal _ 65520) 65520)
+    (expect-range 65525 "oppppc" (array/literal _ 1 65519 3 2) 65525)
+    (expect-range 131041 "opppc" (array/literal _ 65520 65520 1) 131041)
+    (expect-range 2147483647 "oppc" (array/literal _ 2 0) 2)
+    (expect-range 7 "oppc" (array/literal _ 2 -5) -5 :closing 29)
+    (expect-range 7 "opc" (array/literal _ 7) -29 :closing 29)
     true))
 
 ; Checks termination at the first error or end of input.

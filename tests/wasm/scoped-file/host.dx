@@ -2,7 +2,7 @@
 (import std/utf8)
 
 ; Dispatches calls from the shared WASI fixture.
-(import/table callbacks "test" "calls" funcref 10)
+(import/table callbacks "test" "calls" funcref 11)
 ; Exposes the provider's actual path and I/O buffers.
 (import/memory scratch "provider" "memory" 1)
 
@@ -11,7 +11,7 @@
   (events text/T) (counts (array/T i32/T)) (mode text/T)
   (opening i32/T) (closing i32/T) (data (Nullable byte-array/T))
   (callback i32/T) (throwing bool/T) (flags i32/T) (dir i32/T)
-  (rename-error i32/T) (cleanup-error i32/T)
+  (rename-error i32/T) (cleanup-error i32/T) (limit i32/T)
   (mut event i32/T) (mut transfer i32/T) (mut offset i32/T)])
 
 ; Holds the current request only while its provider runs.
@@ -31,11 +31,11 @@
   (data (Nullable byte-array/T) :default (ref/null _))
   (callback i32/T :default 42) (throwing bool/T :default false)
   (flags i32/T :default 9) (dir i32/T :default 3)
-  (rename-error i32/T :default 0) (cleanup-error i32/T :default 0)] unit/T
+  (rename-error i32/T :default 0) (cleanup-error i32/T :default 0) (limit i32/T :default 0)] unit/T
   (do
     (expect (ref/is-null (global/get active)))
     (global/set active (ref/nullable (new Request events counts mode opening closing data
-      callback throwing flags dir rename-error cleanup-error 0 0 0)))))
+      callback throwing flags dir rename-error cleanup-error limit 0 0 0)))))
 
 (fn/private current [] Request (ref/require-non-null (global/get active)))
 
@@ -78,7 +78,8 @@
   (let/* [
     (r (event "o"))
     (mode (get r mode))
-    (asset (or (text/= mode "compare") (text/= mode "exact")))
+    (positioned (text/= mode "range"))
+    (asset (or positioned (text/= mode "compare") (text/= mode "exact")))
     (stage (text/= mode "replace"))
     (writing (or stage (text/= mode "write") (text/= mode "parts")))]
     (do
@@ -86,7 +87,7 @@
       (expect (= dir (if asset 9 (get r dir))))
       (expect (= lookup (if (or stage asset) 0 1)))
       (expect (= flags (if writing (get r flags) 0)))
-      (expect (i64/= rights (i64/from-i32 (if writing 64 2))))
+      (expect (i64/= rights (i64/from-i32 (if writing 64 (if positioned 6 2)))))
       (expect (and (= fdflags 0) (i64/= inherited (i64/from-i32 0))))
       (if (= (get r opening) 0) (memory/store-i32 scratch out 4) ())
       (get r opening))))
@@ -109,9 +110,8 @@
       (path ptr length "sub/δ.dx-stage")
       (get r cleanup-error))))
 
-(fn/private read [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+(fn/private transfer [(r Request) (fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
   (let/* [
-    (r (event "r"))
     (n (next r))
     (ptr (memory/load-i32 scratch iov))
     (data (get r data))
@@ -128,6 +128,20 @@
           (set r offset (+ at n))
           (memory/store-i32 scratch out n)
           0)))))
+
+(fn/private read [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+  (transfer (event "r") fd iov count out))
+
+(fn/private pread [(fd i32/T) (iov i32/T) (count i32/T) (offset i64/T) (out i32/T)] i32/T
+  (let/* [
+    (r (event "p"))
+    (at (get r offset))
+    (left (- (get r limit) at))
+    (capacity (memory/load-i32 scratch (+ iov 4)))]
+    (do
+      (expect (i64/= offset (i64/+ (i64/literal "4294967294") (i64/from-i32 at))))
+      (expect (and (> capacity 0) (<= capacity left) (<= capacity 65520)))
+      (transfer r fd iov count out))))
 
 (fn/private write [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
   (let/* [
@@ -161,3 +175,5 @@
 (elements callbacks 0 [read write open close])
 ; Routes rename, unlink and the scoped callback to the host.
 (elements callbacks 7 [rename unlink callback])
+; Routes positional reads separately from sequential reads.
+(elements callbacks 10 [pread])

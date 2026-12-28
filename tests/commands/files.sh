@@ -24,6 +24,37 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$repo/app/copy.dx" --format native -o copy-command
   check_pipeline env -i PATH=/nonexistent ./copy-command
 fi
+
+# The first range starts inside the emoji and continues into a second transfer page.
+mkdir ranges
+cp pipeline-input ranges/input
+ln -s input ranges/link
+cat > range.dx <<'DX'
+(import std/cli)
+
+(fn/private write-range [(offset i32/T) (count i32/T)] unit/T
+  (match (cli/read-file-range "link" (i64/from-i32 offset) count)
+    ((Ok bytes) (cli/write-bytes bytes))
+    ((Err _) (cli/exit 1))))
+
+(fn main [] unit/T
+  (do
+    (match (cli/read-file-range-at 3 "link" (i64/from-i32 0) 1 :follow false)
+      ((Ok _) (cli/exit 2)) ((Err _) ()))
+    (write-range 4096 65523)
+    (write-range 74099 10)
+    (write-range 75000 1)))
+DX
+dd if=pipeline-input bs=1 skip=4096 count=65523 > expected-range 2> dd-log
+printf '\000\377' >> expected-range
+"$repo/dx" build range.dx -o range.wasm
+wasmtime run --dir ranges::. range.wasm | cmp - expected-range
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" run --read-dir ranges range.dx | cmp - expected-range
+  "$repo/dx" build --read-dir ranges range.dx --format native -o range
+  env -i PATH=/nonexistent ./range | cmp - expected-range
+fi
+
 # Relay arbitrary bytes without adding a newline or mixing streams.
 cat > diagnostic.dx <<'DX'
 (import std/cli)
