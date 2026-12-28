@@ -137,6 +137,9 @@ The empty check matters because `dx test` with no paths would search the whole c
 ```
 
 Read the file with `read -d ''` because shell variables cannot hold the NUL separators.
+Keep `--` before the paths so that a directory starting with a dash is treated as an input.
+Use [valid module paths](../../compiler/module.dx) within a shared workspace.
+For example, the registry can list a directory containing a colon or backslash, but the compiler rejects it in a workspace-relative source path.
 If you scan a subtree such as `stable`, prefix each path with `stable/` before using it at the collection root.
 The scan stops at each library, while the test runner descends into the selected directories.
 

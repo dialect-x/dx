@@ -165,6 +165,8 @@ test_request() {
     # Linked inputs need the host path resolver before any discovery work starts.
     if (( portable_checkout )) && [[ -L $root || ( $root == */* && -L ${root%/*} ) ]]; then return 1; fi
     if [[ -d $root && $root != *::* ]]; then
+      # Keep a leading dash out of the runtime option parser without changing the display name.
+      if [[ $root == -* ]]; then root=./$root; fi
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
       if (( ${#test_selection[@]} )); then has_page=1; fi

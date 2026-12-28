@@ -56,6 +56,17 @@ done
   "$dx" test --filter 'not "here"' "${many[@]}" > no-suites 2> no-suites-error || status=$?
   [[ $status == 1 && ! -s no-suites ]] || exit 1
   printf '%s\n' 'No tests match "not \"here\""' | cmp - no-suites-error
+
+  # The runtime receives a relative host path and the report keeps the supplied spelling.
+  unusual=$'trail\n'
+  mkdir -- -pages trail "$unusual"
+  cp -- nested/page.Md -pages/intro.md
+  cp -- one.test.dx -pages/one.test.dx
+  cp -- first.md "$unusual/intro.md"
+  "$dx" test --list -- -pages > dash-suites
+  printf '%s\n' '-pages/one.test.dx:1:15 suite' | cmp - dash-suites
+  "$dx" test --markdown --list -- "$unusual" "${many[@]}" -pages > dash-pages
+  printf '%s\n' "$unusual/intro.md:2:15 intro" '-pages/intro.md:2:16 second' | cmp - dash-pages
 )
 
 # Guide extraction also finds examples without a named test.

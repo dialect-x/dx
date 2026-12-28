@@ -92,6 +92,10 @@ A logical path through `/var` on macOS can select a different runner from its re
 
 ## Paths and grants
 
+When a command [lists package directories](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command), pass the results to the installed test runner.
+Include a leading dash and a trailing newline in separate names and check the exact test labels.
+To reproduce descriptor exhaustion cheaply, repeat an empty directory under a [lower soft limit](../../../../tests/markdown-discovery.sh) and compare the ordered results with a single walk.
+
 For launcher path changes, repeat [the standard library checks](../../../../tests/build-session.mjs) in both the checkout and the installed package.
 Compare a link to the library itself with a direct library under a linked installation home.
 
