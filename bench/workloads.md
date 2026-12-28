@@ -167,7 +167,7 @@ The [sample helper](sample.dx) reports the median of 15 samples in milliseconds 
 After each parse sample the driver serializes the final tree and compares the entire compact document outside the timed interval.
 The string validation cases check the offset after the closing quote.
 Each sample skips a short escaped string 32,768 times or a long string four times.
-The long strings contain consecutive escapes or escapes interleaved with plain text.
+The long strings contain mixed text without escapes, raw surrogate pairs, consecutive escapes or escapes interleaved with plain text.
 
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
@@ -178,6 +178,7 @@ Run `./dx run bench/json-write.dx` to measure [compact JSON serialization](../do
 The [driver](json-write.dx) builds the input trees and expected text before timing.
 Each sample writes a short object 4,096 times or one large document once.
 The wide arrays reuse a single value and the wide object repeats the same member 16,384 times.
+The `prose` and `supplementary` cases write four copies of the long unescaped strings from the reading benchmark.
 The nested case opens 8,192 arrays around one null.
 The [sample helper](sample.dx) checks the complete output after timing and reports median milliseconds over 15 samples after four warmups.
 

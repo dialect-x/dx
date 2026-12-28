@@ -26,11 +26,15 @@
     (pair (variant json/T Array (array/literal json/T (json/of true) nothing)))
     (field (new json/Member "key" nothing))
     (row (variant json/T Object (array/literal json/Member field (new json/Member "items" pair))))
+    (prose (text/repeat "A quick brown fox 2026. örn! " 4096))
+    (emoji (text/repeat "🙂" 65536))
     (wide (variant json/T Object (array/repeat field 16384)))]
     (do
       (measure "short" row "{\"key\":null,\"items\":[true,null]}" 4096)
       (array-case "nulls" nothing "null" 65536 1)
       (array-case "numbers" (json/of 42) "42" 32768 1)
+      (array-case "prose" (json/of prose) (text/format "\"" prose "\"") 4 1)
+      (array-case "supplementary" (json/of emoji) (text/format "\"" emoji "\"") 4 1)
       (array-case "strings" (json/of "a\nb") "\"a\\nb\"" 32768 1)
       (measure "members" wide (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") 1)
       (array-case "pairs" pair "[true,null]" 16384 1)

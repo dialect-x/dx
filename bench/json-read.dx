@@ -46,6 +46,8 @@
     (measure "spaces" (text/format "[ " (text/join (array/repeat " { \"a\" : 1 , \"b\" : true } " 4096) ",\r\n\t") " ]") 1
       (text/format "[" (text/join (array/repeat "{\"a\":1,\"b\":true}" 4096) ",") "]"))
     (rows "empty" "[]" 32768)
+    (skip-string "skip-prose" (text/repeat "A quick brown fox 2026. örn! " 4096) 4)
+    (skip-string "skip-pairs" (text/repeat "🙂" 65536) 4)
     (skip-string "skip-short" "x\\ny" 32768)
     (skip-string "skip-dense" (text/repeat "\\n" 65536) 4)
     (skip-string "skip-chunks" (text/repeat "a\\t🙂\\n" 16384) 4)
