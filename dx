@@ -916,9 +916,9 @@ refresh_file() (
       if [[ $mode == run ]]; then rm -f -- "$run_module" || exit 2; fi
     fi
   fi
-  # Build the small manifest helpers with the same engine as the project command.
+  # Let the manifest, test and session helpers reuse one compiled Wasmtime image.
   # A byte-identical checkout command can reuse the bootstrap engine on the high-memory tier.
-  if { [[ ${1-} != target-entry && ${1-} != dependency-report ]] && large_inspection "$entry" 2>/dev/null; } ||
+  if { [[ ${1-} != --compiler-tool ]] && large_inspection "$entry" 2>/dev/null; } ||
      { [[ ( -n $command_hash && $command_hash == "${snapshot%% *}" ) ||
           ${1-} == preview ]] &&
        large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
@@ -1488,18 +1488,18 @@ prepare_compiler_tool() {
   # The proof includes the compiler path, but check and test can inherit different descriptor numbers.
   if [[ $standalone == /proc/self/fd/* ]]; then
     standalone=/proc/self/fd/3
-    verify_compiler_tool "$2" 3<"$1"
-  else verify_compiler_tool "$2"
+    verify_compiler_tool 3<"$1"
+  else verify_compiler_tool
   fi
 }
 # A different compiler can replace the shared proof before we read it back.
 # In that case rebuild and verify once in the caller's private directory.
 verify_compiler_tool() {
   cached_entry && return 0
-  refresh_file "$1" || return 1
+  refresh_file --compiler-tool || return 1
   cached_inputs && return 0
   local DX_CACHE_DIR=$work
-  refresh_file "$1" && cached_inputs
+  refresh_file --compiler-tool && cached_inputs
 }
 if [[ $mode == test && -n $local_seed && $OSTYPE == darwin* ]]; then
   run_checkout_command "$@"

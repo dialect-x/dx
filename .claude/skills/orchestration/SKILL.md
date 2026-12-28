@@ -14,7 +14,7 @@ The primary agent owns design decisions, review, integration and publication.
 | Task | Model | Reasoning effort | Verification |
 | --- | --- | --- | --- |
 | Locate callers or list explicit fixture cases | `gpt-6-luna` | `medium` | Check tracked references and indices mechanically. Exclude inferred signatures and execution counts. |
-| Write a single regression test from a signature and example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
+| Test one pure call against a fixed example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
 | Implement a bounded fast path with existing helpers | `gpt-6.1-terra` | `medium` | Run model checks and time both the shortcut and the path that still does all the work. |
 | Design independent tests for boundary behavior | `gpt-6.2-sol` | `medium` | Remove duplicate coverage and break each new case independently. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
@@ -52,7 +52,9 @@ For a helper that runs as a separate program, exercise its [launcher](../../../t
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
 When changing a traversal, give the worker both visit orders and one syntax example.
 Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
+Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
+For range writes, vary the destination offset independently and check untouched bytes on both sides.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
 Reserve a call for a checked proposal and count a returned answer without the requested edit as unaccepted.
@@ -297,6 +299,7 @@ For a process timeout, test both a slow sequence with steady replies and a worke
 For [session shutdown](../../../tests/portable-check.sh), check a worker that stalls after the last reply with stdout open and another that closes it first.
 Include a delayed cleanup marker to catch premature termination.
 If a synchronous [fixture tool](../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
+When migrating to file input, reject stdin in a test wrapper and compare the command, input bytes and result with the original run.
 If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../tests/test-host.mjs).
 When counting [compiler warmups](../../../tests/local-compiler.mjs), give each invocation the same available memory and check the heap arguments.
 Cross the worker memory threshold in a separate assertion because changing heaps can legitimately add a probe.
@@ -305,7 +308,8 @@ Check that shutdown preserves the first failing request and its diagnostic.
 When dividing [command checks](../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
-Time automatic compiler selection separately from the warm requests before changing a deadline.
+Time automatic selection and the [alternate compiler](../../../tests/commands/checkout-session.sh) separately from warm requests before changing a deadline.
+Record the helper heap options because one compiler can require several Wasmtime compilations before the first reply.
 For a cancelled job, [check the runner assignment and steps](../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.
 Verify operating system and shell behavior on the target platform with a cold cache.
