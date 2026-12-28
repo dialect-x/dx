@@ -86,6 +86,63 @@ Alternate their execution order, warm each compiler before sampling and keep com
 Compare the lockfiles, graph reports and snapshot files byte for byte.
 For a smaller regression check, `tests/commands.sh git-graph` removes the private Git listing after the first package selects its files and checks that the second package still loads.
 
+### Restoring an accepted graph
+
+A second project can use a copy of the first project's snapshots to verify the same lock offline.
+Insert this block after the graph report inside the loop above.
+Both projects start with the same reviewed manifest and lock.
+One runs a locked fetch from the local Git repository.
+The other copies only the fixture's dependency snapshots.
+Both then print the complete verified graph.
+
+```sh
+    for method in fetch copy; do
+      project="$work/$method-$size"
+      mkdir -p "$project/_build"
+      cp "$client/lib.dx" "$client/dx.lock" "$project/"
+      time (
+        if [[ $method == fetch ]]; then
+          ./dx fetch --locked "$project" > "$work/$size.fetched"
+        else
+          cp -R "$client/_build/dx-deps" "$project/_build/dx-deps"
+        fi
+        ./dx deps --json "$project" > "$work/$size.$method.graph"
+      )
+      cmp "$work/$size.lock" "$project/dx.lock"
+      cmp "$work/$size.graph" "$work/$size.$method.graph"
+      diff -r "$client/_build/dx-deps" "$project/_build/dx-deps"
+    done
+    cmp "$work/$size.pins" "$work/$size.fetched"
+```
+
+The table gives median elapsed milliseconds over 12 pairs on Linux amd64 with a Ryzen 9 7950X3D, four logical CPUs and ext4.
+I used a standalone build of [840545c8](https://github.com/dialect-x/dx/commit/840545c8bc8b5d28e401d26a48ae2cf555e025b998ff5e2eb2c9dcd094297de3) for both commands, a local SHA-256 Git repository and ordinary copies with reflinks disabled.
+Each pair used fresh project directories after one warmup pair.
+I alternated the order and timed the two operations separately.
+The last column is the time spent in `dx deps --json` within the copy route.
+Both routes produced identical locks, graphs and snapshot files in every pair.
+
+| Source | Packages | Fetch and report (ms) | Copy and report (ms) | Verification after copy (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Generated | 1 | 121.7 | 10.9 | 10.3 |
+| Generated | 8 | 141.1 | 11.5 | 10.7 |
+| Generated | 32 | 211.2 | 14.2 | 12.4 |
+| Generated | 96 | 397.3 | 18.7 | 14.7 |
+| Analysis | 1 | 91.8 | 12.3 | 11.6 |
+| All registry libraries | 8 | 119.5 | 15.1 | 13.7 |
+
+The last two rows use [a local clone at 54c6a478](https://github.com/dialect-x/pkg/commit/54c6a478f191478f707d9b81c939229dbb6eee20e0e21e0741a123578b7ffc2e) in place of the generated repository.
+Pin the first directory or all eight in `dx deps --json --registry` order.
+The 96 generated packages contain only 5,376 bytes of selected files.
+The eight real packages contain 240,876 bytes.
+These results measure a complete cache hit with the files already available locally.
+A cache lookup, network transfer and pruning would have separate costs.
+
+With the repository moved away and Git and Node blocked, I changed one copied file without changing its size or timestamp and then removed it.
+Both `dx deps --json` and `dx deps --json --compare-lock` rejected each damaged copy.
+The original graph still verified and the lock stayed unchanged.
+See [the storage study](../docs/spec/package-policy.md#snapshot-reuse-across-revisions) for the distinction between sharing snapshots and sharing individual files.
+
 ## Build sessions
 
 Run `bench/build-session.sh 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).

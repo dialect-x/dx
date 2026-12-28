@@ -126,10 +126,24 @@ A second project fetching the same lock needed its own 240,876 bytes.
 Its graph stayed valid offline after an edit to the first project's cache caused verification to fail there.
 This small sample suggests measuring reuse across projects separately from duplication within one graph.
 
+The [overlapping project benchmark](../../bench/builds.md#restoring-an-accepted-graph) gives a separate estimate for a second consumer.
+The four generated projects selected 137 package snapshots in total with 96 distinct inventory digests.
+Those snapshots occupied 7,672 bytes of file contents before sharing and would take 5,376 bytes with one copy per digest.
+The identical example modules reduce the per-file minimum to 3,191 bytes.
+All 274 files together used 1,122,304 bytes of allocated file blocks on ext4.
+File sizes alone say little about disk usage for many tiny packages.
+
+For the two projects using real libraries, the common Analysis package accounts for all 112,767 repeated bytes.
+Storing each distinct snapshot once would remove that duplication.
+Sharing by file would save no further bytes.
+Restoring all eight packages from a local copy and verifying the graph took a median 15.1 ms over 12 trials.
+A locked local Git fetch followed by the same graph report took 119.5 ms.
+This measures the potential benefit when every snapshot is already present.
+
 ### Proposed storage policy
 
 dX already reuses [Git metadata across consecutive siblings](../../bench/builds.md#packages-in-one-git-repository) and checks each package's own inventory.
-Measure cross-project savings and the cost of verifying shared files on larger applications before adding a shared store.
+Start with complete snapshots and measure the hit rate across independent projects before adding a shared store.
 Keep the project's verified snapshots sufficient for offline use when the shared store is absent.
 
 A shared store could use immutable file contents keyed by digest.
