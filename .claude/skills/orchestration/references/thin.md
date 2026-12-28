@@ -87,7 +87,8 @@ Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) sep
 ## Check a locked project
 
 On Linux with descriptor paths, thin can [verify an installed version 2 lock](https://github.com/mirek/thin/blob/main/docs/queries.md#use-an-installed-git-dependency-offline) before selecting tests.
-Use a project with direct Git dependencies and only visible dX sources in the installed inventories.
+Use a project with Git dependencies and only visible dX sources in the installed inventories.
+An installed library can import a sibling by path at the same repository and commit.
 For example, run the following in the [panels project](https://github.com/dialect-x/pkg/blob/1d742ad5c91d3be8c0c6b3b09348b1b7f11a4d52437c9cb157adae8fe03381a2/README.md#update-one-package-at-a-time) after fetching both packages.
 Use dX v0.16.0 or later for independent commits in different directories of one repository.
 If `thin dx` selects an older compiler, set `DX` to the absolute path of the compatible launcher and check the selection again.
@@ -105,8 +106,12 @@ If `thin dx` selects an older compiler, set `DX` to the absolute path of the com
 
 Check that the list includes the lock, all three manifests, the installed files and the one panel suite.
 Even a listing checks the installed contents.
-If thin reports a [missing file](https://github.com/mirek/thin/issues/30) under `_build/dx-deps/`, match the directory digest to a library in `dx.lock`.
-For a [transitive dependency](https://github.com/mirek/thin/issues/29) such as [the shipping example](../../../../docs/guide/package-updates.md), use `dx deps` and `dx test` directly.
+For a missing file, match the reported library and directory digest to `dx.lock`.
+
+Check the `roots` values in `dx.lock` before assigning a [project with multiple nicknames](../../../../docs/guide/package-updates.md#save-a-trusted-starting-point).
+The shipping example maps both `billing` and `preview` to `shipping`.
+If thin reports [a duplicate Git library](https://github.com/mirek/thin/issues/35), run `thin dx deps --workspace . --json` and `thin dx test --workspace . quote.test.dx` from the shop.
+Verify that both nicknames point to one `shipping` entry in the report.
 
 ## Find callers of a standard module
 
@@ -245,7 +250,14 @@ When the checker is unavailable, use `thin dx help std/array sorted` for thin’
 
 ## Compare standard interfaces
 
-Save the module’s API once and read its pages in the same `thin query --json` invocation.
+To find a member across modules, ask for the matching rows in [one catalog read](https://github.com/mirek/thin/issues/32).
+
+```bash
+THIN_READ="$PWD" THIN_CHECK=1 thin query --json '(page (column (api "std" "length") "module"))'
+```
+
+Check for `std/array`, `std/immutable-array`, `std/list` and `std/vector`.
+For a complete interface, save the module’s API once and read its pages in the same `thin query --json` invocation.
 Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
 For example, [`std/wasm`](../../../../std/wasm.dx) needs more than one page even at the limit of 100 rows.
 

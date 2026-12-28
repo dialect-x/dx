@@ -45,7 +45,7 @@ For a bug fix with a changed test, [run the proposed assertions on both revision
 With Node blocked, [select suites with `thin affected`](references/thin.md#find-callers-of-a-standard-module) and run them directly with dX.
 Check the [size of selected compiler files](references/thin.md#select-compiler-tests) and their total before staging them.
 For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
-For [installed Git packages](references/thin.md#check-a-locked-project), check the same lock with the dX executable selected by thin.
+For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
 When a loose test imports a sibling, verify a test reached through that sibling even if `uncovered` is empty.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
@@ -104,6 +104,8 @@ Before merging a compiler or standard library change, run [the offline help chec
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../tests/offline-help.sh) with Bash.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
+When an allocation change slows a later [benchmark case](../../../bench/workloads.md#lexical-paths), run it alone and first in the same sequence with the same heap settings.
+Report both the isolated and full results when the order changes the conclusion.
 For a bounded snapshot, [test the same heap limit](../../../tests/wasm/iterators/map.dx) with a dense result and a large request that can reach only one item.
 Place the only reachable member in the first and last eligible buckets in separate runs.
 Check that a later collision chain can still fill the result after a sparse start.
