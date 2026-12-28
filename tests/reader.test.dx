@@ -57,6 +57,12 @@
     (match (reader/read-one "\"🌱\"  (") ((Err (ExtraForm 6)) true) (_ false))
     (match (reader/read "1 2") ((Ok {roots (:array _ _)}) true) (_ false))))
 
+(test "a second root skips all separators before rejecting a stray closer"
+  (let source "(x),\t\u0085\n  ]"
+    (and
+      (match (reader/read-one source) ((Err (ExtraForm 9)) true) (_ false))
+      (match (reader/read source) ((Err (UnexpectedClose 9 93)) true) (_ false)))))
+
 (test "single documents retain written spans without scanning a second root"
   (and
     (match (reader/read-one-document "(🌱 1)")
