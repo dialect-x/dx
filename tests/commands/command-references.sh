@@ -38,7 +38,12 @@ for name in unlink remove-directory symlink hardlink; do
   printf '(import std/cli)\n(fn main [] unit/T (match (cli/%s %s) ((Ok _) ()) (_ (trap))))\n' "$name" "$args" >"$name.dx"
   build "$name"
 done
-for name in reader metadata output check; do build "$name"; done
+cat > range.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-file-range "input" (i64/from-i32 9) 3) ((Ok _) ()) (_ (trap))))
+DX
+for name in reader range metadata output check; do build "$name"; done
 all=()
 pure=()
 for path in "$repo"/std/*.dx; do

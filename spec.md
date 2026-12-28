@@ -196,7 +196,8 @@ Rename `dx.lib` to `lib.dx`, update Git pins to migrated providers and run `dx f
 Rename `dx deps --wit --target NAME --enum-types` to `dx deps --wit --target NAME --type-declarations` and regenerate the shared `wit-type.dx` module when upgrading from the enum-only generator.
 Regenerate the shared module and WIT adapters to use one canonical memory for indirect parameters and results.
 
-Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink` and `path_link`.
+Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory`, `path_symlink`, `path_link` and `fd_pread`.
+The [binary file readers](.claude/skills/dx/references/commands/streams.md) use `fd_pread` for reads at an explicit offset.
 Command builds keep only the functions they use.
 Standalone module hosts that link `std/process` need `dx_process_v1.child` for interactive calls and `dx_process_v1.capture-streams` for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 They also need [`dx_process_v1.measure-streams`](docs/spec/launcher.md#measured-process-capture) for [per-invocation duration and peak memory](.claude/skills/dx/references/commands/processes.md#measuring-one-invocation).

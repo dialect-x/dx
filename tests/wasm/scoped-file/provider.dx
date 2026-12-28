@@ -26,6 +26,16 @@
 ; Reads an asset without following its final symlink.
 (fn exact [] i32/T
   (length (cli/read-file-bytes-at 9 "asset" 4097 :follow false)))
+(fn/private pattern [(bytes byte-array/T) (i i32/T)] i32/T
+  (if (= i (byte-array/length bytes)) i
+    (if (= (byte-array/get bytes i) (i32/& i 255)) (pattern bytes (+ i 1)) (trap))))
+
+; Checks every returned byte and reports the length or negative error number.
+(fn range-length [(offset i64/T) (count i32/T)] i32/T
+  (match (cli/read-file-range-at 9 "asset" offset count :follow false)
+    ((Ok bytes) (pattern bytes 0))
+    ((Err e) (- 0 e))))
+
 (fn/private step [(n i64/T) (b byte-array/T)] (result/T i64/T i32/T)
   (let status (callback)
     (if (< status 0) (variant result/T Err (- 0 status))

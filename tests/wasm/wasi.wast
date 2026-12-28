@@ -1,9 +1,12 @@
 ;; The provider owns its memory, so the checker installs its callbacks after both modules link.
 (module
-  (table (export "calls") 10 funcref)
+  (table (export "calls") 11 funcref)
   (func (export "fd_read") (param i32 i32 i32 i32) (result i32)
     local.get 0 local.get 1 local.get 2 local.get 3 i32.const 0
     call_indirect (param i32 i32 i32 i32) (result i32))
+  (func (export "fd_pread") (param i32 i32 i32 i64 i32) (result i32)
+    local.get 0 local.get 1 local.get 2 local.get 3 local.get 4 i32.const 10
+    call_indirect (param i32 i32 i32 i64 i32) (result i32))
   (func (export "fd_write") (param i32 i32 i32 i32) (result i32)
     local.get 0 local.get 1 local.get 2 local.get 3 i32.const 1
     call_indirect (param i32 i32 i32 i32) (result i32))

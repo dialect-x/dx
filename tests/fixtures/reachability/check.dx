@@ -40,10 +40,13 @@
   (let reader (imports "reader.wasm")
     (do
       (expect "reader" (and
-        (has reader "path_open") (has reader "fd_read") (has reader "fd_close")
+        (has reader "path_open") (has reader "fd_read") (has reader "fd_close") (! (has reader "fd_pread"))
         (if (or (has reader "path_create_directory") (has reader "path_rename")
           (has reader "path_unlink_file") (has reader "path_remove_directory")
           (has reader "path_link") (has reader "path_symlink") (has reader "path_filestat_get")) false true)))
+      (let range (imports "range.wasm")
+        (expect "range" (and
+          (has range "path_open") (has range "fd_pread") (has range "fd_close") (! (has range "fd_read")))))
       (sole-function "unlink.wasm" "path_unlink_file")
       (sole-function "remove-directory.wasm" "path_remove_directory")
       (sole-function "hardlink.wasm" "path_link")
