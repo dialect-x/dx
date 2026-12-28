@@ -263,6 +263,19 @@
           (and (text/= name expected) (text/= value expected)))
         (_ false)))))
 
+(test "JSON string runs preserve both ends of each unescaped range"
+  (let/* [
+    (plain (ref/cast text/T (u16-array/literal
+      32 33 35 91 93 55295 55296 56320 56319 57343 57344 65535)))
+    (quoted (text/format "\"" plain "\""))
+    (source (text/format quoted ","))]
+    (and
+      (text/= (json/quote plain) quoted)
+      (match (json/try-read-string-at source 0)
+        ((Ok [value 14]) (text/= value plain))
+        (_ false))
+      (match (json/try-skip-string-at source 0) ((Ok 14) true) (_ false)))))
+
 (test "JSON scans complete raw runs between escapes and preserves source offsets"
   (let/* [
     (run "0123456789abcdef🙂0123456789abcdef")

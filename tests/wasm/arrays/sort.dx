@@ -93,6 +93,16 @@
 (fn create [(length i32/T)] (array/T r/Row)
   (a/init length (lambda [i] (new r/Row i))))
 
+; Reuses a single comparison result so the heap limit measures the merge buffer.
+(fn ordered [] i32/T
+  (let/* [
+    (items (a/repeat 7 524288))
+    (tie (variant order/T Equal))]
+    (do
+      (a/set items 0 42)
+      (a/sort-with items (lambda [_ _] tie))
+      (if (= (a/get items 524287) 7) (a/get items 0) (trap)))))
+
 ; Sorts using a comparison closure.
 (fn by-comparison [(rows (array/T r/Row)) (direction i32/T)] (array/T r/Row)
   (a/sorted-with rows (lambda [a b]
