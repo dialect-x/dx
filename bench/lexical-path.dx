@@ -7,14 +7,15 @@
 
 ; Varies the leaf name and builds the inputs and expected results outside the timed region.
 (fn/private batch [(name text/T) (count i32/T) (prefix text/T) (want text/T)
-  (run (-> text/T text/T))] unit/T
-  (let/* [
-    (leaf (array/init count (lambda [i] (text/format i ".dx"))))
-    (inputs (array/map leaf (lambda [s] (text/format prefix s))))
-    (expected (array/map leaf (lambda [s] (text/format want s))))]
-    (sample/measure name
-      (lambda [] (array/map inputs run))
-      (lambda [actual] (equal/same actual expected)))))
+  (run (-> text/T text/T))] sample/Workload
+  (new sample/Workload name (lambda [label]
+    (let/* [
+      (leaf (array/init count (lambda [i] (text/format i ".dx"))))
+      (inputs (array/map leaf (lambda [s] (text/format prefix s))))
+      (expected (array/map leaf (lambda [s] (text/format want s))))]
+      (sample/measure label
+        (lambda [] (array/map inputs run))
+        (lambda [actual] (equal/same actual expected)))))))
 
 ; Measures normalized, resolved and relative paths in batches of short and deep inputs.
 (fn main [] unit/T
@@ -23,8 +24,10 @@
     (relative (path/relative-from base))
     (deep (text/repeat "lib/δ🙂/" 64))
     (name (text/repeat "abδ🙂" 512))
-    (up (text/repeat "../" 256))]
-    (do
+    (up (text/repeat "../" 256))
+    (names (text/repeat "name/" 48))
+    (dotted (text/repeat "name./" 48))]
+    (sample/run "lexical path" (array/literal sample/Workload
       (batch "join-long" 128 name (text/format base "/" name) (lambda [s] (path/join base s)))
       (batch "long" 128 name name path/normalize)
       (batch "bare" 4096 "" "" path/normalize)
@@ -44,4 +47,8 @@
       (batch "unresolved" 128 up up path/normalize)
       (batch "deep" 128 deep deep path/normalize)
       (batch "cancel" 128 (text/repeat "lib/δ🙂/../../" 64) "" path/normalize)
-      (batch "slashes" 128 (text/repeat "/.//" 256) "/" path/normalize))))
+      (batch "slashes" 128 (text/repeat "/.//" 256) "/" path/normalize)
+      (batch "early-parent" 128 (text/format "x/../" names) names path/normalize)
+      (batch "late-parent" 128 (text/format names "x/../") names path/normalize)
+      (batch "dotted" 128 dotted dotted path/normalize)
+      (batch "repeated" 128 (text/repeat "name//" 48) names path/normalize)))))

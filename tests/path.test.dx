@@ -130,6 +130,12 @@
       (and (text/= result wanted) (text/= (path/resolve base result) (path/normalize target))))
     (_ false)))
 
+(test "dot suffixes and hidden names survive between ordinary path components"
+  (and
+    (normalizes "a//.b/c./.../..d/file." "a/.b/c./.../..d/file.")
+    (text/= (path/resolve "/a/b/c" "../.d/e/../f") "/a/b/.d/f")
+    (relative "a/b/c" "a/b/d/e" "../d/e")))
+
 (test "relative paths use the common directory prefix and retain unresolved parents"
   (and
     (relative "/a/δ//x/.." "/a/δ/./" ".")

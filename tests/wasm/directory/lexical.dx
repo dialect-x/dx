@@ -1,0 +1,9 @@
+(import std/path)
+(import std/text)
+
+; Checks that normalizing adjacent names returns a fresh copy of the entire path.
+(fn normalized [(count i32/T)] bool/T
+  (let/* [
+    (input (text/format (text/repeat "a/" (- count 1)) "z"))
+    (out (path/normalize input))]
+    (and (! (ref/same out input)) (text/= input out))))
