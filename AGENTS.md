@@ -208,6 +208,7 @@ Combine overlapping checkpoints.
 1. Review the available conversation since the last checkpoint alongside changes, diagnostics, test results and timings.
    Look for user corrections, dead ends, missed assumptions, repeated failures and avoidable delays.
    Identify what changed the outcome and the earliest check that could have saved a failed run or an unnecessary handoff.
+   Identify any step a future attempt can skip and the evidence that shows coverage will hold.
 2. Turn a verified lesson into a short rule describing when it applies, what to do and how to check it.
    Prefer an executable regression test or tool fix when possible.
    Put reusable project guidance here, domain guidance in the relevant skill and detailed examples in its references.

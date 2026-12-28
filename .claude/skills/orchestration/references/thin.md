@@ -148,6 +148,8 @@ The archive omits untracked files, so check any new modules and suites separatel
 
 Check for both [lookup](../../../../tests/lookup.test.dx) and [lazy defaults](../../../../tests/lazy-defaults.test.dx) in the output.
 With the same grant, `thin affected --std-root std --json std/lookup.dx` shows the distance and preceding import for each caller.
+The affected list can put a direct caller ahead of an earlier filename.
+For a comparison with full discovery, take each selected file’s results in the order printed by `thin affected` and keep every assertion in its original order.
 For a small selection, `thin test --list --json --std-root std --affected std/lookup.dx` also lists the required sources and uncovered paths.
 The source list omits imported CSV and JSON data.
 Keep those inputs available when running the original tests.
@@ -163,6 +165,11 @@ Run `THIN_READ="$PWD" thin assign diff DIR --json` from the original selection r
 Require a successful exit and `same` equal to `total`.
 The comparison covers the original paths in the Git index.
 Check unstaged edits and newly required imports separately.
+
+For a missing syntax example, query the relevant forms together under the same read grant.
+For example, run `THIN_READ="$PWD" thin query --json '(help "struct")' '(help "new")' '(help "get")'` before a record assignment.
+Check the name and example in each reply and compile the examples together with the selected dX command.
+For a [derived JSON record](../../../../bench/payment.dx), include the derivation as well as the declaration.
 
 A named skill must be a regular staged file at `.agents/skills/NAME/SKILL.md`.
 This checkout links the skills directory.

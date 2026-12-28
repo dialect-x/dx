@@ -48,8 +48,9 @@ For a focused regression, select the test and its imports for the worker and che
 For [installed Git packages](references/thin.md#check-a-locked-project), check the same lock with the dX executable selected by thin.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
+When comparing an affected run with full discovery, check each file’s ordered test names and outcomes.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
-Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
+If the selection lacks a needed form, [verify a short example](references/thin.md#check-the-assigned-copy) with the worker’s compiler before sending it.
 When changing a traversal, give the worker both visit orders and one syntax example.
 Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
 Keep short tests that combine mutations and nested ranges local.
@@ -351,5 +352,7 @@ If a provider reports all requests together on the final answer, count that tota
 A matching result alone establishes no cost saving.
 
 At the [retrospective](../../../AGENTS.md#periodic-retrospective), narrow a role when errors recur or checking costs outweigh the savings.
-Expand it after repeated verified successes.
+Before repeating a handoff, check whether a local test already answers the question.
+Compare accepted findings and edits with the effort of assigning, verifying and correcting the work.
+Expand a role after repeated verified successes.
 Update this skill when a lesson transfers to other tasks and recheck the affected advice when model versions change.
