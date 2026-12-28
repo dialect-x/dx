@@ -159,6 +159,9 @@ The archive omits untracked files, so check any new modules and suites separatel
 With the same grant, `thin affected --std-root std --json std/lookup.dx std/cli.dx` shows the distance and preceding import for each caller.
 The affected list can put a direct caller ahead of an earlier filename.
 For a comparison with full discovery, take each selected file’s results in the order printed by `thin affected` and keep every assertion in its original order.
+Compare each complete listed name first because a literal title can end in `(100 cases)`.
+For a [seeded test](../../dx/references/commands/tests.md#seeded-tests), expect the runner to append the requested count, such as `(1 case)` or `(100 cases)`.
+Use `./dx select` to locate the declaration because `./dx test --list` points to the test body.
 For a small selection, `thin test --list --json --std-root std --affected std/lookup.dx std/cli.dx` also lists the required sources and uncovered paths.
 The source list omits imported CSV and JSON data.
 Keep those inputs available when running the original tests.
@@ -213,6 +216,13 @@ Keep approval separate from these checks.
 
 ## Measure a handoff
 
+If you need a retrospective for a single turn, give `thin ask` a session name and keep its private state directory through review.
+A standalone event stream lacks the journal that `thin retro` reads.
+Run `thin doctor --json` with the worker’s environment and inspect the `state` and `flock` checks before choosing a name.
+A profile with tools off can pass the overall check without `flock`.
+If the initial lock fails, [an empty journal can reserve the name](https://github.com/mirek/thin/issues/36).
+Check whether a request ran before retrying and use a fresh name after restoring locking.
+
 For [thin timing](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-time-to-a-checked-proposal), give each comparison its own private directory outside the source grant.
 Before preparing the jobs, run `samples=$(mktemp -d "${TMPDIR:-/tmp}/thin-time.XXXXXXXX")` with an absolute temporary root and export `THIN_TIMING_DIR="$samples"`.
 Keep state, receipts and logs outside that directory.
@@ -234,6 +244,10 @@ Read the report with `THIN_STATE_DIR="$job/state" thin report --trace --json "$s
 To compare two finished assignments, pass their directories to [`thin retro --json --job "$first" --job "$second"`](https://github.com/mirek/thin/blob/main/docs/sessions.md#review-a-group-of-workers).
 This local command combines their counters without another model call.
 Track accepted findings, accepted edits and review time separately.
+For [work per accepted item](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-work-per-accepted-item), choose one unit such as a verified test and include rejected attempts in the same selection.
+For one saved session, use `thin retro --json --accepted "$count" --state "$state" "$session"` with your reviewed count.
+Use zero if nothing passed review and treat null rates as unknown.
+A missing cost or token report on any request leaves the corresponding average unknown.
 A checked proposal can still fail review and a read-only finding can pass without a proposal.
 
 A `thin query` can succeed when its task failed or timed out.

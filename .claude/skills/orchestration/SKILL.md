@@ -36,6 +36,7 @@ Before assigning an API review, [verify checker availability](references/thin.md
 
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
 Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
+For a [named session](references/thin.md#measure-a-handoff), check the `flock` result from `thin doctor --json` even when the command succeeds.
 For a nested loose test, set the [import root](references/thin.md#check-the-import-root) explicitly when two directories supply the same module.
 When reusing a plan, [compare the original selection](references/thin.md#check-the-assigned-copy) with both the Git index and working files.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
