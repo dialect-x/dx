@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -19,8 +19,8 @@ const [rootPackage, ...dependencies] = args.slice(boundary + 2).map(value => {
   return {dir: resolve(path), locked}
 })
 
-function tool(args, input) {
-  return execFileSync('wasm-tools', args, {input, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
+function tool(args) {
+  return execFileSync('wasm-tools', args, {stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024})
 }
 
 // Give wasm-tools a private package containing only the selected local WIT files.
@@ -59,7 +59,7 @@ function checkRoot(work) {
 }
 
 // Pass only explicit files and the validated component's public WIT to a pure dX module.
-function checkImports(bytes, imports) {
+function checkImports(component, imports) {
   const [platform, abi] = args
   const features = []
   const grants = []
@@ -75,7 +75,7 @@ function checkImports(bytes, imports) {
       files.push({path: value, source: new TextDecoder('utf-8', {fatal: true}).decode(readFileSync(value))})
     } else throw new Error('Unknown provider option: ' + args[i])
   }
-  const graph = JSON.parse(tool(['component', 'wit', '--json'], bytes))
+  const graph = JSON.parse(tool(['component', 'wit', '--json', component]))
   const source = fileURLToPath(new URL('./provider-report.dx', import.meta.url))
   const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
   const {inputText, readText} = transfer(api)
@@ -95,20 +95,22 @@ function checkOutput(destination, files) {
   }))) throw new Error('Invalid output path: ' + destination)
 }
 
-function publish(bytes) {
+function publish(source) {
   const work = mkdtempSync(join(dirname(output), '.dx-component-'))
   try {
     const file = join(work, 'component.wasm')
-    writeFileSync(file, bytes, {flag: 'wx'})
+    copyFileSync(source, file, constants.COPYFILE_EXCL)
     renameSync(file, output)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }
 }
 
-const work = mkdtempSync(join(tmpdir(), 'dx-wit-'))
+const stage = mkdtempSync(join(tmpdir(), 'dx-wit-'))
+const work = join(stage, 'wit')
 let layout
 try {
+  mkdirSync(work)
   layout = sourceLayout(entry, workspace, process.env.DX_TARGET_LIBRARY)
   const files = snapshot(layout.root, rootPackage, work)
   if (dependencies.length) {
@@ -120,22 +122,27 @@ try {
     }
     checkRoot(work)
   }
-  const {bytes: core, inputs, hosts} = componentSnapshot(compiler, entry, layout)
-  const embedded = tool(['component', 'embed', '--world', world, work, '-'], core)
+  const {bytes, inputs, hosts} = componentSnapshot(compiler, entry, layout)
+  // Pass private files between synchronous tools so no child waits for the parent to close stdin.
+  const core = join(stage, 'core.wasm')
+  const embedded = join(stage, 'embedded.wasm')
+  const component = join(stage, 'component.wasm')
+  writeFileSync(core, bytes, {flag: 'wx'})
+  tool(['component', 'embed', '--world', world, work, core, '-o', embedded])
   // A world can list compatible versions while the core uses only the older one.
-  const bytes = tool(['component', 'new', '--merge-imports-based-on-semver=false', '-'], embedded)
-  tool(['validate', '-'], bytes)
+  tool(['component', 'new', '--merge-imports-based-on-semver=false', embedded, '-o', component])
+  tool(['validate', component])
   if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
   const check = boundary > 0 || hosts.some(item => item.retained && item.module.includes('@'))
-  const resolution = check ? checkImports(bytes, hosts) : undefined
+  const resolution = check ? checkImports(component, hosts) : undefined
   if (output) {
     for (const [path, digest] of inputs) {
       if (digest !== null) files.push(definitionPath(path, layout))
     }
     checkOutput(bundle ? join(output, '..', 'artifacts.json') : output, files)
     if (bundle) {
-      writeFileSync(join(output, 'core'), core, {flag: 'wx'})
-      writeFileSync(join(output, 'component'), bytes, {flag: 'wx'})
+      copyFileSync(core, join(output, 'core'), constants.COPYFILE_EXCL)
+      copyFileSync(component, join(output, 'component'), constants.COPYFILE_EXCL)
     }
   }
   if (artifact === 'deps-json' || artifact === 'deps') {
@@ -151,7 +158,7 @@ try {
     }
   } else if (output) {
     // A core adapter consumes the same module whose WIT boundary was just validated.
-    publish(artifact === 'core' ? core : bytes)
+    publish(artifact === 'core' ? core : component)
   }
 } catch (error) {
   let message = error.syscall === 'spawnSync wasm-tools' && error.code === 'ENOENT'
@@ -165,5 +172,5 @@ try {
   console.error(layout ? sourceDiagnostic(message, layout) : message)
   process.exitCode = 1
 } finally {
-  rmSync(work, {recursive: true, force: true})
+  rmSync(stage, {recursive: true, force: true})
 }
