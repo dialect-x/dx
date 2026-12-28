@@ -48,6 +48,25 @@
           (repeated out 66 219)))
       (_ false))))
 
+(test "DEFLATE fixed end codes can finish on the last bit before another stream"
+  ; Six nine-bit literals leave exactly seven bits for the end code.
+  (let data (bytes "9b3061c2840913009b30010800")
+    (match (raw/decode-prefix data 0 13 6)
+      ((Ok first)
+        (and (= (get first next) 8)
+          (match (get first data) ((:bytes 144 144 144 144 144 144) true) (_ false))
+          (match (raw/decode-range data (get first next) 13 5)
+            ((Ok (:bytes 144 144 144 144 144)) true) (_ false))))
+      (_ false))))
+
+(test "DEFLATE needs the last bit of a fixed literal or distance before charging its output"
+  ; Both ranges end a bit short with a full output buffer and more bytes outside the range.
+  (and
+    (match (raw/decode-range (bytes "9b3061c284091300") 0 7 5)
+      ((Err (Incomplete)) true) (_ false))
+    (match (raw/decode-range (bytes "9b30010800") 0 4 2)
+      ((Err (Incomplete)) true) (_ false))))
+
 (test "DEFLATE dynamic blocks can expand to many times their compressed size"
   (let data (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901")
     (and

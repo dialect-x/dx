@@ -85,7 +85,7 @@
 
 ; Canonical codes are ordered first by width and then by symbol.
 (struct/private Tree [(counts (array/T i32/T)) (symbols (array/T i32/T)) (depth i32/T)])
-(struct/private Codes [(literal Tree) (distance Tree)])
+(enum/private Codes (Fixed) (Dynamic Tree Tree))
 (enum/private Alphabet (Lengths) (Literals) (Distances))
 
 (fn/private tally [(widths (array/T i32/T)) (start i32/T) (end i32/T) (counts (array/T i32/T)) (depth i32/T)] i32/T
@@ -152,15 +152,25 @@
     ((:range 256 279) 7)
     (_ 8)))
 
-(fn/private fixed [] (result/T Codes Error)
+; Reads one fixed literal or length code and returns -1 on short input, like take.
+; The offsets invert the fixed code ranges used by put-symbol.
+(fn/private take-fixed [(r Input)] i32/T
   (let/* [
-    ; The two interior ranges override the eight-bit widths at both ends of the alphabet.
-    (widths (array/repeat 8 288))
-    (_ (array/fill widths 144 9 112))
-    (_ (array/fill widths 256 7 24))
-    (literal (try/result (tree (variant Alphabet Literals) widths 0 288)))
-    (distance (try/result (tree (variant Alphabet Distances) (array/repeat 5 32) 0 32)))]
-    (variant _ Ok (new Codes literal distance))))
+    (prefix (take r 7))
+    (_ (if (< prefix 0) (return -1) ()))
+    (seven (i32/>>> (i32/reverse-bits prefix) 25))
+    (_ (if (< seven 24) (return (+ seven 256)) ()))
+    (bit (take r 1))
+    (_ (if (< bit 0) (return -1) ()))
+    (eight (+ (* 2 seven) bit))]
+    (match eight
+      ((:range 48 191) (- eight 48))
+      ((:range 192 199) (+ eight 88))
+      (_ (let last (take r 1)
+        (if (< last 0) -1 (- (+ (* 2 eight) last) 256)))))))
+
+(fn/private fixed-distance [(r Input)] (result/T i32/T Error)
+  (variant _ Ok (i32/>>> (i32/reverse-bits (try/result (bits r 5))) 27)))
 
 (fn/private read-order [(r Input) (order (array/T i32/T)) (widths (array/T i32/T)) (i i32/T) (n i32/T)]
   (result/T Tree Error)
@@ -200,7 +210,7 @@
         (_ (if (= (array/get widths 256) 0) (raise (variant Error InvalidTree)) ()))
         (literal (try/result (tree (variant Alphabet Literals) widths 0 nl)))
         (distance (try/result (tree (variant Alphabet Distances) widths nl (+ nl nd))))]
-        (variant _ Ok (new Codes literal distance))))))
+        (variant _ Ok (variant Codes Dynamic literal distance))))))
 
 (fn/private length [(r Input) (code i32/T)] (result/T i32/T Error)
   (match code
@@ -225,30 +235,37 @@
     (_ (raise (variant Error InvalidSymbol)))))
 
 (fn/private tokens [(r Input) (out Output) (codes Codes)] (result/T unit/T Error)
-  (let code (try/result (symbol r (get codes literal) 1 0 0))
+  (let code (match codes
+    ((Fixed) (let value (take-fixed r)
+      (if (< value 0) (raise (variant Error Incomplete)) value)))
+    ((Dynamic literal _) (try/result (symbol r literal 1 0 0))))
     (if (= code 256) (variant _ Ok ())
       (do
         (if (< code 256)
-          (do
-            (try/result (reserve out 1))
-            (byte-array/set (get out data) (get out size) code)
-            (set out size (+ (get out size) 1)))
+          (let at (get out size)
+            (do
+              ; Capacity cannot exceed the output limit.
+              (if (= at (byte-array/length (get out data))) (try/result (reserve out 1)) ())
+              (byte-array/set (get out data) at code)
+              (set out size (+ at 1))))
           (let/* [
             (n (try/result (length r code)))
-            (d (try/result (symbol r (get codes distance) 1 0 0)))
+            (d (try/result (match codes
+              ((Fixed) (fixed-distance r))
+              ((Dynamic _ distances) (symbol r distances 1 0 0)))))
             (back (try/result (distance r d)))]
             (try/result (copy-match out back n))))
         (tokens r out codes)))))
 
-(fn/private blocks [(r Input) (out Output) (standard Codes)] (result/T unit/T Error)
+(fn/private blocks [(r Input) (out Output)] (result/T unit/T Error)
   (let header (try/result (bits r 3))
     (do
       (try/result (match (i32/>>> header 1)
         (0 (stored r out))
-        (1 (tokens r out standard))
+        (1 (tokens r out (variant Codes Fixed)))
         (2 (tokens r out (try/result (dynamic r))))
         (_ (raise (variant Error InvalidBlock)))))
-      (if (= (i32/& header 1) 1) (variant _ Ok ()) (blocks r out standard)))))
+      (if (= (i32/& header 1) 1) (variant _ Ok ()) (blocks r out)))))
 
 (fn/private finish [(out Output)] byte-array/T
   (let/* [
@@ -270,10 +287,9 @@
     (if (or (< window 1) (> window 32768)) (raise (variant Error InvalidWindow)) ())
     (let/* [
       (r (new Input data start end 0 0))
-      (out (new Output (byte-array/literal) 0 limit window))
-      (standard (try/result (fixed)))]
+      (out (new Output (byte-array/literal) 0 limit window))]
       (do
-        (try/result (blocks r out standard))
+        (try/result (blocks r out))
         (variant _ Ok (new Decoded (finish out) (get r at)))))))
 
 ; Inflates exactly one stream in the half-open range and rejects trailing bytes.
