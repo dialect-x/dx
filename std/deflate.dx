@@ -135,15 +135,26 @@
       (variant _ Ok (new Tree counts symbols depth)))))
 
 ; A code arrives most significant bit first within the little-endian bit stream.
-(fn/private symbol [(r Input) (t Tree) (width i32/T) (index i32/T) (offset i32/T)] (result/T i32/T Error)
+; Keep the unread suffix local until the symbol is complete.
+(fn/private symbol [(r Input) (t Tree) (word i32/T) (left i32/T)
+  (width i32/T :default 1) (index i32/T :default 0) (offset i32/T :default 0)] (result/T i32/T Error)
   (if (> width (get t depth)) (raise (variant Error InvalidSymbol))
-    (let/* [
-      (bit (take r 1))
-      (code (+ (* 2 index) bit))
-      (n (array/get (get t counts) width))]
-      (if (< bit 0) (raise (variant Error Incomplete))
-        (if (< code n) (variant _ Ok (array/get (get t symbols) (+ offset code)))
-          (symbol r t (+ width 1) (- code n) (+ offset n)))))))
+    (if (= left 0)
+      (let at (get r at)
+        (if (= at (get r end)) (raise (variant Error Incomplete))
+          (do
+            (set r at (+ at 1))
+            (symbol r t (byte-array/get (get r data) at) 8 width index offset))))
+      (let/* [
+        (code (+ (* 2 index) (i32/& word 1)))
+        (n (array/get (get t counts) width))
+        (rest (i32/>>> word 1))]
+        (if (< code n)
+          (do
+            (set r word rest)
+            (set r available (- left 1))
+            (variant _ Ok (array/get (get t symbols) (+ offset code))))
+          (symbol r t rest (- left 1) (+ width 1) (- code n) (+ offset n)))))))
 
 (fn/private fixed-width [(symbol i32/T)] i32/T
   (match symbol
@@ -182,7 +193,7 @@
 ; The repeat sequence may cross the boundary between the two alphabets.
 (fn/private read-widths [(r Input) (t Tree) (widths (array/T i32/T)) (i i32/T)] (result/T unit/T Error)
   (if (= i (array/length widths)) (variant _ Ok ())
-    (let code (try/result (symbol r t 1 0 0))
+    (let code (try/result (symbol r t (get r word) (get r available)))
       (if (< code 16)
         (do (array/set widths i code) (read-widths r t widths (+ i 1)))
         (let/* [
@@ -238,7 +249,7 @@
   (let code (match codes
     ((Fixed) (let value (take-fixed r)
       (if (< value 0) (raise (variant Error Incomplete)) value)))
-    ((Dynamic literal _) (try/result (symbol r literal 1 0 0))))
+    ((Dynamic literal _) (try/result (symbol r literal (get r word) (get r available)))))
     (if (= code 256) (variant _ Ok ())
       (do
         (if (< code 256)
@@ -252,7 +263,7 @@
             (n (try/result (length r code)))
             (d (try/result (match codes
               ((Fixed) (fixed-distance r))
-              ((Dynamic _ distances) (symbol r distances 1 0 0)))))
+              ((Dynamic _ distances) (symbol r distances (get r word) (get r available))))))
             (back (try/result (distance r d)))]
             (try/result (copy-match out back n))))
         (tokens r out codes)))))
