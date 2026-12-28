@@ -9,6 +9,10 @@ When comparing [standard library revisions](../../../../spec.md#standard-library
 A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 
+When a streaming API exposes counters to callbacks, read them inside a callback and again after it returns.
+Move the counter update past the callback to confirm the test detects the difference.
+For a [line reader that closes on failure](https://github.com/dialect-x/pkg/blob/cd968e0760c264823cb77d4fa255be783598530d325c7a95a53994a264df7417/incubator/io/line-reader/line.test.dx), reject a final line without a delimiter and check both the returned error and the next call.
+
 ## Text builders and malformed UTF-16
 
 Before splitting a helper in [verified code](../../../../verify/README.md), check which source patterns and Wasm instructions the proof driver recognizes.
