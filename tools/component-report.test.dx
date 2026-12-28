@@ -142,7 +142,7 @@
       "repo" (text/repeat "a" 40) (text/repeat "b" 64) "draw" "web" (text/of-i32 (array/length picks))))
     (args (try/option (array/concat (array/literal _ start picks (array/literal _ "one.json" "two.json")))
       :error "Missing test arguments"))
-    (input (text/format (encoded-line first) "\n" (encoded-line second) "\n"
+    (input (text/format first "\u0000" second "\u0000"
       (encoded-line provider) "\thost/web/provider.json\n\n" (web-contract)))]
     (result/map (component-report/process args input) (lambda [reply] (get reply output)))))
 
@@ -163,6 +163,24 @@
       (match (pick release "release")
         ((Err "Multiple provider inventories for wasm32-unknown-unknown release") true)
         (_ false)))))
+
+(test "each provider inventory allows one leading BOM and rejects embedded NUL"
+  (let/* [
+    (one (web-publication))
+    (two (text/replace one "release" "debug"))
+    (pick (lambda [a b] (web-variants a b (web-provider) (array/literal text/T))))]
+    (and
+      (match (pick (text/format "\ufeff\n" one "\n") (text/format "\ufeff\r\n" two "\r\n"))
+        ((Ok result)
+          (match (pick one two) ((Ok expected) (text/= result expected)) (_ false)))
+        (_ false))
+      (result/is-err (pick one (text/format "\ufeff\ufeff" two)))
+      (match (pick (text/format one "\u0000") two)
+        ((Err "Invalid provider inventory JSON with a NUL byte") true)
+        (_ false))
+      (result/is-err (pick (text/format one "\u0000" two) two))
+      (result/is-err (pick one (text/format two "\u0000")))
+      (result/is-err (pick "" two)))))
 
 (test "provider selections return every requested build in order or fail together"
   (let/* [

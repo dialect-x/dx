@@ -183,6 +183,40 @@ The [batch reader](../compiler/git-blob.dx) creates the staging directory after 
 When a new snapshot is published, the [launcher](../tools/fetch.sh) skips removing the directory that was just moved.
 In a separate 12-pair comparison on the same Mac, these changes reduced the median time for a fresh locked fetch and graph report for 96 packages from 2,131 to 1,736 ms.
 
+## Selecting provider builds
+
+A [provider review](../docs/guide/provider-builds.md) can select two builds from three inventories or a few builds from hundreds.
+The launcher used to start one Base64 encoder per inventory.
+It now [reads up to 32 files at once](../tools/component-command.sh) and separates the JSON documents with NUL bytes.
+The [report reader](../tools/component-report.dx) checks the number of documents before associating errors with file names.
+It still validates each inventory, including the unselected ones.
+
+To repeat the comparison, start with the printer example’s ARM64 GNU inventory for `stock`, `supply` and `roll`.
+Copy its three file entries and pin into each test inventory and vary only the profile from `config0` through `config511`.
+Use paths such as `../offers/build 0 λ.json` in ascending order.
+The test files were 750 to 752 bytes each.
+Run `dx deps --workspace .. --json --provider-variants stock supply roll` from the receiving project with the inventory paths last.
+For a selection, put one `--select aarch64-unknown-linux-gnu PROFILE` before the paths for each requested profile.
+Pick evenly spaced indices in descending order, including both endpoints.
+For example, the four selections from 512 files used 511, 340, 170 and 0.
+
+These are median milliseconds for seven alternating pairs after a warmup with two inventories.
+Each invocation includes launcher startup, lock and contract checks and reading the complete JSON reply.
+Both packages used the same v0.20.0 compiler on Linux amd64 with a Ryzen 9 7950X3D, Wasmtime 48.0.11 and wasm-tools 1.264.0.
+Both shells ran on the same Linux host with warm caches.
+All reports matched byte for byte.
+
+| Inventories | Selection | Bash 5.3 before | Bash 5.3 batched | Bash 3.2 before | Bash 3.2 batched |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | List all | 45.2 | 45.4 | 48.3 | 48.5 |
+| 3 | Pick 2 | 49.4 | 45.9 | 52.0 | 49.0 |
+| 64 | Pick 4 | 125.7 | 50.9 | 132.6 | 57.6 |
+| 512 | Pick 4 | 709.5 | 94.4 | 716.3 | 156.1 |
+| 512 | Pick all | 763.2 | 116.2 | 805.9 | 204.6 |
+
+A separate trace of the 512-file selection counted 512 encoders before the change and 16 batch reads afterward.
+The report helper grew from 413,031 to 413,678 bytes.
+
 ## Build sessions
 
 Run `bench/build-session.sh 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).

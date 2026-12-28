@@ -27,13 +27,16 @@
     ((Some value) (variant _ Ok value))
     (_ (raise "Incomplete component report input"))))
 
-; Matches the UTF-8 decoder of the portable host, including one optional leading byte order mark.
+; Strips one optional leading byte order mark from each input independently.
+(fn/private manifest-text [(path text/T) (value text/T)] provider/File
+  (new provider/File path
+    (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value)))
+
 (fn/private manifest-bytes [(path text/T) (encoded text/T)] (result/T provider/File text/T)
   (let/* [
     (bytes (try/result (base64/decode encoded) :map-error (lambda [_] "Invalid Base64 provider input")))
-    (value (try/result (utf8/decode bytes) :map-error (lambda [_] "The encoded data was not valid for encoding utf-8")))
-    (source (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value))]
-    (variant _ Ok (new provider/File path source))))
+    (value (try/result (utf8/decode bytes) :map-error (lambda [_] "The encoded data was not valid for encoding utf-8")))]
+    (variant _ Ok (manifest-text path value))))
 
 (fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
   (manifest-bytes path (try/result (line input))))
@@ -504,7 +507,6 @@
   (target text/T) (id text/T) (fields text/T) (args (array/T text/T))]
   (result/T provider-report/Reply text/T)
   (let/* [
-    (input (iter/of-array (text/split source "\n")))
     (invalid "Expected pairs of provider triples and profiles")
     (count (try/option (text/parse-i32 fields) :error invalid))
     (paths (try/option (array/slice args count (array/length args)) :error invalid))
@@ -512,10 +514,25 @@
     (_ (if (> (array/length paths) 0) () (raise "Expected at least one provider inventory")))
     (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))
     (requests (try/result (requested-variants target args count)))
-    (rows (try/result (array/try-map paths (lambda [path]
-      (result/and-then (manifest path input) (lambda [candidate]
+    ; Check the frame count before attributing any malformed JSON to an inventory path.
+    (offsets (vector/single 0))
+    (end (try/result (array/try-fold paths 0 (lambda [start _] (result/T i32/T text/T)
+      (let at (try/option (text/index-of-from source "\u0000" start) :error "Incomplete provider inventory input")
+        (do
+          (vector/push offsets (+ at 1))
+          (variant _ Ok (+ at 1))))))))
+    (_ (match (text/index-of-from source "\u0000" end)
+      ((Some _) (raise "Invalid provider inventory JSON with a NUL byte"))
+      (_ ())))
+    (rows (try/result (array/try-map-indexed paths (lambda [i path]
+      (let/* [
+        (start (vector/get offsets i))
+        (stop (- (vector/get offsets (+ i 1)) 1))
+        (candidate (manifest-text path (text/slice-code-units source start stop)))]
         (result/map-error (read-variant candidate target id pin)
-          (lambda [why] (text/format path ": " why)))))))))
+          (lambda [why] (text/format path ": " why))))))))
+    (graph (text/slice-code-units source end (text/code-unit-length source)))
+    (input (iter/of-array (text/split graph "\n")))
     (files (try/result (locked-manifests input)))
     (_ (try/result (validated-ids header world (text/join-iter input "\n") files id)))
     (selected (try/result (select-variants rows requests)))
@@ -1043,6 +1060,10 @@
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))
         ((Err message) (fail message))))
+    ((Err (InvalidUtf8 _))
+      (match args
+        ((:array "--provider-variants" :rest _) (fail "The encoded data was not valid for encoding utf-8"))
+        (_ (fail "Cannot read component report input"))))
     (_ (fail "Cannot read component report input"))))
 
 ; Prints the requested report or checks that a composed component has no imports.

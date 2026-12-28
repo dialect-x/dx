@@ -726,6 +726,40 @@ def check_dependency_index(root):
     assert any('metrics@0.1.1' in reason for reason in remaining['candidates'][0]['reasons'])
 
 
+def check_inventory_batches(workspace, peer, inputs, pick, report):
+    # Select the last file at and just beyond the batch boundary.
+    extra = workspace / 'line\nbreak λ.json'
+    body = (peer / inputs[2]).read_bytes()
+    with extra.open('xb') as inventory:
+        inventory.write(b'\xef\xbb\xbf\r\n' + body + b'\n')
+    for count in (31, 32, 64):
+        assert json.loads(run(0, *pick, *([extra] * count), inputs[1], cwd=peer)) == report
+    # Reject a failed final read even when it returned all the requested bytes.
+    tools = workspace / 'inventory tools'
+    tools.mkdir()
+    reader = tools / 'cat'
+    with reader.open('x') as script:
+        script.write("""#!/bin/sh
+"$REAL_CAT" "$@" || exit 1
+if [ "${1-}" = "$FAILED_READ" ]; then
+  echo 'inventory read failed' >&2
+  exit 1
+fi
+""")
+    reader.chmod(0o755)
+    env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
+           'REAL_CAT': shutil.which('cat'), 'FAILED_READ': str(extra)}
+    assert run(1, *pick, inputs[1], *([inputs[2]] * 31), extra,
+               cwd=peer, env=env, invalid=True) == 'inventory read failed\n'
+    extra.write_bytes(body + b'\0')
+    assert run(1, *pick, extra, inputs[1], cwd=peer, invalid=True) == 'Invalid provider inventory JSON with a NUL byte\n'
+    assert run(1, *pick, inputs[1], extra, cwd=peer, invalid=True) == 'Invalid provider inventory JSON with a NUL byte\n'
+    extra.write_bytes(b'\xff')
+    assert 'not valid for encoding utf-8' in run(1, *pick, inputs[1], extra, cwd=peer, invalid=True)
+    extra.write_bytes(b'')
+    assert run(1, *pick, inputs[1], extra, cwd=peer, invalid=True) == f'{extra}: Invalid provider inventory JSON\n'
+
+
 def check_pinned_resolution(root):
     workspace = root / 'pinned providers'
     workspace.mkdir()
@@ -894,6 +928,7 @@ def check_pinned_resolution(root):
     pick = [*review, '--select', triple, 'release']
     report = json.loads(run(0, *pick, *inputs, cwd=peer))
     assert report == {**expected, 'variants': [rows[1]]}
+    check_inventory_batches(workspace, peer, inputs, pick, report)
     both = [*pick, '--select', triple, 'debug']
     assert json.loads(run(0, *both, *reversed(inputs), cwd=peer)) == {**expected, 'variants': rows[1:]}
     assert 'No provider inventory for' in run(1, *both, *inputs[:2], cwd=peer, invalid=True)

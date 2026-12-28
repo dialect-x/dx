@@ -212,13 +212,33 @@ component_base64() {
   printf '%s\n' "${1-}"
 }
 
-component_manifest() {
-  local file=$1 kind=${2:-provider file}
-  if [[ -L $file || ! -f $file ]]; then
-    echo "Expected a regular $kind: $file" >&2
+component_input_file() {
+  if [[ -L $1 || ! -f $1 ]]; then
+    echo "Expected a regular $2: $1" >&2
     return 1
   fi
-  component_base64 "${3-}" <"$file"
+}
+
+component_manifest() {
+  component_input_file "$1" "${2:-provider file}" || return 1
+  component_base64 "${3-}" <"$1"
+}
+
+# Raw JSON cannot contain NUL, so one byte can separate files without encoding each one.
+# Bound the arguments passed to cat even when the temporary directory has a long path.
+component_inventories() {
+  local file end=$work/inventory-end
+  local -a batch=()
+  printf '\0' >"$end" || return 1
+  for file in "$@"; do
+    component_input_file "$file" "provider inventory" || return 1
+    batch+=("$file" "$end")
+    if (( ${#batch[@]} == 64 )); then
+      cat "${batch[@]}" || return 1
+      batch=()
+    fi
+  done
+  if (( ${#batch[@]} )); then cat "${batch[@]}"; fi
 }
 
 # The dX checker supplies the inventory, selected manifest and validated file entries.
@@ -806,8 +826,7 @@ component_command() (
     component_tool component wit --no-docs --json "$work/wit" >"$work/contract"
     {
       if [[ -n $index_fd ]]; then
-        component_prepare_encoder "${#inventories[@]}"
-        for path in ${inventories[@]+"${inventories[@]}"}; do component_manifest "$path" "provider inventory"; done
+        if (( ${#inventories[@]} )); then component_inventories "${inventories[@]}" || exit 1; fi
         cat <&"$index_fd"
         printf '\n'
       else
