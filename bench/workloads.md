@@ -535,6 +535,14 @@ It parses 4,096 typical spellings, 256 versions with wide numbers or 128 version
 Comparisons use parsed versions and include long shared prefixes, mixed identifiers and numeric differences beyond machine precision.
 Use `tests/commands.sh formats` to exercise [selection from stdin](../app/latest.dx) including the first spelling on a tie.
 
+## Line positions
+
+Run `./dx run --allow-clock bench/line-position.dx` to measure [source locations](../std/line-index.dx).
+The [driver](line-position.dx) times a backward scalar column lookup separately from building an index for repeated lookups.
+The input covers source lines, adjacent line breaks, tabs, supplementary characters and unpaired UTF-16 units.
+The editor cases check valid offsets and cuts inside CRLF or a surrogate pair with the index already built.
+Each case checks its answer outside the timer.
+
 ## Source map lookups
 
 Build [the lookup command](../tests/fixtures/source-map/lookup.dx) with `./dx build tests/fixtures/source-map/lookup.dx -o lookup.wasm`.

@@ -26,6 +26,12 @@
 (test "indexed locations agree with the reader at every UTF-16 boundary"
   (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
 
+(test "column scans distinguish both surrogate edges and the neighbors of CR and LF"
+  (and
+    (agrees "\t\n\u000b\u000c\r\u000e\r\n\r")
+    (agrees (ref/cast text/T (u16-array/literal
+      56320 55295 56320 55296 56320 56319 57343 55296 57344 55296 57343 65535)))))
+
 (test "line starts count UTF-16 units and include empty lines"
   (let/* [
     (empty (line-index/create ""))

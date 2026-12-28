@@ -24,12 +24,15 @@
       (! (paired-low source at))
       (! (and (= (text/code-unit-at source at) 10) (= (text/code-unit-at source (- at 1)) 13))))))
 
+; Only a low surrogate can belong to a pair with the preceding unit.
 (fn/private column-before [(s text/T) (end i32/T) (column i32/T)] i32/T
   (if (= end 0) column
     (let at (- end 1)
       (match (text/code-unit-at s at)
-        ((:or 10 13) column)
-        (_ (column-before s (if (paired-low s at) (- at 1) at) (+ column 1)))))))
+        (10 column)
+        (13 column)
+        ((:range 56320 57343) :when (paired-low s at) (column-before s (- at 1) (+ column 1)))
+        (_ (column-before s at (+ column 1)))))))
 
 ; Returns the one-based Unicode scalar column without building an index.
 ; Scans back to the start of the line and counts each unpaired surrogate once.
@@ -41,9 +44,9 @@
   (if (>= i (text/code-unit-length s)) ()
     (let next (+ i 1)
       (match (text/code-unit-at s i)
-        ((:or 10 13)
-          (let end (if (and (= (text/code-unit-at s i) 13) (< next (text/code-unit-length s))
-            (= (text/code-unit-at s next) 10)) (+ next 1) next)
+        (10 (do (vector/push starts next) (scan s next starts low)))
+        (13
+          (let end (if (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 10)) (+ next 1) next)
             (do (vector/push starts end) (scan s end starts low))))
         ((:range 56320 57343) :when (paired-low s i)
           (do (vector/push low i) (scan s next starts low)))

@@ -11,6 +11,9 @@ Default discovery uses the library directory as its import grant, so a passing `
 
 ## Text builders and malformed UTF-16
 
+Before splitting a helper in [verified code](../../../../verify/README.md), check which source patterns and Wasm instructions the proof driver recognizes.
+For [line index changes](../../../../std/line-index.dx), run `tests/commands.sh editor-boundary` early because a helper split can pass the [cursor model](../../../../verify/editor-boundary.md#bounded-coordinate-model) while breaking proof generation and a mutation selector.
+
 For edits to `copy-units` or `builder-units` in [std/text.dx](../../../../std/text.dx), run `tests/commands.sh list-law` before broad tests.
 Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verify/text-prefix.sh` because a type-correct change can invalidate its source pattern.
 
