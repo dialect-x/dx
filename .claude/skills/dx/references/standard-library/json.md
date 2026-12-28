@@ -173,6 +173,42 @@ Every `Number` payload must be a single number token with no surrounding whitesp
 `(Cycle)` reports a container that refers back to itself through its children.
 Reusing the same container in separate branches writes its contents at each occurrence.
 
+## Apply a JSON Merge Patch
+
+Use `(json/merge-patch target patch max-depth)` to apply a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396.html) to a decoded value.
+An object patch updates named members recursively.
+It treats a missing or non-object target as an empty object.
+A null inside the patch object removes a member.
+Any other kind of patch replaces the whole value, so arrays are replaced as a unit and a top-level null produces null.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "update settings and remove a nested option"
+  (match (json/read "{\"ui\":{\"size\":12,\"hint\":true},\"plugins\":[1,2]}")
+    ((Ok settings)
+      (match (json/read "{\"ui\":{\"hint\":null,\"theme\":\"dark\"},\"plugins\":[]}")
+        ((Ok changes)
+          (match (json/merge-patch settings changes 2)
+            ((Ok updated)
+              (match (json/write updated)
+                ((Ok s) (text/= s "{\"ui\":{\"size\":12,\"theme\":\"dark\"},\"plugins\":[]}"))
+                (_ false)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+```
+
+The result is a `(result/T json/T json/MergeError)`.
+The function runs `json/check-unique` on the target first and then on the patch, including subtrees that will be replaced.
+`Target` and `Patch` wrap the corresponding `DuplicateKey` or `DepthLimit` error.
+
+Surviving members keep their positions relative to each other.
+New members follow in patch order.
+The function leaves the inputs untouched and can reuse arrays and nested values from either input.
+Treat shared subtrees as read-only.
+
 ## Typed JSON encoding
 
 Use `(json/write value)` for any value implementing `json/Encode`, including an existing `json/T` tree.

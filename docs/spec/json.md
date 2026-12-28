@@ -46,6 +46,11 @@ On `json/read-object` it applies to rows when `:locate-rows true` is present.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 
+[`json/merge-patch`](../../.claude/skills/dx/references/standard-library/json.md#apply-a-json-merge-patch) applies [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396.html) after checking both inputs for duplicate keys and excessive depth.
+Each patched object indexes changes by key when there are original members to match.
+Survivors retain their order and additions follow the patch order.
+Run `./dx test --cases 1000 tests/json-merge-patch.test.dx` for a comparison with sequential edits and a deep update with pending siblings.
+
 The [JSON Pointer resolver](../../std/json-pointer.dx) looks up the plain string form of [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) on a decoded value.
 [`json-pointer/of-tokens`](../../.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) constructs a pointer from decoded keys or a validation path.
 It copies the displayed tokens and reports unpaired surrogates at UTF-16 offsets in the escaped spelling.
