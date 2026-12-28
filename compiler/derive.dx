@@ -23,6 +23,7 @@
 (struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (vector/T Requirement))])
 (struct/private Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))
+  (mut dependents (list/T Schema)) (mut pending bool/T)
   (mut eager (list/T Schema)) (mut visiting bool/T) (mut checked bool/T)])
 (struct/private State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))])
@@ -115,7 +116,7 @@
               (_ (raise (signature/error ctx token "expected a trait name"))))))))
           (fields (if (= (array/length names) 0) (array/literal Member)
             (try/result (members ctx item (get ctor type)))))
-          (entry (new Schema item (get ctor type) vars fields rules (list/empty) false false))]
+          (entry (new Schema item (get ctor type) vars fields rules (list/empty) true (list/empty) false false))]
           (do (vector/push (get state schemas) entry)
             (set state changed true)
             (variant _ Ok entry)))))))
@@ -178,6 +179,7 @@
             (do
               (vector/push needed (new Requirement slot trait (get (get target entry) variables)
                 (get target field) (get target steps)))
+              (list/for-each (get (get target entry) dependents) (lambda [parent] (set parent pending true)))
               (set state changed true)))
           true)))))
 
@@ -219,6 +221,16 @@
         ((Some why) (variant _ Ok (because state owner why trait type reason)))
         ((None) (check-arguments state owner target trait type bounds (+ i 1)))))))
 
+; A generic declaration can gain requirements after a field has used it.
+; Remember the caller even for a recursive use with different arguments.
+(fn/private record-use [(caller Schema) (entry Schema) (trait symbol/Definition)] unit/T
+  (do
+    (if (and (> (array/length (get entry variables)) 0)
+      (! (list/any (get entry dependents) (lambda [other] (ref/same caller other)))))
+      (set entry dependents (list/prepend caller (get entry dependents))) ())
+    (if (text/= (get trait owner) "std/default")
+      (set caller eager (list/prepend entry (get caller eager))) ())))
+
 (fn/private derived-bound [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (type signature/Type)] (result/T (option/T text/T) signature/Error)
   (let needed (match (get type head)
@@ -226,8 +238,7 @@
       (let entry (try/result (schema state item))
         (do
           (match target
-            ((Some from) :when (text/= (get trait owner) "std/default")
-              (let parent (get from entry) (set parent eager (list/prepend entry (get parent eager)))))
+            ((Some from) (record-use (get from entry) entry trait))
             (_ ()))
           (array/find-map (get entry rules) (lambda [rule]
             (if (ref/same trait (get rule trait)) (variant _ Some (array/of-vector (get rule needed))) (variant _ None)))))))
@@ -263,6 +274,7 @@
     (item (get entry item))
     (owner (get item owner))
     (name (symbol/spelling (get state index) owner item))
+    (_ (set entry pending false))
     (_ (set entry eager (list/empty)))]
     (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signature/Error)
       (let target (new Target entry rule "" (list/empty))
@@ -310,7 +322,9 @@
 (fn/private settle [(state State)] (result/T unit/T signature/Error)
   (do
     (set state changed false)
-    (try/result (vector/try-for-each (get state schemas) (lambda [entry] (inspect state entry))))
+    ; Visit pending declarations in discovery order, leaving new entries for the next pass.
+    (try/result (vector/try-for-each (get state schemas) (lambda [entry]
+      (if (get entry pending) (inspect state entry) (variant _ Ok ())))))
     (if (get state changed) (settle state)
       (vector/try-for-each (get state schemas) check-eager))))
 

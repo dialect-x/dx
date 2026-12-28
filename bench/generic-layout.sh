@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Binds one check function per adapter while keeping filenames out of generated source.
 set -euCo pipefail
-methods=false
-if [[ ${1-} == --receivers ]]; then methods=true; shift; fi
+suite=layouts
+case ${1-} in
+  --receivers|--derivations) suite=${1#--}; shift ;;
+esac
 if (( $# == 0 )); then
-  echo 'Usage: bench/generic-layout.sh [--receivers] ADAPTER.wasm ...' >&2
+  echo 'Usage: bench/generic-layout.sh [--receivers | --derivations] ADAPTER.wasm ...' >&2
   exit 2
 fi
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx-generic-layout.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 imports=()
 checks=()
@@ -22,7 +24,7 @@ checks=()
     printf '(import/fn check%d "adapter%d" "check-files" [text/T (array/T text/T) (array/T text/T)] (result/T text/T text/T))\n' "$index" "$index"
   done
   echo '; Runs each adapter in the supplied order.'
-  printf '(fn main [] unit/T (generic-layout/run (array/literal generic-layout/Check %s) :methods %s))\n' "${checks[*]}" "$methods"
+  printf '(fn main [] unit/T (generic-layout/run (array/literal generic-layout/Check %s) :suite "%s"))\n' "${checks[*]}" "$suite"
 } > "$work/driver.dx"
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cp "$repo/bench/generic-layout.dx" "$repo/bench/sample.dx" "$work/"

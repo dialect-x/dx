@@ -52,6 +52,17 @@ The `many` case adds 32 unrelated record implementations of the same trait.
 The `pattern` case keeps those records and replaces the bare box implementation with an explicit receiver parameter.
 Compare the first two cases for the cost of scanning declarations and the last two for the cost of matching receiver arguments.
 
+## Derived bounds
+
+Run `bench/generic-layout.sh --derivations BEFORE.wasm AFTER.wasm` with the same adapters as the [layout checks](#generic-layouts).
+Reverse their order and compare the medians for each shape.
+The [driver](generic-layout.dx) supplies the equality trait as a separate module so each check starts with the same two source files.
+
+Each fixture derives equality along a chain of 32 references between 33 records.
+The `concrete` records have no type parameters.
+The `phantom` records pass a parameter along the chain and leave the last record empty.
+The `bound` records add a field of that type to the last record, so the checker must propagate its [equality requirement](../docs/spec/trait-pass.md) back through the chain.
+
 ## Edits that preserve generic specializations
 
 These historical measurements describe the earlier bootstrap compiler at `63ecbae`.

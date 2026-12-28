@@ -27,6 +27,18 @@
       (= (array/length (text/split many "(impl Read Row")) 33)
       (text/= pattern (text/replace many "(impl Read Box " "(impl Read (Box A) :params [A] ")))))
 
+(test "only the bound chain reads its parameter at the last step"
+  (let/* [
+    (concrete (layout/derivations "concrete" 1))
+    (phantom (layout/derivations "phantom" 1))
+    (bound (layout/derivations "bound" 1))]
+    (and
+      (text/= concrete (text/format "(import std/equal)\n"
+        "(struct Row0 [(next Row1)] :derive [equal/Eq])\n"
+        "(struct Row1 [] :derive [equal/Eq])"))
+      (text/= phantom (text/replace (text/replace concrete "Row0" "(Row0 A)") "Row1" "(Row1 A)"))
+      (text/= bound (text/replace phantom "[]" "[(value A)]")))))
+
 (test "only the first expanding edge is accepted for the cyclic layout"
   (let why "layout.dx:2:21: expanding generic layout for 'G1'"
     (and

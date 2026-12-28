@@ -45,6 +45,8 @@ For a standard module, [follow local standard imports](references/thin.md#find-c
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
+When changing a traversal, give the worker both visit orders and one syntax example.
+Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 Write a short regression locally when the failing case is known and a neighboring test already gives the pattern.
 For a longer assignment, identify the relevant example and check how many calls the worker spends finding it.
