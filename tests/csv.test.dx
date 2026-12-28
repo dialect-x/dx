@@ -238,6 +238,14 @@
     (match (csv/read-prefix "a\nok\n\"x\"bad\n\"" 1) ((Err 8) true) (_ false))
     (match (csv/read-prefix "a\r\nx\r\n\"🍋" 0) ((Err 9) true) (_ false))))
 
+; Places the smallest and largest surrogate pairs on opposite sides of the comma and opening quote.
+(test "CSV rejects a final unmatched high surrogate at the boundary"
+  (match (csv/read-prefix
+    (ref/cast text/T (u16-array/literal 45 55295 55296 56320 44 34 56319 57343 57344 55296 34))
+    0)
+    ((Err 9) true)
+    (_ false)))
+
 (test "CSV prefixes validate escapes, embedded newlines and malformed UTF-16 after the limit"
   (let/* [
     (valid "first\r\n\"a\"\"b\r\n🙂\",,\"\"\r\r\n")

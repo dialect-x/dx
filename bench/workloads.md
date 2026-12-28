@@ -196,6 +196,8 @@ Use `tests/run-wasm.sh utf8` to [percent-encode 131,072 slashes](../tests/wasm/u
 Run `./dx run --allow-clock bench/csv-read.dx` to measure [CSV prefix validation](../std/csv.dx).
 The [driver](csv-read.dx) first reads all 16,384 rows with source locations or as a stream.
 It then keeps a prefix and validates the remaining rows, including escaped quotes, blank lines, a wide row and an error near the end.
+The `letters` and `pairs` cases validate 131,072 UTF-16 units in a single field of ASCII letters or supplementary characters.
+Pass one or more case names to control their order, as in `./dx run --allow-clock bench/csv-read.dx pairs letters`.
 The [sample helper](sample.dx) reports median milliseconds over 15 runs after four warmups and checks counts or error offsets outside the timed interval.
 
 Use `tests/run-wasm.sh csv` to check the [error offset after 16,384 discarded rows](../tests/csv-fixture.dx) on a fixed 4 MiB heap with collection disabled.
