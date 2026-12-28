@@ -46,6 +46,30 @@
             ((Ok _) true) (_ false))))
       (_ false))))
 
+(test "an edit to a dormant standard module survives a rejected import"
+  (let/* [
+    (entry "main.dx")
+    (dep "std/value.dx")
+    (paths (array/literal _ entry dep))
+    (sources (array/literal _ "(fn main [] i32/T 0)" "(fn n [] i32/T 1)"))
+    (changed "(fn n [] bool/T true)")
+    (rejected "(import std/value) (fn main [] i32/T (value/n))")
+    (accepted "(import std/value) (fn main [] bool/T (value/n))")]
+    (match (adapter/prepare-editor entry paths sources)
+      ((Ok {first edit})
+        (and
+          (match (edit dep (array/literal text-change/T (variant _ Replace changed)))
+            ((Ok text) (text/= text changed)) (_ false))
+          (match (edit entry (array/literal text-change/T (variant _ Replace rejected)))
+            ((Err _) true) (_ false))
+          (match (edit entry (array/literal text-change/T (variant _ Replace accepted)))
+            ((Ok text) (text/= text accepted)) (_ false))
+          (match (edit dep (array/literal text-change/T (variant _ Replace "(fn n [] i32/T 2)")))
+            ((Err _) true) (_ false))
+          (match (edit dep (array/literal _ (change 16 20 "false")))
+            ((Ok "(fn n [] bool/T false)") true) (_ false))))
+      (_ false))))
+
 (test "checked edit sessions reject an invalid initial snapshot"
   (match (adapter/prepare-editor "main.dx" (array/literal _ "main.dx") (array/literal _ "(fn n [] i32/T false)"))
     ((Err _) true) (_ false)))

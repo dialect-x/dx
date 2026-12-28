@@ -91,10 +91,18 @@
     (entry "app/json-total.dx")
     (args (cli/args))
     (count (array/length adapters))
-    (paths (array/init (+ 1 (- (array/length args) count)) (lambda [i]
-      (if (= i 0) entry (array/get args (+ count (- i 1)))))))
+    (extra (match (text/parse-i32 (array/get args count))
+      ((Some n) :when (and (>= n 0) (<= n 65536)) n)
+      (_ (do (fail "expected an extra file count from 0 to 65536") (trap)))))
+    ; The entry takes the position of the extra file count before the standard module paths.
+    (provided (- (array/length args) count))
+    (paths (array/init (+ provided extra) (lambda [i]
+      (if (= i 0) entry
+        (if (< i provided) (array/get args (+ count i)) (text/format "project/documents/module-" i ".dx"))))))
     (sources (array/map-indexed paths (lambda [i path]
-      (if (= i 0) (read 4 "json-total.dx") (read 3 (text/slice-code-units path 4 (text/code-unit-length path)))))))
+      (if (= i 0) (read 4 "json-total.dx")
+        (if (< i provided) (read 3 (text/slice-code-units path 4 (text/code-unit-length path)))
+          "(fn value [] i32/T 42)")))))
     (input (array/get sources 0))
     (at (match (anchor input) ((Ok n) n) ((Err why) (do (fail why) (trap)))))
     (start (line-index/utf16-position (line-index/create input) at))

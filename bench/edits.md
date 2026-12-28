@@ -61,6 +61,9 @@ At this stage changed payment expressions still exceeded the 50 ms goal.
 ## In-memory document edits
 
 Run `bench/snapshot-edit.sh BEFORE.wasm AFTER.wasm` with one or more compiler adapters built from `compiler/adapter.dx`.
+Use `bench/snapshot-edit.sh --extra-files 16384 BEFORE.wasm AFTER.wasm` to include 16,384 additional documents that the entry never imports.
+The extra file count defaults to zero and accepts integers up to 65,536.
+The driver creates those documents before timing so the comparison isolates how the workspace size affects a checked edit.
 Each adapter checks [json-total](../app/json-total.dx) with the standard library before timing starts.
 Each round edits one digit in the payment accumulator and checks the resulting snapshot.
 Use digits one through nine so the source never reverts to the initial zero during the run.

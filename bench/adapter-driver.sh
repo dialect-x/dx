@@ -3,10 +3,18 @@
 set -euCo pipefail
 driver=$1
 shift
+files=()
 case $driver in
   definition-batch) export_name=prepare-queries; reply=Query ;;
   rename) export_name=prepare-renames; reply=Preview ;;
-  snapshot-edit) export_name=prepare-editor; reply=Editor ;;
+  snapshot-edit)
+    export_name=prepare-editor; reply=Editor
+    files=(0)
+    if [[ ${1-} == --extra-files ]]; then
+      if (( $# < 3 )); then echo "Usage: bench/snapshot-edit.sh --extra-files COUNT ADAPTER.wasm ..." >&2; exit 2; fi
+      files=("$2")
+      shift 2
+    fi ;;
   *) exit 2 ;;
 esac
 if (( $# == 0 )); then
@@ -35,7 +43,6 @@ queries=()
 } > "$work/driver.dx"
 "$repo/dx" build "$work/driver.dx" -o "$work/driver.wasm"
 grants=()
-files=()
 if [[ $driver == rename || $driver == snapshot-edit ]]; then
   dirs=(std)
   if [[ $driver == rename ]]; then dirs+=(tools compiler); fi
