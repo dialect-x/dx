@@ -63,6 +63,25 @@ A missing key or a non-object yields `None`.
 The [JSON Lines example](../../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
 Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices.
 
+Use `(json/check-unique value max-depth)` before a lookup when a duplicate anywhere in the document would make it ambiguous.
+The check compares decoded keys within each object and visits members in source order, checking a key before descending into its value.
+The first error is `DuplicateKey` with that key or `DepthLimit`.
+Count one level per array or object, even when empty.
+A limit of zero accepts only scalars and a negative limit rejects every value.
+The check leaves the original tree intact.
+
+```dx
+(import std/json)
+
+(test "an unused field can contain ambiguous keys"
+  (match (json/read "{\"id\":7,\"extra\":{\"x\":0,\"\\u0078\":1}}")
+    ((Ok value)
+      (match (json/check-unique value 2)
+        ((Err (DuplicateKey "x")) true)
+        (_ false)))
+    (_ false)))
+```
+
 Read a member with `(get member key)` and `(get member value)`.
 Keys follow the same escape and surrogate rules as string values.
 Trailing commas, missing separators and extra content produce UTF-16 error offsets.

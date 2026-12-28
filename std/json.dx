@@ -10,6 +10,8 @@
 (import std/option)
 (import std/pair)
 (import std/result)
+
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -563,6 +565,55 @@
         :arrays (or locate-arrays locate-rows locate-nested-arrays) :rows locate-rows :nested locate-nested-arrays
         :fields (or locate-fields locate-field-arrays) :field-arrays locate-field-arrays)))
     (_ (raise (skip-space s 0)))))
+
+; Reports a duplicate decoded key or a container depth limit.
+(enum UniqueError (DuplicateKey text/T) (DepthLimit))
+
+; Each frame keeps the parent's next sibling index. Siblings share the frame.
+(enum/private KeyFrames
+  (Done)
+  (Elements (array/T T) i32/T i32/T KeyFrames)
+  (Members (array/T Member) (set/T text/T) i32/T i32/T KeyFrames))
+
+(fn/private check-next [(frames KeyFrames) (index i32/T)] (result/T unit/T UniqueError)
+  (match frames
+    ((Done) (variant _ Ok ()))
+    ((Elements items remaining resume parent)
+      (if (= index (array/length items)) (check-next parent resume)
+        (check-item (array/get items index) remaining frames (+ index 1))))
+    ((Members members seen remaining resume parent)
+      (if (= index (array/length members)) (check-next parent resume)
+        (let member (array/get members index)
+          (if (set/insert seen (get member key))
+            (check-item (get member value) remaining frames (+ index 1))
+            (raise (variant UniqueError DuplicateKey (get member key)))))))))
+
+; Empty and single-item containers need neither a new frame nor a key set.
+(fn/private check-item [(value T) (remaining i32/T) (frames KeyFrames) (resume i32/T)] (result/T unit/T UniqueError)
+  (match value
+    ((Array items)
+      (if (= remaining 0) (raise (variant UniqueError DepthLimit))
+        (match items
+          ((:array) (check-next frames resume))
+          ((:array item) (check-item item (- remaining 1) frames resume))
+          (_ (check-next (variant KeyFrames Elements items (- remaining 1) resume frames) 0)))))
+    ((Object members)
+      (if (= remaining 0) (raise (variant UniqueError DepthLimit))
+        (match members
+          ((:array) (check-next frames resume))
+          ((:array member) (check-item (get member value) (- remaining 1) frames resume))
+          (_ (check-next (variant KeyFrames Members members ((set/create text/T)) (- remaining 1) resume frames) 0)))))
+    (_ (check-next frames resume))))
+
+; Checks every object for duplicate keys without changing the tree.
+; Visits members depth-first in source order and checks each decoded key before its value.
+; Arrays and objects count as one level even when empty. Scalars count as zero.
+; A negative limit rejects every value with `DepthLimit`.
+(fn check-unique [(value T) (max-depth i32/T)]
+  (result/T unit/T UniqueError)
+  (if (< max-depth 0)
+    (raise (variant UniqueError DepthLimit))
+    (check-item value max-depth (variant KeyFrames Done) 0)))
 
 (fn/private pad [(out text/Builder) (levels i32/T)] unit/T
   (if (>= levels 8)
