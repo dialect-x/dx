@@ -77,6 +77,15 @@
     (= (text-route (ref/cast text/T (u16-array/literal 55357)) true) 0)
     (= (text-route (ref/cast text/T (u16-array/literal 56898)) true) 0)))
 
+(test "text dispatch keeps the first matching arm when two packed literals become equal"
+  (let/* [
+    (units (ref/cast u16-array/T "bb"))
+    (original (u16-array/get units 0))
+    (_ (u16-array/copy units 0 (ref/cast u16-array/T "🙂") 0 2))
+    (selected (text-route "🙂" true))
+    (_ (u16-array/fill units 0 original 2))]
+    (and (= selected 5) (= (text-route "🙂" true) 6))))
+
 (fn/private wrapped-route [(name text/T) (accept bool/T :default true)] i32/T
   (match name
     ("" 0)

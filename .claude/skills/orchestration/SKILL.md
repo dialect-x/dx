@@ -110,6 +110,8 @@ When removing [text copies](../../../tests/text.test.dx), compare `ref/same` as 
 Callers can observe sharing through a packed array reference.
 When changing [literal comparisons](../../../bench/workloads.md#literal-matching), time misses at each end as well as complete matches.
 Exercise each caller because a suffix and an opening delimiter can reject candidates at different ends.
+To check [text pattern order](../../../tests/standalone/pattern.test.dx), make two pooled literals equal through a packed array alias and restore the changed units before returning.
+Reverse the comparisons within one length group and require the test to distinguish which arm won.
 For a [prepared path](../../../tests/path.test.dx), change the backing buffer after preparing the base and check the next result against the original names.
 Time long names as well as short ones to catch extra passes over the output.
 If a [benchmark](../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
