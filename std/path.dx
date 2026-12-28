@@ -73,23 +73,39 @@
 (fn/private parent-name [(path text/T) (start i32/T) (size i32/T)] bool/T
   (and (= size 2) (= (text/code-unit-at path start) 46) (= (text/code-unit-at path (+ start 1)) 46)))
 
+; Joins ordinary names separated by one slash into a single source range.
+(fn/private run-start [(path text/T) (start i32/T)] i32/T
+  (let/* [
+    (end (- start 1))
+    (first (text/scan-back-to-unit path 47 end))
+    (size (- end first))]
+    (if (or (= size 0) (and (= size 1) (= (text/code-unit-at path first) 46))
+      (parent-name path first size))
+      start
+      (if (<= first 1) first (run-start path first)))))
+
 ; Walks from the right so a pending parent can cancel an ordinary name before it is stored.
 ; A relative child can cancel names in the base as well.
+; Skips the known separator before each name, reaching minus one at the first relative component.
+; Keeps names separate for component-by-component relative path comparisons.
 (fn/private collect [(path text/T) (before i32/T) (base text/T) (absolute bool/T)
-  (skip i32/T) (out (Nullable Part))] (Nullable Part)
+  (group bool/T) (skip i32/T) (out (Nullable Part))] (Nullable Part)
   (let end (trim-slashes path before)
-    (if (= end 0)
+    (if (<= end 0)
       (if (> (text/code-unit-length base) 0)
-        (collect base (text/code-unit-length base) "" absolute skip out)
+        (collect base (text/code-unit-length base) "" absolute group skip out)
         (if absolute out (parents skip out)))
       (let/* [
         (start (text/scan-back-to-unit path 47 end))
         (size (- end start))]
         (match size
-          (1 :when (= (text/code-unit-at path start) 46) (collect path start base absolute skip out))
-          (_ :when (parent-name path start size) (collect path start base absolute (+ skip 1) out))
-          (_ :when (> skip 0) (collect path start base absolute (- skip 1) out))
-          (_ (collect path start base absolute 0 (prepend path start size out))))))))
+          (1 :when (= (text/code-unit-at path start) 46) (collect path (- start 1) base absolute group skip out))
+          (_ :when (parent-name path start size) (collect path (- start 1) base absolute group (+ skip 1) out))
+          (_ :when (> skip 0) (collect path (- start 1) base absolute group (- skip 1) out))
+          (_
+            (let first (if (and group (> start 1) (!= (text/code-unit-at path (- start 2)) 47))
+              (run-start path start) start)
+              (collect path (- first 1) base absolute group 0 (prepend path first (- end first) out)))))))))
 
 ; A name at a nonzero offset owns the slash immediately before it.
 (fn/private write [(part Part) (out u16-array/T)] unit/T
@@ -119,7 +135,7 @@
   (let/* [
     (replace (rooted child))
     (absolute (or replace (rooted base)))]
-    (render (collect child (text/code-unit-length child) (if replace "" base) absolute 0 (ref/null Part))
+    (render (collect child (text/code-unit-length child) (if replace "" base) absolute true 0 (ref/null Part))
       absolute)))
 
 (fn/private same-name [(a Part) (b Part) (i i32/T)] bool/T
@@ -142,7 +158,7 @@
         (_ (difference (get a rest) target (+ up 1)))))))
 
 (fn/private components [(path text/T) (absolute bool/T)] (Nullable Part)
-  (collect path (text/code-unit-length path) "" absolute 0 (ref/null Part)))
+  (collect path (text/code-unit-length path) "" absolute false 0 (ref/null Part)))
 
 (fn/private relative [(parts (Nullable Part)) (absolute bool/T) (target text/T)] (option/T text/T)
   (if (bool/= absolute (rooted target))

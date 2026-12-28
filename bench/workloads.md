@@ -38,7 +38,11 @@ Run `./dx run --allow-clock bench/lexical-path.dx` to measure [path operations](
 The [driver](lexical-path.dx) times batches of 4,096 short paths or 128 paths with long names, many separators or deep nesting.
 It varies the final name and prepares each expected result before timing.
 The long name cases run first because earlier allocations can change their timings.
+To isolate a case, pass its name as in `./dx run --allow-clock bench/lexical-path.dx repeated`.
+Several names run in the order given.
 The relative path cases compare one call per target with reusing a prepared base.
+Compare `early-parent` and `late-parent` to catch repeated scans when a parent cancels a name near either end.
+The `dotted` case preserves trailing dots in ordinary names and `repeated` collapses a double slash after every name.
 Each line reports median batch milliseconds over 15 samples after four warmups.
 Every sample checks each path after the clock stops.
 
