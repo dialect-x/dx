@@ -35,6 +35,20 @@ cat > shipping/quote.dx <<'DX'
 ; Returns the shipping fee.
 (fn amount [] i32/T (table/base))
 DX
+cat > rates/table.test.dx <<'DX'
+(import table)
+(test "base fee is positive" (> (table/base) 0))
+DX
+cat > shipping/quote.test.dx <<'DX'
+(import fees/table)
+(import quote)
+(test "shipping uses the base fee" (= (quote/amount) (table/base)))
+DX
+cat > currency/label.test.dx <<'DX'
+(import label)
+(import std/text)
+(test "currency is CHF" (text/= (label/code) "CHF"))
+DX
 git add .
 git commit -qm "Quote a shipping fee"
 first=$(git rev-parse HEAD)
@@ -177,6 +191,22 @@ cmp dx.lock ../shop/dx.lock
 
 The fresh shop prints `7 CHF` and keeps the accepted lock byte for byte.
 Replaying an accepted lock needs no age check.
+
+## Test the affected libraries
+
+The review identified `stable/rates/table.dx` as the edited file.
+Run the [affected packages](../spec/dependencies.md#selecting-affected-packages) from the registry checkout of the second commit, now in `offline`.
+The shop's Git pins still point at the original location.
+
+```sh
+cd ../offline
+dx deps --registry --affected stable/rates --print0 . | dx test --workspace . --files0-from -
+cd ../replay
+```
+
+The two tests cover the base fee and the shipping library that uses it.
+The currency test stays out of this selection.
+Run the shop's own test separately because Git pins do not create edges to local directories.
 
 ## Restore from another project
 

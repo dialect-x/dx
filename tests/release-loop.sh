@@ -1813,7 +1813,7 @@ JSON
 
 # Save the shipping example and reviewed graph with the compiler that accepted the update.
 prepare_package_review() (
-  local guide=${BASH_SOURCE[0]%/*}/../docs/guide/package-updates.md first second
+  local guide=${BASH_SOURCE[0]%/*}/../docs/guide/package-updates.md first second file
   mkdir "$work/package review"
   cd "$work/package review"
   mkdir -p registry/stable/{shipping,rates,currency} shop review replay blocked
@@ -1835,7 +1835,14 @@ DX
   # Read the dX examples as data without running shell text from the guide.
   release_example "$guide" sh 1 > libraries
   release_example "$guide" sh 2 > client
-  sed -n '/^cat > shipping\/quote\.dx /,/^DX$/p' libraries | sed '1d;$d' > registry/stable/shipping/quote.dx
+  for file in shipping/quote.dx rates/table.test.dx shipping/quote.test.dx currency/label.test.dx; do
+    awk -v file="$file" '
+      $1 == "cat" && $2 == ">" && $3 == file { copy = 1; next }
+      copy && $0 == "DX" { exit }
+      copy { print }
+    ' libraries > "registry/stable/$file"
+    [[ -s registry/stable/$file ]] || exit 1
+  done
   sed -n '/^cat > main\.dx /,/^DX$/p' client | sed '1d;$d' > shop/main.dx
   sed -n '/^cat > quote\.test\.dx /,/^DX$/p' client | sed '1d;$d' > shop/quote.test.dx
   echo '(library "currency" (expose label))' > registry/stable/currency/lib.dx
@@ -1893,6 +1900,16 @@ check_package_transfer() (
     > review/no-files 2> review/file-error
   cmp /dev/null review/no-files
   grep -Fq 'baseline snapshot for "rates"' review/file-error
+  # Follow local dependencies in the reviewed registry while the shop stays offline.
+  (
+    cd offline
+    dx deps --registry --affected stable/rates --print0 . > ../review/affected
+    printf 'stable/rates\0stable/shipping\0' | cmp - ../review/affected
+    dx test --workspace . --files0-from - < ../review/affected > ../review/package-tests
+    grep -Fq 'stable/rates/table.test.dx · base fee is positive' ../review/package-tests
+    grep -Fq 'stable/shipping/quote.test.dx · shipping uses the base fee' ../review/package-tests
+    grep -Fxq '2 passed, 0 failed, 0 file errors' ../review/package-tests
+  )
   dx fetch --locked --export 'reviewed packages' shop | cmp - second
   diff -r fresh/_build/dx-deps 'reviewed packages'
   mv shop/_build/dx-deps shop-snapshots
