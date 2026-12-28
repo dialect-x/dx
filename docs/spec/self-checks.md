@@ -146,6 +146,10 @@ Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
 The shipment and import examples run before and after the switch with Node blocked.
+The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.
+After the upgrade it [transfers the builds](providers.md#exporting-a-published-provider) with Git blocked and checks that only local paths change.
+The receiving project rejects mismatched builds and the original plan, then reproduces the exact component using its own plan after the first project moves outside the workspace.
+Both callers share a counter, so the two reads return 41 and 42 and the guest adds one to each for a total of 85.
 Check the [generic order module](../guide/method-effects.md) at the same path with the same cache on both sides of the upgrade.
 The v0.14.0 seed rejects the specialized `method/ref` and the upgraded compiler accepts it without a source edit.
 The [outbox example](../../releases/v0.15.0.md) checks an unsaved change to the effect report and calls the original module with a local host that records saves and deliveries.

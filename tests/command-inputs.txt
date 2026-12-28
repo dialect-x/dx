@@ -185,6 +185,7 @@ tests/fixtures/packed-method/view.dx packed-view
 tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
 tests/fixtures/position-queries.dx position-queries
+tests/fixtures/provider-chain.dx provider
 tests/fixtures/query-file.dx position-queries select-calls select-data select-directory select-output select-patch select-resident select-session select-tree selector-rpc type-query type-reports
 tests/fixtures/recover-format.wat recover-format
 tests/fixtures/rpc-edit.dx selector-rpc

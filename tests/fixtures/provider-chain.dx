@@ -1,0 +1,99 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(path text/T)] unit/T
+  (do
+    (cli/eprintln (text/format "Cannot create " path))
+    (cli/exit 1)))
+
+(fn/private directory [(path text/T)] unit/T
+  (match (cli/ensure-directory path) ((Ok _) ()) (_ (fail path))))
+
+(fn/private save [(path text/T) (content text/T)] unit/T
+  (let bytes (match (utf8/encode content) ((Ok data) data) (_ (trap)))
+    (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+      ((Ok _) ())
+      (_ (fail path)))))
+
+(fn/private contract [] text/T
+  (text/format "package demo:chain@1.0.0;\n"
+    "interface types { type count = s32; }\n"
+    "interface leaf { use types.{count}; read: func() -> count; }\n"
+    "interface top { read: func() -> s32; }\n"
+    "interface other { read: func() -> s32; }\n"
+    "world leaf-provider { export leaf; }\n"
+    "world type-provider { export types; }\n"
+    "world top-provider { import leaf; export top; }\n"
+    "world other-provider { import leaf; export other; }\n"
+    "world cycle-top { import other; export top; }\n"
+    "world cycle-other { import top; export other; }\n"
+    "world guest { import top; import other; export answer: func() -> s32; }\n"))
+
+(fn/private manifest [(project text/T) (id text/T) (name text/T)] unit/T
+  (let/* [
+    (dir (text/format project "/host/" id))
+    (signature (if (text/= name "leaf")
+      "() -> type count = type demo:chain/types@1.0.0#count = s32" "() -> s32"))
+    (read (text/format "{\"name\":\"read\",\"signature\":\"" signature "\",\"grant\":\"" name "\"}"))]
+    (do
+      (directory dir)
+      (save (text/format dir "/provider.json")
+        (text/format "{\"id\":\"" id "\",\"module\":\"demo:chain/" name "@1.0.0\","
+          "\"platform\":\"linux-x86-64\",\"abi\":\"component\",\"features\":[\"component-model\"],"
+          "\"functions\":[" (if (text/= name "types") "" read) "]}")))))
+
+(fn/private stage [(triple text/T) (world text/T) (id text/T) (code text/T)] unit/T
+  (do
+    (directory world)
+    (save (text/format world "/code.wat") code)
+    (save (text/format world "/artifacts.json")
+      (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"id\":\"" id
+        "\",\"target\":\"chain\",\"triple\":\"" triple "\",\"profile\":\"release\"},"
+        "\"files\":[{\"role\":\"component\",\"path\":\"code.wasm\"}]}"))))
+
+(fn/private link [(triple text/T) (world text/T) (id text/T) (dependency text/T)] unit/T
+  (stage triple world id (text/format "(module (import \"demo:chain/" dependency "@1.0.0\" \"read\" (func $read (result i32))) "
+    "(func (export \"demo:chain/" id "@1.0.0#read\") (result i32) call $read i32.const 1 i32.add))")))
+
+(fn/private create [(pinned bool/T)] unit/T
+  (let/* [
+    (owner (if pinned "remote" "app"))
+    (triple (if pinned "x86_64-unknown-linux-gnu" "wasm32-unknown-unknown"))]
+    (do
+      (directory "app/wit")
+      (directory "remote/wit")
+      (save "app/wit/chain.wit" (contract))
+      (save "remote/wit/chain.wit" (contract))
+      (save "remote/lib.dx" "(library \"leaf-library\")")
+      (directory "app/src")
+      (save "app/src/lib.dx" "(library \"other\")")
+      (save "app/offset.dx" "(fn amount [] i32/T 0)")
+      (save "app/src/answer.dx" (text/format "(import offset)\n"
+        "(import/fn top \"demo:chain/top@1.0.0\" \"read\" [] i32/T)\n"
+        "(import/fn other \"demo:chain/other@1.0.0\" \"read\" [] i32/T)\n"
+        "(fn answer [] i32/T (+ (+ (top) (other)) (offset/amount)))\n"))
+      (manifest "remote" "leaf" "leaf")
+      (manifest owner "top" "top")
+      (manifest owner "other" "other")
+      (manifest owner "types" "types")
+      ; Two calls share one counter and add one each, giving 42 + 43.
+      (stage triple "leaf-provider" "leaf" (text/format "(module\n"
+        "  (global $counter (mut i32) (i32.const 40))\n"
+        "  (func (export \"demo:chain/leaf@1.0.0#read\") (result i32)\n"
+        "    global.get $counter i32.const 1 i32.add global.set $counter global.get $counter))"))
+      (stage triple "type-provider" "types" "(module)")
+      (link triple "top-provider" "top" "leaf")
+      (link triple "other-provider" "other" "leaf")
+      (if pinned ()
+        (do
+          (manifest "app" "alternative" "leaf")
+          (link triple "cycle-top" "top" "other")
+          (link triple "cycle-other" "other" "top"))))))
+
+; Creates a guest and a stateful provider graph for a mixed workspace or a fully pinned deployment.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "mixed") (create false))
+    ((:array "pinned") (create true))
+    (_ (do (cli/eprintln "Expected mixed or pinned") (cli/exit 2)))))

@@ -1336,54 +1336,15 @@ def check_transitive_composition(root):
     app = workspace / 'app'
     remote = workspace / 'remote'
     wit = app / 'wit'
-    wit.mkdir(parents=True)
-    package = 'demo:chain'
-    version = '1.0.0'
+    workspace.mkdir()
+    generator = workspace / 'prepare.wasm'
+    run(0, 'build', 'tests/fixtures/provider-chain.dx', '-o', generator)
+    subprocess.run(['wasmtime', 'run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+                    '--dir', '.', 'prepare.wasm', 'mixed'], cwd=workspace, check=True)
 
     def module(name):
-        return f'{package}/{name}@{version}'
+        return f'demo:chain/{name}@1.0.0'
 
-    (wit / 'chain.wit').write_text(f"""package {package}@{version};
-interface types {{ type count = s32; }}
-interface leaf {{ use types.{{count}}; read: func() -> count; }}
-interface top {{ read: func() -> s32; }}
-interface other {{ read: func() -> s32; }}
-world leaf-provider {{ export leaf; }}
-world type-provider {{ export types; }}
-world top-provider {{ import leaf; export top; }}
-world other-provider {{ import leaf; export other; }}
-world cycle-top {{ import other; export top; }}
-world cycle-other {{ import top; export other; }}
-world guest {{ import top; import other; export answer: func() -> s32; }}
-""")
-    shutil.copytree(wit, remote / 'wit')
-    (remote / 'lib.dx').write_text('(library "leaf-library")')
-    (app / 'src').mkdir()
-    (app / 'src' / 'lib.dx').write_text('(library "other")')
-    (app / 'offset.dx').write_text('(fn amount [] i32/T 0)')
-    (app / 'src' / 'answer.dx').write_text(f"""(import offset)
-(import/fn top "{module('top')}" "read" [] i32/T)
-(import/fn other "{module('other')}" "read" [] i32/T)
-(fn answer [] i32/T (+ (+ (top) (other)) (offset/amount)))
-""")
-
-    def manifest(directory, id, interface):
-        host = directory / 'host' / id
-        host.mkdir(parents=True)
-        signature = '() -> s32'
-        if interface == 'leaf':
-            signature = f'() -> type count = type {module("types")}#count = s32'
-        (host / 'provider.json').write_text(json.dumps({
-            'id': id, 'module': module(interface), 'platform': 'linux-x86-64', 'abi': 'component',
-            'features': ['component-model'],
-            'functions': [] if interface == 'types' else [{'name': 'read', 'signature': signature, 'grant': interface}],
-        }))
-
-    manifest(remote, 'leaf', 'leaf')
-    manifest(app, 'alternative', 'leaf')
-    manifest(app, 'top', 'top')
-    manifest(app, 'other', 'other')
-    manifest(app, 'types', 'types')
     subprocess.run(['git', 'init', '-q', '--template=', remote], check=True)
     subprocess.run(['git', '-C', remote, 'add', '.'], check=True)
     subprocess.run(['git', '-C', remote, '-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',
@@ -1398,37 +1359,22 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     remote.rename(workspace / 'offline')
     triple = 'wasm32-unknown-unknown'
 
-    def stage(id, world, code):
+    def stage(world):
         directory = workspace / world
-        directory.mkdir()
-        core = subprocess.check_output(['wasm-tools', 'parse', '-'], input=code.encode())
+        core = subprocess.check_output(['wasm-tools', 'parse', directory / 'code.wat'])
         embedded = subprocess.check_output(['wasm-tools', 'component', 'embed', '--world', world, wit, '-'], input=core)
         subprocess.run(['wasm-tools', 'component', 'new', '-', '-o', directory / 'code.wasm'], input=embedded, check=True)
-        inventory = directory / 'artifacts.json'
-        inventory.write_text(json.dumps({
-            'format': 'dx-artifacts-v1',
-            'provider': {'id': id, 'target': 'chain', 'triple': triple, 'profile': 'release'},
-            'files': [{'role': 'component', 'path': 'code.wasm'}],
-        }))
-        return inventory
+        return directory / 'artifacts.json'
 
-    def link(interface, dependency):
-        return (f'(module (import "{module(dependency)}" "read" (func $read (result i32))) '
-                f'(func (export "{module(interface)}#read") (result i32) call $read i32.const 1 i32.add))')
+    def publish(id, world):
+        run(0, 'build', '--target', 'chain', '--publish-provider', triple, 'release', id, stage(world), cwd=app)
 
-    def publish(id, world, code):
-        inventory = stage(id, world, code)
-        run(0, 'build', '--target', 'chain', '--publish-provider', triple, 'release', id, inventory, cwd=app)
-
-    leaf = stage('leaf', 'leaf-provider', f"""(module
-      (global $counter (mut i32) (i32.const 40))
-      (func (export "{module('leaf')}#read") (result i32)
-        global.get $counter i32.const 1 i32.add global.set $counter global.get $counter))""")
+    leaf = stage('leaf-provider')
     scope = ['--workspace', workspace]
     run(0, 'build', *scope, '--publish-pinned-provider', 'remote', 'chain', triple, 'release', 'leaf', leaf, cwd=app)
-    publish('types', 'type-provider', '(module)')
-    publish('top', 'top-provider', link('top', 'leaf'))
-    publish('other', 'other-provider', link('other', 'leaf'))
+    publish('types', 'type-provider')
+    publish('top', 'top-provider')
+    publish('other', 'other-provider')
 
     compose = [*scope, '--target', 'chain', '--compose-providers', 'linux-x86-64', triple, 'release',
                '--feature', 'component-model', '--discover-providers', '--provider-dependency', 'remote',
@@ -1658,8 +1604,8 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     assert output.read_bytes() == binary
     artifact.write_bytes(original)
 
-    publish('top', 'cycle-top', link('top', 'other'))
-    publish('other', 'cycle-other', link('other', 'top'))
+    publish('top', 'cycle-top')
+    publish('other', 'cycle-other')
     assert 'implements an unused interface' in run(1, 'build', *compose, *pick, *path, cwd=app, invalid=True)
     assert 'Component provider cycle' in run(1, *inspection, cwd=app, invalid=True)
     assert 'Component provider cycle' in run(1, 'build', *compose, *path, cwd=app, invalid=True)

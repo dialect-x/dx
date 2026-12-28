@@ -340,6 +340,8 @@ Run [archive checks](../../../tests/release.sh) from a clean copy of the artifac
 The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
 Check the latest installer route separately because a historical release can intentionally stay off that channel.
 Rehearse the first [verification job](../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
+Extract a fresh archive before each portable installation trial because an earlier directory grant can leave a working native host in the unpacked copy.
+For [fixtures that create files](../../../tests/deployment.sh) without the C SDK, build a command and grant just the fixture directory with `wasmtime run --dir`.
 The [roadmap check](../../../tests/release-downloads.sh) must run before the Linux bootstrap jobs install the SDK.
 For a portable [release rehearsal](../../../tests/release.sh), block Node before the download checks and check the log after the installers exit.
 Run `tests/release.sh --from-seed DIRECTORY` to exercise the published updater before changing the seed.
