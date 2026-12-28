@@ -16,13 +16,15 @@ This example takes only those two files from the Git index.
 It avoids scanning unrelated application manifests.
 Run it with Bash from the dX checkout root with `thin` on your path.
 The commands run offline without a worker.
+Keep thin’s usual compiler for both runs and check the path printed by `thin dx`.
+Changing `DX` can bypass [thin’s cached engine](https://github.com/mirek/thin#run-locally) and require the Wasmtime C API to build from source.
 
 ```bash
 (
   set -euCo pipefail
-  job=$(mktemp -d)
+  job=$(mktemp -d "${TMPDIR:-/tmp}/dx-thin.XXXXXXXX")
   printf 'Review files in %s\n' "$job"
-  export DX="$PWD/dx" DX_CACHE_DIR="$job/cache"
+  export DX_CACHE_DIR="$job/cache"
   cd app
   export THIN_READ="$PWD"
   thin dx
@@ -56,7 +58,6 @@ This Bash example checks the committed version of [lookup](../../../../std/looku
 It places those suites and their local imports at the root of the copy.
 Run it from the dX checkout with `thin` on your path.
 Keep thin’s usual compiler selection for discovery and run the selected suites with `./dx`.
-Overriding `DX` with a different launcher can bypass [thin’s cached engine](https://github.com/mirek/thin#run-locally) and require the Wasmtime C API to build from source.
 The archive omits untracked files, so check any new modules and suites separately.
 
 ```bash
@@ -108,6 +109,12 @@ Review any changes against the original checkout again before adoption.
 ## Check the result
 
 Inspect the answer, summary and actual diff even when the worker reports success.
+Read the report with `THIN_STATE_DIR="$job/state" thin report --trace --json "$session"` using the assignment directory and its session name.
+To compare two finished assignments, pass their directories to [`thin retro --json --job "$first" --job "$second"`](https://github.com/mirek/thin/blob/main/docs/sessions.md#review-a-group-of-workers).
+This local command combines their counters without another model call.
+Track accepted findings, accepted edits and review time separately.
+A checked proposal can still fail review and a read-only finding can pass without a proposal.
+
 A `thin query` can succeed when its task failed or timed out.
 For a required test task, check `job.state` for `passed`, `job.code` for zero and the output handle for the expected names and totals.
 A failed `thin test --affected` includes dX’s final counts when available.

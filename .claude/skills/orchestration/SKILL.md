@@ -35,6 +35,7 @@ Confirm the returned page includes the last declaration the worker needs.
 For an API review, [check all result pages](references/thin.md#check-the-result) against the same installation’s `dx help`.
 
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
+Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
 A nested loose test can pass against a same-named module at the wrong import root.
 When reusing a plan, [compare the original selection](references/thin.md#check-the-assigned-copy) with both the Git index and working files.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
