@@ -97,9 +97,11 @@ It sends `fetch`, the pinned commit and the authorized repository on separate li
 The adapter returns a private staging directory name through the reply pipe and reuses it for the same repository and revision.
 The compiler reads the NUL-delimited tree there and writes the selected object IDs to `ids`.
 Each `blobs` request fills `batch` from `git cat-file --batch`.
-Validate the entire batch before creating its files.
-The driver checks the previous pin and renames the snapshot to its digest directory.
-It sends `cleanup` to remove the current snapshot and keeps the Git repository until the adapter exits.
+The driver validates each complete batch and keeps up to 256 KiB of responses per package.
+It stages a batch that exceeds the remaining space and reads its files from the private directory.
+After verifying the inventory and the previous pin, it writes the buffered files only for a missing digest directory.
+The `cleanup` request removes any private files left after a cache hit or concurrent publication and keeps the Git repository until the adapter exits.
+Repeat a locked fetch with an altered cached file and require final resolution to reject it.
 Use [the registry benchmark](../../../../../bench/builds.md#packages-in-one-git-repository) to check listing reuse with many siblings.
 Compare an isolated package as well as a larger graph and check non-ASCII directory ordering in `compiler/git-tree.test.dx`.
 Run simultaneous locked fetches against an empty cache and check that the digest directory has no nested snapshot.

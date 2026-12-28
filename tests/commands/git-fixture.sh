@@ -14,7 +14,7 @@ fixture_git() {
 check() {
   local expected=$1 mode=$2 status=0
   shift 2
-  "$repo/dx" "$mode" "${compiler[@]}" "$@" > ../out 2> ../err || status=$?
+  "$repo/dx" "$mode" ${compiler[@]+"${compiler[@]}"} "$@" > ../out 2> ../err || status=$?
   if [[ $status != "$expected" ]]; then
     cat ../out ../err >&2
     echo "$mode $* returned $status, expected $expected" >&2

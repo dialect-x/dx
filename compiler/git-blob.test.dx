@@ -1,8 +1,10 @@
 (import git-blob)
+(import git-tree)
 (import std/array)
 (import std/result)
 (import std/text)
 (import std/utf8)
+(import std/vector)
 
 (fn/private id [] text/T "0123456789abcdef0123456789abcdef01234567")
 
@@ -45,3 +47,68 @@
       (rejects (entry "../api.dx") record)
       (rejects (text/format (entry "api.dx") "," (entry "api.dx")) (text/format record record))
       (rejects (entry "api.dx") "ffffffffffffffffffffffffffffffffffffffff blob 0\n\n"))))
+
+(fn/private buffered [(dir text/T)] git-blob/Snapshot
+  (git-blob/with-storage dir
+    (lambda [file] (raise (text/format "Unexpected disk read of " file)))
+    (lambda [target _] (raise (text/format "Unexpected disk write to " target)))))
+
+(fn/private blob [(path text/T)] git-tree/Blob
+  (new git-tree/Blob path (id)))
+
+(test "Git snapshots read original payloads across two checked batches"
+  (let/* [
+    (snapshot (buffered "private/snapshot"))
+    (add (lambda [(name text/T) (body text/T)]
+      (git-blob/add snapshot (bytes (text/format (id) " blob " body)) (array/literal _ (blob name)))))]
+    (and
+      (result/is-ok (apply add "lib.dx" "6\n🙂\n\u0000\n"))
+      (result/is-ok (apply add "data/a.csv" "0\n\n"))
+      (match (git-blob/read snapshot "private/snapshot/lib.dx") ((Ok "🙂\n\u0000") true) (_ false))
+      (match (git-blob/read snapshot "private/snapshot/data/a.csv") ((Ok "") true) (_ false))
+      (result/is-err (git-blob/read snapshot "lib.dx"))
+      (match (git-blob/paths snapshot) ((:array "lib.dx" "data/a.csv") true) (_ false)))))
+
+(test "Git snapshots discard the whole incoming batch on a late error"
+  (let/* [
+    (snapshot (buffered "work"))
+    (record (text/format (id) " blob 1\nx\n"))
+    (pair (bytes (text/format record record)))
+    (add (lambda [(last text/T) (data byte-array/T)]
+      (git-blob/add snapshot data (array/literal _ (blob "a.csv") (blob last)))))]
+    (and
+      (result/is-ok (git-blob/add snapshot (bytes record) (array/literal _ (blob "lib.dx"))))
+      (result/is-err (apply add "b.csv" (bytes (text/format record (id) " blob 1\nb"))))
+      (result/is-err (apply add "lib.dx" pair))
+      (result/is-err (git-blob/read snapshot "work/a.csv"))
+      (match (git-blob/paths snapshot) ((:array "lib.dx") true) (_ false))
+      (result/is-ok (apply add "b.csv" pair))
+      (match (git-blob/paths snapshot) ((:array "lib.dx" "a.csv" "b.csv") true) (_ false)))))
+
+(test "Git snapshots retain exactly 256 KiB and stage only the overflow before publication"
+  (let/* [
+    (writes ((vector/create text/T)))
+    (snapshot (git-blob/with-storage "work" (lambda [file] (variant _ Ok file))
+      (lambda [dir items]
+        (match items
+          ((:array {path "reject.csv"}) (raise "write failed"))
+          ((:array {path file})
+            (do
+              (vector/push writes (text/format dir "/" file))
+              (variant _ Ok ())))
+          (_ (raise "unexpected batch"))))))
+    ; The 40-byte ID, type, size and two newlines use 54 bytes.
+    (body (text/repeat "a" 262090))
+    (full (bytes (text/format (id) " blob 262090\n" body "\n")))
+    (next (lambda [file] (git-blob/add snapshot (bytes (text/format (id) " blob 0\n\n")) (array/literal _ (blob file)))))]
+    (and
+      (result/is-ok (git-blob/add snapshot full (array/literal _ (blob "lib.dx"))))
+      (= (vector/length writes) 0)
+      (result/is-err (apply next "reject.csv"))
+      (result/is-err (git-blob/read snapshot "work/reject.csv"))
+      (result/is-ok (apply next "rows.csv"))
+      (match (git-blob/paths snapshot) ((:array "lib.dx" "rows.csv") true) (_ false))
+      (match (git-blob/read snapshot "work/lib.dx") ((Ok value) (text/= value body)) (_ false))
+      (match (git-blob/read snapshot "work/rows.csv") ((Ok "work/rows.csv") true) (_ false))
+      (result/is-ok (git-blob/stage-at snapshot))
+      (match (array/of-vector writes) ((:array "work/rows.csv" "work/lib.dx") true) (_ false)))))

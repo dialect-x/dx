@@ -5,7 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 source "$repo/tests/commands/git-fixture.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx vendor XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-"$repo/dx" build "${compiler[@]}" "$repo/compiler/vendor.dx" -o "$work/vendor.wasm"
+"$repo/dx" build ${compiler[@]+"${compiler[@]}"} "$repo/compiler/vendor.dx" -o "$work/vendor.wasm"
 verify() {
   wasmtime run -W gc=y,function-references=y,tail-call=y --dir "$1::." "$work/vendor.wasm" "$2"
 }

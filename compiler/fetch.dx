@@ -44,7 +44,8 @@
 (fn/private encode [(input text/T)] (result/T byte-array/T text/T)
   (result/map-error (utf8/encode input) (lambda [_] "Invalid UTF-8 in fetch request")))
 
-(fn/private stage [(host Host) (work text/T) (dir text/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
+(fn/private batch [(host Host) (work text/T) (snapshot git-blob/Snapshot) (blobs (array/T git-tree/Blob))]
+  (result/T unit/T text/T)
   (let/* [
     (ids (text/join (array/map blobs (lambda [blob] (get blob id))) "\n"))
     (input (try/result (encode (text/format ids "\n"))))
@@ -53,26 +54,29 @@
     (_ (try/result (confirm host "blobs")))
     (data (try/result (cli/read-file-bytes (path/join work "batch") 134217728)
       :map-error (lambda [_] "Cannot read Git blob batch")))]
-    (git-blob/stage-at dir data blobs)))
+    (git-blob/add snapshot data blobs)))
 
 ; A concurrent publisher can win between the lookup and rename.
 ; Only accept a directory and let final lock resolution verify the winner's contents.
-(fn/private install [(host Host) (dir text/T) (digest text/T)] (result/T unit/T text/T)
-  (let dest (path/join (get host cache) digest)
-    (match (cli/path-kind-at 3 dest)
-      ((Ok (Directory)) (variant _ Ok ()))
-      ((Err 44)
-        (match (cli/rename dir dest)
-          ((Ok _) (variant _ Ok ()))
-          ((Err code)
-            (match (cli/path-kind-at 3 dest)
-              ((Ok (Directory)) (variant _ Ok ()))
-              (_ (raise (text/format "Cannot install " dest " (errno " code ")")))))))
-      (_ (raise (text/format "Invalid snapshot destination " dest))))))
+(fn/private install [(host Host) (dir text/T) (digest text/T) (stage (-> (result/T unit/T text/T)))]
+  (result/T unit/T text/T)
+  (let/* [
+    (dest (path/join (get host cache) digest))
+    (_ (match (cli/path-kind-at 3 dest)
+      ((Ok (Directory)) (return (variant _ Ok ())))
+      ((Err 44) (try/result (apply stage)))
+      (_ (raise (text/format "Invalid snapshot destination " dest)))))]
+    (match (cli/rename dir dest)
+      ((Ok _) (variant _ Ok ()))
+      ((Err code)
+        (match (cli/path-kind-at 3 dest)
+          ((Ok (Directory)) (variant _ Ok ()))
+          (_ (raise (text/format "Cannot install " dest " (errno " code ")"))))))))
 
-(fn/private publish [(host Host) (dir text/T) (digest text/T)] (result/T unit/T text/T)
+(fn/private publish [(host Host) (dir text/T) (digest text/T) (snapshot git-blob/Snapshot)]
+  (result/T unit/T text/T)
   (do
-    (try/result (install host dir digest))
+    (try/result (install host dir digest (lambda [] (git-blob/stage-at snapshot))))
     (confirm host "cleanup")))
 
 ; The host reuses a private job for exactly one repository and revision.
@@ -100,30 +104,28 @@
     (dir (path/join work "snapshot"))
     (tree (try/result (listing host work width)))
     (sources (try/result (git-tree/blobs-for tree (array/literal text/T) :directory directory)))
-    (_ (try/result (stage host work dir sources)))
+    (snapshot (git-blob/snapshot dir read))
+    (_ (try/result (batch host work snapshot sources)))
+    (load (lambda [file] (git-blob/read snapshot file)))
     (file (path/join dir "lib.dx"))
-    (data (try/result (manifest/read (try/result (read file)) repo :directory dir)
+    (data (try/result (manifest/read (try/result (apply load file)) repo :directory dir)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (if (> (array/length (get data allowed)) 0)
       (raise "Pinned libraries cannot grant repository access") ()))
     (pins (try/result (manifest/pinned-dependencies data repo commit directory)
       :map-error (lambda [why] (manifest/diagnostic file why))))
     (bound (with data {git pins dependencies (array/literal manifest/Dependency)}))
-    (extra (array/filter (library/data-files bound (lambda [name] (read (path/join dir name))))
+    (extra (array/filter (library/data-files bound (lambda [name] (apply load (path/join dir name))))
       (lambda [file] (! (git-tree/provider-path file)))))
     (wit (try/result (manifest/pinned-wit-directories data) :map-error (lambda [why] (manifest/diagnostic file why))))
     (_ (set/remove wit "wit"))
     (selected (if (or (> (array/length extra) 0) (> (set/size wit) 0))
       (try/result (git-tree/blobs-for tree extra :wit (variant _ Some wit) :directory directory))
       (array/literal git-tree/Blob)))
-    (_ (if (> (array/length selected) 0) (try/result (stage host work dir selected)) ()))
-    (names (array/map sources (lambda [blob] (get blob path))))
-    (files (match (array/concat (array/literal (array/T text/T) names (array/map selected (lambda [blob] (get blob path)))))
-      ((Some items) items)
-      (_ (raise "Git inventory is too large"))))
-    (inventory (try/result (lock/inventory dir files read :directory directory)))]
+    (_ (if (> (array/length selected) 0) (try/result (batch host work snapshot selected)) ()))
+    (inventory (try/result (lock/inventory dir (git-blob/paths snapshot) load :directory directory)))]
     (variant _ Ok (new fetch-graph/Provider bound inventory
-      (lambda [] (publish host dir (get inventory digest)))))))
+      (lambda [] (publish host dir (get inventory digest) snapshot))))))
 
 ; Checks every cached snapshot and path dependency before optionally replacing the lockfile.
 (fn validate [(dir text/T) (input text/T) (publish bool/T)] (result/T unit/T text/T)
@@ -150,9 +152,8 @@
     (array/try-for-each items (lambda [(snapshot lock/Snapshot)] (result/T unit/T text/T)
       (let/* [
         (digest (get (get snapshot entry) digest))
-        (dir (path/join work digest))
-        (_ (try/result (restore/stage dir cache snapshot)))]
-        (install host dir digest))))))
+        (dir (path/join work digest))]
+        (install host dir digest (lambda [] (restore/stage dir cache snapshot))))))))
 
 ; Restores the reviewed graph from a second directory grant and reports the same pins as a locked fetch.
 (fn offline [(dir text/T)] (result/T (array/T text/T) text/T)

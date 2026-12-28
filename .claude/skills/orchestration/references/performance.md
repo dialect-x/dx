@@ -62,3 +62,9 @@ Compare several sizes of cheap suites with real compiler tests and verify that e
 
 When timing many short processes, keep per-process tracing in a separate run.
 Compare complete uninstrumented runs in both orders and check their output against the same baseline.
+
+For a [Git fetch](../../../../bench/builds.md#packages-in-one-git-repository), vary both the number of packages and the number of selected files in each.
+A change that saves a process per package can still slow down a large package by adding work per file.
+Measure missing and existing snapshots separately and include a nested directory.
+When the change retains input bytes, measure peak memory at several intermediate sizes as well as the largest input.
+Use separate source and data batches to exercise the shared limit.

@@ -81,6 +81,14 @@ cache=_build/dx-deps
 rm -r "$cache"
 check 0 fetch --locked
 cmp dx.lock ../original
+# Fresh Git data must not hide a changed file in an existing snapshot.
+printf 'title\nchanged\n' > "$cache/$digest/names.csv"
+check 1 fetch --locked
+grep -Fq 'differs from dx.lock' ../err
+[[ ! -s ../out ]]
+cmp dx.lock ../original
+printf 'title\nchanged\n' | cmp - "$cache/$digest/names.csv"
+printf 'title\nshared\n' > "$cache/$digest/names.csv"
 mv ../repos ../offline
 check 0 run "$entry"
 printf 'shared\n' | cmp - ../out
@@ -530,8 +538,28 @@ assert lock['libraries']['events']['dependencies'] == {}
 lock['libraries']['events']['directory'] = 'pkg/client'
 pathlib.Path('../wrong-directory.lock').write_text(json.dumps(lock))
 PY
-# When the cache is warm the first sibling leaves a private copy for cleanup.
+# A warm fetch still checks both packages but only removes the shared Git job.
+ln -s "$(type -P rm)" "$work/trace-bin/real/rm"
+(set -C; cat >"$work/trace-bin/rm" <<'SH'
+#!/bin/sh
+for file do
+  case $file in
+    */.fetch-*/snapshot)
+      {
+        echo snapshot
+        for staged in "$file"/*; do echo "${staged##*/}"; done
+      } >> "${0%/*}/cleanup" ;;
+    */.fetch-*) echo job >> "${0%/*}/cleanup" ;;
+  esac
+done
+exec "${0%/*}/real/rm" "$@"
+SH
+)
+chmod +x "$work/trace-bin/rm"
+mv "$work/trace-bin/batches" ../cold-batches
 PATH="$work/trace-bin:$PATH" check 0 fetch --locked
+cmp ../cold-batches "$work/trace-bin/batches"
+printf 'job\n' | cmp - "$work/trace-bin/cleanup"
 cmp ../subdirectory.lock dx.lock
 mv "$repos/monorepo" ../offline-monorepo
 check 0 run "$entry"
@@ -668,3 +696,19 @@ printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"
 check 1 fetch
 grep -Fq "app -> events at $newer and app -> client -> data at $revision" ../err
 cmp dx.lock ../unapproved.lock
+
+# The source and CSV batches fit separately but together exceed the per-package buffer.
+mkdir "$repos/sized" "$work/sized-client"
+printf ';%131072s\n' comment > "$repos/sized/pad.dx"
+printf 'title\n%131072s\n' value > "$repos/sized/names.csv"
+sized=$(snapshot sized '' '(import "names.csv" :as names) (fn value [] text/T (immutable-array/get (names/title) 0))')
+cd "$work/sized-client"
+printf '(library "app" %s)\n' "$(depend example ../repos/sized "$sized")" > lib.dx
+check 0 fetch
+cp dx.lock ../sized.lock
+cmp "$repos/sized/pad.dx" _build/dx-deps/*/pad.dx
+cmp "$repos/sized/names.csv" _build/dx-deps/*/names.csv
+mv "$work/trace-bin/cleanup" ../small-cleanup
+PATH="$work/trace-bin:$PATH" check 0 fetch --locked
+printf 'snapshot\nnames.csv\njob\n' | cmp - "$work/trace-bin/cleanup"
+cmp dx.lock ../sized.lock
