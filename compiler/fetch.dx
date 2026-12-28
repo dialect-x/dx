@@ -104,7 +104,7 @@
     (dir (path/join work "snapshot"))
     (tree (try/result (listing host work width)))
     (sources (try/result (git-tree/blobs-for tree (array/literal text/T) :directory directory)))
-    (snapshot (git-blob/snapshot dir))
+    (snapshot (git-blob/snapshot dir read))
     (_ (try/result (batch host work snapshot sources)))
     (load (lambda [file] (git-blob/read snapshot file)))
     (file (path/join dir "lib.dx"))

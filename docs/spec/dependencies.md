@@ -243,14 +243,16 @@ Provider builders and published build outputs stay outside provider discovery du
 It checks each selected path, regular file mode and full object ID against the repository format.
 The second pass checks the additional WIT files and the data files requested by the provider plan.
 The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding.
-The compiler reads the manifest, sources and data directly from the checked batches for one package at a time.
+The compiler retains up to 256 KiB of checked batch responses per package and reads their files directly from memory.
+It stages each batch that exceeds the remaining space in a private directory and reads those files from disk.
+Both paths preserve the original bytes and use exclusive file creation when [staging files](../../.claude/skills/dx/references/commands/directories.md#creating-directories).
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
 The compiler sorts the selected paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
 For a package below the repository root, the lock records its `directory` and the inventory digest includes that directory.
 Verification requires the recorded order and retains the verified source text for compilation.
-If the digest directory is missing, the driver [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside a private snapshot and writes the original bytes with exclusive file creation.
+If the digest directory is missing, the driver writes any buffered files to the private snapshot.
 The driver publishes the staged directory with an [exact destination rename](../../.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories).
-An existing snapshot avoids a second copy but still undergoes final verification.
+An existing snapshot avoids writing the buffered files and still undergoes final verification.
 When two fetches install the same digest, both use the winning directory and verify its contents during final resolution.
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.

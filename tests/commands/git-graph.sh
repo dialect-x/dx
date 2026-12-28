@@ -544,7 +544,11 @@ ln -s "$(type -P rm)" "$work/trace-bin/real/rm"
 #!/bin/sh
 for file do
   case $file in
-    */.fetch-*/snapshot) echo snapshot >> "${0%/*}/cleanup" ;;
+    */.fetch-*/snapshot)
+      {
+        echo snapshot
+        for staged in "$file"/*; do echo "${staged##*/}"; done
+      } >> "${0%/*}/cleanup" ;;
     */.fetch-*) echo job >> "${0%/*}/cleanup" ;;
   esac
 done
@@ -692,3 +696,19 @@ printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"
 check 1 fetch
 grep -Fq "app -> events at $newer and app -> client -> data at $revision" ../err
 cmp dx.lock ../unapproved.lock
+
+# The source and CSV batches fit separately but together exceed the per-package buffer.
+mkdir "$repos/sized" "$work/sized-client"
+printf ';%131072s\n' comment > "$repos/sized/pad.dx"
+printf 'title\n%131072s\n' value > "$repos/sized/names.csv"
+sized=$(snapshot sized '' '(import "names.csv" :as names) (fn value [] text/T (immutable-array/get (names/title) 0))')
+cd "$work/sized-client"
+printf '(library "app" %s)\n' "$(depend example ../repos/sized "$sized")" > lib.dx
+check 0 fetch
+cp dx.lock ../sized.lock
+cmp "$repos/sized/pad.dx" _build/dx-deps/*/pad.dx
+cmp "$repos/sized/names.csv" _build/dx-deps/*/names.csv
+mv "$work/trace-bin/cleanup" ../small-cleanup
+PATH="$work/trace-bin:$PATH" check 0 fetch --locked
+printf 'snapshot\nnames.csv\njob\n' | cmp - "$work/trace-bin/cleanup"
+cmp dx.lock ../sized.lock

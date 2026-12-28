@@ -47,12 +47,15 @@
       (rejects (text/format (entry "api.dx") "," (entry "api.dx")) (text/format record record))
       (rejects (entry "api.dx") "ffffffffffffffffffffffffffffffffffffffff blob 0\n\n"))))
 
+(fn/private unexpected [(file text/T)] (result/T text/T text/T)
+  (raise (text/format "Unexpected disk read of " file)))
+
 (fn/private blob [(path text/T)] git-tree/Blob
   (new git-tree/Blob path (id)))
 
 (test "Git snapshots read original payloads across two checked batches"
   (let/* [
-    (snapshot (git-blob/snapshot "private/snapshot"))
+    (snapshot (git-blob/snapshot "private/snapshot" unexpected))
     (add (lambda [(name text/T) (body text/T)]
       (git-blob/add snapshot (bytes (text/format (id) " blob " body)) (array/literal _ (blob name)))))]
     (and
@@ -65,7 +68,7 @@
 
 (test "Git snapshots discard the whole incoming batch on a late error"
   (let/* [
-    (snapshot (git-blob/snapshot "work"))
+    (snapshot (git-blob/snapshot "work" unexpected))
     (record (text/format (id) " blob 1\nx\n"))
     (pair (bytes (text/format record record)))
     (add (lambda [(last text/T) (data byte-array/T)]

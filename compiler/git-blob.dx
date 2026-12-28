@@ -69,15 +69,17 @@
 (fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
   (save "." (try/result (frames bytes))))
 
-; Retains checked Git batches for a single provider until its inventory has been verified.
-(struct/opaque Snapshot [(dir text/T) (items (vector/T Frame)) (index (map/T text/T Frame))])
+; Keeps at most 256 KiB of checked Git responses per provider.
+; An empty index entry identifies a file already written to the private directory.
+(struct/opaque Snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
+  (files (vector/T text/T)) (pending (vector/T Frame)) (index (map/T text/T (option/T Frame))) (mut room i32/T)])
 
-; Prepares a private snapshot without touching the filesystem.
-(fn snapshot [(dir text/T)] Snapshot
-  (new Snapshot dir (vector/create) (map/create)))
+; Prepares a private snapshot with a reader for batches that exceed its memory budget.
+(fn snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))] Snapshot
+  (new Snapshot dir disk (vector/create) (vector/create) (map/create) 262144))
 
 ; Adds a complete checked batch and rejects paths supplied by an earlier batch.
-; Retains the batch bytes, which must remain unchanged until staging finishes.
+; Retained bytes must remain unchanged until staging finishes.
 (fn add [(snapshot Snapshot) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
   (let/* [
     (items (try/result (check bytes 0 blobs)))
@@ -86,27 +88,33 @@
     (_ (if (> (map/size index) 0)
       (match (array/find items (lambda [item] (map/contains index (apply file item))))
         ((Some item) (raise (text/format "Duplicate Git blob " (json/quote (get item path)))))
-        (_ ())) ()))]
+        (_ ())) ()))
+    (remaining (- (get snapshot room) (byte-array/length bytes)))
+    (keep (>= remaining 0))]
     (do
+      (if keep (set snapshot room remaining)
+        (try/result (save (get snapshot dir) items)))
       (array/for-each items (lambda [item]
         (do
-          (map/put index (apply file item) item)
-          (vector/push (get snapshot items) item))))
+          (vector/push (get snapshot files) (get item path))
+          (if keep (vector/push (get snapshot pending) item) ())
+          (map/put index (apply file item) (if keep (variant _ Some item) (variant _ None))))))
       (variant _ Ok ()))))
 
 ; Lists relative file names in batch order.
 (fn paths [(snapshot Snapshot)] (array/T text/T)
-  (array/map-vector (get snapshot items) (lambda [item] (get item path))))
+  (array/of-vector (get snapshot files)))
 
-; Reads a file by its staging path directly from its checked batch.
+; Reads a selected file from its checked batch or its exclusive staging file.
 (fn read [(snapshot Snapshot) (file text/T)] (result/T text/T text/T)
   (match (map/get (get snapshot index) file)
-    ((Some item) (decode (get item bytes) (get item start) (get item end)))
+    ((Some (Some item)) (decode (get item bytes) (get item start) (get item end)))
+    ((Some (None)) (apply (get snapshot disk) file))
     (_ (raise (text/format file ": not found")))))
 
-; Creates the checked files exclusively under the private snapshot directory.
+; Creates the remaining checked files exclusively under the private snapshot directory.
 (fn stage-at [(snapshot Snapshot)] (result/T unit/T text/T)
-  (save (get snapshot dir) (array/of-vector (get snapshot items))))
+  (save (get snapshot dir) (array/of-vector (get snapshot pending))))
 
 ; Stages one file exclusively and shares checked parent directories across a private snapshot.
 (fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
