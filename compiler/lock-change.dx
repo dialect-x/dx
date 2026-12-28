@@ -79,10 +79,7 @@
 
 (fn/private read [(input text/T)] (result/T Graph text/T)
   (let/* [
-    (value (try/result (json/read input) :map-error (lambda [_] "invalid JSON")))
-    (doc (try/result ((json/decode lock/Document) value) :map-error (lambda [_] "invalid lockfile")))
-    (_ (if (= (get doc version) 2) () (raise "unsupported dx.lock version")))
-    (_ (if (lock/exact-fields value) () (raise "extra or repeated lockfile field")))
+    (doc (try/result (lock/read input)))
     (_ (try/result (check-entries doc)))
     (graph (new Graph doc (map/create)))
     (edges ((digraph/create text/T)))

@@ -84,6 +84,12 @@ The host fetches each repository and commit pair once.
 A revision conflict reports both dependency paths and the requested commits.
 Only the final validated graph can replace the lockfile.
 
+[Version 2 locks](../../compiler/lock.dx) allow exactly `version`, `roots` and `libraries` at the top level.
+A library entry requires `repository`, `commit`, `digest`, `files` and `dependencies`.
+It may also include `directory`.
+Resolution, fetch, comparison and [vendor checks](../../support/README.md#offline-packages) reject extra or repeated fields before reading any of the lock’s snapshots.
+If the existing lock has extra or repeated fields, `dx fetch` leaves it in place and makes no Git requests.
+
 An [editable library](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) can declare a Git dependency that matches a direct root pin.
 [The resolver](../../compiler/lock.dx) compares the repository, exact commit and normalized package directory.
 Local repositories are compared after resolving each path against its declaring library directory in the workspace.

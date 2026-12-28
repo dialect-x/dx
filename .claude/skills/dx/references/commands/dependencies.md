@@ -257,6 +257,8 @@ Entries below the repository root include the normalized `directory` in both the
 The digest covers the UTF-8 sequence of lowercase file hashes, two spaces, relative file names and one LF per entry.
 Review changes to both manifest and lockfile.
 The lockfile is the trusted record for offline checks.
+Keep notes and other metadata outside `dx.lock`.
+If [extra or repeated fields](../../../../../docs/spec/dependencies.md#resolving-dependencies) prevent a fetch, compare the file with the last reviewed lock and restore the intended fields before retrying.
 
 - On a new checkout run `dx fetch --locked` to populate `_build/dx-deps/`.
   This requires the entire graph to match and leaves the lock unchanged.

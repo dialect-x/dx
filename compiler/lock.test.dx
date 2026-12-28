@@ -124,6 +124,26 @@
           (_ false)))
       (_ false))))
 
+(test "lock resolution rejects extra and repeated fields before reading a snapshot"
+  (let/* [
+    (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
+    (root (match (manifest/read input) ((Ok data) data) (_ (trap))))
+    (doc (document false))
+    (reads ((vector/create text/T)))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (do (vector/push reads file) (raise "unexpected read"))))]
+    (and
+      (array/all (array/literal _
+        (text/replace doc "\"version\":2" "\"version\":2,\"extra\":true")
+        (text/replace doc "\"version\":2" "\"version\":2,\"version\":2")
+        (text/replace doc "\"files\":" "\"extra\":true,\"files\":")
+        (text/replace doc "\"files\":" "\"dependencies\":{},\"files\":"))
+        (lambda [bad]
+          (match (lock/resolve "." root (variant _ Some bad) load)
+            ((Err why) (text/= why "dx.lock: extra or repeated lockfile field"))
+            (_ false))))
+      (= (vector/length reads) 0))))
+
 (test "snapshot read errors quote the library key from dx.lock"
   (let/* [
     (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")

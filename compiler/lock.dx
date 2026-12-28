@@ -57,7 +57,7 @@
 
 ; Checks a successfully decoded version 2 document for extra or repeated fields.
 ; The decoder requires every other field and already rejects repeated map keys.
-(fn exact-fields [(value json/T)] bool/T
+(fn/private exact-fields [(value json/T)] bool/T
   (match value
     ((Object fields) :when (= (array/length fields) 3)
       (match (json/field value "libraries")
@@ -69,6 +69,14 @@
               (_ false)))))
         (_ false)))
     (_ false)))
+
+; Decodes a version 2 lock with exactly the defined document and library fields.
+(fn read [(input text/T)] (result/T Document text/T)
+  (let/* [
+    (value (try/result (json/read input) :map-error (lambda [_] "invalid JSON")))
+    (doc (try/result ((json/decode Document) value) :map-error (lambda [_] "invalid lockfile")))
+    (_ (if (= (get doc version) 2) () (raise "unsupported dx.lock version")))]
+    (if (exact-fields value) (variant _ Ok doc) (raise "extra or repeated lockfile field"))))
 
 ; Retains the verified sources and manifest for a single compilation.
 (struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
@@ -347,8 +355,7 @@
       ((Some _) :when (= (array/length pins) 0)
         (raise (text/format file ": remove stale dx.lock after removing the last Git dependency")))
       ((Some text) text)))
-    (doc (try/result ((json/read-as Document) raw) :map-error (lambda [_] (text/format file ": invalid lockfile"))))
-    (_ (if (= (get doc version) 2) () (raise (text/format file ": unsupported dx.lock version"))))
+    (doc (try/result (read raw) :map-error (lambda [why] (text/format file ": " why))))
     (allowed (permissions root))
     (state (new State file (path/resolve dir "_build/dx-deps") load workspace
       (get doc libraries) allowed (map/create) (set/create) (set/create) snapshots))

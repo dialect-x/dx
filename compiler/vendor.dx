@@ -9,7 +9,6 @@
 (import std/cli)
 (import std/directory)
 (import std/iter)
-(import std/json)
 (import std/map)
 (import std/path)
 (import std/result)
@@ -74,7 +73,7 @@
 (fn/private run [(stage bool/T)] (result/T text/T text/T)
   (let/* [
     (raw (try/result (read "pins/dx.lock")))
-    (doc (try/result ((json/read-as lock/Document) raw) :map-error (lambda [_] "pins/dx.lock: invalid lockfile")))
+    (doc (try/result (lock/read raw) :map-error (lambda [why] (text/format "pins/dx.lock: " why))))
     (root (try/result (manifest/read (try/result (read "pins/lib.dx")) :directory "pins")
       :map-error (lambda [why] (manifest/diagnostic "pins/lib.dx" why))))
     (_ (if (= (array/length (get root dependencies)) 0) () (raise "pins/lib.dx: expected Git dependencies only")))

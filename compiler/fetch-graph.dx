@@ -115,12 +115,7 @@
     (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in lib.dx") ()))
     (previous (match old
       ((None) (if locked (raise "--locked requires dx.lock") (new lock/Document 2 (map/create) (map/create))))
-      ((Some raw)
-        (let value (try/result (json/read raw) :map-error (lambda [_] "Invalid dx.lock"))
-          (match ((json/decode lock/Document) value)
-            ((Ok doc) :when (= (get doc version) 2)
-              (if (and locked (! (lock/exact-fields value))) (raise "Resolved graph differs from dx.lock") doc))
-            (_ (raise "Unsupported dx.lock")))))))
+      ((Some raw) (try/result (lock/read raw) :map-error (lambda [why] (text/format "dx.lock: " why))))))
     (prior ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each (map/entries-unsorted (get previous libraries))
       (lambda [[name entry]]

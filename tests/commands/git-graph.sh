@@ -92,6 +92,21 @@ printf '%s\n' '#!/bin/sh' 'touch "${0%/*}/called"' 'exit 91' > ../blocked/git
 chmod +x ../blocked/git
 PATH="$work/blocked:$PATH" check 0 deps --compare-lock ../original
 printf '(lock-changes)\n' | cmp - ../out
+
+# Reject unknown lock fields before a fetch can contact Git or rewrite a reviewed file.
+sed '1s/^{/{"extra":true,/' ../original > ../unknown
+cp ../unknown dx.lock
+reject_unknown() {
+  PATH="$work/blocked:$PATH" check 1 "$@"
+  [[ ! -s ../out && ! -e ../blocked/called ]]
+  grep -Fq 'dx.lock: extra or repeated lockfile field' ../err
+  cmp dx.lock ../unknown
+}
+reject_unknown deps --json
+reject_unknown check "$entry"
+reject_unknown fetch --locked
+reject_unknown fetch
+cp ../original dx.lock
 mv "$cache/$digest" ../missing
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
 [[ ! -s ../out && ! -e ../blocked/called ]]
