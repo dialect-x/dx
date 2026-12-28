@@ -10,7 +10,8 @@ A [nested loose test](https://github.com/mirek/thin/issues/18) can resolve the s
 Thin rejects that ambiguity when it supports `--loose-root`.
 For `demo/value.test.dx` with an import beside the suite, pass [`--loose-root demo`](https://github.com/mirek/thin/blob/main/docs/queries.md#choose-the-root-for-loose-imports) to both `thin snapshot --entry` and `thin test --affected`.
 Keep each filename relative to the original grant, including the `demo/` prefix.
-Inspect the selected paths and run the test by filename with the same dX installation.
+Check `paths` because `--loose-root .` can select the same test with a different module.
+Run the test by filename with the same dX installation.
 Compare a distinguishing value from the intended module when the names overlap.
 For a library, start at the workspace root and check the paths against its manifest.
 
@@ -174,7 +175,10 @@ Investigate uncovered files separately.
 A standalone helper can have callers outside the import graph.
 
 Before reviewing a standard module, check that `THIN_READ="$PWD" THIN_CHECK=1 thin query --json '(page (api "std/array" "sorted"))'` returns a row with the expected name and signature on the selected compiler.
-A query can return an error as data with exit status zero.
+A query can return [a checker error](https://github.com/mirek/thin/issues/24) as data with exit status zero.
+If the query fails, inspect the `checker` result from `THIN_CHECK=1 thin doctor` under the same read grant.
+When the checker is unavailable, use `thin dx help std/array sorted` for thin’s installation or `./dx help std/array sorted` for this checkout.
+
 Save the module’s API once and read its pages in the same `thin query --json` invocation.
 Inline pages can report `next`, but pages read by handle omit it, so check the row total against the original `count`.
 Compare names and signatures in order with `dx help` from the same installation, including built-ins such as `text/format`.

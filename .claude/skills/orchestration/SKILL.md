@@ -32,7 +32,7 @@ Give each worker the relevant revision, input paths, exact output boundary, acce
 Provide only the context needed for that assignment.
 For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
 Confirm the returned page includes the last declaration the worker needs.
-For an API review, [check all result pages](references/thin.md#check-the-result) against the same installation’s `dx help`.
+Before assigning an API review, [verify checker availability](references/thin.md#check-the-result) and compare the result pages with the same installation’s `dx help`.
 
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
 Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
