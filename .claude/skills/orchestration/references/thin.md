@@ -162,6 +162,28 @@ Compare every copied source and the complete skill with the intended revision.
 Linked references stay outside the selection.
 Review any changes against the original checkout again before adoption.
 
+## Check a regression before approval
+
+For a proposal that changes both an implementation and a `*.test.dx` suite, use [thin’s test control](https://github.com/mirek/thin/blob/main/docs/edits.md#compare-a-test-on-two-revisions) on Linux.
+Use the proposal ID from the checked receipt and the same `THIN_READ` and `THIN_STATE_DIR` as the proposal.
+Check `thin dx` and inspect the diff before running the code.
+
+```bash
+thin review --json "$id"
+thin test --proposal "$id" --control --list --json
+thin test --proposal "$id" --control --json
+```
+
+Check the paths in both plans because the imports can change.
+The comparison runs the proposed suites against the original implementation and the revision.
+Check the reported false assertions against the intended failure locations and run any uncovered callers separately.
+For [the waiting period](../../../../app/pin-age.test.dx), a test one nanosecond after the cutoff can pass on both implementations.
+Testing the exact cutoff exposes a strict comparison that would delay acceptance.
+A successful comparison can still miss a second mistake in the same file.
+
+For a test-only change, an optimization that preserves behavior or a new API missing from the original, introduce a specific fault in a disposable copy and verify the expected failing test.
+Keep approval separate from these checks.
+
 ## Measure a handoff
 
 For [thin timing](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-time-to-a-checked-proposal), give each comparison its own private directory outside the source grant.
