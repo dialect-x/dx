@@ -215,6 +215,10 @@ For each additional loose directory, replace `tests` in both the archive pattern
 Use `THIN_SCAN_MIB=8` for the combined compiler and standard library sources.
 Check that the result includes indirect callers such as [the library tests](../../../../compiler/library.test.dx) through [the manifest reader](../../../../compiler/manifest.dx).
 
+For loose suites in `verify`, include [the fixture reader](../../../../verify/integer/fixture.dx) after `':(glob)verify/*.dx'` in the archive.
+[Array laws](../../../../verify/array-law.dx) and other helpers import it by relative path.
+Check [the nested package](../../../../verify/integer/lib.dx) separately with `./dx test verify/integer` because [component targets](https://github.com/mirek/thin/issues/40) can prevent thin from listing even unrelated tests.
+
 ## Check the assigned copy
 
 Use the same import root, dX executable and file selection when preparing the assignment.

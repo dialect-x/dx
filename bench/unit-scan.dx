@@ -11,9 +11,10 @@
   (sample/measure-sum label rounds expected
     (lambda [] (match (text/index-of source needle) ((Some at) at) (_ -1)))))
 
-(fn/private split [(label text/T) (source text/T) (expected i32/T) (rounds i32/T)] unit/T
+(fn/private split [(label text/T) (source text/T) (expected i32/T) (rounds i32/T)
+  (separator text/T :default "/")] unit/T
   (sample/measure-sum label rounds expected
-    (lambda [] (array/length (text/split source "/")))))
+    (lambda [] (array/length (text/split source separator)))))
 
 (fn/private decode [(label text/T) (source text/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds (text/code-unit-length source)
@@ -51,7 +52,19 @@
       (first "sparse" joined "aaa/" 65533 4)
       (first "mixed" abc "ac" -1 4)
       (first "dense" abc "abdabc" -1 2)
+      (split "split-miss-name" "main.dx" 1 8192)
+      (split "split-pair" "src/main.dx" 2 8192)
       (split "split-short" p 3 4096)
+      (split "split-eight" "a/b/c/d/e/f/g/h" 8 4096)
+      (split "split-nine" "a/b/c/d/e/f/g/h/i" 9 4096)
+      (split "split-sixteen" "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p" 16 2048)
+      (split "split-seventeen" "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q" 17 2048)
+      (split "split-adjacent" (text/repeat "aaaa" 8) 9 4096 "aaaa")
+      (split "split-double" "src::test::array" 3 8192 "::")
+      (split "split-double-many" (text/repeat "a::" 4096) 4097 2 "::")
+      (split "split-prefix" (text/format a "b") 2 4 "aaaab")
+      (split "split-scalars" "ab🙂cd" 5 4096 "")
+      (split "split-pairs" (text/repeat "🙂" 4096) 4096 2 "")
       (split "split-missing" a 1 4)
       (split "split-sparse" joined 2 4)
       (split "split-dense" (text/repeat "a/" 4096) 4097 2)

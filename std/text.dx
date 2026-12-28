@@ -590,10 +590,36 @@
       (do (vector/push out (slice-code-units source start at))
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
-(fn/private split-scalars [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
-  (if (= start (text/code-unit-length source)) ()
+; Keeps up to sixteen separator positions on the stack to size the result without a temporary vector.
+; The tail-recursive loop collects any remaining fields in a vector.
+(fn/private split-first [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
+  (start i32/T) (index i32/T)] (array/T text/T)
+  (if (= index 16)
+    (let/* [
+      (rest (vector/with-capacity 4 source))
+      (_ (split-fields source separator prefixes start rest))
+      (out (array/repeat source (+ index (vector/length rest))))]
+      (do (vector/copy-into rest out index) out))
+    (let at (match prefixes
+      (null (find-unit source (text/code-unit-at separator 0) start))
+      ((non-null table) :when (> index 0) (find-prefix source separator table start 0))
+      ; Skip impossible starts once, then reuse the prefix table for repeated matches.
+      ((non-null table)
+        (let/* [
+          (last (- (text/code-unit-length separator) 1))
+          (end (find-unit source (text/code-unit-at separator last) last))]
+          (if (< end 0) -1 (find-prefix source separator table (- end last) 0)))))
+      (if (< at 0)
+        (array/repeat (slice-code-units source start (text/code-unit-length source)) (+ index 1))
+        (let out (split-first source separator prefixes (+ at (text/code-unit-length separator)) (+ index 1))
+          (do (array/set out index (slice-code-units source start at)) out))))))
+
+(fn/private split-scalars [(source text/T) (start i32/T) (index i32/T) (out (array/T text/T))] (array/T text/T)
+  (if (= start (text/code-unit-length source)) out
     (let end (next-symbol source start)
-      (do (vector/push out (slice-code-units source start end)) (split-scalars source end out)))))
+      (do
+        (array/set out index (slice-code-units source start end))
+        (split-scalars source end (+ index 1) out)))))
 
 ; Breaks text into fields.
 ; Matches nonoverlapping sequences of UTF-16 units.
@@ -601,12 +627,11 @@
 (fn split [(source text/T) (separator text/T)] (array/T text/T)
   (let/* [
     (n (text/code-unit-length separator))
-    (out ((vector/create text/T)))]
-    (do
-      (if (= n 0) (split-scalars source 0 out)
-        (if (> n (text/code-unit-length source)) (vector/push out source)
-          (split-fields source separator (separator-prefixes separator) 0 out)))
-      (array/of-vector out))))
+    (length (text/code-unit-length source))]
+    (if (= n 0)
+      (split-scalars source 0 0 (array/repeat source (count-span source 0 length 0)))
+      (if (> n length) (array/literal _ source)
+        (split-first source separator (separator-prefixes separator) 0 0)))))
 
 ; Replaces one code unit throughout a private copy.
 (fn/private overwrite-unit [(out u16-array/T) (at i32/T) (needle i32/T) (value i32/T)] unit/T
