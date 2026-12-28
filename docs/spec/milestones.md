@@ -335,7 +335,8 @@ Use the [shipping example](../guide/package-updates.md) to follow an edit throug
 - Let the consumer [require a waiting period](dependencies.md#checking-the-age-of-git-pins) for each new or replaced pin, including transitive dependencies.
   Use independently stored observations and a trusted clock.
   Test missing and future observations, the exact deadline and a backdated Git commit.
-- Replay the reviewed bytes in a fresh project, [transfer the snapshots](dependencies.md#restoring-snapshots-without-git) and run the [affected tests](dependencies.md#selecting-affected-packages) offline.
+- [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) offline and replay its exact bytes in a fresh project.
+  [Transfer the snapshots](dependencies.md#restoring-snapshots-without-git) and run the [affected tests](dependencies.md#selecting-affected-packages) offline.
   Check SHA-1 and SHA-256 repositories, the installed commands and upgrades from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone

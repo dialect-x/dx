@@ -291,6 +291,7 @@
         "Use --plan to print direct dependencies as JSON without fetching or writing a lock."
         "Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin."
         "Use --print-lock to fetch and verify packages and print the proposed lock without replacing dx.lock."
+        "Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin."
         "Use --locked to reproduce an existing lock without changing it."
         "Use --locked --from SNAPSHOTS to restore missing packages offline."
         "Use --locked --export SNAPSHOTS to copy the verified packages into a new directory."))

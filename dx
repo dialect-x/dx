@@ -2235,7 +2235,7 @@ dependencies() {
     exit
   fi
   local -a report_options=()
-  local baseline= candidate= observations= restore_from= export_to=
+  local baseline= candidate= observations= restore_from= export_to= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
@@ -2259,20 +2259,28 @@ dependencies() {
           query=fetch-export
           shift 2
         fi ;;
+      --accept-lock)
+        query=publish-lock
+        input_flag=$1
+        shift ;;
       --plan)
         query=fetch-plan
         shift
         if [[ ${1-} == --compare ]]; then
-          [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || { usage; exit 2; }
-          baseline=$2
-          shift 2
-          if [[ $baseline != - && ( ! -f $baseline || ! -r $baseline ) ]]; then
-            echo 'Expected a readable --compare file or - for stdin.' >&2
-            exit 1
-          fi
+          input_flag=$1
           report_options=(-- --compare)
+          shift
         fi ;;
     esac
+    if [[ -n $input_flag ]]; then
+      [[ -n ${1-} && ( $1 == - || $1 != -* ) ]] || { usage; exit 2; }
+      fetch_input=$1
+      shift
+      if [[ $fetch_input != - && ( ! -f $fetch_input || ! -r $fetch_input ) ]]; then
+        echo "Expected a readable $input_flag file or - for stdin." >&2
+        exit 1
+      fi
+    fi
     if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
       source "$repo/tools/command-help.sh" direct fetch
       exit 0
@@ -2537,12 +2545,12 @@ dependencies() {
     source "$repo/tools/fetch.sh"
     exit
   fi
-  if [[ $query == fetch-plan ]]; then
+  if [[ $query == fetch-plan || $query == publish-lock ]]; then
     # An ordinary root plan must ignore stdin, which the compiler also uses for provider context.
-    if [[ -z $baseline ]]; then exec </dev/null
-    elif [[ $baseline != - ]]; then exec < "$baseline"
+    if [[ -z $fetch_input ]]; then exec </dev/null
+    elif [[ $fetch_input != - ]]; then exec < "$fetch_input"
     fi
-    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan ${report_options[@]+"${report_options[@]}"}
+    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" ${report_options[@]+"${report_options[@]}"}
     exit
   fi
   # Pass only the selected bytes and check every read before starting the comparison.

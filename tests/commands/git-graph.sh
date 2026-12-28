@@ -387,6 +387,10 @@ PY
   check 1 deps --compare-lock ../original --candidate '../proposed lock' --observe-at 2026-12-28T12:00:00Z
   cmp /dev/null ../out
   grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
+  check 1 fetch --accept-lock '../proposed lock'
+  cmp /dev/null ../out
+  grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
+  cmp dx.lock ../original
   mv ../pending.csv "$changed"
   check 1 deps --compare-lock ../original --candidate ../original
   cmp /dev/null ../out
@@ -394,8 +398,31 @@ PY
   check 1 deps --compare-lock ../original --candidate - </dev/null
   cmp /dev/null ../out
   grep -Fq 'candidate lock:' ../err
-  [[ ! -e ../blocked/called && ! -e dx.lock.dx-stage ]] || exit 1
+  check 1 fetch --accept-lock ../original
+  cmp /dev/null ../out
+  grep -Fq 'stale Git dependency' ../err
+  printf '\377' | check 1 fetch --accept-lock -
+  grep -Fq 'cannot read fetch input' ../err
+  check 1 fetch --accept-lock ..
+  grep -Fq 'Expected a readable --accept-lock file' ../err
+  check 2 fetch --accept-lock
+  check 2 fetch --accept-lock --locked
+  check 2 fetch --accept-lock '../proposed lock' --print-lock
+  [[ ! -e dx.lock.dx-stage ]] || exit 1
   cmp dx.lock ../original
+  printf 'busy\n' > dx.lock.dx-stage
+  check 1 fetch --accept-lock '../proposed lock'
+  grep -Fq 'cannot create stage' ../err
+  printf 'busy\n' | cmp - dx.lock.dx-stage
+  cmp dx.lock ../original
+  rm dx.lock.dx-stage
+  check 0 fetch --workspace .. --accept-lock '../proposed lock' . <<< ignored
+  cmp /dev/null ../out
+  cmp dx.lock '../proposed lock'
+  [[ ! -e ../blocked/called && ! -e dx.lock.dx-stage && ! -e ../dx.lock ]] || exit 1
+  # Repeat the transition through an ordinary fetch.
+  mv dx.lock ../accepted-proposal
+  cp ../original dx.lock
 )
 review_proposed_lock
 check 0 fetch

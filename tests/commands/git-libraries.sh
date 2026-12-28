@@ -64,6 +64,12 @@ exercise() (
   printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
     check 0 deps --compare-lock - --candidate "../candidate-$format"
   grep -Fq '(package "messages"' ../out
+  # Acceptance must preserve the reviewed bytes even when the lock is new.
+  { printf '\r\n'; cat "../candidate-$format"; printf '\t'; } > "../reviewed-$format"
+  check 0 fetch --accept-lock - . < "../reviewed-$format"
+  cmp /dev/null ../out
+  cmp dx.lock "../reviewed-$format"
+  mv dx.lock "../installed-$format"
   check 0 fetch
   cmp dx.lock "../candidate-$format"
   printf 'messages %s\n' "$first" | cmp - ../out

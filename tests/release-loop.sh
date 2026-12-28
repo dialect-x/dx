@@ -1937,6 +1937,10 @@ check_package_transfer() (
   dx deps --json --compare-lock ../review/dx.lock --candidate - --min-age 48h \
     --as-of 2026-12-30T12:00:00Z --observations ../review/observations ../pending < ../review/candidate.lock | cmp - proposal
   cmp ../review/dx.lock ../pending/dx.lock
+  dx fetch --accept-lock ../review/candidate.lock ../pending > installed
+  [[ ! -s installed ]] || exit 1
+  cmp ../review/accepted.lock ../review/candidate.lock
+  cmp ../review/accepted.lock ../pending/dx.lock
   cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results
   grep -Fxq '1 passed, 0 failed, 0 file errors' results

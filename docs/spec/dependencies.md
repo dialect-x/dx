@@ -278,9 +278,31 @@ dx fetch --print-lock > ../review/candidate.lock &&
 The [comparison](#comparing-git-locks) checks the proposed graph offline.
 You can require an [observation period](#checking-the-age-of-git-pins) for the same file.
 Keep the accepted and proposed files separate until you finish the review.
-Use the reviewed bytes for the new `dx.lock` and commit them with `lib.dx`.
+After approval, [install the reviewed bytes](#accepting-a-reviewed-lock) and commit `dx.lock` with `lib.dx`.
 To reject the proposal, restore the accepted manifest.
 See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edit) for both the review and the first build with the accepted lock.
+
+### Accepting a reviewed lock
+
+Use `dx fetch --accept-lock FILE [DIR]` to install a reviewed version 2 lock offline.
+Relative paths start in the calling directory.
+Use `-` for standard input.
+For example, from the shop directory, run the following command after reviewing the proposal.
+
+```sh
+dx fetch --accept-lock ../review/candidate.lock
+```
+
+The compiler checks the supplied lock against the current manifest, editable dependencies and local snapshots.
+It never contacts Git or fills a missing snapshot.
+On success it installs the supplied bytes as `DIR/dx.lock`, including whitespace, and prints nothing.
+The candidate file stays in place.
+A read error, a failed verification or an occupied sibling `dx.lock.dx-stage` leaves the previous lock in place.
+A project without a lock can accept its first one the same way.
+
+Acceptance replaces the current lock without comparing it with your baseline or applying a waiting period.
+Keep the candidate in trusted storage and exclude concurrent writers during review and acceptance.
+Check the baseline and any [age requirement](#checking-the-age-of-git-pins) against the exact bytes you intend to install.
 
 ### Exporting reviewed snapshots
 

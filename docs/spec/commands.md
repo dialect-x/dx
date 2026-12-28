@@ -59,6 +59,7 @@ Pass `--workspace DIR` after the compiler path or directly after the command whe
 The compiler defaults to the entry directory and never passes its workspace grant to the script.
 The standalone compiler verifies version 2 Git lockfiles offline using [SHA-256](../../std/sha256.dx).
 The fetch adapter uses Git to retrieve committed sources and asks the selected compiler to validate the candidate lockfile before replacing the current one.
+Use [offline acceptance](dependencies.md#accepting-a-reviewed-lock) when the reviewed lock and its snapshots are already available.
 
 [Shell completion](../../.claude/skills/dx/references/commands/completion.md) works in Bash, Zsh and Fish.
 The adapters pass arguments through the cursor to the same dX parser.

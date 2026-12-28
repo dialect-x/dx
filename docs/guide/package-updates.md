@@ -7,7 +7,7 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use a current [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash for `--print-lock`, `--candidate` and the waiting period.
+Use a current [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash for `--print-lock`, `--candidate`, the waiting period and `--accept-lock`.
 With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
 Run the blocks in order in the same shell, starting in the checkout root.
 The example creates a temporary directory and uses local repositories only.
@@ -169,13 +169,18 @@ See [evidence for a waiting period](../spec/package-policy.md#opt-in-waiting-per
 
 ## Replay the accepted lock
 
-After review, install the exact lock you checked and copy the accepted inputs to a new directory.
-The locked fetch can contact Git.
+Check that the original lock is still in place and [accept the reviewed file](../spec/dependencies.md#accepting-a-reviewed-lock).
+Acceptance verifies the local graph again, preserves the candidate file and installs the same bytes without contacting Git.
+Keep the reviewed inputs unchanged between approval and acceptance.
+
+Copy the accepted inputs into a fresh project.
+The locked fetch in this new directory can contact Git.
 Move the registry away before testing, building and running.
 
 ```sh
 cmp dx.lock ../review/dx.lock
-mv ../review/candidate.lock dx.lock
+dx fetch --accept-lock ../review/candidate.lock
+cmp dx.lock ../review/candidate.lock
 dx deps --json --compare-lock ../review/dx.lock | cmp - ../review/proposal
 mkdir ../replay
 cp lib.dx dx.lock main.dx quote.test.dx ../replay/

@@ -116,6 +116,10 @@ Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to r
 Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.
 Check the status before using the output.
 
+After approval, use [`dx fetch --accept-lock FILE [DIR]`](../../../../../docs/spec/dependencies.md#accepting-a-reviewed-lock) with the exact file you reviewed or `-` for stdin.
+It verifies the current graph offline and installs the supplied bytes.
+Check your baseline and waiting period separately before acceptance.
+
 ## Offline package index
 
 Use [`dx deps --json --package-index`](../../../../../docs/spec/dependencies.md#indexing-packages-offline) to check every package in a library graph.

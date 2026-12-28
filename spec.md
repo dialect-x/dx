@@ -40,6 +40,7 @@ Find reusable libraries in [the package registry](https://github.com/dialect-x/p
 Use `dx deps --registry --subject NAME DIR` to [browse by subject](docs/spec/dependencies.md#finding-a-package-by-subject) and keep the same directory in each Git pin.
 Development builds can [compare direct pins, editable paths and repository grants](docs/spec/dependencies.md#comparing-root-fetch-plans) before downloading anything with `dx fetch --plan --compare FILE [DIR]`.
 Use `dx fetch --print-lock` to [prepare a candidate](docs/spec/dependencies.md#preparing-a-candidate-lock) and `dx deps --compare-lock BASE --candidate FILE` to verify it without replacing `dx.lock`.
+After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed lock](docs/spec/dependencies.md#accepting-a-reviewed-lock) offline.
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 In development builds, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.

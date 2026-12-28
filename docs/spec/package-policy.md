@@ -17,6 +17,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | [Review direct declarations](dependencies.md#comparing-root-fetch-plans) | `dx fetch --plan --compare FILE [DIR]` | Compares direct Git pins, editable paths and repository grants offline. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | [Propose a new lock](dependencies.md#preparing-a-candidate-lock) | `dx fetch --print-lock DIR` | Installs verified snapshots and prints the proposed lock while keeping the project lock intact. |
+| [Accept a reviewed lock](dependencies.md#accepting-a-reviewed-lock) | `dx fetch --accept-lock FILE [DIR]` | Rechecks local snapshots offline and installs the reviewed bytes. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
 | [Export reviewed packages](dependencies.md#exporting-reviewed-snapshots) | `dx fetch --locked --export SNAPSHOTS DIR` | Writes a new directory containing just the locked inventories. |
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
