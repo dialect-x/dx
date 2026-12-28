@@ -35,6 +35,8 @@ Confirm the returned page includes the last declaration the worker needs.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 For example, `thin query` can exit successfully after returning a failed job or a timeout.
+A failed `thin test --affected` can show the assertion without the result counts.
+If the counts matter, get the selected suites with `thin test --list --json --affected` and run those suites directly with the same dX installation.
 Inspect uncovered files in the affected test list.
 When a workspace index treats `std/` imports as external, run the named library suites even if no affected tests are listed.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.

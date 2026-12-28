@@ -202,7 +202,8 @@ The [v0.17.0 milestone](docs/spec/milestones.md#v0170-release-milestone) covers 
 In the [shipping example](docs/guide/package-updates.md), use `dx deps --compare-lock` to trace a fee change through two packages while a third stays pinned.
 The [optional waiting period](app/pin-age.dx) uses the consumer’s first observation of each new pin and its contents.
 The [replay check](docs/spec/self-checks.md#release-checks) blocks Git and Node after a locked fetch and rejects stale declarations, missing snapshots and changed files.
-Next, exercise the same update on all three native runners and after upgrading from v0.16.0.
+The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52206289557) at `840545c8` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.16.0.
+For the [release review](docs/spec/organization.md#publishing-a-milestone), repeat the checkout, installation and upgrade checks on one numbered candidate.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
