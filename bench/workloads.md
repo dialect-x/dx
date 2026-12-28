@@ -75,6 +75,12 @@ The `miss` and `odd` scans cover 65,536 and 65,535 units.
 The `late` scan starts at offset one and finds a final slash.
 The `split-dense` case produces 4,097 fields while `split-sparse` finds just the final separator.
 
+Compare the short paths in `split-miss-name`, `split-pair` and `split-short` with the transition from sixteen to seventeen fields.
+The `split-adjacent` case has eight consecutive matches of the same four units.
+The two `split-double` cases use `::` to compare a short path with thousands of fields.
+The `split-prefix` case finds one match at the end of a long run of partial matches.
+An empty separator in `split-scalars` and `split-pairs` keeps each supplementary character together.
+
 ## Literal replacement
 
 Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.

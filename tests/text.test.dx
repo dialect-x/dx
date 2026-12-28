@@ -477,6 +477,30 @@
       ((Some {first a second b}) (and (text/= a "") (text/= b "abc")))
       (_ false))))
 
+(test "splitting copies a missed field unless the separator is longer than the input"
+  (let source (ref/cast text/T (units/literal 97 55296))
+    (and
+      (match (text/split source "///")
+        ((:array only) (ref/same only source))
+        (_ false))
+      (array/all (array/literal _ "/" "a/") (lambda [separator]
+        (match (text/split source separator)
+          ((:array only) (and (text/= only source) (! (ref/same only source))))
+          (_ false))))
+      (match (text/split "//" "/")
+        ((:array a b c) (and (! (ref/same a b)) (! (ref/same b c)) (! (ref/same a c))))
+        (_ false)))))
+
+(test "short splits and longer runs keep empty fields and partial separators in order"
+  (iter/all (iter/range 1 36) (lambda [n]
+    (let parts (array/init n (lambda [i]
+      (if (or (= i (- n 1)) (= (i32/% i 3) 2)) "" (text/format "key" i "!:"))))
+      (array/all (array/literal _ "/" "::!" "🙂") (lambda [separator]
+        (let actual (text/split (text/join parts separator) separator)
+          (and (= (array/length actual) n)
+            (iter/all (iter/range 0 n) (lambda [i]
+              (text/= (array/get parts i) (array/get actual i))))))))))))
+
 (test "one-unit splits preserve adjacent boundaries and unpaired UTF-16 units"
   (let/* [
     (zero (ref/cast text/T (units/literal 0)))
