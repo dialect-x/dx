@@ -36,14 +36,21 @@ Changing `DX` can bypass [thin’s cached engine](https://github.com/mirek/thin#
   cd "$job/work"
   export THIN_READ="$PWD"
   thin test --list --json --affected pin-age.dx
-  thin test --affected pin-age.dx > "$job/affected"
-  sed '1d' "$job/affected" | cmp - "$job/direct"
+  if [[ $OSTYPE == linux* && -L /proc/self/fd/2 ]]; then
+    thin test --affected pin-age.dx > "$job/affected"
+    sed '1d' "$job/affected" | cmp - "$job/direct"
+  else
+    thin dx test --workspace . pin-age.test.dx > "$job/copied"
+    cmp "$job/copied" "$job/direct"
+  fi
   cat "$job/direct"
 )
 ```
 
 Check that the preview and affected list contain both files and only the named suite.
-The comparison removes the one selection header and checks every test name, outcome and the summary in order.
+On Linux with descriptor paths the comparison removes the selection header from the affected run.
+On macOS and other hosts without [Linux descriptor paths](https://github.com/mirek/thin/issues/19), the example lists the selection and runs the copied suite by filename.
+Both paths check every test name, outcome and the summary in order.
 The printed temporary directory holds the inspected copy, cache and two reports.
 Remove it when the review ends.
 
