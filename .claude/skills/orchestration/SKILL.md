@@ -33,6 +33,8 @@ Provide only the context needed for that assignment.
 For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
 Confirm the returned page includes the last declaration the worker needs.
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
+When a worker runs a test through a task, check the job state, exit code and discovered tests.
+For example, `thin query` can exit successfully after returning a failed job or a timeout.
 Inspect uncovered files in the affected test list.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
