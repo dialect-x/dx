@@ -249,6 +249,34 @@ Move the whole directory to the other project.
 Transfer the [source snapshots](../guide/package-updates.md#restore-from-another-project) separately.
 A copy of the build on disk gives the recipient no permission to run it.
 
+## Choosing a provider build
+
+The development checkout can review several exported inventories before you transfer the build files.
+Start in the receiving package with its [locked sources](../guide/package-updates.md#restore-from-another-project) restored.
+You can keep the inventories in separate directories or give the copies different names.
+
+```sh
+dx deps --workspace ../.. --json --provider-variants display metrics compact ../offers/*/artifacts.json
+dx deps --workspace ../.. --json --provider-variants display metrics compact \
+  --select aarch64-unknown-linux-gnu release ../offers/*/artifacts.json
+```
+
+The first command lists all offers for the `compact` provider of the `metrics` target in the direct Git dependency `display`.
+The second command requires exactly one inventory for that triple and profile.
+Two matches are ambiguous even if they declare identical files.
+There is no fallback across operating systems, architectures, C libraries or profiles.
+The [deployment platform](#resolving-providers-from-dependencies) is a separate choice.
+
+The `dx-provider-variants-v1` JSON report includes the verified `git` pin, `target`, provider `id` and a `variants` array in input order.
+Each entry gives the supplied `inventory` path, `triple`, `profile` and the declared `files` with their roles, relative paths and SHA-256 digests.
+The command checks the provider declaration against the locked WIT contract and checks every inventory against the pin, target and ID.
+An invalid inventory stops the report even if another file matches the requested build.
+
+This review reads metadata only.
+The triple and digests are claims from the publisher.
+Verify the source of the inventory, then obtain the chosen directory and [import the build](#importing-a-published-provider) to check the files.
+The report grants no permission to run a program.
+
 ## Importing a published provider
 
 Use `dx build --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the receiving package to copy one reviewed build for a direct Git dependency.

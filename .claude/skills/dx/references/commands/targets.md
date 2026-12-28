@@ -153,6 +153,7 @@ Use `dx deps --bundle DIR --wit` to see the verified component's exports and add
 Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with a dependency's published build.
 Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
 Use [`dx build --export-pinned-provider`](../../../../../docs/spec/providers.md#exporting-a-published-provider) to put the chosen build and its inventory in a new directory.
+Before transferring files, [review the inventories](../../../../../docs/spec/providers.md#choosing-a-provider-build) with `dx deps --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE] FILE ...`.
 On the receiving side, use [`dx build --import-pinned-provider`](../../../../../docs/spec/providers.md#importing-a-published-provider) with its reviewed inventory and the same target, triple, profile and ID.
 [Compare the saved plans](../../../../../docs/spec/providers.md#comparing-composition-plans) with `dx deps --compare-plan BEFORE AFTER`.
 Pass the reviewed receiving plan to `--verify-plan` when building or running, even when only local paths changed.

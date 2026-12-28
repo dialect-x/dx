@@ -135,6 +135,48 @@
       (web-contract)))]
     (result/map (component-report/process args input) (lambda [reply] (get reply output)))))
 
+(fn/private web-variants [(first text/T) (second text/T) (provider text/T)
+  (triple text/T :default "") (profile text/T :default "")] (result/T text/T text/T)
+  (let/* [
+    (args (array/literal _ "--provider-variants" "wit-json" "package dx:view@1.0.0;" ""
+      "repo" (text/repeat "a" 40) (text/repeat "b" 64) "draw" "web" triple profile "one.json" "two.json"))
+    (input (text/format (encoded-line first) "\n" (encoded-line second) "\n"
+      (encoded-line provider) "\thost/web/provider.json\n\n" (web-contract)))]
+    (result/map (component-report/process args input) (lambda [reply] (get reply output)))))
+
+(test "provider variants require one exact match for a requested triple and profile"
+  (let/* [
+    (release (web-publication))
+    (debug (text/replace release "release" "debug"))
+    (pick (lambda [other profile]
+      (web-variants release other (web-provider) :triple "wasm32-unknown-unknown" :profile profile)))]
+    (and
+      (match (pick debug "debug")
+        ((Ok output) (and (! (text/contains output "one.json")) (text/contains output "two.json")
+          (text/contains output (text/format "\"sha256\":\"" (text/repeat "c" 64) "\""))))
+        (_ false))
+      (match (pick debug "dev")
+        ((Err "No provider inventory for wasm32-unknown-unknown dev") true)
+        (_ false))
+      (match (pick release "release")
+        ((Err "Multiple provider inventories for wasm32-unknown-unknown release") true)
+        (_ false)))))
+
+(test "provider variants check every inventory and the locked interface before selection"
+  (let/* [
+    (release (web-publication))
+    (debug (text/replace release "release" "debug"))
+    (reject (lambda [other]
+      (result/is-err (web-variants release other (web-provider) :triple "wasm32-unknown-unknown" :profile "release"))))]
+    (and
+      (reject (text/replace debug "\"repo\"" "\"other\""))
+      (reject (text/replace debug "\"web\"" "\"other\""))
+      (reject (text/replace debug "wasm32-unknown-unknown" "wasm32"))
+      (reject (text/replace debug "debug" "../debug"))
+      (reject (text/replace debug "builds/one/aux" "builds/two/aux"))
+      (reject (text/replace debug (text/repeat "c" 64) "bad"))
+      (result/is-err (web-variants release debug (text/replace (web-provider) "s32" "s64"))))))
+
 (test "a provider import checks each published path and preserves the nested stage names"
   (match (transfer-web (web-publication))
     ((Ok output)

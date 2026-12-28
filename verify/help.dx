@@ -312,6 +312,7 @@
         "Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time."
         "Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison."
         "Use --json --package-index to check every package in the offline library graph."
+        "Use --json --provider-variants to list inventories for a locked provider and --select TRIPLE PROFILE to require one exact match."
         "Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build."
         "Use --bundle DIR --json to verify a composed bundle and print its stored plan."
         "Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph."

@@ -2146,12 +2146,18 @@ package_index_command() (
   cat "$work/index"
 )
 
-# Publishes or transfers one provider build against an exact Git pin.
-publish_pinned_provider() (
-  local compiler=$1 root=$2 dir=$3 action=$4 nickname=$5 dependency library directory destination kind
+# Resolves the locked provider contract for inventory review, publication or transfer.
+pinned_provider() (
+  local compiler=$1 workspace=$2 action=$3 nickname=$4 root dir dependency library directory destination kind
   local repository commit digest world count i path inventory relative export_stage export_target
   local -a rebased=()
-  shift 5
+  shift 4
+  dir=$(pwd -P)
+  root=$(cd -P -- "${workspace:-.}" && pwd -P)
+  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
   dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "$1")
   # Keep the unread manifest on a private descriptor in this subshell, including on Bash 3.2.
   exec 8<<<"$dependency"
@@ -2178,7 +2184,11 @@ publish_pinned_provider() (
     done
   } <&8
   cd -P -- "$dir"
-  if [[ $action == --export-pinned-provider ]]; then
+  if [[ $action == --provider-variants ]]; then
+    component_target "$compiler" "$root" "" "" wit-json "" \
+      "$action" 8 "$repository" "$commit" "$digest" "$@" -- "$world" "${rebased[@]}"
+    exit
+  elif [[ $action == --export-pinned-provider ]]; then
     prepare_directory_export "$5" provider
     inventory=$export_stage
   else
@@ -2384,6 +2394,23 @@ dependencies() {
     else
       compiler=$(node "$repo/tools/local-compiler.mjs")
     fi
+  fi
+  if [[ $query == deps-json && ${1-} == --provider-variants ]]; then
+    require_provider_tools
+    [[ $# -ge 5 ]] || { usage; exit 2; }
+    local field
+    local -a request=("${@:1:4}")
+    shift 4
+    if [[ $1 == --select ]]; then
+      [[ $# -ge 4 && -n $2 && $2 != -* && -n $3 && $3 != -* ]] || { usage; exit 2; }
+      request+=("$2" "$3")
+      shift 3
+    else
+      request+=("" "")
+    fi
+    for field in "${request[@]:1:3}" "$@"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done
+    pinned_provider "$compiler" "$workspace" "${request[@]}" "$@"
+    exit
   fi
   local name=
   if [[ ${1-} == --target ]]; then
@@ -2767,13 +2794,7 @@ if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
   [[ $# == 7 && $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
   for field in "${@:2}"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done
   if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
-  dir=$(pwd -P)
-  root=$(cd -P -- "${workspace:-.}" && pwd -P)
-  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
-    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
-    exit 1
-  fi
-  publish_pinned_provider "$standalone" "$root" "$dir" "$@"
+  pinned_provider "$standalone" "${workspace-}" "$@"
   exit
 fi
 if [[ ${1-} == --target ]]; then

@@ -212,13 +212,18 @@
   (result/of-option (array/find files (lambda [file] (text/= (get file path) (text/format "host/" id "/provider.json"))))
     (text/format "Unknown planned provider " (json/quote id))))
 
+(fn/private validated-ids [(header text/T) (world text/T) (source text/T)
+  (files (array/T provider/File)) (id text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    ({:graph :info} (try/result (read-index header world source)))
+    (selected (if (text/= id "") files (array/literal provider/File (try/result (selected-provider files id)))))]
+    (provider/validate graph info selected :discovered true)))
+
 (fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
   (profile text/T) (files (array/T provider/File)) (id text/T :default "")] (result/T Plan text/T)
   (let/* [
     (prefix (try/result (destination-prefix target triple profile)))
-    ({:graph :info} (try/result (read-index header world source)))
-    (selected (if (text/= id "") files (array/literal provider/File (try/result (selected-provider files id)))))
-    (ids (try/result (provider/validate graph info selected :discovered true)))
+    (ids (try/result (validated-ids header world source files id)))
     (providers (array/map ids (lambda [id]
       (let dir (text/format prefix id)
         (new Destination id dir (text/format dir "/artifacts.json"))))))]
@@ -333,7 +338,9 @@
           (raise "Expected one or more role and path pairs in provider inventory")))))
     (_ (raise "Expected one or more provider artifacts in the inventory"))))
 
-(fn/private check-inventory [(identity ProviderIdentity) (source text/T)
+(enum/private InventoryRequest (ForBuild ProviderIdentity) (ForProvider text/T text/T))
+
+(fn/private check-inventory [(request InventoryRequest) (source text/T)
   (pin (option/T GitPin) :default (variant _ None))] (result/T CheckedInventory text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider inventory JSON")))
@@ -361,9 +368,17 @@
     (digests (try/result (inventory-digests value pin)))
     (_ (if (text/= (get data format) format) () (raise (text/format "Expected provider inventory format " format))))
     (owner (get data provider))
-    (_ (if (and (text/= (get owner target) (get identity target)) (text/= (get owner triple) (get identity triple))
-      (text/= (get owner profile) (get identity profile)) (text/= (get owner id) (get identity id))) ()
-      (raise "Provider inventory does not match the planned destination")))
+    (_ (match request
+      ((ForBuild identity)
+        (if (and (text/= (get owner target) (get identity target)) (text/= (get owner triple) (get identity triple))
+          (text/= (get owner profile) (get identity profile)) (text/= (get owner id) (get identity id))) ()
+          (raise "Provider inventory does not match the planned destination")))
+      ((ForProvider target id)
+        (do
+          (if (and (text/= (get owner target) target) (text/= (get owner id) id)) ()
+            (raise "Provider inventory does not match the requested target and provider"))
+          (try/result (destination-prefix target (get owner triple) (get owner profile)))
+          ()))))
     (paths ((set/create text/T)))
     (_ (set/insert paths "artifacts.json"))
     (_ (try/result (array/try-for-each (get data files) (lambda [(item Artifact)] (result/T unit/T text/T)
@@ -416,7 +431,7 @@
     (id (get identity id))
     (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
       (raise (text/format "Unknown planned provider " (json/quote id)))))
-    (checked (try/result (check-inventory identity (get candidate source) :pin incoming)
+    (checked (try/result (check-inventory (variant _ ForBuild identity) (get candidate source) :pin incoming)
       :map-error (lambda [why] (text/format (get candidate path) ": " why))))
     (data (match incoming
       ((Some _) (try/result (imported-stage (get checked inventory))))
@@ -431,6 +446,50 @@
   (array/init (array/length files) (lambda [i]
     (let file (array/get files i)
       (new PinnedArtifact (get file role) (get file path) (array/get digests i))))))
+
+; Reads only exported inventories, leaving artifact bytes for a later import.
+(struct/private Variant [(inventory text/T) (triple text/T) (profile text/T) (files (array/T PinnedArtifact))]
+  :derive [json/Encode])
+(struct/private Variants [(format text/T) (git GitPin) (target text/T) (id text/T)
+  (variants (array/T Variant))] :derive [json/Encode])
+
+(fn/private read-variant [(candidate provider/File) (target text/T) (id text/T) (pin GitPin)]
+  (result/T Variant text/T)
+  (let/* [
+    (checked (try/result (check-inventory (variant _ ForProvider target id) (get candidate source)
+      :pin (variant _ Some pin))))
+    (data (get checked inventory))
+    (_ (try/result (imported-stage data)))
+    (owner (get data provider))
+    (files (pinned-files (get data files) (get checked digests)))]
+    (variant _ Ok (new Variant (get candidate path) (get owner triple) (get owner profile) files))))
+
+(fn/private provider-variants [(source text/T) (header text/T) (world text/T) (pin GitPin)
+  (target text/T) (id text/T) (triple text/T) (profile text/T) (paths (array/T text/T))]
+  (result/T provider-report/Reply text/T)
+  (let/* [
+    (input (iter/of-array (text/split source "\n")))
+    (_ (if (> (array/length paths) 0) () (raise "Expected at least one provider inventory")))
+    (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))
+    (all (text/= triple ""))
+    (_ (if (and all (text/= profile "")) "" (try/result (destination-prefix target triple profile))))
+    (rows (try/result (array/try-map paths (lambda [path]
+      (result/and-then (manifest path input) (lambda [candidate]
+        (result/map-error (read-variant candidate target id pin)
+          (lambda [why] (text/format path ": " why)))))))))
+    (files (try/result (locked-manifests input)))
+    (_ (try/result (validated-ids header world (text/join-iter input "\n") files id)))
+    (selected (if all rows
+      (array/filter rows (lambda [row]
+        (and (text/= (get row triple) triple) (text/= (get row profile) profile))))))
+    (_ (if all ()
+      (match selected
+        ((:array _) ())
+        ((:array) (raise (text/format "No provider inventory for " triple " " profile)))
+        (_ (raise (text/format "Multiple provider inventories for " triple " " profile))))))
+    (data (new Variants "dx-provider-variants-v1" pin target id selected))
+    (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider variants")))]
+    (variant _ Ok (new provider-report/Reply true output))))
 
 (fn/private address-provider-artifacts [(source text/T) (prefix text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
@@ -516,7 +575,7 @@
     (dir (text/format (try/result (artifact-directory target triple profile local pin)) "/"))
     (inventory (text/format dir "artifacts.json"))
     (identity (new ProviderIdentity target triple profile local))
-    (checked (try/result (check-inventory identity (text/join-iter input "\n") :pin pin)
+    (checked (try/result (check-inventory (variant _ ForBuild identity) (text/join-iter input "\n") :pin pin)
       :map-error (lambda [why] (text/format inventory ": " why))))
     (files (get (get checked inventory) files))
     (digests (get checked digests))
@@ -825,6 +884,9 @@
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
         (variant _ Ok (new provider-report/Reply true output))))
+    ((:array "--provider-variants" "wit-json" header world repository commit digest
+      target id triple profile :rest paths)
+      (provider-variants source header world (new GitPin repository commit digest) target id triple profile paths))
     ((:array "--pinned-provider-directory" target triple profile id repository commit digest)
       (let pin (variant (option/T GitPin) Some (new GitPin repository commit digest))
         (result/map (artifact-directory target triple profile id pin)

@@ -870,10 +870,38 @@ def check_pinned_resolution(root):
     run(0, 'fetch', '--workspace', workspace, '--locked', '--from', guest / '_build/dx-deps', peer)
     peer_lookup = [*lookup[:-1], peer]
     assert 'Expected a published provider inventory' in run(1, *peer_lookup, invalid=True)
+    # Compare the exported inventory with two metadata files before copying any artifacts.
+    review = ['deps', '--workspace', workspace, '--json', '--provider-variants', 'pinned', 'metrics', 'default']
+    inputs = []
+    for build, _ in variants:
+        item = guest / f"_build/dx-provider-artifacts/{key}/out/metrics/{build['triple']}/{build['profile']}"
+        source = item / 'default/artifacts.json'
+        inputs.append(Path('..') / f"{build['profile']} metadata.json")
+        shutil.copyfile(source, peer / inputs[-1])
+    inputs.insert(1, delivery / 'artifacts.json')
+    rows = []
+    for path in inputs:
+        item = json.loads((peer / path).read_bytes())
+        rows.append({'inventory': str(path), 'triple': item['provider']['triple'],
+                     'profile': item['provider']['profile'], 'files': item['files']})
+    expected = {'format': 'dx-provider-variants-v1', 'git': pin, 'target': 'metrics', 'id': 'default', 'variants': rows}
+    assert json.loads(run(0, *review, *inputs, cwd=peer)) == expected
+    pick = [*review, '--select', triple, 'release']
+    report = json.loads(run(0, *pick, *inputs, cwd=peer))
+    assert report == {**expected, 'variants': [rows[1]]}
+    assert 'No provider inventory for' in run(1, *pick, *inputs[::2], cwd=peer, invalid=True)
+    assert 'Multiple provider inventories for' in run(1, *pick, *inputs, published, cwd=peer, invalid=True)
+    assert 'Expected exactly format, provider, git and files' in run(1, *pick, *inputs, candidate, cwd=peer, invalid=True)
+    linked = workspace / 'inventory-link'
+    linked.symlink_to(inputs[1])
+    assert 'Expected a regular provider inventory' in run(1, *review, linked, cwd=peer, invalid=True)
+    for args in [[], ['--select', triple, 'release'], [published, '--select'], ['--select', '', 'release', published]]:
+        run(2, *review, *args, cwd=peer, invalid=True)
+    assert (peer / 'dx.lock').read_bytes() == lock_bytes and not (peer / '_build/dx-provider-artifacts').exists()
     receive = ['build', '--workspace', workspace, '--import-pinned-provider',
                'pinned', 'metrics', triple, 'release', 'default', published]
     assert 'Expected exactly format, provider, git and files' in run(1, *receive[:-1], candidate, cwd=peer, invalid=True)
-    run(0, *receive[:-1], delivery / 'artifacts.json', cwd=peer)
+    run(0, *receive[:-1], report['variants'][0]['inventory'], cwd=peer)
     shutil.rmtree(delivery)
     received = peer / relative
     # A second import from the same destination must replace just the generation prefix.
@@ -927,6 +955,7 @@ def check_pinned_resolution(root):
     data['git']['commit'] = '0' * len(pin['commit'])
     published.write_text(json.dumps(data))
     assert 'Provider inventory does not match the verified Git pin' in run(1, *lookup, invalid=True)
+    assert 'Provider inventory does not match the verified Git pin' in run(1, *review, published, cwd=peer, invalid=True)
     assert 'Provider inventory does not match the verified Git pin' in run(1, *receive, cwd=peer, invalid=True)
     assert 'Provider inventory does not match the verified Git pin' in run(1, *send, delivery, cwd=guest, invalid=True)
     assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
@@ -938,6 +967,7 @@ def check_pinned_resolution(root):
     published.write_bytes(previous)
     digest = lock['libraries']['old-implementation']['digest']
     (guest / f'_build/dx-deps/{digest}/host/default/provider.json').write_text(manifest)
+    assert 'differs from dx.lock' in run(1, *review, published, cwd=guest, invalid=True)
     assert 'differs from dx.lock' in run(1, *command, *picked, *grant, guest, invalid=True)
 
 

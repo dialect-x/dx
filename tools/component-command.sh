@@ -721,7 +721,7 @@ component_command() (
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
     local dir delivery= inventory_copy=
-    local -a plan=() pin=()
+    local -a plan=() pin=() inventories=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
         publish=out/$target/${selection[1]}/${selection[2]}/${selection[3]}
@@ -766,6 +766,13 @@ component_command() (
       action=--adapters
       plan=("${entry##*/}" "${selection[1]}")
       selection=()
+    elif [[ ${selection[0]-} == --provider-variants ]]; then
+      action=${selection[0]}
+      index_fd=${selection[1]}
+      # The pin, target, ID, triple and profile precede the inventory paths.
+      plan=("${selection[@]:2}")
+      inventories=("${selection[@]:9}")
+      selection=()
     elif [[ ${selection[0]-} == --publish-pinned-provider || ${selection[0]-} == --import-pinned-provider ||
         ${selection[0]-} == --export-pinned-provider ]]; then
       action=${selection[0]}
@@ -794,6 +801,8 @@ component_command() (
     component_tool component wit --no-docs --json "$work/wit" >"$work/contract"
     {
       if [[ -n $index_fd ]]; then
+        component_prepare_encoder "${#inventories[@]}"
+        for path in ${inventories[@]+"${inventories[@]}"}; do component_manifest "$path" "provider inventory"; done
         cat <&"$index_fd"
         printf '\n'
       else

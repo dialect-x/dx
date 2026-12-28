@@ -13,6 +13,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--write-adapters | --check-adapters) MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE] FILE ...'
     'dx deps [--compiler FILE.wasm] [--json] --compare-plan BEFORE AFTER'
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
@@ -110,6 +111,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.' \
       'Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.' \
       'Use --json --package-index to check every package in the offline library graph.' \
+      'Use --json --provider-variants to list inventories for a locked provider and --select TRIPLE PROFILE to require one exact match.' \
       'Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build.' \
       'Use --bundle DIR --json to verify a composed bundle and print its stored plan.' \
       'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
@@ -446,6 +448,7 @@ Add --files to verify earlier snapshots and list edits to existing files.
 Add --observe-at TIME to record new and replaced pins as one JSON line at a trusted RFC 3339 time.
 Add --min-age 48h --as-of TIME --observations FILE to require enough history before printing the comparison.
 Use --json --package-index to check every package in the offline library graph.
+Use --json --provider-variants to list inventories for a locked provider and --select TRIPLE PROFILE to require one exact match.
 Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build.
 Use --bundle DIR --json to verify a composed bundle and print its stored plan.
 Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.
