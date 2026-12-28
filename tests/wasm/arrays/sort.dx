@@ -157,6 +157,11 @@
 (fn write [(offset i32/T) (length i32/T)] unit/T
   (pack (ref/require-non-null (global/get active)) offset length))
 
+; Packs an integer range into the same buffer so a trap cannot hide an earlier store.
+(fn write-range [(start i32/T) (end i32/T) (at i32/T)] unit/T
+  (byte-array/pack-range-into (array/literal i32/T 42 -1 256 263) start end
+    (ref/require-non-null (global/get active)) at))
+
 ; Combines all three bytes to expose partial writes after a trap.
 (fn packed [] i32/T
   (let out (ref/require-non-null (global/get active))

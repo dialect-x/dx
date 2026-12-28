@@ -4,15 +4,31 @@
 ; Allocates a zero-filled buffer of the requested length.
 (fn create [(length i32/T)] byte-array/T (byte-array/repeat 0 length))
 
-(fn/private pack [(items (array/T i32/T)) (out byte-array/T) (i i32/T)] byte-array/T
-  (if (= i (array/length items)) out
-    (do (byte-array/set out i (array/get items i))
-      (pack items out (+ i 1)))))
+(fn/private pack [(items (array/T i32/T)) (i i32/T) (end i32/T) (out byte-array/T) (at i32/T)] unit/T
+  (if (= i end) ()
+    (do
+      (byte-array/set out at (array/get items i))
+      (if (> i (- end 4))
+        (pack items (+ i 1) end out (+ at 1))
+        (do
+          (byte-array/set out (+ at 1) (array/get items (+ i 1)))
+          (byte-array/set out (+ at 2) (array/get items (+ i 2)))
+          (byte-array/set out (+ at 3) (array/get items (+ i 3)))
+          (pack items (+ i 4) end out (+ at 4)))))))
+
+; Packs the low byte of each integer from `start` up to but excluding `end` into `out` beginning at `at`.
+; Traps before writing if either range is invalid.
+(fn pack-range-into [(items (array/T i32/T)) (start i32/T) (end i32/T) (out byte-array/T) (at i32/T)] unit/T
+  (if (or (i32/greater-unsigned end (array/length items)) (i32/greater-unsigned start end)
+    (< at 0) (> at (- (byte-array/length out) (- end start))))
+    (trap)
+    (pack items start end out at)))
 
 ; Packs integer data into bytes.
 ; Copies the low eight bits of each element into a new buffer.
 (fn of-array [(items (array/T i32/T))] byte-array/T
-  (pack items (create (array/length items)) 0))
+  (let out (create (array/length items))
+    (do (pack items 0 (array/length items) out 0) out)))
 
 ; Inspects a possibly missing byte.
 ; @returns the unsigned byte or `None` for an invalid index.
