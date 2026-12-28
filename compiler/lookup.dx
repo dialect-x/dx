@@ -11,6 +11,7 @@
 (import registry)
 (import git-blob)
 (import fetch)
+(import fetch-change)
 (import manifest)
 (import module)
 (import signature)
@@ -412,6 +413,7 @@
   (manifest-root text/T :default ".")
   (registry-filter registry/Filter :default (variant _ All))
   (review lock-change/Review :default (variant _ Compare))
+  (compare-plan bool/T :default false)
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
@@ -454,17 +456,20 @@
       ((:or (FetchPlan) (CheckLock) (PublishLock))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read fetch input")))
+          (input (try/result (cli/read-stdin-text) :map-error (lambda [why]
+            (if compare-plan (text/format "baseline lib.dx: " (library-input/read-error why)) "cannot read fetch input"))))
           (answers (match query
             ((FetchPlan)
               (let/* [
                 (file (path/resolve dir "lib.dx"))
-                (root (text/= input ""))
+                (root (or compare-plan (text/= input "")))
                 (data (try/result (manifest/read (try/result (read false file)) (if root "." input) :directory dir)
                   :map-error (lambda [why] (manifest/diagnostic file why))))
                 (files (if root (array/literal text/T)
                   (library/data-files data (lambda [path] (read false (path/resolve dir path))))))]
-                (array/literal text/T (manifest/fetch-plan data files))))
+                (array/literal text/T (if compare-plan
+                  (try/result (fetch-change/report input data dir))
+                  (manifest/fetch-plan data files)))))
             (_ (do
               (try/result (fetch/validate dir input (match query ((PublishLock) true) (_ false))))
               (array/literal text/T)))))]
@@ -1553,6 +1558,8 @@
     ((:array "--manifest-root" root "--affected" :rest directories)
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root :registry-filter (variant _ Affected directories)))
+    ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
+      (batch entry owner query (array/literal text/T) :compare-plan true))
     ((:array "--manifest-root" root "--observe-at" at)
       :when (match query ((:or (CompareLock) (CompareLockJson)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root :review (variant _ Observe at)))

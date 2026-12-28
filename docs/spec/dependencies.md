@@ -296,6 +296,40 @@ A successful restore prints the same library names and commits as a locked fetch
 Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
+## Comparing root fetch plans
+
+In a development build, use `dx fetch --plan --compare FILE [DIR]` to review changes to direct requests and repository grants before contacting Git.
+Give it the accepted root `lib.dx` or use `-` for standard input.
+The launcher opens `FILE` relative to the caller and passes only its bytes to the compiler.
+The compiler reads both manifests as if they occupied the current root, so moving the baseline outside the workspace leaves relative paths unchanged.
+Neither the lockfile nor any dependency needs to exist.
+
+At the project root, compare a proposed manifest with the accepted revision on the current branch.
+
+```sh
+git show HEAD:lib.dx | dx fetch --plan --compare -
+```
+
+The [report](../../compiler/fetch-change.dx) uses `format` equal to `dx-fetch-plan-changes-v1`.
+The top-level `before` and `after` give the library names.
+Each array lists just the changed entries in dX text order by key.
+For each change, a missing side is `null`.
+
+* `dependencies` uses the `nickname` as its key.
+  Each side gives a `kind` of `path` or `git` and a normalized `directory`.
+  Git entries include the `repository` and full `commit`.
+  A Git directory of `.` selects the root.
+* `repositories` uses the normalized `repository` as its key.
+  Each side records an explicit `allow-git` as `allowGit` and the sorted distinct direct revisions as `commits`.
+  With direct pins, transitive requests must use one of those revisions even if `allowGit` is true.
+  Removing the last direct pin while keeping the grant lets the first transitive request choose the revision.
+
+The [shipping example](../guide/package-updates.md#check-what-a-lock-leaves-out) shows changes that leave the lock unchanged.
+Review other manifest fields and source edits separately.
+A valid plan can still contain requests that conflict during resolution.
+Use the [lock comparison](#comparing-git-locks) after fetching to review the verified graph, including transitive packages.
+An invalid manifest fails without printing a report.
+
 ## Comparing Git locks
 
 Use `dx deps --compare-lock FILE [DIR]` to review a proposed dependency update against an earlier version 2 lock.

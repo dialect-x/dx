@@ -1944,6 +1944,8 @@ check_package_transfer() (
   echo '(library "discount")' > discount/lib.dx
   sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' ../replay/lib.dx >| lib.dx
   expect '(lock-changes)' dx deps --compare-lock ../replay/dx.lock
+  expect '{"format":"dx-fetch-plan-changes-v1","before":"shop","after":"shop","dependencies":[{"nickname":"local","before":null,"after":{"kind":"path","directory":"discount"}}],"repositories":[{"repository":"../extra","before":null,"after":{"allowGit":true,"commits":[]}}]}' \
+    dx fetch --plan --compare ../replay/lib.dx
   dx fetch --plan > plan
   grep -Fq '"allowed":["../extra"]' plan
   grep -Fq '"paths":[{"nickname":"local","directory":"discount"}]' plan

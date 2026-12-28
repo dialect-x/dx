@@ -1,0 +1,85 @@
+(import fetch-change)
+(import manifest)
+(import std/json)
+(import std/text)
+
+(fn/private pin [(name text/T) (commit text/T) (directory text/T :default ".")] text/T
+  (text/format "(depend " name " (git \"../repos/./shop/\" " (json/quote commit) " " (json/quote directory) "))"))
+
+(fn/private library [(fields text/T)] text/T
+  (text/format "(library \"app\" " fields ")"))
+
+(fn/private changes [(before text/T) (after text/T)] text/T
+  (match (manifest/read after)
+    ((Ok data)
+      (match (fetch-change/report before data ".") ((Ok output) output) (_ "")))
+    (_ "")))
+
+(test "a fetch comparison ignores equivalent spellings, declaration order and unrelated fields"
+  (let/* [
+    (id (text/repeat "b" 40))
+    (left (library (text/format "(allow-git \"../other/\") (depend src (path \"./code\"))"
+      (pin "model" id "stable/./model"))))
+    (right (library (text/format "(source \"src\") (expose api) ; Extra exports\n"
+      "(depend model (git \"../repos/shop\" \"" id "\" \"stable/model\"))"
+      "(depend src (path \"code\")) (allow-git \"../unused/../other\")")))]
+    (text/= (changes left right)
+      "{\"format\":\"dx-fetch-plan-changes-v1\",\"before\":\"app\",\"after\":\"app\",\"dependencies\":[],\"repositories\":[]}")))
+
+(test "a new allow-git and editable path appear without a Git pin"
+  (text/= (changes (library "") "(library \"copy\" (allow-git \"../extra\") (depend local (path \"./discount\")))")
+    (text/format "{\"format\":\"dx-fetch-plan-changes-v1\",\"before\":\"app\",\"after\":\"copy\","
+      "\"dependencies\":[{\"nickname\":\"local\",\"before\":null,\"after\":{\"kind\":\"path\",\"directory\":\"discount\"}}],"
+      "\"repositories\":[{\"repository\":\"../extra\",\"before\":null,\"after\":{\"allowGit\":true,\"commits\":[]}}]}")))
+
+(test "renaming an alias changes two bindings and leaves repository access alone"
+  (let/* [
+    (id (text/repeat "c" 64))
+    (before (library (pin "old" id)))
+    (after (library (pin "new" id)))
+    (source (text/format "{\"kind\":\"git\",\"directory\":\".\",\"repository\":\"../repos/shop\",\"commit\":\"" id "\"}"))]
+    (text/ends-with (changes before after)
+      (text/format "\"dependencies\":[{\"nickname\":\"new\",\"before\":null,\"after\":" source "},"
+        "{\"nickname\":\"old\",\"before\":" source ",\"after\":null}],\"repositories\":[]}"))))
+
+(test "converting a pin to a path leaves the explicit grant visible"
+  (let/* [
+    (id (text/repeat "a" 40))
+    (grant "(allow-git \"../repos/shop\")")
+    (left (library (text/format grant (pin "model" id "stable/model"))))
+    (right (library (text/format grant "(depend model (path \"../local\"))")))]
+    (text/ends-with (changes left right)
+      (text/format "\"dependencies\":[{\"nickname\":\"model\",\"before\":{\"kind\":\"git\",\"directory\":\"stable/model\","
+        "\"repository\":\"../repos/shop\",\"commit\":\"" id "\"},\"after\":{\"kind\":\"path\",\"directory\":\"../local\"}}],"
+        "\"repositories\":[{\"repository\":\"../repos/shop\",\"before\":{\"allowGit\":true,\"commits\":[\"" id "\"]},"
+        "\"after\":{\"allowGit\":true,\"commits\":[]}}]}"))))
+
+(test "an explicit grant on a directly pinned repository retains sorted unique revisions"
+  (let/* [
+    (a (text/repeat "a" 40))
+    (b (text/repeat "b" 40))
+    (pins (text/format (pin "box" b "box") (pin "item" a "item") (pin "alias" b "box")))
+    (ids (text/format "[\"" a "\",\"" b "\"]"))
+    (left (library pins))
+    (right (library (text/format pins "(allow-git \"../repos/shop\")")))]
+    (text/ends-with (changes left right)
+      (text/format "\"dependencies\":[],\"repositories\":[{\"repository\":\"../repos/shop\","
+        "\"before\":{\"allowGit\":false,\"commits\":" ids "},\"after\":{\"allowGit\":true,\"commits\":" ids "}}]}"))))
+
+(test "removed grants and path changes sort by normalized spelling and escape JSON"
+  (let/* [
+    (left (library "(allow-git \"z\") (allow-git \"./a\") (depend x (path \"old\"))"))
+    (right (library "(depend x (path \"local/λ\\\"1\"))"))]
+    (text/ends-with (changes left right)
+      (text/format "\"after\":{\"kind\":\"path\",\"directory\":\"local/λ\\\"1\"}}],"
+        "\"repositories\":[{\"repository\":\"a\",\"before\":{\"allowGit\":true,\"commits\":[]},\"after\":null},"
+        "{\"repository\":\"z\",\"before\":{\"allowGit\":true,\"commits\":[]},\"after\":null}]}"))))
+
+(test "an ambiguous baseline fails before a repeated nickname can hide a change"
+  (match (manifest/read (library ""))
+    ((Ok current)
+      (let before (library (text/format "(depend x (path \"a\"))" (pin "x" (text/repeat "0" 40))))
+        (match (fetch-change/report before current ".")
+          ((Err why) (text/starts-with why "baseline lib.dx: "))
+          (_ false))))
+    (_ false)))

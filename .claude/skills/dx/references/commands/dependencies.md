@@ -195,6 +195,11 @@ For a nested library use `./dx fetch --workspace . --plan calculator`.
 Use a current compiler for local directory names in `paths`.
 The preview needs neither Git nor installed providers and does not check the lockfile.
 
+To [compare the direct declarations](../../../../../docs/spec/dependencies.md#comparing-root-fetch-plans) with an accepted root manifest, run `./dx fetch --plan --compare FILE [DIR]`.
+Pass `-` to read the baseline from standard input.
+Inspect both `dependencies` and `repositories` before fetching.
+The same lock can accompany a new editable dependency or an extra `allow-git` grant.
+
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `lib.dx` and its Git dependencies.
 The directory defaults to the current directory.
 Both forms contact Git unless you select [offline transfer](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `--locked --export SNAPSHOTS` or `--locked --from SNAPSHOTS`.

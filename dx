@@ -2258,7 +2258,19 @@ dependencies() {
           query=fetch-export
           shift 2
         fi ;;
-      --plan) query=fetch-plan; shift ;;
+      --plan)
+        query=fetch-plan
+        shift
+        if [[ ${1-} == --compare ]]; then
+          [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || { usage; exit 2; }
+          baseline=$2
+          shift 2
+          if [[ $baseline != - && ( ! -f $baseline || ! -r $baseline ) ]]; then
+            echo 'Expected a readable --compare file or - for stdin.' >&2
+            exit 1
+          fi
+          report_options=(-- --compare)
+        fi ;;
     esac
     if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
       source "$repo/tools/command-help.sh" direct fetch
@@ -2512,8 +2524,11 @@ dependencies() {
     exit
   fi
   if [[ $query == fetch-plan ]]; then
-    # Stdin supplies the provider context for transitive plans only.
-    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan </dev/null
+    # An ordinary root plan must ignore stdin, which the compiler also uses for provider context.
+    if [[ -z $baseline ]]; then exec </dev/null
+    elif [[ $baseline != - ]]; then exec < "$baseline"
+    fi
+    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan ${report_options[@]+"${report_options[@]}"}
     exit
   fi
   # Pass only the selected bytes without granting either parent directory to the project.

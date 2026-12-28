@@ -201,6 +201,7 @@ If a dependency supplies a component, [transfer the provider build](deployment.m
 
 An empty comparison can accompany a new repository grant or an editable dependency.
 Try both edits in a disposable copy while the registry is still offline.
+The `--compare` step needs a development build.
 
 ```sh
 cp -R ../replay ../draft
@@ -210,9 +211,13 @@ echo '(library "discount")' > discount/lib.dx
 sed '1s|$| (allow-git "../extra") (depend local (path "discount"))|' ../replay/lib.dx >| lib.dx
 dx deps --compare-lock ../replay/dx.lock
 dx fetch --plan
+dx fetch --plan --compare ../replay/lib.dx
 cmp dx.lock ../replay/dx.lock
 ```
 
-The comparison prints `(lock-changes)` because the Git pins and their bindings have stayed the same.
+The lock comparison prints `(lock-changes)` because the Git pins and their bindings have stayed the same.
 The [direct plan](../spec/dependencies.md#resolving-dependencies) lists `../extra` in `allowed` and the new `local` nickname for `discount` in `paths`.
+The [plan comparison](../spec/dependencies.md#comparing-root-fetch-plans) lists only these additions.
+The new dependency has `kind` set to `path` and the new repository has `allowGit` set to `true` with no direct commits.
+Both entries have a `null` value for `before`.
 Read the editable sources and review who controls the extra repository before accepting either change.

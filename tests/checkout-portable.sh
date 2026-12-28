@@ -674,6 +674,9 @@ fi
 # Both planning and the fetch host need the checkout compiler without Node.
 "$dx" fetch --plan > fetch-plan.json
 "$dx" fetch --compiler "$plain" --plan | cmp - fetch-plan.json
+"$dx" fetch --plan --compare lib.dx > fetch-changes.json
+"$dx" fetch --compiler "$plain" --plan --compare - < lib.dx | cmp - fetch-changes.json
+printf '%s\n' '{"format":"dx-fetch-plan-changes-v1","before":"portable","after":"portable","dependencies":[],"repositories":[]}' | cmp - fetch-changes.json
 status=0
 "$dx" fetch --locked >| out 2>| error || status=$?
 [[ $status == 1 && ! -s out && $(<error) == 'No direct Git dependencies in lib.dx' ]] || exit 1

@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan [--compare FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--observe-at TIME | --min-age AGE --as-of TIME --observations FILE] [DIR]'
@@ -83,6 +83,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
     fetch) printf '%s\n' \
       'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
       'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
+      'Use --plan --compare FILE to review changes to dependencies and repository grants since an earlier lib.dx, or - for stdin.' \
       'Use --locked to reproduce an existing lock without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \
       'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' ;;

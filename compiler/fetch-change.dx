@@ -1,0 +1,69 @@
+(import lock)
+(import manifest)
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(struct/private Source [(kind text/T) (directory text/T)
+  (repository (option/T text/T) :json/optional) (commit (option/T text/T) :json/optional)]
+  :derive [equal/Eq json/Encode])
+
+(struct/private Dependency [(nickname text/T) (before (option/T Source)) (after (option/T Source))]
+  :derive [json/Encode])
+
+(struct/private Grant [(allowGit bool/T) (commits (array/T text/T))] :derive [equal/Eq json/Encode])
+(struct/private Repository [(repository text/T) (before (option/T Grant)) (after (option/T Grant))]
+  :derive [json/Encode])
+
+(struct/private Report [(format text/T) (before text/T) (after text/T)
+  (dependencies (array/T Dependency)) (repositories (array/T Repository))] :derive [json/Encode])
+
+(fn/private sources [(data manifest/T)] (map/T text/T Source)
+  (let entries ((map/create text/T Source))
+    (do
+      (array/for-each (get data dependencies) (lambda [edge]
+        (map/put entries (get edge nickname)
+          (new Source "path" (get edge directory) (variant _ None) (variant _ None)))))
+      (array/for-each (get data git) (lambda [pin]
+        (map/put entries (get pin nickname)
+          (new Source "git" (get pin directory) (variant _ Some (get pin repository)) (variant _ Some (get pin commit))))))
+      entries)))
+
+; An explicit allow-git can outlive the last direct dependency on a repository.
+(fn/private grants [(data manifest/T)] (map/T text/T Grant)
+  (let/* [
+    (explicit (set/of-iter (iter/of-array (get data allowed))))
+    (permissions (lock/permissions data))
+    (entries ((map/create text/T Grant)))]
+    (do
+      (array/for-each (map/entries-unsorted permissions) (lambda [[repo commits]]
+        (map/put entries repo (new Grant (set/contains explicit repo) (set/values commits)))))
+      entries)))
+
+(fn/private (changes (Item equal/Eq) Change) [(left (map/T text/T Item)) (right (map/T text/T Item))
+  (build (-> text/T (option/T Item) (option/T Item) Change))] (array/T Change)
+  (array/filter-map (map/keys (map/union left right)) (lambda [key]
+    (let/* [
+      (before (map/get left key))
+      (after (map/get right key))]
+      (if (equal/same before after) (variant option/T None)
+        (variant _ Some (build key before after)))))))
+
+; Compares the two root fetch plans without opening any dependency or lockfile.
+; Resolves relative declarations as if the baseline occupied the current manifest's location.
+(fn report [(baseline text/T) (current manifest/T) (directory text/T)] (result/T text/T text/T)
+  (let/* [
+    (previous (try/result (manifest/read baseline :directory directory)
+      :map-error (lambda [why] (text/format "baseline lib.dx: " why))))
+    (declarations (changes (sources previous) (sources current)
+      (lambda [name left right] (new Dependency name left right))))
+    (access (changes (grants previous) (grants current)
+      (lambda [repo left right] (new Repository repo left right))))
+    (report (new Report "dx-fetch-plan-changes-v1" (get previous name) (get current name) declarations access))]
+    (result/map-error (json/write report) (lambda [_] "Cannot encode fetch plan comparison"))))

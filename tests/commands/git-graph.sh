@@ -45,6 +45,7 @@ right=$(snapshot right "$(depend data ../common/ "$shared")" "$reader")
 allow='(allow-git "../repos/common")'
 printf %s '(import std/cli) (import factory/api :as f) (import view/api :as v) (fn main [] unit/T (cli/println (v/read (f/make))))' > main.dx
 plan "$right" ''
+cp lib.dx '../accepted lib.dx'
 check 1 fetch
 grep -Fq 'not allowed by root: ../repos/common' ../err
 plan "$right"
@@ -96,6 +97,30 @@ printf '(lock-changes)\n' | cmp - ../out
 # Reject unknown lock fields before a fetch can contact Git or rewrite a reviewed file.
 sed '1s/^{/{"extra":true,/' ../original > ../unknown
 cp ../unknown dx.lock
+# Compare the manifests alone with the repositories offline and an unreadable lock format.
+(
+  export PATH="$work/blocked:$PATH"
+  check 0 fetch --plan --compare '../accepted lib.dx' <<< ignored
+  printf '%s\n' '{"format":"dx-fetch-plan-changes-v1","before":"app","after":"app","dependencies":[],"repositories":[{"repository":"../repos/common","before":null,"after":{"allowGit":true,"commits":[]}}]}' | cmp - ../out
+  cp ../out ../changes
+  check 0 fetch --workspace .. --plan --compare - . < '../accepted lib.dx'
+  cmp ../changes ../out
+  check 1 fetch --plan --compare - </dev/null
+  [[ ! -s ../out ]]
+  grep -Fq 'baseline lib.dx: expected' ../err
+  printf '\377' | check 1 fetch --plan --compare -
+  [[ ! -s ../out ]]
+  grep -Fq 'baseline lib.dx: invalid UTF-8 at byte 0' ../err
+  check 1 fetch --plan --compare ..
+  [[ ! -s ../out ]]
+  grep -Fq 'Expected a readable --compare file' ../err
+  check 2 fetch --plan --compare
+  check 2 fetch --plan --compare lib.dx --compare lib.dx
+  check 2 fetch --locked --compare lib.dx
+  check 2 fetch --compare lib.dx
+  [[ ! -e ../blocked/called ]]
+  cmp dx.lock ../unknown
+)
 reject_unknown() {
   PATH="$work/blocked:$PATH" check 1 "$@"
   [[ ! -s ../out && ! -e ../blocked/called ]]
