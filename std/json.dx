@@ -615,6 +615,90 @@
     (raise (variant UniqueError DepthLimit))
     (check-item value max-depth (variant KeyFrames Done) 0)))
 
+; Identifies which input to a merge patch failed the unique key or depth check.
+(enum MergeError (Target UniqueError) (Patch UniqueError))
+
+(struct/private MergeObject [
+  (original (array/T Member))
+  (edits (array/T Member))
+  (pending (map/T text/T Member))
+  (out (vector/T Member))])
+
+; Remember where to append a nested result without using the call stack.
+(enum/private MergeFrames
+  (Root)
+  (Parent MergeObject i32/T text/T MergeFrames))
+
+(fn/private merged [(value T) (frames MergeFrames)] T
+  (match frames
+    ((Root) value)
+    ((Parent obj next key parent)
+      (do
+        (vector/push (get obj out) (new Member key value))
+        (merge-next obj next parent)))))
+
+(fn/private merge-member [(obj MergeObject) (next i32/T) (target T) (edit Member)
+  (frames MergeFrames)] T
+  (match (get edit value)
+    ((Null) (merge-next obj next frames))
+    ((Object edits)
+      (merge-object target edits (variant MergeFrames Parent obj next (get edit key) frames)))
+    (_
+      (do
+        (vector/push (get obj out) edit)
+        (merge-next obj next frames)))))
+
+; Visit the target in order, taking each change once.
+; Copy the remaining suffix as soon as the last matching edit has been consumed.
+; Then append any new keys in patch order.
+(fn/private merge-next [(obj MergeObject) (at i32/T) (frames MergeFrames)] T
+  (let/* [
+    (members (get obj original))
+    (length (array/length members))
+    (changes (get obj pending))
+    (edit-at (- at length))]
+    (if (or (= edit-at (array/length (get obj edits))) (and (> length 0) (= (map/size changes) 0)))
+      (do
+        (if (< at length) (vector/append-range (get obj out) members at length) ())
+        (merged (variant T Object (array/of-vector (get obj out))) frames))
+      (if (< at length)
+        (let item (array/get members at)
+          (match (map/take changes (get item key))
+            ((Some edit) (merge-member obj (+ at 1) (get item value) edit frames))
+            ((None)
+              (do
+                (vector/push (get obj out) item)
+                (merge-next obj (+ at 1) frames)))))
+        (let edit (array/get (get obj edits) edit-at)
+          (if (or (= length 0) (map/contains changes (get edit key)))
+            (merge-member obj (+ at 1) (variant T Null) edit frames)
+            (merge-next obj (+ at 1) frames)))))))
+
+(fn/private merge-object [(target T) (edits (array/T Member)) (frames MergeFrames)] T
+  (let members (match target ((Object items) items) (_ (array/literal Member)))
+    (if (= (array/length edits) 0)
+      (merged (variant T Object members) frames)
+      (let changes ((map/create text/T Member))
+        (do
+          (if (> (array/length members) 0)
+            (array/for-each edits (lambda [item] (map/put changes (get item key) item))) ())
+          (merge-next (new MergeObject members edits changes ((vector/create Member))) 0 frames))))))
+
+; Applies a JSON Merge Patch to a decoded value following RFC 7396.
+; Checks the target and then the patch with `check-unique` before merging.
+; A null in an object patch removes the corresponding member.
+; Surviving members keep their order and new keys follow patch order.
+; Any other patch replaces the entire value.
+; Neither input is modified and the result can share subtrees with both.
+(fn merge-patch [(target T) (patch T) (max-depth i32/T)] (result/T T MergeError)
+  (do
+    (try/result (check-unique target max-depth) :map-error (lambda [e] (variant _ Target e)))
+    (try/result (check-unique patch max-depth) :map-error (lambda [e] (variant _ Patch e)))
+    (variant _ Ok
+      (match patch
+        ((Object edits) (merge-object target edits (variant MergeFrames Root)))
+        (_ patch)))))
+
 (fn/private pad [(out text/Builder) (levels i32/T)] unit/T
   (if (>= levels 8)
     (do (text/append out "                ") (pad out (- levels 8)))

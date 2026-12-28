@@ -1,0 +1,128 @@
+(import std/array)
+(import std/gen)
+(import std/json)
+(import std/text)
+
+(fn/private value [(source text/T)] json/T
+  (match (json/read source) ((Ok parsed) parsed) (_ (trap))))
+
+(fn/private renders [(item json/T) (expected text/T)] bool/T
+  (match (json/write item) ((Ok actual) (text/= actual expected)) (_ false)))
+
+(fn/private merges [(before text/T) (edit text/T) (after text/T)] bool/T
+  (let/* [
+    (target (value before))
+    (patch (value edit))]
+    (match (json/merge-patch target patch 32)
+      ((Ok updated)
+        (and
+          (renders updated after)
+          (renders target before)
+          (renders patch edit)
+          (match (json/merge-patch updated patch 32)
+            ((Ok again) (renders again after))
+            (_ false))))
+      (_ false))))
+
+(test "existing keys keep their positions and additions follow patch order"
+  (merges
+    "{\"z\":0,\"keep\":null,\"drop\":true,\"x\":-0}"
+    "{\"b\":2,\"x\":42,\"drop\":null,\"y\":1.20e+3,\"z\":false,\"absent\":null}"
+    "{\"z\":false,\"keep\":null,\"x\":42,\"b\":2,\"y\":1.20e+3}"))
+
+(test "an object updates an object recursively and creates missing parents"
+  (merges
+    "{\"ui\":{\"color\":\"red\",\"size\":10},\"log\":false,\"items\":[1]}"
+    "{\"ui\":{\"size\":null,\"font\":{}},\"log\":{\"level\":null},\"items\":{},\"new\":{\"a\":{\"x\":null}}}"
+    "{\"ui\":{\"color\":\"red\",\"font\":{}},\"log\":{},\"items\":{},\"new\":{\"a\":{}}}"))
+
+(test "only an object member uses null for removal"
+  (and
+    (merges "{\"x\":0}" "null" "null")
+    (merges "[1,2]" "false" "false")
+    (merges "true" "{\"x\":null}" "{}")
+    (merges "null" "{}" "{}")
+    (merges "{\"a\":1}" "{}" "{\"a\":1}")
+    (merges "{\"x\":null}" "{\"x\":null}" "{}")
+    (merges "{\"x\":[1,2,3]}" "{\"x\":[{\"drop\":null}]}" "{\"x\":[{\"drop\":null}]}")
+    (merges "{\"x\":1}" "[null]" "[null]")))
+
+(test "keys compare decoded text including empty names and supplementary scalars"
+  (let/* [
+    (target (value "{\"a\":1,\"A\":2,\"\":3,\"🍋\":4}"))
+    (patch (value "{\"\\u0061\":false,\"\":null,\"\\ud83c\\udf4b\":-0}"))]
+    (match (json/merge-patch target patch 1)
+      ((Ok updated) (renders updated "{\"a\":false,\"A\":2,\"🍋\":-0}"))
+      (_ false))))
+
+(test "the target is checked before the patch even when it would be replaced"
+  (let/* [
+    (bad (value "{\"x\":[{\"a\":1,\"\\u0061\":2}]}"))
+    (ok (value "null"))]
+    (and
+      (match (json/merge-patch bad bad 3)
+        ((Err (Target (DuplicateKey "a"))) true) (_ false))
+      (match (json/merge-patch bad ok 2)
+        ((Err (Target (DepthLimit))) true) (_ false))
+      (match (json/merge-patch ok bad 3)
+        ((Err (Patch (DuplicateKey "a"))) true) (_ false))
+      (match (json/merge-patch ok bad 2)
+        ((Err (Patch (DepthLimit))) true) (_ false))
+      (match (json/merge-patch ok ok -1)
+        ((Err (Target (DepthLimit))) true) (_ false))
+      (match (json/merge-patch ok (value "7") 0)
+        ((Ok (Number "7")) true) (_ false)))))
+
+(test "deep updates resume every pending sibling without recursive calls"
+  (let/* [
+    (depth 10000)
+    (left (text/repeat "{\"next\":" depth))
+    (right (text/repeat ",\"end\":true}" depth))
+    (target (value (text/format left "1" right)))
+    (patch (value (text/format left "2" (text/repeat "}" depth))))]
+    (and
+      (match (json/merge-patch target patch depth)
+        ((Ok updated) (renders updated (text/format left "2" right)))
+        (_ false))
+      (match (json/merge-patch target patch (- depth 1))
+        ((Err (Target (DepthLimit))) true) (_ false)))))
+
+(test "an update to a shared object leaves the other occurrence intact"
+  (let/* [
+    (shared (value "{\"x\":1,\"y\":2}"))
+    (target (variant json/T Object
+      (array/literal _ (new json/Member "left" shared) (new json/Member "right" shared))))]
+    (match (json/merge-patch target (value "{\"left\":{\"x\":null}}") 2)
+      ((Ok updated)
+        (and
+          (renders updated "{\"left\":{\"y\":2},\"right\":{\"x\":1,\"y\":2}}")
+          (renders target "{\"left\":{\"x\":1,\"y\":2},\"right\":{\"x\":1,\"y\":2}}")))
+      (_ false))))
+
+; Apply each flat edit separately with a linear scan over the current members.
+(fn/private linear [(items (array/T json/Member)) (edit json/Member)] (array/T json/Member)
+  (let key (get edit key)
+    (match (get edit value)
+      ((Null) (array/filter items (lambda [item] (! (text/= (get item key) key)))))
+      (_
+        (match (array/find-index items (lambda [item] (text/= (get item key) key)))
+          ((Some at) (do (array/set items at edit) items))
+          ((None)
+            (let n (array/length items)
+              (array/init (+ n 1) (lambda [i] (if (= i n) edit (array/get items i)))))))))))
+
+(test "mixed removals and updates agree with sequential edits" [seed]
+  (let/* [
+    (keys (array/init 32 text/of-i32))
+    (names (gen/without-replacement keys 20))
+    ([old changes] (gen/sample (gen/both names names) seed))
+    (items (array/map old (lambda [key] (new json/Member key (json/of key)))))
+    (edits (array/map-indexed changes (lambda [i key]
+      (new json/Member key (if (= (i32/% i 3) 0) (variant json/T Null) (json/of i))))))
+    (expected (array/fold edits (array/clone items) linear))]
+    (match (json/merge-patch (variant _ Object items) (variant _ Object edits) 1)
+      ((Ok output)
+        (match (json/write (variant json/T Object expected))
+          ((Ok s) (renders output s))
+          (_ false)))
+      (_ false))))
