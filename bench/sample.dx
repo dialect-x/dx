@@ -2,7 +2,25 @@
 (import std/cli)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/text)
+
+; Pairs a benchmark name with a driver that uses it as an output prefix.
+(struct Workload [(name text/T) (run (-> text/T unit/T))])
+
+; Selects every requested workload before timing any of them.
+(fn/private select-workloads [(group text/T) (all (array/T Workload)) (names (array/T text/T))] (array/T Workload)
+  (if (= (array/length names) 0) all
+    (array/map names (lambda [name]
+      (match (array/find all (lambda [item] (text/= (get item name) name)))
+        ((Some item) item)
+        ((None) (do (cli/eprintln (text/format "Unknown " group " case " name)) (cli/exit 2) (trap))))))))
+
+; Runs the requested benchmarks in command line order or all of them when no names are given.
+; An unknown name stops the command before the first measurement.
+(fn run [(group text/T) (cases (array/T Workload))] unit/T
+  (array/for-each (select-workloads group cases (cli/args))
+    (lambda [item] (apply (get item run) (get item name)))))
 
 ; Reads the WASI monotonic clock into the command's scratch memory.
 (import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)

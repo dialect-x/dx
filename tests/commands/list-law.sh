@@ -114,6 +114,10 @@ reject_change '(vector/get fragments index)' '(vector/get fragments 0)' \
   'unsupported builder prefix or fragment copy'
 reject_change '(ref/cast u16-array/T part) 0 left)' '(ref/cast u16-array/T part) 1 left)' \
   'unsupported builder prefix or fragment copy'
+reject_change '(1 (u16-array/set out at (text/code-unit-at source 0)))' '(1 ())' \
+  'unsupported builder prefix or fragment copy'
+reject_change '(u16-array/set out (+ at 1) (text/code-unit-at source 1))' \
+  '(u16-array/set out (+ at 1) (text/code-unit-at source 0))' 'unsupported builder prefix or fragment copy'
 reject_change '(+ limit 1)' '(builder-length out)' 'unsupported text prefix expression'
 reject_change '(+ at length)' '(i32/* at length)' 'unsupported integer operation'
 check_revisions

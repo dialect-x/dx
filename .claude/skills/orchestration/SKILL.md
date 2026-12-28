@@ -46,6 +46,8 @@ Use the [test migration checklist](references/test-migrations.md) for checkout i
 Have workers return their changes, verification results and unresolved assumptions to the primary agent.
 
 Review each change against the original behavior and correct omissions before integration.
+For edits to `copy-units` or `builder-units` in [std/text.dx](../../../std/text.dx), run `tests/commands.sh list-law` before broad tests.
+Check the [builder proof](../../../verify/builder-prefix.md) with `bash verify/text-prefix.sh` because a type-correct change can invalidate its source pattern.
 For generated test matrices, trace assertion calls by kind in the original runner before assigning a port.
 When batching requests, compare successful and failing calls in one ordered trace.
 Check side effects separately from return values, including memory that must remain untouched.

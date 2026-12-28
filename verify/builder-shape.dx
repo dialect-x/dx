@@ -40,7 +40,11 @@
       (check (text/format
         "(fn/private copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T "
         "(let length (text/code-unit-length source) "
-        "(do (u16-array/copy out at (ref/cast u16-array/T source) 0 length) :offset)))")))
+        "(do (match length (0 ()) "
+        "(1 (u16-array/set out at (text/code-unit-at source 0))) "
+        "(2 (do (u16-array/set out at (text/code-unit-at source 0)) "
+        "(u16-array/set out (+ at 1) (text/code-unit-at source 1)))) "
+        "(_ (u16-array/copy out at (ref/cast u16-array/T source) 0 length))) :offset)))")))
       () (raise "unsupported builder prefix or fragment copy")))
     (again (match (get (try/result (expression holes "again")) value)
       ((Symbol op) op)

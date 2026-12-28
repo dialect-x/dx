@@ -69,6 +69,21 @@ The lines case replaces CRLF with LF every 128 units.
 
 Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
 
+## Text joins
+
+Run `./dx run --allow-clock bench/text-join.dx` to compare [text joins and builder snapshots](../std/text.dx).
+The [driver](text-join.dx) prepares the fields and the builder before timing.
+It checks the full text once and verifies the total UTF-16 length after each batch.
+An empty builder is read 65,536 times per sample to keep its timing above the clock resolution.
+Each line reports median batch milliseconds over 15 samples after four warmups.
+
+Run `./dx run --allow-clock bench/text-join.dx letters words astral lines` to select a mix of short and long fields.
+The first three cases join 32,768 fields once per sample.
+The last joins 4,096 fields twice.
+Repeat a case in a fresh process because earlier allocations can affect its timing.
+
+Run `tests/run-wasm.sh text` for the length limits on fields, separators and their sum.
+
 ## Selector edits
 
 Run `./dx run --allow-clock bench/selector-edit.dx` to time [selector patches](../std/selector.dx).

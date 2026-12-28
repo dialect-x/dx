@@ -41,10 +41,8 @@
   (let fragments (get out fragments)
     (match (vector/length fragments)
       (0 "")
-      (1 (match (vector/maybe-get fragments 0) ((Some value) value) ((None) (trap))))
-      (_ (let units (u16-array/repeat 0 (get out units))
-        (do (vector/fold fragments 0 (lambda [at value] (copy-units value units at)))
-          (ref/cast text/T units)))))))
+      (1 (vector/get fragments 0))
+      (_ (builder-units fragments 0 (u16-array/repeat 0 (get out units)) 0)))))
 
 ; Inspects a Unicode character at a UTF-16 offset.
 ; Decodes a single scalar or returns None for an invalid position or surrogate sequence.
@@ -739,26 +737,33 @@
 (fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
   (iter/of-cursor (new (LineCursor E) chunks "" 0 false (builder) false)))
 
-(fn/private joined-length [(fields (array/T text/T)) (separator-size i32/T) (index i32/T) (total i32/T)] i32/T
-  (if (= index (array/length fields)) total
-    (let/* [
-      (gap (if (= index 0) 0 separator-size))
-      (n (text/code-unit-length (array/get fields index)))]
-      (if (> gap (- (- 2147483647 total) n)) (trap)
-        (joined-length fields separator-size (+ index 1) (+ (+ total gap) n))))))
+; The sum of at most 2n - 1 signed lengths fits in an i64 even at the largest array length.
+(fn/private joined-length [(fields (array/T text/T)) (index i32/T) (total i64/T)] i32/T
+  (if (= index (array/length fields))
+    (if (i64/> total (i64/from-i32 2147483647)) (trap) (i64/low-bits total))
+    (let size (text/code-unit-length (array/get fields index))
+      (joined-length fields (+ index 1) (i64/+ total (i64/from-i32 size))))))
 
 ; The caller checks the total length before allocating the destination.
 (fn/private copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T
   (let length (text/code-unit-length source)
-    (do (u16-array/copy out at (ref/cast u16-array/T source) 0 length)
+    (do
+      (match length
+        (0 ())
+        (1 (u16-array/set out at (text/code-unit-at source 0)))
+        (2 (do
+          (u16-array/set out at (text/code-unit-at source 0))
+          (u16-array/set out (+ at 1) (text/code-unit-at source 1))))
+        (_ (u16-array/copy out at (ref/cast u16-array/T source) 0 length)))
       (+ at length))))
 
 (fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out u16-array/T) (index i32/T) (at i32/T)] unit/T
-  (if (= index (array/length fields)) ()
-    (let/* [
-      (start (if (= index 0) at (copy-units separator out at)))
-      (end (copy-units (array/get fields index) out start))]
-      (join-fields fields separator out (+ index 1) end))))
+  (let/* [
+    (end (copy-units (array/get fields index) out at))
+    (next (+ index 1))]
+    (if (= next (array/length fields)) ()
+      (join-fields fields separator out next
+        (if (= (text/code-unit-length separator) 0) end (copy-units separator out end))))))
 
 (fn/private join-rest [(fields (iter/T text/T)) (separator text/T) (out Builder)] text/T
   (match (iter/next fields)
@@ -799,7 +804,9 @@
       (_ :when (> count (i32/div-unsigned 2147483647 size)) (trap))
       (_ (let total (* size count)
         (let out (u16-array/repeat 0 total)
-          (repeat-rest out (copy-units source out 0) total)))))))
+          (do
+            (u16-array/copy out 0 (ref/cast u16-array/T source) 0 size)
+            (repeat-rest out size total))))))))
 
 ; Combines text fields into one string.
 ; Inserts the separator between consecutive fields and preserves every UTF-16 unit.
@@ -807,10 +814,13 @@
   (match (array/length fields)
     (0 "")
     (1 (array/get fields 0))
-    (_ (let n (joined-length fields (text/code-unit-length separator) 0 0)
-      (if (= n 0) ""
-        (let units (u16-array/repeat 0 n)
-          (do (join-fields fields separator units 0 0) (ref/cast text/T units))))))))
+    ((:as _ count)
+      (let/* [
+        (gaps (i64/* (i64/from-i32 (- count 1)) (i64/from-i32 (text/code-unit-length separator))))
+        (n (joined-length fields 0 gaps))]
+        (if (= n 0) ""
+          (let units (u16-array/repeat 0 n)
+            (do (join-fields fields separator units 0 0) (ref/cast text/T units))))))))
 
 ; Renders a signed 32-bit integer.
 ; Writes its decimal digits with a leading minus sign for negative values.
