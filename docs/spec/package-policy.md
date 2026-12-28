@@ -219,7 +219,7 @@ A Linux process can request a Wasm component for a different runtime.
 The [pinned provider flow](providers.md#publishing-artifacts-for-a-pinned-dependency) records the selected Git identity and checks file digests.
 The consumer can already keep several builds of the same pin under different triples and profiles without changing `dx.lock`.
 Use [`--export-pinned-provider`](providers.md#exporting-a-published-provider) to transfer a single inventory and its verified files independently of the sources.
-In the development checkout, [compare the inventories](providers.md#choosing-a-provider-build) before acquiring the files.
+In the development checkout, [export just the inventories](../guide/provider-builds.md) with `--inventory-only` and [compare them](providers.md#choosing-a-provider-build) before acquiring the files.
 Request an exact triple and profile for each build you need.
 The command reports all missing and ambiguous builds together.
 Use [`--import-pinned-provider`](providers.md#importing-a-published-provider) to copy a reviewed variant to a consumer that has already verified the same pin.

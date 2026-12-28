@@ -61,7 +61,7 @@ reject() {
 
 transfer() (
   cd "$1"
-  local id source file other removed
+  local id profile source file other removed
   removed=$(mktemp -d ../retired.XXXXXXXX)
   mkdir blocked 'second guest'
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
@@ -73,29 +73,31 @@ transfer() (
   mv snapshots offline *-provider "$removed/"
   cd app
   dx deps "${inspect[@]}" | cmp - ../original.json
-  for id in "${providers[@]}"; do
-    dx build --workspace .. --export-pinned-provider remote chain "$triple" release "$id" "../$id"
+  # Check both published builds before deciding which files to transfer.
+  for profile in release debug; do
+    dx build --workspace .. --export-pinned-provider remote chain "$triple" "$profile" leaf "../$profile" --inventory-only
+    [[ -f ../$profile/artifacts.json && ! -e ../$profile/builds ]] || exit 1
   done
-  dx build --workspace .. --export-pinned-provider remote chain "$triple" debug leaf ../debug
-  # Leave just the two inventories available for the leaf review.
-  cp ../leaf/artifacts.json ../reviewed.json
-  cp ../debug/artifacts.json ../debug.json
-  mv ../leaf ../debug "../$removed/"
   cd '../second guest'
   local review=(--workspace .. --json --provider-variants remote chain leaf
     --select "$triple" release --select "$triple" debug)
-  dx deps "${review[@]}" ../debug.json ../reviewed.json > choice
-  [[ $(<choice) == *'"inventory":"../reviewed.json"'*'"inventory":"../debug.json"'* ]] || exit 1
-  expect_status 1 dx deps "${review[@]}" ../reviewed.json ../reviewed.json > ambiguous.out 2> ambiguous.err
+  dx deps "${review[@]}" ../debug/artifacts.json ../release/artifacts.json > choice
+  [[ $(<choice) == *'"inventory":"../release/artifacts.json"'*'"inventory":"../debug/artifacts.json"'* ]] || exit 1
+  expect_status 1 dx deps "${review[@]}" ../release/artifacts.json ../release/artifacts.json > ambiguous.out 2> ambiguous.err
   printf '%s\n' "Multiple provider inventories for $triple release" "No provider inventory for $triple debug" |
     cmp - ambiguous.err
   [[ ! -s ambiguous.out && ! -e _build/dx-provider-artifacts ]] || exit 1
   cmp ../original.lock dx.lock
-  mv "../$removed/leaf" ..
+  cd ../app
+  for id in "${providers[@]}"; do
+    dx build --workspace .. --export-pinned-provider remote chain "$triple" release "$id" "../$id"
+  done
+  cd '../second guest'
   local receive=(--workspace .. --import-pinned-provider remote chain)
   source=../leaf/artifacts.json
-  dx build "${receive[@]}" "$triple" release leaf "$source" --verify-inventory ../reviewed.json
+  dx build "${receive[@]}" "$triple" release leaf "$source" --verify-inventory ../release/artifacts.json
   for id in "${providers[@]}"; do
+    [[ $id != leaf ]] || continue
     dx build "${receive[@]}" "$triple" release "$id" "../$id/artifacts.json"
   done
   dx deps "${inspect[@]}" > ../received.json
@@ -104,7 +106,7 @@ transfer() (
   reject 'Expected a separate copy of the reviewed provider inventory' "${receive[@]}" "$triple" release leaf "$source" \
     --verify-inventory "$source"
   reject 'Provider delivery differs from the reviewed inventory' "${receive[@]}" "$triple" release leaf "$source" \
-    --verify-inventory ../debug.json
+    --verify-inventory ../debug/artifacts.json
   local wrong='Provider inventory does not match the planned destination'
   reject "$wrong" "${receive[@]}" "$triple" debug leaf "$source"
   reject "$wrong" "${receive[@]}" x86_64-unknown-linux-musl release leaf "$source"
@@ -115,7 +117,7 @@ transfer() (
   cp "$file" ../saved
   cp "$other" "$file"
   reject 'Published provider artifact digest mismatch' "${receive[@]}" "$triple" release leaf "$source" \
-    --verify-inventory ../reviewed.json
+    --verify-inventory ../release/artifacts.json
   cp ../saved "$file"
   printf x >> "$file"
   reject 'Published provider artifact digest mismatch' "${receive[@]}" "$triple" release leaf "$source"

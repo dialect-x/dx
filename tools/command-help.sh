@@ -44,7 +44,7 @@ command_forms() {
     'dx run --bundle DIR --invoke CALL'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... [--verify-plan FILE] (-o OUTPUT | --out-dir DIR)'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] --export-pinned-provider NAME TARGET TRIPLE PROFILE ID DIR'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --export-pinned-provider NAME TARGET TRIPLE PROFILE ID DIR [--inventory-only]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE [--verify-inventory REVIEWED]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --build-provider TRIPLE PROFILE ID'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --publish-provider TRIPLE PROFILE ID FILE'
@@ -386,6 +386,7 @@ Use --target NAME --build-provider TRIPLE PROFILE ID to run a declared provider 
 Use --target NAME --publish-provider TRIPLE PROFILE ID FILE to publish a completed provider stage.
 Use --publish-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to publish a completed stage for a Git dependency.
 Use --export-pinned-provider NAME TARGET TRIPLE PROFILE ID DIR to copy one published build and its inventory to a new directory.
+Add --inventory-only to check the published files in place and export just artifacts.json.
 Use --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE to copy a published build after checking its Git pin and file digests.
 Add --verify-inventory REVIEWED to require an exact copy of a previously reviewed inventory before importing.
 Building FILE.dx writes FILE.wasm, FILE.wat or FILE.bin beside the source by default.

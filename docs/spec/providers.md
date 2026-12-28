@@ -245,7 +245,18 @@ The launcher checks the inventory, component exports and copied file digests bef
 A failed export leaves an existing destination untouched.
 The command runs no builder or guest and leaves the lock and the published build unchanged.
 
-Move the whole directory to the other project.
+In a development checkout, append `--inventory-only` to export just `artifacts.json` into a new directory.
+
+```sh
+dx build --workspace ../.. --export-pinned-provider display metrics aarch64-unknown-linux-gnu release compact \
+  ../offers/arm --inventory-only
+```
+
+The sender verifies the published files in place, including their digests and the component contract.
+A missing or changed file stops the export without leaving a partial directory.
+You can send [several inventories](../guide/provider-builds.md) and wait for the recipient to choose before copying any build files.
+
+For a full transfer, move the whole exported directory to the other project.
 Transfer the [source snapshots](../guide/package-updates.md#restore-from-another-project) separately.
 A copy of the build on disk gives the recipient no permission to run it.
 

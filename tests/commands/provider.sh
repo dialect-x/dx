@@ -876,8 +876,13 @@ def check_pinned_resolution(root):
     for build, _ in variants:
         item = guest / f"_build/dx-provider-artifacts/{key}/out/metrics/{build['triple']}/{build['profile']}"
         source = item / 'default/artifacts.json'
-        inputs.append(Path('..') / f"{build['profile']} metadata.json")
-        shutil.copyfile(source, peer / inputs[-1])
+        directory = Path('..') / f"{build['profile']} metadata"
+        assert run(0, *send[:-3], build['triple'], build['profile'], 'default', directory,
+                   '--inventory-only', cwd=guest) == ''
+        assert [p.name for p in (peer / directory).iterdir()] == ['artifacts.json']
+        inputs.append(directory / 'artifacts.json')
+        assert (peer / inputs[-1]).read_bytes() == source.read_bytes()
+        assert not (peer / inputs[-1]).samefile(source)
     inputs.insert(1, delivery / 'artifacts.json')
     rows = []
     for path in inputs:
@@ -925,7 +930,10 @@ def check_pinned_resolution(root):
     assert mismatch in run(1, *receive, '--verify-inventory', inputs[0], cwd=peer, invalid=True)
     assert 'Expected a regular reviewed provider inventory' in run(
         1, *receive, '--verify-inventory', linked, cwd=peer, invalid=True)
-    for invalid in [[*receive, '--verify-inventory'], [*receive, *verify, 'extra'], [*send, linked, *verify]]:
+    for invalid in [[*receive, '--verify-inventory'], [*receive, *verify, 'extra'], [*send, linked, *verify],
+                    [*receive, '--verify-inventory', ''], [*receive, '--verify-inventory', '--inventory-only'],
+                    [*receive, '--inventory-only'], [*send, linked, '--inventory-only', 'extra'],
+                    [*send, linked, '--verify-inventory'], [*send, '--inventory-only']]:
         run(2, *invalid, cwd=peer, invalid=True)
     assert not (peer / '_build/dx-provider-artifacts').exists()
     run(0, *receive[:-1], report['variants'][0]['inventory'], *verify, cwd=peer)
@@ -960,8 +968,9 @@ def check_pinned_resolution(root):
     component.write_bytes(valid_component)
     metadata = published.parent / data['files'][2]['path']
     metadata.write_text('different provider metadata\n')
-    assert 'Published provider artifact digest mismatch' in run(1, *send, delivery, cwd=guest, invalid=True)
-    assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
+    for options in [[], ['--inventory-only']]:
+        assert 'Published provider artifact digest mismatch' in run(1, *send, delivery, *options, cwd=guest, invalid=True)
+        assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
     assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
     assert 'Published provider artifact digest mismatch' in run(1, *receive, *verify, cwd=peer, invalid=True)
     # A replacement file and its new digest can agree while the reviewed inventory stays unchanged.

@@ -779,17 +779,18 @@ component_command() (
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")
       candidate=${selection[9]}
-      reviewed=${selection[10]-}
       if [[ $action == --publish-pinned-provider ]]; then
         action=--check-pinned-provider-artifacts
+      elif [[ $action == --import-pinned-provider ]]; then
+        reviewed=${selection[10]-}
       elif [[ $action == --export-pinned-provider ]]; then
-        delivery=$candidate
+        inventory_copy=$candidate/artifacts.json
+        if [[ ${selection[10]-} != --inventory-only ]]; then delivery=$candidate; fi
         dir=$("${compiler_runner[@]}" "$decoder" --pinned-provider-directory "${selection[@]:5:4}" "${pin[@]}" </dev/null)
         candidate=${PWD%/}/$dir/artifacts.json
         component_inventory_file "$candidate" || exit 1
-        # Check the exact inventory bytes that will travel with the selected files.
-        cp -- "$candidate" "$delivery/artifacts.json"
-        inventory_copy=$delivery/artifacts.json
+        # Check the exported inventory against the files in place or their staged copies.
+        cp -- "$candidate" "$inventory_copy"
       fi
       plan=("${selection[@]:5:4}" "$candidate" "${pin[@]}")
       selection=()
@@ -851,7 +852,7 @@ component_command() (
           IFS= read -r publish
           cat >"$work/stage-report"
         } <"$work/report"
-        if [[ -n $delivery ]]; then
+        if [[ $action == --export-pinned-provider ]]; then
           component_artifacts "$candidate" "$work/stage-report" "$decoder" "$delivery" "" "" "$work/contract-frame" >/dev/null
         else
           component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "$work/contract-frame" "${pin[@]}"

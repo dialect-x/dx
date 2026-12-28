@@ -100,7 +100,7 @@ It records the selected provider, interface connections and digests of the guest
 [Export the locked sources](package-updates.md#restore-from-another-project) and [the selected provider build](../spec/providers.md#exporting-a-published-provider) separately.
 In a real transfer, verify who supplied the lock, plan and build inventory before accepting them.
 An inventory can confirm that the files match its digests without establishing who built them.
-If the sender offers several builds, the development checkout can [select one inventory](../spec/providers.md#choosing-a-provider-build) before you request any files.
+If the sender offers several builds, use the development checkout to [review the inventories](provider-builds.md) before you request any build files.
 Keep an independent copy of the selected inventory and pass it to [`--verify-inventory`](../spec/providers.md#importing-a-published-provider) when importing the delivery.
 
 ```bash
