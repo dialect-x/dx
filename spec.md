@@ -43,9 +43,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.16.0](https://github.com/dialect-x/dx/releases/tag/v0.16.0).
-The public compiler rebuilds itself byte for byte at `2ae00db6`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52196077327) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.17.0](https://github.com/dialect-x/dx/releases/tag/v0.17.0).
+The public compiler rebuilds itself byte for byte at `d6220859`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52262111498) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -199,13 +199,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.17.0 milestone](docs/spec/milestones.md#v0170-release-milestone) covers reviewing a Git package update offline.
-Try the [invoice example](releases/v0.17.0.md) in an empty directory with the installed compiler.
-In the [shipping example](docs/guide/package-updates.md), use `dx deps --compare-lock` to trace a fee change through two packages while a third stays pinned.
-The [optional waiting period](app/pin-age.dx) uses the consumer’s first observation of each new pin and its contents.
-The [replay check](docs/spec/self-checks.md#release-checks) blocks Git and Node after a locked fetch and rejects stale declarations, missing snapshots and changed files.
-The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52248886415) at `5434f8ed` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.16.0.
-For the [release review](docs/spec/organization.md#publishing-a-milestone), repeat the checkout, installation and upgrade checks on one numbered candidate.
+The [v0.18.0 milestone](docs/spec/milestones.md#v0180-release-milestone) will let a second checkout use reviewed Git packages without contacting their repositories.
+Start by verifying the manifest, lock and [snapshot inventories](docs/spec/dependencies.md#resolving-dependencies) before copying any files.
+Transfer only the inputs of the accepted graph and keep each project’s copies independent.
+Use the [invoice example](releases/v0.17.0.md) to compare the result with a fresh `dx fetch --locked` and [measure the cost](bench/builds.md#restoring-an-accepted-graph) for overlapping projects.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

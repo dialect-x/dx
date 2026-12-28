@@ -54,6 +54,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 ## Programs and libraries
 
 - [Core workloads](workloads.md) cover compilation, execution, expression evaluation and stored prefix lookup.
+- [Unit scans](workloads.md#unit-scans) measure delimiter lookup, substring search, splitting and URL decoding.
 - [Text joins](workloads.md#text-joins) compare arrays with reusable builders across different fragment sizes.
 - [Selector edits](workloads.md#selector-edits) compare replacements, rewrites, splices and output limits.
 - [Literal replacement](workloads.md#literal-replacement) measures misses, sparse edits and adjacent matches.

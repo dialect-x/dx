@@ -31,7 +31,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.14.0) |
 | v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.15.0) |
 | v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.16.0) |
-| v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Next release](#v0170-release-milestone) |
+| v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.17.0) |
+| v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Next release](#v0180-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -258,6 +259,31 @@ The [invoice example](../../releases/v0.17.0.md) runs outside the checkout with 
   Reject stale declarations, missing snapshots and altered contents without modifying the accepted lock.
 - Run the workflow with the checkout and installed tools on Linux amd64, Linux ARM64 and Apple Silicon macOS.
   Check an upgrade from v0.16.0.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52257818868) passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52262111498) passed on Linux amd64 and Apple Silicon macOS.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.17.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
+
+## v0.18.0 release milestone
+
+[Move a reviewed graph between projects](https://github.com/dialect-x/dx/milestone/27) without access to the Git repositories.
+Start with a project that has already fetched the [invoice dependencies](../../releases/v0.17.0.md).
+Finish with a second copy that can check, test and build the same application offline.
+
+- Export the [verified snapshots](dependencies.md#resolving-dependencies) named by the reviewed lock.
+  Exclude unrelated packages, unlisted files, editable sources and build outputs.
+  Include the required data, WIT files and provider manifests.
+- Restore a fresh project from an explicit directory of snapshots with Git and Node blocked.
+  Check the declared pins and grants before using the verified contents.
+  Preserve the lock byte for byte and keep `dx fetch --locked` available for a fetch from Git.
+- Reuse matching inventories across projects and revisions while keeping each selected library’s identity.
+  Check aliases, independent directories, a shared transitive dependency and an editable neighbor.
+  Compare the restored report and program output with a clean locked fetch.
+- Reject a malformed or stale lock, a missing snapshot and altered contents before installing an invalid package.
+  Leave existing snapshots intact.
+  Verify that editing or removing either copy cannot affect the other.
+- [Measure restoration](../../bench/builds.md#restoring-an-accepted-graph) with a fresh cache and with overlapping projects.
+  Test the checkout, an installed toolchain and an upgrade from v0.17.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

@@ -1,0 +1,59 @@
+(import sample)
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/url)
+
+(fn/private scan [(label text/T) (source text/T) (unit i32/T) (at i32/T) (expected i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds expected (lambda [] (text/scan-to-unit source unit at))))
+
+(fn/private first [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds expected
+    (lambda [] (match (text/index-of source needle) ((Some at) at) (_ -1)))))
+
+(fn/private split [(label text/T) (source text/T) (expected i32/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds expected
+    (lambda [] (array/length (text/split source "/")))))
+
+(fn/private decode [(label text/T) (source text/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds (text/code-unit-length source)
+    (lambda []
+      (match (url/decode-component source)
+        ((Ok part) (text/code-unit-length part))
+        (_ (trap))))))
+
+; Compares forward unit scans with callers that seek delimiters and literal runs.
+(fn main [] unit/T
+  (let/* [
+    (a (text/repeat "a" 65536))
+    (joined (text/format a "/"))
+    (abc (text/repeat "abc" 21845))
+    (p "src/test/array.test.dx")
+    (opts "--color=green")]
+    (do
+      (scan "empty" "" 47 0 0 131072)
+      (scan "first" p 115 0 0 131072)
+      (scan "second" p 114 0 1 131072)
+      (scan "third" p 99 0 2 131072)
+      (scan "arg" opts 61 2 7 131072)
+      (scan "zero" opts 0 0 13 65536)
+      (scan "miss" a 47 0 65536 8)
+      (scan "odd" a 47 1 65536 8)
+      (scan "late" joined 47 1 65536 8)
+      (scan "end" a 47 65536 65536 131072)
+      (scan "one-miss" "a" 47 0 1 131072)
+      (first "single-miss" a "b" -1 4)
+      (first "two" opts "--" 0 32768)
+      (first "before" opts "green" 8 32768)
+      (first "short-miss" p "no" -1 32768)
+      (first "early-false" a "baaa" -1 4)
+      (first "inner-miss" a "aaabaa" -1 4)
+      (first "sparse" joined "aaa/" 65533 4)
+      (first "mixed" abc "ac" -1 4)
+      (first "dense" abc "abdabc" -1 2)
+      (split "split-short" p 3 4096)
+      (split "split-missing" a 1 4)
+      (split "split-sparse" joined 2 4)
+      (split "split-dense" (text/repeat "a/" 4096) 4097 2)
+      (decode "url-short" p 16384)
+      (decode "url-long" a 4))))

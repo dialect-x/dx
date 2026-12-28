@@ -59,6 +59,18 @@ It checks each result after timing.
 
 Run `tests/run-wasm.sh text` for independent matrix comparisons, invalid input traps and a four MiB heap check.
 
+## Unit scans
+
+Run `./dx run --allow-clock bench/unit-scan.dx` to measure [forward UTF-16 scans](../std/text.dx), substring search, splitting and [URL component decoding](../std/url.dx).
+The [driver](unit-scan.dx) prepares the text before timing and checks a sum of offsets, field counts or lengths for each batch.
+Each line gives median batch milliseconds over 15 samples after four warmups.
+The last argument of each call is the number of operations per batch.
+
+Compare `first`, `second` and `third` for nearby hits and `arg` for the equals sign after a flag name.
+The `miss` and `odd` scans cover 65,536 and 65,535 units.
+The `late` scan starts at offset one and finds a final slash.
+The `split-dense` case produces 4,097 fields while `split-sparse` finds just the final separator.
+
 ## Literal replacement
 
 Run `./dx run --allow-clock bench/replace.dx` to time [literal replacement](../std/text.dx) on 131,072 UTF-16 code units.
