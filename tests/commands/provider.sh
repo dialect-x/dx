@@ -1184,6 +1184,26 @@ def check_package_index(root):
                     'targets': {'extra': target, 'mirror': target}},
     }
     assert editable == json.loads(run(0, *index, cwd=app))
+    # A custom encoder can wrap lines or fail after writing a complete manifest.
+    tools = root / 'wrapped encoder'
+    tools.mkdir()
+    encoder = tools / 'base64'
+    with encoder.open('x') as script:
+        script.write("""#!/bin/bash
+set -eo pipefail
+"$TEST_BASE64" | while IFS= read -r -n 40 part || [[ -n $part ]]; do
+  printf '%s\\n' "$part"
+done
+if [[ -n ${FAIL_MANIFEST-} && -f /dev/stdin ]]; then
+  echo 'manifest encoding failed' >&2
+  exit 1
+fi
+""")
+    encoder.chmod(0o755)
+    wrapped = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
+               'TEST_BASE64': shutil.which('base64'), 'FAIL_MANIFEST': ''}
+    assert json.loads(run(0, *index, app, env=wrapped)) == editable
+    assert run(1, *index, app, env={**wrapped, 'FAIL_MANIFEST': '1'}, invalid=True) == 'manifest encoding failed\n'
     indexed = json.loads(run(0, *explicit, app))
     assert indexed['dependency'] == {'nickname': 'screen', 'library': 'display', 'directory': 'editable display'}
     summary = {**editable['packages']['display'], 'providers': ['browser', 'extra', 'native']}
