@@ -2063,7 +2063,8 @@ package_contract_frame() (
 
 # Reads the package's provider manifests or writes the verified rows supplied by the compiler.
 package_provider_frame() (
-  local destination=$1 pin=$2 manifests=$3 optional=$4 path encoded
+  set -o pipefail
+  local destination=$1 pin=$2 manifests=$3 optional=$4 path
   local -a selection=()
   shopt -s nullglob dotglob
   if [[ -n $pin ]]; then
@@ -2071,9 +2072,9 @@ package_provider_frame() (
   else
     cd -P -- "$destination"
     component_discover . "$optional"
+    component_prepare_encoder "${#selection[@]}"
     for path in ${selection[@]+"${selection[@]}"}; do
-      encoded=$(component_manifest "$path")
-      printf '%s\t%s\n' "$encoded" "$path"
+      component_manifest "$path" "provider file" $'\t'"$path"
     done
   fi
   printf '\n'

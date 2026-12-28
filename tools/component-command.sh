@@ -186,14 +186,39 @@ component_snapshot() {
   ) 2>/dev/null || :
 }
 
+# A path lookup and a wrap probe can cost two processes.
+# Only check for a faster encoder when a batch could save more than that.
+component_encoder=wrapped
+component_prepare_encoder() {
+  if (( $1 <= 2 )); then return 0; fi
+  case $OSTYPE:$(command -v base64) in
+    darwin*:/usr/bin/base64) component_encoder=apple ;;
+    linux*:/usr/bin/base64|linux*:/bin/base64)
+      if base64 -w 0 </dev/null >/dev/null 2>&1; then component_encoder=unwrapped; fi
+      ;;
+  esac
+}
+
+# Emit one line with an optional suffix such as a tab and a path.
+component_base64() {
+  if [[ $component_encoder == apple && -z ${1-} ]]; then
+    base64
+    return
+  elif [[ $component_encoder == unwrapped ]]; then
+    base64 -w 0 || return 1
+  else
+    base64 | tr -d '\n' || return 1
+  fi
+  printf '%s\n' "${1-}"
+}
+
 component_manifest() {
   local file=$1 kind=${2:-provider file}
   if [[ -L $file || ! -f $file ]]; then
     echo "Expected a regular $kind: $file" >&2
     return 1
   fi
-  base64 <"$file" | tr -d '\n'
-  printf '\n'
+  component_base64 "${3-}" <"$file"
 }
 
 # The dX checker supplies the inventory, selected manifest and validated file entries.
@@ -270,8 +295,7 @@ component_artifacts() (
         fi
         {
           printf '%s\n' "$manifest"
-          base64 <"$file" | tr -d '\n'
-          printf '\n'
+          component_base64 <"$file"
           if [[ -n $contract ]]; then cat "$contract"; fi
           if [[ $imports != /dev/null && -n $graph ]]; then
             wasm-tools component wit --no-docs --json "$file" | tee "$graph"
@@ -429,6 +453,7 @@ component_discover() {
 # The dX report command receives provider contents and the final public interface.
 component_report() {
   local i file id qualifier setting
+  component_prepare_encoder "$(( ${#selection[@]} / 2 - 1 ))"
   printf '%s\n' "$hosts"
   for (( i=2; i<${#selection[@]}; i+=2 )); do
     if [[ ${selection[i]} == --dependency-provider ]]; then
@@ -686,8 +711,7 @@ component_command() (
     component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
     IFS= read -r header <"$work/header"
     printf '%s\t' "$header"
-    component_tool component wit --no-docs --json "$work/wit" | base64 | tr -d '\n'
-    printf '\n'
+    component_tool component wit --no-docs --json "$work/wit" | component_base64
     exit
   fi
   local tool=component-input
@@ -773,6 +797,7 @@ component_command() (
         cat <&"$index_fd"
         printf '\n'
       else
+        component_prepare_encoder "${#selection[@]}"
         for path in ${selection[@]+"${selection[@]}"}; do component_manifest "$path"; done
       fi
       cat "$work/contract"
@@ -795,7 +820,7 @@ component_command() (
       plan=("${plan[@]:0:4}" "$candidate")
     fi
     if [[ -n $candidate ]]; then
-      { base64 <"$work/contract" | tr -d '\n'; printf '\n'; } >"$work/contract-frame"
+      component_base64 <"$work/contract" >"$work/contract-frame"
       component_manifest "${inventory_copy:-$candidate}" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
         "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
