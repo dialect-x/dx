@@ -293,6 +293,7 @@ The [warehouse example](../../releases/v0.18.0.md) walks through the transfer wi
 
 [Review a component deployment in another project](https://github.com/dialect-x/dx/milestone/28) before running it.
 Start with a working guest and a [recorded composition plan](providers.md#inspecting-a-composition-plan).
+The [widget walkthrough](../guide/deployment.md) shows how to distinguish a new build directory from a changed guest.
 Give a second project the reviewed sources, the plan and only the selected provider builds.
 Finish the review offline with the original project unavailable.
 

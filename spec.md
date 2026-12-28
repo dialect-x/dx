@@ -210,8 +210,9 @@ The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/5228859446
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
-The [upgrade test](tests/deployment.sh) transfers a shared provider to another guest directory and verifies the receiving plan.
-Next, document a complete [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) and rehearse it on all three native platforms after v0.18.0 ships.
+Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
+The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.
+Next, rehearse the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on all three native platforms after v0.18.0 ships.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

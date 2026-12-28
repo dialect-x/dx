@@ -202,6 +202,7 @@ It uses only its own cache after restoration.
 You can also use `--from ../shop/_build/dx-deps` directly when the other project is available.
 That cache can contain additional revisions and unrelated packages.
 The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
+If a dependency supplies a component, [transfer the provider build](deployment.md#transfer-the-inputs) separately and check the new composition plan.
 
 ## Check what a lock leaves out
 

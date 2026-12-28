@@ -236,6 +236,7 @@ This command prints nothing when they match the world and fails otherwise.
 
 ## Continue from here
 
+- [Transfer a widget and its provider](deployment.md) to a second project and verify the deployment offline.
 - The [line counter](../../app/line-count/main.dx) reads files and command-line arguments.
 - The [HTTP service](../spec/components.md#wasi-http-service) and [HTTP client](../spec/components.md#wasi-http-client) use the same steps with the WASI HTTP package.
 - [Exported resources](../spec/components.md#exported-resources) let another component hold a dX value.
