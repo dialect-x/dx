@@ -23,6 +23,7 @@ check_bounded_text dense-replacement 262144
 check_heap_i32 provider same-width-replacement 4194304 1
 check_bounded_text dense-reindent 262144
 check_bounded_text long-glob 1
+check_bounded_text deep-literal-glob 1
 
 # Fixed heaps rule out copying each gap, including when only the last one exceeds the limit.
 cp tests/wasm/text/selector.dx "$work/"

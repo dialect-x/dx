@@ -164,6 +164,13 @@
       ((Ok pattern) (glob/matches pattern (text/format "a/b/" literal "tail.dx")))
       (_ false))))
 
+; Keeps a path with many literal components and its compiled copy in the fixed heap.
+(fn deep-literal-glob [] bool/T
+  (let path (text/repeat "a/" 65536)
+    (match (glob/try-compile path)
+      ((Ok pattern) (glob/matches pattern path))
+      (_ false))))
+
 ; Exercises the replacement length check with a small input and a large expansion.
 (fn probe-replace [(count i32/T)] i32/T
   (text/code-unit-length (text/replace (text/repeat "a" count) "a" (text/repeat "b" 65536))))

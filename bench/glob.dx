@@ -34,6 +34,21 @@
         (and (= (array/length results) count)
           (array/all results (lambda [result] (bool/= result expected))))))))
 
+; The first name matches exactly and the next two match only the wildcard.
+(fn/private mixed [(name text/T) (source text/T) (hits i32/T)] unit/T
+  (let/* [
+    (g (parse source))
+    (files (array/literal text/T
+      "src/test/array.test.dx" "src/other.test.dx" "src/x/y/λ.test.dx" "src/test/array.test.md"
+      "app/test/array.test.dx" "src/test/array.test.dx.bak" "src/test/arrayXtest.dx" "README.md"))
+    (paths (array/init 16384 (lambda [i] (array/get files (i32/& i 7)))))]
+    (sample/measure name
+      (lambda [] (array/map paths (lambda [s] (glob/matches g s))))
+      (lambda [results]
+        (and (= (array/length results) (array/length paths))
+          (array/all (array/map-indexed results (lambda [i hit] (bool/= hit (< (i32/& i 7) hits))))
+            (lambda [ok] ok)))))))
+
 ; Measures pattern compilation and repeated matches independently.
 (fn main [] unit/T
   (let/* [
@@ -55,12 +70,18 @@
       (valid "many" deep deep 64)
       (valid "long" long long 64)
       (valid "pairs" pairs pairs 128)
+      (valid "prefix" (text/format long "*/x") (text/format long "/x") 64)
+      (valid "prefix-pairs" (text/format pairs "?.dx") (text/format pairs "x.dx") 128)
+      (valid "prefix-path" (text/format deep "*.dx") (text/format deep "a.dx") 64)
+      (valid "star-run" (text/repeat "*" 256) "a" 128)
       (invalid "bad-early" (text/format "\\x/" deep) 0)
       (invalid "bad-late" "src/🙂/?.dx/\\" 12)
       (check "hit" pattern path 16384 true)
       (check "miss" pattern "src/test/array.test.md" 16384 false)
       (check "miss-first" pattern "src/test/arrayXtest.dx" 16384 false)
       (check "exact" path path 16384 true)
+      (mixed "mixed-exact" path 1)
+      (mixed "mixed-wild" pattern 3)
       (check "match-long" long long 512 true)
       (check "match-pairs" pairs pairs 1024 true)
       (check "match-deep" "src/**/x" (text/format deep "x") 1024 true)

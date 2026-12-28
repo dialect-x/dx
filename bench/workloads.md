@@ -113,7 +113,11 @@ The pair checks reverse the children of 4,096 forms in 4 MiB and reject a patch 
 
 Run `./dx run --allow-clock bench/glob.dx` to time [pattern compilation and matching](glob.dx) separately.
 The compilation cases check the resulting patterns against a path or verify the first invalid escape.
+The prefix cases end a long literal, a sequence of supplementary scalars or 64 directories with a wildcard and a suffix.
+The star run compiles 256 adjacent stars as one component.
 The matching cases reuse one pattern and include paths that differ at the beginning or end of a literal.
+The mixed cases cycle through eight file names for 16,384 matches.
+One name matches the literal path and three match the wildcard pattern.
 Run `tests/run-wasm.sh text` to check that a long mixed-Unicode pattern and its path fit in a four MiB heap.
 
 Run `./dx run --allow-clock bench/xml.dx` to time [XML tokenization](xml.dx).
