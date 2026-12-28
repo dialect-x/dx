@@ -150,6 +150,26 @@ The reporter reuses the engine in a fresh store with read-only access to the sta
 Only failures need source excerpts, so successful suites skip reading their source during reporting.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
 
+## Reading test paths
+
+Use `dx test --files0-from FILE` to select files and directories written as UTF-8 paths, each ending in a NUL byte.
+Use `--files0-from -` to read the list from stdin.
+For example, pipe [registry directories](dependencies.md#passing-package-directories-to-another-command) straight into discovery.
+
+```sh
+dx deps --registry --print0 . | dx test --workspace . --list --files0-from -
+```
+
+The runner resolves relative paths from its working directory, even when the list lives elsewhere.
+It treats every path literally, including a leading dash, spaces or newlines.
+The same options for filtering, Markdown discovery, workspace imports and parallel jobs apply.
+Choose a single list without positional inputs, unsaved sources or a test session.
+
+A zero-byte list selects no tests and reports the usual empty selection with status 1.
+Omitting all inputs searches the working directory.
+An empty record or a missing final NUL byte rejects the list before running any tests.
+Discovery preserves the same order and duplicate handling as [explicit paths](#native-test-discovery).
+
 ## Unsaved native tests
 
 The Linux amd64 test host runs unsaved suites from `dx test -`, `dx test --stdin-file FILE.dx` and `dx test --stdin-file FILE.md`.

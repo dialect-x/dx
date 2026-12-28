@@ -116,9 +116,15 @@ No matches produce zero bytes.
 Choose either `--print0` or `--json`.
 Both accept the same subject filter and check the whole tree before writing any output.
 
-For example, run this Bash script at the collection root to [test](tests.md) the directories that match `ui`.
-It keeps spaces and newlines inside each argument.
-The empty check matters because `dx test` with no paths would search the whole collection.
+For example, [test the matching directories](tests.md#reading-test-paths) from the collection root.
+
+```sh
+dx deps --registry --subject ui --print0 . | dx test --workspace . --files0-from -
+```
+
+The pipe preserves spaces and newlines and avoids putting every path on one command line.
+If no package matches, the test command reports `No tests found` and exits with status 1.
+To skip an empty selection or reuse the same paths, save the list first.
 
 ```bash
 (
@@ -126,18 +132,13 @@ The empty check matters because `dx test` with no paths would search the whole c
   paths=$(mktemp)
   trap 'rm -f -- "$paths"' EXIT
   dx deps --registry --subject ui --print0 . > "$paths"
-  set --
-  while IFS= read -r -d '' package; do
-    set -- "$@" "$package"
-  done < "$paths"
-  if (( $# )); then
-    dx test --workspace . -- "$@"
+  if [[ -s $paths ]]; then
+    dx test --workspace . --list --files0-from "$paths"
+    dx test --workspace . --files0-from "$paths"
   fi
 )
 ```
 
-Read the file with `read -d ''` because shell variables cannot hold the NUL separators.
-Keep `--` before the paths so that a directory starting with a dash is treated as an input.
 Use [valid module paths](../../compiler/module.dx) within a shared workspace.
 For example, the registry can list a directory containing a colon or backslash, but the compiler rejects it in a workspace-relative source path.
 If you scan a subtree such as `stable`, prefix each path with `stable/` before using it at the collection root.

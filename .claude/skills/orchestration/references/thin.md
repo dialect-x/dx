@@ -80,7 +80,7 @@ An empty `uncovered` list inside a copy says nothing about omitted callers.
 
 The callers can exceed the 2 MiB staging limit or include files over 256 KiB, such as [program.test.dx](../../../../compiler/program.test.dx).
 In that case run the selected suites directly with the checkout compiler.
-Use the [loop below](#find-callers-of-a-standard-module) with `thin affected --tests --print0 lock.dx` under the same grant and prefix each suite with `compiler/`.
+Use the [path list below](#find-callers-of-a-standard-module) with `thin affected --test-plan lock.dx` under the same grant and prefix each suite with `compiler/`.
 Substitute `derive.dx` to inspect callers of [the derivation checker](../../../../compiler/derive.dx).
 Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) separately.
 
@@ -140,9 +140,9 @@ Use `--loose-root tests` in the same command to resolve imports between loose mo
 Both options apply to discovery.
 Run the selected suites with the dX installation that contains the intended standard library.
 
-The [thin launcher](https://github.com/mirek/thin/blob/main/thin) uses Node even for `thin test --list`.
-For a run with Node blocked, use the loop below with `thin affected --tests --print0`.
-Compare the selected names with the `tests` array from a separate listing on the same files and check `uncovered` there.
+Use [`thin affected --test-plan`](https://github.com/mirek/thin/blob/main/docs/queries.md#print-a-test-plan-without-node) to check coverage and select suites in one scan with Node blocked.
+Check `uncovered` before running any tests, even when the plan selects some suites.
+The example uses `jq` to turn the ordered array into a [NUL-terminated list](../../../../docs/spec/tests.md#reading-test-paths) without putting every path on the command line.
 
 This Bash example checks [lookup](../../../../std/lookup.dx) and [cli](../../../../std/cli.dx) against the committed loose suites directly under [tests](../../../../tests).
 Keep `tests/` and `std/` side by side in the copy and set `THIN_READ` to their common parent.
@@ -161,16 +161,12 @@ The archive omits untracked files, so check any new modules and suites separatel
   mkdir "$job/files"
   git archive HEAD -- std ':(glob)tests/*.dx' | tar -xf - -C "$job/files"
   export THIN_READ="$job/files" THIN_SCAN_MIB=5 THIN_SCAN_FILE_KIB=1024
-  thin affected --std-root std --loose-root tests --tests --print0 std/lookup.dx std/cli.dx > "$job/suites"
-  set --
-  while IFS= read -r -d '' suite; do
-    set -- "$@" "$suite"
-  done < "$job/suites"
+  thin affected --test-plan --std-root std --loose-root tests std/lookup.dx std/cli.dx > "$job/plan"
+  jq -ej 'select(.uncovered == []) | .tests[] | . + "\u0000"' "$job/plan" > "$job/suites"
+  ./dx test --files0-from "$job/suites" | tee "$job/results"
   for expected in lookup lazy-defaults zoned; do
-    printf '%s\n' "$@" | grep -Fx "tests/$expected.test.dx" > /dev/null
+    grep -Fq "ok tests/$expected.test.dx " "$job/results"
   done
-  printf '%s\n' "$@"
-  ./dx test "$@"
 )
 ```
 
@@ -182,7 +178,7 @@ For a comparison with full discovery, take each selected file’s results in the
 Compare each complete listed name first because a literal title can end in `(100 cases)`.
 For a [seeded test](../../dx/references/commands/tests.md#seeded-tests), expect the runner to append the requested count, such as `(1 case)` or `(100 cases)`.
 Use `./dx select` to locate the declaration because `./dx test --list` points to the test body.
-For a small selection, `thin test --list --json --std-root std --loose-root tests --affected std/lookup.dx std/cli.dx` also lists the required sources and uncovered paths.
+For a cross-check, compare the saved list byte for byte with `thin affected --std-root std --loose-root tests --tests --print0 std/lookup.dx std/cli.dx` under the same grant.
 The source list omits imported CSV and JSON data.
 Keep those inputs available when running the original tests.
 Nested suites, other workspaces and callers outside the copy need separate checks.

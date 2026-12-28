@@ -47,6 +47,21 @@ select_portable_tests() {
   source "$repo/tools/test-portable.sh" || return 1
   portable_tests=1
 }
+# Read the complete selection before running any test or considering implicit discovery.
+read_test_inputs() {
+  local LC_ALL=C path=
+  while IFS= read -r -d '' path; do
+    if [[ -z $path ]]; then
+      echo 'Empty test path in --files0-from input.' >&2
+      return 1
+    fi
+    test_roots+=("$path")
+  done
+  if [[ -n $path ]]; then
+    echo 'Expected a NUL byte after the last test path.' >&2
+    return 1
+  fi
+}
 # Parse once so focused tests, listings and discovery accept the same options.
 test_request() {
   local list=0 has_page=0 number path root
@@ -58,10 +73,14 @@ test_request() {
   fi
   workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  test_roots=() test_grants=() test_selection=() stdin_page=0
+  test_roots=() test_grants=() test_selection=() stdin_page=0 test_inputs0=
   while (( $# )); do
     case $1 in
       --list) list=1 ;;
+      --files0-from)
+        [[ -z $test_inputs0 && -n ${2-} ]] || test_usage
+        test_inputs0=$2
+        shift ;;
       --find-library|--as-module) (( ! find_library )) || test_usage; enable_library_search "$1" ;;
       --markdown) test_selection=(--markdown) ;;
       --stdio) (( ! resident )) || test_usage; resident=1 ;;
@@ -93,13 +112,24 @@ test_request() {
     esac
     shift
   done
+  if [[ -n $test_inputs0 ]]; then
+    [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
+    if [[ $test_inputs0 == - ]]; then read_test_inputs || exit 1
+    elif [[ -f $test_inputs0 ]]; then read_test_inputs <"$test_inputs0" || exit 1
+    else
+      printf 'Expected a regular test path list: %s\n' "$test_inputs0" >&2
+      exit 1
+    fi
+  fi
   if (( find_library )) && [[ $unsaved == stdin ]]; then test_usage; fi
   if [[ $library_option == --as-module ]]; then
     # A module must have a source path inside its library.
     (( ! ${#test_selection[@]} )) || test_usage
     if [[ -z $unsaved ]]; then
-      (( ${#test_roots[@]} )) || test_usage
-      for path in "${test_roots[@]}"; do [[ $path == *.dx && ! -d $path ]] || test_usage; done
+      [[ -n $test_inputs0 ]] || (( ${#test_roots[@]} )) || test_usage
+      for path in ${test_roots[@]+"${test_roots[@]}"}; do
+        [[ $path == *.dx && ! -d $path ]] || test_usage
+      done
     elif [[ $unsaved != block && $unsaved != import ]]; then test_usage
     fi
   fi
@@ -155,8 +185,8 @@ test_request() {
   fi
   # Give the dX walker one preopen per directory and explicit files as labels only.
   [[ ! -L $repo/std && ! -L $repo/tools ]] && select_test_reader || return 1
-  (( ${#test_roots[@]} )) || test_roots=(.)
-  stream_arguments "$PWD" "${test_roots[@]}" || return 1
+  if [[ -z $test_inputs0 ]] && (( ! ${#test_roots[@]} )); then test_roots=(.); fi
+  stream_arguments "$PWD" ${test_roots[@]+"${test_roots[@]}"} || return 1
   action=--discover
   if [[ -n $workspace ]]; then action=--discover-workspace; fi
   if (( ! list )); then action=--selected; fi
@@ -194,7 +224,7 @@ test_fallback() {
     exit 1
   fi
   # Bash 3 treats an empty array as unset under nounset.
-  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" ${test_args[@]+"${test_args[@]}"}; fi
+  if [[ -z $test_inputs0 && -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" ${test_args[@]+"${test_args[@]}"}; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
@@ -921,15 +951,19 @@ read_test_records() {
   while IFS= read -r -d '' "$1[$index]"; do index=$((index+1)); done
   unset "$1[$index]"
 }
-# Keep each directory marker with its grant and leave explicit files in place.
+# Bound both preopened directories and argument bytes for a file or stdin selection.
 walk_test_batches() {
-  local reader=$1 limit=$((2*$2)) start=0 first=0 count=0 i
+  local LC_ALL=C reader=$1 limit=$2 start=0 first=0 count=0 bytes=0 i
+  local -a grants=()
   for ((i=0; i<${#test_roots[@]}; i++)); do
+    # A directory can appear twice, once as a label and again as a runtime grant.
+    bytes=$((bytes+2*${#test_roots[i]}+64))
     if [[ ${test_roots[i]} == */ ]]; then count=$((count+2)); fi
-    if (( i+1 == ${#test_roots[@]} || (count == limit && first+count < ${#test_grants[@]}) )); then
-      "${compiler_runner[@]}" "${test_grants[@]:first:count}" "$reader" ${test_selection[@]+"${test_selection[@]}"} \
+    if (( i+1 == ${#test_roots[@]} || i-start+1 == limit || bytes >= 65536 )); then
+      if (( count )); then grants=("${test_grants[@]:first:count}"); else grants=(); fi
+      "${compiler_runner[@]}" ${grants[@]+"${grants[@]}"} "$reader" ${test_selection[@]+"${test_selection[@]}"} \
         --batch "$PWD" "${test_roots[@]:start:i-start+1}" </dev/null 2>/dev/null || return 2
-      start=$((i+1)) first=$((first+count)) count=0
+      start=$((i+1)) first=$((first+count)) count=0 bytes=0
     fi
   done
 }
@@ -948,7 +982,7 @@ discover_test_files() {
       maximum=$((ceiling > 1 ? ceiling/2 : 1))
     fi
   fi
-  if (( ${#test_grants[@]} > 2*maximum )); then
+  if [[ -n $test_inputs0 ]] || (( ${#test_roots[@]} > maximum )); then
     walk_test_batches "$reader" "$maximum" >"$work/walk-parts" || return 2
     "${compiler_runner[@]}" "$reader" --merge "$PWD" "$filter" <"$work/walk-parts" >"$work/files" 2>/dev/null || return 2
   else

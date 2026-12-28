@@ -67,7 +67,44 @@ done
   printf '%s\n' '-pages/one.test.dx:1:15 suite' | cmp - dash-suites
   "$dx" test --markdown --list -- "$unusual" "${many[@]}" -pages > dash-pages
   printf '%s\n' "$unusual/intro.md:2:15 intro" '-pages/intro.md:2:16 second' | cmp - dash-pages
+
+  # The list contains literal paths even when one could be an option.
+  printf '%s\0' "$unusual" "${many[@]}" -pages > 'test selection'
+  "$dx" test --markdown --list --files0-from 'test selection' > saved-pages
+  cmp dash-pages saved-pages
+  printf '%s\0' first.md nested one.test.dx ./first.md |
+    "$dx" test --list --markdown --files0-from - > piped
+  cmp mixed piped
+  printf '%s\0' one.test.dx ./one.test.dx |
+    "$dx" test --workspace . --files0-from - > selected
+  grep -Fxq '1 passed, 0 failed, 0 file errors' selected
 )
+
+# A bad final record must never run a valid prefix or implicitly select the working directory.
+reject_selection() {
+  local status=0 expected=$1
+  shift
+  "$dx" test "$@" >| out 2>| err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  printf '%s\n' "$expected" | cmp - err
+}
+reject_selection 'No tests found' --files0-from - </dev/null
+reject_selection 'No tests found' --as-module --files0-from - </dev/null
+reject_selection 'Expected a regular test path list: nested' --files0-from nested
+printf 'one.test.dx\0\0' | reject_selection 'Empty test path in --files0-from input.' --files0-from -
+printf 'one.test.dx\0nested' > partial
+reject_selection 'Expected a NUL byte after the last test path.' --files0-from partial
+reject_mixed_selection() {
+  local status=0
+  "$dx" test --files0-from partial "$@" >| out 2>| err || status=$?
+  [[ $status == 2 && ! -s out ]] && grep -q '^Usage: dx test ' err || exit 1
+}
+reject_mixed_selection one.test.dx
+reject_mixed_selection -
+reject_mixed_selection --stdin-file one.test.dx
+reject_mixed_selection --stdin-import subject.dx one.test.dx
+reject_mixed_selection --files0-from partial
+reject_mixed_selection --stdio one.test.dx
 
 # Guide extraction also finds examples without a named test.
 if (( ! $# )); then
