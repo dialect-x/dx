@@ -22,6 +22,9 @@
 (import/fn pull "provider" "pull" [Chunks] i64/T)
 ; Emits one CSV record.
 (import/fn row "provider" "row" [Rows] i64/T)
+; Prints one line on standard output or standard error.
+(import/fn print-line "provider" "print-line" [text/T bool/T] unit/T
+  :wasm/type (FnRef text/T bool/T unit/T))
 ; Folds lines from standard input.
 (import/fn run "provider" "run" [] i64/T)
 ; Folds lines from a file.
@@ -180,6 +183,25 @@
         (next (part "ok\r\na\"") 1 "ok\n") (new Step (array/literal _) -1005 "")))
       (stream (rows) row (array/literal _ (next (part "ok\nlast") 1 "ok\n") (next (eof) 1 "last\n")))
       true)))
+
+(fn/private line [(s text/T)] unit/T
+  (let expected (h/bytes (text/format s "\n"))
+    (array/for-each (array/literal i32/T 1 2) (lambda [fd]
+      (do
+        (h/begin (array/literal _) expected :line-fd fd)
+        (print-line s (= fd 2))
+        (h/finish))))))
+
+; Checks both streams with room for the newline, a full buffer and a split UTF-8 scalar.
+(fn line-output [] bool/T
+  (do
+    (line "")
+    (line "a🙂b")
+    (line (text/repeat "x" 65519))
+    (line (text/repeat "x" 65520))
+    (line (text/format (text/repeat "x" 65518) "🙂"))
+    (line (text/repeat "x" 131041))
+    true))
 
 (fn/private sample [] byte-array/T (h/bytes "\r\nA🙂\rB\n\n終"))
 (fn/private normalized [] byte-array/T (h/bytes "\nA🙂\nB\n\n終\n"))

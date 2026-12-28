@@ -38,6 +38,10 @@
     ((Some (Err (Syntax _ at))) (i64/- (i64/from-i32 -1000) at))
     ((Some (Ok fields)) (do (cli/println (csv/write-row fields)) (i64/from-i32 1)))))
 
+; Prints one line on the selected stream.
+(fn print-line [(s text/T) (diagnostic bool/T)] unit/T
+  (if diagnostic (cli/eprintln s) (cli/println s)))
+
 ; Invokes the host hook before processing each line.
 (import/fn visit "test" "visit" [] unit/T)
 

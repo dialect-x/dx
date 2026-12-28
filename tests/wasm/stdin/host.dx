@@ -15,7 +15,7 @@
 ; Stores the expected transcript and descriptor state of one call.
 (struct/opaque Request [
   (input (array/T Read)) (output byte-array/T) (file bool/T) (opening i32/T) (closing i32/T)
-  (mut index i32/T) (mut written i32/T) (mut opened bool/T) (mut closed bool/T) (mut fail bool/T)])
+  (line-fd i32/T) (mut index i32/T) (mut written i32/T) (mut opened bool/T) (mut closed bool/T) (mut fail bool/T)])
 
 ; Keeps the pending request visible to the WASI callbacks.
 (global (mut active) (Nullable Request) (ref/null Request))
@@ -28,10 +28,10 @@
 
 ; Installs exactly the reads and writes allowed for one operation.
 (fn begin [(input (array/T Read)) (output byte-array/T) (file bool/T :default false)
-  (opening i32/T :default 0) (closing i32/T :default 0)] unit/T
+  (opening i32/T :default 0) (closing i32/T :default 0) (line-fd i32/T :default 0)] unit/T
   (do
     (expect (ref/is-null (global/get active)))
-    (global/set active (ref/nullable (new Request input output file opening closing 0 0 false false false)))))
+    (global/set active (ref/nullable (new Request input output file opening closing line-fd 0 0 false false false)))))
 
 (fn/private current [] Request (ref/require-non-null (global/get active)))
 
@@ -108,7 +108,11 @@
     (n (memory/load-i32 scratch (+ iov 4)))
     (at (get r written))]
     (do
-      (expect (and (= fd 1) (= count 1)))
+      (expect (and (= count 1) (> n 0)))
+      ; A single line should fill each buffer before starting another write.
+      (if (= (get r line-fd) 0) (expect (= fd 1))
+        (let remaining (- (byte-array/length (get r output)) at)
+          (expect (and (= fd (get r line-fd)) (= n (if (< remaining 65520) remaining 65520))))))
       (iter/for-each (iter/range 0 n) (lambda [i]
         (expect (= (memory/load-byte scratch (+ ptr i)) (byte-array/get (get r output) (+ at i))))))
       (set r written (+ at n))
