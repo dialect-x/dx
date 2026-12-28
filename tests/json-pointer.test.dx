@@ -12,6 +12,24 @@
 (fn/private document [(s text/T)] json/T
   (match (json/read s) ((Ok value) value) (_ (trap))))
 
+(test "a JSON Pointer distinguishes the root from an empty token"
+  (let/* [
+    (root (parse ""))
+    (empty (parse "/"))]
+    (and (= (pointer/token-count root) 0)
+      (= (pointer/token-count empty) 1)
+      (match (pointer/maybe-token root 0) ((None) true) (_ false))
+      (match (pointer/maybe-token empty 0) ((Some "") true) (_ false)))))
+
+(test "JSON Pointer token access decodes escapes once and checks both bounds"
+  (let p (parse "/~0/~1/~01")
+    (and (= (pointer/token-count p) 3)
+      (match (pointer/maybe-token p -1) ((None) true) (_ false))
+      (match (pointer/maybe-token p 3) ((None) true) (_ false))
+      (match (pointer/maybe-token p 0) ((Some "~") true) (_ false))
+      (match (pointer/maybe-token p 1) ((Some "/") true) (_ false))
+      (match (pointer/maybe-token p 2) ((Some "~1") true) (_ false)))))
+
 (test "a JSON Pointer selects the original root, member or element including null"
   (let/* [
     (input (document "{\"a/b\":{\"~\":[true,null]},\"\":{\"\":-0},\"~1\":\"/\"}"))
@@ -166,7 +184,12 @@
     (root (array/fold-right keys leaf (lambda [key value]
       (variant json/T Object (array/literal _ (new json/Member key value))))))
     (selects (lambda [(p pointer/T)]
-      (match (pointer/resolve p root) ((Ok value) (ref/same value leaf)) (_ false))))]
+      (and
+        (= (pointer/token-count p) (array/length keys))
+        (array/all (array/map-indexed keys (lambda [i key]
+          (match (pointer/maybe-token p i) ((Some actual) (text/= actual key)) (_ false))))
+          (lambda [found] found))
+        (match (pointer/resolve p root) ((Ok value) (ref/same value leaf)) (_ false)))))]
     (match (pointer/of-tokens keys)
       ((Ok p) (and (text/= (text/of p) expected) (selects p) (selects (parse (text/of p)))))
       (_ false))))

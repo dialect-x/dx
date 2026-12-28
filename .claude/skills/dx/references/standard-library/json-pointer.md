@@ -41,6 +41,25 @@ Use `text/of` on a pointer to recover its original spelling.
 Decode a JSON string before parsing a pointer stored in it.
 The parser does not accept URI fragments such as `#/servers/0`.
 
+## Inspect decoded tokens
+
+Use `pointer/token-count` to check a depth limit before resolving a pointer.
+Use `pointer/maybe-token` with a zero-based position, including the position from a lookup error.
+An empty key gives `(Some "")`.
+An index outside the pointer gives `(None)`.
+
+```dx
+(import std/json-pointer :as pointer)
+
+(test "inspect a pointer without splitting the escaped spelling"
+  (match (pointer/try-parse "/a~1b/")
+    ((Ok p) (and
+      (= (pointer/token-count p) 2)
+      (match (pointer/maybe-token p 0) ((Some "a/b") true) (_ false))
+      (match (pointer/maybe-token p 1) ((Some "") true) (_ false))))
+    (_ false)))
+```
+
 ## Build a pointer
 
 Pass an array of decoded tokens to `pointer/of-tokens`.
