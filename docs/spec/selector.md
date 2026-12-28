@@ -301,7 +301,12 @@ Full comparisons in this window scan stay disjoint until the last possible start
 Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.
 
 `text/last-index-of` compares candidate starts from right to left and accepts the empty needle at the end.
-After one source length of successful unit comparisons across rejected starts, it switches to a forward prefix search to keep the total work linear.
+For longer needles it checks the suffix first, then the preceding occurrence of the first unit.
+If a candidate fails at offset `k` in the needle, an earlier match needs an earlier occurrence of the unit at that same offset.
+The reverse scan keeps the furthest mismatch seen so far and subtracts its offset from each occurrence to recover the candidate start.
+Starts decrease and the offset can only increase by one needle length in total, so the scans take linear time.
+After the initial checks, the search allows one needle length plus half the remaining source length in matched units across rejected starts.
+On reaching this limit it switches to a forward prefix search.
 After each match the prefix search keeps the longest proper prefix that is also a suffix, so it can find a later overlapping match.
 
 The [resident selector](../../tools/select.dx) compares every file with its last successful byte sequence before decoding it again.

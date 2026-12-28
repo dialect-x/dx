@@ -31,6 +31,16 @@
 (assert_trap (invoke "probe-scan" (i32.const 6)) "unreachable")
 (assert_trap (invoke "probe-scan" (i32.const 2147483647)) "unreachable")
 
+;; Reject invalid ends even when no earlier match is possible.
+(assert_return (invoke "probe-back" (i32.const 0)) (i32.const 0))
+(assert_return (invoke "probe-back" (i32.const 1)) (i32.const 0))
+(assert_return (invoke "probe-back" (i32.const 2)) (i32.const 2))
+(assert_return (invoke "probe-back" (i32.const 5)) (i32.const 2))
+(assert_trap (invoke "probe-back" (i32.const -2147483648)) "unreachable")
+(assert_trap (invoke "probe-back" (i32.const -1)) "unreachable")
+(assert_trap (invoke "probe-back" (i32.const 6)) "unreachable")
+(assert_trap (invoke "probe-back" (i32.const 2147483647)) "unreachable")
+
 (assert_return (invoke "probe-index" (i32.const 5)) (i32.const 5))
 (assert_trap (invoke "probe-index" (i32.const -2147483648)) "unreachable")
 (assert_trap (invoke "probe-index" (i32.const -1)) "unreachable")

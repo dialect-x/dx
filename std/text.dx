@@ -492,24 +492,64 @@
       (let n (text/code-unit-length needle)
         (last-prefix source needle table (+ at n) (array/get table (- n 1)) at)))))
 
-; Each rejected start costs one mismatch plus the units matched before it.
-; Allow one source length of matched units before switching to linear prefix search.
-(fn/private locate-last [(source text/T) (needle text/T) (at i32/T) (budget i32/T)] i32/T
-  (if (< at 0) -1
-    (let failed (mismatch source at needle 0)
-      (if (< failed 0) at
-        (if (< failed budget) (locate-last source needle (- at 1) (- budget failed))
-          (let table (array/new-default i32/T (text/code-unit-length needle))
-            (do (build-prefixes needle table 1 0)
-              (last-prefix source needle table 0 0 -1))))))))
+(fn/private back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
+  (if (< end 2)
+    (if (and (= end 1) (= (text/code-unit-at source 0) unit)) 1 0)
+    (if (= (text/code-unit-at source (- end 1)) unit) end
+      (if (= (text/code-unit-at source (- end 2)) unit) (- end 1)
+        (back-to-unit source unit (- end 2))))))
+
+; Scans backwards from the exclusive UTF-16 boundary `end`.
+; Returns the offset after the last matching unit or zero if none occurs before `end`.
+; Units outside 0 through 65535 never match.
+; Traps if `end` is negative or past the end of the source.
+(fn scan-back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
+  (if (i32/greater-unsigned end (text/code-unit-length source)) (trap)
+    (back-to-unit source unit end)))
+
+; Every earlier match needs the same unit at the chosen offset.
+; Starts move left and the offset only increases, so the scans cover at most two source lengths.
+(fn/private earlier-match [(source text/T) (needle text/T) (unit i32/T) (offset i32/T)
+  (end i32/T) (budget i32/T)] i32/T
+  (let/* [
+    (found (- (back-to-unit source unit end) 1))
+    (at (- found offset))]
+    (if (< at 0) -1
+      (let failed (mismatch source at needle 0)
+        (if (< failed 0) at
+          ; Bound repeated prefix comparisons even when the selected unit is common.
+          (if (< failed budget)
+            (if (> failed offset)
+              (earlier-match source needle (text/code-unit-at needle failed) failed (+ at failed) (- budget failed))
+              (earlier-match source needle unit offset found (- budget failed)))
+            (let table (array/new-default i32/T (text/code-unit-length needle))
+              (do (build-prefixes needle table 1 0)
+                (last-prefix source needle table 0 0 -1)))))))))
+
+(fn/private locate-last [(source text/T) (needle text/T)] i32/T
+  (let/* [
+    (length (text/code-unit-length source))
+    (width (text/code-unit-length needle))
+    (last (- length width))
+    (_ (if (< last 0) (return -1) ()))
+    (_ (if (= width 1) (return (- (back-to-unit source (text/code-unit-at needle 0) length) 1)) ()))
+    ; Checking the suffix first also handles an empty needle.
+    (failed (mismatch source last needle 0))
+    (_ (if (< failed 0) (return last) ()))
+    ; The previous occurrence of the first unit gives the next possible start.
+    (at (- (back-to-unit source (text/code-unit-at needle 0) last) 1))
+    (_ (if (< at 0) (return -1) ()))
+    (next (mismatch source at needle 1))
+    (_ (if (< next 0) (return at) ()))
+    (offset (if (> next failed) next failed))
+    (budget (+ width (i32/>>> last 1)))]
+    (earlier-match source needle (text/code-unit-at needle offset) offset (+ at offset) budget)))
 
 ; Locates the last occurrence of a substring, including overlapping matches.
 ; An empty needle matches at the end of the source.
 ; @returns `Some` with the last UTF-16 offset or `None` on a miss.
 (fn last-index-of [(source text/T) (needle text/T)] (option/T i32/T)
-  (let/* [
-    (length (text/code-unit-length source))
-    (at (locate-last source needle (- length (text/code-unit-length needle)) length))]
+  (let at (locate-last source needle)
     (if (< at 0) (variant _ None) (variant _ Some at))))
 
 ; Separates a key from its value.

@@ -18,6 +18,7 @@ check_bounded_text() {
   } >"$work/$1.wast" || exit 1
   run_fixed_heap "$1" 4194304
 }
+check_bounded_text wide-last 1
 check_bounded_text shared-distance 1
 check_bounded_text dense-replacement 262144
 check_heap_i32 provider same-width-replacement 4194304 1

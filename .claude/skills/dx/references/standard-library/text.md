@@ -115,7 +115,12 @@ The [reindent command](../../../../../app/reindent.dx) applies `text/reindent` t
 Use `(text/scan-to-unit source 61)` to find the first equals sign or return the UTF-16 length if absent.
 An optional start includes the unit at that offset, so `(text/scan-to-unit "a=b=c" 61 2)` returns 3.
 A negative start or one past the length traps.
-The scan compares one code unit at a time, including unpaired surrogates, without retaining general substring search.
+The scan compares individual code units, including unpaired surrogates, without retaining general substring search.
+
+Use `(text/scan-back-to-unit source 47 end)` to find the start of the last path component before a UTF-16 boundary.
+It returns the offset just after the last slash strictly before `end`, or zero if there is no such slash.
+For example, `(text/scan-back-to-unit "a/b/c" 47 3)` returns 2 and `(text/scan-back-to-unit "a/b/c" 47 4)` returns 4.
+A negative end or one past the length traps.
 
 Use `(text/split-once source separator)` to obtain an `(option/T (pair/T text/T text/T))`.
 A match keeps everything before and after the first separator, including empty fields.
