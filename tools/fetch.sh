@@ -91,7 +91,8 @@ fetch_export() (
   local export_stage export_target
   prepare_directory_export "$export_to" snapshot
   fetch_prepare --dir "$export_stage::." --dir "$root::project"
-  "${invocation[@]}" </dev/null | fetch_host 3>/dev/null >"$work/export-pins"
+  if [[ -n $input_flag ]]; then invocation+=(-- "$input_flag"); fi
+  "${invocation[@]}" | fetch_host 3>/dev/null >"$work/export-pins"
   publish_directory_export
   cat "$work/export-pins"
 )

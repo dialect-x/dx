@@ -45,6 +45,7 @@ After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed 
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 With v0.20.0 or later, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
+With a current checkout, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.

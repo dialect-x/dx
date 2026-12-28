@@ -62,7 +62,8 @@
   (match (editable "../lib" "(depend alias (git \"../../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"))")
     ((Ok graph)
       (let/* [
-        (all (restore/selection graph (lambda [_] true)))
+        (all (restore/selection graph (lambda [digest]
+          (text/= digest "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570"))))
         (none (restore/selection graph (lambda [_] false)))
         (pins "lib aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
         (and (= (array/length (get all copies)) 1)

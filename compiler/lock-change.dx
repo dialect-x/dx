@@ -95,6 +95,16 @@
       (raise "library dependency cycle")))]
     (variant _ Ok graph)))
 
+(fn/private read-baseline [(input text/T)] (result/T Graph text/T)
+  (result/map-error (read input) (lambda [why] (text/format "baseline dx.lock: " why))))
+
+; Lists the snapshot digests named by a valid earlier graph without opening any of its files.
+(fn snapshot-digests [(input text/T)] (result/T (set/T text/T) text/T)
+  (let/* [
+    (graph (try/result (read-baseline input)))
+    (packages (map/entries-unsorted (get (get graph doc) libraries)))]
+    (variant _ Ok (set/of-iter (iter/map (iter/of-array packages) (lambda [[_ entry]] (get entry digest)))))))
+
 (struct/private Pin [(repository text/T) (directory text/T) (commit text/T) (digest text/T)
   (path (array/T text/T))] :derive [json/Encode])
 
@@ -253,7 +263,7 @@
   (files (option/T FileReview) :default (variant _ None))]
   (result/T text/T text/T)
   (let/* [
-    (left (try/result (read baseline) :map-error (lambda [why] (text/format "baseline dx.lock: " why))))
+    (left (try/result (read-baseline baseline)))
     (right (match input
       ((Some raw) (try/result (read raw) :map-error (lambda [why] (text/format "current dx.lock: " why))))
       (_ (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create)))))

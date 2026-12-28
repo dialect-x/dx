@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS [--since-lock FILE]] | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
@@ -89,7 +89,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
       'Use --locked to reproduce an existing lock without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \
-      'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' ;;
+      'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' \
+      'With --export, add --since-lock FILE to skip snapshots in an earlier lock, or - for stdin.' ;;
     size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
       'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
       'Use --functions to list core function body sizes.' ;;

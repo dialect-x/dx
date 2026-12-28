@@ -222,8 +222,12 @@ The same lock can accompany a new editable dependency or an extra `allow-git` gr
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `lib.dx` and its Git dependencies.
 The directory defaults to the current directory.
 Both forms contact Git unless you select [offline transfer](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `--locked --export SNAPSHOTS` or `--locked --from SNAPSHOTS`.
-Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS]] [DIR]` to choose a compiler.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS [--since-lock FILE]]] [DIR]` to choose a compiler.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
+If a receiver still holds its earlier snapshots, [export only the missing digests](../../../../../docs/guide/package-updates.md#send-only-new-snapshots) with `--locked --export DIR --since-lock OLD`.
+Use the receiver's earlier lock for `OLD` or pass `-` for stdin.
+Check the full pin report and restore with `--locked --from DIR` against the new manifest and lock.
+Request a full export if any omitted snapshot is missing.
 The installed launcher uses Git and a private reply pipe created with `mkfifo` to install snapshots without Node.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
 For the [calculator example](../language/namespaces.md#local-libraries), commit the provider's `lib.dx` and `src/math.dx` in the numbers repository.

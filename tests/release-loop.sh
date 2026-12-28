@@ -1915,6 +1915,20 @@ check_package_transfer() (
   check_affected_packages
   dx fetch --locked --export 'reviewed packages' shop | cmp - second
   diff -r fresh/_build/dx-deps 'reviewed packages'
+
+  # Only rates changed files even though shipping also moved to a new commit.
+  mkdir update
+  cp review/{lib.dx,dx.lock} update/
+  dx fetch --locked --from shop/_build/dx-deps update | cmp - first
+  dx fetch --locked --export changed --since-lock update/dx.lock shop | cmp - second
+  set -- changed/*
+  [[ $# == 1 && -f $1/table.dx ]] || exit 1
+  cp replay/{lib.dx,dx.lock,main.dx} update/
+  dx fetch --locked --from changed update | cmp - second
+  dx build update/main.dx -o update/shop.wasm
+  cmp fresh/shop.wasm update/shop.wasm
+  cmp review/accepted.lock update/dx.lock
+
   mv shop/_build/dx-deps shop-snapshots
   dx fetch --locked --from 'reviewed packages' replay | cmp - second
   diff -r fresh/_build/dx-deps replay/_build/dx-deps

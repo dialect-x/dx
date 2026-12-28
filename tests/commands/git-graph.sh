@@ -89,6 +89,11 @@ grep -Fq 'differs from dx.lock' ../err
 cmp dx.lock ../original
 printf 'title\nchanged\n' | cmp - "$cache/$digest/names.csv"
 printf 'title\nshared\n' > "$cache/$digest/names.csv"
+# An earlier project pinned only the leaf under a different nickname.
+mkdir ../earlier
+printf '(library "app" %s)' "$(depend tables ../repos/common "$shared")" > ../earlier/lib.dx
+check 0 fetch ../earlier
+cp ../earlier/dx.lock '../previous lock'
 mv ../repos ../offline
 check 0 run "$entry"
 printf 'shared\n' | cmp - ../out
@@ -144,20 +149,27 @@ reject_unknown fetch
 cp ../original dx.lock
 
 # Copy a complete graph without Git and reject incomplete or altered snapshots before publication.
-(
+check_snapshot_transfers() (
   export PATH="$work/blocked:$PATH"
   mkdir ../restored
   cp dx.lock lib.dx main.dx ../restored/
   saved="../saved packages"
   reject_export() {
-    check 1 fetch --locked --export "$saved"
+    check 1 fetch --locked --export "$saved" "${@:2}"
     grep -Fq "$1" ../err
-    [[ ! -s ../out && ! -e $saved && ! -e ../blocked/called ]]
+    [[ ! -s ../out && ! -e $saved && ! -e ../blocked/called ]] || exit 1
     if compgen -G '../.dx-export-*'; then exit 1; fi
   }
   check 2 fetch --export "$saved"
   check 2 fetch --locked --export
   check 2 fetch --locked --export "$saved" --from "$cache"
+  check 2 fetch --locked --since-lock dx.lock
+  check 2 fetch --locked --export "$saved" --since-lock
+  check 2 fetch --locked --export "$saved" --since-lock dx.lock --since-lock dx.lock
+  reject_export 'Expected a readable --since-lock file' --since-lock ..
+  reject_export 'baseline dx.lock:' --since-lock - </dev/null
+  reject_export 'baseline dx.lock: extra or repeated lockfile field' --since-lock ../unknown
+  printf '\377' | reject_export 'baseline dx.lock: invalid UTF-8 at byte 0' --since-lock -
   check 1 fetch --locked --export ../absent/subdir
   check 1 fetch --locked --export ../invalid::grant
   check 1 fetch --locked --export .
@@ -165,7 +177,7 @@ cp ../original dx.lock
   check 1 fetch --locked --export ../original
   ln -s nowhere ../dangling
   check 1 fetch --locked --export ../dangling
-  [[ -L ../dangling && ! -e ../nowhere && ! -s ../out ]]
+  [[ -L ../dangling && ! -e ../nowhere && ! -s ../out ]] || exit 1
   mv dx.lock ../held
   reject_export 'requires dx.lock'
   mv ../held dx.lock
@@ -179,20 +191,38 @@ cp ../original dx.lock
   rm "$cache/$digest/names.csv"
   printf 'title\nedited\n' > "$cache/$digest/names.csv"
   reject_export 'content differs from dx.lock'
+  reject_export 'content differs from dx.lock' --since-lock '../previous lock'
   mv ../held "$cache/$digest/names.csv"
   mkdir "$cache/unrelated"
   echo unrelated > "$cache/unrelated/lib.dx"
   echo unlisted > "$cache/$digest/extra.dx"
   check 0 fetch --locked --export "$saved/"
   printf 'common %s\nleft %s\nright %s\n' "$shared" "$left" "$right" | cmp - ../out
-  [[ ! -e "$saved/unrelated" && ! -e "$saved/$digest/extra.dx" ]]
-  [[ ! "$saved/$digest/names.csv" -ef "$cache/$digest/names.csv" ]]
+  [[ ! -e "$saved/unrelated" && ! -e "$saved/$digest/extra.dx" ]] || exit 1
+  [[ ! "$saved/$digest/names.csv" -ef "$cache/$digest/names.csv" ]] || exit 1
   rm "$cache/$digest/extra.dx" "$cache/unrelated/lib.dx"
   rmdir "$cache/unrelated"
   check 1 fetch --locked --export "$saved"
-  [[ ! -s ../out && ! -e ../blocked/called ]]
+  [[ ! -s ../out && ! -e ../blocked/called ]] || exit 1
   diff -r "$cache" "$saved"
   cmp dx.lock ../original
+
+  # Send only the two parents and retain the full report after publication.
+  check 0 fetch --locked --export ../changes-only --since-lock '../previous lock'
+  printf 'common %s\nleft %s\nright %s\n' "$shared" "$left" "$right" | cmp - ../out
+  [[ ! -e ../changes-only/$digest ]] || exit 1
+  check 0 fetch --workspace .. --locked --export ../unchanged --since-lock - . < dx.lock
+  printf 'common %s\nleft %s\nright %s\n' "$shared" "$left" "$right" | cmp - ../out
+  rmdir ../unchanged
+  check 1 fetch --locked --from ../changes-only ../restored
+  [[ ! -s ../out && ! -e ../restored/$cache ]] || exit 1
+  grep -Fq "$digest" ../err
+  cmp ../earlier/dx.lock '../previous lock'
+  cp dx.lock lib.dx ../earlier/
+  check 0 fetch --locked --from ../changes-only ../earlier
+  diff -r "$saved" "../earlier/$cache"
+  cmp ../earlier/dx.lock ../original
+  [[ ! -e ../blocked/called ]] || exit 1
 
   # The caller can name a different library by a single final newline.
   peer=$'../restored\n'
@@ -200,7 +230,7 @@ cp ../original dx.lock
   cp lib.dx dx.lock "$peer/"
   check 0 fetch --workspace "$peer" --locked --from "$saved" "$peer"
   diff -r "$cache" "$peer/$cache"
-  [[ ! -e ../restored/_build ]]
+  [[ ! -e ../restored/_build ]] || exit 1
   check 0 fetch --workspace .. --locked --export "$peer/export" "$peer"
   diff -r "$cache" "$peer/export"
   cmp "$peer/dx.lock" ../original
@@ -208,14 +238,14 @@ cp ../original dx.lock
   reject_restore() {
     check 1 fetch --locked --from "$saved"
     grep -Fq "$1" ../err
-    [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]]
+    [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]] || exit 1
     cmp dx.lock "${2-../original}"
   }
   check 2 fetch --from "$saved"
   check 2 fetch --locked --from
   check 2 fetch --locked --from "$saved" --plan
   check 1 fetch --locked --from ../absent
-  [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]]
+  [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]] || exit 1
   mv dx.lock unused
   check 1 fetch --locked --from "$saved"
   grep -Fq 'requires dx.lock' ../err
@@ -250,12 +280,12 @@ cp ../original dx.lock
   # Complete one missing snapshot from a partial source and keep both copies independent.
   mv "$cache/$digest" ../old
   set -- "$cache"/*/lib.dx
-  [[ $# == 2 ]]
+  [[ $# == 2 ]] || exit 1
   ln "$1" ../existing
   mkdir ../partial
   mv "$saved/$digest" ../partial/
   check 0 fetch --locked --from ../partial
-  [[ ../existing -ef $1 ]]
+  [[ ../existing -ef $1 ]] || exit 1
   diff -r "../old" "$cache/$digest"
   echo changed > "../partial/$digest/names.csv"
   check 0 run "$PWD/main.dx"
@@ -266,19 +296,20 @@ cp ../original dx.lock
   ln -s saved "$cache/$digest/names.csv"
   check 1 fetch --locked --from ../partial
   grep -Fq 'invalid snapshot file' ../err
-  [[ -L $cache/$digest/names.csv ]]
+  [[ -L $cache/$digest/names.csv ]] || exit 1
   rm "$cache/$digest/names.csv"
   check 1 fetch --locked --from ../partial
   grep -Fq 'invalid snapshot file' ../err
-  [[ ! -e $cache/$digest/names.csv ]]
+  [[ ! -e $cache/$digest/names.csv ]] || exit 1
   echo local > "$cache/$digest/names.csv"
   check 1 fetch --locked --from ../partial
   grep -Fq 'content differs from dx.lock' ../err
   cmp ../old/names.csv "../partial/$digest/names.csv"
   grep -Fxq local "$cache/$digest/names.csv"
-  [[ ! -s ../out && ! -e ../blocked/called ]]
+  [[ ! -s ../out && ! -e ../blocked/called ]] || exit 1
   cmp dx.lock ../original
 )
+check_snapshot_transfers
 
 mv "$cache/$digest" ../missing
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original

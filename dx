@@ -2268,6 +2268,10 @@ dependencies() {
           export_to=$2
           query=fetch-export
           shift 2
+          if [[ ${1-} == --since-lock ]]; then
+            input_flag=$1
+            shift
+          fi
         fi ;;
       --accept-lock)
         query=publish-lock
@@ -2567,15 +2571,17 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  if [[ $query == fetch-export || $query == fetch-plan || $query == publish-lock ]]; then
+    # Only an explicit input may supply a baseline or reviewed candidate.
+    if [[ -z $fetch_input ]]; then exec </dev/null
+    elif [[ $fetch_input != - ]]; then exec < "$fetch_input"
+    fi
+  fi
   if [[ $query == fetch || $query == fetch-locked || $query == fetch-print-lock || $query == fetch-offline || $query == fetch-export ]]; then
     source "$repo/tools/fetch.sh"
     exit
   fi
   if [[ $query == fetch-plan || $query == publish-lock ]]; then
-    # An ordinary root plan must ignore stdin, which the compiler also uses for provider context.
-    if [[ -z $fetch_input ]]; then exec </dev/null
-    elif [[ $fetch_input != - ]]; then exec < "$fetch_input"
-    fi
     "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" ${report_options[@]+"${report_options[@]}"}
     exit
   fi

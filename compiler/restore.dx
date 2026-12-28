@@ -36,15 +36,17 @@
           (_ (raise "missing or invalid snapshot file")))))))
 
 ; Chooses a whole snapshot once so a partial local copy cannot borrow its missing files.
-(fn/private from-store [(choices (map/T text/T bool/T)) (dir text/T)] (result/T bool/T text/T)
-  (match (map/get choices dir)
+(fn/private from-store [(choices (map/T text/T bool/T)) (cache text/T) (digest text/T)] (result/T bool/T text/T)
+  (match (map/get choices digest)
     ((Some use) (variant _ Ok use))
     (_
-      (let use (match (cli/path-kind-at 3 dir)
-        ((Ok (Directory)) false)
-        ((Err 44) true)
-        (_ (raise (text/format "Invalid snapshot destination " dir))))
-        (do (map/put choices dir use) (variant _ Ok use))))))
+      (let/* [
+        (dir (path/join cache digest))
+        (use (match (cli/path-kind-at 3 dir)
+          ((Ok (Directory)) false)
+          ((Err 44) true)
+          (_ (raise (text/format "Invalid snapshot destination " dir)))))]
+        (do (map/put choices digest use) (variant _ Ok use))))))
 
 ; Resolves the complete graph against local snapshots and a second grant before staging any files.
 ; Editable libraries always use the project loader.
@@ -59,12 +61,12 @@
         (_ (if (text/starts-with file prefix) () (raise "Expected a path inside the project cache")))
         (relative (text/slice-code-units file (text/code-unit-length prefix) (text/code-unit-length file)))
         (digest (match (text/split-once relative "/") ((Some [name _]) name) (_ (trap))))
-        (use (try/result (from-store choices (path/join cache digest))))]
+        (use (try/result (from-store choices cache digest)))]
         (if use (apply other relative) (apply local file)))))
     (graph (try/result (library/resolve dir load (variant _ Some input) :pinned read)))]
-    (variant _ Ok (selection graph (lambda [path] (map/get-or choices path false))))))
+    (variant _ Ok (selection graph (lambda [digest] (map/get-or choices digest false))))))
 
-; Selects verified Git snapshots by directory and reports every pin in library order.
+; Selects verified Git snapshots by digest and reports every pin in library order.
 (fn selection [(graph library/Graph) (include (-> text/T bool/T))] Plan
   (let/* [
     (packages (library/packages graph))
@@ -74,7 +76,7 @@
           (variant option/T Some (text/format (get item name) " " (get (get snapshot entry) commit))))
         (_ (variant _ None))))))
     (copies (array/filter-map packages (lambda [item]
-      (if (apply include (get item directory)) (get item snapshot) (variant _ None)))))]
+      (option/filter (get item snapshot) (lambda [snapshot] (apply include (get (get snapshot entry) digest)))))))]
     (new Plan copies report)))
 
 ; Stages the UTF-8 bytes retained by lock verification without reopening any source files.

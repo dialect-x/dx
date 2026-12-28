@@ -4,6 +4,7 @@
 (import library)
 (import library-input)
 (import lock)
+(import lock-change)
 (import manifest)
 (import restore)
 (import std/array)
@@ -170,15 +171,20 @@
         ()) ()))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
-; Writes the complete verified inventory to a private output grant.
+; Writes verified snapshots to a private output grant and reports every pin.
+; With since-lock, reads an earlier lock from stdin to skip digests only after full verification.
 ; The project is the second grant so staging uses the same writer as a locked restore.
-(fn export-snapshots [(dir text/T)] (result/T (array/T text/T) text/T)
+(fn export-snapshots [(dir text/T) (since-lock bool/T :default false)] (result/T (array/T text/T) text/T)
   (let/* [
+    (skip (if since-lock
+      (try/result (lock-change/snapshot-digests (try/result (cli/read-stdin-text)
+        :map-error (lambda [why] (text/format "baseline dx.lock: " (library-input/read-error why))))))
+      (set/create)))
     (old (try/result (previous dir 4)))
     (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
     (load (lambda [(file text/T)] (read-at 4 file)))
     (graph (try/result (library/resolve dir load old :pinned (restore/reader 4))))
-    (plan (restore/selection graph (lambda [_] true)))
+    (plan (restore/selection graph (lambda [digest] (! (set/contains skip digest)))))
     (cache (path/resolve dir "_build/dx-deps"))
     (_ (try/result (array/try-for-each (get plan copies) (lambda [snapshot]
       (restore/stage (get (get snapshot entry) digest) cache snapshot)))))]
@@ -212,6 +218,7 @@
   (let reply (match (cli/args)
     ((:array dir "fetch-offline") (offline dir))
     ((:array dir "fetch-export") (export-snapshots dir))
+    ((:array dir "fetch-export" "--" "--since-lock") (export-snapshots dir :since-lock true))
     ((:array dir "fetch") (run dir (variant _ Install)))
     ((:array dir "fetch-locked") (run dir (variant _ Locked)))
     ((:array dir "fetch-print-lock") (run dir (variant _ PrintLock)))

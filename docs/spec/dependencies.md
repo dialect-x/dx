@@ -331,7 +331,7 @@ Check the baseline and any [age requirement](#checking-the-age-of-git-pins) agai
 
 ### Exporting reviewed snapshots
 
-Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
+Use `dx fetch --locked --export SNAPSHOTS [--since-lock FILE] [DIR]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
 The project at `DIR` must have its reviewed manifest, lock and complete local snapshots.
 Name a new directory under an existing parent, relative to the caller’s working directory or by absolute path.
 An existing directory, file or link at that name prevents publication.
@@ -346,6 +346,24 @@ The [launcher](../../tools/fetch.sh) stages independent files next to the reques
 This also works when the project and destination use different filesystems.
 The command prints the same names and commits as a locked fetch after publication.
 It leaves the project’s lock and snapshots unchanged.
+
+#### Skipping snapshots the receiver already has
+
+With a current checkout, add `--since-lock FILE` after the export destination to [send just the new snapshots](../guide/package-updates.md#send-only-new-snapshots).
+Pass the receiver's earlier `dx.lock` relative to the calling directory or use `-` to read it from stdin.
+The [baseline reader](../../compiler/lock-change.dx) checks the earlier document, inventories and dependency graph as it would for a lock comparison.
+It does not read the earlier snapshots.
+
+The sender still verifies every current snapshot, including those it will omit.
+Only a matching digest allows an omission.
+A changed commit can reuse a snapshot and a changed digest requires a new copy even when the file names match.
+The command reports the full current pin list and creates an empty destination if the receiver already has every digest.
+
+The earlier lock is a claim about available files.
+It cannot authorize a repository, establish the age of a pin or replace the receiving project's own checks.
+Use `--from` as usual with the new manifest and lock.
+If an omitted snapshot is absent, request a full export.
+An existing damaged snapshot still fails verification and must be repaired before retrying.
 
 ### Restoring snapshots without Git
 

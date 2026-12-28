@@ -10,6 +10,7 @@ Review exactly what changed, try a waiting period and rebuild the shop from the 
 Use [dX v0.20.0](../../releases/v0.20.0.md) or later with Git and Bash.
 With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
 Run the blocks in order in the same shell with `dx` on your path.
+The [optional repeat transfer](#send-only-new-snapshots) requires a current checkout.
 To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
@@ -247,6 +248,34 @@ You can also use `--from ../shop/_build/dx-deps` directly when the other project
 That cache can contain additional revisions and unrelated packages.
 The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
 If a dependency supplies a component, [transfer the provider build](deployment.md#transfer-the-inputs) separately and check the new composition plan.
+
+## Send only new snapshots
+
+This optional step uses a current checkout.
+Simulate another shop that already has the first lock and its three packages.
+Restore them from the original shop's cache while the registry is offline.
+
+```sh
+mkdir ../update
+cp ../review/lib.dx ../review/dx.lock ../update/
+dx fetch --locked --from ../shop/_build/dx-deps ../update
+```
+
+Give the sender the receiving shop's earlier lock.
+The [smaller export](../spec/dependencies.md#skipping-snapshots-the-receiver-already-has) still reports all three pins.
+Only the rates snapshot has to travel.
+Currency kept its pin and shipping moved to a new commit with the same files.
+
+```sh
+dx fetch --locked --export ../changes --since-lock ../update/dx.lock ../shop
+cp lib.dx dx.lock main.dx ../update/
+dx fetch --locked --from ../changes ../update
+dx build ../update/main.dx -o ../update/shop.wasm
+cmp shop.wasm ../update/shop.wasm
+```
+
+The receiver checks the new rates alongside its cached currency and shipping files.
+If the receiver has lost the currency snapshot, use the [full export](#restore-from-another-project).
 
 ## Check what a lock leaves out
 

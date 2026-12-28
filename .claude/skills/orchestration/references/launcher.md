@@ -34,7 +34,7 @@ Run `bash -n` on the script because an EXIT trap can hide a late syntax error.
 Exercise optional arguments with an empty array and a populated array.
 An empty expansion under `set -u` can [stop the script with status zero](../../../../tests/script-runner.sh) before the first check runs.
 
-Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
+Use explicit exits for failed `[[ ... ]]` assertions and [call subshells through named functions](../../dx-compiler/references/tooling/commands.md) because Bash 3.2 can ignore both failures under `set -e`.
 Break a [release example](../../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.
 
 ## Portable tools and native runners
@@ -98,6 +98,13 @@ Run [the compile-time tests](../../../../tests/compile.test.dx) through the wrap
 
 For [guide timings](../../../../tests/commands/guide-examples.sh), block Node and use physical absolute input paths on both sides.
 A logical path through `/var` on macOS can select a different runner from its resolved path under `/private/var`.
+
+## Checking repeat transfers
+
+For [Git snapshot exports](../../../../docs/guide/package-updates.md#send-only-new-snapshots), move two pins but change the files of just one package.
+Compare the full pin report, the one exported digest and the receiver's build against a fresh fetch.
+Remove a reused snapshot on the receiving side and corrupt it separately on the sending side.
+Both [checks](../../../../tests/commands/git-graph.sh) must stop before copying new packages.
 
 ## Reviewing provider transfers
 

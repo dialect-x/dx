@@ -38,6 +38,7 @@ For a reproducible build, review the manifest and lock together.
 Use `dx deps --compare-lock ACCEPTED --candidate PROPOSED` to verify the proposed graph offline before installing its lock.
 Use `dx fetch --locked` with access to Git or [restore from another project](../guide/package-updates.md#restore-from-another-project) with `--locked --from SNAPSHOTS`.
 Use `dx fetch --locked --export SNAPSHOTS` to transfer a reviewed set without exposing other revisions cached by the source project.
+With a current checkout, add [`--since-lock FILE`](dependencies.md#skipping-snapshots-the-receiver-already-has) when the receiving project already holds the packages in an earlier lock.
 Once populated, the project can check and build offline without retaining access to the source.
 [Cargo's fetch options](https://doc.rust-lang.org/cargo/commands/cargo-fetch.html) distinguish preserving a lock from going offline and combine the two under `--frozen`.
 [pnpm fetch](https://pnpm.io/cli/fetch) likewise separates acquiring files from an offline install.
@@ -190,6 +191,13 @@ Together the two caches held 1,338,773 bytes.
 Keeping one copy per snapshot would require 757,584 bytes.
 Keeping each distinct file once would require 636,213 bytes.
 These counts exclude directory entries, filesystem allocation and metadata.
+
+For a repeat transfer, start the second project at the earlier revision and retain its cache.
+Export the new graph with `--since-lock` and the first project's earlier lock.
+The four new snapshots contained 50 files and 212,518 content bytes.
+Reusing the other 17 saved 368,671 bytes, about 63% of a full transfer.
+The receiver reproduced the complete export byte for byte.
+An empty receiver and one missing a reused snapshot both rejected the transfer before installing any of the four new snapshots.
 
 ### Proposed storage policy
 
