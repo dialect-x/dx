@@ -55,15 +55,17 @@ Run the selected suites with the dX installation that contains the intended stan
 This Bash example checks the committed version of [lookup](../../../../std/lookup.dx) against the loose suites directly under [tests](../../../../tests).
 It places those suites and their local imports at the root of the copy.
 Run it from the dX checkout with `thin` on your path.
+Keep thin’s usual compiler selection for discovery and run the selected suites with `./dx`.
+Overriding `DX` with a different launcher can bypass [thin’s cached engine](https://github.com/mirek/thin#run-locally) and require the Wasmtime C API to build from source.
 The archive omits untracked files, so check any new modules and suites separately.
 
 ```bash
 (
   set -euCo pipefail
   git diff --quiet HEAD -- std tests
-  job=$(mktemp -d)
+  job=$(mktemp -d "${TMPDIR:-/tmp}/dx-thin.XXXXXXXX")
   printf 'Review files in %s\n' "$job"
-  export DX="$PWD/dx" DX_CACHE_DIR="$job/cache"
+  export DX_CACHE_DIR="$job/cache"
   git archive HEAD -- std ':(glob)tests/*.dx' | tar -xf - -C "$job"
   mv "$job/std" "$job/tests/"
   export THIN_READ="$job/tests" THIN_SCAN_MIB=5 THIN_SCAN_FILE_KIB=1024
@@ -74,7 +76,7 @@ The archive omits untracked files, so check any new modules and suites separatel
   done < "$job/suites"
   test "$#" -gt 0
   printf '%s\n' "$@"
-  "$DX" test "$@"
+  ./dx test "$@"
 )
 ```
 
