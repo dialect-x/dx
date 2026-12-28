@@ -86,6 +86,8 @@ A symlink to the other checkout's tools can redirect the general runner to its s
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
 When a [launcher change](../../../docs/spec/launcher.md) shares code between checkout and installed commands, time both with fresh and warm engine caches.
 A warm run can hide the cost of compiling code used only by the other entry point.
+After an emitter change, run [the portable checkout check](../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
+The seed can emit different bytes on its first pass, so compare the checkout compiler’s own build with the [verified bootstrap](../../../tools/bootstrap.sh).
 Before merging a compiler or standard library change, run [the offline help check](../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../tests/offline-help.sh) with Bash.
 For changes to collection growth, compare [small heap failures](../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.

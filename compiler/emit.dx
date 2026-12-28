@@ -811,6 +811,9 @@
 (fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 32) (binary/unsigned out index)))
 
+(fn/private array-length [(out (vector/T i32/T))] unit/T
+  (do (vector/push out 251) (vector/push out 15)))
+
 ; Copy the suffix only when the prefix matched, before evaluating the guard.
 ; Seed nonempty arrays from the first remaining element to support non-null references.
 (fn/private capture-rest [(state State) (index i32/T) (type i32/T) (start i32/T) (access i32/T) (token reader/Form)] unit/T
@@ -819,8 +822,7 @@
       (vector/push out 4)
       (vector/push out 127)
       (read-slot state index)
-      (vector/push out 251)
-      (vector/push out 15)
+      (array-length out)
       (constant out start)
       (vector/push out 107)
       (let length (save state (variant _ I32))
@@ -886,8 +888,7 @@
     (type (try/result (array-index state subject)))
     (load (if (> (array-type/packed-limit (get (signature/ordinary-reference subject) name)) 0) 13 11))]
     (do (read-slot state index)
-      (vector/push out 251)
-      (vector/push out 15)
+      (array-length out)
       (match rest
         ((Exact) (equal-constant out (array/length parts)))
         (_ (do (constant out (array/length parts)) (vector/push out 79))))
@@ -1675,7 +1676,7 @@
       (binary/unsigned out (+ depth last)))))
 
 ; A packed array's length is fixed even if a low-level alias can change a code unit.
-; Compare only literals with matching low length bits and resolve collisions by exact equality.
+; Keep comparisons within each group in source order.
 (fn/private jump-text [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel))] unit/T
   (let/* [
     (out (get state out))
@@ -1683,22 +1684,36 @@
     (_ (if (vector/all labels (lambda [label] (= width (text/code-unit-length (get label value)))))
       (do
         (read-slot state index)
-        (vector/push out 251)
-        (vector/push out 15)
+        (array-length out)
         (constant out width)
         (vector/push out 71)
         (vector/push out 13)
         (binary/unsigned out last)
         (return (compare-labels state index last labels 0))) ()))
-    (groups (array/init 8 (lambda [_] ((vector/create TextLabel)))))]
+    ; Use exact lengths when they fit, otherwise bound the table to 32 entries.
+    (longest (vector/fold labels width (lambda [high label]
+      (let size (text/code-unit-length (get label value))
+        (if (> size high) size high)))))
+    (limit (if (< longest 32) (+ longest 1) 32))
+    (bucket (lambda [(label TextLabel)] (i32/& (text/code-unit-length (get label value)) 31)))
+    (slots (array/init limit (lambda [_] ((vector/create TextLabel)))))
+    (_ (vector/for-each labels (lambda [label] (vector/push (array/get slots (apply bucket label)) label))))
+    (groups (array/filter slots (lambda [group] (> (vector/length group) 0))))
+    (size (array/length groups))
+    (fallback (+ last size))
+    (targets (array/repeat fallback limit))]
     (do
-      (vector/for-each labels (lambda [label]
-        (vector/push (array/get groups (i32/& (text/code-unit-length (get label value)) 7)) label)))
-      (array/for-each groups (lambda [_] (do (vector/push out 2) (vector/push out 64))))
+      ; Emit one block per occupied slot and send gaps past the entire run.
+      (array/fold groups 0 (lambda [depth group]
+        (do (array/set targets (apply bucket (vector/get group 0)) depth)
+          (vector/push out 2)
+          (vector/push out 64)
+          (+ depth 1))))
       (read-slot state index)
-      ; Dispatch on array.len & 7 with the last bucket as the default.
-      (vector/append-range out (array/literal i32/T 251 15 65 7 113 14 7 0 1 2 3 4 5 6 7) 0 15)
-      (array/fold groups 7 (lambda [depth group]
+      (array-length out)
+      (if (< longest 32) () (do (constant out 31) (vector/push out 113)))
+      (emit-table out targets fallback)
+      (array/fold groups (- size 1) (lambda [depth group]
         (do (vector/push out 11)
           (compare-labels state index last group depth)
           (- depth 1))))
@@ -1893,7 +1908,7 @@
     (_ (load out index))
     (_ (load out data))
     (entry (match (get item storage)
-      ((Array) (do (vector/push out 251) (vector/push out 15) (ref/null storage/Record)))
+      ((Array) (do (array-length out) (ref/null storage/Record)))
       ((Fields length _)
         (let record (try/result (shape state (get item data)))
           (do (access out 2 record length) (ref/nullable record))))))]
@@ -2093,7 +2108,7 @@
             ((:or "array/literal" "packed-array/literal") (do (gc out 8 index) (binary/unsigned out (array/length args))))
             ("array/new-default" (gc out 7 index))
             ((:or "array/repeat" "packed-array/repeat") (gc out 6 index))
-            ((:or "array/length" "packed-array/length") (do (vector/push out 251) (vector/push out 15)))
+            ((:or "array/length" "packed-array/length") (array-length out))
             ("array/get" (indexed-access state expr 251 11 index))
             ("packed-array/get-signed" (indexed-access state expr 251 12 index))
             ("packed-array/get" (indexed-access state expr 251 13 index))
@@ -2129,7 +2144,7 @@
     (do (load out (get part slot))
       (match (get part decimal)
         ((Some wide) (call state (variant _ DecimalLength wide) false))
-        ((None) (do (vector/push out 251) (vector/push out 15)))))))
+        ((None) (array-length out))))))
 
 (fn/private measure [(state State) (parts (array/T Fragment))] i32/T
   (let/* [
@@ -2181,16 +2196,14 @@
                 (_
                   (do (load out cursor)
                     (load out slot)
-                    (vector/push out 251)
-                    (vector/push out 15)
+                    (array-length out)
                     (vector/push out 107)
                     (vector/push out 34)
                     (binary/unsigned out cursor))))
               (load out slot)
               (constant out 0)
               (load out slot)
-              (vector/push out 251)
-              (vector/push out 15)
+              (array-length out)
               (gc out 17 type)
               (binary/unsigned out type))))
         (fill-text state type target cursor parts (- remaining 1))))))
@@ -2271,7 +2284,7 @@
           ("text/=" (queued-call state (variant _ Equal) tail))
           ("text/from-code-units" (queued-call state (variant _ FromUnits) tail))
           ("text/slice" (queued-call state (variant _ Slice) tail))
-          ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15) false))
+          ("text/code-unit-length" (do (array-length out) false))
           (_ (do (indexed-access state expr 251 13 (binary/text-type (get (get state plan) heap))) false)))))))
 
 (fn/private shape [(state State) (expr body/Expr)] (result/T storage/Record signature/Error)

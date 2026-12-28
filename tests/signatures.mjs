@@ -2373,7 +2373,7 @@ function checkJumpTables() {
       ' ("🙂" 2) ("0123456789" 4) (_ 0)))',
       ['', 'a', 'iiiiiiiii', '0123456789', '🙂', '\ud83d', 'gap', 'x'.repeat(18)].map(s => [pack(s)]),
       {results: [1, 1, 1, 4, 2, 0, 0, 0]})
-    if (table) assert.match(listing(text), /array\.len\s+i32\.const 7\s+i32\.and\s+br_table/)
+    if (table) assert.match(listing(text), /array\.len\s+br_table\b/)
     else assert.doesNotMatch(listing(text), /br_table/)
   }
   // A low-level cast can change the contents of a pooled literal without changing its length.

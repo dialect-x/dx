@@ -122,7 +122,9 @@ tools/bootstrap.sh --module "$work/reference.wasm" "$plain"
 cmp "$work/reference.wasm" "$work/adapter.wasm"
 verified="$work/verified build"
 tools/bootstrap.sh "$verified" lib/dx.wasm
-cmp "$plain" "$verified/dx.wasm"
+# The seed can emit different bytes until the checkout compiler rebuilds itself.
+"$dx" build compiler/lookup.dx -o "$work/command.wasm"
+cmp "$work/command.wasm" "$verified/dx.wasm"
 cmp "$work/adapter.wasm" "$verified/adapter.wasm"
 if tools/bootstrap.sh "$verified" lib/dx.wasm > "$work/out" 2> "$work/error"; then exit 1; fi
 grep -Fq "Output already exists: $verified" "$work/error"

@@ -129,7 +129,8 @@ Only the selected arm reads its fields.
 Guards, nested payload tests and sparse labels keep ordered checks.
 
 The emitter can skip impossible lengths for a run of at least twelve unguarded text literals, including alternatives within a single `:or`.
-It compares the UTF-16 length directly when the literals have one length and can use a `br_table` on the low three length bits otherwise.
+It compares one shared UTF-16 length directly and can use a `br_table` for several lengths.
+The table uses exact lengths up to 31 or the low five bits if any literal is longer.
 Matching lengths still require exact comparisons in source order.
 A guard or binding ends the run.
 See the [executable pattern tests](../../../../../tests/standalone/pattern.test.dx).
