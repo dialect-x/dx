@@ -884,6 +884,9 @@
   (match (reader/snapshot "(p)(x) (a) (b)")
     ((Ok old)
       (and
+        (match (get (revision old "(p)(wide);(a) (b)") roots)
+          ((:array _ {start 3 end 9}) true)
+          (_ false))
         (match (get (revision old "(p)(wide) (a) (z)") roots)
           ((:array _ _ _ {value (Group 40 (:array {value (Symbol "z")}))}) true)
           (_ false))
