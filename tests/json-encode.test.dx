@@ -37,6 +37,19 @@
       (renders raw encoded)
       (renders (array/literal text/T "" "plain" raw) (text/format "[\"\",\"plain\"," encoded "]")))))
 
+(test "compact JSON keeps the comma and closing bracket after two full chunks"
+  (let/* [
+    ; The first chunk starts with the opening bracket and the second starts with the comma.
+    (first (text/repeat "a" 13))
+    (second (text/repeat "b" 29))]
+    (renders (array/literal text/T first second) (text/format "[\"" first "\",\"" second "\"]"))))
+
+(test "compact JSON preserves a six-unit escape after 4,096 plain units"
+  (let/* [
+    (plain (text/repeat "x" 4096))
+    (nul (ref/cast text/T (u16-array/literal 0)))]
+    (renders (text/format plain nul) (text/format "\"" plain "\\u0000\""))))
+
 (test "compact JSON joins long keys and escaped runs without changing duplicate members"
   (let/* [
     (wide (ref/cast text/T (u16-array/repeat 97 4097)))

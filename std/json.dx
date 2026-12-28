@@ -21,11 +21,15 @@
 (fn/private plain-end [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let c (text/code-unit-at s at)
-      (if (or (< c 32) (= c 34) (= c 92)) at
-        (if (i32/less-unsigned (- c 55296) 2048)
-          (if (and (< c 56320) (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024))
-            (plain-end s (+ at 2)) at)
-          (plain-end s (+ at 1)))))))
+      (match c
+        ; Between double quote and the first surrogate, only backslash ends a run.
+        ((:range 35 55295) (if (= c 92) at (plain-end s (+ at 1))))
+        ((:range 32 33) (plain-end s (+ at 1)))
+        ((:range 55296 56319)
+          (if (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024)
+            (plain-end s (+ at 2)) at))
+        ((:range 57344 65535) (plain-end s (+ at 1)))
+        (_ at)))))
 
 ; Returns the short escape letter or zero for a four-digit Unicode escape.
 (fn/private short-escape [(unit i32/T)] i32/T
@@ -637,23 +641,36 @@
     (exact (if (= size (u16-array/length units)) units (copy-units units 0 size size)))]
     (ref/cast text/T exact)))
 
+; Saves the finished chunk and reserves the start of its replacement.
+(fn/private next-chunk [(out Output) (count i32/T)] i32/T
+  (let/* [
+    (capacity (u16-array/length (get out units)))
+    (grown (if (< capacity 2048) (* capacity 2) 4096))]
+    (do
+      (text/append (get out parts) (chunk out))
+      (set out units (u16-array/repeat 0 (if (> grown count) grown count)))
+      (set out size count)
+      0)))
+
 ; Reserves a contiguous range and returns its start offset.
+; The chunk and request each hold at most 4,096 plain units plus one six-unit escape.
 (fn/private reserve [(out Output) (count i32/T)] i32/T
   (let/* [
     (used (get out size))
-    (capacity (u16-array/length (get out units)))]
-    (if (<= count (- capacity used))
-      (do (set out size (+ used count)) used)
-      (let grown (if (< capacity 2048) (* capacity 2) 4096)
-        (do
-          (text/append (get out parts) (chunk out))
-          (set out units (u16-array/repeat 0 (if (> grown count) grown count)))
-          (set out size count)
-          0)))))
+    (next (+ used count))]
+    (if (<= next (u16-array/length (get out units)))
+      (do (set out size next) used)
+      (next-chunk out count))))
 
+; Writes a single unit directly unless it starts the next chunk.
 (fn/private punctuation [(out Output) (code i32/T)] unit/T
-  (let at (reserve out 1)
-    (u16-array/set (get out units) at code)))
+  (let/* [
+    (units (get out units))
+    (at (get out size))]
+    (if (= at (u16-array/length units))
+      (let next (next-chunk out 1)
+        (u16-array/set (get out units) next code))
+      (do (u16-array/set units at code) (set out size (+ at 1))))))
 
 ; Preserve long tokens intact between chunks without copying them into a larger buffer.
 (fn/private write-token [(out Output) (token text/T)] unit/T
