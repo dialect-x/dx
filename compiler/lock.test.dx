@@ -1,6 +1,7 @@
 (import library)
 (import lock)
 (import manifest)
+(import restore)
 (import source)
 (import std/array)
 (import std/json)
@@ -56,6 +57,22 @@
         (_ :when (text/ends-with file "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n"))
         (_ (raise file)))))]
     (library/resolve "app" load (variant _ Some (text/replace (document false) "../lib" repo)))))
+
+(test "snapshot export keeps one shared Git inventory and omits editable libraries from both lists"
+  (match (editable "../lib" "(depend alias (git \"../../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"))")
+    ((Ok graph)
+      (let/* [
+        (all (restore/selection graph (lambda [_] true)))
+        (none (restore/selection graph (lambda [_] false)))
+        (pins "lib aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+        (and (= (array/length (get all copies)) 1)
+          (= (array/length (get none copies)) 0)
+          (text/= (text/join (get all report) "\n") pins)
+          (text/= (text/join (get none report) "\n") pins)
+          (match (get (get (array/get (get all copies) 0) entry) files)
+            ((:array "api.dx" "lib.dx") true)
+            (_ false)))))
+    (_ false)))
 
 (test "editable libraries bind a local pin at the declaring directory under their own nickname"
   (let use (lambda [repo path]

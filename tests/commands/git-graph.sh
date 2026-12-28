@@ -105,6 +105,8 @@ reject_unknown() {
 reject_unknown deps --json
 reject_unknown check "$entry"
 reject_unknown fetch --locked
+reject_unknown fetch --locked --export ../rejected
+[[ ! -e ../rejected ]]
 reject_unknown fetch
 cp ../original dx.lock
 
@@ -113,9 +115,63 @@ cp ../original dx.lock
   export PATH="$work/blocked:$PATH"
   mkdir ../restored
   cp dx.lock lib.dx main.dx ../restored/
-  cp -R "$cache" "../saved packages"
-  cd ../restored
   saved="../saved packages"
+  reject_export() {
+    check 1 fetch --locked --export "$saved"
+    grep -Fq "$1" ../err
+    [[ ! -s ../out && ! -e $saved && ! -e ../blocked/called ]]
+    if compgen -G '../.dx-export-*'; then exit 1; fi
+  }
+  check 2 fetch --export "$saved"
+  check 2 fetch --locked --export
+  check 2 fetch --locked --export "$saved" --from "$cache"
+  check 1 fetch --locked --export ../absent/subdir
+  check 1 fetch --locked --export ../invalid::grant
+  check 1 fetch --locked --export .
+  check 1 fetch --locked --export ../restored
+  check 1 fetch --locked --export ../original
+  ln -s nowhere ../dangling
+  check 1 fetch --locked --export ../dangling
+  [[ -L ../dangling && ! -e ../nowhere && ! -s ../out ]]
+  mv dx.lock ../held
+  reject_export 'requires dx.lock'
+  mv ../held dx.lock
+  plan "$right" ''
+  reject_export 'not allowed by root'
+  plan "$right"
+  mv "$cache/$digest/names.csv" ../held
+  reject_export 'invalid snapshot file'
+  ln -s labels.json "$cache/$digest/names.csv"
+  reject_export 'invalid snapshot file'
+  rm "$cache/$digest/names.csv"
+  printf 'title\nedited\n' > "$cache/$digest/names.csv"
+  reject_export 'content differs from dx.lock'
+  mv ../held "$cache/$digest/names.csv"
+  mkdir "$cache/unrelated"
+  echo unrelated > "$cache/unrelated/lib.dx"
+  echo unlisted > "$cache/$digest/extra.dx"
+  check 0 fetch --locked --export "$saved/"
+  printf 'common %s\nleft %s\nright %s\n' "$shared" "$left" "$right" | cmp - ../out
+  [[ ! -e "$saved/unrelated" && ! -e "$saved/$digest/extra.dx" ]]
+  [[ ! "$saved/$digest/names.csv" -ef "$cache/$digest/names.csv" ]]
+  rm "$cache/$digest/extra.dx" "$cache/unrelated/lib.dx"
+  rmdir "$cache/unrelated"
+  check 1 fetch --locked --export "$saved"
+  [[ ! -s ../out && ! -e ../blocked/called ]]
+  diff -r "$cache" "$saved"
+  cmp dx.lock ../original
+
+  # The caller can name a different library by a single final newline.
+  peer=$'../restored\n'
+  mkdir "$peer"
+  cp lib.dx dx.lock "$peer/"
+  check 0 fetch --workspace "$peer" --locked --from "$saved" "$peer"
+  diff -r "$cache" "$peer/$cache"
+  [[ ! -e ../restored/_build ]]
+  check 0 fetch --workspace .. --locked --export "$peer/export" "$peer"
+  diff -r "$cache" "$peer/export"
+  cmp "$peer/dx.lock" ../original
+  cd ../restored
   reject_restore() {
     check 1 fetch --locked --from "$saved"
     grep -Fq "$1" ../err
@@ -395,7 +451,9 @@ cp lib.dx ../pinned.dx
 sed 's|(library "app"|(library "app" (depend local (path "../edit/pkg"))|' ../pinned.dx >lib.dx
 check 0 fetch --workspace .. .
 cmp dx.lock ../subdirectory.lock
-mv _build/dx-deps ../known-deps
+PATH="$work/blocked:$PATH" check 0 fetch --workspace .. --locked --export ../known-deps .
+printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
+mv _build/dx-deps ../with-old-revisions
 check 0 fetch --workspace .. --locked .
 cmp dx.lock ../subdirectory.lock
 mv _build/dx-deps ../via-git

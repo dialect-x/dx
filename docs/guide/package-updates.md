@@ -174,14 +174,19 @@ Replaying an accepted lock needs no age check.
 
 This step uses the development checkout after v0.17.0.
 With the registry still offline, copy the reviewed inputs into a third project.
-Use the snapshots from the original shop and compare the result with the locked Git fetch in `replay`.
+The original shop still has snapshots from both revisions.
+[Export](../spec/dependencies.md#exporting-reviewed-snapshots) only the packages in its current lock into a new directory.
+Compare the files with the fresh locked Git fetch in `replay`.
 
 ```sh
+dx fetch --locked --export "../reviewed packages" ../shop
+diff -r _build/dx-deps "../reviewed packages"
 mkdir ../copy
 cp lib.dx dx.lock main.dx quote.test.dx ../copy/
 dx deps --json > graph.json
 cd ../copy
-dx fetch --locked --from ../shop/_build/dx-deps
+dx fetch --locked --from "../reviewed packages"
+mv "../reviewed packages" ../transferred
 dx deps --json | cmp - ../replay/graph.json
 dx test quote.test.dx
 dx build main.dx -o shop.wasm
@@ -193,7 +198,8 @@ cd ../replay
 
 The copy also prints `7 CHF`.
 It uses only its own cache after restoration.
-The source can contain additional revisions and unrelated packages.
+You can also use `--from ../shop/_build/dx-deps` directly when the other project is available.
+That cache can contain additional revisions and unrelated packages.
 The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
 
 ## Check what a lock leaves out

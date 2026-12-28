@@ -42,7 +42,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -83,6 +83,7 @@
     ((FetchBlobs) "fetch-blobs")
     ((FetchLocked) "fetch-locked")
     ((FetchOffline) "fetch-offline")
+    ((FetchExport) "fetch-export")
     ((CheckLock) "check-lock")
     ((PublishLock) "publish-lock")
     ((TypeAt) "type-at")
@@ -95,7 +96,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -415,7 +416,7 @@
   (saved (option/T Listing) :default (variant _ None))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (CheckLock) (PublishLock)) true) (_ false)))
+    (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (CompareLock) (CompareLockJson) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchOffline) (FetchExport) (CheckLock) (PublishLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -436,8 +437,10 @@
           (bytes (try/result (cli/read-stdin-bytes 268435456) :map-error (lambda [_] "cannot read Git blob batch")))
           (_ (try/result (git-blob/stage bytes)))]
           (return (variant _ Ok (variant _ Lines (array/literal text/T))))))
-      ((FetchOffline)
-        (let output (try/result (fetch/offline (option/value-or (get request entry) ".")))
+      ((:or (FetchOffline) (FetchExport))
+        (let/* [
+          (dir (option/value-or (get request entry) "."))
+          (output (try/result (match query ((FetchExport) (fetch/export-snapshots dir)) (_ (fetch/offline dir)))))]
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (Fetch) (FetchLocked))
         (let output (try/result (fetch/run (option/value-or (get request entry) ".")
@@ -2262,6 +2265,6 @@
           find-library (or find (get input as-module)) library-root owner})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Registry) (variant _ RegistryJson) (variant _ CompareLock) (variant _ CompareLockJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ FetchOffline) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationOnce) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ MappedModule) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Registry) (variant _ RegistryJson) (variant _ CompareLock) (variant _ CompareLockJson) (variant _ Target) (variant _ FetchPlan) (variant _ Fetch) (variant _ FetchBlobs) (variant _ FetchLocked) (variant _ FetchOffline) (variant _ FetchExport) (variant _ CheckLock) (variant _ PublishLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests, inspect ROOT STANDARD for resolved diagnostics or publish ROOT STANDARD for binary builds.")
       run)))

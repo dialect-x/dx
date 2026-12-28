@@ -2188,7 +2188,7 @@ dependencies() {
     use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
-  local baseline= restore_from=
+  local baseline= restore_from= export_to=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
@@ -2198,16 +2198,17 @@ dependencies() {
         shift
         if [[ ${1-} == --from ]]; then
           [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          restore_from=$(cd -P -- "$2" 2>/dev/null && printf '%s/' "$PWD") || {
-            echo "Cannot open snapshot directory: $2" >&2
+          physical_directory "$2" || {
+            echo "Expected a snapshot directory without :: in its path: $2" >&2
             exit 1
           }
-          restore_from=${restore_from%/}
-          if [[ $restore_from == *::* ]]; then
-            echo 'Expected a snapshot directory without :: in its path.' >&2
-            exit 1
-          fi
+          restore_from=$root
           query=fetch-offline
+          shift 2
+        elif [[ ${1-} == --export ]]; then
+          [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          export_to=$2
+          query=fetch-export
           shift 2
         fi ;;
       --plan) query=fetch-plan; shift ;;
@@ -2382,9 +2383,13 @@ dependencies() {
     [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }
   fi
   [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-  dir=$(cd -P -- "${1-.}" && pwd -P)
-  root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
-  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+  if [[ -z ${1-.} ]] || ! physical_directory "${1-.}"; then
+    echo "Cannot resolve library directory: ${1-.}" >&2
+    exit 1
+  fi
+  dir=$root
+  if { [[ -n $workspace ]] && ! physical_directory "$workspace"; } ||
+     [[ $dir != "$root" && $dir != "${root%/}/"* ]]; then
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
   fi
@@ -2420,7 +2425,7 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
-  if [[ $query == fetch || $query == fetch-locked || $query == fetch-offline ]]; then
+  if [[ $query == fetch || $query == fetch-locked || $query == fetch-offline || $query == fetch-export ]]; then
     source "$repo/tools/fetch.sh"
     exit
   fi

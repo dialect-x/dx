@@ -35,9 +35,11 @@
     ("ok" (variant _ Ok ()))
     (_ (raise "Unexpected Git host response"))))
 
-(fn/private read [(file text/T)] (result/T text/T text/T)
-  (result/map-error (cli/read-file-text file)
+(fn/private read-at [(grant i32/T) (file text/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text-at grant file)
     (lambda [why] (text/format file ": " (library-input/read-error why)))))
+
+(fn/private read [(file text/T)] (result/T text/T text/T) (read-at 3 file))
 
 (fn/private encode [(input text/T)] (result/T byte-array/T text/T)
   (result/map-error (utf8/encode input) (lambda [_] "Invalid UTF-8 in fetch request")))
@@ -133,8 +135,8 @@
           (lambda [why] (text/format file ": " why))))
       (variant _ Ok ()))))
 
-(fn/private previous [(dir text/T)] (result/T (option/T text/T) text/T)
-  (match (cli/read-file-text (path/resolve dir "dx.lock"))
+(fn/private previous [(dir text/T) (grant i32/T :default 3)] (result/T (option/T text/T) text/T)
+  (match (cli/read-file-text-at grant (path/resolve dir "dx.lock"))
     ((Ok input) (variant _ Ok (variant _ Some input)))
     ((Err (Io 44)) (variant _ Ok (variant _ None)))
     (_ (raise "Cannot read dx.lock"))))
@@ -159,12 +161,26 @@
     (input (match old ((Some raw) raw) (_ (raise "--locked requires dx.lock"))))
     (cache (path/resolve dir "_build/dx-deps"))
     (plan (try/result (restore/plan dir cache input read)))
-    (items (get plan missing))
+    (items (get plan copies))
     (_ (if (> (array/length items) 0)
       (do
         (try/result (restore-missing (new Host cache (cli/stdin-lines) (variant _ None)) items))
         (try/result (library/resolve dir read old :pinned (restore/reader 3)))
         ()) ()))]
+    (variant _ Ok (array/prepend "done" (get plan report)))))
+
+; Writes the complete verified inventory to a private output grant.
+; The project is the second grant so staging uses the same writer as a locked restore.
+(fn export-snapshots [(dir text/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (old (try/result (previous dir 4)))
+    (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
+    (load (lambda [(file text/T)] (read-at 4 file)))
+    (graph (try/result (library/resolve dir load old :pinned (restore/reader 4))))
+    (plan (restore/selection graph (lambda [_] true)))
+    (cache (path/resolve dir "_build/dx-deps"))
+    (_ (try/result (array/try-for-each (get plan copies) (lambda [snapshot]
+      (restore/stage (get (get snapshot entry) digest) cache snapshot)))))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
 ; Drives one Git fetch through the host and reports installed provider revisions in name order.
@@ -185,6 +201,7 @@
 (fn main [] unit/T
   (let reply (match (cli/args)
     ((:array dir "fetch-offline") (offline dir))
+    ((:array dir "fetch-export") (export-snapshots dir))
     ((:array dir (:as (:or "fetch" "fetch-locked") query)) (run dir (text/= query "fetch-locked")))
     (_ (do (cli/exit 2) (trap))))
     (match reply

@@ -15,6 +15,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
+| [Export reviewed packages](dependencies.md#exporting-reviewed-snapshots) | `dx fetch --locked --export SNAPSHOTS DIR` | Writes a new directory containing just the locked inventories. |
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
 | [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
@@ -28,6 +29,7 @@ Pinning an application’s dependencies does not freeze the application or its e
 
 For a reproducible build, review the manifest and lock together.
 Use `dx fetch --locked` with access to Git or [restore from another project](../guide/package-updates.md#restore-from-another-project) with `--locked --from SNAPSHOTS`.
+Use `dx fetch --locked --export SNAPSHOTS` to transfer a reviewed set without exposing other revisions cached by the source project.
 Once populated, the project can check and build offline without retaining access to the source.
 [Cargo's fetch options](https://doc.rust-lang.org/cargo/commands/cargo-fetch.html) distinguish preserving a lock from going offline and combine the two under `--frozen`.
 [pnpm fetch](https://pnpm.io/cli/fetch) likewise separates acquiring files from an offline install.
@@ -138,9 +140,10 @@ File sizes alone say little about disk usage for many tiny packages.
 For the two projects using real libraries, the common Analysis package accounts for all 112,767 repeated bytes.
 Storing each distinct snapshot once would remove that duplication.
 Sharing by file would save no further bytes.
-The [installed fetch command](../../bench/builds.md#restoring-an-accepted-graph) restored all eight packages and reported the verified graph in a median 38.3 ms over 12 trials.
-A locked local Git fetch with the same graph report took 92.5 ms.
-With all eight snapshots already in place the restore and report still spent 31.7 ms checking them twice.
+The [installed fetch command](../../bench/builds.md#restoring-an-accepted-graph) restored all eight packages and reported the verified graph in a median 38.0 ms over 12 trials.
+Exporting to a separate directory first brought the total to 59.3 ms.
+A locked local Git fetch with the same graph report took 91.9 ms.
+With all eight snapshots already in place the restore and report still spent 31.1 ms checking them twice.
 
 ### Proposed storage policy
 

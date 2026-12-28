@@ -92,13 +92,15 @@ A second project can [restore from the first project's snapshots](../docs/spec/d
 Insert this block after the graph report inside the loop above.
 Each trial starts with the same reviewed manifest and lock.
 The Git fetch and plain copy start empty.
-The three restore trials start with no snapshots, half already available or a complete local cache.
+The transfer trial exports into a new directory and restores from it into an empty cache.
+The three direct restore trials start with no snapshots, half already available or a complete local cache.
 Time each operation together with the same graph report.
 
 ```sh
     source=$client/_build/dx-deps
     items=("$source"/*)
-    for method in fetch copy restore half full; do
+    export_dir="$work/export-$size"
+    for method in fetch copy restore transfer half full; do
       if [[ $method == half && $size == 1 ]]; then continue; fi
       project="$work/$method-$size"
       cache=$project/_build/dx-deps
@@ -114,10 +116,17 @@ Time each operation together with the same graph report.
         case $method in
           fetch) ./dx fetch --locked "$project" > "$work/$size.$method.pins" ;;
           copy) cp -R "$source" "$cache" ;;
+          transfer)
+            ./dx fetch --locked --export "$export_dir" "$client" > "$work/$size.export.pins"
+            ./dx fetch --locked --from "$export_dir" "$project" > "$work/$size.$method.pins" ;;
           *) ./dx fetch --locked --from "$source" "$project" > "$work/$size.$method.pins" ;;
         esac
         ./dx deps --json "$project" > "$work/$size.$method.graph"
       )
+      if [[ $method == transfer ]]; then
+        cmp "$work/$size.pins" "$work/$size.export.pins"
+        diff -r "$source" "$export_dir"
+      fi
       if [[ $method != copy ]]; then cmp "$work/$size.pins" "$work/$size.$method.pins"; fi
       cmp "$work/$size.lock" "$project/dx.lock"
       cmp "$work/$size.graph" "$work/$size.$method.graph"
@@ -132,14 +141,14 @@ Git and Node were blocked for all offline operations.
 Every lock, pin report, dependency graph and snapshot file matched.
 The restore trials kept each existing file in place and gave the two projects independent files.
 
-| Source | Packages | Git (ms) | Plain copy (ms) | Restore into empty (ms) | Half present (ms) | All present (ms) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Generated | 1 | 85.6 | 11.9 | 25.5 | — | 24.3 |
-| Generated | 8 | 108.2 | 12.6 | 27.1 | 26.8 | 25.0 |
-| Generated | 32 | 185.8 | 15.2 | 33.1 | 32.2 | 28.7 |
-| Generated | 96 | 386.4 | 19.4 | 45.7 | 40.9 | 33.2 |
-| Analysis | 1 | 62.8 | 13.6 | 30.7 | — | 28.0 |
-| All registry libraries | 8 | 92.5 | 16.3 | 38.3 | 37.1 | 31.7 |
+| Source | Packages | Git (ms) | Plain copy (ms) | Export and restore (ms) | Restore into empty (ms) | Half present (ms) | All present (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Generated | 1 | 84.6 | 11.7 | 41.8 | 25.6 | — | 23.4 |
+| Generated | 8 | 107.2 | 12.4 | 43.7 | 27.0 | 26.6 | 24.7 |
+| Generated | 32 | 184.5 | 15.0 | 51.8 | 33.2 | 32.0 | 28.7 |
+| Generated | 96 | 384.3 | 19.2 | 68.5 | 45.4 | 40.3 | 32.9 |
+| Analysis | 1 | 62.7 | 13.4 | 50.3 | 30.6 | — | 27.1 |
+| All registry libraries | 8 | 91.9 | 16.2 | 59.3 | 38.0 | 36.7 | 31.1 |
 
 The last two rows use [a local clone at 54c6a478](https://github.com/dialect-x/pkg/commit/54c6a478f191478f707d9b81c939229dbb6eee20e0e21e0741a123578b7ffc2e) in place of the generated repository.
 Pin the first directory or all eight in `dx deps --json --registry` order.
@@ -147,6 +156,8 @@ The 96 generated packages contain only 5,376 bytes of selected files.
 The eight real packages contain 240,876 bytes.
 The plain copy measures a lower bound for these fixtures because it takes the entire source tree and verifies only after copying.
 The restore checks the accepted graph before writing and leaves unrelated files behind.
+The export adds a second verified copy that can travel independently of the original project.
+The measurements include both commands on the same host and exclude any transfer between machines.
 With every snapshot already present, `dx deps --json` alone suffices to verify the project.
 
 With the repository moved away and Git and Node blocked, I changed one copied file without changing its size or timestamp and then removed it.

@@ -1858,10 +1858,13 @@ DX
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
   mv replay/_build/dx-deps fetched
-  dx fetch --locked --from shop/_build/dx-deps replay | cmp - second
+  dx fetch --locked --export 'reviewed packages' shop | cmp - second
+  diff -r fetched 'reviewed packages'
+  mv shop/_build/dx-deps shop-snapshots
+  dx fetch --locked --from 'reviewed packages' replay | cmp - second
   diff -r fetched replay/_build/dx-deps
   cmp shop/dx.lock replay/dx.lock
-  mv shop/_build/dx-deps shop-snapshots
+  mv 'reviewed packages' transferred
   cd replay
   dx deps --compare-lock ../review/dx.lock > changes
   grep -F '(via ' changes | sed 's/))*$/)/' > paths

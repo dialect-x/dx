@@ -102,7 +102,9 @@ PY
   check 0 fetch --locked .
   cmp ../original dx.lock
   mv "$lib" "$lib.offline"
-  mv _build/dx-deps "../saved-$format"
+  check 0 fetch --locked --export "../saved-$format" .
+  diff -r "../saved-$format" _build/dx-deps
+  mv _build/dx-deps "../local-$format"
   check 0 fetch --locked --from "../saved-$format" .
   diff -r "../saved-$format" _build/dx-deps
   cmp ../original dx.lock

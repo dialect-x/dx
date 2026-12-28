@@ -21,7 +21,7 @@ fetch_host() (
         jobs+=("$private")
         printf '%s\n' "${private##*/}" >&3 ;;
       fetch)
-        [[ $query != fetch-offline && -z $job ]] || exit 1
+        [[ ( $query == fetch || $query == fetch-locked ) && -z $job ]] || exit 1
         IFS= read -r commit
         [[ $commit =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || exit 1
         IFS= read -r source
@@ -72,17 +72,53 @@ fetch_host() (
   exit 1
 )
 
-# A private reply pipe keeps repository names and binary payloads out of the command grammar.
+# Keep the command and bundled helper on the same protocol and directory grants.
+fetch_prepare() {
+  local run_module
+  if default_manifest_tool "$compiler" fetch </dev/null 2>/dev/null; then
+    invocation=("${compiler_runner[@]}" "$@" "$run_module" "$entry" "$query")
+  else
+    invocation=("${plain_compiler[@]}" "$@" "$compiler" --entry "$entry" "$query")
+  fi
+}
+
+# Stage beside the requested destination, even when the project is on another filesystem.
+fetch_export() (
+  local parent leaf stage target=$export_to
+  while [[ $target == */ && $target != / ]]; do target=${target%/}; done
+  leaf=${target##*/}
+  case $leaf in ''|.|..) echo 'Expected a new snapshot directory.' >&2; exit 1 ;; esac
+  if [[ $target == */* ]]; then parent=${target%/*}; else parent=.; fi
+  parent=$(cd -P -- "${parent:-/}" && printf '%s/' "$PWD")
+  target=${parent%/}/$leaf
+  if [[ $target == *::* || -e $target || -L $target ]]; then
+    echo "Expected a new snapshot directory without :: in its path: $export_to" >&2
+    exit 1
+  fi
+  stage=$(mktemp -d "${parent%/}/.dx-export-XXXXXXXX")
+  cleanup_on_exit "$stage"
+  fetch_prepare --dir "$stage::." --dir "$root::project"
+  "${invocation[@]}" </dev/null | fetch_host 3>/dev/null >"$work/export-pins"
+  # Reserve the name after verification so two concurrent exports cannot replace each other.
+  mkdir -m 700 -- "$target"
+  if ! rename_output "$stage" "$target"; then
+    rmdir -- "$target" 2>/dev/null || :
+    exit 1
+  fi
+  trap - EXIT
+  cat "$work/export-pins"
+)
+
 if [[ -z $work ]]; then stream_work; fi
-mkfifo "$work/replies"
 set -o pipefail
-local -a grants=(--dir "$root::.")
-if [[ $query == fetch-offline ]]; then grants+=(--dir "$restore_from::snapshots"); fi
-local run_module
 local -a invocation
-if default_manifest_tool "$compiler" fetch </dev/null 2>/dev/null; then
-  invocation=("${compiler_runner[@]}" "${grants[@]}" "$run_module" "$entry" "$query")
+if [[ $query == fetch-export ]]; then
+  fetch_export
 else
-  invocation=("${plain_compiler[@]}" "${grants[@]}" "$compiler" --entry "$entry" "$query")
+  # A private reply pipe keeps repository names and binary payloads out of the command grammar.
+  mkfifo "$work/replies"
+  local -a grants=(--dir "$root::.")
+  if [[ $query == fetch-offline ]]; then grants+=(--dir "$restore_from::snapshots"); fi
+  fetch_prepare "${grants[@]}"
+  "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
 fi
-"${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"

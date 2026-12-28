@@ -150,10 +150,28 @@ When two fetches install the same digest, both use the winning directory and ver
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
+### Exporting reviewed snapshots
+
+Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
+The project at `DIR` must have its reviewed manifest, lock and complete local snapshots.
+Name a new directory under an existing parent, relative to the caller’s working directory or by absolute path.
+An existing directory, file or link at that name prevents publication.
+
+The [compiler](../../compiler/fetch.dx) checks the entire dependency graph and its repository grants before writing any packages.
+The exported directory has one subdirectory per selected digest.
+It includes the locked sources, imported data, WIT files and provider manifests.
+It omits unrelated revisions, unlisted files, editable libraries, build products and the project’s own files.
+The receiving project supplies its own reviewed `lib.dx` and `dx.lock`.
+
+The [launcher](../../tools/fetch.sh) stages independent files next to the requested destination and reserves its name before renaming the complete directory into place.
+This also works when the project and destination use different filesystems.
+The command prints the same names and commits as a locked fetch after publication.
+It leaves the project’s lock and snapshots unchanged.
+
 ### Restoring snapshots without Git
 
 `dx fetch --locked --from SNAPSHOTS [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
-`SNAPSHOTS` names a directory of digest directories, such as another project's `_build/dx-deps`.
+`SNAPSHOTS` names an [export](#exporting-reviewed-snapshots) or another project's `_build/dx-deps` directory.
 Both command line paths start in the caller’s working directory.
 The [launcher](../../tools/fetch.sh) grants the source separately from the project workspace.
 The command leaves the lock unchanged and never contacts a repository.

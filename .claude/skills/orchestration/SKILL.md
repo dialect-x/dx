@@ -289,8 +289,8 @@ For a [binary session](../../../tests/portable-check.sh), send adjacent payloads
 Include the failing command or missing reply in a timeout diagnostic so the next run can isolate the stalled exchange.
 For launcher path changes, repeat [the standard library checks](../../../tests/build-session.mjs) in both the checkout and the installed package.
 Compare a link to the library itself with a direct library under a linked installation home.
-For [checked edits](../../../tests/commands/select-typed.sh), compare two sibling directories whose names differ only by a trailing newline.
-Verify the exact edit row and both files because shell command substitution strips trailing newlines.
+When changing directory grants for [checked edits](../../../tests/commands/select-typed.sh) or [package transfers](../../../tests/commands/git-graph.sh), compare siblings whose names differ only by a trailing newline.
+Check both directories after the operation because shell command substitution can silently select the wrong one.
 Also pass the same path through a directory link followed by `..` to the editor and its tests.
 Use distinct contents at the two possible destinations so a lexical path cleanup cannot silently run the wrong suite.
 For [library callers](../../../docs/spec/commands.md#checking-a-file-as-a-library-module), export `select` and use the three-argument built-in inside the module.

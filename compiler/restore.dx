@@ -13,8 +13,8 @@
 (import std/text)
 (import std/utf8)
 
-; Tracks the verified contents of missing snapshots separately from the full fetch report.
-(struct Plan [(missing (array/T lock/Snapshot)) (report (array/T text/T))])
+; Keeps the verified snapshots to copy separate from the full list of pins.
+(struct Plan [(copies (array/T lock/Snapshot)) (report (array/T text/T))])
 
 ; Checks each directory under the selected grant once without following links.
 (fn/private directory [(grant i32/T) (checked (set/T text/T)) (dir text/T)] (result/T unit/T text/T)
@@ -61,16 +61,21 @@
         (digest (match (text/split-once relative "/") ((Some [name _]) name) (_ (trap))))
         (use (try/result (from-store choices (path/join cache digest))))]
         (if use (apply other relative) (apply local file)))))
-    (graph (try/result (library/resolve dir load (variant _ Some input) :pinned read)))
+    (graph (try/result (library/resolve dir load (variant _ Some input) :pinned read)))]
+    (variant _ Ok (selection graph (lambda [path] (map/get-or choices path false))))))
+
+; Selects verified Git snapshots by directory and reports every pin in library order.
+(fn selection [(graph library/Graph) (include (-> text/T bool/T))] Plan
+  (let/* [
     (packages (library/packages graph))
     (report (array/filter-map packages (lambda [item]
       (match (get item snapshot)
         ((Some snapshot)
           (variant option/T Some (text/format (get item name) " " (get (get snapshot entry) commit))))
         (_ (variant _ None))))))
-    (missing (array/filter-map packages (lambda [item]
-      (if (map/get-or choices (get item directory) false) (get item snapshot) (variant _ None)))))]
-    (variant _ Ok (new Plan missing report))))
+    (copies (array/filter-map packages (lambda [item]
+      (if (apply include (get item directory)) (get item snapshot) (variant _ None)))))]
+    (new Plan copies report)))
 
 ; Stages the UTF-8 bytes retained by lock verification without reopening any source files.
 (fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)] (result/T unit/T text/T)
