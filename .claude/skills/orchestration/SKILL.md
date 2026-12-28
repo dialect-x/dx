@@ -203,7 +203,8 @@ For [Markdown batches](../../../tests/commands/checkout-markdown.sh), mix ordina
 For a [suite cache change](../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 For [macOS checkout batches](../../../tests/checkout-portable.sh), switch from automatic selection to an identical compiler supplied with `--compiler` and count compilations.
 A correct report can hide a cache miss when a record contains the compiler's temporary path.
-For [portable test batches](../../../tools/test-portable.sh), deliberately reuse one module instance across calls that mutate a global.
+To check isolation in [module tests](../../../tests/run-wasm.sh) and [portable test batches](../../../tools/test-portable.sh), deliberately reuse an instance across calls that mutate a global and confirm that the combined script fails.
+For WAST assertions, change an expected return value and a trap message separately and require both runs to fail.
 Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
 Check that tests growing a table or linear memory run individually because a script keeps all instances alive.
 For helpers shared with a command, [check stderr with the Node test runner](../dx-compiler/references/tooling/testing.md) to catch unexpected WASI imports.
