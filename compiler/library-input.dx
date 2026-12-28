@@ -316,7 +316,8 @@
 (struct/private Stream [(chunks Chunks) (start i64/T)])
 
 ; Holds the accepted lock, an optional proposed lock and a lazy observation history.
-(struct LockReview [(baseline text/T) (candidate (option/T text/T)) (review lock-change/Review) (history (iter/T (result/T text/T text/T)))])
+(struct LockReview [(baseline text/T) (candidate (option/T text/T)) (files bool/T)
+  (review lock-change/Review) (history (iter/T (result/T text/T text/T)))])
 
 ; Reports byte offsets within each input even when several share a chunk.
 (fn/private input-error [(label text/T) (start i64/T) (error cli/TextReadError)] text/T
@@ -349,12 +350,15 @@
 ; Decodes the launcher's lock comparison inputs and streams any remaining observation lines.
 (fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))] (result/T LockReview text/T)
   (let/* [
-    ([proposed flags] (match options
+    ([proposed remaining] (match options
       ((:array "--candidate" :rest rest) (pair/make true rest))
       (_ (pair/make false options))))
+    ([files flags] (match remaining
+      ((:array "--files" :rest flags) (pair/make true flags))
+      (_ (pair/make false remaining))))
     (review (match flags
       ((:array) (variant lock-change/Review Compare))
-      ((:array "--observe-at" at) (variant _ Observe at))
+      ((:array "--observe-at" at) :when (! files) (variant _ Observe at))
       ((:array "--min-age" age "--as-of" at) (variant _ Minimum age at))
       (_ (raise "unexpected lock comparison options"))))
     (history (match review ((Minimum _ _) true) (_ false)))
@@ -366,7 +370,7 @@
       (pair/make (variant _ None) rest)))
     (lines (text/try-lines (iter/map (get tail chunks) (lambda [chunk]
       (result/map-error chunk (lambda [why] (input-error "pin observation history" (get tail start) why)))))))]
-    (variant _ Ok (new LockReview baseline candidate review lines))))
+    (variant _ Ok (new LockReview baseline candidate files review lines))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (fn report [(dir text/T) (workspace text/T) (query text/T)
@@ -390,7 +394,10 @@
           (input (match candidate
             ((Some _) candidate)
             (_ (try/result (lockfile (path/resolve dir "dx.lock"))))))
-          (_ (try/result (library/resolve dir read input workspace) :map-error (lambda [why]
+          (graph (try/result (library/resolve dir read input workspace) :map-error (lambda [why]
             (if (option/is-some candidate) (text/format "candidate lock: " why) why))))]
-          (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history))))
+          (lock-change/report (get inputs baseline) input json :review (get inputs review) :history (get inputs history)
+            :files (if (get inputs files)
+              (variant _ Some (new lock-change/FileReview (path/resolve dir "_build/dx-deps") workspace graph read))
+              (variant _ None)))))
       (_ (variant _ Ok (library/report (try/result (report-graph dir workspace read)) json))))))

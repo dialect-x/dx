@@ -97,7 +97,7 @@ dx fetch --plan --compare ../review/lib.dx
 dx fetch --print-lock > ../review/candidate.lock
 cmp dx.lock ../review/dx.lock
 review=(--compare-lock ../review/dx.lock --candidate ../review/candidate.lock)
-dx deps "${review[@]}"
+dx deps "${review[@]}" --files
 dx deps --json "${review[@]}" > ../review/proposal
 ```
 
@@ -109,10 +109,11 @@ Ordinary builds will reject the changed manifest until you accept the proposed l
 The [comparison](../spec/dependencies.md#comparing-git-locks) runs offline.
 It reports `shipping` once with a new commit and the same digest.
 The path to `rates` is `billing` followed by `fees`.
-Its digest changed, although all its file names stayed the same.
+The [file comparison](../spec/dependencies.md#finding-modified-files) reports `(modified "table.dx")` in `rates`.
+Both versions are still in the shop’s cache, so this works without access to the registry.
 The pinned currency and the nickname bindings are unchanged.
 
-Inspect the changed sources and check the manifest separately.
+Inspect the edit to `table.dx` and check the manifest separately.
 Review any new `allow-git` grants and editable paths even when a lock comparison is empty.
 
 ```sh

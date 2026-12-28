@@ -350,6 +350,27 @@ review_proposed_lock() (
   check 0 deps --workspace .. --json --compare-lock ../original --candidate '../proposed lock' --min-age 2d \
     --as-of 2026-12-30T12:00:00Z --observations - . < ../proposed-history
   cmp ../out ../proposed-changes
+  check 0 deps --workspace .. --json --compare-lock ../original --candidate '../proposed lock' --files \
+    --min-age 2d --as-of 2026-12-30T12:00:00Z --observations - . < ../proposed-history
+  python3 -I - <<'PY'
+import json
+from pathlib import Path
+
+files = json.loads(Path('../out').read_bytes())
+assert files['format'] == 'dx-lock-file-changes-v1'
+assert {item['name']: item.pop('modified') for item in files['packages']} == {
+    'common': ['names.csv'], 'left': ['lib.dx'], 'right': ['lib.dx']}
+files['format'] = 'dx-lock-changes-v1'
+assert files == json.loads(Path('../proposed-changes').read_bytes())
+PY
+  # A regular comparison needs no old files, even when a file review would fail.
+  mv "$cache/$digest" ../missing-baseline
+  check 1 deps --compare-lock ../original --candidate - --files < '../proposed lock'
+  cmp /dev/null ../out
+  grep -Fq 'baseline snapshot for "common"' ../err
+  check 0 deps --json --compare-lock ../original --candidate '../proposed lock'
+  cmp ../out ../proposed-changes
+  mv ../missing-baseline "$cache/$digest"
   # The original CSV is still intact when the candidate's copy changes.
   changed=$(grep -lFx changed "$cache"/*/names.csv)
   grep -Fxq shared "$cache/$digest/names.csv"

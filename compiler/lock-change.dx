@@ -1,6 +1,8 @@
+(import library)
 (import lock)
 (import manifest)
 (import pin-observation :as observation)
+(import source)
 (import std/array)
 (import std/digraph)
 (import std/iter)
@@ -9,6 +11,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/path)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -96,7 +99,8 @@
   (path (array/T text/T))] :derive [json/Encode])
 
 (struct/private Package [(name text/T) (before (option/T Pin)) (after (option/T Pin))
-  (added (array/T text/T)) (removed (array/T text/T))] :derive [json/Encode])
+  (added (array/T text/T)) (removed (array/T text/T))
+  (modified (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
 (struct/private Binding [(owner (option/T text/T)) (nickname text/T)
   (before (option/T text/T)) (after (option/T text/T))] :derive [json/Encode])
@@ -161,8 +165,47 @@
         (_ (bindings changes (variant _ Some name) (dependencies before) (dependencies after)))]
         (if (unchanged before after) (variant option/T None)
           (variant _ Some (new Package name (pin baseline name before) (pin current name after)
-            (additional after before) (additional before after))))))))]
+            (additional after before) (additional before after) (variant _ None))))))))]
     (new Report "dx-lock-changes-v1" packages (array/of-vector changes))))
+
+; Gives an offline file comparison access to the candidate graph and the baseline cache.
+(struct FileReview [(cache text/T) (workspace text/T) (graph library/Graph) (load source/Loader)])
+
+; Uses the already verified candidate text and holds at most one old package at a time.
+(fn/private modified [(review FileReview) (name text/T) (before lock/Entry) (after Pin)]
+  (result/T (array/T text/T) text/T)
+  (let/* [
+    (cache (get review cache))
+    (left (path/join cache (get before digest)))
+    (right (path/join cache (get after digest)))
+    (current (match (library/snapshot (get review graph) right)
+      ((Some snapshot) snapshot)
+      (_ (raise "missing verified current snapshot"))))
+    (entry (get current entry))
+    (_ (if (and (text/= left right) (text/= (lock/package-directory before) (lock/package-directory entry))
+      (same-files (get before files) (get entry files) 0))
+      (return (variant _ Ok (array/literal text/T))) ()))
+    (old (try/result (lock/verify left before (get review load) (get review workspace))))
+    (_ (if (text/= (get (get old manifest) name) name) () (raise "baseline library name differs from dx.lock")))]
+    (variant _ Ok (array/filter (get before files) (lambda [file]
+      (match (map/get (get current sources) (path/join right file))
+        ((Some value) (! (text/= value (map/get-or (get old sources) (path/join left file) ""))))
+        (_ false)))))))
+
+(fn/private with-files [(changes Report) (baseline Graph) (review FileReview)] (result/T Report text/T)
+  (let packages (try/result (array/try-map (get changes packages)
+    (lambda [(change Package)] (result/T Package text/T)
+      (let/* [
+        (name (get change name))
+        (files (match (map/get (get (get baseline doc) libraries) name)
+          ((Some before)
+            (match (get change after)
+              ((Some after) (try/result (modified review name before after)
+                :map-error (lambda [why] (text/format "baseline snapshot for " (json/quote name) ": " why))))
+              (_ (array/literal text/T))))
+          (_ (array/literal text/T))))]
+        (variant _ Ok (with change {modified (variant _ Some files)}))))))
+    (variant _ Ok (with changes {format "dx-lock-file-changes-v1" packages packages}))))
 
 (fn/private group [(label text/T) (items (array/T text/T))] text/T
   (if (= (array/length items) 0) ""
@@ -180,7 +223,8 @@
 (fn/private describe-package [(change Package)] text/T
   (text/format "\n  (package " (json/quote (get change name))
     (describe-pin "before" (get change before)) (describe-pin "after" (get change after))
-    (group "added" (get change added)) (group "removed" (get change removed)) ")"))
+    (group "added" (get change added)) (group "removed" (get change removed))
+    (match (get change modified) ((Some paths) (group "modified" paths)) (_ "")) ")"))
 
 (fn/private target [(label text/T) (name (option/T text/T))] text/T
   (match name ((Some value) (text/format " (" label " " (json/quote value) ")")) (_ "")))
@@ -205,14 +249,18 @@
 ; A current project without Git dependencies has an empty graph.
 (fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)
   (review Review :default (variant _ Compare))
-  (history (option/T (iter/T (result/T text/T text/T))) :optional)]
+  (history (option/T (iter/T (result/T text/T text/T))) :optional)
+  (files (option/T FileReview) :default (variant _ None))]
   (result/T text/T text/T)
   (let/* [
     (left (try/result (read baseline) :map-error (lambda [why] (text/format "baseline dx.lock: " why))))
     (right (match input
       ((Some raw) (try/result (read raw) :map-error (lambda [why] (text/format "current dx.lock: " why))))
       (_ (new Graph (new lock/Document 2 (map/create) (map/create)) (map/create)))))
-    (changes (compare left right))
+    (base (compare left right))
+    (changes (match files
+      ((Some review) (try/result (with-files base left review)))
+      (_ base)))
     (_ (match review
       ((Observe at) (return (observation/record at (candidates changes))))
       ((Minimum age at)
@@ -221,6 +269,6 @@
           (_ (raise "missing pin observation history"))))
       ((Compare) ())))]
     (if json (result/map-error (json/write changes) (lambda [_] "Cannot encode lock comparison"))
-      (variant _ Ok (text/format "(lock-changes"
+      (variant _ Ok (text/format (if (option/is-some files) "(lock-file-changes" "(lock-changes")
         (text/join (array/map (get changes packages) describe-package) "")
         (text/join (array/map (get changes bindings) describe-binding) "") ")")))))

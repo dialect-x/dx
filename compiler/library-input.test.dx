@@ -35,6 +35,15 @@
       ((Ok {baseline "accepted" candidate (None)}) true)
       (_ false))))
 
+(test "file review accepts a candidate and an age check but produces no observations"
+  (and
+    (match (library-input/review-input (parts (array/literal _ "old\u0000new\u0000rows"))
+      (array/literal _ "--candidate" "--files" "--min-age" "1h" "--as-of" "at"))
+      ((Ok {candidate (Some "new") files true review (Minimum "1h" "at")}) true)
+      (_ false))
+    (result/is-err (library-input/review-input (parts (array/literal _ "old"))
+      (array/literal _ "--files" "--observe-at" "at")))))
+
 (test "a truncated review cannot silently select the project lock"
   (and
     (result/is-err (library-input/review-input (parts (array/literal _ "old")) (array/literal _ "--candidate")))

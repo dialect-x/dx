@@ -1885,6 +1885,14 @@ check_package_transfer() (
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
+  # The original shop still holds both revisions, while pending has only the candidate.
+  dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --files shop > review/file-changes
+  grep -F '(modified ' review/file-changes | sed 's/))*$/)/' > review/modified
+  printf '    (modified "table.dx")\n' | cmp - review/modified
+  expect_status 1 dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --files pending \
+    > review/no-files 2> review/file-error
+  cmp /dev/null review/no-files
+  grep -Fq 'baseline snapshot for "rates"' review/file-error
   dx fetch --locked --export 'reviewed packages' shop | cmp - second
   diff -r fresh/_build/dx-deps 'reviewed packages'
   mv shop/_build/dx-deps shop-snapshots

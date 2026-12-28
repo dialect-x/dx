@@ -255,6 +255,15 @@ deps 2 "${compiler[@]}" --compare-lock - --candidate -
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate - --min-age 1h --as-of "$at" --observations -
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --candidate "$candidate" --candidate "$candidate"
+deps 0 "${compiler[@]}" --compare-lock "$baseline" --files
+expect_stdout '(lock-file-changes)'
+deps 1 "${compiler[@]}" --json --compare-lock "$baseline" --candidate "$candidate" --files
+expect_text "$stderr" 'remove stale dx.lock'
+deps 0 "${compiler[@]}" --json --compare-lock "$baseline" --files
+expect_stdout '{"format":"dx-lock-file-changes-v1","packages":[],"bindings":[]}'
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --observe-at "$at"
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --files
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --candidate "$candidate"
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --min-age '2🕐' --as-of "$at" --observations "$history"
 expect_text "$stderr" 'expected a positive integer and s, m, h or d for --min-age'
 deps 1 "${compiler[@]}" --compare-lock "$baseline" --observe-at 2001-01-01

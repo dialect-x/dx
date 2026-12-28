@@ -214,7 +214,7 @@ At the registry root, pipe [affected package paths](docs/spec/dependencies.md#se
 The [v0.20.0 milestone](docs/spec/milestones.md#v0200-release-milestone) covers reviewing a Git update while the accepted lock stays in place.
 Follow the [shipping example](docs/guide/package-updates.md) to compare the manifest, inspect the proposed graph and apply an optional waiting period.
 Exercise the full review through an installed upgrade from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
-Check both a move between registry directories and a new commit with identical contents.
+Use [the file comparison](docs/spec/dependencies.md#finding-modified-files) to distinguish a source edit from a directory move or a new commit with identical contents.
 Verify the accepted lock and the affected tests in a fresh project with Git unavailable.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

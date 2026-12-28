@@ -330,7 +330,7 @@ Use the [shipping example](../guide/package-updates.md) to follow an edit throug
 - [Compare the direct requests](dependencies.md#comparing-root-fetch-plans) before contacting Git.
   Include editable paths and repository grants even when the locked dependencies stay the same.
 - [Prepare a proposed lock](dependencies.md#preparing-a-candidate-lock) and compare its verified graph with the accepted lock offline.
-  Distinguish a directory move, a change in content and a new commit with identical files.
+  [Identify edits to existing files](dependencies.md#finding-modified-files) in cached versions and distinguish them from a directory move or a new commit with identical files.
   Reject stale pins, damaged snapshots and incomplete reads without replacing the accepted lock.
 - Let the consumer [require a waiting period](dependencies.md#checking-the-age-of-git-pins) for each new or replaced pin, including transitive dependencies.
   Use independently stored observations and a trusted clock.

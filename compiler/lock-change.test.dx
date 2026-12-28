@@ -1,7 +1,12 @@
+(import library)
+(import lock)
 (import lock-change)
+(import source)
 (import std/array)
 (import std/json)
+(import std/map)
 (import std/option)
+(import std/path)
 (import std/result)
 (import std/text)
 
@@ -129,3 +134,63 @@
     (both (diamond sibling :extra "\"both\":\"leaf\","))]
     (and (rejects (diamond sibling) "incompatible Git revisions")
       (text/= (delta both both false) "(lock-changes)"))))
+
+(fn/private contents [(newer bool/T)] source/Loader
+  (lambda [(file text/T)] (result/T text/T text/T)
+    (match (path/file-name file)
+      ((Some "lib.dx") (variant _ Ok "(library \"library\" (expose api))"))
+      ((Some "api.dx") (variant _ Ok (if newer "x\n" "x\r\n")))
+      ((Some "label.json") (variant _ Ok (if newer "\"a\"" "\"λ\"")))
+      ((Some "kept.dx") (variant _ Ok ""))
+      ((Some "before.csv") :when (! newer) (variant _ Ok "row\n"))
+      ((Some "after.csv") :when newer (variant _ Ok "row\n"))
+      (_ (raise "unexpected snapshot path")))))
+
+(fn/private file-lock [(newer bool/T) (commit text/T) (dir text/T :default ".")] text/T
+  (let/* [
+    (files (array/literal text/T "label.json" "api.dx" "lib.dx" "kept.dx" (if newer "after.csv" "before.csv")))
+    (inventory (match (lock/inventory "." files (contents newer) dir) ((Ok value) value) (_ (trap))))
+    (entry (new lock/Entry "repo" (text/repeat commit 40) (get inventory digest) (get inventory files)
+      (map/create) (variant _ Some dir)))]
+    (match (json/write entry) ((Ok output) (single output)) (_ (trap)))))
+
+(fn/private compare-files [(baseline text/T) (read source/Loader) (json bool/T :default true)] (result/T text/T text/T)
+  (let/* [
+    (current (variant option/T Some (file-lock true "b")))
+    (manifest (text/format "(library \"app\" (depend dep (git \"repo\" \"" (text/repeat "b" 40) "\")))"))
+    (graph (try/result (library/resolve "." (lambda [_] (variant _ Ok manifest)) current :pinned (contents true))))
+    (review (new lock-change/FileReview "_build/dx-deps" "." graph read))]
+    (lock-change/report baseline current json :files (variant _ Some review))))
+
+(test "file review separates added and removed paths from edits to retained names"
+  (let before (file-lock false "a")
+    (and
+      (match (compare-files before (contents false))
+        ((Ok output)
+          (and (text/contains output "\"format\":\"dx-lock-file-changes-v1\"")
+            (text/contains output "\"added\":[\"after.csv\"],\"removed\":[\"before.csv\"],\"modified\":[\"api.dx\",\"label.json\"]")))
+        (_ false))
+      (match (compare-files before (contents false) false)
+        ((Ok output) (text/contains output "(modified \"api.dx\" \"label.json\")"))
+        (_ false)))))
+
+(test "a move can change the digest without changing any file bytes"
+  (match (compare-files (file-lock true "a" "incubator/library") (contents true))
+    ((Ok output) (text/contains output "\"modified\":[]"))
+    (_ false)))
+
+(test "a new commit with an identical inventory reuses the verified snapshot"
+  (match (compare-files (file-lock true "a") (lambda [_] (trap)))
+    ((Ok output) (text/contains output "\"modified\":[]"))
+    (_ false)))
+
+(test "a missing or altered baseline file prevents a partial comparison"
+  (let before (file-lock false "a")
+    (and
+      (match (compare-files before (lambda [_] (variant _ Err "not available")))
+        ((Err why) (text/contains why "not available"))
+        (_ false))
+      (match (compare-files before (lambda [file]
+        (if (text/ends-with file "/kept.dx") (variant _ Ok "edited") (apply (contents false) file))))
+        ((Err why) (text/contains why "content differs from dx.lock"))
+        (_ false)))))

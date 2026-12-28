@@ -383,7 +383,7 @@ For a proposed lock already in the working tree, use `dx fetch --locked` to popu
 The comparison itself runs offline and leaves the project files and snapshots unchanged.
 It runs [ordinary dependency resolution](#resolving-dependencies) on the current project, including the contents of each locked snapshot.
 It uses the same lock bytes for resolution and comparison.
-The baseline needs no old snapshots.
+The default comparison needs no old snapshots.
 The [comparison](../../compiler/lock-change.dx) checks its structure, identities, file lists and dependency graph but cannot verify the old contents.
 
 For a first review, supply an explicit empty baseline.
@@ -414,12 +414,44 @@ The JSON report has two independent lists.
   A changed path alone leaves the package list unchanged.
 
 A digest can change without any file names changing.
-The lock stores a digest of the complete inventory and cannot identify which existing file changed.
-Review the source diff to find those edits and check the root declaration for changes to `allow-git` and editable paths.
+The lock stores a digest of the complete inventory.
+To [find edits within the same file names](#finding-modified-files), compare the two cached snapshots with `--files`.
+Review the source diff and check the root declaration for changes to `allow-git` and editable paths.
 The lock records neither unused grants nor publication times.
 See [package selection](package-policy.md#when-is-a-new-dependency-old-enough) before using a comparison to decide when to accept new pins.
 
 Run `./dx test compiler/lock-change.test.dx` and `tests/commands.sh deps git-graph` for the report, offline checks and shared dependency paths.
+
+### Finding modified files
+
+Use `--files` when you want to know which existing files changed.
+Place it after the baseline and optional candidate.
+Run it from the project that cached both versions.
+
+```sh
+dx deps --compare-lock ../review/dx.lock --candidate ../review/candidate.lock --files
+```
+
+The [shipping example](../guide/package-updates.md#see-the-effect-of-one-edit) reports `(modified "table.dx")` for the rates library.
+The shipping library points to a new commit but has no file edits.
+A directory move can change the digest without changing any package files.
+
+The JSON format is `dx-lock-file-changes-v1`.
+It keeps the package and binding fields of the [lock comparison](#comparing-git-locks) and adds a sorted `modified` array to each package.
+This array lists paths present in both inventories whose verified UTF-8 contents differ, including differences in whitespace or line endings.
+Added and removed files stay in their own lists.
+A package present on only one side has an empty `modified` list.
+The text report starts with `lock-file-changes` and omits empty groups.
+
+The compiler reuses the current graph’s verified files.
+For each changed package present on both sides, it verifies the baseline files under the project’s `_build/dx-deps` before comparing their contents.
+An identical directory, digest and file list let it use the current snapshot for both versions.
+If a required old snapshot is missing or damaged, the command fails without printing a report.
+Omit `--files` to compare the locks without old snapshots.
+No comparison fetches files or changes the cache.
+
+Use `--files` before `--min-age` to include file details after the [waiting period](#checking-the-age-of-git-pins).
+The `--observe-at` command only records observations and does not accept `--files`.
 
 ### Checking the age of Git pins
 

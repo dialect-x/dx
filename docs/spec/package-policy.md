@@ -22,6 +22,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
 | [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
+| [Find file edits](dependencies.md#finding-modified-files) | `dx deps --json --compare-lock FILE --files [DIR]` | Compares verified snapshots and separates edits from additions and removals. |
 | [Check a waiting period](dependencies.md#checking-the-age-of-git-pins) | `dx deps --compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` | Checks each new or changed source against the consumer’s history. |
 | Inspect component providers | `dx deps --json --package-index DIR` | Requires checked WIT packages and reports the contracts and provider declarations. |
 
