@@ -302,7 +302,8 @@ Check that shutdown preserves the first failing request and its diagnostic.
 When dividing [command checks](../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
 For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
-Time automatic compiler selection separately from the warm requests before changing a deadline.
+Time automatic selection and the [alternate compiler](../../../tests/commands/checkout-session.sh) separately from warm requests before changing a deadline.
+Record the helper heap options because one compiler can require several Wasmtime compilations before the first reply.
 For a cancelled job, [check the runner assignment and steps](../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.
 Verify operating system and shell behavior on the target platform with a cold cache.
