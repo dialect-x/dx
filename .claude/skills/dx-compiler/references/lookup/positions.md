@@ -8,6 +8,7 @@ Use `source/parse-count` after a load to distinguish parsing from import resolut
 The count includes a failed parse even when the cache keeps the last complete graph.
 Use `bench/snapshot-edit.sh BEFORE.wasm AFTER.wasm` to measure an edit followed by a check with standard imports.
 For [prepare-editor](../../../../../docs/guide/compiler.md), check the previous answers after a rejected batch and the new locations after a successful edit to an import.
+Repeat the [edit benchmark](../../../../../bench/edits.md#in-memory-document-edits) with `--extra-files 16384` to expose work proportional to the whole workspace.
 Use the same nominal record on both sides of a Wasm import that returns multiple callbacks.
 The [snapshot driver](../../../../../bench/snapshot-edit.dx) uses `std/pair` and exercises both callbacks across modules.
 Use the pinned seed without `--candidate` for bootstrap checks if compiler dependencies changed since the command was built.

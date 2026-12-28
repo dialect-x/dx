@@ -373,11 +373,15 @@
       (let/* [
         (before (get session current))
         (text (try/result (revised-text before path batch)))
-        (next (new Files (map/clone (get before texts)) (source/fork-cache (get before cache))
-          (pipeline/fork-history (get before history)) (get before builds)))
-        (_ (put next path text))
-        (accepted (try/result (checked entry (loader next library))))]
+        ; Validate one draft against the accepted documents without copying their table.
+        (next (with before
+          {cache (source/fork-cache (get before cache)) history (pipeline/fork-history (get before history))}))
+        (workspace (loader next library))
+        (draft (lambda [(file text/T)] (result/T text/T text/T)
+          (if (text/= file path) (variant _ Ok text) (apply (get workspace read) file))))
+        (accepted (try/result (checked entry (with workspace {read draft}))))]
         (do
+          (put next path text)
           (set session current next)
           (set session prepared accepted)
           (variant _ Ok text)))))]
