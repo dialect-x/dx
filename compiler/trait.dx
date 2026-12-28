@@ -73,11 +73,15 @@
 (fn/private structured [(index symbol/T) (impl symbol/Implementation) (type signature/Type)]
   (option/T Candidate)
   (let/* [
-    (template (match (receiver-template index impl)
+    (template (match (symbol/resolve-template index impl receiver-template)
       ((Ok template) template)
       (_ (return (variant _ None)))))
     (pattern (get template type))
     (tokens (get template variables))
+    ; A receiver variable can bind only beneath matching constructors.
+    (_ (if (and (> (array/length tokens) 0)
+      (! (signature/same-head (signature/underlying pattern) (signature/underlying type))))
+      (return (variant _ None)) ()))
     (state (inference/of-binders tokens))
     (_ (inference/collect state pattern type))]
     (match (inference/finish state)
@@ -86,25 +90,10 @@
       (_ (variant _ None)))))
 
 (fn/private candidates [(index symbol/T) (trait symbol/Definition) (type signature/Type)] (array/T Candidate)
-  (symbol/implementations index trait (lambda [impl]
-    (match (get (get impl receiver) value)
-      ((Symbol name)
-        (match (get type head)
-          ((Builtin) :when (text/= name (get type name))
-            (variant _ Some (new Candidate impl (get type args))))
-          (_ (match (get impl target)
-            ; A closed alias selects one concrete receiver.
-            ; A named callback or continuation fixes its own slots and declaration identity.
-            ((Some {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"
-              "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest))}})
-              (structured index impl type))
-            ((Some target)
-              (match (get type head)
-                ((Named item) :when (ref/same target item) (variant _ Some (new Candidate impl (get type args))))
-                (_ (variant _ None))))
-            (_ (variant _ None))))))
-      ((Group 40 _) (structured index impl type))
-      (_ (variant _ None))))))
+  (array/filter-map (symbol/receivers index trait type) (lambda [entry]
+    (match entry
+      ((Bare impl) (variant _ Some (new Candidate impl (get type args))))
+      ((Pattern impl) (structured index impl type))))))
 
 (fn/private satisfies [(index symbol/T) (available (array/T signature/Bound))
   (trait symbol/Definition) (type signature/Type) (check-bound (-> symbol/Definition signature/Type bool/T))] bool/T

@@ -27,6 +27,24 @@
     (text/format "(enum (Wrap A) (Box A))\n" (text/join lines "\n")
       (if (text/= shape "independent") "" (text/format "\n(enum (G" count " A) (End " end "))")))))
 
+; Generates method calls on a builtin and two specializations of one named type.
+(fn receivers [(shape text/T) (count i32/T)] text/T
+  (let/* [
+    (extra (if (text/= shape "few") 0 32))
+    (unrelated (array/init extra (lambda [i]
+      (text/format "(struct Row" i " [])\n(fn read" i " [(_ Row" i ")] i32/T " i ")\n"
+        "(impl Read Row" i " (read read" i "))\n"))))
+    (box (if (text/= shape "pattern") "(Box A) :params [A]" "Box"))
+    (args (array/literal _ "x" "y" "z"))
+    (calls (array/init count (lambda [i]
+      (text/format "(method Read read " (array/get args (i32/% i 3)) ")"))))]
+    (text/format "(trait Read (read [Self] i32/T))\n" (text/join unrelated "")
+      "(fn number [(n i32/T)] i32/T n)\n(impl Read i32/T (read number))\n"
+      "(struct (Box A) [(value A)])\n(fn (boxed A) [(_ (Box A))] i32/T 1)\n"
+      "(impl Read " box " (read boxed))\n"
+      "(fn values [(x i32/T) (y (Box i32/T)) (z (Box bool/T))] (array/T i32/T)\n"
+      "  (array/literal i32/T " (text/join calls " ") "))")))
+
 ; Accepts the exact first expanding edge diagnostic only for the cyclic graph.
 (fn valid [(shape text/T) (reply (result/T text/T text/T))] bool/T
   (match reply
@@ -39,11 +57,12 @@
 (fn/private median [(times (array/T i64/T))] text/T
   (text/of-f64 (f64// (f64/from-i64 (array/get (array/sorted times) 7)) (f64/from-i32 1000000))))
 
-(fn/private row [(checks (array/T Check)) (names (array/T text/T)) (shape text/T) (count i32/T)] unit/T
+(fn/private row [(checks (array/T Check)) (names (array/T text/T)) (shape text/T) (count i32/T)
+  (generate (-> text/T i32/T text/T))] unit/T
   (let/* [
     (entry "layout.dx")
     (paths (array/literal _ entry))
-    (sources (array/literal _ (fixture shape count)))
+    (sources (array/literal _ (apply generate shape count)))
     (size (array/length checks))
     (times (array/init size (lambda [_] (array/repeat (i64/from-i32 0) 15))))]
     (do
@@ -66,11 +85,15 @@
         ",\"adapters\":[" (text/join (array/map names json/quote) ",")
         "],\"median_ms\":[" (text/join (array/map times median) ",") "]}")))))
 
-; Compares all supplied adapters over the same seven generic layout fixtures.
-(fn run [(checks (array/T Check))] unit/T
+; Compares all supplied adapters on generic layouts or method lookup.
+(fn run [(checks (array/T Check)) (methods bool/T :default false)] unit/T
   (let names (cli/args)
     (do
       (if (and (> (array/length checks) 0) (= (array/length checks) (array/length names))) () (cli/exit 2))
-      (row checks names "chain" 8)
-      (array/for-each (array/literal _ "shared" "independent" "plain" "single" "chain" "cycle")
-        (lambda [shape] (row checks names shape 500))))))
+      (if methods
+        (array/for-each (array/literal _ "few" "many" "pattern")
+          (lambda [shape] (row checks names shape 1023 receivers)))
+        (do
+          (row checks names "chain" 8 fixture)
+          (array/for-each (array/literal _ "shared" "independent" "plain" "single" "chain" "cycle")
+            (lambda [shape] (row checks names shape 500 fixture))))))))

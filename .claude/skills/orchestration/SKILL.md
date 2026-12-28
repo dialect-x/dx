@@ -136,6 +136,8 @@ Check the runner architecture and the number of tests that ran because a platfor
 When investigating [cache misses](../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.
 An import dated after the cache record forces another check.
 For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
+For a [trait lookup](../../../bench/generics.md#trait-receivers) change, hold the calls fixed and vary how many unrelated implementations share the trait.
+Measure the self-build and an application that uses the affected feature because their costs can differ sharply.
 For [paired launcher benchmarks](../../../bench/launch.md#warm-command-launches), run both commands outside their checkouts with the same absolute input paths.
 Swap the launchers and time plain scripts separately from `--grants` because a preceding host build can slow the next launch.
 When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.

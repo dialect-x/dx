@@ -508,6 +508,40 @@
         (! (symbol/has-evidence (symbol/recording first (get item source)) item receiver))
         (! (symbol/has-evidence projected item receiver))))))
 
+(test "receiver templates keep successful resolutions local to one implementation and pass"
+  (let/* [
+    (table (index "(trait Read) (impl Read (array/T A) :params [A])"))
+    (item (match (symbol/lookup table "" (variant _ Trait) "Read") ((Ok entry) entry) (_ (trap))))
+    (impl (array/get (symbol/implementations table item (lambda [entry]
+      (variant (option/T symbol/Implementation) Some entry))) 0))
+    (file (get impl source))
+    (site (get impl receiver))
+    (type (signature/make file site "i32/T" (variant _ Builtin) (array/literal _)))
+    (saved (new signature/Constructor type (array/literal _)))
+    (resolve (lambda [(_ symbol/T) (_ symbol/Implementation)] (result/T signature/Constructor signature/Error)
+      (variant _ Ok saved)))
+    (reject (lambda [(_ symbol/T) (_ symbol/Implementation)] (result/T signature/Constructor signature/Error)
+      (raise (signature/problem file site "fresh resolution"))))
+    (cached (lambda [(pass symbol/T) (entry symbol/Implementation)]
+      (match (symbol/resolve-template pass entry reject)
+        ((Ok value) (ref/same value saved))
+        (_ false))))
+    (projected (match (symbol/enter-projection table site) ((Some pass) pass) (_ (trap))))
+    (cursor (new symbol/Cursor file (get site start) true "" -1 (variant _ None)))
+    (focused (symbol/for-pass table (array/literal _ cursor)))
+    (recording (symbol/recording table file))]
+    (and (! (cached table impl))
+      (result/is-ok (symbol/resolve-template table impl resolve))
+      (cached table impl)
+      (! (cached (symbol/for-pass table) impl))
+      (! (cached projected impl))
+      (result/is-ok (symbol/resolve-template focused impl resolve))
+      (! (cached focused impl))
+      (result/is-ok (symbol/resolve-template recording impl resolve))
+      (! (cached recording impl))
+      (! (cached table (with impl {owner "elsewhere"})))
+      (cached table impl))))
+
 (test "same-offset traits keep separate receivers and refresh a shared implementation scope"
   (let/* [
     (cache (source/cache))
@@ -539,8 +573,22 @@
         (variant (option/T (option/T symbol/Definition)) Some (get impl target))))))
     (left-trait (trait old "left"))
     (right-trait (trait current "right"))
-    (left-box (box current "left"))]
+    (left-box (box current "left"))
+    (right-box (box current "right"))
+    (resolve (lambda [(table symbol/T) (item symbol/Definition) (target symbol/Definition)]
+      (let type (signature/make (get target source) (get target token) "Box" (variant _ Named target) (array/literal _))
+        (symbol/receivers table item type))))]
     (and (= (get (get left-trait token) start) (get (get right-trait token) start))
+      (= (get (get left-box token) start) (get (get right-box token) start))
+      (match (resolve current left-trait left-box)
+        ((:array (Bare {target (Some found)})) (ref/same found left-box))
+        (_ false))
+      (match (resolve current left-trait right-box)
+        ((:array (Bare {target (Some found)})) (ref/same found right-box))
+        (_ false))
+      (= 0 (array/length (resolve current right-trait right-box)))
+      (= 0 (array/length (resolve current left-trait (box old "right"))))
+      (= 0 (array/length (resolve hidden left-trait right-box)))
       (ref/same left-trait (trait current "left"))
       (! (ref/same (box old "right") (box current "right")))
       (match (targets old left-trait)

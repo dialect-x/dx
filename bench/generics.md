@@ -40,6 +40,18 @@ Repeat with the adapters reversed to check for order effects.
 The timer covers the direct Wasm call and excludes fixture creation, reply validation and host text conversion.
 Remeasure both builds together when comparing with historical Node results.
 
+## Trait receivers
+
+Run `bench/generic-layout.sh --receivers BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.
+The [driver](generic-layout.dx) uses the same rotation, warmups and validation as the [layout checks](#generic-layouts).
+Repeat with the adapter paths reversed.
+
+Each fixture makes 1,023 method calls, alternating among an integer, a box of integers and a box of booleans.
+The `few` case declares just the integer and box implementations.
+The `many` case adds 32 unrelated record implementations of the same trait.
+The `pattern` case keeps those records and replaces the bare box implementation with an explicit receiver parameter.
+Compare the first two cases for the cost of scanning declarations and the last two for the cost of matching receiver arguments.
+
 ## Edits that preserve generic specializations
 
 These historical measurements describe the earlier bootstrap compiler at `63ecbae`.
