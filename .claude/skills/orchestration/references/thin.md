@@ -119,8 +119,9 @@ The [thin launcher](https://github.com/mirek/thin/blob/main/thin) uses Node even
 For a run with Node blocked, use the loop below with `thin affected --tests --print0`.
 Compare the selected names with the `tests` array from a separate listing on the same files and check `uncovered` there.
 
-This Bash example checks the committed version of [lookup](../../../../std/lookup.dx) against the loose suites directly under [tests](../../../../tests).
+This Bash example checks [lookup](../../../../std/lookup.dx) and [cli](../../../../std/cli.dx) against the committed loose suites directly under [tests](../../../../tests).
 It places those suites and their local imports at the root of the copy.
+With `tests` and `std` side by side, [thin can miss a sibling import](https://github.com/mirek/thin/issues/34) even when a direct caller covers the same input.
 Run it from the dX checkout with `thin` on your path.
 Keep thin’s usual compiler selection for discovery and run the selected suites with `./dx`.
 The archive omits untracked files, so check any new modules and suites separately.
@@ -135,22 +136,25 @@ The archive omits untracked files, so check any new modules and suites separatel
   git archive HEAD -- std ':(glob)tests/*.dx' | tar -xf - -C "$job"
   mv "$job/std" "$job/tests/"
   export THIN_READ="$job/tests" THIN_SCAN_MIB=5 THIN_SCAN_FILE_KIB=1024
-  thin affected --std-root std --tests --print0 std/lookup.dx > "$job/suites"
+  thin affected --std-root std --tests --print0 std/lookup.dx std/cli.dx > "$job/suites"
   set --
   while IFS= read -r -d '' suite; do
     set -- "$@" "tests/$suite"
   done < "$job/suites"
-  test "$#" -gt 0
+  for expected in lookup lazy-defaults zoned; do
+    printf '%s\n' "$@" | grep -Fx "tests/$expected.test.dx" > /dev/null
+  done
   printf '%s\n' "$@"
   ./dx test "$@"
 )
 ```
 
-Check for both [lookup](../../../../tests/lookup.test.dx) and [lazy defaults](../../../../tests/lazy-defaults.test.dx) in the output.
-With the same grant, `thin affected --std-root std --json std/lookup.dx` shows the distance and preceding import for each caller.
+[Lookup](../../../../tests/lookup.test.dx) and [lazy defaults](../../../../tests/lazy-defaults.test.dx) import `std/lookup` directly.
+[Zoned](../../../../tests/zoned.test.dx) reaches `std/cli` through [calendar-zone](../../../../tests/calendar-zone.dx).
+With the same grant, `thin affected --std-root std --json std/lookup.dx std/cli.dx` shows the distance and preceding import for each caller.
 The affected list can put a direct caller ahead of an earlier filename.
 For a comparison with full discovery, take each selected file’s results in the order printed by `thin affected` and keep every assertion in its original order.
-For a small selection, `thin test --list --json --std-root std --affected std/lookup.dx` also lists the required sources and uncovered paths.
+For a small selection, `thin test --list --json --std-root std --affected std/lookup.dx std/cli.dx` also lists the required sources and uncovered paths.
 The source list omits imported CSV and JSON data.
 Keep those inputs available when running the original tests.
 Nested suites, other workspaces and callers outside the copy need separate checks.
