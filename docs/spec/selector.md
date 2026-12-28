@@ -166,7 +166,8 @@ When any argument names a file, the [launcher](../../tools/stream.sh) reserves d
 Explicit directory grants then start at descriptor 4.
 The selector requests metadata or contents by argument index over a control pipe and labels each result with the original path.
 The launcher checks that the index names an explicit file, stages a copy without following the final link and publishes only regular files.
-A missing or invalid file fails the current request and the following request checks the path again.
+A missing or invalid file, a failed copy or a failed rename rejects the current request.
+The next request checks the path again and cannot reuse an earlier snapshot in place of an unreadable file.
 The selector receives no grant for the parent of an individual file.
 All session modes retain the validated text of skipped files up to the same limits.
 A projected document costs the UTF-16 units in the original and rendered text plus one for the host newline.

@@ -32,9 +32,27 @@ wasmtime run -W gc=y,function-references=y,tail-call=y --dir . ../expect.wasm "$
 printf '(read one)' >"$one"
 printf '(read two)' >"$two"
 query='(inside (file "item.dx") (form read))'
+# Fail one copy or rename after a successful read so a stale snapshot cannot supply the answer.
+mkdir faults
+cat > faults/cp <<'SH'
+#!/bin/sh
+if [ -f "$0.fail" ]; then
+  rm "$0.fail" || exit 1
+  exit 38
+fi
+command -p "${0##*/}" "$@"
+SH
+chmod +x faults/cp
+ln -s cp faults/mv
 # Preserve the newline in each named file when mixing files and directory roots.
-start_timed_session 15 "$query_dx" "${session[@]}" "$two" "$first" "$two"
+start_timed_session 15 env PATH="$root/faults:$PATH" "$query_dx" "${session[@]}" "$two" "$first" "$two"
 ask matches initial "$query"
+for tool in cp mv; do
+  : > "faults/$tool.fail"
+  ask_exact unreadable "$query"
+  test ! -e "faults/$tool.fail"
+  ask matches initial "$query"
+done
 stop_session
 start_timed_session 15 "$query_dx" "${session[@]}" "$second" "$first" "$second"
 ask matches initial "$query"

@@ -39,6 +39,8 @@
         (do
           (scan)
           (file/line "initial" (text/format "[" two "," one "," two "]"))
+          (file/line "unreadable" (text/format "{\"ok\":false,\"diagnostic\":"
+            (json/quote (text/format "Cannot read " second)) "}"))
           (file/line "broken" (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
           (file/line "recovered" (text/format "[" two "," updated "," two "]"))
           (file/line "remaining" (text/format "[" updated "]"))

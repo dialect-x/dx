@@ -396,7 +396,11 @@ read_query_inputs() {
 # Relay one request at a time so a pipelined query cannot be mistaken for a snapshot reply.
 # A bare CR terminates immediately even when the optional LF arrives later.
 selector_input() {
-  local LC_ALL=C line char chunk pending= cr= index path operation
+  local LC_ALL=C line char chunk pending= cr= index path operation copy move
+  # Bash 3.2 can exit when `command cp` fails inside an `if` condition.
+  # Resolve both executables once so a failed snapshot affects only its request.
+  copy=$(type -P cp) || copy=
+  move=$(type -P mv) || move=
   while IFS= read -r line; do
     case $line in
       query)
@@ -421,8 +425,9 @@ selector_input() {
         path="${@:index+1:1}"
         if [[ -f $path && ! -L $path ]] && {
           [[ $operation == stat ]] ||
-          { command cp -P -- "$path" "$work/copy" && [[ ! -L $work/copy && -f $work/copy ]] &&
-            command mv -f -- "$work/copy" "$work/snapshot/source"; } 2>/dev/null
+          { [[ -n $copy && -n $move ]] && "$copy" -P -- "$path" "$work/copy" &&
+            [[ ! -L $work/copy && -f $work/copy ]] &&
+            "$move" -f -- "$work/copy" "$work/snapshot/source"; } 2>/dev/null
         }; then
           builtin printf 'ok\n' >&3
         else
