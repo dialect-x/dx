@@ -154,6 +154,18 @@ For example, [one rehearsal](https://github.com/dialect-x/dx/actions/runs/520528
 The [native reader](../tests/component-string.c) now sets its own alarm before reading stdin.
 The [next rehearsal](https://github.com/dialect-x/dx/actions/runs/52056072786/job/160959169631) passed all nine native groups in 26.57 seconds.
 
+### Cold starts in checkout sessions
+
+The [Linux command job for v0.17.0](https://github.com/dialect-x/dx/actions/runs/52262111498/job/161619459789) missed the first reply to an unsaved import in [checkout-session](../tests/commands/checkout-session.sh).
+To reproduce the timing on Linux amd64, start four copies of this group together with the same two logical CPUs, an empty Wasmtime cache and a separate temporary directory per copy.
+Use a trusted compiler and trace each copy with Bash 5, `PS4='+$EPOCHREALTIME '` and `BASH_XTRACEFD` pointing to a private log.
+Time each [read](../tests/commands/query-fixture.sh) through the following print of the reply.
+
+At `d6220859` all four copies missed the 20-second limit.
+Allowing 60 seconds for the first request in each session produced all 260 expected replies.
+The initial launch and the switch to a different compiler took 22.3 to 25.1 seconds each.
+All 240 requests after startup finished within 0.12 seconds and still have a 20-second limit.
+
 ## Test runner feedback
 
 Run `bench/test-runner.sh 3` on Linux amd64 with a trusted seed at `lib/dx.wasm` and a native build host.

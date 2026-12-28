@@ -68,7 +68,8 @@ exercise() {
   : >workers
   change 42
   start_session "$query_dx" test "$@" --workspace . --stdio consumer/use.test.dx
-  check_replies draft
+  # The first reply can include a compiler rebuild and cold Wasmtime compilation.
+  check_replies draft 60
   check_replies initial
   change 43
   check_replies changed

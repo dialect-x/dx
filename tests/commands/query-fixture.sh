@@ -14,13 +14,14 @@ start_checker() {
   start_session "$query_dx" check --compiler "$compiler" --stdio "$entry"
 }
 check_replies() {
-  local name=$1 request reply
+  local name=$1 request reply timeout=${2:-20}
   while IFS= read -r request; do
     printf '%s\n' "$request" >&3
-    if ! IFS= read -r -t 20 reply <&4; then
-      echo "Missing checker reply for $name $request" >&2
+    if ! IFS= read -r -t "$timeout" reply <&4; then
+      echo "Missing checker reply within ${timeout}s for $name $request" >&2
       exit 1
     fi
+    timeout=20
     printf '%s\n' "$reply"
   done <"$work/$name.requests" >"$work/$name.actual"
   diff -u "$work/$name.expected" "$work/$name.actual"
