@@ -34,7 +34,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.17.0) |
 | v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.18.0) |
 | v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.19.0) |
-| v0.20.0 | [Review Git updates before replacing the lock](https://github.com/dialect-x/dx/milestone/29) | [Next release](#v0200-release-milestone) |
+| v0.20.0 | [Review Git updates before replacing the lock](https://github.com/dialect-x/dx/milestone/29) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.20.0) |
+| v0.21.0 | [Choose provider builds before transferring files](https://github.com/dialect-x/dx/milestone/30) | [Next release](#v0210-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -340,6 +341,28 @@ Use the [shipping example](../guide/package-updates.md) to follow an edit throug
 - [Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) offline and replay its exact bytes in a fresh project.
   [Transfer the snapshots](dependencies.md#restoring-snapshots-without-git) and run the [affected tests](dependencies.md#selecting-affected-packages) offline.
   Check SHA-1 and SHA-256 repositories, the installed commands and upgrades from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52397010718) at `113d87db` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52399404409) passed on Linux amd64 and Apple Silicon macOS at the same commit.
+The [published compiler](https://github.com/dialect-x/dx/releases/tag/v0.20.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
+
+## v0.21.0 release milestone
+
+[Choose provider builds](https://github.com/dialect-x/dx/milestone/30) for several targets before transferring files.
+Use the [printer walkthrough](../guide/provider-builds.md) to offer three builds of a locked package and choose two of them.
+
+- [Export just the inventory](providers.md#exporting-a-published-provider) for each build after checking the published files in place.
+  A missing or changed file must stop the offer.
+- [Request exact triples and profiles](providers.md#choosing-a-provider-build) and check every inventory against the source pin and provider contract.
+  Return the selected builds in request order or report all missing and ambiguous choices together.
+  Exercise a large set of unselected builds, including a malformed inventory in the last batch.
+- Transfer only the chosen builds.
+  Compare separate copies of the reviewed inventory on both [export](providers.md#exporting-a-published-provider) and [import](providers.md#importing-a-published-provider).
+  Reject a republished inventory, changed file, mismatched pin or shared review file without replacing a working build.
+- Keep one source lock across targets and repeat the transfer with the original project offline.
+  Distinguish glibc from musl and ARM64 from x86-64, including when two object files have the same digest.
+  Run no foreign object when resolving builds.
+- Verify packaged commands and upgrades from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

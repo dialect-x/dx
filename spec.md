@@ -52,9 +52,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.19.0](https://github.com/dialect-x/dx/releases/tag/v0.19.0).
-The public compiler rebuilds itself byte for byte at `bcdcf289`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52339128306) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.20.0](https://github.com/dialect-x/dx/releases/tag/v0.20.0).
+The public compiler rebuilds itself byte for byte at `113d87db`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52399404409) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -210,13 +210,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.20.0 candidate](https://github.com/dialect-x/dx/actions/runs/52397010718) at `113d87db` groups the commands for reviewing and accepting a Git package update.
-Try the [box office example](releases/v0.20.0.md) with the candidate or a current checkout.
-Use `dx fetch --print-lock` and `dx deps --compare-lock BASE --candidate FILE --files` to see which files would change before replacing the lock.
-The [shipping example](docs/guide/package-updates.md) also checks a waiting period, installs the reviewed proposal with `dx fetch --accept-lock FILE` and runs the affected tests offline.
+The [v0.20.0 release](https://github.com/dialect-x/dx/releases/tag/v0.20.0) lets you review a Git package update before replacing the lock.
+Try the [box office example](releases/v0.20.0.md) or the [shipping walkthrough](docs/guide/package-updates.md) for indirect dependencies and offline acceptance.
 
-The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52383455535) at `651f3ad3` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.19.0.
-Check the [candidate](docs/spec/milestones.md#v0200-release-milestone) on the same hosts before publication.
+For [v0.21.0](docs/spec/milestones.md#v0210-release-milestone), [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
+Export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
+Keep the source lock unchanged and refuse a changed publication or delivery.
+Verify the workflow with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
