@@ -889,13 +889,24 @@ def check_pinned_resolution(root):
     pick = [*review, '--select', triple, 'release']
     report = json.loads(run(0, *pick, *inputs, cwd=peer))
     assert report == {**expected, 'variants': [rows[1]]}
+    both = [*pick, '--select', triple, 'debug']
+    assert json.loads(run(0, *both, *reversed(inputs), cwd=peer)) == {**expected, 'variants': rows[1:]}
+    assert 'No provider inventory for' in run(1, *both, *inputs[:2], cwd=peer, invalid=True)
+    problems = run(1, *both, inputs[0], inputs[1], inputs[1], cwd=peer, invalid=True)
+    assert problems.splitlines() == [f'Multiple provider inventories for {triple} release',
+                                     f'No provider inventory for {triple} debug'], problems
+    assert 'Multiple provider inventories for' in run(1, *both, *inputs, inputs[2], cwd=peer, invalid=True)
+    assert 'Duplicate provider selection for' in run(
+        1, *pick, '--select', triple, 'release', *inputs, cwd=peer, invalid=True)
     assert 'No provider inventory for' in run(1, *pick, *inputs[::2], cwd=peer, invalid=True)
     assert 'Multiple provider inventories for' in run(1, *pick, *inputs, published, cwd=peer, invalid=True)
     assert 'Expected exactly format, provider, git and files' in run(1, *pick, *inputs, candidate, cwd=peer, invalid=True)
     linked = workspace / 'inventory-link'
     linked.symlink_to(inputs[1])
     assert 'Expected a regular provider inventory' in run(1, *review, linked, cwd=peer, invalid=True)
-    for args in [[], ['--select', triple, 'release'], [published, '--select'], ['--select', '', 'release', published]]:
+    for args in [[], ['--select', triple, 'release'], [published, '--select'], ['--select', '', 'release', published],
+                 ['--select', triple, 'release', '--select', triple, 'debug'],
+                 ['--select', triple, 'release', '--select', triple, '--select', published]]:
         run(2, *review, *args, cwd=peer, invalid=True)
     assert (peer / 'dx.lock').read_bytes() == lock_bytes and not (peer / '_build/dx-provider-artifacts').exists()
     receive = ['build', '--workspace', workspace, '--import-pinned-provider',

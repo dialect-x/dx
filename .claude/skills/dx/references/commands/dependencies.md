@@ -194,7 +194,8 @@ Use [`--composition-plan`](../../../../../docs/spec/providers.md#inspecting-a-co
 Pass `--discover-providers` to check the implementations under `DIR/host` without repeating their manifest paths.
 Use the provider's deployment platform for `PLATFORM` even when you run dX on a different architecture.
 Use [`dx deps --json --provider-variants NAME TARGET ID FILE ...`](../../../../../docs/spec/providers.md#choosing-a-provider-build) to list builds for a locked provider without reading the artifacts.
-Insert `--select TRIPLE PROFILE` before the files to require exactly one match.
+Give `--select TRIPLE PROFILE` once per required build before the files.
+The report follows the requested order and fails as a whole for a missing, ambiguous or repeated selection.
 Use [`dx deps --compare-plan BEFORE AFTER`](../../../../../docs/spec/providers.md#comparing-composition-plans) to compare two saved reports offline.
 Add `--json` before `--compare-plan` for a change list with JSON Pointers and separate kinds for local paths and other values.
 Repeat [`--provider-dependency NAME`](../../../../../docs/spec/providers.md#resolving-providers-from-dependencies) to include direct editable and pinned dependencies and select their providers as `NAME/ID`.

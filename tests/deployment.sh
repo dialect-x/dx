@@ -82,10 +82,15 @@ transfer() (
   cp ../debug/artifacts.json ../debug.json
   mv ../leaf ../debug "../$removed/"
   cd '../second guest'
-  dx deps --workspace .. --json --provider-variants remote chain leaf --select "$triple" release \
-    ../debug.json ../reviewed.json > choice
-  grep -Fq '"inventory":"../reviewed.json"' choice
-  if grep -Fq 'debug.json' choice || [[ -e _build/dx-provider-artifacts ]]; then exit 1; fi
+  local review=(--workspace .. --json --provider-variants remote chain leaf
+    --select "$triple" release --select "$triple" debug)
+  dx deps "${review[@]}" ../debug.json ../reviewed.json > choice
+  [[ $(<choice) == *'"inventory":"../reviewed.json"'*'"inventory":"../debug.json"'* ]] || exit 1
+  expect_status 1 dx deps "${review[@]}" ../reviewed.json ../reviewed.json > ambiguous.out 2> ambiguous.err
+  printf '%s\n' "Multiple provider inventories for $triple release" "No provider inventory for $triple debug" |
+    cmp - ambiguous.err
+  [[ ! -s ambiguous.out && ! -e _build/dx-provider-artifacts ]] || exit 1
+  cmp ../original.lock dx.lock
   mv "../$removed/leaf" ..
   local receive=(--workspace .. --import-pinned-provider remote chain)
   source=../leaf/artifacts.json

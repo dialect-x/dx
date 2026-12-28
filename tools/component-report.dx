@@ -464,29 +464,61 @@
     (files (pinned-files (get data files) (get checked digests)))]
     (variant _ Ok (new Variant (get candidate path) (get owner triple) (get owner profile) files))))
 
+; Neither a validated target triple nor a profile can contain a space.
+(fn/private variant-key [(triple text/T) (profile text/T)] text/T
+  (text/format triple " " profile))
+
+(fn/private requested-variants [(target text/T) (args (array/T text/T)) (count i32/T)]
+  (result/T (array/T text/T) text/T)
+  (let seen ((set/create text/T))
+    (array/try-init (i32/>>> count 1) (lambda [i]
+      (let/* [
+        (triple (array/get args (* 2 i)))
+        (profile (array/get args (+ (* 2 i) 1)))
+        (_ (try/result (destination-prefix target triple profile)))
+        (key (variant-key triple profile))]
+        (if (set/insert seen key) (variant _ Ok key)
+          (raise (text/format "Duplicate provider selection for " key))))))))
+
+; A missing entry has no offers and a stored None has more than one.
+(fn/private select-variants [(rows (array/T Variant)) (requests (array/T text/T))]
+  (result/T (array/T Variant) text/T)
+  (if (= (array/length requests) 0) (variant _ Ok rows)
+    (let/* [
+      (offers ((map/create text/T (option/T Variant))))
+      (selected ((vector/create Variant)))
+      (errors ((vector/create text/T)))]
+      (do
+        (array/for-each rows (lambda [row]
+          (map/update-or-insert offers (variant-key (get row triple) (get row profile))
+            (variant _ Some row) (lambda [_] (variant _ None)))))
+        (array/for-each requests (lambda [key]
+          (match (map/get offers key)
+            ((Some (Some row)) (vector/push selected row))
+            ((Some (None)) (vector/push errors (text/format "Multiple provider inventories for " key)))
+            ((None) (vector/push errors (text/format "No provider inventory for " key))))))
+        (if (= (vector/length errors) 0) (variant _ Ok (array/of-vector selected))
+          (raise (text/join (array/of-vector errors) "\n")))))))
+
 (fn/private provider-variants [(source text/T) (header text/T) (world text/T) (pin GitPin)
-  (target text/T) (id text/T) (triple text/T) (profile text/T) (paths (array/T text/T))]
+  (target text/T) (id text/T) (fields text/T) (args (array/T text/T))]
   (result/T provider-report/Reply text/T)
   (let/* [
     (input (iter/of-array (text/split source "\n")))
+    (invalid "Expected pairs of provider triples and profiles")
+    (count (try/option (text/parse-i32 fields) :error invalid))
+    (paths (try/option (array/slice args count (array/length args)) :error invalid))
+    (_ (if (= (i32/& count 1) 0) () (raise invalid)))
     (_ (if (> (array/length paths) 0) () (raise "Expected at least one provider inventory")))
     (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))
-    (all (text/= triple ""))
-    (_ (if (and all (text/= profile "")) "" (try/result (destination-prefix target triple profile))))
+    (requests (try/result (requested-variants target args count)))
     (rows (try/result (array/try-map paths (lambda [path]
       (result/and-then (manifest path input) (lambda [candidate]
         (result/map-error (read-variant candidate target id pin)
           (lambda [why] (text/format path ": " why)))))))))
     (files (try/result (locked-manifests input)))
     (_ (try/result (validated-ids header world (text/join-iter input "\n") files id)))
-    (selected (if all rows
-      (array/filter rows (lambda [row]
-        (and (text/= (get row triple) triple) (text/= (get row profile) profile))))))
-    (_ (if all ()
-      (match selected
-        ((:array _) ())
-        ((:array) (raise (text/format "No provider inventory for " triple " " profile)))
-        (_ (raise (text/format "Multiple provider inventories for " triple " " profile))))))
+    (selected (try/result (select-variants rows requests)))
     (data (new Variants "dx-provider-variants-v1" pin target id selected))
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider variants")))]
     (variant _ Ok (new provider-report/Reply true output))))
@@ -885,8 +917,8 @@
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
         (variant _ Ok (new provider-report/Reply true output))))
     ((:array "--provider-variants" "wit-json" header world repository commit digest
-      target id triple profile :rest paths)
-      (provider-variants source header world (new GitPin repository commit digest) target id triple profile paths))
+      target id fields :rest args)
+      (provider-variants source header world (new GitPin repository commit digest) target id fields args))
     ((:array "--pinned-provider-directory" target triple profile id repository commit digest)
       (let pin (variant (option/T GitPin) Some (new GitPin repository commit digest))
         (result/map (artifact-directory target triple profile id pin)

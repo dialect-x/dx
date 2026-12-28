@@ -99,6 +99,16 @@ Run [the compile-time tests](../../../../tests/compile.test.dx) through the wrap
 For [guide timings](../../../../tests/commands/guide-examples.sh), block Node and use physical absolute input paths on both sides.
 A logical path through `/var` on macOS can select a different runner from its resolved path under `/private/var`.
 
+## Reviewing provider transfers
+
+For [build selection](../../../../docs/spec/providers.md#choosing-a-provider-build), reverse the order of the offers and request several builds.
+Combine a missing build and an ambiguous one in a single request.
+Check the diagnostic order, empty standard output and unchanged lock before copying any files.
+
+For [reviewed imports](../../../../tests/commands/provider.sh), change a file alone and then change the file and its digest together.
+Only the second case distinguishes agreement with a separate review copy from consistency within the delivery.
+Compare the published generation before and after each rejected import.
+
 ## Paths and grants
 
 When a command [lists package directories](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command), pass the results to the installed test runner.

@@ -769,9 +769,9 @@ component_command() (
     elif [[ ${selection[0]-} == --provider-variants ]]; then
       action=${selection[0]}
       index_fd=${selection[1]}
-      # The pin, target, ID, triple and profile precede the inventory paths.
+      # The launcher counts the triple and profile arguments before the inventory paths.
       plan=("${selection[@]:2}")
-      inventories=("${selection[@]:9}")
+      inventories=("${selection[@]:8+${selection[7]}}")
       selection=()
     elif [[ ${selection[0]-} == --publish-pinned-provider || ${selection[0]-} == --import-pinned-provider ||
         ${selection[0]-} == --export-pinned-provider ]]; then

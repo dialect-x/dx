@@ -259,15 +259,24 @@ You can keep the inventories in separate directories or give the copies differen
 dx deps --workspace ../.. --json --provider-variants display metrics compact ../offers/*/artifacts.json
 dx deps --workspace ../.. --json --provider-variants display metrics compact \
   --select aarch64-unknown-linux-gnu release ../offers/*/artifacts.json
+dx deps --workspace ../.. --json --provider-variants display metrics compact \
+  --select wasm32-unknown-unknown release --select aarch64-unknown-linux-gnu release \
+  ../offers/*/artifacts.json
 ```
 
 The first command lists all offers for the `compact` provider of the `metrics` target in the direct Git dependency `display`.
-The second command requires exactly one inventory for that triple and profile.
+The second command requires exactly one inventory for the specified triple and profile.
+The third command checks the portable and ARM64 builds in one pass.
+It returns the portable build first, regardless of the order of the input files.
+Request each triple and profile pair only once.
+For a valid set of requests, the command lists every missing and ambiguous match on standard error in request order.
+It leaves standard output empty on failure.
 Two matches are ambiguous even if they declare identical files.
 There is no fallback across operating systems, architectures, C libraries or profiles.
 The [deployment platform](#resolving-providers-from-dependencies) is a separate choice.
 
-The `dx-provider-variants-v1` JSON report includes the verified `git` pin, `target`, provider `id` and a `variants` array in input order.
+The `dx-provider-variants-v1` JSON report includes the verified `git` pin, `target`, provider `id` and a `variants` array.
+The array follows the order of the selections or the order of the input files when listing every build.
 Each entry gives the supplied `inventory` path, `triple`, `profile` and the declared `files` with their roles, relative paths and SHA-256 digests.
 The command checks the provider declaration against the locked WIT contract and checks every inventory against the pin, target and ID.
 An invalid inventory stops the report even if another file matches the requested build.
