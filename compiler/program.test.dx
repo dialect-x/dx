@@ -3012,6 +3012,37 @@
       "(struct (Box A) [(value A)] :derive [e/Eq]) (struct Row [(x (Box Key))] :derive [e/Eq])")
       "Box" "requires Key to implement e/Eq")))
 
+(test "a new derivation bound reaches earlier fields before newly discovered declarations fail"
+  (rejects-declaration (text/format
+    "(import std/equal)\n"
+    "(struct First [(box (Box Token))] :derive [equal/Eq])\n"
+    "(struct (Box A) [(bad Bad) (value A)] :derive [equal/Eq])\n"
+    "(struct Bad [(token Token)] :derive [equal/Eq])\n"
+    "(struct Token [])")
+    "Box" (text/format "cannot derive implementation for First: field box requires Token to implement equal/Eq\n"
+      "  required by equal/Eq for (Box Token) (field value)")))
+
+(test "a derived bound propagates back through a recursive use with swapped parameters"
+  (rejects-declaration (text/format
+    "(import std/equal :as e)\n"
+    "(struct Root [(tree (Swap bool/T Key))] :derive [e/Eq])\n"
+    "(enum (Swap A B) (Next (Swap B A)) (Leaf A) :derive [e/Eq])\n"
+    "(struct Key [])")
+    "Swap" (text/format "field tree requires Key to implement e/Eq\n"
+      "  required by e/Eq for (Swap Key bool/T) (field Leaf[1])\n"
+      "  required by e/Eq for (Swap bool/T Key) (field Next[1])")))
+
+(test "a shared derivation rechecks both callers before checking the next root"
+  (rejects-declaration (text/format
+    "(import std/equal :as e)\n"
+    "(struct Root [(x Left) (y Right)] :derive [e/Eq])\n"
+    "(struct Later [(also Key)] :derive [e/Eq])\n"
+    "(struct Left [(x (Box bool/T))] :derive [e/Eq])\n"
+    "(struct Right [(y (Box Key))] :derive [e/Eq])\n"
+    "(struct (Box A) [(value A)] :derive [e/Eq])\n"
+    "(struct Key [])")
+    "Box" "cannot derive implementation for Right: field y requires Key to implement e/Eq"))
+
 (test "unused trait methods resolve all annotations in their declaring file"
   (and
     (rejects-declaration "(trait Read (read [Self] Missing))" "Missing" "unknown type")

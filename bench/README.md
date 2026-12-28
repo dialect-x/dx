@@ -35,7 +35,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 | [Edit a project](edits.md) | Valid and invalid edits, [in-memory documents](edits.md#in-memory-document-edits) and regression tests |
 | [Locate a binding](locations.md) | Renames, type queries and [batched definitions](locations.md#batched-definition-locations) |
 | [Repeat a query](queries.md) | Unsaved buffers, [analysis snapshots](queries.md#analysis-snapshots) and [flow rules](queries.md#flow-rules) |
-| [Check nested expressions](generics.md) | Pipelines, generic layouts, [trait receivers](generics.md#trait-receivers) and specialization reuse |
+| [Check nested expressions](generics.md) | Pipelines, generic layouts, [trait receivers](generics.md#trait-receivers), [derived bounds](generics.md#derived-bounds) and specialization reuse |
 | [Infer callback arguments](callbacks.md) | Nested calls, bindings, named functions and [generic inputs](callbacks.md#generic-callback-inputs) |
 | [Check host access](effects.md) | Cyclic calls, aliases, captures and bounds |
 
