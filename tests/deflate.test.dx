@@ -132,6 +132,14 @@
       ((Err (Incomplete)) (truncated data (+ end 1)))
       (_ false))))
 
+(test "DEFLATE carries a fifteen-bit code through three bytes and stops at the final bit"
+  ; The first literal starts at bit 175 and the end code spans bits 193 through 207.
+  (let data (bytes "05e001822449922449be0d9058d43cb27af6feff9b83ff1ffeff")
+    (and
+      (match (raw/decode data 4)
+        ((Ok (:bytes 79 65 65 65)) true) (_ false))
+      (truncated data 0))))
+
 (test "DEFLATE reports every truncated prefix even when more bytes exist beyond the range"
   (and
     (truncated (bytes "000300fcff616263032200") 0)
