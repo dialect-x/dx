@@ -40,7 +40,8 @@ When reusing a plan, [compare the original selection](references/thin.md#check-t
 For a bounded edit, preflight the selected files with the same compiler and sandbox the worker will use.
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 Inspect uncovered files in the affected test list.
-When a workspace index treats `std/` imports as external, run the named library suites even if no affected tests are listed.
+For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
+Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 Give a short valid example when the selection lacks a necessary form, such as a [derived JSON record](../../../bench/payment.dx).
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.

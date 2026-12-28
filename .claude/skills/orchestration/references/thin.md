@@ -45,6 +45,47 @@ The comparison removes the one selection header and checks every test name, outc
 The printed temporary directory holds the inspected copy, cache and two reports.
 Remove it when the review ends.
 
+## Find callers of a standard module
+
+By default thin treats `std/` imports as external.
+Use [`--std-root`](https://github.com/mirek/thin/blob/main/docs/queries.md#find-callers-of-a-standard-module) to follow the standard sources present in a bounded copy.
+The option only changes discovery.
+Run the selected suites with the dX installation that contains the intended standard library.
+
+This Bash example checks the committed version of [lookup](../../../../std/lookup.dx) against the loose suites directly under [tests](../../../../tests).
+It places those suites and their local imports at the root of the copy.
+Run it from the dX checkout with `thin` on your path.
+The archive omits untracked files, so check any new modules and suites separately.
+
+```bash
+(
+  set -euCo pipefail
+  git diff --quiet HEAD -- std tests
+  job=$(mktemp -d)
+  printf 'Review files in %s\n' "$job"
+  export DX="$PWD/dx" DX_CACHE_DIR="$job/cache"
+  git archive HEAD -- std ':(glob)tests/*.dx' | tar -xf - -C "$job"
+  mv "$job/std" "$job/tests/"
+  export THIN_READ="$job/tests" THIN_SCAN_MIB=5 THIN_SCAN_FILE_KIB=1024
+  thin affected --std-root std --tests --print0 std/lookup.dx > "$job/suites"
+  set --
+  while IFS= read -r -d '' suite; do
+    set -- "$@" "tests/$suite"
+  done < "$job/suites"
+  test "$#" -gt 0
+  printf '%s\n' "$@"
+  "$DX" test "$@"
+)
+```
+
+Check for both [lookup](../../../../tests/lookup.test.dx) and [lazy defaults](../../../../tests/lazy-defaults.test.dx) in the output.
+With the same grant, `thin affected --std-root std --json std/lookup.dx` shows the distance and preceding import for each caller.
+For a small selection, `thin test --list --json --std-root std --affected std/lookup.dx` also lists the required sources and uncovered paths.
+The source list omits imported CSV and JSON data.
+Keep those inputs available when running the original tests.
+Nested suites, other workspaces and callers outside the copy need separate checks.
+Remove the printed directory after review.
+
 ## Check the assigned copy
 
 Use the same import root, dX executable and file selection when preparing the assignment.
@@ -67,7 +108,8 @@ Review any changes against the original checkout again before adoption.
 Inspect the answer, summary and actual diff even when the worker reports success.
 A `thin query` can succeed when its task failed or timed out.
 For a required test task, check `job.state` for `passed`, `job.code` for zero and the output handle for the expected names and totals.
-If a failed `thin test --affected` omits the counts, get the suites with `thin test --list --json --affected FILE` and rerun them by filename.
+A failed `thin test --affected` includes dX’s final counts when available.
+If the counts are missing, check for a timeout or an incomplete run before comparing the selected suites by filename.
 Investigate uncovered files separately.
 A standalone helper can have callers outside the import graph.
 
