@@ -11,6 +11,7 @@ lib/component-input.wasm
 lib/component-report.wasm
 lib/dependency-report.wasm
 lib/dx.wasm
+lib/fetch.wasm
 lib/help.wasm
 lib/lint-files.wasm
 lib/lint.wasm

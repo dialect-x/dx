@@ -72,9 +72,9 @@ compile_entry tools unpack-builds build > "$work/unpack.wasm"
 ) &
 companion=$!
 
-compile_entry compiler target-entry build -- --batch dependency-report.dx test-wrapper.dx test-output.dx test-record.dx |
+compile_entry compiler target-entry build -- --batch dependency-report.dx fetch.dx test-wrapper.dx test-output.dx test-record.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" \
-    target-entry.wasm dependency-report.wasm test-wrapper.wasm test-output.wasm test-record.wasm
+    target-entry.wasm dependency-report.wasm fetch.wasm test-wrapper.wasm test-output.wasm test-record.wasm
 compile_entry support check-flow build -- --batch help.dx operation.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" check-flow.wasm help.wasm operation.wasm
 "${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation.wasm" || exit 1

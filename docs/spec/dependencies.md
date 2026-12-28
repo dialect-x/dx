@@ -76,7 +76,8 @@ A trailing slash on a directory preserves its identity.
 
 On Linux the [launcher](../../dx) can reuse a checkout compiler verified against its seed and all source inputs for `dx deps`.
 Each invocation still reads the requested graph.
-Manifest queries for `deps`, `fetch` and `--target` use the same Wasmtime configuration as ordinary project checks so they can reuse its compiled code.
+The default launcher can use the smaller [dependency reporter](../../compiler/dependency-report.dx), [fetch command](../../compiler/fetch.dx) and [target reader](../../compiler/target-entry.dx).
+An explicit compiler handles its own fetch requests.
 One [dX process](../../compiler/fetch.dx) drives the whole fetch through a [Bash adapter](../../tools/fetch.sh) that runs Git and manages temporary directories.
 The [graph traversal](../../compiler/fetch-graph.dx) visits dependencies breadth first in nickname order.
 It checks each repository against the root grants and each locked edge against its previous binding before requesting any new objects.
@@ -149,6 +150,28 @@ When two fetches install the same digest, both use the winning directory and ver
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.
+### Restoring snapshots without Git
+
+`dx fetch --locked --from SNAPSHOTS [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
+`SNAPSHOTS` names a directory of digest directories, such as another project's `_build/dx-deps`.
+Both command line paths start in the caller’s working directory.
+The [launcher](../../tools/fetch.sh) grants the source separately from the project workspace.
+The command leaves the lock unchanged and never contacts a repository.
+
+The [reader](../../compiler/restore.dx) uses an existing project snapshot when its digest directory exists.
+Only an absent directory selects the supplied source.
+A partial or altered local copy fails verification even if a complete copy is available elsewhere.
+The reader checks directories and regular files inside each grant without following links.
+It reads only the files listed in the lock.
+Editable sources and manifests come from the project workspace.
+
+The compiler checks the complete graph, including transitive pins and repository grants, before staging any new snapshots.
+It writes the verified contents to independent files in a private directory under the destination cache.
+Each rename publishes one complete snapshot.
+An interruption can leave completed snapshots for the next attempt.
+After installation the compiler verifies the resulting project without using the source, including any concurrent winner.
+A successful restore prints the same library names and commits as a locked fetch.
+
 Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 

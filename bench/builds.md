@@ -88,55 +88,66 @@ For a smaller regression check, `tests/commands.sh git-graph` removes the privat
 
 ### Restoring an accepted graph
 
-A second project can use a copy of the first project's snapshots to verify the same lock offline.
+A second project can [restore from the first project's snapshots](../docs/spec/dependencies.md#restoring-snapshots-without-git).
 Insert this block after the graph report inside the loop above.
-Both projects start with the same reviewed manifest and lock.
-One runs a locked fetch from the local Git repository.
-The other copies only the fixture's dependency snapshots.
-Both then print the complete verified graph.
+Each trial starts with the same reviewed manifest and lock.
+The Git fetch and plain copy start empty.
+The three restore trials start with no snapshots, half already available or a complete local cache.
+Time each operation together with the same graph report.
 
 ```sh
-    for method in fetch copy; do
+    source=$client/_build/dx-deps
+    items=("$source"/*)
+    for method in fetch copy restore half full; do
+      if [[ $method == half && $size == 1 ]]; then continue; fi
       project="$work/$method-$size"
+      cache=$project/_build/dx-deps
       mkdir -p "$project/_build"
       cp "$client/lib.dx" "$client/dx.lock" "$project/"
+      if [[ $method == half || $method == full ]]; then
+        count=$size
+        if [[ $method == half ]]; then count=$((size / 2)); fi
+        mkdir "$cache"
+        cp -R "${items[@]:0:count}" "$cache/"
+      fi
       time (
-        if [[ $method == fetch ]]; then
-          ./dx fetch --locked "$project" > "$work/$size.fetched"
-        else
-          cp -R "$client/_build/dx-deps" "$project/_build/dx-deps"
-        fi
+        case $method in
+          fetch) ./dx fetch --locked "$project" > "$work/$size.$method.pins" ;;
+          copy) cp -R "$source" "$cache" ;;
+          *) ./dx fetch --locked --from "$source" "$project" > "$work/$size.$method.pins" ;;
+        esac
         ./dx deps --json "$project" > "$work/$size.$method.graph"
       )
+      if [[ $method != copy ]]; then cmp "$work/$size.pins" "$work/$size.$method.pins"; fi
       cmp "$work/$size.lock" "$project/dx.lock"
       cmp "$work/$size.graph" "$work/$size.$method.graph"
-      diff -r "$client/_build/dx-deps" "$project/_build/dx-deps"
+      diff -r "$source" "$cache"
     done
-    cmp "$work/$size.pins" "$work/$size.fetched"
 ```
 
-The table gives median elapsed milliseconds over 12 pairs on Linux amd64 with a Ryzen 9 7950X3D, four logical CPUs and ext4.
-I used a standalone build of [840545c8](https://github.com/dialect-x/dx/commit/840545c8bc8b5d28e401d26a48ae2cf555e025b998ff5e2eb2c9dcd094297de3) for both commands, a local SHA-256 Git repository and ordinary copies with reflinks disabled.
-Each pair used fresh project directories after one warmup pair.
-I alternated the order and timed the two operations separately.
-The last column is the time spent in `dx deps --json` within the copy route.
-Both routes produced identical locks, graphs and snapshot files in every pair.
+The table gives median elapsed milliseconds over 12 rounds on Linux amd64 with a Ryzen 9 7950X3D, four logical CPUs and ext4.
+I used the installed development toolchain with the [fetch helper](../compiler/fetch.dx), a local SHA-256 Git repository and ordinary copies with reflinks disabled.
+After a warmup I reversed the order each round and used fresh project directories.
+Git and Node were blocked for all offline operations.
+Every lock, pin report, dependency graph and snapshot file matched.
+The restore trials kept each existing file in place and gave the two projects independent files.
 
-| Source | Packages | Fetch and report (ms) | Copy and report (ms) | Verification after copy (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| Generated | 1 | 121.7 | 10.9 | 10.3 |
-| Generated | 8 | 141.1 | 11.5 | 10.7 |
-| Generated | 32 | 211.2 | 14.2 | 12.4 |
-| Generated | 96 | 397.3 | 18.7 | 14.7 |
-| Analysis | 1 | 91.8 | 12.3 | 11.6 |
-| All registry libraries | 8 | 119.5 | 15.1 | 13.7 |
+| Source | Packages | Git (ms) | Plain copy (ms) | Restore into empty (ms) | Half present (ms) | All present (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Generated | 1 | 85.6 | 11.9 | 25.5 | — | 24.3 |
+| Generated | 8 | 108.2 | 12.6 | 27.1 | 26.8 | 25.0 |
+| Generated | 32 | 185.8 | 15.2 | 33.1 | 32.2 | 28.7 |
+| Generated | 96 | 386.4 | 19.4 | 45.7 | 40.9 | 33.2 |
+| Analysis | 1 | 62.8 | 13.6 | 30.7 | — | 28.0 |
+| All registry libraries | 8 | 92.5 | 16.3 | 38.3 | 37.1 | 31.7 |
 
 The last two rows use [a local clone at 54c6a478](https://github.com/dialect-x/pkg/commit/54c6a478f191478f707d9b81c939229dbb6eee20e0e21e0741a123578b7ffc2e) in place of the generated repository.
 Pin the first directory or all eight in `dx deps --json --registry` order.
 The 96 generated packages contain only 5,376 bytes of selected files.
 The eight real packages contain 240,876 bytes.
-These results measure a complete cache hit with the files already available locally.
-A cache lookup, network transfer and pruning would have separate costs.
+The plain copy measures a lower bound for these fixtures because it takes the entire source tree and verifies only after copying.
+The restore checks the accepted graph before writing and leaves unrelated files behind.
+With every snapshot already present, `dx deps --json` alone suffices to verify the project.
 
 With the repository moved away and Git and Node blocked, I changed one copied file without changing its size or timestamp and then removed it.
 Both `dx deps --json` and `dx deps --json --compare-lock` rejected each damaged copy.

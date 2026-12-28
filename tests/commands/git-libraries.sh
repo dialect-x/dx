@@ -102,6 +102,10 @@ PY
   check 0 fetch --locked .
   cmp ../original dx.lock
   mv "$lib" "$lib.offline"
+  mv _build/dx-deps "../saved-$format"
+  check 0 fetch --locked --from "../saved-$format" .
+  diff -r "../saved-$format" _build/dx-deps
+  cmp ../original dx.lock
   # Only the lock inventory can contribute an implementation to the offline index.
   mkdir "$cached/host/unlisted"
   sed 's/"default"/"unlisted"/' "$cached/host/default/provider.json" > "$cached/host/unlisted/provider.json"

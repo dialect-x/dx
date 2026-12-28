@@ -15,8 +15,13 @@ fetch_host() (
   trap 'for private in ${jobs[@]+"${jobs[@]}"}; do rm -rf -- "$private"; done' EXIT
   while IFS= read -r request; do
     case $request in
+      restore)
+        [[ $query == fetch-offline && ${#jobs[@]} == 0 ]] || exit 1
+        private=$(mktemp -d "$cache/.fetch-XXXXXXXX")
+        jobs+=("$private")
+        printf '%s\n' "${private##*/}" >&3 ;;
       fetch)
-        [[ -z $job ]] || exit 1
+        [[ $query != fetch-offline && -z $job ]] || exit 1
         IFS= read -r commit
         [[ $commit =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || exit 1
         IFS= read -r source
@@ -71,5 +76,13 @@ fetch_host() (
 if [[ -z $work ]]; then stream_work; fi
 mkfifo "$work/replies"
 set -o pipefail
-"${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" < "$work/replies" |
-  fetch_host 3> "$work/replies"
+local -a grants=(--dir "$root::.")
+if [[ $query == fetch-offline ]]; then grants+=(--dir "$restore_from::snapshots"); fi
+local run_module
+local -a invocation
+if default_manifest_tool "$compiler" fetch </dev/null 2>/dev/null; then
+  invocation=("${compiler_runner[@]}" "${grants[@]}" "$run_module" "$entry" "$query")
+else
+  invocation=("${plain_compiler[@]}" "${grants[@]}" "$compiler" --entry "$entry" "$query")
+fi
+"${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"

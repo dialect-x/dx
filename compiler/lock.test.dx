@@ -124,6 +124,30 @@
           (_ false)))
       (_ false))))
 
+(test "an alternate snapshot reader supplies only the inventory while editable libraries use the project"
+  (let/* [
+    (prefix "app/_build/dx-deps/01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570/")
+    (files ((vector/create text/T)))
+    (project (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("app/lib.dx"
+          (variant _ Ok "(library \"app\" (depend dev (path \"../local\")) (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"))
+        ("local/lib.dx" (variant _ Ok "(library \"local\")"))
+        (_ (raise "unexpected project input")))))
+    (pinned (lambda [(file text/T)] (result/T text/T text/T)
+      (do
+        (vector/push files file)
+        (if (text/= file (text/format prefix "api.dx")) (variant _ Ok "(fn version [] i32/T 7)\n")
+          (if (text/= file (text/format prefix "lib.dx")) (variant _ Ok "(library \"lib\" (expose api other))")
+            (raise "unexpected snapshot input"))))))]
+    (match (library/resolve "app" project (variant _ Some (document false)) :pinned pinned)
+      ((Ok graph)
+        (and (= (array/length (library/packages graph)) 3)
+          (= (vector/length files) 2)
+          (text/= (vector/get files 0) (text/format prefix "api.dx"))
+          (text/= (vector/get files 1) (text/format prefix "lib.dx"))))
+      (_ false))))
+
 (test "lock resolution rejects extra and repeated fields before reading a snapshot"
   (let/* [
     (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")

@@ -1,0 +1,85 @@
+(import git-blob)
+(import library)
+(import library-input)
+(import lock)
+(import source)
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/utf8)
+
+; Tracks the verified contents of missing snapshots separately from the full fetch report.
+(struct Plan [(missing (array/T lock/Snapshot)) (report (array/T text/T))])
+
+; Checks each directory under the selected grant once without following links.
+(fn/private directory [(grant i32/T) (checked (set/T text/T)) (dir text/T)] (result/T unit/T text/T)
+  (if (or (text/= dir ".") (set/contains checked dir)) (variant _ Ok ())
+    (do
+      (try/result (directory grant checked (path/parent dir)))
+      (match (cli/path-kind-at grant dir)
+        ((Ok (Directory)) (do (set/insert checked dir) (variant _ Ok ())))
+        (_ (raise (text/format "missing or invalid snapshot directory " dir)))))))
+
+; Reads regular files under one snapshot grant without following links.
+(fn reader [(grant i32/T)] source/Loader
+  (let checked ((set/create text/T))
+    (lambda [(file text/T)] (result/T text/T text/T)
+      (do
+        (try/result (directory grant checked (path/parent file)))
+        (match (cli/path-kind-at grant file)
+          ((Ok (File)) (result/map-error (cli/read-file-text-at grant file :follow false) library-input/read-error))
+          (_ (raise "missing or invalid snapshot file")))))))
+
+; Chooses a whole snapshot once so a partial local copy cannot borrow its missing files.
+(fn/private from-store [(choices (map/T text/T bool/T)) (dir text/T)] (result/T bool/T text/T)
+  (match (map/get choices dir)
+    ((Some use) (variant _ Ok use))
+    (_
+      (let use (match (cli/path-kind-at 3 dir)
+        ((Ok (Directory)) false)
+        ((Err 44) true)
+        (_ (raise (text/format "Invalid snapshot destination " dir))))
+        (do (map/put choices dir use) (variant _ Ok use))))))
+
+; Resolves the complete graph against local snapshots and a second grant before staging any files.
+; Editable libraries always use the project loader.
+(fn plan [(dir text/T) (cache text/T) (input text/T) (load source/Loader)] (result/T Plan text/T)
+  (let/* [
+    (choices ((map/create text/T bool/T)))
+    (local (reader 3))
+    (other (reader 4))
+    (prefix (text/format cache "/"))
+    (read (lambda [(file text/T)] (result/T text/T text/T)
+      (let/* [
+        (_ (if (text/starts-with file prefix) () (raise "Expected a path inside the project cache")))
+        (relative (text/slice-code-units file (text/code-unit-length prefix) (text/code-unit-length file)))
+        (digest (match (text/split-once relative "/") ((Some [name _]) name) (_ (trap))))
+        (use (try/result (from-store choices (path/join cache digest))))]
+        (if use (apply other relative) (apply local file)))))
+    (graph (try/result (library/resolve dir load (variant _ Some input) :pinned read)))
+    (packages (library/packages graph))
+    (report (array/filter-map packages (lambda [item]
+      (match (get item snapshot)
+        ((Some snapshot)
+          (variant option/T Some (text/format (get item name) " " (get (get snapshot entry) commit))))
+        (_ (variant _ None))))))
+    (missing (array/filter-map packages (lambda [item]
+      (if (map/get-or choices (get item directory) false) (get item snapshot) (variant _ None)))))]
+    (variant _ Ok (new Plan missing report))))
+
+; Stages the UTF-8 bytes retained by lock verification without reopening any source files.
+(fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)] (result/T unit/T text/T)
+  (let/* [
+    (base (path/join cache (get (get snapshot entry) digest)))
+    (parents ((set/create text/T)))]
+    (array/try-for-each (get (get snapshot entry) files) (lambda [(file text/T)] (result/T unit/T text/T)
+      (let/* [
+        (key (path/join base file))
+        (source (match (map/get (get snapshot sources) key) ((Some value) value) (_ (trap))))
+        (bytes (try/result (utf8/encode source) :map-error (lambda [_] (text/format "Invalid Unicode in " key))))]
+        (git-blob/stage-file (path/join dir file) bytes parents))))))

@@ -37,6 +37,7 @@ General row unification and quantification remain planned.
 
 Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
+Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) from another project’s verified cache.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
@@ -199,9 +200,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.18.0 milestone](docs/spec/milestones.md#v0180-release-milestone) will let a second checkout use reviewed Git packages without contacting their repositories.
-Start by verifying the manifest, lock and [snapshot inventories](docs/spec/dependencies.md#resolving-dependencies) before copying any files.
-Transfer only the inputs of the accepted graph and keep each project’s copies independent.
+The checkout can [restore missing snapshots](docs/spec/dependencies.md#restoring-snapshots-without-git) without Git after checking the whole graph.
+Next, [export the reviewed packages](docs/spec/milestones.md#v0180-release-milestone) into a new directory that a second project can use offline.
+Include only the files listed in the lock and keep each project’s copies independent.
 Use the [invoice example](releases/v0.17.0.md) to compare the result with a fresh `dx fetch --locked` and [measure the cost](bench/builds.md#restoring-an-accepted-graph) for overlapping projects.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.

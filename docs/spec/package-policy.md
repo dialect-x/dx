@@ -15,6 +15,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |
+| [Restore offline](dependencies.md#restoring-snapshots-without-git) | `dx fetch --locked --from SNAPSHOTS DIR` | Copies missing verified snapshots without Git or a lock change. |
 | Verify the graph offline | `dx deps --json DIR` | Checks pinned inputs and reports resolved edges, including transitive dependencies. |
 | [Review a lock change](dependencies.md#comparing-git-locks) | `dx deps --json --compare-lock FILE [DIR]` | Compares the verified current graph with an explicit baseline offline. |
 | Inspect component providers | `dx deps --json --package-index DIR` | Requires checked WIT packages and reports the contracts and provider declarations. |
@@ -26,7 +27,8 @@ Local path dependencies remain editable.
 Pinning an application’s dependencies does not freeze the application or its editable neighbors.
 
 For a reproducible build, review the manifest and lock together.
-Populate snapshots with `dx fetch --locked`, then check and build with the reviewed inputs and no network access.
+Use `dx fetch --locked` with access to Git or [restore from another project](../guide/package-updates.md#restore-from-another-project) with `--locked --from SNAPSHOTS`.
+Once populated, the project can check and build offline without retaining access to the source.
 [Cargo's fetch options](https://doc.rust-lang.org/cargo/commands/cargo-fetch.html) distinguish preserving a lock from going offline and combine the two under `--frozen`.
 [pnpm fetch](https://pnpm.io/cli/fetch) likewise separates acquiring files from an offline install.
 
@@ -136,14 +138,16 @@ File sizes alone say little about disk usage for many tiny packages.
 For the two projects using real libraries, the common Analysis package accounts for all 112,767 repeated bytes.
 Storing each distinct snapshot once would remove that duplication.
 Sharing by file would save no further bytes.
-Restoring all eight packages from a local copy and verifying the graph took a median 15.1 ms over 12 trials.
-A locked local Git fetch followed by the same graph report took 119.5 ms.
-This measures the potential benefit when every snapshot is already present.
+The [installed fetch command](../../bench/builds.md#restoring-an-accepted-graph) restored all eight packages and reported the verified graph in a median 38.3 ms over 12 trials.
+A locked local Git fetch with the same graph report took 92.5 ms.
+With all eight snapshots already in place the restore and report still spent 31.7 ms checking them twice.
 
 ### Proposed storage policy
 
 dX already reuses [Git metadata across consecutive siblings](../../bench/builds.md#packages-in-one-git-repository) and checks each package's own inventory.
-Start with complete snapshots and measure the hit rate across independent projects before adding a shared store.
+The [offline reader](dependencies.md#restoring-snapshots-without-git) reuses complete snapshots across revisions and projects by digest.
+Each project owns independent files so writes cannot propagate through hard links.
+Measure the hit rate across projects before adding a shared store.
 Keep the project's verified snapshots sufficient for offline use when the shared store is absent.
 
 A shared store could use immutable file contents keyed by digest.

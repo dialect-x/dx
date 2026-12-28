@@ -154,10 +154,11 @@
                   (start (try/result (register graph active child)))]
                   (visit graph load active (list/prepend start next)))))))))))
 
-(fn/private graph-of [(root T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)] (result/T Graph text/T)
+(fn/private graph-of [(root T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)
+  (pinned source/Loader)] (result/T Graph text/T)
   (let/* [
     (dir (get root directory))
-    (plan (try/result (lock/resolve dir (get root manifest) locked load workspace)))
+    (plan (try/result (lock/resolve dir (get root manifest) locked pinned workspace)))
     (root (with root {manifest (get plan root)}))
     (graph (new Graph root (map/create) (map/create) plan workspace))
     (active ((set/create text/T)))
@@ -167,10 +168,11 @@
 ; Verifies pinned snapshots and follows all dependencies in declaration order.
 ; @param directory Root library directory relative to the granted workspace.
 ; @param workspace Base for comparing WIT path spellings without changing any loader paths.
+; @param pinned Reads only files in validated lock inventories at their project-relative cache paths.
 (fn resolve [(directory text/T) (load source/Loader) (locked (option/T text/T) :default (variant _ None))
-  (workspace text/T :default ".")] (result/T Graph text/T)
+  (workspace text/T :default ".") (pinned (option/T source/Loader) :optional)] (result/T Graph text/T)
   (let root (try/result (read (try/result (candidate load (path/normalize directory))) (list/empty) workspace))
-    (graph-of root load locked workspace)))
+    (graph-of root load locked workspace (option/value-or pinned load))))
 
 ; Resolves a sibling library or leaves an ordinary lib.dx module to the source loader.
 (fn discover-root [(directory text/T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)]
@@ -178,7 +180,7 @@
   (let item (try/result (candidate load (path/normalize directory)))
     (if (source/declaration (get item file) (get item doc))
       (let root (try/result (read item (list/empty) workspace))
-        (variant _ Ok (variant _ Some (try/result (graph-of root load locked workspace)))))
+        (variant _ Ok (variant _ Some (try/result (graph-of root load locked workspace load)))))
       (variant _ Ok (variant _ None)))))
 
 (fn/private lookup [(items (map/T text/T T)) (key text/T)] T

@@ -72,18 +72,19 @@
 (fn stage-at [(dir text/T) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
   (save dir bytes (try/result (check bytes 0 blobs))))
 
+; Stages one file exclusively and shares checked parent directories across a private snapshot.
+(fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
+  (let parent (path/parent name)
+    (do
+      (if (and (! (text/= parent ".")) (set/insert parents parent))
+        (try/result (cli/ensure-directory parent)
+          :map-error (lambda [code] (text/format "Cannot create " parent " (errno " code ")"))) ())
+      (result/map-error (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
+        (lambda [code] (text/format "Cannot stage " name " (errno " code ")"))))))
+
 (fn/private save [(dir text/T) (bytes byte-array/T) (items (array/T Frame))] (result/T unit/T text/T)
-  (let/* [
-    (parents ((set/create text/T)))]
+  (let parents ((set/create text/T))
     (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
-      (let/* [
-        (name (path/resolve dir (get item path)))
-        (parent (path/parent name))
-        (_ (if (and (! (text/= parent ".")) (set/insert parents parent))
-          (try/result (cli/ensure-directory parent)
-            :map-error (lambda [code] (text/format "Cannot create " parent " (errno " code ")"))) ()))
-        (data (match (byte-array/slice bytes (get item start) (get item end))
-          ((Some body) body)
-          (_ (raise "Invalid Git blob range"))))]
-        (result/map-error (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
-          (lambda [code] (text/format "Cannot stage " name " (errno " code ")"))))))))
+      (match (byte-array/slice bytes (get item start) (get item end))
+        ((Some data) (stage-file (path/resolve dir (get item path)) data parents))
+        (_ (raise "Invalid Git blob range")))))))

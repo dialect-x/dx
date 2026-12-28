@@ -1857,6 +1857,11 @@ DX
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
+  mv replay/_build/dx-deps fetched
+  dx fetch --locked --from shop/_build/dx-deps replay | cmp - second
+  diff -r fetched replay/_build/dx-deps
+  cmp shop/dx.lock replay/dx.lock
+  mv shop/_build/dx-deps shop-snapshots
   cd replay
   dx deps --compare-lock ../review/dx.lock > changes
   grep -F '(via ' changes | sed 's/))*$/)/' > paths
@@ -1936,17 +1941,33 @@ check_git_fetch() (
   commit=$(git -C 'pin λ' rev-parse HEAD)
   echo '(library "child")' > child/lib.dx
   printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")))\n' "$commit" > app/lib.dx
-  expect "pin $commit" dx fetch --workspace . app
+  # The bundled fetcher serves the default command while an explicit compiler handles its own protocol.
+  mkdir trace
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'log=%q\n' "$PWD/requests"
+    cat <<'SH'
+case " $* " in
+  *'/fetch.wasm '*) echo helper >> "$log" ;;
+  *' --entry app fetch-locked '*) echo compiler >> "$log" ;;
+esac
+SH
+    printf 'exec %q "$@"\n' "$(type -P wasmtime)"
+  } > trace/wasmtime
+  chmod +x trace/wasmtime
+  PATH="$PWD/trace:$PATH" expect "pin $commit" dx fetch --workspace . app
+  printf 'helper\n' | cmp - requests
   cp app/dx.lock original
   mv app/_build first-cache
   local first second status=0
-  dx fetch --compiler "$1" --workspace . --locked app > first &
+  PATH="$PWD/trace:$PATH" dx fetch --compiler "$1" --workspace . --locked app > first &
   first=$!
   dx fetch --workspace . --locked app > second &
   second=$!
   wait "$first" || status=1
   wait "$second" || status=1
   [[ $status == 0 && $(<first) == "pin $commit" && $(<second) == "pin $commit" ]] || exit 1
+  printf 'helper\ncompiler\n' | cmp - requests
   local snapshot
   for snapshot in app/_build/dx-deps/*; do [[ ! -e $snapshot/snapshot ]] || exit 1; done
   cmp original app/dx.lock

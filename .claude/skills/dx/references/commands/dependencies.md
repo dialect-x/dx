@@ -181,8 +181,8 @@ The preview needs neither Git nor installed providers and does not check the loc
 
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `lib.dx` and its Git dependencies.
 The directory defaults to the current directory.
-Git is required for this command.
-Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch.
+Both forms contact Git unless you supply an [offline source](../../../../../docs/spec/dependencies.md#restoring-snapshots-without-git) with `--locked --from SNAPSHOTS`.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked [--from SNAPSHOTS]] [DIR]` to choose a compiler.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
 The installed launcher uses Git and a private reply pipe created with `mkfifo` to install snapshots without Node.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
@@ -267,6 +267,11 @@ If [extra or repeated fields](../../../../../docs/spec/dependencies.md#resolving
   A failed fetch leaves the previous lockfile intact.
   The compiler stages a replacement as `dx.lock.dx-stage` beside the lockfile.
   If that path already exists, inspect it and check for concurrent fetches before moving it aside.
+- To populate a second project offline, use `dx fetch --locked --from ../reviewed/_build/dx-deps` in the new project.
+  The [shipping example](../../../../../docs/guide/package-updates.md#restore-from-another-project) compares the resulting builds.
+  Keep the receiving project's reviewed manifest and lock together.
+  dX checks the whole graph and copies only missing snapshots into independent files.
+  Move a damaged local digest directory aside before trying again.
 - To update a provider, change the commit in `lib.dx` and fetch again.
   Remove `dx.lock` if the last Git dependency is removed.
 - Ordinary commands never fetch dX dependencies.

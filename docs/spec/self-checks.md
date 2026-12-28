@@ -132,7 +132,9 @@ The [fresh checkout](../../tests/checkout-portable.sh), archive and upgraded lau
 The checks preserve the edited import's size and timestamp, require both cases to fail and compare both output streams after restoring the file.
 
 The checkout, extracted archive and upgraded command replay the [shipping example](../guide/package-updates.md) in a fresh project.
-After `dx fetch --locked`, the check blocks Git, applies the [example waiting period](../../app/pin-age.dx) to a backdated change and compares the built command with `dx run`.
+After `dx fetch --locked`, the check blocks Git and restores the same lock from another project’s snapshots.
+It compares the resulting files, removes access to the source snapshots and applies the [example waiting period](../../app/pin-age.dx) to a backdated change.
+The built command must give the same answer as `dx run`.
 Stale declarations, a missing snapshot and a same-size edit with the original timestamp must all fail without rewriting the lock.
 A separate draft demonstrates a new repository grant and editable dependency visible in `dx fetch --plan` despite an unchanged lock.
 

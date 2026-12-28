@@ -170,6 +170,32 @@ cmp dx.lock ../shop/dx.lock
 The fresh shop prints `7 CHF` and keeps the accepted lock byte for byte.
 Replaying an accepted lock needs no age check.
 
+## Restore from another project
+
+This step uses the development checkout after v0.17.0.
+With the registry still offline, copy the reviewed inputs into a third project.
+Use the snapshots from the original shop and compare the result with the locked Git fetch in `replay`.
+
+```sh
+mkdir ../copy
+cp lib.dx dx.lock main.dx quote.test.dx ../copy/
+dx deps --json > graph.json
+cd ../copy
+dx fetch --locked --from ../shop/_build/dx-deps
+dx deps --json | cmp - ../replay/graph.json
+dx test quote.test.dx
+dx build main.dx -o shop.wasm
+cmp shop.wasm ../replay/shop.wasm
+cmp dx.lock ../shop/dx.lock
+dx run main.dx
+cd ../replay
+```
+
+The copy also prints `7 CHF`.
+It uses only its own cache after restoration.
+The source can contain additional revisions and unrelated packages.
+The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
+
 ## Check what a lock leaves out
 
 An empty comparison can accompany a new repository grant or an editable dependency.

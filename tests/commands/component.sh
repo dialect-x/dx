@@ -733,6 +733,11 @@ world guest {
     assert lockfile.read_bytes() == original_lock
     provider.rename(root / "offline")
     cache = app / "_build/dx-deps" / pin["digest"]
+    saved = root / "saved snapshots"
+    cache.parent.rename(saved)
+    put(saved / pin["digest"] / "interfaces/api/extra.wit", b"not part of the lock")
+    run(0, "fetch", *scope, "--locked", "--from", str(saved))
+    assert lockfile.read_bytes() == original_lock and not (cache / "interfaces/api/extra.wit").exists()
     put(cache / "interfaces/api/extra.wit", b"not part of the lock")
     assert run(0, "deps", *inspect) == editable
     assert run(0, "deps", *bindings) == declarations

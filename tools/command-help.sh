@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS] | --plan] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --registry [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [DIR]'
@@ -80,7 +80,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
     fetch) printf '%s\n' \
       'Fetch pinned Git libraries declared by DIR/lib.dx and write dx.lock.' \
       'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
-      'Use --locked to reproduce an existing lock without changing it.' ;;
+      'Use --locked to reproduce an existing lock without changing it.' \
+      'Use --locked --from SNAPSHOTS to copy missing packages offline from an existing _build/dx-deps directory.' ;;
     size) printf '%s\n' 'List top-level Wasm section offsets and payload sizes in bytes.' \
       'Read stdin when FILE is omitted or -. Use --json for one JSON object per row.' \
       'Use --functions to list core function body sizes.' ;;

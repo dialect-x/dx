@@ -107,6 +107,90 @@ reject_unknown check "$entry"
 reject_unknown fetch --locked
 reject_unknown fetch
 cp ../original dx.lock
+
+# Copy a complete graph without Git and reject incomplete or altered snapshots before publication.
+(
+  export PATH="$work/blocked:$PATH"
+  mkdir ../restored
+  cp dx.lock lib.dx main.dx ../restored/
+  cp -R "$cache" "../saved packages"
+  cd ../restored
+  saved="../saved packages"
+  reject_restore() {
+    check 1 fetch --locked --from "$saved"
+    grep -Fq "$1" ../err
+    [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]]
+    cmp dx.lock "${2-../original}"
+  }
+  check 2 fetch --from "$saved"
+  check 2 fetch --locked --from
+  check 2 fetch --locked --from "$saved" --plan
+  check 1 fetch --locked --from ../absent
+  [[ ! -s ../out && ! -e ../blocked/called && ! -e "$cache" ]]
+  mv dx.lock unused
+  check 1 fetch --locked --from "$saved"
+  grep -Fq 'requires dx.lock' ../err
+  cp ../unknown dx.lock
+  reject_restore 'extra or repeated lockfile field' ../unknown
+  cp ../altered dx.lock
+  reject_restore 'stale Git dependency' ../altered
+  mv unused dx.lock
+  plan "$right" ''
+  reject_restore 'not allowed by root'
+  plan "$right"
+  mv "$saved/$digest" "$saved/other"
+  ln -s other "$saved/$digest"
+  reject_restore 'invalid snapshot directory'
+  rm "$saved/$digest"
+  mv "$saved/other" "$saved/$digest"
+  mv "$saved/$digest/names.csv" "$saved/original.csv"
+  reject_restore 'locked library "common"'
+  ln -s ../original.csv "$saved/$digest/names.csv"
+  reject_restore 'invalid snapshot file'
+  rm "$saved/$digest/names.csv"
+  printf 'title\nedited\n' > "$saved/$digest/names.csv"
+  reject_restore 'content differs from dx.lock'
+  mv "$saved/original.csv" "$saved/$digest/names.csv"
+  echo unrelated > "$saved/$digest/notes.dx"
+  mkdir "$saved/unused"
+  check 0 fetch --locked --from "$saved"
+  printf 'common %s\nleft %s\nright %s\n' "$shared" "$left" "$right" | cmp - ../out
+  diff -r "$cache" "../client/$cache"
+  cmp dx.lock ../original
+
+  # Complete one missing snapshot from a partial source and keep both copies independent.
+  mv "$cache/$digest" ../old
+  set -- "$cache"/*/lib.dx
+  [[ $# == 2 ]]
+  ln "$1" ../existing
+  mkdir ../partial
+  mv "$saved/$digest" ../partial/
+  check 0 fetch --locked --from ../partial
+  [[ ../existing -ef $1 ]]
+  diff -r "../old" "$cache/$digest"
+  echo changed > "../partial/$digest/names.csv"
+  check 0 run "$PWD/main.dx"
+  printf 'shared\n' | cmp - ../out
+  # A valid source cannot hide a link, missing file or content change in an existing snapshot.
+  cp ../old/names.csv "../partial/$digest/names.csv"
+  mv "$cache/$digest/names.csv" "$cache/$digest/saved"
+  ln -s saved "$cache/$digest/names.csv"
+  check 1 fetch --locked --from ../partial
+  grep -Fq 'invalid snapshot file' ../err
+  [[ -L $cache/$digest/names.csv ]]
+  rm "$cache/$digest/names.csv"
+  check 1 fetch --locked --from ../partial
+  grep -Fq 'invalid snapshot file' ../err
+  [[ ! -e $cache/$digest/names.csv ]]
+  echo local > "$cache/$digest/names.csv"
+  check 1 fetch --locked --from ../partial
+  grep -Fq 'content differs from dx.lock' ../err
+  cmp ../old/names.csv "../partial/$digest/names.csv"
+  grep -Fxq local "$cache/$digest/names.csv"
+  [[ ! -s ../out && ! -e ../blocked/called ]]
+  cmp dx.lock ../original
+)
+
 mv "$cache/$digest" ../missing
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
 [[ ! -s ../out && ! -e ../blocked/called ]]
@@ -314,6 +398,12 @@ cmp dx.lock ../subdirectory.lock
 mv _build/dx-deps ../known-deps
 check 0 fetch --workspace .. --locked .
 cmp dx.lock ../subdirectory.lock
+mv _build/dx-deps ../via-git
+PATH="$work/blocked:$PATH" check 0 fetch --workspace .. --locked --from ../known-deps .
+diff -r ../via-git _build/dx-deps
+printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
+cmp dx.lock ../subdirectory.lock
+test ! -e ../blocked/called
 check 0 deps --workspace .. --json .
 grep -Fq '"dependencies":{"via":"events"}' ../out
 check 0 test --workspace .. local.test.dx
