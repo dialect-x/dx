@@ -554,6 +554,22 @@
       (ref/same (text/replace source "xyxyx" "z") source)
       (! (ref/same (text/replace source "xz" "z") source)))))
 
+(test "equal-width replacements preserve the original and skip overlapping starts"
+  (let/* [
+    (source (text/repeat "a" 5))
+    (units (text/replace source "a" "b"))
+    (pairs (text/replace source "aa" "ba"))
+    (same (text/replace source "aaa" "aaa"))
+    (miss (text/replace source "ab" "cd"))]
+    (and
+      (text/= source "aaaaa")
+      (text/= units "bbbbb")
+      (text/= pairs "babaa")
+      (text/= same source)
+      (text/= miss source)
+      (! (ref/same same source))
+      (! (ref/same miss source)))))
+
 (test "replacement agrees with split and join across paired and isolated UTF-16 units"
   (let/* [
     (needles (array/init 14 (lambda [i] (binary-text (+ i 2)))))
