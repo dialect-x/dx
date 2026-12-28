@@ -114,6 +114,8 @@ test_request() {
   done
   if [[ -n $test_inputs0 ]]; then
     [[ -z $unsaved && $resident == 0 && ${#test_roots[@]} == 0 ]] || test_usage
+    # The macOS checkout relaunches with a private compiler, so only that process should read the list.
+    if [[ -n $local_seed && $OSTYPE == darwin* ]]; then return 0; fi
     if [[ $test_inputs0 == - ]]; then read_test_inputs || exit 1
     elif [[ -f $test_inputs0 ]]; then read_test_inputs <"$test_inputs0" || exit 1
     else

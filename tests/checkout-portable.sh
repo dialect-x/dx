@@ -382,6 +382,8 @@ checkout_tests() {
   cmp expected observed
   "$dx" test "$@" >| observed
   cmp expected observed
+  printf 'greet.test.dx\0' | "$dx" test "$@" --workspace . --files0-from - >| observed
+  cmp expected observed
   [[ $("$dx" test "$@" --list) == 'greet.test.dx:1:13 yes' ]] || exit 1
   "$dx" test "$@" - < greet.test.dx >| observed
   printf '%s\n' 'ok <stdin> · yes' "$summary" >| expected
