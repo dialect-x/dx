@@ -270,6 +270,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.17.0) repr
 [Move a reviewed graph between projects](https://github.com/dialect-x/dx/milestone/27) without access to the Git repositories.
 Start with a project that has already fetched the [invoice dependencies](../../releases/v0.17.0.md).
 Finish with a second copy that can check, test and build the same application offline.
+The [warehouse example](../../releases/v0.18.0.md) walks through the transfer with the installed commands.
 
 - Export the [verified snapshots](dependencies.md#resolving-dependencies) named by the reviewed lock.
   Exclude unrelated packages, unlisted files, editable sources and build outputs.

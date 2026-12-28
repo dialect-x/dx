@@ -145,6 +145,15 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.17.0
+
+Upgrade the launcher and compiler together and restart open sessions.
+Keep the version 2 lock and installed snapshots for unchanged dependencies.
+You can [move them to a new project](../../releases/v0.18.0.md) without fetching the packages again.
+
+The lock reader now rejects repeated or unrecognized fields.
+If you edited a lock by hand, restore the reviewed copy and keep notes in a separate file.
+
 ## Upgrading from v0.16.0
 
 Upgrade the compiler and launcher together and restart any open sessions.

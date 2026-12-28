@@ -99,7 +99,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-With [v0.17.0](releases/v0.17.0.md) you can [review a Git package update](docs/guide/package-updates.md) offline with `dx deps --compare-lock`.
+Use `dx deps --compare-lock` to [review a Git package update](docs/guide/package-updates.md) offline.
+The [v0.18.0 warehouse example](releases/v0.18.0.md) moves the reviewed packages to a second project and builds it without Git.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start

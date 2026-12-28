@@ -172,7 +172,8 @@ Replaying an accepted lock needs no age check.
 
 ## Restore from another project
 
-This step uses the development checkout after v0.17.0.
+Use a checkout at v0.18.0 or later for this step.
+For a shorter example with just the installed tools, see [Move a build offline](../../releases/v0.18.0.md#move-a-build-offline).
 With the registry still offline, copy the reviewed inputs into a third project.
 The original shop still has snapshots from both revisions.
 [Export](../spec/dependencies.md#exporting-reviewed-snapshots) only the packages in its current lock into a new directory.
