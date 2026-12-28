@@ -47,6 +47,7 @@ Check the [size of selected compiler files](references/thin.md#select-compiler-t
 For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
 For [installed Git packages](references/thin.md#check-a-locked-project), check the same lock with the dX executable selected by thin.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
+When a loose test imports a sibling, verify a test reached through that sibling even if `uncovered` is empty.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
 When comparing an affected run with full discovery, check each file’s ordered test names and outcomes.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
