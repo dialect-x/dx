@@ -5,6 +5,7 @@ work=$1
 limit=$2
 compiler=$3
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
+if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 driver=("${run[@]}" --dir "$work::." "$work/mutation.wasm")
 # Keep one binary per edit slot across runs, including focused selections.
 cache=${DX_CACHE_DIR:-_build}/effect-v1
