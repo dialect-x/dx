@@ -106,6 +106,10 @@
     (hit "**/pre\\*fix\\?ab\\\\cd*/?" "a/pre*fix?ab\\cd/🙂")
     (hit "***/a" "x/a")
     (! (hit "***/a" "x/y/a"))
+    (hit "a****?b" "a🙂b")
+    (! (hit "a****?b" "ab"))
+    (hit "a*\\**b" "a*b")
+    (! (hit "a*\\**b" "ab"))
     (! (hit "ab*ab" "aba"))
     (! (hit "abc*abc" "abc"))
     (! (hit "*abc*xyz" "abxyz"))
@@ -121,6 +125,38 @@
           (u16-array/set data 5 121)
           (and (pattern/matches g "abc🙂de") (! (pattern/matches g "axc🙂dy")))))
       (_ false))))
+
+(test "literal paths and directory prefixes keep their own copies"
+  (let/* [
+    (path (u16-array/literal 47 97 47 47 55357 56898 47))
+    (wild (u16-array/literal 97 47 42 42))]
+    (match (pattern/try-compile (ref/cast text/T path))
+      ((Ok exact)
+        (match (pattern/try-compile (ref/cast text/T wild))
+          ((Ok recursive)
+            (do
+              (u16-array/set path 1 98)
+              (u16-array/set wild 0 98)
+              (and
+                (pattern/matches exact "/a//🙂/")
+                (! (pattern/matches exact "/a/🙂/"))
+                (! (pattern/matches exact "/b//🙂/"))
+                (pattern/matches recursive "a/dir")
+                (! (pattern/matches recursive "b/dir")))))
+          (_ false)))
+      (_ false))))
+
+(test "a literal prefix can end at a virtual slash only when the remaining pattern can be empty"
+  (and
+    (hit "a/b/**" "a/b")
+    (hit "a/b/**" "a/b/")
+    (hit "/**" "")
+    (! (hit "a/b/**" "a/x"))
+    (! (hit "a/b/**" "a/bx"))
+    (! (hit "a/b/*" "a/b"))
+    (! (hit "a/b/**/?" "a/b"))
+    (hit "/a//b\\*/x" "/a//b*/x")
+    (! (hit "/a//b\\*/x" "/a//bb/x"))))
 
 (test "a malformed component reports the first fault before later invalid text"
   (let/* [

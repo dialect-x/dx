@@ -8,62 +8,100 @@
 ; One consumes a single scalar for ? or a whole component for a lone *.
 (enum/private (Step A) (Many) (One) (Match A))
 (type/alias/private Component (array/T (Step text/T)))
+(type/alias/private Parts (vector/T (Step text/T)))
+(type/alias/private Steps (array/T (Step Component)))
 
 ; Stores a compiled pattern for repeated case-sensitive path matches.
-(struct/opaque T [(steps (array/T (Step Component)))])
+(enum/opaque T (Literal text/T) (Pattern text/T Steps))
 
 ; Identifies an invalid escape or unpaired surrogate by its zero-based UTF-16 offset.
 (enum Error (InvalidEscape i32/T) (InvalidText i32/T))
 
-(fn/private push-literal [(s text/T) (first i32/T) (end i32/T) (out (vector/T (Step text/T)))] unit/T
+(fn/private push-literal [(s text/T) (first i32/T) (end i32/T) (out Parts)] unit/T
   (if (= first end) () (vector/push out (variant _ Match (text/slice-code-units s first end)))))
 
-; Adjacent literals match in one step, including both units of each supplementary scalar.
-(fn/private parse [(s text/T) (first i32/T) (at i32/T) (end i32/T) (out (vector/T (Step text/T)))]
-  (result/T (Step Component) Error)
-  (if (= at end)
-    (do
-      (push-literal s first end out)
-      (variant _ Ok (variant _ Match (array/of-vector out))))
-    (let unit (text/code-unit-at s at)
-      (match unit
-        (92
-          (match (if (< (+ at 1) end) (text/code-unit-at s (+ at 1)) -1)
-            ((:or 42 63 92)
-              (do
-                (push-literal s first at out)
-                (parse s (+ at 1) (+ at 2) end out)))
-            (_ (raise (variant _ InvalidEscape at)))))
-        ((:or 42 63)
-          (do
-            (push-literal s first at out)
-            (vector/push out (if (= unit 42) (variant _ Many) (variant _ One)))
-            (parse s (+ at 1) (+ at 1) end out)))
-        ((:range 55296 57343)
-          (if (pair-at s at) (parse s first (+ at 2) end out)
-            (raise (variant _ InvalidText at))))
-        (_ (parse s first (+ at 1) end out))))))
+; Treats the end of the pattern as one final slash.
+(fn/private peek [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) 47 (text/code-unit-at s at)))
 
-; Read one component at a time so failures retain their original UTF-16 offsets.
-(fn/private components [(s text/T) (at i32/T) (steps (vector/T (Step Component)))] (result/T T Error)
-  (let/* [
-    (end (text/scan-to-unit s 47 at))
-    (length (- end at))
-    (step (match length
-      (1 :when (= (text/code-unit-at s at) 42) (variant (Step Component) One))
-      (2 :when (and (= (text/code-unit-at s at) 42) (= (text/code-unit-at s (+ at 1)) 42))
-        (variant _ Many))
-      (_ (try/result (parse s at at end ((vector/create (Step text/T))))))))]
-    (do
-      (vector/push steps step)
-      (if (= end (text/code-unit-length s)) (variant _ Ok (new T (array/of-vector steps)))
-        (components s (+ end 1) steps)))))
+; Consecutive stars inside a component represent a single wildcard.
+(fn/private star-end [(s text/T) (at i32/T)] i32/T
+  (if (and (< at (text/code-unit-length s)) (= (text/code-unit-at s at) 42)) (star-end s (+ at 1)) at))
+
+(fn/private literal-parts [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts))] Parts
+  (let out (match pending ((non-null parts) parts) (_ ((vector/create (Step text/T)))))
+    (do (push-literal s first at out) out)))
+
+; A slash cannot be escaped, so it always starts another component.
+(fn/private count-components [(s text/T) (at i32/T) (count i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) count
+    (count-components s (+ at 1) (+ count (if (= (text/code-unit-at s at) 47) 1 0)))))
+
+; The first completed component fixes the size of the result.
+; A trailing slash adds one last empty component.
+(fn/private finish [(s text/T) (at i32/T) (steps (Nullable Steps)) (index i32/T) (step (Step Component))] (result/T Steps Error)
+  (let items (match steps
+    (null (if (= at (text/code-unit-length s)) (array/literal _ step)
+      (array/repeat step (count-components s (+ at 1) 2))))
+    ((non-null out) (do (array/set out index step) out)))
+    (if (= at (text/code-unit-length s)) (variant _ Ok items)
+      (parse s (+ at 1) (+ at 1) (ref/null Parts) (ref/nullable items) (+ index 1)))))
+
+; Reads each literal while looking for the next slash.
+; Only escapes and wildcards need a list of intermediate steps.
+(fn/private parse [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts)) (steps (Nullable Steps)) (index i32/T)]
+  (result/T Steps Error)
+  (let unit (if (= at (text/code-unit-length s)) 47 (text/code-unit-at s at))
+    (match unit
+      (47
+        (let items (match pending
+          (null (if (= first at) (array/literal (Step text/T))
+            (array/literal (Step text/T) (variant _ Match (text/slice-code-units s first at)))))
+          ((non-null out) (do (push-literal s first at out) (array/of-vector out))))
+          (finish s at steps index (variant _ Match items))))
+      (42
+        (let after (star-end s (+ at 1))
+          (if (and (= first at) (ref/is-null pending) (= (peek s after) 47))
+            ; Only a whole component of exactly two stars can cross a slash.
+            (finish s after steps index (if (= after (+ at 2)) (variant _ Many) (variant _ One)))
+            (let out (literal-parts s first at pending)
+              (do
+                (vector/push out (variant _ Many))
+                (parse s after after (ref/nullable out) steps index))))))
+      (63
+        (let out (literal-parts s first at pending)
+          (do
+            (vector/push out (variant _ One))
+            (parse s (+ at 1) (+ at 1) (ref/nullable out) steps index))))
+      (92
+        (match (peek s (+ at 1))
+          ((:or 42 63 92)
+            (parse s (+ at 1) (+ at 2) (ref/nullable (literal-parts s first at pending)) steps index))
+          (_ (raise (variant _ InvalidEscape at)))))
+      ((:range 55296 57343)
+        (if (pair-at s at) (parse s first (+ at 2) pending steps index)
+          (raise (variant _ InvalidText at))))
+      (_ (parse s first (+ at 1) pending steps index)))))
+
+; A literal prefix includes its last slash and stops before the first wildcard or escape.
+(fn/private scan-prefix [(s text/T) (first i32/T) (at i32/T)] (result/T T Error)
+  (if (= at (text/code-unit-length s))
+    (variant _ Ok (variant _ Literal (text/slice-code-units s 0 at)))
+    (match (text/code-unit-at s at)
+      ((:or 42 63 92)
+        (let steps (try/result (parse s first at (ref/null Parts) (ref/null Steps) 0))
+          (variant _ Ok (variant _ Pattern (if (= first 0) "" (text/slice-code-units s 0 first)) steps))))
+      (47 (scan-prefix s (+ at 1) (+ at 1)))
+      ((:range 55296 57343)
+        (if (pair-at s at) (scan-prefix s first (+ at 2))
+          (raise (variant _ InvalidText at))))
+      (_ (scan-prefix s first (+ at 1))))))
 
 ; Compiles a slash-separated pattern with ?, * and whole-component ** wildcards.
 ; A backslash quotes a question mark, star or backslash.
 ; Reports the first invalid escape or unpaired surrogate.
 (fn try-compile [(source text/T)] (result/T T Error)
-  (components source 0 ((vector/create (Step Component)))))
+  (scan-prefix source 0 0))
 
 ; Matchers walk half-open ranges in the original path.
 ; A successful step returns the new boundary and a mismatch returns -1.
@@ -157,7 +195,13 @@
 ; Matches the entire path without normalizing separators or excluding hidden names.
 ; Returns false if the path contains an unpaired surrogate.
 (fn matches [(pattern T) (path text/T)] bool/T
-  (let steps (get pattern steps)
-    ; A wildcard may skip arbitrary units, so validate the whole path on success.
-    (and (suffix steps path (array/length steps) 0 (+ (text/code-unit-length path) 1))
-      (utf16/is-well-formed path))))
+  (match pattern
+    ((Literal s) (text/= s path))
+    ((Pattern prefix steps)
+      (let/* [
+        (at (text/code-unit-length prefix))
+        (end (+ (text/code-unit-length path) 1))]
+        (and (suffix steps path (array/length steps) at end)
+          ; A trailing ** can match no components, so the final slash may be virtual.
+          (or (= at 0) (if (= at end) (text/starts-with prefix path) (text/starts-with path prefix)))
+          (utf16/is-well-formed path))))))
