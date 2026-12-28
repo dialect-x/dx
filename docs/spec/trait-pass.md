@@ -14,6 +14,15 @@ Calls with associated type constraints always check them against their own argum
 The checker bypasses reuse during projection resolution, reference recording and cursor queries.
 Each new pass starts with an empty cache.
 
+[Receiver lookup](../../compiler/symbol.dx) also keeps a bounded list of possible implementations for each recently used trait and outer type.
+The slot depends on source offsets or a builtin name, so the checker confirms declaration identities or builtin names before using it.
+These lists preserve declaration order and can survive another pass over the same symbol table.
+A fresh symbol table starts with empty lists even when it shares unchanged declarations with a previous revision.
+
+The checker can reuse a successfully resolved receiver pattern within one pass.
+It resolves the pattern again during projection resolution, reference recording and cursor queries.
+Each call still matches its own type arguments, including repeated parameters and fixed parts of the pattern.
+
 A generic bound such as `(C (Cursor (Item A)))` can constrain a direct or inherited associated type.
 The checker attaches the equality to the trait that declares the item.
 A known receiver supplies evidence for earlier type variables and holes in written arguments.

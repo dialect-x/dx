@@ -1297,8 +1297,9 @@
           (_ (heap-widens inner actual))))
       (_ false))))
 
-; Named types can have different local spellings at different call sites.
-(fn/private head-code [(type Type)] i32/T
+; Narrows searches by the outer constructor, independently of arguments and local aliases.
+; Callers must still compare the heads because declarations can share a source offset.
+(fn head-code [(type Type)] i32/T
   (match (get type head)
     ((Named item) (get (get item token) start))
     ((Builtin) (hash/of (get type name)))

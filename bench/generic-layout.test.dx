@@ -14,6 +14,19 @@
   (text/= (layout/fixture "independent" 1)
     "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (Leaf0 (Wrap A))))\n(enum (Leaf0 A) (End A))"))
 
+(test "receiver cases vary the search without changing the calls"
+  (let/* [
+    (few (layout/receivers "few" 3))
+    (many (layout/receivers "many" 3))
+    (pattern (layout/receivers "pattern" 3))
+    (calls "(method Read read x) (method Read read y) (method Read read z)")]
+    (and (text/contains few calls)
+      (text/contains many calls)
+      (text/contains pattern calls)
+      (! (text/contains few "(impl Read Row"))
+      (= (array/length (text/split many "(impl Read Row")) 33)
+      (text/= pattern (text/replace many "(impl Read Box " "(impl Read (Box A) :params [A] ")))))
+
 (test "only the first expanding edge is accepted for the cyclic layout"
   (let why "layout.dx:2:21: expanding generic layout for 'G1'"
     (and
