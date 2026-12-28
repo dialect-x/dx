@@ -40,6 +40,10 @@ Check the emitted calls since a second caller can force indirect dispatch in a s
 When [timing traversal methods](../../../../bench/workloads.md#vector-visits), match the number of callbacks for each loop.
 A generic helper in the same benchmark can add a second callback to just one method.
 
+For [host transfers](../../../../tests/host-transfer.test.dx), use direct calls in a tail-recursive loop to time empty inputs, single elements and lengths just below and above a full batch.
+Iterator overhead can hide a regression on a single element.
+For a negative offset that traps partway through a copy, compare the entire page and destination after the trap on both builds.
+
 ## Compiler and cache behavior
 
 When investigating [cache misses](../../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.

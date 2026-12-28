@@ -23,9 +23,21 @@
 ; Copies the first `count` bytes of the page into `bytes` at `offset`.
 (fn read-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
-    (let i (- count 1)
-      (do (byte-array/set bytes (+ offset i) (memory/load-byte page i))
-        (read-bytes bytes offset i)))))
+    (if (= count 1) (byte-array/set bytes offset (memory/load-byte page 0))
+      (if (< count 4)
+        (let i (- count 1)
+          (do (byte-array/set bytes (+ offset i) (memory/load-byte page i))
+            (read-bytes bytes offset i)))
+        (let/* [
+          (i (- count 4))
+          (at (+ offset i))]
+          (do
+            ; Preserve the order of partial writes if a negative offset traps.
+            (byte-array/set bytes (+ at 3) (memory/load-byte page :offset 3 i))
+            (byte-array/set bytes (+ at 2) (memory/load-byte page :offset 2 i))
+            (byte-array/set bytes (+ at 1) (memory/load-byte page :offset 1 i))
+            (byte-array/set bytes at (memory/load-byte page i))
+            (read-bytes bytes offset i)))))))
 
 ; Allocates a zero-filled buffer for incoming signed 32-bit words.
 (fn word-buffer [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
@@ -75,9 +87,21 @@
 ; Writes `count` UTF-16 units starting at `offset` to the page in little-endian order.
 (fn write-text [(s text/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
-    (let i (- count 1)
-      (do (memory/store-i16 page (* i 2) (text/code-unit-at s (+ offset i)))
-        (write-text s offset i)))))
+    (if (= count 1) (memory/store-i16 page 0 (text/code-unit-at s offset))
+      (if (< count 4)
+        (let i (- count 1)
+          (do (memory/store-i16 page (* i 2) (text/code-unit-at s (+ offset i)))
+            (write-text s offset i)))
+        (let/* [
+          (i (- count 4))
+          (dest (* i 2))
+          (at (+ offset i))]
+          (do
+            (memory/store-i16 page :offset 6 dest (text/code-unit-at s (+ at 3)))
+            (memory/store-i16 page :offset 4 dest (text/code-unit-at s (+ at 2)))
+            (memory/store-i16 page :offset 2 dest (text/code-unit-at s (+ at 1)))
+            (memory/store-i16 page dest (text/code-unit-at s at))
+            (write-text s offset i)))))))
 
 ; Counts the bytes in a binary result.
 (fn byte-count [(bytes byte-array/T)] i32/T (byte-array/length bytes))
@@ -85,6 +109,17 @@
 ; Writes `count` bytes starting at `offset` into the page.
 (fn write-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
-    (let i (- count 1)
-      (do (memory/store-byte page i (byte-array/get bytes (+ offset i)))
-        (write-bytes bytes offset i)))))
+    (if (= count 1) (memory/store-byte page 0 (byte-array/get bytes offset))
+      (if (< count 4)
+        (let i (- count 1)
+          (do (memory/store-byte page i (byte-array/get bytes (+ offset i)))
+            (write-bytes bytes offset i)))
+        (let/* [
+          (i (- count 4))
+          (at (+ offset i))]
+          (do
+            (memory/store-byte page :offset 3 i (byte-array/get bytes (+ at 3)))
+            (memory/store-byte page :offset 2 i (byte-array/get bytes (+ at 2)))
+            (memory/store-byte page :offset 1 i (byte-array/get bytes (+ at 1)))
+            (memory/store-byte page i (byte-array/get bytes at))
+            (write-bytes bytes offset i)))))))
