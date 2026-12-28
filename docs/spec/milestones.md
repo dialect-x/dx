@@ -33,6 +33,7 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.16.0) |
 | v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.17.0) |
 | v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Next release](#v0180-release-milestone) |
+| v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Planned](#v0190-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -286,6 +287,27 @@ Finish with a second copy that can check, test and build the same application of
   Verify that editing or removing either copy cannot affect the other.
 - [Measure restoration](../../bench/builds.md#restoring-an-accepted-graph) with a fresh cache and with overlapping projects.
   Test the checkout, an installed toolchain and an upgrade from v0.17.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+## v0.19.0 release milestone
+
+[Review a component deployment in another project](https://github.com/dialect-x/dx/milestone/28) before running it.
+Start with a working guest and a [recorded composition plan](providers.md#inspecting-a-composition-plan).
+Give a second project the reviewed sources, the plan and only the selected provider builds.
+Finish the review offline with the original project unavailable.
+
+- Export each selected [pinned provider](providers.md#importing-a-published-provider) by ID, target, triple and profile.
+  Copy its current inventory and listed files without older builds, other variants or unlisted files.
+  Keep the source lock unchanged and run no builder or guest.
+- Compare the plans from the two projects.
+  Distinguish changes to local paths from changes to pins, target variants, grants, provider selection, file roles or content digests.
+  Check the guest and composed component digests, instance order, interface edges and type bindings.
+- Keep [plan verification](providers.md#verifying-a-recorded-composition-plan) exact.
+  A comparison cannot authorize a build or a run.
+  Review the receiving plan and use it to reproduce the component after removing the original project.
+- Exercise shared providers, different guest paths and repeated imports of identical builds.
+  Reject a wrong profile, a glibc build used for musl and swapped or damaged files.
+  Check that failures preserve the previous output and that both projects can still use their own copies.
+- Test the complete review with an installed toolchain and an upgrade from v0.18.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

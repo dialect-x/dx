@@ -203,10 +203,12 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 Two projects can now [transfer a reviewed graph](docs/guide/package-updates.md#restore-from-another-project) without Git or a shared cache.
-Next, rehearse the [v0.18.0 workflow](docs/spec/milestones.md#v0180-release-milestone) with an installed toolchain and an upgrade from v0.17.0 on all three native platforms.
+Next, rehearse the [v0.18.0 workflow](docs/spec/milestones.md#v0180-release-milestone) with the sources and a [separate provider build](docs/spec/providers.md#importing-a-published-provider).
+Check the installed toolchain and an upgrade from v0.17.0 on all three native platforms.
 Check that unlisted files stay behind and that changing or removing either copy leaves the other usable.
 Use the [invoice example](releases/v0.17.0.md) to compare the result with a fresh `dx fetch --locked` and [measure the cost](bench/builds.md#restoring-an-accepted-graph) for overlapping projects.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
+For [v0.19.0](docs/spec/milestones.md#v0190-release-milestone), export the selected provider build and compare the composition plans before and after the transfer.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
