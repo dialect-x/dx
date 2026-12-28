@@ -145,6 +145,18 @@
 (fn dense-replacement [] i32/T
   (text/code-unit-length (text/replace (text/repeat "a" 131072) "a" "bc")))
 
+; Keeps both equal-width results and the unchanged input in a four MiB heap.
+(fn same-width-replacement [] bool/T
+  (let/* [
+    (source (text/repeat "a" 524288))
+    (units (text/replace source "a" "b"))
+    (pairs (text/replace source "aa" "bb"))]
+    (and
+      (= (text/code-unit-length units) 524288)
+      (= (text/code-unit-at units 524287) 98)
+      (text/= units pairs)
+      (= (text/code-unit-at source 0) 97))))
+
 ; Compiles and matches a long literal without allocating an object for every scalar.
 (fn long-glob [] bool/T
   (let literal (text/repeat "ab🙂" 16384)

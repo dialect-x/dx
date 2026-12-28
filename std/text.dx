@@ -560,6 +560,32 @@
           (split-fields source separator (separator-prefixes separator) 0 out)))
       (array/of-vector out))))
 
+; Replaces one code unit throughout a private copy.
+(fn/private overwrite-unit [(out u16-array/T) (at i32/T) (needle i32/T) (value i32/T)] unit/T
+  (if (= at (u16-array/length out)) ()
+    (do
+      (if (= (u16-array/get out at) needle) (u16-array/set out at value) ())
+      (overwrite-unit out (+ at 1) needle value))))
+
+; Resumes after each complete match to skip overlapping starts.
+(fn/private overwrite-matches [(source text/T) (search text/T) (replacement text/T) (table (array/T i32/T))
+  (start i32/T) (out u16-array/T)] unit/T
+  (let at (find-prefix source search table start 0)
+    (if (< at 0) ()
+      (overwrite-matches source search replacement table (copy-units replacement out at) out))))
+
+; Copies the input once and writes equal-width replacements at the original offsets.
+(fn/private replace-in-copy [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))] text/T
+  (let/* [
+    (length (text/code-unit-length source))
+    (out (u16-array/repeat 0 length))]
+    (do
+      (u16-array/copy out 0 (ref/cast u16-array/T source) 0 length)
+      (match table
+        (null (overwrite-unit out 0 (text/code-unit-at search 0) (text/code-unit-at replacement 0)))
+        ((non-null prefix) (overwrite-matches source search replacement prefix 0 out)))
+      (ref/cast text/T out))))
+
 ; Records only match offsets so unchanged spans can be copied straight into the result.
 ; Keep the unit or prefix choice inside both loops to avoid an extra call for every match.
 (fn/private replacement-offsets [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
@@ -584,7 +610,7 @@
         (copy-replacements source width replacement offsets (+ index 1) (+ end width)
           out (copy-units replacement out (+ dest size)))))))
 
-; Applies equal-width edits at sorted nonoverlapping offsets in one output buffer.
+; Sizes the output from the number of nonoverlapping matches when the width changes.
 (fn/private apply-edits [(source text/T) (width i32/T) (replacement text/T) (offsets (vector/T i32/T))] text/T
   (let/* [
     (length (text/code-unit-length source))
@@ -602,12 +628,15 @@
 (fn replace [(source text/T) (search text/T) (replacement text/T)] text/T
   (let/* [
     (width (text/code-unit-length search))
-    (length (text/code-unit-length source))]
-    (if (or (= width 0) (> width length)) source
+    (length (text/code-unit-length source))
+    (_ (if (or (= width 0) (> width length)) (return source) ()))
+    (table (separator-prefixes search))]
+    (if (!= width (text/code-unit-length replacement))
       (let offsets ((vector/create i32/T))
         (do
-          (replacement-offsets source search (separator-prefixes search) 0 offsets)
-          (apply-edits source width replacement offsets))))))
+          (replacement-offsets source search table 0 offsets)
+          (apply-edits source width replacement offsets)))
+      (replace-in-copy source search replacement table))))
 
 ; Finds the first CR or LF at or after a UTF-16 offset, or the length if neither occurs.
 ; The offset must be between zero and the code unit length, inclusive.

@@ -16,6 +16,8 @@
       (measure "sparse" (text/format "&" a "&") "&" "&amp;" (text/format "&amp;" a "&amp;"))
       (measure "lines" (text/repeat (text/format line "\r\n") 1024) "\r\n" "\n" (text/repeat (text/format line "\n") 1024))
       (measure "same-width" a "a" "b" (text/repeat "b" 131072))
+      (measure "same-pairs" a "aa" "bc" (text/repeat "bc" 65536))
+      (measure "same-sparse" (text/format "&" a "&") "&" "x" (text/format "x" a "x"))
       (measure "delete" a "a" "" "")
       (measure "expand" a "a" "xxx" (text/repeat "xxx" 131072))
       (measure "pairs" a "aa" "b" (text/repeat "b" 65536)))))
