@@ -77,6 +77,31 @@
     (= (text-route (ref/cast text/T (u16-array/literal 55357)) true) 0)
     (= (text-route (ref/cast text/T (u16-array/literal 56898)) true) 0)))
 
+(fn/private wrapped-route [(name text/T) (accept bool/T :default true)] i32/T
+  (match name
+    ("" 0)
+    ("x" 1)
+    ((:or "ab" "cd" "ef" "gh" "ij" "kl" "mn" "op") 2)
+    ("0123456789012345678901234567890" 31)
+    ("01234567890123456789012345678901" 32)
+    ("012345678901234567890123456789012" 33)
+    ("gap" :when accept 3)
+    (_ -1)))
+
+(test "a long text run checks full values after the length wraps and leaves gaps to the next arm"
+  (and
+    (= (wrapped-route "") 0)
+    (= (wrapped-route "x") 1)
+    (= (wrapped-route "op") 2)
+    (= (wrapped-route "gap") 3)
+    (= (wrapped-route "gap" :accept false) -1)
+    (= (wrapped-route "0123456789012345678901234567890") 31)
+    (= (wrapped-route "01234567890123456789012345678901") 32)
+    (= (wrapped-route "012345678901234567890123456789012") 33)
+    (= (wrapped-route "0123456789012345678901234567890x") -1)
+    (= (wrapped-route "01234567890123456789012345678901x") -1)
+    (= (wrapped-route "outside") -1)))
+
 (fn/private visit [] Value
   (do
     (global/set visits (+ (global/get visits) 1))

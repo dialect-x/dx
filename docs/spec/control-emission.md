@@ -61,7 +61,11 @@ A zero-based sequence of unguarded literals followed by a wildcard can branch to
 The emitter places the shared value below the selector and uses one table without an intermediate block for each arm.
 Guards, sparse integer labels and nested payload tests keep ordered matching.
 A run of at least twelve unguarded text literals can skip impossible UTF-16 lengths before checking equality in source order.
-The emitter checks one shared length directly or dispatches on the low three bits of different lengths.
+The emitter checks a shared length directly.
+For different lengths up to 31 it uses the exact UTF-16 length as a branch table index.
+If any literal is longer, the low five bits select one of at most 32 groups.
+Only occupied groups need blocks.
+An empty slot or an out-of-range index continues after the run.
 Guards and bindings end the run.
 Ordered matches and branch tables skip wildcard field reads while retaining the enum tag and payload cast checks.
 Direct bindings save their field before the guard runs without testing the saved value.
