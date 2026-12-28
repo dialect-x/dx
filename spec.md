@@ -41,9 +41,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.15.0](https://github.com/dialect-x/dx/releases/tag/v0.15.0).
-The public compiler rebuilds itself byte for byte at `e4174f7a`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52100811649) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.16.0](https://github.com/dialect-x/dx/releases/tag/v0.16.0).
+The public compiler rebuilds itself byte for byte at `2ae00db6`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52196077327) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -197,19 +197,11 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.16.0 milestone](docs/spec/milestones.md#v0160-release-milestone) covers checked edits across library projects.
-The [quantity discount example](docs/guide/inspection.md#test-a-module-before-saving-it) catches a change that passes the type checker and fails a boundary test.
-An editable library can [share a direct Git pin](.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library) with its caller through the root lockfile.
-Use `--stdin-import MODULE.dx ENTRY` with `dx check`, `dx test` or `dx build` to try a replacement without saving it.
-Send [`check-import`](docs/spec/commands.md#checking-a-change-to-an-imported-module) to `dx check --stdio` for repeated edits under the same caller.
-Send [`test-import`, `list-import` or `results-import`](.claude/skills/dx/references/commands/tests.md#test-sessions) to `dx test --stdio` to run a saved suite, list its tests or inspect each outcome against a draft.
-Send [`build-import`](.claude/skills/dx/references/commands/check.md#build-sessions) to `dx build --stdio` to rebuild a command or module with one draft dependency.
-Use `dx select --check --as-module --against ENTRY --test SUITE.dx --write PATCH MODULE.dx` to check a caller and run tests before saving the checked bytes.
-Use `--against-module FILE.dx` or `--test-module FILE.dx` for callers that need their own library names.
-Repeat the checks and tests in the order they should run.
-Pass `--test MODULE.dx` to run the edited module’s own tests and [`@example` blocks](.claude/skills/dx/references/commands/tests.md#testing-source-examples) against the same draft.
-The [installed project check](tests/release-loop.sh) compares the preview build with a sibling command rebuilt after a same-size edit with its original timestamp.
-Next, verify the workflow and the upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [v0.17.0 milestone](docs/spec/milestones.md#v0170-release-milestone) covers reviewing a Git package update offline.
+Use [registry discovery](docs/spec/dependencies.md#discovering-packages) to choose packages by directory and `dx fetch --locked` to populate a project from its reviewed lock.
+Next, compare the verified graph with a separately trusted lock.
+Show direct and transitive changes with both revisions, file inventories and paths from the root.
+Keep the [decision about when to accept a revision](docs/spec/package-policy.md#when-is-a-new-dependency-old-enough) with the consumer.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

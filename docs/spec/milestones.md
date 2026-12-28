@@ -30,7 +30,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.13.0 | [Managed installations and upgrades](https://github.com/dialect-x/dx/milestone/14) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.13.0) |
 | v0.14.0 | [Portable development without Node](https://github.com/dialect-x/dx/milestone/15) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.14.0) |
 | v0.15.0 | [Generic methods and host effects](https://github.com/dialect-x/dx/milestone/16) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.15.0) |
-| v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Next release](#v0160-release-milestone) |
+| v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.16.0) |
+| v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Next release](#v0170-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -236,6 +237,26 @@ The [delivery example](../../releases/v0.16.0.md) and [installed project checks]
   Check repeated edits with warm caches, including a change that preserves file size and modification time.
 - Run the complete example with a source checkout and the installed tools without Node.
   Check an upgrade from v0.15.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52191241286) passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52196077327) passed on Linux amd64 and Apple Silicon macOS.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.16.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
+
+## v0.17.0 release milestone
+
+Review an update to a Git package and replay the accepted dependency graph in a clean project.
+
+- Select two libraries in one [registry checkout](dependencies.md#discovering-packages) by directory.
+  Update one independently and identify any shared dependencies reached through different nicknames.
+- Compare the verified graph offline with a separately trusted lock.
+  Show direct and transitive changes, both pins, added or removed files and the paths from the root.
+  Distinguish a changed commit with identical contents from a change to the inventory.
+- Review changes to repository grants and editable paths alongside the lock.
+  Demonstrate [which evidence can support a waiting period](package-policy.md#when-is-a-new-dependency-old-enough) for a new pin, including a backdated Git commit.
+- Populate a clean project with `dx fetch --locked` and run the example, tests and build with Git and Node blocked.
+  Reject stale declarations, missing snapshots and altered contents without modifying the accepted lock.
+- Run the workflow with the checkout and installed tools on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+  Check an upgrade from v0.16.0.
 
 ## v0.5.1 release milestone
 
