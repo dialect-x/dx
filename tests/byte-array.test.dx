@@ -1,5 +1,6 @@
 (import std/byte-array)
 (import std/equal)
+(import std/iter)
 
 (test "byte equality compares current contents and lengths"
   (let/* [
@@ -27,6 +28,23 @@
     (do (array/set items 0 0) (byte-array/set data 1 3)
       (and (= (byte-array/length data) 3) (= (byte-array/get data 0) 255) (= (byte-array/get data 2) 1)
         (= (array/get items 1) 256) (= (byte-array/length (byte-array/of-array (array/literal _))) 0)))))
+
+(fn/private check-packed-range [(items (array/T i32/T)) (start i32/T) (n i32/T) (at i32/T)] bool/T
+  (let out (byte-array/repeat 90 (array/length items))
+    (do
+      (byte-array/pack-range-into items start (+ start n) out at)
+      (iter/all (iter/range 0 (byte-array/length out)) (lambda [i]
+        (= (byte-array/get out i)
+          (if (and (>= i at) (< i (+ at n)))
+            (i32/& (array/get items (+ start (- i at))) 255)
+            90)))))))
+
+(test "packing every short range preserves both sides of the destination"
+  (let items (array/literal i32/T -1 256 513 -254 128 81 -8 1031 300)
+    (iter/all (iter/range 0 10) (lambda [n]
+      (let limit (- 10 n)
+        (iter/all (iter/range 0 limit) (lambda [start]
+          (iter/all (iter/range 0 limit) (lambda [at] (check-packed-range items start n at))))))))))
 
 (test "byte words support signed unaligned loads in both byte orders"
   (let data (byte-array/literal 7 128 0 0 0 128)

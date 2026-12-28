@@ -39,6 +39,24 @@ Use `(ref/same left right)` to check whether two names refer to the same buffer.
 Later mutations of either input or output are independent.
 For checked input, the [UTF-8 decoder](../../../../../app/utf8-decode.dx) uses `command/rest-integers` to reject values outside 0 through 255 before packing.
 
+Use `(byte-array/pack-range-into items start end out at)` to write the low bytes of an integer array directly into an existing buffer.
+The source range includes `start` and excludes `end`.
+Both ranges are checked before the first write and an invalid range traps.
+An empty range can start at the end of either buffer.
+
+```dx
+(import std/byte-array)
+(import std/equal)
+
+(test "packing a payload preserves its length byte and terminator"
+  (let/* [
+    (items (array/literal i32/T 42 -1 256 513 99))
+    (frame (byte-array/literal 3 0 0 0 10))]
+    (do
+      (byte-array/pack-range-into items 1 4 frame 1)
+      (equal/same frame (byte-array/literal 3 255 0 1 10)))))
+```
+
 `byte-array/create` zero-fills the buffer.
 `byte-array/maybe-get` returns `None` for an invalid index.
 `(byte-array/slice data start end)` copies the half-open range and returns `None` for an invalid range.
