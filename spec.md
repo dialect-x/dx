@@ -199,10 +199,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.17.0 milestone](docs/spec/milestones.md#v0170-release-milestone) covers reviewing a Git package update offline.
-Use [registry discovery](docs/spec/dependencies.md#discovering-packages) to choose packages by directory and `dx fetch --locked` to populate a project from its reviewed lock.
-Next, compare the verified graph with a separately trusted lock.
-Show direct and transitive changes with both revisions, file inventories and paths from the root.
-Keep the [decision about when to accept a revision](docs/spec/package-policy.md#when-is-a-new-dependency-old-enough) with the consumer.
+In the [shipping example](docs/guide/package-updates.md), use `dx deps --compare-lock` to trace a fee change through two packages while a third stays pinned.
+The [optional waiting period](app/pin-age.dx) uses the consumer’s first observation of each new pin and its contents.
+Next, check that a clean installation can replay the accepted lock and build, run and test the shop with Git and Node blocked.
+Check that missing snapshots, edited files and stale declarations leave the lock intact.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

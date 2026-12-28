@@ -244,15 +244,15 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.16.0) repr
 
 ## v0.17.0 release milestone
 
-Review an update to a Git package and replay the accepted dependency graph in a clean project.
+Follow the [shipping example](../guide/package-updates.md) to review an update to a Git package and replay the accepted dependency graph in a clean project.
 
 - Select two libraries in one [registry checkout](dependencies.md#discovering-packages) by directory.
   Update one independently and identify any shared dependencies reached through different nicknames.
-- Compare the verified graph offline with a separately trusted lock.
+- Use [`dx deps --compare-lock`](dependencies.md#comparing-git-locks) to compare the verified graph offline with a separately trusted lock.
   Show direct and transitive changes, both pins, added or removed files and the paths from the root.
   Distinguish a changed commit with identical contents from a change to the inventory.
 - Review changes to repository grants and editable paths alongside the lock.
-  Demonstrate [which evidence can support a waiting period](package-policy.md#when-is-a-new-dependency-old-enough) for a new pin, including a backdated Git commit.
+  Try the [example waiting period](../../app/pin-age.dx) with a backdated Git commit and explain [which evidence establishes the age of a pin](package-policy.md#when-is-a-new-dependency-old-enough).
 - Populate a clean project with `dx fetch --locked` and run the example, tests and build with Git and Node blocked.
   Reject stale declarations, missing snapshots and altered contents without modifying the accepted lock.
 - Run the workflow with the checkout and installed tools on Linux amd64, Linux ARM64 and Apple Silicon macOS.
