@@ -299,7 +299,7 @@ Finish the review offline with the original project unavailable.
 - Export each selected [pinned provider](providers.md#importing-a-published-provider) by ID, target, triple and profile.
   Copy its current inventory and listed files without older builds, other variants or unlisted files.
   Keep the source lock unchanged and run no builder or guest.
-- Compare the plans from the two projects.
+- [Compare the plans](providers.md#comparing-composition-plans) from the two projects.
   Distinguish changes to local paths from changes to pins, target variants, grants, provider selection, file roles or content digests.
   Check the guest and composed component digests, instance order, interface edges and type bindings.
 - Keep [plan verification](providers.md#verifying-a-recorded-composition-plan) exact.

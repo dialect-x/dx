@@ -16,7 +16,8 @@
 (export "units" transfer/unit-count) ; Measures a reply in UTF-16 code units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
 
-(struct/private Declaration [(module text/T) (name text/T) (retained bool/T)
+; Records the source position and retention of a component import.
+(struct Declaration [(module text/T) (name text/T) (retained bool/T)
   (path text/T) (line i32/T) (column i32/T)] :derive [json/Decode])
 (struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])

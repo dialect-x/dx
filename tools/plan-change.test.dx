@@ -1,0 +1,71 @@
+(import plan-change)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private parse [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(fn/private report [(left text/T) (right text/T) (structured bool/T :default false)] (result/T text/T text/T)
+  (plan-change/compare (parse left) (parse right) structured))
+
+(test "plan review ignores object order and preserves number spelling and array order"
+  (let data "{\"b\":[null,true,\"2\",3],\"a\":false}"
+    (and
+      (match (report data "{\"a\":false,\"b\":[null,true,\"2\",3]}")
+        ((Ok "No composition plan changes.") true)
+        (_ false))
+      (match (report data "{\"a\":false,\"b\":[true,null,\"2\",3.0]}")
+        ((Ok output) (text/= output (text/format "value \"/b/0\" null -> true\n"
+          "value \"/b/1\" true -> null\nvalue \"/b/3\" 3 -> 3.0")))
+        (_ false)))))
+
+(test "plan review distinguishes missing fields from null and escapes provider ids in pointers"
+  (match (report "{\"a~/b\":null,\"items\":[]}" "{\"items\":[null]}" :structured true)
+    ((Ok output)
+      (text/= output (text/format "{\"format\":\"dx-composition-diff-v1\",\"changes\":["
+        "{\"kind\":\"value\",\"pointer\":\"/a~0~1b\",\"before\":null},"
+        "{\"kind\":\"value\",\"pointer\":\"/items/0\",\"after\":null}]}")))
+    (_ false)))
+
+(test "plan review identifies only known local paths and retains other strings and unknown fields"
+  (let/* [
+    (before (text/format "{\"entry\":\"old\",\"imports\":[{\"path\":\"old\"}],"
+      "\"artifacts\":[{\"inventory\":\"old\",\"files\":[{\"path\":\"old\",\"role\":\"old\"}]}],"
+      "\"composition\":{\"edges\":[{\"artifact\":\"old\"}],\"typeBindings\":[{\"artifact\":\"old\"}]},"
+      "\"git\":{\"repository\":\"old\"},\"other\":{\"path\":\"old\"}}"))
+    (after (text/replace before "old" "new"))]
+    (match (report before after)
+      ((Ok output)
+        (text/= output (text/format
+          "path \"/artifacts/0/files/0/path\" \"old\" -> \"new\"\n"
+          "value \"/artifacts/0/files/0/role\" \"old\" -> \"new\"\n"
+          "path \"/artifacts/0/inventory\" \"old\" -> \"new\"\n"
+          "path \"/composition/edges/0/artifact\" \"old\" -> \"new\"\n"
+          "path \"/composition/typeBindings/0/artifact\" \"old\" -> \"new\"\n"
+          "path \"/entry\" \"old\" -> \"new\"\n"
+          "value \"/git/repository\" \"old\" -> \"new\"\n"
+          "path \"/imports/0/path\" \"old\" -> \"new\"\n"
+          "value \"/other/path\" \"old\" -> \"new\"")))
+      (_ false))))
+
+(test "plan review reports additions and deletions of full subtrees and quotes untrusted keys"
+  (match (report "{\"entry\":\"before\",\"\\n\":true}" "{\"entry\":null,\"x\":{\"y\":[]}}")
+    ((Ok output) (text/= output (text/format "value \"/\\n\" true -> <absent>\n"
+      "value \"/entry\" \"before\" -> null\nvalue \"/x\" <absent> -> {\"y\":[]}")))
+    (_ false)))
+
+(test "plan review rejects duplicate keys even inside unmatched objects and overdeep arrays"
+  (let/* [
+    (duplicate "{\"only\":[{\"id\":1,\"\\u0069d\":2}]}")
+    (deep (text/format (text/repeat "[" 65) "0" (text/repeat "]" 65)))]
+    (and
+      (match (report "{}" duplicate)
+        ((Err "Duplicate composition plan field \"id\"") true)
+        (_ false))
+      (match (report duplicate duplicate)
+        ((Err "Duplicate composition plan field \"id\"") true)
+        (_ false))
+      (match (report deep "{}")
+        ((Err "Composition plan exceeds 64 levels") true)
+        (_ false)))))

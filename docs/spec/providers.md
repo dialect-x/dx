@@ -391,6 +391,42 @@ It does not run the component or publish output.
 A plan with unresolved bindings prints the resolution report without a `composition` object and exits with status 1.
 Invalid artifacts or components produce a diagnostic without a plan.
 
+## Comparing composition plans
+
+Save the [original plan](#inspecting-a-composition-plan) before exporting the selected providers.
+After [importing each build](#importing-a-published-provider), use the same target, features, grants and provider choices to save a fresh plan in the receiving project.
+Copy the two reports to one directory and review them there.
+
+```sh
+dx deps --compare-plan original.json received.json
+dx deps --json --compare-plan original.json received.json
+```
+
+The command reads two regular files containing `dx-composition-plan-v3` reports with ready resolutions.
+It needs neither project, Git nor `wasm-tools`.
+It does not open paths from the plans, run a builder or invoke the guest.
+Malformed JSON, duplicate fields, excessive nesting and unsupported plan versions fail the comparison.
+The command checks the report structure and the spelling of the composition digests.
+It cannot confirm the contents of a file named in either report.
+
+With `--json`, the result has format `dx-composition-diff-v1` and a `changes` array.
+Each change has a `kind`, a JSON Pointer in `pointer` and the corresponding `before` and `after` values.
+A missing side has no field, so an explicit `null` remains visible.
+The comparison visits object keys in sorted order and array positions in order, preserving number spellings.
+It reports an added or removed subtree once at its root.
+For example, changing the recorded digest for provider `p/metrics` appears under `/composition/providerSha256/p~1metrics`.
+
+- A `path` change replaces one local path string with another.
+  This covers the guest entry, import locations, inventories, published files and the artifacts in interface edges and type bindings.
+  Republishing identical bytes can give the build a different directory name.
+- A `value` change covers everything else, including a Git repository, pin, target variant, grant, provider choice, role, instance order or content digest.
+  Review additions and removals in this group as well.
+
+Both identical and different plans exit successfully.
+An empty `changes` array means the reports agree.
+Review each difference before using the [receiving plan for verification](#verifying-a-recorded-composition-plan).
+Even a path change prevents the original plan from authorizing a build in the new location.
+
 ## Verifying a recorded composition plan
 
 Save the JSON from [composition planning](#inspecting-a-composition-plan).

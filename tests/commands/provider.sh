@@ -1525,6 +1525,41 @@ world guest {{ import top; import other; export answer: func() -> s32; }}
     uncached = {**os.environ, 'PATH': str(portable), 'DX_CACHE_DIR': str(root / 'empty cache')}
     assert run(0, 'run', *invoke_bundle, cwd=app, env=uncached).strip() == '85'
     assert run(0, 'deps', *inspect_bundle, cwd=app, env=uncached).encode() == bundle_plan.read_bytes()
+    # Reviewing saved plans requires neither the project nor the tools that composed it.
+    (portable / 'wasm-tools').unlink()
+    for name in ('base64', 'tr'):
+        (portable / name).symlink_to(shutil.which(name))
+    review = ['--compare-plan', recorded, bundle_plan]
+    assert run(0, 'deps', *review, cwd=root, env=uncached) == 'No composition plan changes.\n'
+    assert json.loads(run(0, 'deps', '--json', *review, cwd=root)) == {'format': 'dx-composition-diff-v1', 'changes': []}
+    copy = root / 'received plan.json'
+    received = json.loads(inspected)
+    received['entry'] = 'another project/src/answer.dx'
+    received['resolution']['target']['grants'].append('storage')
+    received['composition']['providerSha256']['remote/leaf'] = 'a' * 64
+    copy.write_text(json.dumps(received))
+    compare = ['deps', '--json', '--compare-plan', recorded, copy]
+    assert json.loads(run(0, *compare, cwd=root))['changes'] == [
+        {'kind': 'value', 'pointer': '/composition/providerSha256/remote~1leaf',
+         'before': plan['providerSha256']['remote/leaf'], 'after': 'a' * 64},
+        {'kind': 'path', 'pointer': '/entry', 'before': report['entry'], 'after': received['entry']},
+        {'kind': 'value', 'pointer': '/resolution/target/grants/' + str(len(report['resolution']['target']['grants'])),
+         'after': 'storage'}]
+    assert 'Composition plan provider digest differs' in run(
+        1, 'build', *compose, *pick, '--verify-plan', copy, *path, cwd=app, invalid=True)
+    assert output.read_bytes() == binary
+    for invalid, error in [
+            ('{', 'Invalid composition plan JSON'), (json.dumps(denial), 'Expected a recorded composition plan'),
+            (inspected.replace('-plan-v3', '-plan-v2'), 'Expected composition plan format'),
+            (inspected.replace(plan['guestSha256'], 'bad'), 'Expected SHA-256 digests'),
+            ('{"new":{"id":1,"id":2},' + inspected[1:], 'Duplicate composition plan field')]:
+        copy.write_text(invalid)
+        assert error in run(1, *compare, cwd=root, invalid=True)
+    copy.unlink()
+    copy.symlink_to(recorded)
+    assert 'Expected a regular composition plan' in run(1, *compare, cwd=root, invalid=True)
+    for args in [review[:-1], [*review, root], ['--workspace', root, *review]]:
+        run(2, 'deps', *args, cwd=root, invalid=True)
     for role, file in zip(('component', 'composition-plan'), (bundle_component, bundle_plan)):
         original = file.read_bytes()
         file.write_bytes(original + b' ')

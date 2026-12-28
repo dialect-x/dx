@@ -166,6 +166,8 @@ Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--t
 Use [`--composition-plan`](../../../../../docs/spec/providers.md#inspecting-a-composition-plan) with `--json`, the component ABI and `--artifacts TRIPLE PROFILE` to inspect all verified component bindings.
 Pass `--discover-providers` to check the implementations under `DIR/host` without repeating their manifest paths.
 Use the provider's deployment platform for `PLATFORM` even when you run dX on a different architecture.
+Use [`dx deps --compare-plan BEFORE AFTER`](../../../../../docs/spec/providers.md#comparing-composition-plans) to compare two saved reports offline.
+Add `--json` before `--compare-plan` for a change list with JSON Pointers and separate kinds for local paths and other values.
 Repeat [`--provider-dependency NAME`](../../../../../docs/spec/providers.md#resolving-providers-from-dependencies) to include direct editable and pinned dependencies and select their providers as `NAME/ID`.
 With `--json`, add [`--artifacts TRIPLE PROFILE`](../../../../../docs/spec/providers.md#locating-published-artifacts) to include the verified published files of each selected provider.
 Use local discovery for package-owned providers and `--provider-target NAME TARGET` to identify the build output in a selected dependency.

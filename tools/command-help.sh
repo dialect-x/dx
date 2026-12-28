@@ -13,6 +13,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--write-adapters | --check-adapters) MODULE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--json] --compare-plan BEFORE AFTER'
     'dx deps --bundle DIR --json'
     'dx deps --bundle DIR --wit [--json]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
@@ -99,6 +100,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Use --json --package-index to check every package in the offline library graph.' \
+      'Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build.' \
       'Use --bundle DIR --json to verify a composed bundle and print its stored plan.' \
       'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
       'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
@@ -422,6 +424,7 @@ describe deps 'List dependencies.' \
 'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Use --json --package-index to check every package in the offline library graph.
+Use --compare-plan BEFORE AFTER to review two saved composition plans offline without verifying a build.
 Use --bundle DIR --json to verify a composed bundle and print its stored plan.
 Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.
 Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.

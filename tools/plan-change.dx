@@ -1,0 +1,90 @@
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/json)
+(import std/json-pointer)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/order)
+(import std/pair)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct/private Change [(kind text/T) (pointer text/T)
+  (before (option/T json/T) :json/optional) (after (option/T json/T) :json/optional)] :derive [json/Encode])
+
+(struct/private Report [(format text/T) (changes (array/T Change))] :derive [json/Encode])
+
+; Checks even subtrees that occur on only one side before indexing by field name.
+(fn/private check [(value json/T) (depth i32/T)] (result/T unit/T text/T)
+  (if (> depth 64) (raise "Composition plan exceeds 64 levels")
+    (match value
+      ((Object fields)
+        (let keys ((set/create text/T))
+          (array/try-for-each fields (lambda [{:key :value}] (result/T unit/T text/T)
+            (if (set/insert keys key) (check value (+ depth 1))
+              (raise (text/format "Duplicate composition plan field " (json/quote key))))))))
+      ((Array items) (array/try-for-each items (lambda [item] (check item (+ depth 1)))))
+      (_ (variant _ Ok ())))))
+
+(fn/private index [(fields (array/T json/Member))] (map/T text/T json/T)
+  (map/of-iter (iter/map (iter/of-array fields) (lambda [{:key :value}] (pair/make key value)))))
+
+; A replacement at a known file location is the only change classified as a path.
+(fn/private local-path [(tokens (array/T text/T))] bool/T
+  (match tokens
+    ((:or (:array "entry") (:array "imports" _ "path")
+      (:array "artifacts" _ "inventory") (:array "artifacts" _ "files" _ "path")
+      (:array "composition" (:or "edges" "typeBindings") _ "artifact")) true)
+    (_ false)))
+
+(fn/private collect [(out (vector/T Change)) (path (list/T text/T))
+  (before (option/T json/T)) (after (option/T json/T))] (result/T unit/T text/T)
+  (match (pair/make before after)
+    ([(Some (Object a)) (Some (Object b))]
+      (let/* [
+        (left (index a))
+        (right (index b))]
+        (array/try-for-each (map/keys (map/union left right))
+          (lambda [key] (collect out (list/prepend key path) (map/get left key) (map/get right key))))))
+    ([(Some (Array a)) (Some (Array b))]
+      (iter/try-for-each (iter/range 0 (order/max (array/length a) (array/length b)))
+        (lambda [i] (collect out (list/prepend (text/of i) path) (array/maybe-get a i) (array/maybe-get b i)))))
+    ([(Some (Null)) (Some (Null))] (variant _ Ok ()))
+    ([(Some (Bool a)) (Some (Bool b))] :when (bool/= a b) (variant _ Ok ()))
+    ((:or [(Some (String a)) (Some (String b))] [(Some (Number a)) (Some (Number b))])
+      :when (text/= a b) (variant _ Ok ()))
+    (_
+      (let/* [
+        (tokens (array/of-list (list/reverse path)))
+        (pointer (try/result (json-pointer/of-tokens tokens) :map-error (lambda [_] "Invalid composition plan field name")))
+        (kind (match (pair/make before after)
+          ([(Some (String _)) (Some (String _))] :when (local-path tokens) "path")
+          (_ "value")))]
+        (variant _ Ok (vector/push out (new Change kind (text/of pointer) before after)))))))
+
+(fn/private display [(value (option/T json/T))] (result/T text/T text/T)
+  (match value
+    ((Some item) (result/map-error (json/write item) (lambda [_] "Cannot print composition plan value")))
+    (_ (variant _ Ok "<absent>"))))
+
+(fn/private render [(changes (array/T Change))] (result/T text/T text/T)
+  (if (= (array/length changes) 0) (variant _ Ok "No composition plan changes.")
+    (let lines (try/result (array/try-map changes (lambda [{:kind :pointer :before :after}] (result/T text/T text/T)
+      (variant _ Ok (text/format kind " " (json/quote pointer) " " (try/result (display before)) " -> " (try/result (display after)))))))
+      (variant _ Ok (text/join lines "\n")))))
+
+; Compares two saved deployment reports by field name and array position without opening any referenced file.
+(fn compare [(before json/T) (after json/T) (structured bool/T)] (result/T text/T text/T)
+  (let/* [
+    (_ (try/result (check before 0)))
+    (_ (try/result (check after 0)))
+    (out ((vector/create Change)))
+    (_ (try/result (collect out (variant _ Empty) (variant _ Some before) (variant _ Some after))))
+    (changes (array/of-vector out))]
+    (if structured
+      (result/map-error (json/write (new Report "dx-composition-diff-v1" changes)) (lambda [_] "Cannot print composition plan changes"))
+      (render changes))))

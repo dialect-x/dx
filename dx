@@ -2202,6 +2202,14 @@ dependencies() {
     workspace=$2
     shift 2
   fi
+  if [[ $mode == deps && ( ${1-} == --compare-plan || ( ${1-} == --json && ${2-} == --compare-plan ) ) ]]; then
+    local report_format=text
+    if [[ $1 == --json ]]; then report_format=json; shift; fi
+    [[ $# == 3 && -n $2 && $2 != -* && -n $3 && $3 != -* && -z $workspace ]] || { usage; exit 2; }
+    source "$repo/tools/component-command.sh"
+    component_compare_plans "${local_seed:-$compiler}" "$2" "$3" "$report_format"
+    exit
+  fi
   case "$mode:$#:${1-}:${2-}:${3-}" in
     deps:3:--json:--bundle:*) set -- "$2" "$3" --json ;;
     deps:3:--wit:--bundle:*) set -- "$2" "$3" --wit ;;

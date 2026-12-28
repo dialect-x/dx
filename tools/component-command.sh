@@ -935,6 +935,19 @@ invoke_component() {
   return "$status"
 }
 
+# Compares two regular reports without granting access to either project.
+component_compare_plans() (
+  set -eo pipefail
+  local work run_module
+  create_work || exit 1
+  prepare_component_reader component-report "$1"
+  {
+    component_manifest "$2" "composition plan"
+    component_manifest "$3" "composition plan"
+  } >"$work/plans"
+  "${compiler_runner[@]}" "$run_module" --compare-plan "$4" <"$work/plans"
+)
+
 # Verifies the published artifacts before inspecting or invoking the captured component.
 use_component_bundle() (
   set -eo pipefail

@@ -209,8 +209,8 @@ Try the [warehouse example](releases/v0.18.0.md) with the candidate or a current
 The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52288594468) at `54458293` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.17.0.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 
-For [v0.19.0](docs/spec/milestones.md#v0190-release-milestone), export a single [pinned provider build](docs/spec/providers.md#importing-a-published-provider) without copying other generations or targets.
-Compare the composition plans across projects before reviewing the receiving plan.
+Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
+Next, check the [v0.19.0 workflow](docs/spec/milestones.md#v0190-release-milestone) with shared providers, different guest paths and repeated imports.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

@@ -2034,23 +2034,31 @@ DX
   (
     cd app
     dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
+    local -a selection=(--provider-dependency p --provider-target p metrics --feature wasmtime-48
+      --feature component-model --grant width --select-provider p/viewport-wasmtime)
+    local -a inspect=(--workspace .. --json --target widget --resolve linux-x86-64 component
+      "${selection[@]}" --artifacts wasm32-unknown-unknown release --composition-plan)
+    dx deps "${inspect[@]}" > original-plan.json
     dx build --workspace .. --export-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime '../selected build'
     mv _build/dx-provider-artifacts ../original-builds
     dx build --workspace .. --import-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime \
       '../selected build/artifacts.json'
     mv '../selected build' ../away
     cmp dx.lock ../original
-    dx deps --workspace .. --json --target widget --resolve linux-x86-64 component \
-      --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
-      --grant width --select-provider p/viewport-wasmtime --artifacts wasm32-unknown-unknown release > pinned-artifacts.json
+    dx deps "${inspect[@]}" > pinned-artifacts.json
+    dx deps --compare-plan original-plan.json pinned-artifacts.json > reviewed
+    grep -q '^path "/artifacts/0/files/0/path" ' reviewed
+    grep -q '^path "/composition/edges/0/artifact" ' reviewed
+    [[ $(wc -l < reviewed) -eq 2 ]] || exit 1
+    expect '{"format":"dx-composition-diff-v1","changes":[]}' \
+      dx deps --compiler "$1" --json --compare-plan pinned-artifacts.json pinned-artifacts.json
     local digest
     if type -P sha256sum >/dev/null; then digest=$(sha256sum < ../stage/metrics.wasm)
     else digest=$(shasum -a 256 < ../stage/metrics.wasm)
     fi
     grep -Fq "\"sha256\":\"${digest%% *}\"" pinned-artifacts.json
     [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
-      --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
-      --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]
+      "${selection[@]}" --verify-plan pinned-artifacts.json --invoke 'center(50)') == 175 ]]
   )
   expect_status 1 dx fetch --workspace . app > stdout 2> stderr
   cmp original app/dx.lock

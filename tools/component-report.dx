@@ -1,4 +1,5 @@
 (import component-compose)
+(import plan-change)
 (import provider)
 (import provider-report)
 (import std/array)
@@ -588,6 +589,26 @@
     ((Some (String value)) (variant _ Some value))
     (_ (variant _ None))))
 
+(struct/private SavedResolution [(target provider/Target) (ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
+(struct/private SavedPlan [(target text/T) (world text/T) (entry text/T) (imports (array/T provider-report/Declaration))
+  (resolution SavedResolution) (artifacts (array/T PublishedArtifacts)) (composition CompositionPlan)] :derive [json/Decode])
+
+; Checks the plan envelope while retaining every field and number spelling for review.
+(fn/private read-plan [(input (iter/T text/T))] (result/T json/T text/T)
+  (let/* [
+    (file (try/result (manifest "composition plan" input)))
+    (value (try/result (json/read (get file source)) :map-error (lambda [at] (text/format "Invalid composition plan JSON at offset " at))))
+    (composition (try/result (result/of-option (json/field value "composition") "Expected a recorded composition plan")))
+    (_ (if (text/= (option/value-or (text-field composition "format") "") (plan-format)) ()
+      (raise (text/format "Expected composition plan format " (plan-format)))))
+    (data (try/result ((json/decode SavedPlan) value) :map-error text/of))
+    (_ (if (get (get data resolution) ready) () (raise "Expected a ready composition plan")))
+    (plan (get data composition))
+    (_ (if (and (sha256-digest (get plan guestSha256)) (sha256-digest (get plan composedSha256))
+      (array/all (map/entries (get plan providerSha256)) (lambda [[_ digest]] (sha256-digest digest))))
+      () (raise "Expected SHA-256 digests in the composition plan")))]
+    (variant _ Ok value)))
+
 (fn/private verify-composition [(actual json/T) (plan CompositionPlan)] (result/T unit/T text/T)
   (let/* [
     (input (try/result (cli/read-file-text "expected-composition-plan.json" :follow false)
@@ -752,6 +773,13 @@
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--compare-plan" (:as (:or "text" "json") format))
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (before (try/result (read-plan input) :map-error (lambda [why] (text/format "First plan: " why))))
+        (after (try/result (read-plan input) :map-error (lambda [why] (text/format "Second plan: " why))))
+        (output (try/result (plan-change/compare before after (text/= format "json"))))]
+        (variant _ Ok (new provider-report/Reply true output))))
     ((:array (:as (:or "--import-declarations" "--type-declarations") action) "wit" header world)
       (let/* [
         ({:graph} (try/result (read-index header world source)))

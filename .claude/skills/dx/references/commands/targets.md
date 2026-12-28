@@ -154,6 +154,8 @@ Pass `--provider-dependency NAME --provider-target NAME TARGET` to compose with 
 Use [`dx build --publish-pinned-provider`](../../../../../docs/spec/providers.md#publishing-artifacts-for-a-pinned-dependency) to publish a stage for a verified Git pin from its consumer.
 Use [`dx build --export-pinned-provider`](../../../../../docs/spec/providers.md#exporting-a-published-provider) to put the chosen build and its inventory in a new directory.
 On the receiving side, use [`dx build --import-pinned-provider`](../../../../../docs/spec/providers.md#importing-a-published-provider) with its reviewed inventory and the same target, triple, profile and ID.
+[Compare the saved plans](../../../../../docs/spec/providers.md#comparing-composition-plans) with `dx deps --compare-plan BEFORE AFTER`.
+Pass the reviewed receiving plan to `--verify-plan` when building or running, even when only local paths changed.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.
 Use [`dx run --bundle DIR --invoke CALL`](../../../../../docs/spec/providers.md#running-a-published-bundle) to run a published bundle without the original sources and provider builds.
 For example, from `app/viewport` run `../../dx build --workspace ../.. --target widget --out-dir out/widget`.
