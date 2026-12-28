@@ -42,6 +42,22 @@ for mode in run list; do
   printf 'No tests found\n' | cmp - err
 done
 
+# More directory grants than descriptors must still give one ordered selection.
+(
+  limit=$(ulimit -n)
+  if [[ $limit == unlimited ]] || (( limit > 96 )); then ulimit -Sn 96; fi
+  many=()
+  for ((i=0; i<100; i++)); do many+=(empty); done
+  "$dx" test --list --markdown . "${many[@]}" one.test.dx nested ./first.md > batched
+  cmp mixed batched
+  "$dx" test --list one.test.dx "${many[@]}" . > batched-suites
+  cmp suites batched-suites
+  status=0
+  "$dx" test --filter 'not "here"' "${many[@]}" > no-suites 2> no-suites-error || status=$?
+  [[ $status == 1 && ! -s no-suites ]] || exit 1
+  printf '%s\n' 'No tests match "not \"here\""' | cmp - no-suites-error
+)
+
 # Guide extraction also finds examples without a named test.
 if (( ! $# )); then
   printf '%s\r\n' '🙂' '~~~dx' '(skip)' '~~~' '~~~text' 'match' '~~~' '~~~dx' \

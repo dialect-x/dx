@@ -919,14 +919,40 @@ read_test_records() {
   while IFS= read -r -d '' "$1[$index]"; do index=$((index+1)); done
   unset "$1[$index]"
 }
-# Only the walker gets all directory grants, and each compiler gets its own source directory.
+# Keep each directory marker with its grant and leave explicit files in place.
+walk_test_batches() {
+  local reader=$1 limit=$((2*$2)) start=0 first=0 count=0 i
+  for ((i=0; i<${#test_roots[@]}; i++)); do
+    if [[ ${test_roots[i]} == */ ]]; then count=$((count+2)); fi
+    if (( i+1 == ${#test_roots[@]} || (count == limit && first+count < ${#test_grants[@]}) )); then
+      "${compiler_runner[@]}" "${test_grants[@]:first:count}" "$reader" ${test_selection[@]+"${test_selection[@]}"} \
+        --batch "$PWD" "${test_roots[@]:start:i-start+1}" </dev/null 2>/dev/null || return 2
+      start=$((i+1)) first=$((first+count)) count=0
+    fi
+  done
+}
+# Only the walker gets directory grants, and each compiler gets its own source directory.
 discover_test_files() {
+  local reader maximum=128 ceiling
   # A cached single-file listing skips the walk and Markdown has already checked its reader.
   if (( discover )) && [[ -z $portable_reader ]] && test_helpers_stale; then
     prepare_test_reader "$session_image" || return 2
   fi
-  "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "${portable_reader:-$repo/lib/test-files.wasm}" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
-    >"$work/files" </dev/null 2>/dev/null || return 2
+  reader=${portable_reader:-$repo/lib/test-files.wasm}
+  # Leave room for inherited descriptors and the runtime on hosts with a low soft limit.
+  if (( ${#test_grants[@]} > 32 )); then
+    ceiling=$(ulimit -n) || ceiling=unlimited
+    if [[ $ceiling =~ ^[0-9]+$ ]] && (( ceiling < 2*maximum )); then
+      maximum=$((ceiling > 1 ? ceiling/2 : 1))
+    fi
+  fi
+  if (( ${#test_grants[@]} > 2*maximum )); then
+    walk_test_batches "$reader" "$maximum" >"$work/walk-parts" || return 2
+    "${compiler_runner[@]}" "$reader" --merge "$PWD" "$filter" <"$work/walk-parts" >"$work/files" 2>/dev/null || return 2
+  else
+    "${compiler_runner[@]}" ${test_grants[@]+"${test_grants[@]}"} "$reader" ${test_selection[@]+"${test_selection[@]}"} "$PWD" "$filter" "${test_roots[@]}" \
+      >"$work/files" </dev/null 2>/dev/null || return 2
+  fi
   read_test_records files <"$work/files" || return 2
   (( ${#files[@]} )) || return 2
 }

@@ -8,6 +8,7 @@
 (import std/json)
 (import std/map)
 (import std/markdown)
+(import std/option)
 (import std/path)
 (import std/result)
 (import std/text)
@@ -85,18 +86,37 @@
         (example (text/format dir "/") source false)
         (pages names first (+ i 1))))))
 
-; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
+(fn/private labels [(files Files)] (iter/T text/T)
+  (iter/map (iter/of-vector (get files order)) (lambda [key]
+    (match (map/get (get files labels) key) ((Some name) name) (_ (trap))))))
+
+; Combines NUL-terminated names from consecutive walks using the same path identity as a single walk.
+(fn merge-batches [(cwd text/T) (data text/T)] (option/T (iter/T text/T))
+  (let/* [
+    (files (new Files cwd (vector/create) (map/create)))
+    (names (text/split data "\u0000"))
+    (end (iter/find-index (iter/of-array names) (lambda [name] (text/= name ""))))]
+    (match end
+      ((Some n) :when (= n (- (array/length names) 1))
+        (do
+          (iter/for-each (iter/take (iter/of-array names) n) (lambda [name] (add files name)))
+          (variant _ Some (labels files))))
+      (_ (variant _ None)))))
+
+; Reports the empty selection diagnostic once, even if every directory batch was empty.
+(fn/private report [(filter text/T) (names (iter/T text/T))] unit/T
+  (do
+    (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
+    (iter/for-each names field)))
+
 (fn/private paths [(args (array/T text/T)) (markdown bool/T)] unit/T
   (let/* [
-    (files (new Files (array/get args 0) (vector/create) (map/create)))
-    (filter (array/get args 1))]
+    (batch (text/= (array/get args 0) "--batch"))
+    (files (new Files (array/get args (if batch 1 0)) (vector/create) (map/create)))]
     (do
       (collect files args 2 3 markdown)
-      (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
-      (vector/for-each (get files order) (lambda [key]
-        (match (map/get (get files labels) key)
-          ((Some name) (field name))
-          (_ (trap))))))))
+      (if batch (iter/for-each (labels files) field)
+        (report (array/get args 1) (labels files))))))
 
 (fn/private digits [(s text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
@@ -145,6 +165,10 @@
       ((:array "--pages" first :rest names)
         (match (text/parse-i32 first)
           ((Some start) (pages names start 0))
+          (_ (cli/exit 2))))
+      ((:array "--merge" cwd filter)
+        (match (merge-batches cwd (require (cli/read-stdin-text)))
+          ((Some names) (report filter names))
           (_ (cli/exit 2))))
       ((:array "--markdown" :rest names) (paths names true))
       (_ (paths args false)))))

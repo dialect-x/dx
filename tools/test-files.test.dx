@@ -1,4 +1,5 @@
 (import test-files)
+(import std/option)
 (import std/text)
 
 (test "page diagnostics replace a local position while preserving the quoted source"
@@ -21,3 +22,19 @@
       (keep "page.md:2:3")
       (keep "page.md:2:3:4: extra field")
       (keep "No tests found"))))
+
+(test "directory batches keep the first position and the last spelling for each suite"
+  (let paths (text/format "a.test.dx\u0000b/../x: 🙂\tpage.md\u0000"
+    "/tree/a.test.dx\u0000./line\nbreak.md\u0000./x: 🙂\tpage.md\u0000")
+    (match (test-files/merge-batches "/tree" paths)
+      ((Some names) (text/= (text/join-iter names "|") "/tree/a.test.dx|./x: 🙂\tpage.md|./line\nbreak.md"))
+      (_ false))))
+
+(test "empty directory batches are valid and incomplete or empty labels are rejected"
+  (and
+    (match (test-files/merge-batches "/tree" "")
+      ((Some names) (text/= (text/join-iter names "|") ""))
+      (_ false))
+    (option/is-none (test-files/merge-batches "/tree" "cut.test.dx"))
+    (option/is-none (test-files/merge-batches "/tree" "\u0000"))
+    (option/is-none (test-files/merge-batches "/tree" "a.test.dx\u0000\u0000"))))

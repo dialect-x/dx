@@ -45,7 +45,8 @@ Use the full suite at integration and keep explicit Markdown, command and Wasm c
 By default the walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
 Explicit Markdown pages, loose dX files and directories can share one listing or execution request.
-The walker receives the directory roots while each compiler receives the import grant for its group of sibling files.
+The walker opens large selections in smaller groups of directories and combines their paths in request order.
+Each walk receives only the requested roots in its group and each compiler receives the import grant for its group of sibling files.
 With `--markdown` the walker selects regular files ending in `.md` regardless of ASCII letter case.
 This changes only directory selection and preserves traversal order, hidden entry exclusions and explicit file handling.
 The [discovery checks](../../tests/markdown-discovery.sh) exercise nested pages, duplicates, symlinks, mixed inputs and empty selections.
