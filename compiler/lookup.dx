@@ -7,6 +7,7 @@
 (import function)
 (import library)
 (import library-input)
+(import registry)
 (import git-blob)
 (import fetch)
 (import manifest)
@@ -408,7 +409,7 @@
   (locate (option/T (-> text/T text/T)) :optional)
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
-  (registry-subject text/T :default "")
+  (registry-filter registry/Filter :default (variant _ All))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
@@ -469,7 +470,7 @@
       ((:or (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (report (try/result (library-input/report dir manifest-root (spelling query) :subject registry-subject)))]
+          (report (try/result (library-input/report dir manifest-root (spelling query) :filter registry-filter)))]
           (return (variant _ Ok (match query
             ((RegistryPaths) (variant _ Bytes (encoded report)))
             (_ (variant _ Lines (array/literal text/T report))))))))
@@ -1545,7 +1546,10 @@
       (check-target entry name root repo (= (array/length args) 1)))
     ((:array "--manifest-root" root "--subject" subject)
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
-      (batch entry owner query (array/literal text/T) :manifest-root root :registry-subject subject))
+      (batch entry owner query (array/literal text/T) :manifest-root root :registry-filter (variant _ Subject subject)))
+    ((:array "--manifest-root" root "--affected" :rest directories)
+      :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
+      (batch entry owner query (array/literal text/T) :manifest-root root :registry-filter (variant _ Affected directories)))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
       :when (match query ((:or (Target) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson)) true) (_ false))

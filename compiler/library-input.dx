@@ -311,7 +311,8 @@
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
-(fn report [(dir text/T) (workspace text/T) (query text/T) (subject text/T :default "")] (result/T text/T text/T)
+(fn report [(dir text/T) (workspace text/T) (query text/T) (filter registry/Filter :default (variant _ All))]
+  (result/T text/T text/T)
   (let json (text/ends-with query "-json")
     (match query
       ((:or "registry" "registry-json" "registry-paths")
@@ -322,7 +323,7 @@
             ("registry-paths" (variant _ Paths))
             ("registry-json" (variant _ Json))
             (_ (variant _ Text)))
-          :subject subject))
+          :filter filter))
       ((:or "compare-lock" "compare-lock-json")
         (let/* [
           (baseline (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read baseline dx.lock")))

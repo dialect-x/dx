@@ -151,6 +151,27 @@ printf '%s\0' format/vector "ui/$unusual" | cmp - "$stdout"
 deps 0 "${compiler[@]}" --registry --print0 --subject missing .
 cmp /dev/null "$stdout"
 [[ ! -e stable/format/vector/dx.lock && ! -e stable/format/vector/_build ]]
+# A change selects its own package and consumers across subjects, without following Git pins.
+mkdir -p stable/{charts,app,demo}
+put "$registry/stable/charts" '(library "panel" (depend draw (path "../format/vector")))'
+put "$registry/stable/app" '(library "show" (depend display (path "../charts")))'
+put "$registry/stable/demo" '(library "panel" (depend old (git "example" "0123456789abcdef0123456789abcdef01234567" "format/vector")))'
+deps 0 "${granted[@]}" --registry --affected ./format/vector/ --print0 stable
+printf '%s\0' app charts format/vector | cmp - "$stdout"
+deps 0 "${compiler[@]}" --registry --affected charts --affected "ui/$unusual" --print0 --affected app stable
+printf '%s\0' app charts "ui/$unusual" | cmp - "$stdout"
+deps 0 "${granted[@]}" --json --registry --affected demo stable
+expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"panel","directory":"demo","source":".","expose":[],"targets":[]}]}'
+deps 0 "${compiler[@]}" --registry --affected . stable/format/vector
+expect_text "$stdout" '(directory ".")'
+deps 2 "${compiler[@]}" --registry --affected
+deps 2 "${compiler[@]}" --registry --subject charts --affected demo stable
+deps 2 "${compiler[@]}" --registry --affected demo --subject charts stable
+deps 1 "${compiler[@]}" --registry --affected charts --affected ui/vector --print0 stable
+expect_text "$stderr" 'Expected a package directory in the registry: "ui/vector"'
+deps 1 "${granted[@]}" --registry --affected stable/app --print0 .
+expect_text "$stderr" 'Z/lib.dx: local dependency "absent" is missing from the registry'
+[[ ! -e stable/demo/dx.lock && ! -e stable/demo/_build ]]
 mkdir broken
 put "$registry/broken" '(library "bad" (expose x x))'
 deps 1 "${compiler[@]}" --json --registry

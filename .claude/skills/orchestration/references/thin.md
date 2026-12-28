@@ -86,10 +86,36 @@ Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) sep
 
 ## Select libraries by subject
 
-With a development build of dX, use the [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
-Keep the same working directory and set `THIN_READ` to that copy.
-In the Bash loop, replace `set -- "$@" "$package"` with `set -- "$@" --library "$package"`.
-For a nonempty selection, run `thin test --list --json "$@"` first and then `thin test "$@"` on a host that supports execution.
+With a development build of dX, produce a [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
+For a change to a package, use [`--affected PACKAGE`](../../../../docs/spec/dependencies.md#selecting-affected-packages) to include indirect consumers across subjects.
+Check this selection against the local dependencies in each consumer’s `dx deps --workspace . --json DIR` report.
+
+For a small selection, run this Bash example with `thin` and `dx` on your path.
+Start in the copy and replace `--subject ui` with your selector.
+
+```bash
+(
+  set -euCo pipefail
+  export THIN_READ="$PWD"
+  job=$(mktemp -d "${TMPDIR:-/tmp}/dx-library.XXXXXXXX")
+  trap 'rm -rf -- "$job"' EXIT
+  export DX_CACHE_DIR="$job/cache"
+  dx deps --registry --subject ui --print0 . > "$job/dirs"
+  set --
+  while IFS= read -r -d '' package; do
+    set -- "$@" --library "$package"
+  done < "$job/dirs"
+  if (( $# )); then
+    thin test --list --json "$@" > "$job/plan"
+    jq -e '.uncovered == [] and (.tests | length) > 0' "$job/plan" > /dev/null
+    cat "$job/plan"
+    thin test "$@"
+  fi
+)
+```
+
+For a large selection or a host without thin test execution, use `dx test --workspace . --files0-from "$job/dirs"` directly after saving the listing.
+An empty list gives status 1 without running the rest of the collection.
 
 Compare `tests` against the suites owned by the selected libraries.
 The [library query](https://github.com/mirek/thin/blob/main/docs/queries.md#run-a-librarys-own-tests) follows imports to other manifests without adding their own suites.

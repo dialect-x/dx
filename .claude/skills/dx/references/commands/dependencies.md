@@ -4,14 +4,19 @@
 
 Use `./dx deps --registry DIR` to [list independent packages](../../../../../docs/spec/dependencies.md#discovering-packages) in any checkout before selecting one.
 Add `--json` to read the `dx-registry-v1` report.
-Use [`--print0`](../../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) for NUL-terminated relative directories and check for an empty selection before passing them to `dx test`.
+Pass the [NUL-terminated listing](../../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from `--print0` to `dx test --workspace . --files0-from -` at the collection root.
 Use [`--registry --subject NAME DIR`](../../../../../docs/spec/dependencies.md#finding-a-package-by-subject) to match a parent directory or an extra `@subject` in a library header.
 Leave an empty line between the `; @module` block and the library form so dX recognizes the header.
 Start at the collection root and pin the reported directory even when several subjects lead to it.
 Paths start at the directory you scan.
 The command stops at each library declaration and skips symlinks, hidden subdirectories, `_build` and `node_modules`.
 Run it from the registry root to get the directory for a [Git pin](#fetching-pinned-git-libraries).
-The listing has no dependency or network requirements.
+Discovery needs no network access.
+
+Use [`--registry --affected PACKAGE DIR`](../../../../../docs/spec/dependencies.md#selecting-affected-packages) to include the changed package and every library that depends on it through local paths.
+Repeat `--affected` with another directory to select both sets of consumers.
+Scan from a common root that includes all their local dependencies.
+The command leaves Git pins alone.
 
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/lib.dx`.
 The directory defaults to the caller's current directory.

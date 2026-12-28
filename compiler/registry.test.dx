@@ -81,10 +81,10 @@
 
 (test "a repeated registry label produces one terminated path and a miss produces no bytes"
   (and
-    (match (registry/report "." scan tagged (variant _ Paths) :subject "ui")
+    (match (registry/report "." scan tagged (variant _ Paths) :filter (variant _ Subject "ui"))
       ((Ok "one two/v2\u0000") true)
       (_ false))
-    (match (registry/report "." scan tagged (variant _ Paths) :subject "UI")
+    (match (registry/report "." scan tagged (variant _ Paths) :filter (variant _ Subject "UI"))
       ((Ok "") true)
       (_ false))))
 
@@ -92,14 +92,14 @@
   (let expected (text/format "{\"format\":\"dx-registry-v1\",\"packages\":[{\"name\":\"shapes\","
     "\"directory\":\"one two/v2\",\"source\":\".\",\"expose\":[],\"targets\":[],\"subjects\":[\"ui\",\"web\"]}]}")
     (array/all (array/literal text/T "one two" "ui" "web") (lambda [subject]
-      (match (registry/report "." scan tagged (variant _ Json) :subject subject)
+      (match (registry/report "." scan tagged (variant _ Json) :filter (variant _ Subject subject))
         ((Ok output) (text/= output expected))
         (_ false))))))
 
 (test "registry subjects skip fenced examples and match only complete names above the package"
   (array/all (array/literal text/T "one" "v2" "shapes" "UI" "example" "declaration" "β" "link" "fixture")
     (lambda [subject]
-      (match (registry/report "/example" scan tagged (variant _ Text) :subject subject)
+      (match (registry/report "/example" scan tagged (variant _ Text) :filter (variant _ Subject subject))
         ((Ok "(registry)") true)
         (_ false)))))
 
@@ -108,7 +108,7 @@
     (match file
       ("one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject one two\n\n(library \"first\")"))
       ("β/lib.dx" (variant _ Ok "; @module\n; @subject one two\n(library \"second\")"))
-      (_ (load file)))) (variant _ Text) :subject "one two")
+      (_ (load file)))) (variant _ Text) :filter (variant _ Subject "one two"))
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"first\"\n    (directory \"one two/v2\")\n"
         "    (source \".\")\n    (subjects \"one two\")))")))
@@ -117,7 +117,7 @@
 (test "a registry filter keeps the root package and ignores nested fixtures"
   (match (registry/report "." scan (lambda [file]
     (if (text/= file "lib.dx") (variant _ Ok "; @module\n; @subject 計測\n\n(library \"root\")") (trap)))
-    (variant _ Text) :subject "計測")
+    (variant _ Text) :filter (variant _ Subject "計測"))
     ((Ok output)
       (text/= output (text/format "(registry\n  (library \"root\"\n    (directory \".\")\n"
         "    (source \".\")\n    (subjects \"計測\")))")))
@@ -128,6 +128,57 @@
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject ../outside\n\n(library \"a\")"))
     (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject\n\n(library \"a\")"))
     (match (registry/report "." scan (lambda [file]
-      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) (variant _ Text) :subject "ui")
+      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) (variant _ Text) :filter (variant _ Subject "ui"))
       ((Err why) (text/starts-with why "β/lib.dx:"))
+      (_ false))))
+
+(fn/private shelves [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (variant _ Ok (match path
+    ("." (array/literal _ (dir "view") (dir "base") (dir "also") (dir "other") (dir "both") (dir "app")))
+    (_ (array/literal _ (manifest))))))
+
+(fn/private declarations [(file text/T)] (result/T text/T text/T)
+  (variant _ Ok (match file
+    ("base/lib.dx" "(library \"same\")")
+    ("other/lib.dx" "(library \"same\")")
+    ("view/lib.dx" "(library \"view\" (depend input (path \"../base\")))")
+    ("also/lib.dx" "(library \"also\" (depend source (path \"./../base/\")))")
+    ("both/lib.dx" "(library \"both\" (depend a (path \"../view\")) (depend b (path \"../also\")))")
+    ("app/lib.dx" "(library \"app\" (depend layout (path \"../both\")))")
+    (_ (trap)))))
+
+(fn/private selection [(roots (array/T text/T)) (expected text/T)] bool/T
+  (match (registry/report "." shelves declarations (variant _ Paths) :filter (variant _ Affected roots))
+    ((Ok paths) (text/= paths expected))
+    (_ false)))
+
+(test "an affected registry selection follows local consumers once in directory order"
+  (and
+    (selection (array/literal _ "./base/") "also\u0000app\u0000base\u0000both\u0000view\u0000")
+    (selection (array/literal _ "both" "other" "view" "view") "app\u0000both\u0000other\u0000view\u0000")
+    (selection (array/literal _ "other") "other\u0000")
+    (selection (array/literal _ "app") "app\u0000")))
+
+(test "an affected registry selection terminates on a cycle and ignores Git pins"
+  (match (registry/report "." scan (lambda [file]
+    (variant _ Ok (match file
+      ("lib.dx" "(fn answer [] i32/T 42)")
+      ("one two/v2/lib.dx" "(library \"left\" (depend r (path \"../../β\")))")
+      ("β/lib.dx" (text/format "(library \"right\" (depend l (path \"../one two/v2\"))"
+        " (depend remote (git \"https://example.org/a\" \"0123456789abcdef0123456789abcdef01234567\" \"absent\")))"))
+      (_ (trap))))) (variant _ Paths) :filter (variant _ Affected (array/literal _ "β")))
+    ((Ok "one two/v2\u0000β\u0000") true)
+    (_ false)))
+
+(test "an affected registry selection rejects incomplete inputs before reporting any directory"
+  (and
+    (array/all (array/literal text/T "/base" "../base" "view/source.dx" "same" "missing" "") (lambda [dir]
+      (match (registry/report "." shelves declarations (variant _ Paths)
+        :filter (variant _ Affected (array/literal _ "base" dir)))
+        ((Err why) (text/contains why "Expected a package directory"))
+        (_ false))))
+    (match (registry/report "." shelves (lambda [file]
+      (if (text/= file "other/lib.dx") (variant _ Ok "(library \"same\" (depend gone (path \"../missing\")))")
+        (declarations file))) (variant _ Json) :filter (variant _ Affected (array/literal _ "base")))
+      ((Err why) (and (text/contains why "other/lib.dx") (text/contains why "missing")))
       (_ false))))

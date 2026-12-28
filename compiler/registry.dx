@@ -8,6 +8,7 @@
 (import std/directory)
 (import std/json)
 (import std/list)
+(import std/map)
 (import std/markdown)
 (import std/option)
 (import std/path)
@@ -59,7 +60,57 @@
 (fn/private child [(parent text/T) (name text/T)] text/T
   (if (text/= parent ".") name (path/join parent name)))
 
-(fn/private inspect [(dir text/T) (workspace text/T) (load source/Loader)] (result/T (option/T Package) text/T)
+; Selects all packages, one subject or the local consumers of changed directories.
+(enum Filter (All) (Subject text/T) (Affected (array/T text/T)))
+
+; Records local dependency edges in reverse so each changed library leads to its consumers.
+(struct/private Links [(known (set/T text/T)) (users (map/T text/T (list/T text/T)))])
+
+(fn/private record [(links Links) (dir text/T) (data manifest/T)] unit/T
+  (do
+    (set/insert (get links known) dir)
+    (array/for-each (get data dependencies) (lambda [dep]
+      (let/* [
+        (target (path/resolve dir (get dep directory)))
+        (users (get links users))]
+        (map/put users target (list/prepend dir (map/get-or users target (list/empty)))))))))
+
+; Mark a directory before adding its consumers so cycles and shared dependencies terminate.
+(fn/private follow [(links Links) (pending (list/T text/T)) (seen (set/T text/T))] unit/T
+  (match pending
+    ((Empty) ())
+    ((Link dir rest)
+      (follow links
+        (if (set/insert seen dir)
+          (list/append (map/get-or (get links users) dir (list/empty)) rest)
+          rest)
+        seen))))
+
+(fn/private affected [(items (array/T Package)) (links Links) (roots (array/T text/T))]
+  (result/T (array/T Package) text/T)
+  (let/* [
+    (known (get links known))
+    (users (get links users))
+    (seen ((set/create text/T)))
+    (missing (lambda [dir] (! (set/contains known dir))))
+    (dirs (array/map roots (lambda [dir] (if (text/= dir "") dir (path/normalize dir)))))
+    (_ (if (= (array/length dirs) 0) (raise "Expected a package directory after --affected") ()))
+    (_ (match (array/find dirs missing)
+      ((Some dir) (raise (text/format "Expected a package directory in the registry: " (json/quote dir))))
+      (_ ())))
+    (_ (match (array/find (map/keys users) missing)
+      ((Some dir)
+        (match (map/get users dir)
+          ((Some (Link caller _))
+            (raise (text/format (child caller "lib.dx") ": local dependency " (json/quote dir)
+              " is missing from the registry")))
+          (_ (trap))))
+      (_ ())))
+    (_ (follow links (list/of-array dirs) seen))]
+    (variant _ Ok (array/filter items (lambda [item] (set/contains seen (get item directory)))))))
+
+(fn/private inspect [(dir text/T) (workspace text/T) (load source/Loader) (links (option/T Links))]
+  (result/T (option/T Package) text/T)
   (let/* [
     (file (child dir "lib.dx"))
     (input (try/result (apply load file) :map-error (lambda [why] (text/format file ": " why))))
@@ -67,9 +118,11 @@
     (if (source/declaration file doc)
       (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir))
         :map-error (lambda [why] (manifest/diagnostic file why)))
-        (variant _ Ok (variant _ Some (new Package (get data name) dir (get data source)
-          (get data exposed) (array/sorted (array/map (get data targets) (lambda [target] (get target name))))
-          (try/result (subjects file input))))))
+        (do
+          (match links ((Some index) (record index dir data)) (_ ()))
+          (variant _ Ok (variant _ Some (new Package (get data name) dir (get data source)
+            (get data exposed) (array/sorted (array/map (get data targets) (lambda [target] (get target name))))
+            (try/result (subjects file input)))))))
       (variant _ Ok (variant _ None)))))
 
 (fn/private children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
@@ -83,7 +136,7 @@
 
 ; Traverse directories once and avoid opening files below a package boundary.
 (fn/private visit [(pending (list/T text/T)) (workspace text/T) (read directory/Reader)
-  (load source/Loader) (packages (vector/T Package))] (result/T (array/T Package) text/T)
+  (load source/Loader) (packages (vector/T Package)) (links (option/T Links))] (result/T (array/T Package) text/T)
   (match pending
     ((Empty)
       (variant _ Ok (array/sorted-by (array/of-vector packages) (lambda [package] (get package directory)))))
@@ -92,11 +145,11 @@
         (entries (try/result (apply read dir) :map-error (lambda [_] (text/format dir ": cannot list directory"))))
         (found (array/any entries (lambda [entry]
           (match entry ({name "lib.dx" kind (File)} true) (_ false)))))
-        (package (if found (try/result (inspect dir workspace load)) (variant (option/T Package) None)))
+        (package (if found (try/result (inspect dir workspace load links)) (variant (option/T Package) None)))
         (next (match package
           ((Some item) (do (vector/push packages item) rest))
           ((None) (children dir entries rest))))]
-        (visit next workspace read load packages)))))
+        (visit next workspace read load packages links)))))
 
 (fn/private names [(label text/T) (items (array/T text/T))] text/T
   (if (= (array/length items) 0) ""
@@ -111,14 +164,21 @@
 
 ; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
-; An empty subject includes every package.
+; Affected directories are relative to that directory and follow declared path dependencies only.
 (fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (style Format)
-  (subject text/T :default "")] (result/T text/T text/T)
+  (filter Filter :default (variant _ All))] (result/T text/T text/T)
   (let/* [
-    (all (text/= subject ""))
-    (_ (if (or all (valid-subject subject)) () (raise "Expected one registry subject name")))
-    (items (try/result (visit (list/prepend "." (list/empty)) workspace read load (vector/create))))
-    (packages (if all items (array/filter items (lambda [item] (matches item subject)))))]
+    (scan (lambda [(links (option/T Links))]
+      (visit (list/prepend "." (list/empty)) workspace read load (vector/create) links)))
+    (packages (match filter
+      ((All) (try/result (scan (variant _ None))))
+      ((Subject name)
+        (if (valid-subject name)
+          (array/filter (try/result (scan (variant _ None))) (lambda [item] (matches item name)))
+          (raise "Expected one registry subject name")))
+      ((Affected dirs)
+        (let links (new Links ((set/create text/T)) ((map/create text/T (list/T text/T))))
+          (try/result (affected (try/result (scan (variant _ Some links))) links dirs))))))]
     (match style
       ((Paths)
         (variant _ Ok (text/join (array/map packages

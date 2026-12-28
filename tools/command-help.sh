@@ -6,7 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
@@ -98,6 +98,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       printf '%s\n' \
       'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
       'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.' \
+      'Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.' \
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Use --json --package-index to check every package in the offline library graph.' \
@@ -425,6 +426,7 @@ Send results-import PATH_JSON SOURCE_JSON to read each test outcome with a propo
 Give the path relative to the import root and use test again to run the saved suite."
 describe deps 'List dependencies.' \
 'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.
+Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Use --json --package-index to check every package in the offline library graph.

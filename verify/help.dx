@@ -300,6 +300,7 @@
       (direct "deps" (array/literal text/T
         "List the libraries and dependency names resolved from DIR/lib.dx (default current directory)."
         "Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label."
+        "Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths."
         "Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte."
         "Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin."
         "Use --json --package-index to check every package in the offline library graph."

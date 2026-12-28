@@ -108,13 +108,40 @@ Adding a label edits the manifest file, so commit it and review the new pin befo
   The filter still checks every library declaration in the selected tree.
   It never follows a link or turns a subject into a fetch path.
 
+### Selecting affected packages
+
+Use `dx deps --registry --affected PACKAGE DIR` to list a changed library and its direct and indirect consumers in the same collection.
+Give the directory printed by the registry, relative to `DIR`.
+Repeat `--affected` for multiple changes.
+The result lists each matching directory once in registry order.
+
+For example, suppose `stable/ui/plot` declares a path dependency on `stable/format/vector` and `incubator/demo` depends on Plot.
+A change to Vector calls for testing all three libraries, even when they have different subjects.
+
+```sh
+dx deps --json --registry --affected stable/format/vector .
+dx deps --registry --affected stable/format/vector --print0 . | dx test --workspace . --files0-from -
+```
+
+A change to Plot alone selects Plot and the demo.
+The command follows declarations in `lib.dx`, so it includes consumers even if no source file currently imports the changed library.
+It resolves each `path` relative to its declaring library.
+Two packages with the same name remain distinct.
+A Git pin refers to the selected commit, so it creates no edge to a working directory.
+
+Scan the whole collection to include callers outside a subject.
+The command checks every declaration and rejects a missing local dependency or an unknown changed directory before writing any output.
+If a local dependency falls outside a subtree scan, start higher and give the changed directory relative to that root.
+Choose either `--subject` or `--affected` for a listing.
+Use [`dx deps --json DIR`](#resolving-dependencies) on a consumer to check the graph for conflicts or cycles.
+
 ### Passing package directories to another command
 
 Use `dx deps --registry --print0 DIR` to get only the relative directories, in the same order as the [JSON report](#discovering-packages).
 Each directory ends with a NUL byte, including the last one.
 No matches produce zero bytes.
 Choose either `--print0` or `--json`.
-Both accept the same subject filter and check the whole tree before writing any output.
+Both accept the same subject or affected package filter and check the whole tree before writing any output.
 
 For example, [test the matching directories](tests.md#reading-test-paths) from the collection root.
 

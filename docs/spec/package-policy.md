@@ -12,6 +12,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | Task | Command | Inputs and effects |
 | --- | --- | --- |
 | Browse a checkout | `dx deps --json --registry DIR` | Lists declarations without following their dependencies. |
+| [Select affected packages](dependencies.md#selecting-affected-packages) | `dx deps --registry --affected PACKAGE DIR` | Lists a changed package and its consumers through declared local paths. |
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |
 | Populate another checkout | `dx fetch --locked DIR` | Can contact Git and write the project cache while preserving the lock. |

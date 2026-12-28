@@ -208,7 +208,8 @@ With [v0.18.0](docs/spec/milestones.md#v0180-release-milestone), use `dx fetch -
 Try the [warehouse example](releases/v0.18.0.md) with the installed command.
 Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
 
-In a development checkout, use [`dx deps --registry --print0`](docs/spec/dependencies.md#passing-package-directories-to-another-command) to pass matching directories to a test run without splitting paths.
+In a development checkout, use [`dx deps --registry --affected PACKAGE`](docs/spec/dependencies.md#selecting-affected-packages) to find a changed library and its local consumers.
+Pipe [`--print0` into `dx test --workspace . --files0-from -`](docs/spec/tests.md#reading-test-paths) at the collection root to run their tests.
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
 Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
 The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.
