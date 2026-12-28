@@ -2,18 +2,19 @@
 
 ## Reproducible comparisons
 
-When an allocation change slows a later [benchmark case](../../../../bench/workloads.md#lexical-paths), run it alone and first in the same sequence with the same heap settings.
-Report both the isolated and full results when the order changes the conclusion.
-
-If a [benchmark](../../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
+When earlier allocations change a [benchmark case](../../../../bench/workloads.md#lexical-paths), run it first in the sequence and alone with the same heap settings.
 For [selector edits](../../../../bench/workloads.md#selector-edits), compare `duplicate` and `pair` separately with their results after the large replacements.
-Report both orders if they disagree.
+If a stage takes longer than the full operation, measure each in a fresh instance on the same input.
+Report both the isolated and combined results when the order changes the conclusion.
 
 When timing a precompiled [benchmark](../../../../bench/workloads.md), trace `dx run` and match the Wasmtime options on the invocation that runs the script.
 The compiler and the script can use different initial heaps, which can reverse a timing result.
 
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
+Set `-C cache-config=FILE` on each `wasmtime run` and verify that each configured directory receives its own modules.
+Changing `DX_CACHE_DIR` alone leaves the engine cache shared.
+If system CPU time rises while a command waits for input, sample the process and check for a cache worker scanning files.
 
 For [paired launcher benchmarks](../../../../bench/launch.md#warm-command-launches), run both commands outside their checkouts with the same absolute input paths.
 Swap the launchers and time plain scripts separately from `--grants` because a preceding host build can slow the next launch.

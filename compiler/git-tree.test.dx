@@ -4,6 +4,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/u16-array :as units)
 
 (fn/private row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
   (text/format mode " blob " id "\t" path "\u0000"))
@@ -25,6 +26,20 @@
       (match (select-blobs tree 40 (array/literal text/T "unused.csv"))
         ((Err why) (text/contains why "Unsupported Git source entry"))
         (_ false)))))
+
+(test "source predicates check literal slash boundaries before path validation"
+  (and
+    (git-tree/provider-path "host/a b/provider.json")
+    (git-tree/provider-path "host//provider.json")
+    (git-tree/source-path "host/🌱/provider.json")
+    (array/all (array/literal _ "host/provider.json" "host/a/b/provider.json" "host/a//provider.json"
+      "other/a/provider.json" "host/a/provider.JSON" "host/a/xprovider.json")
+      (lambda [name] (! (git-tree/provider-path name))))
+    (git-tree/source-path "wit/.wit")
+    (git-tree/source-path "wit/🌱.wit")
+    (! (git-tree/source-path "wit//.wit"))
+    (! (git-tree/source-path "wit/nested/x.wit"))
+    (git-tree/source-path "wit/nested/x.dx")))
 
 (test "the source pass takes only direct WIT files from the root package"
   (let tree (text/format (row "lib.dx") (row "wit/api.wit") (row "wit/widget world.wit")
@@ -72,6 +87,24 @@
     (and (result/is-err (sources tree))
       (match (select-blobs tree 64 (array/literal text/T "🌱.json" "a.csv"))
         ((Ok (:array {path "🌱.json" id value} {path "a.csv"})) (text/= value id))
+        (_ false)))))
+
+(test "a tab in a later tree record cannot complete an earlier one"
+  (and (result/is-ok (git-tree/read "\t\u0000" 40))
+    (array/all (array/literal _ "\u0000" "no tab\u0000" "\t\u0000\u0000") (lambda [prefix]
+      (match (git-tree/read (text/format prefix (row "lib.dx")) 40)
+        ((Err "Invalid Git tree entry") true)
+        (_ false))))))
+
+(test "stream framing errors precede validation of individual records"
+  (let invalid (ref/cast text/T (units/literal 55296))
+    (and
+      (array/all (array/literal _ "no tab\u0000truncated" invalid) (lambda [input]
+        (match (git-tree/read input 40)
+          ((Err "Invalid Git tree stream") true)
+          (_ false))))
+      (match (git-tree/read (text/join (array/literal _ invalid "\u0000") "") 41)
+        ((Err "Invalid Git tree stream") true)
         (_ false)))))
 
 (test "tree records require a complete frame and an unambiguous root manifest"
