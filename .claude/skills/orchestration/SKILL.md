@@ -47,6 +47,7 @@ With Node blocked, [select suites with `thin affected`](references/thin.md#find-
 Check the [size of selected compiler files](references/thin.md#select-compiler-tests) and their total before staging them.
 For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
 For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
+If an installed library explicitly pins another commit, check the affected listing before assigning the test.
 For a standard module, [follow local standard imports](references/thin.md#find-callers-of-a-standard-module) with `--std-root` during discovery.
 When a loose test imports a sibling, verify a test reached through that sibling even if `uncovered` is empty.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
@@ -94,6 +95,7 @@ A passing suite can omit a public module, while standalone tools can legitimatel
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../tests/wasm/adapter.dx).
 When [batching independent modules](../../../tests/wasm/derivations/run.sh), compare every output with its isolated build.
+Keep the declared library name fixed when comparing generated projects because renaming a library can change the Wasm type of an imported record even after stripping.
 When comparing [standard library revisions](../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
 A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.

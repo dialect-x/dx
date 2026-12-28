@@ -113,6 +113,12 @@ The shipping example maps both `billing` and `preview` to `shipping`.
 If thin reports [a duplicate Git library](https://github.com/mirek/thin/issues/35), run `thin dx deps --workspace . --json` and `thin dx test --workspace . quote.test.dx` from the shop.
 Verify that both nicknames point to one `shipping` entry in the report.
 
+If thin reports that an installed sibling needs the same repository and commit, check how the importing library declares that dependency.
+A relative `path` selects a sibling at the same commit.
+An [explicit Git pin](https://github.com/mirek/thin/issues/38) can select a different commit for another directory.
+Check the pin against the root grant and the lock with `thin dx deps --workspace . --json`.
+If the graph agrees, run the affected suite directly with `thin dx test --workspace . FILE`.
+
 ## Find callers of a standard module
 
 By default thin treats `std/` imports as external.
