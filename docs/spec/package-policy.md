@@ -223,7 +223,7 @@ In the development checkout, [export just the inventories](../guide/provider-bui
 Request an exact triple and profile for each build you need.
 The command reports all missing and ambiguous builds together.
 Use [`--import-pinned-provider`](providers.md#importing-a-published-provider) to copy a reviewed variant to a consumer that has already verified the same pin.
-Add `--verify-inventory REVIEWED` to reject changes to the delivery even when the replacement files match the new digests.
+Add `--verify-inventory REVIEWED` on both export and import to detect a changed publication or delivery even when the replacement files match the new digests.
 For example, asking for `aarch64-unknown-linux-musl` with only an `aarch64-unknown-linux-gnu` build available reports a missing inventory.
 The triple is an explicit lookup key.
 Checking the inventory and file digests alone cannot establish that a native binary runs on the requested machine.

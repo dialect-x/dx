@@ -256,7 +256,13 @@ The sender verifies the published files in place, including their digests and th
 A missing or changed file stops the export without leaving a partial directory.
 You can send [several inventories](../guide/provider-builds.md) and wait for the recipient to choose before copying any build files.
 
-For a full transfer, move the whole exported directory to the other project.
+To send a reviewed build, run the export again with a fresh output directory and `--verify-inventory REVIEWED` in place of `--inventory-only`.
+Keep the previously exported inventory as a separate file.
+The sender compares the current inventory against the [reviewed bytes](#importing-a-published-provider) before copying any build files.
+If the publication changed, request a new review.
+The two export options are mutually exclusive.
+
+Move the whole exported directory to the other project.
 Transfer the [source snapshots](../guide/package-updates.md#restore-from-another-project) separately.
 A copy of the build on disk gives the recipient no permission to run it.
 

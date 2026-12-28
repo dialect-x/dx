@@ -2790,7 +2790,7 @@ if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
     ${1-} == --import-pinned-provider || ${1-} == --export-pinned-provider ) ]]; then
   require_provider_tools
   [[ $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
-  if [[ $# == 9 && $1 == --import-pinned-provider && $8 == --verify-inventory ]]; then
+  if [[ $# == 9 && $1 != --publish-pinned-provider && $8 == --verify-inventory ]]; then
     [[ -n $9 && $9 != -* ]] || { usage; exit 2; }
     set -- "${@:1:7}" "$9"
   elif [[ $# != 7 ]]; then

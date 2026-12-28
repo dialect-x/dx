@@ -61,7 +61,8 @@ The station starts with its own empty cache.
 mkdir ../request
 cp lib.dx dx.lock order.dx ../request/
 dx fetch --workspace .. --locked --export ../request/sources
-mv ../offers ../request "$lab/station/"
+cp -R ../offers "$lab/station/"
+mv ../request "$lab/station/"
 cd "$lab/station/printer"
 export DX_CACHE_DIR="$lab/station/cache"
 cp ../request/{lib.dx,dx.lock,order.dx} .
@@ -82,6 +83,8 @@ For example, a request for ARM64 with musl would find no match.
 ## Transfer the chosen builds
 
 Once you accept the two entries, have the warehouse export those builds into fresh directories.
+Pass the warehouse copy of each selected inventory to `--verify-inventory`.
+If the publication changed since the offer, the export stops before copying the build files.
 Move the warehouse aside so the station has access only to the transfer and its own files.
 
 ```bash
@@ -90,7 +93,7 @@ Move the warehouse aside so the station has access only to the transfer and its 
   export DX_CACHE_DIR="$lab/warehouse/cache"
   for triple in "$arm" "$musl"; do
     dx build --workspace .. --export-pinned-provider stock supply "$triple" release roll \
-      "$lab/station/$triple"
+      "$lab/station/$triple" --verify-inventory "../offers/$triple/artifacts.json"
   done
 )
 mv "$lab/warehouse" "$lab/retired"
@@ -103,7 +106,7 @@ done
 cmp dx.lock ../request/dx.lock
 ```
 
-Each import compares the delivery with the previously selected inventory and checks the actual files.
+Each import compares the delivery with the station's own copy of the selected inventory and checks the actual files.
 A republished build with a different inventory needs a new review.
 The last command confirms that both builds share the original source lock.
 

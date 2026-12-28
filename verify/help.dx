@@ -369,7 +369,7 @@
       (contains "topic-type" type)
       (contains "usage-type" type)
       (contains "topic-build" (array/literal _ "--stdin-file FILE.dx"))
-      (contains "topic-build" (array/literal _ "--export-pinned-provider" "[--inventory-only]"))
+      (contains "topic-build" (array/literal _ "--export-pinned-provider" "[--inventory-only|--verify-inventory REVIEWED]"))
       (contains "topic-build" (array/literal _ "--inventory-only" "check the published files in place"))
       (contains "topic-build" (array/literal _ "--import-pinned-provider" "[--verify-inventory REVIEWED]"))
       (contains "topic-build" (array/literal _ "FILE.wasm" "FILE.wat" "FILE.bin" "beside the source"))

@@ -157,7 +157,8 @@ Append `--inventory-only` to check the files in place and send [just the invento
 Before transferring files, [review the inventories](../../../../../docs/spec/providers.md#choosing-a-provider-build) with `dx deps --json --provider-variants NAME TARGET ID [--select TRIPLE PROFILE]... FILE ...`.
 Repeat `--select` to require every build before transferring the first one.
 On the receiving side, use [`dx build --import-pinned-provider`](../../../../../docs/spec/providers.md#importing-a-published-provider) with its reviewed inventory and the same target, triple, profile and ID.
-Add `--verify-inventory REVIEWED` with a separate copy of the selected inventory to reject replacement files accompanied by new digests.
+Use `--verify-inventory REVIEWED` on the full export and import with separate copies of the selected inventory.
+The sender checks for a changed publication before copying files and the recipient checks the delivery before installing anything.
 [Compare the saved plans](../../../../../docs/spec/providers.md#comparing-composition-plans) with `dx deps --compare-plan BEFORE AFTER`.
 Pass the reviewed receiving plan to `--verify-plan` when building or running, even when only local paths changed.
 Use `dx run` with the same provider options and [`--invoke CALL`](../../../../../docs/spec/providers.md#running-a-composed-guest) to invoke an export without keeping the composed file.

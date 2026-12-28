@@ -779,13 +779,16 @@ component_command() (
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")
       candidate=${selection[9]}
+      reviewed=${selection[10]-}
       if [[ $action == --publish-pinned-provider ]]; then
         action=--check-pinned-provider-artifacts
-      elif [[ $action == --import-pinned-provider ]]; then
-        reviewed=${selection[10]-}
       elif [[ $action == --export-pinned-provider ]]; then
         inventory_copy=$candidate/artifacts.json
-        if [[ ${selection[10]-} != --inventory-only ]]; then delivery=$candidate; fi
+        if [[ $reviewed == --inventory-only ]]; then
+          reviewed=
+        else
+          delivery=$candidate
+        fi
         dir=$("${compiler_runner[@]}" "$decoder" --pinned-provider-directory "${selection[@]:5:4}" "${pin[@]}" </dev/null)
         candidate=${PWD%/}/$dir/artifacts.json
         component_inventory_file "$candidate" || exit 1
@@ -834,7 +837,7 @@ component_command() (
       component_base64 <"$work/contract" >"$work/contract-frame"
       component_manifest "${inventory_copy:-$candidate}" "provider inventory" >"$work/inventory"
       if [[ -n $reviewed ]]; then
-        # Compare the exact bytes supplied to the decoder without reopening the delivery.
+        # Compare the decoder input with the separate review before copying any artifacts.
         component_manifest "$reviewed" "reviewed provider inventory" >"$work/reviewed"
         if [[ $reviewed -ef $candidate ]]; then
           echo 'Expected a separate copy of the reviewed provider inventory.' >&2

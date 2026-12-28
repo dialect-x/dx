@@ -924,13 +924,21 @@ def check_pinned_resolution(root):
     same = 'Expected a separate copy of the reviewed provider inventory'
     alias = workspace / 'linked review.json'
     os.link(published, alias)
+    checked = workspace / 'selected build'
     for path in [published, alias]:
         assert same in run(1, *receive, '--verify-inventory', path, cwd=peer, invalid=True)
+        assert same in run(1, *send, checked, '--verify-inventory', path, cwd=guest, invalid=True)
+        assert not checked.exists()
+    assert run(0, *send, checked, *verify, cwd=guest) == ''
+    assert {str(p.relative_to(checked)) for p in checked.rglob('*') if p.is_file()} == selected
+    for name in selected:
+        assert (delivery / name).read_bytes() == (checked / name).read_bytes()
     mismatch = 'Provider delivery differs from the reviewed inventory'
     assert mismatch in run(1, *receive, '--verify-inventory', inputs[0], cwd=peer, invalid=True)
     assert 'Expected a regular reviewed provider inventory' in run(
         1, *receive, '--verify-inventory', linked, cwd=peer, invalid=True)
-    for invalid in [[*receive, '--verify-inventory'], [*receive, *verify, 'extra'], [*send, linked, *verify],
+    for invalid in [[*receive, '--verify-inventory'], [*receive, *verify, 'extra'], [*send, linked, *verify, '--inventory-only'],
+                    [*send, linked, '--inventory-only', *verify], [*send, linked, '--verify-inventory', ''],
                     [*receive, '--verify-inventory', ''], [*receive, '--verify-inventory', '--inventory-only'],
                     [*receive, '--inventory-only'], [*send, linked, '--inventory-only', 'extra'],
                     [*send, linked, '--verify-inventory'], [*send, '--inventory-only']]:
@@ -968,7 +976,9 @@ def check_pinned_resolution(root):
     component.write_bytes(valid_component)
     metadata = published.parent / data['files'][2]['path']
     metadata.write_text('different provider metadata\n')
-    for options in [[], ['--inventory-only']]:
+    # Reject a superseded offer before trying to copy the damaged metadata.
+    assert mismatch in run(1, *send, delivery, '--verify-inventory', inputs[0], cwd=guest, invalid=True)
+    for options in [[], ['--inventory-only'], verify]:
         assert 'Published provider artifact digest mismatch' in run(1, *send, delivery, *options, cwd=guest, invalid=True)
         assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
     assert 'Published provider artifact digest mismatch' in run(1, *lookup, invalid=True)
@@ -977,6 +987,8 @@ def check_pinned_resolution(root):
     changed = json.loads(previous)
     changed['files'][2]['sha256'] = hashlib.sha256(metadata.read_bytes()).hexdigest()
     published.write_bytes(json.dumps(changed).encode())
+    assert mismatch in run(1, *send, delivery, *verify, cwd=guest, invalid=True)
+    assert not delivery.exists() and not list(workspace.glob('.dx-export-*'))
     assert mismatch in run(1, *receive, *verify, cwd=peer, invalid=True)
     assert received.read_bytes() == saved and set(received.parent.rglob('*')) == before
     published.write_bytes(previous)

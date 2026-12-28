@@ -89,8 +89,16 @@ transfer() (
   [[ ! -s ambiguous.out && ! -e _build/dx-provider-artifacts ]] || exit 1
   cmp ../original.lock dx.lock
   cd ../app
+  local send=(--workspace .. --export-pinned-provider remote chain "$triple" release)
+  # Even an extra newline changes the reviewed bytes.
+  { cat ../release/artifacts.json; printf '\n'; } > altered.json
+  expect_status 1 dx build "${send[@]}" leaf ../leaf --verify-inventory altered.json > stale.out 2> stale.err
+  grep -Fq 'Provider delivery differs from the reviewed inventory' stale.err
+  [[ ! -s stale.out && ! -e ../leaf ]] || exit 1
+  dx build "${send[@]}" leaf ../leaf --verify-inventory ../release/artifacts.json
   for id in "${providers[@]}"; do
-    dx build --workspace .. --export-pinned-provider remote chain "$triple" release "$id" "../$id"
+    [[ $id != leaf ]] || continue
+    dx build "${send[@]}" "$id" "../$id"
   done
   cd '../second guest'
   local receive=(--workspace .. --import-pinned-provider remote chain)
