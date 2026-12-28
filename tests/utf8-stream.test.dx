@@ -33,6 +33,12 @@
       (match (utf8/encoded-length bad) ((Err 9) true) (_ false))
       (match (utf8/encode bad) ((Err 9) true) (_ false)))))
 
+(test "UTF-8 emits both neighbors of the surrogate range around a pair"
+  (let s (ref/cast text/T (units/literal 97 98 99 100 55295 55296 56320 57344 127 128 65535))
+    (match (utf8/encode s)
+      ((Ok (:bytes 97 98 99 100 237 159 191 240 144 128 128 238 128 128 127 194 128 239 191 191)) true)
+      (_ false))))
+
 (test "UTF-8 encoded length counts every width and rejects isolated units"
   (let measure (lambda [(data units/T)] (utf8/encoded-length (ref/cast text/T data)))
     (and
