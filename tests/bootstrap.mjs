@@ -160,6 +160,8 @@ async function verify() {
     symlinkSync(resolve(path), join(directory, tool))
   }
   for (const tool of ['bash', 'chmod', 'cp', 'mktemp', 'mv', 'rm', 'wasmtime']) linkTool(tool)
+  // The macOS launcher publishes compiler output with Perl's rename.
+  if (process.platform === 'darwin') linkTool('perl')
   const env = {HOME: work, PATH: bin, ...engine}
   function run(command, ...args) {
     execFileSync(command, args, {cwd, env, stdio: 'inherit'})
