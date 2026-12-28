@@ -21,6 +21,13 @@ run_fixed_heap small-heap 5242880
 
 compile_fixture sort.dx row.dx std/*.dx >"$work/sort.wasm"
 compile_fixture visit.dx std/*.dx >"$work/visit.wasm"
+{
+  binary_module visit
+  echo '(register "test")'
+  binary_module sort
+} >"$work/sort.wast"
+# The ordered input fits in 2.5 MiB without a merge buffer.
+check_heap_i32 sort ordered 2621440 42
 for name in prefix bare ignored suffix wrap access move; do
   compile_fixture "projection-$name.dx" >"$work/projection-$name.wasm"
 done
@@ -46,9 +53,7 @@ done
 
 # Keep the same instances across traps and relink the client after each incompatible change.
 {
-  binary_module visit
-  echo '(register "test")'
-  binary_module sort
+  cat "$work/sort.wast"
   cat tests/wasm/arrays/pack.wast
   for name in projection-access projection-move; do
     binary_module "$name"

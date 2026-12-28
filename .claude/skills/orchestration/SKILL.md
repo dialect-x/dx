@@ -148,6 +148,8 @@ For example, `tests/commands.sh hex-law` checks how the hexadecimal scanner supp
 Check [malformed inputs and fixed heap limits](../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 For [sorting benchmarks](../../../bench/workloads.md#array-sorting), shuffle each small input independently before timing and repeat the comparison with text keys that share a long prefix.
 Repeating one permutation can hide the cost of an extra comparison.
+For an ordered prefix, also time `last-low` and count comparisons to catch a scan that restarts at the beginning.
+To isolate sort storage without collection, [reuse one comparator result](../../../tests/wasm/arrays/sort.dx) across comparisons and verify the limit against the original implementation.
 When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
 For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
 When checking the [embedded runner cache](../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
