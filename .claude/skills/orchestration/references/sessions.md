@@ -1,0 +1,87 @@
+# Checking sessions and test execution
+
+## Unsaved tests and checked writes
+
+When testing an [unsaved dependency](../../../../tests/commands/test-buffer.sh), make it shorter than the failing test's position and compare the exact expression in the report.
+Repeat after changing the saved suite during compilation to verify that the reporter uses the compiler's snapshot.
+
+For [checked writes](../../../../tests/commands/select-typed.sh), make a marked example fail while an ordinary test passes.
+Check the listing, failure location and original bytes because a skipped example can allow the write.
+
+Cancel just the launcher during a successful check and wait for the output pipe to close before comparing the source.
+Stopping the whole process group can hide a child that would still replace the file.
+Use the [two-pipe fixture](../../../../tests/stdio-session.sh) for command checks that need a reply before EOF.
+
+For [closed output](../../../../tests/commands/edit-fixture.sh), open the writer with a temporary read/write descriptor and close that descriptor before starting the command.
+Repeat the check under both Bash versions because a background reader can interrupt or block the writer as it opens.
+
+## Reuse and publication
+
+When reviewing [checker session reuse](../../../../tests/commands/checkout-check.sh), send identical drafts to two imported files for which only one replacement type-checks.
+Switch back to the first file and check the saved entry again.
+
+For [test sessions](../../../../tests/commands/test-session.sh), prime a saved record in a separate process before starting a new session on a failing draft.
+Return to the saved suite and compare the reported values and record contents with a fresh run.
+
+When a large [filtered suite](../../../../docs/spec/tests.md) slows down, compare its resolved UTF-16 source size with the [reuse limit](../../../../docs/spec/sessions.md).
+Time a second edit to the same literal separately from the first change to the expression.
+
+After a [session protocol change](../../../../tests/commands/checkout-session.sh), pair a new compiler with an old checkout host and an old compiler with the new host.
+Verify that the first reply reflects the draft or explicitly rejects it and the next request sees the saved file.
+
+For [publication checks](../../../../tests/commands/checkout-build.sh), build twice with a draft dependency that has never been saved.
+Try its own name through a linked directory as the output and check that the file stays absent.
+
+## Batches and test isolation
+
+For [Markdown batches](../../../../tests/commands/checkout-markdown.sh), mix ordinary fences with a compile-time call and confirm that only its fence retries individually.
+When testing a page offset, put two fences on a page after the first full group and count compiler calls on a warm run.
+A single fence can reuse its own cache entry even when the group reader restores the wrong position.
+
+Compare the same shell and compiler selection across revisions and count `--table --fences` calls alongside the saved proofs.
+A grouped reader can run successfully on an empty cache.
+
+When a [cache slot](../../../../tests/markdown-discovery.sh) holds a module and a separate proof, interrupt publication between the two renames.
+Use two selections with different compiled bytes and check for a miss followed by a hit after repair.
+Repeat the [installed check](../../../../tests/release-project.sh) before and after installing the native test host because its tables use a separate directory.
+
+For a [suite cache change](../../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
+
+To check isolation in [module tests](../../../../tests/run-wasm.sh) and [portable test batches](../../../../tools/test-portable.sh), deliberately reuse an instance across calls that mutate a global and confirm that the combined script fails.
+For WAST assertions, change an expected return value and a trap message separately and require both runs to fail.
+Check which scripts succeeded because replaying individual cases can hide the mistake in the final report.
+Check that tests growing a table or linear memory run individually because a script keeps all instances alive.
+
+When [suite preparation](../../../../tests/portable-test.sh) can retry, interrupt a group after the first reply and check that every case still runs exactly once.
+
+## Session protocols and interrupts
+
+For a [line protocol](../../../../tests/portable-check.sh) behind a shell, wait for a reply to CR before writing LF and include NUL followed by a digit.
+Compare the exact replies with the previous host because Bash can silently join the bytes on either side of NUL.
+For a [terminal interrupt](../../../../tests/eval-terminal.sh), replay with the runner's Bash version and check the next request through the same compiler.
+
+When changing the session host, exercise the installed Linux checker with Node blocked under both Bash 5 and an older Bash that uses named pipes.
+Use a linked `TMPDIR` and check relative and absolute source names through a linked project directory with Node blocked.
+
+For a [binary session](../../../../tests/portable-check.sh), send adjacent payloads in one write and check the final delimiter on both platforms.
+Include the failing command or missing reply in a timeout diagnostic so the next run can isolate the stalled exchange.
+
+## Timeouts and shutdown
+
+For a process timeout, test both a slow sequence with steady replies and a worker that stops responding.
+For [session shutdown](../../../../tests/portable-check.sh), check a worker that stalls after the last reply with stdout open and another that closes it first.
+Include a delayed cleanup marker to catch premature termination.
+
+If a synchronous [fixture tool](../../../../tests/fixture.mjs) stalls, sample both processes and check who still holds the input pipe open before raising the timeout.
+When migrating to file input, reject stdin in a test wrapper and compare the command, input bytes and result with the original run.
+
+If the first reply is late, time cold and warm starts under the same CPU limit and compare [the probe and worker options](../../../../tests/test-host.mjs).
+When counting [compiler warmups](../../../../tests/local-compiler.mjs), give each invocation the same available memory and check the heap arguments.
+Cross the worker memory threshold in a separate assertion because changing heaps can legitimately add a probe.
+
+For a [discovery timeout](../../../../tests/self-host-suite.mjs), compare the Wasmtime heap option with the preceding application checks and time the first two module compilations separately.
+Check that shutdown preserves the first failing request and its diagnostic.
+
+For a timeout on the first checkout request, repeat the hosted groups with a cold engine cache and the same worker count on fewer CPUs.
+Time automatic selection and the [alternate compiler](../../../../tests/commands/checkout-session.sh) separately from warm requests before changing a deadline.
+Record the helper heap options because one compiler can require several Wasmtime compilations before the first reply.

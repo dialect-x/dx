@@ -1,0 +1,101 @@
+# Reviewing launcher changes
+
+## Bash and macOS
+
+When reviewing macOS launcher changes, put `/bin` first on `PATH` and verify `command -v bash` prints `/bin/bash`.
+Running only the parent script with Apple's Bash can leave child launchers on Homebrew Bash and hide failures.
+
+For a [Bash 3.2 test run](../../../../tests/portable-test.sh), check the expected names, summary and diagnostic stream alongside the exit status.
+
+For timed sessions and [native hosts](../../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
+A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
+Run `tests/commands.sh --native clock process-host` on Linux ARM64 and Apple Silicon after changing [process imports](../../../../tools/process-host.h).
+Check that the Apple host rejects an interactive start before the callback and that both hosts preserve exact input with descriptor zero closed.
+
+Check [helper failures](../../../../tests/script-runner.sh) with and without `flock` and verify that both paths preserve the builder's exit status.
+Use [count_forms](../../../../tests/wasm/recovery.sh) for repeated forms in recovered dX and check a fixture with several matches on one line.
+Compare `wc` results numerically because macOS pads counts with spaces.
+Allow a missing match only at `grep` and check that a counter which prints the right count and exits with an error still fails the group.
+
+On Bash 3.2, deliberately change an expected value and check that the group fails because `set -e` alone can miss a false `[[ ... ]]`.
+For [generated Wasm assertions](../../../../tests/wasm/json/run.sh), use a distinct file per case and stop explicitly on a failed redirection.
+Break each case separately because Bash 3.2 can repeat a stale file after a `noclobber` error.
+Run `bash -n` on the script because an EXIT trap can hide a late syntax error.
+
+Exercise optional arguments with an empty array and a populated array.
+An empty expansion under `set -u` can [stop the script with status zero](../../../../tests/script-runner.sh) before the first check runs.
+
+Use explicit exits for failed `[[ ... ]]` assertions and call subshells through named functions because Bash 3.2 can ignore both failures under `set -e`.
+Break a [release example](../../../../tests/release-loop.sh) locally and check that both the installer and external project stop at the changed output.
+
+## Portable tools and native runners
+
+When checking the [embedded runner cache](../../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
+Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
+Use the [native ARM64 rehearsal](../../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.
+Check the runner architecture and the number of tests that ran because a platform guard can skip a suite with status zero.
+
+Repeat discovery without `sha256sum` on macOS because the stream path compiles before the test cache lookup.
+Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
+Run [checkout helpers](../../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.
+
+For new launcher dependencies, run [the direct build checks](../../../../tests/launcher.mjs) with `--compiler FILE.wasm --builds`.
+They exercise the installed launcher on a private path that must include each required utility.
+
+For [external projects](../../../../tests/commands/project-fixture.sh), run with `TMPDIR` linked to a directory with spaces and compare the physical paths in diagnostics and [definition results](../../../../tests/release-loop.sh).
+
+For a prebuilt runner, follow a granted launch with the same command and an empty executable list under Apple’s Bash.
+Require the guest’s denial result because a shell expansion error can stop the launcher before the guest runs.
+Hold stdin open without sending bytes to check the native reader's deadline.
+
+## Cold and warm launches
+
+For a [checkout launcher change](../../../../tests/local-compiler.mjs), trace process starts with only the seed installed and repeat with a broken compiler input.
+Give each [first listing or target lookup](../../../../tests/checkout-portable.sh) its own empty cache because an earlier build can hide a Node fallback.
+When reviewing a copied checkout on ARM, put failing executables at the Linux amd64 host paths and check the call log after one-shot commands and sessions.
+Isolate the test cache so an earlier suite cannot satisfy a later reporter build check.
+
+Count both `build` and `build-inputs` for the compiler and each helper in the [warm checkout checks](../../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
+A warm compiler can still rebuild a helper on every call.
+
+For macOS cache changes, record `type -P sha256sum` because the system can provide `/sbin/sha256sum`.
+Repeat with only `shasum` and edit an imported source without changing its size or timestamp.
+
+For an [installed launcher](../../../../tests/portable-cache.sh), switch between the shell and bundled reader in both directions without clearing the cache.
+Trace the same test request on each pass because [explicit Markdown tests](../../../../tools/test-command.sh) use a separate cache from saved dX suites.
+
+For [macOS checkout batches](../../../../tests/checkout-portable.sh), switch from automatic selection to an identical compiler supplied with `--compiler` and count compilations.
+A correct report can hide a cache miss when a record contains the compiler's temporary path.
+
+## Concurrent helpers
+
+For [shared session helpers](../../../../tests/commands/checkout-session.sh), open a checker and a test session together with the same empty cache.
+Vary the inherited descriptors and force another compiler to publish between a build and its verification.
+[Trace the allocated directory](../../../../tests/commands/checkout-workspace.sh) before cleanup because macOS `mktemp -d` can ignore `TMPDIR` without an explicit template.
+Point `TMPDIR` at an empty directory and check that `rmdir` succeeds after the command because a helper can replace the compiler's cleanup trap.
+
+For helpers shared with a command, [check stderr with the Node test runner](../../dx-compiler/references/tooling/testing.md) to catch unexpected WASI imports.
+For [parallel helper builds](../../../../tests/commands/checkout-stdin.sh), delay each helper in turn and verify the exact build counts under both start orders.
+Fail both helpers together to check which error reaches the caller and whether it waits for both processes.
+Check stderr and fallback calls even when the full test output matches.
+
+## Evaluation and guide examples
+
+Before running the [scalar evaluator](../../../../tools/scalar-exchange.sh) under emulation, try `(ulimit -c 0 && ulimit -f 4 && wasmtime --version)` in Bash.
+If the engine receives `SIGXFSZ` before loading a guest, repeat the check on the native host with the same limit.
+
+When tracing the [scalar evaluator](../../../../tools/scalar-exchange.sh), embed the real Wasmtime path in the wrapper because only `PATH` survives.
+Run [the compile-time tests](../../../../tests/compile.test.dx) through the wrapper before tracing the full checkout.
+
+For [guide timings](../../../../tests/commands/guide-examples.sh), block Node and use physical absolute input paths on both sides.
+A logical path through `/var` on macOS can select a different runner from its resolved path under `/private/var`.
+
+## Paths and grants
+
+For launcher path changes, repeat [the standard library checks](../../../../tests/build-session.mjs) in both the checkout and the installed package.
+Compare a link to the library itself with a direct library under a linked installation home.
+
+When changing directory grants for [checked edits](../../../../tests/commands/select-typed.sh) or [package transfers](../../../../tests/commands/git-graph.sh), compare siblings whose names differ only by a trailing newline.
+Check both directories after the operation because shell command substitution can silently select the wrong one.
+Also pass the same path through a directory link followed by `..` to the editor and its tests.
+Use distinct contents at the two possible destinations so a lexical path cleanup cannot silently run the wrong suite.

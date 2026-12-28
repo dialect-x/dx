@@ -1,0 +1,59 @@
+# Measuring performance changes
+
+## Reproducible comparisons
+
+When an allocation change slows a later [benchmark case](../../../../bench/workloads.md#lexical-paths), run it alone and first in the same sequence with the same heap settings.
+Report both the isolated and full results when the order changes the conclusion.
+
+If a [benchmark](../../../../bench/workloads.md#lexical-paths) changes sharply after other cases allocate large results, run it first and in isolation before attributing the change to the code.
+For [selector edits](../../../../bench/workloads.md#selector-edits), compare `duplicate` and `pair` separately with their results after the large replacements.
+Report both orders if they disagree.
+
+When timing a precompiled [benchmark](../../../../bench/workloads.md), trace `dx run` and match the Wasmtime options on the invocation that runs the script.
+The compiler and the script can use different initial heaps, which can reverse a timing result.
+
+When timing the same Wasm gives different results across runs, repeat both versions with the engine cache disabled.
+For warm launcher comparisons, start with private empty Wasmtime caches and warm both versions with the same commands before alternating timed runs.
+
+For [paired launcher benchmarks](../../../../bench/launch.md#warm-command-launches), run both commands outside their checkouts with the same absolute input paths.
+Swap the launchers and time plain scripts separately from `--grants` because a preceding host build can slow the next launch.
+
+## Allocation and callback costs
+
+For [reader allocation checks](../../../../bench/workloads.md#wasm-exports-and-sections) and [checks for intermediate copies](../../../../tests/wasm/arrays/small-heap.dx), run each case in a fresh instance with collection disabled.
+Use the same fixture and compiler for both library revisions and confirm that the extra allocation fails at the chosen limit and succeeds when the heap grows.
+
+For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../../tests/wasm/arrays/small-heap.dx).
+Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
+
+When [timing traversal methods](../../../../bench/workloads.md#vector-visits), match the number of callbacks for each loop.
+A generic helper in the same benchmark can add a second callback to just one method.
+
+## Compiler and cache behavior
+
+When investigating [cache misses](../../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.
+An import dated after the cache record forces another check.
+For execution time alone, precompile each trusted input in a private directory with matching options and check each result before comparing medians.
+
+For a [trait lookup](../../../../bench/generics.md#trait-receivers) change, hold the calls fixed and vary how many unrelated implementations share the trait.
+Measure the self-build and an application that uses the affected feature because their costs can differ sharply.
+
+For [compiler heap changes](../../../../bench/heap.md#compiler-heap-sizing), measure a fresh test cache, a verified repeat and an empty Wasmtime cache separately.
+Check the `-O` setting on the [Wasmtime command](../../../../tests/checkout-portable.sh) because the test listing also passes the heap size as data to the compiler.
+
+When a [short compiler run](../../../../bench/heap.md#compiler-startup-on-macos) takes much longer than its guest profile, sample the native process through shutdown.
+Check compiler flags separately from the options used to run scripts and tests.
+
+## Command and test timings
+
+When a [launcher change](../../../../docs/spec/launcher.md) shares code between checkout and installed commands, time both with fresh and warm engine caches.
+A warm run can hide the cost of compiling code used only by the other entry point.
+
+For stdout changes, count successful writes with the [command fixture](../../../../tests/fixture.mjs) and compare the bytes.
+Time the command separately because the observer checks the output file size after every write.
+
+For [test table changes](../../../../bench/tests.md#resident-test-tables), vary the table initializer and element encoding independently.
+Compare several sizes of cheap suites with real compiler tests and verify that every case still gets a fresh instance.
+
+When timing many short processes, keep per-process tracing in a separate run.
+Compare complete uninstrumented runs in both orders and check their output against the same baseline.

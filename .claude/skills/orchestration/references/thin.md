@@ -121,15 +121,16 @@ Even a listing checks the installed contents.
 For a missing file, match the reported library and directory digest to `dx.lock`.
 
 Check the `roots` values in `dx.lock` before assigning a [project with multiple nicknames](../../../../docs/guide/package-updates.md#save-a-trusted-starting-point).
-The shipping example maps both `billing` and `preview` to `shipping`.
-If thin reports [a duplicate Git library](https://github.com/mirek/thin/issues/35), run `thin dx deps --workspace . --json` and `thin dx test --workspace . quote.test.dx` from the shop.
-Verify that both nicknames point to one `shipping` entry in the report.
+The shipping example maps both `billing` and `preview` to one [installation](https://github.com/mirek/thin/issues/35) of `shipping`.
+From the shop, compare `thin dx deps --workspace . --json` with `thin test --locked --list --json --affected quote.test.dx`.
+Expect both nicknames in the graph and one copy of each installed path in the listing.
 
-If thin reports that an installed sibling needs the same repository and commit, check how the importing library declares that dependency.
-A relative `path` selects a sibling at the same commit.
-An [explicit Git pin](https://github.com/mirek/thin/issues/38) can select a different commit for another directory.
-Check the pin against the root grant and the lock with `thin dx deps --workspace . --json`.
-If the graph agrees, run the affected suite directly with `thin dx test --workspace . FILE`.
+Check how the installed library declares each dependency.
+A relative `path` selects a sibling at the same repository and commit.
+An [explicit Git pin](https://github.com/mirek/thin/issues/38) can select another directory at a different commit when the root grants that pin.
+Follow the importing library’s nickname to its target in `dx.lock` and compare the repository, commit and directory with the root pin.
+Compare `thin test --locked --affected FILE` with `thin dx test --workspace . FILE` and check that the lock remains unchanged.
+If an older thin rejects the shared installation or the explicit pin, verify the graph and run the suite directly before assigning work.
 
 ## Find callers of a standard module
 
@@ -239,8 +240,9 @@ If you need a retrospective for a single turn, give `thin ask` a session name an
 A standalone event stream lacks the journal that `thin retro` reads.
 Run `thin doctor --json` with the worker’s environment and inspect the `state` and `flock` checks before choosing a name.
 A profile with tools off can pass the overall check without `flock`.
-If the initial lock fails, [an empty journal can reserve the name](https://github.com/mirek/thin/issues/36).
-Check whether a request ran before retrying and use a fresh name after restoring locking.
+After a lock failure, restore locking and check whether a journal or request exists before retrying.
+Current thin locks the journal before [reserving its name](https://github.com/mirek/thin/issues/36).
+Older builds can leave an empty journal that requires a fresh name.
 
 For [thin timing](https://github.com/mirek/thin/blob/main/docs/sessions.md#measure-time-to-a-checked-proposal), give each comparison its own private directory outside the source grant.
 Before preparing the jobs, run `samples=$(mktemp -d "${TMPDIR:-/tmp}/thin-time.XXXXXXXX")` with an absolute temporary root and export `THIN_TIMING_DIR="$samples"`.
@@ -267,6 +269,9 @@ For [work per accepted item](https://github.com/mirek/thin/blob/main/docs/sessio
 For one saved session, use `thin retro --json --accepted "$count" --state "$state" "$session"` with your reviewed count.
 Use zero if nothing passed review and treat null rates as unknown.
 A missing cost or token report on any request leaves the corresponding average unknown.
+For repeated turns, check `work.context.reported` against `work.requests` and compare `outcome.contextUnitsPerItem` at fixed model, tools and acceptance criteria.
+That rate counts UTF-16 units of serialized messages each time they are sent, including repeated history.
+Measure review effort separately and leave quota savings unknown without comparable billing data.
 A checked proposal can still fail review and a read-only finding can pass without a proposal.
 
 A `thin query` can succeed when its task failed or timed out.

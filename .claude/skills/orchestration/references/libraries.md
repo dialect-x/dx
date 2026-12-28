@@ -1,0 +1,67 @@
+# Checking standard library changes
+
+## Imports and independent comparisons
+
+After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
+The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
+
+When comparing [standard library revisions](../../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
+A symlink to the other checkout's tools can redirect the general runner to its standard library.
+Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
+
+## Text builders and malformed UTF-16
+
+For edits to `copy-units` or `builder-units` in [std/text.dx](../../../../std/text.dx), run `tests/commands.sh list-law` before broad tests.
+Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verify/text-prefix.sh` because a type-correct change can invalidate its source pattern.
+
+For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
+Using `text/format` on an isolated surrogate can trap before the call under test.
+
+## Shared text and pattern order
+
+When skipping a [shared prefix](../../../../tests/text.test.dx), include a string that ends with the high surrogate of a pair in the other string.
+When removing [text copies](../../../../tests/text.test.dx), compare `ref/same` as well as contents on misses and empty inputs.
+Callers can observe sharing through a packed array reference.
+
+When changing [literal comparisons](../../../../bench/workloads.md#literal-matching), time misses at each end as well as complete matches.
+Exercise each caller because a suffix and an opening delimiter can reject candidates at different ends.
+To check [text pattern order](../../../../tests/standalone/pattern.test.dx), make two pooled literals equal through a packed array alias and restore the changed units before returning.
+Reverse the comparisons within one length group and require the test to distinguish which arm won.
+
+For a [prepared path](../../../../tests/path.test.dx), change the backing buffer after preparing the base and check the next result against the original names.
+Time long names as well as short ones to catch extra passes over the output.
+
+## Growth and fixed heaps
+
+For changes to collection growth, compare [small heap failures](../../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
+Include sizes just beyond a growth boundary to expose extra copies.
+
+For a bounded snapshot, [test the same heap limit](../../../../tests/wasm/iterators/map.dx) with a dense result and a large request that can reach only one item.
+Place the only reachable member in the first and last eligible buckets in separate runs.
+Check that a later collision chain can still fill the result after a sparse start.
+
+For [graph walks](../../../../tests/wasm/trees/walk.dx), check a long cycle and a dense graph separately with the same heap limit.
+Keeping the old queue can pass the dense case and copying each neighbor list can pass the cycle.
+
+## Maps, sets and ranges
+
+For [hash set operations](../../../../tests/map.test.dx), compare membership with an independent model and mutate each result to check that the inputs stay unchanged.
+Run [repeated copies](../../../../tests/wasm/iterators/map.dx) after deleting all but one member because ordinary dense cases can hide the cost of retaining empty buckets.
+
+For [map intersections](../../../../bench/workloads.md#map-intersections), put that survivor at either end of the table and reverse the arguments.
+Check which key object and value survive when a scan changes direction.
+
+For [range operations](../../../../tests/range-set.test.dx), use distinct endpoint objects that compare equal.
+Change the selected object in one operation at a time and require its identity check to fail even when membership is unchanged.
+
+## Reader proofs and sorting
+
+When optimizing a shared parser, compare the stripped size of each reader alone and a neighboring reader that only shares the low-level decoder.
+If a changed helper feeds a [compiled library proof](../../../../docs/spec/proofs.md), run its command group before merging.
+For example, `tests/commands.sh hex-law` checks how the hexadecimal scanner supplies the digit fallback even when only a URL caller motivated the change.
+Check [malformed inputs and fixed heap limits](../../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
+
+For [sorting benchmarks](../../../../bench/workloads.md#array-sorting), shuffle each small input independently before timing and repeat the comparison with text keys that share a long prefix.
+Repeating one permutation can hide the cost of an extra comparison.
+For an ordered prefix, also time `last-low` and count comparisons to catch a scan that restarts at the beginning.
+To isolate sort storage without collection, [reuse one comparator result](../../../../tests/wasm/arrays/sort.dx) across comparisons and verify the limit against the original implementation.

@@ -1,0 +1,79 @@
+# Reviewing compiler changes
+
+## Command help and self-hosting
+
+For [command help](../../../../tools/command-help.sh), include [the expected output](../../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
+Before merging a compiler or standard library change, check [the compiled help reader](../../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
+If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../../tests/offline-help.sh) with Bash.
+
+After an emitter change, run [the portable checkout check](../../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
+The seed can emit different bytes on its first pass, so compare the checkout compiler’s own build with the [verified bootstrap](../../../../tools/bootstrap.sh).
+
+## Branch elimination and host imports
+
+For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.
+
+For host imports, verify the number, order and types of both parameters and results and link a real call with the target runtime.
+When Wasmtime rejects two identical printed signatures, compare their recursive type groups, including [markers for unit results](../../../../docs/spec/external.md).
+
+When the [representation of an opaque type](../../../../verify/abi.md#opaque-records-across-upgrades) changes, link a producer and consumer built with each toolchain and test both mixed pairs.
+Check the recommended migration with the same inputs before documenting it.
+For a typed import that fails to link, repeat the test with an unchanged type to distinguish a layout change from a general toolchain incompatibility.
+
+When a test expects a raw boolean result of `1`, [try returning `2`](test-migrations.md#callbacks-and-fixtures) as well as `0`.
+When a provider returns fixed values, [count calls](../../../../tests/wasm/wide-recovery/run.sh) around each invocation and check that skipped and repeated calls both fail.
+
+## Instruction recovery and source maps
+
+When several instructions share an opcode, redirect a metadata entry to another matching opcode and verify that the site check fails.
+For [source maps](test-migrations.md#compare-the-original-behavior), check both the start and the contents of each gap against the disassembly.
+For repeated lookups, verify that shifting all intervals by one byte changes the expected result.
+
+## Module names, inputs and entry points
+
+When [batching independent modules](../../../../tests/wasm/derivations/run.sh), compare every output with its isolated build.
+Keep the declared library name fixed when comparing generated projects because renaming a library can change the Wasm type of an imported record even after stripping.
+
+For a [literal pool](../../../../compiler/literal-pool.dx) change, verify reuse separately from code, data and test location equality with a fresh build.
+Try a transitive library edit and redirect one of its importers to another already loaded module.
+The loader can rebuild an unchanged importer while a changed binding can leave the file order fixed.
+
+After splitting a compiler module, check which tools have become [independent entry points](../../dx-compiler/references/migration/comparisons.md).
+Run `tests/commands.sh --compiler FILE.wasm source-emission` to verify that `compilerEntries` still covers every declaration.
+
+For [library callers](../../../../docs/spec/commands.md#checking-a-file-as-a-library-module), export `select` and use the three-argument built-in inside the module.
+Verify the ordinary entry rejects the reserved name and the module check reaches the proposed dependency.
+
+## Selectors and namespaces
+
+When adding a [selector option](../../../../tools/selector-command.dx), check both the launcher and the [comparison reader](../../../../tools/span.dx) on a file whose result depends on the option.
+The reader must either pass the option to its host or reject it before a write.
+
+For [reference queries](../../dx/references/commands/types.md), start at both the declaration and a use and compare all returned spans.
+Include an unrelated declaration with the same spelling because checking only uses can miss a declaration with no definition target.
+
+When changing [entry namespaces](../../../../docs/spec/commands.md#checking-a-file-as-a-library-module), check a saved file and an unsaved edit through both rename and patch previews.
+Include a workspace with [local siblings under `std/`](../../../../tests/commands/deps.sh) because a preview can lose the project path even when `check-source` succeeds.
+
+Run each [collection preview](../../dx/references/commands/previews.md) with its documented imports alone before comparing a batch.
+An unrelated import can supply a missing dependency of the generated wrapper.
+
+## Runtime features and component caches
+
+When changing Wasmtime features, check both the [shell launcher](../../../../dx) and the [Node fallback](../../../../tools/standalone.mjs) on each affected architecture.
+On ARM64, compare one-shot and resident continuation builds before checking that Wasmtime 48 reports disabled stack switching at run time.
+
+For [component reports](../../../../tests/commands/component.sh), compare a cold checkout without GNU `sha256sum` with the installed archive.
+For batched input checks, change a file in a full batch and one in the last partial batch while preserving size and modification time.
+Verify each change invalidates the cached result and restoring the bytes permits reuse.
+
+Check both `deps --json --wit` and `deps --json --target NAME` because only the target also requires the component input reader.
+On macOS, alternate these queries twice with distinct seed and checkout compiler bytes and count builds of `component-report.dx`.
+Repeating either query alone can hide eviction of the other build.
+Repeat the target query in the [checkout check](../../../../tests/checkout-portable.sh) with Node blocked and `DX_COMPILER` unset because the command runner exports a compiler.
+
+Trace which Wasm module resolves a local component and one with a named WIT dependency because identical output can hide a fallback to the full compiler.
+The archive ships prebuilt helpers and can pass even when the checkout cannot build them.
+
+When tracing a regression across revisions, run the same command with the same seed on both sides of the change.
+Repeat with each rebuilt compiler because some helpers use `lib/dx.wasm` directly.

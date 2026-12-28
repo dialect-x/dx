@@ -1,0 +1,59 @@
+# Checking a release
+
+## Milestone and version
+
+Review a [planned release](../../../../docs/spec/organization.md#publishing-a-milestone) against a complete user workflow.
+Group its related changes in one milestone and keep later prototypes unversioned.
+
+For a [walkthrough](../../dx/references/commands/markdown.md#read-complete-shell-examples), use `./dx select --forms '(nth (form fence "sh") 3)' FILE.md` and check the number and order of the scripts before replaying them.
+A here-document can quote a complete `@example` fence before the end of the shell script.
+
+Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).
+Between milestones, verify that a development archive reports only the compiler digest even if its compiler matches the last release.
+
+Before tagging, check every exit condition in the [roadmap](../../../../docs/spec/milestones.md#release-roadmap).
+Match the tag to the tested commit and compare the public downloads with the local package.
+Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.
+
+## Packaging and public downloads
+
+For [concurrent packaging](../../../../tools/distribute.sh), pause one build until the other finishes and check that the destination is still absent.
+Let each build fail in turn and verify cleanup waits for the other one.
+
+Run [archive checks](../../../../tests/release.sh) from a clean copy of the artifact's revision when editing package tests.
+The runner loads child scripts as it goes and a newer test can call a helper missing from the archive.
+Check the latest installer route separately because a historical release can intentionally stay off that channel.
+
+Rehearse the first [verification job](../../../../.github/workflows/compiler-release.yml) with `WASMTIME_C_API` unset and an empty `XDG_DATA_HOME`.
+Extract a fresh archive before each portable installation trial because an earlier directory grant can leave a working native host in the unpacked copy.
+
+For [fixtures that create files](../../../../tests/deployment.sh) without the C SDK, build a command and grant just the fixture directory with `wasmtime run --dir`.
+The [roadmap check](../../../../tests/release-downloads.sh) must run before the Linux bootstrap jobs install the SDK.
+
+## Upgrades and portability
+
+For [package upgrades](../../../../tests/release-loop.sh), save the lock and dependency report with the old toolchain before switching.
+Use the upgraded toolchain to compare a fresh fetch with offline reuse of the old cache, including the built programs.
+
+For an [installer change](../../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
+Keep one checker open across those failures and verify that it sees a dependency error and its repair.
+
+For a portable [release rehearsal](../../../../tests/release.sh), block Node before the download checks and check the log after the installers exit.
+Run `tests/release.sh --from-seed DIRECTORY` to exercise the published updater before changing the seed.
+
+As a negative control, give [the installer test](../../../../tests/install.sh) a different archive with `--previous FILE DIRECTORY` and require a checksum failure before the switch.
+Exercise the checkout and installed launcher separately because Apple's Bash can select a different host for the same build.
+
+For [portable builds](../../../../docs/guide/installation.md#supply-a-host-function-at-run-time), link a custom import after saving both Wasm and WAT.
+Change the provider without rebuilding the command and check that `dx run` still diagnoses the unavailable import.
+
+## Hosted jobs and runner availability
+
+When dividing [command checks](../../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
+Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
+
+For a cancelled job, [check the runner assignment and steps](../../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
+The general macOS capacity warning can appear on successful jobs too.
+Verify operating system and shell behavior on the target platform with a cold cache.
+
+If a [release retry](../../../../bench/tests.md#runner-availability) lists a job created after it finished, match its start and finish to the earlier attempt and count that execution once.
