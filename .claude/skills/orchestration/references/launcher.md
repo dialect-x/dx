@@ -14,6 +14,7 @@ Check the macOS checkout separately on Apple Silicon.
 For a checkout command that restarts with a private compiler, [pipe an ordered selection](../../../../tests/checkout-portable.sh) through the default command and compare it with explicit compiler selection.
 A named input file can be opened twice and hide a second read of stdin.
 Use a list that differs from default discovery so a lost selection fails the comparison.
+Run [the checkout fallback check](../../../../tests/commands/checkout-suite.sh) too so an internal compiler path cannot leak into the original argument list.
 
 For timed sessions and [native hosts](../../../../tests/component-string.c), repeat the macOS checks with a private `PATH` where `command -v timeout` fails.
 A newer Mac can supply `/usr/bin/timeout` even when the release runner has no such command.
