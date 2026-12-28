@@ -1905,6 +1905,8 @@ check_package_transfer() (
     cd offline
     dx deps --registry --affected stable/rates --print0 . > ../review/affected
     printf 'stable/rates\0stable/shipping\0' | cmp - ../review/affected
+    dx deps --registry --pin-group stable/shipping --print0 . > ../review/group
+    cmp ../review/affected ../review/group
     dx test --workspace . --files0-from - < ../review/affected > ../review/package-tests
     grep -Fq 'stable/rates/table.test.dx · base fee is positive' ../review/package-tests
     grep -Fq 'stable/shipping/quote.test.dx · shipping uses the base fee' ../review/package-tests

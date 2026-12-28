@@ -159,6 +159,43 @@
     (selection (array/literal _ "other") "other\u0000")
     (selection (array/literal _ "app") "app\u0000")))
 
+(test "a pin group reaches other consumers through a shared dependency"
+  (and
+    (match (registry/report "." shelves declarations (variant _ Paths)
+      :filter (variant _ PinGroup (array/literal _ "./view/" "view")))
+      ((Ok "also\u0000app\u0000base\u0000both\u0000view\u0000") true)
+      (_ false))
+    (match (registry/report "." shelves declarations (variant _ Paths)
+      :filter (variant _ PinGroup (array/literal _ "other")))
+      ((Ok "other\u0000") true)
+      (_ false))
+    (match (registry/report "." shelves declarations (variant _ Paths)
+      :filter (variant _ PinGroup (array/literal _ "view" "other")))
+      ((Ok "also\u0000app\u0000base\u0000both\u0000other\u0000view\u0000") true)
+      (_ false))))
+
+(test "a pin group follows alternating paths through more than one shared library"
+  (let chain (lambda [(file text/T)]
+    (match file
+      ("app/lib.dx" (variant _ Ok "(library \"app\" (depend first (path \"../view\")))"))
+      ("view/lib.dx" (variant _ Ok "(library \"view\")"))
+      ("other/lib.dx" (variant _ Ok "(library \"other\" (depend last (path \"../base\")))"))
+      (_ (declarations file))))
+    (match (registry/report "." shelves chain (variant _ Paths)
+      :filter (variant _ PinGroup (array/literal _ "app")))
+      ((Ok "also\u0000app\u0000base\u0000both\u0000other\u0000view\u0000") true)
+      (_ false))))
+
+(test "pin groups reject an empty selection or an unknown directory"
+  (and
+    (match (registry/report "." shelves declarations (variant _ Text) :filter (variant _ PinGroup (array/literal _)))
+      ((Err "Expected a package directory after --pin-group") true)
+      (_ false))
+    (match (registry/report "." shelves declarations (variant _ Paths)
+      :filter (variant _ PinGroup (array/literal _ "base" "missing")))
+      ((Err why) (text/contains why "missing"))
+      (_ false))))
+
 (test "an affected registry selection terminates on a cycle and ignores Git pins"
   (match (registry/report "." scan (lambda [file]
     (variant _ Ok (match file

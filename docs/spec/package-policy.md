@@ -13,6 +13,7 @@ Only the commands in [current behavior](#current-behavior) and the linked comman
 | --- | --- | --- |
 | Browse a checkout | `dx deps --json --registry DIR` | Lists declarations without following their dependencies. |
 | [Select affected packages](dependencies.md#selecting-affected-packages) | `dx deps --registry --affected PACKAGE DIR` | Lists a changed package and its consumers through declared local paths. |
+| [Find packages to pin together](dependencies.md#finding-packages-to-pin-together) | `dx deps --registry --pin-group PACKAGE DIR` | Follows local paths in both directions to identify libraries that share a Git revision when pinned together. |
 | Preview a fetch | `dx fetch --plan DIR` | Reads direct requests from the root declaration. |
 | [Review direct declarations](dependencies.md#comparing-root-fetch-plans) | `dx fetch --plan --compare FILE [DIR]` | Compares direct Git pins, editable paths and repository grants offline. |
 | Select a graph | `dx fetch DIR` | Acquires Git snapshots, verifies the graph and writes the root lock. |

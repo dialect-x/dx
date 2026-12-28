@@ -132,8 +132,33 @@ A Git pin refers to the selected commit, so it creates no edge to a working dire
 Scan the whole collection to include callers outside a subject.
 The command checks every declaration and rejects a missing local dependency or an unknown changed directory before writing any output.
 If a local dependency falls outside a subtree scan, start higher and give the changed directory relative to that root.
-Choose either `--subject` or `--affected` for a listing.
+Choose one filter per listing from `--subject`, `--affected` and `--pin-group`.
 Use [`dx deps --json DIR`](#resolving-dependencies) on a consumer to check the graph for conflicts or cycles.
+
+### Finding packages to pin together
+
+Use `dx deps --registry --pin-group PACKAGE DIR` to see which packages are connected to a directory by local `path` declarations.
+When a Git library uses a sibling path, dX reads both libraries at the same commit.
+If you pin both directly, moving one pin can require moving the other even when its files have stayed the same.
+
+In the example above, a change in the demo only affects its own tests.
+Its [Git pin](#resolving-dependencies) still needs the matching Plot and Vector revisions.
+If another package depends on Vector, the group includes that package and follows its local dependencies too.
+
+```sh
+dx deps --registry --pin-group incubator/demo .
+```
+
+The scan follows each local path in both directions.
+It keeps different directories distinct, ignores Git edges and visits cycles once.
+Repeat `--pin-group` for several starting directories.
+The result lists each directory once in registry order.
+A missing local library or unknown starting directory fails the whole listing.
+
+Review the group in the context of your project.
+The listing includes packages you might never use.
+It reads one checkout and leaves the manifest and lock alone.
+If paths have changed, compare both revisions and check the proposed pins with [`dx fetch --print-lock`](#preparing-a-candidate-lock).
 
 ### Passing package directories to another command
 
@@ -141,7 +166,7 @@ Use `dx deps --registry --print0 DIR` to get only the relative directories, in t
 Each directory ends with a NUL byte, including the last one.
 No matches produce zero bytes.
 Choose either `--print0` or `--json`.
-Both accept the same subject or affected package filter and check the whole tree before writing any output.
+Both accept the same subject, affected package or pin group filter and check the whole tree before writing any output.
 
 For example, [test the matching directories](tests.md#reading-test-paths) from the collection root.
 

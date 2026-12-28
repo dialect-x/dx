@@ -38,6 +38,7 @@ General row unification and quantification remain planned.
 
 Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
 Use `dx deps --registry --subject NAME DIR` to [browse by subject](docs/spec/dependencies.md#finding-a-package-by-subject) and keep the same directory in each Git pin.
+Use `dx deps --registry --pin-group PACKAGE DIR` to [find packages to pin together](docs/spec/dependencies.md#finding-packages-to-pin-together) through local dependencies.
 Development builds can [compare direct pins, editable paths and repository grants](docs/spec/dependencies.md#comparing-root-fetch-plans) before downloading anything with `dx fetch --plan --compare FILE [DIR]`.
 Use `dx fetch --print-lock` to [prepare a candidate](docs/spec/dependencies.md#preparing-a-candidate-lock) and `dx deps --compare-lock BASE --candidate FILE` to verify it without replacing `dx.lock`.
 After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed lock](docs/spec/dependencies.md#accepting-a-reviewed-lock) offline.

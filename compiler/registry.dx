@@ -60,47 +60,52 @@
 (fn/private child [(parent text/T) (name text/T)] text/T
   (if (text/= parent ".") name (path/join parent name)))
 
-; Selects all packages, one subject or the local consumers of changed directories.
-(enum Filter (All) (Subject text/T) (Affected (array/T text/T)))
+; Selects all packages, a subject, the consumers of a change or a group to pin together.
+(enum Filter (All) (Subject text/T) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
 
-; Records local dependency edges in reverse so each changed library leads to its consumers.
-(struct/private Links [(known (set/T text/T)) (users (map/T text/T (list/T text/T)))])
+; A pin group follows each local path in both directions.
+(struct/private Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T))) (together bool/T)])
+
+(fn/private connect [(links Links) (from text/T) (to text/T)] unit/T
+  (let neighbors (get links neighbors)
+    (map/put neighbors from (list/prepend to (map/get-or neighbors from (list/empty))))))
 
 (fn/private record [(links Links) (dir text/T) (data manifest/T)] unit/T
   (do
     (set/insert (get links known) dir)
     (array/for-each (get data dependencies) (lambda [dep]
-      (let/* [
-        (target (path/resolve dir (get dep directory)))
-        (users (get links users))]
-        (map/put users target (list/prepend dir (map/get-or users target (list/empty)))))))))
+      (let target (path/resolve dir (get dep directory))
+        (do
+          (connect links target dir)
+          (if (get links together) (connect links dir target) ())))))))
 
-; Mark a directory before adding its consumers so cycles and shared dependencies terminate.
+; Marks a directory before following its links so cycles and shared dependencies terminate.
 (fn/private follow [(links Links) (pending (list/T text/T)) (seen (set/T text/T))] unit/T
   (match pending
     ((Empty) ())
     ((Link dir rest)
       (follow links
         (if (set/insert seen dir)
-          (list/append (map/get-or (get links users) dir (list/empty)) rest)
+          (list/append (map/get-or (get links neighbors) dir (list/empty)) rest)
           rest)
         seen))))
 
-(fn/private affected [(items (array/T Package)) (links Links) (roots (array/T text/T))]
+(fn/private select-linked [(items (array/T Package)) (links Links) (roots (array/T text/T))]
   (result/T (array/T Package) text/T)
   (let/* [
     (known (get links known))
-    (users (get links users))
+    (neighbors (get links neighbors))
     (seen ((set/create text/T)))
     (missing (lambda [dir] (! (set/contains known dir))))
     (dirs (array/map roots (lambda [dir] (if (text/= dir "") dir (path/normalize dir)))))
-    (_ (if (= (array/length dirs) 0) (raise "Expected a package directory after --affected") ()))
+    (_ (if (> (array/length dirs) 0) ()
+      (raise (text/format "Expected a package directory after " (if (get links together) "--pin-group" "--affected")))))
     (_ (match (array/find dirs missing)
       ((Some dir) (raise (text/format "Expected a package directory in the registry: " (json/quote dir))))
       (_ ())))
-    (_ (match (array/find (map/keys users) missing)
+    (_ (match (array/find (map/keys neighbors) missing)
       ((Some dir)
-        (match (map/get users dir)
+        (match (map/get neighbors dir)
           ((Some (Link caller _))
             (raise (text/format (child caller "lib.dx") ": local dependency " (json/quote dir)
               " is missing from the registry")))
@@ -164,21 +169,25 @@
 
 ; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
-; Affected directories are relative to that directory and follow declared path dependencies only.
+; Directory filters start at that root and follow declared path dependencies only.
 (fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (style Format)
   (filter Filter :default (variant _ All))] (result/T text/T text/T)
   (let/* [
     (scan (lambda [(links (option/T Links))]
       (visit (list/prepend "." (list/empty)) workspace read load (vector/create) links)))
+    (linked (lambda [(roots (array/T text/T)) (together bool/T)]
+      (let/* [
+        (links (new Links ((set/create text/T)) ((map/create text/T (list/T text/T))) together))
+        (items (try/result (scan (variant _ Some links))))]
+        (select-linked items links roots))))
     (packages (match filter
       ((All) (try/result (scan (variant _ None))))
       ((Subject name)
         (if (valid-subject name)
           (array/filter (try/result (scan (variant _ None))) (lambda [item] (matches item name)))
           (raise "Expected one registry subject name")))
-      ((Affected dirs)
-        (let links (new Links ((set/create text/T)) ((map/create text/T (list/T text/T))))
-          (try/result (affected (try/result (scan (variant _ Some links))) links dirs))))))]
+      ((Affected dirs) (try/result (linked dirs false)))
+      ((PinGroup dirs) (try/result (linked dirs true)))))]
     (match style
       ((Paths)
         (variant _ Ok (text/join (array/map packages

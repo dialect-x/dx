@@ -18,6 +18,10 @@ Repeat `--affected` with another directory to select both sets of consumers.
 Scan from a common root that includes all their local dependencies.
 The command leaves Git pins alone.
 
+Before revising several Git pins, use [`--registry --pin-group PACKAGE DIR`](../../../../../docs/spec/dependencies.md#finding-packages-to-pin-together) to follow local paths in both directions.
+Repeat `--pin-group` for several starting directories.
+Check which of the listed libraries your project uses and verify the proposed revisions with `dx fetch --print-lock`.
+
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/lib.dx`.
 The directory defaults to the caller's current directory.
 The default graph report reads only manifests for editable libraries.

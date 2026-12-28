@@ -2348,9 +2348,10 @@ dependencies() {
           [[ -z ${report_options[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
           report_options=(--subject "$2")
           shift 2 ;;
-        --affected)
-          [[ ${report_options[0]-} != --subject && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          if (( ! ${#report_options[@]} )); then report_options=(--affected); fi
+        --affected|--pin-group)
+          [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+          if (( ! ${#report_options[@]} )); then report_options=("$1"); fi
+          [[ ${report_options[0]} == "$1" ]] || { usage; exit 2; }
           report_options+=("$2")
           shift 2 ;;
         *) usage; exit 2 ;;

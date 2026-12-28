@@ -164,6 +164,24 @@ deps 0 "${granted[@]}" --json --registry --affected demo stable
 expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"panel","directory":"demo","source":".","expose":[],"targets":[]}]}'
 deps 0 "${compiler[@]}" --registry --affected . stable/format/vector
 expect_text "$stdout" '(directory ".")'
+deps 0 "${compiler[@]}" --registry --pin-group ./app/ --print0 stable
+printf '%s\0' app charts format/vector | cmp - "$stdout"
+deps 0 "${granted[@]}" --registry --print0 --pin-group charts --pin-group "ui/$unusual" --pin-group app stable
+printf '%s\0' app charts format/vector "ui/$unusual" | cmp - "$stdout"
+deps 0 "${granted[@]}" --registry --pin-group demo --json stable
+expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"panel","directory":"demo","source":".","expose":[],"targets":[]}]}'
+deps 0 "${compiler[@]}" --registry --pin-group . stable/demo
+expect_text "$stdout" '(directory ".")'
+deps 2 "${compiler[@]}" --registry --pin-group
+deps 2 "${compiler[@]}" --registry --pin-group --json
+deps 2 "${compiler[@]}" --registry --pin-group app --subject charts stable
+deps 2 "${compiler[@]}" --registry --subject charts --pin-group app stable
+deps 2 "${compiler[@]}" --registry --affected charts --pin-group app stable
+deps 2 "${compiler[@]}" --registry --pin-group app --affected charts stable
+deps 1 "${compiler[@]}" --registry --pin-group charts --pin-group ui/vector --print0 stable
+expect_text "$stderr" 'Expected a package directory in the registry: "ui/vector"'
+deps 1 "${granted[@]}" --registry --pin-group stable/app --print0 .
+expect_text "$stderr" 'Z/lib.dx: local dependency "absent" is missing from the registry'
 deps 2 "${compiler[@]}" --registry --affected
 deps 2 "${compiler[@]}" --registry --subject charts --affected demo stable
 deps 2 "${compiler[@]}" --registry --affected demo --subject charts stable

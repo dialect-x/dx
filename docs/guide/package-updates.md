@@ -54,9 +54,11 @@ git commit -qm "Quote a shipping fee"
 first=$(git rev-parse HEAD)
 cd "$lab/shop"
 dx deps --registry ../registry
+dx deps --registry --pin-group stable/shipping ../registry
 ```
 
 The [registry listing](../spec/dependencies.md#discovering-packages) shows three libraries.
+The [pin group](../spec/dependencies.md#finding-packages-to-pin-together) contains only `stable/rates` and `stable/shipping`.
 The shop selects two directories explicitly.
 Shipping pulls in `rates` through its sibling path, so both will use the same revision.
 

@@ -6,7 +6,7 @@ command_forms() {
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS] | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...]] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
@@ -102,6 +102,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'List the libraries and dependency names resolved from DIR/lib.dx (default current directory).' \
       'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.' \
       'Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.' \
+      'Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.' \
       'Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.' \
       'Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.' \
       'Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.' \
@@ -437,6 +438,7 @@ Give the path relative to the import root and use test again to run the saved su
 describe deps 'List dependencies.' \
 'Use --registry to list libraries under DIR and --subject NAME to match a parent directory or package label.
 Repeat --affected PACKAGE to list changed directories and all packages that depend on them through local paths.
+Repeat --pin-group PACKAGE to list libraries connected by local paths in either direction.
 Add --print0 to --registry to write just the relative package directories, each followed by a NUL byte.
 Use --compare-lock FILE to compare verified Git dependencies with an earlier lock offline, or - for stdin.
 Add --candidate FILE to verify a proposed lock in place of dx.lock and use - for at most one file.

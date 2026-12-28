@@ -30,8 +30,10 @@
     ((:array root dir (:as (:or "registry" "registry-json" "registry-paths") query) "--subject" name)
       (print-report (library-input/report dir root query :filter (variant _ Subject name))
         :raw (text/= query "registry-paths")))
-    ((:array root dir (:as (:or "registry" "registry-json" "registry-paths") query) "--affected" :rest directories)
-      (print-report (library-input/report dir root query :filter (variant _ Affected directories))
+    ((:array root dir (:as (:or "registry" "registry-json" "registry-paths") query)
+      (:as (:or "--affected" "--pin-group") mode) :rest directories)
+      (print-report (library-input/report dir root query
+        :filter (if (text/= mode "--affected") (variant _ Affected directories) (variant _ PinGroup directories)))
         :raw (text/= query "registry-paths")))
     ((:array root dir (:as (:or "compare-lock" "compare-lock-json") query) :rest options)
       (print-report (library-input/report dir root query :options options)))
