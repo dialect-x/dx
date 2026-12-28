@@ -1172,18 +1172,20 @@ cached_listings() {
   done
   files=("${result[@]}")
 }
-# Reuse loose-page records only under the original directory and standard grants.
-page_cache_ready() {
+# Share a reader only when the page has its own directory and standard library grants.
+loose_page() {
   local compiler=$test_compiler
-  [[ $cache == /* && $cache != *::* && -d $cache && -f $test_record &&
-     ! -L $test_record ]] && inspection_file "$discovery_workspace" --saved-test &&
-    [[ ${#source[@]} == 2 && ! -e $dir/lib.dx && ! -L $dir/lib.dx ]] && proof_directory "$dir"
+  inspection_file "$discovery_workspace" --saved-test && [[ ${#source[@]} == 2 &&
+    ! -e $dir/lib.dx && ! -L $dir/lib.dx ]] && proof_directory "$dir"
+}
+page_cache_ready() {
+  [[ $cache == /* && $cache != *::* && -d $cache && -f $test_record && ! -L $test_record ]]
 }
 # Verify all cached modules against one snapshot and one set of import hashes.
 restore_page() {
   local entry dir cache=$DX_CACHE_DIR/$test_table_dir
   local -a source=()
-  page_cache_ready || return 1
+  page_cache_ready && loose_page || return 1
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
     "$test_record" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
@@ -1224,12 +1226,7 @@ prepare_fences() (
 prepare_page() {
   local k retry=0 failed=0 proof=$snapshot
   local -a pids=()
-  if (( count )) && [[ ${1-} != --staged ]]; then
-    local -a directories=()
-    for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done
-    mkdir -- "${directories[@]}" || return 2
-    if (( ! stdin_page )); then restore_page 2>/dev/null || :; fi
-  fi
+  if (( count && ! stdin_page )) && [[ ${1-} != --staged ]]; then restore_page 2>/dev/null || :; fi
   if (( count == 1 )); then proof=
   elif (( ! stdin_page && count >= 2 * limit )); then
     prepare_fences >/dev/null 2>&1 || :
@@ -1257,49 +1254,47 @@ prepare_page() {
   done
   collect_listings || return 2
 }
-# Sibling pages can share one extractor and one verifier without merging directory grants.
+# Group adjacent pages under a single directory grant without changing report positions.
 stage_siblings() {
-  local label=${test_roots[0]} dir entry i k count cache=$DX_CACHE_DIR/$test_table_dir
-  local -a source=() names=() dirs=() fields=()
-  (( ! ${#test_grants[@]} )) || return 1
-  page_cache_ready || return 1
-  for label in "${test_roots[@]}"; do
-    [[ $label != *.dx ]] || return 1
+  local first=$1 label=${files[$1]} dir entry j cache=$DX_CACHE_DIR/$test_table_dir
+  local -a source=() names=()
+  (( first+1 < ${#files[@]} )) && [[ $label != *.dx ]] && loose_page || return 1
+  for (( j=first; j<${#files[@]} && j<first+32; j++ )); do
+    label=${files[j]}
+    [[ $label != *.dx ]] || break
     case $label in
       /*) entry=$label ;;
-      ../*) return 1 ;;
+      ../*) break ;;
       *) entry=$PWD/${label#./} ;;
     esac
-    [ "${entry%/*}" = "$dir" ] || return 1
-    dirs+=("$pages/$((${#dirs[@]}+1))")
+    [[ ${entry%/*} == "$dir" ]] || break
+    names+=("${entry##*/}")
   done
-  mkdir -p -- "${dirs[@]}" || return 2
+  (( ${#names[@]} >= 2 )) || return 1
   "${wasm_runner[@]}" --dir "$pages::stage" --dir "$dir::." "${portable_reader:-$repo/lib/test-files.wasm}" \
-    --pages "$PWD" "${test_roots[@]}" </dev/null >"$work/files" || return 2
-  read_test_records fields <"$work/files" || return 2
-  (( ${#fields[@]} && ${#fields[@]} % 2 == 0 )) || return 2
-  dirs=() files=("")
-  for (( i=0; i<${#fields[@]}; i+=2 )); do
-    label=${fields[i]} count=${fields[i+1]}
-    [[ $count =~ ^[0-9]{1,10}$ ]] || return 2
-    names+=("${label##*/}")
-    files+=("$label")
-    printf '%s' "$count" >"$pages/${#names[@]}/count" || return 2
-    for (( k=0; k<count; k++ )); do dirs+=("$pages/${#names[@]}/$k"); done
-  done
-  if (( ${#dirs[@]} )); then
-    mkdir -- "${dirs[@]}" || return 2
+    --pages "$first" "${names[@]}" </dev/null || {
+      group_end=0
+      return 1
+    }
+  if page_cache_ready; then
     "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$pages::stage" \
-      "$test_record" --pages "$dir" "$repo/std" "$snapshot" "$filter" "${names[@]}" </dev/null || :
+      "$test_record" --pages "$first" "$dir" "$repo/std" "$snapshot" "$filter" "${names[@]}" </dev/null || :
   fi
+  group_end=$j
+}
+# The reporter and the page workers use the same fence count.
+read_page_count() {
+  count=$(<"$1/count") && [[ $count =~ ^[0-9]{1,10}$ ]]
 }
 stage_page() (
   local stage=$pages/$1 label=${files[$1]} count limit=$2
-  if (( siblings )); then
-    count=$(<"$stage/count") || exit 2
+  if (( $1 < group_end )); then
+    read_page_count "$stage" || exit 2
     prepare_page --staged
     exit $?
   fi
+  # Keep any partial output from a failed group separate from the individual retry.
+  if [[ -d $stage ]]; then mv -- "$stage" "$stage.partial" || exit 2; fi
   mkdir -- "$stage" || exit 2
   if [[ $label == *.dx ]]; then
     # A module contributes one suite with its expanded examples as the diagnostic source.
@@ -1356,20 +1351,17 @@ run_pages() {
     report=(--page "$label" "$filter" "$first_seed" "$cases" "$count")
   else
     local -a files=() pids=()
-    local i k retry=0 failed=0 workers siblings=0
+    local i k retry=0 failed=0 workers group_end=1
+    discover_pages || return $?
     pages=$work/pages
-    if stage_siblings 2>/dev/null; then siblings=1
-    elif [[ $? == 1 ]]; then
-      pages=$work
-      discover_pages || return $?
-    else return 2
-    fi
+    mkdir -- "$pages" || return 2
     # Divide the job budget between pages and their independent fences.
     workers=$((limit / (${#files[@]} - 1)))
     if (( workers < 1 )); then workers=1; fi
     for (( i=1; i<${#files[@]}; i++ )); do
-      if (( siblings )); then
-        count=$(<"$pages/$i/count") || return 2
+      if (( group_end && i >= group_end )); then stage_siblings "$i" 2>/dev/null || :; fi
+      if (( i < group_end )); then
+        read_page_count "$pages/$i" || return 2
         for (( k=0; k<count; k++ )); do [[ -f $pages/$i/$k/suite.wasm ]] || break; done
         if (( k == count )); then continue; fi
       fi
@@ -1380,7 +1372,7 @@ run_pages() {
     collect_listings || return 2
     for (( i=1; i<${#files[@]}; i++ )); do
       stage=$pages/$i
-      count=$(<"$stage/count") || return 2
+      read_page_count "$stage" || return 2
       append_suites
     done
     report=(--pages "$filter" "$first_seed" "$cases" "${files[@]:1}")
