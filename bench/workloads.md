@@ -216,6 +216,11 @@ The collision case puts 1,024 keys in one bucket.
 The sparse cases keep only the first or last key after 8,191 removals or clear the whole map.
 Text keys model source paths in small and large workspaces.
 
+Pass names to run cases in the order given.
+For example, run `./dx run --allow-clock bench/map-clone.dx workspace` to copy 4,096 paths to integers in isolation.
+Run `./dx run --allow-clock bench/map-clone.dx sources workspace` to copy paths to source text first.
+Earlier allocations can change the time for the same input, so compare both the full run and the isolated case with the same initial heap.
+
 ## Map previews
 
 Run `./dx run --allow-clock bench/map-preview.dx` to time [map](../std/map.dx), [set](../std/set.dx), [graph](../std/digraph.dx) and [radix trie](../std/radix-trie.dx) snapshots.
