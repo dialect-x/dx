@@ -158,8 +158,10 @@ For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"90071992
 
 Use `decimal/parse-u64` when an unsigned field can include a decimal point or exponent.
 The result must be an exact whole number from 0 through 18446744073709551615.
-Both signs of zero give zero. A fractional tail still fails even when a floating-point conversion would round it away.
-This parser accepts decimal syntax such as `+.5e1`. For a restricted wire format, check its grammar first.
+Both signs of zero give zero.
+A fractional tail still fails even when a floating-point conversion would round it away.
+The parser accepts decimal syntax such as `+.5e1`.
+For a restricted wire format, check its grammar first.
 
 ```dx
 (import std/decimal)
