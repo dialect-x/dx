@@ -51,13 +51,35 @@ original_key=$(
   "${sum[@]}" ../seed.wasm compiler/*.dx std/*.dx | "${sum[@]}"
 )
 [[ $1 == "$cache/${original_key%% *}.wasm" ]] || exit 1
-# A hit must not copy sources and a miss must key the exact copy used for the build.
+# A checksum process can write the expected bytes before reporting a failure.
+# The launcher must then try a private build even if the record matches.
+export DX_REAL_SHA256SUM
+DX_REAL_SHA256SUM=$(type -P sha256sum || :)
+cat > "$work/blocked/sha256sum" <<'SH'
+#!/bin/bash
+set -eu
+if [[ -n $DX_REAL_SHA256SUM ]]; then "$DX_REAL_SHA256SUM" "$@"
+else shasum -a 256 "$@"
+fi
+for name; do
+  if [[ $name == "$DX_FAIL_GROUP"/*.dx ]]; then exit 92; fi
+done
+SH
+chmod +x "$work/blocked/sha256sum"
+for group in compiler std; do
+  if PATH="$work/blocked:$PATH" DX_FAIL_GROUP=$group DX_UNEXPECTED="$work/$group.rebuild" \
+      tools/bootstrap.sh --cached-command "$work/partial.wasm" lib/dx.wasm; then exit 1; fi
+  [[ ! -e $work/partial.wasm && $(<"$work/$group.rebuild") == "$work/blocked/wasmtime" ]] || exit 1
+done
+rm "$work/blocked/sha256sum"
+# A hit must not copy the seed or the sources and a miss must key the exact build inputs.
 export DX_COPY
 DX_COPY=$(type -P cp)
 cat > "$work/bin/cp" <<'SH'
 #!/bin/bash
 set -eu
 for arg; do
+  if [[ $arg == */seed.wasm && -n ${DX_FORBID_SEED_COPY-} ]]; then exit 93; fi
   if [[ $arg == */compiler/*.dx ]]; then
     probe=${arg%/*}/cache-probe.dx
     [[ -f $probe && $(<"$probe") == '; Before the edit.' ]] || exit 92
@@ -68,7 +90,7 @@ done
 exec "$DX_COPY" "$@"
 SH
 chmod +x "$work/bin/cp"
-PATH="$work/blocked:$PATH" cached warm
+PATH="$work/blocked:$PATH" DX_FORBID_SEED_COPY=1 cached warm
 probe=$checkout/compiler/cache-probe.dx
 printf '; Before the edit.\n' > "$probe"
 cached changed

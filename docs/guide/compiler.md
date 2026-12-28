@@ -54,14 +54,15 @@ The full integration suite uses Node for independent comparisons.
 For repeated command builds, run `tools/bootstrap.sh --cached-command NEW.wasm lib/dx.wasm` with a new output path each time.
 This is the automatic build used by the checkout launcher on Apple Silicon.
 Search, selection, type inspection and Wasm recovery can reuse a verified command from an earlier build.
-The bootstrap hashes the seed and the checkout sources before copying the compiler and standard library files.
-A cache hit skips the source copies.
+The bootstrap hashes the compiler sources in parallel with the seed and standard library.
+It checks both results and keeps the same cache keys as a serial build.
+A cache hit skips copying the seed and sources.
 On a miss, the bootstrap hashes the private copies used for the build so an edit during lookup cannot put a command under the wrong key.
 The [checkout checks](../../tests/checkout-portable.sh) block a second compiler build while running these queries and a checked edit.
 They also replace the seed and edit a compiler input without changing the file size or modification time.
 The cache lives under `DX_CACHE_DIR` or the checkout's `_build` directory.
 If you override `DX_CACHE_DIR`, use an absolute path.
-The bootstrap checks the cached command's digest before copying it to a new file.
+The bootstrap checks the digest of a private copy before publishing that copy as the output.
 An unavailable cache triggers a private build and a failed compiler edit stops the command.
 Use `--command` to request an independent build.
 
