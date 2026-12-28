@@ -13,6 +13,7 @@ With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds chang
 [Check, run or build a project](docs/guide/compiler.md#select-a-checkout-compiler) and use `--compiler lib/dx.wasm` to compare the result with the original seed.
 Use [`--as-module`](docs/spec/commands.md#checking-a-file-as-a-library-module) with `dx check` or a [source inspection](.claude/skills/dx/references/commands/types.md) to resolve a library source under its import name.
 Pass `--stdin-file FILE.dx` to inspect an unsaved revision with the same imports.
+Development builds can [check several named buffers](docs/spec/commands.md#checking-several-named-buffers) in one `dx check --stdio` session while keeping each library's imports separate.
 Use [a checked patch](docs/spec/selector.md) with `--against ENTRY` to check a caller or `--test SUITE.dx` to run tests before writing.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 Use [`dx test --as-module FILE.dx`](docs/spec/tests.md#unsaved-native-tests) for tests inside a library module that needs its import name.

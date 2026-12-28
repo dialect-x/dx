@@ -3,6 +3,7 @@
 ## Command help and self-hosting
 
 For [command help](../../../../tools/command-help.sh), include [the expected output](../../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
+Each `contains` assertion checks the terms in order on a single line, so split assertions that span lines.
 Before merging a compiler or standard library change, check [the compiled help reader](../../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../../tests/offline-help.sh) with Bash.
 

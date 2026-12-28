@@ -87,6 +87,9 @@ printf 'check-source "%131072s(fn f [] i32/T 42)" type 1 131077\n' '' >&3
 reply '{"ok":true,"type":"(-> i32/T)"}'
 printf '%s\n' 'check-source "(fn f [] i32/T 42)" definition 1 5' >&3
 reply "{\"ok\":true,\"definition\":\"$work/project/main.dx:1:5\"}"
+# Only a session with the workspace grant can check the sibling library.
+printf '%s\n' 'check-entry "dependency/buffer.dx" "(fn f [] i32/T 1)"' >&3
+reply "$bad\"dependency/buffer.dx: expected an entry directory inside the session root\"}"
 # The wider workspace becomes an import root only while the manifest is present.
 printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/value))' >| project/main.dx
 printf 'check\n' >&3
@@ -94,9 +97,19 @@ reply "$bad"
 printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/lib.dx
 printf 'check\n' >&3
 reply "$ok"
+printf '%s\n' 'check-entry "dependency/buffer.dx" "(fn f [] i32/T 1)"' \
+  'check-entry "project/new.dx" "(import dep/api)\n(fn f [] bool/T (api/value))"' \
+  'check-entry "dependency/buffer.dx" "(fn f [] i32/T true)"' 'check' >&3
+reply "$ok"
+reply "$bad\"$work/project/new.dx:2:17: function result expects bool/T, got i32/T\"}"
+reply "$bad\"$work/dependency/buffer.dx:1:16: function result expects i32/T, got bool/T\"}"
+reply "$ok"
+[[ ! -e dependency/buffer.dx && ! -e project/new.dx ]] || exit 1
 rm project/lib.dx
 printf 'check\n' >&3
 reply "$bad"
+printf '%s\n' 'check-entry "dependency/buffer.dx" "(fn f [] i32/T 1)"' >&3
+reply "$bad\"dependency/buffer.dx: expected an entry directory inside the session root\"}"
 # The old directory descriptor still names the broken source.
 mv project previous
 mkdir project

@@ -19,6 +19,9 @@ Use `bench/query-session.sh --unsaved` to time mixed queries on the same unsaved
 Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
 Use `bench/check-session.sh --unsaved` to measure repeated edits against `dx check -`.
 
+For [several named buffers](commands.md#checking-several-named-buffers), send `check-entry` followed by the path and source as JSON strings.
+Each request reuses the compiler process and resolves its own inputs without changing the saved entry or its cached replies.
+
 The launcher defaults to a 128 MiB Wasmtime compiler heap for one-shot queries, test listings and test execution.
 Evaluation sessions and ordinary batch workers start with 32 MiB.
 For a project entry, `build --stdio` starts with 128 MiB or 256 MiB when the saved entry is at least 32 KiB.

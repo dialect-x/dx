@@ -120,6 +120,38 @@ An internal module need not appear in `expose`.
 The file must belong to the library's source directory and its import path cannot start with `std` or a dependency alias.
 Use `--find-library` for an ordinary entry such as a test suite or command that only needs the library's import resolution.
 
+### Checking several named buffers
+
+In a development build, start one `dx check --workspace DIR --stdio FILE` session for a library and send `check-entry PATH_JSON SOURCE_JSON` for each complete entry.
+Use two JSON strings on one line and read one reply before sending the next request.
+Supply nonempty source just as for `--stdin-file`.
+Each reply reports success or a diagnostic, so the caller can stop at the first failure.
+The session keeps its original file for `check`, `check-source` and inspection queries.
+
+Use a relative `.dx` path within the current import root.
+For a library with `--workspace DIR`, the root is `DIR`.
+For a loose file the root is the file's directory.
+Use `--find-library` to give a session starting on a loose file the workspace root and to discover the closest library for each entry.
+With `--as-module`, each entry must have a module name in its own library.
+
+The parent directory must exist and the file can be new.
+Use ordinary path components without `.`, `..`, empty segments or line breaks.
+The final directory and the named file cannot be symbolic links.
+The request keeps the same directory grants and cannot add another query after the source.
+The compiler resolves each entry's imports and checks a library declaration only at a `lib.dx` path.
+A manifest draft and other source edits apply only to that request.
+Later entries see the files on disk.
+
+For example, check two drafts and then the saved program from the checkout.
+
+```sh
+./dx check --workspace . --find-library --stdio app/hello.dx <<'EOF'
+check-entry "app/first.dx" "(fn fee [] i32/T 7)"
+check-entry "app/second.dx" "(fn currency [] text/T \"CHF\")"
+check
+EOF
+```
+
 ### Checking a change to an imported module
 
 Use `dx check --stdin-import MODULE.dx ENTRY` to type-check a saved program against one proposed dependency.

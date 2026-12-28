@@ -398,6 +398,9 @@ With --stdio FILE, send check for the saved file or check-source followed by a J
 Use check-import followed by two JSON strings for an import path and its proposed source.
 Give the path relative to the import root, for example the workspace for a library checked with --workspace.
 Append a checker query to inspect the entry, for example type --with-definition --select (atom main).
+Use check-entry followed by two JSON strings for a different entry path and its complete source.
+Give a .dx path relative to the same import root and read one diagnostic or success reply without a trailing query.
+Use --find-library to start on a loose file and resolve each entry within the workspace.
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
 Use rename --edits POSITION NAME for UTF-16 spans and a replacement in the edits field.
 Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.

@@ -281,6 +281,27 @@
         ((Ok {source source query actual}) (and (text/= source code) (text/= actual query)))
         (_ false)))))
 
+(test "a named checker entry has its own path and complete source"
+  (let/* [
+    (file "shop folder/💷.dx")
+    (code "; \"quoted\"\n(fn price [] i32/T 42)")
+    (line (text/format "check-entry  " (json/quote file) "\t " (json/quote code) "  "))]
+    (and (match (session-request/try-checker line) ((Ok kept) (text/= kept line)) (_ false))
+      (match (session-request/try-parse line)
+        ((Ok {query "check-entry" file (Some name) source source})
+          (and (text/= file name) (text/= code source)))
+        (_ false)))))
+
+(test "named checker entries require a relative path, a separate source and no extra query"
+  (array/all (array/literal text/T "check-entry " "check-entry false" "check-entry \"a.dx\""
+    "check-entry \"a.dx\"\"x\"" "check-entry \"a.dx\" 42" "check-entry \"a.dx\" \"\" check"
+    "check-entry \"a.dx\" \"\" type 1 1" "check-entry \"a.dx\" \"\"build"
+    "check-entry \"/a.dx\" \"\"" "check-entry \"a/../b.dx\" \"\"" "check-entry \"a/./b.dx\" \"\""
+    "check-entry \"a\\\\b.dx\" \"\"" "check-entry \"a//b.dx\" \"\"" "check-entry \"a.json\" \"\""
+    "check-entry \"a\\n.dx\" \"\"" "check-entry \"a\\r.dx\" \"\"" "check-entry \"a\\u0000.dx\" \"\"")
+    (lambda [line]
+      (match (session-request/try-parse line) ((Err _) true) (_ false)))))
+
 (test "import drafts decode the path and text separately and preserve selector whitespace"
   (let/* [
     (file "lib with spaces/🛒.dx")

@@ -7,6 +7,13 @@ source "$repo/tests/commands/query-fixture.sh"
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
+# One checker worker must serve the fixed entry and every named buffer.
+{
+  printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in *" session inspect "*) echo worker >> workers ;; esac'
+  printf 'exec %q "$@"\n' "$(type -P wasmtime)"
+} >bin/wasmtime
+chmod +x bin/wasmtime
+export PATH="$work/bin:$PATH"
 mkdir consumer provider
 printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.dx
 printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
@@ -67,6 +74,39 @@ cat >switch.expected <<EOF
 {"ok":false,"diagnostic":"expected a JSON string containing the import source"}
 {"ok":true}
 EOF
+# The same alias and entry text resolve differently in two sibling libraries.
+mkdir peer flags loose
+printf '%s\n' '(library "peer" (depend dep (path "../flags")))' >peer/lib.dx
+printf '%s\n' '(library "flags" (expose api))' >flags/lib.dx
+printf '%s\n' '(fn answer [] bool/T true)' >flags/api.dx
+cat >entries.requests <<'REQUESTS'
+check-entry "consumer/main.dx" "(import dep/api)\n(fn f [] i32/T (api/answer))"
+check-entry "peer/new.dx" "(import dep/api)\n(fn f [] bool/T (api/answer))"
+check-entry "peer/new.dx" "(import dep/api)\n(fn f [] i32/T (api/answer))"
+check-entry "consumer/main.dx" "(import dep/api)\n(fn f [] i32/T (api/answer))"
+check-entry "peer/lib.dx" "(library \"draft\")"
+check-entry "peer/new.dx" "(library \"draft\")"
+check-entry "peer/new.dx" "(import dep/api)\n(fn f [] bool/T (api/answer))"
+check-entry "../outside.dx" ""
+check-entry "loose/file.dx" "(import missing)"
+check-entry "peer/new.dx" ""
+check-entry "peer/new.dx" "unfinished
+check
+REQUESTS
+cat >entries.expected <<EOF
+{"ok":true}
+{"ok":true}
+{"ok":false,"diagnostic":"$work/peer/new.dx:2:16: function result expects i32/T, got bool/T"}
+{"ok":true}
+{"ok":true}
+{"ok":false,"diagnostic":"$work/peer/new.dx:1:2: unbound name 'library'"}
+{"ok":true}
+{"ok":false,"diagnostic":"expected a relative .dx entry path"}
+{"ok":false,"diagnostic":"$work/loose/file.dx:1:1: missing.dx: not found"}
+{"ok":false,"diagnostic":"<stdin>: empty source stream"}
+{"ok":false,"diagnostic":"expected a JSON string containing the entry source"}
+{"ok":true}
+EOF
 change_tax() {
   printf '(fn discount [] %-11s)\n' "$1" >provider/tax.dx
   touch -d @1 provider/tax.dx
@@ -76,9 +116,12 @@ change() {
   touch -d @1 provider/api.dx
 }
 exercise() {
+  : >workers
   change 'i32/T 42'
   start_session "$query_dx" check "$@" --workspace . --stdio consumer/main.dx
   check_replies valid
+  check_replies entries
+  [[ ! -e peer/new.dx ]]
   change 'bool/T true'
   check_replies broken
   check_replies draft
@@ -93,6 +136,7 @@ exercise() {
   change 'i32/T 42'
   check_replies valid
   stop_session
+  printf 'worker\n' | cmp - workers
   start_session "$query_dx" check "$@" --workspace . --stdio consumer/client.dx
   check_replies switch
   stop_session

@@ -20,6 +20,10 @@ Repeat the check under both Bash versions because a background reader can interr
 When reviewing [checker session reuse](../../../../tests/commands/checkout-check.sh), send identical drafts to two imported files for which only one replacement type-checks.
 Switch back to the first file and check the saved entry again.
 
+For [named entries](../../../../docs/spec/commands.md#checking-several-named-buffers), alternate libraries that bind the same alias to different types and count the compiler workers.
+Compare full replies with `--stdin-file`, including an empty buffer and a missing import below a loose directory.
+Those cases can disagree on success or on the path after the first source position.
+
 For [test sessions](../../../../tests/commands/test-session.sh), prime a saved record in a separate process before starting a new session on a failing draft.
 Return to the saved suite and compare the reported values and record contents with a fresh run.
 

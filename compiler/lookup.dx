@@ -153,12 +153,27 @@
       ((InvalidUtf8 at) (text/format "<stdin>: invalid UTF-8 at byte " at))
       (_ "cannot read source")))))
 
+; A separate check opens a loose entry's directory as its root.
+; Keep the location of the importing source and show the missing path relative to that directory.
+(fn/private entry-error [(problem source/Error) (entry text/T) (loose bool/T)] text/T
+  (source/format-error (match problem
+    ((Import origin at file message) :when loose
+      (let prefix (text/format (source/local-path (path/parent entry)) "/")
+        (if (text/starts-with file prefix)
+          (variant source/Error Import origin at (text/slice file (text/code-unit-length prefix) (text/code-unit-length file)) message)
+          problem)))
+    (_ problem))))
+
+(fn/private entry-buffer [(code text/T)] (result/T (option/T text/T) text/T)
+  (if (text/= code "") (raise "<stdin>: empty source stream") (variant _ Ok (variant _ Some code))))
+
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
   (overlay (option/T text/T) :default (variant _ None))
   (example (option/T text/T) :default (variant _ None))
-  (import-source (option/T source/Source) :default (variant _ None))] (result/T source/Program text/T)
+  (import-source (option/T source/Source) :default (variant _ None))
+  (named bool/T :default false)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -192,9 +207,9 @@
             (_ (raise (text/format path ": --as-module requires a module in a library"))))
           ""))]
         (result/map-error (source/load-entry path load standard block (option/map graph library/resolver)
-          :reuse reuse :overlay buffer :workspace-entry (or find (option/is-some owner)) :entry-name name
+          :reuse reuse :overlay buffer :workspace-entry (or named find (option/is-some owner)) :entry-name name
           :import-source import-source)
-          source/format-error)))
+          (lambda [problem] (entry-error problem path (and named (! find) (! (get input library))))))))
     ((None)
       (if (or (get input library) (get input find-library) (option/is-some (get input library-root)))
         (raise (if (option/is-some (get input library-root)) "--library-root requires --entry"
@@ -487,8 +502,7 @@
     (overlay (match query
       ; Named buffers keep the entry path and resolve imports from the granted workspace.
       (_ :when buffer
-        (let code (try/result (stream-source request))
-          (if (text/= code "") (raise "<stdin>: empty source stream") (variant option/T Some code))))
+        (try/result (entry-buffer (try/result (stream-source request)))))
       ; Failure excerpts use offsets in this saved suite, independently of the revised dependency.
       ((Tests) :when (option/is-some import-file)
         (variant option/T Some (try/result (cli/read-file-text-at 5 "suite" :follow false)
@@ -988,13 +1002,40 @@
     ((None) (variant _ Entry (get request source)))
     ((Some file) (variant _ Import (source/create file (get request source))))))
 
+; Check one named buffer under the current grant without retaining its imports or diagnostics.
+(fn/private check-entry [(cache SessionCache) (file text/T) (code text/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (input (get cache input))
+    (dir (path/parent file))
+    (_ (match (cli/path-kind-at 3 dir)
+      ((Ok (Directory)) ())
+      (_ (raise (text/format file ": expected an entry directory inside the session root")))))
+    (_ (match (cli/path-kind-at 3 file)
+      ((:or (Ok (File)) (Err 44)) ())
+      (_ (raise (text/format file ": expected a regular file or a new entry")))))
+    (library (if (get input find-library) false
+      (match (cli/path-kind-at 3 (path/resolve dir "lib.dx"))
+        ((Ok (File)) true)
+        ((Err 44) false)
+        (_ (raise (text/format file ": expected a regular lib.dx"))))))
+    (entry (with input {entry (variant _ Some file) library library library-root (variant _ None)}))
+    (original (try/result (program entry (variant _ None) :overlay (try/result (entry-buffer code)) :named true)))
+    (base (try/result (pipeline/prepare original (label (variant _ Check)) "")))
+    (prepared (with base {locate (get cache locate)}))
+    (_ (symbol/set-evaluator (get prepared index) (compile-host/evaluator (get input host))))
+    (_ (try/result (pipeline/verify prepared)))]
+    (variant _ Ok (encoded "{\"ok\":true}"))))
+
 (fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
   (result/T byte-array/T text/T)
   (let line (if checker (try/result (session-request/try-checker input)) input)
     (match line
-      (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import "))
+      (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import ")
+        (and checker (text/starts-with line "check-entry ")))
         (let request (try/result (session-request/try-parse line))
-          (query-reply cache (get request query) (variant _ Some (request-overlay request)))))
+          (match request
+            ({query "check-entry" file (Some file) source code} (check-entry cache file code))
+            (_ (query-reply cache (get request query) (variant _ Some (request-overlay request)))))))
       (_ :when (and batch (text/starts-with line "inspect-source "))
         (inspected cache (try/result (session-request/try-inspect line))))
       (_ (query-reply cache line (variant _ None))))))

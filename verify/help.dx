@@ -375,6 +375,8 @@
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
       (contains "topic-check" (array/literal _ "check-import" "two JSON strings" "proposed source"))
       (contains "topic-check" (array/literal _ "import root" "--workspace"))
+      (contains "topic-check" (array/literal _ "check-entry" "two JSON strings" "complete source"))
+      (contains "topic-check" (array/literal _ "same import root" "without a trailing query"))
       (require (ordered test (array/literal _ "Use - to read one test suite from stdin"
         "--files0-from FILE" "--files0-from -" "--stdin-file FILE.dx" "--stdin-file FILE.md") 0) "test")
       (contains "topic-test" (array/literal _ "Send results" "position and outcome"))

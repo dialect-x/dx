@@ -97,6 +97,7 @@ EOF
 ```
 
 The process exits on EOF.
+To [check several named buffers](../spec/commands.md#checking-several-named-buffers) in order, use `check-entry` with a JSON path and source for each file.
 [Command reference](../../.claude/skills/dx/references/commands.md)
 
 ## Choose a distribution format
