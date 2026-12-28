@@ -72,6 +72,11 @@ If a changed helper feeds a [compiled library proof](../../../../docs/spec/proof
 For example, `tests/commands.sh hex-law` checks how the hexadecimal scanner supplies the digit fallback even when only a URL caller motivated the change.
 Check [malformed inputs and fixed heap limits](../../../../bench/workloads.md#wasm-imports) alongside ordinary and grouped inputs.
 
+For [DEFLATE](../../../../bench/workloads.md#deflate-decoding), measure literal-heavy and match-heavy blocks separately.
+A faster block setup can hide extra work per literal.
+When sharing a byte writer between compression and decompression, compare a standalone [encoder](../../../../app/deflate.dx) against its parent build and time it if the bytes change.
+Check a byte-aligned end code with a second stream immediately after it and truncate a literal with the output buffer already full.
+
 For [sorting benchmarks](../../../../bench/workloads.md#array-sorting), shuffle each small input independently before timing and repeat the comparison with text keys that share a long prefix.
 Repeating one permutation can hide the cost of an extra comparison.
 For an ordered prefix, also time `last-low` and count comparisons to catch a scan that restarts at the beginning.

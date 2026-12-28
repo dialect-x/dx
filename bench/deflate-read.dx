@@ -1,0 +1,32 @@
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/deflate)
+(import std/equal)
+(import std/hex)
+(import std/text)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (hex/decode s) ((Ok data) data) (_ (trap))))
+
+(fn/private batch [(name text/T) (count i32/T) (source text/T) (expected byte-array/T)] unit/T
+  (let/* [
+    (inputs (array/repeat (bytes source) count))
+    (limit (byte-array/length expected))]
+    (sample/measure name
+      (lambda [] (array/map inputs (lambda [data]
+        (match (deflate/decode data limit) ((Ok output) output) (_ (trap))))))
+      (lambda [results] (array/all results (lambda [data] (equal/same data expected)))))))
+
+; Measures complete raw streams with stored data, fixed codes and dynamic codes.
+(fn main [] unit/T
+  (let zeros (byte-array/repeat 0 4096)
+    (do
+      (batch "stored-short" 2048 "010300fcff00ff42" (byte-array/literal 0 255 66))
+      (batch "fixed-short" 2048 "4b4c4a0600" (byte-array/literal 97 98 99))
+      (batch "fixed-match" 2048 "4b4c4a1c600800" (bytes (text/repeat "6162" 65)))
+      (batch "stored" 32 (text/format "010010ffef" (text/repeat "00" 4096)) zeros)
+      (batch "fixed-eight" 32 (text/format "63" (text/repeat "60" 4095) "0000") zeros)
+      (batch "fixed-nine" 32 (text/format "fb" (text/repeat "ff" 4607) "0700") (byte-array/repeat 255 4096))
+      (batch "dynamic-literal" 32 (text/format "05c181000000000010ffd5" (text/repeat "00" 512) "08") zeros)
+      (batch "dynamic-match" 32 "edc1010d000000c2a0e6cf6e0f0714000000d0b901" (byte-array/repeat 126 4096)))))

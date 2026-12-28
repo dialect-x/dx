@@ -227,6 +227,17 @@ The [driver](hex-write.dx) encodes 4,096 buffers of up to 32 bytes, 512 buffers 
 Each sample checks every digit against a repeated pattern after timing.
 Use `tests/run-wasm.sh bytes` to [encode 256 KiB](../tests/wasm/bytes/field.dx) on a fixed 4 MiB heap.
 
+## DEFLATE decoding
+
+Run `./dx run --allow-clock bench/deflate-read.dx` to measure complete [raw DEFLATE streams](../std/deflate.dx).
+The [driver](deflate-read.dx) decodes 2,048 short streams or 32 streams with 4,096 output bytes per batch.
+It prepares the compressed bytes before timing and compares every output byte afterward.
+The [sample helper](sample.dx) reports the median in milliseconds over 15 batches after four warmups.
+
+The two large fixed blocks contain only eight-bit or only nine-bit literals.
+The dynamic blocks produce 4,096 bytes using individual literals or overlapping matches.
+Compare those cases separately to distinguish work per symbol from work per block.
+
 ## UTF-8 decoding
 
 Run `./dx run --allow-clock bench/utf8-read.dx` to compare [UTF-8 readers](../std/utf8.dx).
