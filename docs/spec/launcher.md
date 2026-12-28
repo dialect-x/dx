@@ -2,7 +2,11 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-The [launcher](../../dx) passes source from stdin to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
+When the [launcher](../../dx) is a symbolic link, it follows the chain with `readlink -f` before looking up the compiler, library and tools.
+Relative source and output paths still start in the caller’s working directory.
+The [script example](../../tests/release-loop.sh) checks the version and runs a project through a relative link to another link.
+
+The launcher passes source from stdin to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
 On Linux amd64, Linux ARM64 and Apple Silicon macOS the [portable scalar relay](../../tools/scalar-stream.sh) can handle compile-time values without the native build host.
 A source containing neither `compile` nor `import` uses the direct command after capture.
 An import can introduce a compile-time computation through a dependency.

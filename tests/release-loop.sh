@@ -310,6 +310,11 @@ check_script_example() (
   release_example "$page" lisp 3 > pick.test.dx
   dx check app.dx
   expect 42 dx run app.dx
+  # Resolve both links to the toolchain while keeping the project as the working directory.
+  ln -s "$(type -P dx)" "command link"
+  ln -s "command link" local-dx
+  expect "$(dx --version)" ./local-dx --version
+  expect 42 ./local-dx run app.dx
   dx check app.dx
   expect 42 dx run app.dx
   dx test pick.test.dx > before 2> before.err

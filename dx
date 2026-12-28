@@ -117,10 +117,15 @@ inspection_forms() {
 usage() {
   source "$repo/tools/command-help.sh" usage
 }
-case ${BASH_SOURCE[0]} in
-  */*) repo=${BASH_SOURCE[0]%/*} ;;
-  *) repo=. ;;
-esac
+if [[ -L ${BASH_SOURCE[0]} ]]; then
+  # Find the toolchain beside the link target without changing the caller's directory.
+  repo=$(readlink -f -- "${BASH_SOURCE[0]}") || { echo 'Cannot resolve the dX launcher.' >&2; exit 1; }
+  repo=${repo%/*}
+elif [[ ${BASH_SOURCE[0]} == */* ]]; then
+  repo=${BASH_SOURCE[0]%/*}
+else
+  repo=.
+fi
 case $repo in
   .) repo=$PWD ;;
   /*) ;;

@@ -30,6 +30,8 @@ By default the installer and updater download the archive and its SHA-256 checks
 They check the archive and compile a small example before switching the launcher.
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
+You can [link the launcher](../spec/launcher.md) from either one into a directory on your search path.
+Keep its compiler, library and tools together in the original directory.
 
 ## Check for a different release
 
