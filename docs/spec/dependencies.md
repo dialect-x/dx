@@ -242,13 +242,15 @@ The [provider index](providers.md#indexing-a-dependency) checks locked provider 
 Provider builders and published build outputs stay outside provider discovery during fetching.
 It checks each selected path, regular file mode and full object ID against the repository format.
 The second pass checks the additional WIT files and the data files requested by the provider plan.
-The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding before writing the batch.
-It [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside the private snapshot and writes the original bytes with exclusive file creation.
+The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding.
+The compiler reads the manifest, sources and data directly from the checked batches for one package at a time.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
-The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
+The compiler sorts the selected paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
 For a package below the repository root, the lock records its `directory` and the inventory digest includes that directory.
 Verification requires the recorded order and retains the verified source text for compilation.
-The driver publishes a staged directory with an [exact destination rename](../../.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories).
+If the digest directory is missing, the driver [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside a private snapshot and writes the original bytes with exclusive file creation.
+The driver publishes the staged directory with an [exact destination rename](../../.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories).
+An existing snapshot avoids a second copy but still undergoes final verification.
 When two fetches install the same digest, both use the winning directory and verify its contents during final resolution.
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.

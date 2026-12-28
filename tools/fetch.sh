@@ -49,7 +49,7 @@ fetch_host() (
           fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
           keys+=("$key")
         fi
-        # The batch reader creates the snapshot directory after checking the selected blobs.
+        # The compiler stages a snapshot only for a missing digest directory.
         if [[ -e $job/snapshot || -L $job/snapshot ]]; then
           echo 'Expected an unused snapshot staging path.' >&2
           exit 1

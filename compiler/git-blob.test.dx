@@ -1,4 +1,5 @@
 (import git-blob)
+(import git-tree)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -45,3 +46,35 @@
       (rejects (entry "../api.dx") record)
       (rejects (text/format (entry "api.dx") "," (entry "api.dx")) (text/format record record))
       (rejects (entry "api.dx") "ffffffffffffffffffffffffffffffffffffffff blob 0\n\n"))))
+
+(fn/private blob [(path text/T)] git-tree/Blob
+  (new git-tree/Blob path (id)))
+
+(test "Git snapshots read original payloads across two checked batches"
+  (let/* [
+    (snapshot (git-blob/snapshot "private/snapshot"))
+    (add (lambda [(name text/T) (body text/T)]
+      (git-blob/add snapshot (bytes (text/format (id) " blob " body)) (array/literal _ (blob name)))))]
+    (and
+      (result/is-ok (apply add "lib.dx" "6\n🙂\n\u0000\n"))
+      (result/is-ok (apply add "data/a.csv" "0\n\n"))
+      (match (git-blob/read snapshot "private/snapshot/lib.dx") ((Ok "🙂\n\u0000") true) (_ false))
+      (match (git-blob/read snapshot "private/snapshot/data/a.csv") ((Ok "") true) (_ false))
+      (result/is-err (git-blob/read snapshot "lib.dx"))
+      (match (git-blob/paths snapshot) ((:array "lib.dx" "data/a.csv") true) (_ false)))))
+
+(test "Git snapshots discard the whole incoming batch on a late error"
+  (let/* [
+    (snapshot (git-blob/snapshot "work"))
+    (record (text/format (id) " blob 1\nx\n"))
+    (pair (bytes (text/format record record)))
+    (add (lambda [(last text/T) (data byte-array/T)]
+      (git-blob/add snapshot data (array/literal _ (blob "a.csv") (blob last)))))]
+    (and
+      (result/is-ok (git-blob/add snapshot (bytes record) (array/literal _ (blob "lib.dx"))))
+      (result/is-err (apply add "b.csv" (bytes (text/format record (id) " blob 1\nb"))))
+      (result/is-err (apply add "lib.dx" pair))
+      (result/is-err (git-blob/read snapshot "work/a.csv"))
+      (match (git-blob/paths snapshot) ((:array "lib.dx") true) (_ false))
+      (result/is-ok (apply add "b.csv" pair))
+      (match (git-blob/paths snapshot) ((:array "lib.dx" "a.csv" "b.csv") true) (_ false)))))

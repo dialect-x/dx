@@ -3,6 +3,7 @@
 (import std/byte-array)
 (import std/cli)
 (import std/json)
+(import std/map)
 (import std/option)
 (import std/path)
 (import std/result)
@@ -12,7 +13,7 @@
 (import std/vector)
 
 ; Locates the exact payload bytes of a checked Git blob in the original batch.
-(struct Frame [(path text/T) (start i32/T) (end i32/T)])
+(struct Frame [(path text/T) (start i32/T) (end i32/T) (bytes byte-array/T)])
 
 (fn/private newline [(bytes byte-array/T) (at i32/T)] (result/T i32/T text/T)
   (if (>= at (byte-array/length bytes)) (raise "Truncated Git batch header")
@@ -37,7 +38,7 @@
     (_ (if (= 10 (byte-array/get bytes end)) () (raise "Missing Git blob terminator")))
     (_ (try/result (utf8/scalar-count-range bytes start end)
       :map-error (lambda [offset] (text/format "Invalid Git UTF-8 at byte " offset))))]
-    (variant _ Ok (new Frame (get blob path) start end))))
+    (variant _ Ok (new Frame (get blob path) start end bytes))))
 
 ; Checks a JSON selection line and its complete git cat-file --batch response before any file is created.
 (fn frames [(bytes byte-array/T)] (result/T (array/T Frame) text/T)
@@ -66,11 +67,46 @@
 
 ; Creates checked files exclusively under the granted snapshot directory.
 (fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
-  (save "." bytes (try/result (frames bytes))))
+  (save "." (try/result (frames bytes))))
 
-; Verifies a raw batch against the selected blobs before creating any files in the staging directory.
-(fn stage-at [(dir text/T) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
-  (save dir bytes (try/result (check bytes 0 blobs))))
+; Retains checked Git batches for a single provider until its inventory has been verified.
+(struct/opaque Snapshot [(dir text/T) (items (vector/T Frame)) (index (map/T text/T Frame))])
+
+; Prepares a private snapshot without touching the filesystem.
+(fn snapshot [(dir text/T)] Snapshot
+  (new Snapshot dir (vector/create) (map/create)))
+
+; Adds a complete checked batch and rejects paths supplied by an earlier batch.
+; Retains the batch bytes, which must remain unchanged until staging finishes.
+(fn add [(snapshot Snapshot) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
+  (let/* [
+    (items (try/result (check bytes 0 blobs)))
+    (index (get snapshot index))
+    (file (lambda [(item Frame)] (path/join (get snapshot dir) (get item path))))
+    (_ (if (> (map/size index) 0)
+      (match (array/find items (lambda [item] (map/contains index (apply file item))))
+        ((Some item) (raise (text/format "Duplicate Git blob " (json/quote (get item path)))))
+        (_ ())) ()))]
+    (do
+      (array/for-each items (lambda [item]
+        (do
+          (map/put index (apply file item) item)
+          (vector/push (get snapshot items) item))))
+      (variant _ Ok ()))))
+
+; Lists relative file names in batch order.
+(fn paths [(snapshot Snapshot)] (array/T text/T)
+  (array/map-vector (get snapshot items) (lambda [item] (get item path))))
+
+; Reads a file by its staging path directly from its checked batch.
+(fn read [(snapshot Snapshot) (file text/T)] (result/T text/T text/T)
+  (match (map/get (get snapshot index) file)
+    ((Some item) (decode (get item bytes) (get item start) (get item end)))
+    (_ (raise (text/format file ": not found")))))
+
+; Creates the checked files exclusively under the private snapshot directory.
+(fn stage-at [(snapshot Snapshot)] (result/T unit/T text/T)
+  (save (get snapshot dir) (array/of-vector (get snapshot items))))
 
 ; Stages one file exclusively and shares checked parent directories across a private snapshot.
 (fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
@@ -82,9 +118,9 @@
       (result/map-error (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
         (lambda [code] (text/format "Cannot stage " name " (errno " code ")"))))))
 
-(fn/private save [(dir text/T) (bytes byte-array/T) (items (array/T Frame))] (result/T unit/T text/T)
+(fn/private save [(dir text/T) (items (array/T Frame))] (result/T unit/T text/T)
   (let parents ((set/create text/T))
     (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
-      (match (byte-array/slice bytes (get item start) (get item end))
+      (match (byte-array/slice (get item bytes) (get item start) (get item end))
         ((Some data) (stage-file (path/resolve dir (get item path)) data parents))
         (_ (raise "Invalid Git blob range")))))))

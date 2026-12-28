@@ -86,6 +86,11 @@ Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) sep
 If `uncovered` contains both [dependency-report](../../../../compiler/dependency-report.dx) and [lookup](../../../../compiler/lookup.dx), exercise the same project through the default launcher and `--compiler` with a fresh command.
 The default launcher can use the smaller reporter while an explicit compiler handles the query itself.
 
+When [fetch](../../../../compiler/fetch.dx) is uncovered, run `tests/commands.sh --compiler FILE.wasm git-graph git-libraries` with a fresh command.
+Repeat the locked fetch with the [packaged launcher](../../../../tools/distribute.sh) and no compiler override.
+Trace the Wasmtime arguments to check that one run used the command and the other used `lib/fetch.wasm`.
+Compare the pins, lockfile, dependency report and cached files.
+
 ## Select libraries by subject
 
 With dX v0.19.0 or later, produce a [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
