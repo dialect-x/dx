@@ -1,0 +1,42 @@
+(import sample)
+(import std/array)
+(import std/text)
+(import std/utf8)
+
+(fn/private batch [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
+  (let input (array/repeat s count)
+    (do
+      (sample/measure (text/format name "-encode")
+        (lambda []
+          (array/map input
+            (lambda [value]
+              (match (utf8/encode value)
+                ((Ok data) data)
+                (_ (trap))))))
+        (lambda [results]
+          (array/all results
+            (lambda [data]
+              (and (= n (byte-array/length data))
+                (match (utf8/decode data)
+                  ((Ok decoded) (text/= s decoded))
+                  (_ false)))))))
+      (sample/measure-sum (text/format name "-length") count n
+        (lambda []
+          (match (utf8/encoded-length s)
+            ((Ok length) (i64/low-bits length))
+            (_ (trap))))))))
+
+; Measures UTF-8 encoding and encoded length for paths and repeated text.
+(fn main [] unit/T
+  (do
+    (batch "ascii-path" "a/b.dx" 6 8192)
+    (batch "accented-path" "é.dx" 5 8192)
+    (batch "ascii" (text/repeat "abcdefgh" 8192) (* 8 8192) 1)
+    (batch "two-byte" (text/repeat "é" 8192) (* 2 8192) 1)
+    (batch "three-byte" (text/repeat "語" 8192) (* 3 8192) 1)
+    (batch "four-byte" (text/repeat "🙂" 8192) (* 4 8192) 1)
+    (batch "alternating" (text/repeat "aé" 8192) (* 3 8192) 1)
+    (batch "mixed" (text/repeat "abcé語🙂" 8192) (* 12 8192) 1)
+    (batch "early-accent" (text/format "é" (text/repeat "abcdefgh" 16384)) 131074 1)
+    (batch "leading-accent" (text/repeat "é0123456789abcdef" 8192) (* 18 8192) 1)
+    (batch "trailing-emoji" (text/repeat "0123456789abcdef🙂" 8192) (* 20 8192) 1)))

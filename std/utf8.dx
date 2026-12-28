@@ -32,30 +32,34 @@
             (variant _ Err at))
           (encoded-size s (+ at 1) length (i64/+ total (i64/from-i32 (if (< unit 2048) 1 2)))))))))
 
-(fn/private continuation [(scalar i32/T) (shift i32/T)] i32/T
-  (+ 128 (i32/& (i32/>>> scalar shift) 63)))
-
-(fn/private write-multibyte [(out byte-array/T) (i i32/T) (scalar i32/T) (n i32/T)] unit/T
-  (do (byte-array/set out i (+ (if (= n 2) 192 (if (= n 3) 224 240))
-    (i32/>>> scalar (* 6 (- n 1)))))
-    (if (= n 4) (byte-array/set out (+ i 1) (continuation scalar 12)) ())
-    (if (< 2 n) (byte-array/set out (+ i (- n 2)) (continuation scalar 6)) ())
-    (byte-array/set out (+ i (- n 1)) (continuation scalar 0))))
-
 ; The size pass has already validated each surrogate pair.
 (fn/private encode-into [(s text/T) (at i32/T) (length i32/T) (out byte-array/T) (i i32/T)] byte-array/T
   (if (= at length) out
     (let unit (text/code-unit-at s at)
-      (if (< unit 128)
-        (do (byte-array/set out i unit)
-          (encode-into s (+ at 1) length out (+ i 1)))
-        (if (i32/less-unsigned (- unit 55296) 1024)
+      (match unit
+        ((:range 0 127)
+          (do
+            (byte-array/set out i unit)
+            (encode-into s (+ at 1) length out (+ i 1))))
+        ((:range 128 2047)
+          (do
+            (byte-array/set out i (+ 192 (i32/>>> unit 6)))
+            (byte-array/set out (+ i 1) (+ 128 (i32/& unit 63)))
+            (encode-into s (+ at 1) length out (+ i 2))))
+        ((:range 55296 56319)
           (let scalar (+ 65536 (+ (* (- unit 55296) 1024) (- (text/code-unit-at s (+ at 1)) 56320)))
-            (do (write-multibyte out i scalar 4)
-              (encode-into s (+ at 2) length out (+ i 4))))
-          (let n (if (< unit 2048) 2 3)
-            (do (write-multibyte out i unit n)
-              (encode-into s (+ at 1) length out (+ i n)))))))))
+            (do
+              (byte-array/set out i (+ 240 (i32/>>> scalar 18)))
+              (byte-array/set out (+ i 1) (+ 128 (i32/& (i32/>>> scalar 12) 63)))
+              (byte-array/set out (+ i 2) (+ 128 (i32/& (i32/>>> scalar 6) 63)))
+              (byte-array/set out (+ i 3) (+ 128 (i32/& scalar 63)))
+              (encode-into s (+ at 2) length out (+ i 4)))))
+        (_
+          (do
+            (byte-array/set out i (+ 224 (i32/>>> unit 12)))
+            (byte-array/set out (+ i 1) (+ 128 (i32/& (i32/>>> unit 6) 63)))
+            (byte-array/set out (+ i 2) (+ 128 (i32/& unit 63)))
+            (encode-into s (+ at 1) length out (+ i 3))))))))
 
 ; Counts UTF-8 bytes without allocating an output buffer.
 ; Each UTF-16 unit contributes at most three bytes, so the count fits in i64 even when no byte array can hold it.

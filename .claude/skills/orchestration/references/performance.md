@@ -20,6 +20,12 @@ Set `-C cache-config=FILE` on each `wasmtime run` and verify that each configure
 Changing `DX_CACHE_DIR` alone leaves the engine cache shared.
 If system CPU time rises while a command waits for input, sample the process and check for a cache worker scanning files.
 
+If an unchanged workload appears to regress, include a second copy of the original build with its own warm cache.
+Rotate the three builds through all six orders and compare the measured change with the spread between identical builds.
+
+For [benchmarks with expected sizes](../../../../bench/workloads.md#utf-8-encoding), type-check the driver and calculate the expected counts independently.
+Change one expectation at a time and verify that the run fails at the corresponding row.
+
 For [paired launcher benchmarks](../../../../bench/launch.md#warm-command-launches), run both commands outside their checkouts with the same absolute input paths.
 Swap the launchers and time plain scripts separately from `--grants` because a preceding host build can slow the next launch.
 

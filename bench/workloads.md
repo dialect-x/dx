@@ -238,6 +238,16 @@ The two large fixed blocks contain only eight-bit or only nine-bit literals.
 The dynamic blocks produce 4,096 bytes using individual literals or overlapping matches.
 Compare those cases separately to distinguish work per symbol from work per block.
 
+## UTF-8 encoding
+
+Run `./dx run --allow-clock bench/utf8-write.dx` to time [encoding and byte counts](../std/utf8.dx) separately.
+The [driver](utf8-write.dx) measures 8,192 short paths or one large input per sample.
+It builds each input before timing and checks the byte count and decoded text afterward.
+Compare the single leading accent with repeated accents, alternating characters and runs of 16 ASCII digits and letters between multibyte characters.
+The two-, three- and four-byte cases each encode 8,192 copies of a single scalar.
+
+Use `tests/run-wasm.sh utf8` to compare the emitted bytes for [every Unicode scalar](../tests/wasm/utf8/exchange.dx).
+
 ## UTF-8 decoding
 
 Run `./dx run --allow-clock bench/utf8-read.dx` to compare [UTF-8 readers](../std/utf8.dx).
