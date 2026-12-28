@@ -245,6 +245,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.16.0) repr
 ## v0.17.0 release milestone
 
 Follow the [shipping example](../guide/package-updates.md) to review an update to a Git package and replay the accepted dependency graph in a clean project.
+The [invoice example](../../releases/v0.17.0.md) runs outside the checkout with the installed toolchain.
 
 - Select two libraries in one [registry checkout](dependencies.md#discovering-packages) by directory.
   Update one independently and identify any shared dependencies reached through different nicknames.

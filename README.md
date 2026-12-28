@@ -198,6 +198,9 @@ Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `lib.dx`.
 On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph.
 With the snapshots installed, dX can check, build and run the program offline.
 
+Use `dx deps --compare-lock previous.lock` to [review a Git package update](docs/guide/package-updates.md) offline.
+The [invoice example](releases/v0.17.0.md) shows how a change to a dependency can alter a price while the catalog itself stays the same.
+
 ## Writing tests
 
 A named test contains a boolean expression.

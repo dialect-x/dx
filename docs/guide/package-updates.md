@@ -7,8 +7,8 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and rebuild the shop from the accepted lock.
 
-Use a [development checkout](compiler.md#select-a-checkout-compiler) with Git and Bash.
-The comparison command was added after v0.16.0.
+Use a [dX checkout](compiler.md#select-a-checkout-compiler) at v0.17.0 or later with Git and Bash.
+To try the comparison with only the installed tools, follow the [invoice example](../../releases/v0.17.0.md).
 Run the blocks in order in the same shell, starting in the checkout root.
 The example creates a temporary directory and uses local repositories only.
 

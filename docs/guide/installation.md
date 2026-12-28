@@ -147,8 +147,12 @@ The next plain `dx upgrade` contacts GitHub again.
 
 ## Upgrading from v0.16.0
 
+Upgrade the compiler and launcher together and restart any open sessions.
+Keep the version 2 lockfile for unchanged dependencies.
+You can [review an update](../../releases/v0.17.0.md) against a lockfile saved by v0.16.0 even if the previous snapshots are gone.
+
 If one Wasm module passes a compiled `glob/T` pattern to another, rebuild both with the same toolchain.
-The [representation of a compiled pattern](../../verify/abi.md#opaque-records-across-upgrades) changed after v0.16.0.
+The [representation of a compiled pattern](../../verify/abi.md#opaque-records-across-upgrades) changed in v0.17.0.
 To upgrade the modules independently, pass the pattern as `text/T` and call `glob/try-compile` in the receiving module.
 A program that keeps compiled patterns inside one module needs no source changes.
 
