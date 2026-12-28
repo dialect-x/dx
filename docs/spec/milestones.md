@@ -33,7 +33,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.16.0 | [Checked edits across library projects](https://github.com/dialect-x/dx/milestone/25) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.16.0) |
 | v0.17.0 | [Review Git package updates offline](https://github.com/dialect-x/dx/milestone/26) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.17.0) |
 | v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.18.0) |
-| v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Next release](#v0190-release-milestone) |
+| v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.19.0) |
+| v0.20.0 | [Review Git updates before replacing the lock](https://github.com/dialect-x/dx/milestone/29) | [Next release](#v0200-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -315,6 +316,27 @@ Try the [printer example](../../releases/v0.19.0.md) with the installed commands
   Reject a wrong profile, a glibc build used for musl and swapped or damaged files.
   Check that failures preserve the previous output and that both projects can still use their own copies.
 - Test the complete review with an installed toolchain and an upgrade from v0.18.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52336079078) at `bcdcf289` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52339128306) passed on Linux amd64 and Apple Silicon macOS at the same commit.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.19.0) reproduced both compiler interfaces, the tool archive and both checksums byte for byte.
+
+## v0.20.0 release milestone
+
+[Review a Git package update](https://github.com/dialect-x/dx/milestone/29) before replacing the accepted lock.
+Start with a working project and an earlier reviewed manifest and lock.
+Use the [shipping example](../guide/package-updates.md) to follow an edit through a shared dependency.
+
+- [Compare the direct requests](dependencies.md#comparing-root-fetch-plans) before contacting Git.
+  Include editable paths and repository grants even when the locked dependencies stay the same.
+- [Prepare a proposed lock](dependencies.md#preparing-a-candidate-lock) and compare its verified graph with the accepted lock offline.
+  Distinguish a directory move, a change in content and a new commit with identical files.
+  Reject stale pins, damaged snapshots and incomplete reads without replacing the accepted lock.
+- Let the consumer [require a waiting period](dependencies.md#checking-the-age-of-git-pins) for each new or replaced pin, including transitive dependencies.
+  Use independently stored observations and a trusted clock.
+  Test missing and future observations, the exact deadline and a backdated Git commit.
+- Replay the reviewed bytes in a fresh project, [transfer the snapshots](dependencies.md#restoring-snapshots-without-git) and run the [affected tests](dependencies.md#selecting-affected-packages) offline.
+  Check SHA-1 and SHA-256 repositories, the installed commands and upgrades from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

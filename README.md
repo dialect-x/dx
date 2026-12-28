@@ -100,9 +100,9 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 Use `dx deps --compare-lock` to [review a Git package update](docs/guide/package-updates.md) offline.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.18.0.
-Try its [warehouse example](releases/v0.18.0.md) to transfer reviewed packages and build a second project without Git.
-Use a current checkout or the [v0.19.0 candidate](https://github.com/dialect-x/dx/tree/v0.19.0-rc.1) for the [printer example](releases/v0.19.0.md) with a component and its provider.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.19.0.
+Try its [printer example](releases/v0.19.0.md) to move a component provider between projects and compare the two deployments offline.
+The [warehouse example](releases/v0.18.0.md) shows how to transfer reviewed source packages and build a second project without Git.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
@@ -127,7 +127,7 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum without Node.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.18.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.19.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.

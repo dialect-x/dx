@@ -49,9 +49,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.18.0](https://github.com/dialect-x/dx/releases/tag/v0.18.0).
-The public compiler rebuilds itself byte for byte at `eee50ef1`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52311915503) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.19.0](https://github.com/dialect-x/dx/releases/tag/v0.19.0).
+The public compiler rebuilds itself byte for byte at `bcdcf289`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52339128306) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -207,18 +207,15 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.19.0 candidate](https://github.com/dialect-x/dx/actions/runs/52336079078) at `bcdcf289` groups offline deployment review and package test selection.
-Try the [printer example](releases/v0.19.0.md) with the candidate or a current checkout.
-Use `dx build --export-pinned-provider` to move one provider build alongside the [locked sources](docs/spec/dependencies.md#exporting-reviewed-snapshots).
-Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
-Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
-The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.
+The [v0.19.0 release](https://github.com/dialect-x/dx/releases/tag/v0.19.0) supports offline deployment review and package test selection.
+Try the [printer example](releases/v0.19.0.md) to move a provider build between projects and compare their composition plans.
+At the registry root, pipe [affected package paths](docs/spec/dependencies.md#selecting-affected-packages) into [the test command](docs/spec/tests.md#reading-test-paths).
 
-Use [`dx deps --registry --affected PACKAGE`](docs/spec/dependencies.md#selecting-affected-packages) to find a changed library and its local consumers.
-Pipe [`--print0` into `dx test --workspace . --files0-from -`](docs/spec/tests.md#reading-test-paths) at the collection root to run their tests.
-
-The [untagged rehearsal](https://github.com/dialect-x/dx/actions/runs/52330002497) at `024539ca` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS, including upgrades from v0.18.0.
-Check the [candidate](docs/spec/milestones.md#v0190-release-milestone) on the same hosts before publication.
+The [v0.20.0 milestone](docs/spec/milestones.md#v0200-release-milestone) covers reviewing a Git update while the accepted lock stays in place.
+Follow the [shipping example](docs/guide/package-updates.md) to compare the manifest, inspect the proposed graph and apply an optional waiting period.
+Exercise the full review through an installed upgrade from v0.19.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+Check both a move between registry directories and a new commit with identical contents.
+Verify the accepted lock and the affected tests in a fresh project with Git unavailable.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
