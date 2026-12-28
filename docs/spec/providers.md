@@ -248,6 +248,9 @@ dX checks the copied bytes, including metadata, and the component exports before
 Each import replaces the sender’s build directory name and preserves the paths beneath it.
 A failed check leaves the previous publication usable.
 
+If you use [`--verify-plan`](#verifying-a-recorded-composition-plan), record and review a fresh plan in the receiving package.
+A change to the build directory alone changes the artifact paths in the plan even when every component digest stays the same.
+
 Review the inventory itself through a trusted channel.
 Its digests bind the files to that inventory and cannot establish who built them.
 Importing a build leaves `dx.lock` and other variants unchanged, runs no builder or guest and grants no permission to use the provider.

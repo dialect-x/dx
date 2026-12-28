@@ -2013,37 +2013,38 @@ DX
   dx deps --workspace . --json --wit --provider-dependency p app > pinned-providers.json
   grep -Fq "\"repository\":\"../pin λ\",\"commit\":\"$commit\"" pinned-providers.json
   grep -Fq '"providers":["viewport-wasmtime"]' pinned-providers.json
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-    cp "$source/app/viewport/widget.dx" app/
-    printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" >| app/lib.dx
-    dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
-      --provider-dependency p --feature wasmtime-48 --feature component-model \
-      --grant width --select-provider p/viewport-wasmtime app > pinned-resolution.json
-    grep -Fq '"status":"ready","selected":"p/viewport-wasmtime"' pinned-resolution.json
-    mkdir stage
-    printf '%s\n' '(module (func (export "dx:viewport/metrics@0.1.0#width") (result i32) i32.const 400))' |
-      wasm-tools component embed --world provider offline/wit - |
-      wasm-tools component new - -o stage/metrics.wasm
-    printf '%s\n' '{"format":"dx-artifacts-v1","provider":{"target":"metrics","triple":"wasm32-unknown-unknown","profile":"release","id":"viewport-wasmtime"},"files":[{"role":"component","path":"metrics.wasm"}]}' > stage/artifacts.json
-    (
-      cd app
-      dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
-      mv _build/dx-provider-artifacts ../published
-      dx build --workspace .. --import-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime \
-        ../published/*/out/metrics/wasm32-unknown-unknown/release/viewport-wasmtime/artifacts.json
-      mv ../published ../original-builds
-      cmp dx.lock ../original
-      dx deps --workspace .. --json --target widget --resolve linux-x86-64 component \
-        --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
-        --grant width --select-provider p/viewport-wasmtime --artifacts wasm32-unknown-unknown release > pinned-artifacts.json
-      local digest
-      digest=$(sha256sum < ../stage/metrics.wasm)
-      grep -Fq "\"sha256\":\"${digest%% *}\"" pinned-artifacts.json
-      [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
-        --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
-        --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]
-    )
-  fi
+  # The requested platform selects a Wasm component independently of the machine running the test.
+  cp "$source/app/viewport/widget.dx" app/
+  printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")) (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (from p))))\n' "$commit" >| app/lib.dx
+  dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
+    --provider-dependency p --feature wasmtime-48 --feature component-model \
+    --grant width --select-provider p/viewport-wasmtime app > pinned-resolution.json
+  grep -Fq '"status":"ready","selected":"p/viewport-wasmtime"' pinned-resolution.json
+  mkdir stage
+  printf '%s\n' '(module (func (export "dx:viewport/metrics@0.1.0#width") (result i32) i32.const 400))' |
+    wasm-tools component embed --world provider offline/wit - |
+    wasm-tools component new - -o stage/metrics.wasm
+  printf '%s\n' '{"format":"dx-artifacts-v1","provider":{"target":"metrics","triple":"wasm32-unknown-unknown","profile":"release","id":"viewport-wasmtime"},"files":[{"role":"component","path":"metrics.wasm"}]}' > stage/artifacts.json
+  (
+    cd app
+    dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
+    mv _build/dx-provider-artifacts ../published
+    dx build --workspace .. --import-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime \
+      ../published/*/out/metrics/wasm32-unknown-unknown/release/viewport-wasmtime/artifacts.json
+    mv ../published ../original-builds
+    cmp dx.lock ../original
+    dx deps --workspace .. --json --target widget --resolve linux-x86-64 component \
+      --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
+      --grant width --select-provider p/viewport-wasmtime --artifacts wasm32-unknown-unknown release > pinned-artifacts.json
+    local digest
+    if type -P sha256sum >/dev/null; then digest=$(sha256sum < ../stage/metrics.wasm)
+    else digest=$(shasum -a 256 < ../stage/metrics.wasm)
+    fi
+    grep -Fq "\"sha256\":\"${digest%% *}\"" pinned-artifacts.json
+    [[ $(dx run --workspace .. --target widget --compose-providers linux-x86-64 wasm32-unknown-unknown release \
+      --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \
+      --grant width --select-provider p/viewport-wasmtime --invoke 'center(50)') == 175 ]]
+  )
   expect_status 1 dx fetch --workspace . app > stdout 2> stderr
   cmp original app/dx.lock
   [[ ! -e dx.lock && ! -s stdout ]] || exit 1
