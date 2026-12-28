@@ -7,8 +7,8 @@ A separate component supplies the width.
 Move the widget to a second project with just the reviewed sources, plan and provider build.
 Check which paths changed, reproduce the component offline and catch a change that a single test input misses.
 
-Use a [development checkout](compiler.md#select-a-checkout-compiler) with provider export and plan comparison.
-The [v0.19.0 milestone](../spec/milestones.md#v0190-release-milestone) introduces these commands.
+Use a [source checkout](compiler.md#select-a-checkout-compiler) at v0.19.0 or later for the widget and its provider.
+To work with just the installed commands, try the [printer example](../../releases/v0.19.0.md).
 Start a fresh Bash session in the checkout root with Git, Wasmtime and `wasm-tools` on your path.
 Run the blocks in order in that session.
 Everything lives in a temporary directory and the only Git repository you need to create is local.

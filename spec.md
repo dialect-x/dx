@@ -204,16 +204,16 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-With [v0.18.0](docs/spec/milestones.md#v0180-release-milestone), use `dx fetch --locked --export` and `dx fetch --locked --from` to transfer reviewed packages between projects.
-Try the [warehouse example](releases/v0.18.0.md) with the installed command.
-Review [editable paths and repository grants](docs/guide/package-updates.md#check-what-a-lock-leaves-out) separately when the lock stays unchanged.
-
-In a development checkout, use [`dx deps --registry --affected PACKAGE`](docs/spec/dependencies.md#selecting-affected-packages) to find a changed library and its local consumers.
-Pipe [`--print0` into `dx test --workspace . --files0-from -`](docs/spec/tests.md#reading-test-paths) at the collection root to run their tests.
+Try the [printer example](releases/v0.19.0.md) in an empty directory with the v0.19.0 toolchain.
+Use `dx build --export-pinned-provider` to move one provider build alongside the [locked sources](docs/spec/dependencies.md#exporting-reviewed-snapshots).
 Use `dx deps --compare-plan BEFORE AFTER` to [review transferred providers](docs/spec/providers.md#comparing-composition-plans) offline.
 Follow the [widget walkthrough](docs/guide/deployment.md) to distinguish a new build directory from an edit that changes the result for an exact fit.
 The [upgrade test](tests/deployment.sh) also checks a provider shared by two components.
-Next, rehearse the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.18.0.
+
+Use [`dx deps --registry --affected PACKAGE`](docs/spec/dependencies.md#selecting-affected-packages) to find a changed library and its local consumers.
+Pipe [`--print0` into `dx test --workspace . --files0-from -`](docs/spec/tests.md#reading-test-paths) at the collection root to run their tests.
+
+Verify the [v0.19.0 deployment review](docs/spec/milestones.md#v0190-release-milestone) on Linux amd64, Linux ARM64 and Apple Silicon macOS, including an upgrade from v0.18.0.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

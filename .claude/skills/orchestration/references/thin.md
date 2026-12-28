@@ -86,7 +86,7 @@ Check the [command and Wasm groups](../../../../docs/spec/compiler-tests.md) sep
 
 ## Select libraries by subject
 
-With a development build of dX, produce a [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
+With dX v0.19.0 or later, produce a [NUL-terminated registry listing](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command) from a copy of the collection.
 For a change to a package, use [`--affected PACKAGE`](../../../../docs/spec/dependencies.md#selecting-affected-packages) to include indirect consumers across subjects.
 Check this selection against the local dependencies in each consumer’s `dx deps --workspace . --json DIR` report.
 
@@ -296,6 +296,8 @@ For [work per accepted item](https://github.com/mirek/thin/blob/main/docs/sessio
 For one saved session, use `thin retro --json --accepted "$count" --state "$state" "$session"` with your reviewed count.
 Use zero if nothing passed review and treat null rates as unknown.
 A missing cost or token report on any request leaves the corresponding average unknown.
+To find repeated tool errors before reading traces, run `thin retro --json --accepted "$count" --errors --timing --state "$state" "$session"`.
+The `operationErrors` array lists only operations with failures and counts all their attempts, including calls outside the trace window.
 For repeated turns, check `work.context.reported` against `work.requests` and compare `outcome.contextUnitsPerItem` at fixed model, tools and acceptance criteria.
 That rate counts UTF-16 units of serialized messages each time they are sent, including repeated history.
 Measure review effort separately and leave quota savings unknown without comparable billing data.

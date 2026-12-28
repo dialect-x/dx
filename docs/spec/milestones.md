@@ -300,6 +300,7 @@ Start with a working guest and a [recorded composition plan](providers.md#inspec
 The [widget walkthrough](../guide/deployment.md) shows how to distinguish a new build directory from a changed guest.
 Give a second project the reviewed sources, the plan and only the selected provider builds.
 Finish the review offline with the original project unavailable.
+Try the [printer example](../../releases/v0.19.0.md) with the installed commands in an empty directory.
 
 - Export each selected [pinned provider](providers.md#importing-a-published-provider) by ID, target, triple and profile.
   Copy its current inventory and listed files without older builds, other variants or unlisted files.

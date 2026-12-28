@@ -145,6 +145,16 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.18.0
+
+Upgrade the launcher and compiler together and restart open sessions.
+Keep your lock and installed snapshots.
+For an [offline deployment](../../releases/v0.19.0.md), export the provider build separately from its sources.
+Select the target, triple and profile that you reviewed.
+
+A plan includes local paths.
+After a move, [compare both plans](../spec/providers.md#comparing-composition-plans), review the new locations and verify the build against the receiving plan.
+
 ## Upgrading from v0.17.0
 
 Upgrade the launcher and compiler together and restart open sessions.

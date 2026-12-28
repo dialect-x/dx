@@ -227,7 +227,7 @@ Republish a stage to replace a pinned inventory created before file digests were
 
 ## Exporting a published provider
 
-Provider export and [plan comparison](#comparing-composition-plans) require a development build after v0.18.0.
+Provider export and [plan comparison](#comparing-composition-plans) require dX v0.19.0 or later.
 Follow the [widget walkthrough](../guide/deployment.md) to check the transfer from publication to the first offline run.
 
 Run `dx build --export-pinned-provider NAME TARGET TRIPLE PROFILE ID DIR` from the package that [published the build](#publishing-artifacts-for-a-pinned-dependency).
