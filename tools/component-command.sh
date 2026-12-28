@@ -469,10 +469,28 @@ component_report() {
   fi
 }
 
+# Reject links anywhere between a published inventory and its package.
+component_inventory_file() {
+  local inventory=$1 dir
+  dir=${inventory%/*}
+  while [[ -n $dir ]]; do
+    if [[ -L $dir ]]; then
+      echo "Expected a local published provider directory: $dir" >&2
+      return 1
+    fi
+    [[ $dir == */* ]] || break
+    dir=${dir%/*}
+  done
+  if [[ -L $inventory || ! -f $inventory ]]; then
+    echo "Expected a published provider inventory: $inventory" >&2
+    return 1
+  fi
+}
+
 # The resolver has already checked the selected IDs and provided their exact manifest bytes.
 component_published() {
   local decoder=$1 resolution=$2 target=$3 triple=$4 profile=$5 copy_to=${6-}
-  local output id key inventory dir item separator= role path digest provider_stage build_target nickname base relative requirements
+  local output id key inventory item separator= role path digest provider_stage build_target nickname base relative requirements
   local -a items=() git=()
   IFS= read -r output <"$resolution"
   "${compiler_runner[@]}" "$decoder" --published-locations "$target" "$triple" "$profile" ${build_targets[@]+"${build_targets[@]}"} \
@@ -498,19 +516,7 @@ component_published() {
       fi
     fi
     inventory=${base%/}/$inventory
-    dir=${inventory%/*}
-    while [[ -n $dir ]]; do
-      if [[ -L $dir ]]; then
-        echo "Expected a local published provider directory: $dir" >&2
-        return 1
-      fi
-      [[ $dir == */* ]] || break
-      dir=${dir%/*}
-    done
-    if [[ -L $inventory || ! -f $inventory ]]; then
-      echo "Expected a published provider inventory: $inventory" >&2
-      return 1
-    fi
+    component_inventory_file "$inventory" || return 1
     cat "$work/provider-frames/${id/\//:}" "$inventory" |
       "${compiler_runner[@]}" "$decoder" --published-inventory "$build_target" "$triple" "$profile" "$id" "$relative" "${git[@]}" >"$work/published"
     provider_stage=
@@ -690,6 +696,7 @@ component_command() (
   decoder=$run_module
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
+    local dir delivery= inventory_copy=
     local -a plan=() pin=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -735,13 +742,24 @@ component_command() (
       action=--adapters
       plan=("${entry##*/}" "${selection[1]}")
       selection=()
-    elif [[ ${selection[0]-} == --publish-pinned-provider || ${selection[0]-} == --import-pinned-provider ]]; then
-      action=--check-pinned-provider-artifacts
-      if [[ ${selection[0]} == --import-pinned-provider ]]; then action=--import-pinned-provider; fi
+    elif [[ ${selection[0]-} == --publish-pinned-provider || ${selection[0]-} == --import-pinned-provider ||
+        ${selection[0]-} == --export-pinned-provider ]]; then
+      action=${selection[0]}
       index_fd=${selection[1]}
       pin=("${selection[@]:2:3}")
-      plan=("${selection[@]:5}" "${pin[@]}")
       candidate=${selection[9]}
+      if [[ $action == --publish-pinned-provider ]]; then
+        action=--check-pinned-provider-artifacts
+      elif [[ $action == --export-pinned-provider ]]; then
+        delivery=$candidate
+        dir=$("${compiler_runner[@]}" "$decoder" --pinned-provider-directory "${selection[@]:5:4}" "${pin[@]}" </dev/null)
+        candidate=${PWD%/}/$dir/artifacts.json
+        component_inventory_file "$candidate" || exit 1
+        # Check the exact inventory bytes that will travel with the selected files.
+        cp -- "$candidate" "$delivery/artifacts.json"
+        inventory_copy=$delivery/artifacts.json
+      fi
+      plan=("${selection[@]:5:4}" "$candidate" "${pin[@]}")
       selection=()
     elif [[ ${selection[0]-} == --discover-providers ]]; then
       action=--discover-providers
@@ -778,7 +796,7 @@ component_command() (
     fi
     if [[ -n $candidate ]]; then
       { base64 <"$work/contract" | tr -d '\n'; printf '\n'; } >"$work/contract-frame"
-      component_manifest "$candidate" "provider inventory" >"$work/inventory"
+      component_manifest "${inventory_copy:-$candidate}" "provider inventory" >"$work/inventory"
       cat "$work/inventory" "$work/graph" |
         "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" ${selection[@]+"${selection[@]}"} >"$work/report"
       if (( ${#pin[@]} )); then
@@ -786,7 +804,11 @@ component_command() (
           IFS= read -r publish
           cat >"$work/stage-report"
         } <"$work/report"
-        component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "$work/contract-frame" "${pin[@]}"
+        if [[ -n $delivery ]]; then
+          component_artifacts "$candidate" "$work/stage-report" "$decoder" "$delivery" "" "" "$work/contract-frame" >/dev/null
+        else
+          component_publish "$candidate" "$work/stage-report" "$publish" "$decoder" "$work/contract-frame" "${pin[@]}"
+        fi
       elif [[ -n $publish ]]; then
         component_publish "$candidate" "$work/report" "$publish" "$decoder" "$work/contract-frame"
       else

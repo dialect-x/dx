@@ -2034,10 +2034,11 @@ DX
   (
     cd app
     dx build --workspace .. --publish-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime ../stage/artifacts.json
-    mv _build/dx-provider-artifacts ../published
+    dx build --workspace .. --export-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime '../selected build'
+    mv _build/dx-provider-artifacts ../original-builds
     dx build --workspace .. --import-pinned-provider p metrics wasm32-unknown-unknown release viewport-wasmtime \
-      ../published/*/out/metrics/wasm32-unknown-unknown/release/viewport-wasmtime/artifacts.json
-    mv ../published ../original-builds
+      '../selected build/artifacts.json'
+    mv '../selected build' ../away
     cmp dx.lock ../original
     dx deps --workspace .. --json --target widget --resolve linux-x86-64 component \
       --provider-dependency p --provider-target p metrics --feature wasmtime-48 --feature component-model \

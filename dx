@@ -93,6 +93,32 @@ rename_output() {
     mv -fT -- "$1" "$2"
   fi
 }
+# Stage beside the requested destination, even when the project is on another filesystem.
+prepare_directory_export() {
+  local parent leaf target=$1 label=$2
+  while [[ $target == */ && $target != / ]]; do target=${target%/}; done
+  leaf=${target##*/}
+  case $leaf in ''|.|..) echo "Expected a new $label directory." >&2; exit 1 ;; esac
+  if [[ $target == */* ]]; then parent=${target%/*}; else parent=.; fi
+  parent=$(cd -P -- "${parent:-/}" && printf '%s/' "$PWD")
+  target=${parent%/}/$leaf
+  if [[ $target == *::* || -e $target || -L $target ]]; then
+    echo "Expected a new $label directory without :: in its path: $1" >&2
+    exit 1
+  fi
+  export_target=$target
+  export_stage=$(mktemp -d "${parent%/}/.dx-export-XXXXXXXX")
+  cleanup_on_exit "$export_stage"
+}
+publish_directory_export() {
+  # Reserve the name after verification so two concurrent exports cannot replace each other.
+  mkdir -m 700 -- "$export_target"
+  if ! rename_output "$export_stage" "$export_target"; then
+    rmdir -- "$export_target" 2>/dev/null || :
+    exit 1
+  fi
+  trap - EXIT
+}
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm] [--workspace DIR]" entry='(FILE | --stdin-file FILE.dx | -)'
@@ -2114,10 +2140,10 @@ package_index_command() (
   cat "$work/index"
 )
 
-# Publishes a stage or imports a published inventory against an exact Git pin.
+# Publishes or transfers one provider build against an exact Git pin.
 publish_pinned_provider() (
   local compiler=$1 root=$2 dir=$3 action=$4 nickname=$5 dependency library directory destination kind
-  local repository commit digest world wit count i path inventory relative
+  local repository commit digest world count i path inventory relative export_stage export_target
   local -a rebased=()
   shift 5
   dependency=$(provider_dependency_query "$compiler" "$root" "$dir" --provider-index "$nickname" "$1")
@@ -2145,12 +2171,18 @@ publish_pinned_provider() (
       fi
     done
   } <&8
-  inventory=$5
-  [[ $inventory == /* ]] || inventory=$dir/$inventory
   cd -P -- "$dir"
+  if [[ $action == --export-pinned-provider ]]; then
+    prepare_directory_export "$5" provider
+    inventory=$export_stage
+  else
+    inventory=$5
+    [[ $inventory == /* ]] || inventory=$dir/$inventory
+  fi
   component_target "$compiler" "$root" "" "" wit-json "" \
     "$action" 8 "$repository" "$commit" "$digest" "${@:1:4}" "$inventory" \
     -- "$world" "${rebased[@]}"
+  if [[ $action == --export-pinned-provider ]]; then publish_directory_export; fi
 )
 
 dependencies() {
@@ -2630,7 +2662,8 @@ elif [[ ( $mode == check || $mode == build ) && ${1-} == --stdin-file ]]; then
 fi
 component=()
 target_name=
-if [[ $mode == build && ( ${1-} == --publish-pinned-provider || ${1-} == --import-pinned-provider ) ]]; then
+if [[ $mode == build && ( ${1-} == --publish-pinned-provider ||
+    ${1-} == --import-pinned-provider || ${1-} == --export-pinned-provider ) ]]; then
   require_provider_tools
   [[ $# == 7 && $stdio == 0 && ${#module_flags[@]} == 0 && ${#map_flags[@]} == 0 ]] || { usage; exit 2; }
   for field in "${@:2}"; do [[ -n $field && $field != -* ]] || { usage; exit 2; }; done

@@ -225,6 +225,27 @@ The launcher reads the target declaration and all pinned WIT inputs from the ver
 Both workflows verify the digests on the copies they inspect or compose.
 Republish a stage to replace a pinned inventory created before file digests were recorded.
 
+## Exporting a published provider
+
+Run `dx build --export-pinned-provider NAME TARGET TRIPLE PROFILE ID DIR` from the package that [published the build](#publishing-artifacts-for-a-pinned-dependency).
+Choose a new directory under an existing parent.
+For example, export the `compact` implementation of the `display` dependency for a release build.
+
+```sh
+dx build --workspace ../.. --export-pinned-provider display metrics wasm32-unknown-unknown release compact ../delivery
+```
+
+The command selects one build using the project's verified Git pin and the exact target, triple, profile and provider ID.
+It copies the current `artifacts.json` and only the files listed there, preserving their paths under `builds/NAME/`.
+Older generations, other variants and unlisted files stay behind.
+The launcher checks the inventory, component exports and copied file digests before publishing the directory.
+A failed export leaves an existing destination untouched.
+The command runs no builder or guest and leaves the lock and the published build unchanged.
+
+Move the whole directory to the other project.
+Transfer the [source snapshots](../guide/package-updates.md#restore-from-another-project) separately.
+A copy of the build on disk gives the recipient no permission to run it.
+
 ## Importing a published provider
 
 Use `dx build --import-pinned-provider NAME TARGET TRIPLE PROFILE ID FILE` from the receiving package to copy one reviewed build for a direct Git dependency.
@@ -232,9 +253,8 @@ First [restore the locked sources](../guide/package-updates.md#restore-from-anot
 The source snapshots include the provider declaration and WIT.
 The build travels separately.
 
-On the sending side, find the `inventory` path in the [artifact report](#locating-published-artifacts).
-Use that `artifacts.json` directly if the other project is accessible.
-Otherwise copy it and only the files listed in it, keeping their paths relative to the inventory.
+Use the inventory in the [exported directory](#exporting-a-published-provider).
+If the original project is accessible, you can also use the `inventory` path from its [artifact report](#locating-published-artifacts) directly.
 For example, with the reviewed inventory in `../delivery` and a dependency named `display`, run the following from the receiving package.
 
 ```sh

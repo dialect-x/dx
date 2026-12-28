@@ -127,28 +127,60 @@
       ((Ok {ready true :output}) output)
       (_ (trap)))))
 
-(fn/private import-web [(source text/T)] (result/T text/T text/T)
+(fn/private transfer-web [(source text/T) (action text/T :default "--import-pinned-provider")] (result/T text/T text/T)
   (let/* [
-    (args (array/literal _ "--import-pinned-provider" "wit-json" "package dx:view@1.0.0;"
+    (args (array/literal _ action "wit-json" "package dx:view@1.0.0;"
       "" "draw" "wasm32-unknown-unknown" "release" "web" "published.json" "repo" (text/repeat "a" 40) (text/repeat "b" 64)))
     (input (text/format (encoded-line source) "\n" (encoded-line (web-provider)) "\thost/web/provider.json\n\n"
       (web-contract)))]
     (result/map (component-report/process args input) (lambda [reply] (get reply output)))))
 
 (test "a provider import checks each published path and preserves the nested stage names"
-  (match (import-web (web-publication))
+  (match (transfer-web (web-publication))
     ((Ok output)
       (text/ends-with output (text/format "/web\n" (web-stage) "\n" (encoded-line (web-provider))
         "\ncore\tbuilds/one/canvas.wasm\t" (text/repeat "c" 64) "\tcanvas.wasm"
         "\ncore\tbuilds/one/aux/math.wasm\t" (text/repeat "d" 64) "\taux/math.wasm")))
     (_ false)))
 
+(test "a provider export uses the pinned directory and retains each published file path"
+  (let/* [
+    (args (array/literal _ "--pinned-provider-directory" "draw" "wasm32-unknown-unknown" "release" "web"
+      "repo" (text/repeat "a" 40) (text/repeat "b" 64)))
+    (dir "_build/dx-provider-artifacts/d9f18e1e99a070cf1b0644ab468df3a27ccfe8f9b17628b98f65d801478fc6ca/out/draw/wasm32-unknown-unknown/release/web")
+    (published (web-publication))
+    (send (lambda [(source text/T)] (transfer-web source :action "--export-pinned-provider")))]
+    (and
+      (match (component-report/process args "")
+        ((Ok {ready true :output}) (text/= output dir))
+        (_ false))
+      (match (send published)
+        ((Ok output)
+          (and (text/starts-with output (text/format dir "\n"))
+            (text/ends-with output (text/format "\ncore\tbuilds/one/canvas.wasm\t" (text/repeat "c" 64)
+              "\ncore\tbuilds/one/aux/math.wasm\t" (text/repeat "d" 64)))))
+        (_ false))
+      (result/is-err (send (text/replace published "builds/one/aux" "builds/two/aux")))
+      (result/is-err (send (text/replace published "\"repo\"" "\"other\"")))
+      (result/is-err (send (web-stage))))))
+
+(test "a provider export rejects invalid selectors before opening an inventory"
+  (let invalid (lambda [(triple text/T) (profile text/T) (id text/T) (why text/T)]
+    (match (component-report/process
+      (array/literal _ "--pinned-provider-directory" "draw" triple profile id
+        "repo" (text/repeat "a" 40) (text/repeat "b" 64)) "")
+      ((Err actual) (text/= actual why))
+      (_ false)))
+    (and (invalid "wasm" "release" "web" "Invalid provider build target triple")
+      (invalid "wasm32-unknown-unknown" "../copy" "web" "Invalid provider build profile")
+      (invalid "wasm32-unknown-unknown" "release" "other/web" "Invalid selected provider ID"))))
+
 (test "a provider import requires one published build matching the pin and requested profile"
   (let/* [
     (published (web-publication))
-    (reject (lambda [(from text/T) (to text/T)] (result/is-err (import-web (text/replace published from to)))))]
+    (reject (lambda [(from text/T) (to text/T)] (result/is-err (transfer-web (text/replace published from to)))))]
     (and
-      (result/is-err (import-web (web-stage)))
+      (result/is-err (transfer-web (web-stage)))
       (reject "builds/one/aux" "builds/two/aux")
       (reject "builds/one/" "")
       (reject "release" "debug")

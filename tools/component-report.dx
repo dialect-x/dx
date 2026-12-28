@@ -244,6 +244,14 @@
           (bytes (try/result (utf8/encode key) :map-error (lambda [_] "Invalid Git pin for provider artifacts")))]
           (variant _ Ok (text/format "_build/dx-provider-artifacts/" (sha256/hex bytes) "/" prefix)))))))
 
+; Resolves one provider in the selected build before the host reads its inventory.
+(fn/private artifact-directory [(target text/T) (triple text/T) (profile text/T) (id text/T)
+  (pin (option/T GitPin))] (result/T text/T text/T)
+  (let/* [
+    (prefix (try/result (artifact-prefix target triple profile pin)))
+    (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))]
+    (variant _ Ok (text/format prefix id))))
+
 (fn/private path-units [(part text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length part))
     (and (match (text/code-unit-at part at)
@@ -401,7 +409,8 @@
               (text/format "\t" (get (array/get destinations i) path)))))))) "\n")))
 
 (fn/private checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
-  (identity ProviderIdentity) (incoming (option/T GitPin) :default (variant _ None))] (result/T text/T text/T)
+  (identity ProviderIdentity) (incoming (option/T GitPin) :default (variant _ None))
+  (preserve-paths bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (id (get identity id))
     (_ (if (array/any (get build providers) (lambda [dest] (text/= (get dest id) id))) ()
@@ -414,7 +423,7 @@
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider inventory")))
     (selected (try/result (selected-provider files id)))
     (encoded (base64/encode (try/result (utf8/encode (get selected source)) :map-error (lambda [_] "Invalid provider text"))))
-    (paths (artifact-rows checked (get data files)))]
+    (paths (artifact-rows checked (if preserve-paths (array/literal Artifact) (get data files))))]
     (variant _ Ok (text/format output "\n" encoded "\n" paths))))
 
 (fn/private pinned-files [(files (array/T Artifact)) (digests (array/T text/T))] (array/T PinnedArtifact)
@@ -500,12 +509,10 @@
   (let/* [
     (input (iter/of-array (text/split source "\n")))
     (manifest (try/result (line input)))
-    (prefix (try/result (artifact-prefix target triple profile pin)))
     ([nickname local] (match (text/split-once id "/")
       ((Some parts) parts)
       (_ (pair/make "" id))))
-    (_ (if (wit-id/is-identifier local) () (raise "Invalid selected provider ID")))
-    (dir (text/format prefix local "/"))
+    (dir (text/format (try/result (artifact-directory target triple profile local pin)) "/"))
     (inventory (text/format dir "artifacts.json"))
     (identity (new ProviderIdentity target triple profile local))
     (checked (try/result (check-inventory identity (text/join-iter input "\n") :pin pin)
@@ -790,7 +797,11 @@
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array (:as (:or "--check-pinned-provider-artifacts" "--import-pinned-provider") action)
+    ((:array "--pinned-provider-directory" target triple profile id repository commit digest)
+      (let pin (variant (option/T GitPin) Some (new GitPin repository commit digest))
+        (result/map (artifact-directory target triple profile id pin)
+          (lambda [dir] (new provider-report/Reply true dir)))))
+    ((:array (:as (:or "--check-pinned-provider-artifacts" "--import-pinned-provider" "--export-pinned-provider") action)
       "wit-json" header world target triple profile id path repository commit digest)
       (let/* [
         (input (iter/of-array (text/split source "\n")))
@@ -798,11 +809,11 @@
         (files (try/result (locked-manifests input)))
         (build (try/result (plan header world (text/join-iter input "\n") target triple profile files :id id)))
         (pin (variant (option/T GitPin) Some (new GitPin repository commit digest)))
-        (incoming (if (text/= action "--import-pinned-provider") pin (variant _ None)))
+        (incoming (if (text/= action "--check-pinned-provider-artifacts") (variant _ None) pin))
         (output (try/result (checked-stage candidate files build (new ProviderIdentity target triple profile id)
-          :incoming incoming)))
-        (prefix (try/result (artifact-prefix target triple profile pin)))]
-        (variant _ Ok (new provider-report/Reply true (text/format prefix id "\n" output)))))
+          :incoming incoming :preserve-paths (text/= action "--export-pinned-provider"))))
+        (dir (try/result (artifact-directory target triple profile id pin)))]
+        (variant _ Ok (new provider-report/Reply true (text/format dir "\n" output)))))
     ((:array "--check-provider-component" path :rest flags)
       (let/* [
         (input (iter/of-array (text/split source "\n")))

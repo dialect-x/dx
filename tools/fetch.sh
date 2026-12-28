@@ -87,30 +87,12 @@ fetch_prepare() {
   fi
 }
 
-# Stage beside the requested destination, even when the project is on another filesystem.
 fetch_export() (
-  local parent leaf stage target=$export_to
-  while [[ $target == */ && $target != / ]]; do target=${target%/}; done
-  leaf=${target##*/}
-  case $leaf in ''|.|..) echo 'Expected a new snapshot directory.' >&2; exit 1 ;; esac
-  if [[ $target == */* ]]; then parent=${target%/*}; else parent=.; fi
-  parent=$(cd -P -- "${parent:-/}" && printf '%s/' "$PWD")
-  target=${parent%/}/$leaf
-  if [[ $target == *::* || -e $target || -L $target ]]; then
-    echo "Expected a new snapshot directory without :: in its path: $export_to" >&2
-    exit 1
-  fi
-  stage=$(mktemp -d "${parent%/}/.dx-export-XXXXXXXX")
-  cleanup_on_exit "$stage"
-  fetch_prepare --dir "$stage::." --dir "$root::project"
+  local export_stage export_target
+  prepare_directory_export "$export_to" snapshot
+  fetch_prepare --dir "$export_stage::." --dir "$root::project"
   "${invocation[@]}" </dev/null | fetch_host 3>/dev/null >"$work/export-pins"
-  # Reserve the name after verification so two concurrent exports cannot replace each other.
-  mkdir -m 700 -- "$target"
-  if ! rename_output "$stage" "$target"; then
-    rmdir -- "$target" 2>/dev/null || :
-    exit 1
-  fi
-  trap - EXIT
+  publish_directory_export
   cat "$work/export-pins"
 )
 
