@@ -38,6 +38,25 @@ Then omit only those fields and compare the remaining records in order with the 
 For [package upgrades](../../../../tests/release-loop.sh), save the lock and dependency report with the old toolchain before switching.
 Use the upgraded toolchain to compare a fresh fetch with offline reuse of the old cache, including the built programs.
 
+Before running the installer after a change to the [shipping example](../../../../docs/guide/package-updates.md), run both phases in one temporary directory.
+The transfer phase also checks failures that reuse earlier paths.
+Set `OLD` and `NEW` to the absolute directories containing each unpacked `dx` and run this from the checkout in Bash.
+
+```bash
+(
+  set -euCo pipefail
+  [[ $OLD = /* && -x $OLD/dx && $NEW = /* && -x $NEW/dx ]]
+  source "$PWD/tests/release-loop.sh"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/dx-package-review-XXXXXXXX")
+  work=$(cd -P -- "$work" && pwd)
+  trap 'rm -rf -- "$work"' EXIT
+  unset DX_COMPILER
+  export DX_CACHE_DIR="$work/cache" TMPDIR="$work"
+  PATH="$OLD:$PATH" prepare_package_review
+  PATH="$NEW:$PATH" check_package_transfer
+)
+```
+
 For an [installer change](../../../../tests/install.sh), force both checksum and sample program failures and check the old launcher and the caller's directories.
 Keep one checker open across those failures and verify that it sees a dependency error and its repair.
 
