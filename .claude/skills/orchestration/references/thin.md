@@ -139,7 +139,8 @@ Compare the remaining names and results in the order of the listed files, retain
 
 ## Check a locked project
 
-On Linux with descriptor paths, thin can [verify an installed version 2 lock](https://github.com/mirek/thin/blob/main/docs/queries.md#use-an-installed-git-dependency-offline) before selecting tests.
+Even a `thin test --locked --list` preview requires Node and Linux with `/proc/self/fd` to [verify an installed version 2 lock](https://github.com/mirek/thin/blob/main/docs/queries.md#use-an-installed-git-dependency-offline).
+`thin affected --test-plan` cannot follow installed Git dependencies.
 Use a project with Git dependencies and only visible dX sources in the installed inventories.
 An installed library can import a sibling by path at the same repository and commit.
 For example, run the following in the [panels project](https://github.com/dialect-x/pkg/blob/1d742ad5c91d3be8c0c6b3b09348b1b7f11a4d52437c9cb157adae8fe03381a2/README.md#update-one-package-at-a-time) after fetching both packages.
@@ -158,8 +159,12 @@ If `thin dx` selects an older compiler, set `DX` to the absolute path of the com
 ```
 
 Check that the list includes the lock, all three manifests, the installed files and the one panel suite.
-Even a listing checks the installed contents.
 For a missing file, match the reported library and directory digest to `dx.lock`.
+
+On macOS or a host without Node, check the installed files with `dx deps --workspace . --json` and run the known consumer with `dx test --workspace . panels.test.dx`.
+This checks the named suite only.
+To find other affected suites on Linux, pass the changed project module after `--affected` in the preview.
+If the origin is offline and the installation is missing, [restore a reviewed export](../../../../docs/guide/package-updates.md#restore-from-another-project) with `dx fetch --locked --from DIR .`.
 
 Check the `roots` values in `dx.lock` before assigning a [project with multiple nicknames](../../../../docs/guide/package-updates.md#save-a-trusted-starting-point).
 The shipping example maps both `billing` and `preview` to one [installation](https://github.com/mirek/thin/issues/35) of `shipping`.

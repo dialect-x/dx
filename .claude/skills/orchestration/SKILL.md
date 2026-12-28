@@ -67,12 +67,13 @@ For a bounded edit, [check the sandbox](references/thin.md#check-the-assigned-co
 When a worker runs a test through a task, check the job state, exit code and discovered tests.
 Inspect uncovered files in the affected test list.
 For a bug fix with a changed test, [run the proposed assertions on both revisions](references/thin.md#check-a-regression-before-approval) and verify which assertion catches the bug.
-With Node blocked, [select suites with `thin affected`](references/thin.md#find-callers-of-a-standard-module) and run them directly with dX.
+With Node blocked, [select loose tests with `thin affected`](references/thin.md#find-callers-of-a-standard-module) and run them directly with dX.
 Check the [size of selected compiler files](references/thin.md#select-compiler-tests) and their total before staging them.
 For a focused regression, select the test and its imports for the worker and check callers of the implementation in the full checkout.
 
 When [selecting libraries from a registry](references/thin.md#select-libraries-by-subject), compare the selected test files with the requested directories because the manifest list also includes dependencies.
-For [installed Git packages](references/thin.md#check-a-locked-project), verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
+For [installed Git packages](references/thin.md#check-a-locked-project), check that the host can list locked tests before assigning a suite.
+Verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
 For a standalone locked assignment, check the staged pins during preparation and test a proposal with `--destination` in the original project.
 For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
@@ -83,6 +84,7 @@ Run the selected suites with the intended dX installation and check callers outs
 When comparing an affected run with full discovery, check each file’s ordered test names and outcomes.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 If the selection lacks a needed form, [verify a short example](references/thin.md#check-the-assigned-copy) with the worker’s compiler before sending it.
+For a `match` arm that needs the original value, include a [catch-all binding](../dx/references/language/control.md) such as `((:as _ c) (+ c 1))`.
 
 ### Choose a regression and agree on the result
 
