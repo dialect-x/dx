@@ -165,6 +165,13 @@ Follow the importing library’s nickname to its target in `dx.lock` and compare
 Compare `thin test --locked --affected FILE` with `thin dx test --workspace . FILE` and check that the lock remains unchanged.
 If an older thin rejects the shared installation or the explicit pin, verify the graph and run the suite directly before assigning work.
 
+To [prepare a worker copy](https://github.com/mirek/thin/blob/main/docs/edits.md#copy-a-project-with-installed-git-packages), review the staged `lib.dx`, `dx.lock` and selected sources in the consumer.
+Set `THIN_READ` to that project and compare `thin snapshot --locked --entry FILE --list --json` with the files written by `thin snapshot --locked --entry FILE NEW-DIR`.
+Check the rewritten manifest and the derived sources under `thin-deps/` against the listed paths and object IDs.
+In a subshell, enter the private copy, reset `THIN_READ` to `$PWD` and initialize Git.
+Stage only the reviewed files there and run `thin assign prepare` and `thin assign check` before starting a worker.
+Apply only the intended project edits to the original sources and rerun `thin test --locked --affected FILE` there.
+
 ## Find callers of a standard module
 
 By default thin treats `std/` imports as external.

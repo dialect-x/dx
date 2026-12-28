@@ -74,6 +74,8 @@ Check [malformed inputs and fixed heap limits](../../../../bench/workloads.md#wa
 
 For [DEFLATE](../../../../bench/workloads.md#deflate-decoding), measure literal-heavy and match-heavy blocks separately.
 A faster block setup can hide extra work per literal.
+For dynamic codes, also time a larger stream of standard library sources and a gzip member per file.
+Alternate the two standalone [decoders](../../../../app/inflate.dx) on identical inputs, verify every decoded byte and include a fixed-code control.
 When sharing a byte writer between compression and decompression, compare a standalone [encoder](../../../../app/deflate.dx) against its parent build and time it if the bytes change.
 Check a byte-aligned end code with a second stream immediately after it and truncate a literal with the output buffer already full.
 
