@@ -180,6 +180,35 @@
           (byte-array/set out (+ pos 1) (i32/>>> word 2))
           (padded d s (+ at 1) out (+ pos 2)))))))
 
+; Indexes ASCII by code unit and stores each digit relative to the character `0`.
+; Subtracting 48 makes every period negative, including the entry for padding.
+(fn/private digit-table [] text/T
+  "...........................................n...odefghijklm.......0123456789:;<=>?@ABCDEFGHI......JKLMNOPQRSTUVWXYZ[\\]^_`abc.....")
+
+; Leaves padding, non-digits and partial groups to the scalar reader at their original offset.
+; Shifting a negative table entry by at most 18 bits preserves its sign in the combined word.
+(fn/private decode-groups [(state Decoder) (s text/T) (at i32/T) (out byte-array/T) (pos i32/T) (table text/T)]
+  (result/T byte-array/T ChunkError)
+  (if (< (- (text/code-unit-length s) at) 4) (unpack state s at out pos 0 0)
+    (let/* [
+      (u0 (text/code-unit-at s at))
+      (u1 (text/code-unit-at s (+ at 1)))
+      (u2 (text/code-unit-at s (+ at 2)))
+      (u3 (text/code-unit-at s (+ at 3)))]
+      (if (>= (i32/| (i32/| u0 u1) (i32/| u2 u3)) 128) (unpack state s at out pos 0 0)
+        (let/* [
+          (a (- (text/code-unit-at table u0) 48))
+          (b (- (text/code-unit-at table u1) 48))
+          (c (- (text/code-unit-at table u2) 48))
+          (d (- (text/code-unit-at table u3) 48))
+          (bits (i32/| (i32/| (i32/<< a 18) (i32/<< b 12)) (i32/| (i32/<< c 6) d)))]
+          (if (< bits 0) (unpack state s at out pos 0 0)
+            (do
+              (byte-array/set out pos (i32/>>> bits 16))
+              (byte-array/set out (+ pos 1) (i32/>>> bits 8))
+              (byte-array/set out (+ pos 2) bits)
+              (decode-groups state s (+ at 4) out (+ pos 3) table))))))))
+
 (fn/private unpack [(d Decoder) (s text/T) (at i32/T) (out byte-array/T) (pos i32/T)
   (count i32/T) (word i32/T)] (result/T byte-array/T ChunkError)
   (if (= at (text/code-unit-length s))
@@ -194,7 +223,10 @@
                   (byte-array/set out pos (i32/>>> bits 16))
                   (byte-array/set out (+ pos 1) (i32/>>> bits 8))
                   (byte-array/set out (+ pos 2) bits)
-                  (unpack d s (+ at 1) out (+ pos 3) 0 0))))))))))
+                  ; Finish the first group here and switch only when at least three more fit.
+                  (if (> (- (text/code-unit-length s) at) 12)
+                    (decode-groups d s (+ at 1) out (+ pos 3) (digit-table))
+                    (unpack d s (+ at 1) out (+ pos 3) 0 0)))))))))))
 
 ; When the chunk ends at a group boundary, account for trailing padding before allocating.
 ; A partial group stays in the decoder until complete.

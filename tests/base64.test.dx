@@ -128,6 +128,29 @@
         ((Err (InvalidPadding (i64/literal "8"))) true)
         (_ false)))))
 
+(fn/private group-unit [(at i32/T) (unit i32/T)] bool/T
+  (let/* [
+    (raw (u16-array/repeat 65 20))
+    (_ (u16-array/set raw at unit))
+    (s (ref/cast text/T raw))]
+    (and (= (text/code-unit-at s at) unit)
+      (match (b64/decode-chunk (b64/decoder) s)
+        ((Ok data) (and (>= (b64/digit-or unit -1) 0) (text/= (b64/encode data) s)))
+        ((Err problem)
+          (let n (byte-array/length (get problem prefix))
+            (match (get problem error)
+              ((InvalidCharacter offset)
+                (and (!= unit 61) (< (b64/digit-or unit -1) 0) (= n 6) (i64/= offset (i64/from-i32 at))))
+              ((InvalidPadding offset)
+                (and (= unit 61) (= n (if (= at 11) 8 6))
+                  (i64/= offset (i64/from-i32 (if (< at 10) at (+ at 1))))))
+              (_ false))))))))
+
+(test "a complete Base64 group preserves every digit and the first malformed unit"
+  (iter/all (iter/range 8 12) (lambda [at]
+    (and (iter/all (iter/range 0 128) (lambda [unit] (group-unit at unit)))
+      (group-unit at 321) (group-unit at 55296)))))
+
 (test "a padding bit error can point into the previous chunk"
   (let d (b64/decoder)
     (and (empty-part d "Zh")

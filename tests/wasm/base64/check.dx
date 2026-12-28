@@ -86,6 +86,11 @@
       (splits "Zm9vA!" foo 1 5)
       (splits "Zm9vA A" foo 1 5)
       (splits "Zm9vé" foo 1 4)
+      (let prefix (text/repeat "A" 24)
+        (do
+          (splits (text/format prefix "AŁAA") (byte-array/repeat 0 18) 1 25)
+          (splits (text/format prefix "AB==") (byte-array/repeat 0 18) 4 25)
+          (splits (text/format prefix "AA==!") (byte-array/repeat 0 19) 2 28)))
       (splits "Zm9vZg==A" (byte-array/literal 102 111 111 102) 2 8)
       (splits "Zm9vZm8==" (byte-array/literal 102 111 111 102 111) 2 8))))
 
