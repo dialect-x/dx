@@ -269,7 +269,8 @@ The lockfile is the trusted record for offline checks.
   Remove `dx.lock` if the last Git dependency is removed.
 - Ordinary commands never fetch dX dependencies.
   They check the snapshot contents, including unimported files, and refuse missing, changed or unlisted source inputs.
-  To repair a damaged snapshot move its digest directory aside and fetch again.
+  For a missing file or changed digest, look up the quoted library name in `dx.lock` under `libraries`.
+  To repair a damaged snapshot, move its digest directory aside and fetch again.
 - `dx deps` includes a `git` form with repository, commit and digest.
   JSON output includes those fields in a `git` object on the provider.
 

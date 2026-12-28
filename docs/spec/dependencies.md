@@ -114,6 +114,8 @@ When the root grants access only through `allow-git`, the first request fixes a 
 [Fetching](../../compiler/fetch-graph.dx) and [offline verification](../../compiler/lock.dx) enforce the same constraints.
 `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
+When offline verification cannot read a listed file or reproduce the inventory digest, the error identifies the cache path and the library key from `dx.lock`.
+The key is quoted as JSON and stays the same across dependency nicknames.
 Each snapshot contains the provider's `lib.dx`, its dX sources, its declared WIT files, its provider manifests and the private data files imported from exposed namespaces or their local dependencies.
 The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects all `.dx` files, direct `.wit` children of `wit/` and files at `host/<id>/provider.json` before requesting their blobs.
 Consecutive packages from the same fetch job share a parsed listing, including the second pass for data and WIT files.

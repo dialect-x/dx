@@ -96,9 +96,19 @@ mv "$cache/$digest" ../missing
 PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
 [[ ! -s ../out && ! -e ../blocked/called ]]
 grep -Fq api.dx ../err
+grep -Fq '(locked library "common")' ../err
 check 1 run "$entry"
 grep -Fq api.dx ../err
+grep -Fq '(locked library "common")' ../err
 mv ../missing "$cache/$digest"
+mv "$cache/$digest/names.csv" ../original.csv
+printf 'title\nedited\n' > "$cache/$digest/names.csv"
+PATH="$work/blocked:$PATH" check 1 deps --json --compare-lock ../original
+[[ ! -s ../out && ! -e ../blocked/called ]]
+grep -Fq "$digest" ../err
+grep -Fq 'Git dependency content differs from dx.lock (locked library "common")' ../err
+cmp dx.lock ../original
+mv ../original.csv "$cache/$digest/names.csv"
 plan "$right" ''
 check 1 deps
 grep -Fq 'not allowed by root' ../err

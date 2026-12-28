@@ -124,6 +124,15 @@
           (_ false)))
       (_ false))))
 
+(test "snapshot read errors quote the library key from dx.lock"
+  (let/* [
+    (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
+    (root (match (manifest/read input) ((Ok data) data) (_ (trap))))
+    (doc (text/replace (document false) "\"lib\"" (json/quote "price\n\"list\"")))]
+    (match (lock/resolve "." root (variant _ Some doc) (lambda [file] (raise "missing file")))
+      ((Err why) (text/ends-with why "/api.dx: missing file (locked library \"price\\n\\\"list\\\"\")"))
+      (_ false))))
+
 (test "a pinned namespace uses the bytes verified before interpreting its manifest"
   (let reads ((vector/create text/T))
     (match (project "(import dep/api)" reads)
