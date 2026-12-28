@@ -9,8 +9,20 @@ unset DX_COMPILER
 export DX_CACHE_DIR="$work/cache"
 # Count compiler sessions separately from the short-lived wrapper and test processes.
 {
-  echo '#!/usr/bin/env bash'
-  echo 'case " $* " in *" session -- tests "*) echo worker >> workers ;; esac'
+  cat <<'EOF'
+#!/usr/bin/env bash
+case " $* " in
+  *" session -- tests "*) echo worker >> workers ;;
+  *" build-inputs "*)
+    heap=default
+    for arg; do
+      case $arg in
+        gc-heap-initial-size=*) heap=$arg ;;
+        session-line.dx|test-wrapper.dx) echo "$heap" >"$arg.heap" ;;
+      esac
+    done ;;
+esac
+EOF
   printf 'exec %q "$@"\n' "$(type -P wasmtime)"
 } >bin/wasmtime
 chmod +x bin/wasmtime
@@ -97,6 +109,8 @@ EOF
   } >bin/mv
   chmod +x bin/mv
   exercise --compiler "$work/other.wasm"
+  # A new compiler should need only one Wasmtime compilation for both helpers.
+  cmp session-line.dx.heap test-wrapper.dx.heap
   printf '{"ok":true}\n' | cmp - reopened
   cmp reader.inputs "$record"
 fi
