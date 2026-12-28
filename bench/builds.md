@@ -165,6 +165,24 @@ Both `dx deps --json` and `dx deps --json --compare-lock` rejected each damaged 
 The original graph still verified and the lock stayed unchanged.
 See [the storage study](../docs/spec/package-policy.md#snapshot-reuse-across-revisions) for the distinction between sharing snapshots and sharing individual files.
 
+On an Apple M1 running macOS 27.3, I prepared the generated clients with v0.17.0 and upgraded the installation before timing.
+The table shows median milliseconds over 12 rounds after one warmup, reversing the order each round.
+I used Apple Bash 3.2, Apple Git 2.54.0 with a local SHA-256 repository, Wasmtime 48.0.11 and the default `cp -R` on APFS.
+Each trial used a fresh project directory and included the graph report.
+Every lock, pin report, graph and snapshot matched.
+Offline operations ran with Git and Node blocked and kept existing files in place.
+
+| Packages | Git (ms) | Plain copy (ms) | Export and restore (ms) | Restore into empty (ms) | Half present (ms) | All present (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 245.0 | 31.9 | 123.2 | 74.1 | — | 67.6 |
+| 8 | 356.8 | 37.5 | 139.4 | 86.7 | 84.0 | 72.8 |
+| 32 | 734.6 | 56.9 | 193.8 | 124.7 | 115.6 | 89.6 |
+| 96 | 1738.7 | 103.7 | 336.6 | 225.9 | 196.8 | 125.3 |
+
+The [batch reader](../compiler/git-blob.dx) creates the staging directory after checking the selected blobs.
+When a new snapshot is published, the [launcher](../tools/fetch.sh) skips removing the directory that was just moved.
+In a separate 12-pair comparison on the same Mac, these changes reduced the median time for a fresh locked fetch and graph report for 96 packages from 2,131 to 1,736 ms.
+
 ## Build sessions
 
 Run `bench/build-session.sh 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).

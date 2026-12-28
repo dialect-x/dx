@@ -49,7 +49,11 @@ fetch_host() (
           fetch_git ls-tree -rz "$commit" </dev/null > "$job/tree"
           keys+=("$key")
         fi
-        mkdir "$job/snapshot"
+        # The batch reader creates the snapshot directory after checking the selected blobs.
+        if [[ -e $job/snapshot || -L $job/snapshot ]]; then
+          echo 'Expected an unused snapshot staging path.' >&2
+          exit 1
+        fi
         printf '%s\n' "${job##*/}" >&3 ;;
       blobs)
         [[ -n $job ]] || exit 1
@@ -57,7 +61,8 @@ fetch_host() (
         printf 'ok\n' >&3 ;;
       cleanup)
         [[ -n $job ]] || exit 1
-        rm -rf -- "$job/snapshot"
+        # Publishing a new snapshot moves the directory out of the job.
+        if [[ -e $job/snapshot || -L $job/snapshot ]]; then rm -rf -- "$job/snapshot"; fi
         job=
         printf 'ok\n' >&3 ;;
       done)
