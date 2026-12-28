@@ -66,3 +66,54 @@
     (if (text/= path "one two") (raise (variant _ Io 1)) (scan path))) load false)
     ((Err "one two: cannot list directory") true)
     (_ false)))
+
+(fn/private tagged [(file text/T)] (result/T text/T text/T)
+  (if (text/= file "one two/v2/lib.dx")
+    (variant _ Ok (text/format "; @module\r\n; Handles local shapes.\r\n; @subject web\r\n; @subject ui\r\n"
+      "; @subject ui\r\n; ```dx\r\n; @subject example\r\n; ```\r\n\r\n"
+      "; @subject declaration\r\n(library \"shapes\")"))
+    (load file)))
+
+(test "registry subjects retain one canonical path for directories and extra labels"
+  (let expected (text/format "{\"format\":\"dx-registry-v1\",\"packages\":[{\"name\":\"shapes\","
+    "\"directory\":\"one two/v2\",\"source\":\".\",\"expose\":[],\"targets\":[],\"subjects\":[\"ui\",\"web\"]}]}")
+    (array/all (array/literal text/T "one two" "ui" "web") (lambda [subject]
+      (match (registry/report "." scan tagged true :subject subject)
+        ((Ok output) (text/= output expected))
+        (_ false))))))
+
+(test "registry subjects skip fenced examples and match only complete names above the package"
+  (array/all (array/literal text/T "one" "v2" "shapes" "UI" "example" "declaration" "β" "link" "fixture")
+    (lambda [subject]
+      (match (registry/report "/example" scan tagged false :subject subject)
+        ((Ok "(registry)") true)
+        (_ false)))))
+
+(test "a directory and a matching label yield one package and an attached comment adds no label"
+  (match (registry/report "." scan (lambda [file]
+    (match file
+      ("one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject one two\n\n(library \"first\")"))
+      ("β/lib.dx" (variant _ Ok "; @module\n; @subject one two\n(library \"second\")"))
+      (_ (load file)))) false :subject "one two")
+    ((Ok output)
+      (text/= output (text/format "(registry\n  (library \"first\"\n    (directory \"one two/v2\")\n"
+        "    (source \".\")\n    (subjects \"one two\")))")))
+    (_ false)))
+
+(test "a registry filter keeps the root package and ignores nested fixtures"
+  (match (registry/report "." scan (lambda [file]
+    (if (text/= file "lib.dx") (variant _ Ok "; @module\n; @subject 計測\n\n(library \"root\")") (trap)))
+    false :subject "計測")
+    ((Ok output)
+      (text/= output (text/format "(registry\n  (library \"root\"\n    (directory \".\")\n"
+        "    (source \".\")\n    (subjects \"計測\")))")))
+    (_ false)))
+
+(test "registry labels reject path syntax and filtering still checks every declaration"
+  (and
+    (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject ../outside\n\n(library \"a\")"))
+    (rejects "one two/v2/lib.dx" (variant _ Ok "; @module\n; @subject\n\n(library \"a\")"))
+    (match (registry/report "." scan (lambda [file]
+      (if (text/= file "β/lib.dx") (variant _ Ok "(library") (tagged file))) false :subject "ui")
+      ((Err why) (text/starts-with why "β/lib.dx:"))
+      (_ false))))

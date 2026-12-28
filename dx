@@ -2188,6 +2188,7 @@ dependencies() {
     use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
+  local -a registry_filter=()
   local baseline= restore_from= export_to=
   query=deps
   if [[ $mode == fetch ]]; then
@@ -2240,6 +2241,11 @@ dependencies() {
     query=registry${query#deps}
     shift
     if [[ $query == registry && ${1-} == --json ]]; then query=registry-json; shift; fi
+    if [[ ${1-} == --subject ]]; then
+      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      registry_filter=(--subject "$2")
+      shift 2
+    fi
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   elif [[ $query == deps-json && ${1-} == --package-index ]]; then
     query=package-index
@@ -2438,11 +2444,11 @@ dependencies() {
   if [[ -n $baseline && $baseline != - ]]; then exec < "$baseline"; fi
   local run_module
   if default_manifest_tool "$compiler" dependency-report </dev/null 2>/dev/null; then
-    "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
+    "${compiler_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query" ${registry_filter[@]+"${registry_filter[@]}"}
     exit
   fi
   if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
+  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root" ${registry_filter[@]+"${registry_filter[@]}"}
   exit
 }
 if [[ $mode == deps || $mode == fetch ]]; then dependencies "$@"; fi

@@ -36,6 +36,7 @@ General row unification and quantification remain planned.
 [Host grants](.claude/skills/dx/references/commands/grants.md) control access at runtime.
 
 Find reusable libraries in [the package registry](https://github.com/dialect-x/pkg) or [list any checkout](docs/spec/dependencies.md#discovering-packages) with `dx deps --registry DIR`.
+Use `dx deps --registry --subject NAME DIR` to [browse by subject](docs/spec/dependencies.md#finding-a-package-by-subject) and keep the same directory in each Git pin.
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.

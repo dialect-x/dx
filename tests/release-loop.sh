@@ -1745,6 +1745,12 @@ DX
   local catalog='{"format":"dx-registry-v1","packages":[{"name":"example","directory":"app","source":".","expose":[],"targets":[]}]}'
   expect "$catalog" dx deps --registry --json
   expect "$catalog" dx deps --compiler "$1" --json --registry .
+  # Keep one pin when an extra subject exposes the same package.
+  mkdir -p collections/visual/shape
+  printf '%s\n' '; @module' '; @subject ui' '' '(library "shape")' > collections/visual/shape/lib.dx
+  local result='{"format":"dx-registry-v1","packages":[{"name":"shape","directory":"visual/shape","source":".","expose":[],"targets":[],"subjects":["ui"]}]}'
+  expect "$result" dx deps --json --registry --subject visual collections
+  expect "$result" dx deps --compiler "$1" --json --registry --subject ui collections
   (cd app && expect "$expected" dx fetch --plan <<< ignored)
   [[ ! -e app/dx.lock && ! -e app/_build ]]
   echo untouched > app/dx.lock

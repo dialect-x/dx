@@ -4,22 +4,54 @@
 (import manifest)
 (import source)
 (import std/array)
+(import std/comment)
 (import std/directory)
 (import std/json)
 (import std/list)
+(import std/markdown)
 (import std/option)
 (import std/path)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
 ; Describes a package relative to the directory selected by the caller.
 ; The source directory is relative to the package itself.
 (struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
-  (targets (array/T text/T))] :derive [json/Encode])
+  (targets (array/T text/T)) (subjects (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
 (struct/private Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
+
+; Treats a subject as a label, including when a directory supplies it.
+(fn/private valid-subject [(name text/T)] bool/T
+  (and (! (text/= name "")) (! (text/= name ".")) (! (text/= name ".."))
+    (! (text/starts-with name "-")) (! (text/contains name "/")) (text/= (text/trim name) name)))
+
+; Reads optional labels from the existing module header without interpreting examples or inline comments.
+(fn/private subjects [(file text/T) (input text/T)] (result/T (option/T (array/T text/T)) text/T)
+  (match (comment/maybe-header input)
+    ((Some header)
+      (let/* [
+        (labels ((set/create text/T)))
+        (_ (try/result (array/try-for-each (markdown/parts (get header markdown))
+          (lambda [part] (result/T unit/T text/T)
+            (match part
+              ((Prose line content) :when (or (text/= content "@subject") (text/starts-with content "@subject "))
+                (let name (text/trim (text/slice content 8 (text/code-unit-length content)))
+                  (if (valid-subject name) (do (set/insert labels name) (variant _ Ok ()))
+                    (raise (text/format file ":" (+ line 1) ": expected one subject name after @subject")))))
+              (_ (variant _ Ok ())))))))]
+        (variant _ Ok (if (= (set/size labels) 0) (variant _ None) (variant _ Some (set/values labels))))))
+    (_ (variant _ Ok (variant _ None)))))
+
+; Matches exact parent components inside the scan root and any extra labels in the package header.
+(fn/private matches [(item Package) (subject text/T)] bool/T
+  (or (text/contains (text/format "/" (get item directory)) (text/format "/" subject "/"))
+    (match (get item subjects)
+      ((Some names) (array/any names (lambda [name] (text/= name subject))))
+      (_ false))))
 
 (fn/private child [(parent text/T) (name text/T)] text/T
   (if (text/= parent ".") name (path/join parent name)))
@@ -33,7 +65,8 @@
       (let data (try/result (manifest/from-document input doc :directory (path/resolve workspace dir))
         :map-error (lambda [why] (manifest/diagnostic file why)))
         (variant _ Ok (variant _ Some (new Package (get data name) dir (get data source)
-          (get data exposed) (array/sorted (array/map (get data targets) (lambda [target] (get target name))))))))
+          (get data exposed) (array/sorted (array/map (get data targets) (lambda [target] (get target name))))
+          (try/result (subjects file input))))))
       (variant _ Ok (variant _ None)))))
 
 (fn/private children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
@@ -70,13 +103,19 @@
   (text/format "\n  (library " (json/quote (get item name))
     "\n    (directory " (json/quote (get item directory)) ")"
     "\n    (source " (json/quote (get item source)) ")"
-    (names "expose" (get item expose)) (names "targets" (get item targets)) ")"))
+    (names "expose" (get item expose)) (names "targets" (get item targets))
+    (match (get item subjects) ((Some labels) (names "subjects" labels)) (_ "")) ")"))
 
-; Reports all outermost packages in path order using the supplied directory and file readers.
+; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
-(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (json bool/T)]
-  (result/T text/T text/T)
-  (let packages (try/result (visit (list/prepend "." (list/empty)) workspace read load (vector/create)))
+; An empty subject includes every package.
+(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (json bool/T)
+  (subject text/T :default "")] (result/T text/T text/T)
+  (let/* [
+    (all (text/= subject ""))
+    (_ (if (or all (valid-subject subject)) () (raise "Expected one registry subject name")))
+    (items (try/result (visit (list/prepend "." (list/empty)) workspace read load (vector/create))))
+    (packages (if all items (array/filter items (lambda [item] (matches item subject)))))]
     (if json
       (result/map-error (json/write (new Report "dx-registry-v1" packages))
         (lambda [_] "cannot encode the package registry"))

@@ -68,6 +68,46 @@ The [package management study](package-policy.md) discusses publication times, r
 
 Run `./dx test compiler/registry.test.dx` and `tests/commands.sh deps` to check declaration boundaries, repeated names, workspace limits and diagnostics.
 
+### Finding a package by subject
+
+Use `dx deps --registry --subject NAME DIR` to find libraries under a directory name anywhere in a collection.
+For example, `--subject ui` finds both `stable/ui/gui` and `proposals/ui/input`.
+A library can also name subjects outside its directory in the [module header](../../.claude/skills/dx/references/language/syntax.md#documentation-comments) of its `lib.dx`.
+For a vector library in `stable/format/vector`, add `ui` as an extra subject.
+
+```dx
+; @module
+; Describes vector shapes for rendering and interchange.
+; @subject ui
+
+(library "vector" (expose shape))
+```
+
+Run both searches from the parent of the collection.
+
+```sh
+dx deps --registry --subject format collection
+dx deps --json --registry --subject ui collection
+```
+
+Both searches report `stable/format/vector`.
+Use that directory in every Git dependency on this package.
+The same repository, revision and directory give both callers the same nominal types and a [shared snapshot](../../.claude/skills/dx/references/commands/dependencies.md#sharing-a-pin-with-an-editable-library).
+Adding a label edits the manifest file, so commit it and review the new pin before fetching the updated package.
+
+- Match complete parent directory names below the scan root, with the same spelling and case.
+  Neither the scan root nor the package's own directory name counts as a parent.
+  A scan starting at `collection/stable/ui` cannot see packages in `collection/stable/format`.
+- Put one `@subject NAME` per line in the initial `; @module` block and leave an empty source line before the library form.
+  Use a nonempty name without a slash, a leading dash or surrounding whitespace.
+  The names `.` and `..` are reserved.
+  Spaces inside a label are allowed.
+  The scanner ignores fenced examples and ordinary comments outside the header.
+- The optional `subjects` field lists only the labels from the header in sorted order, without repeats.
+  A directory appears once even if it matches both its location and a label.
+  The filter still checks every library declaration in the selected tree.
+  It never follows a link or turns a subject into a fetch path.
+
 ## Resolving dependencies
 
 [`dx deps`](../../.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.

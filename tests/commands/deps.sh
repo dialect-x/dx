@@ -114,9 +114,29 @@ expect_text "$stderr" 'inside the granted workspace'
 deps 2 "${compiler[@]}" --registry --target tool
 deps 2 "${compiler[@]}" --json --registry --package-index
 deps 2 "${compiler[@]}" --registry Z empty
+deps 2 "${compiler[@]}" --registry --subject
+deps 2 "${compiler[@]}" --registry --subject --json
+deps 2 "${compiler[@]}" --registry --subject ui --subject web
+deps 1 "${compiler[@]}" --registry --subject ../ui
+expect_text "$stderr" 'Expected one registry subject name'
+# Both subjects discover the same directory, including when a link with that name exists.
+mkdir -p stable/format/vector stable/ui
+ln -s ../format/vector stable/ui/vector
+put "$registry/stable/format/vector" $'; @module\n; @subject ui\n; @subject 3D art\n\n(library "vector" (expose shape))'
+for subject in ui format '3D art'; do
+  deps 0 "${granted[@]}" --json --registry --subject "$subject" .
+  expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"vector","directory":"stable/format/vector","source":".","expose":["shape"],"targets":[],"subjects":["3D art","ui"]}]}'
+done
+deps 0 "${compiler[@]}" --registry --subject ui stable/ui
+expect_stdout '(registry)'
+deps 0 "${compiler[@]}" --registry --json --subject ui stable
+expect_text "$stdout" '"directory":"format/vector"'
+[[ ! -e stable/format/vector/dx.lock && ! -e stable/format/vector/_build ]]
 mkdir broken
 put "$registry/broken" '(library "bad" (expose x x))'
 deps 1 "${compiler[@]}" --json --registry
+expect_text "$stderr" 'broken/lib.dx:'
+deps 1 "${compiler[@]}" --json --registry --subject ui
 expect_text "$stderr" 'broken/lib.dx:'
 [[ ! -e dx.lock && ! -e Z/dx.lock && ! -e Z/_build ]]
 

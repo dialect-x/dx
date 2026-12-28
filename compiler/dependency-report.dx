@@ -9,6 +9,11 @@
     ((Ok fields) (cli/println (text/join fields "\n")))
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
 
+(fn/private print-report [(reply (result/T text/T text/T))] unit/T
+  (match reply
+    ((Ok report) (cli/println report))
+    ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+
 ; Reports a target plan or dependency metadata within the caller's workspace preopen.
 (fn main [] unit/T
   (match (cli/args)
@@ -24,8 +29,8 @@
       (print-lines (library-input/provider-resolution-lines dir nicknames root)))
     ((:array root dir "--provider-index" nickname target)
       (print-lines (library-input/provider-index-lines dir nickname root target)))
+    ((:array root dir (:as (:or "registry" "registry-json") query) "--subject" name)
+      (print-report (library-input/report dir root query :subject name)))
     ((:array root dir (:as (:or "deps" "deps-json" "registry" "registry-json" "compare-lock" "compare-lock-json") query))
-      (match (library-input/report dir root query)
-        ((Ok report) (cli/println report))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+      (print-report (library-input/report dir root query)))
     (_ (cli/exit 2))))

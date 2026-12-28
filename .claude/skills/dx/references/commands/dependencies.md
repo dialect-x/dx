@@ -4,6 +4,9 @@
 
 Use `./dx deps --registry DIR` to [list independent packages](../../../../../docs/spec/dependencies.md#discovering-packages) in any checkout before selecting one.
 Add `--json` to read the `dx-registry-v1` report.
+Use [`--registry --subject NAME DIR`](../../../../../docs/spec/dependencies.md#finding-a-package-by-subject) to match a parent directory or an extra `@subject` in a library header.
+Leave an empty line between the `; @module` block and the library form so dX recognizes the header.
+Start at the collection root and pin the reported directory even when several subjects lead to it.
 Paths start at the directory you scan.
 The command stops at each library declaration and skips symlinks, hidden subdirectories, `_build` and `node_modules`.
 Run it from the registry root to get the directory for a [Git pin](#fetching-pinned-git-libraries).
