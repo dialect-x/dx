@@ -289,8 +289,11 @@ The [search tests](../../tests/commands/search.sh) cross every vector lane and s
 [Tests](../../tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
 Longer needles first try the earliest possible match ending with the final unit.
 For `text/index-of-from`, add the inclusive start to the final unit’s offset in the needle.
-Both operands are nonnegative signed lengths, so the sum fits in an unsigned 32-bit value.
-The unsigned bounds check rejects any ending outside the source before reading a unit.
+The sum can exceed the signed 32-bit range.
+Subtracting it from the source length gives the remaining width after the start minus the final unit’s offset.
+Both lengths are nonnegative signed integers, so their difference fits in a signed 32-bit value.
+The scan checks four consecutive units in order when at least four remain.
+It checks shorter tails one unit at a time and stops before reading when the difference is zero or negative.
 If the comparison fails at offset `k` in the needle, every later match needs a later occurrence of that unit.
 Subtracting `k` from the next occurrence gives the first window worth checking.
 A 64-bit mask records up to 63 units immediately before the needle’s final unit.
