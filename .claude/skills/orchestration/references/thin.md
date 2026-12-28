@@ -97,6 +97,11 @@ With dX v0.19.0 or later, produce a [NUL-terminated registry listing](../../../.
 For a change to a package, use [`--affected PACKAGE`](../../../../docs/spec/dependencies.md#selecting-affected-packages) to include indirect consumers across subjects.
 Check this selection against the local dependencies in each consumer’s `dx deps --workspace . --json DIR` report.
 
+When several direct Git pins share local dependencies, check [`--pin-group PACKAGE`](../../../../docs/spec/dependencies.md#finding-packages-to-pin-together) in both registry revisions.
+Follow each local path in both directions and compare the resulting set with the command output.
+A [shared dependency](../../../../docs/spec/package-policy.md#updating-connected-packages) can require moving another consumer even when its own sources are unchanged.
+Verify the proposed pins with `dx fetch --print-lock` and select tests separately with `--affected`.
+
 For a small selection, run this Bash example with `thin` and `dx` on your path.
 Start in the copy and replace `--subject ui` with your selector.
 

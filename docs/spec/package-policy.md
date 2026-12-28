@@ -155,6 +155,42 @@ Exporting to a separate directory first brought the total to 59.3 ms.
 A locked local Git fetch with the same graph report took 91.9 ms.
 With all eight snapshots already in place the restore and report still spent 31.1 ms checking them twice.
 
+### Updating connected packages
+
+A second trial pinned all 21 libraries in [one registry revision](https://github.com/dialect-x/pkg/tree/0e65e075ddc9de57c112111abebc434df0d56a169cc7bed1dbfe014aa8dec330).
+Each dependency named its own package directory.
+To reproduce the comparison, use one local clone as the repository for every pin and keep both sets of sources in the project cache.
+Move the pins to [the later revision](https://github.com/dialect-x/pkg/tree/964615de38f83777ef8e0974be24c438a9a91bc78accdd2a66936d79e3976690) and run the [file comparison](dependencies.md#finding-modified-files) before accepting the new lock.
+
+Four packages had different files.
+Moving just those pins caused conflicting requests for Scene.
+From the root of either revision, find the [connected packages](dependencies.md#finding-packages-to-pin-together) with this command.
+
+```sh
+dx deps --registry --pin-group incubator/protocol/acp --pin-group incubator/protocol/mcp \
+  --pin-group stable/ui/components --pin-group stable/ui/gui .
+```
+
+Both listings contained the same eleven directories.
+Updating those eleven pins kept ten at their original revision.
+Omitting any of the other seven from the update still produced a conflict.
+A local path from GUI led to Scene and then Frame.
+SVG also depended on Frame, so SVG and its Color dependency had to move with it.
+All eleven changed pins needed new observations under the consumer's waiting period.
+Only the four edited libraries needed new snapshots.
+
+| Project | Snapshots | Files | Content bytes |
+| --- | ---: | ---: | ---: |
+| Reviewer retaining both revisions | 25 | 197 | 757,584 |
+| Second project restored from the reviewed lock | 21 | 156 | 581,189 |
+
+The second project restored every snapshot offline.
+Editing one file in the reviewer's cache failed verification there and left the second project's tests passing.
+Together the two caches held 1,338,773 bytes.
+Keeping one copy per snapshot would require 757,584 bytes.
+Keeping each distinct file once would require 636,213 bytes.
+These counts exclude directory entries, filesystem allocation and metadata.
+
 ### Proposed storage policy
 
 dX already reuses [Git metadata across consecutive siblings](../../bench/builds.md#packages-in-one-git-repository) and checks each package's own inventory.

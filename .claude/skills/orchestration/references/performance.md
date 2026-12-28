@@ -53,6 +53,8 @@ Check compiler flags separately from the options used to run scripts and tests.
 
 When a [launcher change](../../../../docs/spec/launcher.md) shares code between checkout and installed commands, time both with fresh and warm engine caches.
 A warm run can hide the cost of compiling code used only by the other entry point.
+For installed comparisons, unpack both archives into fresh directories and give each its own cache.
+Check the selected helper and any locally installed native hosts before attributing a difference to the compiler.
 
 For stdout changes, count successful writes with the [command fixture](../../../../tests/fixture.mjs) and compare the bytes.
 Time the command separately because the observer checks the output file size after every write.
