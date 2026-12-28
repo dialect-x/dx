@@ -156,6 +156,7 @@ When checking the [embedded runner cache](../../../tests/commands/directory.sh),
 Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
 Use the [native ARM64 rehearsal](../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.
 Check the runner architecture and the number of tests that ran because a platform guard can skip a suite with status zero.
+If a [release retry](../../../bench/tests.md#runner-availability) lists a job created after it finished, match its start and finish to the earlier attempt and count that execution once.
 Before running the [scalar evaluator](../../../tools/scalar-exchange.sh) under emulation, try `(ulimit -c 0 && ulimit -f 4 && wasmtime --version)` in Bash.
 If the engine receives `SIGXFSZ` before loading a guest, repeat the check on the native host with the same limit.
 When investigating [cache misses](../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.

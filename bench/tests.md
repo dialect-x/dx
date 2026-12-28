@@ -154,6 +154,20 @@ For example, [one rehearsal](https://github.com/dialect-x/dx/actions/runs/520528
 The [native reader](../tests/component-string.c) now sets its own alarm before reading stdin.
 The [next rehearsal](https://github.com/dialect-x/dx/actions/runs/52056072786/job/160959169631) passed all nine native groups in 26.57 seconds.
 
+When comparing retries, include every attempt and check the job times before adding up the waits.
+
+```sh
+run=52262111498
+gh api "repos/dialect-x/dx/actions/runs/$run/jobs?filter=all&per_page=100" --paginate \
+  --jq '.jobs[] | select(.name == "apple-silicon") | [.run_attempt, .id, .created_at, .started_at, .completed_at, (.steps | length), .conclusion] | @tsv'
+```
+
+Retrying failed jobs can carry a successful job forward under a new ID.
+For [v0.17.0](https://github.com/dialect-x/dx/actions/runs/52262111498), jobs `161619459703` and `161632399780` have the same start and finish times.
+The second record was created 14 seconds after the job finished.
+Count that execution once.
+The two v0.14.0 attempts above have different times and count separately.
+
 ### Cold starts in checkout sessions
 
 The [Linux command job for v0.17.0](https://github.com/dialect-x/dx/actions/runs/52262111498/job/161619459789) missed the first reply to an unsaved import in [checkout-session](../tests/commands/checkout-session.sh).
