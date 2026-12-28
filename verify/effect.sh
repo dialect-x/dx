@@ -54,6 +54,7 @@ if [[ -z $compiler ]]; then
   ./dx build --compiler lib/dx.wasm compiler/lookup.dx -o "$compiler"
 fi
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
+if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 build=("${run[@]}" --dir verify::. --dir std::std "$compiler" --std-preopen)
 "${build[@]}" --entry effect-select.dx build > "$work/select.wasm"
 sources=compiler

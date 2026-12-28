@@ -2,9 +2,11 @@
 # Builds the shared replay tools or checks one generated model in a private workspace.
 set -euCo pipefail
 work=$2
+run=(wasmtime run)
+if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 case $1 in
   prepare|prepare-run)
-    build=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir verify::. --dir std::std "$3" --std-preopen --entry)
+    build=("${run[@]}" -W gc=y,function-references=y,tail-call=y,exceptions=y --dir verify::. --dir std::std "$3" --std-preopen --entry)
     "${build[@]}" effect-host.dx module > "$work/effect-host.wasm"
     if [[ $1 == prepare ]]; then
       "${build[@]}" effect-witness.dx module > "$work/effect-witness.wasm"
@@ -14,7 +16,7 @@ case $1 in
     ;;
   run|witness)
     input=$3
-    wasmtime run --dir "$work::." "$work/effect-replay.wasm" "$1" "${@:4}" < "$input" > "$input.wast"
+    "${run[@]}" --dir "$work::." "$work/effect-replay.wasm" "$1" "${@:4}" < "$input" > "$input.wast"
     # Bound a mutant that loops before it reaches any import.
     replay=(wasmtime wast)
     if [[ $1 == witness ]]; then replay+=(-W fuel=10000000); fi

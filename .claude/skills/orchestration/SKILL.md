@@ -146,6 +146,8 @@ For [compiler heap changes](../../../bench/heap.md#compiler-heap-sizing), measur
 Check the `-O` setting on the [Wasmtime command](../../../tests/checkout-portable.sh) because the test listing also passes the heap size as data to the compiler.
 When a [short compiler run](../../../bench/heap.md#compiler-startup-on-macos) takes much longer than its guest profile, sample the native process through shutdown.
 Check compiler flags separately from the options used to run scripts and tests.
+When timing many short processes, keep per-process tracing in a separate run.
+Compare complete uninstrumented runs in both orders and check their output against the same baseline.
 Repeat discovery without `sha256sum` on macOS because the stream path compiles before the test cache lookup.
 Check optional tools with separate `type -P` calls because Bash 3.2 can report success for a list containing a missing command.
 Run [checkout helpers](../../../tests/checkout-portable.sh) with Node blocked and `DX_CACHE_DIR` under a regular file to exercise the private compiler fallback.

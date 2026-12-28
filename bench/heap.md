@@ -106,6 +106,8 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 
 On macOS the shell launcher, bootstrap and distribution scripts pass `-C native-unwind-info=n` to Wasmtime for compiler work.
 This includes the launcher's target, dependency and component readers.
+The [effect models](../verify/effect.sh) use the same setting for the compiler and the dX tools that generate requests, check replies and prepare replays.
+The programs under test still run with the usual `wasmtime wast` options.
 On the M1, `sample` showed time in `__deregister_frame` after the compiler returned.
 A guest-only profile ends before this work.
 
