@@ -1,0 +1,14 @@
+(import std/priority-queue :as pq)
+
+; Reuses a drained queue without retaining the first large item in either slot.
+(fn reuse [] i32/T
+  (let q ((pq/create (array/T i32/T)))
+    (do
+      (pq/push q (array/literal _ 7))
+      (pq/push q (array/repeat 9 786432))
+      (pq/pop q)
+      (pq/pop q)
+      (pq/push q (array/repeat 42 786432))
+      (match (pq/pop q)
+        ((Some xs) (array/get xs 786431))
+        (_ (trap))))))

@@ -385,6 +385,19 @@ Times are medians in milliseconds over fifteen samples after four warmups.
 The tiny union runs 4,096 times per sample and the late intersection runs eight times.
 Each other sample runs once.
 
+## Priority queues
+
+Run `./dx run --allow-clock bench/priority-queue.dx` to compare [priority queues](../std/priority-queue.dx) with sorted arrays.
+The [driver](priority-queue.dx) prepares a seeded shuffle of the integers from 0 to 32,767 and the same inputs in rising and falling order.
+The `sort` case sorts a copy of the full input.
+The other cases retain the largest 16, 4,096 or 16,384 values as the items arrive.
+
+The `window` case sorts a copy of the first batch and uses binary search and a block copy to admit each later value above the cutoff.
+The `heap` case builds a queue from the same batch and calls `push-pop` on each later value.
+Rising input replaces the minimum at every step and falling input never replaces it.
+Each case reports median milliseconds over fifteen samples after four warmups.
+The driver checks every retained value outside the timer, draining the queue in ascending order.
+
 ## Queue collection
 
 Run `./dx run --allow-clock bench/collect-queue.dx` to time [queues](../std/queue.dx) and [lists](../std/list.dx) collected from integer ranges.

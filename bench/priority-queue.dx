@@ -1,0 +1,67 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/priority-queue :as pq)
+(import std/random)
+(import std/text)
+
+; Both methods start with the same k values and inspect each later value once.
+(fn/private first [(items (array/T i32/T)) (k i32/T)] (array/T i32/T)
+  (match (array/slice items 0 k) ((Some kept) kept) (_ (trap))))
+
+(fn/private window [(items (array/T i32/T)) (at i32/T) (kept (array/T i32/T))] (array/T i32/T)
+  (if (= at (array/length items)) kept
+    (let item (array/get items at)
+      (do
+        (if (> item (array/get kept 0))
+          (let index (- (array/upper-bound kept item) 1)
+            (do
+              (array/copy kept 0 kept 1 index)
+              (array/set kept index item))) ())
+        (window items (+ at 1) kept)))))
+
+(fn/private stream [(items (array/T i32/T)) (at i32/T) (q (pq/T i32/T))] (pq/T i32/T)
+  (if (= at (array/length items)) q
+    (do
+      (pq/push-pop q (array/get items at))
+      (stream items (+ at 1) q))))
+
+(fn/private ordered [(kept (array/T i32/T)) (start i32/T)] bool/T
+  (iter/all (iter/range 0 (array/length kept)) (lambda [i] (= (array/get kept i) (+ start i)))))
+
+(fn/private measure [(label text/T) (items (array/T i32/T)) (k i32/T)] unit/T
+  (let/* [
+    (n (array/length items))
+    (start (- n k))]
+    (do
+      (sample/measure (text/format label "-" k "-window")
+        (lambda []
+          (let kept (first items k)
+            (do (array/sort kept) (window items k kept))))
+        (lambda [kept] (and (= k (array/length kept)) (ordered kept start))))
+      (sample/measure (text/format label "-" k "-heap")
+        (lambda [] (stream items k (pq/of-array (first items k))))
+        (lambda [q]
+          (and (= k (pq/size q))
+            (iter/all (iter/range start n) (lambda [i]
+              (match (pq/pop q) ((Some item) (= item i)) (_ false))))))))))
+
+(fn/private cases [(label text/T) (items (array/T i32/T))] unit/T
+  (do
+    (sample/measure (text/format label "-sort")
+      (lambda [] (array/sorted items))
+      (lambda [out] (and (= (array/length items) (array/length out)) (ordered out 0))))
+    (measure label items 16)
+    (measure label items 4096)
+    (measure label items 16384)))
+
+; Times two ways to retain the largest k integers and checks every survivor after timing.
+(fn main [] unit/T
+  (let/* [
+    (n 32768)
+    (ordered (array/init n (lambda [i] i)))
+    ([shuffled _] (random/shuffled (random/seed 42) ordered))]
+    (do
+      (cases "shuffled" shuffled)
+      (cases "rising" ordered)
+      (cases "falling" (array/init n (lambda [i] (- (- n 1) i)))))))

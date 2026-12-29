@@ -140,3 +140,42 @@ Use `(equal/same a b)` on queues when the element type implements `equal/Eq` and
 Both visit elements in FIFO order, regardless of how the queues were built.
 They call the element method once per compared pair and stop at the first difference.
 For ordering, a proper prefix sorts first.
+
+## Priority queues
+
+Import [`std/priority-queue`](../../../../../std/priority-queue.dx) as `pq` to take items by priority as they arrive.
+`((pq/create i32/T))` starts an empty mutable queue with the least integer first.
+`(pq/of-array items)` builds the heap in linear time and leaves the input slots unchanged.
+Use `(pq/create-with compare)` or `(pq/of-array-with items compare)` for a [custom order](ordering.md).
+Pass `(order/reverse order/compare)` to take the largest value first.
+Add a sequence number to the comparison with `order/then` if equal priorities must come out in arrival order.
+Keep the ordering of queued items stable and leave the queue alone during comparisons.
+
+Use `pq/push` to insert one item and `pq/pop` to remove the current first item.
+Both take logarithmic time, amortized for insertion because the backing array grows.
+`pq/peek` reads the first item without removing it and `pq/size` counts items in constant time.
+Both `pq/peek` and `pq/pop` return `None` when the queue is empty.
+
+To keep the three largest scores, fill a queue with the first three and call `pq/push-pop` with each new score.
+This returns the least of the incoming and queued items and keeps the queue size fixed.
+It returns the incoming item if the queue is empty or the item ties for first.
+
+```dx
+(import std/array)
+(import std/priority-queue :as pq)
+
+(test "keep the three largest scores"
+  (let q (pq/of-array (array/literal _ 8 2 7))
+    (do
+      (pq/push-pop q 9)
+      (pq/push-pop q 4)
+      (pq/push-pop q 8)
+      (match (array/of-iter (pq/drain q))
+        ((:array 8 8 9) true)
+        (_ false)))))
+```
+
+`(pq/drain q)` returns a lazy iterator that pops the current first item on each pull.
+Use `(iter/take (pq/drain q) n)` to consume up to `n` items.
+Pushes and pops through the same queue affect later pulls.
+After an empty pull the iterator stays exhausted even if you push more items.
