@@ -1123,10 +1123,70 @@ component_command() (
       fi
       exit 0
     fi
-    stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
-    cleanup_on_exit "$work" "$stage"
-    cat "$work/$artifact" >"$stage/result"
-    rename_output "$stage/result" "$output"
+    publish_component "$work/$artifact" "$output"
+  fi
+)
+
+# Stage a validated artifact beside its destination for one atomic rename.
+publish_component() {
+  local stage
+  stage=$(mktemp -d -- "$(dirname -- "$2")/.dx-component-XXXXXXXX")
+  cleanup_on_exit "$work" "$stage"
+  cat "$1" >"$stage/result"
+  rename_output "$stage/result" "$2"
+}
+
+# Link explicit local files without resolving a project, executing a guest or granting the caller's directory.
+component_compose_files() (
+  set -euCo pipefail
+  local work= run_module output path copy graph header i=0
+  compose_usage() {
+    source "$repo/tools/command-help.sh" synopsis compose >&2
+    exit 2
+  }
+  [[ -n ${1-} && $1 != -* ]] || compose_usage
+  local -a files=("$1")
+  shift
+  while [[ ${1-} == --with ]]; do
+    [[ -n ${2-} && $2 != -* ]] || compose_usage
+    files+=("$2")
+    shift 2
+  done
+  [[ ${#files[@]} -ge 2 && $# == 2 && $1 == -o && -n $2 && ( $2 == - || $2 != -* ) ]] || compose_usage
+  output=$2
+  if ! type -P wasm-tools >/dev/null; then echo 'Component composition requires wasm-tools on PATH.' >&2; exit 1; fi
+  create_work
+  copy=component
+  graph=guest-wit.json
+  for path in "${files[@]}"; do
+    if [[ -L $path || ! -f $path || ! -r $path ]]; then
+      echo "Expected a readable regular component file: $path" >&2
+      exit 1
+    fi
+    if [[ $output != - && ( -L $output || ( -e $output && ! -f $output ) || $path -ef $output || $repo/lib/dx.wasm -ef $output ) ]]; then
+      echo "Invalid output path: $output" >&2
+      exit 1
+    fi
+    cp -- "$path" "$work/$copy"
+    header=$(od -An -N8 -tx1 <"$work/$copy")
+    if [[ ${header//[[:space:]]/} != 0061736d0d000100 ]]; then
+      echo "Expected a binary Wasm component: $path" >&2
+      exit 1
+    fi
+    if ! wasm-tools component wit --no-docs --json "$work/$copy" >"$work/$graph"; then
+      echo "Cannot read component interface: $path" >&2
+      exit 1
+    fi
+    copy=provider-$i
+    graph=$copy.json
+    (( ++i ))
+  done
+  prepare_component_reader component-report "$repo/lib/dx.wasm"
+  "${compiler_runner[@]}" --dir "$work::." "$run_module" --compose-files "${files[@]:1}" </dev/null >"$work/compose"
+  wasm-tools validate - <"$work/compose"
+  "${compiler_runner[@]}" "$run_module" --check-composed-imports <"$work/compose"
+  if [[ $output == - ]]; then cat "$work/compose"
+  else publish_component "$work/compose" "$output"
   fi
 )
 

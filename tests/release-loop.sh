@@ -361,8 +361,7 @@ check_interval_provider() (
   dx build --target provider -o rebuilt.wasm
   cmp original.wit wit/lib.wit
   wasm-tools component wit rebuilt.wasm | cmp - interface.wit
-  wasm-tools compose --no-imports -d rebuilt.wasm ../outside.wasm -o linked.wasm 2>compose.log ||
-    { cat compose.log >&2; exit 1; }
+  dx compose ../outside.wasm --with rebuilt.wasm -o linked.wasm
   local features=gc=y,function-references=y,tail-call=y
   expect false wasmtime run -W "$features" --invoke 'outside(5)' linked.wasm
   expect true wasmtime run -W "$features" --invoke 'outside(6)' linked.wasm

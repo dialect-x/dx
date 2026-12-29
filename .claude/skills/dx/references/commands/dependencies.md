@@ -136,6 +136,7 @@ Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
 Use `--wit --target NAME --check-component FILE` to [check a built replacement](../../../../../docs/spec/components.md#checking-a-replacement-component) without executing it.
+Use [`dx compose CLIENT.wasm --with PROVIDER.wasm -o linked.wasm`](../../../../../docs/spec/components.md#linking-component-files) to link it to a compiled client.
 When the library owns the WIT package, [preview its contract](../../../../../docs/spec/components.md#generating-wit-from-dx) with `dx deps --wit --target NAME --print-contract`.
 Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-contract` to verify the file without writing.
 For [several local worlds](../../../../../docs/spec/components.md#several-worlds-in-one-library), use separate entry directories and check each `wit/world-NAME.wit` with its own target.

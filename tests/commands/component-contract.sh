@@ -118,8 +118,7 @@ cmp sender/dx.lock receiver/dx.lock
 mv library limits
 check_client() {
   local provider=$1 client=$2 method=$3 inside=$4 outside=$5 point expected name=$1-$3
-  wasm-tools compose --no-imports -d "$provider.wasm" "$client" -o "$name.wasm" 2>"$name.log" ||
-    { cat "$name.log" >&2; exit 1; }
+  "$dx" compose "$client" --with "$provider.wasm" -o "$name.wasm"
   for point in -4 -3 5 6; do
     if (( point >= -3 && point < 6 )); then expected=$inside; else expected=$outside; fi
     wasmtime run -W "$features" --invoke "$method($point)" "$name.wasm" | cmp - <(printf '%s\n' "$expected")
@@ -149,8 +148,7 @@ reject 'does not satisfy WIT world example:limits/provider@1.0.0' check_provider
 reject 'readable regular component file' check_provider missing.wasm
 ln -s other.wasm linked.wasm
 reject 'readable regular component file' check_provider linked.wasm
-if wasm-tools compose --no-imports -d wrong.wasm client.wasm -o wrong-linked.wasm 2>wrong.log; then exit 1; fi
-grep -Fq 'example:limits/bounds' wrong.log
+reject 'example:limits/bounds' "$dx" compose client.wasm --with wrong.wasm -o wrong-linked.wasm
 test ! -e wrong-linked.wasm
 
 # A replacement can offer more exports but cannot require an extra import.
@@ -165,6 +163,78 @@ done
 check_provider 'more provider.wasm' | cmp - /dev/null
 reject 'clock' check_provider 'less provider.wasm'
 cmp expected.wit limits/wit/lib.wit
+
+# The linker accepts an extra export and keeps the client's public surface.
+"$dx" compose client.wasm --with 'more provider.wasm' -o 'extra export.wasm'
+"$dx" compose client.wasm --with 'more provider.wasm' -o - | cmp - 'extra export.wasm'
+wasm-tools component wit 'extra export.wasm' | cmp - <(wasm-tools component wit limits-allowed.wasm)
+reject 'Missing component provider clock' "$dx" compose client.wasm --with 'less provider.wasm' -o -
+reject 'Duplicate component provider example:limits/bounds' "$dx" compose client.wasm --with other.wasm --with limits.wasm -o -
+reject 'readable regular component file' "$dx" compose client.wasm --with linked.wasm -o -
+reject 'readable regular component file' "$dx" compose missing.wasm --with limits.wasm -o -
+sed 's/@1.0.0/@1.1.0/' expected.wit >later.wit
+sed 's/@1.0.0/@1.1.0/' limits/other.wat >later.wat
+wasm-tools component embed --world provider later.wit later.wat -o later-core.wasm
+wasm-tools component new later-core.wasm -o later.wasm
+reject 'Missing component provider example:limits/bounds@1.0.0' "$dx" compose client.wasm --with later.wasm -o -
+status=0
+"$dx" compose client.wasm --with limits.wasm >|output 2>|error || status=$?
+test "$status" = 2
+test ! -s output
+"$dx" compose --help | sed -n '1p' | cmp - error
+reject 'Expected a binary Wasm component' "$dx" compose client.wasm --with limits/other-core.wasm -o -
+reject 'Expected a binary Wasm component' "$dx" compose limits/other.wat --with limits.wasm -o -
+ln client.wasm client-copy.wasm
+for dest in client-copy.wasm limits.wasm linked.wasm limits; do
+  reject 'Invalid output path' "$dx" compose client.wasm --with limits.wasm -o "$dest"
+done
+printf 'previous output\n' >saved.wasm
+reject 'example:limits/bounds' "$dx" compose client.wasm --with wrong.wasm -o saved.wasm
+cmp saved.wasm <(printf 'previous output\n')
+reject 'example:limits/bounds' "$dx" compose client.wasm --with wrong.wasm -o -
+cmp client.wasm original.wasm
+
+# A client reads the same counter that a second provider updates through a root function.
+cat >shared.wit <<'WIT'
+package example:shared@1.0.0;
+interface counter { read: func() -> s32; }
+world store { export counter; export bump: func(); }
+world relay { import bump: func(); export step: func(); }
+world viewer { import counter; import step: func(); export twice: func() -> s32; }
+world loop { import step: func(); export bump: func(); }
+WIT
+cat >store.wat <<'WAT'
+(module
+  (global $value (mut i32) (i32.const 0))
+  (func (export "bump") (global.set $value (i32.add (global.get $value) (i32.const 1))))
+  (func (export "example:shared/counter@1.0.0#read") (result i32) global.get $value))
+WAT
+cat >relay.wat <<'WAT'
+(module
+  (import "$root" "bump" (func $bump))
+  (func (export "step") call $bump))
+WAT
+cat >viewer.wat <<'WAT'
+(module
+  (import "example:shared/counter@1.0.0" "read" (func $read (result i32)))
+  (import "$root" "step" (func $step))
+  (func (export "twice") (result i32) call $step call $step call $read))
+WAT
+cat >loop.wat <<'WAT'
+(module
+  (import "$root" "step" (func $step))
+  (func (export "bump") call $step))
+WAT
+for name in store relay viewer loop; do
+  wasm-tools component embed --world "$name" shared.wit "$name.wat" -o "$name-core.wasm"
+  wasm-tools component new "$name-core.wasm" -o "$name.wasm"
+done
+for order in 'store relay' 'relay store'; do
+  "$dx" compose viewer.wasm --with "${order% *}.wasm" --with "${order#* }.wasm" -o shared.wasm
+  wasmtime run --invoke 'twice()' shared.wasm | cmp - <(printf '2\n')
+done
+reject 'Component provider cycle' "$dx" compose relay.wasm --with loop.wasm --with relay.wasm -o -
+reject 'Unused component provider' "$dx" compose viewer.wasm --with store.wasm --with relay.wasm --with other.wasm -o -
 
 # An included world can supply a contract without becoming a member of the root package.
 mkdir -p facade/wit
@@ -306,8 +376,7 @@ WIT
   sed 's/(trap)/(match value ((Some number) number) ((None) 0))/' stubs.dx >impl/wasm.dx
   "$dx" deps --wit --target provider --write-adapters impl/wasm
   "$dx" build --target provider -o correct.wasm
-  wasm-tools compose --no-imports -d correct.wasm earlier.wasm -o ready.wasm 2>ready.log ||
-    { cat ready.log >&2; exit 1; }
+  "$dx" compose earlier.wasm --with correct.wasm -o ready.wasm
   wasmtime run -W "$features" --invoke 'ask()' ready.wasm | cmp - <(printf '7\n')
   reject 'Refusing to replace' "$dx" deps --wit --target provider --write-contract
   cmp original.wit wit/world-provider.wit
@@ -317,8 +386,7 @@ WIT
   grep -Fq 'read: func(value: option<s32>) -> s32;' signed.wit
   mv signed.wit wit/world-provider.wit
   "$dx" build --target provider -o wrong.wasm
-  if wasm-tools compose --no-imports -d wrong.wasm earlier.wasm -o bad.wasm 2>wrong.log; then exit 1; fi
-  grep -Fq 'example:bridge/store' wrong.log
+  reject 'example:bridge/store' "$dx" compose earlier.wasm --with wrong.wasm -o bad.wasm
   test ! -e bad.wasm
 )
 

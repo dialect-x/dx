@@ -40,7 +40,7 @@ wasm-tools component embed --world provider limits/wit limits/other.wat -o core.
 wasm-tools component new core.wasm -o other.wasm
 for name in limits other; do
   dx deps --wit --target provider --check-component "$name.wasm" limits
-  wasm-tools compose --no-imports -d "$name.wasm" client.wasm -o "$name-linked.wasm"
+  dx compose client.wasm --with "$name.wasm" -o "$name-linked.wasm"
   for point in -4 -3 5 6; do
     wasmtime run -W gc=y,function-references=y,tail-call=y --invoke "allowed($point)" "$name-linked.wasm"
   done
@@ -51,6 +51,8 @@ Each run prints `false`, `true`, `true` and `false` on separate lines.
 The [component check](../spec/components.md#checking-a-replacement-component) is silent on success.
 Changing the WIT result from `bool` to `s32` in the second provider would fail that check before composition.
 Both results use a core `i32` and the client requires a Boolean.
+[`dx compose`](../spec/components.md#linking-component-files) also checks that the provider satisfies the compiled client's imports before writing the linked file.
+The resulting component exposes `allowed` and keeps the provider's `contains` internal.
 
 ## Try a locked copy
 
@@ -76,7 +78,7 @@ In the new project both the dX source and the WIT world come from the locked dep
 ```sh
 dx fetch --locked --from reviewed receiver
 (cd receiver && dx run overlap.dx && dx build --target viewer -o ../locked.wasm)
-wasm-tools compose --no-imports -d other.wasm locked.wasm -o linked.wasm
+dx compose locked.wasm --with other.wasm -o linked.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'allowed(5)' linked.wasm
 cmp sender/dx.lock receiver/dx.lock
 ```

@@ -44,6 +44,7 @@ command_forms() {
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx example --list'
     'dx example NAME DIR'
+    'dx compose CLIENT.wasm --with PROVIDER.wasm [--with PROVIDER.wasm]... -o OUTPUT'
     'dx run --list-examples'
     'dx run [--compiler FILE.wasm] [GRANT ...] --example NAME [ARG ...]'
     'dx build [--compiler FILE.wasm] [GRANT ...] --example NAME -o OUTPUT [--format wasm|wat|native]'
@@ -86,6 +87,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
   print_command_forms "$2" 'Usage: ' "$1" || exit 2
   if [[ $1 == synopsis ]]; then return; fi
   case $2 in
+    compose) printf '%s\n' \
+      'Link a client component with provider files without running them.' \
+      'Repeat --with for additional providers and use -o - to write the validated component to stdout.' ;;
     example) printf '%s\n' \
       'Copy an example and its source dependencies into a new directory.' \
       'Use dx example --list to see all examples, including projects that need a host.' ;;
@@ -383,6 +387,9 @@ Use --file - to read source from stdin.\
   exit 0
 }
 
+describe compose 'Link a client component with provider files without running them.' \
+'Repeat --with for additional providers and use -o - to write the validated component to stdout.
+Match imports by exact name, instantiate each file once and reject unresolved imports.'
 describe example 'Copy an installed example into a new directory.' \
 'Use --list to include projects that need a separate host.
 Try dx example extension edit to copy the guest, its tests and the C host into edit.'

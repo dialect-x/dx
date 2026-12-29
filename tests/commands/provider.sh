@@ -1601,6 +1601,12 @@ def check_transitive_composition(root):
     run(0, 'build', *compose, *pick, *path, cwd=app)
     binary = output.read_bytes()
     assert plan['composedSha256'] == hashlib.sha256(binary).hexdigest()
+    files = []
+    for binding in report['resolution']['bindings']:
+        files.extend(['--with', artifacts[binding['selected']]['files'][0]['path']])
+    direct = workspace / 'explicit files.wasm'
+    run(0, 'compose', guest, *files, '-o', direct, cwd=app)
+    assert direct.read_bytes() == binary
     assert subprocess.check_output(['wasmtime', 'run', '--invoke', 'answer()', output], text=True).strip() == '85'
     assert run(0, 'run', *compose, *pick, '--invoke', 'answer()', cwd=app).strip() == '85'
     recorded = workspace / 'recorded plan.json'

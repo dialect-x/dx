@@ -286,6 +286,9 @@
         "Repeat --import std/NAME to use standard library functions in each expression."
         "Use --type to check the expression and print its type without running it."
         "Use --timeout to limit each expression to MS milliseconds of execution after compilation."))
+      (direct "compose" (array/literal text/T
+        "Link a client component with provider files without running them."
+        "Repeat --with for additional providers and use -o - to write the validated component to stdout."))
       (direct "example" (array/literal text/T
         "Copy an example and its source dependencies into a new directory."
         "Use dx example --list to see all examples, including projects that need a host."))

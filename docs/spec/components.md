@@ -76,6 +76,34 @@ An additional required import, a missing export or an incompatible type fails th
 A function that returns `s32` cannot replace one that returns `bool` even though both results use a core `i32`.
 Run the same behavioral tests against both implementations after checking the types.
 
+## Linking component files
+
+Use `dx compose` when you already have a client and its provider binaries.
+The [library walkthrough](../guide/library.md#try-both-implementations) links the same client with two implementations.
+
+```sh
+dx compose client.wasm --with limits.wasm -o linked.wasm
+dx compose client.wasm --with other.wasm -o alternate.wasm
+```
+
+Repeat `--with FILE` to supply several components, including providers of other providers.
+Each import must match a single exported function or interface by exact name and kind, including the version in an interface name.
+The [writer](../../tools/component-compose.dx) binds imported type aliases to the selected interfaces.
+It instantiates providers in dependency order and shares one instance across all exports of a provider.
+A provider can have unused exports.
+An unused provider file, a cycle, conflicting matches or an unresolved import fails the command.
+The linked component exposes the client's exports and has no remaining imports.
+
+Supply readable regular files without symbolic links.
+The command reads the files into a temporary directory and uses `wasm-tools` to inspect the WIT and validate the assembled binary.
+It runs no component code and uses no project, registry or network access.
+The output must be separate from the inputs.
+Validation finishes before the command replaces the destination or writes bytes to standard output with `-o -`.
+A failed link leaves an existing output file in place.
+
+To enforce a project's provider selection, grants and pinned build identities, use [`dx build --compose-providers`](providers.md#composing-a-guest).
+That route also supports a [recorded composition plan](providers.md#verifying-a-recorded-composition-plan).
+
 ## Generating WIT from dX
 
 Use this route when a dX project owns the component contract.

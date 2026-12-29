@@ -159,7 +159,7 @@ for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
   capture "upgrade$flag" upgrade "$flag"
-  for command in check build select test eval example fetch recover deps; do
+  for command in check build select test eval example compose fetch recover deps; do
     capture "$command$flag" "$command" "$flag"
   done
 done

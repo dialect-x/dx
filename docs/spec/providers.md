@@ -351,6 +351,7 @@ Use [provider resolution](#resolving-providers-from-dependencies) to check the s
 ## Composing a guest
 
 Use `dx build --compose-providers` to assemble a guest with the published components from a ready selection.
+For individual component files, [link the binaries directly](components.md#linking-component-files) with `dx compose`.
 The runtime platform and build triple are separate arguments.
 This command uses the component ABI and discovers local providers by default.
 
