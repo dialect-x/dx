@@ -31,5 +31,11 @@ if [[ $1 == --write ]]; then
   cp "$work/help.wasm" "$stage/help.wasm"
   mv -f -- "$stage/help.wasm" tools/offline/help.wasm
 else
-  cmp "$work/help.wasm" tools/offline/help.wasm
+  cmp "$work/help.wasm" tools/offline/help.wasm || {
+    code=$?
+    if [[ $code == 1 ]]; then
+      printf 'Refresh the offline help reader with tools/offline-help.sh --write %q\n' "$seed" >&2
+    fi
+    exit "$code"
+  }
 fi

@@ -4,7 +4,8 @@
 
 For [command help](../../../../tools/command-help.sh), include [the expected output](../../../../verify/help.dx) in the assignment and run `tests/commands.sh offline-help` before the full bootstrap.
 Each `contains` assertion checks the terms in order on a single line, so split assertions that span lines.
-Before merging a compiler or standard library change, check [the compiled help reader](../../../../tools/offline-help.sh) on Linux with `--check` and the pinned seed.
+Before submitting a compiler or standard library change, run [`tools/offline-help.sh --check PINNED.wasm`](../../../../tools/offline-help.sh) with the seed from [tools/seed.txt](../../../../tools/seed.txt).
+The byte comparison works on Linux and Apple Silicon macOS.
 If a tracked helper changes, regenerate it with `--write`, repeat the check and run [the offline examples](../../../../tests/offline-help.sh) with Bash.
 
 After an emitter change, run [the portable checkout check](../../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
