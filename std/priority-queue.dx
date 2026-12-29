@@ -2,7 +2,6 @@
 (import std/iter)
 (import std/option)
 (import std/order)
-(import std/pair)
 
 ; Stores items in a mutable binary heap with the least item first.
 ; Equal items have no guaranteed removal order.
@@ -122,9 +121,7 @@
 
 ; Pops the current first item on each pull and stops permanently at the first empty pull.
 (fn (drain Item) [(queue (T Item))] (iter/T Item)
-  (iter/unfold queue
-    (lambda [q]
-      (option/map (pop q) (lambda [item] (pair/make item q))))))
+  (iter/of-pull queue pop))
 
 ; Adds an item and removes the least item without growing the queue.
 ; Leaves the queue unchanged and returns the incoming item on an empty queue or a tie for first.

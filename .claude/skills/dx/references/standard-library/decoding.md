@@ -114,6 +114,81 @@ Packed fields require an explicit decoder to avoid truncating unchecked input.
 Deriving on an opaque type lets clients construct it from matching JSON.
 Derive only when that is appropriate.
 
+## Reading one array element at a time
+
+Use `(json/try-elements source decoder)` to process a top-level array from text that is already in memory.
+The iterator reads one complete element on demand and can release it before reading the next.
+It keeps the source text until the iterator is exhausted or discarded.
+For input arriving in chunks with one document per line, use `json/try-lines`.
+
+```dx
+(import std/iter)
+(import std/json)
+
+(test "sum quantities without collecting the orders"
+  (let quantities (json/try-elements "[{\"qty\":2},{\"qty\":5}]"
+    (lambda [order] (json/decode-field order "qty" json/decode-i32)))
+    (match (iter/fold-results quantities 0 (lambda [sum qty] (+ sum qty)))
+      ((Ok 7) true)
+      (_ false))))
+```
+
+Each pull checks for a comma or closing bracket before passing a value to the decoder.
+A missing delimiter prevents that value from being returned.
+Use `((json/try-elements json/T) source json/decode)` for the original values with their number spellings and member order.
+
+The first error ends iteration.
+`Syntax` gives an absolute UTF-16 offset and `Decode` includes the zero-based element index for a rejected item.
+A valid document of another kind gives `Decode` with `UnexpectedKind`.
+
+Read through exhaustion to validate the trailer after the closing bracket.
+A caller that stops early may already have used values from an invalid document.
+Use `(json/read-with source (json/decode-array decoder))` when the whole document must pass syntax checks before any decoder runs.
+
+```dx
+(import std/iter)
+(import std/json)
+
+(test "a prefix can precede a syntax error"
+  (let items (json/try-elements "[42,]" json/decode-i32)
+    (and
+      (match (iter/next items) ((Some (Ok 42)) true) (_ false))
+      (match (iter/next items) ((Some (Err (Syntax 4))) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false)))))
+```
+
+## Reading an array from chunks
+
+Use `(json/try-array-chunks chunks decoder)` for an array arriving from a file, pipe or network.
+The input yields `(result/T text/T E)` chunks and can split strings, escapes, numbers and nested values.
+The [CSV example](../../../../../app/json-csv.dx) uses `cli/stdin-chunks` to handle split UTF-8 input.
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(test "read a number split between chunks"
+  (let chunks (iter/of-array (array/literal (result/T text/T unit/T)
+    (variant _ Ok "[1,2") (variant _ Ok "3]")))
+    (match (array/try-of-iter (json/try-array-chunks chunks json/decode-i32))
+      ((Ok (:array 1 23)) true)
+      (_ false))))
+```
+
+Pull through exhaustion to check the trailer and catch late input errors.
+The reader keeps only the current input chunk and any fragments of the unfinished element.
+Use `:limit N` to reject an element with more than `N` UTF-16 units from its first token up to its delimiter, including trailing whitespace.
+The default is 2,147,483,647 units.
+
+The first `json/ElementError` stops the iterator.
+`ExpectedArray` and `Syntax` carry absolute UTF-16 offsets.
+`Decode` and `TooLong` carry zero-based element indices.
+`Input` preserves the upstream error.
+Use `(json/format-element-error error cli/format-stdin-error)` for a diagnostic on standard input.
+
 ## Optional JSON properties
 
 Put `:json/optional` last on an `(option/T Item)` field to use the outer option for key presence.

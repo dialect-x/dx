@@ -68,6 +68,8 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 ## Stored text prefixes
 
 The [compressed radix trie](../../.claude/skills/dx/references/standard-library/source.md) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
+`radix-trie/remove` deletes one exact key and compresses any branch left with a single child unless the branch is the root or stores a key itself.
+A split that borrowed the removed key keeps only the prefix it needs.
 `radix-trie/completions` returns full keys that start with a supplied prefix in Unicode scalar order, up to the requested count.
 Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
 Use [the prefix benchmark](../../bench/workloads.md#stored-prefix-lookup) with `./dx run --allow-clock bench/prefix.dx` to compare repeated lookups with a linear scan before changing an existing caller.

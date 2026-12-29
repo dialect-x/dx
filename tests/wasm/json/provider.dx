@@ -1,5 +1,8 @@
 (import std/array)
+(import std/iter)
 (import std/json :as j)
+(import std/json-pointer :as pointer)
+(import std/result)
 (import std/text)
 
 ; Stores fields for the derived encoder.
@@ -90,6 +93,16 @@
 ; Reads one UTF-16 unit.
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
 
+(fn/private total-tokens [(source text/T) (left i32/T) (total i32/T)] i32/T
+  (if (= left 0) total
+    (match (pointer/try-parse source)
+      ((Ok path) (total-tokens source (- left 1) (+ total (pointer/token-count path))))
+      (_ (trap)))))
+
+; Counts decoded tokens across repeated parses of a short pointer with an escaped slash.
+(fn pointer-tokens [(count i32/T)] i32/T
+  (total-tokens "/a/0/b~1c" count 0))
+
 ; Reports the first offset after the closing quote of an escaped string.
 (fn skip-length [(n i32/T)] i32/T
   (let/* [
@@ -122,3 +135,29 @@
     (match (j/read source)
       ((Ok tree) (count tree 0))
       ((Err _) (trap)))))
+
+(fn/private numbers [(n i32/T)] text/T
+  (text/format "[" (text/repeat "1," n) "2]"))
+
+; Reads only the first number of a wide array.
+(fn first-number [(n i32/T)] i32/T
+  (match (iter/next (j/try-elements (numbers n) j/decode-i32))
+    ((Some (Ok item)) item)
+    (_ (trap))))
+
+; Includes the final number in the sum without retaining earlier elements.
+(fn sum-numbers [(n i32/T)] i32/T
+  (match (iter/fold-results (j/try-elements (numbers n) j/decode-i32) 0 (lambda [a b] (+ a b)))
+    ((Ok sum) sum)
+    (_ (trap))))
+
+; Streams more source text than the heap can hold and splits every object inside a string.
+(fn sum-chunks [(n i32/T)] i32/T
+  (let/* [
+    (chunks (iter/map (iter/range 0 (+ n 1)) (lambda [(i i32/T)] (result/T text/T unit/T)
+      (variant _ Ok (if (= i 0) "[{\"v\":1,\"note\":\""
+        (if (= i n) "\"}]" "abcdefghijklmnop\"},{\"v\":1,\"note\":\""))))))
+    (values (j/try-array-chunks chunks (lambda [obj] (j/decode-field obj "v" j/decode-i32))))]
+    (match (iter/fold-results values 0 (lambda [a b] (+ a b)))
+      ((Ok sum) sum)
+      (_ (trap)))))

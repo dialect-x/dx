@@ -30,6 +30,26 @@
       (match (pointer/maybe-token p 1) ((Some "/") true) (_ false))
       (match (pointer/maybe-token p 2) ((Some "~1") true) (_ false)))))
 
+(test "a growing JSON Pointer preserves every key and stops at the exact length"
+  (array/all (array/literal i32/T 1 2 3 4 5 6 7 8 9 15 16 17 31 32 33 1025)
+    (lambda [n]
+      (let/* [
+        (parts (array/init n (lambda [i]
+          (if (= (i32/& i 1) 0) "/" (text/format "/~0" i "~1")))))
+        (path (parse (text/join parts "")))
+        (empty (parse (text/repeat "/" n)))]
+        (and
+          (= (pointer/token-count path) n)
+          (= (pointer/token-count empty) n)
+          (match (pointer/maybe-token path n) ((None) true) (_ false))
+          (array/all (array/map-indexed parts (lambda [i _]
+            (and
+              (match (pointer/maybe-token path i)
+                ((Some key) (text/= key (if (= (i32/& i 1) 0) "" (text/format "~" i "/"))))
+                (_ false))
+              (match (pointer/maybe-token empty i) ((Some "") true) (_ false)))))
+            (lambda [ok] ok)))))))
+
 (test "a JSON Pointer selects the original root, member or element including null"
   (let/* [
     (input (document "{\"a/b\":{\"~\":[true,null]},\"\":{\"\":-0},\"~1\":\"/\"}"))
@@ -66,6 +86,7 @@
       (rejects "/~" 1)
       (rejects "/~/bad" 1)
       (rejects "/🍋/~2" 4)
+      (rejects (text/format (text/repeat "/a" 33) "/~2") 67)
       (rejects "/a~1x~0~~1" 7)
       (rejects (text/slice-code-units "/🍋" 0 2) 1)
       (rejects (ref/cast text/T (u16-array/literal 47 56320)) 1))))
@@ -209,9 +230,11 @@
     (object (document "{\"00\":1,\"-\":false,\"\":null}"))]
     (and
       (match (index "0") ((Ok (String "ok")) true) (_ false))
-      (array/all (array/literal _ "" "00" "01" "+0" "-0" "-1" " 0" "０" "1.0" "2e3" "21474836489a")
+      (array/all (array/literal _ "" "00" "01" "+0" "-0" "-1" " 0" "０" "1.0" "2e3" "21474836489a" "-x"
+        (text/format (text/repeat "9" 4096) "a"))
         (lambda [s] (match (index s) ((Err (InvalidIndex 1)) true) (_ false))))
-      (array/all (array/literal _ "1" "-" "2147483647" "2147483648" "4294967296" "18446744073709551616")
+      (array/all (array/literal _ "1" "-" "2147483647" "2147483648" "4294967296" "18446744073709551616"
+        (text/repeat "9" 4096))
         (lambda [s] (match (index s) ((Err (MissingIndex 1)) true) (_ false))))
       (match (pointer/resolve (parse "/00") object) ((Ok (Number "1")) true) (_ false))
       (match (pointer/resolve (parse "/-") object) ((Ok (Bool false)) true) (_ false))
@@ -229,17 +252,116 @@
           ((Err problem) (! (pointer/is-missing problem)))
           (_ false)))))))
 
+(fn/private edited [(source text/T) (path text/T) (change pointer/Edit) (expected text/T)] bool/T
+  (let original (document source)
+    (match (pointer/edit (parse path) original change)
+      ((Ok (Some value))
+        (and
+          (match (json/write value) ((Ok s) (text/= s expected)) (_ false))
+          (match (json/write original) ((Ok s) (text/= s source)) (_ false))))
+      (_ false))))
+
+(test "a root edit distinguishes a missing document from a stored null"
+  (let root (parse "")
+    (and
+      (match (pointer/edit root (document "null") (variant _ Remove)) ((Ok (None)) true) (_ false))
+      (edited "[1]" "" (variant _ Replace (variant _ Null)) "null")
+      (edited "null" "" (variant _ Add (document "{}")) "{}"))))
+
+(test "object edits preserve member order and decode escapes exactly once"
+  (let value (variant pointer/Edit Add (document "9"))
+    (and
+      (edited "{\"a\":0,\"b\":1}" "/a" value "{\"a\":9,\"b\":1}")
+      (edited "{\"a\":0}" "/~1~0" value "{\"a\":0,\"/~\":9}")
+      (edited "{\"\":{}}" "//-" value "{\"\":{\"-\":9}}")
+      (edited "{\"01\":[2]}" "/01/0" (variant _ Replace (document "true")) "{\"01\":[true]}")
+      (edited "{\"a\":1,\"~1\":0,\"b\":2}" "/~01" (variant _ Remove) "{\"a\":1,\"b\":2}")
+      (edited "{\"x\":1}" "/x" (variant _ Remove) "{}"))))
+
+(test "array edits insert before an item, append, replace or close a gap"
+  (let add (variant pointer/Edit Add (document "9"))
+    (and
+      (edited "[]" "/-" add "[9]")
+      (edited "[]" "/0" add "[9]")
+      (edited "[2]" "/0" add "[9,2]")
+      (edited "[1,2]" "/1" add "[1,9,2]")
+      (edited "[1,2]" "/2" add "[1,2,9]")
+      (edited "[[1,2]]" "/0/-" add "[[1,2,9]]")
+      (edited "[1,2]" "/0" (variant _ Replace (document "9")) "[9,2]")
+      (edited "[1,2,3]" "/1" (variant _ Remove) "[1,3]")
+      (edited "[null]" "/0" (variant _ Remove) "[]"))))
+
+(test "inserting and removing a generated array element restores all original references" [seed]
+  (let/* [
+    (numbers (gen/sample (gen/array (gen/integer) 64) seed))
+    (items (array/map numbers (lambda [n] (variant json/T Number (text/of n)))))
+    (at (gen/sample (gen/below (+ 1 (array/length items))) (+ seed 1)))
+    (path (parse (text/format "/" at)))
+    (extra (variant json/T Null))]
+    (match (pointer/edit path (variant _ Array items) (variant _ Add extra))
+      ((Ok (Some (:as (Array grown) next)))
+        (and
+          (= (array/length grown) (+ 1 (array/length items)))
+          (ref/same (array/get grown at) extra)
+          (match (pointer/edit path next (variant _ Remove))
+            ((Ok (Some (Array back)))
+              (and
+                (= (array/length back) (array/length items))
+                (array/all (array/map-indexed items (lambda [i item] (ref/same (array/get back i) item)))
+                  (lambda [same] same))))
+            (_ false))))
+      (_ false))))
+
+(test "a failed edit preserves the original document and reports the first bad token"
+  (let/* [
+    (source "{\"a\":[0],\"b\":1,\"b\":2}")
+    (doc (document source))
+    (add (variant pointer/Edit Add (document "8")))]
+    (and
+      (match (pointer/edit (parse "/a/0/x") doc add) ((Err (NotContainer 2)) true) (_ false))
+      (match (pointer/edit (parse "/a/-/x") doc add) ((Err (MissingIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/absent/0") doc add) ((Err (MissingField 0)) true) (_ false))
+      (match (pointer/edit (parse "/b") doc add) ((Err (DuplicateField 0)) true) (_ false))
+      (match (pointer/edit (parse "/a/01") doc add) ((Err (InvalidIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/a/2") doc add) ((Err (MissingIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/a/2147483648") doc add) ((Err (MissingIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/a/1") doc (variant _ Replace (document "1"))) ((Err (MissingIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/a/-") doc (variant _ Remove)) ((Err (MissingIndex 1)) true) (_ false))
+      (match (pointer/edit (parse "/absent") doc (variant _ Replace (document "1")))
+        ((Err (MissingField 0)) true) (_ false))
+      (match (json/write doc) ((Ok s) (text/= s source)) (_ false))
+      (edited source "/a/-" add "{\"a\":[0,8],\"b\":1,\"b\":2}"))))
+
+(test "only the edited containers are copied"
+  (let/* [
+    (doc (document "[[0],[1]]"))
+    (path (parse "/0/0"))]
+    (match (pointer/edit path doc (variant _ Replace (document "9")))
+      ((Ok (Some (Array after)))
+        (match doc
+          ((Array before)
+            (and
+              (! (ref/same before after))
+              (ref/same (array/get before 1) (array/get after 1))
+              (match (pointer/resolve path doc) ((Ok (Number "0")) true) (_ false))))
+          (_ false)))
+      (_ false))))
+
 (test "a JSON Pointer traverses thousands of arrays without using the call stack"
   (let/* [
     (n 4096)
     (source (text/repeat "/0" n))
     (key (parse source))
     (issue (new v/Issue (array/repeat (variant v/Segment Index 0) n) "deep"))
-    (input (text/format (text/repeat "[" n) "12" (text/repeat "]" n)))]
+    (input (text/format (text/repeat "[" n) "12" (text/repeat "]" n)))
+    (doc (document input))]
     (and
       (ref/same (text/of key) source)
       (match (pointer/of-tokens (array/repeat "0" n)) ((Ok p) (text/= (text/of p) source)) (_ false))
       (match (pointer/of-tokens (get issue path)) ((Ok p) (text/= (text/of p) source)) (_ false))
-      (match (pointer/resolve key (document input))
+      (match (pointer/edit key doc (variant _ Replace (variant _ Null)))
+        ((Ok (Some changed)) (match (pointer/resolve key changed) ((Ok (Null)) true) (_ false)))
+        (_ false))
+      (match (pointer/resolve key doc)
         ((Ok (Number "12")) true)
         (_ false)))))

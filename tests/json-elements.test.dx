@@ -1,0 +1,199 @@
+(import std/array)
+(import std/gen)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(test "an empty array checks its trailer without invoking the decoder"
+  (let/* [
+    (unused (lambda [(_ json/T)] (result/T i32/T json/DecodeError) (trap)))
+    (items (json/try-elements " \t[ \r\n ] \r" unused))
+    (invalid (json/try-elements "[ ]\n @" unused))]
+    (and
+      (match (iter/next items) ((None) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false))
+      (match (iter/next invalid) ((Some (Err (Syntax 5))) true) (_ false))
+      (match (iter/next invalid) ((None) true) (_ false)))))
+
+(test "each pull decodes one element and leaves the trailer for the next pull"
+  (let/* [
+    (calls (array/literal _ 0))
+    (items (json/try-elements " [ 1 ,\t2 ]  !"
+      (lambda [value]
+        (do
+          (array/set calls 0 (+ 1 (array/get calls 0)))
+          (json/decode-i32 value)))))]
+    (and
+      (= (array/get calls 0) 0)
+      (match (iter/next items) ((Some (Ok 1)) true) (_ false))
+      (= (array/get calls 0) 1)
+      (match (iter/next items) ((Some (Ok 2)) true) (_ false))
+      (= (array/get calls 0) 2)
+      (match (iter/next items) ((Some (Err (Syntax 12))) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false))
+      (= (array/get calls 0) 2))))
+
+(test "a missing delimiter rejects the element before calling the decoder"
+  (let unused (lambda [(_ json/T)] (result/T i32/T json/DecodeError) (trap))
+    (and
+      (match (iter/next (json/try-elements "[1 2]" unused)) ((Some (Err (Syntax 3))) true) (_ false))
+      (match (iter/next (json/try-elements "[null" unused)) ((Some (Err (Syntax 5))) true) (_ false))
+      (match (iter/next (json/try-elements "[true}" unused)) ((Some (Err (Syntax 5))) true) (_ false)))))
+
+(test "nested syntax errors keep absolute UTF-16 offsets and the previous result"
+  (match (array/of-iter (json/try-elements "[\"🙂\", {\"k\":[0,]}]" json/decode-text))
+    ((:array (Ok "🙂") (Err (Syntax 15))) true)
+    (_ false)))
+
+(test "an escaped backslash leaves the following lone surrogate at its own offset"
+  (match (array/of-iter (json/try-elements "[\"🙂\",\"\\\\uD83D\\uDE42\"]" json/decode-text))
+    ((:array (Ok "🙂") (Err (Syntax 14))) true)
+    (_ false)))
+
+(test "all truncated prefixes of a nested array report the whole reader's offset"
+  (let s " \n[ -0.5e-2, true, null, {\"k\": [\"\\uD83D\\uDE42\", {}, []]} ]"
+    (iter/all (iter/range 0 (text/code-unit-length s))
+      (lambda [end]
+        (let/* [
+          (source (text/slice-code-units s 0 end))
+          (items ((json/try-elements json/T) source json/decode))]
+          (match (json/read source)
+            ((Err at)
+              (match (array/try-of-iter items)
+                ((Err (Syntax actual)) (= at actual))
+                (_ false)))
+            (_ false)))))))
+
+(test "the first decode error keeps its index and field ahead of a later syntax error"
+  (let items (json/try-elements "[{\"id\":1},{\"id\":\"x\"},?"
+    (lambda [value] (json/decode-field value "id" json/decode-i32)))
+    (and
+      (match (iter/next items) ((Some (Ok 1)) true) (_ false))
+      (match (iter/next items)
+        ((Some (Err (Decode (AtIndex 1 (AtField "id" (UnexpectedKind (Number) (String))))))) true)
+        (_ false))
+      (match (iter/next items) ((None) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false)))))
+
+(test "a well-formed non-array reports its kind and malformed syntax takes precedence"
+  (and
+    (match (array/of-iter (json/try-elements " {} " json/decode-i32))
+      ((:array (Err (Decode (UnexpectedKind (Array) (Object))))) true)
+      (_ false))
+    (match (array/of-iter (json/try-elements " 1," json/decode-i32))
+      ((:array (Err (Syntax 2))) true)
+      (_ false))
+    (match (array/of-iter (json/try-elements " {}]" json/decode-i32))
+      ((:array (Err (Syntax 3))) true)
+      (_ false))
+    (match (array/of-iter (json/try-elements " {}?" json/decode-i32))
+      ((:array (Err (Syntax 3))) true)
+      (_ false))))
+
+(test "a comma requires a new element even after whitespace"
+  (and
+    (match (array/of-iter (json/try-elements "[1, \t]" json/decode-i32))
+      ((:array (Ok 1) (Err (Syntax 5))) true)
+      (_ false))
+    (match (array/of-iter (json/try-elements "[1,,2]" json/decode-i32))
+      ((:array (Ok 1) (Err (Syntax 3))) true)
+      (_ false))
+    (match (array/of-iter (json/try-elements "[1," json/decode-i32))
+      ((:array (Ok 1) (Err (Syntax 3))) true)
+      (_ false))))
+
+(test "deeply nested containers return to the outer element boundary"
+  (let/* [
+    (chain (text/format (text/repeat "[" 4096) "null" (text/repeat "]" 4096)))
+    (items ((json/try-elements json/T) (text/format "[" chain ",false]") json/decode))]
+    (match (array/of-iter items)
+      ((:array (Ok tree) (Ok (Bool false)))
+        (match (json/write tree) ((Ok body) (text/= body chain)) (_ false)))
+      (_ false))))
+
+(test "array iteration preserves number spellings, string punctuation and repeated object keys" [seed]
+  (let/* [
+    (token (gen/choose (array/literal _ "true" "false" "null" "-0" "1.25e+2" "[]" "{}"
+      "[[1,2],{}]" "\"],\\\"🙂\"" "{\"k\":[0,1],\"k\":-0}")))
+    (parts (gen/sample (gen/array token 24) seed))
+    (source (text/format " \n[ \t" (text/join parts "\r ,\n ") " ]\t"))
+    (items ((json/try-elements json/T) source json/decode))]
+    (match (array/try-of-iter items)
+      ((Ok values)
+        (match (json/write (variant json/T Array values))
+          ((Ok text) (text/= text (text/format "[" (text/join parts ",") "]")))
+          (_ false)))
+      (_ false))))
+
+(type/alias/private Chunk (result/T text/T i32/T))
+
+(fn/private pieces [(s text/T) (at i32/T)] (iter/T Chunk)
+  (iter/of-array (array/literal Chunk
+    (variant _ Ok (text/slice-code-units s 0 at))
+    (variant _ Ok "")
+    (variant _ Ok (text/slice-code-units s at (text/code-unit-length s))))))
+
+(test "split array tokens retain exact numbers, nested delimiters and raw and escaped surrogate pairs"
+  (let s " \n[ {\"t\":[\"a,]\\\"b\\\\\",{},\"🙂\\uD83D\\uDE42\"]},-0.40E+8,9007199254740993 ]\r\n"
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
+      (match (array/try-of-iter ((json/try-array-chunks json/T i32/T) (pieces s at) json/decode))
+        ((Ok values)
+          (match (json/write values)
+            ((Ok "[{\"t\":[\"a,]\\\"b\\\\\",{},\"🙂🙂\"]},-0.40E+8,9007199254740993]") true)
+            (_ false)))
+        (_ false))))))
+
+(test "array chunk boundaries preserve the first syntax error in the full document"
+  (iter/all (iter/of-array (array/literal _ "" " \t[" "[1" "[1," "[1, \n]" "[1,,0]" "[0 2]" "[false}"
+    "[0,{\"a\":[1,2]}" "[1, {\"a\":[1,2}]}" "[\"🙂\", \"\\uD800\\uDC\"]" "[] x" "[1]\r\nx"))
+    (lambda [s]
+      (let at (match (json/read s) ((Err pos) pos) (_ (trap)))
+        (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [i]
+          (match (array/try-of-iter ((json/try-array-chunks json/T i32/T) (pieces s i) json/decode))
+            ((Err (Syntax pos)) (i64/= pos (i64/from-i32 at)))
+            (_ false))))))))
+
+(test "a completed element never waits for the next chunk and the trailer can still fail"
+  (let/* [
+    (chunks (iter/of-array (array/literal Chunk (variant _ Ok "[1,") (variant _ Ok "2]") (variant _ Err 9))))
+    (rows (json/try-array-chunks chunks json/decode-i32))]
+    (and
+      (match (iter/next rows) ((Some (Ok 1)) true) (_ false))
+      (match (iter/next rows) ((Some (Ok 2)) true) (_ false))
+      (match (iter/next rows) ((Some (Err (Input 9))) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(test "an upstream error inside an element prevents a partial decode"
+  (let/* [
+    (chunks (iter/of-array (array/literal Chunk (variant _ Ok "[1") (variant _ Err 7) (variant _ Ok "]"))))
+    (unused (lambda [(_ json/T)] (result/T i32/T json/DecodeError) (trap)))
+    (rows (json/try-array-chunks chunks unused))]
+    (and
+      (match (iter/next rows) ((Some (Err (Input 7))) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(test "the empty array has no elements and a non-array is rejected at its opening token"
+  (and
+    (match (iter/next (json/try-array-chunks (pieces "  [\r\n ] " 3) json/decode-i32))
+      ((None) true) (_ false))
+    (match (iter/next (json/try-array-chunks (pieces "\n {}" 1) json/decode-i32))
+      ((Some (Err (ExpectedArray at))) (i64/= at (i64/from-i32 2))) (_ false))))
+
+(test "the element size limit includes trailing whitespace and resets at each comma"
+  (let s "[1 , 22, 33 ]"
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
+      (match (array/of-iter (json/try-array-chunks (pieces s at) json/decode-i32 :limit 2))
+        ((:array (Ok 1) (Ok 22) (Err (TooLong index))) (i64/= index (i64/from-i32 2)))
+        (_ false))))))
+
+(test "the first decoder failure identifies its array index and leaves later input unread"
+  (let/* [
+    (parts (iter/of-array (array/literal Chunk (variant _ Ok "[1,null,") (variant _ Ok "bad]"))))
+    (rows (json/try-array-chunks parts json/decode-i32))]
+    (and
+      (match (array/of-iter rows)
+        ((:array (Ok 1) (Err (Decode index (UnexpectedKind (Number) (Null))))) (i64/= index (i64/from-i32 1)))
+        (_ false))
+      (match (iter/next parts) ((Some (Ok "bad]")) true) (_ false)))))

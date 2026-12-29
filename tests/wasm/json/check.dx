@@ -3,6 +3,7 @@
 (import std/cli)
 (import std/iter)
 (import std/json :as j)
+(import std/json-pointer :as pointer)
 (import std/text)
 (import string)
 
@@ -47,6 +48,16 @@
 
 (fn/private document [(source text/T) (expected j/T)] unit/T
   (expect source (matches (api/value source) expected)))
+
+(fn/private equality [] unit/T
+  (let/* [
+    (a (api/value "{\"n\":9007199254740993,\"v\":[1e1234567890123,false]}"))
+    (b (api/value "{\"v\":[10e1234567890122,false],\"n\":9007199254740993.0}"))
+    (c (api/value "{\"v\":[10e1234567890122,false],\"n\":9007199254740992.0}"))]
+    (do
+      (expect "decimal equality" (match (j/equivalent a b 2) ((Ok true) true) (_ false)))
+      (expect "precision" (match (j/equivalent a c 2) ((Ok false) true) (_ false)))
+      (expect "retained order" (api/same (api/key (api/member b 0)) "v")))))
 
 (fn/private documents [] unit/T
   (do
@@ -179,6 +190,20 @@
       (stable objects objects)
       (stable numbers numbers))))
 
+(fn/private edits [] unit/T
+  (let/* [
+    (source "[{\"a/b\":[12]},{}]")
+    (doc (api/value source))
+    (item (api/value "[true]"))
+    (path (match (pointer/try-parse "/0/a~1b/-") ((Ok p) p) (_ (trap))))]
+    (match (pointer/edit path doc (variant _ Add item))
+      ((Ok (Some value))
+        (do
+          (expect "inserted value" (api/same (api/compact value) "[{\"a/b\":[12,[true]]},{}]"))
+          (expect "shared sibling" (ref/same (api/item value 1) (api/item doc 1)))
+          (expect "retained input" (api/same (api/compact doc) source))))
+      (_ (expect "pointer edit" false)))))
+
 (fn/private numbers [] unit/T
   (array/for-each (array/literal _ "0" "-0" "7" "-307" "0.00" "-0.0100" "1E+003" "9e-0009"
     "9007199254740993" "1e9999" (text/repeat "1" 50000))
@@ -190,8 +215,10 @@
 (fn main [] unit/T
   (do
     (records)
+    (equality)
     (documents)
     (members)
+    (edits)
     (value-errors)
     (compact)
     (large)

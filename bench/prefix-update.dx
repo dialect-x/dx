@@ -1,0 +1,31 @@
+(import prefix)
+(import sample)
+(import std/array)
+(import std/radix-trie :as trie)
+(import std/text)
+
+(fn/private compare [(selected (-> i32/T bool/T))] unit/T
+  (let/* [
+    (keys (prefix/routes 4096))
+    (tree (prefix/build keys))
+    (drop (array/filter-indexed keys (lambda [i _] (selected i))))
+    (keep (array/filter-indexed keys (lambda [i _] (! (selected i)))))
+    (check (lambda [(result trie/T)] bool/T
+      (and
+        (= (trie/size result) (array/length keep))
+        (array/all keep (lambda [key] (trie/contains result key)))
+        (array/all drop (lambda [key] (trie/insert result key))))))
+    (n (array/length drop))]
+    (do
+      (sample/measure (text/format "rebuild-" n) (lambda [] (prefix/build keep)) check)
+      (sample/measure (text/format "remove-" n) (lambda []
+        (do
+          (array/for-each drop (lambda [key] (if (trie/remove tree key) () (trap))))
+          tree)) check))))
+
+; Compares three update sizes with rebuilding from the surviving routes.
+(fn main [] unit/T
+  (do
+    (compare (lambda [i] (= (i32/% i 64) 1)))
+    (compare (lambda [i] (= (i32/% i 2) 1)))
+    (compare (lambda [i] (!= (i32/% i 4) 0)))))

@@ -27,6 +27,18 @@ The last element or member initializes the result array and the parser copies th
 The [depth check](../../tests/wasm/json/provider.dx) parses and visits 65,536 singleton arrays on a fixed 5 MiB heap with collection disabled.
 See the [reading benchmark](../../bench/workloads.md#json-reading) for larger documents.
 
+[`json/try-elements`](../../.claude/skills/dx/references/standard-library/decoding.md#reading-one-array-element-at-a-time) uses the same parser with a frame that returns at each outer comma or closing bracket.
+A comma requires another value and the pull after the last value validates the trailer.
+The [iterator tests](../../tests/json-elements.test.dx) compare syntax offsets on truncated inputs and check which values reach the decoder.
+The [fixed heap checks](../../tests/wasm/json/provider.dx) read the first number without collection and sum 65,537 numbers with deferred reference counting in the same 1 MiB limit.
+
+[`json/try-array-chunks`](../../.claude/skills/dx/references/standard-library/decoding.md#reading-an-array-from-chunks) accepts a fallible stream of text chunks.
+An element and delimiter in the current chunk use the same frame as `json/try-elements`.
+For a split element, a scanner tracks nesting, quotes and escapes across chunks to find the outer delimiter.
+The regular reader validates the joined fragments before decoding.
+A 1 MiB fixed heap test reads 65,536 objects split inside strings.
+The [CSV command](../guide/filters.md#stream-a-json-array-to-csv) uses the same field projection for array items and JSON Lines.
+
 [`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.
 Use `:locate-nested-arrays true` on either reader to locate one extra level of array elements.
@@ -46,6 +58,13 @@ On `json/read-object` it applies to rows when `:locate-rows true` is present.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 
+[`json/equivalent`](../../.claude/skills/dx/references/standard-library/json.md#compare-json-values) compares decoded values after checking both inputs for duplicate keys and excessive depth.
+It compares aligned members directly and indexes the remaining keys when their order differs.
+Two-member objects need only a comparison with the other slot.
+The [decimal comparison](../../std/decimal.dx) checks significant digits and subtracts exponent digits from right to left with a carry for the difference in decimal point positions.
+This keeps [numbers with long exponents](../../tests/decimal.test.dx) exact without expanding them.
+Run `./dx test --cases 1000 tests/json-equivalence.test.dx tests/decimal.test.dx` for generated field permutations and decimal point shifts.
+
 [`json/merge-patch`](../../.claude/skills/dx/references/standard-library/json.md#apply-a-json-merge-patch) applies [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396.html) after checking both inputs for duplicate keys and excessive depth.
 Each patched object indexes changes by key when there are original members to match.
 Survivors retain their order and additions follow the patch order.
@@ -55,7 +74,15 @@ The [JSON Pointer resolver](../../std/json-pointer.dx) looks up the plain string
 [`json-pointer/of-tokens`](../../.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) constructs a pointer from decoded keys or a validation path.
 It copies the displayed tokens and reports unpaired surrogates at UTF-16 offsets in the escaped spelling.
 Construction preserves missing field names and leaves array index checks to lookup.
-The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds and deep traversal.
+[`json-pointer/edit`](../../.claude/skills/dx/references/standard-library/json-pointer.md#edit-a-value) adds, replaces or removes a value after verifying the full path.
+Only an addition can create the final member or append at the array length or `-`.
+Removing the root leaves no document.
+Other successful edits return a document and share unchanged branches with the input.
+The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds, sharing and deep traversal.
+
+[`std/json-patch`](../../.claude/skills/dx/references/standard-library/json-pointer.md#apply-a-json-patch) decodes the six [JSON Patch operations](https://www.rfc-editor.org/rfc/rfc6902.html#section-4) before applying the sequence.
+The [patch tests](../../tests/json-patch.test.dx) cover movement after removal, root absence, duplicate fields, nesting limits and exact tests.
+The [filter](../guide/filters.md#edit-a-document-or-a-stream-of-records) edits one document or reuses the plan for an array or JSON Lines.
 The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
 The [JSON Lines filter](../../app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.

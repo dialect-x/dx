@@ -61,7 +61,7 @@ Matching is case-sensitive.
 A member with JSON null yields `Some` containing `Null`.
 A missing key or a non-object yields `None`.
 The [JSON Lines example](../../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
-Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices.
+Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices or [edit a value](json-pointer.md#edit-a-value).
 
 Use `(json/check-unique value max-depth)` before a lookup when a duplicate anywhere in the document would make it ambiguous.
 The check compares decoded keys within each object and visits members in source order, checking a key before descending into its value.
@@ -121,7 +121,8 @@ This leaves top-level arrays and objects inside array fields unexpanded.
       (_ false))))
 ```
 
-Use `(json/read-array source)` for the corresponding array elements.
+Use [`json/try-elements`](decoding.md#reading-one-array-element-at-a-time) to decode the elements of a top-level array one at a time.
+Use `(json/read-array source)` for all the array elements with their locations.
 It returns `(result/T (array/T json/LocatedElement) i32/T)` in source order.
 Each element has a decoded `value` and a half-open range from `start` to `end` in UTF-16 code units.
 The range covers the complete value, including the delimiters of any nested container.
@@ -172,6 +173,36 @@ Every `Number` payload must be a single number token with no surrounding whitesp
 `(InvalidNumber at)` identifies the zero-based UTF-16 offset within that payload.
 `(Cycle)` reports a container that refers back to itself through its children.
 Reusing the same container in separate branches writes its contents at each occurrence.
+
+## Compare JSON values
+
+Use `(json/equivalent left right max-depth)` to compare decoded documents with the [JSON Patch equality rules](https://www.rfc-editor.org/rfc/rfc6902.html#section-4.6).
+An object can list its members in any order.
+Array positions matter and strings compare by decoded content without Unicode normalization.
+Numbers compare by exact value even when their decimal spellings differ.
+
+The result is `(result/T bool/T json/UniqueError)`.
+The function runs `check-unique` on the left and then on the right before comparing any values.
+A duplicate key or excessive nesting still produces an error when the roots have different types.
+A manually constructed `Number` with invalid JSON syntax compares unequal to every value.
+
+```dx
+(import std/json)
+
+(test "large IDs survive a change in field order and decimal spelling"
+  (let/* [
+    (a (json/read "{\"id\":9007199254740993,\"ok\":true}"))
+    (b (json/read "{\"ok\":true,\"id\":9007199254740993.0}"))]
+    (match a
+      ((Ok left)
+        (match b
+          ((Ok right) (match (json/equivalent left right 1) ((Ok true) true) (_ false)))
+          (_ false)))
+      (_ false))))
+```
+
+The comparison leaves each document’s member order and number tokens intact.
+Use `json/write` on the original value when those details matter.
 
 ## Apply a JSON Merge Patch
 

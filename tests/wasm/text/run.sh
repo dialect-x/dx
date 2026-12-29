@@ -13,7 +13,7 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/text.wast"
 # Give each allocation check a fresh four MiB heap.
 check_bounded_text() {
   {
-    cat "$work/provider.wast" || exit 1
+    cat "$work/${3:-provider}.wast" || exit 1
     printf '(assert_return (invoke "%s") (i32.const %s))\n' "$1" "$2"
   } >"$work/$1.wast" || exit 1
   run_fixed_heap "$1" 4194304
@@ -25,6 +25,8 @@ check_heap_i32 provider same-width-replacement 4194304 1
 check_bounded_text dense-reindent 262144
 check_bounded_text long-glob 1
 check_bounded_text deep-literal-glob 1
+binary_module trie >"$work/trie.wast" || exit 1
+check_bounded_text release-labels 1 trie
 
 # Fixed heaps rule out copying each gap, including when only the last one exceeds the limit.
 cp tests/wasm/text/selector.dx "$work/"

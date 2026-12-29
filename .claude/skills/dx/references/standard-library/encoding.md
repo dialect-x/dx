@@ -226,6 +226,28 @@ For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode
     (_ false)))
 ```
 
+Use `(utf8/encode-into value out at)` to append to a packed buffer.
+It returns `Ok` with the next byte offset, so the caller can append another string without measuring or copying it first.
+Every error leaves the buffer unchanged.
+An offset outside zero through the buffer length gives `InvalidOffset`.
+An unpaired surrogate gives `InvalidText` with its UTF-16 offset, even if the buffer is short.
+For valid text, `ShortBuffer` reports the required byte count as an i64, excluding the starting offset.
+
+```dx
+(import std/utf8)
+
+(test "two writes share a buffer and leave the framing bytes alone"
+  (let out (byte-array/repeat 255 8)
+    (and
+      (match (utf8/encode-into "id=" out 1)
+        ((Ok next)
+          (match (utf8/encode-into "語" out next)
+            ((Ok 7) true)
+            (_ false)))
+        (_ false))
+      (match out ((:bytes 255 105 100 61 232 170 158 255) true) (_ false)))))
+```
+
 Encoding and measuring text report the zero-based UTF-16 offset of the first unpaired surrogate.
 dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
 Strict decoding and counting scalars report the zero-based byte offset of the first malformed sequence, including a truncated final sequence.

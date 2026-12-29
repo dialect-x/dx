@@ -221,8 +221,10 @@ The same lock can accompany a new editable dependency or an extra `allow-git` gr
 
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `lib.dx` and its Git dependencies.
 The directory defaults to the current directory.
-Both forms contact Git unless you select [offline transfer](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `--locked --export SNAPSHOTS` or `--locked --from SNAPSHOTS`.
-Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked [--from SNAPSHOTS | --export SNAPSHOTS [--since-lock FILE]]] [DIR]` to choose a compiler.
+Both forms contact Git unless you select an offline operation.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR]` before the remaining options to choose a compiler.
+[Preview](../../../../../docs/spec/dependencies.md#planning-a-snapshot-transfer) with `./dx fetch --locked --plan [DIR ...]` and [export](../../../../../docs/spec/dependencies.md#exporting-reviewed-snapshots) with `./dx fetch --locked --export SNAPSHOTS [DIR ...]`.
+A current checkout verifies every selected project separately and copies shared snapshots once.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
 If a receiver still holds its earlier snapshots, [export only the missing digests](../../../../../docs/guide/package-updates.md#send-only-new-snapshots) with `--locked --export DIR --since-lock OLD`.
 Use the receiver's earlier lock for `OLD` or pass `-` for stdin.

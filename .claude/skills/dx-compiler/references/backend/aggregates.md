@@ -11,6 +11,11 @@ Check both types against an independently assembled consumer with `tests/run-was
 For faster recovery iterations, build a module adapter from the current compiler in a private temporary directory.
 If a clean bootstrap is already planned, add `--keep-adapter "$work/adapter.wasm"` to `node tests/bootstrap.mjs lib/dx.wasm` and reuse its verified output.
 Rebuild the adapter after changing the compiler.
+
+If Wasmtime reports an incompatible `adapter::build-files` import, compare the SHA-256 of `lib/dx.wasm` with [the seed pin](../../../../../tools/seed.txt).
+The [group runner](../../../../../tests/wasm/group.sh) uses that file to compile the [driver](../../../../../tests/wasm/adapter.dx) even when `DX_COMPILER` is set.
+If the hashes differ, repeat the group with the same adapter in a clean copy after running `tools/seed.sh`.
+
 The continuation, value and float recovery groups compile both the dX reader and its recovered modules with the selected adapter.
 Use `--compiler` for `wasm-sections` and the `cli-` groups.
 Keep the command checks at integration to cover the launcher and file handling.

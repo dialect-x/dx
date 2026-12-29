@@ -2201,6 +2201,22 @@ pinned_provider() (
   if [[ $action == --export-pinned-provider ]]; then publish_directory_export; fi
 )
 
+# Resolve one library physically and keep its entry relative to the grant.
+resolve_library_directory() {
+  if [[ -z $1 ]] || ! physical_directory "$1"; then
+    echo "Cannot resolve library directory: $1" >&2
+    exit 1
+  fi
+  dir=$root
+  if [[ -n $workspace ]]; then root=$workspace; fi
+  if [[ $dir != "$root" && $dir != "${root%/}/"* ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
+  entry=.
+  if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+}
+
 dependencies() {
   local work=
   if [[ $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ]]; then
@@ -2263,11 +2279,15 @@ dependencies() {
           restore_from=$root
           query=fetch-offline
           shift 2
-        elif [[ ${1-} == --export ]]; then
-          [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          export_to=$2
+        elif [[ ${1-} == --export || ${1-} == --plan ]]; then
           query=fetch-export
-          shift 2
+          if [[ $1 == --export ]]; then
+            [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+            export_to=$2
+            shift 2
+          else
+            shift
+          fi
           if [[ ${1-} == --since-lock ]]; then
             input_flag=$1
             shift
@@ -2299,7 +2319,6 @@ dependencies() {
       source "$repo/tools/command-help.sh" direct fetch
       exit 0
     fi
-    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   elif [[ ${1-} == --print0 && ${2-} == --registry ]]; then
     query=deps-paths
     shift
@@ -2528,17 +2547,19 @@ dependencies() {
     fi
     [[ -n $artifact_triple || ${#provider_targets[@]} == 0 ]] || { usage; exit 2; }
   fi
-  [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-  if [[ -z ${1-.} ]] || ! physical_directory "${1-.}"; then
-    echo "Cannot resolve library directory: ${1-.}" >&2
-    exit 1
+  [[ $# -le 1 || $query == fetch-export ]] || { usage; exit 2; }
+  local project
+  for project in "$@"; do
+    [[ $project != -* ]] || { usage; exit 2; }
+  done
+  if [[ -n $workspace ]]; then
+    physical_directory "$workspace" || {
+      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+      exit 1
+    }
+    workspace=$root
   fi
-  dir=$root
-  if { [[ -n $workspace ]] && ! physical_directory "$workspace"; } ||
-     [[ $dir != "$root" && $dir != "${root%/}/"* ]]; then
-    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
-    exit 1
-  fi
+  resolve_library_directory "${1-.}"
   if [[ $query == package-index ]]; then
     package_index_command "$compiler" "$root" "$dir"
     exit
@@ -2569,8 +2590,6 @@ dependencies() {
     component_target "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"
     exit
   fi
-  entry=.
-  if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
   if [[ $query == fetch-export || $query == fetch-plan || $query == publish-lock ]]; then
     # Only an explicit input may supply a baseline or reviewed candidate.
     if [[ -z $fetch_input ]]; then exec </dev/null

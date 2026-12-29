@@ -33,6 +33,46 @@
       (match (utf8/encoded-length bad) ((Err 9) true) (_ false))
       (match (utf8/encode bad) ((Err 9) true) (_ false)))))
 
+(test "UTF-8 writes return the next offset and preserve both sides of a mixed string"
+  (let out (byte-array/repeat 213 22)
+    (and
+      (match (utf8/encode-into "abcdefghé語🙂" out 2) ((Ok 19) true) (_ false))
+      (match (utf8/encode-into "!" out 19) ((Ok 20) true) (_ false))
+      (match out
+        ((:bytes 213 213 97 98 99 100 101 102 103 104 195 169 232 170 158 240 159 153 130 33 213 213) true)
+        (_ false)))))
+
+(test "UTF-8 writes allow an exact fit and an empty string at the end"
+  (let out (byte-array/repeat 255 6)
+    (and
+      (match (utf8/encode-into (ref/cast text/T (units/literal 0 127 55296 56320)) out 0)
+        ((Ok 6) true) (_ false))
+      (match (utf8/encode-into "" out 6) ((Ok 6) true) (_ false))
+      (match (utf8/encode-into "" (byte-array/literal) 0) ((Ok 0) true) (_ false))
+      (match out ((:bytes 0 127 240 144 128 128) true) (_ false)))))
+
+(test "a short UTF-8 destination receives no prefix and reports the full byte count"
+  (let out (byte-array/repeat 88 9)
+    (and
+      (match (utf8/encode-into "abcd🙂" out 2)
+        ((Err (ShortBuffer n)) (i64/= n (i64/from-i32 8))) (_ false))
+      (match (utf8/encode-into "é" out 9)
+        ((Err (ShortBuffer n)) (i64/= n (i64/from-i32 2))) (_ false))
+      (match out ((:bytes 88 88 88 88 88 88 88 88 88) true) (_ false)))))
+
+(test "UTF-8 checks the offset before the text and validates the text before writing"
+  (let/* [
+    (out (byte-array/repeat 94 12))
+    (high (ref/cast text/T (units/literal 65 66 67 68 55296 56320 55296)))
+    (low (ref/cast text/T (units/literal 233 56320)))]
+    (and
+      (match (utf8/encode-into high out -1) ((Err (InvalidOffset -1)) true) (_ false))
+      (match (utf8/encode-into "" out 13) ((Err (InvalidOffset 13)) true) (_ false))
+      (match (utf8/encode-into "!" out 2147483647) ((Err (InvalidOffset 2147483647)) true) (_ false))
+      (match (utf8/encode-into high out 1) ((Err (InvalidText 6)) true) (_ false))
+      (match (utf8/encode-into low out 12) ((Err (InvalidText 1)) true) (_ false))
+      (match out ((:bytes 94 94 94 94 94 94 94 94 94 94 94 94) true) (_ false)))))
+
 (test "UTF-8 emits both neighbors of the surrogate range around a pair"
   (let s (ref/cast text/T (units/literal 97 98 99 100 55295 55296 56320 57344 127 128 65535))
     (match (utf8/encode s)

@@ -1,0 +1,127 @@
+(import std/array)
+(import std/bool)
+(import std/gen)
+(import std/json)
+(import std/text)
+
+(fn/private read [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(fn/private same [(a json/T) (b json/T)] bool/T
+  (match (json/equivalent a b 32) ((Ok answer) answer) (_ (trap))))
+
+(fn/private compares [(left text/T) (right text/T) (expected bool/T)] bool/T
+  (let/* [
+    (a (read left))
+    (b (read right))]
+    (and (bool/= (same a b) expected) (bool/= (same b a) expected))))
+
+(test "JSON equality compares decoded strings and exact numeric values"
+  (and
+    (compares "null" "null" true)
+    (compares "-0.00e99" "0" true)
+    (compares "1000" "0.1000E+4" true)
+    (compares "9007199254740993.00" "90071992547409930e-1" true)
+    (compares "\"\\ud83c\\udf4b\"" "\"🍋\"" true)
+    (compares "\"é\"" "\"e\\u0301\"" false)
+    (compares "9007199254740992" "9007199254740993" false)
+    (compares "1.00000000000000001" "1" false)
+    (compares "0" "1e-9999" false)
+    (compares "1e123456789012345678900" "1e123456789012345678901" false)))
+
+(test "distinct JSON types and boolean values never compare equal"
+  (let values (array/map (array/literal _ "null" "false" "true" "0" "\"0\"" "[]" "{}") read)
+    (array/all (array/map-indexed values (lambda [i a]
+      (array/all (array/map-indexed values (lambda [j b]
+        (if (= i j) (same a b) (! (same a b)))))
+        (lambda [ok] ok))))
+      (lambda [ok] ok))))
+
+(test "invalid number variants never compare equal"
+  (array/all (array/literal _ "" "00" "+1" ".5" "42." "1e" " true" "NaN")
+    (lambda [raw]
+      (let n (variant json/T Number raw)
+        (and (! (same n n)) (! (same n (read "1"))) (! (same (read "1") n)))))))
+
+(test "arrays preserve order and objects match every decoded key"
+  (and
+    (compares "{\"x\":null,\"y\":[false,1],\"z\":{}}" "{\"x\":null,\"z\":{},\"\\u0079\":[false,1e0]}" true)
+    (compares "{\"\":1,\"a/b\":[{},[]]}" "{\"a/b\":[{},[]],\"\":1}" true)
+    (compares "[1,2]" "[2,1]" false)
+    (compares "[1]" "[1,2]" false)
+    (compares "{\"a\":1}" "{\"a\":1,\"b\":2}" false)
+    (compares "{\"a\":1}" "{\"b\":1}" false)
+    (compares "{\"x\":0,\"a\":1,\"b\":2}" "{\"x\":0,\"b\":1,\"a\":2}" false)
+    (compares "{\"b\":0,\"c\":[1],\"a\":2}" "{\"c\":[1],\"b\":0,\"a\":3}" false)))
+
+(test "two-member objects can match only in order or with both slots exchanged"
+  (and
+    (compares "{\"a\":1,\"b\":true}" "{\"b\":true,\"a\":1.0}" true)
+    (compares "{\"a\":1,\"b\":true}" "{\"a\":1,\"c\":true}" false)
+    (compares "{\"a\":1,\"b\":true}" "{\"b\":1,\"a\":true}" false)
+    (compares "{\"a\":1,\"b\":true}" "{\"b\":true,\"c\":1}" false)))
+
+(test "reordered suffixes cannot borrow an earlier key"
+  (and
+    (compares "{\"a\":1,\"b\":2,\"c\":3}" "{\"a\":1,\"c\":3,\"d\":2}" false)
+    (compares "{\"a\":1,\"b\":2,\"c\":3}" "{\"a\":1,\"b\":2,\"d\":3}" false)))
+
+(test "a bounded comparison rejects cycles"
+  (let/* [
+    (items (array/literal json/T (variant _ Null)))
+    (loop (variant json/T Array items))]
+    (do
+      (array/set items 0 loop)
+      (match (json/equivalent loop loop 128) ((Err (DepthLimit)) true) (_ false)))))
+
+(test "both inputs are checked for duplicate names and excessive depth before comparison"
+  (let/* [
+    (a (read "[0,{\"a\":1,\"\\u0061\":2}]"))
+    (b (read "{\"b\":1,\"b\":2}"))
+    (n (read "null"))]
+    (and
+      (match (json/equivalent a b 2) ((Err (DuplicateKey "a")) true) (_ false))
+      (match (json/equivalent n b 1) ((Err (DuplicateKey "b")) true) (_ false))
+      (match (json/equivalent a a 1) ((Err (DepthLimit)) true) (_ false))
+      (match (json/equivalent n (read "[]") 0) ((Err (DepthLimit)) true) (_ false))
+      (match (json/equivalent n n 0) ((Ok true) true) (_ false))
+      (match (json/equivalent n n -1) ((Err (DepthLimit)) true) (_ false)))))
+
+(test "shared subtrees and reordered members retain their original contents"
+  (let/* [
+    (child (read "{\"a\":1,\"b\":2}"))
+    (a (variant json/T Array (array/repeat child 2)))
+    (b (read "[{\"b\":2.0,\"a\":1},{\"a\":1,\"b\":2}]"))]
+    (and
+      (same a b)
+      (same b a)
+      (match (json/write a) ((Ok "[{\"a\":1,\"b\":2},{\"a\":1,\"b\":2}]") true) (_ false))
+      (match (json/write b) ((Ok "[{\"b\":2.0,\"a\":1},{\"a\":1,\"b\":2}]") true) (_ false)))))
+
+(test "deep comparisons resume at pending siblings"
+  (let/* [
+    (n 4096)
+    (prefix (text/repeat "[0," n))
+    (suffix (text/repeat ",2]" n))
+    (a (read (text/format prefix "1" suffix)))
+    (b (read (text/format prefix "1.0" suffix)))
+    (c (read (text/format prefix "1.0" (text/repeat ",2]" (- n 1)) ",3]")))]
+    (and
+      (match (json/equivalent a b n) ((Ok true) true) (_ false))
+      (match (json/equivalent a c n) ((Ok false) true) (_ false))
+      (match (json/equivalent a b (- n 1)) ((Err (DepthLimit)) true) (_ false)))))
+
+(test "permuting generated fields preserves equality until a value changes" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer 1 64) seed))
+    (fields (array/init n (lambda [i] (new json/Member (text/format "/" i) (json/of i)))))
+    (other (gen/sample (gen/without-replacement fields n) (+ seed 1)))
+    (left (variant json/T Object fields))
+    (right (variant json/T Object other))
+    (at (gen/sample (gen/below n) (+ seed 2)))]
+    (and
+      (same left right)
+      (same right left)
+      (do
+        (array/set other at (new json/Member (get (array/get other at) key) (variant _ Null)))
+        (and (! (same left right)) (! (same right left)))))))

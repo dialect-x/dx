@@ -103,6 +103,24 @@
 ; Encodes a valid string.
 (fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
 
+; Appends UTF-8 to a caller's buffer and returns the next offset or a negative sentinel.
+(fn append [(s text/T) (out byte-array/T) (at i32/T)] i32/T
+  (result/value-or (utf8/encode-into s out at) -1))
+
+; Writes four MiB in total without allocating a byte buffer for each encoding.
+(fn reuse [] bool/T
+  (let/* [
+    (s (text/repeat "abcé語" 8192))
+    (out (byte-array/repeat 255 65538))]
+    (iter/all (iter/range 0 64) (lambda [i]
+      (do
+        (byte-array/set out (+ i 1) 255)
+        (and
+          (= (append s out 1) 65537)
+          (!= (byte-array/get out (+ i 1)) 255)
+          (= (byte-array/get out 0) 255)
+          (= (byte-array/get out 65537) 255)))))))
+
 ; Decodes a valid byte array.
 (fn decoded [(b byte-array/T)] text/T (result/value-or (utf8/decode b) ""))
 

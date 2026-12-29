@@ -370,7 +370,9 @@ For [work per accepted item](https://github.com/mirek/thin/blob/main/docs/sessio
 For one saved session, use `thin retro --json --accepted "$count" --state "$state" "$session"` with your reviewed count.
 Use zero if nothing passed review and treat null rates as unknown.
 A missing cost or token report on any request leaves the corresponding average unknown.
-To find repeated tool errors before reading traces, run `thin retro --json --accepted "$count" --errors --timing --state "$state" "$session"`.
+To check [usage coverage](https://github.com/mirek/thin/blob/main/docs/sessions.md#check-usage-coverage) and tool errors before reading traces, run `thin retro --json --accepted "$count" --errors --coverage --timing --state "$state" "$session"`.
+For each entry in `coverage`, compare `tokenTurns` and `costTurns` with `turns` first.
+Then compare `tokenReports` and `costReports` with `requests` because one final answer can report usage for several requests.
 The `operationErrors` array lists only operations with failures and counts all their attempts, including calls outside the trace window.
 For repeated turns, check `work.context.reported` against `work.requests` and compare `outcome.contextUnitsPerItem` at fixed model, tools and acceptance criteria.
 That rate counts UTF-16 units of serialized messages each time they are sent, including repeated history.

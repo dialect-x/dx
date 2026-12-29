@@ -232,8 +232,30 @@ check_csv_pointers() {
   printf '%s\n' 'line 1, $: validation failed: "column 1 (/x): expected a scalar or null"' | cmp - err
 }
 
+check_csv_array() {
+  local status=0
+  printf '%s\n' '[' '{"x":{"k":"a,b"},"id":9007199254740993},' '{"id":-0.00e2}' ']' |
+    "$@" --array --pointer --missing NA /x/k /id > out
+  printf '%s\n' '/x/k,/id' '"a,b",9007199254740993' 'NA,-0.00e2' | cmp - out
+  printf '[]\n' | "$@" --array --no-header x | cmp - /dev/null
+  printf '[{"x":1},{}]' | "$@" --array x > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf 'x\n1\n' | cmp - out
+  printf '%s\n' 'array index 1, $["x"]: missing field' | cmp - err
+  status=0
+  printf '[{"x":1},]' | "$@" --array x > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf 'x\n1\n' | cmp - out
+  printf 'invalid JSON at UTF-16 offset 9\n' | cmp - err
+  status=0
+  printf '{"x":1}\n' | "$@" --array --no-header x > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  printf 'expected a JSON array at UTF-16 offset 0\n' | cmp - err
+}
+
 check_json_csv() {
   check_csv_pointers "$@"
+  check_csv_array "$@"
   local status=0
   "$@" --help > out
   grep -Fq 'Scalar field, in output order.' out
@@ -294,6 +316,53 @@ expect_line x
 printf '%s\n' '{"x":42}' >&3
 expect_line 42
 stop_session
+
+# Send the next element only after receiving the row terminated by the comma.
+start_session wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm --array --no-header x
+printf '%s' '[{"x":17},' >&3
+expect_line 17
+printf '%s' '{"x":23}]' >&3
+expect_line 23
+stop_session
+
+check_json_patch() {
+  local status=0
+  "$@" --help > out
+  grep -Fq 'Usage: json-patch [OPTIONS] <patch>' out
+  printf '{"id":9007199254740993,"tags":["a","b"]}' |
+    "$@" '[{"op":"test","path":"/id","value":9007199254740993.0},{"op":"move","from":"/tags/0","path":"/tags/1"}]' > out
+  printf '%s\n' '{"id":9007199254740993,"tags":["b","a"]}' | cmp - out
+  printf '[{"v":true},{"v":false}]' |
+    "$@" --array '[{"op":"copy","from":"/v","path":"/done"},{"op":"remove","path":"/v"}]' > out
+  printf '%s\n' '{"done":true}' '{"done":false}' | cmp - out
+  printf 'null' | "$@" '[{"op":"remove","path":""}]' | cmp - /dev/null
+  printf '{"id":9007199254740993}' |
+    "$@" '[{"op":"add","path":"/x","value":1},{"op":"test","path":"/id","value":9007199254740992}]' > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fq 'operation 1: test failed' err
+  status=0
+  printf '%s\n' '{"a":1}' '{"b":2}' '{"a":3}' |
+    "$@" --lines '[{"op":"remove","path":"/a"}]' > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf '{}\n' | cmp - out
+  grep -Fq 'line 2, $: validation failed: "operation 0: path: missing field at token 1"' err
+  status=0
+  printf 'false' | "$@" --max-depth 0 '[{"op":"replace","path":"","value":[]}]' > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fq 'operation 0: JSON nesting limit exceeded' err
+  status=0
+  "$@" '[{"op":"remove","path":"bad"}]' < /dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'invalid patch: $[0]["path"]' err
+  status=0
+  "$@" --array --lines '[]' < /dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'choose either --array or --lines' err
+}
+patch_script="$repo/app/json-patch.dx"
+check_json_patch "$repo/dx" run "$patch_script"
+"$repo/dx" build "$patch_script" -o json-patch.wasm
+check_json_patch wasmtime run -W gc=y,function-references=y,tail-call=y json-patch.wasm
 
 check_json_total() {
   local status=0

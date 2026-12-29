@@ -58,8 +58,11 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Text joins](workloads.md#text-joins) compare arrays with reusable builders across different fragment sizes.
 - [Selector edits](workloads.md#selector-edits) compare replacements, rewrites, splices and output limits.
 - [Literal replacement](workloads.md#literal-replacement) measures misses, sparse edits and adjacent matches.
+- [JSON key checks](workloads.md#json-key-checks) compare duplicate detection on records of different widths.
 - [JSON reading](workloads.md#json-reading) measures short documents, wide containers, whitespace and deep nesting.
+- [JSON Pointer lookup](workloads.md#json-pointer-lookup) measures repeated selection by field and array index.
 - [JSON writing](workloads.md#json-writing) compares wide arrays, duplicate object members, shared children and deep nesting.
+- [JSON Pointer parsing](workloads.md#json-pointer-parsing) measures token decoding and errors before long suffixes.
 - [CSV reading](workloads.md#csv-reading) compares complete reads with validation after a row limit.
 - [CSV writing](workloads.md#csv-writing) compares plain records, quoted fields and dense escapes.
 - [UTF-8 decoding](workloads.md#utf-8-decoding) measures strict, streaming and lossy decoding and scalar counts.
@@ -76,6 +79,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Priority queues](workloads.md#priority-queues) compare keeping the largest items in a heap or a sorted window.
 - [Queue collection](workloads.md#queue-collection) compares first access with repeated visits and starting from an existing list.
 - [List and iterator predicates](workloads.md#list-and-iterator-predicates) measure early matches and full traversals.
+- [Iterator pulls](workloads.md#iterator-pulls) compare paired ranges, complete rows and matching prefixes.
 - [Iterator and array visits](workloads.md#iterator-and-array-visits) check actions and result folds at different stopping points.
 - [Channel selection](workloads.md#channel-selection) measures circular scans over idle, closed and buffered inputs.
 - [Vector visits](workloads.md#vector-visits) compare direct actions and maps with folds, array copies and iterators.

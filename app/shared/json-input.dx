@@ -1,0 +1,34 @@
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Selects a complete document, one value per line or the elements of a top-level array.
+(enum Mode (Document) (Lines) (Array))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private (deliver Item E) [(rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item unit/T))] unit/T
+  (iter/for-each rows (lambda [row]
+    (match row
+      ((Ok value) (send value))
+      ((Err error) (fail (describe error)))))))
+
+; Decodes standard input and sends each result to the caller until exhaustion or the first failure.
+(fn (each Item) [(mode Mode) (decode (json/Decoder Item)) (send (-> Item unit/T))] unit/T
+  (match mode
+    ((Document)
+      (match (cli/read-stdin-text)
+        ((Err error) (fail (cli/format-stdin-error error)))
+        ((Ok source)
+          (match (json/read-with source decode)
+            ((Ok value) (send value))
+            ((Err error) (fail (text/of error)))))))
+    ((Array)
+      (deliver (json/try-array-chunks (cli/stdin-chunks) decode)
+        (lambda [error] (json/format-element-error error cli/format-stdin-error)) send))
+    ((Lines)
+      (deliver (json/try-lines (cli/stdin-chunks) decode)
+        (lambda [error] (json/format-line-error error cli/format-stdin-error)) send))))

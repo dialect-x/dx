@@ -1,0 +1,35 @@
+(import sample)
+(import std/array)
+(import std/iter)
+(import std/lookahead)
+(import std/text)
+
+(fn/private sum [(items (iter/T i32/T))] i32/T
+  (iter/fold items 0 (lambda [total item] (+ total item))))
+
+(fn/private measure [(label text/T) (n i32/T) (rounds i32/T)] unit/T
+  (let expected (* n n)
+    (do
+      (sample/measure-sum (text/format label "-zip-with") rounds expected
+        (lambda []
+          (sum (iter/zip-with (iter/range 0 n) (iter/range 1 (+ n 1)) (lambda [a b] (+ a b))))))
+      (sample/measure-sum (text/format label "-zip") rounds expected
+        (lambda []
+          (iter/fold (iter/zip (iter/range 0 n) (iter/range 1 (+ n 1))) 0
+            (lambda [total row] (+ total (+ (get row first) (get row second)))))))
+      (sample/measure-sum (text/format label "-zip-all") rounds expected
+        (lambda []
+          (let sources (array/literal _ (iter/range 0 n) (iter/range 1 (+ n 1)))
+            (iter/fold (iter/zip-all sources) 0
+              (lambda [total row] (+ total (+ (array/get row 0) (array/get row 1))))))))
+      (sample/measure-sum (text/format label "-prefix") rounds (i32// (* n (- n 1)) 2)
+        (lambda []
+          (let source (lookahead/of-iter (iter/range 0 (+ n 1)))
+            (sum (lookahead/take-while source (lambda [i] (< i n))))))))))
+
+; Measures fresh cursors and checks the sum of each batch.
+(fn main [] unit/T
+  (do
+    (measure "empty" 0 8192)
+    (measure "short" 8 2048)
+    (measure "long" 32768 1)))

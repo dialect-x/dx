@@ -1,0 +1,106 @@
+(import std/json)
+(import std/json-patch :as patch)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn/private parse [(source text/T)] patch/T
+  (match ((json/read-as patch/T) source) ((Ok p) p) (_ (trap))))
+
+(fn/private read [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(fn/private rendered [(value json/T)] text/T
+  (match (json/write value) ((Ok s) s) (_ (trap))))
+
+(fn/private changes [(input text/T) (steps text/T) (want text/T)] bool/T
+  (let/* [
+    (plan (parse steps))
+    (original (read input))
+    (once (lambda []
+      (match (patch/edit plan original 20)
+        ((Ok (Some value)) (text/= (rendered value) want))
+        ((Ok (None)) (text/= want ""))
+        (_ false))))]
+    (and (once) (once) (text/= (rendered original) input))))
+
+(test "a patch uses the previous result and preserves both source and copied values"
+  (changes "{\"x\":[42],\"old\":true}"
+    (text/format "[{\"op\":\"copy\",\"from\":\"/x\",\"path\":\"/y\"},"
+      "{\"op\":\"add\",\"path\":\"/y/-\",\"value\":10},"
+      "{\"op\":\"test\",\"path\":\"/x\",\"value\":[42.00]},"
+      "{\"op\":\"replace\",\"path\":\"/x/0\",\"value\":null},"
+      "{\"op\":\"move\",\"from\":\"/y/0\",\"path\":\"/z\"},"
+      "{\"op\":\"remove\",\"path\":\"/old\"}]")
+    "{\"x\":[null],\"y\":[10],\"z\":42}"))
+
+(test "moves use the array after removal and leave an identical source and target in place"
+  (and
+    (changes "[0,1,2,3]" "[{\"op\":\"move\",\"from\":\"/1\",\"path\":\"/3\"}]" "[0,2,3,1]")
+    (changes "[0,1,2]" "[{\"op\":\"move\",\"from\":\"/2\",\"path\":\"/0\"}]" "[2,0,1]")
+    (changes "{\"a\":1,\"b\":0}" "[{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/a\"}]" "{\"a\":1,\"b\":0}")
+    (changes "true" "[{\"op\":\"move\",\"from\":\"\",\"path\":\"\"}]" "true")
+    (changes "{\"/\":1}" "[{\"op\":\"move\",\"from\":\"/~1\",\"path\":\"/~1s\"}]" "{\"/s\":1}")))
+
+(test "moving into a descendant fails while copying creates an independent version"
+  (let source (read "{\"a/b\":{\"x\":1}}")
+    (and
+      (match (patch/edit (parse "[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/a~1b/\"}]") source 6)
+        ((Err (AtIndex 0 (Descendant))) true)
+        (_ false))
+      (changes "{\"x\":1}" "[{\"op\":\"copy\",\"from\":\"\",\"path\":\"/\"}]" "{\"x\":1,\"\":{\"x\":1}}"))))
+
+(test "removing a document differs from replacing it with null and adding a new root"
+  (and
+    (changes "1" "[]" "1")
+    (changes "null" "[{\"op\":\"remove\",\"path\":\"\"}]" "")
+    (changes "[1]" "[{\"op\":\"replace\",\"path\":\"\",\"value\":null}]" "null")
+    (changes "{}" "[{\"op\":\"remove\",\"path\":\"\"},{\"op\":\"add\",\"path\":\"\",\"value\":2}]" "2")
+    (match (patch/edit (parse "[{\"op\":\"remove\",\"path\":\"\"},{\"op\":\"remove\",\"path\":\"\"}]") (read "0") 1)
+      ((Err (AtIndex 1 (MissingRoot))) true)
+      (_ false))))
+
+(test "an exact test rejects a rounded ID and discards an earlier edit"
+  (let/* [
+    (source "{\"id\":9007199254740993}")
+    (doc (read source))
+    (plan (parse (text/format "[{\"op\":\"add\",\"path\":\"/n\",\"value\":1},"
+      "{\"op\":\"test\",\"path\":\"/id\",\"value\":9007199254740992},"
+      "{\"op\":\"remove\",\"path\":\"/absent\"}]")))]
+    (and
+      (match (patch/edit plan doc 1) ((Err (AtIndex 1 (FailedTest))) true) (_ false))
+      (text/= (rendered doc) source)
+      (changes source "[{\"op\":\"test\",\"path\":\"\",\"value\":{\"id\":9007199254740993.00}}]" source))))
+
+(test "pointer errors distinguish a missing source from a rejected destination after removal"
+  (let doc (read "[1]")
+    (and
+      (match (patch/edit (parse "[{\"op\":\"move\",\"from\":\"/1\",\"path\":\"/1\"}]") doc 1)
+        ((Err (AtIndex 0 (From (MissingIndex 0)))) true) (_ false))
+      (match (patch/edit (parse "[{\"op\":\"move\",\"from\":\"/0\",\"path\":\"/1\"}]") doc 1)
+        ((Err (AtIndex 0 (Path (MissingIndex 0)))) true) (_ false))
+      (text/= (rendered doc) "[1]"))))
+
+(test "each inserted subtree must fit the remaining depth and have unique keys"
+  (let/* [
+    (doc (read "{\"k\":[]}"))
+    (plan (parse "[{\"op\":\"add\",\"path\":\"/k/-\",\"value\":{}}]"))]
+    (and
+      (match (patch/edit plan doc 2) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+      (match (patch/edit plan doc 3) ((Ok (Some _)) true) (_ false))
+      (match (patch/edit (parse "[]") (read "{\"x\":1,\"x\":2}") 3)
+        ((Err (Target (DuplicateKey "x"))) true) (_ false))
+      (match (patch/edit (parse "[{\"op\":\"add\",\"path\":\"/k\",\"value\":{\"n\":0,\"n\":1}}]") doc 2)
+        ((Err (AtIndex 0 (Invalid (DuplicateKey "n")))) true) (_ false)))))
+
+(test "patch decoding checks used members and ignores irrelevant ones"
+  (let bad (lambda [(s text/T)] (result/is-err ((json/read-as patch/T) s)))
+    (and
+      (bad "null") (bad "[true]") (bad "[{}]")
+      (bad "[{\"op\":\"other\",\"path\":\"\"}]")
+      (bad "[{\"op\":\"test\",\"path\":\"\"}]")
+      (bad "[{\"op\":\"add\",\"path\":\"/a\",\"value\":1,\"value\":2}]")
+      (bad "[{\"op\":\"copy\",\"path\":\"/a\",\"from\":\"/~2\"}]")
+      (bad "[{\"op\":\"remove\",\"path\":\"\",\"\\u006fp\":\"add\"}]")
+      (bad "[{\"op\":\"remove\",\"path\":\"\",\"path\":\"/a\"}]")
+      (changes "true" "[{\"op\":\"test\",\"path\":\"\",\"value\":true,\"from\":5,\"extra\":0}]" "true"))))

@@ -51,8 +51,8 @@
 
 ; Keep the closure and specialize only its immutable code pointer.
 ; Record the actual function and heap indices when emitting the closure.
-; Every forwarder shares the index so one conflicting caller disables the whole chain.
-(struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T)])
+; A second forwarder can supply the same adapter and later discover a conflicting caller.
+(struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T) (mut users (list/T StaticCode))])
 (struct/private StaticArgument [(slot i32/T) (code StaticCode) (literal bool/T)])
 ; Each invocation still passes the actual environment, including newly captured values.
 (struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T)) (point i32/T)])
@@ -216,6 +216,29 @@
 (fn/private offset [(target symbol/Definition)] i32/T
   (get (get target token) start))
 
+; Mark the source before visiting its users so a cycle of forwarders terminates.
+(fn/private invalidate-code [(code StaticCode) (pending (list/T StaticCode))] unit/T
+  (let rest (if (< (get code index) 0) pending
+    (do
+      (set code index -1)
+      (list/append (get code users) pending)))
+    (match rest
+      ((Empty) ())
+      ((Link next tail) (invalidate-code next tail)))))
+
+; An incoming literal keeps its adapter forever.
+; A forwarded argument can change later and must invalidate every use that relied on it.
+(fn/private share-code [(known StaticArgument) (item Work)] unit/T
+  (let code (get known code)
+    (if (< (get code index) 0) ()
+      (match item
+        ((User _ (Some {slot slot code source literal literal}))
+          :when (and (= (get known slot) slot) (= (get code index) (get source index))
+            (= (get code base) (get source base)))
+          (if (or literal (ref/same source code)) ()
+            (set source users (list/prepend code (get source users)))))
+        (_ (invalidate-code code (list/empty)))))))
+
 ; Search the bucket in discovery order and append only after checking every collision.
 (fn/private reuse-or-append [(queue (vector/T Work)) (candidates (vector/T i32/T)) (item Work) (i i32/T)] i32/T
   (if (= i (vector/length candidates))
@@ -226,16 +249,8 @@
       (entry (vector/get queue slot))]
       (if (can-reuse item entry)
         (do
-          ; A new literal may independently load the same immutable adapter.
-          ; A forwarded parameter can change later and must share the original proof.
           (match entry
-            ((User _ (Some known))
-              (match item
-                ((User _ (Some next)) :when (and (= (get known slot) (get next slot))
-                  (if (get next literal)
-                    (= (get (get known code) index) (get (get next code) index))
-                    (ref/same (get known code) (get next code)))) ())
-                (_ (set (get known code) index -1))))
+            ((User _ (Some known)) (share-code known item))
             (_ ()))
           slot)
         (reuse-or-append queue candidates item (+ i 1))))))
@@ -3619,7 +3634,7 @@
           ((:or (Lambda _ _) (Function _ _))
             (match (get state plan)
               ({delayed (None)}
-                (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1) true))))
+                (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1 (list/empty)) true))))
               (_ (return (variant _ None)))))
           ((Local token)
             (match (forwarded-code state token)
@@ -3666,7 +3681,7 @@
         (do
           ; A loop edge bypasses enqueue and can replace the callback parameter.
           (match (get loop entry)
-            ((User _ (Some {slot slot code code})) :when (= slot destination) (set code index -1))
+            ((User _ (Some {slot slot code code})) :when (= slot destination) (invalidate-code code (list/empty)))
             (_ ()))
           (if (try/result (strict state value false)) (variant _ Ok true)
             (restart state loop site args (+ i 1) (list/prepend destination slots))))))))

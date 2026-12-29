@@ -135,3 +135,77 @@ A selected null is a successful lookup.
 
 Use [json-field --pointer or json-csv --pointer](../../../../../docs/guide/filters.md#stream-json-lines-and-csv) to filter a stream of JSON values.
 See the [implementation](../../../../../std/json-pointer.dx) and [tests](../../../../../tests/json-pointer.test.dx) for boundary cases.
+
+## Edit a value
+
+Use `pointer/edit` for a single [add, replace or remove operation](https://www.rfc-editor.org/rfc/rfc6902.html#section-4) on a decoded document.
+Pass the parsed pointer, the document and a `pointer/Edit`.
+Every parent must exist and each object key on the path must match at most one member.
+
+| Change | Object | Array | Root |
+| --- | --- | --- | --- |
+| `(Add value)` | Keep the key’s position or append a new member. | Insert before the index or append at the length or `-`. | Set the document. |
+| `(Replace value)` | Set an existing member. | Set an existing element. | Set the document. |
+| `(Remove)` | Delete an existing member. | Delete an existing element and shift the rest left. | Remove the document. |
+
+The result is `(result/T (option/T json/T) pointer/Error)`.
+Only removing the root produces `(Ok (None))`.
+Storing JSON null there gives `(Ok (Some (Null)))`.
+An error identifies the first failing token with the same [errors as a lookup](#lookups).
+
+```dx
+(import std/json)
+(import std/json-pointer :as pointer)
+(import std/text)
+
+(test "append a port without changing the original list"
+  (let/* [
+    (path (match (pointer/try-parse "/ports/-") ((Ok p) p) (_ (trap))))
+    (source "{\"ports\":[80]}")
+    (doc (match (json/read source) ((Ok v) v) (_ (trap))))]
+    (match (pointer/edit path doc (variant _ Add (variant _ Number "443")))
+      ((Ok (Some value))
+        (and
+          (match (json/write value) ((Ok s) (text/= s "{\"ports\":[80,443]}")) (_ false))
+          (match (json/write doc) ((Ok s) (text/= s source)) (_ false))))
+      (_ false))))
+```
+
+The edit copies only the containers along the selected path and preserves the order of other members.
+The result shares the supplied value and untouched children with their original owners.
+Treat their backing arrays as read-only while you need both versions.
+
+## Apply a JSON Patch
+
+Decode [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902.html) operations once with `(json/read-as patch/T)` and reuse the [plan](../../../../../std/json-patch.dx) for each document.
+`patch/edit` takes the plan, the target document and a maximum container depth.
+It returns `(result/T (option/T json/T) patch/Error)`.
+It leaves its arguments unchanged and shares untouched branches with the result.
+
+```dx
+(import std/json)
+(import std/json-patch :as patch)
+(import std/text)
+
+(test "move an array item to the end"
+  (let/* [
+    (source "[{\"op\":\"move\",\"from\":\"/0\",\"path\":\"/-\"}]")
+    (plan (match ((json/read-as patch/T) source) ((Ok plan) plan) (_ (trap))))
+    (doc (match (json/read "[1,2,3]") ((Ok doc) doc) (_ (trap))))]
+    (match (patch/edit plan doc 1)
+      ((Ok (Some value)) (match (json/write value) ((Ok s) (text/= s "[2,3,1]")) (_ false)))
+      (_ false))))
+```
+
+Each operation sees the result of its predecessor.
+`add`, `replace` and `remove` use the [single edit rules](#edit-a-value).
+`copy` adds the value at `from` to `path`.
+`move` resolves the destination after removal and rejects a move into a descendant.
+`test` uses [exact JSON comparison](json.md#compare-json-values).
+Only a root `add` can restore a removed document.
+
+Operation decoding rejects missing or repeated required fields and ignores unused members.
+A duplicate target key or excessive depth gives `Target`.
+Operation errors give `AtIndex` with the zero-based index and the cause.
+No partial result is returned.
+See the [filter](../../../../../docs/guide/filters.md#edit-a-document-or-a-stream-of-records) for a command that checks each document independently.

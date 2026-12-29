@@ -35,7 +35,7 @@ Search the selected reference for the affected command or data type and include 
 | --- | --- |
 | Thin task or test selection | [Import roots, locked packages and measurement](references/thin.md) |
 | Test migration | [Behavior, independent cases and negative controls](references/test-migrations.md) |
-| Standard library | [Collections, ranges and sharing](references/libraries.md) or [malformed UTF-16](references/libraries.md#text-builders-and-malformed-utf-16) |
+| Standard library | [Collections, ranges and sharing](references/libraries.md) or [malformed UTF-16](references/libraries.md#text-builders-and-malformed-utf-16), then [check the compiled help reader](references/compiler.md#command-help-and-self-hosting) |
 | Compiler or command | [Command help and self-hosting](references/compiler.md#command-help-and-self-hosting), [host imports](references/compiler.md#branch-elimination-and-host-imports) or [module inputs](references/compiler.md#module-names-inputs-and-entry-points) |
 | Git snapshot transfer | [Pin and digest changes](references/launcher.md#checking-repeat-transfers) |
 | Provider transfer | [Inventory selection and delivery checks](references/launcher.md#reviewing-provider-transfers) |
@@ -76,7 +76,7 @@ For [installed Git packages](references/thin.md#check-a-locked-project), check t
 Verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
 For a standalone locked assignment, check the staged pins during preparation and test a proposal with `--destination` in the original project.
-For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
+For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), run the host checks separately even when `thin affected` covers every changed dX file.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
 When a [package and loose tests share a module](references/thin.md#check-a-module-shared-with-a-package), include the package manifest and check both sets of callers.
 Verify a caller reached through a sibling even if `uncovered` is empty because a direct caller can hide a missing import.
@@ -85,12 +85,16 @@ Run the selected suites with the intended dX installation and check callers outs
 When comparing an affected run with full discovery, check each file’s ordered test names and outcomes.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 If the selection lacks a needed form, [verify a short example](references/thin.md#check-the-assigned-copy) with the worker’s compiler before sending it.
+For a public function, include the [summary above its declaration](../../../tests/wasm/text/trie.dx) in the example and check [comment placement](../dx/references/language/syntax.md#documentation-comments) in the returned diff.
 For a `match` arm that needs the original value, include a [catch-all binding](../dx/references/language/control.md) such as `((:as _ c) (+ c 1))`.
 
 ### Choose a regression and agree on the result
 
 When changing a traversal, give the worker both visit orders and one syntax example.
 Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
+For a self-contained dependency graph, give the worker the edge order and propagation rule with file access and tools disabled.
+Ask for the first result that changes if propagation stops after one edge.
+Replay the existing tests and the [new case](../../../tests/wasm/calls/callback.dx) on the original implementation and a copy that stops early.
 Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 For range writes, vary the destination offset independently and check untouched bytes on both sides.
@@ -111,6 +115,10 @@ Review each change against the original behavior and correct omissions before in
 For generated test matrices, trace assertion calls by kind in the original runner before assigning a port.
 When batching requests, compare successful and failing calls in one ordered trace.
 Check side effects separately from return values, including memory that must remain untouched.
+
+When changing how a lazy iterator holds callbacks, compare `./dx effects` for a local function and a host import before timing the change.
+Moving a captured input into mutable state can leave a call unresolved even when the iterator returns the same values.
+Run `verify/effect.sh --model nestedPulls --mutate` for the [nested pull checks](../../../verify/traversals.md#lazy-and-saved-iterator-pulls).
 
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 When a regression test should return false on an earlier implementation, run the unchanged test with the same [test session](../dx/references/commands/tests.md#test-sessions) tools on both revisions.

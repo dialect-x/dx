@@ -303,6 +303,81 @@ The empty pointer selects a scalar root.
 A missing member, absent element or traversal through a scalar uses `--missing` if supplied.
 An ambiguous key, invalid array index or selected container stops the conversion even when a fallback is available.
 
+## Stream a JSON array to CSV
+
+Use `--array` when a file or a service returns one array of records.
+The array can span many lines.
+Select columns by key or use `--pointer` for nested values.
+
+```sh
+./dx run app/json-csv.dx --array --pointer --missing NA /id /customer/name <<'JSON'
+[
+  {"id":9007199254740993,"customer":{"name":"Iris, Jr."}},
+  {"id":9007199254740994,"customer":{}}
+]
+JSON
+```
+
+```csv
+/id,/customer/name
+9007199254740993,"Iris, Jr."
+9007199254740994,NA
+```
+
+The [reader](../../.claude/skills/dx/references/standard-library/decoding.md#reading-an-array-from-chunks) can emit a row as soon as it sees the next comma or the closing bracket.
+Memory use depends on the largest record and input chunk.
+A missing field or another decoding failure identifies the zero-based array index.
+A syntax error gives the UTF-16 offset in the document.
+If the input fails, earlier rows stay in the output and the command exits with status 1.
+Check the exit status before using the file as a complete export.
+
+## Edit a document or a stream of records
+
+The [JSON Patch filter](../../app/json-patch.dx) reads one document from stdin.
+Supply a [patch](../../.claude/skills/dx/references/standard-library/json-pointer.md#apply-a-json-patch) as a JSON array of operations.
+Use `test` before editing to ensure that the input still contains the value you expect.
+
+```sh
+printf '%s\n' '{"id":9007199254740993,"tags":["new"]}' |
+  ./dx run app/json-patch.dx '[
+    {"op":"test","path":"/id","value":9007199254740993.0},
+    {"op":"add","path":"/tags/-","value":"paid"}
+  ]'
+```
+
+```json
+{"id":9007199254740993,"tags":["new","paid"]}
+```
+
+A failed operation reports its zero-based index on stderr and produces no result for that document.
+Removing the root with `"path":""` produces no line.
+Replacing it with `null` produces a line containing `null`.
+
+Pass `--lines` to process JSON Lines or `--array` to edit each element of one array.
+Each resulting document occupies one output line, so the next filter can start before the array ends.
+Here the first item moves into its own column before the rest of the list is discarded.
+
+```sh
+printf '%s\n' '[{"order":9007199254740993,"items":["mug","tea"],"price":1.50},{"order":8,"items":["book"],"price":12}]' |
+  ./dx run app/json-patch.dx --array '[
+    {"op":"move","from":"/items/0","path":"/first"},
+    {"op":"remove","path":"/items"}
+  ]' |
+  ./dx run app/json-csv.dx order first price
+```
+
+```csv
+order,first,price
+9007199254740993,mug,1.50
+8,book,12
+```
+
+Use `set -o pipefail` in Bash to catch a failure in any stage.
+The first error stops processing and leaves earlier rows in the output.
+The default limit is 256 nested arrays or objects per document.
+Use `--max-depth N` to adjust it.
+Choose patches with care because repeated copies can increase the output size even at shallow depths.
+
 ## Process numbers
 
 The [rolling median](../../app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.

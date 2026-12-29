@@ -171,6 +171,15 @@ CSV rows, decoded CLI input, streamed lines and words return optional items dire
 Iterators and lookahead cursors share this contract.
 The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
+[`iter/of-pull`](../../std/iter.dx) adapts an existing source and a function returning one optional item.
+After `None` it clears its reference to the source and makes no further calls.
+[`zip-with`](../../tests/iter.test.dx) and [`zip-all`](../../tests/selection.test.dx) stop at the first missing item, preserving the consumption of earlier inputs in the same round.
+[`lookahead/take-while`](../../tests/lookahead.test.dx) stops at the first rejection and leaves that item in the lookahead buffer.
+
+Run `tests/run-wasm.sh iterators` for the [fixed heap checks](../../tests/wasm/iterators/pull.dx).
+The checks fit 16,384 pair combinations, 12,288 rows and a 16,384-item prefix into separate 1 MiB heaps without collection.
+The exhausted iterator also stays live while a second three MiB item replaces its source in a five MiB heap.
+
 [Iterator batches](../../.claude/skills/dx/references/standard-library/iterators.md) collect consecutive items into independent arrays on demand with `iter/chunks`.
 For overlapping pairs, `iter/pairwise` reuses the right item as the next left item without allocating a window array.
 It consumes at most two items on the first pull and one per subsequent pull until permanent exhaustion.

@@ -162,6 +162,13 @@ Compare the literal runs with attribute normalization, character references and 
 Repeated punctuation exercises partial terminators.
 Both drivers prepare inputs before timing and check each batch afterward.
 
+## JSON key checks
+
+Run `./dx run --allow-clock bench/json-unique.dx` to measure [duplicate key detection](../std/json.dx) on decoded objects.
+The [driver](json-unique.dx) checks keys in source order on one record per call.
+Each sample checks about 4,096 fields across repeated calls, except for 128 pairs with a 576-character common prefix and one wide object with 2,048 fields.
+Compare the two-member records with the one-member and three-member controls.
+
 ## JSON reading
 
 Run `./dx run bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).
@@ -175,8 +182,23 @@ The string validation cases check the offset after the closing quote.
 Each sample skips a short escaped string 32,768 times or a long string four times.
 The long strings contain mixed text without escapes, raw surrogate pairs, consecutive escapes or escapes interleaved with plain text.
 
+Run `./dx run --allow-clock bench/json-elements.dx` to compare [array decoding](json-elements.dx) with a lazy scan.
+Both use the same source text for 32,768 numbers or 8,192 objects, prepared before timing.
+The sum cases decode all values, either into an array or one at a time.
+The first-item cases decode just one value after parsing the entire document or the first element.
+Divide the `scan-first-4096` time by 4,096 for the cost of one query.
+Stopping early leaves the remaining syntax unchecked.
+
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
+
+## JSON Pointer lookup
+
+Run `./dx run --allow-clock bench/json-pointer.dx` to measure [lookups](../std/json-pointer.dx) on a decoded document.
+The [driver](json-pointer.dx) parses each pointer before timing and checks that every lookup returns the original leaf by identity.
+Each sample visits a single field or a one-digit or five-digit array index 16,384 times.
+The mixed path visits two fields and an index 8,192 times.
+The deep path crosses 32 singleton arrays 1,024 times.
 
 ## JSON writing
 
@@ -193,6 +215,16 @@ Run `tests/run-wasm.sh json` to write [65,536 nulls](../tests/wasm/json/provider
 Run `./dx run bench/json-format.dx` to compare indented output for 4,096 records with escaped text and nested arrays.
 The [formatting driver](json-format.dx) times `json/try-format` on precomputed source, then times `json/write` followed by `json/try-format` and finally `json/write-pretty` on the same records.
 Each path checks the complete output against independently assembled text.
+
+## JSON Pointer parsing
+
+Run `./dx run --allow-clock bench/json-pointer-parse.dx` to measure [pointer parsing](../std/json-pointer.dx) with short, escaped and deeply nested paths.
+The [driver](json-pointer-parse.dx) checks the token count and last key of each successful parse.
+Each sample parses the root or a single key 16,384 times, two or three keys 8,192 times, seven keys 4,096 times or 128 keys 256 times.
+Two more cases parse 8,192-character keys at opposite ends of a two-token pointer 32 times.
+The last case reports the first malformed escape before a long suffix 8,192 times.
+
+Run `tests/run-wasm.sh json` to parse `/a/0/b~1c` 8,192 times in a fixed 1.5 MiB heap with collection disabled.
 
 ## URL components and form queries
 
@@ -258,6 +290,10 @@ The [driver](utf8-write.dx) measures 8,192 short paths or one large input per sa
 It builds each input before timing and checks the byte count and decoded text afterward.
 Compare the single leading accent with repeated accents, alternating characters and runs of 16 ASCII digits and letters between multibyte characters.
 The two-, three- and four-byte cases each encode 8,192 copies of a single scalar.
+
+The `-copy` and `-direct` cases append the same strings to a reusable byte buffer starting at offset one.
+The first uses `utf8/encode` and copies the bytes, while the second passes the previous end offset to `utf8/encode-into`.
+The driver checks both surrounding bytes and decodes the written range after each sample.
 
 Use `tests/run-wasm.sh utf8` to compare the emitted bytes for [every Unicode scalar](../tests/wasm/utf8/exchange.dx).
 
@@ -443,6 +479,23 @@ The `find` case also checks the returned value.
 | `long` | 65,536 | 1 | Last |
 | `through` | 65,536 | 1 | Absent |
 
+## Iterator pulls
+
+Run `./dx run --allow-clock bench/iterator-pull.dx` for [paired ranges, complete rows and matching prefixes](iterator-pull.dx).
+Each call creates fresh iterators and consumes them to exhaustion.
+The paired cases add corresponding numbers in two consecutive ranges beginning at zero and one.
+The prefix case reads the same number of items from the first range and rejects one more.
+The driver checks each batch sum and reports the median milliseconds over 15 samples after four warmups.
+
+| Case | Items per call | Calls per sample |
+| --- | ---: | ---: |
+| `empty` | 0 | 8,192 |
+| `short` | 8 | 2,048 |
+| `long` | 32,768 | 1 |
+
+To compare with a revision without this driver, copy only the driver into its `bench` directory.
+Use the same compiler, Wasmtime settings and input sizes for both runs.
+
 ## Iterator and array visits
 
 Run `./dx run --allow-clock bench/iterator-visit.dx` for the [visit benchmark](iterator-visit.dx).
@@ -505,11 +558,13 @@ The fallible callback reuses a single success value.
 
 ## Array sorting
 
-Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
+Run `./dx run --allow-clock bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
 The [driver](array-sort.dx) prepares ordered, reversed, shuffled and equal inputs, shuffled groups of four equal keys, arrays with swapped endpoints and two sorted halves of even and odd values.
 The `last-low` case puts the smallest value at the end of an otherwise ordered array to measure reuse of a long sorted prefix.
 Each shuffled batch uses a separate reproducible seed for every array.
 It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31, 16 of length 1,024 and one of length 65,536.
+The `sort-copy` case clones the same shuffled inputs and calls `array/sort` on each copy.
+Running both entry points together checks [forwarding the same comparison function](../docs/spec/elimination.md) into shared code.
 After every batch it checks that each result is distinct from its input and compares every element with the expected value.
 Each line gives the length, input shape and median batch time in milliseconds over 15 samples after four warmups.
 
@@ -760,3 +815,9 @@ Construction time covers the trie alone and stays separate from both lookup time
 The [sample helper](sample.dx) reports milliseconds rounded to three decimal places.
 Recheck both strategies on the intended host because the native command runtime and the earlier Node harness can give different crossover points.
 Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.
+
+Run `./dx run bench/prefix-update.dx` to compare [incremental removal](prefix-update.dx) with rebuilding a trie of 4,097 routes after deleting 64, 2,048 or 3,072 keys.
+Both paths start with the keys to remove and the survivors already selected.
+Rebuilding can be faster for large batches if the caller already has the survivors.
+Outside the timer the driver checks the new size, looks up each survivor and restores the removed routes by inserting each one again.
+Each time is the median in milliseconds over 15 samples after four warmups.

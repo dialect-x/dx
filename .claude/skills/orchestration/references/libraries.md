@@ -5,6 +5,9 @@
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
 
+If a library must also work as an entry point, [check it directly](../../dx/references/language/namespaces.md) before assigning work that depends on an export name.
+A qualified call can pass even when [selecting the function by name](../../../../docs/guide/wasm.md#build-selected-functions) fails.
+
 When comparing [standard library revisions](../../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
 A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
@@ -24,6 +27,9 @@ The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
 Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
 
+For a SQLite transaction helper, check the stored rows and [autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) after each failure.
+Exercise cleanup both when a savepoint is still active and when SQLite has already rolled back the transaction.
+
 ## Text builders and malformed UTF-16
 
 Before splitting a helper in [verified code](../../../../verify/README.md), check which source patterns and Wasm instructions the proof driver recognizes.
@@ -34,6 +40,10 @@ Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verif
 
 For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
+
+When checking [JSON strings](../../dx/references/standard-library/json.md) against Python, require decoded keys and values to encode as strict UTF-8.
+Python can accept isolated surrogate escapes that dX rejects.
+For a lazy array reader, compare the emitted prefix as well as the final error, including a value followed by a missing delimiter.
 
 When a decoder reads several ASCII units at once, try a non-ASCII unit with a valid low byte in each position.
 For [Base64](../../../../tests/base64.test.dx), narrowing `Ł` to `A` must fail the test even after a valid prefix.

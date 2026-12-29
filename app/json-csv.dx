@@ -1,8 +1,8 @@
+(import shared/json-input)
 (import std/array)
 (import std/cli)
 (import std/command)
 (import std/csv)
-(import std/iter)
 (import std/json)
 (import std/json-pointer :as pointer)
 (import std/option)
@@ -46,27 +46,22 @@
       ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
       (variant _ Ok (new Projection keys decode)))))
 
-(fn/private run [(projection Projection) (omit-header bool/T)] unit/T
+(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T)] unit/T
   (do
     (if omit-header () (cli/println (csv/write-row (get projection header))))
-    (iter/for-each (json/try-lines (cli/stdin-chunks) (get projection decode))
-      (lambda [row]
-        (match row
-          ((Ok fields) (cli/println (csv/write-row fields)))
-          ((Err error)
-            (do
-              (cli/eprintln (json/format-line-error error cli/format-stdin-error))
-              (cli/exit 1))))))))
+    (json-input/each (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
+      (lambda [fields] (cli/println (csv/write-row fields))))))
 
-; Writes selected fields from JSON Lines as CSV with an optional header.
+; Writes selected fields from JSON Lines or a JSON array as CSV with an optional header.
 ; Requires each key by default and writes null as an empty cell.
 (fn main [] unit/T
   (cli/parse-as "json-csv" "Convert JSON values on stdin to CSV. Null becomes an empty cell."
-    (command/combine
+    (command/combine3
       (command/validate (command/combine3
         (command/rest "key" "Scalar field, in output order." :required true)
         (command/option "missing" :help "Use this text for absent fields. By default every field is required.")
         (command/flag "pointer" :help "Interpret each column as a JSON Pointer and keep its spelling in the header.")
         choose))
       (command/flag "no-header" :help "Write only data rows.")
+      (command/flag "array" :help "Read a single JSON array instead of JSON Lines.")
       run)))
