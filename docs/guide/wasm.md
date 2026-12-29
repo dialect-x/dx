@@ -184,5 +184,6 @@ To cancel a running edit, send `kill -USR1 "$pid"` to the process running `--std
 If the signal interrupts guest code, the reply is `N error Extension cancelled`.
 Read the reply before sending another document because the edit may already have finished.
 An interrupt leaves the host available for the next document.
+[Compare startup, batch time and peak memory](../../bench/launch.md#editing-several-documents) before choosing a session for your workload.
 
 See the [extension contract and limits](../../.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension) before adapting this example.

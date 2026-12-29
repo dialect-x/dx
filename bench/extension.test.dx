@@ -1,0 +1,31 @@
+(import extension)
+(import std/array)
+(import std/equal)
+(import std/option)
+
+(test "a session with no documents has empty input and output"
+  (let call (extension/batch (array/literal extension/Exchange))
+    (and
+      (= (byte-array/length (get call input)) 0)
+      (= (byte-array/length (get call output)) 0))))
+
+(test "frame sizes count bytes and leave no separator between documents"
+  (let/* [
+    (first (new extension/Exchange (byte-array/literal 45 62 0) (byte-array/literal 226 134 146 0)))
+    (second (new extension/Exchange (byte-array/literal) (byte-array/literal)))
+    (call (extension/batch (array/literal _ first second)))]
+    (and
+      (equal/same (get call input) (byte-array/literal 51 10 45 62 0 48 10))
+      (equal/same (get call output)
+        (byte-array/literal 49 32 111 107 32 52 10 226 134 146 0 50 32 111 107 32 48 10)))))
+
+(test "sequential peaks use the maximum or stay absent if one reading is missing"
+  (let/* [
+    (a (variant option/T Some (i64/from-i32 13)))
+    (b (variant option/T Some (i64/from-i32 17)))
+    (missing (variant (option/T i64/T) None))]
+    (and
+      (equal/same (extension/peak a b) b)
+      (equal/same (extension/peak b a) b)
+      (equal/same (extension/peak b missing) missing)
+      (equal/same (extension/peak missing a) missing))))

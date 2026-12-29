@@ -49,7 +49,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 | [Compare enum representations](enums.md) | Derived operations, imported enums and enumeration |
 | [Choose heap sizes](heap.md) | Compiler work, test listings, [Git pin histories](heap.md#reviewing-a-long-observation-history) and scripts |
 | [Time test runs](tests.md) | Discovery, cached execution, [resident test tables](tests.md#resident-test-tables), focused suites and CLI fixtures |
-| [Launch scripts](launch.md) | [Installed filters](launch.md#installed-csv-and-json-filters), streaming selectors, host grants, compiled code reuse and [cached search](launch.md#cached-repository-search) |
+| [Launch scripts](launch.md) | [Installed filters](launch.md#installed-csv-and-json-filters), [multi-document extensions](launch.md#editing-several-documents), streaming selectors, host grants, compiled code reuse and [cached search](launch.md#cached-repository-search) |
 
 ## Programs and libraries
 

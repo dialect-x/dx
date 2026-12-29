@@ -11,6 +11,10 @@ When [streaming input](../../../../bench/heap.md#reviewing-a-long-observation-hi
 Compare initial heap sizes on the same binary with both a short input and a long stream.
 Check the output bytes and measure peak memory separately from timing.
 
+For [child memory comparisons](../../../../bench/launch.md#editing-several-documents), start the dX driver once before collecting measurements and measure a child that exits before loading the workload.
+On Linux a cold driver can make every child report nearly the same peak.
+If the control overlaps the workloads, check the child directly with an independent tool before reporting a difference.
+
 When timing a precompiled [benchmark](../../../../bench/workloads.md), trace `dx run` and match the Wasmtime options on the invocation that runs the script.
 The compiler and the script can use different initial heaps, which can reverse a timing result.
 

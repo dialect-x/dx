@@ -145,6 +145,39 @@ The middle file again came from stdin.
 `csv-columns -nid -nname -namount` wrote 14,693,890 bytes of JSON arrays.
 Python’s `csv` and `json` readers confirmed every output record and both stream lengths.
 
+## Editing several documents
+
+Run `bench/extension.sh 12` with the [native build tools](../docs/guide/scripts.md#native-build-tools) to measure the [extension host](../docs/guide/wasm.md#embed-a-text-extension).
+The [driver](extension.dx) launches the same host and module with one document per process or one `--stdio` session per batch.
+A session with no documents measures startup, module compilation, interface checks and shutdown without instantiating the guest.
+
+Each document repeats `α->β`, a zero byte and a line feed once or 2,048 times, then ends with its zero-based decimal index.
+The expected output replaces each `->` with `→`.
+The driver checks every byte, including the frame sizes and reply numbers.
+It warms the driver separately, runs one untimed round and reverses the order each round.
+
+The JSON report includes every sample.
+[Measured capture](../.claude/skills/dx/references/commands/processes.md#measuring-one-invocation) times child launch through exit and output collection.
+It excludes staging the input and comparing the output.
+For separate invocations, each sample sums the elapsed times and takes the largest peak resident size.
+A missing memory reading gives `null` for that sample.
+The `usage` control starts the same executable without arguments so it exits before loading any Wasm.
+If its peak overlaps the measured workload, repeat with a warm driver cache and check memory independently.
+
+On Linux amd64 with a Ryzen 9 7950X3D, Wasmtime 48.0.11 and the 4,339-byte [extension](../app/extension.dx) at `58d720f2d`, 12 rounds gave these medians.
+
+| Documents | Separate processes | One session | Separate peak | Session peak |
+| --- | ---: | ---: | ---: | ---: |
+| None | — | 4.35 ms | — | 20.92 MiB |
+| One short | 4.17 ms | 4.46 ms | 20.51 MiB | 21.37 MiB |
+| 32 short | 134.15 ms | 4.83 ms | 21.89 MiB | 21.92 MiB |
+| 32 long | 142.16 ms | 13.68 ms | 22.24 MiB | 21.86 MiB |
+
+The separate command finished a single edit slightly sooner.
+Sharing the compiled module cut the time for 32 documents by a factor of 28 for short inputs and 10 for long inputs.
+Both batches peaked near 22 MiB in either mode.
+The control stayed below 18 MiB.
+
 ## Cached repository search
 
 Run the [dX benchmark](search.dx) from the repository root with the clock and process hosts installed.
