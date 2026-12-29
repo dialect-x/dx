@@ -88,26 +88,64 @@
 
 (type/alias/private Document (option/T json/T))
 
-(fn/private checked [(item json/T) (remaining i32/T)] (result/T unit/T Problem)
-  (result/map-error (json/check-unique item remaining) (variant/fn Problem Invalid)))
+; Save a parent only when there are siblings left to visit.
+; Each frame remembers the depth budget for those siblings and where to resume in its own parent.
+(enum/private Parents
+  (Done)
+  (Elements (array/T json/T) i32/T i32/T Parents)
+  (Members (array/T json/Member) i32/T i32/T Parents))
 
-(fn/private change [(doc Document) (target pointer/T) (edit pointer/Edit) (limit i32/T)] (result/T Document Problem)
-  (let depth (pointer/token-count target)
-    (do
+(fn/private sibling [(frames Parents) (index i32/T)] bool/T
+  (match frames
+    ((Done) true)
+    ((Elements items room resume parent)
+      (let child (array/get items index)
+        (if (= (+ index 1) (array/length items)) (fits child room parent resume)
+          (fits child room frames (+ index 1)))))
+    ((Members members room resume parent)
+      (let child (get (array/get members index) value)
+        (if (= (+ index 1) (array/length members)) (fits child room parent resume)
+          (fits child room frames (+ index 1)))))))
+
+(fn/private fits [(item json/T) (room i32/T) (frames Parents) (resume i32/T)] bool/T
+  (match item
+    ((Array items)
+      (and (> room 0)
+        (match items
+          ((:array) (sibling frames resume))
+          ((:array child) (fits child (- room 1) frames resume))
+          (_
+            (let rest (variant Parents Elements items (- room 1) resume frames)
+              (fits (array/get items 0) (- room 1) rest 1))))))
+    ((Object members)
+      (and (> room 0)
+        (match members
+          ((:array) (sibling frames resume))
+          ((:array member) (fits (get member value) (- room 1) frames resume))
+          (_
+            (let rest (variant Parents Members members (- room 1) resume frames)
+              (fits (get (array/get members 0) value) (- room 1) rest 1))))))
+    (_ (sibling frames resume))))
+
+(fn/private change [(doc Document) (target pointer/T) (edit pointer/Edit)] (result/T Document Problem)
+  (match doc
+    ((Some value) (result/map-error (pointer/edit target value edit) (variant/fn Problem Path)))
+    ((None)
       (match edit
-        ((:or (Add item) (Replace item)) (try/result (checked item (- limit depth))))
-        ((Remove) ()))
-      (match doc
-        ((Some value) (result/map-error (pointer/edit target value edit) (variant/fn Problem Path)))
-        ((None)
-          (match edit
-            ((Add item) :when (= depth 0) (variant _ Ok (variant _ Some item)))
-            (_ (raise (variant _ MissingRoot)))))))))
+        ((Add item) :when (= (pointer/token-count target) 0) (variant _ Ok (variant _ Some item)))
+        (_ (raise (variant _ MissingRoot)))))))
 
 (fn/private execute [(doc Document) (op Step) (limit i32/T)] (result/T Document Problem)
   (let target (get op path)
     (match (get op action)
-      ((Edit edit) (change doc target edit limit))
+      ((Edit edit)
+        (do
+          (match edit
+            ((:or (Add item) (Replace item))
+              (try/result (json/check-unique item (- limit (pointer/token-count target)))
+                :map-error (variant/fn Problem Invalid)))
+            ((Remove) ()))
+          (change doc target edit)))
       ((Test expected)
         (let/* [
           (value (match doc ((Some v) v) ((None) (raise (variant _ MissingRoot)))))
@@ -118,14 +156,20 @@
         (let/* [
           (value (match doc ((Some v) v) ((None) (raise (variant _ MissingRoot)))))
           (item (try/result (pointer/resolve from value) :map-error (variant/fn Problem From)))
+          (source-depth (pointer/token-count from))
+          (depth (pointer/token-count target))
           (base (match (get op action)
             ((Move _)
               (if (prefix from target 0)
-                (if (= (pointer/token-count from) (pointer/token-count target)) (return (variant _ Ok doc))
+                (if (= source-depth depth) (return (variant _ Ok doc))
                   (raise (variant _ Descendant)))
                 (try/result (pointer/edit from value (variant _ Remove)) :map-error (variant/fn Problem From))))
             (_ doc)))]
-          (change base target (variant _ Add item) limit))))))
+          ; The document already has unique keys and only a deeper destination can exceed the limit.
+          (if (or (<= depth source-depth)
+            (and (<= depth limit) (fits item (- limit depth) (variant Parents Done) 0)))
+            (change base target (variant _ Add item))
+            (raise (variant _ Invalid (variant _ DepthLimit)))))))))
 
 (fn/private run [(steps (array/T Step)) (i i32/T) (doc Document) (limit i32/T)] (result/T Document Error)
   (if (= i (array/length steps)) (variant _ Ok doc)

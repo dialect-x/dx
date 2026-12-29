@@ -192,6 +192,18 @@ Stopping early leaves the remaining syntax unchecked.
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
 
+## JSON Patch
+
+Run `./dx run --allow-clock bench/json-patch.dx` to measure [editing a decoded document](../std/json-patch.dx).
+The [driver](json-patch.dx) decodes each plan before timing and checks the complete result after every sample.
+Each sample includes the initial target validation.
+The scalar cases repeat a replacement, a numeric test or a copy 1,024 times.
+
+The record cases start with a single copy of an array of 128 three-field objects.
+The other cases copy or move the same array 128 times.
+Compare operations at the same depth with copies into a nested object and moves alternating between the two depths.
+The chain case copies 2,000 nested singleton arrays one level deeper 16 times at the exact nesting limit.
+
 ## JSON Pointer lookup
 
 Run `./dx run --allow-clock bench/json-pointer.dx` to measure [lookups](../std/json-pointer.dx) on a decoded document.

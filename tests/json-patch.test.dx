@@ -93,6 +93,52 @@
       (match (patch/edit (parse "[{\"op\":\"add\",\"path\":\"/k\",\"value\":{\"n\":0,\"n\":1}}]") doc 2)
         ((Err (AtIndex 0 (Invalid (DuplicateKey "n")))) true) (_ false)))))
 
+(test "copy and move check a nested field before resuming the enclosing array"
+  (let/* [
+    (item "[{},{\"first\":[],\"next\":0,\"last\":{\"tip\":[{}]}},1]")
+    (input (text/format "{\"a/b\":" item ",\"out\":[]}"))
+    (doc (read input))
+    (copy (parse "[{\"op\":\"copy\",\"from\":\"/a~1b\",\"path\":\"/out/-\"}]"))
+    (move (parse "[{\"op\":\"move\",\"from\":\"/a~1b\",\"path\":\"/out/-\"}]"))]
+    (and
+      (match (patch/edit copy doc 6) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+      (match (patch/edit move doc 6) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+      (match (patch/edit copy doc 7)
+        ((Ok (Some v)) (text/= (rendered v) (text/format "{\"a/b\":" item ",\"out\":[" item "]}")))
+        (_ false))
+      (match (patch/edit move doc 7)
+        ((Ok (Some v)) (text/= (rendered v) (text/format "{\"out\":[" item "]}")))
+        (_ false))
+      (text/= input (rendered doc)))))
+
+(test "a copy into the source array checks its first and last children"
+  (let/* [
+    (plan (parse "[{\"op\":\"copy\",\"from\":\"\",\"path\":\"/-\"}]"))
+    (boundary (lambda [(input text/T)]
+      (let doc (read input)
+        (and
+          (match (patch/edit plan doc 3) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+          (result/is-ok (patch/edit plan doc 4))))))]
+    (and
+      (boundary "[{\"first\":{},\"last\":0},1]")
+      (boundary "[1,{\"first\":[],\"last\":0}]"))))
+
+(test "a scalar copy checks the depth budget before looking up a missing parent"
+  (let/* [
+    (doc (read "{\"x\":1}"))
+    (plan (parse "[{\"op\":\"copy\",\"from\":\"/x\",\"path\":\"/missing/key\"}]"))]
+    (and
+      (match (patch/edit plan doc 1) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+      (match (patch/edit plan doc 2) ((Err (AtIndex 0 (Path (MissingField 0)))) true) (_ false)))))
+
+(test "a deeper destination respects the exact depth of a long chain with pending siblings"
+  (let/* [
+    (doc (read (text/format "{\"x\":" (text/repeat "[0," 10000) "1" (text/repeat ",2]" 10000) ",\"out\":[]}")))
+    (plan (parse "[{\"op\":\"copy\",\"from\":\"/x\",\"path\":\"/out/-\"}]"))]
+    (and
+      (match (patch/edit plan doc 10001) ((Err (AtIndex 0 (Invalid (DepthLimit)))) true) (_ false))
+      (result/is-ok (patch/edit plan doc 10002)))))
+
 (test "patch decoding checks used members and ignores irrelevant ones"
   (let bad (lambda [(s text/T)] (result/is-err ((json/read-as patch/T) s)))
     (and
