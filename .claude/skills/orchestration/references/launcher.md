@@ -44,6 +44,10 @@ For a [selector session](../../../../tests/commands/select-directory.sh), fail t
 
 ## Portable tools and native runners
 
+When tracing [checkout cache checks](../../../../tests/checkout-portable.sh) on Bash 5, keep `BASH_XTRACEFD` off descriptor 3.
+The launcher opens its compiler there and a cold trace can cause a second compilation.
+Use a separate descriptor such as 19 and compare the second invocation with an untraced run from another empty cache.
+
 When checking the [embedded runner cache](../../../../tests/commands/directory.sh), give the compiler and guest separate homes on macOS and separate `XDG_CACHE_HOME` directories on Linux.
 Run the same guest with two different directory grants and check the output for each grant and the total number of cached modules.
 Use the [native ARM64 rehearsal](../../../../docs/spec/self-checks.md#release-checks) for Linux launcher changes.

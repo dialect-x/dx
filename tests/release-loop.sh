@@ -2004,6 +2004,21 @@ DX
   dx fetch shop > first
   cp shop/lib.dx shop/dx.lock review/
   expect '5 CHF' dx run shop/main.dx
+  # Keep one saved assertion and its old test records across the compiler upgrade.
+  mkdir pending
+  cp -R shop/_build shop/lib.dx shop/dx.lock pending/
+  cat > pending/price.test.dx <<'DX'
+(import billing/quote)
+
+; Returns the current delivery price.
+; @example
+; ~~~dx
+; (test "agreed price" (= (price) 5))
+; ~~~
+(fn price [] i32/T (quote/amount))
+DX
+  dx test --jobs 1 pending/price.test.dx > review/before
+  grep -Fxq '1 passed, 0 failed, 0 file errors' review/before
   echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
   second=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z revision updated)
   pin_shipping "$second"
@@ -2017,7 +2032,7 @@ DX
 
 # Compare a fresh Git fetch and an offline transfer after a possible compiler upgrade.
 check_package_transfer() (
-  local rates
+  local rates price
   cd "$work/package review"
   mkdir fresh
   cp replay/{lib.dx,dx.lock,main.dx} fresh/
@@ -2027,8 +2042,9 @@ check_package_transfer() (
   dx build fresh/main.dx -o fresh/shop.wasm
 
   # Propose the same update with the upgraded compiler while keeping the first lock in place.
-  mkdir pending
-  cp review/dx.lock replay/lib.dx replay/main.dx pending/
+  price=$(pwd -P)/pending/price.test.dx
+  mv pending/_build review/previous-build
+  cp replay/lib.dx replay/main.dx pending/
   cat replay/quote.test.dx review/fee.dx > pending/quote.test.dx
   dx fetch --print-lock pending > review/candidate.lock
   cmp review/accepted.lock review/candidate.lock
@@ -2048,6 +2064,11 @@ check_package_transfer() (
   expect 'preview/quote/amount  Returns the shipping fee.' dx help --library pending --dependency preview \
     --candidate - --search amount < review/candidate.lock
   dx check --candidate review/candidate.lock pending/main.dx
+  expect_status 1 dx test --candidate review/candidate.lock "$price" > review/different.out 2> review/different.err
+  grep -Fxq '0 passed, 1 failed, 0 file errors' review/different.out
+  grep -Fxq "$price:6:24: FAIL agreed price (returned false)" review/different.err
+  grep -Fq 'expected: 5' review/different.err
+  grep -Fq 'actual: 7' review/different.err
   (cd pending && dx test --candidate ../review/candidate.lock quote.test.dx) > review/trial
   grep -Fxq 'ok quote.test.dx · shipping costs seven' review/trial
   grep -Fxq '2 passed, 0 failed, 0 file errors' review/trial
@@ -2143,6 +2164,9 @@ check_package_transfer() (
   cmp ../review/accepted.lock ../review/candidate.lock
   cmp ../review/accepted.lock ../pending/dx.lock
   dx check ../pending/main.dx
+  expect_status 1 dx test "$price" > accepted.out 2> accepted.err
+  cmp ../review/different.out accepted.out
+  cmp ../review/different.err accepted.err
   (cd ../pending && dx test quote.test.dx) | cmp - ../review/trial
   dx help --sexp --library ../pending --dependency billing | cmp - ../review/interface
   cmp ../review/accepted.lock dx.lock
