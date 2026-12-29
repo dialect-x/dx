@@ -12,6 +12,10 @@ Repeat with a count check to see whether validation affects the next timed sampl
 Vary the initial heap size separately.
 Keep full output checks in the benchmark.
 
+For a [word scan](https://github.com/dialect-x/pkg/blob/678b6ad759055616f3572b04070b5946b7e35eb915e266613c77df49e2ad5676/incubator/tooling/wit-c/native/wit.c), time the converter separately from the consumer at lengths just below, equal to and just above a word.
+For UTF-8, include a multibyte character before a long ASCII run, consecutive multibyte characters and alternating runs.
+Check malformed sequences after the second run and put the end of the slice at the allocation boundary under a sanitizer.
+
 For byte searches, time the public call with a first match, a missing final byte and many false candidates.
 Include a long repeated prefix with a mismatch near its end.
 Use the same mapped file and verify offsets in both paths when comparing a guest search with a native provider.

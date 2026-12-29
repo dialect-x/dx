@@ -98,6 +98,15 @@ Include a variadic function and an array parameter with a static bound because `
 Check the declaration fragments and test more than one Clang version for differences such as `**` and `* *`.
 For a borrowed handle, reject a numeric typedef and compile the generated header against a deliberately different struct tag.
 
+For a C integer typedef, compile the generated header with the host warning flags on both Clang and GCC.
+Keep the prototype and typedef consistent while varying the signedness and width, so the range check must catch the mismatch.
+Include a target where two distinct C types cover the same range.
+Pass a value above 2³² whose low bits would be a valid small input and check the result through the guest.
+
+When substituting a generated header, keep the driver outside the competing include directories.
+Check the path in `cc -MM` output with the same include flags because a quoted header beside the source can win over `-I`.
+On early failure, compare resource acquisitions with releases for the calls each guest reached.
+
 For a second client of a generated interface, give a tools-off worker the guest declarations, ownership rules and expected values.
 Compile the returned source with the generated header and run it against the same host as the dX guest.
 For borrowed resources, hold two handles and release them in the opposite order from the dX guest.
