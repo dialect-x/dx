@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json :as j)
+(import std/json-pointer :as pointer)
 (import std/result)
 (import std/text)
 
@@ -91,6 +92,16 @@
 
 ; Reads one UTF-16 unit.
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+
+(fn/private total-tokens [(source text/T) (left i32/T) (total i32/T)] i32/T
+  (if (= left 0) total
+    (match (pointer/try-parse source)
+      ((Ok path) (total-tokens source (- left 1) (+ total (pointer/token-count path))))
+      (_ (trap)))))
+
+; Counts decoded tokens across repeated parses of a short pointer with an escaped slash.
+(fn pointer-tokens [(count i32/T)] i32/T
+  (total-tokens "/a/0/b~1c" count 0))
 
 ; Reports the first offset after the closing quote of an escaped string.
 (fn skip-length [(n i32/T)] i32/T

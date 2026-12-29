@@ -1,0 +1,38 @@
+(import sample)
+(import std/json-pointer :as pointer)
+(import std/text)
+
+(fn/private parse [(label text/T) (s text/T) (count i32/T) (last text/T) (rounds i32/T)] unit/T
+  (sample/measure-sum label rounds 1
+    (lambda []
+      (match (pointer/try-parse s)
+        ((Ok path)
+          (if (= (pointer/token-count path) count)
+            (match (pointer/maybe-token path (- count 1))
+              ((Some token) (if (text/= token last) 1 0))
+              ((None) (if (= count 0) 1 0)))
+            0))
+        (_ (trap))))))
+
+(fn/private reject [(s text/T)] unit/T
+  (sample/measure-sum "bad-tail" 8192 3
+    (lambda []
+      (match (pointer/try-parse s)
+        ((Err at) at)
+        (_ (trap))))))
+
+; Checks parsed token counts, the last decoded key and the first malformed escape.
+(fn main [] unit/T
+  (let long (text/repeat "x" 8192)
+    (do
+      (parse "root" "" 0 "" 16384)
+      (parse "empty" "/" 1 "" 16384)
+      (parse "one" "/name" 1 "name" 16384)
+      (parse "escape" "/a~0~1b" 1 "a~/b" 16384)
+      (parse "pair" "/items/12" 2 "12" 8192)
+      (parse "mixed" "/items/12/na~1me" 3 "na/me" 8192)
+      (parse "seven" "/a/b/c/d/e/f/g" 7 "g" 4096)
+      (parse "deep" (text/repeat "/id" 128) 128 "id" 256)
+      (parse "first-long" (text/format "/" long "/id") 2 "id" 32)
+      (parse "last-long" (text/format "/id/" long) 2 long 32)
+      (reject (text/format "/x/~2/" (text/repeat "y/" 512))))))

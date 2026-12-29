@@ -20,3 +20,5 @@ run_fixed_heap json-sum 1048576 -C collector=drc
 
 # The source takes 256 KiB and validation needs no decoded copy.
 check_heap_i32 json skip-length 393216 131074 65536
+# A short pointer can write its final token into an exact array.
+check_heap_i32 json pointer-tokens 1572864 24576 8192
