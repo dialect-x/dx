@@ -35,9 +35,8 @@ Keep its compiler, library and tools together in the original directory.
 
 ## Run an installed example
 
-A current development build includes four filters with their source files.
-Use `./dx` from a checkout or `dx` from an installation of that build.
-The v0.22.0 archive predates this option.
+The [v0.23.0 release](../../releases/v0.23.0.md) and later versions include four filters with their source files.
+Use `./dx` from a checkout or `dx` from an installation.
 
 ```bash
 dx run --list-examples

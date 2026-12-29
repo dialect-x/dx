@@ -62,7 +62,7 @@ The printed list still includes all three pins.
 ## Rebuild after disconnecting
 
 The program passes raw bytes from stdin to the reader.
-With a current checkout, [`cli/fold-input`](../../.claude/skills/dx/references/commands/streams.md#read-a-file-or-stdin) returns a read or parser error to `main`, where `cli/or-exit` reports it once.
+With dX v0.23.0 or later, [`cli/fold-input`](../../.claude/skills/dx/references/commands/streams.md#read-a-file-or-stdin) returns a read or parser error to `main`, where `cli/or-exit` reports it once.
 It writes the CSV header once and sends each usage update to stdout as soon as the message is complete.
 The reader accepts a final record without a newline and reports malformed input with a line number.
 

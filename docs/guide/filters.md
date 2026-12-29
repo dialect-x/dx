@@ -2,7 +2,7 @@
 
 [Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
 
-To try the four CSV and JSON filters outside a checkout, [run an installed example](installation.md#run-an-installed-example) from a current development build.
+To try the four CSV and JSON filters outside a checkout, [run an installed example](installation.md#run-an-installed-example) with dX v0.23.0 or later.
 Replace `./dx run app/json-csv.dx` with `dx run --example json-csv` and put any directory grant before `--example`.
 
 ## Select a semantic version
@@ -336,7 +336,7 @@ Check the exit status before using the file as a complete export.
 
 ## Combine files and stdin
 
-With a current checkout, repeat `--input FILE` or `-i FILE` to process files in argument order.
+With dX v0.23.0 or later, repeat `--input FILE` or `-i FILE` to process files in argument order.
 The [CSV to JSON](../../app/csv-json.dx), [column selection](../../app/csv-columns.dx), [JSON to CSV](../../app/json-csv.dx) and [JSON Patch](../../app/json-patch.dx) commands read stdin when no inputs are listed.
 Use `-i -` once to insert stdin between files.
 Each file gets its own parser and the CSV header appears once.
@@ -520,6 +520,6 @@ To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run 
 The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
 A column counts Unicode scalar values.
 
-In a current checkout, [the integer reader](../../app/read-integers.dx) returns a typed error and uses `cli/or-exit` to print it and exit with status 1.
+With dX v0.23.0 or later, [the integer reader](../../app/read-integers.dx) returns a typed error and uses `cli/or-exit` to print it and exit with status 1.
 Run `printf '8 bad 9\n' | ./dx run app/read-integers.dx` to see `8` on stdout and `line 1, column 3: invalid integer: bad` on stderr.
 Use [the same pattern](../../.claude/skills/dx/references/commands/streams.md) after a file fold so the file closes before the command exits.

@@ -29,7 +29,7 @@ Run [`dx --version`](docs/guide/installation.md#identify-the-compiler) to print 
 Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
 Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
 Use `dx help run` for command options.
-In a current checkout, `./dx run --list-examples` lists the [CSV and JSON filters](docs/guide/installation.md#run-an-installed-example) included in development archives.
+With dX v0.23.0 or later, `dx run --list-examples` lists the [installed CSV and JSON filters](docs/guide/installation.md#run-an-installed-example).
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 
 With a managed launcher from v0.13.0 onward, use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare the installed archive with the latest release.
@@ -100,10 +100,10 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.22.0.
-Try the [offline report](releases/v0.22.0.md) to share packages across projects and turn JSON events into CSV.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.23.0.
+Try the [streaming report](releases/v0.23.0.md) to preview files and stdin and save the complete result after every input succeeds.
+Use the [offline report](releases/v0.22.0.md) to share packages across projects and turn JSON events into CSV.
 The [printer example](releases/v0.21.0.md) shows how to [choose builds for several targets](docs/guide/provider-builds.md) before transferring files.
-With a current checkout or the [v0.23.0 candidate](https://github.com/dialect-x/dx/tree/v0.23.0-rc.1), [combine files and stdin](docs/guide/filters.md#combine-files-and-stdin) and preview just the first few records.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
@@ -128,7 +128,7 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum without Node.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.22.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.23.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
