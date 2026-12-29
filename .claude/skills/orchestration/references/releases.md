@@ -9,6 +9,9 @@ For a [walkthrough](../../dx/references/commands/markdown.md#read-complete-shell
 A here-document can quote a complete `@example` fence before the end of the shell script.
 
 Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).
+After code generation changes, package the reproduced command saved by `node tests/bootstrap.mjs SEED.wasm --save-command COMMAND.wasm`.
+An archive can have valid checksums yet omit the version when the supplied compiler fails to reproduce itself from the checkout.
+Check the extracted `dx --version` against both the marker and the compiler digest.
 Between milestones, verify that a development archive reports only the compiler digest even if its compiler matches the last release.
 
 Before tagging, check every exit condition in the [roadmap](../../../../docs/spec/milestones.md#release-roadmap).

@@ -52,6 +52,10 @@ Provide only the context needed for that assignment.
 For a test of a new output format, give the worker the exact expected bytes and an example in that format.
 Check the empty output and the final separator independently.
 
+For a short iterator helper with a known signature, a tools-off request can include a working example and a precise pull sequence.
+[Check the returned form locally](references/thin.md#check-the-result) and count any repair in the review cost.
+For shared limits, interleave two cursors and inspect the next unread item in each source.
+
 For a review of several declarations, try a single structural query in the assigned copy and give the worker the working query.
 Confirm the returned page includes the last declaration the worker needs.
 Before assigning an API review, [verify checker availability](references/thin.md#check-the-result) and compare the result pages with the same installation’s [structured help](references/thin.md#compare-standard-interfaces).
