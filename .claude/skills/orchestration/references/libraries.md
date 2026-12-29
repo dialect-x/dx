@@ -43,6 +43,12 @@ For a full interface test, match retained methods by resource and name because t
 Check runtime effects separately because the component can retain an unexecuted call.
 When composing providers, build a guest that uses both in one run and check which import fails when each is omitted.
 
+For a second client of a generated interface, give a tools-off worker the guest declarations, ownership rules and expected values.
+Compile the returned source with the generated header and run it against the same host as the dX guest.
+For lists of tuples, vary both fields and the order of the elements.
+Break the reader and writer separately so matching mistakes cannot cancel out.
+For a named byte list, compile a C assignment from a nested element to the alias because structs with identical fields can be incompatible.
+
 For a command that writes variable-length results, exercise the [WASI write limit](../../../../app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.
 Compare the complete output including its newline and reopen any persisted value with an independent client.
 

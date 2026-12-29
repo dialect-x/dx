@@ -59,6 +59,11 @@ For [host transfers](../../../../tests/host-transfer.test.dx), use direct calls 
 Iterator overhead can hide a regression on a single element.
 For a negative offset that traps partway through a copy, compare the entire page and destination after the trap on both builds.
 
+When a [component](libraries.md#wit-interfaces) can fetch one field or a complete row, measure both paths in the same guest.
+Vary the number of fields independently of the bytes per field and include a caller that reads only one value.
+Check the returned values against an independent client.
+Time the scan separately from command startup and data preparation.
+
 ## Compiler and cache behavior
 
 When investigating [cache misses](../../../../bench/tests.md#first-evaluator-reply), compare the runner clock with the modification times of the archived inputs.

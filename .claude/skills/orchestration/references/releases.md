@@ -83,4 +83,7 @@ For a cancelled job, [check the runner assignment and steps](../../../../bench/t
 The general macOS capacity warning can appear on successful jobs too.
 Verify operating system and shell behavior on the target platform with a cold cache.
 
+Use the completed job's timestamps to report runner wait and execution time separately.
+A queued job can show its creation time in `started_at` until a runner takes it.
+
 If a [release retry](../../../../bench/tests.md#runner-availability) lists a job created after it finished, match its start and finish to the earlier attempt and count that execution once.
