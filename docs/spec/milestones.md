@@ -39,7 +39,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.22.0 | [Share verified package snapshots across projects](https://github.com/dialect-x/dx/milestone/31) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.22.0) |
 | v0.23.0 | [Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.23.0) |
 | v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.24.0) |
-| v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Next release](#v0250-release-milestone) |
+| v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.25.0) |
+| v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Next release](#v0260-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -450,6 +451,22 @@ The [release example](../../releases/v0.25.0.md) checks two providers against th
 - Repeat the example with an installed toolchain and a locked consumer.
   Keep a client built with v0.24.0 and run it against both implementations after the upgrade.
   Check upgrades from v0.24.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52550316032) and [release](https://github.com/dialect-x/dx/actions/runs/52554349889) passed at `266b376f4`.
+The public compiler reproduced all 73 Wasm files and the four release files byte for byte.
+
+## v0.26.0 release milestone
+
+[Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) with a dX caller and an implementer in another language.
+
+- Show the public dX signatures and documentation under the library name and the client's import name.
+  Check an editable library and a locked dependency with Git offline.
+- Carry the public summaries from `wasm.dx` into a standalone WIT file and back into starter functions for a replacement.
+  Keep private declarations and source-only types out of the contract.
+- Export a WIT package with its sibling worlds and dependencies.
+  Refuse to add summaries when a generated signature has changed.
+  Build a C implementation using just that package and run the original client with both providers.
+- Keep the previous lock, WIT and compiled client across an installed upgrade from v0.25.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
