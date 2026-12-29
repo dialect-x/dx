@@ -7,6 +7,11 @@ For [selector edits](../../../../bench/workloads.md#selector-edits), compare `du
 If a stage takes longer than the full operation, measure each in a fresh instance on the same input.
 Report both the isolated and combined results when the order changes the conclusion.
 
+When validation allocates between samples, compare one operation with [several on the same input](../../../../bench/workloads.md#json-reading) before each check.
+Repeat with a count check to see whether validation affects the next timed sample.
+Vary the initial heap size separately.
+Keep full output checks in the benchmark.
+
 For byte searches, time the public call with a first match, a missing final byte and many false candidates.
 Include a long repeated prefix with a mismatch near its end.
 Use the same mapped file and verify offsets in both paths when comparing a guest search with a native provider.
