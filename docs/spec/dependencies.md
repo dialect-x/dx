@@ -317,6 +317,7 @@ Use `-` for standard input.
 A missing snapshot, a changed file or a stale pin stops the request.
 The same option applies to [exporting the WIT package](components.md#exporting-a-wit-package) and [checking a replacement](components.md#checking-a-replacement-component).
 [Check an existing caller](commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate ../review/candidate.lock main.dx` to catch a changed name or signature before installation.
+[Run a saved suite](tests.md#testing-a-proposed-lock) with `dx test --candidate ../review/candidate.lock quote.test.dx` to catch a change in behavior even when the types still match.
 
 After approval, [install the reviewed bytes](#accepting-a-reviewed-lock) and commit `dx.lock` with `lib.dx`.
 To reject the proposal, restore the accepted manifest.

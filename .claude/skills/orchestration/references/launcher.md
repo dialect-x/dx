@@ -77,6 +77,10 @@ An explicit compiler in a checkout without the record reader can bypass caching 
 Count both `build` and `build-inputs` for the compiler and each helper in the [warm checkout checks](../../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 A warm compiler can still rebuild a helper on every call.
 
+For [saved suite changes](../../../../tests/portable-suite.sh), count `test-list`, module builds and guest invocations separately.
+A cached module can still trigger a full listing on every run.
+Check a filter matching no tests and a [dependency imported only inside a marked example](../../../../tests/commands/changed.sh).
+
 For macOS cache changes, record `type -P sha256sum` because the system can provide `/sbin/sha256sum`.
 Repeat with only `shasum` and edit an imported source without changing its size or timestamp.
 

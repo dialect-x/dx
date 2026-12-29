@@ -347,6 +347,9 @@ Keep approval separate from these checks.
 ## Measure a handoff
 
 For a single ChatGPT request, set `THIN_TOOLS=off` and `THIN_MAX_REQUESTS=1`.
+A named profile can select native tools even with `THIN_TOOLS=off`.
+Use a profile that disables tools or select the provider and model directly.
+Verify that `thin doctor --json` reports `provider.tools` as `off` in the exact worker environment.
 The [output token and cost limits](https://github.com/mirek/thin/blob/main/docs/sessions.md#limits-and-failure-handling) apply only to the HTTP provider.
 If [the provider check fails while the budget check passes](https://github.com/mirek/thin/issues/53), compare `thin doctor --json` with and without `THIN_MAX_OUTPUT_TOKENS` and `THIN_MAX_COST_USD` before changing credentials.
 
