@@ -58,7 +58,6 @@ Before assigning an API review, [verify checker availability](references/thin.md
 
 ### Prepare a thin assignment
 
-Keep a short fixture local if supplying a complete example and checking the answer would repeat most of the implementation.
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
 Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
 For a [named session](references/thin.md#measure-a-handoff), check the `flock` result from `thin doctor --json` even when the command succeeds.
