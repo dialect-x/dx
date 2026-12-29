@@ -57,6 +57,11 @@ if [[ ${2-} != --installed ]]; then
   test ! -e limits/wit
   contract --write-contract | cmp - <(printf '%s\n' "$work/limits/wit/lib.wit")
   cmp expected.wit limits/wit/lib.wit
+  # Upgrade a file made when the generated marker preceded the package name.
+  awk 'NR == 1 { package = $0; next } NR == 2 { print; print package; next } { print }' expected.wit >|limits/wit/lib.wit
+  reject 'Outdated WIT contract' contract --check-contract
+  contract --write-contract
+  cmp expected.wit limits/wit/lib.wit
   cp viewer.wit limits/wit/viewer.wit
   contract --write-contract | cmp - /dev/null
   contract --check-contract
@@ -160,7 +165,7 @@ cmp expected.wit limits/wit/lib.wit
   "$dx" check --target provider
   "$dx" deps --wit --target provider --write-adapters wasm
   # A handwritten WIT contract can deliberately expose a subset of wasm.dx.
-  sed '1d' ../expected.wit >|wit/lib.wit
+  sed '2d' ../expected.wit >|wit/lib.wit
   "$dx" check --target provider
   cp ../expected.wit wit/lib.wit
 )
@@ -238,7 +243,7 @@ cmp expected.wit limits/wit/lib.wit
 reject 'own wit/ directory' "$dx" deps --workspace . --wit --target viewer --write-contract viewer
 
 # Resolve shared types under the source root even with another module of that name at the root.
-mkdir -p typed/src/server typed/src/client typed/src/sibling
+mkdir -p typed/src/server typed/src/client typed/src/sibling typed/src/peer
 (
   cd typed
   cat >lib.dx <<'DX'
@@ -246,6 +251,7 @@ mkdir -p typed/src/server typed/src/client typed/src/sibling
   (source "src")
   (target api (component "src/server/entry.dx") (world "example:type/use@1.0.0"))
   (target relay (component "src/client/entry.dx") (world "example:type/relay@1.0.0"))
+  (target alternate (component "src/peer/entry.dx") (world "example:type/peer@1.0.0"))
   (target view (component "src/sibling/entry.dx") (world "example:type/view@1.0.0")))
 DX
   printf '(fn unrelated [] i32/T 7)\n' >src/wit-type.dx
@@ -270,8 +276,38 @@ DX
   api() {
     "$dx" deps --workspace .. --wit --target api "$@"
   }
+  peer() {
+    "$dx" deps --workspace .. --wit --target alternate "$@"
+  }
+  printf '(fn root--value [] i32/T 73)\n' >src/peer/wasm.dx
+  # Either generation order must create the same two files and keep package documentation.
+  printf '/// Integer and text services.\npackage example:%%type@1.0.0;\n' >original.wit
+  mkdir wit
+  cp original.wit wit/lib.wit
   api --write-contract
+  peer --write-contract
+  mv wit first
+  mkdir wit
+  cp original.wit wit/lib.wit
+  peer --write-contract
+  api --write-contract
+  cmp original.wit wit/lib.wit
+  cmp original.wit first/lib.wit
+  for name in world-use.wit world-peer.wit; do cmp "first/$name" "wit/$name"; done
+  api --print-contract | cmp - wit/world-use.wit
+  peer --print-contract | cmp - wit/world-peer.wit
   api --check-contract
+  peer --check-contract
+  peer --write-adapters peer/wasm
+  "$dx" build --target alternate -o peer.wasm
+  wasmtime run -W "$features" --invoke 'value()' peer.wasm | cmp - <(printf '73\n')
+  printf '\n(fn root--fresh [] i32/T 12)\n' >>src/peer/wasm.dx
+  reject 'world-peer.wit' "$dx" check --target alternate
+  reject 'Outdated WIT contract' peer --check-contract
+  api --check-contract
+  peer --write-contract
+  cmp first/world-use.wit wit/world-use.wit
+  cmp original.wit wit/lib.wit
   for name in entry wit-type incoming; do
     reject 'that file is generated' api --write-adapters "server/$name"
   done
@@ -322,4 +358,10 @@ DX
   "$dx" build --target view -o sibling.wasm
   wasmtime run -W "$features" --invoke 'value()' sibling.wasm | cmp - <(printf '17\n')
   reject 'Outdated WIT contract' "$dx" check --target api
+
+  # A second version in the same directory cannot overwrite a generated world.
+  sed 's|peer@1.0.0|use@2.0.0|' lib.dx >other.dx
+  mv other.dx lib.dx
+  reject 'one package and version' peer --write-contract
+  cmp first/world-use.wit wit/world-use.wit
 )

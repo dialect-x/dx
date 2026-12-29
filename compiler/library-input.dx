@@ -136,20 +136,46 @@
       (let graph (try/result (report-graph dir workspace read-local))
         (world-wit-arguments graph dir (library/root-manifest graph) world))))))
 
-; Resolves the import prefix for generated modules beside a component entry.
+; Locates the dX modules under the source root and the generated contract inside wit/.
+(struct AdapterLocation [(prefix text/T) (contract text/T)])
+
+; Only the first package supplies the world and only the declaring library owns wit/.
+(fn/private local-contract [(target manifest/Target) (directory text/T)] (option/T (pair/T text/T text/T))
+  (match (get target world)
+    ((Some {:id packages (:array (Local path) :rest)})
+      :when (text/= (path/resolve directory "wit") (path/resolve directory path))
+      (let/* [
+        ([package member] (try/option (text/split-once id "/")))
+        ([name version] (try/option (text/split-once member "@")))]
+        (variant _ Some (pair/make (text/format package "@" version) name))))
+    (_ (variant _ None))))
+
+; Uses the declared worlds so the order of generation cannot assign a different file.
+(fn/private contract-name [(data manifest/T) (target manifest/Target) (directory text/T)] (result/T text/T text/T)
+  (match (local-contract target directory)
+    ((Some [package name])
+      (let worlds (array/filter-map (get data targets) (lambda [item] (local-contract item directory)))
+        (if (array/any worlds (lambda [[id _]] (! (text/= id package))))
+          (raise "lib.dx: local WIT worlds must share one package and version in wit/")
+          (variant _ Ok (if (array/any worlds (lambda [[_ member]] (! (text/= member name))))
+            (text/format "world-" name ".wit") "lib.wit")))))
+    (_ (variant _ Ok "lib.wit"))))
+
+; Resolves the imports beside a component entry and the contract to generate for its world.
 ; A dependency or standard library namespace would redirect those imports away from the entry.
-(fn adapter-prefix [(input text/T) (name text/T) (directory text/T)] (result/T text/T text/T)
+(fn adapter-location [(input text/T) (name text/T) (directory text/T)] (result/T AdapterLocation text/T)
   (let/* [
     (data (try/result (manifest/read input :directory directory)))
     (target (try/result (manifest/select-target data input name)))
     (entry (get target entry))
     (relative (option/value-or (path/maybe-relative (get data source) (path/parent entry)) ""))
-    (first (array/get (text/split relative "/") 0))]
+    (first (array/get (text/split relative "/") 0))
+    (contract (try/result (contract-name data target directory)))]
     (match relative
-      ("." (variant _ Ok ""))
+      ("." (variant _ Ok (new AdapterLocation "" contract)))
       (_ :when (and (module/valid-path relative) (! (text/= first "std"))
         (! (array/any (get data dependencies) (lambda [dep] (text/= first (get dep nickname))))))
-        (variant _ Ok (text/format relative "/")))
+        (variant _ Ok (new AdapterLocation (text/format relative "/") contract)))
       (_ (raise (text/format entry ": expected a local adapter directory under " (get data source)))))))
 
 ; Resolves one target and asks for the package graph only when its WIT paths need binding.

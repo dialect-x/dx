@@ -42,6 +42,9 @@ Compare `dx deps --wit` with `dx deps --wit --target app` when both commands sel
 
 For [generated WIT](../../../../docs/spec/components.md#generating-wit-from-dx), check a selected world alongside a handwritten world in another file of the same package.
 Give their implementations the same function name and different results.
+For [several generated worlds](../../../../docs/spec/components.md#several-worlds-in-one-library), start twice from just the handwritten files and reverse the order of the commands.
+Compare each file and run each target.
+Place the generated marker after the package declaration because wasm-tools rejects package documentation in more than one file.
 Pass the module name relative to the declared source root to `--write-adapters` and build the named target.
 For a [nested entry](../../../../tests/commands/component-contract.sh), put a different `wit-type.dx` at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.

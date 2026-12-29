@@ -74,15 +74,33 @@
 
 (test "adapter modules resolve beside the entry relative to its own source root"
   (let resolve (lambda [(entry text/T)]
-    (library-input/adapter-prefix (text/format
+    (library-input/adapter-location (text/format
       "(library \"name\" (source \"src\") (depend time (path \"../clock\"))"
       " (target api (component \"" entry "\") (world \"demo:name/api@1.0.0\")))") "api" "/src/app"))
     (and
-      (match (resolve "src/main.dx") ((Ok "") true) (_ false))
-      (match (resolve "src/service/v1/main.dx") ((Ok "service/v1/") true) (_ false))
+      (match (resolve "src/main.dx") ((Ok {prefix "" contract "lib.wit"}) true) (_ false))
+      (match (resolve "src/service/v1/main.dx") ((Ok {prefix "service/v1/" contract "lib.wit"}) true) (_ false))
       (result/is-err (resolve "other/main.dx"))
       (result/is-err (resolve "src/time/main.dx"))
       (result/is-err (resolve "src/std/tools/main.dx")))))
+
+(test "only distinct worlds from the local WIT directory need individual contracts"
+  (let/* [
+    (base (text/format "(library \"demo\" (depend other (path \"../other\")) (target tool (command \"main.dx\"))"
+      " (target a (component \"a.dx\") (world \"demo:lib/use@1.0.0\"))"
+      " (target copy (component \"c.dx\") (world \"demo:lib/use@1.0.0\" (path \"./wit\")))"
+      " (target app (component \"app.dx\") (world \"demo:other/api@1.0.0\" (from other)))"
+      " (target local (component \"local.dx\") (world \"demo:client/api@1.0.0\" (path \"client/wit\")))"))
+    (single (text/format base ")"))
+    (both (text/format base " (target b (component \"b.dx\") (world \"demo:lib/send@1.0.0\" (path \"src/../wit\"))))"))
+    (file (lambda [input name] (library-input/adapter-location input name "/src/demo")))]
+    (and
+      (match (file single "a") ((Ok {contract "lib.wit"}) true) (_ false))
+      (match (file both "a") ((Ok {contract "world-use.wit"}) true) (_ false))
+      (match (file both "copy") ((Ok {contract "world-use.wit"}) true) (_ false))
+      (match (file both "b") ((Ok {contract "world-send.wit"}) true) (_ false))
+      (result/is-err (file (text/replace both "send@1.0.0" "use@2.0.0") "a"))
+      (result/is-err (file (text/replace both "lib/send" "other/send") "b")))))
 
 (test "a command skips package lookup even when another target needs it"
   (match (library-input/target-plan (package "(from clock)") "tool" "/src/app" (lambda [_] (trap)))

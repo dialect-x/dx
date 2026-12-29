@@ -133,8 +133,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
-      'Use --wit --target NAME --print-contract to preview wit/lib.wit from wasm.dx beside the component entry.' \
-      'Use --write-contract in its place to update that file or --check-contract to check it without writing.' \
+      'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
+      'Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.' \
+      'Use --write-contract to update the file or --check-contract to check it without writing.' \
       'Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.' \
       'Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.' \
       'Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.' \
@@ -480,8 +481,9 @@ The --wit report lists the selected WIT package and does not require the guest s
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
-Use --wit --target NAME --print-contract to preview wit/lib.wit from wasm.dx beside the component entry.
-Use --write-contract in its place to update that file or --check-contract to check it without writing.
+Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.
+Targets sharing one local world use wit/lib.wit and distinct local worlds use wit/world-NAME.wit.
+Use --write-contract to update the file or --check-contract to check it without writing.
 Use --wit --target NAME --write-adapters MODULE to write every generated adapter module beside the target entry.
 Use --wit --target NAME --check-adapters MODULE to report missing or outdated adapter modules without writing.
 Use --json --wit --provider-dependency NAME to index providers owned by an editable or pinned dependency.
