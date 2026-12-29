@@ -8,13 +8,9 @@
 (import std/result)
 (import std/text)
 
-(fn/private line-feeds [(bytes byte-array/T) (index i32/T) (count i32/T)] i32/T
-  (if (= index (byte-array/length bytes)) count
-    (line-feeds bytes (+ index 1) (if (= (byte-array/get bytes index) 10) (+ count 1) count))))
-
 ; Adds the line feeds in one raw byte chunk to a running total.
 (fn count [(total i64/T) (bytes byte-array/T)] i64/T
-  (i64/+ total (i64/from-i32 (line-feeds bytes 0 0))))
+  (i64/+ total (i64/from-i32 (byte-array/count bytes 10))))
 
 ; Returns the path below a preopened directory.
 (fn/private below [(directory text/T) (path text/T)] (option/T text/T)

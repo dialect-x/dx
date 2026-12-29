@@ -1,4 +1,5 @@
 (import std/array)
+(import std/byte-array)
 (import std/cli)
 (import std/clock)
 (import std/duration)
@@ -44,10 +45,6 @@
             (sample dx jobs round (+ index 1)))
           (fail (text/format "Search output changed for " (get job name))))))))
 
-(fn/private rows [(data byte-array/T) (at i32/T) (count i32/T)] i32/T
-  (if (= at (byte-array/length data)) count
-    (rows data (+ at 1) (if (= (byte-array/get data at) 10) (+ count 1) count))))
-
 (fn/private milliseconds [(ns i64/T)] text/T
   (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
 
@@ -61,7 +58,7 @@
     (middle (i64/+ (array/get ordered (- half 1)) (array/get ordered half)))
     (metric (if (text/= (array/get args 0) "-l") "paths" "rows"))]
     (text/format "{\"name\":" (json/quote (get job name))
-      ",\"args\":[" (text/join (array/map args json/quote) ",") "],\"" metric "\":" (rows data 0 0)
+      ",\"args\":[" (text/join (array/map args json/quote) ",") "],\"" metric "\":" (byte-array/count data 10)
       ",\"bytes\":" (byte-array/length data) ",\"sha256\":" (json/quote (sha256/hex data))
       ",\"medianMs\":" (text/of-f64 (f64// (f64/from-i64 middle) (f64/from-i32 2000000)))
       ",\"samplesMs\":[" (text/join (array/map samples milliseconds) ",") "]}")))

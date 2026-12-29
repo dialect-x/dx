@@ -37,6 +37,38 @@
     (variant (option/T i32/T) Some (byte-array/get data index))
     (variant (option/T i32/T) None)))
 
+; Counts complete groups of four from the end, leaving the initial partial group to the caller.
+(fn/private count-blocks [(data byte-array/T) (value i32/T) (end i32/T) (total i32/T)] i32/T
+  (let/* [
+    (mid (- end 4))
+    (upper (+
+      (+ (if (= (byte-array/get data mid) value) 1 0) (if (= (byte-array/get data (+ mid 1)) value) 1 0))
+      (+ (if (= (byte-array/get data (+ mid 2)) value) 1 0) (if (= (byte-array/get data (+ mid 3)) value) 1 0))))
+    (sum (+ total upper))]
+    (if (< mid 4) sum
+      (let/* [
+        (at (- mid 4))
+        (lower (+
+          (+ (if (= (byte-array/get data at) value) 1 0) (if (= (byte-array/get data (+ at 1)) value) 1 0))
+          (+ (if (= (byte-array/get data (+ at 2)) value) 1 0) (if (= (byte-array/get data (+ at 3)) value) 1 0))))
+        (next (+ sum lower))]
+        (if (< at 4) next (count-blocks data value at next))))))
+
+; Counts occurrences of an unsigned byte in the buffer.
+; Returns zero for values outside 0 through 255.
+(fn count [(data byte-array/T) (value i32/T)] i32/T
+  (if (i32/less-unsigned value 256)
+    (let/* [
+      (n (byte-array/length data))
+      ; The prefix of up to three bytes consists of an optional first byte and an optional pair.
+      (rest (i32/& n 3))
+      (first (if (and (!= (i32/& rest 1) 0) (= (byte-array/get data 0) value)) 1 0))
+      (prefix (if (< rest 2) first
+        (+ first (+ (if (= (byte-array/get data (- rest 2)) value) 1 0)
+          (if (= (byte-array/get data (- rest 1)) value) 1 0)))))]
+      (if (< n 4) prefix (count-blocks data value n prefix)))
+    0))
+
 (fn/private copy-range [(data byte-array/T) (start i32/T) (length i32/T)] byte-array/T
   (let result (create length)
     (do (byte-array/copy result 0 data start length) result)))
