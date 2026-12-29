@@ -8,8 +8,11 @@ An internal call can carry the code address of a closure argument through forwar
 Once all reachable callers are known, the compiler can replace `call_ref` and `return_call_ref` with direct calls.
 It keeps indirect calls for annotated sites and test suites with deferred text loads.
 A source map records the selected opcode after the compiler decides between direct and indirect dispatch.
-Several paths can forward the same closure code to the same parameter without duplicating the callee.
-A different code source, a different destination parameter or a self-tail call that changes the parameter invalidates the code address along the forwarding chain.
+Independent callers can forward the same named function to the same parameter without duplicating the callee.
+For example, [sorting an array and sorting a copy](../../bench/workloads.md#array-sorting) both forward `order/compare` to the same sorting code.
+When the adapter and closure type agree, the compiler records which calls rely on the incoming target.
+A different target, a different destination parameter or a self-tail call that changes the parameter invalidates dependent calls.
+The compiler marks each invalid target before visiting its users so cycles terminate and repeated edges leave other users pending.
 Nested closures store one capture per outer slot and Wasm representation.
 The compiler follows those captures through intervening lambdas and local aliases when the nested function calls or forwards the parameter.
 The [nested callback checks](../../tests/wasm/calls/callback.dx) keep two environments for the same code alive at once and exercise a shadowing parameter with the same slot number.

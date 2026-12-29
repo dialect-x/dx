@@ -42,6 +42,10 @@
 (import/fn environments "callback" "environments" [] i32/T)
 ; Calls a helper reached with different captured arguments.
 (import/fn conflict "callback" "conflict" [i32/T] i32/T)
+; Exercises a callback passed twice to one helper and once to another.
+(import/fn fan-out "callback" "fan-out" [i32/T] i32/T)
+; Exercises a late conflict that must leave a cycle to reach the last receiver.
+(import/fn cycle "callback" "cycle" [i32/T] i32/T)
 ; Changes a captured callback on a loop edge.
 (import/fn replaced "callback" "replaced" [i32/T] i32/T)
 ; Invokes a lambda parameter that shares the outer callback's slot number.
@@ -63,6 +67,8 @@
     (expect "Variant callback" (and (= (action) 17) (matches (array/literal _ 17))))
     (expect "Nested environments" (and (= (environments) 23) (matches (array/literal _ 4 6 14 17))))
     (expect "Late caller" (and (= (conflict 4) 9) (matches (array/literal _ 5 9 2 0))))
+    (expect "Repeated forwarders" (and (= (fan-out 10) 84) (matches (array/literal _ 12 12 8))))
+    (expect "Cyclic forwarders" (and (= (cycle 10) 31) (matches (array/literal _ 11 11 9))))
     (expect "Original callback" (and (= (replaced 0) 10) (matches (array/literal _ 10 10))))
     (expect "Loop replacement" (and (= (replaced 1) 8) (matches (array/literal _ 9 8))))
     (expect "Shadowed parameter" (and (= (shadowed 10) 6) (matches (array/literal _ 8 6))))

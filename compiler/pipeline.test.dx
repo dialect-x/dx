@@ -5758,8 +5758,8 @@
             (array/any ops (lambda [op] (match op ((ReturnCall _ 2) true) (_ false)))))))
       (_ false))))
 
-(test "independent forwarders can diverge after initially passing the same named callback"
-  (let bytes (output (editor (text/format
+(fn/private forwarders [(last text/T)] byte-array/T
+  (output (editor (text/format
     "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
     "(fn/private dec [(x i32/T)] i32/T (- x 1))\n"
     "(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
@@ -5767,14 +5767,17 @@
     "(fn/private right [(x i32/T) (f (-> i32/T i32/T))] i32/T (let alias f (twice :f alias :x x)))\n"
     "(fn/private late [(x i32/T)] i32/T (right x dec))\n"
     "(fn/private later [(x i32/T)] i32/T (late x))\n"
-    "(fn run [(x i32/T)] i32/T (+ (+ (left x bump) (right x bump)) (later x)))")) false)
-    (match (wasm/defined-functions bytes)
-      ((Ok (:array _ _ _ _ _ _ twice :rest))
-        (let ops (instructions bytes twice)
-          (and
-            (array/any ops (lambda [op] (match op ((CallRef _ _) true) (_ false))))
-            (array/any ops (lambda [op] (match op ((ReturnCallRef _ _) true) (_ false)))))))
-      (_ false))))
+    "(fn run [(x i32/T)] i32/T (+ (+ (left x bump) (right x bump)) " last "))")) false))
+
+(test "independent forwarders keep direct calls when both use the same named callback"
+  (match (step-calls (forwarders "0") 5)
+    ((:array (Call _ 2) (ReturnCall _ 2)) true)
+    (_ false)))
+
+(test "independent forwarders can diverge after initially passing the same named callback"
+  (match (step-calls (forwarders "(later x)") 6)
+    ((:array (CallRef _ _) (ReturnCallRef _ _)) true)
+    (_ false)))
 
 (test "a second named callback restores indirect calls through a forwarder"
   (let bytes (output (editor (text/format
@@ -5800,6 +5803,30 @@
       (array/filter (instructions bytes (array/get items index)) (lambda [op]
         (match op ((:or (Call _ _) (ReturnCall _ _) (CallRef _ _) (ReturnCallRef _ _)) true) (_ false)))))
     (_ (array/literal _))))
+
+(test "forwarding the same callback to different parameters preserves both indirect calls"
+  (let bytes (output (editor (text/format
+    "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn/private dec [(x i32/T)] i32/T (- x 1))\n"
+    "(fn/private both [(x i32/T) (a (-> i32/T i32/T)) (b (-> i32/T i32/T))] i32/T (a (b x)))\n"
+    "(fn/private left [(x i32/T) (f (-> i32/T i32/T))] i32/T (both x :b dec :a f))\n"
+    "(fn/private right [(x i32/T) (f (-> i32/T i32/T))] i32/T (both x :a dec :b f))\n"
+    "(fn run [(x i32/T)] i32/T (+ (left x bump) (right x bump)))")) false)
+    (match (step-calls bytes 7)
+      ((:array (CallRef _ _) (ReturnCallRef _ _)) true)
+      (_ false))))
+
+(test "a self-tail call replacing the callback invalidates an independent forwarder"
+  (let bytes (output (editor (text/format
+    "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn/private dec [(x i32/T)] i32/T (- x 1))\n"
+    "(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
+    "(fn/private relay [(x i32/T) (step (-> i32/T i32/T)) (done bool/T)] i32/T\n"
+    "  (let y (twice x step) (if done y (relay y dec true))))\n"
+    "(fn run [(x i32/T)] i32/T (+ (twice x bump) (relay x bump false)))")) false)
+    (match (step-calls bytes 3)
+      ((:array (CallRef _ _) (ReturnCallRef _ _)) true)
+      (_ false))))
 
 (test "a captured callback keeps its code through a nested alias"
   (let bytes (output (editor (text/format

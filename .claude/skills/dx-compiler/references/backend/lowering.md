@@ -172,6 +172,9 @@ Compare the mapped and ordinary code with [the forwarding check](../../../../../
 Verify the location at both the opcode and its immediate after expansion of a deferred call or its fallback.
 Use named arguments to forward one closure to different destination slots and check that the call still reads the correct parameter.
 Check both a late reference to an earlier forwarder and a self-tail call replacing the parameter, since the loop branch bypasses `enqueue`.
+When one callback feeds several helpers, [repeat one edge](../../../../../tests/wasm/calls/callback.dx) and check that a late change still reaches the other helper.
+Also forward the callback through a cycle with an exit two edges from the change.
+Check the ordered arguments and the result so that invalidating only immediate callers fails the test.
 For [captured parameters](../../../../../tests/wasm/calls/callback.dx), exercise an inner parameter with the same slot number and an alias forwarded through two lambdas.
 Check the order of fields in the [emitted environment](../../../../../compiler/pipeline.test.dx) when the final argument is the first use of a captured callback.
 An earlier unconditional return can remove the call before the emitter sees it.
