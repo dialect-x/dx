@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS] | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
+    'dx fetch [--compiler FILE.wasm] [--workspace DIR] [--locked [--from SNAPSHOTS]... | --plan [--compare FILE] | --print-lock | --accept-lock FILE] [DIR]'
     'dx fetch [--compiler FILE.wasm] [--workspace DIR] --locked (--plan | --export SNAPSHOTS) [--since-lock FILE] [DIR ...]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--wit [--provider-dependency NAME | [--target NAME] [--provider FILE ... | --discover-providers | --plan-providers TRIPLE PROFILE | --plan-provider-build TRIPLE PROFILE ID | --check-provider-artifacts TRIPLE PROFILE ID FILE]] | --target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE ... | --discover-providers] [--provider-dependency NAME]... [--artifacts TRIPLE PROFILE [--provider-target NAME TARGET]... [--composition-plan]] [--select-provider ID]... [--grant NAME]...]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json | --print0] --registry [--subject NAME | --affected PACKAGE [--affected PACKAGE ...] | --pin-group PACKAGE [--pin-group PACKAGE ...]] [DIR]'
@@ -90,6 +90,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin.' \
       'Use --locked to reproduce an existing lock without changing it.' \
       'Use --locked --from SNAPSHOTS to restore missing packages offline.' \
+      'Repeat --from to search in order and use the first directory for each snapshot.' \
       'Use --locked --plan to print the verified pins and distinct file and byte counts as JSON.' \
       'Use --locked --export SNAPSHOTS to copy the verified packages into a new directory.' \
       'Both forms accept several project directories and count shared snapshots once.' \

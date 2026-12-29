@@ -294,6 +294,7 @@
         "Use --accept-lock FILE to verify a reviewed lock offline and install its exact bytes, or - for stdin."
         "Use --locked to reproduce an existing lock without changing it."
         "Use --locked --from SNAPSHOTS to restore missing packages offline."
+        "Repeat --from to search in order and use the first directory for each snapshot."
         "Use --locked --plan to print the verified pins and distinct file and byte counts as JSON."
         "Use --locked --export SNAPSHOTS to copy the verified packages into a new directory."
         "Both forms accept several project directories and count shared snapshots once."

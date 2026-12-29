@@ -132,7 +132,15 @@ else
   # A private reply pipe keeps repository names and binary payloads out of the command grammar.
   mkfifo "$work/replies"
   local -a grants=(--dir "$root::.")
-  if [[ $query == fetch-offline ]]; then grants+=(--dir "$restore_from::snapshots"); fi
+  if [[ $query == fetch-offline ]]; then
+    local directory index=0
+    for directory in "${restore_from[@]}"; do
+      grants+=(--dir "$directory::snapshots$index")
+      ((index+=1))
+    done
+  fi
   fetch_prepare "${grants[@]}"
+  # Keep the original single-source request for older compilers.
+  if (( ${#restore_from[@]} > 1 )); then invocation+=(-- --sources "${restore_from[@]}"); fi
   "${invocation[@]}" < "$work/replies" | fetch_host 3> "$work/replies"
 fi

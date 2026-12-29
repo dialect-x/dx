@@ -217,7 +217,8 @@ Try the [printer example](releases/v0.21.0.md) to check the same reviewed invent
 
 For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified package snapshots across projects.
 Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
-Next, restore from the shared export and later updates into independent project directories.
+[Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
+Next, use the offline project to [edit JSON records and stream CSV](docs/guide/filters.md#edit-a-document-or-a-stream-of-records) and check the installed tools across all three platforms.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

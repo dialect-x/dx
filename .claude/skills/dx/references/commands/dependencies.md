@@ -229,7 +229,9 @@ Use a current compiler to read the manifests, calculate snapshot inventories and
 If a receiver still holds its earlier snapshots, [export only the missing digests](../../../../../docs/guide/package-updates.md#send-only-new-snapshots) with `--locked --export DIR --since-lock OLD`.
 Use the receiver's earlier lock for `OLD` or pass `-` for stdin.
 Check the full pin report and restore with `--locked --from DIR` against the new manifest and lock.
-Request a full export if any omitted snapshot is missing.
+For a clean project on a current checkout, supply both transfers with `--locked --from ORIGINAL --from UPDATE`.
+The first directory found for each digest must contain the complete snapshot.
+Request a full export if an omitted snapshot is missing from every source.
 The installed launcher uses Git and a private reply pipe created with `mkfifo` to install snapshots without Node.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
 For the [calculator example](../language/namespaces.md#local-libraries), commit the provider's `lib.dx` and `src/math.dx` in the numbers repository.

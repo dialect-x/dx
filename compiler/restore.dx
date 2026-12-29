@@ -35,36 +35,35 @@
           ((Ok (File)) (result/map-error (cli/read-file-text-at grant file :follow false) library-input/read-error))
           (_ (raise "missing or invalid snapshot file")))))))
 
-; Chooses a whole snapshot once so a partial local copy cannot borrow its missing files.
-(fn/private from-store [(choices (map/T text/T bool/T)) (cache text/T) (digest text/T)] (result/T bool/T text/T)
-  (match (map/get choices digest)
-    ((Some use) (variant _ Ok use))
-    (_
-      (let/* [
-        (dir (path/join cache digest))
-        (use (match (cli/path-kind-at 3 dir)
-          ((Ok (Directory)) false)
-          ((Err 44) true)
-          (_ (raise (text/format "Invalid snapshot destination " dir)))))]
-        (do (map/put choices digest use) (variant _ Ok use))))))
+; Chooses a whole snapshot once so a partial copy cannot borrow files from another source.
+; Index zero names the project and later indices follow the order of the --from grants.
+(fn/private locate [(cache text/T) (digest text/T) (index i32/T) (count i32/T)] (result/T i32/T text/T)
+  (let dir (if (= index 0) (path/join cache digest) digest)
+    (match (cli/path-kind-at (+ 3 index) dir)
+      ((Ok (Directory)) (variant _ Ok index))
+      ((Err 44) :when (< index count) (locate cache digest (+ index 1) count))
+      (_ (raise (if (= index 0) (text/format "Invalid snapshot destination " dir)
+        (text/format "missing or invalid snapshot directory " digest " in --from source " index)))))))
 
-; Resolves the complete graph against local snapshots and a second grant before staging any files.
+; Resolves the complete graph against local snapshots and ordered sources before staging any files.
 ; Editable libraries always use the project loader.
-(fn plan [(dir text/T) (cache text/T) (input text/T) (load source/Loader)] (result/T Plan text/T)
+(fn plan [(dir text/T) (cache text/T) (input text/T) (load source/Loader) (count i32/T)] (result/T Plan text/T)
   (let/* [
-    (choices ((map/create text/T bool/T)))
-    (local (reader 3))
-    (other (reader 4))
+    (choices ((map/create text/T i32/T)))
+    (readers (array/init (+ count 1) (lambda [index] (reader (+ 3 index)))))
     (prefix (text/format cache "/"))
     (read (lambda [(file text/T)] (result/T text/T text/T)
       (let/* [
         (_ (if (text/starts-with file prefix) () (raise "Expected a path inside the project cache")))
         (relative (text/slice-code-units file (text/code-unit-length prefix) (text/code-unit-length file)))
         (digest (match (text/split-once relative "/") ((Some [name _]) name) (_ (trap))))
-        (use (try/result (from-store choices cache digest)))]
-        (if use (apply other relative) (apply local file)))))
+        (index (match (map/get choices digest)
+          ((Some selected) selected)
+          (_ (let selected (try/result (locate cache digest 0 count))
+            (do (map/put choices digest selected) selected)))))]
+        (apply (array/get readers index) (if (= index 0) file relative)))))
     (graph (try/result (library/resolve dir load (variant _ Some input) :pinned read)))]
-    (variant _ Ok (selection graph (lambda [digest] (map/get-or choices digest false))))))
+    (variant _ Ok (selection graph (lambda [digest] (> (map/get-or choices digest 0) 0))))))
 
 ; Selects verified Git snapshots by digest and reports every pin in library order.
 (fn selection [(graph library/Graph) (include (-> text/T bool/T))] Plan

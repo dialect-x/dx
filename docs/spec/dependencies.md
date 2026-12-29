@@ -390,15 +390,19 @@ An existing damaged snapshot still fails verification and must be repaired befor
 
 ### Restoring snapshots without Git
 
-`dx fetch --locked --from SNAPSHOTS [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
+`dx fetch --locked --from SNAPSHOTS [--from SNAPSHOTS ...] [DIR]` uses the receiving project's `lib.dx` and `dx.lock` as the authority.
 `SNAPSHOTS` names an [export](#exporting-reviewed-snapshots) or another project's `_build/dx-deps` directory.
-Both command line paths start in the caller’s working directory.
-The [launcher](../../tools/fetch.sh) grants the source separately from the project workspace.
+All paths start in the caller’s working directory.
+The [launcher](../../tools/fetch.sh) grants each source separately from the project workspace.
+Every named source must be an accessible directory even when the project cache is complete.
 The command leaves the lock unchanged and never contacts a repository.
 
 The [reader](../../compiler/restore.dx) uses an existing project snapshot when its digest directory exists.
-Only an absent directory selects the supplied source.
-A partial or altered local copy fails verification even if a complete copy is available elsewhere.
+With a current checkout, repeat `--from` to [restore from an earlier export and later updates](../guide/package-updates.md#start-a-new-project-from-both-transfers).
+For each missing snapshot the reader tries those sources in order.
+Only an absent digest directory allows the search to continue.
+A file or link in place of the directory, an unreadable entry or a partial or altered snapshot fails verification even if a complete copy is available later.
+The reader never combines files from different copies of one snapshot.
 The reader checks directories and regular files inside each grant without following links.
 It reads only the files listed in the lock.
 Editable sources and manifests come from the project workspace.
@@ -410,6 +414,7 @@ An interruption can leave completed snapshots for the next attempt.
 After installation the compiler verifies the resulting project without using the source, including any concurrent winner.
 A successful restore prints the same library names and commits as a locked fetch.
 
+Run [`tests/commands.sh git-transfer`](../../tests/commands/git-transfer.sh) to check overlapping projects, incremental exports and source priority during restore.
 Run [`tests/commands.sh git-graph`](../../tests/commands/git-graph.sh) without Node to check shared dependency identity, offline builds and changes to imported data.
 Run [`tests/commands.sh git-libraries`](../../tests/commands/git-libraries.sh) to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 

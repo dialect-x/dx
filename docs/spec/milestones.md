@@ -381,11 +381,13 @@ Start with two working projects that share one package and use different revisio
   A damaged duplicate or invalid grant in the last project must stop publication.
   [Export](dependencies.md#exporting-reviewed-snapshots) one copy of each selected snapshot without merging distinct package identities.
 - Send a later update without copying snapshots the receiver already has.
-  [Restore](dependencies.md#restoring-snapshots-without-git) from the original transfer and the update with Git and Node unavailable.
+  [Restore](dependencies.md#restoring-snapshots-without-git) from the original transfer and the update with [repeated `--from` options](../guide/package-updates.md#start-a-new-project-from-both-transfers) and with Git and Node unavailable.
   Reject an incomplete or altered snapshot without borrowing individual files from a second copy.
 - Remove the transfer directories and edit one project.
   Verify that the other still builds offline with its original lock and independent files.
-  Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+- Use the restored application to [edit and export JSON records](../guide/filters.md#edit-a-document-or-a-stream-of-records).
+  Check exact numbers, failed preconditions and input larger than the working heap.
+- Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

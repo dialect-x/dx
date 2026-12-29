@@ -291,7 +291,33 @@ cmp shop.wasm ../update/shop.wasm
 ```
 
 The receiver checks the new rates alongside its cached currency and shipping files.
-If the receiver has lost the currency snapshot, use the [full export](#restore-from-another-project).
+If the receiver has lost the currency snapshot, supply the earlier export as well or use the [full export](#restore-from-another-project).
+
+## Start a new project from both transfers
+
+With a current checkout, you can use the two transfers directly in a clean project.
+To try this from `replay`, export the first set of packages from the original shop's cache using the earlier lock in `review`.
+Run [the previous step](#send-only-new-snapshots) first to create `changes`.
+
+```sh
+dx fetch --locked --from ../shop/_build/dx-deps ../review
+dx fetch --locked --export ../original ../review
+mkdir ../combined
+cp lib.dx dx.lock main.dx ../combined/
+dx fetch --locked --from ../original --from ../changes ../combined
+mv ../original ../sent-first
+mv ../changes ../sent-update
+dx build ../combined/main.dx -o ../combined/shop.wasm
+cmp shop.wasm ../combined/shop.wasm
+cmp dx.lock ../combined/dx.lock
+dx run ../combined/main.dx
+```
+
+The new shop prints `7 CHF`.
+It takes currency and shipping from the first transfer and rates from the update.
+It uses its own files after the transfers have moved.
+The [first directory found](../spec/dependencies.md#restoring-snapshots-without-git) for a snapshot must contain the complete, correct copy.
+If validation fails, replace the damaged copy before trying again.
 
 ## Check what a lock leaves out
 

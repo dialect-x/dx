@@ -66,6 +66,47 @@ check 2 fetch --locked --plan . --since-lock dx.lock
 check 2 fetch --locked . "$second"
 check 1 fetch --workspace . --locked --export ../refused . "$second"
 
+# A clean receiver has only the original export and the newer packages.
+mkdir ../copy '../original files' ../empty
+cp "$second"/{dx.lock,lib.dx} ../copy/
+cp -R "$cache/." '../original files/'
+cp -R "$second/$cache" ../later-files
+tail -n 2 ../pins > ../new-pins
+refuse_restore() {
+  local why=$1
+  shift
+  check 1 fetch --locked "$@" ../copy
+  grep -Fq "$why" ../err
+  cmp ../copy/dx.lock ../later
+  [[ ! -s ../out && ! -e ../copy/$cache && ! -e ../blocked/called ]]
+}
+check 2 fetch --locked --from ../delta --from
+check 2 fetch --locked --from ../delta --from --plan
+refuse_restore 'Expected a snapshot directory' --from ../combined --from ../absent
+refuse_restore 'locked library' --from ../empty --from ../delta
+# A missing directory can fall through, but a partial, damaged or linked one cannot.
+mkdir "../empty/$shared_dir"
+refuse_restore 'invalid snapshot file' --from ../delta --from ../empty --from '../original files'
+rmdir "../empty/$shared_dir"
+ln -s "../combined/$shared_dir" "../empty/$shared_dir"
+refuse_restore 'invalid snapshot directory' --from ../empty --from ../combined
+rm "../empty/$shared_dir"
+cp -R "$cache/$shared_dir" "../empty/$shared_dir"
+echo broken > "../empty/$shared_dir/api.dx"
+refuse_restore 'content differs from dx.lock' --from ../empty --from ../combined
+check 0 fetch --workspace .. --locked --from '../original files' --from ../delta --from ../empty ../copy
+cmp ../out ../new-pins
+diff -r ../later-files "../copy/$cache"
+check 0 fetch --locked --from ../empty --from ../delta ../copy
+cmp ../out ../new-pins
+echo edited > "../copy/$cache/$shared_dir/api.dx"
+check 1 fetch --locked --from ../combined --from ../delta ../copy
+grep -Fq 'content differs from dx.lock' ../err
+[[ ! -s ../out && ! -e ../blocked/called ]]
+cmp ../copy/dx.lock ../later
+diff -r "$cache" '../original files'
+diff -r "$second/$cache" ../later-files
+
 # Verify every graph even when all the damaged files were counted in an earlier project or lock.
 reject() {
   check 1 fetch --locked --plan --since-lock dx.lock . "$second"

@@ -2260,8 +2260,8 @@ dependencies() {
     use_component_bundle "${local_seed:-$compiler}" "$2" "$bundle_action"
     exit
   fi
-  local -a report_options=()
-  local baseline= candidate= observations= restore_from= export_to= fetch_input= input_flag=
+  local -a report_options=() restore_from=()
+  local baseline= candidate= observations= export_to= fetch_input= input_flag=
   query=deps
   if [[ $mode == fetch ]]; then
     query=fetch
@@ -2271,14 +2271,16 @@ dependencies() {
         query=fetch-locked
         shift
         if [[ ${1-} == --from ]]; then
-          [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-          physical_directory "$2" || {
-            echo "Expected a snapshot directory without :: in its path: $2" >&2
-            exit 1
-          }
-          restore_from=$root
           query=fetch-offline
-          shift 2
+          while [[ ${1-} == --from ]]; do
+            [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+            physical_directory "$2" || {
+              echo "Expected a snapshot directory without :: in its path: $2" >&2
+              exit 1
+            }
+            restore_from+=("$root")
+            shift 2
+          done
         elif [[ ${1-} == --export || ${1-} == --plan ]]; then
           query=fetch-export
           if [[ $1 == --export ]]; then

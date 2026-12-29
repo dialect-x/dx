@@ -157,13 +157,17 @@
         (dir (path/join work digest))]
         (install host dir digest (lambda [] (restore/stage dir cache snapshot))))))))
 
-; Restores the reviewed graph from a second directory grant and reports the same pins as a locked fetch.
-(fn offline [(dir text/T)] (result/T (array/T text/T) text/T)
+; Restores the reviewed graph from ordered snapshot grants and reports the same pins as a locked fetch.
+(fn offline [(dir text/T) (options (array/T text/T) :default (array/literal _))] (result/T (array/T text/T) text/T)
   (let/* [
+    (count (match options
+      ((:array) 1)
+      ((:array "--sources" :rest labels) :when (> (array/length labels) 1) (array/length labels))
+      (_ (raise "Invalid snapshot source list"))))
     (old (try/result (previous dir)))
     (input (match old ((Some raw) raw) (_ (raise "--locked requires dx.lock"))))
     (cache (path/resolve dir "_build/dx-deps"))
-    (plan (try/result (restore/plan dir cache input read)))
+    (plan (try/result (restore/plan dir cache input read count)))
     (items (get plan copies))
     (_ (if (> (array/length items) 0)
       (do
@@ -260,6 +264,7 @@
 (fn main [] unit/T
   (let reply (match (cli/args)
     ((:array dir "fetch-offline") (offline dir))
+    ((:array dir "fetch-offline" "--" :rest options) (offline dir :options options))
     ((:array dir "fetch-export") (export-snapshots dir))
     ((:array dir "fetch-export" "--" :rest options) (export-snapshots dir :options options))
     ((:array dir "fetch") (run dir (variant _ Install)))

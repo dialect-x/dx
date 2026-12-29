@@ -1920,6 +1920,10 @@ check_package_transfer() (
   mkdir update
   cp review/{lib.dx,dx.lock} update/
   dx fetch --locked --from shop/_build/dx-deps update | cmp - first
+  dx fetch --locked --plan update fresh > two-projects
+  grep -Fq '"requested":{"snapshots":6,' two-projects
+  grep -Fq '"transfer":{"snapshots":4,' two-projects
+  dx fetch --locked --export original update | cmp - first
   dx fetch --locked --export changed --since-lock update/dx.lock shop | cmp - second
   set -- changed/*
   [[ $# == 1 && -f $1/table.dx ]] || exit 1
@@ -1928,6 +1932,18 @@ check_package_transfer() (
   dx build update/main.dx -o update/shop.wasm
   cmp fresh/shop.wasm update/shop.wasm
   cmp review/accepted.lock update/dx.lock
+
+  # A new shop can start from both transfers without sharing files with either one.
+  mkdir combined
+  cp replay/{lib.dx,dx.lock,main.dx} combined/
+  dx fetch --locked --from original --from changed combined | cmp - second
+  diff -r fresh/_build/dx-deps combined/_build/dx-deps
+  echo edited >| "update/_build/dx-deps/${1#changed/}/table.dx"
+  rm -rf -- original changed
+  dx build combined/main.dx -o combined/shop.wasm
+  cmp fresh/shop.wasm combined/shop.wasm
+  cmp review/accepted.lock combined/dx.lock
+  expect '7 CHF' dx run combined/main.dx
 
   mv shop/_build/dx-deps shop-snapshots
   dx fetch --locked --from 'reviewed packages' replay | cmp - second
