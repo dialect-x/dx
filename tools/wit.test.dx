@@ -74,6 +74,26 @@
       (result/is-err (wit/import-declarations graph world :prefix "../"))
       (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
 
+(test "export stubs use the declared names and nested types without exposing imports"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"kind\":{\"tuple\":{\"types\":[\"u8\",\"string\"]}}},{\"kind\":{\"tuple\":{\"types\":[0,\"f32\",\"bool\"]}}},"
+      "{\"kind\":{\"type\":\"u8\"}}")))
+    (world "demo:fixture/guest@1.0.0")]
+    (and
+      (result/is-err (wit/export-stubs graph world :prefix "bad path/"))
+      (result/is-err (wit/type-declarations graph world :prefix "../"))
+      (match (wit/export-stubs graph world :prefix "lib/")
+        ((Ok source)
+          (and
+            (text/contains source "(import lib/wit-type :as wit-types)")
+            (text/contains source "(import std/pair)")
+            (text/contains source (text/format "(fn root--save [(value (wit-types/tuple--3 (pair/T i32/T text/T) f32/T bool/T))] "
+              "unit/T\n  (trap))"))
+            (! (text/contains source "root--load"))
+            (! (text/contains source "(import std/option)"))))
+        (_ false)))))
+
 (test "variant adapters share aliases and distinguish equally named definitions"
   (let/* [
     (graph (variant-contract (text/format

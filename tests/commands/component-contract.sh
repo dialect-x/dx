@@ -27,6 +27,8 @@ reject() {
 
 # The published example includes both the generated package and the bindings.
 contract --check-contract
+contract --export-stubs >preview.dx
+grep -Fq '(fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T' preview.dx
 "$dx" deps --wit --target provider --check-adapters wasm limits
 "$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
 cp limits/wit/lib.wit expected.wit
@@ -241,6 +243,81 @@ reject 'Expected a readable wasm.dx' contract --write-contract
 cmp original.dx limits/wasm.dx
 cmp expected.wit limits/wit/lib.wit
 reject 'own wit/ directory' "$dx" deps --workspace . --wit --target viewer --write-contract viewer
+
+# A third-party client keeps its unsigned WIT even when the replacement uses i32/T.
+mkdir -p bridge/client bridge/impl bridge/wit
+(
+  cd bridge
+  cat >lib.dx <<'DX'
+(library "bridge"
+  (target provider (component "impl/adapter.dx") (world "example:bridge/provider@1.0.0"))
+  (target client (component "client/entry.dx") (world "example:bridge/viewer@1.0.0")))
+DX
+  cat >wit/world-provider.wit <<'WIT'
+package example:bridge@1.0.0;
+interface store { read: func(value: option<u32>) -> u32; }
+world provider { export store; }
+WIT
+  cp wit/world-provider.wit original.wit
+  printf 'world viewer { import store; export ask: func() -> u32; }\n' >wit/client.wit
+  printf '(import client/incoming)\n(fn root--ask [] i32/T (incoming/store--read (variant _ Some 7)))\n' >client/logic.dx
+  "$dx" deps --wit --target client --write-adapters client/logic
+  "$dx" build --target client -o earlier.wasm
+  "$dx" deps --wit --target provider --export-stubs >stubs.dx
+  test ! -e impl/wasm.dx
+  test ! -e impl/adapter.dx
+  sed 's/(trap)/(match value ((Some number) number) ((None) 0))/' stubs.dx >impl/wasm.dx
+  "$dx" deps --wit --target provider --write-adapters impl/wasm
+  "$dx" build --target provider -o correct.wasm
+  wasm-tools compose --no-imports -d correct.wasm earlier.wasm -o ready.wasm 2>ready.log ||
+    { cat ready.log >&2; exit 1; }
+  wasmtime run -W "$features" --invoke 'ask()' ready.wasm | cmp - <(printf '7\n')
+  reject 'Refusing to replace' "$dx" deps --wit --target provider --write-contract
+  cmp original.wit wit/world-provider.wit
+
+  # Regenerating a different contract from the same dX signature would change its signedness.
+  "$dx" deps --wit --target provider --print-contract >signed.wit
+  grep -Fq 'read: func(value: option<s32>) -> s32;' signed.wit
+  mv signed.wit wit/world-provider.wit
+  "$dx" build --target provider -o wrong.wasm
+  if wasm-tools compose --no-imports -d wrong.wasm earlier.wasm -o bad.wasm 2>wrong.log; then exit 1; fi
+  grep -Fq 'example:bridge/store' wrong.log
+  test ! -e bad.wasm
+)
+
+# A resource method receives the handle and the destructor receives the local state.
+mkdir -p owner/src/engine owner/wit
+(
+  cd owner
+  cat >lib.dx <<'DX'
+(library "owner"
+  (source "src")
+  (target provider (component "src/engine/adapter.dx") (world "example:owner/provider@1.0.0")))
+DX
+  cat >wit/lib.wit <<'WIT'
+package example:owner@1.0.0;
+interface queue {
+  record item { size: u32, ready: bool }
+  resource bag {
+    constructor(id: u32);
+    push: func(value: item);
+    pop: func() -> option<item>;
+  }
+  check: func(true: bool, null: string, false: bool) -> bool;
+}
+world provider { export queue; }
+WIT
+  printf '(fn unrelated [] i32/T 0)\n' >src/wit-state.dx
+  printf '(struct bag [(id i32/T)])\n' >src/engine/wit-state.dx
+  "$dx" deps --wit --target provider --export-stubs >src/engine/wasm.dx
+  "$dx" deps --wit --target provider --export-stubs | cmp - src/engine/wasm.dx
+  grep -Fq '(fn queue--bag--destructor [(state wit-state/bag)] unit/T' src/engine/wasm.dx
+  grep -Fq '(fn queue--check [(argument-0 bool/T) (argument-1 text/T) (argument-2 bool/T)] bool/T' src/engine/wasm.dx
+  "$dx" deps --wit --target provider --write-adapters engine/wasm
+  "$dx" deps --wit --target provider --type-declarations | cmp - src/engine/wit-type.dx
+  "$dx" fmt --check src/engine/wasm.dx
+  "$dx" build --target provider -o owner.wasm
+)
 
 # Resolve shared types under the source root even with another module of that name at the root.
 mkdir -p typed/src/server typed/src/client typed/src/sibling typed/src/peer

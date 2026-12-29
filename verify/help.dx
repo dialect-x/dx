@@ -325,6 +325,7 @@
         "Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph."
         "Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME."
         "Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions."
+        "Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace."
         "Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module."
         "Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters."
         "Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry."

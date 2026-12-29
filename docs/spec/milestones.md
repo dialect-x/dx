@@ -442,7 +442,7 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
   Keep source-only functions and types out of its component contract.
 - [Generate a versioned WIT package](../guide/library.md) from a small `wasm.dx` adapter and check it for drift.
   Generate [several worlds](components.md#several-worlds-in-one-library) in either order without changing a sibling contract.
-  Preserve handwritten sibling files and check [projects starting from WIT](components.md#generating-all-adapter-modules) too.
+  Preserve handwritten sibling files and [start a replacement from WIT](components.md#starting-from-an-existing-wit-world) without losing unsigned types.
 - Run one compiled client with a dX component and an independent implementation of the same contract.
   Reject incompatible implementations before the first call.
 - Repeat the example with an installed toolchain and a locked consumer.

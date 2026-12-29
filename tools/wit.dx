@@ -467,6 +467,16 @@
       ((Some [_ path]) (text/join (text/split path ".") "--"))
       (_ label)))))
 
+; Keeps parameter names for editable stubs while the ABI adapters keep their numbered locals.
+(fn/private parameter-names [(item json/T)] (array/T text/T)
+  (match (field item "params")
+    ((Array rows)
+      (array/map rows (lambda [row]
+        (match (field row "name")
+          ((String label) :when (wit-id/is-label label) label)
+          (_ "")))))
+    (_ (array/literal _))))
+
 (fn/private adapter-declaration [(graph Graph) (defined Defined) (module text/T) (prefix text/T) (label text/T) (item json/T)]
   (result/T wit-binding/Function text/T)
   (let/* [
@@ -475,7 +485,7 @@
     (params (try/result (adapter-parameters graph defined item)))
     (result (try/result (adapter-result graph defined item)))
     (asynchronous (try/result (is-async (field item "kind"))))]
-    (variant _ Ok (new wit-binding/Function module label prefix local params result asynchronous))))
+    (variant _ Ok (new wit-binding/Function module label prefix local params (parameter-names item) result asynchronous))))
 
 (fn/private add-adapter [(graph Graph) (defined Defined) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)
@@ -819,6 +829,12 @@
     (try/result (adapter-prefix prefix))
     (result/map (adapter-functions graph world "imports") (lambda [items] (wit-binding/imports world items prefix)))))
 
+; Generates editable dX signatures for the exports of an existing WIT world.
+(fn export-stubs [(graph json/T) (world text/T) (prefix text/T :default "")] (result/T text/T text/T)
+  (do
+    (try/result (adapter-prefix prefix))
+    (result/map (adapter-functions graph world "exports") (lambda [items] (wit-binding/stubs world items prefix)))))
+
 ; Generates a component entry forwarding supported WIT exports to a typed dX implementation.
 (fn export-adapters [(graph json/T) (world text/T) (implementation text/T) (prefix text/T :default "")] (result/T text/T text/T)
   (if (wit-binding/implementation-module implementation)
@@ -841,8 +857,9 @@
       (variant _ Ok area))))
 
 ; Generates the shared nominal types used by the world's import and export adapters.
-(fn type-declarations [(graph json/T) (world text/T)] (result/T text/T text/T)
+(fn type-declarations [(graph json/T) (world text/T) (prefix text/T :default "")] (result/T text/T text/T)
   (let/* [
+    (_ (try/result (adapter-prefix prefix)))
     (doc (try/result ((json/decode Graph) graph) :map-error text/of))
     (selected (try/result (binding-world doc world)))
     (items ((map/create text/T wit-binding/NominalType)))
@@ -859,7 +876,7 @@
     (returned (array/any exported wit-binding/returns-memory))]
     (variant _ Ok (wit-binding/types world (array/map (map/entries-unsorted items) (lambda [[_ item]] item))
       (if (> caller callee) caller callee) (get outgoing result)
-      (or (get incoming payloads) (get outgoing payloads) calls returned) (or (get incoming strings) (get outgoing strings)) elements calls (array/any exported wit-binding/startable)))))
+      (or (get incoming payloads) (get outgoing payloads) calls returned) (or (get incoming strings) (get outgoing strings)) elements calls (array/any exported wit-binding/startable) prefix))))
 
 ; Generates every module that a component entry needs, with the file name of each module.
 ; Omits the import module without imported functions and the type module when neither adapter uses it.
@@ -878,7 +895,7 @@
     (functions (try/result (adapter-functions graph world "imports")))
     (imports (wit-binding/imports world functions prefix))
     (shared (lambda [source] (text/contains source (wit-binding/shared-import prefix))))
-    (types (try/result (type-declarations graph world)))
+    (types (try/result (type-declarations graph world :prefix prefix)))
     (rows (array/literal _
       (pair/make (or (shared imports) (shared exports)) (pair/make "wit-type.dx" types))
       (pair/make (> (array/length functions) 0) (pair/make "incoming.dx" imports))

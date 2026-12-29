@@ -843,7 +843,7 @@ component_command() (
   prepare_component_reader "$tool" "$compiler"
   decoder=$run_module
   case ${selection[0]-} in
-    --import-declarations|--export-adapters|--write-adapters|--check-adapters|--print-contract|--write-contract|--check-contract)
+    --import-declarations|--export-stubs|--type-declarations|--export-adapters|--write-adapters|--check-adapters|--print-contract|--write-contract|--check-contract)
       component_adapter_location ;;
   esac
   if [[ -n $contract_action ]]; then component_contract_source "$contract_action"; fi
@@ -883,7 +883,7 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --type-declarations ]]; then
+    if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --export-stubs || ${selection[0]-} == --type-declarations ]]; then
       action=${selection[0]}
       plan=("$prefix")
       selection=()

@@ -142,6 +142,7 @@ Component checks and builds verify the generated world when the target imports t
 Use `--write-adapters MODULE` after `--wit --target NAME` to [write all generated modules](../../../../../docs/spec/components.md#generating-all-adapter-modules) beside the target entry and `--check-adapters MODULE` to verify them without writing.
 Resolve `MODULE` from the library source root, so `src/server/wasm.dx` under `(source "src")` uses `server/wasm`.
 Add `--import-declarations` after `--wit --target NAME` to [generate dX imports](../../../../../docs/spec/components.md#generating-import-declarations) from that world.
+Use `--export-stubs` to [print an editable implementation](../../../../../docs/spec/components.md#starting-from-an-existing-wit-world) and replace each trap while keeping the original WIT.
 Use `--export-adapters MODULE` in the same position to [generate exports](../../../../../docs/spec/components.md#generating-export-adapters) backed by a dX implementation.
 Use `--type-declarations` to [generate the shared companion module](../../../../../docs/spec/components.md#sharing-nominal-types-between-adapters) when the world uses records, enums or flags in function signatures.
 The guest source can be absent.

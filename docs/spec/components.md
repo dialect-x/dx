@@ -185,6 +185,40 @@ Integers up to 32 bits and characters use `i32/T`, 64-bit integers use `i64/T` a
 A function without a result uses `unit/T`.
 An unsupported function or type fails the command before it writes declarations.
 
+## Starting from an existing WIT world
+
+Run `dx deps --wit --target NAME --export-stubs [DIR]` to print the functions a dX implementation needs to provide.
+The command reads the selected world without requiring an entry or an implementation.
+It prints source to stdout and leaves the library unchanged.
+For a new implementation at the source root, start with an unused file name.
+
+```sh
+(set -C && dx deps --wit --target provider --export-stubs > wasm.dx)
+dx deps --wit --target provider --write-adapters wasm
+```
+
+Replace each `(trap)` with the implementation and run `dx check --target provider`.
+An exported function such as `read: func(value: option<u32>) -> u32` in the `store` interface starts as follows.
+
+```lisp
+(import std/option)
+
+; Implements the WIT export `example:bridge/store@1.0.0#read`.
+(fn store--read [(value (option/T i32/T))] i32/T
+  (trap))
+```
+
+The functions use the same names and dX types as the [export adapters](#generating-export-adapters).
+A WIT parameter that dX reads as a literal such as `true` becomes `argument-0` at position zero.
+Imports have no stubs.
+Use the [import bindings](#generating-import-declarations) to call them.
+For each [resource the component implements](#exported-resources), define its state in `wit-state.dx` beside the entry.
+The destructor takes that state while methods take the resource handle.
+
+Keep the original WIT when implementing another project's interface.
+For example, WIT `u32` and `s32` both use `i32/T`.
+[Generating a new contract](#generating-wit-from-dx) from the dX signature would select `s32` and break a client expecting `u32`.
+
 ## Generating export adapters
 
 Run `dx deps --wit --target NAME --export-adapters MODULE [DIR]` to print a component entry backed by an implementation module.
@@ -327,6 +361,7 @@ Dropping or transferring a lent handle also traps.
 ### Exported resources
 
 To implement a resource, declare its dX state in `wit-state.dx` beside the generated `wit-type.dx`.
+For example, when the entry is `src/engine/adapter.dx` under `(source "src")`, both the stubs and the generated types import `engine/wit-state`.
 Use a struct with the resource's name, such as `file` for `resource file`.
 The state module can import `wit-type` to hold other resources, since dX imports may be cyclic.
 

@@ -2457,15 +2457,10 @@ dependencies() {
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
-  if [[ $query == wit && -n $name && ${1-} == --import-declarations ]]; then
-    selection=(--import-declarations --)
-    shift
-  elif [[ $query == wit && -n $name &&
-      ( ${1-} == --print-contract || ${1-} == --write-contract || ${1-} == --check-contract ) ]]; then
+  if [[ $query == wit && -n $name &&
+      ( ${1-} == --import-declarations || ${1-} == --export-stubs || ${1-} == --type-declarations ||
+        ${1-} == --print-contract || ${1-} == --write-contract || ${1-} == --check-contract ) ]]; then
     selection=("$1" --)
-    shift
-  elif [[ $query == wit && -n $name && ${1-} == --type-declarations ]]; then
-    selection=(--type-declarations --)
     shift
   elif [[ $query == wit && -n $name &&
       ( ${1-} == --export-adapters || ${1-} == --write-adapters || ${1-} == --check-adapters ) ]]; then

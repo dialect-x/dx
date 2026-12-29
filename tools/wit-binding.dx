@@ -9,6 +9,7 @@
 (import std/pair)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -42,7 +43,8 @@
 
 ; Identifies a WIT function and its typed dX adapter signature.
 ; The ABI field keeps the bracketed resource names that the dX label replaces.
-(struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value)) (result Value) (asynchronous bool/T)])
+(struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value))
+  (names (array/T text/T)) (result Value) (asynchronous bool/T)])
 
 ; Describes a WIT option with the given payload.
 (fn optional [(some Value)] Value
@@ -287,9 +289,12 @@
 (fn/private argument [(at i32/T)] text/T
   (text/format "argument-" at))
 
-(fn/private bindings [(params (array/T Value))] text/T
-  (text/join (array/map-indexed params (lambda [at value]
-    (text/format "(" (argument at) " " (typed-type value) ")"))) " "))
+(fn/private bindings [(item Function) (named bool/T :default false)] text/T
+  (text/join (array/map-indexed (get item params) (lambda [at value]
+    (let name (match (array/maybe-get (get item names) at)
+      ((Some label) :when (and named (reader/is-symbol label)) label)
+      (_ (argument at)))
+      (text/format "(" name " " (typed-type value) ")")))) " "))
 
 (fn/private convert [(value Value) (source text/T) (lower bool/T) (prefix text/T :default "wit-types/")] text/T
   (match value
@@ -732,7 +737,7 @@
       (if wrapped
         (do
           (text/append out (text/format "\n; Calls `" module "#" field "` with typed values.\n(fn " label
-            " [" (bindings params) "] " (typed-type result) "\n"))
+            " [" (bindings item) "] " (typed-type result) "\n"))
           (if (or indirect-params indirect (array/any params has-payload) (array/any params has-choice))
             (write-import-area out params result raw arguments indirect-params indirect)
             (text/append out (text/format "  " (lift-result result (call raw arguments)) ")\n"))))
@@ -767,7 +772,7 @@
       (text/append out (text/format "\n; Starts `" module "#" field "` and returns its status.\n(import/fn " raw " "
         (json/quote module) " " (json/quote (text/format "[async-lower]" field)) " ["
         (text/join (if returns (append-slot raw-params "i32/T") raw-params) " ") "] i32/T)\n"
-        "\n; Starts `" module "#" field "` without waiting for its result.\n(fn " label "--start [" (bindings params) "] (wit-types/call "
+        "\n; Starts `" module "#" field "` without waiting for its result.\n(fn " label "--start [" (bindings item) "] (wit-types/call "
         (typed-type result) ")\n  (let/* ["))
       (array/for-each (payload-arguments params) (lambda [item]
         (text/append out (text/format "\n    (payload--" (get item slot) " " (get item source) ")"))))
@@ -783,6 +788,67 @@
       (text/append out (text/format "\n      (let block (wit-types/keep-call mark " allocates ")\n        (wit-types/start-call block " allocates " "
         (call raw (if returns (append-slot arguments "address") arguments))
         " (lambda [] " (load-result layout 0) "))))))\n")))))
+
+(fn/private state-import [(prefix text/T)] text/T
+  (text/format "\n(import " prefix "wit-state)\n"))
+
+; A resource destructor receives the state removed by the adapter, never the handle itself.
+(fn/private destroyed [(item Function)] (option/T NominalType)
+  (match item
+    ({:field params (:array (Handle _ resource))} :when (text/starts-with field "[dtor]")
+      (variant _ Some resource))
+    (_ (variant _ None))))
+
+(fn/private external-name [(item Function)] text/T
+  (if (text/= (get item module) "$root") (get item field)
+    (text/format (get item module) "#" (get item field))))
+
+; Only the types written in a signature need imports in the implementation module.
+(fn/private stub-type [(imports (set/T text/T)) (value Value)] unit/T
+  (match value
+    ((Primitive _) ())
+    ((List element) (stub-type imports element))
+    ((:or (Nominal _) (Handle _ _) (Product (Named _) _) (Choice (Named _) _))
+      (do (set/insert imports "wit-type") ()))
+    ((Product kind fields)
+      (do
+        (set/insert imports (if (pair-like kind fields) "std/pair" "wit-type"))
+        (array/for-each fields (lambda [field] (stub-type imports (get field value))))))
+    ((Choice kind cases)
+      (do
+        (set/insert imports (match kind ((Optional) "std/option") (_ "std/result")))
+        (array/for-each cases (lambda [item] (stub-type imports (case-payload item))))))))
+
+(fn/private write-stub [(out text/Builder) (imports (set/T text/T)) (item Function) (label text/T)] unit/T
+  (match (destroyed item)
+    ((Some resource)
+      (do
+        (set/insert imports "wit-state")
+        (text/append out (text/format "\n; Releases the state of the WIT resource `" (get resource name) "`.\n(fn " label
+          " [(state wit-state/" (get resource name) ")] unit/T\n  (trap))\n"))))
+    (_
+      (do
+        (array/for-each (get item params) (lambda [value] (stub-type imports value)))
+        (stub-type imports (get item result))
+        (text/append out (text/format "\n; Implements the WIT export `" (external-name item) "`.\n(fn " label
+          " [" (bindings item :named true) "] " (typed-type (get item result)) "\n  (trap))\n"))))))
+
+; Prints editable dX functions with the same local names and types the export adapters call.
+(fn stubs [(world text/T) (items (array/T Function)) (prefix text/T)] text/T
+  (let/* [
+    (out (text/builder))
+    (body (text/builder))
+    (imports ((set/create text/T)))]
+    (do
+      (text/append out (text/format "; @module\n; Implements the exports of `" world "`.\n"))
+      (if (> (array/length items) 0) (text/append out "; Replace each trap before calling this implementation.\n") ())
+      (visit-functions items (lambda [item label] (write-stub body imports item label)))
+      (array/for-each (set/values imports) (lambda [name]
+        (text/append out (match name
+          ("wit-state" (state-import prefix))
+          ("wit-type" (shared-import prefix))
+          (_ (text/format "\n(import " name ")\n"))))))
+      (text/format (text/of-builder out) (text/of-builder body)))))
 
 ; Prints the declarations and any nominal wrappers for the world's imports.
 (fn imports [(world text/T) (items (array/T Function)) (prefix text/T)] text/T
@@ -843,24 +909,23 @@
   (match (get resource kind)
     ((Defined _ field)
       (new Function module (text/format "[dtor]" field) prefix (text/format field "--destructor")
-        (array/literal _ (variant Value Handle (variant _ Own) resource)) (variant Value Primitive "unit") false))
+        (array/literal _ (variant Value Handle (variant _ Own) resource)) (array/literal text/T)
+        (variant Value Primitive "unit") false))
     (_ (trap))))
 
 (fn/private write-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
-  (match item
-    ({:module :field params (:array (Handle _ resource))} :when (text/starts-with field "[dtor]")
+  (match (destroyed item)
+    ((Some resource)
       (text/append (get output source) (text/format "\n; Destroys the WIT resource `" (get resource name) "`.\n(fn/private " label
         " [(representation i32/T)] unit/T\n  (wit-implementation/" label " (wit-types/remove--" (get resource name) " representation)))\n"
         "; Exports the destructor of the WIT resource `" (get resource name) "`.\n"
-        "(export/values " (json/quote (text/format module "#" field)) " " label ")\n")))
+        "(export/values " (json/quote (external-name item)) " " label ")\n")))
     (_ (write-function-export output item label track-inputs))))
 
 (fn/private write-function-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
   (let/* [
     (out (get output source))
-    (module (get item module))
-    (field (get item field))
-    (external (if (text/= module "$root") field (text/format module "#" field)))
+    (external (external-name item))
     (result (get item result))
     (indirect (indirect-result result))
     (abi (if (or indirect (get item asynchronous)) "i32/T" (raw-type result)))
@@ -1542,7 +1607,8 @@
     ")\n")))
 
 ; Prints the shared nominal types and their checked ABI conversions for one world.
-(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T) (tasks bool/T)] text/T
+(fn types [(world text/T) (items (array/T NominalType)) (incoming i32/T) (outgoing i32/T) (payloads bool/T) (strings bool/T) (elements (map/T text/T Value)) (calls bool/T) (tasks bool/T)
+  (prefix text/T)] text/T
   (let/* [
     (out (text/builder))
     (streams (array/any items (lambda [item] (match (get item kind) ((Stream _ _ _) true) (_ false)))))
@@ -1565,7 +1631,7 @@
         (if (or calls states streams) (text/append out "\n(import std/option)\n") ()))
       (if listed (text/append out "\n(import std/enum)\n") ())
       (if enumerated (text/append out "\n(import std/equal)\n(import std/hash)\n") ())
-      (if states (text/append out "\n(import wit-state)\n") ())
+      (if states (text/append out (state-import prefix)) ())
       (if (or streams futures (used has-pair)) (text/append out "\n(import std/pair)\n") ())
       (array/for-each (array/sorted-by items type-name) (lambda [item]
         (match (get item kind)

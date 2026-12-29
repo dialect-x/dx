@@ -221,6 +221,7 @@ The [host](releases/v0.24.0.md) compiles the extension once and isolates each do
 
 The [v0.25.0 milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
 In a current checkout, [generate and check a WIT contract](docs/guide/library.md) from `wasm.dx` beside a component entry.
+Start with existing WIT by [printing the functions to implement](docs/spec/components.md#starting-from-an-existing-wit-world) with `./dx deps --wit --target provider --export-stubs`.
 For [several local worlds](docs/spec/components.md#several-worlds-in-one-library), give each its own `wasm.dx` and generate `wit/world-NAME.wit` in either order.
 Copy the library and its client with `./dx example limits demo` and [try both implementations](docs/guide/library.md#try-both-implementations).
 Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source API and WIT world without the original repository.

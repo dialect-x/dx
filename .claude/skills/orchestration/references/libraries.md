@@ -46,8 +46,12 @@ For [several generated worlds](../../../../docs/spec/components.md#several-world
 Compare each file and run each target.
 Place the generated marker after the package declaration because wasm-tools rejects package documentation in more than one file.
 Pass the module name relative to the declared source root to `--write-adapters` and build the named target.
-For a [nested entry](../../../../tests/commands/component-contract.sh), put a different `wit-type.dx` at the source root to detect imports that lose the directory prefix.
+For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
+
+For [implementation stubs](../../../../docs/spec/components.md#starting-from-an-existing-wit-world), compile the client before creating the new implementation.
+Keep the original WIT because dX signatures can lose distinctions such as signedness.
+Include a resource method and a destructor to distinguish a handle from its state.
 
 For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
 Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.

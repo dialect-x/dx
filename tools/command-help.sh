@@ -11,6 +11,7 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --compare-lock FILE [--candidate FILE] [--observe-at TIME | [--files] [--min-age AGE --as-of TIME --observations FILE]] [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract | --write-contract | --check-contract) [DIR]'
@@ -131,6 +132,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --bundle DIR --wit to print the verified component WIT and add --json for its machine-readable graph.' \
       'Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.' \
       'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
+      'Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
       'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
@@ -479,6 +481,7 @@ Use --bundle DIR --wit to print the verified component WIT and add --json for it
 Use --wit to list interfaces and worlds in DIR/wit or the package selected by --target NAME.
 The --wit report lists the selected WIT package and does not require the guest source.
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
+Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.

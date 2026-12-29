@@ -197,6 +197,10 @@ When another project already owns the WIT contract, start with its files and run
 ## Replace the implementation
 
 A second implementation can share the same WIT package without using dX.
+To go in the other direction, point a dX component target at an existing WIT world.
+Run [`dx deps --wit --target provider --export-stubs`](../spec/components.md#starting-from-an-existing-wit-world) to see the dX functions to implement.
+Keep the original WIT and replace each trap in the new implementation.
+
 For a small independent example, save this core Wasm module as `other.wat`.
 It compares signed integers and returns the canonical Boolean value.
 
