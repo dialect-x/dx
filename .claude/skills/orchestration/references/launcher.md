@@ -69,6 +69,11 @@ Give each [first listing or target lookup](../../../../tests/checkout-portable.s
 When reviewing a copied checkout on ARM, put failing executables at the Linux amd64 host paths and check the call log after one-shot commands and sessions.
 Isolate the test cache so an earlier suite cannot satisfy a later reporter build check.
 
+For a [dependency preview](../../../../tests/commands/component-contract.sh), start with an empty cache and check that the preview leaves no library check record.
+Then use the default installed Linux launcher and verify that an ordinary check actually creates a record.
+Save its identity and contents before comparing a valid preview and a stale one.
+An explicit compiler in a checkout without the record reader can bypass caching entirely.
+
 Count both `build` and `build-inputs` for the compiler and each helper in the [warm checkout checks](../../../../tests/checkout-portable.sh) because a failed rebuild can precede a successful cache hit.
 A warm compiler can still rebuild a helper on every call.
 

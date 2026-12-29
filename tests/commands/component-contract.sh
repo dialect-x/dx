@@ -167,6 +167,7 @@ chmod +x blocked/git
 (
   mkdir preview
   cd preview
+  export DX_CACHE_DIR="$root/preview cache"
   git clone --quiet --local ../library limits
   printf '\n%s\n%s\n' '; Returns the span width.' '(export/fn width [(x Range)] i32/T (- (get x upper) (get x lower)))' >>limits/span.dx
   sed 's/Returns true when/Tests whether/' limits/wasm.dx >new.dx
@@ -180,6 +181,7 @@ chmod +x blocked/git
   export PATH="$work/blocked:$PATH"
   cp ../sender/overlap.dx client/
   "$dx" check --candidate 'candidate lock' client/overlap.dx
+  for record in "$DX_CACHE_DIR"/dx-library-check-v1/*; do [[ ! -f $record ]]; done
   sed 's/span\/overlaps/span\/width/g' client/overlap.dx >client/broken.dx
   reject 'broken.dx:' "$dx" check --candidate 'candidate lock' client/broken.dx
   cp "$work/error" proposed-diagnostic
@@ -214,7 +216,16 @@ chmod +x blocked/git
   "$dx" fetch --accept-lock 'candidate lock' client >/dev/null
   cmp 'candidate lock' client/dx.lock
   "$dx" check client/overlap.dx
+  # The installed Linux launcher can certify the ordinary check.
+  if [[ ${2-} == --installed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
+    records=("$DX_CACHE_DIR"/dx-library-check-v1/*)
+    [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+    link "${records[0]}" ordinary
+    cp ordinary saved
+    "$dx" check --candidate - client/overlap.dx <'candidate lock'
+  fi
   reject 'candidate lock' "$dx" check --candidate ../sender/dx.lock client/overlap.dx
+  if [[ -f ordinary ]]; then [[ ordinary -ef ${records[0]} ]]; cmp saved ordinary; fi
   reject 'broken.dx:' "$dx" check client/broken.dx
   cmp "$work/error" proposed-diagnostic
   "$dx" help --sexp --library client --dependency limits | cmp - catalog
