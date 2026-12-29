@@ -4,6 +4,8 @@
 
 Use [`tests/changed.sh`](tests.md#native-test-discovery) for regular dX tests, including transitive library changes.
 Run `tests/commands.sh --list` for the [ordered command inventory](../../tests/command-groups.txt) or add `--native` to include host checks.
+The native list adds the component and process hosts on all supported platforms.
+Only Linux amd64 includes the resident checker, terminal, checkout host, test host, TCP, listener and restricted linker groups.
 Both listings and full change previews run without Node or a compiler seed.
 Use `tests/commands.sh --scripts --list` to see all groups registered as `script`.
 On Linux amd64 with the build and test hosts installed, run `tests/commands.sh --scripts --native --timings` to check them together.

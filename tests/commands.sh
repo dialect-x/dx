@@ -16,14 +16,18 @@ full_suite() {
   exec node "$repo/tests/commands.mjs" "${original[@]}"
 }
 
+# Match the host before deciding whether a named group can run without Node.
+native_scope() {
+  [[ $1 == native || ( $1 == linux-amd64 && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]
+}
+
 # Expand the same ordered groups as the mixed runner without loading a compiler.
 list_groups() {
   local scope name rest
   while read -r scope name rest || [[ -n $scope ]]; do
     case $scope in
       all) ;;
-      native) "$native" || continue ;;
-      linux-amd64) "$native" && [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || continue ;;
+      native|linux-amd64) "$native" && native_scope "$scope" || continue ;;
       *) echo "Invalid command scope $scope" >&2; return 1 ;;
     esac
     printf '%s\n' "$name"
@@ -51,7 +55,7 @@ select_script() {
     [[ $name == "$1" ]] || continue
     if [[ $kind != script ]]; then
       # A named native Bash group with no substitutions can use the same worker.
-      [[ ${2-} == --named && $scope == native && $kind == bash && -z $flag ]] || continue
+      [[ ${2-} == --named && $kind == bash && -z $flag ]] && native_scope "$scope" || continue
       needs_native=true
     fi
     names+=("$name")

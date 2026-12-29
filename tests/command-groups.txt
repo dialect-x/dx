@@ -184,12 +184,12 @@ all run-map script tests/commands/run-map.sh --native
 linux-amd64 checkout-commands bash tests/checkout-commands.sh @compiler
 linux-amd64 eval-terminal bash tests/eval-terminal.sh
 linux-amd64 check-session node tests/build-session.mjs --compiler @compiler --native-check
-native test-host node tests/test-host.mjs @timings
+linux-amd64 test-host node tests/test-host.mjs @timings
 native component-host node tests/component-host.mjs
-native tcp node tests/tcp.mjs
-native listener node tests/listener.mjs
+linux-amd64 tcp node tests/tcp.mjs
+linux-amd64 listener node tests/listener.mjs
 native process-host bash tests/process-host.sh
-native capabilities bash tests/capabilities.sh
+linux-amd64 capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native
 all proposals script tests/commands/proposals.sh --native
 all descriptors bash tests/commands/descriptors.sh

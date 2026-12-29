@@ -85,8 +85,12 @@ Change the provider without rebuilding the command and check that `dx run` still
 
 ## Hosted jobs and runner availability
 
-When dividing [command checks](../../../../tools/release-group.dx) across runners, compare the combined names with the full native inventory and keep all emission groups in one job.
+When dividing [command checks](../../../../tools/release-group.dx) across runners, compare the combined names with `tests/commands.sh --native --list` on the platform that assigns the groups.
+Keep all emission groups in one job.
 Check the logs for a self-build comparison in every emission group because a partial run can pass with that comparison skipped.
+
+When changing a group's [platform selection](../../../../tests/command-groups.txt), compare the Bash and Node lists on both a supported and an excluded host.
+Run a supported group with `--native --jobs 2` on both because the runner forwards the worker count after filtering its groups.
 
 For a cancelled job, [check the runner assignment and steps](../../../../bench/tests.md#runner-availability) before attributing a delay to the tests.
 The general macOS capacity warning can appear on successful jobs too.
