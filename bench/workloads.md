@@ -259,6 +259,10 @@ It builds each input before timing and checks the byte count and decoded text af
 Compare the single leading accent with repeated accents, alternating characters and runs of 16 ASCII digits and letters between multibyte characters.
 The two-, three- and four-byte cases each encode 8,192 copies of a single scalar.
 
+The `-copy` and `-direct` cases append the same strings to a reusable byte buffer starting at offset one.
+The first uses `utf8/encode` and copies the bytes, while the second passes the previous end offset to `utf8/encode-into`.
+The driver checks both surrounding bytes and decodes the written range after each sample.
+
 Use `tests/run-wasm.sh utf8` to compare the emitted bytes for [every Unicode scalar](../tests/wasm/utf8/exchange.dx).
 
 ## UTF-8 decoding

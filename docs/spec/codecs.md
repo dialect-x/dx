@@ -26,7 +26,9 @@ The decoder's offsets include skipped bytes when reported to callers.
 The [input tests](../../tests/wasm/stdin/check.dx) cover every byte lane, shorter suffixes, split UTF-8 sequences and host read errors after skipped blocks.
 
 The [UTF-8 encoder](../../std/utf8.dx) counts complete groups of four ASCII code units at the start of a string.
-It validates the rest before allocating the output and copies the prefix at the same offsets.
+It validates the rest before allocating the output or writing to a [caller’s buffer](../../.claude/skills/dx/references/standard-library/encoding.md#utf-8).
+`utf8/encode-into` checks the destination offset first and the available space last.
+It returns the next byte offset on success and leaves the destination unchanged on failure.
 An invalid surrogate retains its original UTF-16 offset.
 Strict decoding fills a fresh packed UTF-16 buffer after validating the byte range.
 `utf8/decode-lossy` emits one U+FFFD for each maximal subpart of an ill-formed sequence as described in [Unicode §3.9.6](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
