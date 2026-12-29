@@ -49,6 +49,10 @@ When a [cache slot](../../../../tests/markdown-discovery.sh) holds a module and 
 Use two selections with different compiled bytes and check for a miss followed by a hit after repair.
 Repeat the [installed check](../../../../tests/release-project.sh) before and after installing the native test host because its tables use a separate directory.
 
+When a suite first uses WASI, compare its output and diagnostics through both [checkout paths](../../../../tools/test-command.sh).
+Force the fallback with a non-executable `lib/test-host` in a temporary copy and verify that a guest diagnostic still passes through.
+After changing Node arguments run `tests/commands.sh checkout-suite` to check the [fallback invocation](../../../../tests/commands/checkout-suite.sh).
+
 For a [suite cache change](../../../../tests/commands/checkout-suite.sh), compare case invocations on cold and warm runs and edit one range of a parallel listing without changing the file size or timestamp.
 
 To check isolation in [module tests](../../../../tests/run-wasm.sh) and [portable test batches](../../../../tools/test-portable.sh), deliberately reuse an instance across calls that mutate a global and confirm that the combined script fails.

@@ -18,6 +18,11 @@ Before tagging, check every exit condition in the [roadmap](../../../../docs/spe
 Match the tag to the tested commit and compare the public downloads with the local package.
 Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.
 
+If a [timed command run](../../../../tests/commands.mjs) finishes with failures, check its group timings and failure lines against `tests/commands.sh --native --list`.
+When only one test fixture changes and every other group passed, use `node tests/bootstrap.mjs COMMAND.wasm --commands-only GROUP` with the same compiler for the affected checks.
+Confirm which groups use that fixture and compare the packaged bytes before reusing the earlier results.
+An incomplete log or a changed compiler needs wider checks.
+
 ## Packaging and public downloads
 
 When changing the archive layout, update the [file inventory](../../../../tests/release-files.txt) and the [directory list](../../../../tests/release-downloads.sh) together.

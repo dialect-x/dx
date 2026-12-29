@@ -103,7 +103,7 @@ Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.22.0.
 Try the [offline report](releases/v0.22.0.md) to share packages across projects and turn JSON events into CSV.
 The [printer example](releases/v0.21.0.md) shows how to [choose builds for several targets](docs/guide/provider-builds.md) before transferring files.
-With a current checkout, [combine files and stdin](docs/guide/filters.md#combine-files-and-stdin) and preview just the first few records.
+With a current checkout or the [v0.23.0 candidate](https://github.com/dialect-x/dx/tree/v0.23.0-rc.1), [combine files and stdin](docs/guide/filters.md#combine-files-and-stdin) and preview just the first few records.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
