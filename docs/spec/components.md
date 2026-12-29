@@ -110,13 +110,19 @@ The binding generator supports [nominal types](#sharing-nominal-types-between-ad
 
 Run `dx deps --wit --target provider --check-contract` to detect a missing or stale `wit/lib.wit` without changing it.
 Follow it with `dx deps --wit --target provider --check-adapters wasm` and `dx check --target provider` to check bindings and implementation bodies.
+A component check or build also compares the signatures when it uses the adjacent `wasm.dx` and selects the world declared in the library's own generated `wit/lib.wit`.
+The check runs on cached builds and leaves any existing output intact on failure.
+It ignores handwritten worlds in sibling files and bindings that use a different implementation.
+To take over a generated contract by hand, remove its first line and maintain the WIT types and exports yourself.
+
 The [command test](../../tests/commands/component-contract.sh) swaps two implementations under one compiled client and checks that a different result type fails to link.
 
 ## Generating all adapter modules
 
 Follow the [WASI component guide](../guide/component.md) for a complete example.
 Run `dx deps --wit --target NAME --write-adapters MODULE [DIR]` to write every generated module for a component target.
-`MODULE` names the dX module that implements the exports.
+`MODULE` names the dX module that implements the exports relative to the library's source root.
+For `sibling/wasm.dx` under that root, pass `sibling/wasm`.
 
 ```sh
 dx deps --wit --target guest --write-adapters logic

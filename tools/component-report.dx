@@ -882,6 +882,20 @@
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--check-generated" world file destination)
+      (let/* [
+        (invalid "Invalid generated WIT contract input")
+        ([encoded rest] (try/option (text/split-once source "\u0000") :error invalid))
+        ([contract implementation] (try/option (text/split-once rest "\u0000") :error invalid))
+        ([package member] (try/option (text/split-once world "/") :error invalid))
+        ([_ version] (try/option (text/split-once member "@") :error invalid))
+        (graph (try/result (json/read encoded) :map-error text/of))
+        (info (try/result (wit/index (text/format package "@" version) graph)))
+        (_ (if (array/any (get info worlds) (lambda [name] (text/= name world)))
+          (let generated (try/result (wit-contract/generate world file implementation))
+            (if (text/= contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
+          ()))]
+        (variant _ Ok (new provider-report/Reply true ""))))
     ((:array "--compare-plan" (:as (:or "text" "json") format))
       (let/* [
         (input (iter/of-array (text/split source "\n")))

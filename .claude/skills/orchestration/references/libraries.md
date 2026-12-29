@@ -37,6 +37,10 @@ Select the target's own WIT package and let the resolver find its imports.
 Listing a dependency as an extra root can hide a missing edge.
 Compare `dx deps --wit` with `dx deps --wit --target app` when both commands select the same package and dependencies.
 
+For [generated WIT](../../../../docs/spec/components.md#generating-wit-from-dx), check a selected world alongside a handwritten world in another file of the same package.
+Give their implementations the same function name and different results.
+Use the library-relative module name with `--write-adapters` and test the named target because checking the entry as a loose file can resolve different imports.
+
 For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
 Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.
 Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.

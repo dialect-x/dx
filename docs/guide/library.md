@@ -183,6 +183,8 @@ dx check --target provider
 The first check compares the WIT file with the public signatures in `wasm.dx`.
 The second compares the generated bindings with the WIT package.
 The last checks the implementation against those bindings.
+When a target uses the adjacent `wasm.dx` and its generated world, both `dx check --target` and `dx build --target` also reject an outdated contract.
+If you add an export, run `--write-contract` and `--write-adapters wasm` again before rebuilding.
 A change to a private helper or the body of `span/overlaps` leaves the contract unchanged.
 
 Keep additional worlds in sibling files such as `wit/viewer.wit`.

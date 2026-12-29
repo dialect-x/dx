@@ -126,7 +126,6 @@ wasm-tools component new wrong-core.wasm -o wrong.wasm
 if wasm-tools compose --no-imports -d wrong.wasm client.wasm -o wrong-linked.wasm 2>wrong.log; then exit 1; fi
 grep -Fq 'example:limits/bounds' wrong.log
 test ! -e wrong-linked.wasm
-if [[ ${2-} == --installed ]]; then exit 0; fi
 
 # Separate contract drift, binding drift and errors in the function body.
 cp limits/wasm.dx original.dx
@@ -135,6 +134,29 @@ contract --check-contract
 printf '\n(fn root--answer [] i32/T 42)\n' >>limits/wasm.dx
 reject 'Outdated WIT contract' contract --check-contract
 cmp expected.wit limits/wit/lib.wit
+(
+  cd limits
+  cp ../limits.wasm ../saved.wasm
+  reject 'Outdated WIT contract' "$dx" check --target provider
+  # A cached core must still check the source signature before publishing.
+  reject 'Outdated WIT contract' "$dx" build --target provider -o ../limits.wasm
+  reject 'Outdated WIT contract' "$dx" build --module --target provider -o ../limits.wasm
+  cmp ../saved.wasm ../limits.wasm
+  cmp ../expected.wit wit/lib.wit
+  sed 's/world provider/world  provider/' ../expected.wit >|wit/lib.wit
+  reject 'Outdated WIT contract' "$dx" check --target provider
+  # Only the implementation imported by the target participates in the check.
+  cp ../expected.wit wit/lib.wit
+  cp ../original.dx alternative.dx
+  "$dx" deps --wit --target provider --write-adapters alternative
+  "$dx" check --target provider
+  "$dx" deps --wit --target provider --write-adapters wasm
+  # A handwritten WIT contract can deliberately expose a subset of wasm.dx.
+  sed '1d' ../expected.wit >|wit/lib.wit
+  "$dx" check --target provider
+  cp ../expected.wit wit/lib.wit
+)
+if [[ ${2-} == --installed ]]; then exit 0; fi
 contract --write-contract
 contract --check-contract
 reject 'Outdated generated module' "$dx" deps --wit --target provider --check-adapters wasm limits
@@ -213,7 +235,8 @@ mkdir typed
   cd typed
   cat >lib.dx <<'DX'
 (library "typed"
-  (target api (component "entry.dx") (world "example:type/use@1.0.0")))
+  (target api (component "entry.dx") (world "example:type/use@1.0.0"))
+  (target view (component "sibling/entry.dx") (world "example:type/view@1.0.0")))
 DX
   cat >wasm.dx <<'DX'
 (import std/array)
@@ -251,4 +274,15 @@ DX
   check_value 'reset(ok)' 'ok'
   check_value 'reset(err)' 'err'
   check_value 'adjust(-5,1.25)' '1.25'
+
+  # A sibling world can have its own wasm.dx without owning the generated contract.
+  mkdir sibling
+  printf 'world view { export value: func() -> s32; }\n' >wit/view.wit
+  printf '(fn root--value [] i32/T 17)\n' >sibling/wasm.dx
+  "$dx" deps --wit --target view --write-adapters sibling/wasm
+  printf '\n(fn root--value [] i32/T 99)\n' >>wasm.dx
+  printf '\n(fn helper [] i32/T 0)\n' >>sibling/wasm.dx
+  "$dx" build --target view -o sibling.wasm
+  wasmtime run -W "$features" --invoke 'value()' sibling.wasm | cmp - <(printf '17\n')
+  reject 'Outdated WIT contract' "$dx" check --target api
 )
