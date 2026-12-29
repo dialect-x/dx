@@ -248,14 +248,26 @@ For each additional loose directory, replace `tests` in both the archive pattern
 Use `THIN_SCAN_MIB=8` for the combined compiler and standard library sources.
 Check that the result includes indirect callers such as [the library tests](../../../../compiler/library.test.dx) through [the manifest reader](../../../../compiler/manifest.dx).
 
-For loose suites in `verify`, include [the fixture reader](../../../../verify/integer/fixture.dx) after `':(glob)verify/*.dx'` in the archive.
-For a change to that reader, check that the plan includes [array laws](../../../../verify/array-law.test.dx) and [bit order](../../../../verify/bit-order.test.dx).
+### Check a module shared with a package
 
-Thin recognizes [the explicit WIT path](https://github.com/mirek/thin/issues/42) in [the nested package](../../../../verify/integer/lib.dx).
-Scanning the package and loose suites together can still report [`ambiguous library for verify/integer/fixture.dx`](https://github.com/mirek/thin/issues/43) because both import the reader.
-Keep the loose selection above and list the package separately from the checkout root with `THIN_READ="$PWD" thin test --list --json --library verify/integer`.
-Check for both arithmetic and widening suites and run `./dx test verify/integer`.
-Before combining the scans, verify that the original manifest and loose imports select the same suites as the separate checks.
+[The fixture reader](../../../../verify/integer/fixture.dx) has callers in both `verify` and [its nested package](../../../../verify/integer/lib.dx).
+Use thin with [shared module discovery](https://github.com/mirek/thin/issues/43).
+Keep `DX_COMPILER` unset for discovery and scope any compiler override to the `./dx test` command.
+In the [example above](#find-callers-of-a-standard-module), check for changes under `std`, `verify` and `wit/solver/0.1.0`.
+Replace the archive and plan commands with these two lines, keeping the same grant and scan limits.
+
+```bash
+git archive HEAD -- std ':(glob)verify/*.dx' verify/integer wit/solver/0.1.0 | tar -xf - -C "$job/files"
+thin affected --test-plan --std-root std --loose-root verify verify/integer/fixture.dx > "$job/plan"
+```
+
+Check that the plan includes the package manifest, [arithmetic](../../../../verify/integer/arithmetic.test.dx), [widening](../../../../verify/integer/widening.test.dx), [array laws](../../../../verify/array-law.test.dx) and [bit order](../../../../verify/bit-order.test.dx).
+Omitting `verify/integer/lib.dx` can drop both package suites even when `uncovered` is empty.
+Run the selected files with `./dx test --files0-from` and check those four paths in the results.
+
+If a shared import is ambiguous, compare the paths it resolves to from each root.
+For a separate loose plan, replace `verify/integer` in the archive with `verify/integer/fixture.dx` in a fresh copy.
+List the package from the original copy with `thin test --list --json --library verify/integer` and compare the union of the two lists with the combined selection.
 
 ## Check the assigned copy
 

@@ -78,6 +78,7 @@ If an installed library explicitly pins another commit, check the affected listi
 For a standalone locked assignment, check the staged pins during preparation and test a proposal with `--destination` in the original project.
 For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
+When a [package and loose tests share a module](references/thin.md#check-a-module-shared-with-a-package), include the package manifest and check both sets of callers.
 Verify a caller reached through a sibling even if `uncovered` is empty because a direct caller can hide a missing import.
 Run the selected suites with the intended dX installation and check callers outside the scanned directories separately.
 
