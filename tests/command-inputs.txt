@@ -8,9 +8,9 @@ app/csv-columns.dx formats packaging
 app/csv-json.dx csv-json packaging
 app/csv-row.dx formats
 app/deflate.dx compression
-app/extension-host.c extension
-app/extension.dx extension
-app/extension.test.dx extension
+app/extension-host.c extension packaging
+app/extension.dx extension packaging
+app/extension.test.dx extension packaging
 app/file-summary.dx directory
 app/format-json.dx json-directory formats
 app/inflate.dx compression
@@ -292,7 +292,8 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/examples.txt offline-help packaging
+tools/example.sh offline-help packaging extension
+tools/examples.txt offline-help packaging extension
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable component-contract lint packed-view

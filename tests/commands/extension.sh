@@ -5,10 +5,14 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx extension XXXXXX")
 source "$repo/tests/stdio-session.sh"
 cd "$repo"
-./dx effects app/extension.dx transform | cmp - <(printf '(effects)\n')
-./dx test app/extension.test.dx
-./dx build --module app/extension.dx -o "$work/edit.wasm"
+DX_COMPILER=missing ./dx example extension "$work/edit project"
+for source in extension.dx extension.test.dx extension-host.c; do
+  cmp "app/$source" "$work/edit project/$source"
+done
 cd "$work"
+"$repo/dx" effects 'edit project/extension.dx' transform | cmp - <(printf '(effects)\n')
+"$repo/dx" test 'edit project/extension.test.dx'
+"$repo/dx" build --module 'edit project/extension.dx' -o edit.wasm
 
 cat > access.dx <<'DX'
 (memory buffer 1 1)
@@ -27,7 +31,7 @@ compile_host() {
   "${CC:-cc}" -O2 -pthread -Wall -Wextra -Werror "-I$sdk/include" "$1" \
     "-L$sdk/lib" -lwasmtime "-Wl,-rpath,$sdk/lib" -o "$2"
 }
-compile_host "$repo/app/extension-host.c" host
+compile_host 'edit project/extension-host.c' host
 if [[ $OSTYPE == darwin* ]]; then
   runner=(perl -e 'alarm 10; exec { $ARGV[0] } @ARGV; exit 125' ./host)
 else

@@ -36,7 +36,7 @@ fi
   index=$work/'fresh checkout'
   mkdir -p "$index"/{tools,std,bin}
   cp "$root/dx" "$index/"
-  cp "$root/tools/command-help.sh" "$root/tools/examples.txt" "$index/tools/"
+  cp "$root/tools/command-help.sh" "$root/tools/example.sh" "$root/tools/examples.txt" "$index/tools/"
   ln -s "$BASH" "$index/bin/bash"
   touch "$index"/std/{byte,byte-array,byte-array-get,byte.test,byte2,extra.test}.dx
   printf '%s\n' 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.' '' \
@@ -45,7 +45,20 @@ fi
   [[ ! -s $work/names.err ]] || exit 1
   cmp "$work/expected" "$work/names"
   PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
-  cmp "$root/tools/examples.txt" "$work/examples"
+  printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - "$work/examples"
+  PATH=$index/bin DX_COMPILER=missing "$index/dx" example --list > "$work/projects"
+  printf '%s\n' csv-columns csv-json extension json-csv json-patch | cmp - "$work/projects"
+  # Every listed file must be usable before the destination appears.
+  mkdir "$index/app" "$index/other"
+  touch "$index/app/first.dx" "$index/other/second.dx"
+  ln -s ../other "$index/app/nested"
+  ln -s ../other/second.dx "$index/app/indirect.dx"
+  for file in missing.dx ../other/second.dx nested/second.dx indirect.dx; do
+    printf 'demo project first.dx %s\n' "$file" >| "$index/tools/examples.txt"
+    status=0
+    DX_COMPILER=missing "$index/dx" example demo "$index/output" >| "$work/out" 2>| "$work/err" || status=$?
+    [[ $status == 1 && ! -s $work/out && -s $work/err && ! -e $index/output ]] || exit 1
+  done
   # Editing help must work before the checkout has a compiler or Wasmtime.
   for command in check build select; do
     PATH=$index/bin DX_COMPILER=missing "$index/dx" "$command" --help > "$work/$command" 2> "$work/$command.err"
@@ -146,7 +159,7 @@ for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
   capture "upgrade$flag" upgrade "$flag"
-  for command in check build select test eval fetch recover deps; do
+  for command in check build select test eval example fetch recover deps; do
     capture "$command$flag" "$command" "$flag"
   done
 done

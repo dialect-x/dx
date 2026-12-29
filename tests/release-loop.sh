@@ -300,6 +300,31 @@ check_custom_build() (
   grep -Fxq 'Unsupported native command imports' error
 )
 
+# Use only files supplied by the installed launcher, including the C host.
+check_extension_example() (
+  mkdir "$work/extension project"
+  cd "$work/extension project"
+  export DX_CACHE_DIR="$PWD/cache"
+  dx example --list | grep -Fx extension > name
+  dx example extension 'my edit'
+  cd 'my edit'
+  expect '(effects)' dx effects extension.dx transform
+  dx test extension.test.dx > checks
+  grep -Fxq '5 passed, 0 failed, 0 file errors' checks || exit 1
+  dx build --module extension.dx -o edit.wasm
+  wasm-tools validate edit.wasm
+  [[ -s extension-host.c ]] || exit 1
+  if [[ ${1-} == --native ]]; then
+    local sdk=${WASMTIME_C_API:?Missing Wasmtime C API}
+    "${CC:-cc}" -O2 -pthread -I"$sdk/include" extension-host.c "-L$sdk/lib" -lwasmtime \
+      -Wl,-rpath,"$sdk/lib" -o host
+    printf 'a->b\n' | ./host edit.wasm > single
+    printf 'a→b\n' | cmp - single
+    printf '5\na->b\n1\n\3775\nc->d\n' | ./host --stdio edit.wasm > results
+    printf '1 ok 6\na→b\n2 error Invalid UTF-8 input\n3 ok 6\nc→d\n' | cmp - results
+  fi
+)
+
 # Use the installed commands from a project with broken local namesakes.
 check_filter_examples() (
   mkdir -p "$work/filter example/app/shared"

@@ -2,6 +2,9 @@ AUTHORS.md
 LICENSE
 app/csv-columns.dx
 app/csv-json.dx
+app/extension-host.c
+app/extension.dx
+app/extension.test.dx
 app/json-csv.dx
 app/json-patch.dx
 app/shared/csv-input.dx
@@ -51,6 +54,7 @@ tools/dx-completion.fish
 tools/dx-completion.zsh
 tools/eval-command.sh
 tools/eval-helpers.txt
+tools/example.sh
 tools/examples.txt
 tools/fetch.sh
 tools/host-import.dx

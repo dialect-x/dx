@@ -220,9 +220,10 @@ Use [`--limit N`](docs/guide/filters.md#preview-a-few-records) to preview data w
 Run the [installed examples](docs/guide/installation.md#run-an-installed-example) with `dx run --example NAME`.
 
 The [v0.24.0 milestone](docs/spec/milestones.md#v0240-release-milestone) runs one [text extension](docs/guide/wasm.md#embed-a-text-extension) over several documents.
-The checkout host compiles the extension once and isolates each document, including after a trap or cancellation.
+Copy the source, tests and host to a fresh directory with [`dx example extension edit`](docs/guide/installation.md#copy-an-example-to-edit) in a development build.
+The host compiles the extension once and isolates each document, including after a trap or cancellation.
 [Measure startup, batch time and peak memory](bench/launch.md#editing-several-documents) with the same compiled extension in both modes.
-Verify the installed host and upgrades from v0.23.0 on all three native platforms.
+The release rehearsal checks the installed host and upgrades from v0.23.0 on all three native platforms.
 The [following milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
 In a current checkout, [generate and check a WIT contract](docs/guide/library.md) from `wasm.dx` beside a component entry.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.

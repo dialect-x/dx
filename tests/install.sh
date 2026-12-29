@@ -147,13 +147,14 @@ check_seed_upgrade() (
   dx check order.dx
   run_projects after "$next"
   work=$HOME/after check_filter_examples
+  work=$HOME/after WASMTIME_C_API=$sdk check_extension_example "${1-}"
   work=$HOME/before check_package_transfer
   bash "$repo/tests/deployment.sh" transfer "$HOME/before/deployment"
   expect "dX $seed sha256:$compiler" "$current" --version
   [[ ! -s node.log ]] || exit 1
   echo "Verified examples and offline package transfer across an upgrade from $seed to $package_version"
 )
-if [[ -n $previous ]]; then check_seed_upgrade; fi
+if [[ -n $previous ]]; then check_seed_upgrade "${2-}"; fi
 named=$RELEASE
 version=$package_version
 if [[ $package_version == unreleased ]]; then

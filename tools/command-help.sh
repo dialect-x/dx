@@ -40,6 +40,8 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
+    'dx example --list'
+    'dx example NAME DIR'
     'dx run --list-examples'
     'dx run [--compiler FILE.wasm] [GRANT ...] --example NAME [ARG ...]'
     'dx build [--compiler FILE.wasm] [GRANT ...] --example NAME -o OUTPUT [--format wasm|wat|native]'
@@ -82,6 +84,9 @@ if [[ $1 == direct || $1 == synopsis ]]; then
   print_command_forms "$2" 'Usage: ' "$1" || exit 2
   if [[ $1 == synopsis ]]; then return; fi
   case $2 in
+    example) printf '%s\n' \
+      'Copy an example and its source dependencies into a new directory.' \
+      'Use dx example --list to see all examples, including projects that need a host.' ;;
     eval) printf '%s\n' \
       'Repeat --import std/NAME to use standard library functions in each expression.' \
       'Use --type to check the expression and print its type without running it.' \
@@ -373,6 +378,9 @@ Use --file - to read source from stdin.\
   exit 0
 }
 
+describe example 'Copy an installed example into a new directory.' \
+'Use --list to include projects that need a separate host.
+Try dx example extension edit to copy the guest, its tests and the C host into edit.'
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.

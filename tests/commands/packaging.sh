@@ -65,10 +65,13 @@ grep -Fq '(module $named' named.wat
 cmp portable.wasm roundtrip.wasm
 # Resolve each packaged name at the toolchain root while keeping output in this project.
 "$repo/dx" run --list-examples > examples
-cmp "$repo/tools/examples.txt" examples
+printf '%s\n' csv-columns csv-json json-csv json-patch | cmp - examples
+"$repo/dx" example --list | cmp - <(printf '%s\n' csv-columns csv-json extension json-csv json-patch)
 while IFS= read -r name; do
   "$repo/dx" build --example "$name" -o "example $name.wasm"
-  "$repo/dx" build "$repo/app/$name.dx" -o "source $name.wasm"
+  "$repo/dx" example "$name" "source $name"
+  cmp "$repo/app/$name.dx" "source $name/$name.dx"
+  "$repo/dx" build "source $name/$name.dx" -o "source $name.wasm"
   cmp "example $name.wasm" "source $name.wasm"
 done < examples
 reject_example() {
@@ -76,6 +79,24 @@ reject_example() {
   "$repo/dx" "$@" </dev/null > out 2> error || status=$?
   [[ $status == 2 && ! -s out && -s error ]] || exit 1
 }
+reject_example example
+reject_example example extension
+reject_example example ../app/extension missing
+reject_example example extension missing extra
+reject_example run --example extension
+reject_example build --example extension -o missing
+[[ ! -e missing ]] || exit 1
+# Protect existing directories, regular files and dangling links.
+printf 'keep\n' > original
+ln -s original link
+ln -s missing dangling
+for dest in 'source csv-columns' original link dangling; do
+  status=0
+  "$repo/dx" example extension "$dest" > out 2> error || status=$?
+  [[ $status == 1 && ! -s out && -s error ]] || exit 1
+done
+[[ ! -e 'source csv-columns/extension.dx' && ! -e missing && -L link && -L dangling ]] || exit 1
+printf 'keep\n' | cmp - original
 reject_example run --list-examples extra
 reject_example run --example
 reject_example run --example hello

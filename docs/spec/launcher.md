@@ -423,8 +423,16 @@ Its median repeats stayed within one millisecond of the previous build for all t
 
 ## Loose scripts
 
-The [published examples](../guide/installation.md#run-an-installed-example) share the loose script path.
-`dx run --list-examples` reads the [inventory](../../tools/examples.txt) without selecting a compiler.
+The [example inventory](../../tools/examples.txt) lists a name, a kind and the source paths relative to `app/` on each line.
+A `command` row starts its files with `NAME.dx` and a `project` row can include a host in another language.
+[`dx example --list`](../guide/installation.md#copy-an-example-to-edit) prints every name.
+`dx example NAME DIR` checks the selected files and copies them into a new directory with the same relative paths.
+Existing destinations, linked inputs and paths outside `app/` are rejected.
+The [archive builder](../../tools/distribute.sh) uses the same file list.
+
+The [published commands](../guide/installation.md#run-an-installed-example) share the loose script path.
+`dx run --list-examples` lists just the commands.
+Neither listing nor copying needs a compiler.
 For `run` and `build`, `--example NAME` selects the corresponding `app/NAME.dx` relative to the resolved launcher.
 Only an exact inventory name is accepted and `--workspace` is unavailable for this form.
 The command uses the ordinary runtime grants and the caller’s working directory.

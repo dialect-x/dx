@@ -146,6 +146,8 @@ Put `--jobs 1` or `--jobs 2` before `--from-seed` to select the worker count.
 The installer checks the downloaded archive against the [recorded digest](../../releases/downloads.txt) before installing it in a temporary home.
 The installed updater reads the new package from a local copy of the download route.
 The shipment and import examples run before and after the switch with Node blocked.
+Both the unpacked archive and the upgraded launcher [copy the extension project](../guide/installation.md#copy-an-example-to-edit), run its tests and build its Wasm.
+The two Linux jobs and the manual Apple Silicon rehearsal pass `--native` to compile the copied host and verify a successful edit after invalid input.
 The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.
 After the upgrade it [transfers the builds](providers.md#exporting-a-published-provider) with Git blocked and checks that only local paths change.
 The receiving project rejects mismatched builds and the original plan, then reproduces the exact component using its own plan after the first project moves outside the workspace.

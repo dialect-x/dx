@@ -1,4 +1,5 @@
-csv-columns
-csv-json
-json-csv
-json-patch
+csv-columns command csv-columns.dx shared/csv-input.dx shared/input.dx
+csv-json command csv-json.dx shared/csv-input.dx shared/input.dx
+extension project extension.dx extension.test.dx extension-host.c
+json-csv command json-csv.dx shared/input.dx shared/json-input.dx
+json-patch command json-patch.dx shared/input.dx shared/json-input.dx

@@ -227,7 +227,8 @@ fi
 # Listing packaged sources needs no compiler or guest runtime.
 if [[ ${1-} == run && ${2-} == --list-examples ]]; then
   [[ $# == 2 ]] || { usage; exit 2; }
-  while IFS= read -r name; do printf '%s\n' "$name"; done < "$repo/tools/examples.txt"
+  source "$repo/tools/example.sh"
+  example_inventory commands
   exit
 fi
 # Only dedicated help flags bypass compiler selection.
@@ -235,11 +236,19 @@ fi
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
     eval) source "$repo/tools/command-help.sh" direct eval >&2; exit ;;
-    check|build|select|test|deps|fetch|recover|size) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
+    check|build|select|test|deps|fetch|recover|size|example) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
     lint|bindings|calls|effects|type|definition|references|rename)
       source "$repo/tools/command-help.sh" inspection "$1"
       exit ;;
   esac
+fi
+if [[ ${1-} == example ]]; then
+  source "$repo/tools/example.sh"
+  if [[ $# == 2 && $2 == --list ]]; then example_inventory list
+  elif [[ $# == 3 && -n $2 && -n $3 ]]; then example_inventory copy "$2" "$3"
+  else source "$repo/tools/command-help.sh" direct example >&2; exit 2
+  fi
+  exit
 fi
 if [[ ${1-} == upgrade ]]; then
   if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
@@ -2771,12 +2780,8 @@ done
 example_entry=
 if [[ ( $mode == run || $mode == build ) && ${1-} == --example ]]; then
   [[ $# -ge 2 && -z $workspace ]] || { usage; exit 2; }
-  while IFS= read -r name; do
-    if [[ $name == "$2" && $name =~ ^[a-z][a-z0-9-]*$ ]]; then
-      example_entry=$repo/app/$name.dx
-      break
-    fi
-  done < "$repo/tools/examples.txt"
+  source "$repo/tools/example.sh"
+  example_inventory entry "$2"
   if [[ -z $example_entry ]]; then
     echo 'Unknown example. Use dx run --list-examples to see the available names.' >&2
     exit 2

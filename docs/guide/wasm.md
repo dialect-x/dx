@@ -133,7 +133,8 @@ The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 docu
 The [example host](../../app/extension-host.c) passes the document through one fixed page of Wasm memory.
 The extension receives no file handles, network access or other host imports.
 
-Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Apple Silicon macOS, Linux amd64 or Linux ARM64.
+Use [`dx example extension edit`](installation.md#copy-an-example-to-edit) with a development archive to copy the guest, tests and host to a new directory.
+From a checkout, try the same files with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Apple Silicon macOS, Linux amd64 or Linux ARM64.
 
 ```sh
 (

@@ -66,5 +66,7 @@ An earlier signal received while the host was idle cannot cancel a later request
 The signal leaves frame reads, writes and compilation alone.
 The fuel limit applies even without a signal.
 
-Run `tests/commands.sh extension` to check the [guest](../../app/extension.test.dx) and its declared effects.
+Run `tests/commands.sh extension` to check the [copied guest](../../app/extension.test.dx) and its declared effects.
+The [installation checks](../../tests/release-loop.sh) build the guest after unpacking the tools and after a managed upgrade.
+With `--native` they also compile the copied C host and verify recovery after invalid UTF-8.
 Run `tests/commands.sh --native extension` to compare separate processes and one session, including [state after traps](../../tests/fixtures/extension-state.wat).

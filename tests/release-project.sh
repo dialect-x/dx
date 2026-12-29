@@ -56,6 +56,7 @@ if "$portable"; then
     check_mapping_example "$bundle/lib/dx.wasm"
     check_archive_example "$bundle/lib/dx.wasm"
     check_filter_examples
+    check_extension_example "${1-}"
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
     check_nested_library dx
@@ -64,7 +65,7 @@ if "$portable"; then
     check_package_review
     check_component_target "$bundle/lib/dx.wasm"
   )
-  check_portable_project
+  check_portable_project "${2-}"
 fi
 check_component_example
 check_reader_example

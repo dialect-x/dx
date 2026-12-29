@@ -71,6 +71,41 @@ The [output file](filters.md#save-a-report-after-success) contains `{"name":"Ada
 The first `-o` in a `dx build` command names a program.
 The `-o` after the name in `dx run --example` names the report.
 
+## Copy an example to edit
+
+With a current checkout on your `PATH` or a development archive, use `dx example` to start from a working project.
+The command works offline before selecting a compiler.
+Choose a new directory so your edits stay separate from the installed files.
+
+```sh
+dx example --list
+dx example extension edit
+cd edit
+dx test extension.test.dx
+dx build --module extension.dx -o edit.wasm
+```
+
+The list includes the four scripts and the [text extension](wasm.md#embed-a-text-extension).
+The extension comes with five tests and a C host.
+With the [native build tools](scripts.md#native-build-tools), run these commands from `edit`.
+
+```sh
+sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+cc -O2 -pthread -I"$sdk/include" extension-host.c "-L$sdk/lib" -lwasmtime \
+  -Wl,-rpath,"$sdk/lib" -o host
+printf 'draft -> review\n' | ./host edit.wasm
+printf '5\na->b\n1\n\3775\nc->d\n' | ./host --stdio edit.wasm
+```
+
+The first run prints `draft → review`.
+The [second run](wasm.md#edit-several-documents) reports invalid UTF-8 in document 2 and still edits document 3.
+Change `edit` in `extension.dx`, adjust its tests and rebuild the Wasm to try your own transform with the same host.
+
+To modify a filter, run `dx example csv-json reports` from the parent directory.
+It copies `csv-json.dx` and its two shared modules into `reports`.
+Run the edited version with `dx run reports/csv-json.dx`.
+The command `dx run --example csv-json` always uses the installed version.
+
 ## Check for a different release
 
 In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.
