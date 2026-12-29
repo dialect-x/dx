@@ -7,6 +7,10 @@ For [selector edits](../../../../bench/workloads.md#selector-edits), compare `du
 If a stage takes longer than the full operation, measure each in a fresh instance on the same input.
 Report both the isolated and combined results when the order changes the conclusion.
 
+When a shell reads a benchmark script from standard input, a remote command such as `ssh` can consume the remaining commands and still exit successfully.
+Use a script file or redirect the remote command’s input from `/dev/null` when it needs no data.
+Check the last local comparison and the expected sample counts on each host.
+
 When validation allocates between samples, compare one operation with [several on the same input](../../../../bench/workloads.md#json-reading) before each check.
 Repeat with a count check to see whether validation affects the next timed sample.
 Vary the initial heap size separately.
