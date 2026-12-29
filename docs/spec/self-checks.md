@@ -160,10 +160,9 @@ Both callers share a counter, so the two reads return 41 and 42 and the guest ad
 For the [widget walkthrough](../guide/deployment.md), check the five path changes after transfer and both digest changes after editing the guest.
 The original and edited guests agree at 50 pixels and differ at 400.
 Check the [generic order module](../guide/method-effects.md) at the same path with the same cache on both sides of the upgrade.
-During the [source migration](../../releases/v0.26.0.md#upgrading-from-v0250), run the installed converter on the old order module, provider and guest dependency.
-Publish the guest function by name so the original import columns still match the deployment plan.
-The v0.25.0 package manager can also lock the new sources before the upgraded compiler reads them.
-The [installed project check](../../tests/release-project.sh) compares the converter’s output with the release example and checks that only the intended entry can be imported.
+Run the [shipping example](../guide/package-updates.md) before upgrading and check that the fee changes from `5 CHF` to `7 CHF`.
+Verify the accepted lock, the offline transfer and the fresh build after the upgrade.
+The [installed project check](../../tests/release-project.sh) compares the [v0.25.0 source converter’s](../../releases/v0.26.0.md#upgrading-from-v0250) output with the release example and checks that only the intended entry can be imported.
 The [outbox example](../../releases/v0.15.0.md) checks an unsaved change to the effect report and calls the original module with a local host that records saves and deliveries.
 Omit `--from-seed` to use only local packages and fixtures.
 

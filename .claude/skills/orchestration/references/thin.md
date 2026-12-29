@@ -8,6 +8,10 @@ If the pin changed, unset compiler overrides and run `scripts/bootstrap-dx` and 
 Run `./thin doctor --json` and `./thin query '(usage)'` with the worker's environment and read grant before dispatch.
 On Apple Silicon the source engine can [pass without a grant](https://github.com/mirek/thin/issues/50) even when a directory grant requires the [Wasmtime C SDK](../../../../docs/guide/scripts.md#native-build-tools).
 
+Before relying on symbol search after a syntax change, give the worker a small module with the new declaration heads.
+Compare its [symbol results](https://github.com/mirek/thin/issues/51) with the names and locations in the source.
+Use `dx help --file FILE` for the public declarations if the worker's reader omits explicit exports.
+
 ## Check the import root
 
 For a loose test, start in the directory from which the file resolves its imports.

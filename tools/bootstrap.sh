@@ -95,11 +95,11 @@ save_command() (
   stream_digest < "$stage/command" > "$stage/record" || exit 1
   mv -f -- "$stage/command" "$image" && mv -f -- "$stage/record" "$record"
 )
-if type -P sha256sum >/dev/null; then sum=(sha256sum)
-else sum=(shasum -a 256)
-fi
 if [[ -n $cached ]]; then
   cache=${DX_CACHE_DIR:-$repo/_build}/dx-checkout-v1
+  if type -P sha256sum >/dev/null; then sum=(sha256sum)
+  else sum=(shasum -a 256)
+  fi
   stream_sum=("${sum[@]}")
   if [[ $OSTYPE == darwin* && ${sum[0]} == shasum ]] && type -P openssl >/dev/null; then
     stream_sum=(openssl dgst -sha256 -r)
@@ -129,27 +129,6 @@ if [[ $OSTYPE == darwin* ]]; then run+=(-C native-unwind-info=n); fi
 command_build() {
   "${run[@]}" "$1" --std --entry "$2" "$3" </dev/null > "$4"
 }
-# The v0.25.0 pin predates source exports.
-# Build the new reader once from the preceding spelling of the compiler and standard library.
-# Only the temporary copy uses that spelling and the normal builds still read the original files.
-command=../seed.wasm
-# A trusted command that already reads source exports also works on a minimal PATH.
-if [[ -z $from_adapter ]] && type -P "${sum[0]}" >/dev/null; then
-  digest=$("${sum[@]}" < ../seed.wasm)
-  if [[ ${digest%% *} == e9bdf0e695ebb5eed272dea82893846dc4c801002e11db0c9a3b3939f5f48f60 ]]; then
-    mkdir ../legacy ../legacy/compiler ../legacy/std
-    for file in compiler/*.dx std/*.dx; do
-      sed -E '
-        /^\(fn main /b
-        s@^\((fn|struct|enum|type/alias|trait|global|array/type|fn/type|cont/type|passive-elements) @(\1/private @
-        s@^\(export/type @(type/alias @
-        s@^\(export/([a-z/-]+) @(\1 @
-      ' "$file" > "../legacy/$file"
-    done
-    command=../reader-seed.wasm
-    (cd ../legacy && command_build ../seed.wasm compiler/lookup.dx build "$command")
-  fi
-fi
 # Pass the same source list to the dX driver for single builds and self-hosting checks.
 adapter_build() {
   "${run[@]}" --preload "adapter=$1" "$2" "$3" compiler/*.dx std/*.dx </dev/null > "$4"
@@ -171,7 +150,7 @@ if [[ -n $mode ]]; then
     fi
     adapter_build ../adapter.wasm ../driver.wasm "$entry" ../artifact.wasm
   else
-    command_build "$command" "$entry" "$query" ../artifact.wasm
+    command_build ../seed.wasm "$entry" "$query" ../artifact.wasm
   fi
   # Validate and inspect the interface without executing the new compiler.
   kind=other
@@ -187,7 +166,7 @@ if [[ -n $mode ]]; then
     # The trusted seed builds the reader, which receives only the new module's bytes.
     mkdir tools
     cp -- "$repo/tools/bootstrap-interface.dx" tools/
-    command_build "$command" tools/bootstrap-interface.dx build ../reader.wasm
+    command_build ../seed.wasm tools/bootstrap-interface.dx build ../reader.wasm
     kind=$(wasmtime run -W "$features" ../reader.wasm < ../artifact.wasm)
     wasmtime compile -O opt-level=0 -W "$features" -o ../checked.cwasm ../artifact.wasm </dev/null
   fi
@@ -220,7 +199,7 @@ done < "$repo/tools/eval-helpers.txt"
 cp -- "$repo/tools/unpack-builds.dx" "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "$repo/tools/constructor-preview.dx" \
   "$repo/tools/value-call.dx" "${helpers[@]}" "$work/source/tools/"
 # An older emitter may need one generation before the command reaches a fixed point.
-command_build "$command" compiler/lookup.dx build ../first.wasm
+command_build ../seed.wasm compiler/lookup.dx build ../first.wasm
 command_build ../first.wasm compiler/lookup.dx build ../output/dx.wasm
 command_build ../output/dx.wasm compiler/lookup.dx build ../next.wasm
 cmp ../output/dx.wasm ../next.wasm

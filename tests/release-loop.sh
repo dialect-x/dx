@@ -2001,14 +2001,14 @@ DX
   printf '    (directory "stable/%s")\n' currency rates shipping | cmp - directories
   dx fetch shop > first
   cp shop/lib.dx shop/dx.lock review/
-  if [[ ${1-} != --lock-only ]]; then expect '5 CHF' dx run shop/main.dx; fi
+  expect '5 CHF' dx run shop/main.dx
   echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
   second=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z revision updated)
   pin_shipping "$second"
   dx fetch shop > second
   printf 'currency %s\nrates %s\nshipping %s\n' "$first" "$second" "$second" | cmp - second
   cp shop/dx.lock review/accepted.lock
-  if [[ ${1-} != --lock-only ]]; then expect '7 CHF' dx run shop/main.dx; fi
+  expect '7 CHF' dx run shop/main.dx
   dx deps --json shop > review/graph
   cp shop/{lib.dx,dx.lock,main.dx,quote.test.dx} replay/
 )

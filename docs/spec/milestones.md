@@ -40,7 +40,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.23.0 | [Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.23.0) |
 | v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.24.0) |
 | v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.25.0) |
-| v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Next release](#v0260-release-milestone) |
+| v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.26.0) |
+| v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Next release](#v0270-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -469,6 +470,24 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
   Refuse to add summaries when a generated signature has changed.
   [Build a C implementation](../guide/library.md#try-an-implementation-in-c) using just that package and run the original client with both providers.
 - Keep the previous lock, WIT and compiled client across an installed upgrade from v0.25.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52612763396) and [release](https://github.com/dialect-x/dx/actions/runs/52615477139) passed at `e45737c31`.
+The public compiler reproduced all 73 Wasm files and the four release files byte for byte.
+
+## v0.27.0 release milestone
+
+[Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) from an existing client with two import names for one package.
+
+- Keep the installed lock intact while [preparing a proposal](dependencies.md#preparing-a-candidate-lock) and comparing changed files.
+  Inspect the proposed dX signatures and documentation under the client's import names with Git offline.
+- Check a saved caller against the proposed dependencies without using or updating a check record for the installed lock.
+  Report a changed name or signature at the source location that would fail after acceptance.
+- Export a [documented WIT package](components.md#exporting-a-wit-package) from the same proposal and check a replacement component.
+  Keep a new source-only declaration out of the WIT contract.
+- Reject stale pins and damaged snapshots before producing output.
+  Compare both interfaces and caller diagnostics after [accepting the reviewed lock](dependencies.md#accepting-a-reviewed-lock) offline.
+- Upgrade an installed v0.26.0 project on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+  Check the resulting program against a fresh build.
 
 ## v0.5.1 release milestone
 

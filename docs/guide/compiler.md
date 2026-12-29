@@ -35,24 +35,23 @@ tools/bootstrap.sh verified /path/to/seed.wasm
 
 ### Update an existing checkout
 
-The pinned v0.25.0 binary predates [source exports](../../.claude/skills/dx/references/language/namespaces.md#source-exports).
-If your existing `lib/dx.wasm` is that binary, use it to build a reader for the current sources.
+The v0.25.0 binary predates [source exports](../../.claude/skills/dx/references/language/namespaces.md#source-exports).
+If your existing `lib/dx.wasm` is that binary, replace it with the [pinned compiler](../../tools/seed.txt).
 The following commands keep the original under a separate name.
 Run them once from the repository root with no builds in progress.
 
 ```sh
 set -eu
 unset DX_COMPILER
+tools/seed.sh lib/next.wasm
 link lib/dx.wasm lib/dx-v0.25.0.wasm
-tools/bootstrap.sh --command lib/next.wasm lib/dx-v0.25.0.wasm
 mv lib/next.wasm lib/dx.wasm
 ./dx check app/hello.dx
 ```
 
-The [bootstrap](../../tools/bootstrap.sh) recognizes the exact release digest and builds an intermediate reader from a temporary copy of the compiler and standard library.
-The reader then compiles the checkout sources with their actual declarations.
-A fresh `tools/seed.sh` installation performs this step automatically.
-Pass an explicit output path to `tools/seed.sh` to save the original release binary for offline use.
+The [seed installer](../../tools/seed.sh) checks the downloaded compiler against the pinned digest.
+For offline use, save the verified binary on a connected machine and copy it to `lib/next.wasm` in place of the download step.
+A fresh checkout can run `tools/seed.sh` directly.
 For existing projects see [upgrading the source](../../releases/v0.26.0.md#upgrading-from-v0250).
 
 ### Select a checkout compiler
@@ -167,7 +166,6 @@ The check leaves the extracted directory and the checkout's `lib` directory unch
 To build just one compiler from a trusted WASI command, add `--command` or `--module` and choose a new output file.
 These modes run the seed with a private copy of the compiler and standard library sources.
 With a local command seed they need Bash, core utilities, a SHA-256 utility and Wasmtime.
-The v0.25.0 transition also uses sed.
 If wasm-tools is unavailable, the seed builds a [dX interface reader](../../tools/bootstrap-interface.dx) and Wasmtime validates the new compiler without executing it.
 Omit the final seed argument to download the pinned command.
 Each build validates the result and checks the expected exports before creating the destination.
