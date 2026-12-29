@@ -93,8 +93,15 @@ Check an absent argument with a nonempty default, a present empty string and a n
 Return a substring of a borrowed argument to exercise copying before cleanup.
 For [native flags](https://github.com/dialect-x/pkg/blob/48be015c0b0b2c3693e10aabfcba68f3a14a54baa78b4eae08a41634991dacbe/incubator/vendor/sqlite/native/provider.c), include one whose C constant differs from its WIT bit and check the effect alone and in combination.
 
+For a [Clang importer](https://github.com/dialect-x/pkg/blob/b6e4f04f07d31feeb03e0b32e88e484b15a842d95df02468ebce3aee3be88d84/incubator/tooling/wit-c/tools/test-clang.sh), give the fixture author a small C header and run the extractor on it.
+Include a variadic function and an array parameter with a static bound because `functionSignature` can omit the tail and show only a pointer.
+Check the declaration fragments and test more than one Clang version for differences such as `**` and `* *`.
+For a borrowed handle, reject a numeric typedef and compile the generated header against a deliberately different struct tag.
+
 For a second client of a generated interface, give a tools-off worker the guest declarations, ownership rules and expected values.
 Compile the returned source with the generated header and run it against the same host as the dX guest.
+For borrowed resources, hold two handles and release them in the opposite order from the dX guest.
+Call the surviving handle after the first release and check both destructor counts and the owner's final close.
 For lists of tuples, vary both fields and the order of the elements.
 Break the reader and writer separately so matching mistakes cannot cancel out.
 For [canonical byte transfers](../../../../tests/commands/component.sh), compare each direction with a known pattern at the end of memory and check the bytes around the destination.
