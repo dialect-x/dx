@@ -4,6 +4,69 @@
 (fn/private parse [(source text/T)] json/T
   (match (json/read source) ((Ok value) value) (_ (trap))))
 
+(test "read-message wraps calls and notifications without changing exact IDs"
+  (and
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"lookup\",\"id\":\"007\",\"params\":{\"method\":\"nested\"}}"))
+      ((Ok (Request {method "lookup" params (Some _) id (Some (String "007"))})) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"notify\",\"params\":[{\"result\":null}]}"))
+      ((Ok (Request {method "notify" params (Some _) id (None)})) true)
+      (_ false))))
+
+(test "read-message preserves response IDs and distinguishes null results from errors"
+  (and
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":null}"))
+      ((Ok (Response {id (Null) outcome (Ok (Null))})) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":{\"method\":\"nested\"}}"))
+      ((Ok (Response {id (Number "9007199254740993") outcome (Ok _)})) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"id\":\"007\",\"error\":{\"code\":-1,\"message\":\"later\"}}"))
+      ((Ok (Response {id (String "007") outcome (Err {code -1 message "later"})})) true)
+      (_ false))))
+
+(test "the message reader takes one object and rejects batches"
+  (and
+    (match (rpc/read-message (variant _ Null)) ((Err (ExpectedObject)) true) (_ false))
+    (match (rpc/read-message (parse "[]")) ((Err (ExpectedObject)) true) (_ false))))
+
+(test "a method and either outcome member are ambiguous, including explicit null"
+  (and
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"a\",\"method\":\"b\",\"result\":null}"))
+      ((Err (Ambiguous)) true) (_ false))
+    (match (rpc/read-message (parse "{\"result\":false,\"method\":null}"))
+      ((Err (Ambiguous)) true) (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"x\",\"result\":null}"))
+      ((Err (Ambiguous)) true) (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"x\",\"error\":null}"))
+      ((Err (Ambiguous)) true) (_ false))))
+
+(test "the message reader reports the original request error"
+  (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"first\",\"method\":\"second\"}"))
+    ((Err (InvalidRequest (Duplicate "method"))) true)
+    (_ false)))
+
+(test "method presence selects request validation and preserves its errors"
+  (and
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":1}"))
+      ((Err (InvalidRequest (InvalidMethod))) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"method\":\"x\",\"params\":1}"))
+      ((Err (InvalidRequest (InvalidParams))) true)
+      (_ false))))
+
+(test "objects without method select response validation and preserve its errors"
+  (and
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"result\":0}"))
+      ((Err (InvalidResponse (MissingId))) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"id\":1}"))
+      ((Err (InvalidResponse (MissingOutcome))) true)
+      (_ false))
+    (match (rpc/read-message (parse "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null,\"result\":0}"))
+      ((Err (InvalidResponse (Duplicate "result"))) true)
+      (_ false))))
+
 (test "a response batch reports the first invalid element by its original index"
   (let/* [
     (valid (parse "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}"))

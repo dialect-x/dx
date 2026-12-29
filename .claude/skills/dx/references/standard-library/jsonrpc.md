@@ -92,6 +92,31 @@ It returns the decoded responses in wire order, or a `rpc/BatchError` of `Expect
 The zero-based index identifies the first malformed response.
 Neither reader changes pending requests.
 
+## Read either direction on one connection
+
+Use `(rpc/read-message value)` when the same peer can send requests, notifications and responses.
+It takes one parsed JSON object and returns `(result/T rpc/Message rpc/MessageError)`.
+A top-level `method` selects `read-request`.
+All other objects go to `read-response`.
+Match `(Request call)` or `(Response reply)` on success.
+
+```dx
+(import std/json)
+(import std/jsonrpc :as rpc)
+
+(test "a notification can arrive while a call is pending"
+  (let value (json/of (new rpc/Request {method "update"}))
+    (match (rpc/read-message value)
+      ((Ok (Request call)) (rpc/is-notification call))
+      (_ false))))
+```
+
+A `method` alongside `result` or `error` produces `Ambiguous` before either reader runs.
+Even a null value counts as present.
+A non-object, including a batch, produces `ExpectedObject`.
+Otherwise `(InvalidRequest cause)` and `(InvalidResponse cause)` preserve the selected reader’s diagnostic.
+Call [`json/check-unique`](json.md) first if your protocol rejects duplicate keys throughout a document.
+
 ## Matching replies to requests
 
 Create one `((rpc/pending Context))` per connection.
