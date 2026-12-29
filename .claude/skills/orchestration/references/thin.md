@@ -3,6 +3,11 @@
 Use [thin](https://github.com/mirek/thin) locally to check the inputs and test selection before spending a model request.
 Keep the goal, acceptance decision and integration in the primary session.
 
+After updating a source checkout, compare `./thin dx` with the [toolchain pin](https://github.com/mirek/thin/blob/main/scripts/toolchain.lock).
+If the pin changed, unset compiler overrides and run `scripts/bootstrap-dx` and `./thin build` in that checkout.
+Run `./thin doctor --json` and `./thin query '(usage)'` with the worker's environment and read grant before dispatch.
+On Apple Silicon the source engine can [pass without a grant](https://github.com/mirek/thin/issues/50) even when a directory grant requires the [Wasmtime C SDK](../../../../docs/guide/scripts.md#native-build-tools).
+
 ## Check the import root
 
 For a loose test, start in the directory from which the file resolves its imports.

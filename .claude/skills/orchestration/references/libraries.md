@@ -53,8 +53,14 @@ For a command that writes variable-length results, exercise the [WASI write limi
 Compare the complete output including its newline and reopen any persisted value with an independent client.
 
 Test early owner drops, explicit close errors and teardown after a trap.
+When several child resources can [block an operation on their parent](https://github.com/dialect-x/pkg/blob/5cbdf23a8f80268245ab6230c7eceea9445083ebe112f547a343634ba78a3403/incubator/vendor/sqlite/tools/check.dx.in), test each one alone.
+Retry after closing the children explicitly while retaining their wrappers.
 Run both a normal optimized host and a sanitizer build.
 A zero-initialized result slot in the [Wasmtime C caller](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/native/wit-command.c) avoids relying on a particular stack layout.
+
+Check the operating system's observable effect on the optimized build because a sanitizer can intercept a native call and report success.
+For [page locks](https://github.com/dialect-x/pkg/blob/f7931ccfee4c501861474ba0301ca8b9a3bb1a0b2b7082e49e6311fdd6f96110/incubator/io/mapped-file/tools/test-provider.sh), limit the test process to one locked page and lock two different pages in succession with an unlock between them.
+An unlocked page can stay resident, so a residency query alone misses a broken unlock.
 
 ## Text builders and malformed UTF-16
 
