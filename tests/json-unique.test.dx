@@ -36,6 +36,25 @@
       ((Ok tree) (match (json/check-unique tree 2) ((Err (DuplicateKey "x")) true) (_ false)))
       (_ false))))
 
+(test "the first member is checked before the second key and its value"
+  (and
+    (match (json/read "{\"a\":{\"x\":0,\"x\":1},\"a\":2}")
+      ((Ok tree)
+        (match (json/check-unique tree 2) ((Err (DuplicateKey "x")) true) (_ false)))
+      (_ false))
+    (match (json/read "[{\"a\":1,\"\\u0061\":[]},[]]")
+      ((Ok tree)
+        (match (json/check-unique tree 2) ((Err (DuplicateKey "a")) true) (_ false)))
+      (_ false))
+    (match (json/read "[{\"a\":1,\"b\":{}},0]")
+      ((Ok tree)
+        (match (json/check-unique tree 2) ((Err (DepthLimit)) true) (_ false)))
+      (_ false))
+    (match (json/read "[{\"a\":1,\"b\":2},{\"c\":0,\"c\":1}]")
+      ((Ok tree)
+        (match (json/check-unique tree 2) ((Err (DuplicateKey "c")) true) (_ false)))
+      (_ false))))
+
 (test "empty containers consume one level and scalars consume none"
   (and (unique "null" 0) (too-deep "0" -1) (too-deep "[]" 0) (too-deep "{}" 0)
     (unique "[{},[],0]" 2) (too-deep "[{}]" 1)))

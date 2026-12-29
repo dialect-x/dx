@@ -58,6 +58,13 @@ On `json/read-object` it applies to rows when `:locate-rows true` is present.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 
+[`json/equivalent`](../../.claude/skills/dx/references/standard-library/json.md#compare-json-values) compares decoded values after checking both inputs for duplicate keys and excessive depth.
+It compares aligned members directly and indexes the remaining keys when their order differs.
+Two-member objects need only a comparison with the other slot.
+The [decimal comparison](../../std/decimal.dx) checks significant digits and subtracts exponent digits from right to left with a carry for the difference in decimal point positions.
+This keeps [numbers with long exponents](../../tests/decimal.test.dx) exact without expanding them.
+Run `./dx test --cases 1000 tests/json-equivalence.test.dx tests/decimal.test.dx` for generated field permutations and decimal point shifts.
+
 [`json/merge-patch`](../../.claude/skills/dx/references/standard-library/json.md#apply-a-json-merge-patch) applies [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396.html) after checking both inputs for duplicate keys and excessive depth.
 Each patched object indexes changes by key when there are original members to match.
 Survivors retain their order and additions follow the patch order.

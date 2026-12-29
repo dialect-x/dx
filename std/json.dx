@@ -579,6 +579,7 @@
 (enum/private KeyFrames
   (Done)
   (Elements (array/T T) i32/T i32/T KeyFrames)
+  (Second text/T Member i32/T i32/T KeyFrames)
   (Members (array/T Member) (set/T text/T) i32/T i32/T KeyFrames))
 
 (fn/private check-next [(frames KeyFrames) (index i32/T)] (result/T unit/T UniqueError)
@@ -587,6 +588,9 @@
     ((Elements items remaining resume parent)
       (if (= index (array/length items)) (check-next parent resume)
         (check-item (array/get items index) remaining frames (+ index 1))))
+    ((Second key member remaining resume parent)
+      (if (text/= key (get member key)) (raise (variant UniqueError DuplicateKey (get member key)))
+        (check-item (get member value) remaining parent resume)))
     ((Members members seen remaining resume parent)
       (if (= index (array/length members)) (check-next parent resume)
         (let member (array/get members index)
@@ -594,7 +598,7 @@
             (check-item (get member value) remaining frames (+ index 1))
             (raise (variant UniqueError DuplicateKey (get member key)))))))))
 
-; Empty and single-item containers need neither a new frame nor a key set.
+; A two-member object needs one comparison after checking the first value.
 (fn/private check-item [(value T) (remaining i32/T) (frames KeyFrames) (resume i32/T)] (result/T unit/T UniqueError)
   (match value
     ((Array items)
@@ -608,6 +612,9 @@
         (match members
           ((:array) (check-next frames resume))
           ((:array member) (check-item (get member value) (- remaining 1) frames resume))
+          ((:array first second)
+            (let frame (variant KeyFrames Second (get first key) second (- remaining 1) resume frames)
+              (check-item (get first value) (- remaining 1) frame 0)))
           (_ (check-next (variant KeyFrames Members members ((set/create text/T)) (- remaining 1) resume frames) 0)))))
     (_ (check-next frames resume))))
 
@@ -621,6 +628,90 @@
   (if (< max-depth 0)
     (raise (variant UniqueError DepthLimit))
     (check-item value max-depth (variant KeyFrames Done) 0)))
+
+; Keep one return position for each pair of containers with pending siblings.
+(enum/private EqualityFrames
+  (Done)
+  (Elements (array/T T) (array/T T) i32/T EqualityFrames)
+  (Members (array/T Member) (array/T Member) i32/T EqualityFrames)
+  (Indexed (array/T Member) (map/T text/T T) i32/T EqualityFrames))
+
+(fn/private index-suffix [(fields (array/T Member)) (i i32/T) (index (map/T text/T T))] (map/T text/T T)
+  (if (= i (array/length fields)) index
+    (let member (array/get fields i)
+      (do
+        (map/put index (get member key) (get member value))
+        (index-suffix fields (+ i 1) index)))))
+
+; Match aligned keys directly and index the remaining fields once at the first difference.
+(fn/private equal-next [(frames EqualityFrames) (i i32/T)] bool/T
+  (match frames
+    ((Done) true)
+    ((Elements a b resume parent)
+      (if (= i (array/length a)) (equal-next parent resume)
+        (equal-item (array/get a i) (array/get b i) frames (+ i 1))))
+    ((Members a b resume parent)
+      (if (= i (array/length a)) (equal-next parent resume)
+        (let/* [
+          (x (array/get a i))
+          (y (array/get b i))]
+          (if (text/= (get x key) (get y key))
+            (equal-item (get x value) (get y value) frames (+ i 1))
+            ; The other slot is the only remaining candidate in a pair.
+            (if (= (array/length a) 2)
+              (let other (array/get b (- 1 i))
+                (and (text/= (get x key) (get other key))
+                  (equal-item (get x value) (get other value) frames (+ i 1))))
+              (let index (index-suffix b i ((map/create text/T T)))
+                (equal-next (variant EqualityFrames Indexed a index resume parent) i)))))))
+    ((Indexed a index resume parent)
+      (if (= i (array/length a)) (equal-next parent resume)
+        (let member (array/get a i)
+          (match (map/get index (get member key))
+            ((Some value) (equal-item (get member value) value frames (+ i 1)))
+            ((None) false)))))))
+
+(fn/private same-number [(a text/T) (b text/T)] bool/T
+  (and (= (invalid-number-at a) -1)
+    (or (text/= a b) (and (= (invalid-number-at b) -1) (decimal/equal a b)))))
+
+(fn/private equal-item [(left T) (right T) (frames EqualityFrames) (resume i32/T)] bool/T
+  (match left
+    ((Array a)
+      (match right
+        ((Array b)
+          (and (= (array/length a) (array/length b))
+            (match a
+              ((:array) (equal-next frames resume))
+              ((:array x) (equal-item x (array/get b 0) frames resume))
+              (_ (equal-next (variant EqualityFrames Elements a b resume frames) 0)))))
+        (_ false)))
+    ((Object a)
+      (match right
+        ((Object b)
+          (and (= (array/length a) (array/length b))
+            (match a
+              ((:array) (equal-next frames resume))
+              ((:array x)
+                (let y (array/get b 0)
+                  (and (text/= (get x key) (get y key))
+                    (equal-item (get x value) (get y value) frames resume))))
+              (_ (equal-next (variant EqualityFrames Members a b resume frames) 0)))))
+        (_ false)))
+    ((Null) (match right ((Null) (equal-next frames resume)) (_ false)))
+    ((Bool a) (match right ((Bool b) (and (bool/= a b) (equal-next frames resume))) (_ false)))
+    ((String a) (match right ((String b) (and (text/= a b) (equal-next frames resume))) (_ false)))
+    ((Number a) (match right ((Number b) (and (same-number a b) (equal-next frames resume))) (_ false)))))
+
+; Compares JSON values by content, ignoring object member order and number spelling.
+; Checks all keys and container depths on the left and then the right with `check-unique`.
+; Arrays stay ordered and strings compare exactly without Unicode normalization.
+; Numbers compare without rounding and an invalid number token never compares equal.
+(fn equivalent [(left T) (right T) (max-depth i32/T)] (result/T bool/T UniqueError)
+  (do
+    (try/result (check-unique left max-depth))
+    (try/result (check-unique right max-depth))
+    (variant _ Ok (equal-item left right (variant EqualityFrames Done) 0))))
 
 ; Identifies which input to a merge patch failed the unique key or depth check.
 (enum MergeError (Target UniqueError) (Patch UniqueError))

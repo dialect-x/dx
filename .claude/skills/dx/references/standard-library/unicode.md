@@ -176,6 +176,22 @@ For a restricted wire format, check its grammar first.
       (_ false))))
 ```
 
+Use `decimal/equal` to compare decimal text by exact value.
+It accepts the same syntax as `decimal/parse-bits`, including a leading plus or a decimal point without a whole part.
+Both signs of zero compare equal.
+A malformed input always gives false.
+Use [JSON value comparison](json.md#compare-json-values) for the stricter JSON number grammar.
+
+```dx
+(import std/decimal)
+
+(test "compare decimals without rounding the low digits"
+  (and
+    (decimal/equal "+.5e1" "5")
+    (decimal/equal "1e1000000000000" "10e999999999999")
+    (! (decimal/equal "9007199254740993" "9007199254740992"))))
+```
+
 Use [`text/of-f32` and `text/of-f64`](../numerics/scalars.md#floating-point-values) for shortest round-trip decimal output.
 Both widths implement `text/Display`.
 Read finite values with `f32/of-text` or `f64/of-text` from the corresponding namespace.

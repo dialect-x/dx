@@ -49,6 +49,16 @@
 (fn/private document [(source text/T) (expected j/T)] unit/T
   (expect source (matches (api/value source) expected)))
 
+(fn/private equality [] unit/T
+  (let/* [
+    (a (api/value "{\"n\":9007199254740993,\"v\":[1e1234567890123,false]}"))
+    (b (api/value "{\"v\":[10e1234567890122,false],\"n\":9007199254740993.0}"))
+    (c (api/value "{\"v\":[10e1234567890122,false],\"n\":9007199254740992.0}"))]
+    (do
+      (expect "decimal equality" (match (j/equivalent a b 2) ((Ok true) true) (_ false)))
+      (expect "precision" (match (j/equivalent a c 2) ((Ok false) true) (_ false)))
+      (expect "retained order" (api/same (api/key (api/member b 0)) "v")))))
+
 (fn/private documents [] unit/T
   (do
     (document "null" (variant _ Null))
@@ -205,6 +215,7 @@
 (fn main [] unit/T
   (do
     (records)
+    (equality)
     (documents)
     (members)
     (edits)

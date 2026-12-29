@@ -58,6 +58,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Text joins](workloads.md#text-joins) compare arrays with reusable builders across different fragment sizes.
 - [Selector edits](workloads.md#selector-edits) compare replacements, rewrites, splices and output limits.
 - [Literal replacement](workloads.md#literal-replacement) measures misses, sparse edits and adjacent matches.
+- [JSON key checks](workloads.md#json-key-checks) compare duplicate detection on records of different widths.
 - [JSON reading](workloads.md#json-reading) measures short documents, wide containers, whitespace and deep nesting.
 - [JSON Pointer lookup](workloads.md#json-pointer-lookup) measures repeated selection by field and array index.
 - [JSON writing](workloads.md#json-writing) compares wide arrays, duplicate object members, shared children and deep nesting.
