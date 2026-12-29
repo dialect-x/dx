@@ -82,6 +82,16 @@ run 2 '' --candidate - "$file" --files0-from -
 run 2 '' --candidate - "$file" "$file"
 check_saved_listing
 
+# Resolve the parent before checking the grant and keep the final file unlinked.
+ln -s ../provider .input/app/other
+run 1 '' --workspace .input/app --list --candidate - .input/app/other/math.dx
+cmp /dev/null out
+printf '%s\n' '.input/app/other/math.dx: Expected an entry inside the granted workspace' | cmp - err
+ln -s probe.test.dx .input/app/leaf.test.dx
+run 1 '' --workspace .input --candidate - .input/app/leaf.test.dx
+cmp /dev/null out
+printf '%s\n' 'Cannot read entry: .input/app/leaf.test.dx' | cmp - err
+
 # Test a transitive revision under the saved suite's library and keep both buffers independent.
 mkdir -p 'nested project/shop'/{src,tests}
 cd 'nested project'

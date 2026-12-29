@@ -44,6 +44,9 @@ Use the full suite at integration and keep explicit Markdown, command and Wasm c
 
 By default the walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
+For an explicitly named dX suite, the launcher resolves a linked parent before checking the workspace and finding the library.
+The listing and assertion reports keep the path you supplied.
+The same rule applies when [testing a proposed lock](#testing-a-proposed-lock).
 Explicit Markdown pages, loose dX files and directories can share one listing or execution request.
 The walker opens large selections in smaller groups of directories and combines their paths in request order.
 Each walk receives only the requested roots in its group and each compiler receives the import grant for its group of sibling files.

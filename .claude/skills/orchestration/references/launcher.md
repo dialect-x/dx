@@ -136,6 +136,10 @@ Compare the published generation before and after each rejected import.
 
 ## Paths and grants
 
+When resolving a parent link for [saved tests](../../../../tests/commands/test-filter.sh), switch the link between suites with equal file sizes, timestamps and imports.
+Change one name and the outcome of a shared test, then compare both the listing and assertion report under the original label.
+Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to catch extra workers when a batch includes a link to the compiler directory.
+
 When a command [lists package directories](../../../../docs/spec/dependencies.md#passing-package-directories-to-another-command), pass the results to the installed test runner.
 Include a leading dash and a trailing newline in separate names and check the exact test labels.
 To reproduce descriptor exhaustion cheaply, repeat an empty directory under a [lower soft limit](../../../../tests/markdown-discovery.sh) and compare the ordered results with a single walk.

@@ -1318,8 +1318,15 @@ physical_directory() {
 physical_source() {
   local root
   lexical_source "$1"
+  if [[ ${2-} == --entry ]]; then can_resolve_directory "${resolved%/*}" || return 1; fi
   physical_directory "${resolved%/*}/" || return 1
   resolved=${root%/}/${resolved##*/}
+}
+# Resolve links above a saved file before selecting its library or checking its workspace.
+resolve_entry_parent() {
+  local resolved
+  physical_source "$entry" --entry || return 1
+  entry=$resolved
 }
 # Resolve an unsaved import through the saved entry's source grant.
 import_layout() {
@@ -1370,11 +1377,16 @@ inspection_file() {
     *) entry=$PWD/${label#./} ;;
   esac
   dir=${entry%/*}
+  # A caller can spell an explicit suite through a logical parent such as /var on macOS.
+  if ! physical_paths_match "$dir" "$repo"; then
+    [[ $mode == test && $entry == *.dx && ${2-} != --test-block && $entry != */../* ]] &&
+      physical_paths_match "$repo" && resolve_entry_parent || return 1
+    dir=${entry%/*}
+  fi
   [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
        ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || $OSTYPE == darwin* || ${3-} == --inspect ) &&
-     ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) ]] &&
-    physical_paths_match "$dir" "$repo" || return 1
+     ( -n ${DX_TARGET_LIBRARY-} || ! -L $dir/lib.dx || ( ${3-} == --inspect && -f $dir/lib.dx ) ) ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
   local root=${DX_TARGET_LIBRARY:-$dir} relative owner
   if [[ -n ${1-} ]]; then
@@ -3048,10 +3060,7 @@ else
   # An absolute input can still use the caller's logical directory after cd -P.
   # Resolve its parent like sourceLayout and leave the leaf for the usual link and grant checks.
   if [[ ${entry%/*} != "$PWD" ]]; then
-    lexical_source "$entry"
-    if can_resolve_directory "${resolved%/*}" && physical_directory "${resolved%/*}/"; then
-      entry=${root%/}/${resolved##*/}
-    fi
+    resolve_entry_parent || :
   fi
   # Normalize parent components without turning a directory link into a direct toolchain path.
   if [[ ( $stdio == 1 || -n $native_once ) && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then

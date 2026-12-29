@@ -62,6 +62,35 @@ done
 printf '%s' "$mixed" | cmp - "$file"
 check_saved_listing
 
+# A link can select another library with the same filenames, imports, sizes and timestamps.
+check_linked_suite() (
+  local file="$PWD/current/bill.test.dx" directory amount name
+  mkdir before after
+  for directory in before after; do
+    printf '%s\n' '(library "shop")' >"$directory/lib.dx"
+    printf '%s\n' '(export/fn price [] i32/T 5)' >"$directory/quote.dx"
+    if [[ $directory == before ]]; then amount=5 name=prior; else amount=7 name=later; fi
+    printf '(import quote)\n(test "shared" (= (quote/price) %s))\n(test "%s" true)\n' "$amount" "$name" >"$directory/bill.test.dx"
+  done
+  touch -r before/bill.test.dx after/bill.test.dx
+  ln -s before current
+  check 0 "$file:2:16 shared
+$file:3:15 prior" '' --list "$file"
+  check 0 "ok $file · shared
+ok $file · prior
+2 passed, 0 failed, 0 file errors" '' "$file"
+  rm current
+  ln -s after current
+  check 0 "$file:2:16 shared
+$file:3:15 later" '' --list "$file"
+  check 1 "ok $file · later
+1 passed, 1 failed, 0 file errors" "$file:2:16: FAIL shared (returned false)
+  (= (quote/price) 7)
+  expected: 7
+    actual: 5" "$file"
+)
+check_linked_suite
+
 # Verify the physical entry and imports that occur only in an expanded example.
 (
   mkdir marked

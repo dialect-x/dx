@@ -75,7 +75,9 @@ exercise() (
   cp app.test.dx nested/pin.dx
   check 0 test --workspace .. --find-library --list --candidate - nested/pin.dx < "../candidate-$format"
   grep -Eq '^nested/pin\.dx:1:[0-9]+ pin$' ../out
-  check 0 test --as-module --filter pin --candidate "../candidate-$format" nested/pin.dx
+  ln -s "app-$format" "../current-$format"
+  check 0 test --as-module --filter pin --candidate "../candidate-$format" "$work/current-$format/nested/pin.dx"
+  grep -Fxq "ok $work/current-$format/nested/pin.dx · pin" ../out
   grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
   [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
   # Acceptance must preserve the reviewed bytes even when the lock is new.

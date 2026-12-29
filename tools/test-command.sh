@@ -198,8 +198,13 @@ test_request() {
   if (( ! list )); then action=--selected; fi
   for path in "${!test_roots[@]}"; do
     root=${test_roots[path]}
-    # Linked inputs need the host path resolver before any discovery work starts.
-    if (( portable_checkout )) && [[ -L $root || ( $root == */* && -L ${root%/*} ) ]]; then return 1; fi
+    # Keep links to the toolchain directories on the host path before starting any workers.
+    if (( portable_checkout )); then
+      [[ ! -L $root ]] || return 1
+      if [[ $root == */* && -L ${root%/*} ]]; then
+        [[ $root == *.dx && -f $root ]] && can_resolve_directory "${root%/*}" || return 1
+      fi
+    fi
     if [[ -d $root && $root != *::* ]]; then
       # Keep a leading dash out of the runtime option parser without changing the display name.
       if [[ $root == -* ]]; then root=./$root; fi

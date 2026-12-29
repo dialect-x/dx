@@ -2042,7 +2042,8 @@ check_package_transfer() (
   dx build fresh/main.dx -o fresh/shop.wasm
 
   # Propose the same update with the upgraded compiler while keeping the first lock in place.
-  price=$(pwd -P)/pending/price.test.dx
+  # Keep the caller's spelling even when the checkout uses a linked temporary directory.
+  price=$PWD/pending/price.test.dx
   mv pending/_build review/previous-build
   cp replay/lib.dx replay/main.dx pending/
   cat replay/quote.test.dx review/fee.dx > pending/quote.test.dx
