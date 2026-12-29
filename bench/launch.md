@@ -178,6 +178,19 @@ Sharing the compiled module cut the time for 32 documents by a factor of 28 for 
 Both batches peaked near 22 MiB in either mode.
 The control stayed below 18 MiB.
 
+The same 4,339-byte extension at `f42194437` gave these medians over 12 rounds on an Apple M1 with macOS 27.3, Apple Clang 21 and Wasmtime 48.0.11.
+
+| Documents | Separate processes | One session | Separate peak | Session peak |
+| --- | ---: | ---: | ---: | ---: |
+| None | — | 8.06 ms | — | 14.17 MiB |
+| One short | 7.92 ms | 8.23 ms | 14.19 MiB | 14.72 MiB |
+| 32 short | 253.54 ms | 9.19 ms | 14.51 MiB | 14.69 MiB |
+| 32 long | 264.06 ms | 20.08 ms | 14.66 MiB | 14.84 MiB |
+
+The M1 spent almost as much time starting an empty session as it did processing 32 short documents in one session.
+Reusing the compiled module cut the time for 32 documents by a factor of 28 for short inputs and 13 for long inputs.
+The control peaked at 1.89 MiB.
+
 ## Cached repository search
 
 Run the [dX benchmark](search.dx) from the repository root with the clock and process hosts installed.
