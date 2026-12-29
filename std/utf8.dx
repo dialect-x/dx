@@ -11,14 +11,14 @@
     (ascii-prefix s (+ at 4) length)
     at))
 
-(fn write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T) (dest i32/T)] byte-array/T
-  (if (= at end) (write-suffix s at (text/code-unit-length s) out dest)
+(fn write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T) (dest i32/T) (length i32/T)] byte-array/T
+  (if (= at end) (write-suffix s at length out dest)
     (do
       (byte-array/set out dest (text/code-unit-at s at))
       (byte-array/set out (+ dest 1) (text/code-unit-at s (+ at 1)))
       (byte-array/set out (+ dest 2) (text/code-unit-at s (+ at 2)))
       (byte-array/set out (+ dest 3) (text/code-unit-at s (+ at 3)))
-      (write-prefix s out (+ at 4) end (+ dest 4)))))
+      (write-prefix s out (+ at 4) end (+ dest 4) length))))
 
 ; Start with one byte per code unit and count only the extra bytes outside ASCII.
 (fn encoded-size [(s text/T) (at i32/T) (length i32/T) (total i64/T)] (result/T i64/T i32/T)
@@ -68,17 +68,29 @@
   (let length (text/code-unit-length s)
     (encoded-size s (ascii-prefix s 0 length) length (i64/from-i32 length))))
 
+; The caller has checked both offsets before entering the size and copy passes.
+(fn encode-slice [(s text/T) (start i32/T) (end i32/T)] (result/T byte-array/T i32/T)
+  (let/* [
+    (prefix (ascii-prefix s start end))
+    (n (try/result (encoded-size s prefix end (i64/from-i32 (- end start)))))
+    (_ (if (i64/> n (i64/from-i32 2147483647)) (trap) ()))
+    (out (byte-array/repeat 0 (i64/low-bits n)))]
+    (variant _ Ok (write-prefix s out start prefix 0 end))))
+
+; Encodes a half-open range of UTF-16 code units as UTF-8 without copying the source range.
+; Reports an invalid bound or the first unpaired surrogate at its offset in the original text.
+; Traps if the output length exceeds the signed i32 range.
+(export/fn encode-range [(s text/T) (start i32/T) (end i32/T)] (result/T byte-array/T i32/T)
+  (let length (text/code-unit-length s)
+    (if (i32/greater-unsigned start length) (raise start)
+      (if (or (< end start) (> end length)) (raise end)
+        (encode-slice s start end)))))
+
 ; Converts text into UTF-8 bytes.
 ; Reports the UTF-16 offset of an invalid surrogate.
 ; Traps if the output length exceeds the signed i32 range.
 (export/fn encode [(s text/T)] (result/T byte-array/T i32/T)
-  (let/* [
-    (length (text/code-unit-length s))
-    (start (ascii-prefix s 0 length))
-    (n (try/result (encoded-size s start length (i64/from-i32 length))))
-    (_ (if (i64/> n (i64/from-i32 2147483647)) (trap) ()))
-    (out (byte-array/repeat 0 (i64/low-bits n)))]
-    (variant _ Ok (write-prefix s out 0 start 0))))
+  (encode-slice s 0 (text/code-unit-length s)))
 
 ; Describes a bad byte offset, an unpaired surrogate at a UTF-16 offset or insufficient space.
 ; ShortBuffer carries the encoded byte count of the string, excluding the destination offset.
@@ -95,7 +107,7 @@
     (n (try/result (encoded-size s start length (i64/from-i32 length)) :map-error (variant/fn WriteError InvalidText)))]
     (if (i64/> n (i64/from-i32 (- size at))) (raise (variant _ ShortBuffer n))
       (do
-        (write-prefix s out 0 start at)
+        (write-prefix s out 0 start at length)
         (variant _ Ok (+ at (i64/low-bits n)))))))
 
 ; Returns the byte width, zero for an incomplete prefix or the negated length of an invalid subpart.

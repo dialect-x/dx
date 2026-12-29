@@ -50,6 +50,8 @@
 (export/import/fn decode-error "reader" "decode-error" [byte-array/T] i32/T)
 ; Encodes a valid string.
 (export/import/fn encoded "writer" "encoded" [text/T] byte-array/T)
+; Encodes a valid UTF-16 interval.
+(export/import/fn encoded-range "writer" "encoded-range" [text/T i32/T i32/T] byte-array/T)
 ; Writes the text at a byte offset and returns the next offset.
 (export/import/fn append "reader" "append" [text/T byte-array/T i32/T] i32/T)
 
@@ -93,6 +95,7 @@
     (s (text-of (input (array/of-vector chars))))
     (it (scalars s))
     (b (encoded s))
+    (part (encoded-range (text/format "[" s "]") 1 (+ 1 (length-of s))))
     (end (+ 1 (vector/length bytes)))
     (out (bytes-of (+ end 1)))
     (_ (put-byte out 0 197))
@@ -104,6 +107,8 @@
       (= (encode-error s) -1)
       (= (byte-count b) (vector/length bytes))
       (matches bytes (lambda [i] (byte-at b i)) 0)
+      (= (byte-count part) (vector/length bytes))
+      (matches bytes (lambda [i] (byte-at part i)) 0)
       (= (append s out 1) end)
       (= (byte-at out 0) 197)
       (= (byte-at out end) 98)

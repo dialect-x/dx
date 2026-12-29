@@ -103,6 +103,10 @@
 ; Encodes a valid string.
 (export/fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
 
+; Encodes a valid interval using the original UTF-16 offsets.
+(export/fn encoded-range [(s text/T) (start i32/T) (end i32/T)] byte-array/T
+  (match (utf8/encode-range s start end) ((Ok bytes) bytes) (_ (trap))))
+
 ; Appends UTF-8 to a caller's buffer and returns the next offset or a negative sentinel.
 (export/fn append [(s text/T) (out byte-array/T) (at i32/T)] i32/T
   (result/value-or (utf8/encode-into s out at) -1))

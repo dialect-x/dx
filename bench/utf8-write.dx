@@ -57,6 +57,24 @@
                 (_ false))))))))]
     (do (run "-copy" copy) (run "-direct" direct))))
 
+(fn range-case [(name text/T) (s text/T) (count i32/T)] unit/T
+  (let/* [
+    (input (array/repeat (text/format "[" s "]") count))
+    (end (+ 1 (text/code-unit-length s)))
+    (run (lambda [(kind text/T) (direct bool/T)]
+      (sample/measure (text/format name kind)
+        (lambda []
+          (array/map input (lambda [value]
+            (match (if direct (utf8/encode-range value 1 end) (utf8/encode (text/slice-code-units value 1 end)))
+              ((Ok data) data)
+              (_ (trap))))))
+        (lambda [results]
+          (array/all results (lambda [data]
+            (match (utf8/decode data)
+              ((Ok decoded) (text/= decoded s))
+              (_ false))))))))]
+    (do (run "-slice" false) (run "-range" true))))
+
 ; Measures UTF-8 allocation, byte counts and writes to a reusable buffer.
 (fn main [] unit/T
   (do
@@ -71,6 +89,9 @@
     (batch "early-accent" (text/format "é" (text/repeat "abcdefgh" 16384)) 131074 1)
     (batch "leading-accent" (text/repeat "é0123456789abcdef" 8192) (* 18 8192) 1)
     (batch "trailing-emoji" (text/repeat "0123456789abcdef🙂" 8192) (* 20 8192) 1)
+    (range-case "ascii-path" "a/b.dx" 8192)
+    (range-case "ascii" (text/repeat "abcdefgh" 8192) 1)
+    (range-case "mixed" (text/repeat "abcé語🙂" 8192) 1)
     (append-case "ascii-path" "a/b.dx" 6 8192)
     (append-case "accented-path" "é.dx" 5 8192)
     (append-case "ascii" (text/repeat "abcdefgh" 8192) (* 8 8192) 1)

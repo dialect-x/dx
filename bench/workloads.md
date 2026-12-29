@@ -310,6 +310,11 @@ It builds each input before timing and checks the byte count and decoded text af
 Compare the single leading accent with repeated accents, alternating characters and runs of 16 ASCII digits and letters between multibyte characters.
 The two-, three- and four-byte cases each encode 8,192 copies of a single scalar.
 
+The `-slice` and `-range` cases encode the same field between two delimiters.
+The first copies the field with `text/slice-code-units` before encoding it.
+The second passes the field's original UTF-16 offsets to `utf8/encode-range`.
+The driver decodes each result and compares it with the field outside the timed interval.
+
 The `-copy` and `-direct` cases append the same strings to a reusable byte buffer starting at offset one.
 The first uses `utf8/encode` and copies the bytes, while the second passes the previous end offset to `utf8/encode-into`.
 The driver checks both surrounding bytes and decodes the written range after each sample.

@@ -150,6 +150,11 @@ For [line index changes](../../../../std/line-index.dx), run `tests/commands.sh 
 For edits to `copy-units` or `builder-units` in [std/text.dx](../../../../std/text.dx), run `tests/commands.sh list-law` before broad tests.
 Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verify/text-prefix.sh` because a type-correct change can invalidate its source pattern.
 
+Before tuning a codec, compare a mature implementation's input representation and error rules with the caller's requirements.
+For [UTF-8 ranges](../../../../docs/spec/codecs.md), use Go's [AppendRune](https://pkg.go.dev/unicode/utf8#AppendRune) for independent scalar bytes.
+Check split surrogate pairs separately because [utf16.Decode](https://pkg.go.dev/unicode/utf16#Decode) replaces malformed input and dX reports the original offset.
+Compare the whole consumer and the existing short-input cases before extending an optimization.
+
 For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
 

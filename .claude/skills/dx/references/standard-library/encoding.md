@@ -226,6 +226,24 @@ For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode
     (_ false)))
 ```
 
+Use `(utf8/encode-range value start end)` for a half-open range of UTF-16 code units.
+It checks `start`, then `end` and then the selected text.
+An error reports the invalid bound or the unpaired surrogate's offset in the original string.
+For example, a range can skip malformed text outside its bounds but cannot include half of a supplementary scalar.
+
+```dx
+(import std/utf8)
+
+(test "encode an interior UTF-16 range"
+  (and
+    (match (utf8/encode-range "a🙂b" 1 3)
+      ((Ok (:bytes 240 159 153 130)) true)
+      (_ false))
+    (match (utf8/encode-range "a🙂b" 2 3)
+      ((Err 2) true)
+      (_ false))))
+```
+
 Use `(utf8/encode-into value out at)` to append to a packed buffer.
 It returns `Ok` with the next byte offset, so the caller can append another string without measuring or copying it first.
 Every error leaves the buffer unchanged.
