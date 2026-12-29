@@ -37,6 +37,25 @@
     (variant (option/T i32/T) Some (byte-array/get data index))
     (variant (option/T i32/T) None)))
 
+; Finds the first unsigned byte equal to `value` at or after `at`.
+; Returns `None` on a miss, for a start outside the buffer or for a value outside 0 through 255.
+(fn index-of [(data byte-array/T) (value i32/T) (at i32/T :default 0)] (option/T i32/T)
+  (let n (byte-array/length data)
+    (do
+      (if (or (i32/greater-equal-unsigned at n) (i32/greater-unsigned value 255)) (return (variant _ None)) ())
+      (if (= (byte-array/get data at) value) (return (variant _ Some at)) ())
+      ; Only the last partial group needs a shorter step.
+      (if (< (- n at) 4) (return (index-of data value (+ at 1))) ())
+      (if (= (byte-array/get data (+ at 1)) value) (return (variant _ Some (+ at 1))) ())
+      (if (= (byte-array/get data (+ at 2)) value) (return (variant _ Some (+ at 2))) ())
+      (if (= (byte-array/get data (+ at 3)) value) (return (variant _ Some (+ at 3))) ())
+      (if (< (- n at) 8) (return (index-of data value (+ at 4))) ())
+      (if (= (byte-array/get data (+ at 4)) value) (return (variant _ Some (+ at 4))) ())
+      (if (= (byte-array/get data (+ at 5)) value) (return (variant _ Some (+ at 5))) ())
+      (if (= (byte-array/get data (+ at 6)) value) (return (variant _ Some (+ at 6))) ())
+      (if (= (byte-array/get data (+ at 7)) value) (return (variant _ Some (+ at 7))) ())
+      (index-of data value (+ at 8)))))
+
 ; Counts complete groups of four from the end, leaving the initial partial group to the caller.
 (fn/private count-blocks [(data byte-array/T) (value i32/T) (end i32/T) (total i32/T)] i32/T
   (let/* [

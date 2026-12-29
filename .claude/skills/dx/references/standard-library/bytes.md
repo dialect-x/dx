@@ -28,11 +28,18 @@ Import `std/equal` to compare two mutable byte arrays by their current contents.
 `(equal/same left right)` checks the lengths and stops at the first different byte.
 Use `(ref/same left right)` to check whether two names refer to the same buffer.
 
-Import `std/byte-array` to count occurrences of a byte without decoding the buffer.
+Import `std/byte-array` to find or count a byte without decoding the buffer.
+`(byte-array/index-of data value at)` returns the first matching index at or after `at`, which defaults to zero.
+A missing byte, a start outside the buffer or a value outside 0 through 255 gives `None`.
 `(byte-array/count data value)` compares the unsigned bytes with `value` and returns zero outside 0 through 255.
 
 ```dx
 (import std/byte-array)
+
+(test "byte search skips a binary prefix and returns an absolute offset"
+  (match (byte-array/index-of (byte-array/literal 10 0 255 10) 10 1)
+    ((Some i) (= i 3))
+    (_ false)))
 
 (test "line feeds in binary data count independently of carriage returns"
   (= (byte-array/count (byte-array/literal 0 10 255 13 10) 10) 2))

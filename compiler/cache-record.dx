@@ -28,10 +28,6 @@
 (fn slot [(standard text/T) (entry text/T)] text/T
   (text/format (text-digest (text/format "standalone\u0000" standard "\u0000" entry)) ".bin"))
 
-(fn/private header-end [(data byte-array/T) (i i32/T)] (option/T i32/T)
-  (if (= i (byte-array/length data)) (variant _ None)
-    (if (= (byte-array/get data i) 10) (variant _ Some i) (header-end data (+ i 1)))))
-
 ; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
 ; The optional module payload participates in the digest even when only names are requested.
 (fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
@@ -40,7 +36,7 @@
     (digest (try/option (byte-array/slice record 0 32)))
     (data (try/option (byte-array/slice record 32 (byte-array/length record))))
     (_ (if (equal/same digest (sha256/digest data)) () (return (variant _ None))))
-    (end (try/option (header-end data 0)))
+    (end (try/option (byte-array/index-of data 10)))
     (header (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 end))))))
     (value (try/option (option/of-result (json/read header))))
     (_ (if (option/is-some (json/field value "selection"))

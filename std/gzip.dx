@@ -23,9 +23,9 @@
         (variant _ Ok (+ (+ at 2) n))))))
 
 (fn/private skip-string [(data byte-array/T) (at i32/T)] (result/T i32/T Error)
-  (if (= at (byte-array/length data)) (raise (variant Error Incomplete))
-    (if (= (byte-array/get data at) 0) (variant _ Ok (+ at 1))
-      (skip-string data (+ at 1)))))
+  (match (byte-array/index-of data 0 at)
+    ((Some end) (variant _ Ok (+ end 1)))
+    ((None) (raise (variant Error Incomplete)))))
 
 (fn/private check-header [(data byte-array/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
   (match (byte-array/read-u16-le data at)
