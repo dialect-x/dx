@@ -9,6 +9,7 @@ Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
 Pass `--array` to [convert a large JSON array to CSV](../docs/guide/filters.md#stream-a-json-array-to-csv) as the records arrive.
 [Combine files and stdin](../docs/guide/filters.md#combine-files-and-stdin) with repeated `--input` options on `csv-json`, `csv-columns`, `json-csv` or `json-patch`.
+Use `--output FILE` to [save one report after success](../docs/guide/filters.md#save-a-report-after-success) or leave it out to stream rows to stdout.
 Use [json-patch](json-patch.dx) to [edit records before selecting columns](../docs/guide/filters.md#edit-a-document-or-a-stream-of-records).
 [Preview and apply the same patch to several files](#patch-several-json-files) with `patch-directory`.
 

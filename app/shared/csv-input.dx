@@ -18,6 +18,7 @@
           ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset)))))))))
 
 ; Creates a fresh CSV parser per input and closes each file before moving on.
-(fn each [(plan input/Plan) (use (-> Rows input/Limit (result/T unit/T text/T)))] unit/T
-  (input/each plan (lambda [path limit]
-    (cli/with-input path (lambda [read] (use (rows path read) limit))))))
+(fn each [(plan input/Plan) (use (-> input/Output Rows input/Limit (result/T unit/T text/T)))] unit/T
+  (input/write plan (lambda [out]
+    (input/each out (lambda [path limit]
+      (cli/with-input path (lambda [read] (use out (rows path read) limit))))))))

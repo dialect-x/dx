@@ -24,17 +24,18 @@
     (variant _ Ok (if lines (variant _ Lines) (if items (variant _ Array) (variant _ Document))))))
 
 (fn/private run [(plan patch/T) (source json-input/Mode) (depth i32/T) (files input/Plan)] unit/T
-  (json-input/each files source
-    (lambda [value]
-      (result/map-error (patch/edit plan value depth)
-        (lambda [error] (variant json/DecodeError Validation (text/of error)))))
-    (lambda [output]
-      (match output
-        ((None) (variant _ Ok ()))
-        ((Some value)
-          (match (json/write value)
-            ((Ok s) (variant _ Ok (cli/println s)))
-            ((Err _) (raise "could not encode the edited document"))))))))
+  (input/write files (lambda [out]
+    (json-input/each out source
+      (lambda [value]
+        (result/map-error (patch/edit plan value depth)
+          (lambda [error] (variant json/DecodeError Validation (text/of error)))))
+      (lambda [output]
+        (match output
+          ((None) (variant _ Ok ()))
+          ((Some value)
+            (match (json/write value)
+              ((Ok s) (input/line out s))
+              ((Err _) (raise "could not encode the edited document"))))))))))
 
 ; Applies one JSON Patch to a document or independently to each input record.
 ; Writes one line per resulting document and skips removed roots.

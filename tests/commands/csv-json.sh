@@ -91,6 +91,26 @@ check_file_rows() {
 }
 check_file_rows wasmtime run --dir batches::. filter.wasm
 
+check_saved_rows() {
+  local status=0
+  "$@" --output rows -i first -i last </dev/null > out
+  [[ ! -s out && ! -e batches/rows.dx-stage ]]
+  printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Mi\nra","id":"3"}' | cmp - batches/rows
+  "$@" -o rows -i first -i broken </dev/null > out 2> err || status=$?
+  [[ $status == 1 && ! -s out && ! -e batches/rows.dx-stage ]]
+  printf 'broken: record 3, field 2: expected 2 fields, got 1\n' | cmp - err
+  printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Mi\nra","id":"3"}' | cmp - batches/rows
+}
+check_saved_rows wasmtime run --dir batches::. filter.wasm
+
+# Publish the last requested row before stdin closes.
+start_timed_session 15 wasmtime run --dir batches::. filter.wasm -o rows --limit 1
+printf 'name,id\nAda,2\n' >&3
+cat <&4 > preview-output
+[[ ! -s preview-output && ! -e batches/rows.dx-stage ]]
+printf '%s\n' '{"name":"Ada","id":"2"}' | cmp - batches/rows
+stop_session
+
 # All fields are strings so projecting them back in the same order is lossless.
 "$repo/dx" build "$repo/app/json-csv.dx" -o projection.wasm
 printf '%s\n' '0012,"a,b","two' 'lines"' '3,"a""b",' > records
@@ -116,4 +136,6 @@ if [[ ${1-} == --native ]]; then
   check_rows env -i PATH=/nonexistent ./filter
   "$repo/dx" build --read-dir batches "$script" --format native -o read-batches
   check_file_rows env -i PATH=/nonexistent ./read-batches
+  "$repo/dx" build --write-dir batches "$script" --format native -o save-batches
+  check_saved_rows env -i PATH=/nonexistent ./save-batches
 fi

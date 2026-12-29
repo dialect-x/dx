@@ -39,6 +39,6 @@
                   (lambda [error] (json/format-line-error error describe)) send))))))))))
 
 ; Decodes each input separately, closing the current file before handling the first error.
-(fn (each Item) [(files input/Plan) (mode Mode) (decode (json/Decoder Item))
-  (send (-> Item (result/T unit/T text/T)))] unit/T
-  (input/each files (lambda [path limit] (process path limit mode decode send))))
+(fn (each Item) [(out input/Output) (mode Mode) (decode (json/Decoder Item))
+  (send (-> Item (result/T unit/T text/T)))] (result/T unit/T text/T)
+  (input/each out (lambda [path limit] (process path limit mode decode send))))

@@ -48,10 +48,11 @@
       (variant _ Ok (new Projection keys decode)))))
 
 (fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files input/Plan)] unit/T
-  (do
-    (if omit-header () (cli/println (csv/write-row (get projection header))))
-    (json-input/each files (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
-      (lambda [fields] (variant _ Ok (cli/println (csv/write-row fields)))))))
+  (input/write files (lambda [out]
+    (do
+      (if omit-header () (try/result (input/line out (csv/write-row (get projection header)))))
+      (json-input/each out (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
+        (lambda [fields] (input/line out (csv/write-row fields))))))))
 
 ; Writes selected fields from JSON Lines or a JSON array as CSV with an optional header.
 ; Requires each key by default and writes null as an empty cell.

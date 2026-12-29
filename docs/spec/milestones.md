@@ -406,7 +406,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.22.0) repr
   Verify that a header consumes no allowance and an empty input cannot skip a record in the next one.
 - [Propagate typed failures](../../.claude/skills/dx/references/commands/streams.md#read-a-file-or-stdin) and name the failing file and record.
   Keep earlier output on stdout and close every opened file, even on a callback error.
-- Offer file output through a sibling stage in a trusted directory.
+- [Save a report](../guide/filters.md#save-a-report-after-success) through a sibling stage in a trusted directory.
   Preserve an existing report after a late parse, write or close failure.
   Check a denied grant, an occupied staging path and failed cleanup.
 - Run the installed filters on input larger than the working heap and compare their output with an independent reader.

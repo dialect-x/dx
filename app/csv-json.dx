@@ -32,7 +32,7 @@
           (if (set/insert seen name) (variant _ Ok (text/format (json/quote name) ":"))
             (raise (header-error (+ i 1) (text/format "duplicate column " (json/quote name)))))))))))
 
-(fn/private emit [(names csv/Row) (record i64/T) (fields csv/Row)] (result/T i64/T Problem)
+(fn/private object [(names csv/Row) (record i64/T) (fields csv/Row)] (result/T text/T Problem)
   (let/* [
     (expected (array/length names))
     (actual (array/length fields))]
@@ -41,9 +41,7 @@
         (text/format "expected " expected (if (= expected 1) " field" " fields") ", got " actual)))
       (let entries (array/map-indexed fields (lambda [i value]
         (text/format (array/get names i) (json/quote value))))
-        (do
-          (cli/println (text/format "{" (text/join entries ",") "}"))
-          (variant _ Ok (i64/+ record (i64/from-i32 1))))))))
+        (variant _ Ok (text/format "{" (text/join entries ",") "}"))))))
 
 (fn/private supplied [(names csv/Row)] (result/T csv/Row text/T)
   (result/map-error (keys names) (lambda [problem]
@@ -52,7 +50,7 @@
 (fn/private describe [(problem Problem)] text/T
   (text/format (get problem at) ": " (get problem message)))
 
-(fn/private run [(rows csv-input/Rows) (limit input/Limit) (explicit (option/T csv/Row))] (result/T unit/T text/T)
+(fn/private run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (explicit (option/T csv/Row))] (result/T unit/T text/T)
   (let/* [
     (names (match explicit
       ((Some values) values)
@@ -63,7 +61,10 @@
     (start (match explicit ((Some _) 1) ((None) 2)))]
     (do
       (try/result (iter/try-fold (input/records limit rows) (i64/from-i32 start) (lambda [n row]
-        (result/map-error (emit names n (try/result row)) describe))))
+        (let line (try/result (object names n (try/result row)) :map-error describe)
+          (do
+            (try/result (input/line out line))
+            (variant _ Ok (i64/+ n (i64/from-i32 1))))))))
       (variant _ Ok ()))))
 
 ; Streams CSV to JSON Lines using explicit keys or a header of distinct nonempty names per input.
@@ -74,4 +75,4 @@
         (command/rest "name" "Column names for headerless input, in field order.")
         supplied))
       (input/files)
-      (lambda [names paths] (csv-input/each paths (lambda [rows limit] (run rows limit names)))))))
+      (lambda [names paths] (csv-input/each paths (lambda [out rows limit] (run out rows limit names)))))))

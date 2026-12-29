@@ -17,8 +17,8 @@
         ((Some value) (json/quote value)))))
     (text/format "[" (text/join items ",") "]")))
 
-(fn/private project [(rows csv-input/Rows) (columns (array/T i32/T))] (result/T unit/T text/T)
-  (iter/fold-results rows () (lambda [_ fields] (cli/println (select-columns fields columns)))))
+(fn/private project [(out input/Output) (rows csv-input/Rows) (columns (array/T i32/T))] (result/T unit/T text/T)
+  (iter/try-for-each rows (lambda [row] (input/line out (select-columns (try/result row) columns)))))
 
 (enum/private Selection (Indices (array/T i32/T)) (Names (array/T text/T)))
 
@@ -31,9 +31,9 @@
       (variant _ Ok (variant _ Indices columns))
       (raise "cannot combine --column and --name"))))
 
-(fn/private run [(rows csv-input/Rows) (limit input/Limit) (selection Selection)] (result/T unit/T text/T)
+(fn/private run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (selection Selection)] (result/T unit/T text/T)
   (match selection
-    ((Indices columns) (project (input/records limit rows) columns))
+    ((Indices columns) (project out (input/records limit rows) columns))
     ((Names names)
       (match (iter/next rows)
         ((None) (raise "csv-columns: expected a CSV header"))
@@ -41,7 +41,7 @@
           (match (csv/try-columns (try/result header) names)
             ((Err (Missing name)) (raise (text/format "csv-columns: missing column " (json/quote name))))
             ((Err (Ambiguous name)) (raise (text/format "csv-columns: ambiguous column " (json/quote name))))
-            ((Ok indices) (project (input/records limit rows) indices))))))))
+            ((Ok indices) (project out (input/records limit rows) indices))))))))
 
 ; Projects CSV rows into JSON arrays by zero-based index or exact header name.
 ; Preserves request order and substitutes null for missing fields.
@@ -55,4 +55,4 @@
         (command/options "name" "n" "NAME" :help "Exact column name. Use the first record of each input as a header.")
         selection))
       (input/files)
-      (lambda [selection paths] (csv-input/each paths (lambda [rows limit] (run rows limit selection)))))))
+      (lambda [selection paths] (csv-input/each paths (lambda [out rows limit] (run out rows limit selection)))))))

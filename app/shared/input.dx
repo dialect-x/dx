@@ -12,26 +12,74 @@
       (raise "only one input can be stdin")
       (variant _ Ok inputs))))
 
-; Describes the input order and optional record limit for one command invocation.
-(struct/opaque Plan [(files (array/T text/T)) (count i32/T)])
+; Describes the input order, optional record limit and destination for one command invocation.
+(struct/opaque Plan [(files (array/T text/T)) (count i32/T) (destination text/T)])
 
 ; Shares the remaining number of data records across the current command's inputs.
 (struct/opaque Limit [(mut remaining i32/T)])
 
-; Collects file names in order and defaults to a single pass over stdin.
+; Couples a scoped writer to the inputs that produce one report.
+(struct/opaque Output [(plan Plan) (writer cli/Writer) (stage (option/T cli/FileInfo))])
+
+; Collects files in order and defaults to stdin and stdout.
 (fn files [] (command/Parser Plan)
-  (command/combine
+  (command/combine3
     (command/try-map
       (command/options "input" "i" "FILE" "Read a file or - for stdin. Repeat to process inputs in order.")
       paths)
     (command/integer "limit" :min 0 :help "Process at most N data records across all inputs.")
-    (lambda [files count] (new Plan files (option/value-or count -1)))))
+    (command/try-map
+      (command/option-or "output" "-" "o" "FILE" "Replace a file after success or use - for stdout.")
+      (lambda [path] (if (text/= path "") (raise "expected a path for --output") (variant _ Ok path))))
+    (lambda [files count destination]
+      (new Plan files (option/value-or count -1) destination))))
+
+(fn/private write-file [(plan Plan) (use (-> Output (result/T unit/T text/T)))] (result/T unit/T text/T)
+  (let path (get plan destination)
+    (match (cli/with-replacement path (lambda [(writer cli/Writer)] (result/T unit/T text/T)
+      (let stage (try/result (cli/inspect (cli/replacement-stage path))
+        :map-error (lambda [e] (text/format path ": cannot inspect stage (errno " e ")")))
+        (use (new Output plan writer (variant _ Some stage))))))
+      ((Ok _) (variant _ Ok ()))
+      ((Err (Consumer cause)) (raise cause))
+      ((Err error) (raise (text/format path ": " error))))))
+
+; Runs the complete report before publishing a file or reporting an error.
+(fn write [(plan Plan) (use (-> Output (result/T unit/T text/T)))] unit/T
+  (cli/or-exit
+    (if (text/= (get plan destination) "-")
+      (use (new Output plan (cli/stdout) (variant _ None)))
+      (write-file plan use))))
+
+; Returns write errors to the enclosing scope so it can discard a partial report.
+(fn line [(out Output) (value text/T)] (result/T unit/T text/T)
+  (result/map-error (cli/write-line (get out writer) value)
+    (lambda [e]
+      (let path (get (get out plan) destination)
+        (text/format (if (text/= path "-") "stdout" path) ": output error " e)))))
+
+; A newly created stage could otherwise make a missing input readable through a symlink.
+(fn/private check-source [(out Output) (path text/T)] (result/T unit/T text/T)
+  (match (get out stage)
+    ((Some stage) :when (! (text/= path "-"))
+      (let info (try/result (cli/inspect path :follow true)
+        :map-error (lambda [e] (text/format path ": input error " e)))
+        (if (cli/same-file info stage)
+          (raise (text/format path ": input is the output staging file"))
+          (variant _ Ok ()))))
+    (_ (variant _ Ok ()))))
 
 ; Starts the next input only while the command still needs records.
-(fn each [(plan Plan) (use (-> text/T Limit (result/T unit/T (cli/InputError text/T))))] unit/T
-  (let limit (new Limit (get plan count))
-    (cli/or-exit (array/try-for-each (get plan files) (lambda [path]
-      (if (= (get limit remaining) 0) (variant _ Ok ()) (use path limit)))))))
+(fn each [(out Output) (use (-> text/T Limit (result/T unit/T (cli/InputError text/T))))]
+  (result/T unit/T text/T)
+  (let/* [
+    (plan (get out plan))
+    (limit (new Limit (get plan count)))]
+    (array/try-for-each (get plan files) (lambda [path]
+      (if (= (get limit remaining) 0) (variant _ Ok ())
+        (do
+          (try/result (check-source out path))
+          (result/map-error (use path limit) (lambda [e] (text/of e)))))))))
 
 ; Counts one complete document or record when a limit is active.
 (fn consume [(limit Limit)] unit/T

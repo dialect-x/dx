@@ -221,7 +221,8 @@ For [v0.23.0](docs/spec/milestones.md#v0230-release-milestone), build a streamin
 In a current checkout, [repeat `--input`](docs/guide/filters.md#combine-files-and-stdin) on the CSV and JSON filters to process each source with its own header and record numbers.
 Use [`--limit N`](docs/guide/filters.md#preview-a-few-records) to preview data without waiting for the end of a pipe.
 The [session report](docs/guide/session-report.md) uses `cli/fold-input` and `cli/or-exit` to report typed errors after the input closes.
-Next, save a streamed report by sibling rename so a late failure leaves the previous file intact.
+Use [`--output FILE`](docs/guide/filters.md#save-a-report-after-success) for a sibling rename after all selected records succeed.
+Next, measure the installed filters on inputs larger than the working heap and check a late failure against an existing report.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

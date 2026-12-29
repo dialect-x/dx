@@ -379,7 +379,7 @@ With `csv-columns`, use `--name` to look up each header independently or `--colu
 Each input can end without a newline.
 Line numbers, array indices and byte offsets start over for each source.
 A failed file is named on stderr and the command exits with status 1 after closing it.
-Earlier output remains available and later inputs stay unopened.
+Earlier output on stdout remains available and later inputs stay unopened.
 Listing stdin twice is a usage error with status 2 before any output.
 
 ### Preview a few records
@@ -403,6 +403,47 @@ A CSV header used for names does not count.
 Index selection and explicit names treat every row as data.
 An array element, a JSON line or a complete document counts once, even if a patch removes the root.
 A limit of zero opens no inputs and `json-csv` still prints its header unless you add `--no-header`.
+
+### Save a report after success
+
+Use `--output FILE` or `-o FILE` on any of the four filters to publish one file after all selected records succeed.
+Grant a trusted directory with `--write-dir`.
+The input and output paths are relative to that directory.
+Omit the option or pass `-o -` to stream directly to stdout.
+
+This example saves the three sources from [the array example](#combine-files-and-stdin) and then tries to replace the report with incomplete data.
+
+```bash
+printf '%s' '[{"id":2,"name":"desk,1"}]' |
+  ./dx run --write-dir "$logs" app/json-csv.dx --array \
+    -i first.json -i - -i last.json -o report.csv id name
+cat "$logs/report.csv"
+
+printf '%s' '[{"id":4,"name":"south"},{"id":5}]' > "$logs/incomplete.json"
+if ./dx run --write-dir "$logs" app/json-csv.dx --array \
+    -i first.json -i incomplete.json -o report.csv id name
+then
+  echo "Expected a missing name" >&2
+  exit 1
+fi
+cat "$logs/report.csv"
+```
+
+Both reads show the same three rows.
+The second command names `incomplete.json` and the missing field on stderr.
+A [preview](#preview-a-few-records) publishes just the requested records, even if later data would fail.
+Use a separate output name for previews you want to keep alongside a complete report.
+
+The filter writes to a [new sibling](../../.claude/skills/dx/references/commands/streams.md#publish-a-stream-after-success) named `FILE.dx-stage` and closes it before renaming it over `FILE`.
+An input may name the existing destination, which remains readable until the rename.
+The filter rejects an input that points to the active stage and leaves an occupied stage untouched.
+A final symlink at the destination is replaced, and the new file uses creation defaults for its permissions.
+Use a private directory with no competing writers.
+An interrupted process can leave a stage behind, so inspect it before retrying.
+
+A filter can observe only the bytes it receives from stdin.
+An upstream program that exits early may leave a valid prefix followed by an ordinary end of input.
+When publication depends on that program's exit status, save its output separately and run the filter only after it succeeds.
 
 ## Edit a document or a stream of records
 
