@@ -1,3 +1,4 @@
+(import shared/input)
 (import shared/json-input)
 (import std/array)
 (import std/cli)
@@ -64,5 +65,5 @@
         choose))
       (command/flag "no-header" :help "Write only data rows.")
       (command/flag "array" :help "Read a JSON array per input instead of JSON Lines.")
-      (json-input/inputs)
+      (input/files)
       run)))

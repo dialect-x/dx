@@ -58,6 +58,29 @@ check_rows "$repo/dx" run "$script"
 "$repo/dx" build "$script" -o filter.wasm
 check_rows wasmtime run filter.wasm
 
+mkdir batches
+printf 'id,name\r\n0012,"Lee, Jo"' > batches/first
+printf 'name,id\n"Mi\nra",3\r' > batches/last
+printf 'id,name\n4,valid\n5\n' > batches/broken
+printf '01,"a,b"' > batches/one
+printf '02,c' > batches/two
+check_file_rows() {
+  local status=0
+  printf 'name,id\nJo,2' | "$@" -i first --input - -i last > out
+  printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Jo","id":"2"}' '{"name":"Mi\nra","id":"3"}' | cmp - out
+  "$@" -i one -i two id name </dev/null > out
+  printf '%s\n' '{"id":"01","name":"a,b"}' '{"id":"02","name":"c"}' | cmp - out
+  "$@" -i first -i broken -i missing </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"id":"4","name":"valid"}' | cmp - out
+  printf 'broken: record 3, field 2: expected 2 fields, got 1\n' | cmp - err
+  status=0
+  "$@" -i first -i - -i - </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'csv-json: only one input can be stdin' err
+}
+check_file_rows wasmtime run --dir batches::. filter.wasm
+
 # All fields are strings so projecting them back in the same order is lossless.
 "$repo/dx" build "$repo/app/json-csv.dx" -o projection.wasm
 printf '%s\n' '0012,"a,b","two' 'lines"' '3,"a""b",' > records
@@ -73,4 +96,6 @@ stop_session
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$script" --format native -o filter
   check_rows env -i PATH=/nonexistent ./filter
+  "$repo/dx" build --read-dir batches "$script" --format native -o read-batches
+  check_file_rows env -i PATH=/nonexistent ./read-batches
 fi

@@ -1,4 +1,5 @@
 (import shared/csv-input)
+(import shared/input)
 (import std/array)
 (import std/cli)
 (import std/command)
@@ -48,26 +49,29 @@
   (result/map-error (keys names) (lambda [problem]
     (text/format "name " (get (get problem at) field) ": " (get problem message)))))
 
-(fn/private run [(rows (iter/T csv/Row)) (explicit (option/T csv/Row))] (result/T i64/T Problem)
+(fn/private describe [(problem Problem)] text/T
+  (text/format (get problem at) ": " (get problem message)))
+
+(fn/private run [(rows csv-input/Rows) (explicit (option/T csv/Row))] (result/T unit/T text/T)
   (let/* [
     (names (match explicit
       ((Some values) values)
       ((None)
         (match (iter/next rows)
-          ((None) (raise (header-error 1 "expected a CSV header")))
-          ((Some header) (try/result (keys header)))))))
+          ((None) (raise (describe (header-error 1 "expected a CSV header"))))
+          ((Some header) (try/result (keys (try/result header)) :map-error describe))))))
     (start (match explicit ((Some _) 1) ((None) 2)))]
-    (iter/try-fold rows (i64/from-i32 start) (lambda [n fields] (emit names n fields)))))
+    (do
+      (try/result (iter/try-fold rows (i64/from-i32 start) (lambda [n row]
+        (result/map-error (emit names n (try/result row)) describe))))
+      (variant _ Ok ()))))
 
-; Streams CSV to JSON Lines using explicit keys or a header of distinct nonempty names.
+; Streams CSV to JSON Lines using explicit keys or a header of distinct nonempty names per input.
 (fn main [] unit/T
-  (let names (cli/parse-as "csv-json" "Write one JSON object per CSV row. The first record supplies keys by default."
-    (command/when-supplied (command/try-map
-      (command/rest "name" "Column names for headerless input, in field order.")
-      supplied)))
-    (match (run (csv-input/rows) names)
-      ((Ok _) ())
-      ((Err {at position message reason})
-        (do
-          (cli/eprintln (text/format position ": " reason))
-          (cli/exit 1))))))
+  (cli/parse-as "csv-json" "Write one JSON object per CSV row. The first record of each input supplies keys by default."
+    (command/combine
+      (command/when-supplied (command/try-map
+        (command/rest "name" "Column names for headerless input, in field order.")
+        supplied))
+      (input/files)
+      (lambda [names paths] (csv-input/each paths (lambda [rows] (run rows names)))))))

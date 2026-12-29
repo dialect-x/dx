@@ -1,6 +1,6 @@
+(import shared/input)
 (import std/array)
 (import std/cli)
-(import std/command)
 (import std/iter)
 (import std/json)
 (import std/result)
@@ -10,33 +10,16 @@
 ; Selects a complete document, one value per line or the elements of a top-level array.
 (enum Mode (Document) (Lines) (Array))
 
-(fn/private paths [(inputs (array/T text/T))] (result/T (array/T text/T) text/T)
-  (if (= (array/length inputs) 0) (variant _ Ok (array/literal text/T "-"))
-    (if (> (array/count-if inputs (lambda [path] (text/= path "-"))) 1)
-      (raise "only one input can be stdin")
-      (variant _ Ok inputs))))
-
-; Collects file names in order and defaults to a single pass over stdin.
-(fn inputs [] (command/Parser (array/T text/T))
-  (command/try-map
-    (command/options "input" "i" "FILE" "Read a file or - for stdin. Repeat to process inputs in order.")
-    paths))
-
 (type/alias/private Outcome (result/T unit/T text/T))
 
 (fn/private (deliver Item E) [(rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item Outcome))] Outcome
   (iter/try-for-each rows (lambda [row] (send (try/result row :map-error describe)))))
 
-(fn/private file-error [(error cli/TextReadError)] text/T
-  (match error
-    ((Io code) (text/format "input error " code))
-    ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
-
 (fn/private (process Item) [(path text/T) (mode Mode) (decode (json/Decoder Item)) (send (-> Item Outcome))]
   (result/T unit/T (cli/InputError text/T))
   (let/* [
     (stdin (text/= path "-"))
-    (describe (if stdin cli/format-stdin-error file-error))]
+    (describe (input/describe path))]
     (match mode
       ((Document)
         (let/* [

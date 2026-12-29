@@ -1,21 +1,24 @@
+(import shared/input)
+(import std/array)
 (import std/cli)
 (import std/csv)
 (import std/iter)
 (import std/result)
 (import std/text)
+(import std/utf8)
 
-(fn/private read [(row (result/T csv/Row (csv/ReadError cli/TextReadError)))] csv/Row
-  (match row
-    ((Ok fields) fields)
-    ((Err cause)
-      (do
-        (cli/eprintln (match cause
-          ((Input at error) (text/format at ": " (cli/format-stdin-error error)))
-          ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset))))
-        (cli/exit 1)
-        (trap)))))
+; Reads each CSV record or reports the first input or syntax error.
+(type/alias Rows (iter/T (result/T csv/Row text/T)))
 
-; Streams CSV records from stdin and exits at the first input or syntax error.
-; Diagnostics preserve one-based record and field numbers and the original byte or UTF-16 offset.
-(fn rows [] (iter/T csv/Row)
-  (iter/map (csv/try-rows (cli/stdin-chunks)) read))
+(fn/private rows [(path text/T) (read cli/Reader)] Rows
+  (let describe (input/describe path)
+    (iter/map (csv/try-rows (utf8/read-chunks read)) (lambda [row]
+      (result/map-error row (lambda [cause]
+        (match cause
+          ((Input at error) (text/format at ": " (describe error)))
+          ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset)))))))))
+
+; Creates a fresh CSV parser per input and closes each file before moving on.
+(fn each [(files (array/T text/T)) (use (-> Rows (result/T unit/T text/T)))] unit/T
+  (cli/or-exit (array/try-for-each files (lambda [path]
+    (cli/with-input path (lambda [read] (use (rows path read))))))))

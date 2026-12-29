@@ -1,3 +1,4 @@
+(import shared/input)
 (import shared/json-input)
 (import std/array)
 (import std/cli)
@@ -47,5 +48,5 @@
         (command/flag "array" :help "Edit each element of a top-level array.")
         mode))
       (depth-limit)
-      (json-input/inputs)
+      (input/files)
       run)))

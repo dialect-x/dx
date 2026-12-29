@@ -21,7 +21,8 @@ while read -r scope name kind script flag; do
   }
   # Read each script once and retain only possible application consumers.
   source_text=$(<"$repo/$script")
-  if [[ $source_text == *app/* ]]; then
+  # This script creates its application files in the disposable repository below.
+  if [[ $name != script-runner && $source_text == *app/* ]]; then
     app_names+=("$name")
     app_scripts+=("$source_text")
   fi

@@ -334,7 +334,7 @@ Check the exit status before using the file as a complete export.
 ## Combine files and stdin
 
 With a current checkout, repeat `--input FILE` or `-i FILE` to process files in argument order.
-The [JSON to CSV](../../app/json-csv.dx) and [JSON Patch](../../app/json-patch.dx) commands read stdin when no inputs are listed.
+The [CSV to JSON](../../app/csv-json.dx), [column selection](../../app/csv-columns.dx), [JSON to CSV](../../app/json-csv.dx) and [JSON Patch](../../app/json-patch.dx) commands read stdin when no inputs are listed.
 Use `-i -` once to insert stdin between files.
 Each file gets its own parser and the CSV header appears once.
 
@@ -356,6 +356,25 @@ id,name
 2,"desk,1"
 3,west
 ```
+
+For CSV sources, the first record of each file supplies the column names.
+Use those names to join files with different column orders into one CSV table.
+
+```bash
+printf 'id,name\n0012,"Lee, Jo"' > "$logs/east.csv"
+printf 'name,id\nAda,13' > "$logs/west.csv"
+./dx run --read-dir "$logs" app/csv-json.dx -i east.csv -i west.csv |
+  ./dx run app/json-csv.dx id name
+```
+
+```csv
+id,name
+0012,"Lee, Jo"
+13,Ada
+```
+
+With `csv-json`, explicit names apply to every file and every row is data.
+With `csv-columns`, use `--name` to look up each header independently or `--column` to include every record by index.
 
 Each input can end without a newline.
 Line numbers, array indices and byte offsets start over for each source.

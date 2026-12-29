@@ -52,6 +52,7 @@ app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
+app/shared/input.dx formats csv-json locate size json-directory
 app/shared/json-file.dx json-directory formats
 app/shared/json-input.dx formats csv-json locate size json-directory
 app/shared/json-update.dx json-directory formats

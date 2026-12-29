@@ -1,0 +1,26 @@
+(import std/array)
+(import std/cli)
+(import std/command)
+(import std/result)
+(import std/text)
+
+(fn/private paths [(inputs (array/T text/T))] (result/T (array/T text/T) text/T)
+  (if (= (array/length inputs) 0) (variant _ Ok (array/literal text/T "-"))
+    (if (> (array/count-if inputs (lambda [path] (text/= path "-"))) 1)
+      (raise "only one input can be stdin")
+      (variant _ Ok inputs))))
+
+; Collects file names in order and defaults to a single pass over stdin.
+(fn files [] (command/Parser (array/T text/T))
+  (command/try-map
+    (command/options "input" "i" "FILE" "Read a file or - for stdin. Repeat to process inputs in order.")
+    paths))
+
+(fn/private file-error [(error cli/TextReadError)] text/T
+  (match error
+    ((Io code) (text/format "input error " code))
+    ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
+
+; Selects a diagnostic for a chunk before the outer consumer adds a file name.
+(fn describe [(path text/T)] (-> cli/TextReadError text/T)
+  (if (text/= path "-") cli/format-stdin-error file-error))

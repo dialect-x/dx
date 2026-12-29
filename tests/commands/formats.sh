@@ -92,6 +92,32 @@ check_csv_columns "$repo/dx" run "$csv_script"
 "$repo/dx" build "$csv_script" -o csv-columns.wasm
 check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
 
+mkdir csv-files
+printf 'id,name\n1,Ada' > csv-files/day1
+printf 'name,id\n"B,C",02' > csv-files/day2
+printf 'id,name,id\n2,Jean,3' > csv-files/duplicate
+printf 'id,name\n3,"unfinished' > csv-files/bad
+check_named_files() {
+  local status=0
+  "$@" -i day1 -i day2 -nid -nname </dev/null > out
+  printf '%s\n' '["1","Ada"]' '["02","B,C"]' | cmp - out
+  "$@" -i day1 -i day2 -c0 </dev/null > out
+  printf '%s\n' '["id"]' '["1"]' '["name"]' '["B,C"]' | cmp - out
+  "$@" -i day1 -i duplicate -i day2 -nid </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["1"]\n' | cmp - out
+  printf 'duplicate: csv-columns: ambiguous column "id"\n' | cmp - err
+  status=0
+  "$@" -i day1 -i bad -i day2 -nid </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["1"]\n' | cmp - out
+  printf 'bad: record 2, field 2: invalid CSV at UTF-16 offset 21\n' | cmp - err
+}
+check_named_files wasmtime run --dir csv-files::. csv-columns.wasm
+if [[ ${1-} == --native ]]; then
+  check_named_files "$repo/dx" run --read-dir csv-files "$csv_script"
+fi
+
 check_format_modes() {
   local status=0
   "$@" --help > help
