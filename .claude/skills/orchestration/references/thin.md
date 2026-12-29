@@ -253,21 +253,36 @@ Check that the result includes indirect callers such as [the library tests](../.
 [The fixture reader](../../../../verify/integer/fixture.dx) has callers in both `verify` and [its nested package](../../../../verify/integer/lib.dx).
 Use thin with [shared module discovery](https://github.com/mirek/thin/issues/43).
 Keep `DX_COMPILER` unset for discovery and scope any compiler override to the `./dx test` command.
-In the [example above](#find-callers-of-a-standard-module), check for changes under `std`, `verify` and `wit/solver/0.1.0`.
-Replace the archive and plan commands with these two lines, keeping the same grant and scan limits.
+Run this in the checkout with the same tools as the [standard module example](#find-callers-of-a-standard-module).
 
 ```bash
-git archive HEAD -- std ':(glob)verify/*.dx' verify/integer wit/solver/0.1.0 | tar -xf - -C "$job/files"
-thin affected --test-plan --std-root std --loose-root verify verify/integer/fixture.dx > "$job/plan"
+(
+  set -euCo pipefail
+  git diff --quiet HEAD -- std verify wit/solver/0.1.0
+  job=$(mktemp -d "${TMPDIR:-/tmp}/dx-thin.XXXXXXXX")
+  printf 'Review files in %s\n' "$job"
+  mkdir "$job/files"
+  git archive HEAD -- std ':(glob)verify/*.dx' verify/integer wit/solver/0.1.0 | tar -xf - -C "$job/files"
+  export DX_CACHE_DIR="$job/cache" THIN_READ="$job/files" THIN_SCAN_MIB=5 THIN_SCAN_FILE_KIB=1024
+  thin affected --test-plan --std-root std --loose-root verify verify/integer/fixture.dx > "$job/plan"
+  jq -ej 'select(.uncovered == [] and (.manifests | index("verify/integer/lib.dx"))
+    and (.tests as $selected | (["verify/array-law.test.dx", "verify/bit-order.test.dx",
+      "verify/integer/arithmetic.test.dx", "verify/integer/widening.test.dx"] - $selected) == [])) |
+    .tests[] | . + "\u0000"' "$job/plan" > "$job/suites"
+  ./dx test --files0-from "$job/suites" | tee "$job/results"
+)
 ```
 
 Check that the plan includes the package manifest, [arithmetic](../../../../verify/integer/arithmetic.test.dx), [widening](../../../../verify/integer/widening.test.dx), [array laws](../../../../verify/array-law.test.dx) and [bit order](../../../../verify/bit-order.test.dx).
 Omitting `verify/integer/lib.dx` can drop both package suites even when `uncovered` is empty.
-Run the selected files with `./dx test --files0-from` and check those four paths in the results.
+Check those four paths in the results.
 
 If a shared import is ambiguous, compare the paths it resolves to from each root.
+When checking each root separately, stop after `thin affected` because the `jq` check requires all four suites.
 For a separate loose plan, replace `verify/integer` in the archive with `verify/integer/fixture.dx` in a fresh copy.
-List the package from the original copy with `thin test --list --json --library verify/integer` and compare the union of the two lists with the combined selection.
+For a package plan, archive `std verify/integer wit/solver/0.1.0` and omit `--loose-root verify`.
+Compare the union of the two plans with the combined selection.
+Remove the printed directories after review.
 
 ## Check the assigned copy
 
