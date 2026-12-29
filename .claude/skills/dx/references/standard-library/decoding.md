@@ -157,6 +157,38 @@ Use `(json/read-with source (json/decode-array decoder))` when the whole documen
       (match (iter/next items) ((None) true) (_ false)))))
 ```
 
+## Reading an array from chunks
+
+Use `(json/try-array-chunks chunks decoder)` for an array arriving from a file, pipe or network.
+The input yields `(result/T text/T E)` chunks and can split strings, escapes, numbers and nested values.
+The [CSV example](../../../../../app/json-csv.dx) uses `cli/stdin-chunks` to handle split UTF-8 input.
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(test "read a number split between chunks"
+  (let chunks (iter/of-array (array/literal (result/T text/T unit/T)
+    (variant _ Ok "[1,2") (variant _ Ok "3]")))
+    (match (array/try-of-iter (json/try-array-chunks chunks json/decode-i32))
+      ((Ok (:array 1 23)) true)
+      (_ false))))
+```
+
+Pull through exhaustion to check the trailer and catch late input errors.
+The reader keeps only the current input chunk and any fragments of the unfinished element.
+Use `:limit N` to reject an element with more than `N` UTF-16 units from its first token up to its delimiter, including trailing whitespace.
+The default is 2,147,483,647 units.
+
+The first `json/ElementError` stops the iterator.
+`ExpectedArray` and `Syntax` carry absolute UTF-16 offsets.
+`Decode` and `TooLong` carry zero-based element indices.
+`Input` preserves the upstream error.
+Use `(json/format-element-error error cli/format-stdin-error)` for a diagnostic on standard input.
+
 ## Optional JSON properties
 
 Put `:json/optional` last on an `(option/T Item)` field to use the outer option for key presence.

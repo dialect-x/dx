@@ -1269,6 +1269,133 @@
     (input (new ElementSource source decode cursor (variant Frames Element cursor) 0))]
     (iter/of-cursor (new ElementCursor (ref/nullable input)))))
 
+; Reports a stream error, a document offset or a problem with one array element.
+; Offsets count UTF-16 code units and element indices start at zero.
+(enum (ElementError E) (Input E) (ExpectedArray i64/T) (Syntax i64/T) (Decode i64/T DecodeError) (TooLong i64/T))
+
+; Formats an array stream failure using the supplied explanation for an input error.
+(fn (format-element-error E) [(error (ElementError E)) (describe (-> E text/T))] text/T
+  (match error
+    ((Input cause) (describe cause))
+    ((ExpectedArray at) (text/format "expected a JSON array at UTF-16 offset " at))
+    ((Syntax at) (text/format "invalid JSON at UTF-16 offset " at))
+    ((Decode index cause) (text/format "array index " index ", " cause))
+    ((TooLong index) (text/format "array index " index " exceeds the element size limit"))))
+
+(enum/private ArrayPhase (Opening) (First) (More) (Closed))
+
+(struct/private (ArrayStream E) [(chunks (iter/T (result/T text/T E))) (limit i32/T)
+  (mut part text/T) (mut base i64/T) (mut at i32/T) (mut phase ArrayPhase) (mut index i64/T)
+  (delimiter Cursor) (frame Frames)])
+
+(fn/private (advance-chunk E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+  (match (iter/next (get stream chunks))
+    ((None) (variant _ Ok false))
+    ((Some (Err cause)) (raise (variant _ Input cause)))
+    ((Some (Ok "")) (advance-chunk stream))
+    ((Some (Ok part))
+      (do
+        (set stream base (i64/+ (get stream base) (i64/from-i32 (text/code-unit-length (get stream part)))))
+        (set stream part part)
+        (set stream at 0)
+        (variant _ Ok true)))))
+
+; Only the first position can close without a value.
+; After the closing bracket keep pulling until the trailer and upstream status are known.
+(fn/private (element-ready E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+  (let/* [
+    (s (get stream part))
+    (at (skip-space s (get stream at)))
+    (unit (peek-unit s at))
+    (pos (i64/+ (get stream base) (i64/from-i32 at)))]
+    (if (= unit -1)
+      (if (try/result (advance-chunk stream)) (element-ready stream)
+        (match (get stream phase) ((Closed) (variant _ Ok false)) (_ (raise (variant _ Syntax pos)))))
+      (match (get stream phase)
+        ((Opening)
+          (if (!= unit 91) (raise (variant _ ExpectedArray pos))
+            (do (set stream phase (variant _ First)) (set stream at (+ at 1)) (element-ready stream))))
+        ((Closed) (raise (variant _ Syntax pos)))
+        ((First) :when (= unit 93)
+          (do (set stream phase (variant _ Closed)) (set stream at (+ at 1)) (element-ready stream)))
+        (_ (do (set stream at at) (variant _ Ok true)))))))
+
+(enum/private Quoting (Outside) (Inside) (Escaped))
+(struct/private Boundary [(mut depth i32/T) (mut quoting Quoting)])
+
+; For a split item, locate its outer delimiter without reparsing the growing prefix.
+; The regular reader checks all syntax once the fragments have been joined.
+(fn/private boundary [(s text/T) (at i32/T) (depth i32/T) (quoting Quoting) (saved Boundary)] i32/T
+  (let unit (peek-unit s at)
+    (if (= unit -1)
+      (do (set saved depth depth) (set saved quoting quoting) at)
+      (match quoting
+        ((Escaped) (boundary s (+ at 1) depth (variant _ Inside) saved))
+        ((Inside)
+          (boundary s (+ at 1) depth
+            (match unit (34 (variant _ Outside)) (92 (variant _ Escaped)) (_ quoting)) saved))
+        ((Outside)
+          (match unit
+            ((:or 44 93 125) :when (= depth 0) at)
+            (34 (boundary s (+ at 1) depth (variant _ Inside) saved))
+            ((:or 91 123) (boundary s (+ at 1) (+ depth 1) quoting saved))
+            ((:or 93 125) (boundary s (+ at 1) (- depth 1) quoting saved))
+            (_ (boundary s (+ at 1) depth quoting saved))))))))
+
+(fn/private (fragmented E) [(stream (ArrayStream E)) (start i64/T) (saved Boundary) (parts text/Builder)]
+  (result/T T (ElementError E))
+  (let/* [
+    (s (get stream part))
+    (at (get stream at))
+    (end (boundary s at (get saved depth) (get saved quoting) saved))
+    (unit (peek-unit s end))
+    (_ (if (> (- end at) (- (get stream limit) (text/builder-length parts)))
+      (raise (variant _ TooLong (get stream index))) ()))
+    (_ (text/append parts (text/slice-code-units s at end)))]
+    (if (and (= unit -1) (try/result (advance-chunk stream)))
+      (fragmented stream start saved parts)
+      (let value (try/result (read (text/of-builder parts))
+        :map-error (lambda [pos] (variant (ElementError E) Syntax (i64/+ start (i64/from-i32 pos)))))
+        (if (or (= unit 44) (= unit 93))
+          (do (set stream at end) (variant _ Ok value))
+          (raise (variant _ Syntax (i64/+ start (i64/from-i32 (text/builder-length parts))))))))))
+
+; Complete elements in the current chunk take the same path as in-memory iteration.
+(fn/private (stream-value E) [(stream (ArrayStream E))] (result/T T (ElementError E))
+  (let/* [
+    (at (get stream at))
+    (s (get stream part))
+    (start (i64/+ (get stream base) (i64/from-i32 at)))]
+    (match (read-value s at (get stream frame))
+      ((Ok item)
+        (let end (get (get stream delimiter) at)
+          (if (> (- end at) (get stream limit)) (raise (variant _ TooLong (get stream index)))
+            (do (set stream at end) (variant _ Ok item)))))
+      ((Err _) (fragmented stream start (new Boundary 0 (variant _ Outside)) (text/builder))))))
+
+; Decodes a top-level JSON array from fallible text chunks and stops after the first error.
+; Yields each item once its comma or closing bracket arrives and checks the trailer on exhaustion.
+; @param limit Maximum UTF-16 units per element, from its first token up to its delimiter.
+(fn (try-array-chunks Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))
+  (limit i32/T :default 2147483647)] (iter/T (result/T Item (ElementError E)))
+  (let/* [
+    (delimiter (new Cursor 0))
+    (zero (i64/from-i32 0))
+    (stream (new (ArrayStream E) chunks limit "" zero 0 (variant _ Opening) zero delimiter (variant _ Element delimiter)))]
+    (iter/try-unfold stream (lambda [(input (ArrayStream E))] (result/T (option/T (pair/T Item (ArrayStream E))) (ElementError E))
+      (if (try/result (element-ready input))
+        (let/* [
+          (value (try/result (stream-value input)))
+          (index (get input index))
+          (item (try/result (decode value) :map-error (lambda [cause] (variant (ElementError E) Decode index cause))))
+          (at (get input at))]
+          (do
+            (set input phase (if (= (text/code-unit-at (get input part) at) 93) (variant _ Closed) (variant _ More)))
+            (set input at (+ at 1))
+            (set input index (i64/+ index (i64/from-i32 1)))
+            (variant _ Ok (variant _ Some (pair/make item input)))))
+        (variant _ Ok (variant _ None)))))))
+
 ; Parses JSON directly into an application type.
 ; Checks the document syntax before invoking the target decoder.
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)

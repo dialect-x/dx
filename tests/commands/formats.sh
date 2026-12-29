@@ -232,8 +232,30 @@ check_csv_pointers() {
   printf '%s\n' 'line 1, $: validation failed: "column 1 (/x): expected a scalar or null"' | cmp - err
 }
 
+check_csv_array() {
+  local status=0
+  printf '%s\n' '[' '{"x":{"k":"a,b"},"id":9007199254740993},' '{"id":-0.00e2}' ']' |
+    "$@" --array --pointer --missing NA /x/k /id > out
+  printf '%s\n' '/x/k,/id' '"a,b",9007199254740993' 'NA,-0.00e2' | cmp - out
+  printf '[]\n' | "$@" --array --no-header x | cmp - /dev/null
+  printf '[{"x":1},{}]' | "$@" --array x > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf 'x\n1\n' | cmp - out
+  printf '%s\n' 'array index 1, $["x"]: missing field' | cmp - err
+  status=0
+  printf '[{"x":1},]' | "$@" --array x > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf 'x\n1\n' | cmp - out
+  printf 'invalid JSON at UTF-16 offset 9\n' | cmp - err
+  status=0
+  printf '{"x":1}\n' | "$@" --array --no-header x > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  printf 'expected a JSON array at UTF-16 offset 0\n' | cmp - err
+}
+
 check_json_csv() {
   check_csv_pointers "$@"
+  check_csv_array "$@"
   local status=0
   "$@" --help > out
   grep -Fq 'Scalar field, in output order.' out
@@ -293,6 +315,14 @@ start_session wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wa
 expect_line x
 printf '%s\n' '{"x":42}' >&3
 expect_line 42
+stop_session
+
+# Send the next element only after receiving the row terminated by the comma.
+start_session wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm --array --no-header x
+printf '%s' '[{"x":17},' >&3
+expect_line 17
+printf '%s' '{"x":23}]' >&3
+expect_line 23
 stop_session
 
 check_json_total() {

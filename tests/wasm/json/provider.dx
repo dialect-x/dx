@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json :as j)
+(import std/result)
 (import std/text)
 
 ; Stores fields for the derived encoder.
@@ -138,3 +139,14 @@
   (match (iter/fold-results (j/try-elements (numbers n) j/decode-i32) 0 (lambda [a b] (+ a b)))
     ((Ok sum) sum)
     (_ (trap))))
+
+; Streams more source text than the heap can hold and splits every object inside a string.
+(fn sum-chunks [(n i32/T)] i32/T
+  (let/* [
+    (chunks (iter/map (iter/range 0 (+ n 1)) (lambda [(i i32/T)] (result/T text/T unit/T)
+      (variant _ Ok (if (= i 0) "[{\"v\":1,\"note\":\""
+        (if (= i n) "\"}]" "abcdefghijklmnop\"},{\"v\":1,\"note\":\""))))))
+    (values (j/try-array-chunks chunks (lambda [obj] (j/decode-field obj "v" j/decode-i32))))]
+    (match (iter/fold-results values 0 (lambda [a b] (+ a b)))
+      ((Ok sum) sum)
+      (_ (trap)))))

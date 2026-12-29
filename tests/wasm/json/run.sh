@@ -14,6 +14,7 @@ check_heap_i32 json first-number 1048576 1 65536
 {
   cat "$work/json.wast" || exit 1
   echo '(assert_return (invoke "sum-numbers" (i32.const 65536)) (i32.const 65538))'
+  echo '(assert_return (invoke "sum-chunks" (i32.const 65536)) (i32.const 65536))'
 } >"$work/json-sum.wast"
 run_fixed_heap json-sum 1048576 -C collector=drc
 

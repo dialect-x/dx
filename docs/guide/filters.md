@@ -303,6 +303,34 @@ The empty pointer selects a scalar root.
 A missing member, absent element or traversal through a scalar uses `--missing` if supplied.
 An ambiguous key, invalid array index or selected container stops the conversion even when a fallback is available.
 
+## Stream a JSON array to CSV
+
+Use `--array` when a file or a service returns one array of records.
+The array can span many lines.
+Select columns by key or use `--pointer` for nested values.
+
+```sh
+./dx run app/json-csv.dx --array --pointer --missing NA /id /customer/name <<'JSON'
+[
+  {"id":9007199254740993,"customer":{"name":"Iris, Jr."}},
+  {"id":9007199254740994,"customer":{}}
+]
+JSON
+```
+
+```csv
+/id,/customer/name
+9007199254740993,"Iris, Jr."
+9007199254740994,NA
+```
+
+The [reader](../../.claude/skills/dx/references/standard-library/decoding.md#reading-an-array-from-chunks) can emit a row as soon as it sees the next comma or the closing bracket.
+Memory use depends on the largest record and input chunk.
+A missing field or another decoding failure identifies the zero-based array index.
+A syntax error gives the UTF-16 offset in the document.
+If the input fails, earlier rows stay in the output and the command exits with status 1.
+Check the exit status before using the file as a complete export.
+
 ## Process numbers
 
 The [rolling median](../../app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.

@@ -126,3 +126,74 @@
           ((Ok text) (text/= text (text/format "[" (text/join parts ",") "]")))
           (_ false)))
       (_ false))))
+
+(type/alias/private Chunk (result/T text/T i32/T))
+
+(fn/private pieces [(s text/T) (at i32/T)] (iter/T Chunk)
+  (iter/of-array (array/literal Chunk
+    (variant _ Ok (text/slice-code-units s 0 at))
+    (variant _ Ok "")
+    (variant _ Ok (text/slice-code-units s at (text/code-unit-length s))))))
+
+(test "split array tokens retain exact numbers, nested delimiters and raw and escaped surrogate pairs"
+  (let s " \n[ {\"t\":[\"a,]\\\"b\\\\\",{},\"🙂\\uD83D\\uDE42\"]},-0.40E+8,9007199254740993 ]\r\n"
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
+      (match (array/try-of-iter ((json/try-array-chunks json/T i32/T) (pieces s at) json/decode))
+        ((Ok values)
+          (match (json/write values)
+            ((Ok "[{\"t\":[\"a,]\\\"b\\\\\",{},\"🙂🙂\"]},-0.40E+8,9007199254740993]") true)
+            (_ false)))
+        (_ false))))))
+
+(test "array chunk boundaries preserve the first syntax error in the full document"
+  (iter/all (iter/of-array (array/literal _ "" " \t[" "[1" "[1," "[1, \n]" "[1,,0]" "[0 2]" "[false}"
+    "[0,{\"a\":[1,2]}" "[1, {\"a\":[1,2}]}" "[\"🙂\", \"\\uD800\\uDC\"]" "[] x" "[1]\r\nx"))
+    (lambda [s]
+      (let at (match (json/read s) ((Err pos) pos) (_ (trap)))
+        (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [i]
+          (match (array/try-of-iter ((json/try-array-chunks json/T i32/T) (pieces s i) json/decode))
+            ((Err (Syntax pos)) (i64/= pos (i64/from-i32 at)))
+            (_ false))))))))
+
+(test "a completed element never waits for the next chunk and the trailer can still fail"
+  (let/* [
+    (chunks (iter/of-array (array/literal Chunk (variant _ Ok "[1,") (variant _ Ok "2]") (variant _ Err 9))))
+    (rows (json/try-array-chunks chunks json/decode-i32))]
+    (and
+      (match (iter/next rows) ((Some (Ok 1)) true) (_ false))
+      (match (iter/next rows) ((Some (Ok 2)) true) (_ false))
+      (match (iter/next rows) ((Some (Err (Input 9))) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(test "an upstream error inside an element prevents a partial decode"
+  (let/* [
+    (chunks (iter/of-array (array/literal Chunk (variant _ Ok "[1") (variant _ Err 7) (variant _ Ok "]"))))
+    (unused (lambda [(_ json/T)] (result/T i32/T json/DecodeError) (trap)))
+    (rows (json/try-array-chunks chunks unused))]
+    (and
+      (match (iter/next rows) ((Some (Err (Input 7))) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(test "the empty array has no elements and a non-array is rejected at its opening token"
+  (and
+    (match (iter/next (json/try-array-chunks (pieces "  [\r\n ] " 3) json/decode-i32))
+      ((None) true) (_ false))
+    (match (iter/next (json/try-array-chunks (pieces "\n {}" 1) json/decode-i32))
+      ((Some (Err (ExpectedArray at))) (i64/= at (i64/from-i32 2))) (_ false))))
+
+(test "the element size limit includes trailing whitespace and resets at each comma"
+  (let s "[1 , 22, 33 ]"
+    (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
+      (match (array/of-iter (json/try-array-chunks (pieces s at) json/decode-i32 :limit 2))
+        ((:array (Ok 1) (Ok 22) (Err (TooLong index))) (i64/= index (i64/from-i32 2)))
+        (_ false))))))
+
+(test "the first decoder failure identifies its array index and leaves later input unread"
+  (let/* [
+    (parts (iter/of-array (array/literal Chunk (variant _ Ok "[1,null,") (variant _ Ok "bad]"))))
+    (rows (json/try-array-chunks parts json/decode-i32))]
+    (and
+      (match (array/of-iter rows)
+        ((:array (Ok 1) (Err (Decode index (UnexpectedKind (Number) (Null))))) (i64/= index (i64/from-i32 1)))
+        (_ false))
+      (match (iter/next parts) ((Some (Ok "bad]")) true) (_ false)))))
