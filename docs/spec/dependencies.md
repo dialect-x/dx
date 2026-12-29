@@ -329,10 +329,33 @@ Acceptance replaces the current lock without comparing it with your baseline or 
 Keep the candidate in trusted storage and exclude concurrent writers during review and acceptance.
 Check the baseline and any [age requirement](#checking-the-age-of-git-pins) against the exact bytes you intend to install.
 
+### Planning a snapshot transfer
+
+In a current checkout, run `dx fetch --locked --plan [--since-lock FILE] [DIR ...]` to check the selected projects offline.
+Omitting the directories selects the current project.
+This requires a complete locked cache in every project.
+Use [`dx fetch --plan`](#comparing-root-fetch-plans) for a manifest before fetching its dependencies.
+
+The [JSON report](../../compiler/transfer.dx) has format `dx-snapshot-plan-v1`.
+Its `projects` array follows the argument order, including repeated projects.
+Each project shows the supplied path, root library name and Git pins in library name order.
+Each pin records the library name, repository, package directory, commit and digest.
+The per-project and combined `requested` totals count snapshots, files and UTF-8 bytes for every pin.
+
+The `snapshots` array lists each distinct digest once, in order of first use.
+Each entry gives its file count, original byte count and whether the export includes it.
+The `transfer` totals count only included snapshots.
+An [earlier lock](#skipping-snapshots-the-receiver-already-has) can reduce these totals to zero.
+Counts exclude directory metadata and the projects' own files.
+
 ### Exporting reviewed snapshots
 
-Use `dx fetch --locked --export SNAPSHOTS [--since-lock FILE] [DIR]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
-The project at `DIR` must have its reviewed manifest, lock and complete local snapshots.
+Use `dx fetch --locked --export SNAPSHOTS [--since-lock FILE] [DIR ...]` to [move selected packages to another project](../guide/package-updates.md#restore-from-another-project) offline.
+Each project must have its reviewed manifest, lock and complete local snapshots.
+In a current checkout, [select several projects](../guide/package-updates.md#share-one-copy-across-projects) to copy each distinct snapshot once.
+The command still reports every project's pins in order.
+Each project has its own directory grant unless you specify a common `--workspace DIR`.
+A damaged duplicate or a missing repository grant in any project stops the entire export.
 Name a new directory under an existing parent, relative to the caller’s working directory or by absolute path.
 An existing directory, file or link at that name prevents publication.
 

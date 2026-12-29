@@ -96,6 +96,7 @@ all select node tests/select.mjs --compiler @compiler
 all deps script tests/commands/deps.sh --compiler
 all git-graph script tests/commands/git-graph.sh --compiler
 all git-libraries script tests/commands/git-libraries.sh --compiler
+all git-transfer script tests/commands/git-transfer.sh --compiler
 all vendor script tests/commands/vendor.sh --compiler
 all codec script tests/commands/codec.sh
 all json-directory script tests/commands/json-directory.sh

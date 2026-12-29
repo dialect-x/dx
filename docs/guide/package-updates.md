@@ -249,6 +249,22 @@ That cache can contain additional revisions and unrelated packages.
 The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
 If a dependency supplies a component, [transfer the provider build](deployment.md#transfer-the-inputs) separately and check the new composition plan.
 
+## Share one copy across projects
+
+With a current checkout, two projects can send their packages in the same directory.
+From `replay`, [preview the transfer](../spec/dependencies.md#planning-a-snapshot-transfer) and export both copies of the shop.
+
+```sh
+dx fetch --locked --plan . ../copy
+dx fetch --locked --export ../shared . ../copy
+diff -r ../shared ../transferred
+```
+
+Both projects appear under `projects`.
+Their locks request the same snapshots, so `transfer.bytes` is half of `requested.bytes`.
+The exported files match the single-project export.
+A receiver can restore either project with `dx fetch --locked --from ../shared` using its own manifest and lock.
+
 ## Send only new snapshots
 
 This optional step requires dX v0.21.0 or later.

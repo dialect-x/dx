@@ -216,9 +216,8 @@ The [v0.21.0 release](https://github.com/dialect-x/dx/releases/tag/v0.21.0) lets
 Try the [printer example](releases/v0.21.0.md) to check the same reviewed inventory on export and import.
 
 For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified package snapshots across projects.
-Start with an offline transfer plan that reports the pins, files and bytes each project needs and counts shared snapshots once.
-Verify every project against its own manifest and lock before exporting the combined selection.
-Restore from the shared export and later updates into independent project directories.
+Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
+Next, restore from the shared export and later updates into independent project directories.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

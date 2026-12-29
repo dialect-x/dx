@@ -89,12 +89,37 @@ fetch_prepare() {
 }
 
 fetch_export() (
-  local export_stage export_target
-  prepare_directory_export "$export_to" snapshot
-  fetch_prepare --dir "$export_stage::." --dir "$root::project"
-  if [[ -n $input_flag ]]; then invocation+=(-- "$input_flag"); fi
+  local export_stage export_target label first=$entry index=1
+  local -a grants=() options=()
+  if [[ -n $export_to ]]; then
+    prepare_directory_export "$export_to" snapshot
+    grants+=(--dir "$export_stage::.")
+  else
+    options+=(--plan)
+  fi
+  if [[ -n $input_flag ]]; then options+=("$input_flag"); fi
+  grants+=(--dir "$root::project")
+  # Keep the original single-project export protocol for older compilers.
+  if [[ -z $export_to || $# -gt 1 ]]; then
+    if [[ -n $workspace ]]; then options+=(--workspace)
+    else options+=(--projects)
+    fi
+    options+=("${1-.}" "$entry")
+    if (( $# )); then shift; fi
+    for label in "$@"; do
+      resolve_library_directory "$label"
+      if [[ -z $workspace ]]; then
+        grants+=(--dir "$root::project$index")
+        ((index+=1))
+      fi
+      options+=("$label" "$entry")
+    done
+  fi
+  entry=$first
+  fetch_prepare "${grants[@]}"
+  if (( ${#options[@]} )); then invocation+=(-- "${options[@]}"); fi
   "${invocation[@]}" | fetch_host 3>/dev/null >"$work/export-pins"
-  publish_directory_export
+  if [[ -n $export_to ]]; then publish_directory_export; fi
   cat "$work/export-pins"
 )
 
@@ -102,7 +127,7 @@ if [[ -z $work ]]; then stream_work; fi
 set -o pipefail
 local -a invocation
 if [[ $query == fetch-export ]]; then
-  fetch_export
+  fetch_export "$@"
 else
   # A private reply pipe keeps repository names and binary payloads out of the command grammar.
   mkfifo "$work/replies"

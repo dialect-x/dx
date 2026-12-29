@@ -156,6 +156,21 @@ Exporting to a separate directory first brought the total to 59.3 ms.
 A locked local Git fetch with the same graph report took 91.9 ms.
 With all eight snapshots already in place the restore and report still spent 31.1 ms checking them twice.
 
+Four example projects used [the same registry revision](https://github.com/dialect-x/pkg/tree/d15850ba20ad283bb046ea4fee4ffa1ed793a09848ee91a49ae0b6fad54fa69e).
+The following direct selections also brought in their local dependencies.
+
+| Project | Direct selections | Pins | Files | Bytes |
+|---|---|---:|---:|---:|
+| Tools | analysis, documentation, frame, html, physics, stream and technical-analysis | 7 | 53 | 228,971 |
+| Peer | acp, line-reader, markdown, mcp and terminal | 5 | 36 | 119,444 |
+| Editor | gui, svg, terminal, yaml, line-reader, sqlite and markdown | 14 | 105 | 379,753 |
+| Report | svg, scene, line-reader, mapped-file, sqlite, html and analysis | 10 | 56 | 246,346 |
+
+The [combined plan](dependencies.md#planning-a-snapshot-transfer) counted 36 requests for 250 files and 974,514 bytes.
+The export matched its prediction of 23 snapshots, 178 files and 710,589 bytes.
+Copying each snapshot once saved 263,925 bytes (27.1%).
+Sharing individual files would have saved no additional bytes in this selection.
+
 ### Updating connected packages
 
 A second trial pinned all 21 libraries in [one registry revision](https://github.com/dialect-x/pkg/tree/0e65e075ddc9de57c112111abebc434df0d56a169cc7bed1dbfe014aa8dec330).
