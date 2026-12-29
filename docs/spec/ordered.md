@@ -13,6 +13,18 @@ The [ordered index and bag](../../.claude/skills/dx/references/standard-library/
 The [median command](../../app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
 Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
 
+## Priority queues
+
+A [mutable priority queue](../../.claude/skills/dx/references/standard-library/sequences.md#priority-queues) stores each item once in the occupied prefix of a binary heap.
+A parent never follows either child in the supplied order.
+To replace a subtree root, move the earlier child up until a leaf is free and then move the replacement up within that subtree.
+This avoids comparing the replacement at every level on the way down.
+Removing an item clears the vacated slot while keeping the capacity available for reuse.
+
+Run `./dx test --cases 1000 tests/priority-queue.test.dx` for comparison with a sorted array after each update.
+Run `tests/run-wasm.sh arrays` for [reuse within a fixed heap](../../tests/wasm/arrays/priority-queue.dx).
+Compare [bounded selection](../../bench/workloads.md#priority-queues) with a sorted window and sorting the entire input.
+
 ## Sparse spans and sorted streams
 
 [Sparse ranges](../../.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) support membership and immutable set operations over half-open intervals.

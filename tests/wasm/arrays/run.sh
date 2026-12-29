@@ -1,6 +1,6 @@
 # Runs the array fixtures with the selected compiler and shared Wasmtime settings.
 build_checker row.dx projection-check.dx
-cp tests/wasm/arrays/{small-heap,sort,visit,projection-*,link-*}.dx "$work/"
+cp tests/wasm/arrays/{small-heap,priority-queue,sort,visit,projection-*,link-*}.dx "$work/"
 compile_fixture small-heap.dx std/*.dx >"$work/small-heap.wasm"
 wasm-tools print "$work/small-heap.wasm" >"$work/small-heap.wat"
 # The fixed heap fits the vector and its output but not a second copy of the input.
@@ -18,6 +18,14 @@ check_heap_i32 small-heap map-vector 5242880 42
 # Five MiB fits the input but leaves too little space for the full mapped output.
 # The same limit rules out a full scratch copy during sorting.
 run_fixed_heap small-heap 5242880
+
+# A five MiB heap fits just one of the two three MiB items.
+compile_fixture priority-queue.dx std/*.dx >"$work/priority-queue.wasm"
+{
+  binary_module priority-queue
+  echo '(assert_return (invoke "reuse") (i32.const 42))'
+} >"$work/priority-queue.wast"
+run_fixed_heap priority-queue 5242880 -C collector=drc
 
 compile_fixture sort.dx row.dx std/*.dx >"$work/sort.wasm"
 compile_fixture visit.dx std/*.dx >"$work/visit.wasm"

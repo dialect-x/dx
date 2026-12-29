@@ -76,6 +76,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Bitset operations](workloads.md#bitset-operations) compare individual member scans with word operations.
 - [Hash set operations](workloads.md#hash-set-operations) compare fresh results and subset checks after growth, collisions and deletions.
 - [Range sets](workloads.md#range-sets) compare interleaved, touching and uneven inputs for set operations.
+- [Priority queues](workloads.md#priority-queues) compare keeping the largest items in a heap or a sorted window.
 - [Queue collection](workloads.md#queue-collection) compares first access with repeated visits and starting from an existing list.
 - [List and iterator predicates](workloads.md#list-and-iterator-predicates) measure early matches and full traversals.
 - [Iterator pulls](workloads.md#iterator-pulls) compare paired ranges, complete rows and matching prefixes.

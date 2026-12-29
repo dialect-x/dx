@@ -1,0 +1,135 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/order)
+
+; Stores items in a mutable binary heap with the least item first.
+; Equal items have no guaranteed removal order.
+; Keep the ordering stable and avoid accessing the queue from its comparison function.
+(struct/opaque (T Item) [
+  (mut items (array/T (option/T Item)))
+  (mut size i32/T)
+  (compare (-> Item Item order/T))])
+
+; Creates an empty queue with a custom ordering.
+(fn (create-with Item) [(compare (-> Item Item order/T))] (T Item)
+  (new T (array/literal (option/T Item)) 0 compare))
+
+; Creates an empty queue that serves the least item first.
+(fn (create (Item order/Ord)) [] (T Item)
+  (create-with order/compare))
+
+; Counts the queued items in constant time.
+(fn (size Item) [(queue (T Item))] i32/T
+  (get queue size))
+
+; Returns the first item without removing it or `None` for an empty queue.
+(fn (peek Item) [(queue (T Item))] (option/T Item)
+  (if (= (get queue size) 0) (variant _ None)
+    (array/get (get queue items) 0)))
+
+(fn/private (value Item) [(slot (option/T Item))] Item
+  (match slot
+    ((Some item) item)
+    (_ (trap))))
+
+(fn/private (before Item) [(queue (T Item)) (a (option/T Item)) (b (option/T Item))] bool/T
+  (match (apply (get queue compare) (value a) (value b))
+    ((Less) true)
+    (_ false)))
+
+(fn/private (rise Item) [(queue (T Item)) (root i32/T) (at i32/T) (item (option/T Item))] unit/T
+  (let items (get queue items)
+    (if (= at root) (array/set items root item)
+      (let/* [
+        (parent (i32/>>> (- at 1) 1))
+        (above (array/get items parent))]
+        (if (before queue item above)
+          (do (array/set items at above) (rise queue root parent item))
+          (array/set items at item))))))
+
+(fn/private capacity [(size i32/T)] i32/T
+  (if (= size 0) 4
+    (if (< size 1073741824) (* size 2)
+      (if (< size 2147483647) 2147483647 (trap)))))
+
+; Inserts an item in amortized logarithmic time.
+(fn (push Item) [(queue (T Item)) (item Item)] unit/T
+  (let/* [
+    (items (get queue items))
+    (n (get queue size))]
+    (do
+      (if (= n (array/length items))
+        (let grown (array/repeat (variant (option/T Item) None) (capacity n))
+          (do (array/copy grown 0 items 0 n) (set queue items grown))) ())
+      (rise queue 0 n (variant _ Some item))
+      (set queue size (+ n 1)))))
+
+; Move the smaller child up at each level and return the vacant leaf.
+; Test for a leaf before doubling the index so child indices stay in range.
+(fn/private (open-leaf Item) [(queue (T Item)) (at i32/T)] i32/T
+  (let/* [
+    (items (get queue items))
+    (n (get queue size))]
+    (if (>= at (i32/>>> n 1)) at
+      (let/* [
+        (left (+ (* 2 at) 1))
+        (right (+ left 1))
+        (child (if (and (< right n) (before queue (array/get items right) (array/get items left)))
+          right left))]
+        (do
+          (array/set items at (array/get items child))
+          (open-leaf queue child))))))
+
+; Restrict the upward search to this subtree while building the heap from the bottom up.
+(fn/private (replace-root Item) [(queue (T Item)) (root i32/T) (item (option/T Item))] unit/T
+  (rise queue root (open-leaf queue root) item))
+
+(fn/private (heapify Item) [(queue (T Item)) (count i32/T)] unit/T
+  (if (= count 0) ()
+    (let at (- count 1)
+      (do
+        (replace-root queue at (array/get (get queue items) at))
+        (heapify queue at)))))
+
+; Builds a queue in linear time with a custom ordering.
+; Shares the items and leaves the source array unchanged.
+(fn (of-array-with Item) [(items (array/T Item)) (compare (-> Item Item order/T))] (T Item)
+  (let/* [
+    (n (array/length items))
+    (slots (array/map items (lambda [item] (variant option/T Some item))))
+    (queue (new T slots n compare))]
+    (do (heapify queue (i32/>>> n 1)) queue)))
+
+; Builds a queue in linear time that serves the least item first.
+(fn (of-array (Item order/Ord)) [(items (array/T Item))] (T Item)
+  (of-array-with items order/compare))
+
+; Removes and returns the first item in logarithmic time or returns `None` if empty.
+(fn (pop Item) [(queue (T Item))] (option/T Item)
+  (let n (get queue size)
+    (if (= n 0) (variant _ None)
+      (let/* [
+        (items (get queue items))
+        (first (array/get items 0))
+        (last (- n 1))]
+        (do
+          (set queue size last)
+          (if (> last 0) (replace-root queue 0 (array/get items last)) ())
+          (array/set items last (variant _ None))
+          first)))))
+
+; Pops the current first item on each pull and stops permanently at the first empty pull.
+(fn (drain Item) [(queue (T Item))] (iter/T Item)
+  (iter/of-pull queue pop))
+
+; Adds an item and removes the least item without growing the queue.
+; Leaves the queue unchanged and returns the incoming item on an empty queue or a tie for first.
+; Takes constant time when the incoming item is returned and logarithmic time otherwise.
+(fn (push-pop Item) [(queue (T Item)) (item Item)] Item
+  (match (peek queue)
+    ((Some first)
+      (match (apply (get queue compare) first item)
+        ((Less) (do (replace-root queue 0 (variant _ Some item)) first))
+        (_ item)))
+    (_ item)))

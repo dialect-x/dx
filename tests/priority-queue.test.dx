@@ -1,0 +1,132 @@
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/option)
+(import std/order)
+(import std/priority-queue :as pq)
+
+(test "empty queues can be drained and reused"
+  (let q ((pq/create i32/T))
+    (and
+      (option/is-none (pq/peek q))
+      (option/is-none (pq/pop q))
+      (= 3 (pq/push-pop q 3))
+      (= 0 (pq/size q))
+      (do (pq/push q 5) (match (pq/pop q) ((Some 5) true) (_ false)))
+      (option/is-none (pq/pop q))
+      (do (pq/push q -1) (match (pq/peek q) ((Some -1) true) (_ false)))
+      (= 1 (pq/size q)))))
+
+(test "an optional item stays distinct from an empty slot"
+  (let q ((pq/create (option/T i32/T)))
+    (do
+      (pq/push q (variant _ Some 2))
+      (pq/push q (variant _ None))
+      (and
+        (match (pq/pop q) ((Some (None)) true) (_ false))
+        (match (pq/pop q) ((Some (Some 2)) true) (_ false))
+        (option/is-none (pq/pop q))))))
+
+(test "draining is lazy and stops permanently on the first empty pull"
+  (let/* [
+    (q ((pq/create i32/T)))
+    (items (pq/drain q))]
+    (do
+      (pq/push q 4)
+      (pq/push q 3)
+      (pq/push q 7)
+      (and
+        (match (array/of-iter (iter/take items 2)) ((:array 3 4) true) (_ false))
+        (= (pq/size q) 1)
+        (do (pq/push q 5) (match (iter/next items) ((Some 5) true) (_ false)))
+        (match (iter/next items) ((Some 7) true) (_ false))
+        (option/is-none (iter/next items))
+        (do (pq/push q 2) (option/is-none (iter/next items)))
+        (match (pq/pop q) ((Some 2) true) (_ false))))))
+
+(struct/private Job [(priority i32/T) (id text/T)])
+
+(fn/private priority [(job Job)] i32/T (get job priority))
+
+(test "a reversed queue owns its slots and shares each job"
+  (let/* [
+    (low (new Job 1 "print"))
+    (high (new Job 7 "alarm"))
+    (jobs (array/literal _ low high low))
+    (q (pq/of-array-with jobs (order/reverse (order/by priority))))]
+    (and
+      (ref/same (array/get jobs 0) low)
+      (ref/same (array/get jobs 1) high)
+      (do (array/set jobs 1 low) (match (pq/pop q) ((Some job) (ref/same job high)) (_ false)))
+      (do (pq/push q high) (match (pq/pop q) ((Some job) (ref/same job high)) (_ false)))
+      (match (pq/pop q) ((Some job) (ref/same job low)) (_ false))
+      (match (pq/pop q) ((Some job) (ref/same job low)) (_ false))
+      (option/is-none (pq/pop q)))))
+
+(test "push-pop returns the incoming job on a tie and retains the original"
+  (let/* [
+    (q (pq/create-with (order/by priority)))
+    (first (new Job 1 "one"))
+    (tie (new Job 1 "two"))
+    (later (new Job 2 "three"))]
+    (do
+      (pq/push q first)
+      (and
+        (ref/same (pq/push-pop q tie) tie)
+        (ref/same (pq/push-pop q later) first)
+        (ref/same (pq/push-pop q first) first)
+        (match (pq/pop q) ((Some job) (ref/same job later)) (_ false))
+        (= 0 (pq/size q))))))
+
+(fn/private drain [(q (pq/T i32/T)) (expected (array/T i32/T)) (at i32/T)] bool/T
+  (if (= at (array/length expected))
+    (and (= 0 (pq/size q)) (option/is-none (pq/pop q)))
+    (match (pq/pop q)
+      ((Some item) (and (= item (array/get expected at)) (drain q expected (+ at 1))))
+      (_ false))))
+
+(test "building from descending input uses fewer than two comparisons per item"
+  (let/* [
+    (count (array/literal _ 0))
+    (n 4096)
+    (items (array/init n (lambda [i] (- n i))))
+    (q (pq/of-array-with items (lambda [a b]
+      (do
+        (array/set count 0 (+ 1 (array/get count 0)))
+        (order/compare a b)))))]
+    (and
+      (< (array/get count 0) (* n 2))
+      (drain q (array/init n (lambda [i] (+ i 1))) 0))))
+
+; Rebuild a sorted array after each insertion and remove the head on either kind of pop.
+(fn/private replay [(q (pq/T i32/T)) (expected (array/T i32/T)) (ops (array/T i32/T)) (at i32/T)] bool/T
+  (and
+    (= (pq/size q) (array/length expected))
+    (equal/same (pq/peek q) (array/maybe-get expected 0))
+    (if (= at (array/length ops)) (drain q expected 0)
+      (let/* [
+        (code (array/get ops at))
+        (op (i32/& code 3))
+        (item (- (i32/>>> code 2) 8))
+        (all (if (= op 0) expected (array/sorted (array/prepend item expected))))
+        (remaining (match op
+          (0 (do
+            (if (equal/same (pq/pop q) (array/maybe-get all 0)) () (return false))
+            (tail all)))
+          (1 (do
+            (if (= (pq/push-pop q item) (array/get all 0)) () (return false))
+            (tail all)))
+          (_ (do (pq/push q item) all))))]
+        (replay q remaining ops (+ at 1))))))
+
+(fn/private tail [(items (array/T i32/T))] (array/T i32/T)
+  (match (array/slice items 1 (array/length items))
+    ((Some rest) rest)
+    (_ items)))
+
+(test "mixed updates agree with sorting after every insertion" [seed]
+  (let/* [
+    ([items ops] (gen/sample (gen/both (gen/array (gen/integer -8 7) 20) (gen/repeat (gen/below 64) 80)) seed))
+    (q (pq/of-array items))]
+    (replay q (array/sorted items) ops 0)))
