@@ -421,6 +421,7 @@ The downloaded compiler reproduced both compiler interfaces, all 70 evaluation h
 ## v0.24.0 release milestone
 
 [Run one dX extension over several documents](https://github.com/dialect-x/dx/milestone/33) with a bounded host interface.
+Try the [installed host](../../releases/v0.24.0.md) with three documents, including one invalid byte between two successful edits.
 
 - Compile the [text extension](../guide/wasm.md#embed-a-text-extension) once and isolate mutable state between documents.
   Compare the results with independent single-document runs.
