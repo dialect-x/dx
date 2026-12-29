@@ -2,6 +2,9 @@
 
 ## Imports and independent comparisons
 
+Run the [offline reader byte check](compiler.md#command-help-and-self-hosting) after standard library changes.
+The [offline help examples](../../../../tests/offline-help.sh) can pass with a stale reader when the output stays the same.
+
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
 
