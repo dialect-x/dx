@@ -424,6 +424,11 @@ The generated component entry uses its canonical allocator for both incoming exp
 Each import frame releases its temporary allocations after the call.
 The adapters trap on invalid UTF-8 and on dX text that cannot be encoded as UTF-8.
 
+Both adapters check the entire byte range before reading it, even for an empty string.
+They copy ASCII directly into dX text and can decode just the suffix after a long ASCII prefix.
+The resulting text owns its storage and preserves embedded zero bytes and a leading byte order mark.
+See the [string benchmark](../../bench/workloads.md#wit-strings) to measure these paths.
+
 ### Lists
 
 A WIT `list<u8>` maps to `byte-array/T` in generated import and export adapters.

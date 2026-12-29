@@ -538,16 +538,21 @@
           (memory/store-byte abi-memory :offset 7 at (byte-array/get bytes (+ index 7)))
           (copy-bytes-out start bytes index))))))
 
-; Copies a byte payload from canonical memory.
-(export/fn read-bytes [(start i32/T) (size i32/T)] byte-array/T
+(fn check-bytes [(start i32/T) (size i32/T)] unit/T
   (let/* [
     (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal "65536")))
-    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))
-    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))
-    (bytes (byte-array/repeat 0 size))]
+    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))]
+    (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap))))
+
+(fn load-bytes [(start i32/T) (size i32/T)] byte-array/T
+  (let bytes (byte-array/repeat 0 size)
     (do
       (copy-bytes-in start bytes size)
       bytes)))
+
+; Copies a byte payload from canonical memory.
+(export/fn read-bytes [(start i32/T) (size i32/T)] byte-array/T
+  (do (check-bytes start size) (load-bytes start size)))
 
 ; Copies bytes into canonical memory.
 (export/fn lower-bytes [(bytes byte-array/T)] PayloadSlice
@@ -563,9 +568,56 @@
 (export/fn write-bytes [(descriptor i32/T) (bytes byte-array/T)] unit/T
   (store-descriptor descriptor (lower-bytes bytes)))
 
+(fn widen-ascii [(start i32/T) (bytes u16-array/T) (remaining i32/T)] unit/T
+  (if (= remaining 0) ()
+    (if (< remaining 8)
+      (let index (- remaining 1)
+        (do
+          (u16-array/set bytes index (memory/load-byte abi-memory (+ start index)))
+          (widen-ascii start bytes index)))
+      (let/* [
+        (index (- remaining 8))
+        (at (+ start index))]
+        (do
+          (u16-array/set bytes index (memory/load-byte abi-memory at))
+          (u16-array/set bytes (+ index 1) (memory/load-byte abi-memory :offset 1 at))
+          (u16-array/set bytes (+ index 2) (memory/load-byte abi-memory :offset 2 at))
+          (u16-array/set bytes (+ index 3) (memory/load-byte abi-memory :offset 3 at))
+          (u16-array/set bytes (+ index 4) (memory/load-byte abi-memory :offset 4 at))
+          (u16-array/set bytes (+ index 5) (memory/load-byte abi-memory :offset 5 at))
+          (u16-array/set bytes (+ index 6) (memory/load-byte abi-memory :offset 6 at))
+          (u16-array/set bytes (+ index 7) (memory/load-byte abi-memory :offset 7 at))
+          (widen-ascii start bytes index))))))
+
+; Skips groups of 32 ASCII bytes and leaves the first mixed group for the UTF-8 decoder.
+(fn ascii-end [(at i32/T) (end i32/T)] i32/T
+  (if (< (- end at) 32)
+    (if (or (= at end) (>= (memory/load-byte abi-memory at) 128)) at (ascii-end (+ at 1) end))
+    (let word (i64/|
+      (i64/| (memory/load-i64 abi-memory at) (memory/load-i64 abi-memory :offset 8 at))
+      (i64/| (memory/load-i64 abi-memory :offset 16 at) (memory/load-i64 abi-memory :offset 24 at)))
+      (if (i64/= (i64/& word (i64/from-bits 0x80808080 0x80808080)) (i64/from-i32 0))
+        (ascii-end (+ at 32) end) at))))
+
+(fn decode-text [(start i32/T) (size i32/T)] text/T
+  (match (utf8/decode (load-bytes start size)) ((Ok value) value) (_ (trap))))
+
 ; Lifts a UTF-8 string from canonical memory.
 (export/fn read-text [(start i32/T) (size i32/T)] text/T
-  (match (utf8/decode (read-bytes start size)) ((Ok value) value) (_ (trap))))
+  (let/* [
+    (_ (check-bytes start size))
+    (_ (if (= size 0) (return "") ()))
+    (prefix (- (ascii-end start (+ start size)) start))
+    (rest (- size prefix))
+    ; A short prefix would cost more to join than it saves in decoding.
+    (_ (if (and (> rest 0) (or (< prefix 128) (< prefix rest))) (return (decode-text start size)) ()))
+    (tail (if (= rest 0) "" (decode-text (+ start prefix) rest)))
+    (n (text/code-unit-length tail))
+    (units (u16-array/repeat 0 (+ prefix n)))]
+    (do
+      (widen-ascii start units prefix)
+      (if (> n 0) (u16-array/copy units prefix (ref/cast u16-array/T tail) 0 n) ())
+      (ref/cast text/T units))))
 
 ; Encodes dX text as UTF-8 and traps on invalid text.
 (export/fn encode-text [(value text/T)] byte-array/T

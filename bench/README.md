@@ -67,6 +67,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [CSV writing](workloads.md#csv-writing) compares plain records, quoted fields and dense escapes.
 - [UTF-8 decoding](workloads.md#utf-8-decoding) measures strict, streaming and lossy decoding and scalar counts.
 - [Line positions](workloads.md#line-positions) compare scalar column scans, index builds and editor boundaries.
+- [WIT strings](workloads.md#wit-strings) measure how the length of an ASCII prefix affects reads from canonical memory.
 - [WIT names](workloads.md#wit-names) compare identifier, label and function checks with full package and interface parsing.
 - [Graph walks](workloads.md#graph-walks) time the first pull, forward and reverse traversal and connectivity checks.
 - [Map copies](workloads.md#map-copies) compare collision chains, sparse buckets and workspace paths across table sizes.

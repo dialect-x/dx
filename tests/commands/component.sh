@@ -3640,10 +3640,13 @@ def string_export_adapters(root):
   (new wit-type/record--envelope (get value note) (i64/from-i32 (+ extra-a0 extra-a10)) (get value label) (get value active)))'''.encode())
     direct_binary = root / "direct.wasm"
     run(0, "build", "--target", "direct", "-o", direct_binary)
-    for first, second in (("déjà 🧪", "東京"), ("", "é"), ("", ""), ("a\0b", "é")):
+    for first, second in (("déjà 🧪", "東京"), ("", "é"), ("", ""), ("a\0b", "é"),
+                          ("abcdefg\0ijklmnopq", "1234567éABC🧪"),
+                          ("abcdefgh" * 16 + "X🍋\0é", "0123456789" * 16 + "東京")):
         arguments = ", ".join(json.dumps(value, ensure_ascii=False).replace(r"\u0000", r"\u{0}") for value in (first, second))
         result = exec_checked("wasmtime", "run", "--invoke", f"join({arguments})", direct_binary)
         assert json.loads(result.replace(br"\u{0}", br"\u0000")) == f"{second}/{first}", result
+    assert exec_checked("wasmtime", "run", "--invoke", 'measure("\ufeffA")', direct_binary).strip() == b"2"
     assert json.loads(exec_checked("wasmtime", "run", "--invoke", 'identity("")', direct_binary)) == ""
     record = '{label: "東京", sequence: 4294967299, note: "é🧪", active: true}'
     extra_values = ", ".join(str(index + 1) for index in range(11))
@@ -3775,18 +3778,27 @@ def string_export_adapters(root):
     run(0, "build", "--module", "--target", "direct")
     image = "".join(f"\\{byte:02x}" for byte in (root / "direct.core.wasm").read_bytes())
     wast = root / "utf8-ownership.wast"
+    # Try each byte of a mixed group and the last byte after five complete ASCII groups.
+    lanes = "\n".join(f'(assert_trap (invoke "bad-lane" (i32.const {lane})) "unreachable")' for lane in range(33))
     put(wast, f'''(module binary "{image}")
 (assert_return (invoke "join" (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)) (i32.const 0))
 (assert_trap (invoke "cabi_realloc" (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 1)) "unreachable")
 (assert_trap (invoke "cabi_post_join" (i32.const 4)) "unreachable")
 (assert_return (invoke "cabi_post_join" (i32.const 0)))
 (assert_trap (invoke "measure" (i32.const -1) (i32.const 1)) "unreachable")
+(assert_trap (invoke "measure" (i32.const 65537) (i32.const 0)) "unreachable")
 (assert_trap (invoke "broken") "unreachable")
 (register "utf8-core")
 (module
   (import "utf8-core" "memory" (memory 1))
   (import "utf8-core" "cabi_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
   (import "utf8-core" "measure" (func $measure (param i32 i32) (result i32)))
+  (func (export "tail") (param $size i32) (result i32)
+    i32.const 65536 local.get $size i32.sub local.get $size call $measure)
+  (func (export "bad-lane") (param $lane i32) (result i32)
+    i32.const 65375 i32.const 65 i32.const 161 memory.fill
+    i32.const 65503 local.get $lane i32.add i32.const 128 i32.store8
+    i32.const 65375 i32.const 161 call $measure)
   (func (export "bad-utf8") (result i32)
     (local $address i32)
     i32.const 0 i32.const 0 i32.const 1 i32.const 1 call $realloc local.tee $address
@@ -3800,6 +3812,11 @@ def string_export_adapters(root):
     local.get $address i32.const 1 call $measure))
 (assert_trap (invoke "bad-utf8") "unreachable")
 (assert_return (invoke "valid-utf8") (i32.const 1))
+(assert_return (invoke "tail" (i32.const 0)) (i32.const 0))
+(assert_return (invoke "tail" (i32.const 31)) (i32.const 31))
+(assert_return (invoke "tail" (i32.const 32)) (i32.const 32))
+(assert_return (invoke "tail" (i32.const 161)) (i32.const 161))
+{lanes}
 '''.encode())
     exec_checked("wasmtime", "wast", "-W", "gc=y,function-references=y,tail-call=y", wast)
 
