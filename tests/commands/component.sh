@@ -3503,6 +3503,33 @@ def byte_list_adapters(root):
 (fn data--reflect [(value wit-type/record--packet)] wit-type/record--packet
   (new wit-type/record--packet (get value suffix) (get value payload) (get value prefix)))''')
     bridge, run = packages["bridge"]
+    put(bridge / "bytes.test.dx", b'''(import std/byte-array)
+(import std/iter)
+(import wit-type)
+
+(fn/private pattern [(i i32/T)] i32/T (i32/& (* 157 i) 255))
+
+(fn/private check-size [(size i32/T)] bool/T
+  (let/* [
+    (mark (wit-type/area-mark))
+    (start (- (* 65536 (memory/size wit-type/abi-memory)) size))
+    (_ (iter/for-each (iter/range 0 size) (lambda [i]
+      (memory/store-byte wit-type/abi-memory (+ start i) (pattern i)))))
+    (bytes (wit-type/read-bytes start size))
+    (_ (memory/fill wit-type/abi-memory (- mark 1) 77 (+ size 2)))
+    (part (wit-type/lower-bytes bytes))
+    (valid (and (= (byte-array/length bytes) size) (= (get part size) size)
+      (= (get part start) (if (= size 0) 0 mark))
+      (= (memory/load-byte wit-type/abi-memory (- mark 1)) 77)
+      (= (memory/load-byte wit-type/abi-memory (+ mark size)) 77)
+      (iter/all (iter/range 0 size) (lambda [i]
+        (and (= (byte-array/get bytes i) (pattern i))
+          (= (memory/load-byte wit-type/abi-memory (+ mark i)) (pattern i)))))))]
+    (do (wit-type/restore-areas mark) valid)))
+
+(test "byte payloads at the end of memory preserve every byte and leave adjacent storage intact"
+  (iter/all (iter/range 0 25) check-size))''')
+    assert "1 passed, 0 failed" in run(0, "test", "bytes.test.dx")
     put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     put(bridge / "logic.dx", b'''(import std/byte-array)
 (import incoming)
@@ -3556,7 +3583,7 @@ def byte_list_adapters(root):
     run(0, "build", "--target", "entry", "--compose-providers", "linux-x86-64", triple, "release",
         "--grant", "data", "-o", binary)
     assert exec_checked("wasmtime", "run", "--invoke", "check()", binary).strip() == b"59"
-    for values in ([], [0, 255, 192, 128, 0, 127]):
+    for values in ([], [0, 255, 192, 128, 0, 127], list(range(245, 256)) + list(range(8))):
         output = exec_checked("wasmtime", "run", "--invoke", f"echo({values})", binary)
         assert json.loads(output) == values, output
 
