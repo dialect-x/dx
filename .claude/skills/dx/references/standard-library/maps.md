@@ -248,6 +248,10 @@ Use `(map/entries table)` for a snapshot of key and value pairs sorted by ascend
 Only keys need `order/Ord`.
 The [file summary example](../../../../../app/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
 
+Use `(map/values-unsorted table)` for a snapshot of every value in unspecified order.
+Equal values under different keys appear once per key.
+Changing the table leaves the array slots intact and mutable values are shared.
+
 Use `(map/entries-unsorted table)` for a fresh `(array/T (pair/T K V))` containing each key and its current value.
 Enumeration visits each entry once and requires no ordering.
 A later insert, replacement or removal leaves the returned array and pairs intact.

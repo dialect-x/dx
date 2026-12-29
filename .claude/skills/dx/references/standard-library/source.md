@@ -30,13 +30,20 @@ For a few keys, a linear scan with `text/starts-with` can be faster.
       (trie/remove routes "/api/v2/")
       (match (trie/maybe-longest-prefix routes "/api/v2/list")
         ((Some "/api/") true)
-        (_ false)))))
+        (_ false))
+      (= (trie/remove-prefix routes "/ap") 1)
+      (= (trie/size routes) 1)
+      (trie/contains routes "/"))))
 ```
 
 Start with `trie/create` or consume a stream of keys with `trie/of-iter`.
 `trie/insert` mutates the index and returns true only when `trie/size` increases.
 `trie/remove` returns true only when it removes an exact key, including the empty key.
 Removing `"/api/"` leaves `"/"` and `"/api/v2/"` in the index if they were present.
+Use `(trie/remove-prefix routes "/api/")` to remove that key and every route below it.
+It returns the number of distinct keys removed.
+The prefix may end inside a compressed edge.
+An empty prefix clears the whole index, including the empty key.
 You can insert a removed key again.
 `trie/contains` tests exact membership.
 `trie/maybe-shortest-prefix` and `trie/maybe-longest-prefix` return a stored key or `None`.

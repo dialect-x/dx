@@ -355,6 +355,10 @@
 (export/fn (keys-unsorted K V) [(table (T K V))] (array/T K)
   (snapshot table (lambda [(entry (Entry K V))] K (get entry key))))
 
+; Snapshots all values in unspecified order, including duplicates.
+(export/fn (values-unsorted K V) [(table (T K V))] (array/T V)
+  (snapshot table (lambda [(entry (Entry K V))] V (get entry value))))
+
 ; Inspects all mappings without sorting them.
 ; @returns a snapshot of key and value pairs in unspecified order.
 (export/fn (entries-unsorted K V) [(table (T K V))] (array/T (pair/T K V))

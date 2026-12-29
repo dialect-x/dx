@@ -326,6 +326,21 @@
         (check-preview table 1023 512)
         (check-preview table 2147483647 512)))))
 
+(test "a full value snapshot preserves duplicates through later changes to a sparse map"
+  (let table ((map/create i32/T text/T))
+    (and
+      (= (array/length (map/values-unsorted table)) 0)
+      (let/* [
+        (_ (iter/for-each (iter/range 0 256) (lambda [i] (map/put table i "same"))))
+        (_ (iter/for-each (iter/range 0 254) (lambda [i] (do (map/remove table i) ()))))
+        (snapshot (map/values-unsorted table))]
+        (do
+          (map/put table 255 "new")
+          (map/remove table 254)
+          (and
+            (equal/same snapshot (array/literal _ "same" "same"))
+            (equal/same (map/values-unsorted table) (array/literal _ "new"))))))))
+
 (test "key and value previews share objects but keep independent slots"
   (let/* [
     (table ((map/create i32/T (Nullable Payload))))

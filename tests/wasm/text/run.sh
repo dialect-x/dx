@@ -27,6 +27,7 @@ check_bounded_text long-glob 1
 check_bounded_text deep-literal-glob 1
 binary_module trie >"$work/trie.wast" || exit 1
 check_bounded_text release-labels 1 trie
+check_bounded_text release-prefix-labels 1 trie
 
 # Fixed heaps rule out copying each gap, including when only the last one exceeds the limit.
 cp tests/wasm/text/selector.dx "$work/"

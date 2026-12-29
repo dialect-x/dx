@@ -93,7 +93,7 @@
   (match (map/size table)
     (0 (set node children (variant _ None)))
     (1 :when (and (> (get node end) 0) (! (get node terminal)))
-      (let child (get (array/get (map/entries-unsorted table) 0) second)
+      (let child (array/get (map/values-unsorted table) 0)
         (map/put (branches parent) (symbol (get child key) (get parent end)) child)))
     (_ ())))
 
@@ -254,6 +254,57 @@
                 (if (or (= end length) (= end (get child end)))
                   (subtree child prefix)
                   (variant _ None))))))))))
+
+; Count terminal nodes without sorting siblings or collecting full keys.
+(fn count-keys [(pending (list/T Node)) (n i32/T)] i32/T
+  (match pending
+    ((Empty) n)
+    ((Link node rest)
+      (let next (match (get node children)
+        ((None) rest)
+        ((Some table)
+          (array/fold-right (map/values-unsorted table) rest
+            (lambda [child stack] (list/prepend child stack)))))
+        (count-keys next (if (get node terminal) (+ n 1) n))))))
+
+; Revisit only a confirmed path so a miss changes no labels.
+; Each split borrows a key from a fresh branch, so borrowed paths share no edges.
+(fn detach [(parent Node) (node Node) (prefix text/T)] unit/T
+  (let/* [
+    (at (get node end))
+    (length (text/code-unit-length prefix))
+    (key (get node key))
+    (table (branches node))
+    (c (symbol prefix at))
+    (child (map/get-or table c node))]
+    (do
+      (if (and (>= (text/code-unit-length key) length) (= (common key prefix 0 at length) length)
+        (boundary key length))
+        (set node key (text/slice-code-units key 0 at)) ())
+      (if (>= (get child end) length)
+        (do (map/remove table c) (compress parent node table))
+        (detach node child prefix)))))
+
+; Removes every key beginning with the prefix and returns the number removed.
+; The prefix can end inside a compressed edge but cannot split a surrogate pair.
+; An empty prefix clears the entire index, including the empty key.
+(export/fn remove-prefix [(tree T) (prefix text/T)] i32/T
+  (let root (get tree root)
+    (if (= (text/code-unit-length prefix) 0)
+      (let n (size tree)
+        (do
+          (set root terminal false)
+          (set root children (variant _ None))
+          (set tree count 0)
+          n))
+      (match (subtree root prefix)
+        ((None) 0)
+        ((Some node)
+          (let n (count-keys (list/prepend node (list/empty)) 0)
+            (do
+              (detach root root prefix)
+              (set tree count (- (size tree) n))
+              n)))))))
 
 ; Every child has at least one stored key, so later siblings cannot fit in the remaining results.
 (fn schedule [(table (map/T i32/T Node)) (keys (array/T i32/T)) (n i32/T)

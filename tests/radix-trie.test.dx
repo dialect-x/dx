@@ -37,6 +37,37 @@
       (trie/remove tree "dog")
       (match (trie/prefixes tree "carpooling") ((:array "car" "carpool") true) (_ false)))))
 
+(test "removing a prefix cuts through a compressed edge without touching siblings or shorter keys"
+  (let tree (trie/of-iter (iter/of-array (array/literal _ "" "m" "maple" "mapless" "maple" "mask" "zap")))
+    (and
+      (= (trie/remove-prefix tree "maP") 0)
+      (= (trie/remove-prefix tree "map") 2)
+      (= (trie/remove-prefix tree "map") 0)
+      (= (trie/size tree) 4)
+      (equal/same (trie/completions tree "" 10) (array/literal _ "" "m" "mask" "zap"))
+      (trie/insert tree "maple")
+      (= (trie/remove-prefix tree "m") 3)
+      (trie/contains tree "")
+      (trie/contains tree "zap")
+      (= (trie/remove-prefix tree "") 2)
+      (= (trie/remove-prefix tree "") 0)
+      (= (trie/size tree) 0)
+      (trie/insert tree "")
+      (trie/insert tree "mask"))))
+
+(test "removing an isolated high surrogate leaves the paired branch untouched"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 97 55357)))
+    (longer (ref/cast text/T (u16-array/literal 97 55357 120)))
+    (tree (trie/of-iter (iter/of-array (array/literal _ "a😀" "a😁" high longer))))]
+    (and
+      (= (trie/remove-prefix tree high) 2)
+      (! (trie/contains tree high))
+      (= (trie/remove-prefix tree high) 0)
+      (equal/same (trie/completions tree "a" 3) (array/literal _ "a😀" "a😁"))
+      (= (trie/remove-prefix tree "a😀") 1)
+      (trie/contains tree "a😁"))))
+
 (test "the empty key is a prefix only at valid boundaries"
   (let tree (trie/create)
     (and
@@ -191,6 +222,37 @@
           (= (trie/size tree) (set/size model))
           (equal/same (trie/completions tree "" 32) sorted)
           (agrees tree sorted key)))))))
+
+(test "a prefix cut counts every terminal below a deep branch"
+  (let/* [
+    (keys (array/init 180 (lambda [i] (text/repeat "p" (+ i 1)))))
+    (tree (trie/of-iter (iter/of-array keys)))]
+    (and
+      (= (trie/remove-prefix tree "pp") 179)
+      (= (trie/size tree) 1)
+      (trie/contains tree "p")
+      (trie/insert tree (array/get keys 179))
+      (= (trie/remove-prefix tree "p") 2)
+      (= (trie/size tree) 0))))
+
+(test "removing a prefix agrees with a linear scan of a set after each change" [seed]
+  (let/* [
+    (keys (array/literal _ "" "ab" "abc" "abcd" "abde" "af" "b" "ba" "🍋" "🍋x" "🍊" "中"))
+    (steps (gen/sample (gen/repeat (gen/both (gen/choose keys)
+      (gen/choose (array/literal _ "a" "abc" "abd" "b" "🍋" "🍊" "中" "x" ""))) 32) seed))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (model (set/of-iter (iter/of-array keys)))]
+    (array/all steps (lambda [step]
+      (let/* [
+        ([key prefix] step)
+        (exact (set/insert model key))
+        (targets (array/filter (set/values model) (lambda [s] (text/starts-with s prefix))))]
+        (and
+          (equal/same (trie/insert tree key) exact)
+          (= (trie/remove-prefix tree prefix) (array/length targets))
+          (array/all targets (lambda [target] (set/remove model target)))
+          (= (trie/size tree) (set/size model))
+          (equal/same (trie/completions tree "" 32) (set/values model))))))))
 
 (test "key previews visit stored prefixes before extensions and never expose split nodes"
   (let/* [

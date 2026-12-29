@@ -866,4 +866,9 @@ Run `./dx run bench/prefix-update.dx` to compare [incremental removal](prefix-up
 Both paths start with the keys to remove and the survivors already selected.
 Rebuilding can be faster for large batches if the caller already has the survivors.
 Outside the timer the driver checks the new size, looks up each survivor and restores the removed routes by inserting each one again.
+
+The same command compares collecting completions and removing each key with a single `trie/remove-prefix` call.
+The prefixes `service/173`, `service/17`, `service/1` and `service/` select 11, 111, 1,111 and 4,097 routes.
+Both timings include finding the keys.
+Each run checks the number removed, restores the routes and verifies the complete index outside the timer.
 Each time is the median in milliseconds over 15 samples after four warmups.
