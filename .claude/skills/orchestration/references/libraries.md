@@ -36,6 +36,10 @@ Exercise cleanup both when a savepoint is still active and when SQLite has alrea
 For [borrowed SQLite values](https://www.sqlite.org/c3ref/column_blob.html), compute different text and blobs on each row and inspect earlier cells after advancing.
 Literal values can survive a missing copy, so remove each copy independently to check the fixture.
 
+For row batches under a cell limit, choose a row width that does not divide the limit.
+Give a worker the row count, the two expected batch sizes and one example of the guest assertions.
+Verify the cells on both sides of the split and check that rounding the capacity up breaks the test.
+
 ### WIT interfaces
 
 Check the [declared package dependencies](../../../../docs/spec/components.md#declaring-wit-dependencies) from the project root and from a parent workspace.
@@ -65,6 +69,10 @@ Check the same boundary inputs with both implementations and verify the client a
 Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.
 Run `--check-component` on each replacement and require both the check and composition to reject the wrong result before any guest call.
 Give one replacement an extra export and another an extra required import to test compatibility in both directions.
+
+For [component linking](../../../../docs/spec/components.md#linking-component-files), update a counter through one export and read it through a different interface.
+A separate instance per export can pass stateless tests.
+Link the same files in both orders and compare the result of the call.
 
 For a [native provider](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/tools/test-host.sh), generate the host and [guest adapters](../../../../docs/spec/components.md#generating-all-adapter-modules) from the same contract.
 Run an independent command through the host, then inspect `wasm-tools component wit app.wasm`.

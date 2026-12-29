@@ -437,6 +437,7 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
 ## v0.25.0 release milestone
 
 [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) and a richer API for dX callers.
+The [release example](../../releases/v0.25.0.md) checks two providers against the selected WIT world before linking the same client with each one.
 
 - Import the library's [exposed modules](dependencies.md) directly from a dX project.
   Keep source-only functions and types out of its component contract.
@@ -444,6 +445,7 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
   Generate [several worlds](components.md#several-worlds-in-one-library) in either order without changing a sibling contract.
   Preserve handwritten sibling files and [start a replacement from WIT](components.md#starting-from-an-existing-wit-world) without losing unsigned types.
 - Run one compiled client with a dX component and an independent implementation of the same contract.
+  [Link local binaries](components.md#linking-component-files) without rebuilding the client and share each provider instance across its exports.
   Reject incompatible implementations before the first call.
 - Repeat the example with an installed toolchain and a locked consumer.
   Keep a client built with v0.24.0 and run it against both implementations after the upgrade.

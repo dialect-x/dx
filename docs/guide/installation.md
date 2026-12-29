@@ -86,7 +86,7 @@ dx build --module extension.dx -o edit.wasm
 ```
 
 The list includes the four scripts and the [text extension](wasm.md#embed-a-text-extension).
-The development tools also include a [library with two implementations](library.md#try-both-implementations).
+[dX v0.25.0](../../releases/v0.25.0.md) adds a [library with two implementations](library.md#try-both-implementations).
 The extension comes with five tests and a C host.
 With the [native build tools](scripts.md#native-build-tools), run these commands from `edit`.
 
