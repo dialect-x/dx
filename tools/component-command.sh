@@ -43,7 +43,8 @@ component_package() {
   fi
   if [[ -z $allow_empty ]] && (( ! ${#files[@]} )); then echo "No .wit files in $dir" >&2; return 1; fi
   mkdir -- "$dest"
-  for file in "${files[@]}"; do
+  # Bash 3.2 treats an empty array as unset when staging the first contract.
+  for file in ${files[@]+"${files[@]}"}; do
     if [[ -L $file || ! -f $file ]]; then
       echo "Expected a regular WIT file: $file" >&2
       return 1
