@@ -40,8 +40,9 @@ fetch_host() (
           job=$(mktemp -d "$cache/.fetch-XXXXXXXX")
           jobs+=("$job")
           fetch_git init --quiet --bare --template= --object-format="$format" </dev/null
+          # The private repository is discarded after its snapshots are read.
           fetch_git -c http.followRedirects=false fetch --quiet --no-tags --no-recurse-submodules \
-            --depth=1 -- "$source" "$commit" </dev/null
+            --no-auto-gc --depth=1 -- "$source" "$commit" </dev/null
           if [[ $(fetch_git cat-file -t "$commit" </dev/null) != commit ]]; then
             echo 'Expected a Git commit ID' >&2
             exit 1

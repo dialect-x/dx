@@ -555,7 +555,10 @@ mkdir -p "$work/trace-bin/real"
 ln -s "$(type -P git)" "$work/trace-bin/real/git"
 (set -C; cat >"$work/trace-bin/git" <<'SH'
 #!/bin/sh
-if [ "${5-}" = fetch ]; then printf '%s\n' fetch >> "${0%/*}/trace"; fi
+if [ "${5-}" = fetch ]; then
+  printf '%s\n' fetch >> "${0%/*}/trace"
+  export GIT_TRACE2_EVENT="${0%/*}/fetch-events"
+fi
 # Take back the private listing on the first batch to catch repeated reads for siblings.
 if [ "${3-}" = cat-file ] && [ "${4-}" = --batch ]; then
   # Each sibling needs one batch and its staging directory must still be absent.
@@ -578,10 +581,16 @@ printf 'fetch\n' | cmp - "$work/trace-bin/trace"
 printf 'tree\nbatch\nbatch\n' | cmp - "$work/trace-bin/batches"
 printf 'client %s\nevents %s\n' "$revision" "$revision" | cmp - ../out
 cp dx.lock ../subdirectory.lock
-python3 -I - "$revision" <<'PY'
+python3 -I - "$revision" "$work/trace-bin/fetch-events" <<'PY'
 import json
 import pathlib
 import sys
+
+# The bare repository lasts only for this fetch.
+events = map(json.loads, pathlib.Path(sys.argv[2]).read_bytes().splitlines())
+children = [event['argv'] for event in events if event['event'] == 'child_start']
+assert children
+assert not any('--auto' in args and ('gc' in args or 'maintenance' in args) for args in children), children
 
 lock = json.loads(pathlib.Path('dx.lock').read_bytes())
 assert lock['roots'] == {'caller': 'client', 'direct': 'events', 'again': 'events'}
