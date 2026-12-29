@@ -56,9 +56,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.26.0](https://github.com/dialect-x/dx/releases/tag/v0.26.0).
-The public compiler rebuilds itself byte for byte at `e45737c31`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52615477139) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.27.0](https://github.com/dialect-x/dx/releases/tag/v0.27.0).
+The public compiler rebuilds itself byte for byte at `278160b3f`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52638369443) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -216,12 +216,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.27.0 milestone](docs/spec/milestones.md#v0270-release-milestone) lets a client review a library update before accepting its lock.
-Follow the [library update example](docs/guide/library.md#review-a-proposed-update) with a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) from `dx fetch --print-lock`.
+The [v0.28.0 milestone](docs/spec/milestones.md#v0280-release-milestone) compares changes to the public dX declarations and the selected WIT world of a library independently.
+Start with the [file comparison](docs/spec/dependencies.md#finding-modified-files) and show which exposed declarations a proposal adds, removes or changes.
+Check a source-only addition and a WIT-only change with the same [client](docs/guide/library.md#review-a-proposed-update).
+
+With [v0.27.0](releases/v0.27.0.md), inspect a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) before accepting it.
 Put `--candidate FILE` after the dependency name in `dx help --library DIR` and `dx deps --wit` to inspect both interfaces offline.
-[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate FILE main.dx` before accepting the proposal.
-Run a [saved suite](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate FILE quote.test.dx` to catch behavior changes even when the types still match.
-Next, compare the catalogs, WIT packages, diagnostics and test results before and after acceptance across an [installed upgrade](docs/spec/self-checks.md#release-checks) on all three native hosts.
+[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate FILE main.dx` and [test it](docs/spec/tests.md#testing-a-proposed-lock) with `dx test --candidate FILE quote.test.dx`.
 
 In [v0.26.0](releases/v0.26.0.md), declarations are private by default.
 [Publish dX names](.claude/skills/dx/references/language/namespaces.md#source-exports) with `export/fn`, `export/type` or `export/*` and generate a separate [WIT contract](docs/spec/components.md#generating-wit-from-dx) from `wasm.dx`.

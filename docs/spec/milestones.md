@@ -41,7 +41,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.24.0) |
 | v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.25.0) |
 | v0.26.0 | [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.26.0) |
-| v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Next release](#v0270-release-milestone) |
+| v0.27.0 | [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.27.0) |
+| v0.28.0 | [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) | [Next release](#v0280-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -489,6 +490,24 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
   Compare both interfaces and caller diagnostics after [accepting the reviewed lock](dependencies.md#accepting-a-reviewed-lock) offline.
 - Upgrade an installed v0.26.0 project on Linux amd64, Linux ARM64 and Apple Silicon macOS.
   Check the resulting program against a fresh build.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52635973365) and [release](https://github.com/dialect-x/dx/actions/runs/52638369443) passed at `278160b3f`.
+The public compiler reproduced all 73 Wasm files and all four [release files](https://github.com/dialect-x/dx/releases/tag/v0.27.0) byte for byte.
+Follow the [release example](../../releases/v0.27.0.md) to try the review from an installed client.
+
+## v0.28.0 release milestone
+
+[Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) before accepting a library update.
+
+- Compare the public modules and dX signatures in two verified snapshots alongside their [file changes](dependencies.md#finding-modified-files).
+  Distinguish additions, removals and changes to generic declarations while ignoring private helpers, opaque layouts and function bodies.
+- Compare the selected [component world](components.md#indexing-a-wit-package) independently.
+  Include imports, exports and public types even if no function mentions them.
+  Ignore changes confined to documentation or another world.
+- Exercise a source-only addition, a WIT-only change and an [incompatible replacement](components.md#checking-a-replacement-component) with a working client.
+  Report a missing or damaged snapshot before producing any partial comparison.
+- Match the review before and after [accepting the proposal](dependencies.md#accepting-a-reviewed-lock) offline.
+  Upgrade a v0.27.0 project on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

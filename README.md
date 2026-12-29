@@ -102,7 +102,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
-The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.26.0.
+The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.27.0.
+[Review a proposed library update](releases/v0.27.0.md) and run the client's tests before replacing its lock.
 [Choose what to export](releases/v0.26.0.md) for dX callers and share a documented WIT package with another implementer.
 Declarations are private by default.
 For existing code, use the [one-time converter](releases/v0.26.0.md#upgrading-from-v0250) and check the public API before upgrading downstream projects.
@@ -135,7 +136,7 @@ tools/seed.sh
 ```
 
 The first command uses Bash, curl, link and either sha256sum or shasum.
-It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.26.0) and checks its SHA-256 digest against the value recorded in this checkout.
+It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.27.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
 If your checkout still uses the v0.25.0 binary, [update its reader](docs/guide/compiler.md#update-an-existing-checkout) before testing compiler changes.
