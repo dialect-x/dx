@@ -223,9 +223,12 @@ The [v0.24.0 milestone](docs/spec/milestones.md#v0240-release-milestone) runs on
 Copy the source, tests and host to a fresh directory with [`dx example extension edit`](docs/guide/installation.md#copy-an-example-to-edit) in a development build.
 The host compiles the extension once and isolates each document, including after a trap or cancellation.
 [Measure startup, batch time and peak memory](bench/launch.md#editing-several-documents) with the same compiled extension in both modes.
-The release rehearsal checks the installed host and upgrades from v0.23.0 on all three native platforms.
+The [v0.24.0 candidate](releases/v0.24.0.md) includes the host example and checks upgrades from v0.23.0 on all three native platforms.
+
 The [following milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
 In a current checkout, [generate and check a WIT contract](docs/guide/library.md) from `wasm.dx` beside a component entry.
+Copy the library and its client with `./dx example limits demo` and [try both implementations](docs/guide/library.md#try-both-implementations).
+Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source API and WIT world without the original repository.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

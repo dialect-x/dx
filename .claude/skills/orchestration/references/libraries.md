@@ -37,6 +37,11 @@ Select the target's own WIT package and let the resolver find its imports.
 Listing a dependency as an extra root can hide a missing edge.
 Compare `dx deps --wit` with `dx deps --wit --target app` when both commands select the same package and dependencies.
 
+For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
+Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.
+Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.
+Composition must fail before any guest call.
+
 For a [native provider](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/tools/test-host.sh), generate the host and [guest adapters](../../../../docs/spec/components.md#generating-all-adapter-modules) from the same contract.
 Run an independent command through the host, then inspect `wasm-tools component wit app.wasm`.
 For a full interface test, match retained methods by resource and name because two resources can both define `close`.

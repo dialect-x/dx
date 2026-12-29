@@ -4,17 +4,13 @@ set -euCo pipefail
 unset CDPATH
 repo=$(cd -P -- "$(dirname -- "$0")/../.." && pwd)
 dx=${1:-$repo/dx}
-work=$(mktemp -d "${TMPDIR:-/tmp}/dx contract XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-work=$(cd -P -- "$work" && pwd)
+root=$(mktemp -d "${TMPDIR:-/tmp}/dx contract XXXXXX")
+trap 'rm -rf -- "$root"' EXIT
+root=$(cd -P -- "$root" && pwd)
+work=$root/project
 features=gc=y,function-references=y,tail-call=y
-mkdir "$work/limits" "$work/client"
+"$dx" example limits "$work"
 cd "$work"
-cp "$repo/tools/release-example.dx" .
-"$dx" build release-example.dx -o example.wasm
-example() {
-  wasmtime run -W "$features,exceptions=y" "$work/example.wasm" "$1" "$2" <"$repo/docs/guide/library.md"
-}
 contract() {
   "$dx" deps --wit --target provider "$1" "$work/limits"
 }
@@ -29,70 +25,89 @@ reject() {
   fi
 }
 
-# The library exposes the richer module before the adapter or its contract exists.
-example dx 1 >limits/lib.dx
-example dx 2 >limits/span.dx
-"$dx" test limits/span.dx
-cat >client/lib.dx <<'DX'
-(library "client"
-  (depend limits (path "../limits"))
-  (target viewer (component "adapter.dx")
-    (world "example:limits/viewer@1.0.0" (from limits))))
-DX
-cat >client/source.test.dx <<'DX'
-(import limits/span)
-(test "the source API can compare ranges"
-  (let interval (new span/Range -3 6)
-    (and
-      (span/overlaps interval (new span/Range 5 8))
-      (! (span/overlaps interval (new span/Range 6 8)))
-      (! (span/overlaps interval (new span/Range 1 1))))))
-DX
-"$dx" test --workspace . client/source.test.dx
-reject 'Expected a readable wasm.dx' contract --write-contract
-example dx 3 >limits/wasm.dx
-example wit 1 >expected.wit
-contract --print-contract | cmp - expected.wit
-reject 'Missing WIT contract' contract --check-contract
-test ! -e limits/wit
-contract --write-contract | cmp - <(printf '%s\n' "$work/limits/wit/lib.wit")
-cmp expected.wit limits/wit/lib.wit
+# The published example includes both the generated package and the bindings.
 contract --check-contract
-
-# Keep a handwritten world in the same package and check both implementation routes.
-cat >limits/wit/viewer.wit <<'WIT'
-world viewer {
-  import bounds;
-  export allowed: func(x: s32) -> bool;
-}
-WIT
+"$dx" deps --wit --target provider --check-adapters wasm limits
+"$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
+cp limits/wit/lib.wit expected.wit
 cp limits/wit/viewer.wit viewer.wit
-contract --write-contract | cmp - /dev/null
-contract --check-contract
-cmp viewer.wit limits/wit/viewer.wit
+"$dx" test limits/span.dx
+"$dx" test --workspace . viewer/overlap.dx
+"$dx" run --workspace . viewer/overlap.dx | cmp - <(printf 'overlap\n')
+
+# Rebuild the published project from the guide in the checkout check.
+if [[ ${2-} != --installed ]]; then
+  cp "$repo/tools/release-example.dx" .
+  "$dx" build release-example.dx -o example.wasm
+  example() {
+    wasmtime run -W "$features,exceptions=y" "$work/example.wasm" "$1" "$2" <"$repo/docs/guide/library.md"
+  }
+  example dx 1 | cmp - limits/lib.dx
+  example dx 2 | cmp - limits/span.dx
+  example dx 3 | cmp - limits/wasm.dx
+  example wit 1 | cmp - expected.wit
+  example wat 1 | cmp - limits/other.wat
+  rm limits/adapter.dx limits/wasm.dx limits/wit/{lib,viewer}.wit
+  rmdir limits/wit
+  "$dx" test --workspace . viewer/overlap.dx
+  reject 'Expected a readable wasm.dx' contract --write-contract
+  example dx 3 >limits/wasm.dx
+  contract --print-contract | cmp - expected.wit
+  reject 'Missing WIT contract' contract --check-contract
+  test ! -e limits/wit
+  contract --write-contract | cmp - <(printf '%s\n' "$work/limits/wit/lib.wit")
+  cmp expected.wit limits/wit/lib.wit
+  cp viewer.wit limits/wit/viewer.wit
+  contract --write-contract | cmp - /dev/null
+  contract --check-contract
+  cmp viewer.wit limits/wit/viewer.wit
+  "$dx" deps --wit --target provider --write-adapters wasm limits
+  "$dx" deps --wit --target provider --check-adapters wasm limits
+  rm viewer/{adapter,incoming}.dx
+  "$dx" deps --workspace . --wit --target viewer --write-adapters logic viewer
+  "$dx" deps --workspace . --wit --target viewer --check-adapters logic viewer
+fi
 (
   cd limits
-  "$dx" deps --wit --target provider --write-adapters wasm
-  "$dx" deps --wit --target provider --check-adapters wasm
   "$dx" check --target provider
   "$dx" build --target provider -o ../limits.wasm
-  example wat 1 >other.wat
   wasm-tools component embed --world provider wit other.wat -o other-core.wasm
   wasm-tools component new other-core.wasm -o ../other.wasm
 )
 wasm-tools component wit limits.wasm >public.wit
 wasm-tools component wit other.wasm | cmp - public.wit
-cat >client/logic.dx <<'DX'
-(import incoming)
-; Checks a fixed interval through the current implementation.
-(fn root--allowed [(x i32/T)] bool/T
-  (incoming/bounds--contains -3 6 x))
-DX
+# Freeze the library and give a clean receiver only its own sources, lock and exported files.
+git init --quiet --template= limits
+git -C limits add lib.dx span.dx wasm.dx adapter.dx wit other.wat
+git -C limits -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qm limits
+pin=$(git -C limits rev-parse HEAD)
+mkdir sender receiver blocked
+sed "s|(path \"\\.\\./limits\")|(git \"../limits\" \"$pin\")|" viewer/lib.dx >sender/lib.dx
+cp viewer/{adapter,incoming,logic,overlap}.dx sender/
+printf 'limits %s\n' "$pin" >pin
+"$dx" fetch sender | cmp - pin
+"$dx" fetch --locked --export reviewed sender | cmp - pin
+cp sender/*.dx sender/dx.lock receiver/
+mv limits library
+cat >blocked/git <<'BLOCK'
+#!/bin/sh
+echo "Unexpected Git invocation" >> "${0%/*}/calls"
+exit 42
+BLOCK
+chmod +x blocked/git
 (
-  cd client
-  "$dx" deps --workspace .. --wit --target viewer --write-adapters logic
-  "$dx" build --workspace .. --target viewer -o ../client.wasm
+  export PATH="$work/blocked:$PATH" DX_CACHE_DIR="$root/receiver cache"
+  "$dx" fetch --locked --from reviewed receiver | cmp - pin
+  cd receiver
+  "$dx" run overlap.dx | cmp - <(printf 'overlap\n')
+  printf '(import limits/wasm)\n' >hidden.dx
+  reject "namespace 'limits/wasm' is not exposed" "$dx" check hidden.dx
+  "$dx" deps --wit --target viewer --check-adapters logic
+  "$dx" build --target viewer -o ../client.wasm
 )
+test ! -e blocked/calls
+cmp sender/dx.lock receiver/dx.lock
+mv library limits
 cp client.wasm original.wasm
 for implementation in limits other; do
   wasmtime run -W "$features" --invoke 'contains(-3,6,5)' "$implementation.wasm" | cmp - <(printf 'true\n')
@@ -111,6 +126,7 @@ wasm-tools component new wrong-core.wasm -o wrong.wasm
 if wasm-tools compose --no-imports -d wrong.wasm client.wasm -o wrong-linked.wasm 2>wrong.log; then exit 1; fi
 grep -Fq 'example:limits/bounds' wrong.log
 test ! -e wrong-linked.wasm
+if [[ ${2-} == --installed ]]; then exit 0; fi
 
 # Separate contract drift, binding drift and errors in the function body.
 cp limits/wasm.dx original.dx
@@ -189,7 +205,7 @@ ln -s ../original.dx limits/wasm.dx
 reject 'Expected a readable wasm.dx' contract --write-contract
 cmp original.dx limits/wasm.dx
 cmp expected.wit limits/wit/lib.wit
-reject 'own wit/ directory' "$dx" deps --workspace . --wit --target viewer --write-contract client
+reject 'own wit/ directory' "$dx" deps --workspace . --wit --target viewer --write-contract viewer
 
 # Check keyword names and nested values through the component encoder.
 mkdir typed

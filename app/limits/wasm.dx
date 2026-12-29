@@ -1,0 +1,5 @@
+(import span)
+
+; Checks a number against two bounds supplied by the host.
+(fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
+  (span/contains (new span/Range lower upper) x))

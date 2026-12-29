@@ -1,0 +1,5 @@
+; Checks intervals through both interfaces of the limits library.
+(library "viewer"
+  (depend limits (path "../limits"))
+  (target viewer (component "adapter.dx")
+    (world "example:limits/viewer@1.0.0" (from limits))))

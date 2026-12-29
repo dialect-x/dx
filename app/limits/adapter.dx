@@ -1,0 +1,12 @@
+; @module
+; Adapts exports for `example:limits/provider@1.0.0`.
+
+; Limits the component to its canonical ABI exports.
+(module/exports explicit)
+(import wasm :as wit-implementation)
+
+; Adapts the WIT export `example:limits/bounds@1.0.0#contains`.
+(fn/private bounds--contains [(argument-0 i32/T) (argument-1 i32/T) (argument-2 i32/T)] bool/T
+  (as bool/T (wit-implementation/bounds--contains argument-0 argument-1 argument-2)))
+; Exports `example:limits/bounds@1.0.0#contains` through the canonical ABI.
+(export "example:limits/bounds@1.0.0#contains" bounds--contains)

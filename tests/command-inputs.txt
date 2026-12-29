@@ -22,6 +22,13 @@ app/label/lib.dx component-string
 app/label/label.dx component-string
 app/latest-event.dx codec
 app/latest.dx formats
+app/limits/adapter.dx component-contract packaging
+app/limits/lib.dx component-contract packaging
+app/limits/other.wat component-contract packaging
+app/limits/span.dx component-contract packaging
+app/limits/wasm.dx component-contract packaging
+app/limits/wit/lib.wit component-contract packaging
+app/limits/wit/viewer.wit component-contract packaging
 app/line-count-p3/adapter.dx line-count
 app/line-count-p3/incoming.dx line-count
 app/line-count-p3/lib.dx line-count
@@ -61,6 +68,11 @@ app/shared/json-input.dx formats csv-json locate size json-directory packaging
 app/shared/json-update.dx json-directory formats
 app/time.dx clock
 app/uuid.dx codec
+app/viewer/adapter.dx component-contract packaging
+app/viewer/incoming.dx component-contract packaging
+app/viewer/lib.dx component-contract packaging
+app/viewer/logic.dx component-contract packaging
+app/viewer/overlap.dx component-contract packaging
 app/viewport/build-metrics.sh provider
 app/viewport/host/compact/build.json provider
 app/viewport/host/compact/metrics.dx provider
@@ -292,8 +304,8 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
-tools/example.sh offline-help packaging extension
-tools/examples.txt offline-help packaging extension
+tools/example.sh offline-help packaging extension component-contract
+tools/examples.txt offline-help packaging extension component-contract
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable component-contract lint packed-view

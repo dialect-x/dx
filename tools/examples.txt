@@ -3,3 +3,4 @@ csv-json command csv-json.dx shared/csv-input.dx shared/input.dx
 extension project extension.dx extension.test.dx extension-host.c
 json-csv command json-csv.dx shared/input.dx shared/json-input.dx
 json-patch command json-patch.dx shared/input.dx shared/json-input.dx
+limits project limits/adapter.dx limits/lib.dx limits/other.wat limits/span.dx limits/wasm.dx limits/wit/lib.wit limits/wit/viewer.wit viewer/adapter.dx viewer/incoming.dx viewer/lib.dx viewer/logic.dx viewer/overlap.dx

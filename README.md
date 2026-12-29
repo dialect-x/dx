@@ -31,6 +31,7 @@ Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list p
 Use `dx help run` for command options.
 With dX v0.23.0 or later, `dx run --list-examples` lists the [installed CSV and JSON filters](docs/guide/installation.md#run-an-installed-example).
 In a current checkout, [copy an editable project](docs/guide/installation.md#copy-an-example-to-edit) with `./dx example extension edit`.
+Try [one library with two public interfaces](docs/guide/library.md#try-both-implementations) with `./dx example limits demo` in a checkout.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 
 With a managed launcher from v0.13.0 onward, use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare the installed archive with the latest release.

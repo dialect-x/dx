@@ -57,6 +57,7 @@ if "$portable"; then
     check_archive_example "$bundle/lib/dx.wasm"
     check_filter_examples
     check_extension_example "${1-}"
+    bash "$tests/commands/component-contract.sh" "$bundle/dx" --installed
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
     check_nested_library dx

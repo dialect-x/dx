@@ -10,11 +10,83 @@ The two entry points share an implementation.
 Use a current checkout of dX with `wasm-tools` and Wasmtime on your path.
 Add the checkout directory to your `PATH` and start in an empty directory.
 
+## Try both implementations
+
+With the current development tools, copy the [library](../../app/limits/lib.dx) and [client](../../app/viewer/lib.dx) into a new directory.
+
+```sh
+dx example limits demo
+cd demo
+dx test --workspace . viewer/overlap.dx
+dx run --workspace . viewer/overlap.dx
+dx deps --wit --target provider --check-contract limits
+dx deps --workspace . --wit --target viewer --check-adapters logic viewer
+(cd limits && dx build --target provider -o ../limits.wasm)
+(cd viewer && dx build --workspace .. --target viewer -o ../client.wasm)
+```
+
+The source test includes intervals that touch at one end and an empty interval.
+The dX command prints `overlap` after comparing two ranges.
+The workspace grant lets the client read its sibling library.
+The client's component uses the handwritten [viewer world](../../app/limits/wit/viewer.wit) from that library.
+It asks the provider whether a number belongs to the interval from −3 up to 6, excluding 6.
+
+Build the independent [Wasm implementation](../../app/limits/other.wat) and link the same client with each provider.
+
+```sh
+wasm-tools component embed --world provider limits/wit limits/other.wat -o core.wasm
+wasm-tools component new core.wasm -o other.wasm
+for name in limits other; do
+  wasm-tools compose --no-imports -d "$name.wasm" client.wasm -o "$name-linked.wasm"
+  for point in -4 -3 5 6; do
+    wasmtime run -W gc=y,function-references=y,tail-call=y --invoke "allowed($point)" "$name-linked.wasm"
+  done
+done
+```
+
+Each run prints `false`, `true`, `true` and `false` on separate lines.
+Changing the WIT result from `bool` to `s32` in the second provider would make composition fail before the first call.
+Both use a core `i32` but the client requires a Boolean.
+
+## Try a locked copy
+
+In `demo`, pin this copy of the library with Git.
+The original client keeps its path dependency.
+
+```sh
+git init -q --template= limits
+git -C limits add lib.dx span.dx wasm.dx adapter.dx wit other.wat
+git -C limits -c user.name=Example -c user.email=demo@example.invalid -c commit.gpgsign=false commit -qm limits
+pin=$(git -C limits rev-parse HEAD)
+mkdir sender receiver
+sed "s|(path \"\.\./limits\")|(git \"../limits\" \"$pin\")|" viewer/lib.dx > sender/lib.dx
+cp viewer/adapter.dx viewer/incoming.dx viewer/logic.dx viewer/overlap.dx sender/
+dx fetch sender
+dx fetch --locked --export reviewed sender
+cp sender/*.dx sender/dx.lock receiver/
+```
+
+Only the receiver and [reviewed files](package-updates.md#restore-from-another-project) need to travel together.
+In the new project both the dX source and the WIT world come from the locked dependency.
+
+```sh
+dx fetch --locked --from reviewed receiver
+(cd receiver && dx run overlap.dx && dx build --target viewer -o ../locked.wasm)
+wasm-tools compose --no-imports -d other.wasm locked.wasm -o linked.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'allowed(5)' linked.wasm
+cmp sender/dx.lock receiver/dx.lock
+```
+
+The commands print `overlap` and `true` and leave the reviewed lock unchanged.
+The consumer can import `limits/span` but importing `limits/wasm` fails because the library exposes only `span`.
+
 ## Expose a dX module
 
+To build the library from scratch, start in a different empty directory.
 Create `lib.dx` with a source module and a component target.
 
 ```dx
+; Exposes interval operations to dX and a membership test to Wasm.
 (library "limits"
   (expose span)
   (target provider (component "adapter.dx")

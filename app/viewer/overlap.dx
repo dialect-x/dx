@@ -1,0 +1,14 @@
+(import std/cli)
+(import limits/span)
+
+; Checks the overlap of two intervals through the dX library.
+(fn main [] unit/T
+  (let left (new span/Range -3 6)
+    (cli/println (if (span/overlaps left (new span/Range 5 8)) "overlap" "disjoint"))))
+
+(test "the source API can compare ranges"
+  (let interval (new span/Range -3 6)
+    (and
+      (span/overlaps interval (new span/Range 5 8))
+      (! (span/overlaps interval (new span/Range 6 8)))
+      (! (span/overlaps interval (new span/Range 1 1))))))

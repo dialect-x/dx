@@ -1,0 +1,5 @@
+; Exposes interval operations to dX and a membership test to Wasm.
+(library "limits"
+  (expose span)
+  (target provider (component "adapter.dx")
+    (world "example:limits/provider@1.0.0")))

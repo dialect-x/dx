@@ -85,7 +85,7 @@ dx test extension.test.dx
 dx build --module extension.dx -o edit.wasm
 ```
 
-The list includes the four scripts and the [text extension](wasm.md#embed-a-text-extension).
+The list includes the four scripts, the [text extension](wasm.md#embed-a-text-extension) and a [library with two implementations](library.md#try-both-implementations).
 The extension comes with five tests and a C host.
 With the [native build tools](scripts.md#native-build-tools), run these commands from `edit`.
 
@@ -100,6 +100,10 @@ printf '5\na->b\n1\n\3775\nc->d\n' | ./host --stdio edit.wasm
 The first run prints `draft → review`.
 The [second run](wasm.md#edit-several-documents) reports invalid UTF-8 in document 2 and still edits document 3.
 Change `edit` in `extension.dx`, adjust its tests and rebuild the Wasm to try your own transform with the same host.
+
+Use `dx example limits demo` to copy the library, a client and both implementations.
+From `demo`, run `dx run --workspace . viewer/overlap.dx` to try the source API.
+The [locked copy](library.md#try-a-locked-copy) uses the same dependency for dX imports and the Wasm contract.
 
 To modify a filter, run `dx example csv-json reports` from the parent directory.
 It copies `csv-json.dx` and its two shared modules into `reports`.
