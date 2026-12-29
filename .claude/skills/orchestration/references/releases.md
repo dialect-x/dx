@@ -16,7 +16,8 @@ Between milestones, verify that a development archive reports only the compiler 
 
 Before tagging, check every exit condition in the [roadmap](../../../../docs/spec/milestones.md#release-roadmap).
 Match the tag to the tested commit and compare the public downloads with the local package.
-Run `tools/check-docs.sh --links --release TAG` in that checkout because relative links in the source file can break on the release page.
+Run `tools/check-docs.sh --links --release "${TAG%-rc.*}"` in that checkout with `TAG` set to the full tag name.
+The [release workflow](../../../../.github/workflows/compiler-release.yml) checks a candidate against the final version’s notes because candidates share that file.
 
 If a [timed command run](../../../../tests/commands.mjs) finishes with failures, check its group timings and failure lines against `tests/commands.sh --native --list`.
 When only one test fixture changes and every other group passed, use `node tests/bootstrap.mjs COMMAND.wasm --commands-only GROUP` with the same compiler for the affected checks.
