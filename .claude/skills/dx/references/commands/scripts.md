@@ -21,6 +21,7 @@ The reader uses the library name from `lib.dx` and follows only its exposed modu
 To see the caller's names, use `./dx help --library DIR --dependency NAME` with a direct nickname from `DIR/lib.dx`.
 Add `--workspace ROOT` after the name for a sibling library.
 For a Git dependency, [fetch the locked snapshots](dependencies.md) before requesting help.
+To [review an update](dependencies.md#reviewing-a-changed-lock) before accepting it, put `--candidate FILE` immediately after the nickname and before any workspace or search option.
 Append `--search TERM` to search those qualified names and their documentation.
 Add `--sexp` before `--library` for signatures with full Markdown and stable qualified names.
 

@@ -2,6 +2,7 @@
 (import std/array)
 (import std/cli)
 (import std/iter)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -170,6 +171,16 @@
     ("alone/lib.dx" (variant _ Ok "(library \"alone\" (depend missing (path \"../absent\")))"))
     ("bad/lib.dx" (variant _ Ok "(library \"bad\" (expose missing))"))
     (_ (raise file))))
+
+(test "dependency inspection refuses an invalid proposed lock on both interfaces"
+  (let broken (variant option/T Some "{")
+    (and
+      (match (library-input/help-sources "app" "/repo" "render" documentation :locked broken)
+        ((Err why) (text/contains why "dx.lock"))
+        (_ false))
+      (match (library-input/dependency-wit "app" "/repo" "render" "render" true dependency-files :locked broken)
+        ((Err why) (text/contains why "dx.lock"))
+        (_ false)))))
 
 (fn expected [(name text/T)] text/T
   (text/format "{\"library\":\"" name "\",\"modules\":[{\"name\":\"paint\",\"source\":\"Paint.\"},"

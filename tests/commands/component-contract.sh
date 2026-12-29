@@ -163,6 +163,56 @@ echo "Unexpected Git invocation" >> "${0%/*}/calls"
 exit 42
 BLOCK
 chmod +x blocked/git
+# Inspect a new pin offline while the accepted lock still names the earlier library.
+(
+  mkdir preview
+  cd preview
+  git clone --quiet --local ../library limits
+  printf '\n%s\n%s\n' '; Returns the span width.' '(export/fn width [(x Range)] i32/T (- (get x upper) (get x lower)))' >>limits/span.dx
+  sed 's/Returns true when/Tests whether/' limits/wasm.dx >new.dx
+  mv new.dx limits/wasm.dx
+  git -C limits -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false commit -qam proposal
+  mkdir client
+  sed "s/$pin/$(git -C limits rev-parse HEAD)/" ../sender/lib.dx >client/lib.dx
+  cp ../sender/dx.lock client/
+  "$dx" fetch --print-lock client >'candidate lock'
+  mv limits offline
+  export PATH="$work/blocked:$PATH"
+  "$dx" help --library client --dependency limits --candidate 'candidate lock' --search width | cmp - <(
+    printf '%s\n' 'limits/span/width  Returns the span width.'
+  )
+  "$dx" help --sexp --library client --dependency limits --candidate - --workspace . <'candidate lock' >catalog
+  grep -Fq '(member "limits/span/width"' catalog
+  "$dx" deps --json --wit --dependency limits --candidate 'candidate lock' --target provider client >index
+  grep -Fq 'example:limits/provider@1.0.0' index
+  "$dx" deps --wit --dependency limits --candidate 'candidate lock' --target provider --export docs --docs client
+  grep -Fxq '  /// Tests whether lower ≤ x < upper.' docs/lib.wit
+  "$dx" deps --wit --dependency limits --candidate - --target provider --check-component ../other.wasm client <'candidate lock'
+  reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate ../sender/dx.lock --export stale client
+  test ! -e stale
+  # An invalid candidate must never fall back to the project lock.
+  printf '\377' >broken
+  code=0
+  "$dx" help --library client --dependency limits --candidate broken >out 2>err || code=$?
+  test "$code" = 2
+  test ! -s out
+  grep -Fq 'candidate dx.lock: invalid UTF-8 at byte 0' err
+  sibling=$(find client/_build/dx-deps -name viewer.wit -type f)
+  cp "$sibling" original
+  printf '\n// changed\n' >>"$sibling"
+  reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate 'candidate lock' --export damaged client
+  test ! -e damaged
+  cmp ../sender/dx.lock client/dx.lock
+  mv original "$sibling"
+  "$dx" fetch --accept-lock 'candidate lock' client >/dev/null
+  cmp 'candidate lock' client/dx.lock
+  "$dx" help --sexp --library client --dependency limits | cmp - catalog
+  "$dx" deps --wit --dependency limits --target provider --export accepted --docs client
+  diff -r docs accepted
+  "$dx" deps --json --wit --dependency limits --target provider client | cmp - index
+  # A valid installed lock must not mask stale candidate input.
+  reject 'candidate lock' "$dx" deps --wit --dependency limits --candidate ../sender/dx.lock client
+)
 (
   export PATH="$work/blocked:$PATH" DX_CACHE_DIR="$root/receiver cache"
   "$dx" fetch --locked --from reviewed receiver | cmp - pin

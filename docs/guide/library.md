@@ -109,6 +109,53 @@ dx deps --wit --dependency limits --target provider --export receiver-wit --docs
 The receiver's lock selects the WIT files and the function summaries.
 The exported directory can go to a Rust or C implementer without any dX source.
 
+## Review a proposed update
+
+With the development compiler, continue in `demo`.
+Suppose the author adds a dX function and clarifies the WIT documentation.
+Record the new revision and change only the sender's manifest.
+
+```sh
+cat >> limits/span.dx <<'DX'
+
+; Tests whether the interval contains no values.
+(export/fn empty [(span Range)] bool/T
+  (>= (get span lower) (get span upper)))
+DX
+sed 's/Returns true when/Tests whether/' limits/wasm.dx > next.dx
+mv next.dx limits/wasm.dx
+git -C limits -c user.name=Example -c user.email=demo@example.invalid -c commit.gpgsign=false commit -qam update
+next=$(git -C limits rev-parse HEAD)
+sed "s/$pin/$next/" receiver/lib.dx > next.dx
+mv next.dx sender/lib.dx
+dx fetch --print-lock sender > proposed.lock
+```
+
+The fetch stores the proposed snapshot alongside the original.
+The remaining commands work offline.
+Use the same [candidate lock](../spec/dependencies.md#preparing-a-candidate-lock) for both interfaces.
+
+```sh
+dx help --library sender --dependency limits --candidate proposed.lock --search empty
+dx deps --wit --dependency limits --candidate proposed.lock --target provider --export proposed-wit --docs sender
+grep 'Tests whether' proposed-wit/lib.wit
+dx deps --wit --dependency limits --candidate proposed.lock --target provider --check-component other.wasm sender
+cmp sender/dx.lock receiver/dx.lock
+```
+
+Only the dX catalog gains `limits/span/empty`.
+The WIT comment changes and the existing Wasm implementation still satisfies the contract.
+The sender and receiver still have identical locks.
+
+If you approve the change, install the reviewed file and compare the exported interfaces.
+
+```sh
+dx fetch --accept-lock proposed.lock sender
+dx help --library sender --dependency limits --search empty
+dx deps --wit --dependency limits --target provider --export accepted-wit --docs sender
+diff -r proposed-wit accepted-wit
+```
+
 ## Expose a dX module
 
 To build the library from scratch, start in a different empty directory.

@@ -187,6 +187,16 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   expect_text "$stderr" 'No documentation in ui matches hidden.'
   invoke 2 help --library .consumer --dependency ui --workspace
   expect_text "$stderr" 'Usage: dx help'
+  invoke 2 help --library .consumer --candidate -
+  invoke 2 help --library .consumer --dependency ui --candidate
+  invoke 2 help --library .consumer --dependency ui --candidate missing --workspace .
+  expect_text "$stderr" 'readable --candidate file'
+  invoke 2 help --library .consumer --dependency ui --candidate - --workspace .
+  expect_text "$stderr" 'candidate lock'
+  deps 2 "${granted[@]}" --wit --candidate -
+  deps 2 "${granted[@]}" --wit --dependency ui --candidate - --candidate -
+  deps 1 "${granted[@]}" --wit --dependency ui --candidate missing .consumer
+  expect_text "$stderr" 'readable --candidate file'
   invoke 2 help --library "$lib" --search hidden
   expect_text "$stderr" 'No documentation in same matches hidden.'
   mv "$lib/src/a" "$lib/src/other"

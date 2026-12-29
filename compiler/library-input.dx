@@ -503,16 +503,30 @@
         (_ (raise message)))
       (raise message))))
 
+(fn inspect-lock [(dir text/T) (options (array/T text/T))
+  (inspect (-> (option/T text/T) (result/T text/T text/T)))] (result/T text/T text/T)
+  (match options
+    ((:array) (apply inspect (try/result (lockfile (path/resolve dir "dx.lock")))))
+    ((:array "--candidate")
+      (let input (try/result (cli/read-stdin-text) :map-error (lambda [why]
+        (text/format "candidate dx.lock: " (read-error why))))
+        (result/map-error (apply inspect (variant _ Some input)) (lambda [why] (text/format "candidate lock: " why)))))
+    (_ (raise "Expected only --candidate after the dependency request."))))
+
 ; Supplies the catalog with source text from regular files under the workspace grant.
-(export/fn help-input [(dir text/T) (workspace text/T) (nickname text/T)] (result/T text/T text/T)
-  (let lock (if (text/= nickname "") (variant _ None) (try/result (lockfile (path/resolve dir "dx.lock"))))
-    (help-sources dir workspace nickname module-source :locked lock)))
+; A proposed dependency lock replaces the project lock for this request only.
+(export/fn help-input [(dir text/T) (workspace text/T) (nickname text/T) (options (array/T text/T))]
+  (result/T text/T text/T)
+  (if (text/= nickname "")
+    (if (= (array/length options) 0) (help-sources dir workspace nickname module-source)
+      (raise "Expected a direct dependency for --candidate."))
+    (inspect-lock dir options (lambda [lock] (help-sources dir workspace nickname module-source :locked lock)))))
 
 ; Reads WIT inputs for a dependency using the same workspace and lock as library help.
-(export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)]
-  (result/T text/T text/T)
-  (let lock (try/result (lockfile (path/resolve dir "dx.lock")))
-    (dependency-wit dir workspace nickname target docs module-source :locked lock)))
+(export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)
+  (options (array/T text/T))] (result/T text/T text/T)
+  (inspect-lock dir options (lambda [lock]
+    (dependency-wit dir workspace nickname target docs module-source :locked lock))))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (export/fn report [(dir text/T) (workspace text/T) (query text/T)

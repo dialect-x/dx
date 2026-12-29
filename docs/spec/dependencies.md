@@ -303,6 +303,20 @@ dx fetch --print-lock > ../review/candidate.lock &&
 The [comparison](#comparing-git-locks) checks the proposed graph offline.
 You can require an [observation period](#checking-the-age-of-git-pins) for the same file.
 Keep the accepted and proposed files separate until you finish the review.
+
+To [inspect a direct dependency](../guide/library.md#review-a-proposed-update), pass the proposed file immediately after its nickname.
+
+```sh
+dx help --library . --dependency limits --candidate ../review/candidate.lock
+dx deps --wit --dependency limits --candidate ../review/candidate.lock --target provider
+```
+
+Both commands resolve the current manifest and workspace against the proposed lock without reading the project's `dx.lock`.
+Relative paths start in the calling directory.
+Use `-` for standard input.
+A missing snapshot, a changed file or a stale pin stops the request.
+The same option applies to [exporting the WIT package](components.md#exporting-a-wit-package) and [checking a replacement](components.md#checking-a-replacement-component).
+
 After approval, [install the reviewed bytes](#accepting-a-reviewed-lock) and commit `dx.lock` with `lib.dx`.
 To reject the proposal, restore the accepted manifest.
 See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edit) for both the review and the first build with the accepted lock.

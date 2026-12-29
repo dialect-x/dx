@@ -844,7 +844,7 @@ component_command() (
       detail=docs
       contract_snapshot=$work/wasm.dx
     fi
-    provider_dependency_query "$compiler" "$root" "$PWD" --dependency-wit "$nickname" "$target" "$detail" >"$work/dependency-wit"
+    provider_dependency_query "$compiler" "$root" "$PWD" --dependency-wit "$nickname" "$target" "$detail" "${@:2}" >"$work/dependency-wit"
     {
       IFS= read -r world && IFS= read -r contract_file && IFS= read -r dependency_label || exit 1
       while IFS= read -r path && [[ -n $path ]]; do inputs+=("$path"); done

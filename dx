@@ -2361,15 +2361,18 @@ dependencies() {
     baseline=$2
     shift 2
     if [[ $query == compare-lock && ${1-} == --json ]]; then query=compare-lock-json; shift; fi
-    if [[ ${1-} == --candidate ]]; then
-      [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
-      candidate=$2
-      shift 2
-      if [[ $candidate != - && ( ! -f $candidate || ! -r $candidate ) ]]; then
-        echo 'Expected a readable --candidate file or - for stdin.' >&2
-        exit 1
-      fi
+  fi
+  if [[ ${1-} == --candidate && ( -n $baseline || -n $wit_dependency || -n $dx_help_reader ) ]]; then
+    [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
+    candidate=$2
+    shift 2
+    if [[ $candidate != - && ( ! -f $candidate || ! -r $candidate ) ]]; then
+      echo 'Expected a readable --candidate file or - for stdin.' >&2
+      if [[ -n $dx_help_reader ]]; then exit 2; fi
+      exit 1
     fi
+  fi
+  if [[ -n $baseline ]]; then
     if [[ ${1-} == --files ]]; then
       report_options=(--files)
       shift
@@ -2394,7 +2397,7 @@ dependencies() {
       echo 'Expected a readable --compare-lock file or - for stdin.' >&2
       exit 1
     fi
-  elif [[ $mode == deps && ${1-} == --registry ]]; then
+  elif [[ $query == deps* && ${1-} == --registry ]]; then
     query=registry${query#deps}
     shift
     while [[ ${1-} == --* ]]; do
@@ -2605,10 +2608,16 @@ dependencies() {
     workspace=$root
   fi
   resolve_library_directory "${1-.}"
+  # Read a proposed lock relative to the caller before entering the client directory.
+  local -a inspection=()
+  if [[ -n $candidate && -z $baseline ]]; then
+    if [[ $candidate != - ]]; then exec < "$candidate"; fi
+    inspection=(--candidate)
+  fi
   if [[ -n $dx_help_reader ]]; then
     (
       set -o pipefail
-      provider_dependency_query "$compiler" "$root" "$dir" --help-sources "$dx_help_dependency" |
+      provider_dependency_query "$compiler" "$root" "$dir" --help-sources "$dx_help_dependency" ${inspection[@]+"${inspection[@]}"} |
         "${plain_compiler[@]}" "$dx_help_reader" exposed "$dx_help_format" "$dx_help_term"
     ) || exit 2
     exit
@@ -2623,7 +2632,7 @@ dependencies() {
   fi
   if [[ -n $wit_dependency ]]; then
     cd -P -- "$dir"
-    component_target "$compiler" "$root" "" "" "$query" "$name" "${selection[@]}" --dependency "$wit_dependency"
+    component_target "$compiler" "$root" "" "" "$query" "$name" "${selection[@]}" --dependency "$wit_dependency" ${inspection[@]+"${inspection[@]}"}
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then

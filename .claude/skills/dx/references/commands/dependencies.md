@@ -110,6 +110,9 @@ Review the root manifest separately for repository grants and editable dependenc
 To keep the project lock unchanged, use [`dx fetch --print-lock`](../../../../../docs/spec/dependencies.md#preparing-a-candidate-lock) and redirect it to a new file.
 After a successful fetch, pass this file as `--candidate FILE` immediately after `--compare-lock BASELINE`.
 Use the same candidate when recording or checking observations and take at most one of the inputs from stdin.
+To [review both interfaces](../../../../../docs/guide/library.md#review-a-proposed-update), pass `--candidate FILE` after `--dependency NAME` in `dx help --library DIR` and `dx deps --wit`.
+The WIT index, exported package and component check all use the proposed lock offline.
+Use `-` for stdin.
 
 Add [`--files`](../../../../../docs/spec/dependencies.md#finding-modified-files) after the optional candidate to compare retained files in the two verified snapshots.
 Use the original project because a fresh locked fetch normally lacks the old files.

@@ -12,9 +12,10 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] --target NAME --check-component FILE [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] [--target NAME] --export DEST [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] --target NAME --export DEST --docs [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] [--json] --wit --dependency NICKNAME [--candidate FILE] [--target NAME] [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --check-component FILE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] [--target NAME] --export DEST [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME [--candidate FILE]] --target NAME --export DEST --docs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
@@ -144,6 +145,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.' \
       'For a generated target, add --docs after DEST to verify the selected contract and include function summaries.' \
       'To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.' \
+      'After the dependency name, add --candidate FILE to inspect a proposed lock offline or use - for stdin.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
       'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
@@ -208,7 +210,7 @@ list_modules() {
 }
 
 library_help_usage() {
-  echo 'Usage: dx help [--sexp] --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]' >&2
+  echo 'Usage: dx help [--sexp] --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]' >&2
   exit 2
 }
 
@@ -233,9 +235,14 @@ module_help() {
         [[ -n ${2-} && $2 != -* ]] || library_help_usage
         name=$2
         shift 2
+        if [[ ${1-} == --candidate ]]; then
+          [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || library_help_usage
+          dx_help_paths=(--candidate "$2" "$path")
+          shift 2
+        fi
         if [[ ${1-} == --workspace ]]; then
           [[ -n ${2-} && $2 != -* ]] || library_help_usage
-          dx_help_paths=(--workspace "$2" "$path")
+          dx_help_paths=(--workspace "$2" "${dx_help_paths[@]}")
           shift 2
         fi
       fi
@@ -290,7 +297,7 @@ module_help() {
         [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
       fi ;;
     *)
-      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]}' >&2
+      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}' >&2
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
@@ -418,10 +425,11 @@ describe() {
   for form in "$@"; do printf '%s\n\n' "$form"; done
   command_forms
   syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
-    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]}]
+    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]}]
 Use --file - to read source from stdin.\
  Use --library DIR to list modules exposed by lib.dx.\
  Add --dependency NAME for a direct dependency under its import prefix.\
+ Add --candidate FILE after the dependency name to read a proposed lock or use - for stdin.\
  Local help reads declarations without resolving imports.")
   print_command_forms "$topic" ''
   exit 0
@@ -535,6 +543,7 @@ Use --wit --target NAME --check-component FILE to check an existing component ag
 Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.
 For a generated target, add --docs after DEST to verify the selected contract and include function summaries.
 To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.
+After the dependency name, add --candidate FILE to inspect a proposed lock offline or use - for stdin.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.
@@ -614,4 +623,4 @@ The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library documentation and local modules.'
 
 [[ -z $topic ]] || unknown_topic
-printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]\ndx help --search TERM\ndx help --sexp std\n'
+printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --library DIR [--dependency NAME [--candidate FILE] [--workspace DIR]] [--search TERM]\ndx help --search TERM\ndx help --sexp std\n'

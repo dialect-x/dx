@@ -61,6 +61,11 @@ For a Git dependency, run `dx fetch` in the client first.
 Help uses only the verified sources in the lock, without network access or a second read of the files.
 A file added to the cache outside the lock cannot supply a missing module.
 
+After `--dependency NAME`, add [`--candidate FILE`](dependencies.md#preparing-a-candidate-lock) to inspect the proposed versions under the client's import names.
+Use `-` to read the lock from standard input.
+Place `--workspace` and `--search` after the file.
+The command leaves the project lock unchanged and fails if the proposal disagrees with the manifest or the cached files.
+
 Append `--search TERM` to either command to match qualified names and documentation.
 Add `--sexp` before `--library` to obtain one module form per matching page with full Markdown and signatures independent of the checkout path.
 Use [file help](../../.claude/skills/dx/references/commands/scripts.md) for locations or to read one source before installing a compiler.
