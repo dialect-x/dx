@@ -1,10 +1,11 @@
 ; @module
-; Checks offline package copies or stages a new directory from a locked fetch.
+; Checks or exports offline packages and stages vendor copies from a locked fetch.
 
 (import library-input)
 (import lock)
 (import manifest)
 (import module)
+(import restore)
 (import std/array)
 (import std/cli)
 (import std/directory)
@@ -61,7 +62,7 @@
     (result/map-error (cli/with-create-new file (lambda [writer] (cli/write-chunk writer data)))
       (lambda [_] (text/format file ": cannot create file")))))
 
-(fn/private export-files [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
+(fn/private write-vendor [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
   (do
     (try/result (cli/create-directory "vendor") :map-error (lambda [_] "cannot create a new vendor directory"))
     (array/try-for-each (map/entries snapshots) (lambda [[_ snapshot]] (result/T unit/T text/T)
@@ -70,8 +71,21 @@
           ((Some dest) (save dest source))
           (_ (raise (text/format key ": missing vendor destination"))))))))))
 
-(fn/private run [(stage bool/T)] (result/T text/T text/T)
+(fn/private write-export [(snapshots (map/T text/T lock/Snapshot))] (result/T unit/T text/T)
+  (do
+    (try/result (cli/create-directory "export")
+      :map-error (lambda [_] "cannot create a new export directory"))
+    (array/try-for-each (map/entries snapshots) (lambda [[_ snapshot]] (result/T unit/T text/T)
+      (restore/stage
+        (path/join "export" (get (get snapshot entry) digest))
+        "pins/_build/dx-deps"
+        snapshot)))))
+
+(enum/private Mode (Check) (Stage) (Export))
+
+(fn/private run [(mode Mode)] (result/T text/T text/T)
   (let/* [
+    (stage (match mode ((Stage) true) (_ false)))
     (raw (try/result (read "pins/dx.lock")))
     (doc (try/result (lock/read raw) :map-error (lambda [why] (text/format "pins/dx.lock: " why))))
     (root (try/result (manifest/read (try/result (read "pins/lib.dx")) :directory "pins")
@@ -85,18 +99,22 @@
         (_ (raise "unknown vendor input")))))
     (plan (try/result (lock/resolve "pins" root (variant _ Some raw) load)))
     (snapshots (get plan snapshots))
-    (_ (if (= (map/size snapshots) (map/size (get doc libraries))) () (raise "pins/dx.lock: unreachable library")))]
-    (do
-      (if stage (try/result (export-files snapshots files)) ())
-      (variant _ Ok (text/format (if stage "Staged " "Verified ") (map/size snapshots)
-        (if (= (map/size snapshots) 1) " library and " " libraries and ")
-        (map/size files) (if (= (map/size files) 1) " file" " files"))))))
+    (_ (if (= (map/size snapshots) (map/size (get doc libraries))) () (raise "pins/dx.lock: unreachable library")))
+    (action (match mode
+      ((Check) "Verified ")
+      ((Stage) (do (try/result (write-vendor snapshots files)) "Staged "))
+      ((Export) (do (try/result (write-export snapshots)) "Exported "))))]
+    (variant _ Ok (text/format action (map/size snapshots)
+      (if (= (map/size snapshots) 1) " library and " " libraries and ")
+      (map/size files) (if (= (map/size files) 1) " file" " files")))))
 
-; Verifies vendor against pins or exports validated cache contents into a fresh vendor directory.
+; Checks and exports read the vendor tree. Only staging reads the installed cache.
 (fn main [] unit/T
-  (match (cli/args)
-    ((:array (:as (:or "check" "stage") mode))
-      (match (run (text/= mode "stage"))
-        ((Ok message) (cli/println message))
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
-    (_ (do (cli/eprintln "expected check or stage") (cli/exit 2)))))
+  (let mode (match (cli/args)
+    ((:array "check") (variant Mode Check))
+    ((:array "stage") (variant _ Stage))
+    ((:array "export") (variant _ Export))
+    (_ (do (cli/eprintln "expected check, stage or export") (return (cli/exit 2)))))
+    (match (run mode)
+      ((Ok message) (cli/println message))
+      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

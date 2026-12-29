@@ -19,6 +19,26 @@ Run `./dx test support` from the checkout root.
 - [Stream](vendor/stream) chunks reads and writes.
 - [Technical analysis](vendor/technical-analysis) groups market data and computes indicators.
 
+## Sharing a vendored copy
+
+To prepare an [offline export](../docs/spec/dependencies.md#exporting-reviewed-snapshots)
+without Git or a populated cache, copy just the pins and vendor tree
+into a private directory. Run the exporter from this checkout.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/pins"
+cp support/pins/lib.dx support/pins/dx.lock "$work/pins/"
+cp -R support/vendor "$work/"
+./dx run --write-dir "$work" compiler/vendor.dx export
+./dx fetch --locked --from "$work/export" "$work/pins"
+```
+
+The exporter applies the same checks as `check`, then writes the
+verified sources to a new `export` directory grouped by digest.
+It refuses to reuse an existing directory. Share only a successful
+export. Each recipient verifies it against their own manifest and lock.
+
 ## Updating offline packages
 
 Make and test the library change in its own repository first.
