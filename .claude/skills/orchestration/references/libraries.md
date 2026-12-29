@@ -80,6 +80,11 @@ For a full interface test, match retained methods by resource and name because t
 Check runtime effects separately because the component can retain an unexecuted call.
 When composing providers, build a guest that uses both in one run and check which import fails when each is omitted.
 
+For a [direct C binding](https://github.com/dialect-x/pkg/blob/04df3b38c349b81cf6dd0b363a7e122098dffd0b377de0642d7f2459b9e72beb/incubator/tooling/wit-c/tools/string-call.c), give the fixture author the C prototype and the WIT parameter and result types.
+Check an absent argument with a nonempty default, a present empty string and a null result in separate calls.
+Return a substring of a borrowed argument to exercise copying before cleanup.
+For [native flags](https://github.com/dialect-x/pkg/blob/48be015c0b0b2c3693e10aabfcba68f3a14a54baa78b4eae08a41634991dacbe/incubator/vendor/sqlite/native/provider.c), include one whose C constant differs from its WIT bit and check the effect alone and in combination.
+
 For a second client of a generated interface, give a tools-off worker the guest declarations, ownership rules and expected values.
 Compile the returned source with the generated header and run it against the same host as the dX guest.
 For lists of tuples, vary both fields and the order of the elements.
