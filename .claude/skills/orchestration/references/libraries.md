@@ -5,6 +5,9 @@
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
 
+If a library must also work as an entry point, [check it directly](../../dx/references/language/namespaces.md) before assigning work that depends on an export name.
+A qualified call can pass even when [selecting the function by name](../../../../docs/guide/wasm.md#build-selected-functions) fails.
+
 When comparing [standard library revisions](../../../../spec.md#standard-library-policy), copy the launcher and its tools into each checkout and test an API that exists in only one revision.
 A symlink to the other checkout's tools can redirect the general runner to its standard library.
 Default discovery uses the library directory as its import grant, so a passing `--workspace` run can hide a dependency outside that directory.
@@ -23,6 +26,9 @@ Run a second consumer against the [native adapter](https://github.com/dialect-x/
 The installed dX files omit the C adapter.
 If the host needs guest memory, inspect the module exports and exercise a transfer across a page boundary.
 Check the explicit memory export in the [declaring namespace](../../../../docs/spec/wasm-imports.md) as well as the memory itself.
+
+For a SQLite transaction helper, check the stored rows and [autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) after each failure.
+Exercise cleanup both when a savepoint is still active and when SQLite has already rolled back the transaction.
 
 ## Text builders and malformed UTF-16
 
