@@ -4936,21 +4936,21 @@
         (_ false))))]
     (and (same "(demo/read)") (same "(demo/wide)"))))
 
-(test "short packed literals reuse native code across repeated and distinct byte values"
+(test "short array literals reuse native code across repeated and distinct integers"
   (let/* [
     (run (lambda [(source text/T)]
-      (result/and-then (evaluation/evaluate source :helpers "byte-array immutable-byte-array" :pooled true)
+      (result/and-then (evaluation/evaluate source :helpers "i32-array byte-array immutable-byte-array" :pooled true)
         evaluation/execution-of)))
-    (same (lambda [(type text/T)]
-      (match (run (text/format "(" type "/literal 0 0 0)"))
+    (same (lambda [(constructor text/T)]
+      (match (run (text/format "(" constructor " 0 0 0)"))
         ((Ok (Pooled first (Helper _ _ code)))
-          (match (run (text/format "(" type "/literal 0 255 511)"))
+          (match (run (text/format "(" constructor " 0 255 511)"))
             ((Ok (Pooled second (Helper _ _ next)))
               (and (equal/same code next) (! (equal/same first second))
                 (equal/same second (byte-array/literal 16 0 0 0 0 0 0 0 255 0 0 0 255 1 0 0))))
             (_ false)))
         (_ false))))]
-    (and (same "byte-array") (same "immutable-byte-array"))))
+    (and (same "byte-array/literal") (same "immutable-byte-array/literal") (same "array/literal i32/T"))))
 
 (test "native integer pools leave existing memory loads and imports unchanged"
   (let/* [
@@ -6219,6 +6219,58 @@
       (= (size "-65 63 192 319 0 1 2 3 4 5 6 7") 15)
       (= (size "0 1 2 3 4 5 6 7 8 9 10 11 x") 0)
       (= (size "-1 255 511 -1 255 511 -1 255 511 -1 255 511 -1") 0))))
+
+(test "i32 literals use passive data only when the encoded module shrinks"
+  (let/* [
+    (size (lambda [(items text/T)] i32/T
+      (let expr (text/format "(export/fn get-items [(x i32/T)] (array/T i32/T) (array/literal i32/T " items "))")
+        (byte-array/length (data-payload (output (editor expr) false))))))
+    (six "305419896 305419897 305419898 305419899 305419900 305419901")
+    ; At 32 elements both the payload and its section use two-byte unsigned lengths.
+    (prefix (text/format (text/repeat "8388608 " 25) "0 1 2 3 4 5 "))]
+    (and
+      (= (size "") 0)
+      (= (size six) 0)
+      (= (size (text/format six " -2147483648")) 31)
+      (= (size (text/format six " x 2147483647")) 0)
+      (= (size (text/format prefix "-134217728")) 0)
+      (= (size (text/format prefix "134217728")) 132)
+      (= (size (text/repeat "0 1 2 3 " 2500)) 0)
+      (= (size (text/format (text/repeat "1 " 10000) "2")) 40009))))
+
+(test "global array initializers never read a passive segment"
+  (let prepared (editor (text/format
+    "(global values (array/T i32/T) (array/literal i32/T " (text/repeat "305419896 " 6) "2147483647)) "
+    "(export/fn lookup [(i i32/T)] i32/T (array/get (global/get values) i))"))
+    (= (byte-array/length (data-payload (output prepared false))) 0)))
+
+(test "uniform i32 literals lower to a repeated value without a segment"
+  (let build (lambda [(items text/T)]
+    (output (editor (text/format "(export/fn words [] (array/T i32/T) " items ")")) false))
+    (and
+      (equal/same (build "(array/literal i32/T 7 7)") (build "(array/repeat 7 2)"))
+      (equal/same (build (text/format "(array/literal i32/T " (text/repeat "-2147483648 " 128) ")"))
+        (build "(array/repeat -2147483648 128)")))))
+
+(test "i32 literals preserve signed little-endian words and share only the payload"
+  (let/* [
+    (items "-2147483648 2147483647 -2147483647 305419896 305419896 305419896 305419896")
+    (source (editor (text/format
+      "(module/exports explicit) (passive-data seed [19]) "
+      "(fn drop [] unit/T (data/drop seed)) (export \"drop\" drop) "
+      "(fn a [] (array/T i32/T) (array/literal i32/T " items ")) "
+      "(fn b [] (array/T i32/T) (array/literal _ " items ")) "
+      "(fn bytes [] byte-array/T (byte-array/literal 128 129 130 131 132 133 134)) "
+      "(fn label [] text/T \"x\") "
+      "(export \"a\" a) (export \"b\" b) (export \"bytes\" bytes) (export \"label\" label) "
+      "(fn main [] unit/T ())")))
+    (expected (byte-array/literal 4 1 1 19
+      1 28 0 0 0 128 255 255 255 127 1 0 0 128 120 86 52 18 120 86 52 18 120 86 52 18 120 86 52 18
+      1 7 128 129 130 131 132 133 134
+      1 2 120 0))]
+    (and
+      (equal/same (data-payload (output source false)) expected)
+      (equal/same (data-payload (output source true)) expected))))
 
 (test "extracting an aliased namespace preserves both outputs and moves its private definitions"
   (let/* [

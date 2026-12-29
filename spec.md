@@ -95,7 +95,8 @@ Convert [CSV to JSON Lines](docs/guide/filters.md#convert-csv-to-json-lines) wit
 Use `--no-header` for the reverse direction and [command/map](.claude/skills/dx/references/commands/supplied-arguments.md#transform-one-argument) to transform a single parsed argument.
 The [iterator guide](.claude/skills/dx/references/standard-library/iterators.md) covers grouping runs, dropping adjacent duplicates, forming pairs and inserting separators.
 Use [text/join-iter](.claude/skills/dx/references/standard-library/text.md) to join the remaining fields of a text iterator.
-Run [byte literal](bench/size.md#constant-byte-literals) and [enum size](bench/enums.md) benchmarks with `bench/byte-size.sh` and `bench/enum-size.sh` without Node.
+Constant [i32 arrays](bench/size.md#constant-i32-literals) can share passive data while each evaluation creates a fresh mutable array.
+Run the [array literal](bench/size.md#constant-byte-literals) and [enum size](bench/enums.md) benchmarks with `bench/byte-size.sh` and `bench/enum-size.sh` without Node.
 Compare [generic layout checks](bench/generics.md#generic-layouts) with `bench/generic-layout.sh ADAPTER.wasm ...`.
 Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx run --allow-clock bench/prefix.dx`.
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.

@@ -97,6 +97,25 @@ The compiler chooses a segment when the estimated saving exceeds that cost.
 The estimate ignores sharing and changes to section length encodings.
 For two or more copies of one byte, `array.new` needs only a value and a count.
 
+## Constant i32 literals
+
+The second table from `bench/byte-size.sh` measures [modules](byte-size.dx) with a single indexed read from an `array/literal i32/T` starting at 305,419,896.
+Wasmtime checks every index in ascending and descending order and verifies that −1 and the length both trap.
+Using an index supplied by the caller keeps the compiler from replacing the read with a constant.
+
+| Elements | Fixed constructor in bytes | Selected module in bytes |
+|---:|---:|---:|
+| 6 | 86 | 86 |
+| 7 | 92 | 90 |
+| 4,096 | 24,631 | 16,451 |
+
+Each of these constants costs one opcode and five signed immediate bytes.
+A passive payload uses four little-endian bytes per element.
+The first small segment costs 12 extra bytes, so six values tie and seven save two bytes.
+The [emitter](../compiler/emit.dx) allows for wider length prefixes, the segment index and the change from an unsigned count to a signed constant.
+It budgets for a new segment even if a matching payload already exists.
+Uniform literals can use `array.new` without any payload.
+
 ## Generated WASI adapters
 
 The [line counter](../app/line-count/main.dx) measures the generated adapters in a program that reads files and standard input.

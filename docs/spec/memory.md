@@ -8,7 +8,7 @@ Active element segments run in declaration order before startup, even when two i
 The compiler applies [data and element segments](../../tests/wasm/constants/segments.dx) from dependencies before their importers.
 If writes overlap, the last write wins.
 The self-hosted compiler validates all passive data but emits only segments referenced by reachable instructions.
-A named segment has one lifetime across namespace aliases, independent of other segments and byte literals with the same contents.
+A named segment has one lifetime across namespace aliases, independent of other segments and [array literals](elimination.md) with the same contents.
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 The compiler supports passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.

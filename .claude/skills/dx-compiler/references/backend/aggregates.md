@@ -90,7 +90,9 @@ Run `tests/run-wasm.sh literal-array-command derivation-command aggregate-comman
 When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
 Test a later operand that mutates the selected input and another that traps.
 
-For byte literal changes, run `bench/byte-size.sh`.
+For byte and i32 literals, run `bench/byte-size.sh` and compare the [constructor boundaries](../../../../../bench/size.md#constant-i32-literals).
+Use a runtime index to retain the array and check the size of the whole module when a length prefix grows.
+For packed bytes, check the low eight bits of each integer.
 Compare constant reads with the expected integer command for both signed and unsigned access.
 Comparing two literal reads can hide a redundant conversion shared by both.
 

@@ -38,6 +38,23 @@
     (global/set trace (+ (* 10 (global/get trace)) digit))
     digit))
 
+(fn words [] (array/T i32/T)
+  (array/literal _ -2147483648 2147483647 -2147483647 305419896 305419897 305419898 305419899))
+
+(test "each i32 literal evaluation allocates fresh mutable storage"
+  (let first (words)
+    (do
+      (array/set first 0 7)
+      (let second (words)
+        (and (= (array/get first 0) 7) (= (array/length second) 7)
+          (= (array/get second 0) -2147483648) (= (array/get second 1) 2147483647)
+          (= (array/get second 2) -2147483647) (= (array/get second 6) 305419899))))))
+
+(test "dynamic values in an i32 literal still execute in source order"
+  (let items (array/literal i32/T 305419896 305419897 305419898 305419899 (mark 1)
+    305419900 305419901 305419902 305419903 (mark 2))
+    (and (= (global/get trace) 12) (= (array/get items 4) 1) (= (array/get items 9) 2))))
+
 (fn (absent A) [(unused i32/T)] (o/T A) (variant o/T None))
 
 (test "a deferred factory executes once and before the item supplying its type"

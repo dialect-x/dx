@@ -78,6 +78,13 @@ Identical payloads can share segment storage.
 Each evaluation still creates a fresh mutable buffer.
 Command builds can fold constant signed and unsigned reads without retaining the segment.
 
+A constant [i32 array](../../bench/size.md#constant-i32-literals) can use the same segment pool.
+The compiler compares signed immediate lengths with the cost of four little-endian bytes per element and the segment overhead.
+It keeps the fixed constructor on a tie and uses a single repeated value for uniform arrays with at least two elements.
+Above the fixed constructor limit, a nonuniform constant array can always save space over individual stores.
+Global initializers cannot read passive data.
+The [literal tests](../../tests/array-literals.test.dx) check mutation across calls and evaluation order for dynamic inputs.
+
 ## Pairs at native boundaries
 
 A block that supplies fresh pairs to `[[a b] [c d]]` can pass all four fields directly to the binding.

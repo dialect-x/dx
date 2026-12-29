@@ -32,6 +32,7 @@
 (import std/byte-array)
 (import std/equal)
 (import std/iter)
+(import std/leb128)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -2060,42 +2061,83 @@
         (_ :when signed (vector/push out (if (= mask 255) 192 193)))
         (_ (do (constant out mask) (vector/push out 113))))))))
 
-; Count the signed immediate bytes saved after replacing each i32.const opcode with one payload byte.
-; Use the shortest representative of each low byte even when the source uses a wider integer.
-(fn byte-cost [(args (array/T body/Expr)) (first i32/T) (i i32/T) (cost i32/T) (uniform bool/T)] i32/T
+; Beyond the Wasm limit for array.new_fixed, individual stores cost more than four bytes per element.
+(fn needs-stores [(count i32/T)] bool/T (> count 10000))
+
+; A packed array only observes the low byte.
+; Sign extension gives the shortest representation of that byte.
+(fn stored-integer [(value i32/T) (packed bool/T)] i32/T
+  (if packed (i32/sign-extend-8 value) value))
+
+; Counts the signed immediates in the fixed constructor.
+; Zero denotes a uniform array and a negative result leaves evaluation to the ordinary path.
+(fn immediate-cost [(args (array/T body/Expr)) (packed bool/T) (first i32/T) (i i32/T)
+  (cost i32/T) (uniform bool/T)] i32/T
   (if (= i (array/length args)) (if uniform 0 cost)
     (match (get (array/get args i) op)
       ((Int n)
-        (let b (i32/sign-extend-8 n)
-          (byte-cost args first (+ i 1) (+ cost (if (and (>= b -64) (< b 64)) 1 2))
-            (and uniform (= b first)))))
+        (let value (stored-integer n packed)
+          (immediate-cost args packed first (+ i 1)
+            (+ cost (leb128/size-s64 (i64/from-i32 value))) (and uniform (= value first)))))
       (_ -1))))
 
+; Charge the full cost of a first passive segment even if the module already has data.
+; Each i32.const contributes one opcode byte towards its four payload bytes.
+(fn smaller-data [(memories memory/T) (count i32/T) (cost i32/T)] bool/T
+  (let/* [
+    (bytes (* count 4))
+    (length (leb128/size-u32 bytes))
+    ; The section payload includes its count, the passive flag and the length prefix.
+    (section (leb128/size-u32 (+ 2 (+ length bytes))))
+    (slot (leb128/size-u32 (memory/data-count memories)))
+    ; The element count moves from an unsigned operand to a signed constant.
+    (delta (- (leb128/size-s64 (i64/from-i32 count)) (leb128/size-u32 count)))
+    ; The data count section costs three bytes.
+    ; The data section adds its ID, count and flag.
+    ; The two i32.const instructions add two opcodes and a zero offset.
+    (overhead (+ 9 (+ delta (+ slot (+ length section)))))]
+    (> (- cost (* 3 count)) overhead)))
+
+(fn literal-data [(args (array/T body/Expr)) (packed bool/T)] byte-array/T
+  (let/* [
+    (stride (if packed 1 4))
+    (bytes (byte-array/repeat 0 (* stride (array/length args))))]
+    (do
+      (array/fold args 0 (lambda [at arg]
+        (match (get arg op)
+          ((Int n)
+            (do
+              (if packed (byte-array/set bytes at n)
+                (if (byte-array/write-i32-le bytes at n) () (trap)))
+              (+ at stride)))
+          (_ (trap)))))
+      bytes)))
+
 ; A constant expression can allocate arrays but cannot read a passive data segment.
-(fn constant-bytes [(state State) (index i32/T) (args (array/T body/Expr))] bool/T
+(fn constant-integers [(state State) (index i32/T) (args (array/T body/Expr)) (packed bool/T)] bool/T
   (match (get (array/get args 0) op)
     ((Int n)
       (let/* [
         (out (get state out))
         (count (array/length args))
-        (first (i32/sign-extend-8 n))
-        (cost (byte-cost args first 0 0 true))
-        (value (lambda [(arg body/Expr)] i32/T
-          (match (get arg op) ((Int x) (i32/sign-extend-8 x)) (_ (trap)))))]
-        (if (< cost 0) false
-          (do
-            ; Budget twelve bytes for the data and count sections, segment header and extra operands.
-            (if (= cost 0)
-              (do (constant out first) (constant out count) (gc out 6 index))
-              (if (and (> cost 12) (! (get state initializer)))
-                (let/* [
-                  (bytes (byte-array/repeat 0 count))
-                  (_ (array/fold args 0 (lambda [i arg] (do (byte-array/set bytes i (value arg)) (+ i 1)))))
-                  (slot (memory/literal-slot (get (get state plan) memories) bytes))]
-                  (do (constant out 0) (constant out count) (gc out 9 index) (binary/unsigned out slot)))
-                (do (array/for-each args (lambda [arg] (constant out (value arg))))
-                  (gc out 8 index) (binary/unsigned out count))))
-            true))))
+        (first (stored-integer n packed))
+        (cost (immediate-cost args packed first 1 (leb128/size-s64 (i64/from-i32 first)) true))
+        (memories (get (get state plan) memories))]
+        (match cost
+          (-1 false)
+          (0 (do (constant out first) (constant out count) (gc out 6 index) true))
+          (_ :when (and (! (get state initializer))
+            (if packed (> cost 12) (or (needs-stores count) (smaller-data memories count cost))))
+            (let slot (memory/literal-slot memories (literal-data args packed))
+              (do (constant out 0) (constant out count) (gc out 9 index) (binary/unsigned out slot) true)))
+          (_ :when packed
+            (do
+              (array/for-each args (lambda [arg]
+                (match (get arg op) ((Int x) (constant out (i32/sign-extend-8 x))) (_ (trap)))))
+              (gc out 8 index)
+              (binary/unsigned out count)
+              true))
+          (_ false))))
     (_ false)))
 
 (fn array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
@@ -2108,14 +2150,19 @@
     (index (try/result (array-index state type)))
     (source (if (or (text/= name "array/copy") (text/= name "packed-array/copy"))
       (try/result (array-index state (get (array/get args 2) type))) index))
-    (_ (if (and (text/= name "packed-array/literal") (> (array/length args) 1)
-      (= (array-type/packed-limit (get (signature/ordinary-reference type) name)) 255)
-      ; Keep short edited literals eligible for pooled operands while large arrays retain compact data segments.
+    (packed (and (text/= name "packed-array/literal")
+      (= (array-type/packed-limit (get (signature/ordinary-reference type) name)) 255)))
+    (_ (if (and (> (array/length args) 1)
+      (or packed (and (text/= name "array/literal")
+        (match type
+          ({head (Builtin) name "array/T" args (:array {head (Builtin) name "i32/T"})} true)
+          (_ false))))
+      ; Keep short edited literals eligible for pooled operands.
       (! (and (<= (array/length args) 16) (option/is-some (get (get state plan) evaluation-words))
         (evaluation-entry state)))
-      (constant-bytes state index args))
+      (constant-integers state index args packed))
       (return (variant _ Ok ())) ()))]
-    (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (> (array/length args) 10000))
+    (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (needs-stores (array/length args)))
       (large-array state type index args)
       (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
         (variant _ Ok

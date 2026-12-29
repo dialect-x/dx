@@ -5,27 +5,46 @@
 (import std/result)
 (import std/text)
 
-; Builds the complete command with the selected in-memory compiler.
+; Builds the measured command or module with the selected in-memory compiler.
 (export/import/fn build "current" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T] (result/T byte-array/T text/T))
 
-(fn command [(count i32/T) (value (-> i32/T i32/T))] byte-array/T
+; Embeds each measured binary in the script that checks its behavior.
+(fn embed [(escapes (array/T text/T)) (source text/T) (command bool/T)] i32/T
   (let/* [
     (entry "byte-size.dx")
-    (items (array/init count (lambda [i] (text/format (value i)))))
-    (source (text/format "(export/fn buffer [] byte-array/T (byte-array/literal " (text/join items " ")
-      "))\n(export \"buffer\" buffer)\n(fn main [] unit/T ())"))]
-    (match (build entry (array/literal _ entry) (array/literal _ source) true)
+    (bytes (match (build entry (array/literal _ entry) (array/literal _ source) command)
       ((Ok bytes) bytes)
-      ((Err message) (do (cli/eprintln message) (trap))))))
-
-; Embeds the exact measured binary and calls its export twice in a separate Wasm module.
-(fn measure [(escapes (array/T text/T)) (count i32/T) (value (-> i32/T i32/T))] i32/T
-  (let/* [
-    (bytes (command count value))
+      ((Err message) (do (cli/eprintln message) (trap)))))
     (size (byte-array/length bytes))
     (binary (text/join (array/init size (lambda [i] (array/get escapes (byte-array/get bytes i)))) ""))]
     (do
       (cli/println (text/format "(module binary \"" binary "\")"))
+      size)))
+
+; Checks the original indexed read in both directions and just outside the array.
+(fn measure-lookup [(escapes (array/T text/T)) (count i32/T)] unit/T
+  (let/* [
+    (items (array/init count (lambda [i] (text/format (+ 305419896 i)))))
+    (source (text/format "(export/fn lookup [(i i32/T)] i32/T (array/get (array/literal i32/T "
+      (text/join items " ") ") i))"))
+    (size (embed escapes source false))
+    (check (lambda [(i i32/T)]
+      (cli/println (text/format "(assert_return (invoke \"lookup\" (i32.const " i ")) (i32.const " (+ 305419896 i) "))"))))]
+    (do
+      (iter/for-each (iter/range 0 count) check)
+      (iter/for-each (iter/range 0 count) (lambda [i] (check (- (- count 1) i))))
+      (cli/println "(assert_trap (invoke \"lookup\" (i32.const -1)) \"out of bounds\")")
+      (cli/println (text/format "(assert_trap (invoke \"lookup\" (i32.const " count ")) \"out of bounds\")"))
+      (cli/println (text/format ";; size " count "\t" size)))))
+
+; Calls the buffer export twice from a separate Wasm module.
+(fn measure [(escapes (array/T text/T)) (count i32/T) (value (-> i32/T i32/T))] i32/T
+  (let/* [
+    (items (array/init count (lambda [i] (text/format (value i)))))
+    (source (text/format "(export/fn buffer [] byte-array/T (byte-array/literal " (text/join items " ")
+      "))\n(export \"buffer\" buffer)\n(fn main [] unit/T ())"))
+    (size (embed escapes source true))]
+    (do
       (cli/println "(register \"sample\")")
       (cli/println "(module (type $bytes (array (mut i8)))")
       (cli/println "  (import \"sample\" \"buffer\" (func $buffer (result (ref $bytes))))")
@@ -46,4 +65,6 @@
           (wide (measure escapes n (lambda [i] (+ 64 (i32/& i 63)))))
           (mixed (measure escapes n (lambda [i] (i32/& i 255))))
           (repeated (measure escapes n (lambda [_] 255)))]
-          (cli/println (text/format ";; size " n "\t" small "\t" wide "\t" mixed "\t" repeated))))))))
+          (cli/println (text/format ";; size " n "\t" small "\t" wide "\t" mixed "\t" repeated)))))
+      (cli/println ";; size count\ti32 lookup")
+      (iter/for-each (iter/of-array (array/literal _ 6 7 4096)) (lambda [n] (measure-lookup escapes n))))))

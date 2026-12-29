@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reports byte literal sizes only after Wasmtime verifies every measured command.
+# Reports literal sizes only after Wasmtime verifies every measured command and module.
 set -euCo pipefail
 if (( $# )); then
   echo 'Usage: bench/byte-size.sh' >&2

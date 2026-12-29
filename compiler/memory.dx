@@ -54,11 +54,16 @@
         ((Some i) i)
         ((None) (let i (vector/length pool) (do (vector/push pool (new Payload token bytes)) i)))))))
 
-; Shares equal byte literals without exposing them to user data drops.
+; Counts active and reserved passive segments before the text pool.
+; A new literal starts at this index unless it shares an earlier payload.
+(export/fn data-count [(state T)] i32/T
+  (+ (array/length (get state active)) (vector/length (get state pool))))
+
+; Shares equal literal payloads without exposing them to user data drops.
 (export/fn literal-slot [(state T) (bytes byte-array/T)] i32/T
   (passive-slot state (variant _ None) bytes))
 
-; Appends reachable passive segments and byte literals in first-use order before the text pool.
+; Appends reachable passive segments and array literals in first-use order before the text pool.
 (export/fn with-passive [(state T) (data (array/T binary/Data))] (array/T binary/Data)
   (let pool (get state pool)
     (if (= (vector/length pool) 0) data

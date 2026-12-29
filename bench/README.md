@@ -45,7 +45,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 | --- | --- |
 | [Build a changed program](builds.md) | Imports, [payment rules](builds.md#structured-text-and-dependency-edits), [Git packages](builds.md#packages-in-one-git-repository), [provider selection](builds.md#selecting-provider-builds) and [build sessions](builds.md#build-sessions) |
 | [Inspect Wasm](emission.md) | Source positions, [recovery](emission.md#wasm-source-recovery) and direct binary emission |
-| [Measure command size](size.md) | Unused code, CLI converters and byte literals |
+| [Measure command size](size.md) | Unused code, CLI converters and array literals |
 | [Compare enum representations](enums.md) | Derived operations, imported enums and enumeration |
 | [Choose heap sizes](heap.md) | Compiler work, test listings, [Git pin histories](heap.md#reviewing-a-long-observation-history) and scripts |
 | [Time test runs](tests.md) | Discovery, cached execution, [resident test tables](tests.md#resident-test-tables), focused suites and CLI fixtures |

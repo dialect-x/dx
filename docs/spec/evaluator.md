@@ -510,8 +510,8 @@ It retains the masked source only with the last eligible module, so predicting a
 The compiler still checks and emits every changed expression.
 Only eligible numeric operands that survive folding and instruction selection in the entry module can move into the pool.
 Global initializers and library functions keep their immediate constants.
-In a pooled entry expression, packed byte literals with up to 16 elements keep their numeric operands eligible for reuse.
-This lets an edit change repeated bytes into distinct bytes without changing the executable.
+In a pooled entry expression, packed byte literals and `array/literal i32/T` with up to 16 elements keep their numeric operands eligible for reuse.
+This lets an edit change repeated integers into distinct values without changing the executable.
 Longer literals keep the ordinary compact encoding to avoid a separate load for every element.
 The emitter writes the raw words of each floating-point operand and uses `f32.load` or `f64.load` to preserve signed zero and NaN payloads.
 The host compares the complete executable bytes before reusing code, even when two expressions differ only in literals.
