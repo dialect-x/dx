@@ -128,6 +128,7 @@ check_seed_upgrade() (
   run_projects before "$current"
   work=$HOME/before prepare_package_review
   work=$HOME/before prepare_interval_client
+  work=$HOME/before prepare_interval_provider
   bash "$repo/tests/deployment.sh" prepare "$HOME/before/deployment"
   # Keep the source path and cache fixed while the managed compiler changes.
   work=$HOME/before release_example "$repo/docs/guide/method-effects.md" dx > order.dx
@@ -149,6 +150,7 @@ check_seed_upgrade() (
   run_projects after "$next"
   work=$HOME/after check_filter_examples
   work=$HOME/after WASMTIME_C_API=$sdk check_extension_example "${1-}"
+  work=$HOME/before check_interval_provider
   bash "$repo/tests/commands/component-contract.sh" "$bin" --installed "$HOME/before/outside.wasm"
   work=$HOME/before check_package_transfer
   bash "$repo/tests/deployment.sh" transfer "$HOME/before/deployment"

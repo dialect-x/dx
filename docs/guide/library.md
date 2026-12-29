@@ -8,6 +8,8 @@ Here the library publishes one dX module and one smaller WIT interface.
 The two entry points share an implementation.
 
 Use a current checkout of dX with `wasm-tools` and Wasmtime on your path.
+The [v0.24.0 guide](https://github.com/dialect-x/dx/blob/v0.24.0/docs/guide/library.md) covers generating a single world with the released tools.
+If you generated `wit/lib.wit` with those tools, [refresh the marker](../spec/components.md#generating-wit-from-dx) with `--write-contract` before using the new `--check-contract`.
 Add the checkout directory to your `PATH` and start in an empty directory.
 
 ## Try both implementations

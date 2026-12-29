@@ -148,7 +148,9 @@ The installed updater reads the new package from a local copy of the download ro
 The shipment and import examples run before and after the switch with Node blocked.
 Both the unpacked archive and the upgraded launcher [copy the extension project](../guide/installation.md#copy-an-example-to-edit), run its tests and build its Wasm.
 The two Linux jobs and the manual Apple Silicon rehearsal pass `--native` to compile the copied host and verify a successful edit after invalid input.
-Before the switch the installed compiler builds a client against a handwritten WIT interface.
+Before the switch the installed compiler builds a client against a handwritten WIT interface and generates a separate provider from dX.
+The upgraded compiler must build that provider without changing its WIT and link it to the earlier client.
+Run both sides of the interval boundary and check that refreshing the WIT produces an identical component.
 Afterwards the [library check](../../tests/commands/component-contract.sh) links that binary to both implementations of the [generated interface](../guide/library.md).
 The older client exports `outside` and the new locked client exports `allowed`, so swapping the binaries fails the check.
 The [deployment check](../../tests/deployment.sh) publishes four pinned components and verifies the original plan before the upgrade.

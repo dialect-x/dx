@@ -85,7 +85,10 @@ Only `--write-contract` changes WIT files.
 It creates the directory when needed, prints the path of a changed file and leaves an identical file untouched.
 It refuses to replace a symlink or a file without the generated marker.
 The marker follows the package declaration so each generated file can declare the package without adding package documentation.
-Run `--write-contract` once to refresh older output with the marker on the first line.
+The v0.24.0 generator wrote its marker on the first line.
+An ordinary check or build accepts that placement when the rest of the contract still matches exactly.
+The explicit `--check-contract` command compares the current generator's output byte for byte.
+Run `--write-contract` once with the new tools to refresh the marker before committing the updated file.
 
 ### Several worlds in one library
 

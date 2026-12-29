@@ -877,6 +877,17 @@
         ())
       (variant _ Ok (get snapshot component)))))
 
+; The v0.24.0 generator placed its comment before the package declaration.
+; Accept only that line swap on builds and keep the explicit formatting check byte-exact.
+(fn/private same-contract [(actual text/T) (generated text/T)] bool/T
+  (or (text/= actual generated)
+    (match (text/split-once generated "\n")
+      ((Some [package rest])
+        (match (text/split-once rest "\n")
+          ((Some [marker body]) (text/= actual (text/format marker "\n" package "\n" body)))
+          (_ false)))
+      (_ false))))
+
 ; Reads one report frame and dispatches the requested component or package operation.
 (fn process [(args (array/T text/T)) (source text/T)
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
@@ -893,7 +904,7 @@
         (info (try/result (wit/index (text/format package "@" version) graph)))
         (_ (if (array/any (get info worlds) (lambda [name] (text/= name world)))
           (let generated (try/result (wit-contract/generate world file implementation))
-            (if (text/= contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
+            (if (same-contract contract generated) () (raise (text/format "Outdated WIT contract: " destination))))
           ()))]
         (variant _ Ok (new provider-report/Reply true ""))))
     ((:array "--compare-plan" (:as (:or "text" "json") format))
