@@ -28,3 +28,6 @@ wasmtime wast -W gc=y,function-references=y,tail-call=y -O gc-heap-initial-size=
 binary_module provider >"$work/provider.wast" || exit 1
 check_heap_i32 provider reserved-component 4194304 1
 check_heap_i32 provider trailing-escape 4194304 1
+
+# Repeated encodes into the same buffer share one four MiB allocation budget.
+check_heap_i32 provider reuse 4194304 1

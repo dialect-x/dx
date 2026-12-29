@@ -50,6 +50,9 @@
 (import/fn decode-error "reader" "decode-error" [byte-array/T] i32/T)
 ; Encodes a valid string.
 (import/fn encoded "writer" "encoded" [text/T] byte-array/T)
+; Writes the text at a byte offset and returns the next offset.
+(import/fn append "reader" "append" [text/T byte-array/T i32/T] i32/T)
+
 ; Decodes a valid byte array.
 (import/fn decoded "reader" "decoded" [byte-array/T] text/T)
 
@@ -90,6 +93,10 @@
     (s (text-of (input (array/of-vector chars))))
     (it (scalars s))
     (b (encoded s))
+    (end (+ 1 (vector/length bytes)))
+    (out (bytes-of (+ end 1)))
+    (_ (put-byte out 0 197))
+    (_ (put-byte out end 98))
     (result (decoded b))]
     (and (round-trip s)
       (array/all points (lambda [cp] (= cp (pull it))))
@@ -97,6 +104,10 @@
       (= (encode-error s) -1)
       (= (byte-count b) (vector/length bytes))
       (matches bytes (lambda [i] (byte-at b i)) 0)
+      (= (append s out 1) end)
+      (= (byte-at out 0) 197)
+      (= (byte-at out end) 98)
+      (matches bytes (lambda [i] (byte-at out (+ i 1))) 0)
       (i64/= (encoded-length s) (i64/from-i32 (byte-count b)))
       (= (decode-error b) -1) (= (scalar-count b) (array/length points))
       (= (length-of result) (vector/length chars))
