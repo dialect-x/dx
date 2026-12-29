@@ -495,7 +495,7 @@
   (iter/all (iter/range 1 36) (lambda [n]
     (let parts (array/init n (lambda [i]
       (if (or (= i (- n 1)) (= (i32/% i 3) 2)) "" (text/format "key" i "!:"))))
-      (array/all (array/literal _ "/" "::!" "🙂") (lambda [separator]
+      (array/all (array/literal _ "/" ":-" "::!" "🙂") (lambda [separator]
         (let actual (text/split (text/join parts separator) separator)
           (and (= (array/length actual) n)
             (iter/all (iter/range 0 n) (lambda [i]
@@ -627,7 +627,19 @@
       (! (ref/same same source))
       (! (ref/same miss source)))))
 
-(test "replacement agrees with split and join across paired and isolated UTF-16 units"
+; Checks each field by advancing one position at a time until the separator matches.
+(fn/private direct-fields [(source text/T) (needle text/T) (fields (array/T text/T))
+  (start i32/T) (index i32/T)] bool/T
+  (let/* [
+    (at (direct-first source needle start))
+    (end (if (< at 0) (text/code-unit-length source) at))]
+    (and
+      (< index (array/length fields))
+      (text/= (array/get fields index) (text/slice-code-units source start end))
+      (if (< at 0) (= (+ index 1) (array/length fields))
+        (direct-fields source needle fields (+ at (text/code-unit-length needle)) (+ index 1))))))
+
+(test "split and replacement agree with a direct scan across paired and isolated UTF-16 units"
   (let/* [
     (needles (array/init 14 (lambda [i] (binary-text (+ i 2)))))
     (values (array/literal _ "" "x" (binary-text 6) "🙂!"))]
@@ -635,8 +647,10 @@
       (let source (binary-text bits)
         (array/all needles (lambda [needle]
           (let fields (text/split source needle)
-            (array/all values (lambda [value]
-              (text/= (text/replace source needle value) (text/join fields value))))))))))))
+            (and
+              (direct-fields source needle fields 0 0)
+              (array/all values (lambda [value]
+                (text/= (text/replace source needle value) (text/join fields value)))))))))))))
 
 (test "replacement preserves the final suffix after many adjacent matches"
   (let source (text/format (text/repeat "ab" 65537) "a")

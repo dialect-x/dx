@@ -573,17 +573,25 @@
 (fn contains [(source text/T) (needle text/T)] bool/T
   (>= (locate source needle 0) 0))
 
-; A one-unit separator needs no prefix table, even between adjacent matches.
+; Skip both positions when the second unit cannot start a new match.
+(fn/private find-pair [(source text/T) (head i32/T) (tail i32/T) (start i32/T)] i32/T
+  (if (<= (- (text/code-unit-length source) start) 1) -1
+    (let unit (text/code-unit-at source (+ start 1))
+      (if (and (= unit tail) (= (text/code-unit-at source start) head)) start
+        (find-pair source head tail (+ start (if (= unit head) 1 2)))))))
+
+; Single units and pairs need no prefix table.
 (fn/private separator-prefixes [(separator text/T)] (Nullable (array/T i32/T))
   (let n (text/code-unit-length separator)
-    (if (= n 1) (ref/null (array/T i32/T))
+    (if (<= n 2) (ref/null (array/T i32/T))
       (let table (array/new-default i32/T n)
         (do (build-prefixes separator table 1 0) (ref/nullable table))))))
 
 (fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
   (start i32/T) (out (vector/T text/T))] unit/T
   (let at (match prefixes
-    (null (find-unit source (text/code-unit-at separator 0) start))
+    (null :when (= (text/code-unit-length separator) 1) (find-unit source (text/code-unit-at separator 0) start))
+    (null (find-pair source (text/code-unit-at separator 0) (text/code-unit-at separator 1) start))
     ((non-null table) (find-prefix source separator table start 0)))
     (if (< at 0)
       (vector/push out (slice-code-units source start (text/code-unit-length source)))
@@ -600,15 +608,17 @@
       (_ (split-fields source separator prefixes start rest))
       (out (array/repeat source (+ index (vector/length rest))))]
       (do (vector/copy-into rest out index) out))
-    (let at (match prefixes
-      (null (find-unit source (text/code-unit-at separator 0) start))
-      ((non-null table) :when (> index 0) (find-prefix source separator table start 0))
-      ; Skip impossible starts once, then reuse the prefix table for repeated matches.
-      ((non-null table)
-        (let/* [
-          (last (- (text/code-unit-length separator) 1))
-          (end (find-unit source (text/code-unit-at separator last) last))]
-          (if (< end 0) -1 (find-prefix source separator table (- end last) 0)))))
+    (let at (if (= (text/code-unit-length separator) 1)
+      (find-unit source (text/code-unit-at separator 0) start)
+      ; Skip impossible starts once, then resume just beyond each separator.
+      (let from (if (= index 0)
+        (let last (- (text/code-unit-length separator) 1)
+          (- (find-unit source (text/code-unit-at separator last) last) last))
+        start)
+        (if (< from 0) -1
+          (match prefixes
+            (null (find-pair source (text/code-unit-at separator 0) (text/code-unit-at separator 1) from))
+            ((non-null table) (find-prefix source separator table from 0))))))
       (if (< at 0)
         (array/repeat (slice-code-units source start (text/code-unit-length source)) (+ index 1))
         (let out (split-first source separator prefixes (+ at (text/code-unit-length separator)) (+ index 1))
@@ -641,9 +651,11 @@
       (overwrite-unit out (+ at 1) needle value))))
 
 ; Resumes after each complete match to skip overlapping starts.
-(fn/private overwrite-matches [(source text/T) (search text/T) (replacement text/T) (table (array/T i32/T))
+(fn/private overwrite-matches [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))
   (start i32/T) (out u16-array/T)] unit/T
-  (let at (find-prefix source search table start 0)
+  (let at (match table
+    (null (find-pair source (text/code-unit-at search 0) (text/code-unit-at search 1) start))
+    ((non-null prefix) (find-prefix source search prefix start 0)))
     (if (< at 0) ()
       (overwrite-matches source search replacement table (copy-units replacement out at) out))))
 
@@ -654,17 +666,18 @@
     (out (u16-array/repeat 0 length))]
     (do
       (u16-array/copy out 0 (ref/cast u16-array/T source) 0 length)
-      (match table
-        (null (overwrite-unit out 0 (text/code-unit-at search 0) (text/code-unit-at replacement 0)))
-        ((non-null prefix) (overwrite-matches source search replacement prefix 0 out)))
+      (if (= (text/code-unit-length search) 1)
+        (overwrite-unit out 0 (text/code-unit-at search 0) (text/code-unit-at replacement 0))
+        (overwrite-matches source search replacement table 0 out))
       (ref/cast text/T out))))
 
 ; Records only match offsets so unchanged spans can be copied straight into the result.
-; Keep the unit or prefix choice inside both loops to avoid an extra call for every match.
+; Keep the search choice inside both loops to avoid an extra call for every match.
 (fn/private replacement-offsets [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
   (start i32/T) (offsets (vector/T i32/T))] unit/T
   (let at (match table
-    (null (find-unit source (text/code-unit-at search 0) start))
+    (null :when (= (text/code-unit-length search) 1) (find-unit source (text/code-unit-at search 0) start))
+    (null (find-pair source (text/code-unit-at search 0) (text/code-unit-at search 1) start))
     ((non-null prefix) (find-prefix source search prefix start 0)))
     (if (< at 0) ()
       (do
