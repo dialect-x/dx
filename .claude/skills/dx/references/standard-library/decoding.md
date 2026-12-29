@@ -114,6 +114,49 @@ Packed fields require an explicit decoder to avoid truncating unchecked input.
 Deriving on an opaque type lets clients construct it from matching JSON.
 Derive only when that is appropriate.
 
+## Reading one array element at a time
+
+Use `(json/try-elements source decoder)` to process a top-level array from text that is already in memory.
+The iterator reads one complete element on demand and can release it before reading the next.
+It keeps the source text until the iterator is exhausted or discarded.
+For input arriving in chunks with one document per line, use `json/try-lines`.
+
+```dx
+(import std/iter)
+(import std/json)
+
+(test "sum quantities without collecting the orders"
+  (let quantities (json/try-elements "[{\"qty\":2},{\"qty\":5}]"
+    (lambda [order] (json/decode-field order "qty" json/decode-i32)))
+    (match (iter/fold-results quantities 0 (lambda [sum qty] (+ sum qty)))
+      ((Ok 7) true)
+      (_ false))))
+```
+
+Each pull checks for a comma or closing bracket before passing a value to the decoder.
+A missing delimiter prevents that value from being returned.
+Use `((json/try-elements json/T) source json/decode)` for the original values with their number spellings and member order.
+
+The first error ends iteration.
+`Syntax` gives an absolute UTF-16 offset and `Decode` includes the zero-based element index for a rejected item.
+A valid document of another kind gives `Decode` with `UnexpectedKind`.
+
+Read through exhaustion to validate the trailer after the closing bracket.
+A caller that stops early may already have used values from an invalid document.
+Use `(json/read-with source (json/decode-array decoder))` when the whole document must pass syntax checks before any decoder runs.
+
+```dx
+(import std/iter)
+(import std/json)
+
+(test "a prefix can precede a syntax error"
+  (let items (json/try-elements "[42,]" json/decode-i32)
+    (and
+      (match (iter/next items) ((Some (Ok 42)) true) (_ false))
+      (match (iter/next items) ((Some (Err (Syntax 4))) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false)))))
+```
+
 ## Optional JSON properties
 
 Put `:json/optional` last on an `(option/T Item)` field to use the outer option for key presence.
