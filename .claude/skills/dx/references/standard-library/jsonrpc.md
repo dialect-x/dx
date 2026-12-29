@@ -105,10 +105,22 @@ Match `(Request call)` or `(Response reply)` on success.
 (import std/jsonrpc :as rpc)
 
 (test "a notification can arrive while a call is pending"
-  (let value (json/of (new rpc/Request {method "update"}))
-    (match (rpc/read-message value)
-      ((Ok (Request call)) (rpc/is-notification call))
-      (_ false))))
+  (let/* [
+    (pending ((rpc/pending text/T)))
+    (id (variant rpc/Id String "007"))
+    (request (new rpc/Request {method "lookup" id id}))
+    (update (json/of (new rpc/Request {method "update"})))
+    (answer (json/of (new rpc/Response id (variant _ Ok (variant _ Null)))))]
+    (and
+      (match (rpc/track pending request "job") ((Ok _) true) (_ false))
+      (match (rpc/read-message update)
+        ((Ok (Request call)) (rpc/is-notification call))
+        (_ false))
+      (= (rpc/pending-count pending) 1)
+      (match (rpc/read-message answer)
+        ((Ok (Response reply)) (match (rpc/complete pending reply) ((Some "job") true) (_ false)))
+        (_ false))
+      (= (rpc/pending-count pending) 0))))
 ```
 
 A `method` alongside `result` or `error` produces `Ambiguous` before either reader runs.
