@@ -655,6 +655,10 @@ exec "$WIT_OPENSSL" "$@"
     assert (published / saved["files"][0]["path"]).read_bytes() == (stage / "types.wasm").read_bytes()
     assert json.loads(run(0, "deps", *scope, "--json", "--wit"))["worlds"] == ["demo:app/api@1.0.0"]
     assert [entry["name"] for entry in locked["graph"]["libraries"] if "git" in entry] == ["base", "left", "right"]
+    # The root workspace spells the target's directory as wit and the index can spell it as ./wit.
+    assert run(0, "deps", "--json", "--wit", "--target", "api") == report
+    run(0, "build", "--target", "api")
+    assert output.read_bytes() == original
     run(0, "check", *target)
     run(0, "build", *target)
     assert output.read_bytes() == original
