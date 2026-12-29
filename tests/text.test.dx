@@ -175,6 +175,17 @@
       (= (text/line-end s 9) 9)
       (= (text/line-end raw 0) 3))))
 
+(test "line ends stop at every position in a group of four and its tail"
+  (iter/all (iter/range 0 20) (lambda [n]
+    (let/* [
+      (s (text/repeat "." n))
+      (cr (text/format "\n" s "\rmore"))
+      (lf (text/format "\r" s "\nmore"))]
+      (and
+        (= (text/line-end s 0) n)
+        (= (text/line-end cr 1) (+ n 1))
+        (= (text/line-end lf 1) (+ n 1)))))))
+
 (test "code unit slices keep either half of a pair and copy isolated units intact"
   (let/* [
     (source (ref/cast text/T (units/literal 56320 55357 56898 55296)))
@@ -611,6 +622,15 @@
       (ref/same (text/replace source "xyxyx" "z") source)
       (! (ref/same (text/replace source "xz" "z") source)))))
 
+(test "replacement handles adjacent and distant matches across 64-unit boundaries"
+  (let/* [
+    (pad (text/repeat "." 63))
+    (gap (text/repeat "-" 128))
+    (source (text/format pad "xxx" gap "x"))]
+    (and
+      (text/= (text/replace source "x" "ab") (text/format pad "ababab" gap "ab"))
+      (text/= (text/replace (text/format pad "->" pad "->") "->" "") (text/format pad pad)))))
+
 (test "equal-width replacements preserve the original and skip overlapping starts"
   (let/* [
     (source (text/repeat "a" 5))
@@ -749,6 +769,14 @@
     (and (text/= (text/reindent source ">\r\n") expected)
       (text/= (text/reindent source "") (text/dedent source))
       (text/= (text/reindent source "  ") (text/indent (text/dedent source) "  ")))))
+
+(test "reindent preserves mixed endings at UTF-16 boundaries"
+  (let/* [
+    (pad1 (text/repeat "x" 56))
+    (pad2 (text/repeat "x" 55))
+    (source (text/format "\t  a😀" pad1 "\r\n\t  b" pad2 "\r \t \n\t c"))
+    (expected (text/format "> a😀" pad1 "\r\n> b" pad2 "\r \t \n>c"))]
+    (text/= (text/reindent source ">") expected)))
 
 (test "reindent copies a raw prefix and unmatched UTF-16 units without decoding"
   (let/* [

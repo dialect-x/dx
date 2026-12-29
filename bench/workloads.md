@@ -90,7 +90,9 @@ Both sparse cases add a match at each end of the input.
 The equal-width cases replace individual units, adjacent pairs or just the two end markers.
 The lines case replaces CRLF with LF every 128 units.
 
-Run `tests/run-wasm.sh text` for the [fixed heap check](../tests/wasm/text/run.sh) and overflow traps.
+Run `tests/run-wasm.sh text` for the [fixed heap checks](../tests/wasm/text/run.sh) and overflow traps.
+With collection disabled, expanding 131,072 copies of `a` into pairs must fit in 1 MiB.
+The [margin check](#text-margins) uses the same edit markers.
 
 ## Reverse text search
 
@@ -814,6 +816,7 @@ Run `./dx run --allow-clock bench/margin.dx` to time [indentation](../std/text.d
 The [driver](margin.dx) compares each result after timing and reports the median of 15 samples after four warmups.
 The small cases process 4,096 blocks per sample.
 The `late` case loses its entire common margin on the last line.
+The [fixed heap check](../tests/wasm/text/run.sh) reindents 65,536 lines in 1.25 MiB with collection disabled.
 To measure a version without `text/reindent`, set the body of `both` to `(text/indent (text/dedent s) "> ")`.
 
 ## Stored prefix lookup
