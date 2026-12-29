@@ -21,6 +21,26 @@
     (and (equal/same left right)
       (do (byte-array/set right 131071 0) (! (equal/same left right))))))
 
+(test "byte counts use unsigned values and reflect mutations"
+  (let data (byte-array/literal 0 255 0 128 255 255 0 128 255)
+    (and
+      (= (byte-array/count (byte-array/literal) 0) 0)
+      (= (byte-array/count data 255) 4)
+      (= (byte-array/count data 0) 3)
+      (= (byte-array/count data -1) 0)
+      (= (byte-array/count data 256) 0)
+      (do (byte-array/set data 0 255) (= (byte-array/count data 255) 5))
+      (= (byte-array/count (byte-array/repeat 128 131073) 128) 131073))))
+
+(test "byte counts visit each position exactly once across short lengths"
+  (iter/all (iter/range 1 34) (lambda [n]
+    (iter/all (iter/range 0 n) (lambda [index]
+      (let data (byte-array/repeat 0 n)
+        (do
+          (byte-array/set data index 128)
+          (and (= (byte-array/count data 128) 1)
+            (= (byte-array/count data 0) (- n 1))))))))))
+
 (test "bytes of array snapshots the low byte of each value"
   (let/* [
     (items (array/literal i32/T -1 256 513))

@@ -28,6 +28,16 @@ Import `std/equal` to compare two mutable byte arrays by their current contents.
 `(equal/same left right)` checks the lengths and stops at the first different byte.
 Use `(ref/same left right)` to check whether two names refer to the same buffer.
 
+Import `std/byte-array` to count occurrences of a byte without decoding the buffer.
+`(byte-array/count data value)` compares the unsigned bytes with `value` and returns zero outside 0 through 255.
+
+```dx
+(import std/byte-array)
+
+(test "line feeds in binary data count independently of carriage returns"
+  (= (byte-array/count (byte-array/literal 0 10 255 13 10) 10) 2))
+```
+
 ```lisp
 (import std/byte-array)
 (let data (byte-array/create 2)

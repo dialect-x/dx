@@ -163,6 +163,21 @@ On an Apple M1, median wall time over 15 pairs with shuffled order fell from 84.
 These times include process startup after one warmup for each component.
 Short payloads still use individual byte transfers.
 
+### Counting line feeds
+
+The shared [line counter](../app/line-counter/counter.dx) uses [`byte-array/count`](../std/byte-array.dx) to scan up to eight bytes per iteration.
+Relative to `266b376f4`, this added 340 bytes to each component.
+Using the same 32 MiB workload, warmup and 15 shuffled pairs on an Apple M1 with Wasmtime 48.0.11 gave the following medians.
+
+| Component | Bytes before | Bytes after | Time before | Time after |
+| --- | ---: | ---: | ---: | ---: |
+| WASI 0.2 | 20,416 | 20,756 | 80.7 ms | 62.6 ms |
+| WASI 0.3 | 21,997 | 22,337 | 80.8 ms | 61.5 ms |
+
+The isolated count of 16,384 empty chunks took 0.071 ms, up from 0.058 ms.
+For seven-byte chunks the same batch took 0.171 ms, down from 0.215 ms.
+An unused import left the stripped 61-byte probe unchanged.
+
 ### Enum conversion
 
 The adapters derive `hash/Hash` and use the hash of a case as its ordinal.
