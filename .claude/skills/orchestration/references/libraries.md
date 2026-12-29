@@ -33,6 +33,9 @@ Check the explicit memory export in the [declaring namespace](../../../../docs/s
 For a SQLite transaction helper, check the stored rows and [autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) after each failure.
 Exercise cleanup both when a savepoint is still active and when SQLite has already rolled back the transaction.
 
+For [borrowed SQLite values](https://www.sqlite.org/c3ref/column_blob.html), compute different text and blobs on each row and inspect earlier cells after advancing.
+Literal values can survive a missing copy, so remove each copy independently to check the fixture.
+
 ### WIT interfaces
 
 Check the [declared package dependencies](../../../../docs/spec/components.md#declaring-wit-dependencies) from the project root and from a parent workspace.
@@ -73,6 +76,7 @@ For a second client of a generated interface, give a tools-off worker the guest 
 Compile the returned source with the generated header and run it against the same host as the dX guest.
 For lists of tuples, vary both fields and the order of the elements.
 Break the reader and writer separately so matching mistakes cannot cancel out.
+For [canonical byte transfers](../../../../tests/commands/component.sh), compare each direction with a known pattern at the end of memory and check the bytes around the destination.
 For a named byte list, compile a C assignment from a nested element to the alias because structs with identical fields can be incompatible.
 
 For a command that writes variable-length results, exercise the [WASI write limit](../../../../app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.

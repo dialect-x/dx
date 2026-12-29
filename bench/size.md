@@ -153,6 +153,16 @@ The figures below use `dx build --target command` for the component and `dx buil
 | WASI 0.2 with shared counter | 12,877 | 19,739 |
 | WASI 0.3 with shared counter | 14,702 | 21,324 |
 
+The generated [byte transfers](../tools/wit-binding.dx) copy eight bytes per loop iteration between canonical memory and a WasmGC byte array.
+Compared with the single-byte loop at `d0a5b1f98`, this added 296 bytes to each line counter.
+The WASI 0.2 component grew from 20,120 to 20,416 bytes and the WASI 0.3 component grew from 21,701 to 21,997 bytes.
+
+To measure the tradeoff, run each component with Wasmtime 48 on a 32 MiB file containing 1,048,576 lines of 32 bytes each.
+Check the line count after every run.
+On an Apple M1, median wall time over 15 pairs with shuffled order fell from 84.5 to 77.7 ms for WASI 0.2 and from 85.6 to 76.8 ms for WASI 0.3.
+These times include process startup after one warmup for each component.
+Short payloads still use individual byte transfers.
+
 ### Enum conversion
 
 The adapters derive `hash/Hash` and use the hash of a case as its ordinal.

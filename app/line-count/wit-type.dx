@@ -318,17 +318,47 @@
     (memory/store-i32 abi-memory descriptor (get value start))
     (memory/store-i32 abi-memory :offset 4 descriptor (get value size))))
 
-(fn/private copy-bytes-in [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
-  (if (= index (byte-array/length bytes)) ()
-    (do
-      (byte-array/set bytes index (memory/load-byte abi-memory (+ start index)))
-      (copy-bytes-in start bytes (+ index 1)))))
+(fn/private copy-bytes-in [(start i32/T) (bytes byte-array/T) (remaining i32/T)] unit/T
+  (if (= remaining 0) ()
+    (if (< remaining 8)
+      (let index (- remaining 1)
+        (do
+          (byte-array/set bytes index (memory/load-byte abi-memory (+ start index)))
+          (copy-bytes-in start bytes index)))
+      (let/* [
+        (index (- remaining 8))
+        (at (+ start index))]
+        (do
+          (byte-array/set bytes index (memory/load-byte abi-memory at))
+          (byte-array/set bytes (+ index 1) (memory/load-byte abi-memory :offset 1 at))
+          (byte-array/set bytes (+ index 2) (memory/load-byte abi-memory :offset 2 at))
+          (byte-array/set bytes (+ index 3) (memory/load-byte abi-memory :offset 3 at))
+          (byte-array/set bytes (+ index 4) (memory/load-byte abi-memory :offset 4 at))
+          (byte-array/set bytes (+ index 5) (memory/load-byte abi-memory :offset 5 at))
+          (byte-array/set bytes (+ index 6) (memory/load-byte abi-memory :offset 6 at))
+          (byte-array/set bytes (+ index 7) (memory/load-byte abi-memory :offset 7 at))
+          (copy-bytes-in start bytes index))))))
 
-(fn/private copy-bytes-out [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T
-  (if (= index (byte-array/length bytes)) ()
-    (do
-      (memory/store-byte abi-memory (+ start index) (byte-array/get bytes index))
-      (copy-bytes-out start bytes (+ index 1)))))
+(fn/private copy-bytes-out [(start i32/T) (bytes byte-array/T) (remaining i32/T)] unit/T
+  (if (= remaining 0) ()
+    (if (< remaining 8)
+      (let index (- remaining 1)
+        (do
+          (memory/store-byte abi-memory (+ start index) (byte-array/get bytes index))
+          (copy-bytes-out start bytes index)))
+      (let/* [
+        (index (- remaining 8))
+        (at (+ start index))]
+        (do
+          (memory/store-byte abi-memory at (byte-array/get bytes index))
+          (memory/store-byte abi-memory :offset 1 at (byte-array/get bytes (+ index 1)))
+          (memory/store-byte abi-memory :offset 2 at (byte-array/get bytes (+ index 2)))
+          (memory/store-byte abi-memory :offset 3 at (byte-array/get bytes (+ index 3)))
+          (memory/store-byte abi-memory :offset 4 at (byte-array/get bytes (+ index 4)))
+          (memory/store-byte abi-memory :offset 5 at (byte-array/get bytes (+ index 5)))
+          (memory/store-byte abi-memory :offset 6 at (byte-array/get bytes (+ index 6)))
+          (memory/store-byte abi-memory :offset 7 at (byte-array/get bytes (+ index 7)))
+          (copy-bytes-out start bytes index))))))
 
 ; Copies a byte payload from canonical memory.
 (fn read-bytes [(start i32/T) (size i32/T)] byte-array/T
@@ -338,7 +368,7 @@
     (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))
     (bytes (byte-array/repeat 0 size))]
     (do
-      (copy-bytes-in start bytes 0)
+      (copy-bytes-in start bytes size)
       bytes)))
 
 ; Copies bytes into canonical memory.
@@ -348,7 +378,7 @@
     (_ (if (<= size 2147483640) () (trap)))
     (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]
     (do
-      (copy-bytes-out start bytes 0)
+      (copy-bytes-out start bytes size)
       (new PayloadSlice start size))))
 
 ; Stores a canonical descriptor for a byte payload.

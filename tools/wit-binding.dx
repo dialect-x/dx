@@ -1062,28 +1062,49 @@
     "  (do\n    (memory/store-i32 abi-memory descriptor (get value start))\n"
     "    (memory/store-i32 abi-memory :offset 4 descriptor (get value size))))\n")))
 
+(fn/private byte-transfer [(reading bool/T) (index text/T) (address text/T)] text/T
+  (if reading
+    (text/format "(byte-array/set bytes " index " (memory/load-byte abi-memory " address "))")
+    (text/format "(memory/store-byte abi-memory " address " (byte-array/get bytes " index "))")))
+
+; Counts down from the checked payload size so both directions can use constant memory offsets.
+(fn/private write-byte-copy [(out text/Builder) (reading bool/T)] unit/T
+  (let/* [
+    (name (if reading "copy-bytes-in" "copy-bytes-out"))
+    (width 8)]
+    (do
+      (text/append out (text/format
+        "\n(fn/private " name " [(start i32/T) (bytes byte-array/T) (remaining i32/T)] unit/T\n"
+        "  (if (= remaining 0) ()\n    (if (< remaining " width ")\n"
+        "      (let index (- remaining 1)\n        (do\n"
+        "          " (byte-transfer reading "index" "(+ start index)") "\n"
+        "          (" name " start bytes index)))\n"
+        "      (let/* [\n        (index (- remaining " width "))\n"
+        "        (at (+ start index))]\n        (do\n"))
+      (iter/for-each (iter/range 0 width) (lambda [i]
+        (let/* [
+          (index (if (= i 0) "index" (text/format "(+ index " i ")")))
+          (address (if (= i 0) "at" (text/format ":offset " i " at")))]
+          (text/append out (text/format "          " (byte-transfer reading index address) "\n")))))
+      (text/append out (text/format "          (" name " start bytes index))))))\n")))))
+
 (fn/private write-byte-support [(out text/Builder)] unit/T
-  (text/append out (text/format
-    "\n(fn/private copy-bytes-in [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T\n"
-    "  (if (= index (byte-array/length bytes)) ()\n    (do\n"
-    "      (byte-array/set bytes index (memory/load-byte abi-memory (+ start index)))\n"
-    "      (copy-bytes-in start bytes (+ index 1)))))\n"
-    "\n(fn/private copy-bytes-out [(start i32/T) (bytes byte-array/T) (index i32/T)] unit/T\n"
-    "  (if (= index (byte-array/length bytes)) ()\n    (do\n"
-    "      (memory/store-byte abi-memory (+ start index) (byte-array/get bytes index))\n"
-    "      (copy-bytes-out start bytes (+ index 1)))))\n"
-    "\n; Copies a byte payload from canonical memory.\n(fn read-bytes [(start i32/T) (size i32/T)] byte-array/T\n"
-    "  (let/* [\n    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal \"65536\")))\n"
-    "    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))\n"
-    "    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))\n"
-    "    (bytes (byte-array/repeat 0 size))]\n    (do\n      (copy-bytes-in start bytes 0)\n"
-    "      bytes)))\n"
-    "\n; Copies bytes into canonical memory.\n(fn lower-bytes [(bytes byte-array/T)] PayloadSlice\n"
-    "  (let/* [\n    (size (byte-array/length bytes))\n    (_ (if (<= size 2147483640) () (trap)))\n"
-    "    (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]\n"
-    "    (do\n      (copy-bytes-out start bytes 0)\n      (new PayloadSlice start size))))\n"
-    "\n; Stores a canonical descriptor for a byte payload.\n(fn write-bytes [(descriptor i32/T) (bytes byte-array/T)] unit/T\n"
-    "  (store-descriptor descriptor (lower-bytes bytes)))\n")))
+  (do
+    (write-byte-copy out true)
+    (write-byte-copy out false)
+    (text/append out (text/format
+      "\n; Copies a byte payload from canonical memory.\n(fn read-bytes [(start i32/T) (size i32/T)] byte-array/T\n"
+      "  (let/* [\n    (limit (i64/* (i64/from-i32 (memory/size abi-memory)) (i64/literal \"65536\")))\n"
+      "    (end (i64/+ (i64/from-i32 start) (i64/from-i32 size)))\n"
+      "    (_ (if (and (>= start 0) (>= size 0) (i64/<= end limit)) () (trap)))\n"
+      "    (bytes (byte-array/repeat 0 size))]\n    (do\n      (copy-bytes-in start bytes size)\n"
+      "      bytes)))\n"
+      "\n; Copies bytes into canonical memory.\n(fn lower-bytes [(bytes byte-array/T)] PayloadSlice\n"
+      "  (let/* [\n    (size (byte-array/length bytes))\n    (_ (if (<= size 2147483640) () (trap)))\n"
+      "    (start (if (= size 0) 0 (acquire-area (i32/& (+ size 7) -8))))]\n"
+      "    (do\n      (copy-bytes-out start bytes size)\n      (new PayloadSlice start size))))\n"
+      "\n; Stores a canonical descriptor for a byte payload.\n(fn write-bytes [(descriptor i32/T) (bytes byte-array/T)] unit/T\n"
+      "  (store-descriptor descriptor (lower-bytes bytes)))\n"))))
 
 (fn/private write-text-support [(out text/Builder)] unit/T
   (text/append out (text/format
