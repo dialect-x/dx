@@ -194,6 +194,16 @@ Run `./dx run bench/json-format.dx` to compare indented output for 4,096 records
 The [formatting driver](json-format.dx) times `json/try-format` on precomputed source, then times `json/write` followed by `json/try-format` and finally `json/write-pretty` on the same records.
 Each path checks the complete output against independently assembled text.
 
+## JSON Pointer parsing
+
+Run `./dx run --allow-clock bench/json-pointer-parse.dx` to measure [pointer parsing](../std/json-pointer.dx) with short, escaped and deeply nested paths.
+The [driver](json-pointer-parse.dx) checks the token count and last key of each successful parse.
+Each sample parses the root or a single key 16,384 times, two or three keys 8,192 times, seven keys 4,096 times or 128 keys 256 times.
+Two more cases parse 8,192-character keys at opposite ends of a two-token pointer 32 times.
+The last case reports the first malformed escape before a long suffix 8,192 times.
+
+Run `tests/run-wasm.sh json` to parse `/a/0/b~1c` 8,192 times in a fixed 1.5 MiB heap with collection disabled.
+
 ## URL components and form queries
 
 Run `./dx run --allow-clock bench/url.dx` to compare [component and query conversions](../std/url.dx).

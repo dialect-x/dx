@@ -4,7 +4,6 @@
 (import std/option)
 (import std/result)
 (import std/text)
-(import std/vector)
 
 ; Stores a parsed JSON Pointer for repeated lookups in different documents.
 (struct/opaque T [(source text/T) (tokens (array/T text/T))])
@@ -47,34 +46,51 @@
           (u16-array/set out i c)
           (unescape s (+ at 1) out (+ i 1)))))))
 
-(fn/private scan [(s text/T) (tokens (vector/T text/T)) (start i32/T) (at i32/T) (escapes i32/T)]
+; A separator after the first key guarantees a second token.
+; Each token starts with a slash, so the source length bounds growth.
+; The final key fixes the exact length and can reuse a full buffer.
+(fn/private append-token [(tokens (Nullable (array/T text/T))) (used i32/T) (key text/T)
+  (limit i32/T) (last bool/T)] (array/T text/T)
+  (match tokens
+    (null (if last (array/literal _ key) (array/literal _ key key)))
+    ((non-null items)
+      (let/* [
+        (capacity (array/length items))
+        (size (if last (+ used 1)
+          (if (< used capacity) capacity (if (> used (- limit used)) limit (* used 2)))))]
+        (if (= size capacity)
+          (do (array/set items used key) items)
+          (let next (array/repeat key size)
+            (do (array/copy next 0 items 0 used) next)))))))
+
+(fn/private scan [(s text/T) (tokens (Nullable (array/T text/T))) (used i32/T) (start i32/T) (at i32/T) (escapes i32/T)]
   (result/T T i32/T)
   (match (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at))
     ((:or -1 47)
-      (let token (if (= escapes 0) (text/slice-code-units s start at)
-        (unescape s start (u16-array/repeat 0 (- (- at start) escapes)) 0))
-        (do
-          (vector/push tokens token)
-          (if (= at (text/code-unit-length s))
-            (variant _ Ok (new T s (array/of-vector tokens)))
-            (scan s tokens (+ at 1) (+ at 1) 0)))))
+      (let/* [
+        (key (if (= escapes 0) (text/slice-code-units s start at)
+          (unescape s start (u16-array/repeat 0 (- (- at start) escapes)) 0)))
+        (last (= at (text/code-unit-length s)))
+        (out (append-token tokens used key (text/code-unit-length s) last))]
+        (if last (variant _ Ok (new T s out))
+          (scan s (ref/nullable out) (+ used 1) (+ at 1) (+ at 1) 0))))
     (126
       (if (= (+ at 1) (text/code-unit-length s)) (raise at)
         (match (text/code-unit-at s (+ at 1))
-          ((:or 48 49) (scan s tokens start (+ at 2) (+ 1 escapes)))
+          ((:or 48 49) (scan s tokens used start (+ at 2) (+ 1 escapes)))
           (_ (raise at)))))
     ((:range 55296 57343)
       (match (text/scalar-at s at)
-        ((Some _) (scan s tokens start (+ at 2) escapes))
+        ((Some _) (scan s tokens used start (+ at 2) escapes))
         (_ (raise at))))
-    (_ (scan s tokens start (+ at 1) escapes))))
+    (_ (scan s tokens used start (+ at 1) escapes))))
 
 ; Parses the plain string form of an RFC 6901 JSON Pointer.
 ; The empty string selects the root and each slash introduces a token.
 ; Reports the UTF-16 offset of an invalid prefix, malformed escape or unpaired surrogate.
 (fn try-parse [(s text/T)] (result/T T i32/T)
   (if (= (text/code-unit-length s) 0) (variant _ Ok (new T s (array/literal text/T)))
-    (if (= (text/code-unit-at s 0) 47) (scan s (vector/create) 1 1 0) (raise 0))))
+    (if (= (text/code-unit-at s 0) 47) (scan s (ref/null (array/T text/T)) 0 1 1 0) (raise 0))))
 
 ; Returns the number of decoded reference tokens.
 ; The root pointer has none.

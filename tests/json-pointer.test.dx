@@ -30,6 +30,26 @@
       (match (pointer/maybe-token p 1) ((Some "/") true) (_ false))
       (match (pointer/maybe-token p 2) ((Some "~1") true) (_ false)))))
 
+(test "a growing JSON Pointer preserves every key and stops at the exact length"
+  (array/all (array/literal i32/T 1 2 3 4 5 6 7 8 9 15 16 17 31 32 33 1025)
+    (lambda [n]
+      (let/* [
+        (parts (array/init n (lambda [i]
+          (if (= (i32/& i 1) 0) "/" (text/format "/~0" i "~1")))))
+        (path (parse (text/join parts "")))
+        (empty (parse (text/repeat "/" n)))]
+        (and
+          (= (pointer/token-count path) n)
+          (= (pointer/token-count empty) n)
+          (match (pointer/maybe-token path n) ((None) true) (_ false))
+          (array/all (array/map-indexed parts (lambda [i _]
+            (and
+              (match (pointer/maybe-token path i)
+                ((Some key) (text/= key (if (= (i32/& i 1) 0) "" (text/format "~" i "/"))))
+                (_ false))
+              (match (pointer/maybe-token empty i) ((Some "") true) (_ false)))))
+            (lambda [ok] ok)))))))
+
 (test "a JSON Pointer selects the original root, member or element including null"
   (let/* [
     (input (document "{\"a/b\":{\"~\":[true,null]},\"\":{\"\":-0},\"~1\":\"/\"}"))
@@ -66,6 +86,7 @@
       (rejects "/~" 1)
       (rejects "/~/bad" 1)
       (rejects "/🍋/~2" 4)
+      (rejects (text/format (text/repeat "/a" 33) "/~2") 67)
       (rejects "/a~1x~0~~1" 7)
       (rejects (text/slice-code-units "/🍋" 0 2) 1)
       (rejects (ref/cast text/T (u16-array/literal 47 56320)) 1))))
