@@ -4,37 +4,37 @@
 ;       ^ module
 
 (export/fn discard [(bytes byte-array/T) (tree immutable-recursive-array/Required)] unit/T ())
-;                   ^ type.builtin
-;                                       ^ type.builtin
-;                                                                            ^ type.builtin
+;                          ^ type.builtin
+;                                              ^ type.builtin
+;                                                                                   ^ type.builtin
 
 (export/fn apply-one [(f (-> i32/T i32/T))] i32/T (f 1))
-;                  ^ type.builtin
+;                         ^ type.builtin
 
 (export/fn double [(x i32/T)] i32/T (* x 2))
 ;^ keyword.function
-;   ^ function
-;            ^ variable.parameter
-;              ^ type.builtin
-;                             ^ operator
-;                               ^ variable
-;                                 ^ number
+;          ^ function
+;                   ^ variable.parameter
+;                     ^ type.builtin
+;                                    ^ operator
+;                                      ^ variable
+;                                        ^ number
 
 (fn (clone T) [(xs (array/T T))] (array/T T) (array/map xs (lambda [x] x)))
 ;^ keyword.function
-;            ^ function
-;                                                     ^ function.call
-;                                                                   ^ keyword.function
-;                                                                           ^ variable.parameter
+;    ^ function
+;                                             ^ function.call
+;                                                           ^ keyword.function
+;                                                                   ^ variable.parameter
 
 (export/struct Box [(value text/T)])
 ;^ keyword.type
-;       ^ type
-;             ^ property
+;              ^ type
+;                    ^ property
 
 (export/fn add [(a i32/T) (b i32/T)] i32/T (+ a b))
-;         ^ variable.parameter
-;                   ^ variable.parameter
+;                ^ variable.parameter
+;                          ^ variable.parameter
 
 (export/fn example [] i32/T
   (let/* [
@@ -46,12 +46,31 @@
 ;                ^ number
 
 (export/fn box [] Box (new Box {value "a;b"}))
-;               ^ keyword
-;                   ^ type
-;                                ^ string
+;                      ^ keyword
+;                          ^ type
+;                                       ^ string
 
 (export/fn wrap [(value text/T)] Box (new Box {:value}))
-;                                       ^ property
+;                                              ^ property
 
 (export/fn twice [(x i32/T)] i32/T (|> x double double))
-;                            ^ operator
+;                                   ^ operator
+
+(export/type Index i32/T)
+;^ keyword.type
+;            ^ type
+
+(export (fn zero [] Index 0))
+;^ keyword
+;        ^ keyword.function
+;           ^ function
+
+(export/* (struct Point [(x Index)]))
+;^ keyword
+;          ^ keyword.type
+;                 ^ type
+;                         ^ property
+
+(export clone)
+;^ keyword
+;       ^ variable

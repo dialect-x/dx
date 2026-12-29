@@ -180,7 +180,7 @@ Run `--write-contract` once with the new tools to refresh the marker before comm
 
 ### Sharing WIT with an implementer
 
-In a development checkout, add `--docs` to `--print-contract` to publish the selected world with a summary above each documented function.
+With dX v0.26.0 or later, add `--docs` to `--print-contract` to publish the selected world with a summary above each documented function.
 For [the Limits example](../guide/library.md#replace-the-implementation), run this command from the directory that contains `limits`.
 
 ```sh
@@ -308,7 +308,7 @@ dx deps --wit --target provider --write-adapters wasm
 ```
 
 Replace each `(trap)` with the implementation and run `dx check --target provider`.
-In a development checkout, the stubs use the [first line of WIT documentation](#sharing-wit-with-an-implementer) as the dX function summary when available.
+With dX v0.26.0 or later, the stubs use the [first line of WIT documentation](#sharing-wit-with-an-implementer) as the dX function summary when available.
 Otherwise the comment identifies the original WIT export.
 An exported function such as `read: func(value: option<u32>) -> u32` in the `store` interface starts as follows.
 

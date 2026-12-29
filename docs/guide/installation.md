@@ -87,6 +87,7 @@ dx build --module extension.dx -o edit.wasm
 
 The list includes the four scripts and the [text extension](wasm.md#embed-a-text-extension).
 [dX v0.25.0](../../releases/v0.25.0.md) adds a [library with two implementations](library.md#try-both-implementations).
+With v0.26.0 or later you can [inspect the public dX declarations](library.md#try-both-implementations) and [send the component interface to a C author](library.md#try-an-implementation-in-c).
 The extension comes with five tests and a C host.
 With the [native build tools](scripts.md#native-build-tools), run these commands from `edit`.
 
@@ -225,7 +226,7 @@ The next plain `dx upgrade` contacts GitHub again.
 
 ## Upgrading from v0.25.0
 
-This checkout makes dX declarations private by default.
+[dX v0.26.0](../../releases/v0.26.0.md) makes declarations private by default.
 Use the [one-time source converter](../../releases/v0.26.0.md#upgrading-from-v0250) for projects written with the previous syntax.
 Publish each library's source changes before updating the pins of its consumers.
 Check any existing WIT worlds and regenerate their dX adapters.

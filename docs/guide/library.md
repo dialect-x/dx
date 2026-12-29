@@ -7,7 +7,7 @@ A Wasm caller only needs to know whether a number lies inside a range.
 Here the library publishes one dX module and one smaller WIT interface.
 The two entry points share an implementation.
 
-Use a current checkout with `wasm-tools` and Wasmtime on your path for the source below.
+Use dX v0.26.0 or later with `wasm-tools` and Wasmtime on your path.
 The [v0.25.0 guide](https://github.com/dialect-x/dx/blob/v0.25.0/docs/guide/library.md) uses the previous declaration syntax.
 The [v0.24.0 guide](https://github.com/dialect-x/dx/blob/v0.24.0/docs/guide/library.md) covers generating a single world with that version.
 If you generated `wit/lib.wit` with those tools, [refresh the marker](../spec/components.md#generating-wit-from-dx) with `--write-contract` before using the new `--check-contract`.
@@ -87,7 +87,7 @@ cmp sender/dx.lock receiver/dx.lock
 The commands print `overlap` and `true` and leave the reviewed lock unchanged.
 The consumer can import `limits/span` but importing `limits/wasm` fails because the library exposes only `span`.
 
-In a development checkout, inspect the [source interface](../spec/documentation.md#library-help) from either client.
+Inspect the [source interface](../spec/documentation.md#library-help) from either client.
 
 ```sh
 dx help --library viewer --dependency limits --workspace . --search overlaps
@@ -152,7 +152,7 @@ Run `dx test span.dx` to check the boundary before adding a component.
 A project that names this dependency `limits` can import `limits/span` and use all three declarations.
 Only `span` appears in `expose`, so the implementation modules stay internal.
 
-In a development checkout, [inspect the dX interface](../spec/documentation.md#library-help) from this directory.
+[Inspect the dX interface](../spec/documentation.md#library-help) from this directory.
 
 ```sh
 dx help --library .
@@ -277,7 +277,7 @@ Check behavior with the same inputs because a matching WIT signature cannot guar
 ## Try an implementation in C
 
 Start in `demo` after [building the client](#try-both-implementations).
-Use a development checkout of dX for [package export](../spec/components.md#exporting-a-wit-package).
+[Export the WIT package](../spec/components.md#exporting-a-wit-package) for the C implementer.
 These steps use wit-bindgen 0.64.1 and Zig 0.17.1.
 
 ```sh

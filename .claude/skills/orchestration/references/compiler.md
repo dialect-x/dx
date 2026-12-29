@@ -22,6 +22,8 @@ For a generator that emits both dX and WAT, identify each output by its consumer
 Check a command entry and a module export independently because both can use a function named `main`.
 Before assigning [edit tests](../../../../tests/check-session.mjs), identify the input that changes and the assertion that observes it.
 Check that replacements still change the fixture and that selectors match the intended declarations after migration.
+When a declaration head changes width, align each [Tree-sitter caret](../../../../tree-sitter-dx/test/highlight/forms.dx) with its original token.
+Run the [grammar and highlighting checks](../../../../tree-sitter-dx/README.md#try-it) before tagging because the development rehearsal only runs the compiler workflow.
 For a [generator that emits type queries](../../../../verify/effect.sh), compare each position with the original token in the generated source before running the model.
 The same line and column can refer to a declaration in one model and a call in another.
 For a structural query, check the original spelling separately from [record field lookup](../../dx/references/commands/search.md), which also resolves grouped exports.
