@@ -29,7 +29,7 @@
       (! (t/contains tree pair))
       (= (t/size tree) 2))))
 
-(fn trim [(tree t/T) (tail text/T) (n i32/T)] bool/T
+(fn trim [(tree t/T) (tail text/T) (n i32/T) (by-prefix bool/T)] bool/T
   (if (= n 0) (= (t/size tree) 768)
     (let/* [
       (stem (text/format n "/"))
@@ -42,12 +42,20 @@
         (t/insert tree second)
         (t/insert tree (text/format stem "be"))
         (t/insert tree (text/format stem "bf"))
-        (if (= (i32/& n 1) 0)
-          (and (t/remove tree equal-first) (t/remove tree second))
-          (and (t/remove tree second) (t/remove tree equal-first)))
-        (trim tree tail (- n 1))))))
+        (if by-prefix
+          (and
+            (= (t/remove-prefix tree (text/format stem "bc")) 1)
+            (= (t/remove-prefix tree (text/format stem "bd")) 1))
+          (if (= (i32/& n 1) 0)
+            (and (t/remove tree equal-first) (t/remove tree second))
+            (and (t/remove tree second) (t/remove tree equal-first))))
+        (trim tree tail (- n 1) by-prefix)))))
 
 ; Leaves two branching splits per stem, both originally backed by long keys of equal length.
 ; Retaining one suffix for each stem in either removal order would exceed four MiB.
 (export/fn release-labels [] bool/T
-  (trim (t/create) (text/repeat "x" 20480) 256))
+  (trim (t/create) (text/repeat "x" 20480) 256 false))
+
+; Checks that a cut inside an edge releases the deleted key from every surviving split.
+(export/fn release-prefix-labels [] bool/T
+  (trim (t/create) (text/repeat "x" 20480) 256 true))

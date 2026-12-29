@@ -23,9 +23,33 @@
           (array/for-each drop (lambda [key] (if (trie/remove tree key) () (trap))))
           tree)) check))))
 
-; Compares three update sizes with rebuilding from the surviving routes.
+(fn group [(stem text/T)] unit/T
+  (let/* [
+    (keys (prefix/routes 4096))
+    (tree (prefix/build keys))
+    (drop (array/filter keys (lambda [key] (text/starts-with key stem))))
+    (n (array/length drop))
+    (check (lambda [(removed i32/T)] bool/T
+      (and
+        (= removed n)
+        (= (trie/size tree) (- (array/length keys) n))
+        (array/all drop (lambda [key] (trie/insert tree key)))
+        (array/all keys (lambda [key] (trie/contains tree key))))))]
+    (do
+      (sample/measure (text/format "complete-remove-" n) (lambda []
+        (let targets (trie/completions tree stem (trie/size tree))
+          (do
+            (array/for-each targets (lambda [key] (if (trie/remove tree key) () (trap))))
+            (array/length targets)))) check)
+      (sample/measure (text/format "remove-prefix-" n) (lambda [] (trie/remove-prefix tree stem)) check))))
+
+; Compares updates by key and by shared prefix on the same set of routes.
 (fn main [] unit/T
   (do
     (compare (lambda [i] (= (i32/% i 64) 1)))
     (compare (lambda [i] (= (i32/% i 2) 1)))
-    (compare (lambda [i] (!= (i32/% i 4) 0)))))
+    (compare (lambda [i] (!= (i32/% i 4) 0)))
+    (group "service/173")
+    (group "service/17")
+    (group "service/1")
+    (group "service/")))
