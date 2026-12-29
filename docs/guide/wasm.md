@@ -142,7 +142,7 @@ Try it with the standalone compiler and the [native build tools](scripts.md#nati
   trap 'rm -rf -- "$scratch"' EXIT
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   ./dx build --module app/extension.dx -o "$scratch/edit.wasm"
-  cc -O2 -I"$sdk/include" app/extension-host.c "-L$sdk/lib" -lwasmtime \
+  cc -O2 -pthread -I"$sdk/include" app/extension-host.c "-L$sdk/lib" -lwasmtime \
     -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
   printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
   printf '5\na->b\n1\n\3775\nc->d\n' | "$scratch/host" --stdio "$scratch/edit.wasm"
@@ -179,5 +179,10 @@ After `N ok SIZE`, read exactly `SIZE` bytes, including any zero bytes and line 
 After `N error MESSAGE`, the header is the entire reply.
 Wait for a reply before sending the next request on a pair of pipes so neither side fills its output buffer.
 Close the input between documents to end the [session](../spec/network.md#embedded-text-extension).
+
+To cancel a running edit, send `kill -USR1 "$pid"` to the process running `--stdio`.
+If the signal interrupts guest code, the reply is `N error Extension cancelled`.
+Read the reply before sending another document because the edit may already have finished.
+An interrupt leaves the host available for the next document.
 
 See the [extension contract and limits](../../.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension) before adapting this example.

@@ -59,5 +59,12 @@ A document failure is `N error MESSAGE` and LF with no payload.
 In both cases `N` counts from 1.
 A complete session ends at EOF between documents with status 0 even if an individual document failed.
 
+A session handles `SIGUSR1` by incrementing the Wasmtime engine epoch.
+Each new store sets a deadline one epoch ahead before running any start function.
+A guest that reaches an expired deadline reports `Extension cancelled`.
+An earlier signal received while the host was idle cannot cancel a later request.
+The signal leaves frame reads, writes and compilation alone.
+The fuel limit applies even without a signal.
+
 Run `tests/commands.sh extension` to check the [guest](../../app/extension.test.dx) and its declared effects.
 Run `tests/commands.sh --native extension` to compare separate processes and one session, including [state after traps](../../tests/fixtures/extension-state.wat).

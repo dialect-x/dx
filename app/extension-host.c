@@ -1,4 +1,9 @@
 // Runs UTF-8 transformations in fresh stores without host imports.
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +14,33 @@ enum { PAGE = 65536, LIMIT = 1024 * 1024, FUEL = 100000000 };
 static void fail(const char *message) {
   fprintf(stderr, "%s\n", message);
   exit(1);
+}
+
+// Wasmtime permits this epoch increment in a signal handler.
+// Keep SIGUSR1 on the session thread so no handler can outlive the engine.
+_Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "Cancellation needs lock-free pointers");
+static _Atomic(wasm_engine_t *) session_engine;
+
+static void interrupt(int signal_number) {
+  (void)signal_number;
+  int saved = errno;
+  wasmtime_engine_increment_epoch(atomic_load(&session_engine));
+  errno = saved;
+}
+
+static void mask_interrupt(int how) {
+  sigset_t signals;
+  sigemptyset(&signals);
+  sigaddset(&signals, SIGUSR1);
+  if (pthread_sigmask(how, &signals, NULL)) fail("Cannot mask extension interrupt");
+}
+
+static void enable_interrupt(wasm_engine_t *engine) {
+  atomic_store(&session_engine, engine);
+  struct sigaction action = {.sa_handler = interrupt, .sa_flags = SA_RESTART};
+  sigemptyset(&action.sa_mask);
+  if (sigaction(SIGUSR1, &action, NULL)) fail("Cannot install extension interrupt");
+  mask_interrupt(SIG_UNBLOCK);
 }
 
 static bool named(const wasm_name_t *name, const char *s) {
@@ -62,8 +94,10 @@ static const char *failure(wasmtime_error_t *error, wasm_trap_t *trap) {
   if (!trap) return NULL;
   wasmtime_trap_code_t code;
   const char *message = "Extension trapped";
-  if (wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_OUT_OF_FUEL)
-    message = "Extension exhausted fuel";
+  if (wasmtime_trap_code(trap, &code)) {
+    if (code == WASMTIME_TRAP_CODE_OUT_OF_FUEL) message = "Extension exhausted fuel";
+    if (code == WASMTIME_TRAP_CODE_INTERRUPT) message = "Extension cancelled";
+  }
   wasm_trap_delete(trap);
   return message;
 }
@@ -95,6 +129,8 @@ static const char *transform(wasm_engine_t *engine, wasmtime_module_t *module, u
   // This limit also applies to the GC heap, independently of the fixed I/O page.
   wasmtime_store_limiter(store, 16 * 1024 * 1024, 0, 1, 0, 1);
   wasmtime_context_t *ctx = wasmtime_store_context(store);
+  // Each deadline is relative to the current epoch, including after a cancelled call.
+  wasmtime_context_set_epoch_deadline(ctx, 1);
   const char *message = failure(wasmtime_context_set_fuel(ctx, FUEL), NULL);
   if (message) goto done;
   wasmtime_instance_t instance;
@@ -159,6 +195,7 @@ static bool read_document(uint8_t *bytes, size_t *size, size_t number) {
 int main(int argc, char **argv) {
   bool session = argc >= 2 && !strcmp(argv[1], "--stdio");
   if (argc != (session ? 3 : 2)) fail("Usage: extension-host [--stdio] FILE.wasm");
+  if (session) mask_interrupt(SIG_BLOCK);
   FILE *file = fopen(argv[argc - 1], "rb");
   if (!file) fail("Cannot open extension");
   static uint8_t bytes[LIMIT + 1];
@@ -171,6 +208,7 @@ int main(int argc, char **argv) {
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_tail_call_set(config, true);
   wasmtime_config_consume_fuel_set(config, true);
+  wasmtime_config_epoch_interruption_set(config, session);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   wasmtime_module_t *module;
   wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &module);
@@ -182,6 +220,7 @@ int main(int argc, char **argv) {
 
   size_t count;
   if (session) {
+    enable_interrupt(engine);
     for (size_t i = 1; read_document(bytes, &count, i); ++i) {
       const char *message = transform(engine, module, bytes, &count);
       if (message) {
@@ -191,6 +230,7 @@ int main(int argc, char **argv) {
         output(bytes, count);
       }
     }
+    mask_interrupt(SIG_BLOCK);
   } else {
     count = fread(bytes, 1, PAGE + 1, stdin);
     if (ferror(stdin)) fail("Invalid input length");

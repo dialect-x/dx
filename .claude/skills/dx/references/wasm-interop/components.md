@@ -55,6 +55,8 @@ The host allows one instance, one memory and no tables.
 The store limit of 16 MiB accommodates GC allocations separately from the fixed I/O page.
 For each document a single budget of 100 million Wasmtime fuel units covers startup and the exported call.
 Reuse the compiled module and create a fresh store for every request to isolate globals and guest memory even after traps.
+Use `SIGUSR1` to cancel guest execution in a [session](../../../../../docs/spec/network.md#embedded-text-extension).
+The [interrupt fixture](../../../../../tests/fixtures/extension-interrupt.c) checks both startup and the call without depending on loop speed.
 Fuel measures guest execution only.
 Use separate process limits and deadlines for compilation, total resident memory and blocking I/O when handling untrusted workloads.
 

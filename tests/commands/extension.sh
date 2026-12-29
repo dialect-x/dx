@@ -23,8 +23,11 @@ grep -Fq 'cannot verify :effects []: transform -> close -> wasi_snapshot_preview
 [[ ${1-} == --native ]] || exit 0
 
 sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
-"${CC:-cc}" -O2 -Wall -Wextra -Werror "-I$sdk/include" "$repo/app/extension-host.c" \
-  "-L$sdk/lib" -lwasmtime "-Wl,-rpath,$sdk/lib" -o host
+compile_host() {
+  "${CC:-cc}" -O2 -pthread -Wall -Wextra -Werror "-I$sdk/include" "$1" \
+    "-L$sdk/lib" -lwasmtime "-Wl,-rpath,$sdk/lib" -o "$2"
+}
+compile_host "$repo/app/extension-host.c" host
 if [[ $OSTYPE == darwin* ]]; then
   runner=(perl -e 'alarm 10; exec { $ARGV[0] } @ARGV; exit 125' ./host)
 else
@@ -190,4 +193,15 @@ fixture '(if (i32.eq (i32.load8_u (i32.const 0)) (i32.const 33))
   (i32.const 1)' '(type $numbers (array (mut i32))) (memory (export "memory") 1 1)'
 printf '1\na1\n!1\nb' | "${runner[@]}" --stdio fixture.wasm >|out 2>|err
 printf '1 ok 1\na2 error Extension runtime error\n3 ok 1\nb' | cmp - out
+[[ ! -s err ]]
+
+# Interrupt the second instantiation and the fourth transform at deterministic boundaries.
+compile_host "$repo/tests/fixtures/extension-interrupt.c" interrupt
+runner[${#runner[@]}-1]=./interrupt
+printf '1\na1\nb1\nc1\n*1\nd' | "${runner[@]}" --stdio state.wasm >|out 2>|err
+printf '1 ok 1\na2 error Extension cancelled\n3 ok 1\nc4 error Extension cancelled\n5 ok 1\nd' | cmp - out
+[[ ! -s err ]]
+fixture 'i32.const 0' "$memory" "$signature" "$trap_start"
+printf '0\n0\n0\n' | "${runner[@]}" --stdio fixture.wasm >|out 2>|err
+printf '1 error Extension trapped\n2 error Extension cancelled\n3 error Extension trapped\n' | cmp - out
 [[ ! -s err ]]
