@@ -749,3 +749,9 @@ Construction time covers the trie alone and stays separate from both lookup time
 The [sample helper](sample.dx) reports milliseconds rounded to three decimal places.
 Recheck both strategies on the intended host because the native command runtime and the earlier Node harness can give different crossover points.
 Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.
+
+Run `./dx run bench/prefix-update.dx` to compare [incremental removal](prefix-update.dx) with rebuilding a trie of 4,097 routes after deleting 64, 2,048 or 3,072 keys.
+Both paths start with the keys to remove and the survivors already selected.
+Rebuilding can be faster for large batches if the caller already has the survivors.
+Outside the timer the driver checks the new size, looks up each survivor and restores the removed routes by inserting each one again.
+Each time is the median in milliseconds over 15 samples after four warmups.

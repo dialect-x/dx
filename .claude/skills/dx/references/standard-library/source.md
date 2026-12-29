@@ -26,11 +26,18 @@ For a few keys, a linear scan with `text/starts-with` can be faster.
         (_ false))
       (match (trie/prefixes routes "GET /api/v2/list" :offset 4)
         ((:array "/" "/api/" "/api/v2/") true)
+        (_ false))
+      (trie/remove routes "/api/v2/")
+      (match (trie/maybe-longest-prefix routes "/api/v2/list")
+        ((Some "/api/") true)
         (_ false)))))
 ```
 
 Start with `trie/create` or consume a stream of keys with `trie/of-iter`.
 `trie/insert` mutates the index and returns true only when `trie/size` increases.
+`trie/remove` returns true only when it removes an exact key, including the empty key.
+Removing `"/api/"` leaves `"/"` and `"/api/v2/"` in the index if they were present.
+You can insert a removed key again.
 `trie/contains` tests exact membership.
 `trie/maybe-shortest-prefix` and `trie/maybe-longest-prefix` return a stored key or `None`.
 `trie/prefixes` returns a fresh array ordered from shortest to longest.
