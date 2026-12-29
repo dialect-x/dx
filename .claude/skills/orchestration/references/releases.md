@@ -10,6 +10,8 @@ A here-document can quote a complete `@example` fence before the end of the shel
 
 Check the [package marker](../../../../tools/version.txt) separately from the [seed](../../../../tools/seed.txt).
 After code generation changes, package the reproduced command saved by `node tests/bootstrap.mjs SEED.wasm --save-command COMMAND.wasm`.
+If a focused `tools/bootstrap.sh --command FIRST.wasm SEED.wasm` differs from that command, build once more with `FIRST.wasm` as the seed.
+Compare the second output with `COMMAND.wasm` before repeating integration because the first build can still use the previous emitter.
 An archive can have valid checksums yet omit the version when the supplied compiler fails to reproduce itself from the checkout.
 Check the extracted `dx --version` against both the marker and the compiler digest.
 Between milestones, verify that a development archive reports only the compiler digest even if its compiler matches the last release.

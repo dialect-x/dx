@@ -107,6 +107,10 @@ For C output pointers, put a two-parameter byte span between two outputs and rej
 Use unequal values of the same type and swap only the output arguments to verify the guest detects the change.
 Check a status code separately and include a call that leaves one output untouched.
 
+To review a generated C constant table, compare the preprocessed provider and optimized object before and after the substitution.
+For a separate [header test](https://github.com/dialect-x/pkg/blob/45a02def81bc5d6f906175867a8a367a4edcb4924abd24fd584418fe20ff94e1/incubator/tooling/wit-c/tools/test-clang.sh), define each callback and link the runtime even when the driver reads only the table.
+Omit one referenced constant and check that the C compiler names it.
+
 When substituting a generated header, keep the driver outside the competing include directories.
 Check the path in `cc -MM` output with the same include flags because a quoted header beside the source can win over `-I`.
 On early failure, compare resource acquisitions with releases for the calls each guest reached.
