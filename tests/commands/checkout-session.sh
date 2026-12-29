@@ -2,7 +2,7 @@
 # Checks individual replies across live edits in a portable checkout test session.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-verified_test_checkout || exit 0
+"$verified" || verified_test_checkout || exit 0
 source "$repo/tests/commands/query-fixture.sh"
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
@@ -85,7 +85,7 @@ mv compiler/test-output.dx reporter.dx
 exercise --compiler "$compiler"
 
 # An inherited descriptor must not force a rebuild of the same session reader.
-if [[ $OSTYPE == linux* ]]; then
+if [[ $OSTYPE == linux* && $BASH_VERSINFO -ge 5 ]]; then
   key=$(printf '%s' "$work/tools/session-line.dx" | sha256sum)
   record=$DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs
   ln "$record" reader.inputs

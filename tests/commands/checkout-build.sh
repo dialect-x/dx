@@ -2,7 +2,7 @@
 # Checks publication and recovery from a bad edit with one portable build worker.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+"$verified" || exit 0
 source "$repo/tests/commands/query-fixture.sh"
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER

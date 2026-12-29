@@ -24,7 +24,7 @@ select_test_reader() {
     (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )) || return 1
   fi
   if [[ -f $repo/tools/bootstrap.sh ]] && ! native_host "$repo/lib/test-host"; then
-    apple_tools || { [[ $BASH_VERSINFO -ge 5 ]] && can_cache_tool; } || return 1
+    apple_tools || can_cache_tool || return 1
     portable_checkout=1
   else
     [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
@@ -304,9 +304,9 @@ prepare_test_helpers() {
   if [[ -z ${1-} && -n $local_seed ]]; then
     # A compiler diagnostic terminates this suite before a fallback can repeat it.
     prepare_checkout "$work/dx.wasm" --capture || exit $?
-    exec {fd}<"$work/dx.wasm" || return 1
-    image=/proc/self/fd/$fd
-  elif [[ $image == /proc/${BASHPID:-$$}/fd/* ]]; then
+    image=$work/dx.wasm
+  fi
+  if [[ $image == /proc/${BASHPID:-$$}/fd/* ]]; then
     # The input proof hashes filenames, so omit the owning PID from the inherited descriptor path.
     image=/proc/self/fd/${image##*/}
   elif [[ $image != /proc/self/fd/* && $BASH_VERSINFO -ge 5 && -d /proc/self/fd ]] && linux_tools; then
@@ -923,7 +923,7 @@ list_test_file() (
 prepare_test_reader() {
   local compiler_choice=default run_module fd image=$1
   # The proof needs a stable name for both a session descriptor and a private compiler copy.
-  if ! apple_tools; then
+  if ! fifo_sessions; then
     if [[ $1 == /proc/$$/fd/* ]]; then fd=${1##*/}
     else exec {fd}<"$1" || return 2
     fi

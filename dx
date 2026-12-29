@@ -60,8 +60,7 @@ can_cache_tool() {
 }
 # Bash 3.2 lacks coprocess pipes and dynamic file descriptor allocation.
 fifo_sessions() {
-  apple_tools || [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -lt 5 &&
-    ! -f $repo/tools/bootstrap.sh ]]
+  apple_tools || [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -lt 5 ]]
 }
 # The scalar relay also handles compile-time calls without a native host.
 portable_tools() {

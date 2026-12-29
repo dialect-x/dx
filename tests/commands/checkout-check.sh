@@ -2,7 +2,7 @@
 # Rechecks a library and its source positions across edits without a native host.
 set -euo pipefail
 source "$(dirname -- "$0")/tool-checkout.sh"
-"$verified" && (( BASH_VERSINFO >= 5 )) || exit 0
+"$verified" || exit 0
 source "$repo/tests/commands/query-fixture.sh"
 cp "$compiler" lib/dx.wasm
 unset DX_COMPILER
