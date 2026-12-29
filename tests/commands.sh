@@ -139,7 +139,9 @@ select_inventory_changes() {
     else
       read -r input consumers <<< "$row"
       [[ $input == tests/fixtures/* || $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ ||
-         $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ]] || return 1
+         $input =~ ^verify/[a-z0-9][a-z0-9-]*(\.test)?\.dx$ ||
+         ( $input =~ ^app/(shared/)?[a-z0-9][a-z0-9-]*(\.test)?\.dx$ &&
+           ! -L $repo/app && ( $input != app/shared/* || ! -L $repo/app/shared ) ) ]] || return 1
       [[ $input != *..* && -n $consumers ]] || return 1
       key=$input
       if [[ $keys == *" $key "* ]]; then
@@ -254,7 +256,7 @@ if [[ -n $changed ]]; then
     done < "$repo/tests/command-inputs.txt"
     if ! "$matched"; then
       case $path in
-        spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
+        spec.md|AGENTS.md|README.md|app/README.md|docs/*.md|.claude/skills/*.md) "$listed" || continue ;;
       esac
       printf 'Shared or unrecognized input %q requires the full command suite\n' "$path" >&2
       if "$preview"; then list_groups; exit 0; fi

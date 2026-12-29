@@ -457,6 +457,32 @@ check_change_discovery() (
   grep -Fq 'Changed command mapping' ../unlisted-verifier
   git restore tests/command-inputs.txt
   rm verify/answer.dx verify/answer.test.dx verify/answer.sh
+  # The staged command and its untracked shared reader select each consumer once.
+  mkdir -p app/shared
+  : >app/README.md
+  : >app/filter.dx
+  : >app/shared/input.dx
+  printf '%s\n' 'app/filter.dx second' 'app/shared/input.dx first second' >>tests/command-inputs.txt
+  git add app/filter.dx tests/command-inputs.txt
+  bash "$runner" --list --changed | cmp - <(printf 'second\nscript-runner\nfirst\n')
+  bash "$runner" --jobs 1 --compiler "$candidate" --changed >../app-run
+  printf 'second\ninventory\n%s\ndX command checks passed\n' "$candidate" | cmp - ../app-run
+  git restore cache
+  git restore --staged app/filter.dx
+  mkdir app/widget
+  : >app/widget/lib.dx
+  ln -s filter.dx app/alias.dx
+  for path in app/widget/lib.dx app/alias.dx; do
+    echo "$path second" >>tests/command-inputs.txt
+    bash "$runner" --list --changed 2>|../app-why | cmp - ../portable
+    grep -Fq 'Changed command mapping' ../app-why
+    git restore tests/command-inputs.txt
+  done
+  git restore --staged --worktree tests/command-inputs.txt
+  rm app/widget/lib.dx app/alias.dx
+  bash "$runner" --list --changed 2>../app-unlisted | cmp - ../portable
+  grep -Fq 'app/filter.dx' ../app-unlisted
+  rm app/README.md app/filter.dx app/shared/input.dx
   # Adding a new fixture mapping runs the inventory check and each consumer once.
   printf '%s\n' 'tests/fixtures/existing.dx second first' >>tests/command-inputs.txt
   git add tests/command-inputs.txt

@@ -46,14 +46,15 @@ Run `tests/commands.sh script-runner` to check that each listed application incl
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths.
-It skips the project overview, specification, agent instructions and Markdown under docs and skills unless the input list names the file.
+It skips the project and application overviews, specification, agent instructions and Markdown under docs and skills unless the input list names the file.
 For example, editing the [generic method guide](../guide/method-effects.md) selects `packed-view` because that group runs the guide's example.
 Deleting a listed guide selects the full suite, just like deleting any other listed input.
 Adding a script group selects `script-runner` and the new group.
 Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
 The optional flag can be `--compiler`, `--native` or `--check`.
-Adding a fixture under `tests/fixtures/`, a shell helper directly under `tests/commands/` or a dX source directly under `verify/` to the input inventory selects `script-runner` and every newly listed consumer.
-This includes `.test.dx` suites in `verify/`.
+Adding a fixture under `tests/fixtures/` or a shell helper directly under `tests/commands/` to the input inventory selects `script-runner` and every newly listed consumer.
+The same applies to `.dx` and `.test.dx` files directly under `app/`, `app/shared/` and `verify/`.
+For example, when extracting a shared JSON reader, include the groups that run every application importing it.
 You can insert consumers into an existing mapping for any of these inputs.
 If the file itself changes, the runner selects all its consumers.
 For example, adding a group to the `binary.sh` mapping selects that group and `script-runner`.
