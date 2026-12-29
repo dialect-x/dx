@@ -76,7 +76,7 @@ For [installed Git packages](references/thin.md#check-a-locked-project), check t
 Verify the lock with the dX executable selected by thin and check whether any root nicknames share a target.
 If an installed library explicitly pins another commit, check the affected listing before assigning the test.
 For a standalone locked assignment, check the staged pins during preparation and test a proposal with `--destination` in the original project.
-For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), check the portable and host-backed consumers separately.
+For a [package with a native adapter](references/libraries.md#packages-with-native-adapters), run the host checks separately even when `thin affected` covers every changed dX file.
 For [loose tests beside the standard library](references/thin.md#find-callers-of-a-standard-module), pass both `--std-root std` and `--loose-root tests` during discovery.
 When a [package and loose tests share a module](references/thin.md#check-a-module-shared-with-a-package), include the package manifest and check both sets of callers.
 Verify a caller reached through a sibling even if `uncovered` is empty because a direct caller can hide a missing import.
@@ -85,6 +85,7 @@ Run the selected suites with the intended dX installation and check callers outs
 When comparing an affected run with full discovery, check each file’s ordered test names and outcomes.
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 If the selection lacks a needed form, [verify a short example](references/thin.md#check-the-assigned-copy) with the worker’s compiler before sending it.
+For a public function, include the [summary above its declaration](../../../tests/wasm/text/trie.dx) in the example and check [comment placement](../dx/references/language/syntax.md#documentation-comments) in the returned diff.
 For a `match` arm that needs the original value, include a [catch-all binding](../dx/references/language/control.md) such as `((:as _ c) (+ c 1))`.
 
 ### Choose a regression and agree on the result
