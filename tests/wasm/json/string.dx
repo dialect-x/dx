@@ -37,6 +37,7 @@
 (fn/private quotes [] unit/T
   (let/* [
     (many (text/repeat "🙂" 20000))
+    (staggered (text/repeat "a🙂ab🙂abc🙂" 16384))
     (mixed (text/format "α🙂/" (units 8232 8233)))
     (prefix (text/format (controls) (units 32 34) "\\\"" (units 35 92) "\\\\" (units 93 55296)))
     (suffix (units 57344 65536))]
@@ -47,6 +48,7 @@
       (quoted mixed mixed true)
       (quoted (ref/cast text/T (u16-array/literal 55296 120 57343)) "\\ud800x\\udfff" false)
       (quoted many many true)
+      (quoted staggered staggered true)
       (quoted (text/format (units 0 55296) suffix) (text/format prefix suffix) true)
       ; Only U+DBFF followed by U+DC00 forms a pair in the ascending sequence.
       (quoted (units 0 65536)
@@ -66,9 +68,9 @@
     (_ false)))
 
 ; Joins raw units so an unpaired surrogate can reach the reader.
-(fn/private adjacent [(a Piece) (b Piece)] unit/T
+(fn/private adjacent [(prefix text/T) (a Piece) (b Piece)] unit/T
   (let/* [
-    (encoded (text/join (array/literal text/T "\"" (get a source) (get b source) "\"") ""))
+    (encoded (text/join (array/literal text/T "\"" prefix (get a source) (get b source) "\"") ""))
     (offset (api/error encoded))]
     (do
       (expect encoded (= (api/value-error encoded) offset))
@@ -76,7 +78,7 @@
         (do
           (expect encoded (= offset -1))
           (let/* [
-            (expected (text/join (array/literal text/T (get a decoded) (get b decoded)) ""))
+            (expected (text/join (array/literal text/T prefix (get a decoded) (get b decoded)) ""))
             (m (api/member (api/value (text/join (array/literal text/T "{" encoded ":" encoded "}") "")) 0))]
             (do
               (decoded encoded expected)
@@ -103,7 +105,9 @@
       (new Piece "\\u00" "" (variant _ Invalid))
       (new Piece "\\ud800" high (variant _ High))
       (new Piece "\\udc00" low (variant _ Low))))]
-    (array/for-each pieces (lambda [a] (array/for-each pieces (lambda [b] (adjacent a b)))))))
+    (array/for-each (array/literal text/T "" "x" "xy") (lambda [prefix]
+      (array/for-each pieces (lambda [a]
+        (array/for-each pieces (lambda [b] (adjacent prefix a b)))))))))
 
 (fn/private invalid [(encoded text/T) (at i32/T)] unit/T
   (expect encoded (= (api/error encoded) at)))

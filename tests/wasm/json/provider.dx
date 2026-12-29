@@ -136,6 +136,16 @@
       ((Ok tree) (count tree 0))
       ((Err _) (trap)))))
 
+; Counts string members in a wide object with a distinct final key and value.
+(fn string-members [(n i32/T)] i32/T
+  (let source (text/format "{" (text/repeat "\"key\":\"value\"," (- n 1)) "\"end\":\"final\"}")
+    (match (j/read source)
+      ((Ok (Object items))
+        (match (array/get items (- n 1))
+          ({key "end" value (String "final")} (array/length items))
+          (_ (trap))))
+      (_ (trap)))))
+
 (fn/private numbers [(n i32/T)] text/T
   (text/format "[" (text/repeat "1," n) "2]"))
 

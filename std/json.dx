@@ -21,17 +21,28 @@
 ; Locates the next quote, backslash, control or unmatched surrogate.
 ; A raw surrogate pair can be copied intact in either direction.
 (fn/private plain-end [(s text/T) (at i32/T)] i32/T
-  (if (= at (text/code-unit-length s)) at
-    (let c (text/code-unit-at s at)
-      (match c
-        ; Between double quote and the first surrogate, only backslash ends a run.
-        ((:range 35 55295) (if (= c 92) at (plain-end s (+ at 1))))
-        ((:range 32 33) (plain-end s (+ at 1)))
+  (let/* [
+    (n (text/code-unit-length s))
+    (_ (if (= at n) (return at) ()))
+    (a (text/code-unit-at s at))
+    ; In the 55,264 units from space up to the first surrogate only a quote or backslash stops the scan.
+    (_ (if (or (i32/greater-equal-unsigned (- a 32) 55264) (= a 34) (= a 92))
+      (return (match a
         ((:range 55296 56319)
-          (if (i32/less-unsigned (- (peek-unit s (+ at 1)) 56320) 1024)
+          (if (and (< (+ at 1) n) (i32/less-unsigned (- (text/code-unit-at s (+ at 1)) 56320) 1024))
             (plain-end s (+ at 2)) at))
         ((:range 57344 65535) (plain-end s (+ at 1)))
-        (_ at)))))
+        (_ at))) ()))
+    ; Check two more units under one length guard and let the first check handle any pair.
+    (_ (if (< (- n at) 3) (return (plain-end s (+ at 1))) ()))
+    (_ (match (text/code-unit-at s (+ at 1))
+      ((:or 34 92 (:range 0 31)) (return (+ at 1)))
+      ((:range 55296 57343) (return (plain-end s (+ at 1))))
+      (_ ())))]
+    (match (text/code-unit-at s (+ at 2))
+      ((:or 34 92 (:range 0 31)) (+ at 2))
+      ((:range 55296 57343) (plain-end s (+ at 2)))
+      (_ (plain-end s (+ at 3))))))
 
 ; Returns the short escape letter or zero for a four-digit Unicode escape.
 (fn/private short-escape [(unit i32/T)] i32/T
@@ -176,22 +187,29 @@
             (count (+ size n))
             (out (if (> count capacity)
               (copy-units units 0 size (if (= (peek-unit s end) 34) count (next-capacity s count))) units))]
-            (do (u16-array/copy out size (ref/cast u16-array/T s) at n)
+            (do
+              (if (= n 1) (u16-array/set out size c)
+                (u16-array/copy out size (ref/cast u16-array/T s) at n))
               (read-body s end out count -1))))))))
+
+(fn/private plain-string [(s text/T) (start i32/T) (at i32/T)] text/T
+  (let size (- at start)
+    (ref/cast text/T (copy-units (ref/cast u16-array/T s) start size size))))
 
 ; Copy the plain prefix once up to the first escape or unmatched surrogate.
 ; An escaped high surrogate and a raw low surrogate can form a pair and vice versa.
+(fn/private string-tail [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+  (match (peek-unit s at)
+    ((:or 92 (:range 55296 57343))
+      (let size (- at start)
+        (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1)))
+    (_ (raise at))))
+
 (fn/private string-prefix [(s text/T) (start i32/T)] (result/T (pair/T text/T i32/T) i32/T)
-  (let/* [
-    (at (plain-end s start))
-    (size (- at start))]
-    (match (peek-unit s at)
-      (34
-        (let value (copy-units (ref/cast u16-array/T s) start size size)
-          (variant _ Ok (pair/make (ref/cast text/T value) (+ at 1)))))
-      ((:or 92 (:range 55296 57343))
-        (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1))
-      (_ (raise at)))))
+  (let at (plain-end s start)
+    (if (at-quote s at)
+      (variant _ Ok (pair/make (plain-string s start at) (+ at 1)))
+      (string-tail s start at))))
 
 (fn/private at-quote [(s text/T) (at i32/T)] bool/T
   (and (i32/less-unsigned at (text/code-unit-length s)) (= (text/code-unit-at s at) 34)))
@@ -351,18 +369,38 @@
     ((Object members) (first-field members key 0))
     (_ (variant _ None))))
 
+; Each open object reuses one frame and copies its pending key into each completed member.
+(struct/private ObjectInput [
+  (mut key text/T)
+  (mut first (Nullable Member))
+  (mut items (Nullable (vector/T Member)))])
+
 (enum/private Frames
   (Root)
   (Elements (Nullable (vector/T T)) Frames)
-  (Members (Nullable (vector/T Member)) text/T Frames)
+  (Members ObjectInput Frames)
   (Element Cursor))
 
-(fn/private read-member [(s text/T) (at i32/T) (items (Nullable (vector/T Member))) (parent Frames)] (result/T T i32/T)
-  (let/* [
-    (key (try/result (try-read-string-at s at)))
-    (colon (skip-space s (get key second)))]
-    (if (!= (peek-unit s colon) 58) (raise colon)
-      (read-value s (+ colon 1) (variant Frames Members items (get key first) parent)))))
+; A quoted token supplies either the current member name or a complete string value.
+(fn/private accept-string [(s text/T) (at i32/T) (value text/T) (owner (Nullable ObjectInput)) (frames Frames)]
+  (result/T T i32/T)
+  (match owner
+    (null (accept s at (variant T String value) frames))
+    ((non-null current)
+      (let colon (skip-space s at)
+        (if (!= (peek-unit s colon) 58) (raise colon)
+          (do (set current key value) (read-value s (+ colon 1) frames)))))))
+
+(fn/private read-quoted [(s text/T) (start i32/T) (owner (Nullable ObjectInput)) (frames Frames)] (result/T T i32/T)
+  ; Pass a plain string directly to the parser without boxing its end offset and result.
+  (let end (plain-end s start)
+    (if (at-quote s end)
+      (accept-string s (+ end 1) (plain-string s start end) owner frames)
+      (let [value next] (try/result (string-tail s start end))
+        (accept-string s next value owner frames)))))
+
+(fn/private read-member [(s text/T) (at i32/T) (input ObjectInput) (frames Frames)] (result/T T i32/T)
+  (if (at-quote s at) (read-quoted s (+ at 1) (ref/nullable input) frames) (raise at)))
 
 ; The dispatch on the first letter has already matched one unit.
 (fn/private read-word [(s text/T) (at i32/T) (word text/T) (index i32/T) (value T) (frames Frames)] (result/T T i32/T)
@@ -370,14 +408,30 @@
     (if (= (peek-unit s at) (text/code-unit-at word index))
       (read-word s (+ at 1) word (+ index 1) value frames) (raise at))))
 
-; The first comma starts a vector so a single item needs only the result array.
 ; The final item initializes the result without growing the vector again.
-(fn/private (finish-items Item) [(prefix (Nullable (vector/T Item))) (last Item)] (array/T Item)
-  (match prefix
-    (null (array/literal Item last))
-    ((non-null items)
-      (let result (array/repeat last (+ (vector/length items) 1))
-        (do (vector/copy-into items result 0) result)))))
+(fn/private (finish-items Item) [(items (vector/T Item)) (last Item) (start i32/T)] (array/T Item)
+  (let result (array/repeat last (+ (vector/length items) (+ start 1)))
+    (do (vector/copy-into items result start) result)))
+
+; Hold the first member in the frame and start a vector at the second comma.
+(fn/private push-member [(input ObjectInput) (value T)] unit/T
+  (let member (new Member (get input key) value)
+    (match (get input first)
+      (null (set input first (ref/nullable member)))
+      (_ (match (get input items)
+        (null (set input items (ref/nullable (vector/single member))))
+        ((non-null items) (vector/push items member)))))))
+
+(fn/private finish-members [(input ObjectInput) (value T)] (array/T Member)
+  (let last (new Member (get input key) value)
+    (match (get input first)
+      (null (array/literal Member last))
+      ((non-null first)
+        (match (get input items)
+          (null (array/literal Member first last))
+          ((non-null middle)
+            (let result (finish-items middle last 1)
+              (do (array/set result 0 first) result))))))))
 
 ; Only the outer boundary of an element stream can yield at a comma or closing bracket.
 (fn/private accept-element [(at i32/T) (value T) (frames Frames)] (result/T T i32/T)
@@ -395,22 +449,23 @@
             (null (variant Frames Elements (ref/nullable (vector/single value)) parent))
             ((non-null prefix) (do (vector/push prefix value) frames)))
             (read-value s (+ at 1) next)))
-        ((Members items key parent)
-          (let/* [
-            (member (new Member key value))
-            (next (match items
-              (null (ref/nullable (vector/single member)))
-              ((non-null prefix) (do (vector/push prefix member) items))))]
-            (read-member s (skip-space s (+ at 1)) next parent)))
+        ((Members input _)
+          (do
+            (push-member input value)
+            (read-member s (skip-space s (+ at 1)) input frames)))
         (_ (accept-element at value frames))))
     (93
       (match frames
-        ((Elements items parent) (accept s (+ at 1) (variant T Array (finish-items items value)) parent))
+        ((Elements items parent)
+          (let all (match items
+            (null (array/literal T value))
+            ((non-null prefix) (finish-items prefix value 0)))
+            (accept s (+ at 1) (variant T Array all) parent)))
         (_ (accept-element at value frames))))
     (125
       (match frames
-        ((Members items key parent)
-          (accept s (+ at 1) (variant T Object (finish-items items (new Member key value))) parent))
+        ((Members input parent)
+          (accept s (+ at 1) (variant T Object (finish-members input value)) parent))
         (_ (raise at))))
     (-1 (match frames ((Root) (variant _ Ok value)) (_ (raise at))))
     (_ (raise at))))
@@ -421,9 +476,7 @@
     (110 (read-word s (+ at 1) "null" 1 (variant T Null) frames))
     (116 (read-word s (+ at 1) "true" 1 (variant T Bool true) frames))
     (102 (read-word s (+ at 1) "false" 1 (variant T Bool false) frames))
-    (34
-      (let token (try/result (string-prefix s (+ at 1)))
-        (accept s (get token second) (variant T String (get token first)) frames)))
+    (34 (read-quoted s (+ at 1) (ref/null _) frames))
     ((:or 45 (:range 48 57))
       (let end (try/result (number-end s at))
         (accept s end (variant T Number (text/slice s at end)) frames)))
@@ -431,7 +484,8 @@
       (let next (skip-space s (+ at 1))
         (if (= (peek-unit s next) 125)
           (accept s (+ next 1) (variant T Object (array/literal Member)) frames)
-          (read-member s next (ref/null _) frames))))
+          (let input (new ObjectInput "" (ref/null _) (ref/null _))
+            (read-member s next input (variant Frames Members input frames))))))
     (91
       (let next (skip-space s (+ at 1))
         (if (= (peek-unit s next) 93)
