@@ -385,7 +385,7 @@ Start with two working projects that share one package and use different revisio
   Reject an incomplete or altered snapshot without borrowing individual files from a second copy.
 - Remove the transfer directories and edit one project.
   Verify that the other still builds offline with its original lock and independent files.
-- Use the restored application to [edit and export JSON records](../guide/filters.md#edit-a-document-or-a-stream-of-records).
+- Use the restored [session report](../guide/session-report.md) to [edit and export JSON records](../guide/filters.md#edit-a-document-or-a-stream-of-records).
   Check exact numbers, failed preconditions and input larger than the working heap.
 - Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 

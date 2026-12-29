@@ -318,6 +318,7 @@ It takes currency and shipping from the first transfer and rates from the update
 It uses its own files after the transfers have moved.
 The [first directory found](../spec/dependencies.md#restoring-snapshots-without-git) for a snapshot must contain the complete, correct copy.
 If validation fails, replace the damaged copy before trying again.
+Try the [session report](session-report.md) to repeat the transfer with published packages and a streaming application.
 
 ## Check what a lock leaves out
 

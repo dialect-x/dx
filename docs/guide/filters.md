@@ -377,6 +377,7 @@ The first error stops processing and leaves earlier rows in the output.
 The default limit is 256 nested arrays or objects per document.
 Use `--max-depth N` to adjust it.
 Choose patches with care because repeated copies can increase the output size even at shallow depths.
+For a complete example, [turn usage events into a session report](session-report.md#convert-an-event-stream) with exact counters and optional costs.
 
 ## Process numbers
 
