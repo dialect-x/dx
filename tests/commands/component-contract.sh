@@ -108,17 +108,25 @@ chmod +x blocked/git
 test ! -e blocked/calls
 cmp sender/dx.lock receiver/dx.lock
 mv library limits
+check_client() {
+  local provider=$1 client=$2 method=$3 inside=$4 outside=$5 point expected name=$1-$3
+  wasm-tools compose --no-imports -d "$provider.wasm" "$client" -o "$name.wasm" 2>"$name.log" ||
+    { cat "$name.log" >&2; exit 1; }
+  for point in -4 -3 5 6; do
+    if (( point >= -3 && point < 6 )); then expected=$inside; else expected=$outside; fi
+    wasmtime run -W "$features" --invoke "$method($point)" "$name.wasm" | cmp - <(printf '%s\n' "$expected")
+  done
+}
 cp client.wasm original.wasm
+if [[ -n ${3-} ]]; then cp "$3" previous.wasm; fi
 for implementation in limits other; do
   wasmtime run -W "$features" --invoke 'contains(-3,6,5)' "$implementation.wasm" | cmp - <(printf 'true\n')
-  wasm-tools compose --no-imports -d "$implementation.wasm" client.wasm -o "$implementation-linked.wasm" 2>"$implementation.log" ||
-    { cat "$implementation.log" >&2; exit 1; }
-  for point in -4 -3 5 6; do
-    if (( point >= -3 && point < 6 )); then expected=true; else expected=false; fi
-    wasmtime run -W "$features" --invoke "allowed($point)" "$implementation-linked.wasm" | cmp - <(printf '%s\n' "$expected")
-  done
+  check_client "$implementation" client.wasm allowed true false
+  # Only the client built before the upgrade exports the inverse operation.
+  if [[ -n ${3-} ]]; then check_client "$implementation" previous.wasm outside false true; fi
 done
 cmp original.wasm client.wasm
+if [[ -n ${3-} ]]; then cmp "$3" previous.wasm; fi
 # A different result type still uses an i32 core value but cannot satisfy the WIT import.
 sed 's/ -> bool;/ -> s32;/' expected.wit >wrong.wit
 wasm-tools component embed --world provider wrong.wit limits/other.wat -o wrong-core.wasm

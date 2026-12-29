@@ -300,6 +300,37 @@ check_custom_build() (
   grep -Fxq 'Unsupported native command imports' error
 )
 
+# Freeze a client of the handwritten interface before upgrading to generated WIT.
+prepare_interval_client() (
+  mkdir "$work/old client"
+  cd "$work/old client"
+  mkdir wit
+  cat > lib.dx <<'DX'
+(library "interval"
+  (target client (component "entry.dx")
+    (world "example:limits/client@1.0.0")))
+DX
+  cat > wit/lib.wit <<'WIT'
+package example:limits@1.0.0;
+interface bounds {
+  contains: func(lower: s32, upper: s32, x: s32) -> bool;
+}
+world client {
+  import bounds;
+  export outside: func(x: s32) -> bool;
+}
+WIT
+  cat > logic.dx <<'DX'
+(import incoming)
+
+; Excludes values inside the half-open interval.
+(fn root--outside [(x i32/T)] bool/T
+  (! (incoming/bounds--contains -3 6 x)))
+DX
+  dx deps --wit --target client --write-adapters logic
+  dx build --target client -o ../outside.wasm
+)
+
 # Use only files supplied by the installed launcher, including the C host.
 check_extension_example() (
   mkdir "$work/extension project"
