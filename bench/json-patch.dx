@@ -1,0 +1,65 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/json-patch :as patch)
+(import std/text)
+
+(fn/private read [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(fn/private pair [(a json/T) (b json/T)] json/T
+  (variant _ Object (array/literal _ (new json/Member "a" a) (new json/Member "b" b))))
+
+(fn/private repeated [(operation text/T) (count i32/T)] json/T
+  (variant _ Array (array/repeat (read operation) count)))
+
+(fn/private moves [(forward text/T) (back text/T)] json/T
+  (let/* [
+    (a (read forward))
+    (b (read back))]
+    (variant _ Array (array/init 128 (lambda [i] (if (= (i32/& i 1) 0) a b))))))
+
+(fn/private run [(label text/T) (doc json/T) (ops json/T) (expected json/T)] unit/T
+  (let plan (match ((json/decode patch/T) ops) ((Ok p) p) (_ (trap)))
+    (sample/measure label (lambda [] (patch/edit plan doc 2002))
+      (lambda [result]
+        (match result
+          ((Ok (Some value)) (match (json/equivalent value expected 2002) ((Ok true) true) (_ false)))
+          (_ false))))))
+
+(fn/private deeper [(label text/T) (item json/T) (count i32/T)] unit/T
+  (let/* [
+    (copies (repeated "{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b/s\"}" count))
+    (child (variant json/T Object (array/literal _ (new json/Member "s" item))))]
+    (run label (pair item (read "{}")) copies (pair item child))))
+
+; Measures decoded patches and verifies the entire document after every run.
+(fn main [] unit/T
+  (let/* [
+    (doc (read "{\"a\":1,\"b\":2}"))
+    (copy "{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b\"}")
+    (across (moves
+      "{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/c\"}"
+      "{\"op\":\"move\",\"from\":\"/c\",\"path\":\"/a\"}"))
+    (down-up (moves
+      "{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/b/s\"}"
+      "{\"op\":\"move\",\"from\":\"/b/s\",\"path\":\"/a\"}"))
+    (items (variant json/T Array (array/init 128 (lambda [i]
+      (variant json/T Object (array/literal json/Member
+        (new json/Member "id" (variant _ Number (text/of i)))
+        (new json/Member "ok" (variant _ Bool true))
+        (new json/Member "role" (variant _ String "reader"))))))))
+    (rows (pair items (variant _ Null)))
+    (nested (pair items (read "{}")))
+    (chain (array/fold (array/repeat 0 2000) (variant json/T Null)
+      (lambda [v _] (variant json/T Array (array/literal _ v)))))]
+    (do
+      (run "replace" doc (repeated "{\"op\":\"replace\",\"path\":\"/a\",\"value\":3}" 1024) (read "{\"a\":3,\"b\":2}"))
+      (run "test" doc (repeated "{\"op\":\"test\",\"path\":\"/b\",\"value\":2.00}" 1024) doc)
+      (run "copy" doc (repeated copy 1024) (read "{\"a\":1,\"b\":1}"))
+      (run "copy-once" rows (repeated copy 1) (pair items items))
+      (run "copy-records" rows (repeated copy 128) (pair items items))
+      (run "move-records" rows across rows)
+      (deeper "copy-deeper" items 128)
+      (run "move-deeper" nested down-up nested)
+      (deeper "copy-chain" chain 16))))
