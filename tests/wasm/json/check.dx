@@ -3,6 +3,7 @@
 (import std/cli)
 (import std/iter)
 (import std/json :as j)
+(import std/json-pointer :as pointer)
 (import std/text)
 (import string)
 
@@ -179,6 +180,20 @@
       (stable objects objects)
       (stable numbers numbers))))
 
+(fn/private edits [] unit/T
+  (let/* [
+    (source "[{\"a/b\":[12]},{}]")
+    (doc (api/value source))
+    (item (api/value "[true]"))
+    (path (match (pointer/try-parse "/0/a~1b/-") ((Ok p) p) (_ (trap))))]
+    (match (pointer/edit path doc (variant _ Add item))
+      ((Ok (Some value))
+        (do
+          (expect "inserted value" (api/same (api/compact value) "[{\"a/b\":[12,[true]]},{}]"))
+          (expect "shared sibling" (ref/same (api/item value 1) (api/item doc 1)))
+          (expect "retained input" (api/same (api/compact doc) source))))
+      (_ (expect "pointer edit" false)))))
+
 (fn/private numbers [] unit/T
   (array/for-each (array/literal _ "0" "-0" "7" "-307" "0.00" "-0.0100" "1E+003" "9e-0009"
     "9007199254740993" "1e9999" (text/repeat "1" 50000))
@@ -192,6 +207,7 @@
     (records)
     (documents)
     (members)
+    (edits)
     (value-errors)
     (compact)
     (large)

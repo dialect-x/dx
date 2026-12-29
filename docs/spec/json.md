@@ -55,7 +55,11 @@ The [JSON Pointer resolver](../../std/json-pointer.dx) looks up the plain string
 [`json-pointer/of-tokens`](../../.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) constructs a pointer from decoded keys or a validation path.
 It copies the displayed tokens and reports unpaired surrogates at UTF-16 offsets in the escaped spelling.
 Construction preserves missing field names and leaves array index checks to lookup.
-The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds and deep traversal.
+[`json-pointer/edit`](../../.claude/skills/dx/references/standard-library/json-pointer.md#edit-a-value) adds, replaces or removes a value after verifying the full path.
+Only an addition can create the final member or append at the array length or `-`.
+Removing the root leaves no document.
+Other successful edits return a document and share unchanged branches with the input.
+The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds, sharing and deep traversal.
 The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
 The [JSON Lines filter](../../app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.

@@ -178,6 +178,14 @@ The long strings contain mixed text without escapes, raw surrogate pairs, consec
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
 
+## JSON Pointer lookup
+
+Run `./dx run --allow-clock bench/json-pointer.dx` to measure [lookups](../std/json-pointer.dx) on a decoded document.
+The [driver](json-pointer.dx) parses each pointer before timing and checks that every lookup returns the original leaf by identity.
+Each sample visits a single field or a one-digit or five-digit array index 16,384 times.
+The mixed path visits two fields and an index 8,192 times.
+The deep path crosses 32 singleton arrays 1,024 times.
+
 ## JSON writing
 
 Run `./dx run bench/json-write.dx` to measure [compact JSON serialization](../docs/spec/json.md).
