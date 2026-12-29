@@ -61,7 +61,7 @@ Matching is case-sensitive.
 A member with JSON null yields `Some` containing `Null`.
 A missing key or a non-object yields `None`.
 The [JSON Lines example](../../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
-Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices.
+Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices or [edit a value](json-pointer.md#edit-a-value).
 
 Use `(json/check-unique value max-depth)` before a lookup when a duplicate anywhere in the document would make it ambiguous.
 The check compares decoded keys within each object and visits members in source order, checking a key before descending into its value.

@@ -1,0 +1,31 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/json-pointer :as pointer)
+(import std/text)
+
+(fn/private resolve [(label text/T) (key text/T) (value json/T) (leaf json/T) (count i32/T)] unit/T
+  (let path (match (pointer/try-parse key) ((Ok path) path) (_ (trap)))
+    (sample/measure-sum label count 1
+      (lambda []
+        (match (pointer/resolve path value)
+          ((Ok actual) (if (ref/same actual leaf) 1 0))
+          (_ (trap)))))))
+
+; Measures repeated lookups with parsed pointers.
+(fn main [] unit/T
+  (let/* [
+    (leaf (variant json/T Number "42"))
+    (field (variant json/T Object (array/literal _ (new json/Member "id" leaf))))
+    (small (variant json/T Array (array/literal _ leaf)))
+    (wide (variant json/T Array (array/repeat leaf 12346)))
+    (row (variant json/T Array (array/literal _ field)))
+    (root (variant json/T Object (array/literal _ (new json/Member "a" row))))
+    (deep (array/fold (array/repeat 0 32) leaf (lambda [item _]
+      (variant json/T Array (array/literal _ item)))))]
+    (do
+      (resolve "field" "/id" field leaf 16384)
+      (resolve "small-index" "/0" small leaf 16384)
+      (resolve "wide-index" "/12345" wide leaf 16384)
+      (resolve "mixed" "/a/0/id" root leaf 8192)
+      (resolve "deep" (text/repeat "/0" 32) deep leaf 1024))))

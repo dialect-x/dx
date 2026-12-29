@@ -1,14 +1,13 @@
 (import std/array)
-(import std/ascii)
 (import std/json)
 (import std/option)
 (import std/result)
 (import std/text)
 
-; Stores a parsed JSON Pointer for repeated lookups in different documents.
+; Stores a parsed JSON Pointer for repeated lookups and edits.
 (struct/opaque T [(source text/T) (tokens (array/T text/T))])
 
-; Identifies why a lookup failed and the zero-based position of the failing token.
+; Identifies why a lookup or edit failed and the zero-based position of the failing token.
 ; Display messages count tokens from one.
 (enum Error (MissingField i32/T) (DuplicateField i32/T) (InvalidIndex i32/T)
   (MissingIndex i32/T) (NotContainer i32/T))
@@ -159,41 +158,126 @@
   (collect items (array/repeat "" (array/length items)) 0 0 true))
 
 ; An object lookup must distinguish an absent field from an ambiguous one.
-(fn/private member [(fields (array/T json/Member)) (key text/T) (token i32/T) (i i32/T) (found i32/T)]
-  (result/T json/T Error)
+(fn/private member [(fields (array/T json/Member)) (key text/T) (token i32/T) (extend bool/T) (i i32/T) (found i32/T)]
+  (result/T i32/T Error)
   (if (= i (array/length fields))
-    (if (< found 0) (raise (variant _ MissingField token))
-      (variant _ Ok (get (array/get fields found) value)))
+    (if (>= found 0) (variant _ Ok found)
+      (if extend (variant _ Ok i) (raise (variant _ MissingField token))))
     (if (text/= key (get (array/get fields i) key))
       (if (>= found 0) (raise (variant _ DuplicateField token))
-        (member fields key token (+ i 1) i))
-      (member fields key token (+ i 1) found))))
+        (member fields key token extend (+ i 1) i))
+      (member fields key token extend (+ i 1) found))))
 
-(fn/private digits [(s text/T) (i i32/T)] bool/T
-  (or (= i (text/code-unit-length s))
-    (and (ascii/is-digit (text/code-unit-at s i)) (digits s (+ i 1)))))
+; Keeps checking the digits after an index exceeds the bound so malformed tokens still fail as syntax errors.
+; The last multiplication fits in 64 bits because the limit is an array length.
+(fn/private index [(s text/T) (token i32/T) (limit i64/T) (i i32/T) (n i64/T)] (result/T i32/T Error)
+  (if (= i (text/code-unit-length s))
+    (if (i64/> n limit) (raise (variant _ MissingIndex token))
+      (variant _ Ok (i64/low-bits n)))
+    (match (text/code-unit-at s i)
+      ((:as (:range 48 57) code)
+        (index s token limit (+ i 1)
+          (if (i64/> n limit) n
+            (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (- code 48))))))
+      (_ (raise (variant _ InvalidIndex token))))))
 
-; A decimal index can be well formed even when it is larger than any dX array.
-(fn/private element [(items (array/T json/T)) (key text/T) (token i32/T)] (result/T json/T Error)
-  (if (text/= key "-") (raise (variant _ MissingIndex token))
-    (let size (text/code-unit-length key)
-      (if (or (= size 0) (and (> size 1) (= (text/code-unit-at key 0) 48)) (! (digits key 0)))
-        (raise (variant _ InvalidIndex token))
-        (match (text/parse-i32 key)
-          ((Some i) (if (< i (array/length items)) (variant _ Ok (array/get items i))
-            (raise (variant _ MissingIndex token))))
-          (_ (raise (variant _ MissingIndex token))))))))
+(fn/private element [(items (array/T json/T)) (key text/T) (token i32/T) (extend bool/T)] (result/T i32/T Error)
+  (let/* [
+    (n (array/length items))
+    (size (text/code-unit-length key))]
+    (match (if (= size 0) -1 (text/code-unit-at key 0))
+      (45
+        (if (= size 1)
+          (if extend (variant _ Ok n) (raise (variant _ MissingIndex token)))
+          (raise (variant _ InvalidIndex token))))
+      ((:as (:range 48 57) first)
+        (if (and (= first 48) (> size 1)) (raise (variant _ InvalidIndex token))
+          (index key token (i64/from-i32 (if extend n (- n 1))) 1 (i64/from-i32 (- first 48)))))
+      (_ (raise (variant _ InvalidIndex token))))))
 
 (fn/private walk [(tokens (array/T text/T)) (i i32/T) (value json/T)] (result/T json/T Error)
   (if (= i (array/length tokens)) (variant _ Ok value)
-    (let next (try/result (match value
-      ((Object fields) (member fields (array/get tokens i) i 0 -1))
-      ((Array items) (element items (array/get tokens i) i))
-      (_ (raise (variant _ NotContainer i)))))
-      (walk tokens (+ 1 i) next))))
+    (let key (array/get tokens i)
+      (match value
+        ((Object fields)
+          (let at (try/result (member fields key i false 0 -1))
+            (walk tokens (+ i 1) (get (array/get fields at) value))))
+        ((Array items)
+          (let at (try/result (element items key i false))
+            (walk tokens (+ i 1) (array/get items at))))
+        (_ (raise (variant _ NotContainer i)))))))
 
 ; Resolves a pointer using exact object keys and zero-based decimal array indices.
 ; Duplicate matches fail, leading zeros invalidate an array index and `-` names no existing element.
 ; A selected JSON null is a successful result.
 (fn resolve [(pointer T) (value json/T)] (result/T json/T Error)
   (walk (get pointer tokens) 0 value))
+
+; Describes a change at one location in a JSON document.
+; Add inserts an array element or sets an object member.
+; Replace and Remove require an existing value.
+(enum Edit (Add json/T) (Replace json/T) (Remove))
+
+; Records only the containers that need copying after the whole path succeeds.
+(enum/private Trail
+  (Root)
+  (Field (array/T json/Member) text/T i32/T Trail)
+  (Element (array/T json/T) i32/T Trail))
+
+(fn/private trace [(tokens (array/T text/T)) (i i32/T) (value json/T) (add bool/T) (parent Trail)]
+  (result/T Trail Error)
+  (if (= i (array/length tokens)) (variant _ Ok parent)
+    (let/* [
+      (key (array/get tokens i))
+      (last (= (+ i 1) (array/length tokens)))
+      (extend (and last add))]
+      (match value
+        ((Object fields)
+          (let/* [
+            (at (try/result (member fields key i extend 0 -1)))
+            (path (variant Trail Field fields key at parent))]
+            (if last (variant _ Ok path)
+              (trace tokens (+ i 1) (get (array/get fields at) value) add path))))
+        ((Array items)
+          (let/* [
+            (at (try/result (element items key i extend)))
+            (path (variant Trail Element items at parent))]
+            (if last (variant _ Ok path)
+              (trace tokens (+ i 1) (array/get items at) add path))))
+        (_ (raise (variant _ NotContainer i)))))))
+
+; Copies the prefix and suffix around one insertion, replacement or deletion.
+(fn/private (splice Item) [(items (array/T Item)) (at i32/T) (insert bool/T) (value (option/T Item))] (array/T Item)
+  (let/* [
+    (src (if insert at (+ at 1)))
+    (dest (match value ((Some _) (+ at 1)) ((None) at)))
+    (rest (- (array/length items) src))
+    (fill (match value ((Some item) item) ((None) (array/get items at))))
+    (out (array/repeat fill (+ dest rest)))]
+    (do
+      (array/copy out 0 items 0 at)
+      (array/copy out dest items src rest)
+      out)))
+
+(fn/private rebuild [(path Trail) (insert bool/T) (value (option/T json/T))] (option/T json/T)
+  (match path
+    ((Root) value)
+    ((Field fields key at parent)
+      (let member (option/map value (lambda [v] (new json/Member key v)))
+        (rebuild parent false
+          (variant _ Some (variant json/T Object (splice fields at (= at (array/length fields)) member))))))
+    ((Element items at parent)
+      (rebuild parent false (variant _ Some (variant json/T Array (splice items at insert value)))))))
+
+; Returns the edited document without modifying the input.
+; Copies containers on the path and shares untouched values.
+; Add accepts the array length or `-` for an append but requires all parents to exist.
+; Removing the root returns None while a JSON null is Some Null.
+(fn edit [(pointer T) (value json/T) (change Edit)] (result/T (option/T json/T) Error)
+  (let/* [
+    (add (match change ((Add _) true) (_ false)))
+    (path (try/result (trace (get pointer tokens) 0 value add (variant Trail Root))))
+    (next (match change
+      ((:or (Add item) (Replace item)) (variant (option/T json/T) Some item))
+      ((Remove) (variant _ None))))]
+    (variant _ Ok (rebuild path add next))))
