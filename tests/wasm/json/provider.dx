@@ -1,6 +1,8 @@
 (import std/array)
+(import std/iter)
 (import std/json :as j)
 (import std/json-pointer :as pointer)
+(import std/result)
 (import std/text)
 
 ; Stores fields for the derived encoder.
@@ -133,3 +135,29 @@
     (match (j/read source)
       ((Ok tree) (count tree 0))
       ((Err _) (trap)))))
+
+(fn/private numbers [(n i32/T)] text/T
+  (text/format "[" (text/repeat "1," n) "2]"))
+
+; Reads only the first number of a wide array.
+(fn first-number [(n i32/T)] i32/T
+  (match (iter/next (j/try-elements (numbers n) j/decode-i32))
+    ((Some (Ok item)) item)
+    (_ (trap))))
+
+; Includes the final number in the sum without retaining earlier elements.
+(fn sum-numbers [(n i32/T)] i32/T
+  (match (iter/fold-results (j/try-elements (numbers n) j/decode-i32) 0 (lambda [a b] (+ a b)))
+    ((Ok sum) sum)
+    (_ (trap))))
+
+; Streams more source text than the heap can hold and splits every object inside a string.
+(fn sum-chunks [(n i32/T)] i32/T
+  (let/* [
+    (chunks (iter/map (iter/range 0 (+ n 1)) (lambda [(i i32/T)] (result/T text/T unit/T)
+      (variant _ Ok (if (= i 0) "[{\"v\":1,\"note\":\""
+        (if (= i n) "\"}]" "abcdefghijklmnop\"},{\"v\":1,\"note\":\""))))))
+    (values (j/try-array-chunks chunks (lambda [obj] (j/decode-field obj "v" j/decode-i32))))]
+    (match (iter/fold-results values 0 (lambda [a b] (+ a b)))
+      ((Ok sum) sum)
+      (_ (trap)))))

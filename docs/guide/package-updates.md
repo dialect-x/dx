@@ -10,7 +10,7 @@ Review exactly what changed, try a waiting period and rebuild the shop from the 
 Use [dX v0.20.0](../../releases/v0.20.0.md) or later with Git and Bash.
 With dX v0.17.0 through v0.19.0, follow the [invoice example](../../releases/v0.17.0.md) to compare locks after a fetch.
 Run the blocks in order in the same shell with `dx` on your path.
-The [optional repeat transfer](#send-only-new-snapshots) requires a current checkout.
+The [optional repeat transfer](#send-only-new-snapshots) requires [dX v0.21.0](../../releases/v0.21.0.md) or later.
 To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
@@ -249,9 +249,25 @@ That cache can contain additional revisions and unrelated packages.
 The [snapshot reader](../spec/dependencies.md#restoring-snapshots-without-git) checks the files named in your lock and ignores the rest.
 If a dependency supplies a component, [transfer the provider build](deployment.md#transfer-the-inputs) separately and check the new composition plan.
 
+## Share one copy across projects
+
+With a current checkout, two projects can send their packages in the same directory.
+From `replay`, [preview the transfer](../spec/dependencies.md#planning-a-snapshot-transfer) and export both copies of the shop.
+
+```sh
+dx fetch --locked --plan . ../copy
+dx fetch --locked --export ../shared . ../copy
+diff -r ../shared ../transferred
+```
+
+Both projects appear under `projects`.
+Their locks request the same snapshots, so `transfer.bytes` is half of `requested.bytes`.
+The exported files match the single-project export.
+A receiver can restore either project with `dx fetch --locked --from ../shared` using its own manifest and lock.
+
 ## Send only new snapshots
 
-This optional step uses a current checkout.
+This optional step requires dX v0.21.0 or later.
 Simulate another shop that already has the first lock and its three packages.
 Restore them from the original shop's cache while the registry is offline.
 

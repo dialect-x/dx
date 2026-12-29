@@ -19,4 +19,35 @@
       (match (t/completions tree pair 2)
         ((:array one) (text/= one pair))
         (_ false))
-      (= (array/length (t/prefixes tree pair)) 1))))
+      (= (array/length (t/prefixes tree pair)) 1)
+      (t/remove tree high)
+      (! (t/remove tree high))
+      (t/contains tree pair)
+      (t/contains tree low)
+      (t/remove tree pair)
+      (t/insert tree high)
+      (! (t/contains tree pair))
+      (= (t/size tree) 2))))
+
+(fn/private trim [(tree t/T) (tail text/T) (n i32/T)] bool/T
+  (if (= n 0) (= (t/size tree) 768)
+    (let/* [
+      (stem (text/format n "/"))
+      (first (text/format stem "bc" tail))
+      (second (text/format stem "bd" tail))
+      (equal-first (text/slice-code-units first 0 (text/code-unit-length first)))]
+      (and
+        (t/insert tree (text/format stem "a"))
+        (t/insert tree first)
+        (t/insert tree second)
+        (t/insert tree (text/format stem "be"))
+        (t/insert tree (text/format stem "bf"))
+        (if (= (i32/& n 1) 0)
+          (and (t/remove tree equal-first) (t/remove tree second))
+          (and (t/remove tree second) (t/remove tree equal-first)))
+        (trim tree tail (- n 1))))))
+
+; Leaves two branching splits per stem, both originally backed by long keys of equal length.
+; Retaining one suffix for each stem in either removal order would exceed four MiB.
+(fn release-labels [] bool/T
+  (trim (t/create) (text/repeat "x" 20480) 256))

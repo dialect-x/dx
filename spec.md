@@ -45,7 +45,7 @@ After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed 
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 With v0.20.0 or later, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
-With a current checkout, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
+With dX v0.21.0 or later, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
@@ -53,9 +53,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.20.0](https://github.com/dialect-x/dx/releases/tag/v0.20.0).
-The public compiler rebuilds itself byte for byte at `113d87db`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52399404409) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.21.0](https://github.com/dialect-x/dx/releases/tag/v0.21.0).
+The public compiler rebuilds itself byte for byte at `e4c5fd82`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52457282986) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -212,13 +212,12 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.20.0 release](https://github.com/dialect-x/dx/releases/tag/v0.20.0) lets you review a Git package update before replacing the lock.
-Try the [box office example](releases/v0.20.0.md) or the [shipping walkthrough](docs/guide/package-updates.md) for indirect dependencies and offline acceptance.
+The [v0.21.0 release](https://github.com/dialect-x/dx/releases/tag/v0.21.0) lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
+Try the [printer example](releases/v0.21.0.md) to check the same reviewed inventory on export and import.
 
-For [v0.21.0](docs/spec/milestones.md#v0210-release-milestone), [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
-Export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
-Keep the source lock unchanged and refuse a changed publication or delivery.
-Verify the workflow with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified package snapshots across projects.
+Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
+Next, restore from the shared export and later updates into independent project directories.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

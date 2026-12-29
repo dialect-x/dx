@@ -35,7 +35,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.18.0 | [Transfer reviewed packages offline](https://github.com/dialect-x/dx/milestone/27) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.18.0) |
 | v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.19.0) |
 | v0.20.0 | [Review Git updates before replacing the lock](https://github.com/dialect-x/dx/milestone/29) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.20.0) |
-| v0.21.0 | [Choose provider builds before transferring files](https://github.com/dialect-x/dx/milestone/30) | [Next release](#v0210-release-milestone) |
+| v0.21.0 | [Choose provider builds before transferring files](https://github.com/dialect-x/dx/milestone/30) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.21.0) |
+| v0.22.0 | [Share verified package snapshots across projects](https://github.com/dialect-x/dx/milestone/31) | [Next release](#v0220-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -363,6 +364,28 @@ Use the [printer walkthrough](../guide/provider-builds.md) to offer three builds
   Distinguish glibc from musl and ARM64 from x86-64, including when two object files have the same digest.
   Run no foreign object when resolving builds.
 - Verify packaged commands and upgrades from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52455572503) at `e4c5fd82` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52457282986) passed on Linux amd64 and Apple Silicon macOS at the same commit.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.21.0) reproduced both compiler interfaces, all 70 evaluation helpers, the tool archive and both checksums byte for byte.
+
+## v0.22.0 release milestone
+
+[Share verified package snapshots](https://github.com/dialect-x/dx/milestone/31) across projects with overlapping dependencies.
+Start with two working projects that share one package and use different revisions of another.
+
+- Preview the transfer offline before writing files.
+  Show each project's pins and the distinct snapshot, file and byte counts for the combined selection.
+  [Measure reuse](package-policy.md#snapshot-reuse-across-revisions) on real packages and check the totals against the exported files.
+- Check each project's manifest, lock, repository grants and snapshots independently.
+  A damaged duplicate or invalid grant in the last project must stop publication.
+  [Export](dependencies.md#exporting-reviewed-snapshots) one copy of each selected snapshot without merging distinct package identities.
+- Send a later update without copying snapshots the receiver already has.
+  [Restore](dependencies.md#restoring-snapshots-without-git) from the original transfer and the update with Git and Node unavailable.
+  Reject an incomplete or altered snapshot without borrowing individual files from a second copy.
+- Remove the transfer directories and edit one project.
+  Verify that the other still builds offline with its original lock and independent files.
+  Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 

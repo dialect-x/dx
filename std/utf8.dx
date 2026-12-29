@@ -3,7 +3,7 @@
 (import std/result)
 (import std/u16-array :as units)
 
-; Scans complete ASCII groups that can be copied directly at the same offset.
+; Finds an ASCII prefix in groups of four code units.
 (fn/private ascii-prefix [(s text/T) (at i32/T) (length i32/T)] i32/T
   (if (and (>= (- length at) 4)
     (< (i32/| (i32/| (text/code-unit-at s at) (text/code-unit-at s (+ at 1)))
@@ -11,14 +11,14 @@
     (ascii-prefix s (+ at 4) length)
     at))
 
-(fn/private write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T)] unit/T
-  (if (= at end) ()
+(fn/private write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T) (dest i32/T)] byte-array/T
+  (if (= at end) (write-suffix s at (text/code-unit-length s) out dest)
     (do
-      (byte-array/set out at (text/code-unit-at s at))
-      (byte-array/set out (+ at 1) (text/code-unit-at s (+ at 1)))
-      (byte-array/set out (+ at 2) (text/code-unit-at s (+ at 2)))
-      (byte-array/set out (+ at 3) (text/code-unit-at s (+ at 3)))
-      (write-prefix s out (+ at 4) end))))
+      (byte-array/set out dest (text/code-unit-at s at))
+      (byte-array/set out (+ dest 1) (text/code-unit-at s (+ at 1)))
+      (byte-array/set out (+ dest 2) (text/code-unit-at s (+ at 2)))
+      (byte-array/set out (+ dest 3) (text/code-unit-at s (+ at 3)))
+      (write-prefix s out (+ at 4) end (+ dest 4)))))
 
 ; Start with one byte per code unit and count only the extra bytes outside ASCII.
 (fn/private encoded-size [(s text/T) (at i32/T) (length i32/T) (total i64/T)] (result/T i64/T i32/T)
@@ -33,19 +33,19 @@
           (encoded-size s (+ at 1) length (i64/+ total (i64/from-i32 (if (< unit 2048) 1 2)))))))))
 
 ; The size pass has already validated each surrogate pair.
-(fn/private encode-into [(s text/T) (at i32/T) (length i32/T) (out byte-array/T) (i i32/T)] byte-array/T
+(fn/private write-suffix [(s text/T) (at i32/T) (length i32/T) (out byte-array/T) (i i32/T)] byte-array/T
   (if (= at length) out
     (let unit (text/code-unit-at s at)
       (match unit
         ((:range 0 127)
           (do
             (byte-array/set out i unit)
-            (encode-into s (+ at 1) length out (+ i 1))))
+            (write-suffix s (+ at 1) length out (+ i 1))))
         ((:range 128 2047)
           (do
             (byte-array/set out i (+ 192 (i32/>>> unit 6)))
             (byte-array/set out (+ i 1) (+ 128 (i32/& unit 63)))
-            (encode-into s (+ at 1) length out (+ i 2))))
+            (write-suffix s (+ at 1) length out (+ i 2))))
         ((:range 55296 56319)
           (let scalar (+ 65536 (+ (* (- unit 55296) 1024) (- (text/code-unit-at s (+ at 1)) 56320)))
             (do
@@ -53,13 +53,13 @@
               (byte-array/set out (+ i 1) (+ 128 (i32/& (i32/>>> scalar 12) 63)))
               (byte-array/set out (+ i 2) (+ 128 (i32/& (i32/>>> scalar 6) 63)))
               (byte-array/set out (+ i 3) (+ 128 (i32/& scalar 63)))
-              (encode-into s (+ at 2) length out (+ i 4)))))
+              (write-suffix s (+ at 2) length out (+ i 4)))))
         (_
           (do
             (byte-array/set out i (+ 224 (i32/>>> unit 12)))
             (byte-array/set out (+ i 1) (+ 128 (i32/& (i32/>>> unit 6) 63)))
             (byte-array/set out (+ i 2) (+ 128 (i32/& unit 63)))
-            (encode-into s (+ at 1) length out (+ i 3))))))))
+            (write-suffix s (+ at 1) length out (+ i 3))))))))
 
 ; Counts UTF-8 bytes without allocating an output buffer.
 ; Each UTF-16 unit contributes at most three bytes, so the count fits in i64 even when no byte array can hold it.
@@ -77,9 +77,26 @@
     (start (ascii-prefix s 0 length))
     (n (try/result (encoded-size s start length (i64/from-i32 length))))
     (_ (if (i64/> n (i64/from-i32 2147483647)) (trap) ()))
-    (out (byte-array/repeat 0 (i64/low-bits n)))
-    (_ (write-prefix s out 0 start))]
-    (variant _ Ok (encode-into s start length out start))))
+    (out (byte-array/repeat 0 (i64/low-bits n)))]
+    (variant _ Ok (write-prefix s out 0 start 0))))
+
+; Describes a bad byte offset, an unpaired surrogate at a UTF-16 offset or insufficient space.
+; ShortBuffer carries the encoded byte count of the string, excluding the destination offset.
+(enum WriteError (InvalidOffset i32/T) (InvalidText i32/T) (ShortBuffer i64/T))
+
+; Writes the complete UTF-8 encoding at a byte offset and returns the next byte offset.
+; Checks the offset, text and available space in that order and leaves the buffer unchanged on error.
+(fn encode-into [(s text/T) (out byte-array/T) (at i32/T)] (result/T i32/T WriteError)
+  (let/* [
+    (size (byte-array/length out))
+    (_ (if (i32/greater-unsigned at size) (raise (variant WriteError InvalidOffset at)) ()))
+    (length (text/code-unit-length s))
+    (start (ascii-prefix s 0 length))
+    (n (try/result (encoded-size s start length (i64/from-i32 length)) :map-error (variant/fn WriteError InvalidText)))]
+    (if (i64/> n (i64/from-i32 (- size at))) (raise (variant _ ShortBuffer n))
+      (do
+        (write-prefix s out 0 start at)
+        (variant _ Ok (+ at (i64/low-bits n)))))))
 
 ; Returns the byte width, zero for an incomplete prefix or the negated length of an invalid subpart.
 ; A multibyte sequence starts with a byte from 194 through 244.

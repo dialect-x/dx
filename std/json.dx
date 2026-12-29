@@ -353,7 +353,8 @@
 (enum/private Frames
   (Root)
   (Elements (Nullable (vector/T T)) Frames)
-  (Members (Nullable (vector/T Member)) text/T Frames))
+  (Members (Nullable (vector/T Member)) text/T Frames)
+  (Element Cursor))
 
 (fn/private read-member [(s text/T) (at i32/T) (items (Nullable (vector/T Member))) (parent Frames)] (result/T T i32/T)
   (let/* [
@@ -377,6 +378,12 @@
       (let result (array/repeat last (+ (vector/length items) 1))
         (do (vector/copy-into items result 0) result)))))
 
+; Only the outer boundary of an element stream can yield at a comma or closing bracket.
+(fn/private accept-element [(at i32/T) (value T) (frames Frames)] (result/T T i32/T)
+  (match frames
+    ((Element cursor) (do (set cursor at at) (variant _ Ok value)))
+    (_ (raise at))))
+
 (fn/private accept [(s text/T) (at i32/T) (value T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
     ((:or 9 10 13 32) (accept s (skip-space s (+ at 1)) value frames))
@@ -394,11 +401,11 @@
               (null (ref/nullable (vector/single member)))
               ((non-null prefix) (do (vector/push prefix member) items))))]
             (read-member s (skip-space s (+ at 1)) next parent)))
-        ((Root) (raise at))))
+        (_ (accept-element at value frames))))
     (93
       (match frames
         ((Elements items parent) (accept s (+ at 1) (variant T Array (finish-items items value)) parent))
-        (_ (raise at))))
+        (_ (accept-element at value frames))))
     (125
       (match frames
         ((Members items key parent)
@@ -1199,6 +1206,195 @@
 (fn (read-with Item) [(source text/T) (decode (Decoder Item))] (result/T Item ReadError)
   (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
     (result/map-error (decode tree) (variant/fn ReadError Decode))))
+
+(struct/private (ElementSource Item) [
+  (source text/T)
+  (decode (Decoder Item))
+  (cursor Cursor)
+  (frame Frames)
+  (mut index i32/T)])
+
+(struct/private (ElementCursor Item) [(mut input (Nullable (ElementSource Item)))])
+
+(fn/private (read-element Item) [(input (ElementSource Item)) (at i32/T)] (result/T Item ReadError)
+  (let/* [
+    (value (try/result (read-value (get input source) at (get input frame)) :map-error (variant/fn ReadError Syntax)))
+    (index (get input index))]
+    (match (apply (get input decode) value)
+      ((Err cause) (raise (variant _ Decode (variant _ AtIndex index cause))))
+      ((Ok item) (do (set input index (+ index 1)) (variant _ Ok item))))))
+
+; A comma always requires another value, including just before a closing bracket.
+(fn/private (next-element Item) [(input (ElementSource Item))] (option/T (result/T Item ReadError))
+  (let/* [
+    (s (get input source))
+    (at (get (get input cursor) at))]
+    (if (< at 0)
+      (let open (skip-space s 0)
+        (if (= (peek-unit s open) 91)
+          (let first (skip-space s (+ open 1))
+            (if (= (peek-unit s first) 93) (end-elements s first)
+              (variant _ Some (read-element input first))))
+          (match (read s)
+            ((Err pos) (variant _ Some (variant _ Err (variant _ Syntax pos))))
+            ((Ok other) (variant _ Some (variant _ Err (variant _ Decode (unexpected (variant Kind Array) other))))))))
+      (if (= (peek-unit s at) 44)
+        (variant _ Some (read-element input (+ at 1)))
+        (end-elements s at)))))
+
+; Check the document trailer on the pull after the final element.
+(fn/private (end-elements Item) [(s text/T) (at i32/T)] (option/T (result/T Item ReadError))
+  (let end (skip-space s (+ at 1))
+    (if (= end (text/code-unit-length s)) (variant _ None)
+      (variant _ Some (variant _ Err (variant _ Syntax end))))))
+
+(fn/private (pull-element Item) [(cursor (ElementCursor Item))] (option/T (result/T Item ReadError))
+  (match (get cursor input)
+    (null (variant _ None))
+    ((non-null input)
+      (let item (next-element input)
+        (do
+          (match item ((Some (Ok _)) ()) (_ (set cursor input (ref/null _))))
+          item)))))
+
+(impl iter/Cursor ElementCursor :params [A] (type Item (result/T A ReadError)) (next pull-element))
+
+; Decodes a top-level array one element per pull without retaining earlier elements.
+; Checks the delimiter before invoking the decoder and adds the zero-based index to decoder errors.
+; Yields the first error once and stops.
+; Consume through exhaustion to check the entire document, including text after the closing bracket.
+(fn (try-elements Item) [(source text/T) (decode (Decoder Item))] (iter/T (result/T Item ReadError))
+  (let/* [
+    (cursor (new Cursor -1))
+    (input (new ElementSource source decode cursor (variant Frames Element cursor) 0))]
+    (iter/of-cursor (new ElementCursor (ref/nullable input)))))
+
+; Reports a stream error, a document offset or a problem with one array element.
+; Offsets count UTF-16 code units and element indices start at zero.
+(enum (ElementError E) (Input E) (ExpectedArray i64/T) (Syntax i64/T) (Decode i64/T DecodeError) (TooLong i64/T))
+
+; Formats an array stream failure using the supplied explanation for an input error.
+(fn (format-element-error E) [(error (ElementError E)) (describe (-> E text/T))] text/T
+  (match error
+    ((Input cause) (describe cause))
+    ((ExpectedArray at) (text/format "expected a JSON array at UTF-16 offset " at))
+    ((Syntax at) (text/format "invalid JSON at UTF-16 offset " at))
+    ((Decode index cause) (text/format "array index " index ", " cause))
+    ((TooLong index) (text/format "array index " index " exceeds the element size limit"))))
+
+(enum/private ArrayPhase (Opening) (First) (More) (Closed))
+
+(struct/private (ArrayStream E) [(chunks (iter/T (result/T text/T E))) (limit i32/T)
+  (mut part text/T) (mut base i64/T) (mut at i32/T) (mut phase ArrayPhase) (mut index i64/T)
+  (delimiter Cursor) (frame Frames)])
+
+(fn/private (advance-chunk E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+  (match (iter/next (get stream chunks))
+    ((None) (variant _ Ok false))
+    ((Some (Err cause)) (raise (variant _ Input cause)))
+    ((Some (Ok "")) (advance-chunk stream))
+    ((Some (Ok part))
+      (do
+        (set stream base (i64/+ (get stream base) (i64/from-i32 (text/code-unit-length (get stream part)))))
+        (set stream part part)
+        (set stream at 0)
+        (variant _ Ok true)))))
+
+; Only the first position can close without a value.
+; After the closing bracket keep pulling until the trailer and upstream status are known.
+(fn/private (element-ready E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+  (let/* [
+    (s (get stream part))
+    (at (skip-space s (get stream at)))
+    (unit (peek-unit s at))
+    (pos (i64/+ (get stream base) (i64/from-i32 at)))]
+    (if (= unit -1)
+      (if (try/result (advance-chunk stream)) (element-ready stream)
+        (match (get stream phase) ((Closed) (variant _ Ok false)) (_ (raise (variant _ Syntax pos)))))
+      (match (get stream phase)
+        ((Opening)
+          (if (!= unit 91) (raise (variant _ ExpectedArray pos))
+            (do (set stream phase (variant _ First)) (set stream at (+ at 1)) (element-ready stream))))
+        ((Closed) (raise (variant _ Syntax pos)))
+        ((First) :when (= unit 93)
+          (do (set stream phase (variant _ Closed)) (set stream at (+ at 1)) (element-ready stream)))
+        (_ (do (set stream at at) (variant _ Ok true)))))))
+
+(enum/private Quoting (Outside) (Inside) (Escaped))
+(struct/private Boundary [(mut depth i32/T) (mut quoting Quoting)])
+
+; For a split item, locate its outer delimiter without reparsing the growing prefix.
+; The regular reader checks all syntax once the fragments have been joined.
+(fn/private boundary [(s text/T) (at i32/T) (depth i32/T) (quoting Quoting) (saved Boundary)] i32/T
+  (let unit (peek-unit s at)
+    (if (= unit -1)
+      (do (set saved depth depth) (set saved quoting quoting) at)
+      (match quoting
+        ((Escaped) (boundary s (+ at 1) depth (variant _ Inside) saved))
+        ((Inside)
+          (boundary s (+ at 1) depth
+            (match unit (34 (variant _ Outside)) (92 (variant _ Escaped)) (_ quoting)) saved))
+        ((Outside)
+          (match unit
+            ((:or 44 93 125) :when (= depth 0) at)
+            (34 (boundary s (+ at 1) depth (variant _ Inside) saved))
+            ((:or 91 123) (boundary s (+ at 1) (+ depth 1) quoting saved))
+            ((:or 93 125) (boundary s (+ at 1) (- depth 1) quoting saved))
+            (_ (boundary s (+ at 1) depth quoting saved))))))))
+
+(fn/private (fragmented E) [(stream (ArrayStream E)) (start i64/T) (saved Boundary) (parts text/Builder)]
+  (result/T T (ElementError E))
+  (let/* [
+    (s (get stream part))
+    (at (get stream at))
+    (end (boundary s at (get saved depth) (get saved quoting) saved))
+    (unit (peek-unit s end))
+    (_ (if (> (- end at) (- (get stream limit) (text/builder-length parts)))
+      (raise (variant _ TooLong (get stream index))) ()))
+    (_ (text/append parts (text/slice-code-units s at end)))]
+    (if (and (= unit -1) (try/result (advance-chunk stream)))
+      (fragmented stream start saved parts)
+      (let value (try/result (read (text/of-builder parts))
+        :map-error (lambda [pos] (variant (ElementError E) Syntax (i64/+ start (i64/from-i32 pos)))))
+        (if (or (= unit 44) (= unit 93))
+          (do (set stream at end) (variant _ Ok value))
+          (raise (variant _ Syntax (i64/+ start (i64/from-i32 (text/builder-length parts))))))))))
+
+; Complete elements in the current chunk take the same path as in-memory iteration.
+(fn/private (stream-value E) [(stream (ArrayStream E))] (result/T T (ElementError E))
+  (let/* [
+    (at (get stream at))
+    (s (get stream part))
+    (start (i64/+ (get stream base) (i64/from-i32 at)))]
+    (match (read-value s at (get stream frame))
+      ((Ok item)
+        (let end (get (get stream delimiter) at)
+          (if (> (- end at) (get stream limit)) (raise (variant _ TooLong (get stream index)))
+            (do (set stream at end) (variant _ Ok item)))))
+      ((Err _) (fragmented stream start (new Boundary 0 (variant _ Outside)) (text/builder))))))
+
+; Decodes a top-level JSON array from fallible text chunks and stops after the first error.
+; Yields each item once its comma or closing bracket arrives and checks the trailer on exhaustion.
+; @param limit Maximum UTF-16 units per element, from its first token up to its delimiter.
+(fn (try-array-chunks Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))
+  (limit i32/T :default 2147483647)] (iter/T (result/T Item (ElementError E)))
+  (let/* [
+    (delimiter (new Cursor 0))
+    (zero (i64/from-i32 0))
+    (stream (new (ArrayStream E) chunks limit "" zero 0 (variant _ Opening) zero delimiter (variant _ Element delimiter)))]
+    (iter/try-unfold stream (lambda [(input (ArrayStream E))] (result/T (option/T (pair/T Item (ArrayStream E))) (ElementError E))
+      (if (try/result (element-ready input))
+        (let/* [
+          (value (try/result (stream-value input)))
+          (index (get input index))
+          (item (try/result (decode value) :map-error (lambda [cause] (variant (ElementError E) Decode index cause))))
+          (at (get input at))]
+          (do
+            (set input phase (if (= (text/code-unit-at (get input part) at) 93) (variant _ Closed) (variant _ More)))
+            (set input at (+ at 1))
+            (set input index (i64/+ index (i64/from-i32 1)))
+            (variant _ Ok (variant _ Some (pair/make item input)))))
+        (variant _ Ok (variant _ None)))))))
 
 ; Parses JSON directly into an application type.
 ; Checks the document syntax before invoking the target decoder.

@@ -56,6 +56,7 @@ cmp ../candidate.lock pins/dx.lock
 verify . stage
 diff -r ../prior/drawing vendor/drawing
 diff -r ../gone/palette vendor/palette
+check 0 fetch --locked --export ../expected pins
 mv pins/_build ../cache
 verify . check
 
@@ -70,7 +71,23 @@ mv vendor/drawing/src/panel.dx ../original.dx
 reject_vendor check 'vendor/drawing/src/panel.dx: not found'
 cp ../extra.dx vendor/drawing/src/panel.dx
 reject_vendor check 'Git dependency content differs from dx.lock'
+reject_vendor export 'Git dependency content differs from dx.lock'
+[[ ! -e export ]]
 mv ../original.dx vendor/drawing/src/panel.dx
+
+# Compare the vendored files with the locked export before restoring the nested source tree offline.
+cp -R pins ../inputs
+verify . export
+diff -r ../expected export
+reject_vendor export 'cannot create a new export directory'
+diff -r ../expected export
+diff -r ../inputs pins
+diff -r ../prior/drawing vendor/drawing
+diff -r ../gone/palette vendor/palette
+check 0 fetch --locked --from export pins
+cmp pins/dx.lock ../candidate.lock
+diff -r ../expected pins/_build/dx-deps
+mv pins/_build ../restored
 mv ../cache pins/_build
 reject_vendor stage 'cannot create a new vendor directory'
 verify . check

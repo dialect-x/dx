@@ -8,8 +8,10 @@
 (import std/map)
 (import std/option)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
+(import transfer)
 
 (test "lock entries omit the root directory and preserve a selected subdirectory"
   (let/* [
@@ -74,6 +76,34 @@
             ((:array "api.dx" "lib.dx") true)
             (_ false)))))
     (_ false)))
+
+(test "snapshot transfers count shared contents once and keep each repository pin"
+  (let/* [
+    (one (match (editable "../lib" "") ((Ok graph) graph) (_ (trap))))
+    (two (match (editable "other" "") ((Ok graph) graph) (_ (trap))))
+    (digest "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570")
+    (check (lambda [(skip bool/T)] bool/T
+      (let/* [
+        (held ((set/create text/T)))
+        (_ (if skip (set/insert held digest) false))
+        (view (transfer/create held))
+        (_ (transfer/preview view "A" one))
+        (_ (transfer/preview view "B" two))
+        (json (match (transfer/report view) ((Ok output) output) (_ (trap))))
+        (send (transfer/create held))
+        (first (transfer/selection send one))
+        (second (transfer/selection send two))]
+        (and (text/contains json "\"path\":\"A\",\"name\":\"app\",\"pins\":[{\"name\":\"lib\",\"repository\":\"../lib\"")
+          (text/contains json "\"path\":\"B\",\"name\":\"app\",\"pins\":[{\"name\":\"lib\",\"repository\":\"other\"")
+          (text/ends-with json (text/format "\"snapshots\":[{\"digest\":\"" digest
+            "\",\"files\":2,\"bytes\":58,\"included\":" (if skip "false" "true")
+            "}],\"requested\":{\"snapshots\":2,\"files\":4,\"bytes\":116},\"transfer\":"
+            (if skip "{\"snapshots\":0,\"files\":0,\"bytes\":0}}" "{\"snapshots\":1,\"files\":2,\"bytes\":58}}")))
+          (= (array/length (get first copies)) (if skip 0 1))
+          (= (array/length (get second copies)) 0)
+          (= (array/length (get first report)) 1)
+          (= (array/length (get second report)) 1)))))]
+    (and (check false) (check true))))
 
 (test "editable libraries bind a local pin at the declaring directory under their own nickname"
   (let use (lambda [repo path]

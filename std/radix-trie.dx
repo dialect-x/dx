@@ -6,7 +6,7 @@
 (import std/text)
 (import std/vector)
 
-; Each incoming edge spans the parent's end through this node's end in a stored key.
+; Each incoming edge spans the parent's end through this node's end in its label.
 ; Splitting an edge shares the key and only introduces a new boundary.
 (struct/private Node [
   (mut key text/T)
@@ -65,11 +65,67 @@
                     (map/put table c split)
                     (add split key)))))))))))
 
-; Inserts a key and returns true only for its first insertion.
+; Inserts a key and returns true only when the number of stored keys increases.
 (fn insert [(tree T) (key text/T)] bool/T
   (if (add (get tree root) key)
     (do (set tree count (+ (get tree count) 1)) true)
     false))
+
+; Only the root and stored keys may have a single child.
+; Use a complete snapshot for the last child because a sparse map can have an empty preview.
+(fn/private compress [(parent Node) (node Node) (table (map/T i32/T Node))] unit/T
+  (match (map/size table)
+    (0 (set node children (variant _ None)))
+    (1 :when (and (> (get node end) 0) (! (get node terminal)))
+      (let child (get (array/get (map/entries-unsorted table) 0) second)
+        (map/put (branches parent) (symbol (get child key) (get parent end)) child)))
+    (_ ())))
+
+; Inserting a key creates at most one split that borrows it.
+; Trim only the label sharing the stored key, even when several have the same length.
+(fn/private release [(node Node) (key text/T)] unit/T
+  (let at (get node end)
+    (if (= at (text/code-unit-length key)) ()
+      (if (ref/same (eq/of-ref (get node key)) (eq/of-ref key))
+        (set node key (text/slice-code-units key 0 at))
+        (match (map/get (branches node) (symbol key at))
+          ((Some child) (release child key))
+          ((None) (trap)))))))
+
+; Track the first split that could borrow the requested key.
+; A failed lookup leaves the entire path unchanged.
+(fn/private erase [(parent Node) (node Node) (key text/T) (first (Nullable Node))] bool/T
+  (let/* [
+    (table (match (get node children) ((Some items) items) ((None) (return false))))
+    (at (get node end))
+    (c (symbol key at))
+    ; A child must end past its parent, so the parent itself signals a miss.
+    (child (map/get-or table c node))
+    (end (get child end))
+    (length (text/code-unit-length key))
+    (start (if (and (ref/is-null first) (= (text/code-unit-length (get node key)) length))
+      (ref/nullable node) first))]
+    (and
+      (> end at)
+      (= (common child key 0 at) end)
+      (if (< end length) (erase node child key start)
+        (and (get child terminal)
+          (do
+            (match start ((non-null split) (release split (get child key))) (null ()))
+            (match (get child children)
+              ((Some items) (do (set child terminal false) (compress node child items)))
+              ((None) (do (map/remove table c) (compress parent node table))))
+            true))))))
+
+; Removes an exact key and returns true only when it was present.
+; Keeps its prefixes and extensions in the index.
+(fn remove [(tree T) (key text/T)] bool/T
+  (let root (get tree root)
+    (and
+      (if (= (text/code-unit-length key) 0)
+        (and (get root terminal) (do (set root terminal false) true))
+        (erase root root key (ref/null Node)))
+      (do (set tree count (- (get tree count) 1)) true))))
 
 ; Builds an index by consuming a stream of keys.
 (fn of-iter [(keys (iter/T text/T))] T

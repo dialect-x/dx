@@ -26,7 +26,38 @@
             ((Ok length) (i64/low-bits length))
             (_ (trap))))))))
 
-; Measures UTF-8 encoding and encoded length for paths and repeated text.
+(fn/private copy [(s text/T) (out byte-array/T) (at i32/T)] i32/T
+  (match (utf8/encode s)
+    ((Ok bytes)
+      (let n (byte-array/length bytes)
+        (do
+          (byte-array/copy out at bytes 0 n)
+          (+ at n))))
+    (_ (trap))))
+
+(fn/private direct [(s text/T) (out byte-array/T) (at i32/T)] i32/T
+  (match (utf8/encode-into s out at) ((Ok end) end) (_ (trap))))
+
+(fn/private append-case [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
+  (let/* [
+    (input (array/repeat s count))
+    (expected (text/repeat s count))
+    (stop (+ 1 (* n count)))
+    (run (lambda [(kind text/T) (write (-> text/T byte-array/T i32/T i32/T))]
+      (let out (byte-array/repeat 255 (+ stop 1))
+        (sample/measure (text/format name kind)
+          (lambda [] (array/fold input 1 (lambda [at value] (write value out at))))
+          (lambda [end]
+            (and
+              (= end stop)
+              (= (byte-array/get out 0) 255)
+              (= (byte-array/get out end) 255)
+              (match (utf8/decode-range out 1 end)
+                ((Ok decoded) (text/= decoded expected))
+                (_ false))))))))]
+    (do (run "-copy" copy) (run "-direct" direct))))
+
+; Measures UTF-8 allocation, byte counts and writes to a reusable buffer.
 (fn main [] unit/T
   (do
     (batch "ascii-path" "a/b.dx" 6 8192)
@@ -39,4 +70,8 @@
     (batch "mixed" (text/repeat "abcé語🙂" 8192) (* 12 8192) 1)
     (batch "early-accent" (text/format "é" (text/repeat "abcdefgh" 16384)) 131074 1)
     (batch "leading-accent" (text/repeat "é0123456789abcdef" 8192) (* 18 8192) 1)
-    (batch "trailing-emoji" (text/repeat "0123456789abcdef🙂" 8192) (* 20 8192) 1)))
+    (batch "trailing-emoji" (text/repeat "0123456789abcdef🙂" 8192) (* 20 8192) 1)
+    (append-case "ascii-path" "a/b.dx" 6 8192)
+    (append-case "accented-path" "é.dx" 5 8192)
+    (append-case "ascii" (text/repeat "abcdefgh" 8192) (* 8 8192) 1)
+    (append-case "mixed" (text/repeat "abcé語🙂" 8192) (* 12 8192) 1)))

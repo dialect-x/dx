@@ -245,7 +245,7 @@ The launcher checks the inventory, component exports and copied file digests bef
 A failed export leaves an existing destination untouched.
 The command runs no builder or guest and leaves the lock and the published build unchanged.
 
-In a development checkout, append `--inventory-only` to export just `artifacts.json` into a new directory.
+With dX v0.21.0 or later, append `--inventory-only` to export just `artifacts.json` into a new directory.
 
 ```sh
 dx build --workspace ../.. --export-pinned-provider display metrics aarch64-unknown-linux-gnu release compact \
@@ -268,7 +268,7 @@ A copy of the build on disk gives the recipient no permission to run it.
 
 ## Choosing a provider build
 
-The development checkout can review several exported inventories before you transfer the build files.
+With dX v0.21.0 or later, you can review several exported inventories before you transfer the build files.
 Start in the receiving package with its [locked sources](../guide/package-updates.md#restore-from-another-project) restored.
 You can keep the inventories in separate directories or give the copies different names.
 
@@ -325,7 +325,7 @@ dX checks the copied bytes, including metadata, and the component exports before
 Each import replaces the sender’s build directory name and preserves the paths beneath it.
 A failed check leaves the previous publication usable.
 
-In the development checkout, add `--verify-inventory REVIEWED` to compare the delivery with a separate copy of the [inventory you selected](#choosing-a-provider-build).
+With dX v0.21.0 or later, add `--verify-inventory REVIEWED` to compare the delivery with a separate copy of the [inventory you selected](#choosing-a-provider-build).
 For example, keep `../offers/arm/artifacts.json` from the review and transfer the full build to `../delivery`.
 
 ```sh

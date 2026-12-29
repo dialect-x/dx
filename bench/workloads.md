@@ -175,6 +175,13 @@ The string validation cases check the offset after the closing quote.
 Each sample skips a short escaped string 32,768 times or a long string four times.
 The long strings contain mixed text without escapes, raw surrogate pairs, consecutive escapes or escapes interleaved with plain text.
 
+Run `./dx run --allow-clock bench/json-elements.dx` to compare [array decoding](json-elements.dx) with a lazy scan.
+Both use the same source text for 32,768 numbers or 8,192 objects, prepared before timing.
+The sum cases decode all values, either into an array or one at a time.
+The first-item cases decode just one value after parsing the entire document or the first element.
+Divide the `scan-first-4096` time by 4,096 for the cost of one query.
+Stopping early leaves the remaining syntax unchecked.
+
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
 
@@ -268,6 +275,10 @@ The [driver](utf8-write.dx) measures 8,192 short paths or one large input per sa
 It builds each input before timing and checks the byte count and decoded text afterward.
 Compare the single leading accent with repeated accents, alternating characters and runs of 16 ASCII digits and letters between multibyte characters.
 The two-, three- and four-byte cases each encode 8,192 copies of a single scalar.
+
+The `-copy` and `-direct` cases append the same strings to a reusable byte buffer starting at offset one.
+The first uses `utf8/encode` and copies the bytes, while the second passes the previous end offset to `utf8/encode-into`.
+The driver checks both surrounding bytes and decodes the written range after each sample.
 
 Use `tests/run-wasm.sh utf8` to compare the emitted bytes for [every Unicode scalar](../tests/wasm/utf8/exchange.dx).
 
@@ -502,11 +513,13 @@ The fallible callback reuses a single success value.
 
 ## Array sorting
 
-Run `./dx run bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
+Run `./dx run --allow-clock bench/array-sort.dx` to measure [stable sorting](../docs/spec/collections.md).
 The [driver](array-sort.dx) prepares ordered, reversed, shuffled and equal inputs, shuffled groups of four equal keys, arrays with swapped endpoints and two sorted halves of even and odd values.
 The `last-low` case puts the smallest value at the end of an otherwise ordered array to measure reuse of a long sorted prefix.
 Each shuffled batch uses a separate reproducible seed for every array.
 It times `array/sorted` on batches of 2,048 arrays of length 8, 528 of length 31, 16 of length 1,024 and one of length 65,536.
+The `sort-copy` case clones the same shuffled inputs and calls `array/sort` on each copy.
+Running both entry points together checks [forwarding the same comparison function](../docs/spec/elimination.md) into shared code.
 After every batch it checks that each result is distinct from its input and compares every element with the expected value.
 Each line gives the length, input shape and median batch time in milliseconds over 15 samples after four warmups.
 
@@ -757,3 +770,9 @@ Construction time covers the trie alone and stays separate from both lookup time
 The [sample helper](sample.dx) reports milliseconds rounded to three decimal places.
 Recheck both strategies on the intended host because the native command runtime and the earlier Node harness can give different crossover points.
 Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.
+
+Run `./dx run bench/prefix-update.dx` to compare [incremental removal](prefix-update.dx) with rebuilding a trie of 4,097 routes after deleting 64, 2,048 or 3,072 keys.
+Both paths start with the keys to remove and the survivors already selected.
+Rebuilding can be faster for large batches if the caller already has the survivors.
+Outside the timer the driver checks the new size, looks up each survivor and restores the removed routes by inserting each one again.
+Each time is the median in milliseconds over 15 samples after four warmups.

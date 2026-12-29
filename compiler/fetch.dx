@@ -18,6 +18,7 @@
 (import std/set)
 (import std/text)
 (import std/utf8)
+(import transfer)
 
 (struct/private Listing [(job text/T) (tree git-tree/T)])
 
@@ -171,24 +172,66 @@
         ()) ()))]
     (variant _ Ok (array/prepend "done" (get plan report)))))
 
-; Writes verified snapshots to a private output grant and reports every pin.
-; With since-lock, reads an earlier lock from stdin to skip digests only after full verification.
-; The project is the second grant so staging uses the same writer as a locked restore.
-(fn export-snapshots [(dir text/T) (since-lock bool/T :default false)] (result/T (array/T text/T) text/T)
+(struct/private Project [(label text/T) (dir text/T) (grant i32/T)])
+
+; Each label is for display only.
+; Paths are relative to separate grants unless the caller supplied one common workspace.
+(fn/private projects [(dir text/T) (options (array/T text/T)) (first i32/T)] (result/T (array/T Project) text/T)
+  (match options
+    ((:array) (variant _ Ok (array/literal Project (new Project dir dir first))))
+    ((:array (:as (:or "--projects" "--workspace") mode) :rest pairs)
+      :when (and (> (array/length pairs) 0) (= (i32/rem-unsigned (array/length pairs) 2) 0))
+      (variant _ Ok (array/init (i32/div-unsigned (array/length pairs) 2) (lambda [i]
+        (new Project (array/get pairs (* 2 i)) (array/get pairs (+ (* 2 i) 1))
+          (if (text/= mode "--workspace") first (+ first i)))))))
+    (_ (raise "Invalid snapshot project list"))))
+
+(fn/private verified [(project Project)] (result/T library/Graph text/T)
   (let/* [
+    (dir (get project dir))
+    (grant (get project grant))
+    (old (try/result (previous dir grant)))
+    (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
+    (load (lambda [(file text/T)] (read-at grant file)))]
+    (library/resolve dir load old :pinned (restore/reader grant))))
+
+(struct/private Export [(cache text/T) (plan restore/Plan)])
+
+(fn/private stage-export [(item Export)] (result/T unit/T text/T)
+  (array/try-for-each (get (get item plan) copies) (lambda [snapshot]
+    (restore/stage (get (get snapshot entry) digest) (get item cache) snapshot))))
+
+; Checks each locked graph independently before writing the first copy of each selected snapshot.
+; A preview uses only the project grants and needs no staging area.
+(fn export-snapshots [(dir text/T) (options (array/T text/T) :default (array/literal _))]
+  (result/T (array/T text/T) text/T)
+  (let/* [
+    ([preview flags] (match options ((:array "--plan" :rest more) (pair/make true more)) (_ (pair/make false options))))
+    ([since-lock rest] (match flags ((:array "--since-lock" :rest more) (pair/make true more)) (_ (pair/make false flags))))
+    (inputs (try/result (projects dir rest (if preview 3 4))))
     (skip (if since-lock
       (try/result (lock-change/snapshot-digests (try/result (cli/read-stdin-text)
         :map-error (lambda [why] (text/format "baseline dx.lock: " (library-input/read-error why))))))
       (set/create)))
-    (old (try/result (previous dir 4)))
-    (_ (match old ((Some _) ()) (_ (raise "--locked requires dx.lock"))))
-    (load (lambda [(file text/T)] (read-at 4 file)))
-    (graph (try/result (library/resolve dir load old :pinned (restore/reader 4))))
-    (plan (restore/selection graph (lambda [digest] (! (set/contains skip digest)))))
-    (cache (path/resolve dir "_build/dx-deps"))
-    (_ (try/result (array/try-for-each (get plan copies) (lambda [snapshot]
-      (restore/stage (get (get snapshot entry) digest) cache snapshot)))))]
-    (variant _ Ok (array/prepend "done" (get plan report)))))
+    (state (transfer/create skip))
+    (check (lambda [(project Project)]
+      (result/map-error (verified project) (lambda [why]
+        (if (= (array/length inputs) 1) why (text/format (get project label) ": " why))))))]
+    (if preview
+      (do
+        (try/result (array/try-for-each inputs (lambda [(project Project)] (result/T unit/T text/T)
+          (variant _ Ok (transfer/preview state (get project label) (try/result (apply check project)))))))
+        (variant _ Ok (array/literal text/T "done" (try/result (transfer/report state)))))
+      (let/* [
+        (exports (try/result (array/try-map inputs (lambda [(project Project)] (result/T Export text/T)
+          (let graph (try/result (apply check project))
+            (variant _ Ok (new Export (path/resolve (get project dir) "_build/dx-deps")
+              (transfer/selection state graph))))))))
+        (lines (match (array/concat (array/map exports (lambda [item] (get (get item plan) report))))
+          ((Some all) all)
+          (_ (raise "Too many snapshot pins"))))
+        (_ (try/result (array/try-for-each exports stage-export)))]
+        (variant _ Ok (array/prepend "done" lines))))))
 
 ; Chooses whether to replace the lock, check it or print a proposed replacement.
 (enum Mode (Install) (Locked) (PrintLock))
@@ -218,7 +261,7 @@
   (let reply (match (cli/args)
     ((:array dir "fetch-offline") (offline dir))
     ((:array dir "fetch-export") (export-snapshots dir))
-    ((:array dir "fetch-export" "--" "--since-lock") (export-snapshots dir :since-lock true))
+    ((:array dir "fetch-export" "--" :rest options) (export-snapshots dir :options options))
     ((:array dir "fetch") (run dir (variant _ Install)))
     ((:array dir "fetch-locked") (run dir (variant _ Locked)))
     ((:array dir "fetch-print-lock") (run dir (variant _ PrintLock)))

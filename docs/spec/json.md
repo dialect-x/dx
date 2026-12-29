@@ -27,6 +27,18 @@ The last element or member initializes the result array and the parser copies th
 The [depth check](../../tests/wasm/json/provider.dx) parses and visits 65,536 singleton arrays on a fixed 5 MiB heap with collection disabled.
 See the [reading benchmark](../../bench/workloads.md#json-reading) for larger documents.
 
+[`json/try-elements`](../../.claude/skills/dx/references/standard-library/decoding.md#reading-one-array-element-at-a-time) uses the same parser with a frame that returns at each outer comma or closing bracket.
+A comma requires another value and the pull after the last value validates the trailer.
+The [iterator tests](../../tests/json-elements.test.dx) compare syntax offsets on truncated inputs and check which values reach the decoder.
+The [fixed heap checks](../../tests/wasm/json/provider.dx) read the first number without collection and sum 65,537 numbers with deferred reference counting in the same 1 MiB limit.
+
+[`json/try-array-chunks`](../../.claude/skills/dx/references/standard-library/decoding.md#reading-an-array-from-chunks) accepts a fallible stream of text chunks.
+An element and delimiter in the current chunk use the same frame as `json/try-elements`.
+For a split element, a scanner tracks nesting, quotes and escapes across chunks to find the outer delimiter.
+The regular reader validates the joined fragments before decoding.
+A 1 MiB fixed heap test reads 65,536 objects split inside strings.
+The [CSV command](../guide/filters.md#stream-a-json-array-to-csv) uses the same field projection for array items and JSON Lines.
+
 [`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.
 Use `:locate-nested-arrays true` on either reader to locate one extra level of array elements.

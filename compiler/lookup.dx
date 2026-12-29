@@ -429,7 +429,7 @@
   (registry-filter registry/Filter :default (variant _ All))
   (review-options (array/T text/T) :default (array/literal _))
   (compare-plan bool/T :default false)
-  (since-lock bool/T :default false)
+  (fetch-options (array/T text/T) :default (array/literal _))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
@@ -464,7 +464,7 @@
         (let/* [
           (dir (option/value-or (get request entry) "."))
           (output (try/result (match query
-            ((FetchExport) (fetch/export-snapshots dir :since-lock since-lock))
+            ((FetchExport) (fetch/export-snapshots dir :options fetch-options))
             (_ (fetch/offline dir)))))]
           (return (variant _ Ok (variant _ Lines output)))))
       ((:or (Fetch) (FetchLocked) (FetchPrintLock))
@@ -1603,8 +1603,9 @@
       :when (match query ((:or (Registry) (RegistryJson) (RegistryPaths)) true) (_ false))
       (batch entry owner query (array/literal text/T) :manifest-root root
         :registry-filter (if (text/= mode "--affected") (variant _ Affected directories) (variant _ PinGroup directories))))
-    ((:array "--since-lock") :when (match query ((FetchExport) true) (_ false))
-      (batch entry owner query (array/literal text/T) :since-lock true))
+    ((:as (:array (:or "--plan" "--since-lock" "--projects" "--workspace") :rest _) options)
+      :when (match query ((FetchExport) true) (_ false))
+      (batch entry owner query (array/literal text/T) :fetch-options options))
     ((:array "--compare") :when (match query ((FetchPlan) true) (_ false))
       (batch entry owner query (array/literal text/T) :compare-plan true))
     ((:array "--manifest-root" root :rest options)
