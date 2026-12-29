@@ -166,8 +166,9 @@ Both drivers prepare inputs before timing and check each batch afterward.
 
 Run `./dx run --allow-clock bench/json-unique.dx` to measure [duplicate key detection](../std/json.dx) on decoded objects.
 The [driver](json-unique.dx) checks keys in source order on one record per call.
-Each sample checks about 4,096 fields across repeated calls, except for 128 pairs with a 576-character common prefix and one wide object with 2,048 fields.
+Each sample checks about 4,096 fields across repeated calls, except for 256 fields with a 576-character common prefix and one wide object with 2,048 fields.
 Compare the two-member records with the one-member and three-member controls.
+The sixteen-member and seventeen-member records straddle the switch from cached hashes to a set.
 
 ## JSON reading
 
