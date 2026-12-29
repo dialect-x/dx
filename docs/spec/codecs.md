@@ -30,6 +30,8 @@ It validates the rest before allocating the output or writing to a [caller’s b
 `utf8/encode-into` checks the destination offset first and the available space last.
 It returns the next byte offset on success and leaves the destination unchanged on failure.
 An invalid surrogate retains its original UTF-16 offset.
+For `utf8/encode-range`, both bounds refer to the original text.
+Only the selected half-open range must be well formed, so a surrogate cannot pair with a unit outside the range.
 Strict decoding fills a fresh packed UTF-16 buffer after validating the byte range.
 `utf8/decode-lossy` emits one U+FFFD for each maximal subpart of an ill-formed sequence as described in [Unicode §3.9.6](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
 Both decoders preserve a leading byte order mark and embedded NULs.
