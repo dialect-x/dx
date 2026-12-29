@@ -224,6 +224,12 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.26.0
+
+For a managed installation, run `dx upgrade` and restart open sessions.
+Keep your existing sources, locks and fetched snapshots.
+Try a [proposed update](../../releases/v0.27.0.md) against a client's dX tests and its component contract before accepting the lock.
+
 ## Upgrading from v0.25.0
 
 [dX v0.26.0](../../releases/v0.26.0.md) makes declarations private by default.

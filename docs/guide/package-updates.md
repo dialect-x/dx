@@ -138,7 +138,7 @@ git -C ../registry diff "$first" "$second" -- stable
 diff -u ../review/lib.dx lib.dx || test "$?" = 1
 ```
 
-With the development compiler, you can also check the caller before accepting the update.
+With [dX v0.27.0](../../releases/v0.27.0.md) or later, you can also check the caller before accepting the update.
 The fee changes without a change to the function's name or type.
 Check the program and add a test for the price the shop expects to charge.
 

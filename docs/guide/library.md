@@ -111,7 +111,7 @@ The exported directory can go to a Rust or C implementer without any dX source.
 
 ## Review a proposed update
 
-With the development compiler, continue in `demo`.
+With [dX v0.27.0](../../releases/v0.27.0.md) or later, continue in `demo`.
 Suppose the author adds a dX function and clarifies the WIT documentation.
 Record the new revision and change only the sender's manifest.
 
