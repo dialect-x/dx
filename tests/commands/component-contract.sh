@@ -229,16 +229,19 @@ cmp original.dx limits/wasm.dx
 cmp expected.wit limits/wit/lib.wit
 reject 'own wit/ directory' "$dx" deps --workspace . --wit --target viewer --write-contract viewer
 
-# Check keyword names and nested values through the component encoder.
-mkdir typed
+# Resolve shared types under the source root even with another module of that name at the root.
+mkdir -p typed/src/server typed/src/client typed/src/sibling
 (
   cd typed
   cat >lib.dx <<'DX'
 (library "typed"
-  (target api (component "entry.dx") (world "example:type/use@1.0.0"))
-  (target view (component "sibling/entry.dx") (world "example:type/view@1.0.0")))
+  (source "src")
+  (target api (component "src/server/entry.dx") (world "example:type/use@1.0.0"))
+  (target relay (component "src/client/entry.dx") (world "example:type/relay@1.0.0"))
+  (target view (component "src/sibling/entry.dx") (world "example:type/view@1.0.0")))
 DX
-  cat >wasm.dx <<'DX'
+  printf '(fn unrelated [] i32/T 7)\n' >src/wit-type.dx
+  cat >src/server/wasm.dx <<'DX'
 (import std/array)
 (import std/byte-array)
 (import std/option)
@@ -256,8 +259,18 @@ DX
 (fn root--reset [(how (result/T unit/T unit/T))] (result/T unit/T unit/T) how)
 (fn list--adjust [(world i64/T) (x f64/T)] f64/T x)
 DX
-  "$dx" deps --wit --target api --write-contract
-  "$dx" deps --wit --target api --write-adapters wasm
+  api() {
+    "$dx" deps --workspace .. --wit --target api "$@"
+  }
+  api --write-contract
+  api --check-contract
+  for name in entry wit-type incoming; do
+    reject 'that file is generated' api --write-adapters "server/$name"
+  done
+  api --write-adapters server/wasm
+  api --check-adapters server/wasm
+  api --export-adapters server/wasm | cmp - src/server/entry.dx
+  grep -Fq '(import server/wit-type :as wit-types)' src/server/entry.dx
   "$dx" build --target api -o typed.wasm
   check_value() {
     wasmtime run -W "$features" --invoke "$1" typed.wasm | cmp - <(printf '%s\n' "$2")
@@ -275,13 +288,29 @@ DX
   check_value 'reset(err)' 'err'
   check_value 'adjust(-5,1.25)' '1.25'
 
+  # Both printed and written adapters must resolve to the same sibling module.
+  printf 'world relay { import read: func() -> string; export echo: func() -> string; }\n' >wit/relay.wit
+  printf '(import client/incoming)\n(fn root--echo [] text/T (incoming/root--read))\n' >src/entry.dx
+  relay() {
+    "$dx" deps --workspace .. --wit --target relay "$@"
+  }
+  relay --write-adapters entry
+  relay --import-declarations | cmp - src/client/incoming.dx
+  relay --export-adapters entry | cmp - src/client/entry.dx
+  grep -Fq '(import client/wit-type :as wit-types)' src/client/incoming.dx
+  "$dx" build --target relay -o relay.wasm
+  sed 's|client/wit-type|wit-type|' src/client/incoming.dx >stale.dx
+  mv stale.dx src/client/incoming.dx
+  reject 'Outdated generated module' relay --check-adapters entry
+  relay --write-adapters entry
+  relay --check-adapters entry
+
   # A sibling world can have its own wasm.dx without owning the generated contract.
-  mkdir sibling
   printf 'world view { export value: func() -> s32; }\n' >wit/view.wit
-  printf '(fn root--value [] i32/T 17)\n' >sibling/wasm.dx
+  printf '(fn root--value [] i32/T 17)\n' >src/sibling/wasm.dx
   "$dx" deps --wit --target view --write-adapters sibling/wasm
-  printf '\n(fn root--value [] i32/T 99)\n' >>wasm.dx
-  printf '\n(fn helper [] i32/T 0)\n' >>sibling/wasm.dx
+  printf '\n(fn root--value [] i32/T 99)\n' >>src/server/wasm.dx
+  printf '\n(fn helper [] i32/T 0)\n' >>src/sibling/wasm.dx
   "$dx" build --target view -o sibling.wasm
   wasmtime run -W "$features" --invoke 'value()' sibling.wasm | cmp - <(printf '17\n')
   reject 'Outdated WIT contract' "$dx" check --target api

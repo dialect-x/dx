@@ -3167,6 +3167,7 @@ def adapter_files(root):
     (app / "wit").mkdir(parents=True)
     (app / "src").mkdir()
     put(app / "lib.dx", b'''(library "files"
+      (source "src")
       (target guest (component "src/entry.dx") (world "demo:files/guest@1.0.0"))
       (target plain (component "src/entry.dx") (world "demo:files/plain@1.0.0"))
       (target clash (component "src/incoming.dx") (world "demo:files/guest@1.0.0")))''')

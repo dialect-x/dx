@@ -807,21 +807,30 @@
     (_ (try/result (collect-world doc selected (variant _ AdapterFunctions rows) :side side)))]
     (variant _ Ok (array/of-vector rows))))
 
+(fn/private adapter-prefix [(prefix text/T)] (result/T unit/T text/T)
+  (if (or (text/= prefix "") (and (text/ends-with prefix "/")
+    (wit-binding/implementation-module (text/format prefix "wit-type"))))
+    (variant _ Ok ())
+    (raise "Expected a local dX adapter module prefix")))
+
 ; Generates dX host imports for the supported ABI values of a named WIT world.
-(fn import-declarations [(graph json/T) (world text/T)] (result/T text/T text/T)
-  (result/map (adapter-functions graph world "imports") (lambda [items] (wit-binding/imports world items))))
+(fn import-declarations [(graph json/T) (world text/T) (prefix text/T :default "")] (result/T text/T text/T)
+  (do
+    (try/result (adapter-prefix prefix))
+    (result/map (adapter-functions graph world "imports") (lambda [items] (wit-binding/imports world items prefix)))))
 
 ; Generates a component entry forwarding supported WIT exports to a typed dX implementation.
-(fn export-adapters [(graph json/T) (world text/T) (implementation text/T)] (result/T text/T text/T)
+(fn export-adapters [(graph json/T) (world text/T) (implementation text/T) (prefix text/T :default "")] (result/T text/T text/T)
   (if (wit-binding/implementation-module implementation)
     (let/* [
+      (_ (try/result (adapter-prefix prefix)))
       (items (try/result (adapter-functions graph world "exports")))
       (doc (try/result ((json/decode Graph) graph) :map-error text/of))
       (selected (try/result (binding-world doc world)))
       (incoming (try/result (abi-area doc selected "imports" ((map/create text/T wit-binding/Value)))))
       (imported (try/result (adapter-functions graph world "imports")))]
       (wit-binding/exports world implementation items (or (> (get incoming frame) 0) (get incoming payloads) (array/any imported wit-binding/startable))
-        (get incoming payload-result) (array/any imported wit-binding/arrives)))
+        (get incoming payload-result) (array/any imported wit-binding/arrives) prefix))
     (raise "Expected a dX implementation module name")))
 
 (fn/private abi-area [(doc Graph) (world json/T) (side text/T)
@@ -855,18 +864,20 @@
 ; Generates every module that a component entry needs, with the file name of each module.
 ; Omits the import module without imported functions and the type module when neither adapter uses it.
 ; @param entry names the target's entry file, which the other modules sit beside.
-(fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T)] (result/T (array/T (pair/T text/T text/T)) text/T)
+; @param prefix gives their source-relative directory with a trailing slash or the empty string at the source root.
+(fn adapters [(graph json/T) (world text/T) (entry text/T) (implementation text/T) (prefix text/T :default "")]
+  (result/T (array/T (pair/T text/T text/T)) text/T)
   (let/* [
     (reserved (array/literal _ "wit-type.dx" "incoming.dx"))
     (_ (if (array/any reserved (lambda [name] (text/= name entry)))
       (raise (text/format "The component entry cannot be " entry " because that name is reserved for a generated module")) ()))
-    (_ (if (or (text/= (text/format implementation ".dx") entry)
-      (array/any reserved (lambda [name] (text/= (text/format implementation ".dx") name))))
+    (conflicts (lambda [name] (text/= (text/format implementation ".dx") (text/format prefix name))))
+    (_ (if (or (conflicts entry) (array/any reserved conflicts))
       (raise (text/format "The implementation module cannot be " implementation " because that file is generated")) ()))
-    (exports (try/result (export-adapters graph world implementation)))
+    (exports (try/result (export-adapters graph world implementation :prefix prefix)))
     (functions (try/result (adapter-functions graph world "imports")))
-    (imports (wit-binding/imports world functions))
-    (shared (lambda [source] (text/contains source "(import wit-type :as wit-types)")))
+    (imports (wit-binding/imports world functions prefix))
+    (shared (lambda [source] (text/contains source (wit-binding/shared-import prefix))))
     (types (try/result (type-declarations graph world)))
     (rows (array/literal _
       (pair/make (or (shared imports) (shared exports)) (pair/make "wit-type.dx" types))

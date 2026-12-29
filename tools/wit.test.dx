@@ -56,6 +56,24 @@
     "\"types\":[" types "]}")
     (match (json/read source) ((Ok graph) graph) (_ (trap)))))
 
+(test "nested adapters qualify both imports and reject invalid or conflicting module names"
+  (let/* [
+    (graph (variant-contract "{\"kind\":{\"type\":\"u8\"}},{\"kind\":{\"type\":\"string\"}},{\"kind\":{\"type\":\"string\"}}"))
+    (world "demo:fixture/guest@1.0.0")
+    (generate (lambda [name] (wit/adapters graph world "entry.dx" name :prefix "api/v1/")))
+    (shared "(import api/v1/wit-type :as wit-types)")]
+    (and
+      (match (generate "entry")
+        ((Ok (:array {first "wit-type.dx"} {first "incoming.dx" second imports} {first "entry.dx" second exports}))
+          (and (text/contains imports shared) (text/contains exports shared)
+            (text/contains exports "(import entry :as wit-implementation)")))
+        (_ false))
+      (result/is-err (generate "api/v1/entry"))
+      (result/is-err (generate "api/v1/wit-type"))
+      (result/is-err (generate "api/v1/incoming"))
+      (result/is-err (wit/import-declarations graph world :prefix "../"))
+      (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
+
 (test "variant adapters share aliases and distinguish equally named definitions"
   (let/* [
     (graph (variant-contract (text/format

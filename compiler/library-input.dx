@@ -3,6 +3,7 @@
 (import lock)
 (import lock-change)
 (import manifest)
+(import module)
 (import registry)
 (import source)
 (import std/array)
@@ -134,6 +135,22 @@
     (target-plan input name (path/resolve workspace dir) (lambda [world]
       (let graph (try/result (report-graph dir workspace read-local))
         (world-wit-arguments graph dir (library/root-manifest graph) world))))))
+
+; Resolves the import prefix for generated modules beside a component entry.
+; A dependency or standard library namespace would redirect those imports away from the entry.
+(fn adapter-prefix [(input text/T) (name text/T) (directory text/T)] (result/T text/T text/T)
+  (let/* [
+    (data (try/result (manifest/read input :directory directory)))
+    (target (try/result (manifest/select-target data input name)))
+    (entry (get target entry))
+    (relative (option/value-or (path/maybe-relative (get data source) (path/parent entry)) ""))
+    (first (array/get (text/split relative "/") 0))]
+    (match relative
+      ("." (variant _ Ok ""))
+      (_ :when (and (module/valid-path relative) (! (text/= first "std"))
+        (! (array/any (get data dependencies) (lambda [dep] (text/= first (get dep nickname))))))
+        (variant _ Ok (text/format relative "/")))
+      (_ (raise (text/format entry ": expected a local adapter directory under " (get data source)))))))
 
 ; Resolves one target and asks for the package graph only when its WIT paths need binding.
 (fn target-plan [(input text/T) (name text/T) (directory text/T)

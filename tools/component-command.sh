@@ -331,6 +331,14 @@ component_artifacts() (
   printf '%s\n' "$output"
 ) <"$2"
 
+# Generated modules are siblings but imports start at the owning library's source root.
+component_adapter_prefix() {
+  local run_module
+  [[ -n $target ]] || return 0
+  compiler_choice=default prepare_manifest_tool "$compiler" target-entry || { echo 'Cannot prepare target-entry.' >&2; return 1; }
+  "${compiler_runner[@]}" --dir .::. "$run_module" --adapter-prefix "$PWD" "$target" </dev/null
+}
+
 # Read the implementation next to the entry without executing package code.
 component_contract_source() {
   local file=${root%/}/$entry wit=$work/wit/lib.wit
@@ -857,18 +865,24 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
+    local prefix=
+    case ${selection[0]-} in
+      --import-declarations|--export-adapters|--write-adapters|--check-adapters|--print-contract|--write-contract|--check-contract)
+        prefix=$(component_adapter_prefix) ;;
+    esac
     if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --type-declarations ]]; then
       action=${selection[0]}
+      plan=("$prefix")
       selection=()
     elif [[ ${selection[0]-} == --export-adapters ]]; then
       action=--export-adapters
-      plan=("${selection[1]}")
+      plan=("${selection[1]}" "$prefix")
       selection=()
     elif [[ -n $contract_action || ${selection[0]-} == --write-adapters || ${selection[0]-} == --check-adapters ]]; then
       # Contract checks validate the same bindings as an explicit adapter request for wasm.dx.
       adapters=${selection[0]}
       action=--adapters
-      plan=("${entry##*/}" "${selection[1]-wasm}")
+      plan=("${entry##*/}" "${selection[1]-${prefix}wasm}" "$prefix")
       selection=()
     elif [[ ${selection[0]-} == --provider-variants ]]; then
       action=${selection[0]}

@@ -72,6 +72,18 @@
     " (target tool (command \"main.dx\"))"
     " (target api (component \"src/answer.dx\") (world \"dx:app/api@1.0.0\" " paths ")))"))
 
+(test "adapter modules resolve beside the entry relative to its own source root"
+  (let resolve (lambda [(entry text/T)]
+    (library-input/adapter-prefix (text/format
+      "(library \"name\" (source \"src\") (depend time (path \"../clock\"))"
+      " (target api (component \"" entry "\") (world \"demo:name/api@1.0.0\")))") "api" "/src/app"))
+    (and
+      (match (resolve "src/main.dx") ((Ok "") true) (_ false))
+      (match (resolve "src/service/v1/main.dx") ((Ok "service/v1/") true) (_ false))
+      (result/is-err (resolve "other/main.dx"))
+      (result/is-err (resolve "src/time/main.dx"))
+      (result/is-err (resolve "src/std/tools/main.dx")))))
+
 (test "a command skips package lookup even when another target needs it"
   (match (library-input/target-plan (package "(from clock)") "tool" "/src/app" (lambda [_] (trap)))
     ((Ok (:array "main.dx")) true)

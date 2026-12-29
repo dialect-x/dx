@@ -122,7 +122,9 @@ The [command test](../../tests/commands/component-contract.sh) swaps two impleme
 Follow the [WASI component guide](../guide/component.md) for a complete example.
 Run `dx deps --wit --target NAME --write-adapters MODULE [DIR]` to write every generated module for a component target.
 `MODULE` names the dX module that implements the exports relative to the library's source root.
-For `sibling/wasm.dx` under that root, pass `sibling/wasm`.
+For `src/server/wasm.dx` with `(source "src")`, pass `server/wasm`.
+If the entry is `src/server/adapter.dx`, the printed and written bindings import shared types as `server/wit-type`.
+Use `server/incoming` to call the generated imports from your implementation.
 
 ```sh
 dx deps --wit --target guest --write-adapters logic
@@ -131,7 +133,8 @@ dx deps --wit --target guest --write-adapters logic
 The command writes the target's entry file and places two modules beside it.
 It writes `wit-type.dx` when the adapters need shared types and `incoming.dx` when the world imports functions.
 It prints the path of each file it changes and leaves current files untouched.
-Neither the entry nor the implementation can use the name of another generated file.
+The implementation and the entry must each occupy a different path from every other generated module.
+A module in a different directory may share the same file name.
 
 Before writing, the command checks every destination.
 If one is a symbolic link or a file that dX did not generate, it reports the path and changes nothing.

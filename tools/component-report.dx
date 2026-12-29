@@ -903,22 +903,22 @@
         (after (try/result (read-plan input) :map-error (lambda [why] (text/format "Second plan: " why))))
         (output (try/result (plan-change/compare before after (text/= format "json"))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array (:as (:or "--import-declarations" "--type-declarations") action) "wit" header world)
+    ((:array (:as (:or "--import-declarations" "--type-declarations") action) "wit" header world prefix)
       (let/* [
         ({:graph} (try/result (read-index header world source)))
         (output (try/result (if (text/= action "--type-declarations")
           (wit/type-declarations graph world)
-          (wit/import-declarations graph world))))]
+          (wit/import-declarations graph world :prefix prefix))))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--export-adapters" "wit" header world implementation)
+    ((:array "--export-adapters" "wit" header world implementation prefix)
       (let/* [
         ({:graph} (try/result (read-index header world source)))
-        (output (try/result (wit/export-adapters graph world implementation)))]
+        (output (try/result (wit/export-adapters graph world implementation :prefix prefix)))]
         (variant _ Ok (new provider-report/Reply true output))))
-    ((:array "--adapters" "wit" header world entry implementation)
+    ((:array "--adapters" "wit" header world entry implementation prefix)
       (let/* [
         ({:graph} (try/result (read-index header world source)))
-        (rows (try/result (wit/adapters graph world entry implementation)))]
+        (rows (try/result (wit/adapters graph world entry implementation :prefix prefix)))]
         (variant _ Ok (new provider-report/Reply true
           (text/join (array/map rows (lambda [[name module]] (text/format name "\u0000" module "\u0000"))) "")))))
     ((:array (:as (:or "--index" "--discover-providers") action) (:as (:or "wit" "wit-json") format) header world :rest paths)

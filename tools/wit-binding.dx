@@ -280,8 +280,9 @@
     (text/append out "\n(import std/option)\n(import std/result)\n")
     ()))
 
-(fn/private type-import [(out text/Builder) (items (array/T Function))] unit/T
-  (if (array/any items (lambda [item] (or (adapted item) (startable item)))) (text/append out "\n(import wit-type :as wit-types)\n") ()))
+; Names the shared type module beside the entry under the library source root.
+(fn shared-import [(prefix text/T)] text/T
+  (text/format "\n(import " prefix "wit-type :as wit-types)\n"))
 
 (fn/private argument [(at i32/T)] text/T
   (text/format "argument-" at))
@@ -784,12 +785,13 @@
         " (lambda [] " (load-result layout 0) "))))))\n")))))
 
 ; Prints the declarations and any nominal wrappers for the world's imports.
-(fn imports [(world text/T) (items (array/T Function))] text/T
+(fn imports [(world text/T) (items (array/T Function)) (prefix text/T)] text/T
   (let out (text/builder)
     (do
       (text/append out (text/format "; @module\n; Declares imports for `" world "`.\n"))
       (choice-imports out items)
-      (type-import out items)
+      (if (array/any items (lambda [item] (or (adapted item) (startable item))))
+        (text/append out (shared-import prefix)) ())
       (if (array/any items (lambda [item] (or (uses item has-pair) (array/any (get item params) has-choice))))
         (text/append out "(import std/pair)\n")
         ())
@@ -1117,7 +1119,8 @@
     (array/all (text/split source "/") (lambda [part] (match part ((:or "" "." "..") false) (_ true))))))
 
 ; Prints the explicit component entry and its typed export adapters.
-(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T) (import-results bool/T) (arrivals bool/T)]
+(fn exports [(world text/T) (implementation text/T) (items (array/T Function)) (incoming bool/T) (import-results bool/T)
+  (arrivals bool/T) (prefix text/T)]
   (result/T text/T text/T)
   (let/* [
     (out (text/builder))
@@ -1139,7 +1142,7 @@
       (if (array/any items (lambda [item] (or (uses item has-pair) (and (get item asynchronous) (has-choice (get item result))))))
         (text/append out "\n(import std/pair)\n")
         ())
-      (if (or memory tasks (array/any items adapted)) (text/append out "\n(import wit-type :as wit-types)\n") ())
+      (if (or memory tasks (array/any items adapted)) (text/append out (shared-import prefix)) ())
       (if tasks (write-callback out) ())
       (visit-functions items (lambda [item label] (write-export output item label payload-parameters)))
       (if memory

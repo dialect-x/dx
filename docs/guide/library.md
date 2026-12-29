@@ -158,6 +158,8 @@ world provider {
 
 Generate the [Wasm bindings](../spec/components.md#generating-all-adapter-modules) and build the component.
 The generated `adapter.dx` calls `wasm.dx`.
+Pass the implementation name relative to the library source root.
+For example, `src/server/wasm.dx` under `(source "src")` would use `--write-adapters server/wasm`.
 
 ```sh
 dx deps --wit --target provider --write-adapters wasm
