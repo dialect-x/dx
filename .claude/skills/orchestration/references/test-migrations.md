@@ -38,6 +38,10 @@ An early exit can interrupt the command with SIGPIPE and produce status 141.
 When tracing [scalar evaluation](../../../../tools/scalar-exchange.sh), send that descriptor through a pipe to a separate writer because the evaluator limits the size of files it can write.
 When [sourced scripts](../../../../tests/wasm/cli-recovery-pipeline/run.sh) share a work directory, give each case a distinct output prefix and run the whole group with exclusive writes enabled.
 
+When collecting several shell checks in one log, make an early command fail and verify the wrapper returns that status.
+A subshell on the left of `||` can ignore `set -e` and return the last command's success.
+Check each status explicitly or run the checks in a separate `bash -e` script and verify each expected result in the log.
+
 When generating combinations for a reader comparison, draw from a fixed set of inputs and collect the results separately.
 Check both the record count and a byte limit before running either reader.
 Sampling earlier results can multiply the input size without changing the number of records.
