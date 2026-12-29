@@ -62,6 +62,28 @@
       (! (trie/contains tree "x🍎"))
       (match (trie/maybe-longest-prefix tree "x🍎") ((Some "x") true) (_ false)))))
 
+(test "a compressed edge distinguishes an isolated high surrogate from the start of a pair"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 120 55356)))
+    (longer (ref/cast text/T (u16-array/literal 120 55356 121)))
+    (pair "x🍋")
+    (tree (trie/create))]
+    (and
+      (trie/insert tree pair)
+      (= (array/length (trie/completions tree high 1)) 0)
+      (! (trie/remove tree high))
+      (trie/insert tree high)
+      (trie/insert tree longer)
+      (equal/same (trie/prefixes tree (text/format "🍎" pair) 2) (array/literal _ pair))
+      (equal/same (trie/prefixes tree longer) (array/literal _ high longer))
+      (equal/same (trie/completions tree "x" 3) (array/literal _ high longer pair))
+      (trie/remove tree pair)
+      (= (array/length (trie/prefixes tree pair)) 0)
+      (trie/remove tree high)
+      (trie/contains tree longer)
+      (trie/insert tree pair)
+      (trie/contains tree pair))))
+
 (test "a split inside an existing branch retains every descendant"
   (let/* [
     (tree (trie/create))

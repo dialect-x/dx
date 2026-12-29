@@ -8,6 +8,7 @@
 
 ; Each incoming edge spans the parent's end through this node's end in its label.
 ; Splitting an edge shares the key and only introduces a new boundary.
+; Child edges end past their parent, so branch lookups use the parent to signal a miss.
 (struct/private Node [
   (mut key text/T)
   (end i32/T)
@@ -32,11 +33,27 @@
       ((:range 55296 56319) (option/value-or (text/scalar-at s at) unit))
       (_ unit))))
 
-(fn/private common [(node Node) (query text/T) (offset i32/T) (at i32/T)] i32/T
-  (if (or (= at (get node end)) (= (+ offset at) (text/code-unit-length query))) at
-    (let c (symbol (get node key) at)
-      (if (!= c (symbol query (+ offset at))) at
-        (common node query offset (+ at (if (> c 65535) 2 1)))))))
+(fn/private common [(key text/T) (query text/T) (offset i32/T) (at i32/T) (stop i32/T)] i32/T
+  (if (and (< at stop) (= (text/code-unit-at key at) (text/code-unit-at query (+ offset at))))
+    (common key query offset (+ at 1) stop)
+    at))
+
+; The branch lookup matched the first scalar of this edge.
+; Equal UTF-16 units can end halfway through a pair in either string.
+(fn/private matched [(child Node) (query text/T) (offset i32/T) (at i32/T) (c i32/T)] i32/T
+  (let/* [
+    (start (+ at (if (> c 65535) 2 1)))
+    (end (get child end))
+    (length (- (text/code-unit-length query) offset))
+    (stop (if (< end length) end length))]
+    (if (= start stop) start
+      (let/* [
+        (key (get child key))
+        (n (common key query offset start stop))
+        (last (- n 1))]
+        (match (text/code-unit-at key last)
+          ((:range 55296 56319) :when (!= (symbol key last) (symbol query (+ offset last))) last)
+          (_ n))))))
 
 (fn/private branches [(node Node)] (map/T i32/T Node)
   (match (get node children)
@@ -52,18 +69,17 @@
         (do (set parent key key) (set parent terminal true) true))
       (let/* [
         (table (branches parent))
-        (c (symbol key at))]
-        (match (map/get table c)
-          ((None)
-            (do (map/put table c (new Node key (text/code-unit-length key) true (variant _ None))) true))
-          ((Some child)
-            (let end (common child key 0 at)
-              (if (= end (get child end)) (add child key)
-                (let split (new Node key end false (variant _ None))
-                  (do
-                    (map/put (branches split) (symbol (get child key) end) child)
-                    (map/put table c split)
-                    (add split key)))))))))))
+        (c (symbol key at))
+        (child (map/get-or table c parent))]
+        (if (= (get child end) at)
+          (do (map/put table c (new Node key (text/code-unit-length key) true (variant _ None))) true)
+          (let end (matched child key 0 at c)
+            (if (= end (get child end)) (add child key)
+              (let split (new Node key end false (variant _ None))
+                (do
+                  (map/put (branches split) (symbol (get child key) end) child)
+                  (map/put table c split)
+                  (add split key))))))))))
 
 ; Inserts a key and returns true only when the number of stored keys increases.
 (fn insert [(tree T) (key text/T)] bool/T
@@ -99,7 +115,6 @@
     (table (match (get node children) ((Some items) items) ((None) (return false))))
     (at (get node end))
     (c (symbol key at))
-    ; A child must end past its parent, so the parent itself signals a miss.
     (child (map/get-or table c node))
     (end (get child end))
     (length (text/code-unit-length key))
@@ -107,7 +122,8 @@
       (ref/nullable node) first))]
     (and
       (> end at)
-      (= (common child key 0 at) end)
+      (<= end length)
+      (= (matched child key 0 at c) end)
       (if (< end length) (erase node child key start)
         (and (get child terminal)
           (do
@@ -164,51 +180,56 @@
         (array/of-vector out)))))
 
 (fn/private boundary [(s text/T) (at i32/T)] bool/T
-  (and (i32/less-equal-unsigned at (text/code-unit-length s))
-    (or (= at 0) (<= (symbol s (- at 1)) 65535))))
+  (or (= at 0)
+    (and (i32/less-equal-unsigned at (text/code-unit-length s))
+      (<= (symbol s (- at 1)) 65535))))
 
 (enum/private Mode (Shortest) (Longest) (All (vector/T text/T)))
 
-(fn/private walk [(node Node) (query text/T) (offset i32/T) (mode Mode)
-  (best (option/T text/T))] (option/T text/T)
+(fn/private walk [(node Node) (query text/T) (offset i32/T) (mode Mode) (best (Nullable Node))] (Nullable Node)
   (let/* [
     (found (if (get node terminal)
-      (let key (get node key)
-        (do
-          (match mode
-            ((Shortest) (return (variant _ Some key)))
-            ((All out) (vector/push out key))
-            (_ ()))
-          (variant option/T Some key)))
+      (do
+        (match mode
+          ((Shortest) (return (ref/nullable node)))
+          ((All out) (vector/push out (get node key)))
+          (_ ()))
+        (ref/nullable node))
       best))
-    (at (+ offset (get node end)))]
-    (if (= at (text/code-unit-length query)) found
-      (match (get node children)
-        ((None) found)
-        ((Some table)
-          (match (map/get table (symbol query at))
-            ((Some child) :when (= (common child query offset (get node end)) (get child end))
-              (walk child query offset mode found))
-            (_ found)))))))
+    (table (match (get node children) ((Some table) table) ((None) (return found))))
+    (at (get node end))
+    (length (- (text/code-unit-length query) offset))
+    (_ (if (= at length) (return found) ()))
+    (c (symbol query (+ offset at)))
+    (child (map/get-or table c node))
+    (end (get child end))]
+    (if (and (> end at) (<= end length) (= (matched child query offset at c) end))
+      (walk child query offset mode found)
+      found)))
 
-(fn/private lookup [(tree T) (query text/T) (offset i32/T) (mode Mode)] (option/T text/T)
+(fn/private lookup [(tree T) (query text/T) (offset i32/T) (mode Mode)] (Nullable Node)
   (if (boundary query offset)
-    (walk (get tree root) query offset mode (variant _ None))
-    (variant _ None)))
+    (walk (get tree root) query offset mode (ref/null Node))
+    (ref/null Node)))
+
+(fn/private key-of [(match-node (Nullable Node))] (option/T text/T)
+  (match match-node
+    ((non-null node) (variant _ Some (get node key)))
+    (null (variant _ None))))
 
 ; Returns the shortest stored key starting at the given UTF-16 offset or None.
 (fn maybe-shortest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
-  (lookup tree query offset (variant Mode Shortest)))
+  (key-of (lookup tree query offset (variant Mode Shortest))))
 
 ; Returns the longest stored key starting at the given UTF-16 offset or None.
 (fn maybe-longest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
-  (lookup tree query offset (variant Mode Longest)))
+  (key-of (lookup tree query offset (variant Mode Longest))))
 
 ; Tests exact membership of the suffix starting at the given UTF-16 offset.
 (fn contains [(tree T) (key text/T) (offset i32/T :default 0)] bool/T
-  (match (maybe-longest-prefix tree key offset)
-    ((Some match-key) (= (text/code-unit-length match-key) (- (text/code-unit-length key) offset)))
-    (_ false)))
+  (match (lookup tree key offset (variant Mode Longest))
+    ((non-null node) (= (get node end) (- (text/code-unit-length key) offset)))
+    (null false)))
 
 ; Returns all stored prefixes starting at the given UTF-16 offset from shortest to longest.
 ; An offset outside the query or inside a surrogate pair has no matches.
@@ -225,10 +246,11 @@
       (match (get node children)
         ((None) (variant _ None))
         ((Some table)
-          (match (map/get table (symbol prefix at))
-            ((None) (variant _ None))
-            ((Some child)
-              (let end (common child prefix 0 at)
+          (let/* [
+            (c (symbol prefix at))
+            (child (map/get-or table c node))]
+            (if (= (get child end) at) (variant _ None)
+              (let end (matched child prefix 0 at c)
                 (if (or (= end length) (= end (get child end)))
                   (subtree child prefix)
                   (variant _ None))))))))))
