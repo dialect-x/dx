@@ -1674,13 +1674,17 @@ list_discovered() (
   fi
   if [[ $action == --discover && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && -f ${test_roots[0]} ]]; then
     # A single explicit label needs no directory walk or worker pool.
-    # Leave the empty selection diagnostic to discovery if no lines are ready.
     limit=1
     files=("" "${test_roots[0]}")
-    if [[ -n $digest ]] && printf '%s\0' "${files[@]}" >"$work/files" &&
-       cached_listings 2>/dev/null && (( ${#complete[@]} )); then
-      cat "${complete[@]}" || exit 1
-      exit 0
+    if [[ -n $digest ]] && printf '%s\0' "${files[@]}" >"$work/files" && cached_listings 2>/dev/null; then
+      if (( ${#complete[@]} )); then
+        cat "${complete[@]}" || exit 1
+        exit 0
+      elif (( ${#files[@]} == 1 )); then
+        # Only the header remains after a verified miss, so ask the walker for its diagnostic.
+        discover_test_files || exit 2
+        finish_listings
+      fi
     fi
     discover_test_files || exit 2
   else

@@ -68,7 +68,8 @@ The [record reader](../../compiler/test-record.dx) checks the general runner's `
 It verifies the full record digest, selected compiler and input hashes before filtering names.
 The [record format](../../compiler/cache-record.dx) is shared with the compiler so callers can validate a listing without loading the command’s file readers.
 For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
-Discovery still supplies the diagnostic for an empty selection.
+When the filter matches no saved names, the walker supplies the diagnostic without recompiling the suite.
+The [installed suite checks](../../tests/portable-suite.sh) count compiler and guest starts and compare both output streams with a fresh run.
 The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to suites in the checkout's compiler directory.
 Listing and filtered name selection use up to 16 record readers by default when CPU and memory allow.
 Each reader stages a fully verified nonempty range as plain text so the launcher can concatenate it in order without copying test names through shell variables.
@@ -83,7 +84,9 @@ The launcher [warms a shared compiler heap setting](../../bench/heap.md#compiler
 A successful compilation publishes a complete listing and never persists test outcomes.
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
 For loose and library modules, [`std/comment`](../../std/comment.dx) exposes runnable documentation examples alongside ordinary tests.
-The launcher keeps the physical source for edit checks and hashes the expanded module for cache verification.
+The listing records the physical file and every import used by the expanded module, including imports inside an example.
+The [affected suite checks](../../tests/commands/changed.sh) follow those imports through transitive edits.
+The executable proof separately checks the hash of the expanded module.
 The reporter reads the same expanded source for failure excerpts.
 
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.

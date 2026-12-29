@@ -384,7 +384,19 @@
           (path/join base answer) (path/resolve base answer))))))
 
 ; A saved test listing carries a checked entry and its complete dependency table.
-(struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
+(struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T)
+  (locate (-> text/T text/T)) (physical (option/T text/T))])
+
+; A listing verifies the saved file even when its tests come from an expanded document.
+; Add the physical entry first so source-files keeps it alongside imports from the expansion.
+(fn listing-inputs [(record Listing) (graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+  (do
+    (match (get record physical)
+      ((Some code)
+        (let path (get (get (array/get (get graph units) 0) source) path)
+          (vector/push files (new InputFile path (variant _ Some (source/create path code))))))
+      (_ ()))
+    (input-report (source-files graph files) :locate (get record locate))))
 
 ; Resolve the same manifest declaration for target plans and direct command checks.
 (fn resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
@@ -544,7 +556,7 @@
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
     (inputs (match saved
       ((Some record)
-        (let report (try/result (input-report (source-files original files) :locate (get record locate)))
+        (let report (try/result (listing-inputs record original files))
           (do
             (if (text/= (get record slot) "") ()
               (match (cli/read-file-bytes-at 5 (get record slot) 16777216 :follow false)
@@ -1581,7 +1593,8 @@
       :when (and (get entry separate) (option/is-some (get entry entry)) (! (get entry block))
         (! (get entry library)) (match query ((TestList) true) (_ false)))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
-        :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap (locations root standard false))))
+        :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap
+          (locations root standard false) (variant _ None))))
         (match reply
           ((Err message)
             (match (session-request/test-error label message)
@@ -1994,15 +2007,17 @@
       ((Ok source) source)
       ((Err (InvalidUtf8 _)) (raise "<stdin>: invalid UTF-8"))
       (_ (do (cli/exit 2) (raise "cannot read test source")))))
-    (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))]
-    (if (or (text/contains code "@example\n") (text/contains code "@example\r"))
-      ; Expanded source cannot stand in for the saved module in a discovery record.
+    (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))
+    (marked (or (text/contains code "@example\n") (text/contains code "@example\r")))
+    (saved (if (text/= (get record compiler) "") (variant (option/T Listing) None)
+      (variant _ Some (with record {
+        slot (cache-record/slot (get record standard) (apply (get record locate) name))
+        physical (if marked (variant _ Some code) (variant _ None))}))))]
+    (if marked
       (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
-        :reuse documents :test-filter filter :example (variant _ Some (option/value-or (comment/maybe-example-source code) code)))
+        :reuse documents :test-filter filter :saved saved :example (variant _ Some (option/value-or (comment/maybe-example-source code) code)))
       (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
-        :reuse documents :group siblings :test-filter filter :example (variant _ Some code)
-        :saved (if (text/= (get record compiler) "") (variant _ None)
-          (variant _ Some (with record {slot (cache-record/slot (get record standard) (apply (get record locate) name))})))))))
+        :reuse documents :group siblings :test-filter filter :saved saved :example (variant _ Some code)))))
 
 ; A selected path and a file diagnostic each occupy one position in the execution plan.
 (fn plan-item [(tag text/T) (value text/T)] unit/T
@@ -2296,7 +2311,8 @@
       (match names
         ((:array mode root repo compiler heap filter :rest labels)
           (discover mode
-            (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap (locations root repo false)) entry
+            (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap
+              (locations root repo false) (variant _ None)) entry
             (option/value-or (get entry entry) "") filter labels (source/cache) (suite/group) 0 0))
         (_ (trap))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))

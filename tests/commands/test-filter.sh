@@ -62,6 +62,47 @@ done
 printf '%s' "$mixed" | cmp - "$file"
 check_saved_listing
 
+# Verify the physical entry and imports that occur only in an expanded example.
+(
+  mkdir marked
+  cd marked
+  export DX_CACHE_DIR="$PWD/cache"
+  file=notes.test.dx
+  printf '%s\n' '(export/fn answer [] bool/T true)' >neighbor.dx
+  cat >"$file" <<'DX'
+; @example
+; ~~~dx
+; (import neighbor)
+; (test "inline" (neighbor/answer))
+; ~~~
+(fn ready [] bool/T true)
+(test "normal" (ready))
+DX
+  touch -t 200101010000 "$file" neighbor.dx
+  filter 0 "ok $file · inline
+$passed" '' inline
+  check_saved_listing --save
+  if [[ -f saved ]]; then
+    for input in "$file" neighbor.dx; do
+      sum=$(sha256sum <"$input")
+      LC_ALL=C grep -aFq "${sum%% *}" saved
+    done
+  fi
+  check 0 "$file:4:18 inline
+$file:7:16 normal" '' --list "$file"
+  filter 0 "ok $file · inline
+$passed" '' inline
+  check_saved_listing
+  sed 's/inline/edited/' "$file" >next
+  touch -r "$file" next
+  mv next "$file"
+  filter 1 '' 'No tests match "inline"' inline
+  check 0 "$file:4:18 edited" '' --list --filter edited "$file"
+  printf '%s\n' '(export/fn absent [] bool/T true)' >|neighbor.dx
+  touch -t 200101010000 neighbor.dx
+  filter 1 '' "$file:4:19: unbound name 'neighbor/answer'" edited
+)
+
 save "${mixed/+ 2 3/+ 2 4}"
 filter 1 '0 passed, 1 failed, 0 file errors' "$file:2:18: FAIL one pure (returned false)
   (= 5 (+ 2 4))

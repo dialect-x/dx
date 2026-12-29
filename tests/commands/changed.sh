@@ -18,7 +18,7 @@ while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-va
 git init -q
 cp "$repo/dx" .
 cp "$repo/tests/changed.sh" tests/
-cp "$repo/tools/"{test-command,command-help}.sh tools/
+cp "$repo/tools/"{test-command.sh,command-help.sh,scalar-options.txt} tools/
 cp -R "$repo/std" .
 if [[ $portable == yes ]]; then
   mkdir compiler lib blocked
@@ -35,7 +35,18 @@ fi
 echo '(export/fn value [] i32/T 42)' >example/leaf.dx
 printf '%s\n' '(import leaf)' '(export/fn answer [] i32/T (leaf/value))' >example/middle.dx
 printf '%s\n' '(import middle)' '(test "dependent" (= (middle/answer) 42))' >example/first.test.dx
-echo '(test "unrelated" true)' >example/second.test.dx
+# Only the documentation example imports this branch.
+echo '(export/fn ready [] bool/T true)' >example/flag.dx
+printf '%s\n' '(import flag)' '(export/fn ready [] bool/T (flag/ready))' >example/other.dx
+cat >example/second.test.dx <<'DX'
+; Checks a value obtained through an example.
+; @example
+; ~~~dx
+; (import other)
+; (test "unrelated" (check (other/ready)))
+; ~~~
+(fn check [(value bool/T)] bool/T value)
+DX
 git add -f .
 git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
 changed=(bash tests/changed.sh --compiler "${DX_COMPILER:-$PWD/lib/dx.wasm}")
@@ -44,6 +55,12 @@ grep -Fxq 'All suites: no usable listing cache' "$work/cold-reason"
 grep -qx '2 passed, 0 failed, 0 file errors' "$work/cold"
 "${changed[@]}" --list >"$work/clean"
 [[ ! -s $work/clean ]]
+cp example/flag.dx "$work/original"
+printf '\n' >>example/flag.dx
+"${changed[@]}" --explain --list >"$work/marked" 2>"$work/marked-reason"
+echo example/second.test.dx | cmp - "$work/marked"
+grep -Fxq 'example/second.test.dx: changed input example/flag.dx' "$work/marked-reason"
+cp "$work/original" example/flag.dx
 printf '\n' >>example/leaf.dx
 "${changed[@]}" --explain >"$work/edit" 2>"$work/edit-reason"
 grep -Fxq 'example/first.test.dx: changed input example/leaf.dx' "$work/edit-reason"

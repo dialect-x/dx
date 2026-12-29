@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Counts starts of the compiler and guest while comparing a warm suite with independent runs.
 set -euCo pipefail
-unset DX_COMPILER CDPATH
+unset DX_COMPILER CDPATH DX_TRACE_LIST
 root=$(cd -P -- "$1" && pwd)
 tests=$(cd -P -- "${BASH_SOURCE[0]%/*}" && pwd)
 source "$tests/release-loop.sh"
@@ -17,6 +17,7 @@ cat >bin/wasmtime <<'SH'
 #!/usr/bin/env bash
 set -eu
 case " $* " in
+  *' test-list -- '*) if [[ -n ${DX_TRACE_LIST-} ]]; then echo list >>"$DX_TEST_STARTS"; fi ;;
   *' --entry '*' tests -- --table '*) echo build >>"$DX_TEST_STARTS" ;;
   *' --invoke run case.wat '*) echo run >>"$DX_TEST_STARTS" ;;
 esac
@@ -77,4 +78,23 @@ verify 0 $'build\nrun\nrun'
 verify 0 $'build\nrun' --filter second
 verify 0 $'run\nrun'
 verify 0 run --filter second
+# A verified listing covers every filter, even one matching no tests.
+if [[ $OSTYPE == linux* ]] && (( BASH_VERSINFO[0] >= 4 )) && type -P sha256sum >/dev/null; then
+  export DX_TRACE_LIST=1
+  cat >|pick.test.dx <<'DX'
+; @example
+; ~~~dx
+; (test "marked" (ready))
+; ~~~
+(fn ready [] bool/T true)
+(test "plain" true)
+DX
+  verify 0 list --list --filter marked
+  verify 0 '' --list
+  printf '%s\n' 'pick.test.dx:3:18 marked' 'pick.test.dx:6:15 plain' | cmp - out
+  verify 1 '' --list --filter 'no "match"'
+  printf '%s\n' 'No tests match "no \"match\""' | cmp - err
+  verify 0 $'list\nbuild\nrun\nrun' --jobs 1
+  verify 0 $'run\nrun' --jobs 1
+fi
 echo 'Verified repeated test execution and selection after edits and cache damage'
