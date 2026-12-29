@@ -459,13 +459,13 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
 
 [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) with a dX caller and an implementer in another language.
 
-- Show the public dX signatures and documentation under the library name and the client's import name.
+- Show the [public dX signatures and documentation](documentation.md#library-help) under the library name and the client's import name.
   Check an editable library and a locked dependency with Git offline.
-- Carry the public summaries from `wasm.dx` into a standalone WIT file and back into starter functions for a replacement.
+- Carry the [public summaries](components.md#sharing-wit-with-an-implementer) from `wasm.dx` into a standalone WIT file and back into starter functions for a replacement.
   Keep private declarations and source-only types out of the contract.
-- Export a WIT package with its sibling worlds and dependencies.
+- [Export a WIT package](components.md#exporting-a-wit-package) with its sibling worlds and dependencies.
   Refuse to add summaries when a generated signature has changed.
-  Build a C implementation using just that package and run the original client with both providers.
+  [Build a C implementation](../guide/library.md#try-an-implementation-in-c) using just that package and run the original client with both providers.
 - Keep the previous lock, WIT and compiled client across an installed upgrade from v0.25.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone

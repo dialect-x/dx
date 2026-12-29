@@ -8,6 +8,10 @@ The [offline help examples](../../../../tests/offline-help.sh) can pass with a s
 After changing a standard library import, run affected fixtures with `--adapter` as well as `--compiler`.
 The command can find a transitive dependency missing from the [adapter’s explicit inputs](../../../../tests/wasm/adapter.dx).
 
+For [library help](../../../../docs/spec/documentation.md#library-help), compare `--sexp` from the owner with the output under a different import name.
+Change only the module and member prefixes in the expected output so the comparison covers complete signatures and Markdown.
+For a Git dependency, add an exposed file absent from the lock to the cache and require both the import and help to reject it.
+
 If a library must also work as an entry point, [check it directly](../../dx/references/language/namespaces.md) before assigning work that depends on an export name.
 A qualified call can pass even when [selecting the function by name](../../../../docs/guide/wasm.md#build-selected-functions) fails.
 

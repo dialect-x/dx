@@ -372,6 +372,7 @@ If the reader reports an unclosed form, inspect `dx fix --edits FILE` and the fu
 Review the repaired diff and verify the behavior, including the failing test under a deliberate mutation.
 Distinguish an accepted edit with a local repair from an unchanged answer.
 Read the report with `THIN_STATE_DIR="$job/state" thin report --trace --json "$session"` using the assignment directory and its session name.
+For one named session, use `thin retro --json --state "$job/state" "$session"` and compare its request and tool counts with the report.
 To compare two finished assignments, pass their directories to [`thin retro --json --job "$first" --job "$second"`](https://github.com/mirek/thin/blob/main/docs/sessions.md#review-a-group-of-workers).
 This local command combines their counters without another model call.
 Track accepted findings, accepted edits and review time separately.
