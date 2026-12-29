@@ -37,6 +37,7 @@ Search the selected reference for the affected command or data type and include 
 | Test migration | [Behavior, independent cases and negative controls](references/test-migrations.md) |
 | Standard library | [Collections, ranges and sharing](references/libraries.md) or [malformed UTF-16](references/libraries.md#text-builders-and-malformed-utf-16), then [check the compiled help reader](references/compiler.md#command-help-and-self-hosting) |
 | Compiler or command | [Command help and self-hosting](references/compiler.md#command-help-and-self-hosting), [host imports](references/compiler.md#branch-elimination-and-host-imports) or [module inputs](references/compiler.md#module-names-inputs-and-entry-points) |
+| Declaration visibility | [Private records, public signatures and Wasm exports](references/compiler.md#declaration-visibility) |
 | Git snapshot transfer | [Pin and digest changes](references/launcher.md#checking-repeat-transfers) |
 | Native WIT bindings | [Package roots, retained methods and resource lifetimes](references/libraries.md#wit-interfaces) |
 | Provider transfer | [Inventory selection and delivery checks](references/launcher.md#reviewing-provider-transfers) |

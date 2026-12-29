@@ -2987,6 +2987,17 @@
     "(struct A [] :wasm/open) (struct (B T) [(x T)] :wasm/parent A)")
     (lambda [decl] (! (result/is-ok (check "(import dep)" decl))))))
 
+(test "a private record may store a private type that a public record cannot expose"
+  (let/* [
+    (detail "(struct/private Detail [(code i32/T)]) ")
+    (fields "Entry [(detail Detail)]) ")
+    (read "(fn value [] i32/T (get (get (new Entry (new Detail 42)) detail) code))")]
+    (and
+      (result/is-ok (check "(import dep) (fn f [] i32/T (dep/value))"
+        (text/format detail "(struct/private " fields read)))
+      (rejects-declaration (text/format detail "(struct " fields read)
+        "Detail" "private type in public signature: Detail"))))
+
 (test "public implementations reject private associated types even without a caller"
   (and
     (array/all (array/literal _ "i32/T" "Open" "Alias" "(array/T i32/T)" "array/T :params [A]")

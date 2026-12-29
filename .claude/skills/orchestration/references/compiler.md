@@ -16,6 +16,13 @@ Use it as `lib/dx.wasm` in a disposable checkout and run [the formatter](../../.
 Even with `DX_COMPILER` set, the launcher can use the checkout seed to build `tools/preview.dx`.
 Compare both compiler interfaces and every helper before and after converting the sources.
 
+## Declaration visibility
+
+For a change to [visibility](../../../../compiler/program.test.dx), compare the public signatures in `dx help --sexp --library DIR` and run the library’s internal tests.
+A private record can contain a private type, but exposing the same layout publicly must fail.
+Run `./dx test --filter "a private record may store" compiler/program.test.dx` for both cases.
+Build a plain module with a private helper and check its actual exports separately from [the component contract](../../../../docs/spec/components.md#generating-wit-from-dx).
+
 ## Branch elimination and host imports
 
 For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.
