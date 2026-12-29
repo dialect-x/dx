@@ -102,7 +102,7 @@ Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.20.0.
 Try the [box office example](releases/v0.20.0.md) to review a Git package update before replacing the lock.
 The [printer example](releases/v0.19.0.md) shows how to transfer a component provider between projects and compare deployments offline.
-With [dX v0.21.0](releases/v0.21.0.md), [choose builds for several targets](docs/guide/provider-builds.md) before transferring the files.
+Use a current checkout or the [v0.21.0 candidate](https://github.com/dialect-x/dx/tree/v0.21.0-rc.1) to [choose builds for several targets](docs/guide/provider-builds.md) before transferring files.
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start

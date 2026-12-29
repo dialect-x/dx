@@ -215,10 +215,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.20.0 release](https://github.com/dialect-x/dx/releases/tag/v0.20.0) lets you review a Git package update before replacing the lock.
 Try the [box office example](releases/v0.20.0.md) or the [shipping walkthrough](docs/guide/package-updates.md) for indirect dependencies and offline acceptance.
 
-For [v0.21.0](docs/spec/milestones.md#v0210-release-milestone), [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
+The [v0.21.0 candidate](https://github.com/dialect-x/dx/actions/runs/52455572503) at `e4c5fd82` lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
 Follow the [release example](releases/v0.21.0.md) to export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
 Keep the source lock unchanged and refuse a changed publication or delivery.
-Verify the workflow with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+Verify the [milestone](docs/spec/milestones.md#v0210-release-milestone) with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
