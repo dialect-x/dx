@@ -110,6 +110,10 @@ Time long names as well as short ones to catch extra passes over the output.
 
 ## Growth and fixed heaps
 
+When iterating over [packed edit positions](../../../../tests/text.test.dx), place hits at offsets 63, 64 and 65 with a later hit beyond an empty word.
+Dropping all remaining bits after the first hit in a word must fail the test.
+Offsets 63 and 64 alone can miss that error.
+
 For changes to collection growth, compare [small heap failures](../../../../tests/wasm/arrays/small-heap.dx) and time sparse and dense results across several sizes.
 Include sizes just beyond a growth boundary to expose extra copies.
 

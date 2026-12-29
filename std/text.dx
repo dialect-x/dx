@@ -598,6 +598,11 @@
       (do (vector/push out (slice-code-units source start at))
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
+; Returns the first possible start based on the last unit or a negative offset if absent.
+(fn/private first-candidate [(source text/T) (separator text/T)] i32/T
+  (let last (- (text/code-unit-length separator) 1)
+    (- (find-unit source (text/code-unit-at separator last) last) last)))
+
 ; Keeps up to sixteen separator positions on the stack to size the result without a temporary vector.
 ; The tail-recursive loop collects any remaining fields in a vector.
 (fn/private split-first [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
@@ -611,10 +616,7 @@
     (let at (if (= (text/code-unit-length separator) 1)
       (find-unit source (text/code-unit-at separator 0) start)
       ; Skip impossible starts once, then resume just beyond each separator.
-      (let from (if (= index 0)
-        (let last (- (text/code-unit-length separator) 1)
-          (- (find-unit source (text/code-unit-at separator last) last) last))
-        start)
+      (let from (if (= index 0) (first-candidate source separator) start)
         (if (< from 0) -1
           (match prefixes
             (null (find-pair source (text/code-unit-at separator 0) (text/code-unit-at separator 1) from))
@@ -671,42 +673,59 @@
         (overwrite-matches source search replacement table 0 out))
       (ref/cast text/T out))))
 
-; Records only match offsets so unchanged spans can be copied straight into the result.
-; Keep the search choice inside both loops to avoid an extra call for every match.
-(fn/private replacement-offsets [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
-  (start i32/T) (offsets (vector/T i32/T))] unit/T
+; Reserves one bit for each possible starting offset through `last`.
+(fn/private edit-marks [(last i32/T)] (array/T i64/T)
+  (array/new-default i64/T (+ 1 (i32/>> last 6))))
+
+(fn/private mark-edit [(marks (array/T i64/T)) (at i32/T)] unit/T
+  (let/* [
+    (word (i32/>> at 6))
+    ; The shift uses the low six bits of the offset.
+    (bit (i64/<< (i64/from-i32 1) (i64/from-i32 at)))]
+    (array/set marks word (i64/| (array/get marks word) bit))))
+
+; Marks each nonoverlapping match and returns the number of edits.
+(fn/private mark-replacements [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
+  (start i32/T) (marks (array/T i64/T)) (count i32/T)] i32/T
   (let at (match table
     (null :when (= (text/code-unit-length search) 1) (find-unit source (text/code-unit-at search 0) start))
     (null (find-pair source (text/code-unit-at search 0) (text/code-unit-at search 1) start))
     ((non-null prefix) (find-prefix source search prefix start 0)))
-    (if (< at 0) ()
+    (if (< at 0) count
       (do
-        (vector/push offsets at)
-        (replacement-offsets source search table (+ at (text/code-unit-length search)) offsets)))))
+        (mark-edit marks at)
+        (mark-replacements source search table (+ at (text/code-unit-length search)) marks (+ count 1))))))
 
-(fn/private copy-replacements [(source text/T) (width i32/T) (replacement text/T) (offsets (vector/T i32/T))
-  (index i32/T) (start i32/T) (out u16-array/T) (dest i32/T)] text/T
-  (let/* [
-    (done (= index (vector/length offsets)))
-    (end (if done (text/code-unit-length source) (vector/get offsets index)))
-    (size (- end start))]
-    (do
-      (if (= size 0) () (u16-array/copy out dest (ref/cast u16-array/T source) start size))
-      (if done (ref/cast text/T out)
-        (copy-replacements source width replacement offsets (+ index 1) (+ end width)
-          out (copy-units replacement out (+ dest size)))))))
+; Copies unchanged spans between set bits in increasing offset order.
+(fn/private copy-replacements [(source text/T) (width i32/T) (replacement text/T) (marks (array/T i64/T))
+  (word i32/T) (bits i64/T) (start i32/T) (out u16-array/T) (dest i32/T)] text/T
+  (if (i64/= bits (i64/from-i32 0))
+    (let next (+ word 1)
+      (if (< next (array/length marks))
+        (copy-replacements source width replacement marks next (array/get marks next) start out dest)
+        (do
+          (u16-array/copy out dest (ref/cast u16-array/T source) start (- (text/code-unit-length source) start))
+          (ref/cast text/T out))))
+    (let/* [
+      (end (+ (i32/<< word 6) (i64/low-bits (i64/count-trailing-zeros bits))))
+      (size (- end start))]
+      (do
+        (if (= size 0) () (u16-array/copy out dest (ref/cast u16-array/T source) start size))
+        ; Clearing the lowest set bit leaves only the later matches in this word.
+        (copy-replacements source width replacement marks word
+          (i64/& bits (i64/- bits (i64/from-i32 1))) (+ end width) out (copy-units replacement out (+ dest size)))))))
 
-; Sizes the output from the number of nonoverlapping matches when the width changes.
-(fn/private apply-edits [(source text/T) (width i32/T) (replacement text/T) (offsets (vector/T i32/T))] text/T
+; Sizes the output from the number of nonoverlapping edits.
+(fn/private apply-edits [(source text/T) (width i32/T) (replacement text/T)
+  (marks (array/T i64/T)) (count i32/T)] text/T
   (let/* [
     (length (text/code-unit-length source))
-    (count (vector/length offsets))
     (delta (- (text/code-unit-length replacement) width))
     ; Nonoverlapping edits can remove at most the source length.
     (_ (if (and (> delta 0) (> count (i32/div-unsigned (- 2147483647 length) delta))) (trap) ()))
     (size (+ length (* count delta)))]
     (if (= size 0) ""
-      (copy-replacements source width replacement offsets 0 0 (u16-array/repeat 0 size) 0))))
+      (copy-replacements source width replacement marks 0 (array/get marks 0) 0 (u16-array/repeat 0 size) 0))))
 
 ; Replaces nonoverlapping literal matches from left to right.
 ; An empty search string leaves the input unchanged.
@@ -716,22 +735,29 @@
     (width (text/code-unit-length search))
     (length (text/code-unit-length source))
     (_ (if (or (= width 0) (> width length)) (return source) ()))
-    (table (separator-prefixes search))]
-    (if (!= width (text/code-unit-length replacement))
-      (let offsets ((vector/create i32/T))
-        (do
-          (replacement-offsets source search table 0 offsets)
-          (apply-edits source width replacement offsets)))
-      (replace-in-copy source search replacement table))))
+    (_ (if (= width (text/code-unit-length replacement))
+      (return (replace-in-copy source search replacement (separator-prefixes search))) ()))
+    (start (first-candidate source search))
+    (_ (if (< start 0) (return (slice-code-units source 0 length)) ()))
+    (marks (edit-marks (- length width)))
+    (count (mark-replacements source search (separator-prefixes search) start marks 0))]
+    (apply-edits source width replacement marks count)))
 
 ; Finds the first CR or LF at or after a UTF-16 offset, or the length if neither occurs.
 ; The offset must be between zero and the code unit length, inclusive.
 ; Preserves offsets inside surrogate pairs and treats CR and LF as separate stopping points.
 (fn line-end [(s text/T) (at i32/T)] i32/T
-  (if (= at (text/code-unit-length s)) at
-    (match (text/code-unit-at s at)
-      ((:or 10 13) at)
-      (_ (line-end s (+ at 1))))))
+  (let/* [
+    (left (- (text/code-unit-length s) at))
+    (_ (if (= left 0) (return at) ()))
+    (_ (match (text/code-unit-at s at) ((:or 10 13) (return at)) (_ ())))
+    ; Check the remaining three units only when the whole group fits.
+    (_ (if (< left 4) (return (line-end s (+ at 1))) ()))
+    (_ (match (text/code-unit-at s (+ at 1)) ((:or 10 13) (return (+ at 1))) (_ ())))
+    (_ (match (text/code-unit-at s (+ at 2)) ((:or 10 13) (return (+ at 2))) (_ ())))]
+    (match (text/code-unit-at s (+ at 3))
+      ((:or 10 13) (+ at 3))
+      (_ (line-end s (+ at 4))))))
 
 (fn/private collect-lines [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
   (let length (text/code-unit-length source)
@@ -758,22 +784,22 @@
 ; Scan each candidate line once before committing it to the shared margin.
 ; A whitespace-only line discards its tentative width at the next line break.
 (fn/private margins [(s text/T) (prefix text/T) (first i32/T) (width i32/T)
-  (line i32/T) (i i32/T) (shared i32/T) (offsets (vector/T i32/T))] text/T
+  (line i32/T) (i i32/T) (shared i32/T) (marks (array/T i64/T)) (count i32/T)] text/T
   (let at (+ line i)
     ; Compare unsigned because the last offset can be one past the largest signed length.
-    (if (i32/greater-equal-unsigned at (text/code-unit-length s)) (apply-edits s width prefix offsets)
+    (if (i32/greater-equal-unsigned at (text/code-unit-length s)) (apply-edits s width prefix marks count)
       (let unit (text/code-unit-at s at)
         (match unit
-          ((:or 10 13) (margins s prefix first width (+ at 1) 0 width offsets))
+          ((:or 10 13) (margins s prefix first width (+ at 1) 0 width marks count))
           ((:or 32 9)
             (let next (if (and (< i shared) (!= unit (text/code-unit-at s (+ first i)))) i shared)
-              (margins s prefix first width line (+ i 1) next offsets)))
+              (margins s prefix first width line (+ i 1) next marks count)))
           (_
             (let next (if (< i shared) i shared)
               (if (and (= next 0) (= (text/code-unit-length prefix) 0)) s
                 (do
-                  (vector/push offsets line)
-                  (margins s prefix first next (after-line s at) 0 next offsets))))))))))
+                  (mark-edit marks line)
+                  (margins s prefix first next (after-line s at) 0 next marks (+ count 1)))))))))))
 
 ; Start recording edits only at the first nonblank line.
 (fn/private change-margin [(s text/T) (prefix text/T) (strip bool/T) (line i32/T) (at i32/T)] text/T
@@ -784,7 +810,10 @@
       (_
         (let width (if strip (- at line) 0)
           (if (and (= width 0) (= (text/code-unit-length prefix) 0)) s
-            (margins s prefix line width (after-line s at) 0 width (vector/single line))))))))
+            (let marks (edit-marks (- (text/code-unit-length s) 1))
+              (do
+                (mark-edit marks line)
+                (margins s prefix line width (after-line s at) 0 width marks 1)))))))))
 
 ; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
 ; Empty lines and lines containing only spaces and tabs stay unchanged.

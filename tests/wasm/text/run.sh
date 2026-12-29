@@ -10,7 +10,7 @@ binary_module provider >"$work/provider.wast" || exit 1
 cat "$work/provider.wast" tests/wasm/text/traps.wast >"$work/text.wast"
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/text.wast"
 
-# Give each allocation check a fresh four MiB heap.
+# Runs each of these checks with collection enabled in a fresh four MiB heap.
 check_bounded_text() {
   {
     cat "$work/${3:-provider}.wast" || exit 1
@@ -20,9 +20,9 @@ check_bounded_text() {
 }
 check_bounded_text wide-last 1
 check_bounded_text shared-distance 1
-check_bounded_text dense-replacement 262144
+check_heap_i32 provider dense-replacement 1048576 262144
 check_heap_i32 provider same-width-replacement 4194304 1
-check_bounded_text dense-reindent 262144
+check_heap_i32 provider dense-reindent 1310720 262144
 check_bounded_text long-glob 1
 check_bounded_text deep-literal-glob 1
 binary_module trie >"$work/trie.wast" || exit 1
