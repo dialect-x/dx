@@ -63,3 +63,23 @@
 ; Calls the lambda parameter that shadows the outer callback in the same slot.
 (fn shadowed [(n i32/T)] i32/T
   (apply (wrap n (lambda [x] (visit (+ x n)))) (lambda [x] (visit (- x 2)))))
+
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+(fn/private decrement [(x i32/T)] i32/T (- x 1))
+
+(fn/private advance [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (step (step x)))
+
+(fn/private observed [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (visit (step (step x))))
+
+; The second edge to advance must not stop invalidation before it reaches observed.
+(fn/private combined [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (+ (observed x step) (+ (advance x step) (advance x step))))
+
+(fn/private backwards [(x i32/T)] i32/T (combined x decrement))
+
+; Changes the forwarded callback after both receivers have used the same named function.
+(fn fan-out [(x i32/T)] i32/T
+  (+ (+ (advance x increment) (observed x increment))
+    (+ (combined x increment) (backwards x))))
