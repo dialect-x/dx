@@ -1,0 +1,29 @@
+(import sample)
+(import std/text)
+(import wit-type :as w)
+
+(fn batch [(start i32/T) (size i32/T) (rounds i32/T)] text/T
+  (let s (w/read-text start size)
+    (if (= rounds 1) s (batch start size (- rounds 1)))))
+
+(fn field [(name text/T) (s text/T) (rounds i32/T)] unit/T
+  (let/* [
+    (mark (w/area-mark))
+    (slice (w/lower-bytes (w/encode-text s)))
+    (start (get slice start))
+    (size (get slice size))]
+    (do
+      (sample/measure-text name s (lambda [] (batch start size rounds)))
+      (w/restore-areas mark))))
+
+; Reads each string repeatedly from one canonical WIT payload.
+(fn main [] unit/T
+  (do
+    (field "empty" "" 16384)
+    (field "short" "id-42" 16384)
+    (field "ascii" (text/repeat "abcdefgh" 128) 512)
+    (field "short-prefix" (text/format (text/repeat "a" 32) "📄" (text/repeat "b" 92)) 4096)
+    (field "early" (text/format "📄" (text/repeat "x" 1020)) 512)
+    (field "middle" (text/format (text/repeat "x" 512) "📄" (text/repeat "y" 508)) 512)
+    (field "late" (text/format (text/repeat "x" 1020) "📄") 512)
+    (field "mixed" (text/repeat "àx" 341) 512)))
