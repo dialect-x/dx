@@ -71,6 +71,7 @@ tools/examples.txt
 tools/fetch.sh
 tools/host-import.dx
 tools/locate.dx
+tools/migrate-exports.dx
 tools/monotonic-clock.wat
 tools/native-command.c
 tools/operation/array-0.dx
