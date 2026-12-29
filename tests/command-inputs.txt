@@ -13,7 +13,7 @@ app/format-json.dx json-directory formats
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
-app/json-patch.dx formats
+app/json-patch.dx formats json-directory
 app/json-total.dx formats
 app/label/lib.dx component-string
 app/label/label.dx component-string
@@ -43,12 +43,15 @@ app/median.dx median
 app/motion/lib.dx component motion provider
 app/motion/motion.dx component motion provider
 app/number-lines.dx lines
+app/patch-directory.dx json-directory
+app/patch-directory.test.dx json-directory
 app/query.dx codec
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
 app/shared/json-file.dx json-directory formats
-app/shared/json-input.dx formats csv-json locate size
+app/shared/json-input.dx formats csv-json locate size json-directory
+app/shared/json-update.dx json-directory formats
 app/time.dx clock
 app/uuid.dx codec
 app/viewport/build-metrics.sh provider

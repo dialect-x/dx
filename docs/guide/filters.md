@@ -349,6 +349,9 @@ printf '%s\n' '{"id":9007199254740993,"tags":["new"]}' |
 {"id":9007199254740993,"tags":["new","paid"]}
 ```
 
+To [update a directory](../../app/README.md#patch-several-json-files), use the same operations with `app/patch-directory.dx`.
+It checks all selected files before printing a preview or making changes with `--write`.
+
 A failed operation reports its zero-based index on stderr and produces no result for that document.
 Removing the root with `"path":""` produces no line.
 Replacing it with `null` produces a line containing `null`.

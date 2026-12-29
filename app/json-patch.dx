@@ -10,6 +10,14 @@
 (fn/private parse [(source text/T)] (result/T patch/T text/T)
   (result/map-error ((json/read-as patch/T) source) (lambda [error] (text/format "invalid patch: " error))))
 
+; Parses the operations once for all selected documents.
+(fn operations [] (command/Parser patch/T)
+  (command/try-map (command/required "patch" "JSON array of patch operations.") parse))
+
+; Bounds the nesting of the input and every intermediate document.
+(fn depth-limit [] (command/Parser i32/T)
+  (command/integer-or "max-depth" 256 :min 0 :help "Maximum array and object nesting in each document."))
+
 (fn/private mode [(lines bool/T) (items bool/T)] (result/T json-input/Mode text/T)
   (if (and lines items) (raise "choose either --array or --lines")
     (variant _ Ok (if lines (variant _ Lines) (if items (variant _ Array) (variant _ Document))))))
@@ -32,10 +40,10 @@
 (fn main [] unit/T
   (cli/parse-as "json-patch" "Apply a JSON Patch to stdin and print each result as one JSON line."
     (command/combine3
-      (command/try-map (command/required "patch" "JSON array of patch operations.") parse)
+      (operations)
       (command/validate (command/combine
         (command/flag "lines" :help "Edit one JSON document per line.")
         (command/flag "array" :help "Edit each element of a top-level array.")
         mode))
-      (command/integer-or "max-depth" 256 :min 0 :help "Maximum array and object nesting in each document.")
+      (depth-limit)
       run)))

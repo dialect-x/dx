@@ -387,6 +387,7 @@ Start with two working projects that share one package and use different revisio
   Verify that the other still builds offline with its original lock and independent files.
 - Use the restored [session report](../guide/session-report.md) to [edit and export JSON records](../guide/filters.md#edit-a-document-or-a-stream-of-records).
   Check exact numbers, failed preconditions and input larger than the working heap.
+  [Apply a patch across files](../../app/README.md#patch-several-json-files) and verify that one failed precondition prevents writes to the entire selection.
 - Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone

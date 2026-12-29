@@ -9,6 +9,7 @@ Use [paste](paste.dx) to [join two inputs by line](../docs/guide/filters.md#join
 Use [csv-json](csv-json.dx) to [convert CSV records to JSON Lines](../docs/guide/filters.md#convert-csv-to-json-lines) or [json-csv](json-csv.dx) to [select columns from JSON Lines](../docs/guide/filters.md#stream-json-lines-and-csv).
 Pass `--array` to [convert a large JSON array to CSV](../docs/guide/filters.md#stream-a-json-array-to-csv) as the records arrive.
 Use [json-patch](json-patch.dx) to [edit records before selecting columns](../docs/guide/filters.md#edit-a-document-or-a-stream-of-records).
+[Preview and apply the same patch to several files](#patch-several-json-files) with `patch-directory`.
 
 Try the [48-hour waiting period](../docs/guide/package-updates.md#try-a-consumer-waiting-period) when reviewing a Git package update.
 
@@ -371,6 +372,44 @@ If the publisher loses its reply, retrying can duplicate a change.
 
 The [request handler](shared/change-feed.dx) needs no host imports.
 Run `./dx test app/change-feed.test.dx` without a socket grant or `tests/commands.sh --native listener` for the loopback exchange.
+
+## Patch several JSON files
+
+Use [patch-directory](patch-directory.dx) to preview one [JSON Patch](../docs/guide/filters.md#edit-a-document-or-a-stream-of-records) across a trusted directory.
+For example, switch the port only if every configuration belongs to the development environment.
+
+```sh
+(
+  set -eu
+  root=$(mktemp -d)
+  trap 'rm -rf -- "$root"' EXIT
+  printf '%s\n' '{"stage":"dev","port":80}' > "$root/api.json"
+  printf '%s\n' '{"stage":"dev","port":443}' > "$root/web.json"
+  patch='[
+    {"op":"test","path":"/stage","value":"dev"},
+    {"op":"replace","path":"/port","value":443}
+  ]'
+  ./dx run --read-dir "$root" app/patch-directory.dx "$patch"
+  ./dx run --write-dir "$root" app/patch-directory.dx --write "$patch"
+  ./dx run --read-dir "$root" app/patch-directory.dx --check "$patch"
+)
+```
+
+The preview shows only `"api.json"` and its new contents.
+The final check prints nothing and exits successfully.
+If a change is still needed, `--check` lists the paths and exits with status 1.
+
+A failed test, an invalid file or a patch that leaves no root document stops the entire batch before any preview or write.
+The command reports all affected paths and zero-based operation indices where available.
+Pass `--json` for structured diagnostics or `--progress` for scan and write counts.
+Use `--max-depth N` to change the default limit of 256 nested arrays or objects.
+
+If the result [compares equal](../.claude/skills/dx/references/standard-library/json.md#compare-json-values) to the original, the file keeps its exact bytes and inode.
+This includes changes only to number spelling or object member order.
+Changed documents use two-space indentation and a final newline.
+The [formatter](#format-a-directory-of-json-files) describes the same file selection, memory use and replacement rules.
+Write only in a trusted directory without concurrent writers.
+A write failure leaves earlier successful replacements in place.
 
 ## Format a directory of JSON files
 

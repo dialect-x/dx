@@ -187,3 +187,55 @@ run 0 empty batch check --json --progress batch
 printf %s "$config" > "$root/batch/z.json"
 progress check 101 0 >> batch
 run 0 empty batch check --json --progress batch
+
+# Validate the last file before printing or changing the first one.
+"$repo/dx" test "$repo/app/patch-directory.test.dx"
+"$repo/dx" run "$repo/app/patch-directory.dx" --help > help
+grep -Fxq 'Usage: patch-directory [OPTIONS] <patch> [root]' help
+"$repo/dx" build "$repo/app/patch-directory.dx" -o patch.wasm
+mkdir -p "$root/site/dir"
+patch='[{"op":"test","path":"/stage","value":"dev"},{"op":"replace","path":"/port","value":443}]'
+printf '%s\r\n' '{"stage":"dev","port":80,"limit":9007199254740993}' > dev
+printf '%s\r\n' '{ "port":443.0, "stage":"dev" }' > ready
+cp dev "$root/site/a.json"
+cp dev "$root/site/dir/b.json"
+cp ready "$root/site/c.json"
+ln "$root/site/c.json" unmodified
+printf '%s\n' '{"stage":"prod","port":80}' > "$root/site/z.json"
+ln -s ../z.json "$root/site/dir/alias.json"
+printf '%s\n' '"site/z.json": operation 0: test failed' > rejected
+run 1 empty rejected patch "$patch" site
+run 1 empty rejected patch --write "$patch" site
+cmp dev "$root/site/a.json"
+cmp dev "$root/site/dir/b.json"
+printf '%s\n' '{"stage":"prod","port":80}' | cmp - "$root/site/z.json"
+rm "$root/site/z.json"
+
+cat > replacement <<'JSON'
+{
+  "stage": "dev",
+  "port": 443,
+  "limit": 9007199254740993
+}
+JSON
+printf '%s\n' '"site/a.json"' '"site/dir/b.json"' > edits
+while IFS= read -r file; do printf '%s\n' "$file"; cat replacement; done < edits > changes
+run 0 changes empty patch "$patch" site
+run 1 edits empty patch "$patch" site --check
+cmp dev "$root/site/a.json"
+progress scan 3 0 > applied
+progress write 2 0 >> applied
+run 0 empty applied patch --json "$patch" site -w --progress
+cmp replacement "$root/site/a.json"
+cmp replacement "$root/site/dir/b.json"
+cmp ready "$root/site/c.json"
+[[ unmodified -ef $root/site/c.json && -L $root/site/dir/alias.json ]]
+ln "$root/site/a.json" after
+run 0 empty empty patch --check "$patch" site
+run 0 empty empty patch --write "$patch" site
+[[ after -ef $root/site/a.json ]]
+printf '%s\n' '"site/dir/b.json": patch removed the document' > removed
+run 1 empty removed patch -w '[{"op":"remove","path":""}]' site/dir
+cmp replacement "$root/site/dir/b.json"
+printf '%s\n' 'patch-directory: invalid patch: invalid JSON at UTF-16 offset 0' "Try 'patch-directory --help' for usage." > invalid
+run 2 empty invalid patch --write bad missing
