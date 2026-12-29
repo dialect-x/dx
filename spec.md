@@ -53,9 +53,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.20.0](https://github.com/dialect-x/dx/releases/tag/v0.20.0).
-The public compiler rebuilds itself byte for byte at `113d87db`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52399404409) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.21.0](https://github.com/dialect-x/dx/releases/tag/v0.21.0).
+The public compiler rebuilds itself byte for byte at `e4c5fd82`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52457282986) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -212,13 +212,13 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.20.0 release](https://github.com/dialect-x/dx/releases/tag/v0.20.0) lets you review a Git package update before replacing the lock.
-Try the [box office example](releases/v0.20.0.md) or the [shipping walkthrough](docs/guide/package-updates.md) for indirect dependencies and offline acceptance.
+The [v0.21.0 release](https://github.com/dialect-x/dx/releases/tag/v0.21.0) lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
+Try the [printer example](releases/v0.21.0.md) to check the same reviewed inventory on export and import.
 
-The [v0.21.0 candidate](https://github.com/dialect-x/dx/actions/runs/52455572503) at `e4c5fd82` lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
-Follow the [release example](releases/v0.21.0.md) to export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
-Keep the source lock unchanged and refuse a changed publication or delivery.
-Verify the [milestone](docs/spec/milestones.md#v0210-release-milestone) with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified package snapshots across projects.
+Start with an offline transfer plan that reports the pins, files and bytes each project needs and counts shared snapshots once.
+Verify every project against its own manifest and lock before exporting the combined selection.
+Restore from the shared export and later updates into independent project directories.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.
