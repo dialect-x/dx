@@ -39,6 +39,26 @@
     ((Ok source) (text/contains source "export lookup: func(points: list<tuple<s32, f32>>) -> result<option<bool>, string>;"))
     (_ false)))
 
+(test "unit payloads preserve both cases of a WIT result"
+  (match (generate (text/format "(import std/result)\n"
+    "(fn root--read [] (result/T i32/T unit/T) (trap))\n"
+    "(fn root--save [] (result/T unit/T text/T) (trap))\n"
+    "(fn root--reset [(how (result/T unit/T unit/T))] (result/T unit/T unit/T) (trap))\n"
+    "(fn root--outer [] (result/T unit/T (result/T i32/T unit/T)) (trap))"))
+    ((Ok source)
+      (and
+        (text/contains source "export read: func() -> result<s32>;")
+        (text/contains source "export save: func() -> result<_, string>;")
+        (text/contains source "export reset: func(how: result) -> result;")
+        (text/contains source "export outer: func() -> result<_, result<s32>>;")))
+    (_ false)))
+
+(test "unit cannot erase the element of a list, option or tuple"
+  (and
+    (rejected "(fn root--f [] (option/T unit/T) (trap))" "1:26" "Unsupported WIT type")
+    (rejected "(fn root--f [] (array/T unit/T) (trap))" "1:25" "Unsupported WIT type")
+    (rejected "(fn root--f [] (pair/T i32/T unit/T) (trap))" "1:30" "Unsupported WIT type")))
+
 (test "a contract needs a versioned world and an explicit public adapter"
   (and
     (result/is-err (wit-contract/generate "example:layout/provider" "wasm.dx" "(fn root--answer [] i32/T 42)"))

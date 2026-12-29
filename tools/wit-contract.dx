@@ -38,9 +38,16 @@
       ((Symbol "byte-array/T") "list<u8>")
       ((Group 40 (:array {value (Symbol (:as (:or "array/T" "option/T") name))} item))
         (text/format (if (text/= name "array/T") "list" "option") "<" (try/result (value source item (+ depth 1))) ">"))
-      ((Group 40 (:array {value (Symbol (:as (:or "pair/T" "result/T") name))} left right))
-        (text/format (if (text/= name "pair/T") "tuple" "result") "<"
-          (try/result (value source left (+ depth 1))) ", " (try/result (value source right (+ depth 1))) ">"))
+      ((Group 40 (:array {value (Symbol "pair/T")} left right))
+        (text/format "tuple<" (try/result (value source left (+ depth 1))) ", "
+          (try/result (value source right (+ depth 1))) ">"))
+      ((Group 40 (:array {value (Symbol "result/T")} ok err))
+        (match (pair/make (get ok value) (get err value))
+          ([(Symbol "unit/T") (Symbol "unit/T")] "result")
+          ([(Symbol "unit/T") _] (text/format "result<_, " (try/result (value source err (+ depth 1))) ">"))
+          ([_ (Symbol "unit/T")] (text/format "result<" (try/result (value source ok (+ depth 1))) ">"))
+          (_ (text/format "result<" (try/result (value source ok (+ depth 1))) ", "
+            (try/result (value source err (+ depth 1))) ">"))))
       (_ (raise (problem source form "Unsupported WIT type in public function")))))))
 
 (fn/private parameter [(source Source) (seen (set/T text/T)) (form reader/Form)] (result/T text/T text/T)

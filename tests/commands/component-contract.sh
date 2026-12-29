@@ -226,6 +226,11 @@ DX
 (fn root--copy [(bytes byte-array/T)] byte-array/T bytes)
 (fn root--echo [(line text/T)] text/T line)
 (fn root--clear [] unit/T :effects [] ())
+(fn root--read [(n i32/T)] (result/T i32/T unit/T)
+  (if (= n 0) (variant _ Err ()) (variant _ Ok n)))
+(fn root--save [(n i32/T)] (result/T unit/T text/T)
+  (if (= n 0) (variant _ Err "missing") (variant _ Ok ())))
+(fn root--reset [(how (result/T unit/T unit/T))] (result/T unit/T unit/T) how)
 (fn list--adjust [(world i64/T) (x f64/T)] f64/T x)
 DX
   "$dx" deps --wit --target api --write-contract
@@ -239,5 +244,11 @@ DX
   check_value 'copy([0,1,255])' '[0, 1, 255]'
   check_value 'echo("hello 🌿")' '"hello 🌿"'
   check_value 'clear()' '()'
+  check_value 'read(42)' 'ok(42)'
+  check_value 'read(0)' 'err'
+  check_value 'save(42)' 'ok'
+  check_value 'save(0)' 'err("missing")'
+  check_value 'reset(ok)' 'ok'
+  check_value 'reset(err)' 'err'
   check_value 'adjust(-5,1.25)' '1.25'
 )

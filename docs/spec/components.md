@@ -97,8 +97,13 @@ The default mapping uses signed integers and reserves the spelling of each stand
 | `text/T`, `byte-array/T` | `string`, `list<u8>` |
 | `(array/T A)`, `(option/T A)` | `list<A>`, `option<A>` |
 | `(pair/T A B)`, `(result/T A B)` | `tuple<A, B>`, `result<A, B>` |
+| `(result/T A unit/T)` | `result<A>` |
+| `(result/T unit/T B)` | `result<_, B>` |
+| `(result/T unit/T unit/T)` | `result` |
 | `unit/T` as the return type | No result |
 
+A result always distinguishes success from failure, even when neither carries a value.
+Only a return type or a result payload can be `unit/T`.
 The generator rejects a generic function, a default argument or an unsupported type at the source location.
 Use handwritten WIT for imports, records, resources, unsigned integers and custom type names.
 The binding generator supports [nominal types](#sharing-nominal-types-between-adapters) in those contracts.
