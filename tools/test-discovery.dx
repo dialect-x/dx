@@ -7,16 +7,16 @@
 (import std/vector)
 
 ; Counts the UTF-16 code units in a host filename.
-(import/fn host-length "wasm:js-string" "length" [(Nullable extern/T)] i32/T)
+(export/import/fn host-length "wasm:js-string" "length" [(Nullable extern/T)] i32/T)
 ; Copies a host filename into a fresh, packed array.
-(import/fn copy-host-units "wasm:js-string" "intoCharCodeArray" [(Nullable extern/T) (Nullable u16-array/T) i32/T] i32/T)
+(export/import/fn copy-host-units "wasm:js-string" "intoCharCodeArray" [(Nullable extern/T) (Nullable u16-array/T) i32/T] i32/T)
 ; Creates a host string from a path's UTF-16 code units.
-(import/fn host-string "wasm:js-string" "fromCharCodeArray" [(Nullable text/T) i32/T i32/T] extern/T)
+(export/import/fn host-string "wasm:js-string" "fromCharCodeArray" [(Nullable text/T) i32/T i32/T] extern/T)
 
 ; Supplies the regular files and directories reported by the host for a relative path.
-(import/fn list-directory "discovery" "list" [extern/T (vector/T directory/Entry)] unit/T)
+(export/import/fn list-directory "discovery" "list" [extern/T (vector/T directory/Entry)] unit/T)
 ; Receives the next suite path in discovery order.
-(import/fn visit-file "discovery" "visit" [extern/T] unit/T)
+(export/import/fn visit-file "discovery" "visit" [extern/T] unit/T)
 
 ; Exposes only the discovery interface.
 (module/exports explicit)
@@ -24,10 +24,10 @@
 (export "discover" discover) ; Enumerates the selected directory.
 (export "add-entry" add-entry) ; Accepts a child from the host.
 
-(fn/private host-path [(path text/T)] extern/T
+(fn host-path [(path text/T)] extern/T
   (host-string (ref/nullable path) 0 (text/code-unit-length path)))
 
-(fn/private read-host-name [(value extern/T)] text/T
+(fn read-host-name [(value extern/T)] text/T
   (let/* [
     (input (ref/nullable value))
     (units (u16-array/repeat 0 (host-length input)))
@@ -35,20 +35,20 @@
     (ref/cast text/T units)))
 
 ; Keeps directories and test files so the walker sorts only potential matches.
-(fn add-entry [(entries (vector/T directory/Entry)) (input extern/T) (is-directory bool/T)] unit/T
+(export/fn add-entry [(entries (vector/T directory/Entry)) (input extern/T) (is-directory bool/T)] unit/T
   (let name (read-host-name input)
     (if (or is-directory (text/ends-with name ".test.dx"))
       (vector/push entries (new directory/Entry name (if is-directory (variant _ Directory) (variant _ File))))
       ())))
 
-(fn/private read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+(fn read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (let entries ((vector/create directory/Entry))
     (do
       (list-directory (host-path path) entries)
       (variant _ Ok (array/of-vector entries)))))
 
 ; Visits the visible, regular test files beneath a directory preselected by the host.
-(fn discover [] unit/T
+(export/fn discover [] unit/T
   (iter/for-each (repository-path/files "." read) (lambda [step]
     (match step
       ((Ok item) (visit-file (host-path (get item path))))

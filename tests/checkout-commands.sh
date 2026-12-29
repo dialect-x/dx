@@ -29,7 +29,7 @@ printf 'stale' >"$work/lib/test-files.wasm"
 ; ```dx
 ; (test "price" (= (price) 42))
 ; ```
-(fn price [] i32/T 42)
+(export/fn price [] i32/T 42)
 (test "ordinary" true)
 DX
   CC=false dx test --compiler "$work/lib/dx.wasm" --stdin-file price.dx <price.source >examples

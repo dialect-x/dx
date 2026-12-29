@@ -1,31 +1,31 @@
 (import std/process)
 (import std/result)
 
-(fn/private payload [(n i32/T)] byte-array/T
+(fn payload [(n i32/T)] byte-array/T
   (let data (byte-array/repeat 0 n)
     (do
       (if (> n 0) (byte-array/set data (- n 1) 255) ())
       data)))
 
 ; Builds binary stdin and reports the first captured byte or input error.
-(fn feed [(n i32/T) (limit i32/T)] i32/T
+(export/fn feed [(n i32/T) (limit i32/T)] i32/T
   (match (process/capture-input "/bin/x" (array/literal text/T "" "λ") (payload n) limit)
     ((Ok out) (byte-array/get (get out stdout) 0))
     ((Err (InvalidArgument)) -2)
     ((Err (OutputLimit)) -4)
     (_ -1)))
 
-(type/alias Streams (result/T process/Streams process/Error)) ; Describes the result of capturing both streams.
+(export/type Streams (result/T process/Streams process/Error)) ; Describes the result of capturing both streams.
 
 ; Captures stdout and stderr from a direct invocation with binary stdin.
-(fn streams [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] Streams
+(export/fn streams [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] Streams
   (process/capture-streams "/bin/x" (array/literal text/T "" "λ") (payload n) stdout-limit stderr-limit))
 
 ; Measures the same invocation for comparison with an ordinary capture.
-(fn measured [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] (result/T process/Measurement process/Error)
+(export/fn measured [(n i32/T) (stdout-limit i32/T) (stderr-limit i32/T)] (result/T process/Measurement process/Error)
   (process/measure-streams "/bin/x" (array/literal text/T "" "λ") (payload n) stdout-limit stderr-limit))
 
-(fn/private status [(r (result/T process/Status process/Error))] i32/T
+(fn status [(r (result/T process/Status process/Error))] i32/T
   (match r
     ((Ok (Exited code)) code)
     ((Ok (Signaled signal)) (+ 1000 signal))
@@ -37,37 +37,37 @@
     ((Err (Host n)) (- 0 (+ 1000 n)))))
 
 ; Requests a direct invocation with empty and non-ASCII arguments.
-(fn run [(path text/T) (arg text/T)] i32/T
+(export/fn run [(path text/T) (arg text/T)] i32/T
   (status (process/run path (array/literal text/T arg "" "λ"))))
 
 ; Passes one positional parameter through the shell wrapper.
-(fn shell [(script text/T) (arg text/T)] i32/T
+(export/fn shell [(script text/T) (arg text/T)] i32/T
   (status (process/shell script (array/literal text/T arg))))
 
 ; Captures a direct invocation.
-(fn capture [(limit i32/T)] (result/T process/Output process/Error)
+(export/fn capture [(limit i32/T)] (result/T process/Output process/Error)
   (process/capture "/bin/x" (array/literal text/T "abc") limit))
 
 ; Captures a shell invocation.
-(fn capture-shell [(limit i32/T)] (result/T process/Output process/Error)
+(export/fn capture-shell [(limit i32/T)] (result/T process/Output process/Error)
   (process/capture-shell "pwd" (array/literal text/T) limit))
 
 ; Translates a captured status or error into a test code.
-(fn state [(r (result/T process/Output process/Error))] i32/T
+(export/fn state [(r (result/T process/Output process/Error))] i32/T
   (match r
     ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
     ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))
 
 ; Translates a separate-stream status or error into a test code.
-(fn streams-state [(r Streams)] i32/T
+(export/fn streams-state [(r Streams)] i32/T
   (match r
     ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
     ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))
 
 ; Reads one byte from the captured snapshot.
-(fn byte-at [(r (result/T process/Output process/Error)) (i i32/T)] i32/T
+(export/fn byte-at [(r (result/T process/Output process/Error)) (i i32/T)] i32/T
   (match r ((Ok output) (byte-array/get (get output stdout) i)) (_ (trap))))
 
 ; Requests a direct invocation with the selected number of empty arguments.
-(fn many [(n i32/T)] i32/T
+(export/fn many [(n i32/T)] i32/T
   (status (process/run "/bin/x" (array/repeat "" n))))

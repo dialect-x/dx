@@ -2,75 +2,75 @@
 (import std/cli)
 
 ; Checks and clears the recorded operands.
-(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+(export/import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
 ; Encodes the original and copied fields after mutating a fresh clone.
-(import/fn copy "update" "copy" [] i32/T)
+(export/import/fn copy "update" "copy" [] i32/T)
 ; Reads the preserved first field after an early return.
-(import/fn exit-update "update" "early" [] i32/T)
+(export/import/fn exit-update "update" "early" [] i32/T)
 ; Initializes an imported point in reverse field order.
-(import/fn order "constructor" "order" [] i32/T)
+(export/import/fn order "constructor" "order" [] i32/T)
 ; Infers the callback parameter from the later item field.
-(import/fn infer "constructor" "infer" [] i32/T)
+(export/import/fn infer "constructor" "infer" [] i32/T)
 ; Returns while computing the second field.
-(import/fn exit-constructor "constructor" "early" [] i32/T)
+(export/import/fn exit-constructor "constructor" "early" [] i32/T)
 ; Returns before evaluating the later field.
-(import/fn skip "constructor" "skip" [] i32/T)
+(export/import/fn skip "constructor" "skip" [] i32/T)
 ; Uses a local call as a positional field.
-(import/fn positional "constructor" "positional" [] i32/T)
+(export/import/fn positional "constructor" "positional" [] i32/T)
 ; Infers the constructor type from the receiving parameter.
-(import/fn contextual "constructor" "contextual" [] i32/T)
+(export/import/fn contextual "constructor" "contextual" [] i32/T)
 ; Applies a callback inferred from the generic result type.
-(import/fn contextual-generic "constructor" "contextual-generic" [] i32/T)
+(export/import/fn contextual-generic "constructor" "contextual-generic" [] i32/T)
 ; Compares two newly constructed empty records by identity.
-(import/fn fresh "constructor" "fresh" [] bool/T)
+(export/import/fn fresh "constructor" "fresh" [] bool/T)
 ; Infers a constructor from the next argument.
-(import/fn call-sibling "context" "call-sibling" [] i32/T)
+(export/import/fn call-sibling "context" "call-sibling" [] i32/T)
 ; Infers a constructor from the next field.
-(import/fn field-sibling "context" "field-sibling" [] i32/T)
+(export/import/fn field-sibling "context" "field-sibling" [] i32/T)
 ; Infers the first branch from an explicit alternative.
-(import/fn first "context" "first" [bool/T] i32/T)
+(export/import/fn first "context" "first" [bool/T] i32/T)
 ; Infers the second branch from an existing record.
-(import/fn second "context" "second" [bool/T] i32/T)
+(export/import/fn second "context" "second" [bool/T] i32/T)
 ; Infers both inner branches from the outer alternative.
-(import/fn nested "context" "nested" [bool/T bool/T] i32/T)
+(export/import/fn nested "context" "nested" [bool/T bool/T] i32/T)
 ; Infers a record across match arms.
-(import/fn matched "context" "matched" [bool/T] i32/T)
+(export/import/fn matched "context" "matched" [bool/T] i32/T)
 ; Evaluates both constructors before selecting a value.
-(import/fn selected "context" "selected" [bool/T] i32/T)
+(export/import/fn selected "context" "selected" [bool/T] i32/T)
 ; Infers the box from a generic function argument.
-(import/fn run "generic" "run" [] i32/T)
+(export/import/fn run "generic" "run" [] i32/T)
 ; Infers the imported row through two aliases.
-(import/fn row "generic" "row" [] bool/T)
+(export/import/fn row "generic" "row" [] bool/T)
 ; Infers the inner box from a field.
-(import/fn nested-box "generic" "nested" [] i32/T)
+(export/import/fn nested-box "generic" "nested" [] i32/T)
 ; Infers the phantom parameter from a generic signature.
-(import/fn phantom "generic" "phantom" [] i32/T)
+(export/import/fn phantom "generic" "phantom" [] i32/T)
 ; Infers the tag from a later argument.
-(import/fn late "generic" "late" [] i32/T)
+(export/import/fn late "generic" "late" [] i32/T)
 ; Infers the tag from a later field.
-(import/fn late-field "generic" "late-field" [] i32/T)
+(export/import/fn late-field "generic" "late-field" [] i32/T)
 ; Infers nested constructors across aliases.
-(import/fn deep "generic" "deep" [] bool/T)
+(export/import/fn deep "generic" "deep" [] bool/T)
 ; Infers both branches from the outer call.
-(import/fn choose "generic" "choose" [bool/T] i32/T)
+(export/import/fn choose "generic" "choose" [bool/T] i32/T)
 ; Infers nested constructors in a match with local bindings.
-(import/fn choose-deep "generic" "choose-deep" [bool/T] bool/T)
+(export/import/fn choose-deep "generic" "choose-deep" [bool/T] bool/T)
 ; Passes an eagerly selected box to a generic call.
-(import/fn eager "generic" "eager" [bool/T] i32/T)
+(export/import/fn eager "generic" "eager" [bool/T] i32/T)
 ; Reads the token before evaluating the following tag.
-(import/fn tag-after "generic" "tag-after" [bool/T] i32/T)
+(export/import/fn tag-after "generic" "tag-after" [bool/T] i32/T)
 ; Reads the token after evaluating the preceding tag.
-(import/fn tag-before "generic" "tag-before" [bool/T] i32/T)
+(export/import/fn tag-before "generic" "tag-before" [bool/T] i32/T)
 ; Reads a token selected by a match before evaluating the tag field.
-(import/fn tag-field "generic" "tag-field" [bool/T] i32/T)
+(export/import/fn tag-field "generic" "tag-field" [bool/T] i32/T)
 ; Evaluates both tokens and the selection condition before the tag.
-(import/fn tag-select "generic" "tag-select" [bool/T] i32/T)
+(export/import/fn tag-select "generic" "tag-select" [bool/T] i32/T)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln label) (cli/exit 1))))
 
 ; Checks record identity, inference and the exact order of field evaluation.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (expect "Copy and override" (and (= (copy) 9123) (matches (array/literal _ 1 3 2))))
     (expect "Return during update" (and (= (exit-update) 42) (matches (array/literal _ 7))))

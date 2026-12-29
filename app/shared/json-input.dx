@@ -7,14 +7,14 @@
 (import std/utf8)
 
 ; Selects a complete document, one value per line or the elements of a top-level array.
-(enum Mode (Document) (Lines) (Array))
+(export/enum Mode (Document) (Lines) (Array))
 
-(type/alias/private Outcome (result/T unit/T text/T))
+(type/alias Outcome (result/T unit/T text/T))
 
-(fn/private (deliver Item E) [(limit input/Limit) (rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item Outcome))] Outcome
+(fn (deliver Item E) [(limit input/Limit) (rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item Outcome))] Outcome
   (iter/try-for-each (input/records limit rows) (lambda [row] (send (try/result row :map-error describe)))))
 
-(fn/private (process Item) [(path text/T) (limit input/Limit) (mode Mode) (decode (json/Decoder Item)) (send (-> Item Outcome))]
+(fn (process Item) [(path text/T) (limit input/Limit) (mode Mode) (decode (json/Decoder Item)) (send (-> Item Outcome))]
   (result/T unit/T (cli/InputError text/T))
   (let/* [
     (stdin (text/= path "-"))
@@ -39,6 +39,6 @@
                   (lambda [error] (json/format-line-error error describe)) send))))))))))
 
 ; Decodes each input separately, closing the current file before handling the first error.
-(fn (each Item) [(out input/Output) (mode Mode) (decode (json/Decoder Item))
+(export/fn (each Item) [(out input/Output) (mode Mode) (decode (json/Decoder Item))
   (send (-> Item (result/T unit/T text/T)))] (result/T unit/T text/T)
   (input/each out (lambda [path limit] (process path limit mode decode send))))

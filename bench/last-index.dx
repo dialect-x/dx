@@ -3,15 +3,15 @@
 (import std/path :as file)
 (import std/text)
 
-(fn/private last [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
+(fn last [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds expected
     (lambda []
       (match (text/last-index-of source needle) ((Some at) at) (_ -1)))))
 
-(fn/private parent [(label text/T) (source text/T) (size i32/T) (rounds i32/T)] unit/T
+(fn parent [(label text/T) (source text/T) (size i32/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds size (lambda [] (text/code-unit-length (file/parent source)))))
 
-(fn/private find [(label text/T) (source text/T) (pattern text/T) (rounds i32/T)] unit/T
+(fn find [(label text/T) (source text/T) (pattern text/T) (rounds i32/T)] unit/T
   (let compiled (match (glob/try-compile pattern) ((Ok g) g) (_ (trap)))
     (sample/measure-sum label rounds 1 (lambda [] (if (glob/matches compiled source) 1 0)))))
 

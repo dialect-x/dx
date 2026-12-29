@@ -3,10 +3,10 @@
 (import std/result)
 (import std/text)
 
-(fn/private parse [(source text/T)] json/T
+(fn parse [(source text/T)] json/T
   (match (json/read source) ((Ok value) value) (_ (trap))))
 
-(fn/private report [(left text/T) (right text/T) (structured bool/T :default false)] (result/T text/T text/T)
+(fn report [(left text/T) (right text/T) (structured bool/T :default false)] (result/T text/T text/T)
   (plan-change/compare (parse left) (parse right) structured))
 
 (test "plan review ignores object order and preserves number spelling and array order"

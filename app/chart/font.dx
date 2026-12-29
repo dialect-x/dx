@@ -4,7 +4,7 @@
 (import frame/canvas)
 
 ; Each low bit starts at the top of its column.
-(fn/private glyph [(unit i32/T)] byte-array/T
+(fn glyph [(unit i32/T)] byte-array/T
   (match unit
     (32 (byte-array/literal 0 0 0 0 0))
     (45 (byte-array/literal 8 8 8 8 8))
@@ -50,7 +50,7 @@
     (_ (trap))))
 
 ; Coalesce consecutive pixels to keep the entire diagram inside one ABI page.
-(fn/private column [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (bits i32/T)] unit/T
+(fn column [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (bits i32/T)] unit/T
   (if (= bits 0) ()
     (let/* [
       (skip (i32/count-trailing-zeros bits))
@@ -61,14 +61,14 @@
         (canvas/fill c x top size height ink)
         (column c x (+ top height) size ink (i32/>>> bits (+ skip run)))))))
 
-(fn/private letter [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
+(fn letter [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
   (bits byte-array/T) (i i32/T)] unit/T
   (if (= i 5) ()
     (do
       (column c (+ x (* i size)) y size ink (byte-array/get bits i))
       (letter c x y size ink bits (+ i 1)))))
 
-(fn/private line [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
+(fn line [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T)
   (value text/T) (i i32/T)] unit/T
   (if (= i (text/code-unit-length value)) ()
     (do
@@ -76,5 +76,5 @@
       (line c (+ x (* 6 size)) y size ink value (+ i 1)))))
 
 ; Draws uppercase ASCII letters, digits, spaces and the punctuation in "-./:" at a six-unit pitch.
-(fn draw [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (value text/T)] unit/T
+(export/fn draw [(c canvas/T) (x i32/T) (y i32/T) (size i32/T) (ink i32/T) (value text/T)] unit/T
   (line c x y size ink value 0))

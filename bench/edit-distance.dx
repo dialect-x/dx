@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Checks each result outside the measured region.
-(fn/private batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected i32/T)] unit/T
+(fn batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected i32/T)] unit/T
   (let inputs (array/repeat a n)
     (sample/measure name
       (lambda [] (array/map inputs (lambda [x] (text/levenshtein x b))))

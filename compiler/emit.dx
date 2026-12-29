@@ -42,31 +42,31 @@
 
 ; Parameters and let bindings share the function's local index space.
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
-(struct/private Binding [(token reader/Form) (index i32/T)])
-(struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
-(enum/private Operation (Hash) (Equality) (Ordering Order))
-(struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T (option/T StaticArgument)) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (ExpectedText) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
-(struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
+(struct Binding [(token reader/Form) (index i32/T)])
+(struct Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
+(enum Operation (Hash) (Equality) (Ordering Order))
+(struct Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
+(enum Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T (option/T StaticArgument)) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (ExpectedText) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(struct ElementSlot [(token reader/Form) (segment binary/Passive)])
 
 ; Keep the closure and specialize only its immutable code pointer.
 ; Record the actual function and heap indices when emitting the closure.
 ; A second forwarder can supply the same adapter and later discover a conflicting caller.
-(struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T) (mut users (list/T StaticCode))])
-(struct/private StaticArgument [(slot i32/T) (code StaticCode) (literal bool/T)])
+(struct StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T) (mut users (list/T StaticCode))])
+(struct StaticArgument [(slot i32/T) (code StaticCode) (literal bool/T)])
 ; Each invocation still passes the actual environment, including newly captured values.
-(struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T)) (point i32/T)])
+(struct PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T)) (point i32/T)])
 ; Retain the function index even when closures load their code pointer from a global.
-(struct/private Adapter [(index i32/T) (slot i32/T)])
+(struct Adapter [(index i32/T) (slot i32/T)])
 
 ; Layout depends on the exact checked type and the type arguments of this specialization.
 ; A plan owns one heap and each lowering frame receives fixed inference bindings.
-(struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
+(struct Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
 
-(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T)
+(enum Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T)
   (SingleWord i32/T i32/T) (WideWord i32/T i64/T bool/T))
 
-(struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
@@ -78,19 +78,19 @@
   (layouts (array/T (Nullable Layout)))
   ; Private visitors inspect these immutable successes only for their values.
   (fallthrough (result/T bool/T signature/Error)) (completed (result/T unit/T signature/Error))])
-(struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
+(struct Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
-(struct/private Results [(slots (array/T binary/Value)) (split (option/T Split))])
-(struct/private Split [(first Results) (second Results)])
+(struct Results [(slots (array/T binary/Value)) (split (option/T Split))])
+(struct Split [(first Results) (second Results)])
 
-(fn/private ordinary [(slots (array/T binary/Value) :default (array/literal _))] Results
+(fn ordinary [(slots (array/T binary/Value) :default (array/literal _))] Results
   (new Results slots (variant _ None)))
 
-(struct/private Label [(token reader/Form) (results Results) (tail bool/T)])
-(struct/private Lifted [(item demand/Direct) (index i32/T) (captures (array/T body/Expr))])
-(struct/private Recursion [(entry Work) (mut used bool/T)])
-(struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
+(struct Label [(token reader/Form) (results Results) (tail bool/T)])
+(struct Lifted [(item demand/Direct) (index i32/T) (captures (array/T body/Expr))])
+(struct Recursion [(entry Work) (mut used bool/T)])
+(struct State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
   (native-output (option/T (array/T binary/Value))) (initializer bool/T) (lifted (vector/T Lifted))
@@ -99,7 +99,7 @@
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
 ; Nesting always counts the blocks between this instruction and the function's outer loop.
-(fn/private nested [(state State)] State
+(fn nested [(state State)] State
   (let depth (get state depth)
     (with state {depth (if (< depth 0) depth (+ 1 depth))
       nesting (+ 1 (get state nesting))
@@ -107,36 +107,36 @@
         ((Empty) (get state labels))
         (_ (list/prepend (variant _ None) (get state labels))))})))
 
-(fn/private labeled [(state State) (token reader/Form) (tail bool/T)
+(fn labeled [(state State) (token reader/Form) (tail bool/T)
   (results Results)] State
   (with (nested state) {labels (list/prepend (variant _ Some (new Label token results tail)) (get state labels))}))
 
-(fn/private label-depth [(labels (list/T (option/T Label))) (token reader/Form) (depth i32/T)] i32/T
+(fn label-depth [(labels (list/T (option/T Label))) (token reader/Form) (depth i32/T)] i32/T
   (match labels
     ((Link (Some target) _) :when (ref/same token (get target token)) depth)
     ((Link _ rest) (label-depth rest token (+ depth 1)))
     (_ (trap))))
 
-(fn/private label-at [(labels (list/T (option/T Label))) (depth i32/T)] Label
+(fn label-at [(labels (list/T (option/T Label))) (depth i32/T)] Label
   (match labels
     ((Link (Some target) _) :when (= depth 0) target)
     ((Link _ rest) (label-at rest (- depth 1)))
     (_ (trap))))
 
-(fn/private exit [(state State)] unit/T
+(fn exit [(state State)] unit/T
   (let out (get state out)
     (if (< (get state depth) 0) (vector/push out 15)
       (do (vector/push out 12) (binary/unsigned out (get state depth))))))
 
 ; Look up a local without reordering captures during argument inspection.
-(fn/private bound-slot [(slots (vector/T Binding)) (token reader/Form) (end i32/T)] i32/T
+(fn bound-slot [(slots (vector/T Binding)) (token reader/Form) (end i32/T)] i32/T
   (if (= end 0) -1
     (let binder (vector/get slots (- end 1))
       (if (ref/same (get binder token) token) (get binder index)
         (bound-slot slots token (- end 1))))))
 
 ; Resolve captures on first read, forwarding through intervening lambdas.
-(fn/private slot [(state State) (token reader/Form) (type signature/Type)] (result/T i32/T signature/Error)
+(fn slot [(state State) (token reader/Form) (type signature/Type)] (result/T i32/T signature/Error)
   (let local (bound-slot (get state slots) token (vector/length (get state slots)))
     (if (>= local 0) (variant _ Ok local)
       (match (get state parent)
@@ -162,7 +162,7 @@
 
 ; Assign an index on discovery, before lowering the callee.
 ; A recursive edge reuses its existing index even when its body is still in progress.
-(fn/private can-reuse [(left Work) (right Work)] bool/T
+(fn can-reuse [(left Work) (right Work)] bool/T
   (match left
     ((Derived item)
       (match right
@@ -207,17 +207,17 @@
 
 ; Offsets can coincide across files and different specializations can hash alike.
 ; Each lookup checks definition identity and preserves insertion order.
-(fn/private (bucket A) [(index (map/T i32/T (vector/T A))) (key i32/T)] (vector/T A)
+(fn (bucket A) [(index (map/T i32/T (vector/T A))) (key i32/T)] (vector/T A)
   (match (map/get index key)
     ((Some known) known)
     (_ (let fresh ((vector/create A))
       (do (map/put index key fresh) fresh)))))
 
-(fn/private offset [(target symbol/Definition)] i32/T
+(fn offset [(target symbol/Definition)] i32/T
   (get (get target token) start))
 
 ; Mark the source before visiting its users so a cycle of forwarders terminates.
-(fn/private invalidate-code [(code StaticCode) (pending (list/T StaticCode))] unit/T
+(fn invalidate-code [(code StaticCode) (pending (list/T StaticCode))] unit/T
   (let rest (if (< (get code index) 0) pending
     (do
       (set code index -1)
@@ -228,7 +228,7 @@
 
 ; An incoming literal keeps its adapter forever.
 ; A forwarded argument can change later and must invalidate every use that relied on it.
-(fn/private share-code [(known StaticArgument) (item Work)] unit/T
+(fn share-code [(known StaticArgument) (item Work)] unit/T
   (let code (get known code)
     (if (< (get code index) 0) ()
       (match item
@@ -240,7 +240,7 @@
         (_ (invalidate-code code (list/empty)))))))
 
 ; Search the bucket in discovery order and append only after checking every collision.
-(fn/private reuse-or-append [(queue (vector/T Work)) (candidates (vector/T i32/T)) (item Work) (i i32/T)] i32/T
+(fn reuse-or-append [(queue (vector/T Work)) (candidates (vector/T i32/T)) (item Work) (i i32/T)] i32/T
   (if (= i (vector/length candidates))
     (let slot (vector/length queue)
       (do (vector/push queue item) (vector/push candidates slot) slot))
@@ -256,7 +256,7 @@
         (reuse-or-append queue candidates item (+ i 1))))))
 
 ; A direct call can reuse an earlier normalized entry for the same specialization.
-(fn/private enqueue [(plan Plan) (item Work)] i32/T
+(fn enqueue [(plan Plan) (item Work)] i32/T
   (let key (match item
     ((:or (User origin _) (Entry origin) (Unpack origin _))
       (specialization/key (get origin target) (get origin types)))
@@ -264,20 +264,20 @@
     (reuse-or-append (get plan queue) (bucket (get plan candidates) key) item 0)))
 
 ; Report a transfer only when the selected opcode leaves no continuation.
-(fn/private call-op [(state State) (tail bool/T)] bool/T
+(fn call-op [(state State) (tail bool/T)] bool/T
   (let jump (and tail (! (native-body state)))
     (do (vector/push (get state out) (if jump 18 16)) jump)))
 
-(fn/private queued-call [(state State) (item Work) (tail bool/T)] bool/T
+(fn queued-call [(state State) (item Work) (tail bool/T)] bool/T
   (let jump (call-op state tail)
     (do (binary/function-index (get state out) (enqueue (get state plan) item)) jump)))
 
-(fn/private call [(state State) (item Work) (tail bool/T)] unit/T
+(fn call [(state State) (item Work) (tail bool/T)] unit/T
   (do (queued-call state item tail) ()))
 
 ; Resolve the host slot after the operands so an early exit cannot retain an unused import.
 ; Ordinary calls to multi-result imports still need the adapter that constructs the result pair.
-(fn/private named-call [(state State) (work Work) (tail bool/T)] (result/T bool/T signature/Error)
+(fn named-call [(state State) (work Work) (tail bool/T)] (result/T bool/T signature/Error)
   (do
     (match work
       ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)} _)
@@ -296,7 +296,7 @@
 
 ; Nonnegative entries are global indices.
 ; A negative entry reserves a delayed load that a global initializer can promote to a direct read.
-(fn/private literal-slot [(plan Plan) (value text/T)] i32/T
+(fn literal-slot [(plan Plan) (value text/T)] i32/T
   (let indices (get plan indices)
     (match (map/get indices value)
       ((Some previous) :when (>= previous 0) previous)
@@ -306,12 +306,12 @@
             (vector/push (get plan globals) (variant _ Literal value))
             next))))))
 
-(fn/private load-global [(out (vector/T i32/T)) (slot i32/T)] unit/T
+(fn load-global [(out (vector/T i32/T)) (slot i32/T)] unit/T
   (do (vector/push out 35) (binary/unsigned out slot)))
 
 ; Delay literals for test suites and native evaluation pools.
 ; Keep ordinary code and global initializers on direct reads.
-(fn/private literal [(state State) (value text/T) (at i32/T :default -1)] unit/T
+(fn literal [(state State) (value text/T) (at i32/T :default -1)] unit/T
   (let/* [
     (plan (get state plan))
     (out (get state out))
@@ -331,14 +331,14 @@
       (load-global out slot))))
 
 ; Literal data supplied by a native host for one module.
-(struct Pool [(mut bytes byte-array/T) (mut trace (option/T literal-pool/Trace)) (focus text/T)])
+(export/struct Pool [(mut bytes byte-array/T) (mut trace (option/T literal-pool/Trace)) (focus text/T)])
 
 ; Starts a native build with no separate data.
 ; @param focus Tracks written literals in this imported file when supplied.
-(fn pool [(focus text/T :default "")] Pool (new Pool (byte-array/literal) (variant _ None) focus))
+(export/fn pool [(focus text/T :default "")] Pool (new Pool (byte-array/literal) (variant _ None) focus))
 
 ; Word slots start after the final text offset and have four-byte alignment even for i64 loads.
-(fn/private pool-read [(code (vector/T i32/T)) (size i32/T) (index i32/T) (opcode i32/T)] unit/T
+(fn pool-read [(code (vector/T i32/T)) (size i32/T) (index i32/T) (opcode i32/T)] unit/T
   (do
     (constant code 0)
     (vector/push code opcode)
@@ -347,7 +347,7 @@
 
 ; Resolve all references after global initializers have claimed their shared literals.
 ; Small test suites keep direct reads while native evaluation can pool a single operand.
-(fn/private finish-literals [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
+(fn finish-literals [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
     (slots (array/map delayed (lambda [item]
@@ -432,21 +432,21 @@
                   (vector/push (get plan queue) (variant _ Callback dispatch "test/operator"))))
               ())))))))
 
-(fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
+(fn read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (variant _ Ok (load-global out (try/result (global-slot state target)))))
 
 ; The trailing exact marker applies only to non-null native functions.
 ; Exact record and array globals already carry the qualifier in their value type.
-(fn/private exact-global-index [(layout binary/Value)] i32/T
+(fn exact-global-index [(layout binary/Value)] i32/T
   (match layout ((Ref index) index) (_ (trap))))
 
 ; Resolve each layout on the way down and emit global.get only after its source has a slot.
-(struct/private GlobalCopy [(target cell/T) (layout binary/Value) (rest (Nullable GlobalCopy))])
+(struct GlobalCopy [(target cell/T) (layout binary/Value) (rest (Nullable GlobalCopy))])
 
-(fn/private bind-global [(plan Plan) (target cell/T) (index i32/T)] i32/T
+(fn bind-global [(plan Plan) (target cell/T) (index i32/T)] i32/T
   (do (vector/push (get plan variables) (new Binding (get (get target item) token) index)) index))
 
-(fn/private add-global [(plan Plan) (target cell/T) (layout binary/Value) (code (vector/T i32/T))] i32/T
+(fn add-global [(plan Plan) (target cell/T) (layout binary/Value) (code (vector/T i32/T))] i32/T
   (let index (vector/length (get plan globals))
     (do (vector/push (get plan globals) (if (get target exact)
       (variant _ Exact (exact-global-index layout) (array/of-vector code))
@@ -454,7 +454,7 @@
       (bind-global plan target index))))
 
 ; A constant initializer copies the raw value without normalizing booleans.
-(fn/private copy-globals [(plan Plan) (index i32/T) (copies (Nullable GlobalCopy))] i32/T
+(fn copy-globals [(plan Plan) (index i32/T) (copies (Nullable GlobalCopy))] i32/T
   (match copies
     (null index)
     ((non-null {:target :layout :rest})
@@ -463,7 +463,7 @@
           (copy-globals plan (add-global plan target layout code) rest))))))
 
 ; Wasm numbers all imported cells before local globals, including pooled literals.
-(fn/private import-global [(plan Plan) (target cell/T)] (result/T unit/T signature/Error)
+(fn import-global [(plan Plan) (target cell/T)] (result/T unit/T signature/Error)
   (match (get target origin)
     ((Host owner name)
       (let/* [
@@ -477,14 +477,14 @@
     ((Local _) (trap))))
 
 ; Compare declaration tokens so imported bindings and pooled literal aliases keep their slots.
-(fn/private global-index [(items (vector/T Binding)) (token reader/Form) (i i32/T)] i32/T
+(fn global-index [(items (vector/T Binding)) (token reader/Form) (i i32/T)] i32/T
   (if (= i (vector/length items)) -1
     (let item (vector/get items i)
       (if (ref/same token (get item token)) (get item index)
         (global-index items token (+ i 1))))))
 
 ; Follow earlier globals without growing the compiler stack.
-(fn/private reserve-global [(state State) (target cell/T) (copies (Nullable GlobalCopy))]
+(fn reserve-global [(state State) (target cell/T) (copies (Nullable GlobalCopy))]
   (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -503,10 +503,10 @@
         (do (try/result (expression (with state {out code initializer true}) expr false))
           (variant _ Ok (copy-globals plan (add-global plan target layout code) copies))))))))
 
-(fn/private global-slot [(state State) (target cell/T)] (result/T i32/T signature/Error)
+(fn global-slot [(state State) (target cell/T)] (result/T i32/T signature/Error)
   (reserve-global state target (ref/null GlobalCopy)))
 
-(fn/private save [(state State) (value binary/Value)] i32/T
+(fn save [(state State) (value binary/Value)] i32/T
   (let/* [
     (out (get state out))
     (locals (get state locals))
@@ -515,11 +515,11 @@
       (vector/push locals value)
       index)))
 
-(fn/private store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+(fn store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (variant _ Ok (save state (try/result (layout state type)))))
 
 ; Calls and record fields only need spill slots when written order differs from declaration order.
-(fn/private (spill-slots A) [(args (array/T A)) (slot (-> A i32/T))] (array/T i32/T)
+(fn (spill-slots A) [(args (array/T A)) (slot (-> A i32/T))] (array/T i32/T)
   (let/* [
     (size (array/length args))
     (ordered (array/fold args 0 (lambda [i arg] (if (= i (slot arg)) (+ i 1) -1))))]
@@ -527,14 +527,14 @@
 
 ; A trapping argument has no value type.
 ; Allocate the spill from its destination parameter so even unreachable reloads validate.
-(fn/private arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))] (result/T unit/T signature/Error)
+(fn arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))] (result/T unit/T signature/Error)
   (do (try/result (strict-arguments state types args))
     (variant _ Ok ())))
 
 ; The checker appends defaults after the supplied values.
 ; Build the inverse permutation in the spill buffer so defaults can fill gaps on the stack.
 ; Supplied values must keep their relative order unless they are all local reads.
-(fn/private (direct-order A) [(inputs (array/T A)) (indices (array/T i32/T))
+(fn (direct-order A) [(inputs (array/T A)) (indices (array/T i32/T))
   (slot (-> A i32/T)) (omitted (-> A bool/T))] bool/T
   (>= (iter/fold (iter/range 0 (array/length inputs)) 0 (lambda [next i]
     (let/* [
@@ -545,14 +545,14 @@
         (if (omitted item) next
           (if (and (>= next 0) (>= index next)) (+ index 1) -1)))))) 0))
 
-(fn/private emit-arguments [(state State) (args (array/T body/Argument)) (i i32/T)]
+(fn emit-arguments [(state State) (args (array/T body/Argument)) (i i32/T)]
   (result/T bool/T signature/Error)
   (if (= i (array/length args)) (get (get state plan) fallthrough)
     (if (try/result (strict state (get (array/get args i) value) false)) (variant _ Ok true)
       (emit-arguments state args (+ i 1)))))
 
 ; A failed argument skips later operands and the reload of any reordered arguments.
-(fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
+(fn strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
   (if (fold/ordered-arguments args 0) (emit-arguments state args 0)
     (let/* [
@@ -573,7 +573,7 @@
 
 ; The skipped path produces its own boolean.
 ; Only the final operand can pass a tail call through the surrounding conditionals.
-(fn/private logical [(state State) (args (array/T body/Expr)) (i i32/T) (both bool/T) (tail bool/T)]
+(fn logical [(state State) (args (array/T body/Expr)) (i i32/T) (both bool/T) (tail bool/T)]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (if (= i (array/length args))
@@ -611,7 +611,7 @@
               (variant _ Ok (vector/push out 11)))))))))
 
 ; Share a call budget across the whole proof so a branching call graph cannot expand exponentially.
-(fn/private discard-call [(state State) (target body/Expr)] bool/T
+(fn discard-call [(state State) (target body/Expr)] bool/T
   (let plan (get state plan)
     (match (get target op)
       ((Function item _) :when (get plan command)
@@ -630,7 +630,7 @@
         (_ false)))
       (_ false))))
 
-(enum/private LocalStep
+(enum LocalStep
   (Done)
   (Evaluate body/Expr bool/T LocalStep)
   (Bind (array/T body/Binding) i32/T body/Expr bool/T LocalStep)
@@ -641,10 +641,10 @@
   (Drop LocalStep))
 
 ; Local emission schedules the expression again, so retain any control-flow rewrite.
-(fn/private with-op [(expr body/Expr) (op body/Op)] body/Expr
+(fn with-op [(expr body/Expr) (op body/Op)] body/Expr
   (if (ref/same (get expr op) op) expr (with expr {op op})))
 
-(fn/private live-scope [(state State) (expr body/Expr)] State
+(fn live-scope [(state State) (expr body/Expr)] State
   (match (get state live)
     ((Some _) state)
     (_
@@ -659,22 +659,22 @@
           (_ (demand/analyze expr scalar-op/discardable command))))]
         (with state {live (variant _ Some live)})))))
 
-(fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results Results)]
+(fn locals [(state State) (expr body/Expr) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
   (local-steps (live-scope state expr) results (variant _ Evaluate expr tail (variant _ Done))))
 
 ; Leave the work list dispatcher before descending into a nested control expression.
-(fn/private local-operand [(state State) (results Results) (rest LocalStep) (expr body/Expr) (tail bool/T)]
+(fn local-operand [(state State) (results Results) (rest LocalStep) (expr body/Expr) (tail bool/T)]
   (result/T bool/T signature/Error)
   (if (try/result (strict state expr tail))
     (variant _ Ok true)
     (local-steps state results rest)))
 
-(fn/private discard-value [(state State) (results Results) (value body/Expr)] (result/T bool/T signature/Error)
+(fn discard-value [(state State) (results Results) (value body/Expr)] (result/T bool/T signature/Error)
   (local-steps state results (variant _ Evaluate value false (variant _ Drop (variant _ Done)))))
 
 ; Inspect a discarded expression only when its next step drops the result.
-(fn/private evaluate-step [(state State) (results Results) (expr body/Expr) (tail bool/T) (rest LocalStep)]
+(fn evaluate-step [(state State) (results Results) (expr body/Expr) (tail bool/T) (rest LocalStep)]
   (result/T bool/T signature/Error)
   (do
     (match rest
@@ -733,7 +733,7 @@
 
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
-(fn/private local-steps [(state State) (results Results) (pending LocalStep)] (result/T bool/T signature/Error)
+(fn local-steps [(state State) (results Results) (pending LocalStep)] (result/T bool/T signature/Error)
   (match pending
     ((Done) (get (get state plan) fallthrough))
     ((Evaluate expr tail rest) (evaluate-step state results expr tail rest))
@@ -785,19 +785,19 @@
     ((Drop rest)
       (do (vector/push (get state out) 26) (local-steps state results rest)))))
 
-(fn/private word [(out (vector/T i32/T)) (bits i32/T)] unit/T
+(fn word [(out (vector/T i32/T)) (bits i32/T)] unit/T
   (do (vector/push out (i32/& bits 255))
     (vector/push out (i32/& (i32/>>> bits 8) 255))
     (vector/push out (i32/& (i32/>>> bits 16) 255))
     (vector/push out (i32/>>> bits 24))))
 
-(fn/private constant [(out (vector/T i32/T)) (n i32/T)] unit/T
+(fn constant [(out (vector/T i32/T)) (n i32/T)] unit/T
   (do (vector/push out 65) (binary/signed out n)))
 
-(fn/private single-constant [(out (vector/T i32/T)) (bits i32/T)] unit/T
+(fn single-constant [(out (vector/T i32/T)) (bits i32/T)] unit/T
   (do (vector/push out 67) (word out bits)))
 
-(fn/private wide-constant [(out (vector/T i32/T)) (bits i64/T) (floating bool/T)] unit/T
+(fn wide-constant [(out (vector/T i32/T)) (bits i64/T) (floating bool/T)] unit/T
   (if floating
     (do (vector/push out 68)
       (word out (i64/low-bits bits))
@@ -806,7 +806,7 @@
 
 ; Use the checked operand's bits directly for the four Wasm reinterpret instructions.
 ; A conversion through a host float could change a NaN payload.
-(fn/private reinterpret-constant [(state State) (expr body/Expr) (arg body/Expr)] bool/T
+(fn reinterpret-constant [(state State) (expr body/Expr) (arg body/Expr)] bool/T
   (let out (get state out)
     (do
       (match (get arg op)
@@ -819,19 +819,19 @@
         (_ (return false)))
       true)))
 
-(fn/private equal-constant [(out (vector/T i32/T)) (value i32/T)] unit/T
+(fn equal-constant [(out (vector/T i32/T)) (value i32/T)] unit/T
   (if (= value 0) (vector/push out 69)
     (do (constant out value) (vector/push out 70))))
 
-(fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
+(fn load [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 32) (binary/unsigned out index)))
 
-(fn/private array-length [(out (vector/T i32/T))] unit/T
+(fn array-length [(out (vector/T i32/T))] unit/T
   (do (vector/push out 251) (vector/push out 15)))
 
 ; Copy the suffix only when the prefix matched, before evaluating the guard.
 ; Seed nonempty arrays from the first remaining element to support non-null references.
-(fn/private capture-rest [(state State) (index i32/T) (type i32/T) (start i32/T) (access i32/T) (token reader/Form)] unit/T
+(fn capture-rest [(state State) (index i32/T) (type i32/T) (start i32/T) (access i32/T) (token reader/Form)] unit/T
   (let out (get state out)
     (do
       (vector/push out 4)
@@ -871,13 +871,13 @@
       (vector/push out 11))))
 
 ; Enum payload indices follow the tag and require a cast before every field load.
-(fn/private read-payload [(out (vector/T i32/T)) (target i32/T) (i i32/T)] unit/T
+(fn read-payload [(out (vector/T i32/T)) (target i32/T) (i i32/T)] unit/T
   (do (cast out false (variant _ Ref target))
     (gc out 2 target)
     (binary/unsigned out (+ i 1))))
 
 ; Visit all selected fields in order, even when an earlier field did not match.
-(fn/private project-parts [(state State) (index i32/T) (target i32/T) (opcode i32/T)
+(fn project-parts [(state State) (index i32/T) (target i32/T) (opcode i32/T)
   (parts (array/T declaration/Pattern)) (i i32/T) (tested bool/T) (selected bool/T :default false)]
   (result/T bool/T signature/Error)
   (if (= i (array/length parts)) (variant _ Ok tested)
@@ -895,7 +895,7 @@
 
 ; Test the length before loading any elements.
 ; All element predicates are pure and each binding captures its value before the guard runs.
-(fn/private array-pattern [(state State) (index i32/T) (subject signature/Type)
+(fn array-pattern [(state State) (index i32/T) (subject signature/Type)
   (parts (array/T declaration/Pattern)) (rest declaration/Remainder)]
   (result/T unit/T signature/Error)
   (let/* [
@@ -917,7 +917,7 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private record-pattern [(state State) (index i32/T) (entry storage/Record)
+(fn record-pattern [(state State) (index i32/T) (entry storage/Record)
   (members (array/T declaration/Projection)) (i i32/T) (tested bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (if (= i (array/length members)) (variant _ Ok (if tested () (constant out 1)))
@@ -933,33 +933,33 @@
 
 ; The validator cannot infer definite assignment across a successful pattern branch.
 ; Conditional reference slots allow null until the matching path initializes them.
-(fn/private conditional [(type binary/Value)] binary/Value
+(fn conditional [(type binary/Value)] binary/Value
   (match type ((Ref i) (variant _ Nullable i)) ((ExactRef i false) (variant _ ExactRef i true)) (_ type)))
 
 ; Parameters precede the locals and already have their declared types.
-(fn/private conditional-slot [(state State) (index i32/T)] bool/T
+(fn conditional-slot [(state State) (index i32/T)] bool/T
   (let/* [
     (locals (get state locals))
     (i (- index (get state parameters)))]
     (and (i32/less-unsigned i (vector/length locals))
       (match (vector/get locals i) ((:or (Nullable _) (ExactRef _ true)) true) (_ false)))))
 
-(fn/private read-slot [(state State) (index i32/T)] unit/T
+(fn read-slot [(state State) (index i32/T)] unit/T
   (do (load (get state out) index)
     (if (conditional-slot state index) (vector/push (get state out) 212) ())))
 
-(fn/private local-cell [(state State) (token reader/Form)] bool/T
+(fn local-cell [(state State) (token reader/Form)] bool/T
   (match (get state live)
     ((Some live) (demand/local-cell live token))
     (_ false)))
 
-(fn/private accepts-null [(state State) (type signature/Type)] bool/T
+(fn accepts-null [(state State) (type signature/Type)] bool/T
   (match (concrete state type)
     ({head (Builtin) name (:or "Nullable" "funcref")} true)
     (_ false)))
 
 ; A successful local read always falls through to the next instruction.
-(fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T bool/T signature/Error)
+(fn read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T bool/T signature/Error)
   (let index (try/result (slot state token type))
     (do (load (get state out) index)
       (if (and (conditional-slot state index) (! (accepts-null state type)))
@@ -969,7 +969,7 @@
 
 ; A selected arm initializes its bindings before any use.
 ; A binding or alias saved inside a predicate can still be read after the conditional ends.
-(fn/private project-field [(state State) (part declaration/Pattern) (tested bool/T) (selected bool/T :default false)]
+(fn project-field [(state State) (part declaration/Pattern) (tested bool/T) (selected bool/T :default false)]
   (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
@@ -994,11 +994,11 @@
       (variant _ Ok true))))
 
 ; Each checked binding in a flat choice names exactly one field.
-(fn/private payload-index [(fields (array/T declaration/Pattern)) (token reader/Form) (i i32/T)] i32/T
+(fn payload-index [(fields (array/T declaration/Pattern)) (token reader/Form) (i i32/T)] i32/T
   (if (ref/same (get (array/get fields i) form) token) i (payload-index fields token (+ i 1))))
 
 ; Flat alternatives fill their shared slots before any guard or body can read them.
-(fn/private share-fields [(state State) (index i32/T) (choice declaration/Alternative)
+(fn share-fields [(state State) (index i32/T) (choice declaration/Alternative)
   (params (array/T declaration/Binding)) (targets (array/T Binding)) (pending i32/T) (i i32/T)]
   (result/T unit/T signature/Error)
   (if (= i (array/length targets)) (variant _ Ok ())
@@ -1017,7 +1017,7 @@
 
 ; Alternatives may bind the same name to different positions.
 ; Write a selected field directly to its shared slot even if the next choice orders its names differently.
-(fn/private alternatives [(state State) (index i32/T) (choices (array/T declaration/Alternative))]
+(fn alternatives [(state State) (index i32/T) (choices (array/T declaration/Alternative))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1053,12 +1053,12 @@
           (constant out 0)))
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private enum-group [(state State) (type signature/Type)] (result/T binary/Enum signature/Error)
+(fn enum-group [(state State) (type signature/Type)] (result/T binary/Enum signature/Error)
   (storage/enum-layout (get (get state plan) types) (concrete state type)))
 
 ; The tag has matched, but an external value can still have the wrong payload type.
 ; Preserve its cast when all fields are ignored and read only the fields a pattern uses.
-(fn/private project-case [(state State) (index i32/T) (target i32/T) (parts (array/T declaration/Pattern))
+(fn project-case [(state State) (index i32/T) (target i32/T) (parts (array/T declaration/Pattern))
   (test bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1070,14 +1070,14 @@
       (try/result (project-parts state index target 2 parts 0 false :selected (! test)))))]
     (variant _ Ok (if (and test (! tested)) (constant out 1) ()))))
 
-(fn/private test-tag [(out (vector/T i32/T)) (group binary/Enum) (item declaration/Case)] unit/T
+(fn test-tag [(out (vector/T i32/T)) (group binary/Enum) (item declaration/Case)] unit/T
   (do (gc out 2 (get group base))
     (binary/unsigned out 0)
     (equal-constant out (get item index))))
 
 ; A matching tag proves a flat pattern, but the payload cast can still trap.
 ; Return the payload type index for deferred fields or -1 when all slots are ready.
-(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern) (defer bool/T :default false)]
+(fn open-pattern [(state State) (index i32/T) (part declaration/Pattern) (defer bool/T :default false)]
   (result/T i32/T signature/Error)
   (let out (get state out)
     (match (get part op)
@@ -1097,7 +1097,7 @@
 
 ; Different cases can have identical payload fields.
 ; Compare the tag before casting or reading any payload field.
-(fn/private case-pattern [(state State) (index i32/T) (type signature/Type) (item declaration/Case)
+(fn case-pattern [(state State) (index i32/T) (type signature/Type) (item declaration/Case)
   (parts (array/T declaration/Pattern))] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1115,7 +1115,7 @@
 
 ; Ordinary cast targets use signed heap types, including negative abstract heap codes.
 ; The exact heap prefix takes an unsigned concrete type index.
-(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value)
+(fn cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value)
   (exact bool/T :default false) (descriptor bool/T :default false)] unit/T
   (let/* [
     (op (if descriptor 35 (if test-only 20 22)))
@@ -1130,7 +1130,7 @@
 
 ; The success branch carries the refined reference out of the inner block.
 ; Both arms discard their reference and leave a boolean in the outer block.
-(fn/private descriptor-branch [(out (vector/T i32/T)) (target binary/Value)] unit/T
+(fn descriptor-branch [(out (vector/T i32/T)) (target binary/Value)] unit/T
   (let/* [
     (nullable (match target ((Nullable _) true) ((ExactRef _ n) n) (_ false)))]
     (do
@@ -1145,7 +1145,7 @@
         (_ (trap))))))
 
 ; Tests the projected value already on top of the operand stack.
-(fn/private test-literal [(state State) (op declaration/PatternOp)] unit/T
+(fn test-literal [(state State) (op declaration/PatternOp)] unit/T
   (let out (get state out)
     (match op
       ((Null) (vector/push out 209))
@@ -1166,7 +1166,7 @@
                 (vector/push out (if wide 88 77)))))))
       (_ (trap)))))
 
-(fn/private predicate [(state State) (index i32/T) (pattern declaration/Pattern)] (result/T unit/T signature/Error)
+(fn predicate [(state State) (index i32/T) (pattern declaration/Pattern)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
       ((Wildcard) (variant _ Ok (constant out 1)))
@@ -1211,11 +1211,11 @@
 
 ; An ordinary tail match can return its payload directly to the caller.
 ; Keep the join when a handler, inlined callback or native result conversion intervenes.
-(fn/private returns-directly [(state State) (tail bool/T) (results Results)] bool/T
+(fn returns-directly [(state State) (tail bool/T) (results Results)] bool/T
   (and tail (! (native-body state)) (< (get state depth) 0) (! (get state protected))
     (= (array/length (get results slots)) 0)))
 
-(fn/private arm-result [(state State) (value body/Expr) (tail bool/T) (results Results) (depth i32/T)]
+(fn arm-result [(state State) (value body/Expr) (tail bool/T) (results Results) (depth i32/T)]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (if (signature/exits (get value type)) (expression state value tail)
@@ -1228,7 +1228,7 @@
           (do (vector/push out 12) (variant _ Ok (binary/unsigned out depth))))))))
 
 ; A failed guard resumes at the next arm, never the next alternative.
-(fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
+(fn arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1246,10 +1246,10 @@
       (try/result (arm-result inner (get item body) tail results 1))
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private native-result-count [(parts (array/T signature/Type))] i32/T
+(fn native-result-count [(parts (array/T signature/Type))] i32/T
   (if (vector-result parts) (array/length (get (array/get parts (- (array/length parts) 1)) args)) 1))
 
-(fn/private result-arity [(state State) (expr body/Expr)] i32/T
+(fn result-arity [(state State) (expr body/Expr)] i32/T
   (match (get expr op)
     ((Switch _ count _) count)
     ((WideArithmetic _ _) 2)
@@ -1257,7 +1257,7 @@
     ((Resume call _) (result-arity state call))
     ((Indirect _ callback _) (native-result-count (get (concrete state callback) args)))
     ; A single-result host import can return an actual pair object.
-    ((Call {op (Function {form {value (Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/values"))} :rest))}} (:array))} _)
+    ((Call {op (Function {form {value (Group 40 (:array {value (Symbol (:or "fn" "import/values"))} :rest))}} (:array))} _)
       (match (signature/pair-results (get expr type) "expected native results")
         ((Ok slots) (array/length slots))
         (_ 1)))
@@ -1268,7 +1268,7 @@
       (native-result-count (get (reference/heap (concrete state (get (array/get args 0) type))) args)))
     (_ 1)))
 
-(fn/private native-call [(state State) (target symbol/Definition) (tail bool/T)] (result/T unit/T signature/Error)
+(fn native-call [(state State) (target symbol/Definition) (tail bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (slot (try/result (export-slot (get state plan) target true :direct true)))]
@@ -1278,7 +1278,7 @@
         ((Local i) (binary/function-index out i)))))))
 
 ; A helper must construct its pair directly in parameter order.
-(fn/private pair-builder [(plan Plan) (op body/Op)] bool/T
+(fn pair-builder [(plan Plan) (op body/Op)] bool/T
   (match op
     ((New _) true)
     ((Call {op (Function target _)} _)
@@ -1291,7 +1291,7 @@
 
 ; Use native results across the join only when the consumer takes the entire vector.
 ; Other paths may supply an ordinary pair, including a preexisting local.
-(fn/private emit-results [(state State) (expr body/Expr) (results Results) (tail bool/T :default false)]
+(fn emit-results [(state State) (expr body/Expr) (results Results) (tail bool/T :default false)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1359,7 +1359,7 @@
 
 ; Collect leaves of the destructuring pattern in field order.
 ; A guard, alias or nested test needs the ordinary matching path.
-(fn/private result-binders [(part declaration/Pattern) (out (vector/T declaration/Pattern))] bool/T
+(fn result-binders [(part declaration/Pattern) (out (vector/T declaration/Pattern))] bool/T
   (match (get part op)
     ((:or (Bind) (Wildcard)) (do (vector/push out part) true))
     ((Record _ (:array {field {index 0} pattern first} {field {index 1} pattern rest}))
@@ -1371,7 +1371,7 @@
 
 ; A generic final binding can itself specialize to a pair.
 ; Only an operation with a known native arity can leave that suffix intact.
-(fn/private native-pattern [(state State) (part declaration/Pattern) (partial bool/T :default false)] bool/T
+(fn native-pattern [(state State) (part declaration/Pattern) (partial bool/T :default false)] bool/T
   (match (get part op)
     ((Record _ (:array {pattern {op (:or (Bind) (Wildcard))}} {pattern right}))
       (native-pattern state right partial))
@@ -1381,7 +1381,7 @@
       (_ true)))))
 
 ; Build a layout only after the entire pattern has passed the irrefutability check.
-(fn/private binding-results [(state State) (part declaration/Pattern)] (result/T Results signature/Error)
+(fn binding-results [(state State) (part declaration/Pattern)] (result/T Results signature/Error)
   (match (get part op)
     ((Record _ (:array {pattern left} {pattern right}))
       (let/* [
@@ -1399,7 +1399,7 @@
     (_ (variant _ Ok (ordinary (array/literal binary/Value (try/result (layout state (get part type)))))))))
 
 ; A discarded initializer can still trap, return or update a value used by a later field.
-(fn/private bind-field [(state State) (item body/Initializer) (binder (option/T reader/Form))]
+(fn bind-field [(state State) (item body/Initializer) (binder (option/T reader/Form))]
   (result/T bool/T signature/Error)
   (let value (get item value)
     (match binder
@@ -1414,11 +1414,11 @@
           (do (vector/push (get state slots) (new Binding token index))
             (variant _ Ok false)))))))
 
-(struct/private FieldBinding [(item body/Initializer) (binder (option/T reader/Form))])
+(struct FieldBinding [(item body/Initializer) (binder (option/T reader/Form))])
 
 ; Plan all projections before emitting anything so a failed match can use ordinary record lowering.
 ; Only a freshly constructed child is safe to unpack before later initializers mutate shared values.
-(fn/private plan-fields [(items (array/T body/Initializer)) (members (array/T declaration/Projection))
+(fn plan-fields [(items (array/T body/Initializer)) (members (array/T declaration/Projection))
   (out (vector/T FieldBinding))] bool/T
   (let parts (array/repeat (variant (option/T declaration/Pattern) None) (array/length items))
     (do
@@ -1436,7 +1436,7 @@
               (_ false)))
           (_ false)))))))
 
-(fn/private bind-fields [(state State) (items (array/T body/Initializer)) (members (array/T declaration/Projection))
+(fn bind-fields [(state State) (items (array/T body/Initializer)) (members (array/T declaration/Projection))
   (body body/Expr) (tail bool/T) (outputs Results)] (result/T bool/T signature/Error)
   (let/* [
     (bindings ((vector/create FieldBinding)))
@@ -1449,7 +1449,7 @@
 
 ; Leave one stack value per binder even when the last binder covers several replies.
 ; A wildcard needs no pair allocation and the common binding loop drops its last slot.
-(fn/private emit-bindings [(state State) (subject body/Expr) (pattern declaration/Pattern) (parts (array/T declaration/Pattern))]
+(fn emit-bindings [(state State) (subject body/Expr) (pattern declaration/Pattern) (parts (array/T declaration/Pattern))]
   (result/T unit/T signature/Error)
   (let/* [
     (count (array/length parts))
@@ -1472,7 +1472,7 @@
       (_ (pack-results state (concrete state (get last type)) (+ extra 1))))))
 
 ; These reference conversions emit no instructions and preserve the original operand.
-(fn/private forwards-slot [(value body/Expr) (part declaration/Pattern)] bool/T
+(fn forwards-slot [(value body/Expr) (part declaration/Pattern)] bool/T
   (match (get value op)
     ((Local token) (and (match (get part op) ((Bind) true) (_ false)) (ref/same token (get part form))))
     ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") (:array arg))
@@ -1480,7 +1480,7 @@
     (_ false)))
 
 ; Only reconstructing the exact right spine in binding order can forward native results.
-(fn/private forwards-results [(plan Plan) (value body/Expr) (parts (array/T declaration/Pattern)) (i i32/T)] bool/T
+(fn forwards-results [(plan Plan) (value body/Expr) (parts (array/T declaration/Pattern)) (i i32/T)] bool/T
   (match (get value op)
     ((Let (:array) body) (forwards-results plan body parts i))
     (_ :when (= (+ i 1) (array/length parts)) (forwards-slot value (array/get parts i)))
@@ -1494,7 +1494,7 @@
     (_ false)))
 
 ; The subject and the arm body can have different result vectors.
-(fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
+(fn direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
   (outputs Results)]
   (result/T bool/T signature/Error)
   (let/* [
@@ -1531,11 +1531,11 @@
       (try/result (emit-results state (get arm body) outputs :tail tail))
       (variant _ Ok true))))
 
-(struct/private Jump [(label i32/T) (arm i32/T)])
-(struct/private JumpTable [(base i32/T) (targets (array/T i32/T)) (fallback i32/T) (tagged bool/T)])
+(struct Jump [(label i32/T) (arm i32/T)])
+(struct JumpTable [(base i32/T) (targets (array/T i32/T)) (fallback i32/T) (tagged bool/T)])
 
 ; Only literal alternatives can jump directly to the body without preparing bindings.
-(fn/private integer-labels [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
+(fn integer-labels [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
   (match (get part op)
     ((Interval low high false) :when (and (i64/= low high) (< (vector/length labels) 256))
       (do (vector/push labels (new Jump (i64/low-bits low) arm)) true))
@@ -1543,7 +1543,7 @@
     (_ false)))
 
 ; A flat case can bind fields after dispatch because its tag decides the entire match.
-(fn/private case-label [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
+(fn case-label [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
   (match (get part op)
     ((Case _ item _ fields)
       (and (pattern/flat-fields fields)
@@ -1551,14 +1551,14 @@
     (_ false)))
 
 ; An unguarded final binding or wildcard can supply the result without a test or branch.
-(fn/private fallback-index [(arms (array/T body/Arm))] i32/T
+(fn fallback-index [(arms (array/T body/Arm))] i32/T
   (let count (array/length arms)
     (if (= count 0) 0
       (match (array/get arms (- count 1))
         ({guard (None) pattern {op (:or (Wildcard) (Bind))}} (- count 1))
         (_ count)))))
 
-(fn/private jump-table [(arms (array/T body/Arm)) (fallback i32/T)] (option/T JumpTable)
+(fn jump-table [(arms (array/T body/Arm)) (fallback i32/T)] (option/T JumpTable)
   (let/* [
     (count (array/length arms))
     (_ (if (or (< count 2) (> count 257)) (return (variant _ None)) ()))
@@ -1585,14 +1585,14 @@
         (array/set targets (- (get jump label) low) (get jump arm))))
       (variant _ Some (new JumpTable low targets fallback tagged)))))
 
-(fn/private bind-case [(state State) (index i32/T) (part declaration/Pattern)] (result/T unit/T signature/Error)
+(fn bind-case [(state State) (index i32/T) (part declaration/Pattern)] (result/T unit/T signature/Error)
   (match (get part op)
     ((Case _ item _ fields) :when (> (array/length fields) 0)
       (let group (try/result (enum-group state (get part type)))
         (project-case state index (binary/case-type group (get item index)) fields)))
     (_ (variant _ Ok ()))))
 
-(fn/private emit-table [(out (vector/T i32/T)) (targets (array/T i32/T)) (fallback i32/T)] unit/T
+(fn emit-table [(out (vector/T i32/T)) (targets (array/T i32/T)) (fallback i32/T)] unit/T
   (do (vector/push out 14)
     (binary/unsigned out (array/length targets))
     (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
@@ -1600,7 +1600,7 @@
 
 ; Select the current operation after evaluating both operands exactly once.
 ; The outer block sends unknown or trapping opcodes to unreachable.
-(fn/private operator-dispatch [] binary/Function
+(fn operator-dispatch [] binary/Function
   (let/* [
     (out ((vector/create i32/T)))
     (i32 (variant binary/Value I32))
@@ -1622,7 +1622,7 @@
       (vector/push out 11) (vector/push out 0)
       (binary/single-result (array/repeat i32 3) i32 (array/literal _) (array/of-vector out)))))
 
-(fn/private jump [(state State) (index i32/T) (part declaration/Pattern) (table JumpTable)]
+(fn jump [(state State) (index i32/T) (part declaration/Pattern) (table JumpTable)]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (do
@@ -1635,7 +1635,7 @@
       (variant _ Ok (emit-table out (get table targets) (get table fallback))))))
 
 ; The target labels surround a single dispatch and preserve source order for the bodies.
-(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
+(fn dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
   (results Results) (last i32/T) (tagged bool/T) (select-arm (-> (result/T unit/T signature/Error)))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -1658,10 +1658,10 @@
                 (if tagged (try/result (bind-case scope index (get arm pattern))) ())
                 (arm-result scope (get arm body) tail results depth))))))))))
 
-(struct/private TextLabel [(value text/T) (arm i32/T)])
+(struct TextLabel [(value text/T) (arm i32/T)])
 
 ; Collect a consecutive run of unconditional text literals without crossing a guard or binding.
-(fn/private text-labels [(arms (array/T body/Arm)) (first i32/T) (i i32/T) (labels (vector/T TextLabel))] i32/T
+(fn text-labels [(arms (array/T body/Arm)) (first i32/T) (i i32/T) (labels (vector/T TextLabel))] i32/T
   (let/* [
     (slot (- i first))
     (_ (if (or (= i (array/length arms)) (= slot 256)) (return i) ()))]
@@ -1678,7 +1678,7 @@
       (text-labels arms first (+ i 1) labels))))
 
 ; The original order within a group matters even if two literals can share packed storage.
-(fn/private compare-labels [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel)) (depth i32/T)] unit/T
+(fn compare-labels [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel)) (depth i32/T)] unit/T
   (let out (get state out)
     (do
       (vector/for-each labels (lambda [label]
@@ -1692,7 +1692,7 @@
 
 ; A packed array's length is fixed even if a low-level alias can change a code unit.
 ; Keep comparisons within each group in source order.
-(fn/private jump-text [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel))] unit/T
+(fn jump-text [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel))] unit/T
   (let/* [
     (out (get state out))
     (width (text/code-unit-length (get (vector/get labels 0) value)))
@@ -1734,14 +1734,14 @@
           (- depth 1))))
       ())))
 
-(fn/private linear-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
+(fn linear-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
   (first i32/T) (limit i32/T)]
   (result/T unit/T signature/Error)
   (if (= first limit) (variant _ Ok ())
     (do (try/result (arm state index (array/get arms first) tail results))
       (linear-arms state index arms tail results (+ first 1) limit))))
 
-(fn/private ordered-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
+(fn ordered-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
   (first i32/T) (limit i32/T)]
   (result/T unit/T signature/Error)
   (if (= first limit) (variant _ Ok ())
@@ -1758,10 +1758,10 @@
           (lambda [] (variant _ Ok (jump-text state index count labels)))))
         (ordered-arms state index arms tail results end limit)))))
 
-(struct/private Presence [(absent body/Expr) (present body/Expr) (child declaration/Pattern)])
+(struct Presence [(absent body/Expr) (present body/Expr) (child declaration/Pattern)])
 
 ; A single null test decides both arms only when the present payload cannot fail.
-(fn/private presence [(arms (array/T body/Arm))] (option/T Presence)
+(fn presence [(arms (array/T body/Arm))] (option/T Presence)
   (match arms
     ((:array (:as {guard (None)} a) (:as {guard (None)} b))
       (let/* [
@@ -1779,14 +1779,14 @@
 
 ; A constant exit value can stay below the selector on the Wasm stack.
 ; Branches to discarded unit blocks need no stack operand.
-(fn/private leave-word [(operand body/ExitValue)] (option/T i32/T)
+(fn leave-word [(operand body/ExitValue)] (option/T i32/T)
   (match (get (body/leave-value operand) op)
     ((Unit) (variant _ Some 0))
     ((Int n) (variant _ Some n))
     (_ (variant _ None))))
 
 ; A consecutive match on exits needs no intermediate block for each arm.
-(fn/private direct-leaves [(state State) (subject body/Expr) (arms (array/T body/Arm))]
+(fn direct-leaves [(state State) (subject body/Expr) (arms (array/T body/Arm))]
   (result/T bool/T signature/Error)
   (let/* [
     (skip (variant (result/T bool/T signature/Error) Ok false))
@@ -1820,7 +1820,7 @@
         (variant _ Ok true)))))
 
 ; A branch can merge one value or a vector of native results.
-(fn/private block-type [(state State) (type signature/Type) (results Results)] (result/T unit/T signature/Error)
+(fn block-type [(state State) (type signature/Type) (results Results)] (result/T unit/T signature/Error)
   (let out (get state out)
     (do
       (if (> (array/length (get results slots)) 1)
@@ -1828,12 +1828,12 @@
         (binary/value out (try/result (layout state type))))
       (get (get state plan) completed))))
 
-(enum/private LookupStorage (Array) (Fields declaration/Field declaration/Field))
-(struct/private ArrayLookup [(data body/Expr) (index body/Expr) (opcode i32/T) (storage LookupStorage)
+(enum LookupStorage (Array) (Fields declaration/Field declaration/Field))
+(struct ArrayLookup [(data body/Expr) (index body/Expr) (opcode i32/T) (storage LookupStorage)
   (hit body/Arm) (miss body/Arm)])
 
 ; Accept the array itself or two field projections from the same receiver.
-(fn/private lookup-storage [(receiver reader/Form) (bound body/Op) (source body/Op)] (Nullable LookupStorage)
+(fn lookup-storage [(receiver reader/Form) (bound body/Op) (source body/Op)] (Nullable LookupStorage)
   (match bound
     ((Primitive (:or "array/length" "packed-array/length") (:array {op (Local measured)}))
       :when (ref/same receiver measured)
@@ -1849,7 +1849,7 @@
 
 ; Match the checked definition so a replacement helper keeps its own behavior.
 ; The length test and the read must use the same receiver and index parameters.
-(fn/private array-lookup [(plan Plan) (subject body/Expr) (arms (array/T body/Arm))] (Nullable ArrayLookup)
+(fn array-lookup [(plan Plan) (subject body/Expr) (arms (array/T body/Arm))] (Nullable ArrayLookup)
   (match (get subject op)
     ((Call {op (Function target _)} (:array {slot 0 omitted false value data} {slot 1 omitted false value index}))
       :when (and (= (array/length arms) 2) (option/is-none (get plan mapping)) (! (hinted-call (get subject form))))
@@ -1876,7 +1876,7 @@
     (_ (ref/null ArrayLookup))))
 
 ; Narrow a conditional local once and give nullable parameters a slot for the present branch.
-(fn/private subject-slot [(state State) (subject body/Expr)] (result/T i32/T signature/Error)
+(fn subject-slot [(state State) (subject body/Expr)] (result/T i32/T signature/Error)
   (match (get subject op)
     ((Local token) :when (! (accepts-null state (get subject type)))
       (let index (try/result (slot state token (get subject type)))
@@ -1888,7 +1888,7 @@
 
 ; A separate size field does not prove that the backing array is large enough.
 ; Keep a discarded read in that case so an inconsistent implementation still traps.
-(fn/private lookup-element [(state State) (item ArrayLookup) (data i32/T) (index i32/T) (entry (Nullable storage/Record))]
+(fn lookup-element [(state State) (item ArrayLookup) (data i32/T) (index i32/T) (entry (Nullable storage/Record))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1913,7 +1913,7 @@
       (get (get state plan) completed))))
 
 ; Evaluate both arguments before reading either field of a mutable receiver.
-(fn/private lookup-branches [(state State) (type signature/Type) (item ArrayLookup) (tail bool/T) (results Results)]
+(fn lookup-branches [(state State) (type signature/Type) (item ArrayLookup) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
   (let/* [
     (data (try/result (subject-slot state (get item data))))
@@ -1941,7 +1941,7 @@
       (variant _ Ok false))))
 
 ; Only a match with no result block can pass its final transfer to an enclosing arm.
-(fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
+(fn branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
   (results Results)]
   (result/T bool/T signature/Error)
   (let/* [
@@ -1996,19 +1996,19 @@
 
 ; GC instructions take unsigned type indices.
 ; Reference types in signatures and block results use signed heap indices instead.
-(fn/private gc [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
+(fn gc [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
   (do (vector/push out 251)
     (binary/unsigned out opcode)
     (binary/unsigned out type)))
 
-(fn/private array-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+(fn array-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (match (try/result (layout state type))
     ((:or (Ref index) (ExactRef index false)) (variant _ Ok index))
     (_ (raise (signature/problem (get state source) (get type token) "expected an array type")))))
 
 ; Seed large arrays with the first element so non-null references never need a default.
 ; The remaining expressions run once each in source order before the array escapes.
-(fn/private large-array [(state State) (type signature/Type) (index i32/T) (args (array/T body/Expr))]
+(fn large-array [(state State) (type signature/Type) (index i32/T) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (expression state (array/get args 0) false))
@@ -2026,7 +2026,7 @@
           (variant _ Ok (load out local)))))))
 
 ; Map a bounds check after its operands and through both indices of a copy or segment operation.
-(fn/private indexed-access [(state State) (expr body/Expr) (prefix i32/T) (opcode i32/T)
+(fn indexed-access [(state State) (expr body/Expr) (prefix i32/T) (opcode i32/T)
   (first i32/T) (second i32/T :default -1)] unit/T
   (let out (get state out)
     (do
@@ -2039,7 +2039,7 @@
 
 ; A negative selection requests the length of the fresh literal.
 ; Packed reads truncate before extending the selected value to i32.
-(fn/private literal-read [(state State) (items (array/T body/Expr)) (selected i32/T)
+(fn literal-read [(state State) (items (array/T body/Expr)) (selected i32/T)
   (mask i32/T) (signed bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2062,7 +2062,7 @@
 
 ; Count the signed immediate bytes saved after replacing each i32.const opcode with one payload byte.
 ; Use the shortest representative of each low byte even when the source uses a wider integer.
-(fn/private byte-cost [(args (array/T body/Expr)) (first i32/T) (i i32/T) (cost i32/T) (uniform bool/T)] i32/T
+(fn byte-cost [(args (array/T body/Expr)) (first i32/T) (i i32/T) (cost i32/T) (uniform bool/T)] i32/T
   (if (= i (array/length args)) (if uniform 0 cost)
     (match (get (array/get args i) op)
       ((Int n)
@@ -2072,7 +2072,7 @@
       (_ -1))))
 
 ; A constant expression can allocate arrays but cannot read a passive data segment.
-(fn/private constant-bytes [(state State) (index i32/T) (args (array/T body/Expr))] bool/T
+(fn constant-bytes [(state State) (index i32/T) (args (array/T body/Expr))] bool/T
   (match (get (array/get args 0) op)
     ((Int n)
       (let/* [
@@ -2098,7 +2098,7 @@
             true))))
     (_ false)))
 
-(fn/private array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
+(fn array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2131,9 +2131,9 @@
             ((:or "array/fill" "packed-array/fill") (do (indexed-access state expr 251 16 index) (binary/unit out)))
             (_ (do (indexed-access state expr 251 17 index source) (binary/unit out)))))))))
 
-(struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
+(struct Fragment [(slot i32/T) (decimal (option/T bool/T))])
 
-(fn/private fragment [(state State) (arg body/Expr) (type i32/T)] (result/T Fragment signature/Error)
+(fn fragment [(state State) (arg body/Expr) (type i32/T)] (result/T Fragment signature/Error)
   (let out (get state out)
     (do (try/result (expression state arg false))
       (match (concrete state (get arg type))
@@ -2154,14 +2154,14 @@
             (variant _ Ok (new Fragment (save state (variant _ Ref type)) (variant _ None)))))
         (_ (raise (signature/problem (get state source) (get arg form) "unsupported format argument")))))))
 
-(fn/private fragment-length [(state State) (part Fragment)] unit/T
+(fn fragment-length [(state State) (part Fragment)] unit/T
   (let out (get state out)
     (do (load out (get part slot))
       (match (get part decimal)
         ((Some wide) (call state (variant _ DecimalLength wide) false))
         ((None) (array-length out))))))
 
-(fn/private measure [(state State) (parts (array/T Fragment))] i32/T
+(fn measure [(state State) (parts (array/T Fragment))] i32/T
   (let/* [
     (out (get state out))
     (_ (fragment-length state (array/get parts 0)))
@@ -2187,7 +2187,7 @@
         cursor))))
 
 ; Fill from the end so decimal conversion needs no temporary text or per-field size local.
-(fn/private fill-text [(state State) (type i32/T) (target i32/T) (cursor i32/T)
+(fn fill-text [(state State) (type i32/T) (target i32/T) (cursor i32/T)
   (parts (array/T Fragment)) (remaining i32/T)] unit/T
   (if (= remaining 0) ()
     (let/* [
@@ -2223,7 +2223,7 @@
               (binary/unsigned out type))))
         (fill-text state type target cursor parts (- remaining 1))))))
 
-(fn/private join-text [(state State) (type i32/T) (parts (array/T Fragment))] unit/T
+(fn join-text [(state State) (type i32/T) (parts (array/T Fragment))] unit/T
   (let/* [
     (out (get state out))
     (cursor (measure state parts))
@@ -2235,7 +2235,7 @@
 
 ; Text-only formats share the same length checks and copies by arity.
 ; The shared helper validates the fresh copy before returning it.
-(fn/private join-slot [(state State) (type i32/T) (count i32/T)] i32/T
+(fn join-slot [(state State) (type i32/T) (count i32/T)] i32/T
   (let/* [
     (plan (get state plan))
     (slots (get plan format-slots))
@@ -2259,7 +2259,7 @@
 ; Keep longer dynamic formats and the first call with a literal at each arity inline.
 ; The first such call changes its slot from unused (-1) to pending (-2).
 ; Later calls share a helper without changing when the caller reads each literal.
-(fn/private shared-format [(slots (array/T i32/T)) (args (array/T body/Expr))] bool/T
+(fn shared-format [(slots (array/T i32/T)) (args (array/T body/Expr))] bool/T
   (let count (array/length args)
     (match count
       ((:range 1 4) true)
@@ -2267,7 +2267,7 @@
       (_ :when (= (array/get slots count) -1) (do (array/set slots count -2) false))
       (_ true))))
 
-(fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T bool/T signature/Error)
+(fn format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (type (binary/text-type (get (get state plan) heap)))
@@ -2290,7 +2290,7 @@
             (_ (do (join-text state type parts)
               (if (array/any args is-text) (queued-call state (variant _ Validate) tail) false)))))))))
 
-(fn/private text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
+(fn text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
   (result/T bool/T signature/Error)
   (let out (get state out)
     (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -2302,15 +2302,15 @@
           ("text/code-unit-length" (do (array-length out) false))
           (_ (do (indexed-access state expr 251 13 (binary/text-type (get (get state plan) heap))) false)))))))
 
-(fn/private shape [(state State) (expr body/Expr)] (result/T storage/Record signature/Error)
+(fn shape [(state State) (expr body/Expr)] (result/T storage/Record signature/Error)
   (storage/record-layout (get (get state plan) types) (concrete state (get expr type))))
 
-(fn/private access [(out (vector/T i32/T)) (opcode i32/T) (entry storage/Record) (field declaration/Field)] unit/T
+(fn access [(out (vector/T i32/T)) (opcode i32/T) (entry storage/Record) (field declaration/Field)] unit/T
   (do (gc out (if (and (= opcode 2) (> (get field width) 0)) 4 opcode) (get entry index))
     (binary/unsigned out (get field index))))
 
 ; Evaluate the receiver once and snapshot inherited fields before replacements can mutate it.
-(fn/private copy-record [(state State) (base body/Expr) (inputs (array/T body/Initializer))]
+(fn copy-record [(state State) (base body/Expr) (inputs (array/T body/Initializer))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2335,7 +2335,7 @@
       (array/for-each slots (lambda [index] (load out index)))
       (variant _ Ok (gc out 0 (get entry index))))))
 
-(fn/private payload [(state State) (group binary/Enum) (tag i32/T) (slot i32/T)] unit/T
+(fn payload [(state State) (group binary/Enum) (tag i32/T) (slot i32/T)] unit/T
   (let/* [
     (out (get state out))
     (target (binary/case-type group tag))]
@@ -2346,7 +2346,7 @@
       (gc out 2 target)
       (binary/unsigned out 1))))
 
-(fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
+(fn instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
   (boundary bool/T :default false) (callback (option/T StaticArgument) :default (variant _ None))]
   (result/T Work signature/Error)
   ; A monomorphic call has no type arguments to substitute or copy.
@@ -2360,7 +2360,7 @@
 
 ; The error payload is on the operand stack.
 ; Captured locals remain in scope and a nested raise must return only from the mapper.
-(fn/private map-error [(state State) (mapper body/Expr)] (result/T unit/T signature/Error)
+(fn map-error [(state State) (mapper body/Expr)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get mapper op)
       ((Function target types)
@@ -2382,7 +2382,7 @@
           (invoke state (get mapper form) mapper (array/literal body/Argument) false (variant _ Some index)))))))
 
 ; A result supplies its error on the stack, while an absent option evaluates the fallback.
-(fn/private error-value [(state State) (failure i32/T) (handler (option/T body/Expr))]
+(fn error-value [(state State) (failure i32/T) (handler (option/T body/Expr))]
   (result/T unit/T signature/Error)
   (match handler
     ((Some callback) :when (= failure 0) (expression state callback false))
@@ -2390,7 +2390,7 @@
     (_ (variant _ Ok ()))))
 
 ; A fresh failure needs only the output variant and the enclosing return target.
-(fn/private propagate-failure [(state State) (target signature/Type) (failure i32/T) (args (array/T body/Expr))
+(fn propagate-failure [(state State) (target signature/Type) (failure i32/T) (args (array/T body/Expr))
   (handler (option/T body/Expr))] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2405,7 +2405,7 @@
       (exit state)
       (variant _ Ok true))))
 
-(fn/private propagate [(state State) (target signature/Type) (value body/Expr)
+(fn propagate [(state State) (target signature/Type) (value body/Expr)
   (failure i32/T) (handler (option/T body/Expr))] (result/T bool/T signature/Error)
   (let/* [
     ; A fresh success evaluates its payload once and never constructs the failure handler.
@@ -2440,22 +2440,22 @@
       (payload state input (- 1 failure) slot)
       (variant _ Ok false))))
 
-(fn/private callback-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+(fn callback-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (match (try/result (layout state type))
     ((Ref base) (variant _ Ok base))
     (_ (raise (signature/problem (get state source) (get type token) "expected a callback")))))
 
 ; Markers travel with the instruction stream through callback capture insertion.
-(fn/private marker [(state State) (form reader/Form)] i32/T
+(fn marker [(state State) (form reader/Form)] i32/T
   (match (get (get state plan) mapping)
     ((Some table) (line-map/marker table (get state source) (get form start)))
     ((None) 0)))
 
-(fn/private mark [(state State) (out (vector/T i32/T)) (form reader/Form)] unit/T
+(fn mark [(state State) (out (vector/T i32/T)) (form reader/Form)] unit/T
   (let point (marker state form)
     (if (= point 0) () (vector/push out point))))
 
-(fn/private predicted-local [(plan Plan) (item symbol/Prediction) (i i32/T)] (option/T binary/Weighted)
+(fn predicted-local [(plan Plan) (item symbol/Prediction) (i i32/T)] (option/T binary/Weighted)
   (let target (get item definition)
     (match (vector/maybe-get (get plan queue) i)
       ((Some work)
@@ -2472,7 +2472,7 @@
       ((None) (variant _ None)))))
 
 ; Reuse the native reference convention without registering an unused import.
-(fn/private predicted-slot [(plan Plan) (item symbol/Prediction)] (option/T binary/Weighted)
+(fn predicted-slot [(plan Plan) (item symbol/Prediction)] (option/T binary/Weighted)
   (let target (get item definition)
     (do
       (match (find-host plan target 0)
@@ -2485,13 +2485,13 @@
       (predicted-local plan item 0))))
 
 ; Replacing or merging an annotated call would remove its hint target.
-(fn/private hinted-call [(site reader/Form)] bool/T
+(fn hinted-call [(site reader/Form)] bool/T
   (match (get site value)
     ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
     (_ false)))
 
 ; Emits the hint immediately before the selected opcode.
-(fn/private instruction-hints [(state State) (form reader/Form)] unit/T
+(fn instruction-hints [(state State) (form reader/Form)] unit/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol "call/targets")} :rest))
       (let/* [
@@ -2512,25 +2512,25 @@
       (binary/frequency (get state out) (i32/truncate-saturating-f64-unsigned n)))
     (_ ())))
 
-(fn/private restore [(state State)] unit/T
+(fn restore [(state State)] unit/T
   (match (get (get state plan) mapping)
     ((Some _) (vector/push (get state out) 256))
     ((None) ())))
 
 ; Suites start an instance per case, so leave their code references lazy alongside their text.
-(fn/private load-closure-code [(plan Plan) (out (vector/T i32/T)) (slot i32/T)] unit/T
+(fn load-closure-code [(plan Plan) (out (vector/T i32/T)) (slot i32/T)] unit/T
   (match (get plan delayed)
     ((Some _) (binary/reference (get plan heap) out (variant _ Local slot)))
     (_ (load-global out slot))))
 
-(fn/private record-code [(plan Plan) (expr body/Expr) (index i32/T) (base i32/T)] unit/T
+(fn record-code [(plan Plan) (expr body/Expr) (index i32/T) (base i32/T)] unit/T
   (match (get plan recording)
     ((non-null code) :when (ref/same (get code expr) expr)
       (do (set code index index) (set code base base)))
     (_ ())))
 
 ; Copy both streams directly into the final instruction array once their lengths are known.
-(fn/private callback-code [(prefix (vector/T i32/T)) (body (vector/T i32/T))] (array/T i32/T)
+(fn callback-code [(prefix (vector/T i32/T)) (body (vector/T i32/T))] (array/T i32/T)
   (let/* [
     (start (vector/length prefix))
     (out (array/new-default i32/T (+ start (vector/length body))))]
@@ -2540,7 +2540,7 @@
 
 ; The environment type is known only after lowering all nested callbacks.
 ; Prepend loads for the captured locals before the instructions that use them.
-(fn/private closure [(state State) (expr body/Expr)] (result/T unit/T signature/Error)
+(fn closure [(state State) (expr body/Expr)] (result/T unit/T signature/Error)
   (let/* [
     (plan (get state plan))
     (heap (get plan heap))
@@ -2621,17 +2621,17 @@
           (_ (read-slot state (get item outer))))))
       (variant _ Ok (gc out 0 env)))))
 
-(fn/private vector-result [(parts (array/T signature/Type))] bool/T
+(fn vector-result [(parts (array/T signature/Type))] bool/T
   (text/= (get (array/get parts (- (array/length parts) 1)) name) "[values]"))
 
-(fn/private wide-arithmetic [(state State) (code i32/T) (args (array/T body/Expr))] (result/T unit/T signature/Error)
+(fn wide-arithmetic [(state State) (code i32/T) (args (array/T body/Expr))] (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
       (vector/push out 252)
       (variant _ Ok (binary/unsigned out code)))))
 
 ; Rebuild the pair from the last two operands first.
-(fn/private pack-results [(state State) (type signature/Type) (count i32/T)] (result/T unit/T signature/Error)
+(fn pack-results [(state State) (type signature/Type) (count i32/T)] (result/T unit/T signature/Error)
   (if (= count 0) (variant _ Ok (binary/unit (get state out)))
     (let/* [
       (pair (signature/underlying type))
@@ -2639,12 +2639,12 @@
       (do (if (> count 2) (try/result (pack-results state (array/get (get pair args) 1) (- count 1))) ())
         (variant _ Ok (gc (get state out) 0 (get entry index)))))))
 
-(fn/private constant-code [(state State) (value body/Expr)] (result/T (array/T i32/T) signature/Error)
+(fn constant-code [(state State) (value body/Expr)] (result/T (array/T i32/T) signature/Error)
   (let out ((vector/create i32/T))
     (do (try/result (expression (with state {out out initializer true}) value false))
       (variant _ Ok (array/of-vector out)))))
 
-(fn/private element-slot [(state State) (target body/Passive) (i i32/T)] (result/T i32/T signature/Error)
+(fn element-slot [(state State) (target body/Passive) (i i32/T)] (result/T i32/T signature/Error)
   (let slots (get (get state plan) elements)
     (match (vector/maybe-get slots i)
       ((Some known)
@@ -2657,7 +2657,7 @@
           (do (vector/push slots (new ElementSlot (get (get target item) token) (new binary/Passive type entries)))
             (variant _ Ok i)))))))
 
-(fn/private table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
+(fn table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
     (tables (get plan tables))
@@ -2675,7 +2675,7 @@
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
-(fn/private indirect [(state State) (site reader/Form) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
+(fn indirect [(state State) (site reader/Form) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
   (result signature/Type) (tail bool/T) (raw bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2707,7 +2707,7 @@
           (normalize-boolean out) ()))))))
 
 ; Resolve an immutable binder before the arguments and save a computed callee exactly once.
-(fn/private callee-slot [(state State) (callee body/Expr) (base i32/T)] (result/T i32/T signature/Error)
+(fn callee-slot [(state State) (callee body/Expr) (base i32/T)] (result/T i32/T signature/Error)
   (match (get callee op)
     ((Local token) (slot state token (get callee type)))
     (_ (do
@@ -2715,7 +2715,7 @@
       (variant _ Ok (save state (variant _ Ref base)))))))
 
 ; Pattern bindings can use nullable storage for a non-null callback.
-(fn/private invoke-reference [(state State) (site reader/Form) (native bool/T) (local i32/T)
+(fn invoke-reference [(state State) (site reader/Form) (native bool/T) (local i32/T)
   (base i32/T) (tail bool/T) (point i32/T)] unit/T
   (let out (get state out)
     (do (read-slot state local)
@@ -2728,7 +2728,7 @@
 
 ; Follow only actual capture edges since a lambda's own parameters can reuse outer slot numbers.
 ; Share the original proof so a later caller or loop edge can still invalidate it.
-(fn/private known-code [(state State) (local i32/T)] (Nullable StaticCode)
+(fn known-code [(state State) (local i32/T)] (Nullable StaticCode)
   (match (get state recursion)
     ((Some {entry (User _ (Some {slot formal code code}))}) :when (= local formal) (ref/nullable code))
     (_ (match (get state parent)
@@ -2739,7 +2739,7 @@
       (_ (ref/null StaticCode))))))
 
 ; A late second caller can change the parameter after this body has been emitted.
-(fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
+(fn invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
   (base i32/T) (tail bool/T)] unit/T
   (match (known-code state local)
     ((non-null code)
@@ -2756,7 +2756,7 @@
     (_ (invoke-reference state site native local base tail (marker state site)))))
 
 ; Resolve every use only after the last reachable caller has been lowered.
-(fn/private finish-calls [(plan Plan)] unit/T
+(fn finish-calls [(plan Plan)] unit/T
   (vector/for-each (get plan pending-calls) (lambda [call]
     (let index (get (get call code) index)
       (binary/define-instructions (get plan heap)
@@ -2769,7 +2769,7 @@
               (if (= (get call point) 0) () (vector/push out 256))
               (array/of-vector out)))))))))
 
-(fn/private same-reference [(first body/Expr) (second body/Expr)] bool/T
+(fn same-reference [(first body/Expr) (second body/Expr)] bool/T
   (match (get first op)
     ((Local token) (match (get second op) ((Local other) (ref/same token other)) (_ false)))
     ((Native target types) (match (get second op)
@@ -2780,15 +2780,15 @@
 ; Repeated calls through an immutable local or named native function share a saved reference.
 ; A counted loop shares one source location across its iterations.
 ; The outermost call remains separate to preserve tail position.
-(struct/private Repetition [(input body/Expr) (sites (list/T reader/Form)) (chain body/Expr)])
+(struct Repetition [(input body/Expr) (sites (list/T reader/Form)) (chain body/Expr)])
 
-(fn/private repetition [(binder body/Expr) (arg body/Expr) (sites (list/T reader/Form)) (chain body/Expr)] Repetition
+(fn repetition [(binder body/Expr) (arg body/Expr) (sites (list/T reader/Form)) (chain body/Expr)] Repetition
   (match (get arg op)
     ((Call inner (:array next)) :when (same-reference binder inner)
       (repetition binder (get next value) (list/prepend (get arg form) sites) chain))
     (_ (new Repetition arg sites chain))))
 
-(fn/private applications [(state State) (run Repetition) (native bool/T) (local i32/T) (base i32/T)]
+(fn applications [(state State) (run Repetition) (native bool/T) (local i32/T) (base i32/T)]
   (result/T unit/T signature/Error)
   (let/* [
     (sites (get run sites))
@@ -2816,7 +2816,7 @@
       (list/for-each sites step))
       (variant _ Ok (load out slot)))))
 
-(fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
+(fn invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
   (payload (option/T i32/T) :default (variant _ None)) (raw bool/T :default false)]
   (result/T unit/T signature/Error)
   (let/* [
@@ -2846,13 +2846,13 @@
           (pack-results state packed (array/length (get output args))))
         (variant _ Ok ())))))
 
-(fn/private suspend-raw [(state State) (tag body/Tag) (args (array/T body/Expr))]
+(fn suspend-raw [(state State) (tag body/Tag) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
   (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
     (vector/push (get state out) 226)
     (variant _ Ok (binary/unsigned (get state out) (try/result (tag-slot state tag 0))))))
 
-(fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
+(fn continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
   (arms (array/T body/Clause) :default (array/literal _)) (raw bool/T :default false)
   (targets (array/T i32/T) :default (array/literal _))]
   (result/T unit/T signature/Error)
@@ -2902,7 +2902,7 @@
               (variant _ Ok ()))))))))
 
 ; A declared tag signature preserves the type's position within its recursion group.
-(fn/private tag-type-index [(state State) (tag body/Tag)] (result/T i32/T signature/Error)
+(fn tag-type-index [(state State) (tag body/Tag)] (result/T i32/T signature/Error)
   (match (get tag native)
     ((Some declared)
       (match (try/result (layout state declared))
@@ -2914,7 +2914,7 @@
         (results (try/result (array/try-map (get tag replies) (lambda [type] (layout state type)))))]
         (variant _ Ok (binary/structural-type (get (get state plan) heap) params results))))))
 
-(fn/private tag-slot [(state State) (tag body/Tag) (i i32/T)] (result/T i32/T signature/Error)
+(fn tag-slot [(state State) (tag body/Tag) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
     (tags (get plan tags))
@@ -2928,7 +2928,7 @@
             (variant _ Ok i)))))))
 
 ; The final argument of a suspension is the captured continuation.
-(fn/private suspension-values [(state State) (arm body/Suspension)]
+(fn suspension-values [(state State) (arm body/Suspension)]
   (result/T (array/T binary/Value) signature/Error)
   (let params (get (get arm tag) payload)
     (array/try-init (array/length (get arm names)) (lambda [j]
@@ -2936,7 +2936,7 @@
 
 ; A switch handler has no label and consumes no position in the target array.
 ; Ordinary handlers can share the enclosing labels only if every payload passes through directly.
-(fn/private direct-resume [(state State) (call body/Expr) (arms (array/T body/Clause)) (raw bool/T)]
+(fn direct-resume [(state State) (call body/Expr) (arms (array/T body/Clause)) (raw bool/T)]
   (result/T bool/T signature/Error)
   (let/* [
     (targets (array/repeat 0 (array/length arms)))
@@ -2955,7 +2955,7 @@
 
 ; Only ordinary handlers introduce blocks, with the first handler innermost.
 ; Each normal path branches past all remaining handlers with the selected result layout.
-(fn/private resume-arms [(state State) (call body/Expr) (arms (array/T body/Clause)) (i i32/T)
+(fn resume-arms [(state State) (call body/Expr) (arms (array/T body/Clause)) (i i32/T)
   (depth i32/T) (tail bool/T) (results Results)] (result/T unit/T signature/Error)
   (let out (get state out)
     (if (< i 0)
@@ -2984,7 +2984,7 @@
           (vector/push out 12)
           (variant _ Ok (binary/unsigned out depth)))))))
 
-(fn/private catch-values [(state State) (arm (body/Handler body/Expr))]
+(fn catch-values [(state State) (arm (body/Handler body/Expr))]
   (result/T (array/T binary/Value) signature/Error)
   (let params (match (get arm tag)
     ((Some tag) (get tag payload))
@@ -2993,7 +2993,7 @@
       (if (= i (array/length params)) (variant _ Ok (variant binary/Value Ref -23))
         (layout state (array/get params i)))))))
 
-(fn/private catch-clauses [(state State) (arms (array/T (body/Handler body/Expr)))
+(fn catch-clauses [(state State) (arms (array/T (body/Handler body/Expr)))
   (targets (array/T i32/T) :default (array/literal _))] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -3010,7 +3010,7 @@
 
 ; A destructured pair can pass two native slots without constructing a record.
 ; Check binder identity as well as field order so an outer local or a swap still runs the handler.
-(fn/private forwards-payload [(names (array/T reader/Form)) (operand body/ExitValue)] bool/T
+(fn forwards-payload [(names (array/T reader/Form)) (operand body/ExitValue)] bool/T
   (let value (body/leave-value operand)
     (match names
       ((:array) (match (get value op) ((Unit) true) (_ false)))
@@ -3026,7 +3026,7 @@
       (_ false))))
 
 ; A negative depth keeps the handler body when an argument or its native slot differs.
-(fn/private forward-depth [(state State) (names (array/T reader/Form)) (body body/Expr)
+(fn forward-depth [(state State) (names (array/T reader/Form)) (body body/Expr)
   (args (array/T binary/Value))] i32/T
   (match (get body op)
     ((Leave label operand) :when (forwards-payload names operand)
@@ -3042,7 +3042,7 @@
 
 ; A handler that only forwards its payload can let try_table branch straight to the enclosing block.
 ; Every arm must target a label with exactly the same native slots.
-(fn/private catch-targets [(state State) (arms (array/T (body/Handler body/Expr)))
+(fn catch-targets [(state State) (arms (array/T (body/Handler body/Expr)))
   (values (array/T (array/T binary/Value)))] (option/T (array/T i32/T))
   (let/* [
     (count (array/length arms))
@@ -3055,14 +3055,14 @@
     (if eligible (variant _ Some targets) (variant _ None))))
 
 ; Select all catch destinations before emitting the protected body.
-(fn/private catch-arms [(state State) (type signature/Type) (body body/Expr)
+(fn catch-arms [(state State) (type signature/Type) (body body/Expr)
   (arms (array/T (body/Handler body/Expr))) (tail bool/T)] (result/T bool/T signature/Error)
   (let values (try/result (array/try-map arms (lambda [arm] (catch-values state arm))))
     (match (catch-targets state arms values)
       ((Some targets) (direct-catches state type body arms targets))
       (_ (catch-blocks state type body arms values tail)))))
 
-(fn/private direct-catches [(state State) (type signature/Type) (body body/Expr)
+(fn direct-catches [(state State) (type signature/Type) (body body/Expr)
   (arms (array/T (body/Handler body/Expr))) (targets (array/T i32/T))] (result/T bool/T signature/Error)
   (let out (get state out)
     (do (vector/push out 31)
@@ -3074,7 +3074,7 @@
 
 ; Open the first handler's block last so its target depth is zero.
 ; Only the protected body runs inside try_table.
-(fn/private catch-blocks [(state State) (type signature/Type) (body body/Expr)
+(fn catch-blocks [(state State) (type signature/Type) (body body/Expr)
   (arms (array/T (body/Handler body/Expr))) (values (array/T (array/T binary/Value))) (tail bool/T)]
   (result/T bool/T signature/Error)
   (let/* [
@@ -3114,7 +3114,7 @@
       (variant _ Ok false))))
 
 ; Observe a comparison only where its failure decides the result of the entire test.
-(fn/private observe [(index symbol/T) (caller declaration/Function) (expr body/Expr)] body/Expr
+(fn observe [(index symbol/T) (caller declaration/Function) (expr body/Expr)] body/Expr
   (match (get expr op)
     ((Let bindings value) (with expr {op (variant _ Let bindings (observe index caller value))}))
     ((Do steps) :when (> (array/length steps) 0)
@@ -3148,30 +3148,30 @@
 
 ; A validation assertion carries a complete JSON report in the actual text operand.
 ; Mark only a resolved standard library call compared with the empty literal.
-(fn/private failure-tag [(expr body/Expr)] i32/T
+(fn failure-tag [(expr body/Expr)] i32/T
   (match (get expr op)
     ((Primitive "text/=" (:array
       {op (Call {op (Function {owner "std/validation" token {value (Symbol "diagnostics")}} _)} _)}
       {op (Text "")})) 2)
     (_ 1)))
 
-(fn/private defer-slot [(state State) (slot Delayed)] unit/T
+(fn defer-slot [(state State) (slot Delayed)] unit/T
   (match (get (get state plan) delayed)
     ((Some items)
       (do (binary/defer-instructions (get state out) (vector/length items))
         (vector/push items slot)))
     (_ (trap))))
 
-(fn/private defer-word [(state State) (index i32/T) (value i32/T) (operator bool/T)] bool/T
+(fn defer-word [(state State) (index i32/T) (value i32/T) (operator bool/T)] bool/T
   (and (>= index 0) (do (defer-slot state (variant _ Word index value operator)) true)))
 
 ; Keep expression constants in emission order after folding and instruction selection.
 ; Library code and global initializers keep their immediate operands.
-(fn/private evaluation-entry [(state State)] bool/T
+(fn evaluation-entry [(state State)] bool/T
   (and (! (get state initializer))
     (text/= (get (get (get state origin) target) owner) (symbol/entry (get (get state plan) symbols)))))
 
-(fn/private evaluation-operand [(state State) (expr body/Expr) (op body/Op)] bool/T
+(fn evaluation-operand [(state State) (expr body/Expr) (op body/Op)] bool/T
   (let plan (get state plan)
     (match (get plan evaluation-words)
       ((Some words) :when (evaluation-entry state)
@@ -3196,7 +3196,7 @@
 
 ; Only direct scalar operands can bypass lowering after a numeric edit.
 ; Leave constants used by the local, array and pattern optimizations inline.
-(fn/private delayed-operand [(state State) (expr body/Expr) (nonzero bool/T)] bool/T
+(fn delayed-operand [(state State) (expr body/Expr) (nonzero bool/T)] bool/T
   (match (get expr op)
     ((Int value) :when (! (get state initializer))
       (let plan (get state plan)
@@ -3207,13 +3207,13 @@
     (_ false)))
 
 ; The cursor starts at the count and advances by one fixed-width row on success.
-(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input) (text bool/T) (strings i32/T) (layout i32/T)])
+(struct Row [(cursor i32/T) (stride i32/T) (input check-run/Input) (text bool/T) (strings i32/T) (layout i32/T)])
 
-(fn/private row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
+(fn row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
   (do (load out cursor) (vector/push out 40) (vector/push out 2) (binary/unsigned out offset)))
 
 ; Use ordinary literal loads so globals and other functions see the same references.
-(fn/private row-strings [(state State) (forms (vector/T reader/Form)) (layout i32/T)] i32/T
+(fn row-strings [(state State) (forms (vector/T reader/Form)) (layout i32/T)] i32/T
   (let out (get state out)
     (do
       (vector/for-each forms (lambda [form]
@@ -3226,7 +3226,7 @@
 
 ; Bind written payloads to fresh locals and use ordinary call emission.
 ; Defaults, optional wrappers and the resolved specialization stay on the checked call.
-(fn/private row-call [(state State) (row Row) (expr body/Expr) (args (array/T body/Argument))]
+(fn row-call [(state State) (row Row) (expr body/Expr) (args (array/T body/Argument))]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((Call callee _)
@@ -3258,7 +3258,7 @@
           (expression (with state {:slots}) (with expr {op (variant _ Call callee actual)}) false))))
     (_ (trap))))
 
-(fn/private row-inputs [(state State) (row Row) (left body/Expr)] (result/T unit/T signature/Error)
+(fn row-inputs [(state State) (row Row) (left body/Expr)] (result/T unit/T signature/Error)
   (let cursor (get row cursor)
     (do (match (get row input)
       ((Literal) (row-load (get state out) cursor 4))
@@ -3268,7 +3268,7 @@
       (variant _ Ok (if (get row text) (call state (variant _ ExpectedText) false) ())))))
 
 ; A failed check leaves the loop immediately, including the original snapshot on equality failure.
-(fn/private compare-run [(state State) (arg body/Expr) (run check-run/T)]
+(fn compare-run [(state State) (arg body/Expr) (run check-run/T)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -3303,7 +3303,7 @@
       (vector/push out 11) (variant _ Ok (vector/push out 11)))))
 
 ; Save the two values in parameter order after evaluating arguments in source order.
-(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition)) (row (option/T Row) :optional)]
+(fn compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition)) (row (option/T Row) :optional)]
   (result/T unit/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -3351,7 +3351,7 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private scalar-code [(state State) (form reader/Form) (code i32/T)] unit/T
+(fn scalar-code [(state State) (form reader/Form) (code i32/T)] unit/T
   (let out (get state out)
     (do
       (match (get (get state plan) trace)
@@ -3363,14 +3363,14 @@
         (do (mark state out form) (vector/push out code) (restore state))
         (vector/push out code)))))
 
-(enum/private ScalarStep
+(enum ScalarStep
   (Done)
   (Right body/Expr reader/Form i32/T ScalarStep)
   (Write reader/Form i32/T ScalarStep))
 
 ; Schedule only the right operand and the operation while descending through left operands.
 ; The Wasm zero tests immediately precede their corresponding integer equality opcodes.
-(fn/private scalar-pair [(state State) (form reader/Form) (code i32/T) (left body/Expr) (right body/Expr)
+(fn scalar-pair [(state State) (form reader/Form) (code i32/T) (left body/Expr) (right body/Expr)
   (rest ScalarStep)] (result/T bool/T signature/Error)
   (let next (match code
     ((:or 70 81) :when (match (get right op) ((:or (Int 0) (Int64 (i64/literal "0"))) true) (_ false))
@@ -3378,7 +3378,7 @@
     (_ (variant _ Right right form code rest)))
     (scalar-input state left next)))
 
-(fn/private scalar-input [(state State) (expr body/Expr) (next ScalarStep)] (result/T bool/T signature/Error)
+(fn scalar-input [(state State) (expr body/Expr) (next ScalarStep)] (result/T bool/T signature/Error)
   (do
     (match (get expr op)
       ((Primitive name (:array left right))
@@ -3392,7 +3392,7 @@
     (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state next))))
 
 ; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
-(fn/private scalar-steps [(state State) (steps ScalarStep)] (result/T bool/T signature/Error)
+(fn scalar-steps [(state State) (steps ScalarStep)] (result/T bool/T signature/Error)
   (match steps
     ((Done) (get (get state plan) fallthrough))
     ((Right expr form code rest) (scalar-input state expr (variant _ Write form code rest)))
@@ -3401,7 +3401,7 @@
 
 ; A repeated local lambda receives captures before its declared arguments.
 ; No environment or indirect call is needed for these immutable bindings.
-(fn/private lift [(state State) (item demand/Direct) (params (array/T declaration/Parameter)) (body body/Expr)]
+(fn lift [(state State) (item demand/Direct) (params (array/T declaration/Parameter)) (body body/Expr)]
   (result/T Lifted signature/Error)
   (match (vector/find (get state lifted) (lambda [entry] (ref/same (get entry item) item)))
     ((Some entry) (variant _ Ok entry))
@@ -3441,7 +3441,7 @@
           (vector/push (get state lifted) entry)
           (variant _ Ok entry))))))
 
-(fn/private local-call [(state State) (expr body/Expr) (item demand/Direct)
+(fn local-call [(state State) (expr body/Expr) (item demand/Direct)
   (args (array/T body/Argument)) (tail bool/T)] (result/T bool/T signature/Error)
   (let target (get item target)
     (match (get target op)
@@ -3468,7 +3468,7 @@
       (_ (trap)))))
 
 ; Resolve only the callee and keep the source location of the call.
-(fn/private direct-call [(state State) (expr body/Expr)] body/Expr
+(fn direct-call [(state State) (expr body/Expr)] body/Expr
   (match (get expr op)
     ((Call (:as {op (Local _)} local) args)
       (match (get state live)
@@ -3479,11 +3479,11 @@
     (_ expr)))
 
 ; Resolve unary calls from the outside in and emit them in operand order.
-(enum/private UnaryTarget (Named Work) (Saved bool/T i32/T i32/T (option/T Repetition)) (Lifted i32/T))
-(struct/private UnarySite [(form reader/Form) (target UnaryTarget) (tail bool/T)])
+(enum UnaryTarget (Named Work) (Saved bool/T i32/T i32/T (option/T Repetition)) (Lifted i32/T))
+(struct UnarySite [(form reader/Form) (target UnaryTarget) (tail bool/T)])
 
 ; Prepare captured arguments before the operand and defer the actual call.
-(fn/private unary-local [(state State) (callee body/Expr) (arg body/Expr)]
+(fn unary-local [(state State) (callee body/Expr) (arg body/Expr)]
   (result/T (option/T UnaryTarget) signature/Error)
   (let/* [
     (direct (match (get state live) ((Some live) (demand/direct live callee)) (_ (variant _ None))))]
@@ -3515,7 +3515,7 @@
             (if native () (read-slot state local))
             (variant _ Ok (variant _ Some (variant _ Saved native local base run)))))))))
 
-(fn/private finish-unary [(state State) (site UnarySite)] (result/T unit/T signature/Error)
+(fn finish-unary [(state State) (site UnarySite)] (result/T unit/T signature/Error)
   (let/* [
     (form (get site form))
     (out (get state out))
@@ -3537,7 +3537,7 @@
           (_ (trap)))
         (variant _ Ok (restore state)))))))
 
-(fn/private unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T UnarySite))]
+(fn unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T UnarySite))]
   (result/T bool/T signature/Error)
   (do
     (match (get expr op)
@@ -3555,12 +3555,12 @@
       (_ ()))
     (finish-chain state stack (try/result (strict state expr false)))))
 
-(fn/private finish-chain [(state State) (stack (list/T UnarySite)) (stopped bool/T)] (result/T bool/T signature/Error)
+(fn finish-chain [(state State) (stack (list/T UnarySite)) (stopped bool/T)] (result/T bool/T signature/Error)
   (if stopped (variant _ Ok true)
     (do (try/result (list/try-for-each stack (lambda [site] (finish-unary state site))))
       (variant _ Ok false))))
 
-(fn/private ordinary-invoke [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)]
+(fn ordinary-invoke [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)]
   (result/T bool/T signature/Error)
   (do
     (match (get state live)
@@ -3573,7 +3573,7 @@
     (variant _ Ok false)))
 
 ; Evaluate the receiver once and then load fields from the inside out.
-(fn/private reads [(state State) (expr body/Expr) (stack (list/T body/Expr))] (result/T unit/T signature/Error)
+(fn reads [(state State) (expr body/Expr) (stack (list/T body/Expr))] (result/T unit/T signature/Error)
   (match (get expr op)
     ((Get base _ _) (reads state base (list/prepend expr stack)))
     (_ (let remaining (match (get expr op)
@@ -3593,10 +3593,10 @@
             (variant _ Ok (access (get state out) 2 (try/result (shape state base)) field)))
           (_ (trap)))))))))
 
-(struct/private WriteSite [(entry storage/Record) (field declaration/Field)])
+(struct WriteSite [(entry storage/Record) (field declaration/Field)])
 
 ; Leave receivers on the operand stack until the innermost value is available.
-(fn/private assignment [(state State) (base body/Expr) (field declaration/Field) (value body/Expr)
+(fn assignment [(state State) (base body/Expr) (field declaration/Field) (value body/Expr)
   (stack (list/T WriteSite))] (result/T unit/T signature/Error)
   (do (try/result (expression state base false))
     (let pending (list/prepend (new WriteSite (try/result (shape state base)) field) stack)
@@ -3605,7 +3605,7 @@
         (_ (do (try/result (expression state value false))
           (variant _ Ok (finish-writes (get state out) pending))))))))
 
-(fn/private finish-writes [(out (vector/T i32/T)) (stack (list/T WriteSite))] unit/T
+(fn finish-writes [(out (vector/T i32/T)) (stack (list/T WriteSite))] unit/T
   (match stack
     ((Empty) ())
     ((Link site rest)
@@ -3614,7 +3614,7 @@
         (finish-writes out rest)))))
 
 ; A forwarded argument can be the first read of an outer binder.
-(fn/private forwarded-code [(state State) (token reader/Form)] (Nullable StaticCode)
+(fn forwarded-code [(state State) (token reader/Form)] (Nullable StaticCode)
   (match (get state recursion)
     ((Some {entry (User _ (Some _))})
       (known-code state (bound-slot (get state slots) token (vector/length (get state slots)))))
@@ -3626,7 +3626,7 @@
 
 ; Prefer the last argument whose callback code is known.
 ; Only the destination slot travels with the proof, so evaluation still follows the written order.
-(fn/private static-argument [(state State) (args (array/T body/Argument)) (end i32/T)] (option/T StaticArgument)
+(fn static-argument [(state State) (args (array/T body/Argument)) (end i32/T)] (option/T StaticArgument)
   (if (= end 0) (variant _ None)
     (let item (array/get args (- end 1))
       (do
@@ -3645,7 +3645,7 @@
         (static-argument state args (- end 1))))))
 
 ; Restore the outer callback after lowering nested arguments, including on failure.
-(fn/private call-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))
+(fn call-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))
   (callback (option/T StaticArgument))] (result/T bool/T signature/Error)
   (match callback
     ((Some {code (:as {base -1} fresh)})
@@ -3659,7 +3659,7 @@
 
 ; Evaluate changed arguments in source order while every parameter still holds its original value.
 ; Pop the results into their destination slots in reverse order, including for named arguments.
-(fn/private restart [(state State) (loop Recursion) (site reader/Form) (args (array/T body/Argument))
+(fn restart [(state State) (loop Recursion) (site reader/Form) (args (array/T body/Argument))
   (i i32/T) (slots (list/T i32/T))] (result/T bool/T signature/Error)
   (if (= i (array/length args))
     (let out (get state out)
@@ -3686,10 +3686,10 @@
           (if (try/result (strict state value false)) (variant _ Ok true)
             (restart state loop site args (+ i 1) (list/prepend destination slots))))))))
 
-(fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
+(fn expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (do (try/result (strict state expr tail)) (get (get state plan) completed)))
 
-(fn/private emit-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+(fn emit-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (match (get expr op)
     ((Local token) (read-binding state token (get expr type)))
     (_ :when (get (get state plan) command)
@@ -3700,7 +3700,7 @@
 
 ; True means this operand already emitted an unconditional exit.
 ; Only strict parents may discard their remaining work on that evidence.
-(fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+(fn strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (if (! (signature/exits (get expr type))) (emit-value state expr tail)
     (do
       (if (try/result (emit-value state expr tail)) ()
@@ -3715,7 +3715,7 @@
           (_ (vector/push (get state out) 0))))
       (variant _ Ok true))))
 
-(enum/private BranchStep
+(enum BranchStep
   (Open State body/Expr body/Expr body/Expr bool/T Results bool/T)
   (Arm State body/Expr)
   (Else State body/Expr)
@@ -3723,13 +3723,13 @@
 
 ; Wasm if already tests an i32 for nonzero.
 ; Avoid introducing another comparison each time recovered source is compiled.
-(fn/private condition-input [(test body/Expr)] body/Expr
+(fn condition-input [(test body/Expr)] body/Expr
   (match (get test op)
     ((Primitive (:or "!=" "i32/!=") (:array value {op (Int 0)})) value)
     (_ test)))
 
 ; Restore the enclosing result shape only after the condition has produced its boolean.
-(fn/private open-branch [(state State) (expr body/Expr) (yes body/Expr) (no body/Expr)
+(fn open-branch [(state State) (expr body/Expr) (yes body/Expr) (no body/Expr)
   (tail bool/T) (results Results) (discard bool/T) (rest (list/T BranchStep))]
   (result/T bool/T signature/Error)
   (let/* [
@@ -3748,7 +3748,7 @@
 
 ; Keep both arms on the work list so either side can contain a deep conditional.
 ; A local exit skips the rest of its arm while the other arm still needs code.
-(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results Results)
+(fn branch-steps [(out (vector/T i32/T)) (tail bool/T) (results Results)
   (discard bool/T) (steps (list/T BranchStep))]
   (result/T bool/T signature/Error)
   (match steps
@@ -3806,7 +3806,7 @@
 
 ; A fresh success cannot invoke the fallback.
 ; The input runs first and its payload stays on the stack through callback construction.
-(fn/private recovered [(state State) (target signature/Type) (wrap bool/T) (tag i32/T)
+(fn recovered [(state State) (target signature/Type) (wrap bool/T) (tag i32/T)
   (payload body/Expr) (fallback body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let out (get state out)
     (do
@@ -3819,7 +3819,7 @@
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
 
-(enum/private ConstructorStep
+(enum ConstructorStep
   (Payload i32/T (array/T body/Expr) i32/T)
   (Field storage/Record (array/T body/Initializer) (array/T i32/T) i32/T (option/T body/Expr))
   (Attach i32/T reader/Form)
@@ -3827,12 +3827,12 @@
 
 ; A case without a payload has exactly one i32 field.
 ; The default constructor writes a zero tag and still allocates the chosen type on every evaluation.
-(fn/private empty-case [(out (vector/T i32/T)) (target i32/T) (tag i32/T)] unit/T
+(fn empty-case [(out (vector/T i32/T)) (target i32/T) (tag i32/T)] unit/T
   (if (= tag 0) (gc out 1 target)
     (do (constant out tag) (gc out 0 target))))
 
 ; Keep one stack across records, cases and the implicit option around a named optional field.
-(fn/private construct [(state State) (expr body/Expr) (stack (list/T ConstructorStep))]
+(fn construct [(state State) (expr body/Expr) (stack (list/T ConstructorStep))]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((Variant _ item args)
@@ -3863,14 +3863,14 @@
     (_ (resume-constructor state stack (try/result (strict state expr false))))))
 
 ; Write each tag before its payloads and allocate only after the last child.
-(fn/private case-args [(state State) (target i32/T) (args (array/T body/Expr)) (i i32/T)
+(fn case-args [(state State) (target i32/T) (args (array/T body/Expr)) (i i32/T)
   (stack (list/T ConstructorStep))] (result/T unit/T signature/Error)
   (if (= i (array/length args))
     (do (gc (get state out) 0 target)
       (resume-constructor state stack false))
     (construct state (array/get args i) (list/prepend (variant _ Payload target args (+ i 1)) stack))))
 
-(fn/private field-args [(state State) (entry storage/Record) (inputs (array/T body/Initializer))
+(fn field-args [(state State) (entry storage/Record) (inputs (array/T body/Initializer))
   (temps (array/T i32/T)) (i i32/T) (descriptor (option/T body/Expr)) (stack (list/T ConstructorStep))]
   (result/T unit/T signature/Error)
   (if (= i (array/length inputs))
@@ -3884,7 +3884,7 @@
     (construct state (get (array/get inputs i) value)
       (list/prepend (variant _ Field entry inputs temps i descriptor) stack))))
 
-(fn/private resume-constructor [(state State) (stack (list/T ConstructorStep)) (stopped bool/T)]
+(fn resume-constructor [(state State) (stack (list/T ConstructorStep)) (stopped bool/T)]
   (result/T unit/T signature/Error)
   (match stack
     ((Empty) (variant _ Ok ()))
@@ -3909,7 +3909,7 @@
           (field-args state entry inputs temps (+ i 1) descriptor rest))))))
 
 ; Record the single native slot so a discarded unit block can use an empty result layout.
-(fn/private named-block [(state State) (type signature/Type) (label reader/Form) (value body/Expr) (tail bool/T)]
+(fn named-block [(state State) (type signature/Type) (label reader/Form) (value body/Expr) (tail bool/T)]
   (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
@@ -3921,7 +3921,7 @@
       (variant _ Ok false))))
 
 ; Native tail calls take precedence over unary chains and ordinary calls.
-(fn/private emit-call [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument))
+(fn emit-call [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument))
   (tail bool/T)] (result/T bool/T signature/Error)
   (match (get callee op)
     ((Function target types)
@@ -3965,7 +3965,7 @@
     (_ (ordinary-invoke state expr callee args tail))))
 
 ; Group unguarded names before arity checks so dispatch can skip unrelated lengths.
-(fn/private emit-primitive [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
+(fn emit-primitive [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
   (tail bool/T)] (result/T bool/T signature/Error)
   (let out (get state out)
     (let (emitted (result/T unit/T signature/Error)) (match name
@@ -4089,7 +4089,7 @@
 
 ; Keep one unguarded arm per operation so the compiler can emit a single tag table.
 ; Inspect call targets and primitive names only after selecting their operation.
-(fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+(fn emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (expr (match (get input op)
       ((Call _ _) (demand/simplify (direct-call state input) scalar-op/discardable))
@@ -4354,14 +4354,14 @@
       (do (try/result emitted) (get (get state plan) fallthrough)))))
 
 ; Method instances must retain fresh identities for recursive growth checks.
-(fn/private specialize [(state State) (type signature/Type)] signature/Type
+(fn specialize [(state State) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute (get state bindings) type)))
 
 ; Layout and instruction selection can read an already resolved type directly.
-(fn/private concrete [(state State) (type signature/Type)] signature/Type
+(fn concrete [(state State) (type signature/Type)] signature/Type
   (if (specialization/closed type) (signature/underlying type) (specialize state type)))
 
-(fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
+(fn layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
   (let/* [
     (plan (get state plan))
     (layouts (get plan layouts))
@@ -4381,17 +4381,17 @@
           value))))))
 
 ; Maps any nonzero i32 on the stack to one.
-(fn/private normalize-boolean [(out (vector/T i32/T))] unit/T
+(fn normalize-boolean [(out (vector/T i32/T))] unit/T
   (do (vector/push out 69) (vector/push out 69)))
 
 ; Host callers pass raw i32 values.
 ; Normalize boolean parameters at the exported boundary so internal code can rely on zero or one.
-(fn/private normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
+(fn normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (load out index)
     (normalize-boolean out)
     (binary/local-set out index)))
 
-(fn/private checked [(plan Plan) (target symbol/Definition)]
+(fn checked [(plan Plan) (target symbol/Definition)]
   (result/T body/Function signature/Error)
   (let items (bucket (get plan items) (offset target))
     (match (vector/find items (lambda [item] (ref/same target (get (get item signature) definition))))
@@ -4402,7 +4402,7 @@
         (do (vector/push items item) (variant _ Ok item)))))))
 
 ; Spill only the results above the first boolean and restore them in order.
-(fn/private normalize-results [(state State) (slots (array/T signature/Type)) (types (array/T binary/Value))
+(fn normalize-results [(state State) (slots (array/T signature/Type)) (types (array/T binary/Value))
   (first i32/T) (top i32/T)] unit/T
   (if (> first top) ()
     (let out (get state out)
@@ -4416,16 +4416,16 @@
               (do (normalize-results state slots types first (- top 1))
                 (load out local)))))))))
 
-(struct/private HostBinding [(target symbol/Definition) (owner text/T) (name text/T) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
+(struct HostBinding [(target symbol/Definition) (owner text/T) (name text/T) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
 
-(fn/private find-host [(plan Plan) (target symbol/Definition) (i i32/T)] (option/T HostBinding)
+(fn find-host [(plan Plan) (target symbol/Definition) (i i32/T)] (option/T HostBinding)
   (match (vector/maybe-get (get plan hosts) i)
     ((None) (variant _ None))
     ((Some binding) (if (ref/same (get binding target) target)
       (variant _ Some binding) (find-host plan target (+ i 1))))))
 
 ; Scalar markers belong to the boundary signature even when no reference escapes locally.
-(fn/private boundary-type [(plan Plan) (sig declaration/Function) (native bool/T)] (result/T i32/T signature/Error)
+(fn boundary-type [(plan Plan) (sig declaration/Function) (native bool/T)] (result/T i32/T signature/Error)
   (let/* [
     (target (get sig definition))
     (parts (body/arrow sig))
@@ -4435,22 +4435,22 @@
       ((Ref index) (variant _ Ok index))
       (_ (trap)))))
 
-(fn/private marked [(type signature/Type)] bool/T
+(fn marked [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name (:or "bool/T" "unit/T")} true)
     (_ false)))
 
-(fn/private boolean-boundary [(sig declaration/Function) (slots (array/T signature/Type))] bool/T
+(fn boolean-boundary [(sig declaration/Function) (slots (array/T signature/Type))] bool/T
   (let boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T"))
     (or (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))))
 
 ; A plain unit import has no result unless its explicit signature requests a unit slot.
-(fn/private empty-host-result [(sig declaration/Function)] bool/T
+(fn empty-host-result [(sig declaration/Function)] bool/T
   (and (text/= (get (signature/underlying (get sig result)) name) "unit/T")
     (match (get sig native) ((None) true) ((Some _) (function/native-values sig)))))
 
 ; Repeated references share a declaration but distinct declarations can observe different host values.
-(fn/private host-binding [(plan Plan) (sig declaration/Function)] (result/T HostBinding signature/Error)
+(fn host-binding [(plan Plan) (sig declaration/Function)] (result/T HostBinding signature/Error)
   (let/* [
     (target (get sig definition))
     (_ (match (find-host plan target 0)
@@ -4484,7 +4484,7 @@
           (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))
       (_ (trap)))))
 
-(fn/private import-order [(plan Plan) (items (array/T program/Import)) (mode Mode)] (array/T binary/ImportSlot)
+(fn import-order [(plan Plan) (items (array/T program/Import)) (mode Mode)] (array/T binary/ImportSlot)
   (let out ((vector/create binary/ImportSlot))
     (do
       (array/for-each items (lambda [item]
@@ -4510,7 +4510,7 @@
           ((Tag _ _ _) (vector/push out (variant _ Tag))))))
       (array/of-vector out))))
 
-(fn/private direct-slot [(sig declaration/Function) (binding HostBinding) (native bool/T) (allow-empty bool/T)] bool/T
+(fn direct-slot [(sig declaration/Function) (binding HostBinding) (native bool/T) (allow-empty bool/T)] bool/T
   (let slots (get binding slots)
     (! (or (and (! native) (! allow-empty) (= (array/length slots) 0))
       (and native (= (array/length slots) 1))
@@ -4518,7 +4518,7 @@
 
 ; A named call can supply a missing unit and a re-export can keep an empty result vector.
 ; Ordinary function references still require a wrapper that returns the dX unit.
-(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (allow-empty bool/T :default false)]
+(fn direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (allow-empty bool/T :default false)]
   (result/T (option/T HostBinding) signature/Error)
   (match (get (get target form) value)
     ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
@@ -4529,14 +4529,14 @@
           (variant _ Some binding) (variant _ None)))))
     (_ (variant _ Ok (variant _ None)))))
 
-(fn/private emit-host-call [(state State) (binding HostBinding)] unit/T
+(fn emit-host-call [(state State) (binding HostBinding)] unit/T
   (let out (get state out)
     (do (vector/push out 16)
       (binary/host-index out (get binding index))
       (normalize-results state (get binding slots) (get binding results) 0 (- (array/length (get binding slots)) 1)))))
 
 ; Keep the native results on the stack for re-exports and pack them for ordinary calls.
-(fn/private host-call [(state State) (sig declaration/Function) (native bool/T :default false)] (result/T unit/T signature/Error)
+(fn host-call [(state State) (sig declaration/Function) (native bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (binding (try/result (host-binding (get state plan) sig)))
@@ -4549,12 +4549,12 @@
         (variant _ Ok (if (= count 0) (binary/unit out) ()))))))
 
 ; Project only the fields requested by the join and leave whole pair bindings intact.
-(fn/private unpack-field [(state State) (type signature/Type) (results Results)] (result/T unit/T signature/Error)
+(fn unpack-field [(state State) (type signature/Type) (results Results)] (result/T unit/T signature/Error)
   (if (= (array/length (get results slots)) 1) (variant _ Ok ())
     (unpack-results state type (get results split))))
 
 ; Invoke the ordinary body once before exposing its fields as Wasm results.
-(fn/private unpack-results [(state State) (type signature/Type) (split (option/T Split) :default (variant _ None))] (result/T unit/T signature/Error)
+(fn unpack-results [(state State) (type signature/Type) (split (option/T Split) :default (variant _ None))] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (signature/underlying type)
       ((:as {head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first rest)} pair)
@@ -4572,17 +4572,17 @@
               (_ (unpack-results state rest))))))
       (_ (variant _ Ok ())))))
 
-(fn/private initial-state [(plan Plan) (origin specialization/T) (file source/Source)
+(fn initial-state [(plan Plan) (origin specialization/T) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (recursion (option/T Recursion) :optional)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
     (vector/create) (vector/with-capacity 64 0) (list/empty) (variant _ None) false (vector/create) recursion 0))
 
-(fn/private native-body [(state State)] bool/T
+(fn native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))
 
 ; Convert only at a real function exit, including explicit returns inside nested control flow.
-(fn/private return-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+(fn return-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (match (get state native-output)
     ((None) (strict state expr tail))
     ((Some (:array))
@@ -4591,7 +4591,7 @@
     ((Some results) (do (try/result (emit-results state expr (ordinary results) :tail tail)) (variant _ Ok false)))))
 
 ; Add a typed loop only when at least one tail call branches back to this exact specialization.
-(fn/private function-code [(state State) (output (array/T binary/Value)) (loop Recursion)] (array/T i32/T)
+(fn function-code [(state State) (output (array/T binary/Value)) (loop Recursion)] (array/T i32/T)
   (let body (array/of-vector (get state out))
     (if (! (get loop used)) body
       (let/* [
@@ -4605,7 +4605,7 @@
           (vector/push code 11)
           (array/of-vector code))))))
 
-(fn/private lower [(plan Plan) (ordinal i32/T)
+(fn lower [(plan Plan) (ordinal i32/T)
   (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))
   (callback (option/T StaticArgument) :default (variant _ None))]
   (result/T binary/Function signature/Error)
@@ -4684,7 +4684,7 @@
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (function-code state output loop))))))
 
-(fn/private method-work [(plan Plan) (origin specialization/T) (decl symbol/Definition) (name text/T) (receiver signature/Type)
+(fn method-work [(plan Plan) (origin specialization/T) (decl symbol/Definition) (name text/T) (receiver signature/Type)
   (inputs (array/T signature/Type)) (output signature/Type)
   (instances (array/T signature/Type))] (result/T Work signature/Error)
   (match (try/result (trait/resolve-method (get plan symbols) decl name receiver inputs output instances body/resolve))
@@ -4706,7 +4706,7 @@
         (order (new Order group (try/result (tag "Less")) (try/result (tag "Equal")) (try/result (tag "Greater"))))]
         (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Ordering order))))))))
 
-(fn/private read-field [(out (vector/T i32/T)) (param i32/T) (index i32/T) (field i32/T) (cast bool/T) (packed bool/T :default false)] unit/T
+(fn read-field [(out (vector/T i32/T)) (param i32/T) (index i32/T) (field i32/T) (cast bool/T) (packed bool/T :default false)] unit/T
   (do (load out param)
     (if cast
       (do (vector/push out 251) (vector/push out 22) (binary/signed out index)) ())
@@ -4714,17 +4714,17 @@
     (binary/unsigned out field)))
 
 ; A false comparison skips all later fields, including custom implementations.
-(fn/private reject-mismatch [(out (vector/T i32/T))] unit/T
+(fn reject-mismatch [(out (vector/T i32/T))] unit/T
   (do (vector/push out 69)
     (vector/push out 4) (vector/push out 64)
     (constant out 0) (vector/push out 15)
     (vector/push out 11)))
 
-(fn/private order-value [(out (vector/T i32/T)) (order Order) (tag i32/T)] unit/T
+(fn order-value [(out (vector/T i32/T)) (order Order) (tag i32/T)] unit/T
   (empty-case out (binary/case-type (get order group) tag) tag))
 
 ; Keep the original comparison result and stop before any later field can run.
-(fn/private return-difference [(out (vector/T i32/T)) (order Order)] unit/T
+(fn return-difference [(out (vector/T i32/T)) (order Order)] unit/T
   (do (vector/push out 34) (binary/unsigned out 2)
     (gc out 2 (get (get order group) base)) (binary/unsigned out 0)
     (constant out (get order equal)) (vector/push out 71)
@@ -4734,7 +4734,7 @@
 
 ; A record starts at zero and an enum starts at its tag.
 ; Visit fields in declaration order and delegate to their concrete implementations.
-(fn/private derived-fields [(plan Plan) (item Derivation) (out (vector/T i32/T)) (index i32/T)
+(fn derived-fields [(plan Plan) (item Derivation) (out (vector/T i32/T)) (index i32/T)
   (fields (array/T signature/Type)) (payload bool/T) (members (array/T declaration/Field) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -4763,14 +4763,14 @@
         ((Ordering order) (order-value out order (get order equal))))))))
 
 ; Compare discriminants before downcasting either payload.
-(fn/private order-tags [(out (vector/T i32/T)) (base i32/T) (order Order) (left i32/T) (result i32/T)] unit/T
+(fn order-tags [(out (vector/T i32/T)) (base i32/T) (order Order) (left i32/T) (result i32/T)] unit/T
   (do (read-field out left base 0 false) (read-field out (- 1 left) base 0 false)
     (vector/push out 73)
     (vector/push out 4) (vector/push out 64)
     (order-value out order result) (vector/push out 15)
     (vector/push out 11)))
 
-(fn/private derived-enum [(plan Plan) (item Derivation) (out (vector/T i32/T))]
+(fn derived-enum [(plan Plan) (item Derivation) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
     (types (get plan types))
@@ -4801,7 +4801,7 @@
                 (variant _ Ok (vector/push out 11)))))))
           (variant _ Ok (vector/push out 0)))))))
 
-(fn/private derived-function [(plan Plan) (item Derivation)] (result/T binary/Function signature/Error)
+(fn derived-function [(plan Plan) (item Derivation)] (result/T binary/Function signature/Error)
   (let/* [
     (type (get item receiver))
     (value (try/result (storage/value (get plan types) type)))
@@ -4817,7 +4817,7 @@
             (array/map (get record fields) (lambda [field] (get field type))) false (get record fields))))))
       (variant _ Ok (binary/single-result params result locals (array/of-vector out))))))
 
-(fn/private lower-generated [(plan Plan) (origin specialization/T) (receiver signature/Type)
+(fn lower-generated [(plan Plan) (origin specialization/T) (receiver signature/Type)
   (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)
   (let/* [
     (bindings (inference/of-binders (array/literal reader/Form)))
@@ -4835,7 +4835,7 @@
 
 ; Payload-free cases share one struct type, so the loop index is also the constructor tag.
 ; Seed every slot with case zero and replace the other slots with distinct objects.
-(fn/private enum-values [(plan Plan) (receiver signature/Type) (output signature/Type)]
+(fn enum-values [(plan Plan) (receiver signature/Type) (output signature/Type)]
   (result/T binary/Function signature/Error)
   (let/* [
     (types (get plan types))
@@ -4874,7 +4874,7 @@
         (array/literal binary/Value result (variant _ I32)))))]
     (variant _ Ok (binary/single-result (array/literal binary/Value) result locals (array/of-vector out)))))
 
-(fn/private derive-method [(plan Plan) (origin specialization/T) (receiver signature/Type) (input signature/Type)
+(fn derive-method [(plan Plan) (origin specialization/T) (receiver signature/Type) (input signature/Type)
   (output signature/Type) (kind trait/Generated)] (result/T binary/Function signature/Error)
   (let/* [
     (types (get plan types))
@@ -4885,7 +4885,7 @@
     (lower-generated plan origin receiver (variant _ Some input) expr)))
 
 ; Use the defining namespace even when different callers choose different aliases.
-(fn/private instance-name [(entry text/T) (target symbol/Definition) (types (array/T signature/Type))] text/T
+(fn instance-name [(entry text/T) (target symbol/Definition) (types (array/T signature/Type))] text/T
   (let/* [
     (owner (get target owner))
     (name (match (get (get target token) value) ((Symbol name) name) (_ "anonymous")))
@@ -4893,10 +4893,10 @@
     (if (= (array/length types) 0) qualified
       (text/format qualified "<" (text/join (array/map types signature/render-type) ",") ">"))))
 
-(fn/private debug-instance [(entry text/T) (item specialization/T)] text/T
+(fn debug-instance [(entry text/T) (item specialization/T)] text/T
   (instance-name entry (get item target) (get item types)))
 
-(fn/private debug-name [(entry text/T) (work Work)] text/T
+(fn debug-name [(entry text/T) (work Work)] text/T
   (match work
     ((:or (User item _) (Entry item)) (debug-instance entry item))
     ((Unpack item _) (text/format (debug-instance entry item) "/values"))
@@ -4915,7 +4915,7 @@
     ((DecimalLength wide) (if wide "i64/decimal-length" "i32/decimal-length"))
     ((WriteDecimal wide) (if wide "i64/write-decimal" "i32/write-decimal"))))
 
-(fn/private reachable [(plan Plan)
+(fn reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T unit/T signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
     ((None) (variant _ Ok ()))
@@ -4943,7 +4943,7 @@
           (reachable plan out))))))
 
 ; Canonical lifting requires a standalone function type even when the dX entry also serves as a typed callback.
-(fn/private component-slot [(plan Plan) (sig declaration/Function) (index i32/T) (results (array/T signature/Type))]
+(fn component-slot [(plan Plan) (sig declaration/Function) (index i32/T) (results (array/T signature/Type))]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
     (params (get sig parameters))
@@ -4973,7 +4973,7 @@
         (binary/single-result inputs (variant _ I32) (array/literal _) (array/of-vector code)) "component"))
       (variant _ Ok (variant _ Local slot)))))
 
-(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)
+(fn export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)
   (component bool/T :default false) (direct bool/T :default false)]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
@@ -5020,12 +5020,12 @@
           (if component (component-slot plan sig index (get output args))
             (variant _ Ok (variant _ Local index))))))))
 
-(fn/private module-state [(plan Plan) (item symbol/Definition)] State
+(fn module-state [(plan Plan) (item symbol/Definition)] State
   (let origin (new specialization/T item (array/literal signature/Type) (variant _ None))
     (initial-state plan origin (get item source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0)))
 
 ; Each index space starts with its imports even when a declaration has no local uses.
-(fn/private retain-import [(plan Plan) (keep-functions bool/T) (item program/Import)] (result/T unit/T signature/Error)
+(fn retain-import [(plan Plan) (keep-functions bool/T) (item program/Import)] (result/T unit/T signature/Error)
   (match item
     ((Host sig)
       (do (if keep-functions (do (try/result (host-binding plan sig)) ()) ()) (variant _ Ok ())))
@@ -5039,7 +5039,7 @@
         (do (vector/push (get plan tags) (get (get target item) token))
           (variant _ Ok (binary/import-tag (get plan heap) owner name index)))))))
 
-(fn/private retain-initializer [(plan Plan) (item program/Initializer)] (result/T unit/T signature/Error)
+(fn retain-initializer [(plan Plan) (item program/Initializer)] (result/T unit/T signature/Error)
   (do
     (try/result (match item
       ((Global target) (global-slot (module-state plan (get target item)) target))
@@ -5047,7 +5047,7 @@
       ((Passive target) (element-slot (module-state plan (get target item)) target 0))))
     (variant _ Ok ())))
 
-(fn/private offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
+(fn offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match expr
       ((Constant n) (variant _ Ok (constant out n)))
@@ -5058,7 +5058,7 @@
           (try/result (offset-code state right))
           (variant _ Ok (vector/push out op)))))))
 
-(fn/private active-elements [(plan Plan) (item body/Elements)] (result/T binary/Elements signature/Error)
+(fn active-elements [(plan Plan) (item body/Elements)] (result/T binary/Elements signature/Error)
   (let/* [
     (target (get item target))
     (state (module-state plan (get target item)))
@@ -5068,7 +5068,7 @@
     (entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry)))))]
     (variant _ Ok (new binary/Elements index type (array/of-vector (get state out)) entries))))
 
-(fn/private data-segment [(plan Plan) (item memory/Initializer)] (result/T binary/Data signature/Error)
+(fn data-segment [(plan Plan) (item memory/Initializer)] (result/T binary/Data signature/Error)
   (let/* [
     (target (get item target))
     (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) target)))
@@ -5077,7 +5077,7 @@
     (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) (get item bytes)))))
 
 ; Retain initializer dependencies before draining the function queue.
-(fn/private retain-externals [(plan Plan) (items (array/T program/External))]
+(fn retain-externals [(plan Plan) (items (array/T program/External))]
   (result/T (array/T binary/External) signature/Error)
   (array/try-map items (lambda [(item program/External)] (result/T binary/External signature/Error)
     (let label (get item label)
@@ -5090,31 +5090,31 @@
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
 ; Identifies a host function and records whether its binding survived lowering.
-(struct HostFunction [(module text/T) (name text/T) (definition symbol/Definition) (retained bool/T)])
+(export/struct HostFunction [(module text/T) (name text/T) (definition symbol/Definition) (retained bool/T)])
 
 ; Selects named functions, native evaluation, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Evaluation Pool) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
+(export/enum Mode (Selected) (Evaluation Pool) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
 
 ; Recheck only bodies containing compile forms with the answers for this snapshot.
 ; Reusing the immutable editor tree here would let a previous build change a later check.
-(fn/private substitute [(index symbol/T) (item body/Function)] (result/T body/Function signature/Error)
+(fn substitute [(index symbol/T) (item body/Function)] (result/T body/Function signature/Error)
   (let sig (get item signature)
     (if (get sig staged)
       (body/checked index (with sig {contracts false helpers false generic-targets 0 staged false}))
       (variant _ Ok item))))
 
-(fn/private materialized [(index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
+(fn materialized [(index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
   (let functions (try/result (array/try-map (get graph functions) (lambda [item] (substitute index item))))
     (variant _ Ok (with graph {functions functions computations (array/literal _)}))))
 
 ; Independent helpers share one checked graph but each gets its own module and evaluation.
-(struct/private Batch [(entry text/T) (index symbol/T) (graph program/Checked)
+(struct Batch [(entry text/T) (index symbol/T) (graph program/Checked)
   (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)
   (mut bytes i32/T) (mut pending (option/T signature/Error))])
 
 ; Carry the exact bits of a float through the integer evaluator, including signed zero and NaN payloads.
 ; Wrap the checked expression after substitution so nested requests keep their source types.
-(fn/private evaluation-function [(item body/Function) (type signature/Type)] body/Function
+(fn evaluation-function [(item body/Function) (type signature/Type)] body/Function
   (match (get type name)
     ((:or "f32/T" "f64/T")
       (let/* [
@@ -5126,7 +5126,7 @@
         (with item {signature (with (get item signature) {result bits}) body (variant _ Some word)})))
     (_ item)))
 
-(fn/private compute [(batch Batch) (helper body/Function)] (result/T unit/T signature/Error)
+(fn compute [(batch Batch) (helper body/Function)] (result/T unit/T signature/Error)
   (let/* [
     (pass (get batch index))
     (graph (get batch graph))
@@ -5165,7 +5165,7 @@
             (map/put (get batch constants) (pair/make (get target owner) (get (get target form) start)) value)
             (variant _ Ok ())))))))
 
-(fn/private compute-group [(entry text/T) (index symbol/T) (graph program/Checked) (group (array/T body/Function))
+(fn compute-group [(entry text/T) (index symbol/T) (graph program/Checked) (group (array/T body/Function))
   (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)]
   (result/T unit/T signature/Error)
   (let/* [
@@ -5181,7 +5181,7 @@
         (_ (variant _ Ok ()))))))
 
 ; Lazy global initializers need the same build-only answers as checked function bodies.
-(fn/private materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T symbol/T signature/Error)
+(fn materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T symbol/T signature/Error)
   (match (get graph computations)
     ((:array) (variant _ Ok index))
     ((:as (:array (:array first :rest) :rest) groups)
@@ -5200,7 +5200,7 @@
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 ; @param dependencies Supplies the same validated standard bodies used for this check.
-(fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
+(export/fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
   (exports (array/T program/Export)) (mode Mode :default (variant _ Selected))
   (externals (array/T program/External) :default (array/literal _))
   (mapping (option/T line-map/T) :default (variant _ None))
@@ -5211,7 +5211,7 @@
     (graph (if (ref/same pass index) checked-graph (try/result (materialized pass checked-graph))))]
     (lower-module entry index pass graph exports mode externals mapping (array/literal _) dependencies)))
 
-(fn/private lower-module [(entry text/T) (index symbol/T) (init-symbols symbol/T) (checked-graph program/Checked)
+(fn lower-module [(entry text/T) (index symbol/T) (init-symbols symbol/T) (checked-graph program/Checked)
   (exports (array/T program/Export)) (mode Mode) (externals (array/T program/External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))
   (dependencies (option/T program/Dependencies))]
   (result/T byte-array/T signature/Error)

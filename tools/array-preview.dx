@@ -5,45 +5,45 @@
 (import std/vector)
 
 ; Formats an unsigned packed element with a fixed number of hexadecimal digits.
-(fn hexadecimal [(value i32/T) (width i32/T)] text/T
+(export/fn hexadecimal [(value i32/T) (width i32/T)] text/T
   (let digits (array/init width (lambda [i]
     (text/code-unit-at "0123456789abcdef" (i32/& 15 (i32/>>> value (* 4 (- (- width 1) i)))))))
     (text/format "0x" (text/from-code-units digits 0 width))))
 
 ; Renders only visible array indices and reports the number of omitted elements.
-(fn format [(type text/T) (length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
+(export/fn format [(type text/T) (length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
   (text/format (elements length render limit) " : " type))
 
 ; Formats a bounded array inside another value without repeating the type.
-(fn elements [(length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
+(export/fn elements [(length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
   (let/* [
     (count (if (< length limit) length limit))
     (items (array/init count render))]
     (text/format "[" (text/join items " ") (omitted length count) "]")))
 
-(fn/private omitted [(length i32/T) (count i32/T)] text/T
+(fn omitted [(length i32/T) (count i32/T)] text/T
   (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))
 
 ; Quotes the visible prefix and puts any truncation marker after the closing quote.
-(fn quote [(value text/T) (limit i32/T)] text/T
+(export/fn quote [(value text/T) (limit i32/T)] text/T
   (if (<= (text/code-unit-length value) limit) (json/quote value)
     (text/format (json/quote (text/prefix-code-units value limit)) "…")))
 
-(fn/private positive [(arg text/T)] i32/T
+(fn positive [(arg text/T)] i32/T
   (match (text/parse-i32 arg)
     ((Some limit) :when (> limit 0) limit)
     (_ (trap))))
 
-(struct/private Preview [(mut truncated bool/T)])
+(struct Preview [(mut truncated bool/T)])
 
-(fn/private reply [(length i32/T) (truncated bool/T) (value text/T)] text/T
+(fn reply [(length i32/T) (truncated bool/T) (value text/T)] text/T
   (text/format (if truncated "true " "false ") length " " value))
 
 ; Supplies the length and indexed display of one visible nested array.
-(struct Row [(length i32/T) (render (-> i32/T text/T))])
+(export/struct Row [(length i32/T) (render (-> i32/T text/T))])
 
 ; Each row costs a slot before any of its elements can be visited.
-(fn/private rows [(length i32/T) (read (-> i32/T Row)) (remaining i32/T) (out (vector/T text/T))] bool/T
+(fn rows [(length i32/T) (read (-> i32/T Row)) (remaining i32/T) (out (vector/T text/T))] bool/T
   (let i (vector/length out)
     (if (= i length) false
       (if (= remaining 0) true
@@ -57,10 +57,10 @@
             (if (< count size) true (rows length read (- budget count) out))))))))
 
 ; Formats nested arrays with one shared slot budget and the original outer length.
-(fn format-nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T)] text/T
+(export/fn format-nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T)] text/T
   (nested type length read limit stream (new Preview false)))
 
-(fn/private nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T) (preview Preview)] text/T
+(fn nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T) (preview Preview)] text/T
   (let/* [
     (out ((vector/create text/T)))
     (truncated (rows length read limit out))
@@ -68,16 +68,16 @@
     (if stream (reply length (or truncated (get preview truncated)) value) value)))
 
 ; Supplies the outer length and lazy access to each formatted row.
-(struct Rows [(length i32/T) (read (-> i32/T Row))])
+(export/struct Rows [(length i32/T) (read (-> i32/T Row))])
 
 ; Selects the checked layout before displaying nested scalar arrays.
-(fn display-nested [(load (-> text/T Rows))] unit/T
+(export/fn display-nested [(load (-> text/T Rows))] unit/T
   (display-checked (lambda [type count _ stream]
     (let items (load type)
       (format-nested type (get items length) (get items read) count stream)))))
 
 ; Displays a vector using its logical length and the shared sequence limit.
-(fn display-vector [(load (-> text/T (-> (Nullable text/T) text/T) Row))] unit/T
+(export/fn display-vector [(load (-> text/T (-> (Nullable text/T) text/T) Row))] unit/T
   (display-checked (lambda [type limit units stream]
     (let/* [
       (preview (new Preview false))
@@ -89,13 +89,13 @@
         (omitted length size) ") : " type))]
       (if stream (reply length (or (> length limit) (get preview truncated)) value) value)))))
 
-(fn/private display-checked [(render (-> text/T i32/T i32/T bool/T text/T))] unit/T
+(fn display-checked [(render (-> text/T i32/T i32/T bool/T text/T))] unit/T
   (match (cli/args)
     ((:array count units type) (cli/println (render type (positive count) (positive units) false)))
     ((:array "--stream" count units type) (cli/println (render type (positive count) (positive units) true)))
     (_ (trap))))
 
-(fn/private field [(preview Preview) (item (Nullable text/T)) (units i32/T)] text/T
+(fn field [(preview Preview) (item (Nullable text/T)) (units i32/T)] text/T
   (match item
     (null "null")
     ((non-null s)
@@ -104,13 +104,13 @@
         (quote s units)))))
 
 ; Supplies one row of possibly absent strings without copying the underlying array.
-(struct TextRow [(length i32/T) (read (-> i32/T (Nullable text/T)))])
+(export/struct TextRow [(length i32/T) (read (-> i32/T (Nullable text/T)))])
 
 ; Supplies the outer length and lazy access to each text row.
-(struct TextRows [(length i32/T) (read (-> i32/T TextRow))])
+(export/struct TextRows [(length i32/T) (read (-> i32/T TextRow))])
 
 ; Shares the slot limit across rows and gives every visible string the full UTF-16 limit.
-(fn format-nested-text [(type text/T) (items TextRows) (limit i32/T) (units i32/T) (stream bool/T)] text/T
+(export/fn format-nested-text [(type text/T) (items TextRows) (limit i32/T) (units i32/T) (stream bool/T)] text/T
   (let/* [
     (preview (new Preview false))
     (row-at (get items read))
@@ -122,12 +122,12 @@
     (nested type (get items length) read limit stream preview)))
 
 ; Selects the checked layout before displaying a nested text array.
-(fn display-nested-text [(load (-> text/T TextRows))] unit/T
+(export/fn display-nested-text [(load (-> text/T TextRows))] unit/T
   (display-checked (lambda [type count units stream]
     (format-nested-text type (load type) count units stream))))
 
 ; Renders visible text once and reports either omitted elements or shortened fields in stream mode.
-(fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))
+(export/fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))
   (count i32/T) (units i32/T) (stream bool/T)] text/T
   (let/* [
     (preview (new Preview (> length count)))
@@ -135,7 +135,7 @@
     (if stream (reply length (get preview truncated) value) value)))
 
 ; Applies the compiler's separate element and UTF-16 limits to text arrays.
-(fn display-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))] unit/T
+(export/fn display-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))] unit/T
   (match (cli/args)
     ((:array count units)
       (cli/println (format-text type length read (positive count) (positive units) false)))
@@ -144,7 +144,7 @@
     (_ (trap))))
 
 ; Uses the limit supplied by the compiler when invoking an array helper.
-(fn display [(type text/T) (length i32/T) (render (-> i32/T text/T))] unit/T
+(export/fn display [(type text/T) (length i32/T) (render (-> i32/T text/T))] unit/T
   (match (cli/args)
     ((:array arg) (cli/println (format type length render (positive arg))))
     ((:array "--stream" arg _ checked) :when (text/= type checked)
@@ -153,14 +153,14 @@
     (_ (trap))))
 
 ; Displays a signed 31-bit reference.
-(fn signed [(n i31/T)] text/T (text/of-i32 (i32/from-i31 n)))
+(export/fn signed [(n i31/T)] text/T (text/of-i32 (i32/from-i31 n)))
 
 ; Displays a nullable signed reference.
-(fn nullable-signed [(n (Nullable i31/T))] text/T
+(export/fn nullable-signed [(n (Nullable i31/T))] text/T
   (match n (null "null") ((non-null value) (signed value))))
 
 ; Displays a boolean independently of its integer representation.
-(fn boolean [(value bool/T)] text/T (if value "true" "false"))
+(export/fn boolean [(value bool/T)] text/T (if value "true" "false"))
 
 ; Displays the exact widened single-precision value.
-(fn single [(value f32/T)] text/T (text/of-f64 (f64/from-f32 value)))
+(export/fn single [(value f32/T)] text/T (text/of-f64 (f64/from-f32 value)))

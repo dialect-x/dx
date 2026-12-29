@@ -8,29 +8,29 @@
 (import std/text)
 
 ; Shares the coordinate, offset and batch callbacks with the compiler adapter.
-(type/alias Positions (pair/T
+(export/type Positions (pair/T
   (-> i32/T i32/T bool/T (result/T text/T text/T))
   (pair/T
     (-> i32/T bool/T (result/T text/T text/T))
     (-> (array/T i32/T) bool/T (result/T text/T text/T)))))
 
 ; Opens all position callbacks against a single graph and optionally verifies its bodies.
-(import/fn prepare "adapter" "open-positions"
+(export/import/fn prepare "adapter" "open-positions"
   [text/T (array/T text/T) (array/T text/T) bool/T] (result/T Positions text/T))
 
-(struct/private State [(mut current (option/T Positions))])
+(struct State [(mut current (option/T Positions))])
 
-(fn/private (require A) [(r (result/T A text/T))] A
+(fn (require A) [(r (result/T A text/T))] A
   (match r ((Ok value) value) ((Err why) (do (driver/fail why) (trap)))))
 
-(fn/private load [(entry text/T) (paths (array/T text/T)) (verify bool/T)] Positions
+(fn load [(entry text/T) (paths (array/T text/T)) (verify bool/T)] Positions
   (let sources (array/map paths (lambda [path]
     (match (text/split-once path "/")
       ((Some [dir file]) (driver/read (if (text/= dir "std") 4 5) file))
       (_ (trap)))))
     (require (prepare entry paths sources verify))))
 
-(fn/private answer [(positions Positions) (request driver/Request)] json/T
+(fn answer [(positions Positions) (request driver/Request)] json/T
   (let [point [offset batch]] positions
     (match request
       ((Check) (variant _ Null))

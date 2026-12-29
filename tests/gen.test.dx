@@ -5,15 +5,15 @@
 (import std/random)
 (import std/result)
 
-(fn/private same-state [(a random/T) (b random/T)] bool/T
+(fn same-state [(a random/T) (b random/T)] bool/T
   (i64/= (get (random/next a) first) (get (random/next b) first)))
 
-(fn/private manual [(source random/T) (bound i32/T)] (pair/T i32/T random/T)
+(fn manual [(source random/T) (bound i32/T)] (pair/T i32/T random/T)
   (match (random/below source bound)
     ((Some pair) pair)
     ((None) (trap))))
 
-(fn/private agrees [(items (array/T i32/T)) (key i32/T) (i i32/T)
+(fn agrees [(items (array/T i32/T)) (key i32/T) (i i32/T)
   (source random/T) (after random/T)] bool/T
   (if (= i (array/length items))
     (let [n rest] (manual source 13)

@@ -3,14 +3,14 @@
 (import std/result)
 (import std/text)
 
-(fn/private number [(previous i64/T) (line text/T)] (result/T i64/T unit/T)
+(fn number [(previous i64/T) (line text/T)] (result/T i64/T unit/T)
   (let current (i64/+ previous (i64/from-i32 1))
     (do (cli/print (text/of-i64 current))
       (cli/print "\t")
       (cli/println line)
       (variant result/T Ok current))))
 
-(fn/private run [(file text/T) (start i32/T)] unit/T
+(fn run [(file text/T) (start i32/T)] unit/T
   (let previous (i64/from-i32 (- start 1))
     (match (if (text/= file "-")
       (cli/fold-stdin-lines previous number)

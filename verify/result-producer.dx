@@ -4,40 +4,40 @@
 (import std/text)
 
 ; Predicts the host calls and value for one flag input.
-(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Keeps construction separate from calls made by the consumer.
-(struct Reports [(make text/T)] :derive [json/Encode])
+(export/struct Reports [(make text/T)] :derive [json/Encode])
 
 ; Selects a failing arm or checks the accepted producer's type and effect reports.
-(struct Case [(text text/T) (expected bool/T) (runs (array/T Run)) (input i32/T)
+(export/struct Case [(text text/T) (expected bool/T) (runs (array/T Run)) (input i32/T)
   (denied (array/T text/T)) (sameAsPrevious bool/T) (replay text/T)
   (reports Reports) (report (option/T text/T)) (queries (array/T (array/T text/T)))
   (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes all cases before the verifier builds any mutant.
-(fn encode [(cases (array/T Case))] json/T (json/of cases))
+(export/fn encode [(cases (array/T Case))] json/T (json/of cases))
 
-(fn/private bit [(i i32/T) (place i32/T)] bool/T
+(fn bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
 
-(fn/private arrow [(native bool/T) (grant text/T)] text/T
+(fn arrow [(native bool/T) (grant text/T)] text/T
   (text/format "(" (if native "FnRef" "->") " i32/T :effects [" grant "])"))
 
-(fn/private callback [(native bool/T) (name text/T)] text/T
+(fn callback [(native bool/T) (name text/T)] text/T
   (if native (text/format "(ref/func " name ")") (text/format "(lambda [] (" name "))")))
 
-(fn/private program [(imports text/T) (type text/T) (named bool/T) (body text/T) (consume text/T)] text/T
-  (text/format imports "\n(fn make [(flag bool/T)] " (if named "Task" type) " " body ")\n"
-    "(fn root [(flag bool/T)] i32/T " consume ")"
-    (if named (text/format "\n(type/alias Task " type ")") "")))
+(fn program [(imports text/T) (type text/T) (named bool/T) (body text/T) (consume text/T)] text/T
+  (text/format imports "\n(export/fn make [(flag bool/T)] " (if named "Task" type) " " body ")\n"
+    "(export/fn root [(flag bool/T)] i32/T " consume ")"
+    (if named (text/format "\n(export/type Task " type ")") "")))
 
-(fn/private imports [] text/T
+(fn imports [] text/T
   (text/format "(import std/result :as r)\n(import std/option :as o)\n"
-    "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"))
+    "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/import/fn tick \"env\" \"tick\" [] i32/T)"))
 
 ; A missing callback or a factory's data arm supplies the integer five.
-(fn/private run [(input i32/T) (used bool/T) (target text/T)] Run
+(fn run [(input i32/T) (used bool/T) (target text/T)] Run
   (if used
     (match target
       ("read" (new Run input 1 0 7))
@@ -47,9 +47,9 @@
 
 ; The imported factory places a callback on true and an integer on false.
 ; Paired callbacks use read on success and tick on failure.
-(enum/private Targets (Imported text/T) (Paired text/T text/T))
+(enum Targets (Imported text/T) (Paired text/T text/T))
 
-(fn/private predict [(source text/T) (type text/T) (named bool/T) (used bool/T) (targets Targets)] Case
+(fn predict [(source text/T) (type text/T) (named bool/T) (used bool/T) (targets Targets)] Case
   (let/* [
     (factory (match targets ((Imported _) true) (_ false)))
     (yes (match targets ((Imported name) name) ((Paired name _) name)))
@@ -72,13 +72,13 @@
       (if factory
         "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"factory/read\")))"
         "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))")))
-    (query (array/literal _ (if factory "3 5" "5 5") (text/format "(-> bool/T " type " :effects [])")))]
+    (query (array/literal _ (if factory "3 12" "5 12") (text/format "(-> bool/T " type " :effects [])")))]
     (new Case source expected runs input
       (if expected (array/literal _ forbidden) (array/literal _)) named replay
       (new Reports "(effects)") (if expected (variant _ None) (variant _ Some report))
       (if expected (array/literal _) (array/literal _ query)) diagnostics)))
 
-(fn/private paired-body [(path i32/T) (ok text/T) (error text/T)] text/T
+(fn paired-body [(path i32/T) (ok text/T) (error text/T)] text/T
   (let err (text/format "(variant _ Err " error ")")
     (match path
       (0 (text/format "(if flag " ok " " err ")"))
@@ -87,7 +87,7 @@
       (_ (text/format "(do (try/result (if flag (variant (r/T i32/T i32/T) Ok 1) (variant _ Err 0))"
         " :map-error (lambda [n] " error ")) " ok ")")))))
 
-(fn/private paired [(i i32/T)] Case
+(fn paired [(i i32/T)] Case
   (let/* [
     (shape (i32// i 48))
     (left (bit shape 1))
@@ -105,16 +105,16 @@
     (predict source type named used (variant _ Paired yes no))))
 
 ; Checks independent grants on the two callback arms, including propagated errors.
-(fn paired-producers [] (array/T Case) (array/init 192 paired))
+(export/fn paired-producers [] (array/T Case) (array/init 192 paired))
 
-(fn/private forward [(path i32/T) (call text/T) (other text/T)] text/T
+(fn forward [(path i32/T) (call text/T) (other text/T)] text/T
   (match path
     (0 (text/format "(variant _ Ok (try/result " call "))"))
     (1 (text/format "(variant _ Ok (try/result " call " :map-error (lambda [e] e)))"))
     (2 (text/format "(if flag (return " call ") (variant _ " other " 5))"))
     (_ call)))
 
-(fn/private imported [(i i32/T)] Case
+(fn imported [(i i32/T)] Case
   (let/* [
     (ok (bit i 6))
     (native (bit i 5))
@@ -134,16 +134,16 @@
     (predict source type named used (variant _ Imported name))))
 
 ; Forwards a checked factory result through a signature that grants only the imported read.
-(fn result-producers [] (array/T Case) (array/init 128 imported))
+(export/fn result-producers [] (array/T Case) (array/init 128 imported))
 
-(fn/private nest [(depth i32/T) (wrapper text/T) (value text/T)] text/T
+(fn nest [(depth i32/T) (wrapper text/T) (value text/T)] text/T
   (if (= depth 0) value (nest (- depth 1) wrapper (text/format "(" wrapper " " value ")"))))
 
-(fn/private payload [(depth i32/T) (native bool/T) (name text/T)] text/T
+(fn payload [(depth i32/T) (native bool/T) (name text/T)] text/T
   (if (text/= name "") "(variant _ None)" (nest depth "variant _ Some" (callback native name))))
 
 ; Each input selects a different permission, including when an inner option is absent.
-(fn/private optional-case [(i i32/T)] Case
+(fn optional-case [(i i32/T)] Case
   (let/* [
     (outer (i32/% (+ 1 (i32// i 120)) 3))
     (shape (i32/% (i32// i 40) 3))
@@ -170,4 +170,4 @@
     (predict source type named used (variant _ Paired yes no))))
 
 ; Checks optional callbacks on both result arms under zero, one or two outer options.
-(fn optional-case-producers [] (array/T Case) (array/init 360 optional-case))
+(export/fn optional-case-producers [] (array/T Case) (array/init 360 optional-case))

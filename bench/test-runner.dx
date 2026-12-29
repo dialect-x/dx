@@ -11,19 +11,19 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Row [(jobs i32/T) (compiler (array/T i64/T)) (warm (array/T i64/T)) (edit (array/T i64/T))])
-(struct/private Run [(output byte-array/T) (ns i64/T)])
+(struct Row [(jobs i32/T) (compiler (array/T i64/T)) (warm (array/T i64/T)) (edit (array/T i64/T))])
+(struct Run [(output byte-array/T) (ns i64/T)])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private number [(s text/T)] (result/T i32/T text/T)
+(fn number [(s text/T)] (result/T i32/T text/T)
   (match (text/parse-i32 s)
     ((Some n) :when (> n 0) (variant _ Ok n))
     (_ (raise (text/format "Expected a positive count, got " s)))))
 
 ; Validates the worker counts in order and rejects equivalent decimal spellings.
-(fn workers [(args (array/T text/T))] (result/T (array/T i32/T) text/T)
+(export/fn workers [(args (array/T text/T))] (result/T (array/T i32/T) text/T)
   (if (= (array/length args) 0) (variant _ Ok (array/literal _ 1 12))
     (let seen ((map/create i32/T bool/T))
       (array/try-map args (lambda [(arg text/T)] (result/T i32/T text/T)
@@ -32,7 +32,7 @@
             (do (map/put seen n true) (variant _ Ok n)))))))))
 
 ; Checks that the summary accounts for every named success in the captured output.
-(fn summary [(output text/T)] (result/T text/T text/T)
+(export/fn summary [(output text/T)] (result/T text/T text/T)
   (let/* [
     (lines (text/lines (text/trim-end output)))
     (n (- (array/length lines) 1))
@@ -42,12 +42,12 @@
       (variant _ Ok expected)
       (raise "Test output does not match its summary"))))
 
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (cli/read-file-text path)
     ((Ok source) source)
     (_ (do (fail (text/format "Cannot read " path)) (trap)))))
 
-(fn/private write [(path text/T) (source text/T)] unit/T
+(fn write [(path text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes)
       (match (cli/overwrite-file-at 3 path bytes)
@@ -55,7 +55,7 @@
         (_ (fail (text/format "Cannot edit " path)))))
     (_ (trap))))
 
-(fn/private run [(dx text/T) (jobs i32/T)] Run
+(fn run [(dx text/T) (jobs i32/T)] Run
   (let/* [
     (args (array/literal _ "test" "--jobs" (text/of-i32 jobs)))
     (start (clock/now))
@@ -65,16 +65,16 @@
       ((Ok {status (Exited 0) :stdout}) (new Run stdout ns))
       (_ (do (fail (text/format "Test command failed with " jobs " workers")) (trap))))))
 
-(fn/private measure [(dx text/T) (jobs i32/T) (baseline byte-array/T)] i64/T
+(fn measure [(dx text/T) (jobs i32/T) (baseline byte-array/T)] i64/T
   (let sample (run dx jobs)
     (if (equal/same baseline (get sample output)) (get sample ns)
       (do (fail (text/format "Test output changed with " jobs " workers")) (trap)))))
 
-(fn/private median [(samples (array/T i64/T))] text/T
+(fn median [(samples (array/T i64/T))] text/T
   (let middle (array/get (array/sorted samples) (i32/>>> (array/length samples) 1))
     (text/of-i64 (i64// (i64/+ middle (i64/from-i32 500000)) (i64/from-i32 1000000)))))
 
-(fn/private benchmark [(dx text/T) (files text/T) (count i32/T) (jobs (array/T i32/T))] unit/T
+(fn benchmark [(dx text/T) (files text/T) (count i32/T) (jobs (array/T i32/T))] unit/T
   (let/* [
     (checker "compiler/lookup.dx")
     (test-file "tests/argument.test.dx")

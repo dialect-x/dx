@@ -7,41 +7,41 @@
 (import std/text)
 
 ; Measures a matched suffix.
-(import/fn size "pattern" "size" [i32/T] i32/T)
+(export/import/fn size "pattern" "size" [i32/T] i32/T)
 ; Checks aliasing after a suffix write.
-(import/fn copy "pattern" "copy" [] i32/T)
+(export/import/fn copy "pattern" "copy" [] i32/T)
 ; Classifies one byte by pattern.
-(import/fn classify "pattern" "classify" [i32/T] i32/T)
+(export/import/fn classify "pattern" "classify" [i32/T] i32/T)
 ; Stores both packed fields.
-(import/fn make "pattern" "make" [i32/T] header/T)
+(export/import/fn make "pattern" "make" [i32/T] header/T)
 ; Matches the byte field.
-(import/fn read-tag "pattern" "read-tag" [header/T] i32/T)
+(export/import/fn read-tag "pattern" "read-tag" [header/T] i32/T)
 ; Matches the word field.
-(import/fn read-size "pattern" "read-size" [header/T] i32/T)
+(export/import/fn read-size "pattern" "read-size" [header/T] i32/T)
 
 ; Exposes active data and the result of memory initialization.
-(import/memory heap "literal" "heap" 1)
+(export/import/memory heap "literal" "heap" 1)
 ; Copies the passive integer data.
-(import/fn initialize "literal" "copy" [] unit/T :wasm/type (FnRef unit/T))
+(export/import/fn initialize "literal" "copy" [] unit/T :wasm/type (FnRef unit/T))
 
-(fn/private expect [(label text/T) (n i32/T) (actual i32/T) (expected i32/T)] unit/T
+(fn expect [(label text/T) (n i32/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
     (do
       (cli/eprintln (text/format label " at " n " expected " expected " but got " actual))
       (cli/exit 1))))
 
-(fn/private bytes [(offset i32/T) (values (array/T i32/T))] unit/T
+(fn bytes [(offset i32/T) (values (array/T i32/T))] unit/T
   (iter/for-each (iter/range 0 (array/length values)) (lambda [i]
     (expect "Integer data at byte" (+ offset i) (memory/load-byte heap (+ offset i)) (array/get values i)))))
 
-(fn/private literals [] unit/T
+(fn literals [] unit/T
   (do
     (bytes 1 (array/literal _ 7 52 18 254 255 9 0))
     (bytes 17 (array/literal _ 1 0 0 0 0 0 32 0 0 0 0 0 0 0 0 128))
     (initialize)
     (bytes 7 (array/literal _ 239 205 171 137 255 255 255 255 255 255 255 255 255))))
 
-(fn/private patterns [] unit/T
+(fn patterns [] unit/T
   (do
     (array/for-each (array/literal _ 0 1 2 9) (lambda [n]
       (expect "suffix length" n (size n) (- n 1))))
@@ -57,7 +57,7 @@
           (expect "size" n (read-size h) (if (< n 32768) n (- 0 n)))))))))
 
 ; Checks packed matches and emits the trapping load cases for Wasmtime.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (literals)
     (patterns)

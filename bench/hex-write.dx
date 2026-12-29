@@ -4,7 +4,7 @@
 (import std/hex)
 (import std/text)
 
-(fn/private batch [(n i32/T) (count i32/T) (upper bool/T)] unit/T
+(fn batch [(n i32/T) (count i32/T) (upper bool/T)] unit/T
   (let/* [
     (digit (if upper "09AF" "09af"))
     (want (text/repeat digit n))

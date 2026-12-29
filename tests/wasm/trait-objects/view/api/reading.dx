@@ -1,2 +1,2 @@
 ; Reads the current counter.
-(trait Read (current [Self] i32/T))
+(export/trait Read (current [Self] i32/T))

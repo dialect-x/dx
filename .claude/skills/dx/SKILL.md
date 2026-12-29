@@ -60,15 +60,16 @@ Use [Markdown and documentation tags](references/language/syntax.md#documentatio
 
 ```dx
 ; Converts whole minutes to seconds.
-(fn seconds [(minutes i32/T)] i32/T (* minutes 60))
+(export/fn seconds [(minutes i32/T)] i32/T (* minutes 60))
 ```
 
 Group related special forms with a slash.
 Use `try/result` and `try/option` for propagation, `import/fn` for a host function and `export/values` for native multiple results.
 Keep hyphens inside ordinary function names such as `array/try-map`.
 
-Write combined trait modifiers as `trait/object&private` and `trait/private&view`.
-The compiler also accepts them in the reverse order.
+Declarations are private to their namespace by default.
+Use [source exports](references/language/namespaces.md#source-exports) to share a declaration with other dX modules.
+For example, use `export/trait/object` or `export/trait/view` for a public packed interface.
 Define names locally and qualify them at the use site through an import.
 Prefer symbolic arithmetic operators and familiar collection names such as `head` and `tail`.
 Use `T` for a module’s principal type.

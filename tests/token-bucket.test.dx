@@ -2,15 +2,15 @@
 (import std/iter)
 (import std/token-bucket :as b)
 
-(fn/private ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
+(fn ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
 
-(fn/private create [(size i32/T) (rate i32/T) (period d/T)] b/T
+(fn create [(size i32/T) (rate i32/T) (period d/T)] b/T
   (match (b/create size rate period) ((Some state) state) (_ (trap))))
 
-(fn/private charge [(state b/T) (time d/T) (cost i32/T)] b/T
+(fn charge [(state b/T) (time d/T) (cost i32/T)] b/T
   (match (b/take state time :cost cost) ((Granted next) next) (_ (trap))))
 
-(fn/private waits [(state b/T) (time d/T) (cost i32/T) (expected d/T)] bool/T
+(fn waits [(state b/T) (time d/T) (cost i32/T) (expected d/T)] bool/T
   (match (b/take state time :cost cost)
     ((Wait delay _) (i64/= (d/nanoseconds delay) (d/nanoseconds expected)))
     (_ false)))
@@ -46,10 +46,10 @@
       (match (b/take spent (ns 7)) ((Granted next) (waits next (ns 7) 1 (ns 3))) (_ false)))))
 
 ; Advance a small reference balance one tick at a time until the request is affordable.
-(fn/private delay [(balance i32/T) (rate i32/T) (charge i32/T)] i32/T
+(fn delay [(balance i32/T) (rate i32/T) (charge i32/T)] i32/T
   (if (>= balance charge) 0 (+ 1 (delay (+ balance rate) rate charge))))
 
-(fn/private trace [(state b/T) (balance i32/T) (rate i32/T) (period i32/T) (now i32/T) (left i32/T)] bool/T
+(fn trace [(state b/T) (balance i32/T) (rate i32/T) (period i32/T) (now i32/T) (left i32/T)] bool/T
   (if (= left 0) true
     (iter/all (iter/range 0 3) (lambda [advance]
       (let/* [

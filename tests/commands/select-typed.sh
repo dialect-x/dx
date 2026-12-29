@@ -10,7 +10,7 @@ definition='(fn answer [] i32/T (dep/value))'
 original=$'(import dep)\r\n'"$definition"$' ; original\r\n'
 edited=$'(import dep)\r\n(fn answer [] bool/T (dep/enabled)) ; original\r\n'
 printf %s "$original" >"$file"
-printf %s '(fn value [] i32/T 42) (fn enabled [] bool/T true)' >"$folder/dep.dx"
+printf %s '(export/fn value [] i32/T 42) (export/fn enabled [] bool/T true)' >"$folder/dep.dx"
 
 # Verify the file after every invocation, including previews and rejected writes.
 checked() {
@@ -80,19 +80,19 @@ checked 0 "$removed" "$expected" --write "$inline"
 check_directory_name() (
   local folder=$'orders\n' file suite caller change
   mkdir orders "$folder"
-  printf '%s\n' '(fn price [] i32/T 9)' >orders/price.dx
+  printf '%s\n' '(export/fn price [] i32/T 9)' >orders/price.dx
   file=$folder/price.dx
   caller=$folder/quote.dx
   suite=$folder/quote.test.dx
   printf '%s\n' '(library "orders" (expose price))' >"$folder/lib.dx"
-  printf '%s\n' '(fn price [] i32/T 41)' >"$file"
-  printf '%s\n' '(import price)' '(fn total [] i32/T (price/price))' >"$caller"
+  printf '%s\n' '(export/fn price [] i32/T 41)' >"$file"
+  printf '%s\n' '(import price)' '(export/fn total [] i32/T (price/price))' >"$caller"
   printf '%s\n' '(import quote)' '(test "price" (= (quote/total) 42))' >"$suite"
   change='(replace (atom 41) 42 :expect 1)'
-  checked 0 "$file:1:20: 41 => 42"$'\n' $'(fn price [] i32/T 42)\n' --workspace "$folder" --as-module \
+  checked 0 "$file:1:27: 41 => 42"$'\n' $'(export/fn price [] i32/T 42)\n' --workspace "$folder" --as-module \
     --against "$caller" --test "$suite" --write "$change"
   [[ ! -s err ]]
-  printf '(fn price [] i32/T 9)\n' | cmp - orders/price.dx
+  printf '(export/fn price [] i32/T 9)\n' | cmp - orders/price.dx
 )
 check_directory_name
 
@@ -113,29 +113,29 @@ check_link_parent
 # Check an imported module under its qualified name and an ordinary entry under its own name.
 mkdir -p shop/src/menu shop/tests
 printf '%s\n' '(library "shop" (source "src") (expose menu/items))' >shop/lib.dx
-printf '%s\n' '(fn width [] i32/T 42)' >shop/src/view.dx
+printf '%s\n' '(export/fn width [] i32/T 42)' >shop/src/view.dx
 file=shop/src/menu/items.dx
-original=$'(import view)\n(fn select [] i32/T (select (view/width) 0 true))\n'
+original=$'(import view)\n(export/fn select [] i32/T (select (view/width) 0 true))\n'
 printf %s "$original" >"$file"
 replace_fixture edited "$original" '0 true' '1 true'
 change='(replace (atom 0) 1 :expect 1)'
-preview="$file:2:42: 0 => 1"$'\n'
+preview="$file:2:49: 0 => 1"$'\n'
 checked 0 "$preview" "$original" --as-module "$change"
 checked 0 "$edited" "$original" --workspace shop --as-module --source "$change"
 checked 2 '' "$original" --workspace shop --find-library --write "$change"
-grep -Fq "$work/$file:2:5: 'select' is reserved" err
+grep -Fq "$work/$file:2:12: 'select' is reserved" err
 checked 2 '' "$original" --workspace shop/src --as-module --write "$change"
 grep -Fq -- '--as-module requires a module in a library' err
 checked 2 '' "$original" --workspace shop/tests --as-module --write "$change"
 grep -Fq 'Expected an entry inside the granted workspace' err
 checked 2 '' "$original" --as-module --write '(replace (atom 0) true)'
-grep -Fq "$work/$file:2:42: argument 2 of 'select' expects i32/T, got bool/T" err
+grep -Fq "$work/$file:2:49: argument 2 of 'select' expects i32/T, got bool/T" err
 checked 0 "$preview" "$edited" --as-module --write "$change"
 # Even an unchanged revision must see a change to the imported file.
-printf '%s\n' '(fn width [] bool/T false)' >shop/src/view.dx
+printf '%s\n' '(export/fn width [] bool/T false)' >shop/src/view.dx
 checked 2 '' "$edited" --as-module --write '(replace (atom 1) 1)'
 grep -Fq "$work/$file:2:" err
-printf '%s\n' '(fn width [] i32/T 42)' >shop/src/view.dx
+printf '%s\n' '(export/fn width [] i32/T 42)' >shop/src/view.dx
 file=shop/tests/use.dx
 original=$'(import view)\n(fn example [] i32/T (view/width))\n'
 printf %s "$original" >"$file"
@@ -153,7 +153,7 @@ for option in --as-module --find-library; do
 done
 
 # Use a named revision even when the saved source differs or the path is new.
-buffer=$'(import view)\r\n(fn select [] i32/T (select (view/width) 20 false))\r\n'
+buffer=$'(import view)\r\n(export/fn select [] i32/T (select (view/width) 20 false))\r\n'
 printf %s "$buffer" >buffer
 replace_fixture revised "$buffer" '20 false' '21 false'
 change='(replace (atom 20) 21 :expect 1)'
@@ -161,11 +161,11 @@ saved=shop/src/menu/items.dx
 cp "$saved" before
 for file in "$saved" shop/src/menu/new.dx; do
   invoke 0 "$revised" buffer select --compiler "$compiler" --check --as-module --source "$change" --stdin-file "$file"
-  invoke 0 "$file:2:42: 20 => 21"$'\n' buffer select --check --workspace shop --as-module "$change" --stdin-file "$file"
-  row='{"path":"'"$file"'","line":2,"column":42,"start":56,"end":58,"text":"20","replacement":"21"}'
+  invoke 0 "$file:2:49: 20 => 21"$'\n' buffer select --check --workspace shop --as-module "$change" --stdin-file "$file"
+  row='{"path":"'"$file"'","line":2,"column":49,"start":63,"end":65,"text":"20","replacement":"21"}'
   invoke 0 "$row"$'\n' buffer select --compiler "$compiler" --json --check --as-module "$change" --stdin-file "$file"
   invoke 2 '' buffer select --check --as-module --source '(replace (atom 20) true)' --stdin-file "$file"
-  grep -Fq "$work/$file:2:42: argument 2 of 'select' expects i32/T, got bool/T" err
+  grep -Fq "$work/$file:2:49: argument 2 of 'select' expects i32/T, got bool/T" err
   invoke 1 '' buffer select --check --as-module '(replace (atom 7) 1)' --stdin-file "$file"
   [[ ! -s err ]]
   cmp before "$saved"
@@ -220,8 +220,8 @@ caller='shop/tests/order total.dx'
 printf '%s\n' '(import menu/items)' '(fn total [] i32/T (+ 1 (items/select)))' >"$caller"
 file=$saved
 original=$(<before)$'\n'
-breaking='(replace (form fn select) (fn select [] bool/T true) :expect 1)'
-checked 0 $'(import view)\n(fn select [] bool/T true)\n' "$original" --as-module --source "$breaking"
+breaking='(replace (form export/fn select) (export/fn select [] bool/T true) :expect 1)'
+checked 0 $'(import view)\n(export/fn select [] bool/T true)\n' "$original" --as-module --source "$breaking"
 for option in --write --json --source; do
   checked 2 '' "$original" --workspace shop --as-module --against "$caller" "$option" "$breaking"
   grep -Fq "$work/$caller:2:" err
@@ -234,11 +234,11 @@ invoke 2 '' buffer select --check --against "$caller" --as-module --source "$bre
 grep -Fq "$work/$caller:2:" err
 cmp before "$saved"
 file=shop/src/view.dx
-original=$'(fn width [] i32/T 42)\n'
-checked 2 '' "$original" --as-module --against "$caller" --write '(replace (form fn width) (fn width [] bool/T true))'
+original=$'(export/fn width [] i32/T 42)\n'
+checked 2 '' "$original" --as-module --against "$caller" --write '(replace (form export/fn width) (export/fn width [] bool/T true))'
 grep -Fq "$work/$saved:2:" err
 replace_fixture edited "$original" 42 43
-checked 0 "$file:1:20: 42 => 43"$'\n' "$edited" --against "$caller" --workspace shop --as-module --write '(replace (atom 42) 43)'
+checked 0 "$file:1:27: 42 => 43"$'\n' "$edited" --against "$caller" --workspace shop --as-module --write '(replace (atom 42) 43)'
 "$repo/dx" check --compiler "$compiler" --find-library "$caller"
 
 # A patch can type-check throughout the program and still break the caller's result.
@@ -246,7 +246,7 @@ original=$edited
 suite='shop/tests/price check.test.dx'
 printf '%s\n' '(import menu/items)' '(test "price" (= (items/select) 43))' >"$suite"
 different='(replace (atom 43) 42 :expect 1)'
-checked 0 $'(fn width [] i32/T 42)\n' "$original" --as-module --against "$suite" --source "$different"
+checked 0 $'(export/fn width [] i32/T 42)\n' "$original" --as-module --against "$suite" --source "$different"
 for option in --json --source --write; do
   checked 2 '' "$original" --test "$suite" --workspace shop --as-module "$option" "$different"
   printf '%s\n' "$work/$suite:2:15: FAIL price (returned false)" '  (= (items/select) 43)' \
@@ -270,11 +270,11 @@ for option in --json --source --write; do
 done
 printf '%s\n' '(import view)' '(test "loaded" (view/width))' >shop/tests/load.test.dx
 checked 2 '' "$original" --as-module --test shop/tests/load.test.dx --against "$caller" --write \
-  '(replace (form fn width) (fn width [] bool/T true))'
+  '(replace (form export/fn width) (export/fn width [] bool/T true))'
 grep -Fq "$work/$saved:2:" err
 checked 2 '' "$original" --test "$caller" --as-module --test "$suite" --write "$different"
 grep -Fxq 'No tests found' err
-checked 0 $'(fn width [] i32/T 42)\n' "$original" --test "$earlier" --as-module --against "$caller" \
+checked 0 $'(export/fn width [] i32/T 42)\n' "$original" --test "$earlier" --as-module --against "$caller" \
   --against shop/tests/use.dx --source "$different"
 [[ ! -s err ]]
 
@@ -302,11 +302,11 @@ grep -Fxq '    actual: 42' err
 
 # Keep output from the tests out of the preview and publish only the successful edit.
 same='(replace (atom 43) (+ 40 3) :expect 1)'
-row='{"path":"'"$file"'","line":1,"column":20,"start":19,"end":21,"text":"43","replacement":"(+ 40 3)"}'
+row='{"path":"'"$file"'","line":1,"column":27,"start":26,"end":28,"text":"43","replacement":"(+ 40 3)"}'
 checked 0 "$row"$'\n' "$original" --json --as-module --test "$suite" "$same"
 [[ ! -s err ]]
 replace_fixture edited "$original" 43 '(+ 40 3)'
-checked 0 "$file:1:20: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --against "$caller" \
+checked 0 "$file:1:27: 43 => (+ 40 3)"$'\n' "$edited" --as-module --test "$suite" --against "$caller" \
   --test shop/tests/example.dx --write "$same"
 [[ ! -s err ]]
 "$repo/dx" test --compiler "$compiler" --find-library "$suite" >|saved-run
@@ -328,7 +328,7 @@ for argument do
       kill -s "$CANCEL_SIGNAL" "$SELECTOR_PID"
       exit
     fi
-    printf '%s\n' '(fn width [] i32/T 9)' >"$EDITED_SOURCE.new"
+    printf '%s\n' '(export/fn width [] i32/T 9)' >"$EDITED_SOURCE.new"
     mv -f -- "$EDITED_SOURCE.new" "$EDITED_SOURCE"
   fi
 done
@@ -360,7 +360,7 @@ SH
   if env --default-signal=INT true 2>/dev/null; then
     check_cancelled_edit INT 130 env --default-signal=INT
   fi
-  checked 2 '' $'(fn width [] i32/T 9)\n' --as-module --test "$suite" --write "$revert"
+  checked 2 '' $'(export/fn width [] i32/T 9)\n' --as-module --test "$suite" --write "$revert"
   grep -Fxq 'File changed during edit' err
 )
 check_during_tests
@@ -370,13 +370,13 @@ mkdir -p amounts/src amounts/tests
 file=amounts/src/fee.dx
 printf '%s\n' '(library "amounts" (source "src") (expose fee))' >amounts/lib.dx
 cat >"$file" <<'DX'
-(fn select [] i32/T 1)
+(export/fn select [] i32/T 1)
 ; Returns a fee.
 ; @example
 ; ```dx
 ; (test "local" (= (amount) 42))
 ; ```
-(fn amount [] i32/T 41)
+(export/fn amount [] i32/T 41)
 (test "positive" (> (amount) 0))
 DX
 suite=amounts/tests/charge.test.dx
@@ -400,12 +400,12 @@ invoke 0 "$edited" "$file" select --check --as-module --test-module "$new" --sou
 price=amounts/src/price.dx
 cat >"$price" <<'DX'
 (import fee)
-(fn select [] i32/T (select (fee/amount) 0 true))
+(export/fn select [] i32/T (select (fee/amount) 0 true))
 (fn total [] i32/T (+ (fee/amount) 1))
 (test "adjusted" (= (total) 43))
 DX
 checked 2 '' "$original" --as-module --against "$price" --source "$change"
-grep -Fq "$work/$price:2:5: 'select' is reserved for a built-in operation" err
+grep -Fq "$work/$price:2:12: 'select' is reserved for a built-in operation" err
 checked 0 "$edited" "$original" --as-module --against-module "$price" --source "$change"
 checked 2 '' "$original" --as-module --against-module "$price" --write '(replace (atom amount) tax)'
 grep -Fq "$work/$price:2:" err
@@ -416,6 +416,6 @@ checked 2 '' "$original" --workspace amounts --as-module --test-module "$suite" 
 grep -Fxq 'tests/charge.test.dx: expected a local .dx module under src' err
 invoke 0 "$edited" "$file" select --check --as-module --test-module "$price" --source "$change" --stdin-file "$file"
 printf %s "$original" | cmp - "$file"
-checked 0 "$file:7:21: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" \
+checked 0 "$file:7:28: 41 => 42"$'\n' "$edited" --workspace amounts --as-module --test "$file" \
   --test-module "$price" --test "$suite" --write "$change"
 [[ ! -s err ]]

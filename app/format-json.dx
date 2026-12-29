@@ -5,7 +5,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private format [(source text/T)] (result/T text/T text/T)
+(fn format [(source text/T)] (result/T text/T text/T)
   (match (json/try-format source)
     ((Err at) (raise (text/format "invalid JSON at UTF-16 offset " at)))
     ((Ok output) (variant _ Ok (text/format output "\n")))))

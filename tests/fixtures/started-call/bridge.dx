@@ -6,12 +6,12 @@
 (import incoming)
 (import wit-type)
 
-(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
+(fn repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] unit/T
   (if (= left 0) ()
     (do (if (wit-type/write--stream--u8 writer bytes) () (trap)) (repeat writer bytes (- left 1)))))
 
 ; Writes to a component that reads to the end before it returns.
-(fn/private measured [] i32/T
+(fn measured [] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (call (incoming/wire--measure--start reader "label" (variant _ Some 2)))
@@ -21,7 +21,7 @@
     (if (and (= bytes 200000) (= size 5)) 73 (trap))))
 
 ; Queues calls behind one that is still reading and awaits them out of order.
-(fn/private overlapping [(left i32/T)] i32/T
+(fn overlapping [(left i32/T)] i32/T
   (if (= left 0) 74
     (let/* [
       ([writer reader] (wit-type/create--stream--u8))
@@ -42,12 +42,12 @@
         (overlapping (- left 1))
         (trap)))))
 
-(fn/private described [(items (array/T text/T)) (label text/T) (count i32/T)] unit/T
+(fn described [(items (array/T text/T)) (label text/T) (count i32/T)] unit/T
   (if (and (= (array/length items) count) (array/all (array/init count (lambda [at] at))
     (lambda [at] (text/= (array/get items at) (text/format label at))))) () (trap)))
 
 ; The provider runs one call at a time, so each text result arrives while a later stream is being written.
-(fn/private arriving [(left i32/T)] i32/T
+(fn arriving [(left i32/T)] i32/T
   (if (= left 0) 76
     (let/* [
       ([writer reader] (wit-type/create--stream--u8))
@@ -70,10 +70,10 @@
       ([more _] (wit-type/await-call inner))]
       (if (and (= bytes 6000) (= size 5) (= more 10000)) (arriving (- left 1)) (trap)))))
 
-(fn/private repeat-label [(left i32/T)] unit/T
+(fn repeat-label [(left i32/T)] unit/T
   (described (wit-type/await-call (incoming/wire--describe--start "again" (+ 1 (i32/& left 7)))) "again" (+ 1 (i32/& left 7))))
 
-(fn/private finished [] i32/T
+(fn finished [] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (call (incoming/wire--note--start (variant _ Some reader)))
@@ -82,7 +82,7 @@
     (do (wit-type/await-call (incoming/wire--note--start (variant _ None))) 75)))
 
 ; Each provider waits for its own input, so closing the writers determines the order.
-(fn/private selected [(left i32/T)] i32/T
+(fn selected [(left i32/T)] i32/T
   (if (= left 0) 77
     (let/* [
       ([gate data] (wit-type/create--stream--u8))
@@ -107,7 +107,7 @@
         (trap)))))
 
 ; Polls before the queued reader starts, after it starts and after a later call returns.
-(fn/private polled [(left i32/T)] i32/T
+(fn polled [(left i32/T)] i32/T
   (if (= left 0) 78
     (let/* [
       ([gate data] (wit-type/create--stream--u8))
@@ -137,7 +137,7 @@
         (trap)))))
 
 ; Leaves the queued reader's start notification pending alongside a completed list.
-(fn/private progress [(left i32/T)] i32/T
+(fn progress [(left i32/T)] i32/T
   (if (= left 0) 79
     (let/* [
       ([gate data] (wit-type/create--stream--u8))
@@ -163,7 +163,7 @@
       ([bytes _] (wit-type/await-call second))]
       (if (and (= bytes 5) (= (option/value-or result -1) expected)) (progress (- left 1)) (trap)))))
 
-(fn/private stale [(poll bool/T)] i32/T
+(fn stale [(poll bool/T)] i32/T
   (let/* [
     (ready (incoming/wire--add--start 1 2))
     (consumed (incoming/wire--add--start 3 4))
@@ -174,7 +174,7 @@
       (wit-type/await-call ready))))
 
 ; Checks started calls, completion order and invalid attempts to reuse a result.
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (measured))
     (1 (overlapping 3000))

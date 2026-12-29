@@ -2,21 +2,21 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(path text/T)] unit/T
+(fn fail [(path text/T)] unit/T
   (do
     (cli/eprintln (text/format "Cannot create " path))
     (cli/exit 1)))
 
-(fn/private directory [(path text/T)] unit/T
+(fn directory [(path text/T)] unit/T
   (match (cli/ensure-directory path) ((Ok _) ()) (_ (fail path))))
 
-(fn/private save [(path text/T) (content text/T)] unit/T
+(fn save [(path text/T) (content text/T)] unit/T
   (let bytes (match (utf8/encode content) ((Ok data) data) (_ (trap)))
     (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
       ((Ok _) ())
       (_ (fail path)))))
 
-(fn/private contract [] text/T
+(fn contract [] text/T
   (text/format "package demo:chain@1.0.0;\n"
     "interface types { type count = s32; }\n"
     "interface leaf { use types.{count}; read: func() -> count; }\n"
@@ -30,7 +30,7 @@
     "world cycle-other { import top; export other; }\n"
     "world guest { import top; import other; export answer: func() -> s32; }\n"))
 
-(fn/private manifest [(project text/T) (id text/T) (name text/T)] unit/T
+(fn manifest [(project text/T) (id text/T) (name text/T)] unit/T
   (let/* [
     (dir (text/format project "/host/" id))
     (signature (if (text/= name "leaf")
@@ -43,22 +43,22 @@
           "\"platform\":\"linux-x86-64\",\"abi\":\"component\",\"features\":[\"component-model\"],"
           "\"functions\":[" (if (text/= name "types") "" read) "]}")))))
 
-(fn/private inventory [(triple text/T) (id text/T) (profile text/T)] text/T
+(fn inventory [(triple text/T) (id text/T) (profile text/T)] text/T
   (text/format "{\"format\":\"dx-artifacts-v1\",\"provider\":{\"id\":\"" id
     "\",\"target\":\"chain\",\"triple\":\"" triple "\",\"profile\":\"" profile "\"},"
     "\"files\":[{\"role\":\"component\",\"path\":\"code.wasm\"}]}"))
 
-(fn/private stage [(triple text/T) (world text/T) (id text/T) (code text/T)] unit/T
+(fn stage [(triple text/T) (world text/T) (id text/T) (code text/T)] unit/T
   (do
     (directory world)
     (save (text/format world "/code.wat") code)
     (save (text/format world "/artifacts.json") (inventory triple id "release"))))
 
-(fn/private link [(triple text/T) (world text/T) (id text/T) (dependency text/T)] unit/T
+(fn link [(triple text/T) (world text/T) (id text/T) (dependency text/T)] unit/T
   (stage triple world id (text/format "(module (import \"demo:chain/" dependency "@1.0.0\" \"read\" (func $read (result i32))) "
     "(func (export \"demo:chain/" id "@1.0.0#read\") (result i32) call $read i32.const 1 i32.add))")))
 
-(fn/private create [(pinned bool/T)] unit/T
+(fn create [(pinned bool/T)] unit/T
   (let/* [
     (owner (if pinned "remote" "app"))
     (triple (if pinned "x86_64-unknown-linux-gnu" "wasm32-unknown-unknown"))]
@@ -70,11 +70,11 @@
       (save "remote/lib.dx" "(library \"leaf-library\")")
       (directory "app/src")
       (save "app/src/lib.dx" "(library \"other\")")
-      (save "app/offset.dx" "(fn amount [] i32/T 0)")
+      (save "app/offset.dx" "(export/fn amount [] i32/T 0)")
       (save "app/src/answer.dx" (text/format "(import offset)\n"
         "(import/fn top \"demo:chain/top@1.0.0\" \"read\" [] i32/T)\n"
         "(import/fn other \"demo:chain/other@1.0.0\" \"read\" [] i32/T)\n"
-        "(fn answer [] i32/T (+ (+ (top) (other)) (offset/amount)))\n"))
+        "(export/fn answer [] i32/T (+ (+ (top) (other)) (offset/amount)))\n"))
       (manifest "remote" "leaf" "leaf")
       (manifest owner "top" "top")
       (manifest owner "other" "other")

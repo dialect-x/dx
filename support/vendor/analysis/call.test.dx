@@ -11,13 +11,13 @@
 (import std/text)
 
 ; Captured with dx calls on the two source texts below.
-(fn/private entry [] text/T
+(fn entry [] text/T
   "; 🙂\n(import time :as t)\n(fn demo [] i32/T\n  (+ (t/wait :delay (t/now) :id 5) (t/save (t/now))))\n(fn shadow [(now (-> i32/T))] i32/T (t/save (now)))\n(fn derived [] i32/T (t/save (+ 1 (t/now))))\n")
 
-(fn/private dependency [] text/T
+(fn dependency [] text/T
   "; @returns-unit ms\n(fn now [] i32/T 1000)\n; @param-unit delay s\n(fn wait [(id i32/T) (delay i32/T) (limit i32/T :default 7)] i32/T delay)\n; @param-unit value ms\n(fn save [(value i32/T)] i32/T value)\n")
 
-(fn/private report [] text/T
+(fn report [] text/T
   (text/format
     "(calls 1 (file 0 \"example.dx\" \"sha256:4af59f87c7afda39daab2c84e42dd68c02b5dce887e9240fd320cb0db7d5fba3\")"
     " (file 1 \"time.dx\" \"sha256:0e143589c9541b6db1ab94442e2e177d6fb82a046a07d76c32e7779292f6f8d6\")"
@@ -39,19 +39,19 @@
     " (arg 0 178 191))"
     " (call 7 183 190 (direct 1)))"))
 
-(fn/private sources [] (map/T text/T text/T)
+(fn sources [] (map/T text/T text/T)
   (let files ((map/create text/T text/T))
     (do
       (map/put files "example.dx" (entry))
       (map/put files "time.dx" (dependency))
       files)))
 
-(fn/private rejects [(before text/T) (after text/T)] bool/T
+(fn rejects [(before text/T) (after text/T)] bool/T
   (match (call/try-parse (sources) (text/replace (report) before after))
     ((Err _) true)
     (_ false)))
 
-(fn/private edges [(facts call/T)] (array/T call/Flow)
+(fn edges [(facts call/T)] (array/T call/Flow)
   (array/of-iter (iter/flat-map (iter/of-array (call/origins (call/index facts) (call/default-budget)))
     (lambda [input] (iter/of-array (get input flows))))))
 
@@ -76,7 +76,7 @@
               (_ false)))))))
     (_ false)))
 
-(fn/private annotations [(id i32/T)] (array/T flow/Annotation)
+(fn annotations [(id i32/T)] (array/T flow/Annotation)
   (match id
     (0 (array/literal flow/Annotation (variant _ Encode "value" "url")))
     (1 (array/literal flow/Annotation (variant _ Decode "url") (variant _ ResultUnit "ms")))
@@ -171,7 +171,7 @@
     (rejects "indirect 142 145" "indirect 141 146")
     (rejects "call 1 86 93" "call 1 63 70")))
 
-(fn/private diagnostics [] text/T
+(fn diagnostics [] text/T
   (match (call/try-parse (sources) (report))
     ((Ok facts)
       (match (flow/try-prepare facts (lambda [item] (variant _ Ok (annotations (get item id)))))
@@ -226,7 +226,7 @@
       (apply bad "(file 1" "(file 0"))))
 
 ; Captured with dx calls --bindings on helpers that differ in their exit paths.
-(fn/private summary-facts [] (result/T call/T text/T)
+(fn summary-facts [] (result/T call/T text/T)
   (let/* [
     (source (text/format
       "(fn same [(x i32/T)] i32/T\n"

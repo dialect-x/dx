@@ -2,24 +2,24 @@
 
 ; Supports keys in hash maps and sets.
 ; Implements hash so equal values always produce equal codes.
-(trait Hash :extends equal/Eq
+(export/trait Hash :extends equal/Eq
   (hash [Self] i32/T))
 
 ; Selects a hash bucket for a value.
 ; @returns its 32-bit hash code through the Hash implementation.
-(fn (of (Item Hash)) [(value Item)] i32/T
+(export/fn (of (Item Hash)) [(value Item)] i32/T
   (method Hash hash value))
 
-(fn/private boolean [(value bool/T)] i32/T (if value 1 0))
+(fn boolean [(value bool/T)] i32/T (if value 1 0))
 
-(fn/private integer [(value i32/T)] i32/T value)
+(fn integer [(value i32/T)] i32/T value)
 
 ; Multiply by the odd 64-bit golden-ratio constant, then fold the top bits into the low bits used by power-of-two bucket counts.
-(fn/private hash-i64 [(value i64/T)] i32/T
+(fn hash-i64 [(value i64/T)] i32/T
   (let high (i64/high-bits (i64/* value (i64/literal "-7046029254386353131")))
     (i32/^ high (i32/>>> high 16))))
 
-(fn/private hash-units [(value text/T) (end i32/T) (i i32/T) (acc i32/T)] i32/T
+(fn hash-units [(value text/T) (end i32/T) (i i32/T) (acc i32/T)] i32/T
   (if (= i end) acc
     (let/* [
       (next (+ i 1))
@@ -27,9 +27,9 @@
       (if (= next end) first
         (hash-units value end (+ i 2) (+ (* first 31) (text/code-unit-at value next)))))))
 
-(fn/private string [(value text/T)] i32/T (hash-units value (text/code-unit-length value) 0 0))
+(fn string [(value text/T)] i32/T (hash-units value (text/code-unit-length value) 0 0))
 
-(fn/private hash-i31 [(value i31/T)] i32/T (i32/from-i31 value))
+(fn hash-i31 [(value i31/T)] i32/T (i32/from-i31 value))
 
 (impl Hash bool/T (hash boolean))
 (impl Hash i31/T (hash hash-i31))

@@ -5,16 +5,16 @@
 (import std/result)
 (import std/text)
 
-(struct/private Payment [(paid bool/T) (cents i32/T)] :derive [json/Decode])
+(struct Payment [(paid bool/T) (cents i32/T)] :derive [json/Decode])
 
-(struct/private Batch [(payments (array/T Payment))] :derive [json/Decode])
+(struct Batch [(payments (array/T Payment))] :derive [json/Decode])
 
-(fn/private total [(batch Batch)] i64/T
+(fn total [(batch Batch)] i64/T
   (array/fold (get batch payments) (i64/literal "0")
     (lambda [sum item]
       (if (get item paid) (i64/+ sum (i64/from-i32 (get item cents))) sum))))
 
-(fn/private process-line [(previous i64/T) (line text/T)] (result/T i64/T text/T)
+(fn process-line [(previous i64/T) (line text/T)] (result/T i64/T text/T)
   (let number (i64/+ previous (i64/literal "1"))
     (match ((json/read-located Batch) line json/decode)
       ((Err {start at error cause})

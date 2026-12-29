@@ -3,20 +3,20 @@
 (import std/equal)
 (import std/text)
 
-(fn/private fail [(path text/T)] unit/T
+(fn fail [(path text/T)] unit/T
   (do (cli/eprintln (text/format "Unexpected operation example " path)) (cli/exit 1)))
 
-(fn/private read [(fd i32/T) (path text/T)] text/T
+(fn read [(fd i32/T) (path text/T)] text/T
   (match (cli/read-file-text-at fd path :follow false)
     ((Ok source) source)
     (_ (do (fail path) (trap)))))
 
 ; Compares every span between namespace prefixes without expanding the template.
-(fn matches [(source text/T) (example text/T) (from text/T) (target text/T)] bool/T
+(export/fn matches [(source text/T) (example text/T) (from text/T) (target text/T)] bool/T
   (if (text/= from target) (text/= source example)
     (equal/same (text/split source (text/format from "/")) (text/split example (text/format target "/")))))
 
-(fn/private check [(name text/T) (index i32/T) (template text/T) (from text/T)] unit/T
+(fn check [(name text/T) (index i32/T) (template text/T) (from text/T)] unit/T
   (let/* [
     (path (text/format name "-" index ".dx"))
     (source (read 3 (text/format template ".dx")))

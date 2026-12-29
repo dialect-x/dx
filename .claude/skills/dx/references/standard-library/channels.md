@@ -34,14 +34,14 @@ After the final send the consumer drains the remaining items in order.
 ```dx
 (import std/channel)
 
-(fn/private drain [(state (channel/T i32/T)) (expected i32/T) (end i32/T)] bool/T
+(fn drain [(state (channel/T i32/T)) (expected i32/T) (end i32/T)] bool/T
   (match (channel/receive state)
     ((Received item next)
       (if (= item expected) (drain next (+ expected 1) end) false))
     ((Drained) (= expected end))
     ((Empty) false)))
 
-(fn/private produce [(state (channel/T i32/T)) (item i32/T) (expected i32/T) (end i32/T)] bool/T
+(fn produce [(state (channel/T i32/T)) (item i32/T) (expected i32/T) (end i32/T)] bool/T
   (if (= item end) (drain (channel/close state) expected end)
     (match (channel/send state item)
       ((Sent next) (produce next (+ item 1) expected end))
@@ -73,10 +73,10 @@ Here each producer immediately refills its slot so all three are always ready.
 (import std/array)
 (import std/channel)
 
-(fn/private refill [(state (channel/T i32/T)) (item i32/T)] (channel/T i32/T)
+(fn refill [(state (channel/T i32/T)) (item i32/T)] (channel/T i32/T)
   (match (channel/send state item) ((Sent next) next) (_ (trap))))
 
-(fn/private rotate [(inputs (array/T (channel/T i32/T))) (start i32/T) (expected i32/T)] bool/T
+(fn rotate [(inputs (array/T (channel/T i32/T))) (start i32/T) (expected i32/T)] bool/T
   (if (= expected 10000) true
     (match (channel/receive-any inputs :start start)
       ((Selected index item next)

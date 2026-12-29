@@ -151,11 +151,11 @@ Both fields have type `(option/T A)`, so the second slot fixes `B` to `(option/T
 (import std/option)
 (import std/pair)
 
-(fn/private (empty-two A) [] (pair/T (option/T A) (option/T A))
+(fn (empty-two A) [] (pair/T (option/T A) (option/T A))
   (let absent (variant (option/T A) None)
     (pair/make absent absent)))
 
-(fn/private (second B) [(f (FnRef [(option/T i32/T) B]))] B
+(fn (second B) [(f (FnRef [(option/T i32/T) B]))] B
   (let [_ value] (apply f) value))
 
 (test "one known result determines the other"

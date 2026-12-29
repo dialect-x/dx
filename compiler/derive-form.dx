@@ -5,13 +5,13 @@
 (import std/vector)
 
 ; Keep generated syntax attached to the declaration that supplied each case or field.
-(fn/private symbol [(site reader/Form) (name text/T)] reader/Form
+(fn symbol [(site reader/Form) (name text/T)] reader/Form
   (with site {value (variant _ Symbol name)}))
 
-(fn/private number [(site reader/Form) (n i32/T)] reader/Form
+(fn number [(site reader/Form) (n i32/T)] reader/Form
   (with site {value (variant _ Number (text/of-i32 n) (f64/from-i32 n))}))
 
-(fn/private group [(site reader/Form) (head (array/T reader/Form))
+(fn group [(site reader/Form) (head (array/T reader/Form))
   (rest (array/T reader/Form) :default (array/literal _))] reader/Form
   (let/* [
     (count (array/length head))
@@ -19,15 +19,15 @@
       (if (< i count) (array/get head i) (array/get rest (- i count))))))]
     (with site {value (variant _ Group 40 items)})))
 
-(fn/private construct [(site reader/Form) (name text/T) (args (array/T reader/Form))] reader/Form
+(fn construct [(site reader/Form) (name text/T) (args (array/T reader/Form))] reader/Form
   (group site (array/literal reader/Form (symbol site "variant") (symbol site "_") (symbol site name)) args))
 
-(fn/private read [(site reader/Form) (prefix text/T) (name text/T)
+(fn read [(site reader/Form) (prefix text/T) (name text/T)
   (args (array/T reader/Form) :default (array/literal _))] reader/Form
   (let call (group site (array/literal reader/Form (symbol site (text/format prefix name)) (symbol site "value")) args)
     (group site (array/literal reader/Form (symbol site "try/result") call))))
 
-(fn/private decode-case [(prefix text/T) (item declaration/Case) (mixed bool/T)] reader/Form
+(fn decode-case [(prefix text/T) (item declaration/Case) (mixed bool/T)] reader/Form
   (let/* [
     (site (get item token))
     (count (array/length (get item payload)))
@@ -43,7 +43,7 @@
 
 ; Decodes an enum through the standard JSON helpers.
 ; Reads the tag once and checks the selected case's arity before decoding any payload.
-(fn decode-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
+(export/fn decode-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
   (let/* [
     (mixed (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
     (tag (symbol site "tag"))
@@ -56,10 +56,10 @@
     (body (group site (array/literal reader/Form (symbol site "match") tag) arms))]
     (group site (array/literal reader/Form (symbol site "let") tag input body))))
 
-(fn/private encode [(site reader/Form) (prefix text/T) (value reader/Form)] reader/Form
+(fn encode [(site reader/Form) (prefix text/T) (value reader/Form)] reader/Form
   (group site (array/literal reader/Form (symbol site (text/format prefix "of")) value)))
 
-(fn/private encode-case [(prefix text/T) (item declaration/Case)] reader/Form
+(fn encode-case [(prefix text/T) (item declaration/Case)] reader/Form
   (let/* [
     (site (get item token))
     (count (array/length (get item payload)))
@@ -75,13 +75,13 @@
 
 ; Encodes an enum as JSON.
 ; Emits a string for an empty case or a tagged array for a case with payloads.
-(fn encode-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
+(export/fn encode-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
   (group site (array/literal reader/Form (symbol site "match") (symbol site "value"))
     (array/map cases (lambda [item] (encode-case prefix item)))))
 
 ; Encodes a record as a JSON object.
 ; Reads fields in declaration order and delegates each value to its encoder.
-(fn encode-record [(site reader/Form) (prefix text/T) (fields (array/T declaration/Field))] reader/Form
+(export/fn encode-record [(site reader/Form) (prefix text/T) (fields (array/T declaration/Field))] reader/Form
   (let/* [
     (sparse (array/any fields (lambda [field] (get field json-optional))))
     (member (symbol site (text/format prefix "Member")))
@@ -100,14 +100,14 @@
       (group site (array/literal reader/Form (symbol site (text/format prefix "of-optional-members")) members))
       (construct site "Object" (array/literal reader/Form members)))))
 
-(fn/private literal [(site reader/Form) (value text/T)] reader/Form
+(fn literal [(site reader/Form) (value text/T)] reader/Form
   (with site {value (variant _ Text value)}))
 
 ; Interleave reads and conversions so a display method can change a later field.
 
 ; Renders a record in declaration order.
 ; Emits a single formatting call using the original field labels.
-(fn display-record [(site reader/Form) (prefix text/T) (name text/T) (fields (array/T declaration/Field))] reader/Form
+(export/fn display-record [(site reader/Form) (prefix text/T) (name text/T) (fields (array/T declaration/Field))] reader/Form
   (let/* [
     (start (text/format "(" name " {"))
     (parts ((vector/create reader/Form)))]
@@ -124,7 +124,7 @@
         (vector/push parts (literal site "})"))
         (group site (array/of-vector parts))))))
 
-(fn/private display-case [(prefix text/T) (item declaration/Case)] reader/Form
+(fn display-case [(prefix text/T) (item declaration/Case)] reader/Form
   (let/* [
     (site (get item token))
     (name (get item name))
@@ -144,6 +144,6 @@
 
 ; Renders the selected enum case.
 ; Matches the receiver once and formats only the active payload.
-(fn display-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
+(export/fn display-enum [(site reader/Form) (prefix text/T) (cases (array/T declaration/Case))] reader/Form
   (group site (array/literal reader/Form (symbol site "match") (symbol site "value"))
     (array/map cases (lambda [item] (display-case prefix item)))))

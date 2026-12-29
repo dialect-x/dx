@@ -5,10 +5,10 @@
 (import std/text)
 
 ; Describes an atomic operation's value size and memory access width in bits.
-(struct Field [(bits i32/T) (width i32/T)])
+(export/struct Field [(bits i32/T) (width i32/T)])
 
 ; Lists the field pairs in the order used by the Wasm atomic encodings.
-(fn fields [] (array/T Field)
+(export/fn fields [] (array/T Field)
   (array/literal Field
     (new Field 32 32)
     (new Field 64 64)
@@ -19,10 +19,10 @@
     (new Field 64 32)))
 
 ; Lists the operations for each atomic field.
-(fn operations [] (array/T text/T)
+(export/fn operations [] (array/T text/T)
   (array/literal text/T "load" "store" "add" "sub" "and" "or" "xor" "xchg" "cmpxchg"))
 
-(fn/private mnemonic [(op text/T) (field Field)] text/T
+(fn mnemonic [(op text/T) (field Field)] text/T
   (let/* [
     (bits (get field bits))
     (width (get field width))
@@ -34,7 +34,7 @@
       (_ (text/format "rmw" size "." op))))]
     (text/format "i" bits ".atomic." operation suffix)))
 
-(fn/private emit-operation [(address text/T) (field Field) (op text/T)] unit/T
+(fn emit-operation [(address text/T) (field Field) (op text/T)] unit/T
   (let/* [
     (bits (get field bits))
     (width (get field width))
@@ -53,7 +53,7 @@
       "    " (mnemonic op field) " $heap offset=8)"))))
 
 ; Prints the main fixture as WAT for an i32 or i64 memory address.
-(fn generate [(address text/T)] unit/T
+(export/fn generate [(address text/T)] unit/T
   (let/* [
     (limits (match address
       ("i32" "1 1 shared")

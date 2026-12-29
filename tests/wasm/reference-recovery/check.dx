@@ -1,18 +1,18 @@
 (import std/cli)
 (import std/text)
 
-(fn/private reject [(name text/T) (input text/T) (output text/T) (body text/T) (index i32/T)] unit/T
+(fn reject [(name text/T) (input text/T) (output text/T) (body text/T) (index i32/T)] unit/T
   (cli/println (text/format name "|" index "|(module (func (export \"bad\") (param "
     input ") (result " output ") " body "))")))
 
-(fn/private reject-storage [(name text/T) (body text/T) (index i32/T)] unit/T
+(fn reject-storage [(name text/T) (body text/T) (index i32/T)] unit/T
   (cli/println (text/format name "|" index "|(module "
     "(type $box (struct (field (mut (ref i31))))) (type $field (struct (field i31ref))) "
     "(type $full (array (mut (ref i31)))) (type $maybe (array (mut i31ref))) "
     "(type $any (array (mut eqref))) (data \"\") (func (export \"bad\") " body "))")))
 
 ; Emits invalid uses of external and internal references with the first rejected instruction.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (reject "external-eq" "externref" "eqref" "local.get 0" 1)
     (reject "external-null" "externref" "externref" "ref.null none" 1)

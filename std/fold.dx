@@ -13,7 +13,7 @@
 
 ; Supports generic traversal of a collection.
 ; Specifies the item type and implements a left fold.
-(trait Foldable
+(export/trait Foldable
   (type Item)
   ((fold Acc) [Self Acc (-> Acc Item Acc)] Acc))
 
@@ -24,34 +24,34 @@
 (impl Foldable vector/T :params [E] (type Item E) (fold vector/fold))
 (impl Foldable iter/T :params [E] (type Item E) (fold iter/fold))
 
-(fn/private (fold-pair E Acc) [(xs (pair/T E E)) (initial Acc) (step (-> Acc E Acc))] Acc
+(fn (fold-pair E Acc) [(xs (pair/T E E)) (initial Acc) (step (-> Acc E Acc))] Acc
   (step (step initial (get xs first)) (get xs second)))
 
 (impl Foldable (pair/T E E) :params [E] (type Item E) (fold fold-pair))
 
 ; Summarizes any foldable collection.
 ; Applies step to the accumulator and each item in traversal order.
-(fn (left E (T (Foldable (Item E))) Acc)
+(export/fn (left E (T (Foldable (Item E))) Acc)
   [(xs T) (initial Acc) (step (-> Acc E Acc))] Acc
   (method Foldable fold xs initial step))
 
 ; Combines items from left to right using the first item as the initial accumulator.
 ; @returns `None` on empty input or `Some` with the reduced value.
-(fn (reduce A (T (Foldable (Item A)))) [(xs T) (step (-> A A A))] (option/T A)
+(export/fn (reduce A (T (Foldable (Item A)))) [(xs T) (step (-> A A A))] (option/T A)
   (left xs (variant (option/T A) None) (lambda [acc item]
     (match acc
       ((None) (variant _ Some item))
       ((Some value) (variant _ Some (step value item)))))))
 
 ; Selects the smallest item using `order/min` or returns `None` on empty input.
-(fn (min (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
+(export/fn (min (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
   (reduce xs order/min))
 
 ; Selects the largest item using `order/max` or returns `None` on empty input.
-(fn (max (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
+(export/fn (max (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
   (reduce xs order/max))
 
-(fn/private (extreme-by A (T (Foldable (Item A))) (K order/Ord))
+(fn (extreme-by A (T (Foldable (Item A))) (K order/Ord))
   [(xs T) (key (-> A K)) (smaller bool/T)] (option/T A)
   (let best (left xs (variant (option/T (pair/T A K)) None) (lambda [acc item]
     (let score (key item)
@@ -66,25 +66,25 @@
     (option/map best (lambda [entry] (get entry first)))))
 
 ; Selects the first item with the smallest key, computing each key once.
-(fn (min-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
+(export/fn (min-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
   (extreme-by xs key true))
 
 ; Selects the first item with the largest key, computing each key once.
-(fn (max-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
+(export/fn (max-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
   (extreme-by xs key false))
 
 ; Visits a collection through its Foldable implementation.
 ; Runs the callback once per item in traversal order.
-(fn (for-each E (T (Foldable (Item E)))) [(xs T) (visit (-> E unit/T))] unit/T
+(export/fn (for-each E (T (Foldable (Item E)))) [(xs T) (visit (-> E unit/T))] unit/T
   (left xs () (lambda [_ item] (visit item))))
 
 ; Counts items satisfying a condition.
 ; Adds one for each item accepted by the predicate.
-(fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
+(export/fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
 
 ; Groups items in fresh vectors, preserving traversal order within each key.
-(fn (group-by A (T (Foldable (Item A))) (K hash/Hash))
+(export/fn (group-by A (T (Foldable (Item A))) (K hash/Hash))
   [(xs T) (key (-> A K))] (map/T K (vector/T A))
   (let groups ((map/create K (vector/T A)))
     (do
@@ -92,7 +92,7 @@
       groups)))
 
 ; Counts items by key without storing group members.
-(fn (count-by A (T (Foldable (Item A))) (K hash/Hash))
+(export/fn (count-by A (T (Foldable (Item A))) (K hash/Hash))
   [(xs T) (key (-> A K))] (map/T K i32/T)
   (let/* [
     (counts ((map/create K i32/T)))
@@ -103,7 +103,7 @@
 
 ; Supports early failure during traversal.
 ; Extends Foldable with a fold that stops at the first error.
-(trait TryFold :extends Foldable
+(export/trait TryFold :extends Foldable
   ((try-fold Acc E) [Self Acc (-> Acc Item (result/T Acc E))] (result/T Acc E)))
 
 (impl TryFold array/T (try-fold array/try-fold))
@@ -113,7 +113,7 @@
 (impl TryFold vector/T (try-fold vector/try-fold))
 (impl TryFold iter/T (try-fold iter/try-fold))
 
-(fn/private (try-fold-pair Item Acc E) [(xs (pair/T Item Item)) (initial Acc)
+(fn (try-fold-pair Item Acc E) [(xs (pair/T Item Item)) (initial Acc)
   (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
   (step (try/result (step initial (get xs first))) (get xs second)))
 
@@ -121,13 +121,13 @@
 
 ; Summarizes a collection with a fallible step.
 ; @returns the final accumulator or the first error.
-(fn (try-left A (T (TryFold (Item A))) Acc E)
+(export/fn (try-left A (T (TryFold (Item A))) Acc E)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (method TryFold try-fold xs initial step))
 
 ; Reduces from the first item and stops at the first failed step.
 ; @returns `Ok None` for an empty input or `Ok (Some value)` on success.
-(fn (try-reduce A (T (TryFold (Item A))) E)
+(export/fn (try-reduce A (T (TryFold (Item A))) E)
   [(xs T) (step (-> A A (result/T A E)))] (result/T (option/T A) E)
   (try-left xs (variant (option/T A) None)
     (lambda [(acc (option/T A)) (item A)] (result/T (option/T A) E)
@@ -137,12 +137,12 @@
 
 ; Performs fallible actions across a collection.
 ; Stops visiting items as soon as an action fails.
-(fn (try-for-each A (T (TryFold (Item A))) E)
+(export/fn (try-for-each A (T (TryFold (Item A))) E)
   [(xs T) (visit (-> A (result/T unit/T E)))] (result/T unit/T E)
   (try-left xs () (lambda [_ item] (visit item))))
 
 ; Groups items in traversal order and stops at the first key error.
-(fn (try-group-by A (T (TryFold (Item A))) (K hash/Hash) E)
+(export/fn (try-group-by A (T (TryFold (Item A))) (K hash/Hash) E)
   [(xs T) (key (-> A (result/T K E)))] (result/T (map/T K (vector/T A)) E)
   (let groups ((map/create K (vector/T A)))
     (do
@@ -151,7 +151,7 @@
       (variant _ Ok groups))))
 
 ; Counts items without retaining group members and stops at the first key error.
-(fn (try-count-by A (T (TryFold (Item A))) (K hash/Hash) E)
+(export/fn (try-count-by A (T (TryFold (Item A))) (K hash/Hash) E)
   [(xs T) (key (-> A (result/T K E)))] (result/T (map/T K i32/T) E)
   (let/* [
     (counts ((map/create K i32/T)))
@@ -163,12 +163,12 @@
 
 ; Folds a collection of results.
 ; Stops at the first error from an item or the combining step.
-(fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
+(export/fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (try-left xs initial (lambda [acc item] (step acc (try/result item)))))
 
 ; Returns the first successful conversion and leaves later items unvisited.
-(fn (find-map A (T (TryFold (Item A))) B)
+(export/fn (find-map A (T (TryFold (Item A))) B)
   [(xs T) (transform (-> A (option/T B)))] (option/T B)
   ; The early exit carries the first hit.
   (match (try-for-each xs (lambda [(item A)] (result/T unit/T B)
@@ -179,20 +179,20 @@
     ((Ok _) (variant _ None))))
 
 ; Returns the first item matching a predicate or `None`.
-(fn (find A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T A)
+(export/fn (find A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T A)
   (find-map xs (lambda [item] (if (test item) (variant _ Some item) (variant _ None)))))
 
 ; Returns the zero-based position of the first match in traversal order.
-(fn (find-index A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T i32/T)
+(export/fn (find-index A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T i32/T)
   (match (try-left xs 0 (lambda [(i i32/T) (item A)] (result/T i32/T i32/T)
     (if (test item) (variant _ Err i) (variant _ Ok (+ i 1)))))
     ((Err index) (variant _ Some index))
     ((Ok _) (variant _ None))))
 
 ; Checks for a match and stops at the first success.
-(fn (any A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
+(export/fn (any A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
   (match (find xs test) ((Some _) true) ((None) false)))
 
 ; Checks every item until the first failure and returns true for an empty input.
-(fn (all A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
+(export/fn (all A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
   (! (any xs (lambda [item] (! (test item))))))

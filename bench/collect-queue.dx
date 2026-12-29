@@ -5,13 +5,13 @@
 (import std/result)
 (import std/text)
 
-(fn/private head [(items (queue/T i32/T))] i32/T
+(fn head [(items (queue/T i32/T))] i32/T
   (match (queue/peek items) ((Some x) (+ x 1)) (_ -1)))
 
-(fn/private tail [(items (queue/T i32/T))] i32/T
+(fn tail [(items (queue/T i32/T))] i32/T
   (match (queue/pop items) ((Some [_ rest]) (head rest)) (_ -2)))
 
-(fn/private check [(n i32/T) (limit i32/T)] i32/T
+(fn check [(n i32/T) (limit i32/T)] i32/T
   (let stream (iter/map (iter/range 0 n) (lambda [(i i32/T)] (result/T i32/T i32/T)
     (if (= i limit) (raise i) (if (< i limit) (variant _ Ok i) (trap)))))
     (match (queue/try-of-iter stream)
@@ -19,25 +19,25 @@
       ((Ok q) :when (= limit n) (head q))
       (_ (trap)))))
 
-(fn/private total [(items (queue/T i32/T))] i32/T
+(fn total [(items (queue/T i32/T))] i32/T
   (queue/fold items 0 (lambda [n i] (+ n (+ i 1)))))
 
-(fn/private checked-total [(items (queue/T i32/T))] i32/T
+(fn checked-total [(items (queue/T i32/T))] i32/T
   (match (queue/try-fold items 0 (lambda [n i] (result/T i32/T i32/T)
     (variant _ Ok (+ n (+ i 1)))))
     ((Ok value) value)
     (_ (trap))))
 
-(fn/private cycle [(q (queue/T i32/T)) (n i32/T) (score i32/T)] i32/T
+(fn cycle [(q (queue/T i32/T)) (n i32/T) (score i32/T)] i32/T
   (if (= n 0) score
     (match (queue/pop (queue/push q n))
       ((Some [item rest]) (cycle rest (- n 1) (+ score item)))
       (_ (trap)))))
 
-(fn/private ok [(n i32/T)] (iter/T (result/T i32/T i32/T))
+(fn ok [(n i32/T)] (iter/T (result/T i32/T i32/T))
   (iter/map (iter/range 0 n) (lambda [(i i32/T)] (result/T i32/T i32/T) (variant _ Ok i))))
 
-(fn/private compare [(label text/T) (size i32/T) (rounds i32/T)] unit/T
+(fn compare [(label text/T) (size i32/T) (rounds i32/T)] unit/T
   (let/* [
     (queue (lambda [] (queue/of-iter (iter/range 0 size))))
     (items (queue))

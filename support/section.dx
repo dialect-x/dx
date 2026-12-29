@@ -9,7 +9,7 @@
 (import std/pair)
 (import std/text)
 
-(fn/private list-headings [(headings (array/T link/Heading))] unit/T
+(fn list-headings [(headings (array/T link/Heading))] unit/T
   (let out (text/builder)
     (do
       (array/for-each headings (lambda [heading]
@@ -17,20 +17,20 @@
           "\t#" (get heading fragment) "\t" (get heading title) "\n"))))
       (cli/print (text/of-builder out)))))
 
-(fn/private fragment [(name text/T)] text/T
+(fn fragment [(name text/T)] text/T
   (if (text/starts-with name "#") (text/slice-code-units name 1 (text/code-unit-length name)) name))
 
-(fn/private missing [(name text/T)] unit/T
+(fn missing [(name text/T)] unit/T
   (do (cli/eprintln (text/format "section: unknown heading #" name)) (cli/exit 1)))
 
-(fn/private extract [(source text/T) (name (option/T text/T))] unit/T
+(fn extract [(source text/T) (name (option/T text/T))] unit/T
   (match name
     ((None) (list-headings (link/outline source)))
     ((Some id) (match (link/section source id)
       ((Some part) (cli/print part))
       ((None) (missing id))))))
 
-(fn/private show [(filters (option/T (pair/T text/T text/T))) (target (option/T text/T))] unit/T
+(fn show [(filters (option/T (pair/T text/T text/T))) (target (option/T text/T))] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (do (cli/eprintln "section: cannot read UTF-8 from stdin") (cli/exit 1)))
     ((Ok source)

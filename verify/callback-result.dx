@@ -5,39 +5,39 @@
 (import std/text)
 
 ; Predicts reads and the result for one input, including a skipped callback.
-(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Describes a root with an empty effect bound and the input to replay for a mutation.
 ; The verifier removes the bound for both the effect report and execution.
-(struct Case [(text text/T) (expected bool/T) (unresolved bool/T)
+(export/struct Case [(text text/T) (expected bool/T) (unresolved bool/T)
   (path (option/T (array/T text/T))) (input i32/T) (runs (array/T Run))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T (json/of cases))
+(export/fn encode [(cases (array/T Case))] json/T (json/of cases))
 
-(fn/private bit [(n i32/T) (place i32/T)] bool/T
+(fn bit [(n i32/T) (place i32/T)] bool/T
   (!= (i32/& n (i32/<< 1 place)) 0))
 
-(fn/private prelude [] text/T
-  "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n")
+(fn prelude [] text/T
+  "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/fn local [] i32/T 3)\n")
 
-(fn/private visit [] text/T
-  "(fn (visit A B) [(item A) (k (-> A B))] B (k item))\n")
+(fn visit [] text/T
+  "(export/fn (visit A B) [(item A) (k (-> A B))] B (k item))\n")
 
-(fn/private arrow [(native bool/T)] text/T
+(fn arrow [(native bool/T)] text/T
   (if native "(FnRef i32/T)" "(-> i32/T)"))
 
-(fn/private target [(native bool/T) (host bool/T)] text/T
+(fn target [(native bool/T) (host bool/T)] text/T
   (let name (if host "read" "local")
     (if native (text/format "(ref/func " name ")") name)))
 
-(fn/private invoke [(input i32/T) (host bool/T) (local i32/T :default 3)] Run
+(fn invoke [(input i32/T) (host bool/T) (local i32/T :default 3)] Run
   (if host (new Run input 1 7) (new Run input 0 local)))
 
 ; A callback may be read while making another callback, while applying it or through an unresolved call.
-(enum/private Route (Direct) (Wrap) (Eager) (Indirect) (Invoke))
+(enum Route (Direct) (Wrap) (Eager) (Indirect) (Invoke))
 
-(fn/private predict [(source text/T) (runs (array/T Run)) (input i32/T :default 0)
+(fn predict [(source text/T) (runs (array/T Run)) (input i32/T :default 0)
   (route Route :default (variant _ Direct))] Case
   (let/* [
     (unresolved (match route ((Indirect) true) (_ false)))
@@ -50,17 +50,17 @@
       ((Indirect) (array/literal _ "root")))) (variant _ None)))]
     (new Case source expected unresolved path input runs)))
 
-(fn/private fields [(swap bool/T) (named bool/T :default false)] text/T
+(fn fields [(swap bool/T) (named bool/T :default false)] text/T
   (let/* [
     (left (if swap "saved" "f"))
     (right (if swap "f" "saved"))]
     (if named (text/format "{right " right " left " left "}") (text/format left " " right))))
 
-(fn/private selected [(incoming bool/T) (saved bool/T) (swap bool/T) (right bool/T)] bool/T
+(fn selected [(incoming bool/T) (saved bool/T) (swap bool/T) (right bool/T)] bool/T
   (let use-saved (if swap (! right) right)
     (if use-saved saved incoming)))
 
-(fn/private duplicate-target [(i i32/T)] Case
+(fn duplicate-target [(i i32/T)] Case
   (let/* [
     (kind (i32// i 32))
     (native (bit i 4))
@@ -90,11 +90,11 @@
       (1 "(match x ((Some run) (apply run)) (_ 0))")
       (2 "(match x ((Ok run) (apply run)) (_ 0))")
       (_ "(apply (get x run))")))
-    (source (text/format imports (prelude) "(fn other [] i32/T 5)\n"
-      (if project (text/format "(struct Pair [(left " type ") (right " type ")])\n") "")
-      (if (= kind 0) (text/format "(struct Item [(run " type ")])\n") "")
-      "(fn invoke [(x " output ")] i32/T " body ")\n"
-      "(fn root [(flag i32/T)] i32/T :effects []\n"
+    (source (text/format imports (prelude) "(export/fn other [] i32/T 5)\n"
+      (if project (text/format "(export/struct Pair [(left " type ") (right " type ")])\n") "")
+      (if (= kind 0) (text/format "(export/struct Item [(run " type ")])\n") "")
+      "(export/fn invoke [(x " output ")] i32/T " body ")\n"
+      "(export/fn root [(flag i32/T)] i32/T :effects []\n"
       "  (let choose (lambda " params " " wrap ")\n"
       "    (+ " (if reverse repeated mixed) " " (if reverse mixed repeated) ")))"))
     (branch (if first 1 0))
@@ -104,11 +104,11 @@
       branch :route (variant _ Invoke))))
 
 ; Checks a repeated callback beside a choice of two callbacks in both visit orders.
-(fn duplicate-targets [] (array/T Case) (array/init 96 duplicate-target))
+(export/fn duplicate-targets [] (array/T Case) (array/init 96 duplicate-target))
 
-(enum/private RecordExit (Final) (Branch) (Early))
+(enum RecordExit (Final) (Branch) (Early))
 
-(fn/private record-result [(i i32/T) (exit RecordExit)] Case
+(fn record-result [(i i32/T) (exit RecordExit)] Case
   (let/* [
     (native (bit i 7))
     (generic (bit i 6))
@@ -119,8 +119,8 @@
     (alias (bit i 1))
     (right (bit i 0))
     (type (arrow native))
-    (decl (if generic "(struct (Pair A) [(left A) (right A)])"
-      (text/format "(struct Pair [(left " type ") (right " type ")])")))
+    (decl (if generic "(export/struct (Pair A) [(left A) (right A)])"
+      (text/format "(export/struct Pair [(left " type ") (right " type ")])")))
     (branch (match exit ((Branch) true) (_ false)))
     (pair (text/format "(new Pair " (fields swap named) ")"))
     (other (text/format "(new Pair " (fields (! swap) named) ")"))
@@ -134,7 +134,7 @@
       (text/format "(visit " arg " " literal ")")))
     (chosen (selected incoming saved swap right))
     (source (text/format (prelude) decl "\n" (visit)
-      "(fn root " (if branch "[(flag bool/T)]" "[]") " i32/T :effects []\n"
+      "(export/fn root " (if branch "[(flag bool/T)]" "[]") " i32/T :effects []\n"
       "  (let/* [\n"
       "    (saved " (target native saved) ")\n"
       "    (pair " make ")]\n"
@@ -145,16 +145,16 @@
       (predict source (array/literal _ (invoke 0 chosen))))))
 
 ; Tracks the selected callback in fixed and generic records with positional and named fields.
-(fn record-results [] (array/T Case)
+(export/fn record-results [] (array/T Case)
   (array/init 256 (lambda [i] (record-result i (variant _ Final)))))
 
 ; Swaps the callbacks on fallthrough and checks a second set with no reachable fallthrough.
-(fn record-returns [] (array/T Case)
+(export/fn record-returns [] (array/T Case)
   (array/init 512 (lambda [i] (record-result i (if (< i 256) (variant _ Branch) (variant _ Early))))))
 
-(enum/private CaseExit (Final) (Present) (Absent) (Swapped))
+(enum CaseExit (Final) (Present) (Absent) (Swapped))
 
-(fn/private case-result [(i i32/T) (exit CaseExit)] Case
+(fn case-result [(i i32/T) (exit CaseExit)] Case
   (let/* [
     (group (i32// i 3))
     (generic (bit group 3))
@@ -162,7 +162,7 @@
     (saved (bit group 1))
     (swap (bit group 0))
     (slot (i32/% i 3))
-    (decl (if generic "(enum (Choice A) (Both A A) (Skip))" "(enum Choice (Both (-> i32/T) (-> i32/T)) (Skip))"))
+    (decl (if generic "(export/enum (Choice A) (Both A A) (Skip))" "(export/enum Choice (Both (-> i32/T) (-> i32/T)) (Skip))"))
     (both (text/format "(variant Choice Both " (fields swap) ")"))
     (output (if generic "(Choice (-> i32/T))" "Choice"))
     (body (match exit
@@ -171,7 +171,7 @@
       ((Absent) (text/format output " (do (if flag () (return (variant _ Skip))) " both ")"))
       ((Swapped) (text/format output " (do (if flag (return " both ") ()) (variant _ Both " (fields (! swap)) "))"))))
     (source (text/format (prelude) decl "\n" (visit)
-      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (let saved " (target false saved) "\n"
       "    (match (visit " (target false incoming) " (lambda [f]\n"
       "      " body "))\n"
@@ -184,18 +184,18 @@
     (predict source (array/literal _ other present) (if (> (get other calls) 0) 0 1))))
 
 ; Distinguishes either callback in a returned enum from ignoring both payloads or skipping the case.
-(fn case-results [] (array/T Case)
+(export/fn case-results [] (array/T Case)
   (array/init 48 (lambda [i] (case-result i (variant _ Final)))))
 
 ; Returns either case early and compares two reachable instances of the same case.
-(fn case-returns [] (array/T Case)
+(export/fn case-returns [] (array/T Case)
   (array/init 144 (lambda [i]
     (case-result (i32/% i 48) (match (i32// i 48)
       (0 (variant _ Present))
       (1 (variant _ Absent))
       (_ (variant _ Swapped)))))))
 
-(fn/private propagated-case [(i i32/T)] Case
+(fn propagated-case [(i i32/T)] Case
   (let/* [
     (kind (i32// i 32))
     (absent (= kind 3))
@@ -218,7 +218,7 @@
     (tail (text/format "(variant _ " tag (if absent " f)" " saved)")))
     (result (if early (text/format "(return " tail ") (variant _ " tag " " (target native true) ")") tail))
     (source (text/format "(import std/option)\n(import std/result)\n" (prelude) (visit)
-      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (let saved " (target native saved) "\n"
       "    (match (visit " (target native incoming) " (lambda [f] " output "\n"
       "      (do " step " " result ")))\n"
@@ -230,9 +230,9 @@
     (predict source (array/literal _ (invoke 0 first) (invoke 1 second)) (if first 0 1))))
 
 ; Checks propagated errors and absence alongside a normal or explicitly returned payload.
-(fn factory-propagation [] (array/T Case) (array/init 128 propagated-case))
+(export/fn factory-propagation [] (array/T Case) (array/init 128 propagated-case))
 
-(fn/private nested-result [(i i32/T)] Case
+(fn nested-result [(i i32/T)] Case
   (let/* [
     (group (i32// i 3))
     (native (bit group 4))
@@ -248,10 +248,10 @@
     (other (if shared "first" "(variant Action Some (new Hook saved))"))
     (update (if mutable (text/format "(set alias second (variant Action Some (new Hook " (target native true) ")))") "()"))
     (source (text/format (prelude)
-      "(struct Hook [(run " type ")])\n"
-      "(enum Action (Some Hook) (Skip))\n"
-      "(struct Box [(first Action) (" (if mutable "mut " "") "second Action) (fallback " type ")])\n"
-      (visit) "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/struct Hook [(run " type ")])\n"
+      "(export/enum Action (Some Hook) (Skip))\n"
+      "(export/struct Box [(first Action) (" (if mutable "mut " "") "second Action) (fallback " type ")])\n"
+      (visit) "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (let/* [\n"
       "    (saved " (target native saved) ")\n"
       "    (box (visit " (target native incoming) " (lambda [f]\n"
@@ -266,19 +266,19 @@
     (predict source (array/literal _ absent (invoke 1 host)) 1 (if unresolved (variant _ Indirect) (variant _ Direct)))))
 
 ; Each layer points twice to the same child and doubles the number of possible projection paths.
-(fn/private layered [(host bool/T)] Case
+(fn layered [(host bool/T)] Case
   (let/* [
     (depth 26)
     (layers (array/init depth (lambda [i]
-      (text/format "(struct Layer" (+ i 1) " [(left Layer" i ") (right Layer" i ")])"))))
+      (text/format "(export/struct Layer" (+ i 1) " [(left Layer" i ") (right Layer" i ")])"))))
     (bindings (array/init depth (lambda [i]
       (text/format "      (x" (+ i 1) " (new Layer" (+ i 1) " x" i " x" i "))"))))
     (leaf (array/fold layers "box" (lambda [value _] (text/format "(get " value " left)"))))
     (source (text/format (prelude)
-      "(struct Layer0 [(run (-> i32/T))])\n"
+      "(export/struct Layer0 [(run (-> i32/T))])\n"
       (text/join layers "\n") "\n"
-      "(fn (visit A B) [(x A) (k (-> A B))] B (k x))\n"
-      "(fn root [] i32/T :effects []\n"
+      "(export/fn (visit A B) [(x A) (k (-> A B))] B (k x))\n"
+      "(export/fn root [] i32/T :effects []\n"
       "  (let box (visit " (target false host) " (lambda [f]\n"
       "    (let/* [\n"
       "      (x0 (new Layer0 f))\n"
@@ -288,23 +288,23 @@
     (predict source (array/literal _ (invoke 0 host)))))
 
 ; Exercises shared and distinct record payloads, writes through aliases and two deeply shared results.
-(fn nested-results [] (array/T Case)
+(export/fn nested-results [] (array/T Case)
   (array/init 98 (lambda [i] (if (< i 96) (nested-result i) (layered (= i 96))))))
 
-(enum/private Use (Apply) (Bind) (Discard))
-(enum/private Capture (Original) (Alias) (Shadow) (Choice) (Read) (Early)
+(enum Use (Apply) (Bind) (Discard))
+(enum Capture (Original) (Alias) (Shadow) (Choice) (Read) (Early)
   (SavedReturn) (ReturnLocal) (Guarded) (Both) (Setup) (Binding))
 
-(fn/private usage [(i i32/T)] Use
+(fn usage [(i i32/T)] Use
   (match (i32/% i 3) (0 (variant _ Apply)) (1 (variant _ Bind)) (_ (variant _ Discard))))
 
-(fn/private consume [(use Use) (call text/T)] text/T
+(fn consume [(use Use) (call text/T)] text/T
   (match use
     ((Apply) (text/format "(apply " call ")"))
     ((Bind) (text/format "(let f " call " (f))"))
     ((Discard) (text/format "(let _ " call " 0)"))))
 
-(fn/private capture-body [(mode Capture)] text/T
+(fn capture-body [(mode Capture)] text/T
   (match mode
     ((Original) "f")
     ((Alias) "(let g f (let f local g))")
@@ -320,7 +320,7 @@
     ((Binding) "(let _ (return f) local)")))
 
 ; Eager construction can read the host even when the returned callback is discarded.
-(fn/private captured [(mode Capture) (use Use) (host bool/T) (input i32/T)] Run
+(fn captured [(mode Capture) (use Use) (host bool/T) (input i32/T)] Run
   (let discarded (match use ((Discard) true) (_ false))
     (match mode
       ((:or (Read) (Setup)) (new Run input (if host 1 0) (if discarded 0 3)))
@@ -330,7 +330,7 @@
           ((:or (Choice) (Guarded) (Both)) (= input 1))
           (_ true)))))))))
 
-(fn/private inline-factory [(i i32/T)] Case
+(fn inline-factory [(i i32/T)] Case
   (let/* [
     (mode (match (i32// i 12)
       (0 (variant Capture Original)) (1 (variant _ Alias)) (2 (variant _ Shadow))
@@ -343,10 +343,10 @@
     (use (usage i))
     (call (lambda [(host bool/T)] (consume use (text/format "(wrap flag " (target false host) ")"))))
     (source (text/format (prelude)
-      "(fn/private (produce A) [(make (-> A))] A (make))\n"
-      "(fn/private wrap [(flag i32/T) (f (-> i32/T))] (-> i32/T)\n"
+      "(fn (produce A) [(make (-> A))] A (make))\n"
+      "(fn wrap [(flag i32/T) (f (-> i32/T))] (-> i32/T)\n"
       "  (produce (lambda [] " (capture-body mode) ")))\n"
-      "(fn root [(flag i32/T)] i32/T :effects []\n"
+      "(export/fn root [(flag i32/T)] i32/T :effects []\n"
       "  (+ (* 2 " (call x) ") " (call y) "))"))
     (runs (array/init 2 (lambda [input]
       (let/* [
@@ -360,17 +360,17 @@
     (predict source runs 1 route)))
 
 ; Checks two closures built at the same site with different captures and weighted return values.
-(fn inline-factories [] (array/T Case) (array/init 144 inline-factory))
+(export/fn inline-factories [] (array/T Case) (array/init 144 inline-factory))
 
-(fn/private factories [] text/T
-  (text/format (prelude) "(fn safe [] (-> i32/T) local)\n(fn host [] (-> i32/T) read)\n"))
+(fn factories [] text/T
+  (text/format (prelude) "(export/fn safe [] (-> i32/T) local)\n(export/fn host [] (-> i32/T) read)\n"))
 
-(fn/private producer [(read bool/T)] text/T (if read "host" "safe"))
+(fn producer [(read bool/T)] text/T (if read "host" "safe"))
 
-(fn/private early-factory [(host bool/T)] text/T
+(fn early-factory [(host bool/T)] text/T
   (text/format "(lambda [] (do (return " (target false host) ") " (target false (! host)) "))"))
 
-(fn/private factory-input [(i i32/T)] Case
+(fn factory-input [(i i32/T)] Case
   (let/* [
     (group (i32// i 3))
     (x (! (bit group 3)))
@@ -384,34 +384,34 @@
     (right (if (= inline 2) (early-factory y) (producer y)))
     (call (text/format "(" produce " (if (= flag 1) " left " " right "))"))
     (source (text/format (factories)
-      "(fn/private (produce A) [(make (-> A))] A\n  " (if alias "(let g make (g))" "(make)") ")\n"
-      "(fn root [(flag i32/T)] i32/T :effects [] " (consume use call) ")"))
+      "(fn (produce A) [(make (-> A))] A\n  " (if alias "(let g make (g))" "(make)") ")\n"
+      "(export/fn root [(flag i32/T)] i32/T :effects [] " (consume use call) ")"))
     (first (captured (variant _ Original) use y 0))
     (second (captured (variant _ Original) use x 1))]
     (predict source (array/literal _ first second) (if (> (get second calls) 0) 1 0))))
 
 ; Follows a selected factory through direct or aliased calls with inferred or explicit type arguments.
-(fn factory-inputs [] (array/T Case) (array/init 48 factory-input))
+(export/fn factory-inputs [] (array/T Case) (array/init 48 factory-input))
 
 ; Places an early return opposite a named factory in both orders with an unreachable alternative.
-(fn factory-returns [] (array/T Case) (array/init 96 (lambda [i] (factory-input (+ i 48)))))
+(export/fn factory-returns [] (array/T Case) (array/init 96 (lambda [i] (factory-input (+ i 48)))))
 
-(fn/private helper-prelude [] text/T
-  (text/format (factories) "(fn eager [] (-> i32/T) (do (read) local))\n"))
+(fn helper-prelude [] text/T
+  (text/format (factories) "(export/fn eager [] (-> i32/T) (do (read) local))\n"))
 
-(fn/private returned-helper [(i i32/T)] Case
+(fn returned-helper [(i i32/T)] Case
   (let/* [
     (eager (< i 2))
     (host (>= i 4))
     (use (if (bit i 0) (variant Use Apply) (variant _ Discard)))
     (call (text/format "(apply ((keep (-> i32/T)) (lambda [g] (g))) " (if eager "eager" (producer host)) ")"))
     (source (text/format (helper-prelude)
-      "(fn/private (keep A) [(k (-> (-> A) A :effects [(row 0)]))] (-> (-> A) A) k)\n"
-      "(fn root [] i32/T :effects [] " (consume use call) ")"))
+      "(fn (keep A) [(k (-> (-> A) A :effects [(row 0)]))] (-> (-> A) A) k)\n"
+      "(export/fn root [] i32/T :effects [] " (consume use call) ")"))
     (run (captured (if eager (variant _ Read) (variant _ Original)) use (or eager host) 0))]
     (predict source (array/literal _ run) 0 (if eager (variant _ Eager) (variant _ Direct)))))
 
-(fn/private helper-result [(i i32/T)] Case
+(fn helper-result [(i i32/T)] Case
   (let/* [
     (x (bit i 5))
     (y (bit i 4))
@@ -422,9 +422,9 @@
     (helper (text/format "(lambda [x y] " body ")"))
     (run (text/format "(apply (use " (if alias "k" helper) " " (producer x) " " (producer y) "))"))
     (source (text/format (helper-prelude)
-      "(fn/private (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A\n"
+      "(fn (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A\n"
       "  :effects [(call x) (call y)] (k x y))\n"
-      "(fn root [(flag i32/T)] i32/T :effects []\n"
+      "(export/fn root [(flag i32/T)] i32/T :effects []\n"
       "  (let saved " (target false saved) " " (if alias (text/format "(let k " helper " " run ")") run) "))"))
     (second (if (= slot 0) x y))
     (first (if (= slot 3) saved second))
@@ -433,15 +433,15 @@
     (predict source (array/literal _ (invoke 0 first) (invoke 1 second)) input)))
 
 ; Distinguishes immediate reads by a returned helper from later calls through its result.
-(fn helper-results [] (array/T Case)
+(export/fn helper-results [] (array/T Case)
   (array/init 70 (lambda [i] (if (< i 6) (returned-helper i) (helper-result (- i 6))))))
 
-(struct/private Branch [(source text/T) (host bool/T)])
+(struct Branch [(source text/T) (host bool/T)])
 
-(fn/private pair [(native bool/T) (first bool/T)] text/T
+(fn pair [(native bool/T) (first bool/T)] text/T
   (text/format "(new Pair " (target native first) " " (target native (! first)) ")"))
 
-(fn/private matched-input [(i i32/T)] Case
+(fn matched-input [(i i32/T)] Case
   (let/* [
     (group (i32// i 5))
     (native (bit group 4))
@@ -467,11 +467,11 @@
       "        ((B _ p) " (result "(get p left)") ")\n"
       "        (_ " (result (target native fallback)) ")))"))
     (source (text/format (prelude)
-      "(struct Pair [(left " type ") (right " type ")])\n"
-      "(enum Action (A Pair Pair) (B Pair Pair) (Skip))\n"
-      "(struct Hook [(run " type ")])\n"
-      "(fn (visit A B) [(x A) (k (-> A B))] B (k x))\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/struct Pair [(left " type ") (right " type ")])\n"
+      "(export/enum Action (A Pair Pair) (B Pair Pair) (Skip))\n"
+      "(export/struct Hook [(run " type ")])\n"
+      "(export/fn (visit A B) [(x A) (k (-> A B))] B (k x))\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (let/* [\n    " (if saved (text/format "(choose " choose ")\n    ") "")
       "(value (visit " subject " " (if saved "choose" choose) "))]\n"
       "    (apply " (if wrapped "(get value run)" "value") ")))"))
@@ -479,28 +479,28 @@
     (predict source runs (if (get yes host) 1 0))))
 
 ; Checks which callback survives matching two enum payloads with identical field types or a fallback.
-(fn matched-inputs [] (array/T Case) (array/init 160 matched-input))
+(export/fn matched-inputs [] (array/T Case) (array/init 160 matched-input))
 
-(fn/private hooks [(type text/T)] text/T
-  (text/format "(struct Hooks [(left " type ") (right " type ")])\n"))
+(fn hooks [(type text/T)] text/T
+  (text/format "(export/struct Hooks [(left " type ") (right " type ")])\n"))
 
-(fn/private record [(native bool/T) (reversed bool/T) (left bool/T) (right bool/T)] text/T
+(fn record [(native bool/T) (reversed bool/T) (left bool/T) (right bool/T)] text/T
   (let/* [
     (x (target native left))
     (y (target native right))
     (fields (if reversed (text/format "{right " y " left " x "}") (text/format x " " y)))]
     (text/format "(new Hooks " fields ")")))
 
-(fn/private through-invoke [(source text/T) (runs (array/T Run))] Case
+(fn through-invoke [(source text/T) (runs (array/T Run))] Case
   (let first (array/find-index runs (lambda [run] (> (get run calls) 0)))
     (predict source runs (option/value-or first -1) (variant _ Invoke))))
 
-(fn/private branch [(native bool/T) (wrapped bool/T) (reversed bool/T) (right bool/T)
+(fn branch [(native bool/T) (wrapped bool/T) (reversed bool/T) (right bool/T)
   (a bool/T) (b bool/T)] Branch
   (let box (record native reversed a b)
     (new Branch (if wrapped (text/format "(variant Action Use 0 " box ")") box) (if right b a))))
 
-(fn/private choose-record [(i i32/T) (guarded bool/T)] Case
+(fn choose-record [(i i32/T) (guarded bool/T)] Case
   (let/* [
     (native (bit i 7))
     (wrapped (bit i 6))
@@ -510,32 +510,32 @@
     (no (branch native wrapped (! reversed) right (bit i 1) (bit i 0)))
     (field (if right "right" "left"))
     (helper (if wrapped (text/format
-      "(enum Action (Use i32/T Hooks))\n"
-      "(fn invoke [(action Action)] i32/T\n"
+      "(export/enum Action (Use i32/T Hooks))\n"
+      "(export/fn invoke [(action Action)] i32/T\n"
       "  (match action ((Use _ {" field " f}) (apply f))))")
-      (text/format "(fn invoke [(hooks Hooks)] i32/T (apply (get hooks " field ")))")))
+      (text/format "(export/fn invoke [(hooks Hooks)] i32/T (apply (get hooks " field ")))")))
     (choice (if guarded
       (text/format "(match flag (_ :when flag " (get yes source) ") (_ " (get no source) "))")
       (text/format "(if flag " (get yes source) " " (get no source) ")")))
     (source (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
       (hooks (arrow native))
-      "(fn local [] i32/T 42)\n"
+      "(export/fn local [] i32/T 42)\n"
       helper "\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (invoke " choice "))"))]
     (through-invoke source (array/literal _ (invoke 0 (get no host) 42) (invoke 1 (get yes host) 42)))))
 
 ; Selects a record or wrapped record from two branches with opposite initializer orders.
-(fn branches [] (array/T Case) (array/init 256 (lambda [i] (choose-record i false))))
+(export/fn branches [] (array/T Case) (array/init 256 (lambda [i] (choose-record i false))))
 
 ; Selects the same records through a guarded arm and a fallback.
-(fn arms [] (array/T Case) (array/init 256 (lambda [i] (choose-record i true))))
+(export/fn arms [] (array/T Case) (array/init 256 (lambda [i] (choose-record i true))))
 
-(struct/private Choice [(tag text/T) (host bool/T)])
-(struct/private Pair [(a Choice) (b Choice)])
+(struct Choice [(tag text/T) (host bool/T)])
+(struct Pair [(a Choice) (b Choice)])
 
-(fn/private distinct-pairs [(ordered bool/T)] (array/T Pair)
+(fn distinct-pairs [(ordered bool/T)] (array/T Pair)
   (let/* [
     (choices (array/literal Choice (new Choice "Skip" false)
       (new Choice "First" false) (new Choice "First" true)
@@ -546,7 +546,7 @@
     (array/filter-indexed pairs (lambda [i pair]
       (and (or ordered (< (i32// i n) (i32/% i n))) (! (text/= (get (get pair a) tag) (get (get pair b) tag))))))))
 
-(fn/private payload [(native bool/T) (choice Choice) (field (option/T text/T) :default (variant _ None))] text/T
+(fn payload [(native bool/T) (choice Choice) (field (option/T text/T) :default (variant _ None))] text/T
   (let/* [
     (tag (get choice tag))
     (first (text/= tag "First"))
@@ -563,10 +563,10 @@
             (if first (text/format hooks " 0") (text/format "0 " hooks)))))
         (text/format "(variant Action " tag " " args ")")))))
 
-(fn/private observe [(input i32/T) (item Choice)] Run
+(fn observe [(input i32/T) (item Choice)] Run
   (if (text/= (get item tag) "Skip") (new Run input 0 0) (invoke input (get item host) 42)))
 
-(fn/private tag-case [(i i32/T) (pairs (array/T Pair))] Case
+(fn tag-case [(i i32/T) (pairs (array/T Pair))] Case
   (let/* [
     (native (>= i 96))
     (combined (= (i32/% (i32// i 48) 2) 1))
@@ -584,23 +584,23 @@
     (choice (if (= slot 0) (text/format "(if (= n 0) " a-expr " " b-expr ")")
       (text/format "(match n (0 " a-expr ") (_ :when (= n 1) " b-expr ") (_ " (payload native c) "))")))
     (source (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(enum Action (First " type " " type ") (Second " type " " type ") (Skip))\n"
-      "(fn local [] i32/T 42)\n"
-      "(fn invoke [(action Action)] i32/T\n"
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/enum Action (First " type " " type ") (Second " type " " type ") (Skip))\n"
+      "(export/fn local [] i32/T 42)\n"
+      "(export/fn invoke [(action Action)] i32/T\n"
       "  (match action\n    " arms "\n    ((Skip) 0)))\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n"
       "  (invoke " choice "))"))
     (runs (if (= slot 0) (array/literal _ (observe 0 a) (observe 1 b))
       (array/literal _ (observe 0 a) (observe 1 b) (observe 2 c))))]
     (through-invoke source runs)))
 
 ; Repeats one payload tag after a different branch with a fresh choice of callback.
-(fn tags [] (array/T Case)
+(export/fn tags [] (array/T Case)
   (let pairs (distinct-pairs true)
     (array/init 192 (lambda [i] (tag-case i pairs)))))
 
-(fn/private whole-case [(i i32/T) (pairs (array/T Pair))] Case
+(fn whole-case [(i i32/T) (pairs (array/T Pair))] Case
   (let/* [
     (native (bit i 6))
     (field (if (bit i 5) "right" "left"))
@@ -614,19 +614,19 @@
     (action (if guarded (text/format ":when (= " call " 42) 42") call))
     (key (variant (option/T text/T) Some field))
     (source (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
       (hooks (arrow native))
-      "(enum Action (First Hooks i32/T) (Second i32/T Hooks) (Skip))\n"
-      "(fn local [] i32/T 42)\n"
-      "(fn invoke [(action Action)] i32/T\n"
+      "(export/enum Action (First Hooks i32/T) (Second i32/T Hooks) (Skip))\n"
+      "(export/fn local [] i32/T 42)\n"
+      "(export/fn invoke [(action Action)] i32/T\n"
       "  (match action\n"
       "    ((:or (First " binding " _) (Second _ " binding ")) " action ")\n"
       "    ((Skip) 0)" (if guarded "\n    (_ 7)" "") "))\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n"
       "  (invoke (if flag " (payload native b key) " " (payload native a key) ")))"))]
     (through-invoke source (array/literal _ (observe 0 a) (observe 1 b)))))
 
 ; Compares binding a field directly with projecting it from a record bound by either tag.
-(fn whole [] (array/T Case)
+(export/fn whole [] (array/T Case)
   (let pairs (distinct-pairs false)
     (array/init 128 (lambda [i] (whole-case i pairs)))))

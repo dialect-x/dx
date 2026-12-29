@@ -3,23 +3,23 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private parameters [(position i32/T) (named bool/T)] text/T
+(fn parameters [(position i32/T) (named bool/T)] text/T
   (text/join (array/init 129 (lambda [i]
     (let ty (if (= i position) "bool/T" "i32/T")
       (if named (text/format "(p" i " " ty ")") ty)))) " "))
 
 ; Generates signatures that differ only at the boundary between positions 127 and 128.
-(fn sources [] unit/T
+(export/fn sources [] unit/T
   (do
     (cli/println "pattern-narrow\npattern-order\npattern-resume\npattern-scalar\npattern-read")
-    (fixture/save "pattern-take" (text/format "(fn take [(f (FnRef " (parameters 128 false) " i32/T))] i32/T 1)"))
+    (fixture/save "pattern-take" (text/format "(export/fn take [(f (FnRef " (parameters 128 false) " i32/T))] i32/T 1)"))
     (array/for-each (array/literal i32/T 127 128) (lambda [position]
       (fixture/save (text/format "pattern-arg-" position) (text/format
-        "(import/fn take \"wide\" \"take\" [(FnRef " (parameters position false) " i32/T)] i32/T)\n"
-        "(fn direct [" (parameters position true) "] i32/T 42)\n"
-        "(fn run [] i32/T (take (ref/func direct)))"))))))
+        "(export/import/fn take \"wide\" \"take\" [(FnRef " (parameters position false) " i32/T)] i32/T)\n"
+        "(export/fn direct [" (parameters position true) "] i32/T 42)\n"
+        "(export/fn run [] i32/T (take (ref/func direct)))"))))))
 
-(fn/private resume [(prefix text/T)] unit/T
+(fn resume [(prefix text/T)] unit/T
   (let client (fixture/binary "pattern-resume" false)
     (do
       (fixture/bind "p" (text/format prefix "sig-provider-ii"))
@@ -29,7 +29,7 @@
       (cli/println "(assert_return (invoke \"run\") (i32.const 42))"))))
 
 ; Checks signature patterns, cast order, scalar results, continuation targets and wide callbacks.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let/* [
     (patterns (fixture/require (cli/read-file-text "pattern-narrow.wast") "pattern-narrow"))
     (scalar (fixture/require (cli/read-file-text "pattern-scalar.wast") "pattern-scalar"))]

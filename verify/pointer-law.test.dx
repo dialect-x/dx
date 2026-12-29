@@ -5,7 +5,7 @@
 
 ; A preceding tilde forces the escaping loop even for a plain token.
 ; The following empty key exposes a wrong final offset as a misplaced slash.
-(fn/private spelling [(s text/T) (expected text/T)] bool/T
+(fn spelling [(s text/T) (expected text/T)] bool/T
   (and
     (match (pointer/of-tokens (array/literal _ "" s ""))
       ((Ok p) (text/= (text/of p) (text/format "//" expected "/")))
@@ -15,7 +15,7 @@
       (_ false))))
 
 ; Checks a single raw UTF-16 unit in the public constructor and accepts solver witnesses.
-(fn check [(unit i32/T)] bool/T
+(export/fn check [(unit i32/T)] bool/T
   (let s (ref/cast text/T (u16-array/literal unit))
     (match unit
       ((:range 55296 57343)

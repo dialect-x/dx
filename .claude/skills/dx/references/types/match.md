@@ -112,13 +112,13 @@ A nested pattern uses the enum of the current payload.
 The checker considers only visible cases of the resolved enum and omits ties.
 Parameter and record field defaults consider only cases without payloads.
 
-Declare a file-local enum with `(enum/private State (Idle) (Busy i32/T))` or a generic one with `(enum/private (Tree T) (Empty) (Node T (Tree T)))`.
+Declare a file-local enum with `(enum State (Idle) (Busy i32/T))` or a generic one with `(enum (Tree T) (Empty) (Node T (Tree T)))`.
 Inside the file, use the ordinary `variant` and `match` forms.
 Each private enum has its own identity and constructor labels.
 Public interfaces may use a type parameter with the same name.
 In an applied type such as `(Tree T)`, the head always resolves to the nominal type constructor.
 
-Declare a public enum with module-private cases using `(enum/opaque (T Item) (Empty) (Held Item))`.
+Declare a public enum with module-private cases using `(export/enum/opaque (T Item) (Empty) (Held Item))`.
 Clients can name the type, pass it through functions and bind it as a whole inside another pattern.
 Construction and constructor patterns require the declaring module, including nested patterns, alternatives and generic specializations.
 A type alias preserves that ownership.

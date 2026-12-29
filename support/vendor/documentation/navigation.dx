@@ -8,14 +8,14 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Walk [
+(struct Walk [
   (pages (vector/T text/T))
   (depths (map/T text/T i32/T))
   (read (-> text/T link/Page))
   (resolve (-> text/T (option/T text/T)))])
 
 ; Pages enter the queue in order of increasing distance.
-(fn/private visit [(walk Walk) (i i32/T)] unit/T
+(fn visit [(walk Walk) (i i32/T)] unit/T
   (let pages (get walk pages)
     (if (= i (vector/length pages)) ()
       (let/* [
@@ -35,7 +35,7 @@
 ; Returns the shortest link count from the index to each reachable page, starting at zero.
 ; Reads each page once and skips image embeds.
 ; @param resolve Maps a local path to a canonical page name or `None` for a destination outside the collection.
-(fn depths [(index text/T) (read (-> text/T link/Page)) (resolve (-> text/T (option/T text/T)))]
+(export/fn depths [(index text/T) (read (-> text/T link/Page)) (resolve (-> text/T (option/T text/T)))]
   (map/T text/T i32/T)
   (let depths ((map/create text/T i32/T))
     (do

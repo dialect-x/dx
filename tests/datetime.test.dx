@@ -7,10 +7,10 @@
 (import std/order)
 (import std/text)
 
-(fn/private parse [(s text/T)] dt/T
+(fn parse [(s text/T)] dt/T
   (match (dt/try-parse s) ((Ok t) t) (_ (trap))))
 
-(fn/private invalid [(s text/T)] bool/T
+(fn invalid [(s text/T)] bool/T
   (match (dt/try-parse s)
     ((Err e) (> (text/code-unit-length (text/of e)) 0))
     (_ false)))
@@ -54,7 +54,7 @@
         (dt/maybe-create (dt/date t) 23 58 57 :nanosecond 999999999)
         (dt/maybe-of-local-seconds (i64/from-i32 -63) :nanosecond 999999999)))))
 
-(fn/private absent [(t (option/T dt/T))] bool/T
+(fn absent [(t (option/T dt/T))] bool/T
   (match t ((None) true) (_ false)))
 
 (test "local datetime constructors never normalize invalid fields"
@@ -71,7 +71,7 @@
       (absent (dt/maybe-of-local-seconds (i64/literal "-9223372036854775808")))
       (absent (dt/maybe-of-local-seconds (i64/literal "9223372036854775807"))))))
 
-(fn/private shift [(s text/T) (days i32/T) (expected text/T)] bool/T
+(fn shift [(s text/T) (days i32/T) (expected text/T)] bool/T
   (match (dt/maybe-add-days (parse s) days)
     ((Some t) (text/= (dt/format t) expected))
     (_ false)))

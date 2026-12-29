@@ -2,8 +2,8 @@
 (import std/map)
 (import std/text)
 
-(struct Entry [(id i32/T)] :derive [json/Encode json/Decode])
-(struct (Index V) [(items (map/T text/T V))] :derive [json/Encode json/Decode])
+(export/struct Entry [(id i32/T)] :derive [json/Encode json/Decode])
+(export/struct (Index V) [(items (map/T text/T V))] :derive [json/Encode json/Decode])
 
 (test "typed JSON maps sort keys without requiring ordered values"
   (match ((json/read-as (Index Entry)) "{\"items\":{\"z\":{\"id\":1},\"a\":{\"id\":2}}}")

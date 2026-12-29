@@ -2,7 +2,7 @@
 (import std/map)
 
 ; Prepare distinct three-unit keys before timing map operations.
-(fn/private make-keys [(keys (array/T text/T)) (i i32/T)] (array/T text/T)
+(fn make-keys [(keys (array/T text/T)) (i i32/T)] (array/T text/T)
   (if (= i (array/length keys)) keys
     (let units (array/literal i32/T 107 (+ 32 (i32/shift-right-unsigned i 7)) (+ 32 (i32/and i 127)))
       (do (array/set keys i (text/from-code-units units 0 3))
@@ -10,31 +10,31 @@
 
 ; Prepares inputs before timing map operations.
 ; Generates a deterministic array of three-unit text keys.
-(fn keys [(count i32/T)] (array/T text/T) (make-keys (array/repeat "" count) 0))
+(export/fn keys [(count i32/T)] (array/T text/T) (make-keys (array/repeat "" count) 0))
 ; Starts an independent benchmark run.
 ; Creates an empty map from text to integers.
-(fn empty [] (map/T text/T i32/T) ((map/create text/T i32/T)))
+(export/fn empty [] (map/T text/T i32/T) ((map/create text/T i32/T)))
 ; Verifies the effect of insertions or removals.
 ; @returns the current entry count.
-(fn size [(m (map/T text/T i32/T))] i32/T (map/size m))
+(export/fn size [(m (map/T text/T i32/T))] i32/T (map/size m))
 
 ; Returns the index after the final insertion or update.
 ; Stores each key from the starting index onward with its index plus the offset as its value.
-(fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] i32/T
+(export/fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] i32/T
   (if (< i (array/length keys))
     (do (map/put m (array/get keys i) (+ i offset)) (put m keys (+ i 1) offset))
     i))
 
 ; Checks lookup results during a benchmark.
 ; Adds values from the starting index onward to the running total and counts each miss as minus one.
-(fn sum [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (total i32/T)] i32/T
+(export/fn sum [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (total i32/T)] i32/T
   (if (= i (array/length keys)) total
     (let value (option/value-or (map/get m (array/get keys i)) -1)
       (sum m keys (+ i 1) (+ total value)))))
 
 ; Measures deletion across a range of keys.
 ; Removes keys from the starting index onward and returns the cumulative count of successful deletions.
-(fn remove [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (removed i32/T)] i32/T
+(export/fn remove [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (removed i32/T)] i32/T
   (if (= i (array/length keys)) removed
     (let found (map/remove m (array/get keys i))
       (remove m keys (+ i 1) (+ removed (if found 1 0))))))

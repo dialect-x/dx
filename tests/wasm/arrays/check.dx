@@ -7,62 +7,62 @@
 (import std/text)
 
 ; Checks aliasing across copies.
-(import/fn list-snapshot "sort" "snapshot" [] bool/T)
+(export/import/fn list-snapshot "sort" "snapshot" [] bool/T)
 ; Checks element order through a list.
-(import/fn roundtrip "sort" "roundtrip" [i32/T] bool/T)
+(export/import/fn roundtrip "sort" "roundtrip" [i32/T] bool/T)
 
 ; Stores a sequence of row references.
-(type/alias Rows (array/T r/Row))
+(export/type Rows (array/T r/Row))
 ; Pairs the two ends of a half-open range.
-(type/alias Bounds (pair/T i32/T i32/T))
+(export/type Bounds (pair/T i32/T i32/T))
 
 ; Identifies an interrupted projection.
-(import/tag interrupted "test" "interrupted" [i32/T])
+(export/import/tag interrupted "test" "interrupted" [i32/T])
 ; Selects the visit that throws.
-(import/fn interrupt "test" "interrupt" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
+(export/import/fn interrupt "test" "interrupt" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
 ; Compares and resets the trace.
-(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+(export/import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Checks and resets the search trace.
-(import/fn probes "test" "probes" [i32/T bool/T] bool/T)
+(export/import/fn probes "test" "probes" [i32/T bool/T] bool/T)
 ; Evaluates labeled arguments.
-(import/fn labeled "sort" "labeled" [] i32/T)
+(export/import/fn labeled "sort" "labeled" [] i32/T)
 ; Builds nested arrays.
-(import/fn nested "sort" "nested" [] i32/T)
+(export/import/fn nested "sort" "nested" [] i32/T)
 ; Checks optional access across storage types.
-(import/fn lookup "sort" "lookup" [i32/T] i32/T)
+(export/import/fn lookup "sort" "lookup" [i32/T] i32/T)
 ; Builds rows in serial order.
-(import/fn create "sort" "create" [i32/T] Rows)
+(export/import/fn create "sort" "create" [i32/T] Rows)
 ; Fetches an original row.
-(import/fn at "sort" "at" [Rows i32/T] r/Row)
+(export/import/fn at "sort" "at" [Rows i32/T] r/Row)
 ; Sorts by a projection.
-(import/fn by-key "sort" "by-key" [Rows i32/T] Rows)
+(export/import/fn by-key "sort" "by-key" [Rows i32/T] Rows)
 ; Sorts by a comparator.
-(import/fn by-comparison "sort" "by-comparison" [Rows i32/T] Rows)
+(export/import/fn by-comparison "sort" "by-comparison" [Rows i32/T] Rows)
 ; Searches for the lower bound using a projection.
-(import/fn lower "sort" "lower" [Rows i32/T i32/T] i32/T)
+(export/import/fn lower "sort" "lower" [Rows i32/T i32/T] i32/T)
 ; Searches for the upper bound using a projection.
-(import/fn upper "sort" "upper" [Rows i32/T i32/T] i32/T)
+(export/import/fn upper "sort" "upper" [Rows i32/T i32/T] i32/T)
 ; Searches for both boundaries using a projection.
-(import/values bounds "sort" "bounds" [Rows i32/T i32/T] Bounds)
+(export/import/values bounds "sort" "bounds" [Rows i32/T i32/T] Bounds)
 ; Searches for the lower bound using a comparator.
-(import/fn lower-with "sort" "lower-with" [Rows i32/T i32/T] i32/T)
+(export/import/fn lower-with "sort" "lower-with" [Rows i32/T i32/T] i32/T)
 ; Searches for the upper bound using a comparator.
-(import/fn upper-with "sort" "upper-with" [Rows i32/T i32/T] i32/T)
+(export/import/fn upper-with "sort" "upper-with" [Rows i32/T i32/T] i32/T)
 ; Searches for both boundaries using a comparator.
-(import/values bounds-with "sort" "bounds-with" [Rows i32/T i32/T] Bounds)
+(export/import/values bounds-with "sort" "bounds-with" [Rows i32/T i32/T] Bounds)
 ; Searches with a descending key type.
-(import/values descending-bounds "sort" "descending-bounds" [Rows i32/T] Bounds)
+(export/import/values descending-bounds "sort" "descending-bounds" [Rows i32/T] Bounds)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Array check failed for " label)) (cli/exit 1))))
 
-(fn/private limit [(n i32/T)] i32/T (- 32 (i32/count-leading-zeros n)))
+(fn limit [(n i32/T)] i32/T (- 32 (i32/count-leading-zeros n)))
 
-(fn/private in-range [(b Bounds) (first i32/T) (end i32/T)] bool/T
+(fn in-range [(b Bounds) (first i32/T) (end i32/T)] bool/T
   (and (= (get b first) first) (= (get b second) end)))
 
 ; Counts matching serial numbers without sorting or binary search.
-(fn/private search [(indices (array/T i32/T)) (sorted Rows) (compared Rows) (dir i32/T) (key i32/T)] unit/T
+(fn search [(indices (array/T i32/T)) (sorted Rows) (compared Rows) (dir i32/T) (key i32/T)] unit/T
   (let/* [
     (n (array/length indices))
     (rank (lambda [(i i32/T)] (* dir (i32/rem i 5))))
@@ -78,15 +78,15 @@
       (expect "upper-with" (and (= (upper-with compared key dir) end) (probes one true)))
       (expect "bounds-with" (and (in-range (bounds-with compared key dir) first end) (probes both false))))))
 
-(fn/private snapshot [(rows Rows)] Rows
+(fn snapshot [(rows Rows)] Rows
   (array/init (array/length rows) (lambda [i] (at rows i))))
 
-(fn/private unchanged [(rows Rows) (original Rows)] bool/T
+(fn unchanged [(rows Rows) (original Rows)] bool/T
   (iter/all (iter/range 0 (array/length original)) (lambda [i]
     (ref/same (at rows i) (array/get original i)))))
 
 ; Walks each residue class in input order to check stability independently.
-(fn/private ordered [(rows Rows) (original Rows) (dir i32/T)] bool/T
+(fn ordered [(rows Rows) (original Rows) (dir i32/T)] bool/T
   (let/* [
     (n (array/length rows))
     (serials (iter/range 0 n))
@@ -98,7 +98,7 @@
       (iter/all (iter/zip (iter/range 0 n) expected) (lambda [p]
         (ref/same (at rows (get p first)) (array/get original (get p second))))))))
 
-(fn/private sorting [(n i32/T)] unit/T
+(fn sorting [(n i32/T)] unit/T
   (let/* [
     (rows (create n))
     (original (snapshot rows))
@@ -115,7 +115,7 @@
               (expect "stable comparison" (ordered compared original dir))
               (expect "input identity" (unchanged rows original))))))))))
 
-(fn/private failure [] unit/T
+(fn failure [] unit/T
   (let/* [
     (rows (create 8))
     (original (snapshot rows))]
@@ -127,7 +127,7 @@
       (expect "interrupted input" (unchanged rows original)))))
 
 ; Checks projection, specialization, sorting and binary search across modules.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (projection/main)
     (expect "list snapshot" (list-snapshot))

@@ -35,7 +35,7 @@ This works with `table/call` and `table/call-values` on both erased and typed fu
 A generator can use the same dispatch expression with either table declaration.
 
 ```dx
-(fn/private next [(n i32/T)] i32/T (+ n 1))
+(fn next [(n i32/T)] i32/T (+ n 1))
 
 (table typed (Nullable (FnRef i32/T i32/T)) 1)
 (table erased funcref 1)
@@ -118,7 +118,7 @@ Each entry must fit the segment type and that type must fit the table even when 
 (fn/type Step (FnRef i32/T i32/T) :wasm/open)
 (fn/type Increment (FnRef i32/T i32/T) :wasm/parent Step)
 
-(fn/private inc [(x i32/T)] i32/T :wasm/type Increment
+(fn inc [(x i32/T)] i32/T :wasm/type Increment
   (+ x 1))
 
 (table steps (Nullable Step) 2)

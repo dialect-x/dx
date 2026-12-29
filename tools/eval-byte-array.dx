@@ -2,7 +2,7 @@
 (import array-preview)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] byte-array/T)
+(export/import/fn value "expr" "value" [] byte-array/T)
 
 ; Displays the packed result of a single expression call.
 (fn main [] unit/T

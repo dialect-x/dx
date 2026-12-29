@@ -5,18 +5,18 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
 ; Reject any reply bytes beyond the first newline in a chunk.
-(fn/private complete [(part byte-array/T) (at i32/T)] bool/T
+(fn complete [(part byte-array/T) (at i32/T)] bool/T
   (if (= at (byte-array/length part)) false
     (if (= (byte-array/get part at) 10)
       (if (= (+ at 1) (byte-array/length part)) true
         (do (fail "Unexpected extra reply") (trap)))
       (complete part (+ at 1)))))
 
-(fn/private send [(child process/Child) (requests (array/T text/T)) (i i32/T)] (result/T unit/T process/Error)
+(fn send [(child process/Child) (requests (array/T text/T)) (i i32/T)] (result/T unit/T process/Error)
   (if (= i (array/length requests)) (process/close-input child)
     (let request (array/get requests i)
       (if (or (text/contains request "\n") (text/contains request "\r"))
@@ -25,7 +25,7 @@
           ((Ok input) (process/write child input))
           (_ (do (fail "Invalid request text") (trap))))))))
 
-(fn/private receive [(child process/Child) (requests (array/T text/T)) (i i32/T)
+(fn receive [(child process/Child) (requests (array/T text/T)) (i i32/T)
   (out byte-array/T) (size i32/T)] (result/T process/Status process/Error)
   (match (try/result (process/read child 20000))
     ((Stdout part)

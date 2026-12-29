@@ -4,7 +4,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private manifest [(id text/T) (platform text/T)] provider/File
+(fn manifest [(id text/T) (platform text/T)] provider/File
   (new provider/File "host.json" (text/format
     "{\"id\":" (json/quote id) ",\"platform\":" (json/quote platform) ",\"abi\":\"core\","
     "\"module\":\"dx:display/measure@1.0.0\",\"features\":[\"zoom\",\"color\",\"zoom\"],"

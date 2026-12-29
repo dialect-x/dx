@@ -5,9 +5,9 @@
 (import std/result)
 (import std/text)
 
-(struct/private Window [(order (queue/T i64/T)) (sorted (bag/T i64/T)) (line i64/T)])
+(struct Window [(order (queue/T i64/T)) (sorted (bag/T i64/T)) (line i64/T)])
 
-(fn/private slide [(w Window) (width i32/T) (value i64/T)] Window
+(fn slide [(w Window) (width i32/T) (value i64/T)] Window
   (let/* [
     (items (get w sorted))
     (order (get w order))
@@ -18,7 +18,7 @@
         ((Some [old rest]) (new Window (queue/push rest value) (bag/add (bag/remove items old) value) line))
         ((None) (trap))))))
 
-(fn/private step [(width i32/T) (w Window) (line text/T)] (result/T Window text/T)
+(fn step [(width i32/T) (w Window) (line text/T)] (result/T Window text/T)
   (match (text/parse-i64 line)
     ((None) (raise (text/format "invalid integer on line " (i64/+ (get w line) (i64/from-i32 1)))))
     ((Some value)

@@ -3,10 +3,10 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Layout [(kind text/T) (width i32/T) (store text/T) (load text/T)
+(struct Layout [(kind text/T) (width i32/T) (store text/T) (load text/T)
   (unsigned text/T) (bits text/T) (signed text/T)])
 
-(fn/private layouts [] (array/T Layout)
+(fn layouts [] (array/T Layout)
   (array/literal _
     (new Layout "i32" 1 "byte" "byte-signed" "byte" "0xfc" "-4")
     (new Layout "i32" 2 "i16" "i16" "u16" "0xfcfc" "-772")
@@ -18,31 +18,31 @@
     (new Layout "f32" 4 "f32" "f32" "" "0x7fc00000" "")
     (new Layout "f64" 8 "f64" "f64" "" "0x7ff8000000000000" "")))
 
-(fn/private expose [(command bool/T) (name text/T)] text/T
+(fn expose [(command bool/T) (name text/T)] text/T
   (if command (text/format "(export \"" name "\" " name ")\n") ""))
 
-(fn/private functions [(layout Layout) (command bool/T)] text/T
+(fn functions [(layout Layout) (command bool/T)] text/T
   (let/* [
     (kind (get layout kind))
     (store (get layout store))
     (load (get layout load))
     (unsigned (get layout unsigned))]
     (text/format
-      "(fn write-" store " [(p i32/T) (v " kind "/T)] unit/T (memory/store-" store
+      "(export/fn write-" store " [(p i32/T) (v " kind "/T)] unit/T (memory/store-" store
       " heap :offset 129 :align " (get layout width) " p v))\n"
-      "(fn read-" load " [(p i32/T)] " kind "/T (memory/load-" load " heap :align 1 :offset 129 p))\n"
+      "(export/fn read-" load " [(p i32/T)] " kind "/T (memory/load-" load " heap :align 1 :offset 129 p))\n"
       (expose command (text/format "write-" store))
       (expose command (text/format "read-" load))
       (if (text/= unsigned "") "" (text/format
-        "(fn read-" unsigned " [(p i32/T)] " kind "/T (memory/load-" unsigned " heap :offset 129 p))\n"
+        "(export/fn read-" unsigned " [(p i32/T)] " kind "/T (memory/load-" unsigned " heap :offset 129 p))\n"
         (expose command (text/format "read-" unsigned)))))))
 
-(fn/private provider [(items (array/T Layout)) (command bool/T)] unit/T
+(fn provider [(items (array/T Layout)) (command bool/T)] unit/T
   (let source (text/format
-    "(import/memory heap \"host\" \"heap\" 1)\n"
-    "(fn overflow [] i32/T (memory/load-byte heap :offset 4294967295 1))\n"
-    "(fn stop-read [] bool/T (memory/load-f32 heap :offset 128 (return true)))\n"
-    "(fn stop-write [] i32/T (memory/store-i64 heap :align 4 1 (return 7)))\n"
+    "(export/import/memory heap \"host\" \"heap\" 1)\n"
+    "(export/fn overflow [] i32/T (memory/load-byte heap :offset 4294967295 1))\n"
+    "(export/fn stop-read [] bool/T (memory/load-f32 heap :offset 128 (return true)))\n"
+    "(export/fn stop-write [] i32/T (memory/store-i64 heap :align 4 1 (return 7)))\n"
     (text/join (array/map items (lambda [item] (functions item command))) "")
     (if command "(fn main [] unit/T ())\n" "")
     (expose command "overflow") (expose command "stop-read") (expose command "stop-write"))
@@ -50,15 +50,15 @@
       ((Ok bytes) (match (cli/write-file "provider.dx" bytes) ((Ok _) ()) (_ (trap))))
       (_ (trap)))))
 
-(fn/private bits [(address i32/T) (width i32/T) (expected text/T)] unit/T
+(fn bits [(address i32/T) (width i32/T) (expected text/T)] unit/T
   (cli/println (text/format "(assert_return (invoke $host \"bits" width "\" (i32.const " address
     ")) (i64.const " expected "))")))
 
-(fn/private read [(load text/T) (p i32/T) (kind text/T) (value text/T)] unit/T
+(fn read [(load text/T) (p i32/T) (kind text/T) (value text/T)] unit/T
   (cli/println (text/format "(assert_return (invoke \"read-" load "\" (i32.const " p
     ")) (" kind ".const " value "))")))
 
-(fn/private sample [(layout Layout) (p i32/T) (input text/T) (raw text/T) (result text/T)] unit/T
+(fn sample [(layout Layout) (p i32/T) (input text/T) (raw text/T) (result text/T)] unit/T
   (let/* [
     (kind (get layout kind))
     (width (get layout width))
@@ -74,7 +74,7 @@
       (bits (- at 1) 1 "85")
       (if (= p 0) (bits (+ at width) 1 "85") ()))))
 
-(fn/private valid [(layout Layout) (p i32/T)] unit/T
+(fn valid [(layout Layout) (p i32/T)] unit/T
   (match (get layout kind)
     ("f32" (do
       (sample layout p "-0" "0x80000000" "-0")
@@ -89,7 +89,7 @@
     (_ (sample layout p (if (text/= (get layout kind) "i64") "-0x1234567801020304" "-0x01020304")
       (get layout bits) (get layout signed)))))
 
-(fn/private invalid [(layout Layout) (p i32/T)] unit/T
+(fn invalid [(layout Layout) (p i32/T)] unit/T
   (do
     (cli/println (text/format "(assert_trap (invoke \"read-" (get layout load)
       "\" (i32.const " p ")) \"out of bounds memory access\")"))
@@ -98,7 +98,7 @@
     (bits (- 65536 (get layout width)) (get layout width) (get layout bits))))
 
 ; Checks unaligned access, the last valid address and failed writes on the same imported page.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let items (layouts)
     (do
       (provider items (match (cli/args) ((:array "scalar-command") true) (_ false)))

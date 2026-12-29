@@ -45,10 +45,10 @@ wasm-tools print "$work/grouped.wasm" | grep -F '(sub final 0 (func (param anyre
 echo '(wasm/rec [Child Parent])' >>"$work/parent.dx"
 reject_fixture 'parent before its child' parent.dx
 cat >"$work/cycle.dx" <<'DX'
-(fn/type Root (FnRef i32/T) :wasm/open :wasm/parent Child)
-(fn/type Child (FnRef i32/T) :wasm/open :wasm/parent Root)
+(export/fn/type Root (FnRef i32/T) :wasm/open :wasm/parent Child)
+(export/fn/type Child (FnRef i32/T) :wasm/open :wasm/parent Root)
 DX
-reject_fixture '^cycle\.dx:2:54: cycle in WasmGC parents' cycle.dx
+reject_fixture '^cycle\.dx:2:61: cycle in WasmGC parents' cycle.dx
 
 # Exercise erased, anonymous and named table signatures with the same call sites.
 for layout in erased anonymous named; do
@@ -59,12 +59,12 @@ for layout in erased anonymous named; do
     named) element='(Nullable Read)'; annotation=':wasm/type Read' ;;
   esac
   cat >"$work/table-$layout.dx" <<DX
-(fn/type Read (FnRef i32/T i32/T))
-(fn/private read [(n i32/T)] i32/T $annotation (+ n 1))
+(export/fn/type Read (FnRef i32/T i32/T))
+(fn read [(n i32/T)] i32/T $annotation (+ n 1))
 (table slots $element 2)
 (elements slots 0 [read])
-(fn run [(i i32/T)] i32/T (table/call slots i [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41))
-(fn wrong [] i32/T (table/call slots 0 [bool/T] i32/T :wasm/type (FnRef bool/T i32/T) true))
+(export/fn run [(i i32/T)] i32/T (table/call slots i [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41))
+(export/fn wrong [] i32/T (table/call slots 0 [bool/T] i32/T :wasm/type (FnRef bool/T i32/T) true))
 DX
   compile_fixture "table-$layout.dx" >"$work/table-$layout.wasm"
   binary_module "table-$layout" >>"$work/tables.wast"
@@ -77,7 +77,7 @@ WAST
 done
 
 # Identical fields in different modules must still give distinct dispatch signatures.
-for name in alpha beta; do printf '(struct Value [(n i32/T)])' >"$work/$name.dx"; done
+for name in alpha beta; do printf '(export/struct Value [(n i32/T)])' >"$work/$name.dx"; done
 cp "$fixtures/record.dx" "$work/"
 compile_fixture record.dx >"$work/record.wasm"
 binary_module record >>"$work/tables.wast"
@@ -103,8 +103,8 @@ cat >>"$work/unit.wast" <<'WAST'
 WAST
 wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/unit.wast"
 cat >"$work/single.dx" <<'DX'
-(fn/type Single (FnRef unit/T))
-(fn/private single [] unit/T :wasm/type Single ())
+(export/fn/type Single (FnRef unit/T))
+(fn single [] unit/T :wasm/type Single ())
 (export/values "single" single)
 DX
 reject_fixture 'use export for a single native result' single.dx

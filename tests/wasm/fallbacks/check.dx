@@ -2,7 +2,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (body text/T)] unit/T
+(fn save [(name text/T) (body text/T)] unit/T
   (let source (text/format "(import std/option :as o)\n(import std/result :as r)\n" body "\n")
     (match (utf8/encode source)
       ((Ok bytes)
@@ -11,17 +11,17 @@
           (_ (trap))))
       (_ (trap)))))
 
-(fn/private known [(name text/T) (body text/T) (expected text/T)] unit/T
+(fn known [(name text/T) (body text/T) (expected text/T)] unit/T
   (do
     (save name (text/format
-      "(import/fn missing \"absent\" \"missing\" [i32/T] i32/T)\n"
-      "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"
-      "(fn read [(x i32/T)] i32/T " body ")\n"
-      "(fn main [] unit/T (do (observe (read 42)) ()))"))
+      "(export/import/fn missing \"absent\" \"missing\" [i32/T] i32/T)\n"
+      "(export/import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"
+      "(export/fn read [(x i32/T)] i32/T " body ")\n"
+      "(export/fn main [] unit/T (do (observe (read 42)) ()))"))
     (cli/println (text/format "fallback-" name " " expected))))
 
 ; Constructing a callback must preserve effects and traps even when its body is dead.
-(fn/private success [(name text/T) (prefix text/T) (callback text/T) (suffix text/T)] unit/T
+(fn success [(name text/T) (prefix text/T) (callback text/T) (suffix text/T)] unit/T
   (do
     (known name (text/format prefix callback suffix) "run 42 42")
     (known (text/format name "-effect")
@@ -30,17 +30,17 @@
       (text/format prefix "(do (i32/div (observe 2) 0) " callback ")" suffix) "trap 42 2")))
 
 ; Returns inside a handler leave the callback and the caller still adds one.
-(fn/private runtime [(name text/T) (expr text/T) (expected text/T)] unit/T
+(fn runtime [(name text/T) (expr text/T) (expected text/T)] unit/T
   (do
     (save name (text/format
       (if (text/= expected "")
-        "(import/fn log \"absent\" \"missing\" [i32/T] i32/T)\n"
-        "(import/fn log \"host\" \"observe\" [i32/T] i32/T)\n")
-      "(fn read [(flag i32/T) (n i32/T)] i32/T (+ 1 " expr "))"))
+        "(export/import/fn log \"absent\" \"missing\" [i32/T] i32/T)\n"
+        "(export/import/fn log \"host\" \"observe\" [i32/T] i32/T)\n")
+      "(export/fn read [(flag i32/T) (n i32/T)] i32/T (+ 1 " expr "))"))
     (cli/println (text/format "fallback-" name " read " expected))))
 
 ; Generates both constant and runtime option and result cases.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (known "direct" "(observe x)" "run 42 42")
     (success "option" "(o/value-or-else (variant o/T Some (observe x)) "

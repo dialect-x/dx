@@ -15,17 +15,17 @@
 
 ; Infers type arguments for one call.
 ; Tracks one optional type per declaration binder.
-(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))
+(export/struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))
   (guides (array/T (option/T signature/Constructor))) (mut revisions i32/T) (mut bound i32/T)])
 
 ; Begins inference from a function.
 ; Allocates empty slots for its type variables.
-(fn create [(signature declaration/Function)] T
+(export/fn create [(signature declaration/Function)] T
   (of-binders (get signature variables)))
 
 ; Infers types outside a function call.
 ; Creates independent slots for the supplied binder tokens.
-(fn of-binders [(binders (array/T reader/Form))] T
+(export/fn of-binders [(binders (array/T reader/Form))] T
   (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))
     (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0 0))
 
@@ -33,41 +33,41 @@
 
 ; Specializes a checked declaration.
 ; Associates known arguments with their binders in declaration order.
-(fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
+(export/fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
   (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))
     (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0 (array/length args)))
 
 ; A slot only changes from missing to bound.
-(fn/private bind [(state T) (i i32/T) (value signature/Type)] unit/T
+(fn bind [(state T) (i i32/T) (value signature/Type)] unit/T
   (do
     (array/set (get state values) i (variant _ Some value))
     (set state bound (+ (get state bound) 1))))
 
-(fn/private complete [(state T)] bool/T
+(fn complete [(state T)] bool/T
   (= (get state bound) (array/length (get state binders))))
 
-(fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
+(fn slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1
     (if (ref/same token (array/get (get state binders) i)) i
       (slot state token (+ i 1)))))
 
 ; Pending pairs preserve the order in which an earlier occurrence binds a type variable.
-(struct/private Siblings [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+(struct Siblings [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
   (next i32/T) (rest (Nullable Siblings)) (path (Nullable (list/T signature/Type)))])
 
-(fn/private remaining [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+(fn remaining [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
   (i i32/T) (rest (Nullable Siblings)) (path (Nullable (list/T signature/Type)))] (Nullable Siblings)
   (let next (+ i 1)
     (if (= next (array/length patterns)) rest (ref/nullable (new Siblings patterns actuals next rest path)))))
 
-(fn/private collect-args [(state T) (patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+(fn collect-args [(state T) (patterns (array/T signature/Type)) (actuals (array/T signature/Type))
   (i i32/T) (open (option/T T)) (rest (Nullable Siblings))] unit/T
   (collect-type state (array/get patterns i) (array/get actuals i) open
     (remaining patterns actuals i rest (ref/null (list/T signature/Type)))))
 
 ; A repeated parameter can receive different fields of the same type from two result positions.
 ; Keep incomplete shapes out of the concrete argument slots until the last hole is filled.
-(fn/private guide-slot [(state T) (i i32/T) (outer T) (actual signature/Type)] unit/T
+(fn guide-slot [(state T) (i i32/T) (outer T) (actual signature/Type)] unit/T
   (match (array/get (get state guides) i)
     ((None)
       (match (partial outer actual)
@@ -89,7 +89,7 @@
 
 ; The caller checks conflicts against the specialized signature.
 ; A partially known result must never introduce one of its unresolved variables into this call.
-(fn/private collect-variable [(state T) (token reader/Form) (actual signature/Type) (open (option/T T))] unit/T
+(fn collect-variable [(state T) (token reader/Form) (actual signature/Type) (open (option/T T))] unit/T
   (let i (slot state token 0)
     (if (< i 0) ()
       (match (array/get (get state values) i)
@@ -98,7 +98,7 @@
           ((Some outer) :when (! (known outer actual)) (guide-slot state i outer actual))
           (_ (bind state i actual))))))))
 
-(fn/private collect-type [(state T) (pattern signature/Type) (actual signature/Type)
+(fn collect-type [(state T) (pattern signature/Type) (actual signature/Type)
   (open (option/T T)) (rest (Nullable Siblings))] unit/T
   (let/* [
     (p (signature/underlying pattern))
@@ -120,27 +120,27 @@
 
 ; Learns type arguments from an operand.
 ; Matches its type against the declared shape and keeps the first evidence for each variable.
-(fn collect [(state T) (pattern signature/Type) (actual signature/Type) (open (option/T T) :default (variant _ None))] unit/T
+(export/fn collect [(state T) (pattern signature/Type) (actual signature/Type) (open (option/T T) :default (variant _ None))] unit/T
   (if (complete state) () (collect-type state pattern actual open (ref/null Siblings))))
 
 ; Counts the slots that already contain a type during delayed inference.
-(fn bound-count [(state T)] i32/T
+(export/fn bound-count [(state T)] i32/T
   (get state bound))
 
 ; Measures progress across both concrete bindings and partial shapes.
-(fn progress [(state T)] i32/T (+ (bound-count state) (get state revisions)))
+(export/fn progress [(state T)] i32/T (+ (bound-count state) (get state revisions)))
 
 ; Counts changes to partial type information, including refinements of an existing shape.
-(fn guide-revision [(state T)] i32/T (get state revisions))
+(export/fn guide-revision [(state T)] i32/T (get state revisions))
 
 ; Inspects the evidence for one type parameter.
 ; @returns its inferred type if an argument has supplied it.
-(fn argument [(state T) (index i32/T)] (option/T signature/Type)
+(export/fn argument [(state T) (index i32/T)] (option/T signature/Type)
   (array/get (get state values) index))
 
 ; Requires complete type arguments.
 ; @returns types in binder order or the first unresolved variable.
-(fn finish [(state T)] (result/T (array/T signature/Type) text/T)
+(export/fn finish [(state T)] (result/T (array/T signature/Type) text/T)
   (array/try-init (array/length (get state binders))
     (lambda [(i i32/T)] (result/T signature/Type text/T)
       (match (array/get (get state values) i)
@@ -150,7 +150,7 @@
           (_ (trap))))))))
 
 ; Checks completeness without allocating a result array or losing the identity of a written hole.
-(fn require-complete [(state T)] (result/T unit/T reader/Form)
+(export/fn require-complete [(state T)] (result/T unit/T reader/Form)
   (if (complete state) (variant _ Ok ())
     (match (array/find-index (get state values) (lambda [value] (match value ((None) true) (_ false))))
       ((Some i) (raise (array/get (get state binders) i)))
@@ -159,18 +159,18 @@
 ; An alias stores both its written arguments and their occurrences in the expansion.
 ; Only written arguments can reuse a substitution.
 ; Each occurrence in the resolved type must keep a fresh identity for recursion checks.
-(struct/private Arguments [(parent (Nullable Arguments)) (source (array/T signature/Type)) (values (array/T signature/Type))
+(struct Arguments [(parent (Nullable Arguments)) (source (array/T signature/Type)) (values (array/T signature/Type))
   (entries (array/T i32/T)) (links (array/T i32/T))])
 
 ; Forwarding a slot through another alias reuses the inner substitution.
-(fn/private argument-source [(type signature/Type)] signature/Type
+(fn argument-source [(type signature/Type)] signature/Type
   (match (get type head) ((Substitution bound) bound) (_ type)))
 
 ; Offsets only select a bucket because forwarded arguments can share their source offset.
-(fn/private bucket [(entries (array/T i32/T)) (value signature/Type)] i32/T
+(fn bucket [(entries (array/T i32/T)) (value signature/Type)] i32/T
   (i32/% (i32/& (get (get value token) start) 2147483647) (array/length entries)))
 
-(fn/private arguments [(items (array/T signature/Type)) (parent (Nullable Arguments))] (Nullable Arguments)
+(fn arguments [(items (array/T signature/Type)) (parent (Nullable Arguments))] (Nullable Arguments)
   (let n (array/length items)
     (if (= n 0) (ref/null Arguments)
       (let/* [
@@ -182,25 +182,25 @@
             (do (array/set entries at i) prior)))))]
         (ref/nullable (new Arguments parent items (array/clone items) entries links))))))
 
-(fn/private find [(args Arguments) (value signature/Type) (i i32/T)] i32/T
+(fn find [(args Arguments) (value signature/Type) (i i32/T)] i32/T
   (if (or (< i 0) (ref/same value (argument-source (array/get (get args source) i)))) i
     (find args value (array/get (get args links) i))))
 
 ; Finish the resolved expansion before its written arguments.
 ; Resume pending substitutions and sibling arguments without growing the call stack.
-(enum/private Pending
+(enum Pending
   (Expansion signature/Type symbol/Definition (Nullable Arguments) (Nullable Pending))
   (Single signature/Type (Nullable Pending))
   (Forward signature/Type i32/T (Nullable Arguments) (Nullable Pending))
   (Part signature/Type (array/T signature/Type) i32/T (Nullable Arguments) bool/T (Nullable Pending)))
 
 ; Growth checks require a fresh occurrence even when the argument array is empty.
-(fn/private rebuilt [(type signature/Type) (args (array/T signature/Type))] signature/Type
+(fn rebuilt [(type signature/Type) (args (array/T signature/Type))] signature/Type
   (with type {:args}))
 
 ; A child is pending while its slot still contains the original occurrence.
 ; A variable that resolves to itself can be visited again without changing its value.
-(fn/private parts [(state T) (type signature/Type) (out (array/T signature/Type)) (i i32/T)
+(fn parts [(state T) (type signature/Type) (out (array/T signature/Type)) (i i32/T)
   (inputs (Nullable Arguments)) (written bool/T) (rest (Nullable Pending))] signature/Type
   (if (= i (array/length out)) (resume state (rebuilt type out) rest)
     (let source (array/get (get type args) i)
@@ -210,7 +210,7 @@
         (parts state type out (+ i 1) inputs written rest)))))
 
 ; A projection has one receiver and must resolve it before the enclosing argument can resume.
-(fn/private resolve-single [(parent signature/Type) (value signature/Type)] signature/Type
+(fn resolve-single [(parent signature/Type) (value signature/Type)] signature/Type
   (match (get parent head)
     ((Projection index item name)
       (let receiver (signature/underlying value)
@@ -221,7 +221,7 @@
             (_ (rebuilt parent (array/literal _ receiver))))))))
     (_ (rebuilt parent (array/literal _ value)))))
 
-(fn/private resume [(state T) (type signature/Type) (rest (Nullable Pending))] signature/Type
+(fn resume [(state T) (type signature/Type) (rest (Nullable Pending))] signature/Type
   (match rest
     (null type)
     ((non-null (Part parent out i inputs written next))
@@ -237,11 +237,11 @@
           ((non-null table) (parts state result (get table values) 0 (get table parent) true next))
           (null (resume state result next)))))))
 
-(fn/private replacement [(state T) (type signature/Type) (token reader/Form)] signature/Type
+(fn replacement [(state T) (type signature/Type) (token reader/Form)] signature/Type
   (let i (slot state token 0)
     (if (< i 0) type (option/value-or (array/get (get state values) i) type))))
 
-(fn/private specialize [(state T) (type signature/Type) (inputs (Nullable Arguments)) (written bool/T)
+(fn specialize [(state T) (type signature/Type) (inputs (Nullable Arguments)) (written bool/T)
   (rest (Nullable Pending))] signature/Type
   (match (get type head)
     ((Variable token _) (resume state (replacement state type token) rest))
@@ -273,7 +273,7 @@
 
 ; Handle direct variable uses and builtin leaves without pending frames.
 ; Descend through the explicit worklist for every nested application.
-(fn/private substitute-child [(state T) (type signature/Type)] signature/Type
+(fn substitute-child [(state T) (type signature/Type)] signature/Type
   (match (get type head)
     ((Substitution (:as {head (Variable token _)} value))
       (with type {head (signature/substitution (replacement state value token))}))
@@ -281,7 +281,7 @@
       (rebuilt type (get type args)))
     (_ (specialize state type (ref/null Arguments) false (ref/null Pending)))))
 
-(fn/private substitute-rest [(state T) (source (array/T signature/Type)) (out (array/T signature/Type)) (i i32/T)]
+(fn substitute-rest [(state T) (source (array/T signature/Type)) (out (array/T signature/Type)) (i i32/T)]
   (array/T signature/Type)
   (if (= i (array/length source)) out
     (do
@@ -291,7 +291,7 @@
 ; Specializes a type.
 ; Replaces each bound variable once and preserves unresolved variables.
 ; A recursive call can bind A to a caller type containing A.
-(fn substitute [(state T) (type signature/Type)] signature/Type
+(export/fn substitute [(state T) (type signature/Type)] signature/Type
   ; Rebuild an ordinary root without allocating a pending frame for every argument.
   (match (get type head)
     ((Variable token _) (replacement state type token))
@@ -303,7 +303,7 @@
           (substitute-rest state items (array/repeat (substitute-child state (array/get items 0)) (array/length items)) 1)))]
         (rebuilt type args)))))
 
-(fn/private known [(state T) (pattern signature/Type)] bool/T
+(fn known [(state T) (pattern signature/Type)] bool/T
   (or (complete state) (! (signature/any-part pattern (lambda [type]
     (match (get type head)
       ((Variable token _)
@@ -313,11 +313,11 @@
 
 ; Guides an operand with an expected type from earlier arguments.
 ; @returns its specialization only when the needed bindings are known.
-(fn hint [(state T) (pattern signature/Type)] (option/T signature/Type)
+(export/fn hint [(state T) (pattern signature/Type)] (option/T signature/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
 
 ; An unresolved projection can still change when another argument supplies its receiver.
-(fn/private matches-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
+(fn matches-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
   (let/* [
     (p (signature/underlying pattern))
     (a (signature/underlying actual))]
@@ -333,7 +333,7 @@
 
 ; Learns from an associated type only when all its observable parts agree.
 ; A failed speculative match leaves the caller's argument slots unchanged.
-(fn collect-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
+(export/fn collect-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
   (if (known state pattern) true
     (let trial (with state {values (array/clone (get state values))})
       (do (collect trial pattern actual)
@@ -344,14 +344,14 @@
             true)
           false)))))
 
-(fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
+(fn uses [(type signature/Type) (binder reader/Form)] bool/T
   (signature/any-part type (lambda [base]
     (match (get base head)
       ((Variable token _) (ref/same token binder))
       (_ false)))))
 
 ; Lists unsolved binders in written order even when the entire pattern is a single hole.
-(fn open-slots [(state T) (pattern signature/Type)] (array/T reader/Form)
+(export/fn open-slots [(state T) (pattern signature/Type)] (array/T reader/Form)
   (if (complete state) (array/literal reader/Form)
     (array/filter-indexed (get state binders) (lambda [i binder]
       (and (match (array/get (get state values) i) ((None) true) (_ false))
@@ -359,7 +359,7 @@
 
 ; Replace a guided slot and transfer its remaining binders to the surrounding shape.
 ; This view is only used for inference and cannot complete a call on its own.
-(fn/private compose [(state T) (pattern signature/Type) (open (array/T reader/Form))] signature/Constructor
+(fn compose [(state T) (pattern signature/Type) (open (array/T reader/Form))] signature/Constructor
   (let/* [
     (remaining ((vector/create reader/Form)))
     (copy (with state {values (array/clone (get state values))}))]
@@ -377,7 +377,7 @@
 
 ; Guides a constructor with incomplete evidence.
 ; Retains unresolved parameters alongside the partially specialized type.
-(fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
+(export/fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
   (match (signature/underlying pattern)
     ({head (Variable token _)}
       (let i (slot state token 0)
@@ -395,7 +395,7 @@
 
 ; Guides a call from the surrounding result type.
 ; Collects the known parts of a complete or partially inferred result.
-(fn collect-result [(state T) (result signature/Type) (expected (option/T signature/Type))
+(export/fn collect-result [(state T) (result signature/Type) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] unit/T
   (match expected
     ((Some type) (collect state result type))
@@ -406,7 +406,7 @@
 
 ; Guides a callback before checking the remaining positional arguments.
 ; Collects result evidence in a copy so argument types retain priority.
-(fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
+(export/fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] T
   (if (or (complete state) (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false)))) state
     (let copy (with state {values (array/clone (get state values)) guides (array/clone (get state guides))})
@@ -417,12 +417,12 @@
 
 ; Checks an explicit call containing holes.
 ; Tracks its written arguments, specialized signature and inference slots.
-(struct Application [(state T) (types (array/T signature/Type))
+(export/struct Application [(state T) (types (array/T signature/Type))
   (arguments (array/T signature/Type)) (holes (array/T signature/Type))])
 
 ; Prepares explicit type arguments.
 ; Resolves annotations and opens a fresh slot for each hole.
-(fn explicit [(ctx signature/Context) (signature declaration/Function) (types (array/T signature/Type))
+(export/fn explicit [(ctx signature/Context) (signature declaration/Function) (types (array/T signature/Type))
   (written (array/T reader/Form))] (result/T Application signature/Error)
   (let/* [
     (slots ((vector/create signature/Type)))
@@ -441,13 +441,13 @@
 
 ; Finalizes a generic application.
 ; @returns concrete arguments or the first unresolved hole.
-(fn instances [(application Application)] (result/T (array/T signature/Type) signature/Type)
+(export/fn instances [(application Application)] (result/T (array/T signature/Type) signature/Type)
   (let state (get application state)
     (match (array/find (get application holes) (lambda [hole] (! (known state hole))))
       ((Some hole) (raise hole))
       ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
 
-(fn/private slot-token [(type signature/Type)] reader/Form
+(fn slot-token [(type signature/Type)] reader/Form
   (match (get type head)
     ((Substitution value) (slot-token value))
     (_ (get type token))))
@@ -455,7 +455,7 @@
 ; Prefer the written argument even when the alias reorders it.
 ; A fixed component introduced by the alias belongs to the alias use itself.
 ; A substitution in the expansion leads back to an argument we already searched.
-(fn/private written-slot [(root signature/Type) (token reader/Form) (expanded bool/T :default false)]
+(fn written-slot [(root signature/Type) (token reader/Form) (expanded bool/T :default false)]
   (option/T signature/Type)
   (match (get root head)
     ((Substitution value) (if expanded (variant _ None) (written-slot value token)))
@@ -468,7 +468,7 @@
 
 ; A fixed part of an expansion belongs to the particular use of its alias.
 ; A forwarded argument resumes its own spelling when it leaves the alias body.
-(fn/private enclosing [(alias (Nullable signature/Type)) (type signature/Type) (children bool/T)]
+(fn enclosing [(alias (Nullable signature/Type)) (type signature/Type) (children bool/T)]
   (Nullable signature/Type)
   (match (get type head)
     ((Substitution bound)
@@ -481,7 +481,7 @@
       (enclosing (if (ref/is-null alias) (ref/nullable type) alias) value children))
     (_ (if (or children (! (ref/is-null alias))) alias (ref/nullable type)))))
 
-(fn/private mismatch-site [(origin (option/T signature/Type)) (path (list/T signature/Type))
+(fn mismatch-site [(origin (option/T signature/Type)) (path (list/T signature/Type))
   (pattern signature/Type)] (option/T signature/Type)
   (let/* [
     (owner (list/fold (list/reverse path) (ref/null signature/Type) (lambda [alias type] (enclosing alias type true))))
@@ -490,14 +490,14 @@
       ((Some root) (written-slot root (get site token)))
       (_ (variant _ Some site)))))
 
-(fn/private shape-args [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
+(fn shape-args [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
   (patterns (array/T signature/Type)) (actuals (array/T signature/Type)) (i i32/T) (rest (Nullable Siblings))]
   (result/T unit/T signature/Error)
   (shape state origin fixed path (array/get patterns i) (array/get actuals i)
     (remaining patterns actuals i rest (ref/nullable path))))
 
 ; A known parent has only known children, so only a mismatched head needs the binding check.
-(fn/private shape [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
+(fn shape [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
   (pattern signature/Type) (actual signature/Type) (rest (Nullable Siblings))] (result/T unit/T signature/Error)
   (let/* [
     (p (signature/underlying pattern))
@@ -528,13 +528,13 @@
 
 ; Locates the first incompatible constructor before reporting an unresolved type argument.
 ; An enclosing annotation can supply a fixed field through a chain of substitutions.
-(fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)
+(export/fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)
   (origin (option/T signature/Type) :default (variant _ None))] (result/T unit/T signature/Error)
   (shape state origin fixed (list/empty) pattern actual (ref/null Siblings)))
 
 ; Diagnoses conflicts within a partial type.
 ; Compares known parts of the expected type with the operand.
-(fn check-argument [(plan Application) (input signature/Type) (actual signature/Type)]
+(export/fn check-argument [(plan Application) (input signature/Type) (actual signature/Type)]
   (result/T unit/T signature/Error)
   (let pattern (signature/underlying input)
     (match (array/find (get plan arguments) (lambda [arg] (ref/same (signature/underlying arg) pattern)))

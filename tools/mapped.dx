@@ -10,15 +10,15 @@
 (import std/vector)
 
 ; The compiler sends three byte strings with newline-terminated decimal lengths.
-(struct/private Input [(bytes byte-array/T) (mut at i32/T)])
+(struct Input [(bytes byte-array/T) (mut at i32/T)])
 
-(fn/private header-end [(data byte-array/T) (at i32/T) (n i32/T)] i32/T
+(fn header-end [(data byte-array/T) (at i32/T) (n i32/T)] i32/T
   (match (byte-array/maybe-get data at)
     ((Some 10) :when (> n 0) at)
     ((Some c) :when (and (>= c 48) (<= c 57) (< n 9)) (header-end data (+ at 1) (+ n 1)))
     (_ (trap))))
 
-(fn/private frame [(input Input)] byte-array/T
+(fn frame [(input Input)] byte-array/T
   (let/* [
     (data (get input bytes))
     (at (get input at))
@@ -31,7 +31,7 @@
       (_ (trap)))))
 
 ; Preserves the five extra punctuation marks that encodeURIComponent leaves literal.
-(fn/private component [(s text/T)] text/T
+(fn component [(s text/T)] text/T
   (match (url/encode-component s)
     ((Ok value)
       (text/replace (text/replace (text/replace (text/replace (text/replace
@@ -39,7 +39,7 @@
     (_ (trap))))
 
 ; Assigns one index per resolved path in the order retained instructions first use it.
-(fn source-index [(paths (array/T text/T)) (root text/T) (repo text/T)
+(export/fn source-index [(paths (array/T text/T)) (root text/T) (repo text/T)
   (directory text/T) (sources (vector/T text/T))] (-> i32/T i32/T)
   (let/* [
     (relative (path/relative-from directory))
@@ -57,7 +57,7 @@
               (_ (let n (vector/length sources) (do (vector/push sources url) n)))))]
             (do (array/set indices i position) position)))))))
 
-(fn/private build [(data byte-array/T) (rows (array/T map/Marker)) (sources (vector/T text/T))
+(fn build [(data byte-array/T) (rows (array/T map/Marker)) (sources (vector/T text/T))
   (index (-> i32/T i32/T)) (name text/T)] unit/T
   (let/* [
     (mappings (match (map/instructions data rows index)
@@ -71,7 +71,7 @@
       (cli/write-bytes data)
       (cli/write-bytes section))))
 
-(fn/private render [(input Input) (root text/T) (repo text/T) (directory text/T) (name text/T)] unit/T
+(fn render [(input Input) (root text/T) (repo text/T) (directory text/T) (name text/T)] unit/T
   (let/* [
     (data (frame input))
     (labels (match (utf8/decode (frame input)) ((Ok s) s) (_ (trap))))

@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Language and host effects](../language.md) · [Glossary](../../../../../docs/glossary.md)
 
-Put a [callback bound](callback-bounds.md) on a parameter of `fn` or `fn/private` to restrict what the caller can supply.
+Put a [callback bound](callback-bounds.md) on a parameter of `fn` or `export/fn` to restrict what the caller can supply.
 For a callback the caller may omit, see [optional callback parameters](fields.md#optional-callback-parameters).
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
@@ -31,10 +31,10 @@ To pass the helper itself, repeat its callback requirements in the receiving par
 ```dx
 (fn local [] i32/T 42)
 
-(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects []
+(fn invoke [(f (-> i32/T :effects []))] i32/T :effects []
   (f))
 
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
+(fn pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
   (apply k local))
 
 (fn run [] i32/T :effects []
@@ -49,13 +49,13 @@ Pass a helper by name or choose it inside the checked argument.
 ```dx
 (fn local [] i32/T 42)
 
-(fn/private checked [(f (-> i32/T :effects []))] i32/T
+(fn checked [(f (-> i32/T :effects []))] i32/T
   (f))
 
-(fn/private twice [(f (-> i32/T))] i32/T
+(fn twice [(f (-> i32/T))] i32/T
   (+ (f) (f)))
 
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
+(fn pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
   (k local))
 
 (fn run [(flag bool/T)] i32/T :effects []
@@ -154,11 +154,11 @@ The helper can invoke that callback any number of times, including zero.
 (fn twice [(f (-> i32/T))] i32/T :effects [(call f)]
   (+ (f) (f)))
 
-(fn/private offline [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+(fn offline [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
   :effects []
   (helper local))
 
-(fn/private online [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+(fn online [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
   :effects [read]
   (helper read))
 

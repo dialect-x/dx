@@ -8,22 +8,22 @@
 (import std/utf8)
 
 ; Normalizes form data while preserving repeated fields and their order.
-(fn normalize [(raw text/T)] (result/T text/T url/Error)
+(export/fn normalize [(raw text/T)] (result/T text/T url/Error)
   (url/write-query (try/result (url/read-query raw))))
 
 ; Encodes a binary echo for a complete request from any transport.
-(fn echo [(request http/Request)] (result/T byte-array/T text/T)
+(export/fn echo [(request http/Request)] (result/T byte-array/T text/T)
   (encoded (http/write-response (get request method) 200 (get request body)
     :headers (array/literal http/Header (new http/Header "Content-Type" "application/octet-stream")))))
 
-(fn/private encoded [(response (result/T byte-array/T http/WriteError))] (result/T byte-array/T text/T)
+(fn encoded [(response (result/T byte-array/T http/WriteError))] (result/T byte-array/T text/T)
   (result/map-error response (lambda [_] "cannot encode response")))
 
 ; Encodes an empty error response for a rejected request.
-(fn reject [(status i32/T)] (result/T byte-array/T text/T)
+(export/fn reject [(status i32/T)] (result/T byte-array/T text/T)
   (encoded (http/write-response "GET" status (byte-array/repeat 0 0))))
 
-(fn/private rpc-response [(request http/Request)] (result/T byte-array/T text/T)
+(fn rpc-response [(request http/Request)] (result/T byte-array/T text/T)
   (let/* [
     (method (get request method))
     (_ (if (text/= method "POST") ()
@@ -48,7 +48,7 @@
 
 ; Handles JSON-RPC at `/rpc`, normalizes `/query` and echoes other request bodies.
 ; @returns A complete HTTP response or an encoding error.
-(fn route [(request http/Request)] (result/T byte-array/T text/T)
+(export/fn route [(request http/Request)] (result/T byte-array/T text/T)
   (let target (url/split-target (get request target))
     (match (get target path)
       ("/rpc" (rpc-response request))

@@ -1,63 +1,63 @@
 ; Describes the unary callback accepted by the provider.
-(type/alias Step (FnRef i32/T i32/T))
+(export/type Step (FnRef i32/T i32/T))
 ; Describes a nullable unary callback.
-(type/alias MaybeStep (Nullable Step))
+(export/type MaybeStep (Nullable Step))
 ; Describes a nullary callback.
-(type/alias Value (FnRef i32/T))
+(export/type Value (FnRef i32/T))
 
 ; Obtains the provider's unary callback.
-(import/fn inc "provider" "inc" [i32/T] i32/T)
+(export/import/fn inc "provider" "inc" [i32/T] i32/T)
 ; Obtains the provider's nullary callback.
-(import/fn other "provider" "other" [] i32/T)
+(export/import/fn other "provider" "other" [] i32/T)
 ; Chooses a nullable reference.
-(import/fn choose "provider" "choose" [bool/T] MaybeStep)
+(export/import/fn choose "provider" "choose" [bool/T] MaybeStep)
 ; Recovers a nullable reference after a throw.
-(import/fn recover "provider" "recover" [bool/T] MaybeStep)
+(export/import/fn recover "provider" "recover" [bool/T] MaybeStep)
 ; Invokes a callback with a fallback.
-(import/fn run "provider" "run" [MaybeStep] i32/T)
+(export/import/fn run "provider" "run" [MaybeStep] i32/T)
 ; Invokes a callback after testing its result.
-(import/fn guarded "provider" "guarded" [MaybeStep] i32/T)
+(export/import/fn guarded "provider" "guarded" [MaybeStep] i32/T)
 ; Requires and invokes a callback.
-(import/fn force "provider" "force" [MaybeStep] i32/T)
+(export/import/fn force "provider" "force" [MaybeStep] i32/T)
 ; Widens a nullable callback.
-(import/fn erase "provider" "erase" [MaybeStep] funcref)
+(export/import/fn erase "provider" "erase" [MaybeStep] funcref)
 ; Calls a function inferred from the first branch.
-(import/fn infer-first "provider" "infer-first" [bool/T] i32/T)
+(export/import/fn infer-first "provider" "infer-first" [bool/T] i32/T)
 ; Calls a function inferred from the last branch.
-(import/fn infer-last "provider" "infer-last" [bool/T] i32/T)
+(export/import/fn infer-last "provider" "infer-last" [bool/T] i32/T)
 ; Returns an erased reference from a conditional.
-(import/fn infer-erased "provider" "infer-erased" [bool/T] non-null-funcref)
+(export/import/fn infer-erased "provider" "infer-erased" [bool/T] non-null-funcref)
 ; Returns an erased reference from a match.
-(import/fn mixed "provider" "mixed" [bool/T] non-null-funcref)
+(export/import/fn mixed "provider" "mixed" [bool/T] non-null-funcref)
 ; Selects the nullary reference or null.
-(import/fn abstract "provider" "abstract" [bool/T] funcref)
+(export/import/fn abstract "provider" "abstract" [bool/T] funcref)
 ; Merges typed references.
-(import/fn merge "provider" "merge" [bool/T MaybeStep (Nullable Value)] funcref)
+(export/import/fn merge "provider" "merge" [bool/T MaybeStep (Nullable Value)] funcref)
 ; Merges typed references in reverse order.
-(import/fn reversed "provider" "merge-reversed" [bool/T MaybeStep (Nullable Value)] funcref)
+(export/import/fn reversed "provider" "merge-reversed" [bool/T MaybeStep (Nullable Value)] funcref)
 ; Selects between different signatures.
-(import/fn select-mixed "provider" "select-mixed" [bool/T MaybeStep] funcref)
+(export/import/fn select-mixed "provider" "select-mixed" [bool/T MaybeStep] funcref)
 ; Merges typed and erased references.
-(import/fn merge-abstract "provider" "merge-abstract" [bool/T non-null-funcref MaybeStep] funcref)
+(export/import/fn merge-abstract "provider" "merge-abstract" [bool/T non-null-funcref MaybeStep] funcref)
 ; Matches a reference directly.
-(import/fn present "provider" "present" [funcref] funcref)
+(export/import/fn present "provider" "present" [funcref] funcref)
 ; Matches a reference inside a variant.
-(import/fn nested "provider" "nested" [funcref] funcref)
+(export/import/fn nested "provider" "nested" [funcref] funcref)
 ; Invokes an optional record field.
-(import/fn from-entry "provider" "from-entry" [bool/T i32/T] i32/T)
+(export/import/fn from-entry "provider" "from-entry" [bool/T i32/T] i32/T)
 ; Invokes an optional array element.
-(import/fn from-array "provider" "from-array" [i32/T] i32/T)
+(export/import/fn from-array "provider" "from-array" [i32/T] i32/T)
 
-(fn/private unary [(f funcref)] bool/T
+(fn unary [(f funcref)] bool/T
   (match f
     ((:is Step step) (and (= (step 41) 42) (= (step -2) -1)))
     (_ false)))
 
-(fn/private nullary [(f funcref)] bool/T
+(fn nullary [(f funcref)] bool/T
   (match f ((:is Value get-value) (= (get-value) 0)) (_ false)))
 
 ; Checks function inference through conditionals, matches, selections and catches.
-(fn branches [] bool/T
+(export/fn branches [] bool/T
   (and (ref/is-null (recover false)) (unary (recover true))
     (nullary (mixed false)) (unary (mixed true))
     (ref/is-null (abstract false)) (nullary (abstract true))
@@ -66,14 +66,14 @@
     (= (infer-last false) 42) (= (infer-last true) -1)
     (unary (infer-erased true)) (nullary (infer-erased false))))
 
-(fn/private left-ok [(f funcref) (has bool/T)] bool/T
+(fn left-ok [(f funcref) (has bool/T)] bool/T
   (if has (unary f) (ref/is-null f)))
 
-(fn/private right-ok [(f funcref) (has bool/T)] bool/T
+(fn right-ok [(f funcref) (has bool/T)] bool/T
   (if has (nullary f) (ref/is-null f)))
 
 ; Checks both sides of every merge for each pair of nullable inputs.
-(fn merges [(a bool/T) (b bool/T)] bool/T
+(export/fn merges [(a bool/T) (b bool/T)] bool/T
   (let/* [
     (left (if a (ref/func inc) (ref/null Step)))
     (right (if b (ref/func other) (ref/null Value)))]
@@ -87,7 +87,7 @@
       (left-ok (merge-abstract false (ref/func other) left) a))))
 
 ; Checks null patterns and guarded calls with both default and initialized storage.
-(fn patterns [] bool/T
+(export/fn patterns [] bool/T
   (let/* [
     (empty (ref/null Step))
     (step (ref/nullable (ref/func inc)))]
@@ -101,15 +101,15 @@
       (= (from-array 0) -1) (= (from-array 1) 42))))
 
 ; Records which checker callback ran after erasure in the provider.
-(global (mut trace) i32/T 0)
+(export/global (mut trace) i32/T 0)
 
-(fn/private mark [(n i32/T)] i32/T
+(fn mark [(n i32/T)] i32/T
   (do (global/set trace (+ (* 10 (global/get trace)) n)) (global/get trace)))
 
-(fn/private append [] i32/T (mark 2))
+(fn append [] i32/T (mark 2))
 
 ; Distinguishes checker callbacks from provider functions with the same signatures.
-(fn round-trip [] bool/T
+(export/fn round-trip [] bool/T
   (let/* [
     (left (ref/nullable (ref/func mark)))
     (right (ref/nullable (ref/func append)))]
@@ -123,4 +123,4 @@
         (= (global/get trace) 12324)))))
 
 ; Forces a missing function to trigger the non-null assertion.
-(fn missing [] i32/T (force (ref/null Step)))
+(export/fn missing [] i32/T (force (ref/null Step)))

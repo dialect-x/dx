@@ -4,14 +4,14 @@
 (import std/text)
 (import std/timestamp :as ts)
 
-(fn/private parse [(source text/T)] ts/T
+(fn parse [(source text/T)] ts/T
   (match (ts/try-parse source) ((Ok value) value) (_ (trap))))
 
-(fn/private canonical [(source text/T) (expected text/T)] bool/T
+(fn canonical [(source text/T) (expected text/T)] bool/T
   (let instant (parse source)
     (and (text/= (ts/format instant) expected) (equal/same instant (parse expected)))))
 
-(fn/private invalid [(source text/T)] bool/T
+(fn invalid [(source text/T)] bool/T
   (match (ts/try-parse source)
     ((Err error) (> (text/code-unit-length (text/of error)) 0))
     (_ false)))
@@ -52,7 +52,7 @@
       (match (order/compare a b) ((Equal) true) (_ false))
       (match (order/compare c b) ((Greater) true) (_ false)))))
 
-(fn/private outside [(seconds i64/T) (nanos i32/T)] bool/T
+(fn outside [(seconds i64/T) (nanos i32/T)] bool/T
   (match (ts/maybe-of-unix-seconds seconds :nanosecond nanos)
     ((None) true)
     (_ false)))
@@ -84,7 +84,7 @@
     (invalid "1999-01-01T12:00:00+00.00") (invalid "1999-01-01T12:00:00+00:00Z")
     (invalid "1999-01-01T12:00:00Z ")))
 
-(fn/private prefixes [(s text/T) (n i32/T)] bool/T
+(fn prefixes [(s text/T) (n i32/T)] bool/T
   (if (= n (text/code-unit-length s)) true
     (and (invalid (text/slice s 0 n)) (prefixes s (+ n 1)))))
 
@@ -94,7 +94,7 @@
 (test "timestamp rejects astral characters that straddle the date boundary"
   (and (invalid "2000-02-2🚀T00:00:00Z") (invalid "2000-02-29🚀00:00:00Z")))
 
-(fn/private shows-offset [(value ts/T) (offset i32/T) (expected text/T)] bool/T
+(fn shows-offset [(value ts/T) (offset i32/T) (expected text/T)] bool/T
   (match (ts/maybe-format-offset value offset)
     ((Some s) (text/= s expected))
     (_ false)))
@@ -111,7 +111,7 @@
       (shows-offset instant -93599 "1969-12-30T22:00:01.0002-25:59:59")
       (text/= (ts/format instant) "1970-01-01T00:00:00.0002Z"))))
 
-(fn/private invalid-offset [(value ts/T) (offset i32/T)] bool/T
+(fn invalid-offset [(value ts/T) (offset i32/T)] bool/T
   (match (ts/maybe-format-offset value offset)
     ((None) true)
     (_ false)))

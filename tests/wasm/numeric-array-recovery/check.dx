@@ -2,14 +2,14 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file name bytes)
       ((Ok _) ())
       (_ (trap))))
     (_ (trap))))
 
-(fn/private values [(element text/T) (literal text/T) (projection text/T) (result text/T) (expected text/T)] unit/T
+(fn values [(element text/T) (literal text/T) (projection text/T) (result text/T) (expected text/T)] unit/T
   (let/* [
     (read (text/format " array.get $a " projection))
     (answer (text/format ") (" result ".const " expected "))\n"))]
@@ -30,7 +30,7 @@
         "(assert_return (invoke \"repeat\"" answer)))))
 
 ; Generates array operations that expose exact scalar bits or one vector lane.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (values "i64" "i64.const -7000000000" "" "i64" "-7000000000")
     (values "f32" "f32.const -0" "i32.reinterpret_f32" "i32" "-2147483648")

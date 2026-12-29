@@ -4,16 +4,16 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+(fn index [(exports (list/T wasm/Export)) (name text/T)] i32/T
   (match (list/find exports (lambda [item] (text/= (get item name) name)))
     ((Some {kind (Function) index i}) i)
     (_ -1)))
 
-(struct/private Image [(bytes byte-array/T) (exports (list/T wasm/Export)) (imported i32/T)
+(struct Image [(bytes byte-array/T) (exports (list/T wasm/Export)) (imported i32/T)
   (bodies (array/T wasm/CodeBody)) (tables (list/T wasm/DefinedTable))
   (globals (list/T wasm/DefinedGlobal)) (segments (list/T wasm/ElementSegment))])
 
-(fn/private function-count [(imports (list/T wasm/Import)) (allow-tables bool/T) (count i32/T)] i32/T
+(fn function-count [(imports (list/T wasm/Import)) (allow-tables bool/T) (count i32/T)] i32/T
   (match imports
     ((Empty) count)
     ((Link entry rest)
@@ -23,7 +23,7 @@
         (_ -1)))))
 
 ; Only cast checks allow imported tables since they never resolve a slot by table index.
-(fn/private inspect-module [(bytes byte-array/T) (allow-tables bool/T) (check (-> Image bool/T))] bool/T
+(fn inspect-module [(bytes byte-array/T) (allow-tables bool/T) (check (-> Image bool/T))] bool/T
   (let/* [
     (exports (match (wasm/exports bytes) ((Ok items) items) (_ (return false))))
     (imports (match (wasm/imports bytes) ((Ok items) items) (_ (return false))))
@@ -37,10 +37,10 @@
       (list/all (match (wasm/sections bytes) ((Ok items) items) (_ (return false))) (lambda [s] (!= (get s id) 8)))
       (check (new Image bytes exports imported bodies tables globals segments)))))
 
-(fn/private inspect [(bytes byte-array/T) (check (-> Image bool/T))] bool/T
+(fn inspect [(bytes byte-array/T) (check (-> Image bool/T))] bool/T
   (inspect-module bytes false check))
 
-(fn/private instructions [(image Image) (i i32/T)] (list/T wasm/Instruction)
+(fn instructions [(image Image) (i i32/T)] (list/T wasm/Instruction)
   (match (array/maybe-get (get image bodies) (- i (get image imported)))
     ((Some body)
       (match (wasm/body-instructions (get image bytes) body)
@@ -48,24 +48,24 @@
         (_ (list/empty))))
     (_ (list/empty))))
 
-(fn/private reference [(ops (list/T wasm/Instruction))] i32/T
+(fn reference [(ops (list/T wasm/Instruction))] i32/T
   (match ops
     ((Link (RefFunc i) (Link (End) (Empty))) i)
     (_ -1)))
 
 ; A generic factory can forward to a library specialization until the optimizer inlines it.
-(fn/private returned [(image Image) (name text/T)] i32/T
+(fn returned [(image Image) (name text/T)] i32/T
   (let ops (instructions image (index (get image exports) name))
     (match ops
       ((Link (ReturnCall _ i) (Link (End) (Empty))) (reference (instructions image i)))
       (_ (reference ops)))))
 
-(fn/private table-export [(image Image) (name text/T) (at i32/T)] bool/T
+(fn table-export [(image Image) (name text/T) (at i32/T)] bool/T
   (match (list/find (get image exports) (lambda [e] (text/= (get e name) name)))
     ((Some {kind (Table) index i}) (= i at))
     (_ false)))
 
-(fn/private seed [(image Image) (name text/T)] i32/T
+(fn seed [(image Image) (name text/T)] i32/T
   (match (list/find (get image exports) (lambda [e] (text/= (get e name) name)))
     ((Some {kind (Global) index 0})
       (match (get image globals)
@@ -73,29 +73,29 @@
         (_ -1)))
     (_ -1)))
 
-(fn/private initial [(image Image)] i32/T
+(fn initial [(image Image)] i32/T
   (match (get image tables)
     ((Link {initializer (Some ops)} _) (reference ops))
     (_ -1)))
 
-(fn/private active [(image Image)] (list/T wasm/ElementSegment)
+(fn active [(image Image)] (list/T wasm/ElementSegment)
   (list/filter (get image segments) (lambda [s] (match (get s mode) ((Active _ _) true) (_ false)))))
 
 ; Only slot one and later are overwritten in the fixtures with active segments.
-(fn/private second [(image Image)] i32/T
+(fn second [(image Image)] i32/T
   (match (active image)
     ((Link {mode (Active 0 (Link (I32Const 1) (Link (End) (Empty))))
       items (Expressions (Link ops _))} (Empty)) (reference ops))
     (_ -1)))
 
-(fn/private single [(image Image) (name text/T) (expected i32/T)] bool/T
+(fn single [(image Image) (name text/T) (expected i32/T)] bool/T
   (and (>= expected 0) (table-export image name 0)
     (= (list/length (get image tables)) 1)
     (= (initial image) expected)
     (= (list/length (active image)) 0)))
 
 ; Verifies that both aliases, returned references and the initial table slot share a function index.
-(fn matches [(bytes byte-array/T) (raw bool/T)] bool/T
+(export/fn matches [(bytes byte-array/T) (raw bool/T)] bool/T
   (inspect bytes (lambda [image]
     (let expected (index (get image exports) "alias")
       (and
@@ -104,7 +104,7 @@
         (= (returned image "factory") expected)
         (or (! raw) (= (returned image "raw") expected)))))))
 
-(fn/private duplicate [(image Image)] bool/T
+(fn duplicate [(image Image)] bool/T
   (let factory (returned image "factory")
     (and (>= factory 0)
       (table-export image "slots" 0)
@@ -114,7 +114,7 @@
       (>= (returned image "numbers") 0)
       (!= factory (returned image "numbers")))))
 
-(fn/private installed [(image Image) (flag i32/T)] bool/T
+(fn installed [(image Image) (flag i32/T)] bool/T
   (match (instructions image (index (get image exports) "install"))
     ((Link (I32Const 1) (Link (I32Const 0) (Link (I32Const 1) (Link (TableInit segment 1) (Link (I32Const 0) (Link (End) (Empty)))))))
       (match (list/head (list/drop (get image segments) segment))
@@ -122,7 +122,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private generic [(image Image)] bool/T
+(fn generic [(image Image)] bool/T
   (let/* [
     (step (returned image "step"))
     (flag (returned image "flag"))]
@@ -137,7 +137,7 @@
         ((Link (LocalGet 0) (Link (End) (Empty))) true)
         (_ false)))))
 
-(fn/private entries [(image Image)] bool/T
+(fn entries [(image Image)] bool/T
   (let/* [
     (exports (get image exports))
     (names (list/filter exports (lambda [e] (! (text/contains (get e name) "/")))))
@@ -162,7 +162,7 @@
       (= (index exports "emit") (returned image "get-emit")))))
 
 ; Checks each callback fixture against the identities it promises at its public boundary.
-(fn adapter [(bytes byte-array/T) (name text/T)] bool/T
+(export/fn adapter [(bytes byte-array/T) (name text/T)] bool/T
   (inspect bytes (lambda [image]
     (let exports (get image exports)
       (match name
@@ -179,7 +179,7 @@
         (_ false))))))
 
 ; Checks the factory target and the unmodified nullable argument before indirect dispatch.
-(fn dispatch [(bytes byte-array/T)] bool/T
+(export/fn dispatch [(bytes byte-array/T)] bool/T
   (inspect bytes (lambda [image]
     (let target (index (get image exports) "increment")
       (and (>= target 0) (= target (returned image "factory"))
@@ -188,7 +188,7 @@
           (_ false)))))))
 
 ; Checks that each successful cast returns the original reference since ref.eq cannot compare functions.
-(fn casts [(bytes byte-array/T) (names (array/T text/T)) (nullable bool/T)] bool/T
+(export/fn casts [(bytes byte-array/T) (names (array/T text/T)) (nullable bool/T)] bool/T
   (inspect-module bytes true (lambda [image]
     (array/all names (lambda [name]
       (match (instructions image (index (get image exports) name))

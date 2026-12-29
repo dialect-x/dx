@@ -6,15 +6,15 @@
 (import std/set)
 (import std/text)
 
-(fn/private route [(item recursion/Case)] text/T
+(fn route [(item recursion/Case)] text/T
   (match (get item path)
     ((Some path) (text/join path " "))
     ((None) "")))
 
-(fn/private fourth [(item recursion/Case)] bool/T
+(fn fourth [(item recursion/Case)] bool/T
   (match (get item path) ((Some path) (= (array/length path) 6)) ((None) false)))
 
-(fn/private selection [(cases (array/T recursion/Case)) (total i32/T) (rejected i32/T) (last i32/T)] bool/T
+(fn selection [(cases (array/T recursion/Case)) (total i32/T) (rejected i32/T) (last i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
@@ -53,7 +53,7 @@
         (text/= (route (array/get cases (+ 2 i))) (route (array/get callbacks i))))))))
 
 ; The first helper's two dependencies are visible separately in the one-read input pairs.
-(fn/private inferred [(cases (array/T recursion/Case)) (i i32/T)] bool/T
+(fn inferred [(cases (array/T recursion/Case)) (i i32/T)] bool/T
   (let/* [
     (neither (array/get cases i))
     (g (array/get cases (+ 512 i)))

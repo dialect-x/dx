@@ -5,11 +5,11 @@
 (import std/option)
 (import std/text)
 
-(fn/private total [(cases (array/T storage/Case)) (count (-> storage/Run i32/T))] i32/T
+(fn total [(cases (array/T storage/Case)) (count (-> storage/Run i32/T))] i32/T
   (array/fold cases 0 (lambda [n item]
     (array/fold (get item runs) n (lambda [sum run] (+ sum (count run)))))))
 
-(fn/private matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (calls i32/T) (ticks i32/T)] bool/T
+(fn matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (calls i32/T) (ticks i32/T)] bool/T
   (and
     (= (array/length cases) size)
     (array/all cases (lambda [item] (= (array/length (get item diagnostics)) (if (get item expected) 1 0))))
@@ -19,7 +19,7 @@
     (array/all cases (lambda [item]
       (match (get item runs) ((:array {input 0} {input 1}) true) (_ false))))))
 
-(fn/private forwarded [(cases (array/T storage/Case))] bool/T
+(fn forwarded [(cases (array/T storage/Case))] bool/T
   (iter/all (iter/range 0 (i32// (array/length cases) 2)) (lambda [i]
     (let/* [
       (plain (array/get cases (* 2 i)))
@@ -98,6 +98,6 @@
   (let source (storage/store)
     (and
       (= (array/length (text/split source "\n")) 57)
-      (text/contains source "(struct AliasCellErrNative [(mut run (TaskErrNative i32/T))])")
-      (text/contains source "(enum PlainPairedOptionEvent (Run (o/T (o/T (r/T (-> i32/T) (FnRef i32/T)))))")
-      (text/ends-with source "(type/alias (TaskErrNative A) (r/T i32/T (FnRef A :effects [read])))"))))
+      (text/contains source "(export/struct AliasCellErrNative [(mut run (TaskErrNative i32/T))])")
+      (text/contains source "(export/enum PlainPairedOptionEvent (Run (o/T (o/T (r/T (-> i32/T) (FnRef i32/T)))))")
+      (text/ends-with source "(export/type (TaskErrNative A) (r/T i32/T (FnRef A :effects [read])))"))))

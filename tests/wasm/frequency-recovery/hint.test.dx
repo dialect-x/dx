@@ -1,6 +1,6 @@
 (import hint)
 
-(fn/private site [(index i32/T) (offset i32/T)] hint/Entry
+(fn site [(index i32/T) (offset i32/T)] hint/Entry
   (new hint/Entry index offset 4 (byte-array/literal 1)))
 
 (test "matching opcodes still require distinct ordered hint offsets"

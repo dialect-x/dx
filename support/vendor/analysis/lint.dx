@@ -12,11 +12,11 @@
 (import std/text)
 
 ; Locates a diagnostic in the entry file of the supplied snapshot.
-(struct Finding [(rule text/T) (severity text/T) (span binding/Span) (message text/T)])
+(export/struct Finding [(rule text/T) (severity text/T) (span binding/Span) (message text/T)])
 
 ; Reports unread explicit names in source order, including unused parameters.
 ; An unread name says nothing about effects of its initializer.
-(fn unused [(facts binding/T)] (array/T Finding)
+(export/fn unused [(facts binding/T)] (array/T Finding)
   (let/* [
     (used ((set/create i32/T)))
     (_ (array/for-each (get facts reads) (lambda [use] (do (set/insert used (get use id)) ()))))
@@ -27,13 +27,13 @@
         (text/format "No read of '" (get local name) "' in this snapshot."))))))
 
 ; Formats one unread name with its command-line path and source range.
-(fn format [(label text/T) (item Finding)] text/T
+(export/fn format [(label text/T) (item Finding)] text/T
   (let span (get item span)
     (text/format label ":" (get span start) ".." (get span end) " "
       (get item severity) " [" (get item rule) "] " (get item message))))
 
 ; Writes the entry revision and all unread names in one versioned S-expression.
-(fn write [(revision text/T) (label text/T) (findings (array/T Finding))] text/T
+(export/fn write [(revision text/T) (label text/T) (findings (array/T Finding))] text/T
   (text/format "(lint 1 (file " (json/quote label) " " (json/quote revision) ")"
     (text/join (array/map findings (lambda [item]
       (let span (get item span)
@@ -41,9 +41,9 @@
           (get span end) ") " (json/quote (get item message)) ")")))) "") ")"))
 
 ; Groups unread names from one verified revision with its original display path.
-(struct Report [(path text/T) (revision text/T) (findings (array/T Finding))])
+(export/struct Report [(path text/T) (revision text/T) (findings (array/T Finding))])
 
-(fn/private finding [(index snapshot/Index) (row reader/Form)] (result/T Finding text/T)
+(fn finding [(index snapshot/Index) (row reader/Form)] (result/T Finding text/T)
   (match (get row value)
     ((Group 40 (:array {value (Symbol "warning")} {value (Symbol "unused-local")}
       {value (Group 40 (:array {value (Symbol "at")} first last))} {value (Text message)}))
@@ -57,13 +57,13 @@
           (_ (raise "expected the range of a written name")))))
     (_ (raise "invalid lint finding"))))
 
-(fn/private ordered [(items (array/T Finding)) (at i32/T)] bool/T
+(fn ordered [(items (array/T Finding)) (at i32/T)] bool/T
   (or (>= at (array/length items))
     (and (<= (get (get (array/get items (- at 1)) span) end) (get (get (array/get items at) span) start))
       (ordered items (+ at 1)))))
 
 ; Validates the revision, diagnostic rows and exact token ranges without opening the reported path.
-(fn try-parse [(source text/T) (report text/T)] (result/T Report text/T)
+(export/fn try-parse [(source text/T) (report text/T)] (result/T Report text/T)
   (let input (try/result (reader/read-one report) :map-error (lambda [_] "invalid lint report syntax"))
     (match input
       ((Some {value (Group 40 (:as (:array {value (Symbol "lint")} {value (Number "1" _)}

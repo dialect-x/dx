@@ -4,21 +4,21 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private reject-module [(name text/T) (error text/T) (wat text/T)] unit/T
+(fn reject-module [(name text/T) (error text/T) (wat text/T)] unit/T
   (cli/println (text/format name "|" error "|" wat)))
 
-(fn/private reject [(name text/T) (tables text/T) (body text/T) (error text/T)] unit/T
+(fn reject [(name text/T) (tables text/T) (body text/T) (error text/T)] unit/T
   (reject-module name error (text/format "(module (type (func)) " tables " (func (export \"bad\") " body "))")))
 
-(fn/private invalid [(name text/T) (tables text/T)] unit/T
+(fn invalid [(name text/T) (tables text/T)] unit/T
   (reject name tables "table.size 0 drop" "unsupported table at index 0"))
 
-(fn/private invalid-offset [(name text/T) (type text/T)] unit/T
+(fn invalid-offset [(name text/T) (type text/T)] unit/T
   (reject-module name "unsupported table at index 0"
     (text/format "(module (import \"env\" \"at\" (global $at " type ")) "
       "(table (export \"bad\") 2 funcref) (elem (global.get $at) func))")))
 
-(fn/private typed-tables [(name text/T) (signature text/T)] unit/T
+(fn typed-tables [(name text/T) (signature text/T)] unit/T
   (let/* [
     (header (text/format "(module (type $step (func (param i32) (result i32))) (type $other (func "
       signature ")) (func $wrong (type $other) unreachable) "))
@@ -46,7 +46,7 @@
       (invalid-typed "required-null" "(table 1 (ref $step) (ref.null $step))" "table.size 0 drop")
       (invalid-typed "required-default" "(table 1 (ref $step))" "table.size 0 drop"))))
 
-(fn/private operations [(heap text/T) (source text/T)] unit/T
+(fn operations [(heap text/T) (source text/T)] unit/T
   (let table (text/format "(table 1 " heap "ref)")
     (do
       (reject (text/format heap "-call") table "i32.const 0 call_indirect (type 0)"
@@ -56,7 +56,7 @@
       (reject (text/format heap "-copy") (text/format "(table 1 i31ref) (table 1 " source "ref)")
         "i32.const 0 i32.const 0 i32.const 1 table.copy 0 1" "unsupported table at index 0"))))
 
-(fn/private shared [(file text/T)] unit/T
+(fn shared [(file text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
@@ -66,7 +66,7 @@
       ([(Link {module "host" name "slots"} (Empty)) (Some {kind (Table) index 0})] ())
       (_ (do (cli/eprintln file) (cli/exit 1))))))
 
-(fn/private invalid-tables [] unit/T
+(fn invalid-tables [] unit/T
   (do
     (invalid-offset "offset-mutable" "(mut i32)")
     (invalid-offset "offset-i64" "i64")
@@ -91,7 +91,7 @@
     (invalid "i31-required" "(table 1 (ref i31) (ref.null i31))")))
 
 ; Checks table re-exports or emits invalid modules and the expected diagnostics.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array) (invalid-tables))
     ((:array file) (shared file))

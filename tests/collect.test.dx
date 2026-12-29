@@ -9,10 +9,10 @@
 (import std/set)
 (import std/vector)
 
-(struct/private Token [(id i32/T)])
+(struct Token [(id i32/T)])
 
-(fn/private ok [(item Token)] (result/T Token Token) (variant _ Ok item))
-(fn/private err [(item Token)] (result/T Token Token) (variant _ Err item))
+(fn ok [(item Token)] (result/T Token Token) (variant _ Ok item))
+(fn err [(item Token)] (result/T Token Token) (variant _ Err item))
 
 (test "fold-results skips the callback on failure and can resume at the next item"
   (let/* [
@@ -30,7 +30,7 @@
       (match (iter/fold-results items 7 digits) ((Ok total) (= total 7)) (_ false))
       (= (array/get seen 0) 2))))
 
-(fn/private (ordered C) [(collect (-> (iter/T (result/T Token Token)) (result/T C Token)))
+(fn (ordered C) [(collect (-> (iter/T (result/T Token Token)) (result/T C Token)))
   (read (-> C (iter/T Token)))] bool/T
   (let/* [
     (a (new Token 1))
@@ -58,7 +58,7 @@
     ((ordered (list/T Token)) list/try-of-iter iter/of-list)
     ((ordered (queue/T Token)) queue/try-of-iter iter/of-queue)))
 
-(fn/private (stops Item C) [(value Item) (collect (-> (iter/T (result/T Item Token)) (result/T C Token)))] bool/T
+(fn (stops Item C) [(value Item) (collect (-> (iter/T (result/T Item Token)) (result/T C Token)))] bool/T
   (let/* [
     (first (new Token 1))
     (second (new Token 2))
@@ -87,7 +87,7 @@
         ((Ok q) (match (queue/peek q) ((Some x) (ref/same x next)) (_ false)))
         (_ false)))))
 
-(fn/private numbers [(end i32/T)] (iter/T (result/T i32/T Token))
+(fn numbers [(end i32/T)] (iter/T (result/T i32/T Token))
   (iter/map (iter/range 0 end) (lambda [n] (variant (result/T i32/T Token) Ok n))))
 
 (test "large streams collect without growing the call stack"

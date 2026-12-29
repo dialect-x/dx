@@ -10,9 +10,9 @@
 (import std/bool)
 (import std/gen)
 
-(struct/private Payload [(value i32/T)])
+(struct Payload [(value i32/T)])
 
-(fn/private same-payload [(left (Nullable Payload)) (right (Nullable Payload))] bool/T
+(fn same-payload [(left (Nullable Payload)) (right (Nullable Payload))] bool/T
   (match left
     (null (ref/is-null right))
     ((non-null x)
@@ -150,15 +150,15 @@
         (= (map/size table) 5)
         (match (map/keys table) ((:array 16 48 80 96 112) true) (_ false))))))
 
-(struct/private Key [(id i32/T)] :derive [equal/Eq])
-(fn/private collide [(_ Key)] i32/T 0)
+(struct Key [(id i32/T)] :derive [equal/Eq])
+(fn collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
 
-(fn/private key-set [(xs (array/T i32/T))] (set/T Key)
+(fn key-set [(xs (array/T i32/T))] (set/T Key)
   (let s ((set/create Key))
     (do (array/for-each xs (lambda [i] (do (set/insert s (new Key i)) ()))) s)))
 
-(fn/private set-agrees [(items (set/T Key)) (member (-> i32/T bool/T))] bool/T
+(fn set-agrees [(items (set/T Key)) (member (-> i32/T bool/T))] bool/T
   (and
     (= (set/size items)
       (iter/fold (iter/range 0 33) 0 (lambda [n i] (if (member i) (+ n 1) n))))
@@ -182,7 +182,7 @@
       (set-agrees left in-left)
       (set-agrees right in-right))))
 
-(fn/private retains-key [(table (map/T Key i32/T)) (key Key) (value i32/T)] bool/T
+(fn retains-key [(table (map/T Key i32/T)) (key Key) (value i32/T)] bool/T
   (array/any (map/entries-unsorted table) (lambda [[k v]] (and (ref/same k key) (= value v)))))
 
 (test "map union keeps the left key and value and leaves both maps independent"
@@ -236,12 +236,12 @@
       (retains-key common last 20)
       (= 3 (map/size right)))))
 
-(struct/private Counted [(mut calls i32/T)])
+(struct Counted [(mut calls i32/T)])
 
-(fn/private count-hash [(item Counted)] i32/T
+(fn count-hash [(item Counted)] i32/T
   (do (set item calls (+ 1 (get item calls))) 0))
 
-(fn/private same-counted [(a Counted) (b Counted)] bool/T (ref/same a b))
+(fn same-counted [(a Counted) (b Counted)] bool/T (ref/same a b))
 
 (impl equal/Eq Counted (equal same-counted))
 (impl hash/Hash Counted (hash count-hash))
@@ -288,7 +288,7 @@
         (= 0 (array/length (map/preview table 0)))
         (= 40 (array/length (map/preview table 2147483647)))))))
 
-(fn/private check-preview [(table (map/T i32/T i32/T)) (limit i32/T) (expected i32/T)] bool/T
+(fn check-preview [(table (map/T i32/T i32/T)) (limit i32/T) (expected i32/T)] bool/T
   (let/* [
     (keys (map/preview-keys table limit))
     (values (map/preview-values table limit))
@@ -380,10 +380,10 @@
           (and (= (array/get keys i) (get entry first))
             (= (array/get values i) (get entry second)))))))))
 
-(struct/private Watched [(mut sealed bool/T)])
+(struct Watched [(mut sealed bool/T)])
 
-(fn/private probe-hash [(key Watched)] i32/T (if (get key sealed) (trap) 0))
-(fn/private probe-equal [(a Watched) (b Watched)] bool/T
+(fn probe-hash [(key Watched)] i32/T (if (get key sealed) (trap) 0))
+(fn probe-equal [(a Watched) (b Watched)] bool/T
   (if (or (get a sealed) (get b sealed)) (trap) (ref/same a b)))
 
 (impl equal/Eq Watched (equal probe-equal))

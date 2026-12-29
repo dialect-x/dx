@@ -6,28 +6,28 @@
 (import std/vector)
 
 ; Describes an interval from start inclusive to end exclusive.
-(struct (Range Key) [(start Key) (end Key)])
+(export/struct (Range Key) [(start Key) (end Key)])
 
 ; Stores disjoint half-open ranges in ascending order with touching ranges joined.
 ; Keys must keep a stable total order while any snapshot uses them.
-(struct/opaque (T Key) [(edges (array/T Key))])
+(export/struct/opaque (T Key) [(edges (array/T Key))])
 
 ; Creates a set with no ranges.
-(fn (empty Key) [] (T Key)
+(export/fn (empty Key) [] (T Key)
   (new T (array/literal Key)))
 
-(fn/private (less (Key order/Ord)) [(a Key) (b Key)] bool/T
+(fn (less (Key order/Ord)) [(a Key) (b Key)] bool/T
   (match (order/compare a b) ((Less) true) (_ false)))
 
 ; Covers start inclusive through end exclusive, yielding an empty set for equal or reversed bounds.
-(fn (single (Key order/Ord)) [(start Key) (end Key)] (T Key)
+(export/fn (single (Key order/Ord)) [(start Key) (end Key)] (T Key)
   (if (less start end) (new T (array/literal Key start end)) ((empty Key))))
 
 ; Counts the disjoint ranges after merging overlaps and touching endpoints.
-(fn (size Key) [(items (T Key))] i32/T
+(export/fn (size Key) [(items (T Key))] i32/T
   (i32/>>> (array/length (get items edges)) 1))
 
-(fn/private (at Key) [(items (T Key)) (index i32/T)] (Range Key)
+(fn (at Key) [(items (T Key)) (index i32/T)] (Range Key)
   (let/* [
     (edges (get items edges))
     (offset (* 2 index))]
@@ -35,23 +35,23 @@
 
 ; Returns the normalized interval at a zero-based position in ascending order in constant time.
 ; Returns `None` for an index outside the set.
-(fn (maybe-at Key) [(items (T Key)) (index i32/T)] (option/T (Range Key))
+(export/fn (maybe-at Key) [(items (T Key)) (index i32/T)] (option/T (Range Key))
   (if (or (< index 0) (>= index (size items))) (variant _ None)
     (variant _ Some (at items index))))
 
 ; Returns the normalized ranges in a fresh array in ascending order.
-(fn (ranges Key) [(items (T Key))] (array/T (Range Key))
+(export/fn (ranges Key) [(items (T Key))] (array/T (Range Key))
   (array/init (size items) (lambda [i] (at items i))))
 
 ; Each endpoint toggles membership, starting outside the set.
-(fn/private inside [(count i32/T)] bool/T
+(fn inside [(count i32/T)] bool/T
   (= (i32/& count 1) 1))
 
 ; Tests membership by binary search over the ordered endpoints.
-(fn (contains (Key order/Ord)) [(items (T Key)) (key Key)] bool/T
+(export/fn (contains (Key order/Ord)) [(items (T Key)) (key Key)] bool/T
   (inside (array/upper-bound (get items edges) key)))
 
-(fn/private (join (Key order/Ord)) [(items (array/T (Range Key))) (at i32/T)
+(fn (join (Key order/Ord)) [(items (array/T (Range Key))) (at i32/T)
   (end Key) (out (vector/T Key))] (T Key)
   (if (= at (array/length items))
     (do (vector/push out end) (new T (array/of-vector out)))
@@ -65,7 +65,7 @@
 
 ; Merges overlapping and adjacent ranges without changing the caller's array.
 ; Skips equal and reversed bounds.
-(fn (of-array (Key order/Ord)) [(items (array/T (Range Key)))] (T Key)
+(export/fn (of-array (Key order/Ord)) [(items (array/T (Range Key)))] (T Key)
   (let valid (array/filter items (lambda [r] (less (get r start) (get r end))))
     (if (= (array/length valid) 0) ((empty Key))
       (do
@@ -79,7 +79,7 @@
 
 ; Copy the prefix, merged endpoints and suffix once the final size is known.
 ; The opaque set can share the entire suffix when there are no earlier endpoints.
-(fn/private (finish Key) [(head (array/T Key)) (prefix i32/T) (out (vector/T Key))
+(fn (finish Key) [(head (array/T Key)) (prefix i32/T) (out (vector/T Key))
   (tail (array/T Key)) (start i32/T)] (T Key)
   (let/* [
     (end (+ prefix (vector/length out)))
@@ -96,16 +96,16 @@
             (array/copy result end tail start suffix)
             (new T result)))))))
 
-(enum/private Operation (Union) (Intersection) (Difference))
+(enum Operation (Union) (Intersection) (Difference))
 
-(fn/private keep [(op Operation) (a bool/T) (b bool/T)] bool/T
+(fn keep [(op Operation) (a bool/T) (b bool/T)] bool/T
   (match op
     ((Union) (or a b))
     ((Intersection) (and a b))
     ((Difference) (and a (! b)))))
 
 ; Consume equal endpoints together and return the remaining array and its first needed index.
-(fn/private (merge (Key order/Ord)) [(a (array/T Key)) (b (array/T Key)) (i i32/T) (j i32/T) (previous bool/T)
+(fn (merge (Key order/Ord)) [(a (array/T Key)) (b (array/T Key)) (i i32/T) (j i32/T) (previous bool/T)
   (op Operation) (out (vector/T Key))] (pair/T (array/T Key) i32/T)
   (if (= i (array/length a)) (pair/make b (if (keep op false true) j (array/length b)))
     (if (= j (array/length b)) (pair/make a (if (keep op true false) i (array/length a)))
@@ -124,13 +124,13 @@
 
 ; Skip a prefix only when a whole interval precedes the other input.
 ; Stop at the first possible tie so the merge still selects the left key.
-(fn/private (before (Key order/Ord)) [(a (array/T Key)) (b (array/T Key))] i32/T
+(fn (before (Key order/Ord)) [(a (array/T Key)) (b (array/T Key))] i32/T
   (if (or (= (array/length a) 0) (= (array/length b) 0)
     (! (less (array/get a 1) (array/get b 0))))
     0 (array/lower-bound a (array/get b 0))))
 
 ; Only one side can supply a prefix and every kept endpoint toggles coverage.
-(fn/private (combine (Key order/Ord)) [(left (T Key)) (right (T Key)) (op Operation)] (T Key)
+(fn (combine (Key order/Ord)) [(left (T Key)) (right (T Key)) (op Operation)] (T Key)
   (let/* [
     (a (get left edges))
     (b (get right edges))
@@ -143,13 +143,13 @@
     (finish head prefix out tail start)))
 
 ; Covers keys in either set in at most linear time.
-(fn (union (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+(export/fn (union (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
   (combine left right (variant _ Union)))
 
 ; Covers keys present in both sets.
-(fn (intersection (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+(export/fn (intersection (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
   (combine left right (variant _ Intersection)))
 
 ; Covers keys present in the left set and absent from the right set.
-(fn (difference (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+(export/fn (difference (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
   (combine left right (variant _ Difference)))

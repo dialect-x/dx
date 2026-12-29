@@ -5,10 +5,10 @@
 (import std/result)
 (import std/text)
 
-(fn/private parts [(values (array/T text/T))] (iter/T (result/T text/T cli/TextReadError))
+(fn parts [(values (array/T text/T))] (iter/T (result/T text/T cli/TextReadError))
   (iter/map (iter/of-array values) (lambda [value] (variant result/T Ok value))))
 
-(fn/private check-age [] (array/T text/T)
+(fn check-age [] (array/T text/T)
   (array/literal _ "--candidate" "--min-age" "2d" "--as-of" "2026-12-30T12:00:00Z"))
 
 (test "candidate and history boundaries survive every split and empty chunk"
@@ -51,7 +51,7 @@
     (result/is-err (library-input/review-input (parts (array/literal _ "old\u0000new"))
       (array/literal _ "--candidate" "--candidate")))))
 
-(fn/private broken-input [(prefix text/T) (at i32/T)] (iter/T (result/T text/T cli/TextReadError))
+(fn broken-input [(prefix text/T) (at i32/T)] (iter/T (result/T text/T cli/TextReadError))
   (iter/of-array (array/literal (result/T text/T cli/TextReadError)
     (variant _ Ok prefix) (variant _ Err (variant _ InvalidUtf8 (i64/from-i32 at))))))
 
@@ -67,7 +67,7 @@
           (_ false)))
       (_ false))))
 
-(fn/private package [(paths text/T)] text/T
+(fn package [(paths text/T)] text/T
   (text/format "(library \"app\" (depend clock (path \"../time\"))"
     " (target tool (command \"main.dx\"))"
     " (target api (component \"src/answer.dx\") (world \"dx:app/api@1.0.0\" " paths ")))"))
@@ -133,7 +133,7 @@
       ((Err why) (text/contains why "duplicate WIT directory"))
       (_ false))))
 
-(fn/private dependency-files [(file text/T)] (result/T text/T text/T)
+(fn dependency-files [(file text/T)] (result/T text/T text/T)
   (match file
     ("app/lib.dx" (variant _ Ok "(library \"app\" (depend render (path \"../kit\")))"))
     ("kit/lib.dx" (variant _ Ok (text/format
@@ -141,7 +141,7 @@
       "(target render (component \"src/main.dx\") (world \"demo:kit/paint@1.0.0\" (depend color))) "
       "(target read (component \"src/read/main.dx\") (world \"demo:kit/read@1.0.0\")))")))
     ("ink/lib.dx" (variant _ Ok "(library \"ink\")"))
-    ("kit/src/wasm.dx" (variant _ Ok "; Draws.\n(fn root--draw [] unit/T ())\n"))
+    ("kit/src/wasm.dx" (variant _ Ok "; Draws.\n(export/fn root--draw [] unit/T ())\n"))
     (_ (raise file))))
 
 (test "a client can inspect a direct dependency world and its own WIT dependencies"
@@ -149,7 +149,7 @@
     (match (library-input/dependency-wit "app" "/repo" "render" "render" true dependency-files)
       ((Ok response) (text/= response (text/format
         "demo:kit/paint@1.0.0\nworld-paint.wit\nsrc/wasm.dx\n../kit/wit\n../ink/wit\n\n"
-        "; Draws.\n(fn root--draw [] unit/T ())\n")))
+        "; Draws.\n(export/fn root--draw [] unit/T ())\n")))
       (_ false))
     (match (library-input/dependency-wit "app" "/repo" "render" "read" false dependency-files)
       ((Ok response) (text/= response "demo:kit/read@1.0.0\n\n\n../kit/wit\n\n"))
@@ -161,7 +161,7 @@
       ((Err "Expected a direct dependency named color.") true)
       (_ false))))
 
-(fn/private documentation [(file text/T)] (result/T text/T text/T)
+(fn documentation [(file text/T)] (result/T text/T text/T)
   (match file
     ("kit/lib.dx" (variant _ Ok "(library \"tiles\" (expose shape/rect paint) (source \"src\"))"))
     ("kit/src/paint.dx" (variant _ Ok "Paint."))
@@ -171,7 +171,7 @@
     ("bad/lib.dx" (variant _ Ok "(library \"bad\" (expose missing))"))
     (_ (raise file))))
 
-(fn/private expected [(name text/T)] text/T
+(fn expected [(name text/T)] text/T
   (text/format "{\"library\":\"" name "\",\"modules\":[{\"name\":\"paint\",\"source\":\"Paint.\"},"
     "{\"name\":\"shape/rect\",\"source\":\"Rectangle.\"}]}"))
 

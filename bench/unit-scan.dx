@@ -4,19 +4,19 @@
 (import std/text)
 (import std/url)
 
-(fn/private scan [(label text/T) (source text/T) (unit i32/T) (at i32/T) (expected i32/T) (rounds i32/T)] unit/T
+(fn scan [(label text/T) (source text/T) (unit i32/T) (at i32/T) (expected i32/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds expected (lambda [] (text/scan-to-unit source unit at))))
 
-(fn/private first [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
+(fn first [(label text/T) (source text/T) (needle text/T) (expected i32/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds expected
     (lambda [] (match (text/index-of source needle) ((Some at) at) (_ -1)))))
 
-(fn/private split [(label text/T) (source text/T) (expected i32/T) (rounds i32/T)
+(fn split [(label text/T) (source text/T) (expected i32/T) (rounds i32/T)
   (separator text/T :default "/")] unit/T
   (sample/measure-sum label rounds expected
     (lambda [] (array/length (text/split source separator)))))
 
-(fn/private decode [(label text/T) (source text/T) (rounds i32/T)] unit/T
+(fn decode [(label text/T) (source text/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds (text/code-unit-length source)
     (lambda []
       (match (url/decode-component source)

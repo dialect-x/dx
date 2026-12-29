@@ -20,11 +20,11 @@ world probe {
   export signal: func(enabled: bool);
   export invert: func(value: bool) -> bool;
 }' >flag.wit
-printf %s '(fn flip [(value bool/T)] bool/T (! value))' >logic.dx
+printf %s '(export/fn flip [(value bool/T)] bool/T (! value))' >logic.dx
 printf %s '(import logic)
-(fn/private signal [(enabled bool/T)] unit/T ())
+(fn signal [(enabled bool/T)] unit/T ())
 (export/values "signal" signal)
-(fn invert [(value bool/T)] bool/T
+(export/fn invert [(value bool/T)] bool/T
   (do (apply (ref/values signal) value) (logic/flip value)))' >flag.dx
 
 "$dx" check --target flag
@@ -41,8 +41,8 @@ invoke 'invert(false)' true
 # A dependency may declare an unused import without changing the public component.
 cp "$output" ../pure
 printf %s '(import/fn width "dx:viewport/metrics@0.1.0" "width" [] i32/T)
-(fn unused [] i32/T (width))
-(fn flip [(value bool/T)] bool/T (! value))' >logic.dx
+(export/fn unused [] i32/T (width))
+(export/fn flip [(value bool/T)] bool/T (! value))' >logic.dx
 "$dx" build --target flag
 cmp ../pure "$output"
 "$dx" build --module --target flag
@@ -88,7 +88,7 @@ reject
 mv ../err ../diagnostic
 reject --module
 cmp ../diagnostic ../err
-printf %s '(fn flip [(value bool/T)] bool/T value)' >logic.dx
+printf %s '(export/fn flip [(value bool/T)] bool/T value)' >logic.dx
 "$dx" build --target flag
 invoke 'invert(true)' true
 
@@ -99,7 +99,7 @@ world probe {
   export answer: func(enabled: bool) -> bool;
 }' >flag.wit
 printf %s '(import/fn read "$root" "source" [bool/T] bool/T)
-(fn answer [(enabled bool/T)] bool/T (apply (ref/func read) enabled))' >flag.dx
+(export/fn answer [(enabled bool/T)] bool/T (apply (ref/func read) enabled))' >flag.dx
 "$dx" check --target flag
 "$dx" build --module --target flag -o "$core"
 only_import "$core" '$root' source

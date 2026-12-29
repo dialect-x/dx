@@ -16,7 +16,7 @@ for name in values fib badge literal defaults; do
   "$dx" build --module - <"$fixture/$name.dx" >"$name.wasm"
 done
 cmp file.wasm values.wasm
-printf '%s' '(fn answer [] i32/T 6765)' | "$dx" build --module - >answer.wasm
+printf '%s' '(export/fn answer [] i32/T 6765)' | "$dx" build --module - >answer.wasm
 cmp fib.wasm answer.wasm
 cmp badge.wasm literal.wasm
 {
@@ -53,4 +53,4 @@ cat "$fixture/oversized.dx" "$fixture/fib.dx" >invalid.dx
 status=0
 "$dx" build --module - <invalid.dx >invalid.wasm 2>error || status=$?
 [[ $status == 1 && ! -s invalid.wasm ]]
-grep -Fxq '<stdin>:1:32: expected at most 128 compile-time UTF-16 code units' error
+grep -Fxq '<stdin>:1:24: expected at most 128 compile-time UTF-16 code units' error

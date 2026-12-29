@@ -15,7 +15,7 @@
     ((Ok {path "dir/x.dx" report "(diagnostics 1 (files (file 0 \"x.dx\" \"revision\")))"}) true)
     (_ false)))
 
-(fn/private rejects [(line text/T)] bool/T
+(fn rejects [(line text/T)] bool/T
   (match (batch/try-parse line) ((Err _) true) (_ false)))
 
 (test "batch readers reject other reports, missing labels and extra forms"

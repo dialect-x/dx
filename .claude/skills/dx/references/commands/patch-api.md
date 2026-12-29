@@ -18,7 +18,7 @@ Read the edited text into a new document if a later rule should match the result
 (import std/result)
 (import std/text)
 
-(fn/private rename [(source text/T)] (result/T selector/Patch text/T)
+(fn rename [(source text/T)] (result/T selector/Patch text/T)
   (let/* [
     (doc (try/result (selector/try-read "sample.dx" source)))
     (query (try/result (selector/try-parse "(inside (form fn f) (atom x))")))]
@@ -46,7 +46,7 @@ The optional `:limit` applies to the combined result.
 (import std/selector)
 (import std/result)
 
-(fn/private swap [(source text/T)] (result/T selector/Batch text/T) :effects []
+(fn swap [(source text/T)] (result/T selector/Batch text/T) :effects []
   (let/* [
     (doc (try/result (selector/try-read "sample.dx" source)))
     (left (try/result (selector/try-parse "(atom left)")))
@@ -94,7 +94,7 @@ These single-document operations reject file scopes.
 (import std/selector)
 (import std/result)
 
-(fn/private preview [(expression text/T) (source text/T)] (result/T selector/Batch text/T) :effects []
+(fn preview [(expression text/T) (source text/T)] (result/T selector/Batch text/T) :effects []
   (let/* [
     (rules (try/result (selector/try-parse-patch expression)))
     (doc (try/result (selector/try-read "buffer" source)))]

@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] f32/T)
+(export/import/fn value "expr" "value" [] f32/T)
 
 ; Promotes the result exactly before formatting it like the general evaluator.
 (fn main [] unit/T

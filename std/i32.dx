@@ -1,13 +1,13 @@
 (import std/option)
 
 ; Reverses the order of the four bytes, preserving the bits within each byte.
-(fn swap-bytes [(word i32/T)] i32/T
+(export/fn swap-bytes [(word i32/T)] i32/T
   ; The two rotations place alternating bytes under the masks 0xff00ff00 and 0x00ff00ff.
   (i32/| (i32/& (i32/rotate-right word 8) -16711936)
     (i32/& (i32/rotate-left word 8) 16711935)))
 
 ; Reverses all 32 bits, exchanging the sign bit and the least significant bit.
-(fn reverse-bits [(word i32/T)] i32/T
+(export/fn reverse-bits [(word i32/T)] i32/T
   ; Exchange neighboring bits, pairs and nibbles with masks 0x55555555, 0x33333333 and 0x0f0f0f0f.
   (let/* [
     (pairs (i32/| (i32/<< (i32/& word 1431655765) 1) (i32/& (i32/>>> word 1) 1431655765)))
@@ -17,7 +17,7 @@
 
 ; Truncates a binary64 value toward zero in the signed 32-bit range.
 ; @returns `None` for nonfinite inputs or an out-of-range integer.
-(fn maybe-truncate-f64 [(x f64/T)] (option/T i32/T)
+(export/fn maybe-truncate-f64 [(x f64/T)] (option/T i32/T)
   (let whole (f64/truncate x)
     (if (and (f64/>= whole (f64/literal -2147483648.0)) (f64/< whole (f64/literal 2147483648.0)))
       (variant _ Some (i32/truncate-f64 whole))
@@ -25,12 +25,12 @@
 
 ; Truncates a binary32 value toward zero in the signed 32-bit range.
 ; @returns `None` for nonfinite inputs or an out-of-range integer.
-(fn maybe-truncate-f32 [(x f32/T)] (option/T i32/T)
+(export/fn maybe-truncate-f32 [(x f32/T)] (option/T i32/T)
   (maybe-truncate-f64 (f64/from-f32 x)))
 
 ; Truncates a binary64 value toward zero in the unsigned 32-bit range.
 ; @returns `None` for nonfinite inputs or an out-of-range integer.
-(fn maybe-truncate-f64-unsigned [(x f64/T)] (option/T i32/T)
+(export/fn maybe-truncate-f64-unsigned [(x f64/T)] (option/T i32/T)
   (let whole (f64/truncate x)
     (if (and (f64/>= whole (f64/literal 0.0)) (f64/< whole (f64/literal 4294967296.0)))
       (variant _ Some (i32/truncate-f64-unsigned whole))
@@ -38,5 +38,5 @@
 
 ; Truncates a binary32 value toward zero in the unsigned 32-bit range.
 ; @returns `None` for nonfinite inputs or an out-of-range integer.
-(fn maybe-truncate-f32-unsigned [(x f32/T)] (option/T i32/T)
+(export/fn maybe-truncate-f32-unsigned [(x f32/T)] (option/T i32/T)
   (maybe-truncate-f64-unsigned (f64/from-f32 x)))

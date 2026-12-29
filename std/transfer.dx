@@ -15,13 +15,13 @@
 
 ; Shares one fixed 64 KiB page between the host and packed WasmGC buffers.
 ; Each transfer starts at byte zero and traps if it exceeds the page.
-(memory page 1 1)
+(export/memory page 1 1)
 
 ; Allocates a zero-filled buffer for incoming bytes.
-(fn byte-buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
+(export/fn byte-buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
 
 ; Copies the first `count` bytes of the page into `bytes` at `offset`.
-(fn read-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
+(export/fn read-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
     (if (= count 1) (byte-array/set bytes offset (memory/load-byte page 0))
       (if (< count 4)
@@ -40,17 +40,17 @@
             (read-bytes bytes offset i)))))))
 
 ; Allocates a zero-filled buffer for incoming signed 32-bit words.
-(fn word-buffer [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
+(export/fn word-buffer [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
 
 ; Copies the first `count` little-endian 32-bit words of the page into `items` at `offset`.
-(fn read-words [(items (array/T i32/T)) (offset i32/T) (count i32/T)] unit/T
+(export/fn read-words [(items (array/T i32/T)) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
     (let i (- count 1)
       (do (array/set items (+ offset i) (memory/load-i32 page (* i 4)))
         (read-words items offset i)))))
 
 ; Copies the first `count` little-endian UTF-16 units of the page into `items` at `offset`.
-(fn read-units [(items u16-array/T) (offset i32/T) (count i32/T)] unit/T
+(export/fn read-units [(items u16-array/T) (offset i32/T) (count i32/T)] unit/T
   (match count
     (0 ())
     (1 (u16-array/set items offset (memory/load-u16 page 0)))
@@ -64,28 +64,28 @@
         (read-units items offset i))))))
 
 ; Owns a packed text buffer until the host has supplied every page.
-(struct/opaque TextInput [(data u16-array/T) (mut sealed bool/T)])
+(export/struct/opaque TextInput [(data u16-array/T) (mut sealed bool/T)])
 
 ; Allocates space for `size` UTF-16 code units and initializes them to zero.
-(fn text-buffer [(size i32/T)] TextInput
+(export/fn text-buffer [(size i32/T)] TextInput
   (new TextInput (u16-array/repeat 0 size) false))
 
 ; Copies a page of UTF-16 code units at the given offset in the text buffer.
 ; Traps if the input has already been sealed.
-(fn read-text [(input TextInput) (offset i32/T) (count i32/T)] unit/T
+(export/fn read-text [(input TextInput) (offset i32/T) (count i32/T)] unit/T
   (if (get input sealed) (trap) (read-units (get input data) offset count)))
 
 ; Prevents further writes through the input and shares its contents as text without copying.
 ; Preserves all UTF-16 code units, including unpaired surrogates.
-(fn seal-text [(input TextInput)] text/T
+(export/fn seal-text [(input TextInput)] text/T
   (do (set input sealed true)
     (ref/cast text/T (get input data))))
 
 ; Counts the UTF-16 code units in a text result.
-(fn unit-count [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn unit-count [(s text/T)] i32/T (text/code-unit-length s))
 
 ; Writes `count` UTF-16 units starting at `offset` to the page in little-endian order.
-(fn write-text [(s text/T) (offset i32/T) (count i32/T)] unit/T
+(export/fn write-text [(s text/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
     (if (= count 1) (memory/store-i16 page 0 (text/code-unit-at s offset))
       (if (< count 4)
@@ -104,10 +104,10 @@
             (write-text s offset i)))))))
 
 ; Counts the bytes in a binary result.
-(fn byte-count [(bytes byte-array/T)] i32/T (byte-array/length bytes))
+(export/fn byte-count [(bytes byte-array/T)] i32/T (byte-array/length bytes))
 
 ; Writes `count` bytes starting at `offset` into the page.
-(fn write-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
+(export/fn write-bytes [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
   (if (= count 0) ()
     (if (= count 1) (memory/store-byte page 0 (byte-array/get bytes offset))
       (if (< count 4)

@@ -1,14 +1,14 @@
 ; Reads the provider's packed integer data.
-(import/memory heap "provider" "heap" 1)
+(export/import/memory heap "provider" "heap" 1)
 ; Copies the passive data into the second half.
-(import/fn copy "provider" "copy" [] unit/T :wasm/type (FnRef unit/T))
+(export/import/fn copy "provider" "copy" [] unit/T :wasm/type (FnRef unit/T))
 
 ; Every pair consists of a signed minimum with one high bit and an all-ones lane.
-(fn/private lane [(i i32/T) (width i32/T)] i32/T
+(fn lane [(i i32/T) (width i32/T)] i32/T
   (let offset (i32/rem i (* width 2))
     (if (>= offset width) 255 (if (= offset (- width 1)) 128 0))))
 
-(fn/private expected [(i i32/T)] i32/T
+(fn expected [(i i32/T)] i32/T
   (match i
     (0 7)
     (1 195)
@@ -25,10 +25,10 @@
     ((:range 74 81) (byte-array/get (byte-array/literal 255 255 255 255 255 255 31 0) (- i 74)))
     (_ (lane (- i 82) 8))))
 
-(fn/private mismatch [(i i32/T)] i32/T
+(fn mismatch [(i i32/T)] i32/T
   (if (= i 198) i
     (let value (if (or (= i 0) (= i 197)) 0 (expected (i32/rem (- i 1) 98)))
       (if (= value (memory/load-byte heap i)) (mismatch (+ i 1)) i))))
 
 ; Returns the first differing byte across both segments and their surrounding bytes.
-(fn check [] i32/T (do (copy) (mismatch 0)))
+(export/fn check [] i32/T (do (copy) (mismatch 0)))

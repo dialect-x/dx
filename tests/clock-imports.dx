@@ -3,7 +3,7 @@
 (import std/wasm)
 
 ; Checks that only the timed sample imports the monotonic clock.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (bytes (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap))))
     (items (match (wasm/imports bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))]

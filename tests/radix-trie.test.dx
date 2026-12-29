@@ -130,7 +130,7 @@
     (equal/same (trie/completions tree "a" 2)
       (array/literal _ (array/get keys 94) (array/get keys 93)))))
 
-(fn/private agrees [(tree trie/T) (keys (array/T text/T)) (query text/T)] bool/T
+(fn agrees [(tree trie/T) (keys (array/T text/T)) (query text/T)] bool/T
   (let/* [
     (matches (array/filter keys (lambda [key] (text/starts-with query key))))
     (extensions (array/filter keys (lambda [key] (text/starts-with key query))))

@@ -24,8 +24,8 @@ edit() {
 invoke 0 "$expected" "${search[@]}"
 edit tools/search.dx 'start start 1 0' 'start start 2 0' $'tree/file:2:needle\n'
 edit tools/repository-path.dx '"_build"' '"_other"' $'tree/_build:1:needle\n'"$expected"
-prefix=$("$work/dx" select --forms '(form fn starts-with)' std/text.dx)
-edit std/text.dx "$prefix" '(fn starts-with [(s text/T) (p text/T)] bool/T false)' $'tree/.hidden:1:needle\n'"$expected"
+prefix=$("$work/dx" select --forms '(form export/fn starts-with)' std/text.dx)
+edit std/text.dx "$prefix" '(export/fn starts-with [(s text/T) (p text/T)] bool/T false)' $'tree/.hidden:1:needle\n'"$expected"
 invoke 0 "$expected" "${search[@]}"
 
 RUNTIME=$(type -P wasmtime)

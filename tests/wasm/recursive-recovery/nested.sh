@@ -6,11 +6,11 @@ prepare_nested() {
   queue_recovery matrix matrix-all
   queue_recovery matrix matrix-read read
   recover_queued
-  count_forms matrix-all '(type/alias ' 3
-  count_forms matrix-all '(type/alias/private ' 2
+  count_forms matrix-all '(export/type ' 3
+  count_forms matrix-all '(type/alias ' 2
   recover_source deep deep-depth depth
-  count_forms deep-depth '(type/alias ' 161
-  grep -Fq '(type/alias R0000000160 (array/T (Nullable R0000000159)))' "$work/deep-depth.dx"
+  count_forms deep-depth '(export/type ' 161
+  grep -Fq '(export/type R0000000160 (array/T (Nullable R0000000159)))' "$work/deep-depth.dx"
   queue_recovery trees trees-all
   for name in "${tree_kinds[@]}"; do
     recover_source trees "tree-$name" "$name"

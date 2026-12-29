@@ -5,28 +5,28 @@
 (import std/result)
 (import std/text)
 
-(fn/private sum [(source text/T) (decode (json/Decoder i32/T))] i32/T
+(fn sum [(source text/T) (decode (json/Decoder i32/T))] i32/T
   (match (json/read-with source (json/decode-array decode))
     ((Ok values) (array/fold values 0 (lambda [a b] (+ a b))))
     (_ (trap))))
 
-(fn/private first [(source text/T) (decode (json/Decoder i32/T))] i32/T
+(fn first [(source text/T) (decode (json/Decoder i32/T))] i32/T
   (match (json/read source)
     ((Ok (Array items))
       (match (decode (array/get items 0)) ((Ok n) n) (_ (trap))))
     (_ (trap))))
 
-(fn/private scan [(source text/T) (decode (json/Decoder i32/T))] i32/T
+(fn scan [(source text/T) (decode (json/Decoder i32/T))] i32/T
   (match (iter/fold-results (json/try-elements source decode) 0 (lambda [a b] (+ a b)))
     ((Ok n) n)
     (_ (trap))))
 
-(fn/private pull [(source text/T) (decode (json/Decoder i32/T))] i32/T
+(fn pull [(source text/T) (decode (json/Decoder i32/T))] i32/T
   (match (iter/next (json/try-elements source decode))
     ((Some (Ok n)) n)
     (_ (trap))))
 
-(fn/private measure [(label text/T) (row text/T) (n i32/T) (decode (json/Decoder i32/T))] unit/T
+(fn measure [(label text/T) (row text/T) (n i32/T) (decode (json/Decoder i32/T))] unit/T
   (let source (text/format "[" (text/join (array/repeat row n) ",") "]")
     (do
       (sample/measure-sum (text/format label "-array-sum") 1 (* 17 n) (lambda [] (sum source decode)))

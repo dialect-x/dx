@@ -6,9 +6,9 @@
 (import std/text)
 (import std/wasm)
 
-(struct/private Reply [(ok bool/T) (wasm text/T) (sources (array/T text/T))] :derive [json/Decode])
+(struct Reply [(ok bool/T) (wasm text/T) (sources (array/T text/T))] :derive [json/Decode])
 
-(fn/private functions [(bytes byte-array/T) (names (array/T text/T))] bool/T
+(fn functions [(bytes byte-array/T) (names (array/T text/T))] bool/T
   (match (wasm/exports bytes)
     ((Ok items)
       (and (= (list/length items) (array/length names))
@@ -20,13 +20,13 @@
           (lambda [ok] ok))))
     (_ false)))
 
-(fn/private global-index [(items (list/T wasm/Export)) (name text/T)] i32/T
+(fn global-index [(items (list/T wasm/Export)) (name text/T)] i32/T
   (match (list/find items (lambda [item] (text/= (get item name) name)))
     ((Some {kind (Global) index i}) i)
     (_ (trap))))
 
 ; The fixture has no imported globals and Wasm cannot compare function references directly.
-(fn/private identity [(bytes byte-array/T)] bool/T
+(fn identity [(bytes byte-array/T)] bool/T
   (let/* [
     (items (match (wasm/exports bytes) ((Ok exports) exports) (_ (trap))))
     (globals (match (wasm/defined-globals bytes) ((Ok entries) (array/of-list entries)) (_ (trap))))
@@ -40,7 +40,7 @@
           (_ false)))
       (_ false))))
 
-(fn/private save [(args (array/T text/T))] unit/T
+(fn save [(args (array/T text/T))] unit/T
   (let/* [
     (input (match (cli/read-stdin-text) ((Ok text) text) (_ (trap))))
     (reply (match ((json/read-as Reply) input) ((Ok value) value) (_ (trap))))
@@ -62,7 +62,7 @@
       (trap))))
 
 ; Checks an initializer or saves the verified reply for a resident edit.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let args (cli/args) (match args
     ((:array "--identity")
       (match (cli/read-stdin-bytes 1048576)

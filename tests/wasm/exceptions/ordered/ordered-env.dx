@@ -1,7 +1,7 @@
 ; Imports the callback tag from the first instance.
-(import/tag a "a" "event" [(FnRef i32/T)])
+(export/import/tag a "a" "event" [(FnRef i32/T)])
 ; Imports a callback tag from the same or a different instance.
-(import/tag b "b" "event" [(FnRef i32/T)])
+(export/import/tag b "b" "event" [(FnRef i32/T)])
 
 ; Shares the first tag with the consumer.
 (export "first" (tag a))
@@ -9,11 +9,11 @@
 (export "second" (tag b))
 
 ; Counts invocations of the second callback.
-(global (mut count) i32/T 0)
+(export/global (mut count) i32/T 0)
 
 ; Records one invocation and returns a distinct result.
-(fn read [] i32/T
+(export/fn read [] i32/T
   (do (global/set count (+ (global/get count) 1)) 7))
 
 ; Returns the number of observed calls.
-(fn calls [] i32/T (global/get count))
+(export/fn calls [] i32/T (global/get count))

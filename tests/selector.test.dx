@@ -6,22 +6,22 @@
 (import std/selector)
 (import std/text)
 
-(fn/private parse [(expr text/T)] selector/T
+(fn parse [(expr text/T)] selector/T
   (match (selector/try-parse expr) ((Ok query) query) (_ (trap))))
 
-(fn/private read [(source text/T)] selector/Document
+(fn read [(source text/T)] selector/Document
   (match (selector/try-read "sample.dx" source) ((Ok doc) doc) (_ (trap))))
 
-(fn/private spans-of [(query selector/T) (doc selector/Document)] (array/T selector/Span)
+(fn spans-of [(query selector/T) (doc selector/Document)] (array/T selector/Span)
   (match (selector/try-select query doc) ((Ok spans) spans) (_ (trap))))
 
-(fn/private forms-of [(query selector/T) (doc selector/Document)] (array/T reader/Form)
+(fn forms-of [(query selector/T) (doc selector/Document)] (array/T reader/Form)
   (match (selector/try-select-forms query doc) ((Ok forms) forms) (_ (trap))))
 
-(fn/private count [(doc selector/Document) (expr text/T)] i32/T
+(fn count [(doc selector/Document) (expr text/T)] i32/T
   (array/length (spans-of (parse expr) doc)))
 
-(fn/private all-offsets [(source text/T)] bool/T
+(fn all-offsets [(source text/T)] bool/T
   (match (reader/read source)
     ((Err _) false)
     ((Ok parsed)
@@ -171,18 +171,18 @@
         (_ false)))))
 
 (test "alternatives match each written span once in source order"
-  (let doc (read "(fn a x) (fn/private b y) (fn c x)")
+  (let doc (read "(fn a x) (export/fn b y) (fn c x)")
     (and
-      (match (spans-of (parse "(any (form fn/private) (form fn a) (form fn))") doc)
-        ((:array {start 0 end 8} {start 9 end 25} {start 26 end 34}) true)
+      (match (spans-of (parse "(any (form export/fn) (form fn a) (form fn))") doc)
+        ((:array {start 0 end 8} {start 9 end 24} {start 25 end 33}) true)
         (_ false))
-      (= 3 (count doc "(inside (any (form fn) (form fn/private)) (any (atom x) (atom y)))"))
+      (= 3 (count doc "(inside (any (form fn) (form export/fn)) (any (atom x) (atom y)))"))
       (= 3 (count doc "(child (form fn) (any (atom x) (atom a)))"))
-      (= 3 (count doc "(enclosing (any (form fn) (form fn/private)) (any (atom x) (atom y)))")))))
+      (= 3 (count doc "(enclosing (any (form fn) (form export/fn)) (any (atom x) (atom y)))")))))
 
 (test "alternative matches are the ordered union of independent queries" [seed]
   (let/* [
-    (sources (gen/choose (array/literal _ "(fn name 🙂)" "(fn/private name y)" "x" "[x y]" "(f (f x))" "; gap\r\n")))
+    (sources (gen/choose (array/literal _ "(fn name 🙂)" "(export/fn name y)" "x" "[x y]" "(f (f x))" "; gap\r\n")))
     (doc (read (text/join (gen/sample (gen/array sources 16) seed) " ")))
     (patterns (gen/choose (array/literal _ "(form fn)" "(form)" "(form f)" "(atom x)" "(at 4)" "(path 12)" "(atom 🙂)")))
     ([left right] (gen/sample (gen/both patterns patterns) seed))
@@ -219,9 +219,9 @@
   (and
     (selector/selects-atoms (parse "(any (atom x) (atom y))"))
     (! (selector/selects-atoms (parse "(any (atom x) (at 2))")))
-    (text/= "" (selector/required-token (parse "(any (form fn) (form fn/private))")))
+    (text/= "" (selector/required-token (parse "(any (form fn) (form export/fn))")))
     (text/= "fn" (selector/required-token (parse "(any (form fn long-name) (form fn other-name))")))
-    (text/= "a" (selector/required-token (parse "(any (form fn a) (form fn/private a))")))
+    (text/= "a" (selector/required-token (parse "(any (form fn a) (form export/fn a))")))
     (text/= "fn" (selector/required-token (parse "(inside (form fn) (any (atom first) (atom second)))")))
     (array/all (array/literal text/T "(any)" "(any (form))" "(any (atom x) bad)"
       "(enclosing (any (form fn) (atom y)) (atom x))")
@@ -234,7 +234,7 @@
     (! (selector/selects-atoms (parse "(form fn)")))
     (! (selector/selects-atoms (parse "(enclosing (form fn) (atom item))")))))
 
-(fn/private agrees-with-scans [(source text/T) (queries (array/T text/T))] bool/T
+(fn agrees-with-scans [(source text/T) (queries (array/T text/T))] bool/T
   (let/* [
     (parsed (match (reader/read source) ((Ok doc) doc) (_ (trap))))
     (fresh (lambda [] (selector/of-document "input" source parsed)))
@@ -315,7 +315,7 @@
     "(fn check (get item index) (fn check index)) (fn (check T) index)"
     "(; note\r\nfn, [check T] index) (fn {check} index) (fn \"check\" index)"
     "(new {:flag}) (new Item {:flag}) (|> x (with {:flag})) (with {:flag})"
-    "(λ\u3000🐦 (get item index)) (fn/private check index) (fn checker index)")
+    "(λ\u3000🐦 (get item index)) (export/fn check index) (fn checker index)")
     (agrees-with-scans source (array/literal _
       "(form fn check)" "(name (form fn check))" "(nth (form fn check) -1)"
       "(child (form fn check) (atom index))" "(inside (form fn check) (atom index))"
@@ -423,8 +423,8 @@
         (_ false)))))
 
 (test "name composes with ancestor and enclosing selectors"
-  (let doc (read "(namespace n (fn f (call x x)) (fn/private g)) (fn outside)")
-    (and (= (count doc "(name (inside (form namespace) (any (form fn) (form fn/private))))") 2)
+  (let doc (read "(namespace n (fn f (call x x)) (export/fn g)) (fn outside)")
+    (and (= (count doc "(name (inside (form namespace) (any (form fn) (form export/fn))))") 2)
       (match (forms-of (parse "(name (enclosing (form fn) (atom x)))") doc)
         ((:array {value (Symbol "f")}) true)
         (_ false)))))
@@ -603,9 +603,9 @@
 
 (test "required tokens retain written names and common alternatives but omit escaped strings"
   (and
-    (match (selector/required-tokens (parse "(inside (form fn/private f) (atom g))"))
-      ((:array "fn/private" "f" "g") true) (_ false))
-    (match (selector/required-tokens (parse "(any (form fn a) (form fn/private a))"))
+    (match (selector/required-tokens (parse "(inside (form export/fn f) (atom g))"))
+      ((:array "export/fn" "f" "g") true) (_ false))
+    (match (selector/required-tokens (parse "(any (form fn a) (form export/fn a))"))
       ((:array "a") true) (_ false))
     (match (selector/required-tokens (parse "(form test \"\\u0061\")"))
       ((:array "test") true) (_ false))))
@@ -615,9 +615,9 @@
     (text/= "" (selector/required-token (parse "(form)")))
     (text/= "test" (selector/required-token (parse "(form test \"escaped name\")")))
     (text/= "long-name" (selector/required-token (parse "(child (form fn long-name) (atom x))")))
-    (text/= "fn/private" (selector/required-token (parse "(enclosing (form fn/private) (atom x))")))))
+    (text/= "export/fn" (selector/required-token (parse "(enclosing (form export/fn) (atom x))")))))
 
-(fn/private rejects [(doc selector/Document) (expr text/T) (replacement text/T) (reason text/T)] bool/T
+(fn rejects [(doc selector/Document) (expr text/T) (replacement text/T) (reason text/T)] bool/T
   (match (selector/try-replace (parse expr) doc replacement)
     ((Err message) (text/contains message reason))
     (_ false)))
@@ -675,7 +675,7 @@
           (= 2 (array/length (spans-of query doc)))))
       (_ false))))
 
-(fn/private too-large [(source text/T) (value text/T) (limit i32/T)] bool/T
+(fn too-large [(source text/T) (value text/T) (limit i32/T)] bool/T
   (match (selector/try-replace (parse "(atom x)") (read source) value :limit limit)
     ((Err "Replacement result too large") true)
     (_ false)))
@@ -735,7 +735,7 @@
               ((Ok restored) (text/= input (get restored source)))
               (_ false))))))))
 
-(fn/private rule [(query text/T) (value text/T)] selector/Rule
+(fn rule [(query text/T) (value text/T)] selector/Rule
   (new selector/Rule {query (parse query) replacement (variant _ Literal value)}))
 
 (test "batch replacement matches the original once and returns edits in source order"
@@ -790,7 +790,7 @@
         (match (spans-of query (read "(fn (id A) _)")) ((:array {start 5 end 7}) true) (_ false)))
       (_ false))))
 
-(fn/private requirements [(expr text/T)] (array/T (array/T text/T))
+(fn requirements [(expr text/T)] (array/T (array/T text/T))
   (match (selector/try-parse-request expr)
     ((Ok {:action}) (selector/required-token-groups action))
     (_ (trap))))
@@ -798,8 +798,8 @@
 (test "token groups distinguish listings, selectors and independent patch clauses"
   (and
     (match (requirements "(file)") ((:array) true) (_ false))
-    (match (requirements "(inside (form fn/private f) (atom g))")
-      ((:array (:array "fn/private" "f" "g")) true) (_ false))
+    (match (requirements "(inside (form export/fn f) (atom g))")
+      ((:array (:array "export/fn" "f" "g")) true) (_ false))
     (match (requirements "(exact (f \"\\u0061\"))")
       ((:array (:array "\"\\u0061\"")) true) (_ false))
     (match (requirements "(exact ((get box callback) arg))")
@@ -824,9 +824,9 @@
 
 (test "short alternatives keep distinct names and preserve unrestricted choices"
   (and
-    (match (requirements "(any (form fn/private first) (form fn/private last))")
+    (match (requirements "(any (form export/fn first) (form export/fn last))")
       ((:array (:array "first") (:array "last")) true) (_ false))
-    (match (requirements "(name (any (form fn start) (form fn/private start)))")
+    (match (requirements "(name (any (form fn start) (form export/fn start)))")
       ((:array (:array "start")) true) (_ false))
     (match (requirements "(any (atom x) (any (exact (f token)) (form field \"name\")))")
       ((:array (:array "x") (:array "token") (:array "field")) true) (_ false))
@@ -1013,7 +1013,7 @@
       "(patch (replace (inside (file \"\") (atom x)) a) (replace (atom y) b))")
       (lambda [text] (match (selector/try-parse-request text) ((Err _) true) (_ false))))))
 
-(fn/private patch [(clauses text/T) (source text/T) (limit i32/T :default 2147483647)]
+(fn patch [(clauses text/T) (source text/T) (limit i32/T :default 2147483647)]
   (result/T selector/Batch text/T)
   (let rules (try/result (selector/try-parse-patch (text/format "(patch " clauses ")")))
     (selector/try-replace-many rules (read source) :limit limit)))
@@ -1495,7 +1495,7 @@
             (_ false)))))
     (_ false)))
 
-(fn/private expected-edit-batch [(batch selector/Batch)] bool/T
+(fn expected-edit-batch [(batch selector/Batch)] bool/T
   (match batch
     ({source "w (f z)" edits (:array
       {rule 1 replacement "w" form {start 0 end 1}}
@@ -1514,7 +1514,7 @@
         ((Ok batch) (expected-edit-batch batch))
         (_ false)))))
 
-(fn/private read-csv [(source text/T)] selector/Document
+(fn read-csv [(source text/T)] selector/Document
   (match (selector/try-data-view "data.csv" source)
     ((Ok text) (read text))
     (_ (trap))))
@@ -1576,6 +1576,20 @@
         ((Ok patch) (text/= (get patch source) "(struct R [(a T) (b T)]) (new R (new R x 0) 0)"))
         (_ false))
       (match (selector/try-replace (parse "(rows R)") doc "0") ((Err _) true) (_ false)))))
+
+(test "table projections find local records across source exports without changing the written form"
+  (let query (parse "(column (rows R) b)")
+    (array/all (array/literal _
+      "(struct R [(a T) (b T)])"
+      "(export/struct R [(a T) (b T)])"
+      "(export (struct R [(a T) (b T)]))"
+      "(export/* (struct S []) (struct R [(a T) (b T)]))"
+      "(struct R [(a T) (b T)]) (export R)")
+      (lambda [declaration]
+        (let doc (read (text/format declaration " (new R 1 2)"))
+          (match (selector/try-replace query doc "3")
+            ((Ok patch) (text/= (get patch source) (text/format declaration " (new R 1 3)")))
+            (_ false)))))))
 
 (test "table filters compare written expressions and resolve fields anew for each document"
   (let/* [

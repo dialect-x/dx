@@ -3,13 +3,13 @@
 (import std/text)
 (import std/url)
 
-(fn/private encode [(input text/T)] text/T
+(fn encode [(input text/T)] text/T
   (match (url/encode-component input) ((Ok s) s) (_ (trap))))
 
-(fn/private decode [(input text/T)] text/T
+(fn decode [(input text/T)] text/T
   (match (url/decode-component input) ((Ok s) s) (_ (trap))))
 
-(fn/private component [(name text/T) (raw text/T) (escaped text/T) (count i32/T)] unit/T
+(fn component [(name text/T) (raw text/T) (escaped text/T) (count i32/T)] unit/T
   (let/* [
     (source (text/repeat raw count))
     (written (text/repeat escaped count))]
@@ -19,7 +19,7 @@
       (if (text/= source written) ()
         (sample/measure-text (text/format "literal-" name) source (lambda [] (decode source)))))))
 
-(fn/private fields [(name text/T) (key text/T) (value text/T) (pair text/T)] unit/T
+(fn fields [(name text/T) (key text/T) (value text/T) (pair text/T)] unit/T
   (let/* [
     (items (array/repeat (new url/Field key value) 2048))
     (wire (text/join (array/repeat pair 2048) "&"))]

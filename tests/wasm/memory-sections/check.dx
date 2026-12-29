@@ -8,32 +8,32 @@
 (import std/wasm)
 
 ; Each row specifies the complete memory or import payload and the encoded function bodies.
-(struct/private Fixture [(name text/T) (source text/T) (functions (array/T text/T))
+(struct Fixture [(name text/T) (source text/T) (functions (array/T text/T))
   (memory (array/T i32/T)) (bodies (array/T i32/T))])
 
-(fn/private defined [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
+(fn defined [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
   (new Fixture name
-    (text/format "(fn pages [] i32/T (memory/size heap))\n(memory heap " limits ")\n")
+    (text/format "(export/fn pages [] i32/T (memory/size heap))\n(export/memory heap " limits ")\n")
     (array/literal _ "pages") payload (array/literal _ 4 0 63 0 11)))
 
-(fn/private imported [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
+(fn imported [(name text/T) (limits text/T) (payload (array/T i32/T))] Fixture
   (new Fixture name
-    (text/format "(import/memory heap \"m\" \"x\" " limits ")\n")
+    (text/format "(export/import/memory heap \"m\" \"x\" " limits ")\n")
     (array/literal _) payload (array/literal _)))
 
-(fn/private scalar [(name text/T) (kind text/T) (reader text/T) (writer text/T)
+(fn scalar [(name text/T) (kind text/T) (reader text/T) (writer text/T)
   (load i32/T) (store i32/T) (alignment i32/T)] Fixture
   (new Fixture name
     (text/format
-      "(memory heap 1)\n"
-      "(fn " reader " [(p i32/T)] " kind "/T (memory/load-" name " heap p))\n"
-      "(fn " writer " [(p i32/T) (v " kind "/T)] unit/T (memory/store-" name " heap p v))\n")
+      "(export/memory heap 1)\n"
+      "(export/fn " reader " [(p i32/T)] " kind "/T (memory/load-" name " heap p))\n"
+      "(export/fn " writer " [(p i32/T) (v " kind "/T)] unit/T (memory/store-" name " heap p v))\n")
     (array/literal _ reader writer) (array/literal _ 1 0 1)
     (array/literal _
       7 0 32 0 load alignment 0 11
       11 0 32 0 32 1 store alignment 0 65 0 11)))
 
-(fn/private fixtures [] (array/T Fixture)
+(fn fixtures [] (array/T Fixture)
   (array/literal _
     (defined "empty" "0" (array/literal _ 1 0 0))
     (defined "bounded" "1 3" (array/literal _ 1 1 1 3))
@@ -54,10 +54,10 @@
     (scalar "i64" "i64" "read64" "put64" 41 55 3)
     (scalar "f32" "f32" "get-f32" "put-f32" 42 56 2)
     (scalar "f64" "f64" "get-f64" "put-f64" 43 57 3)
-    (new Fixture "grow" "(memory heap 0 1)\n(fn grow [(n i32/T)] i32/T (memory/grow heap n))\n"
+    (new Fixture "grow" "(export/memory heap 0 1)\n(export/fn grow [(n i32/T)] i32/T (memory/grow heap n))\n"
       (array/literal _ "grow") (array/literal _ 1 1 0 1) (array/literal _ 6 0 32 0 64 0 11))))
 
-(fn/private entry [(item Fixture) (command bool/T)] text/T
+(fn entry [(item Fixture) (command bool/T)] text/T
   (let names (get item functions)
     (if command
       (text/format (get item source)
@@ -66,7 +66,7 @@
         "(fn main [] unit/T ())\n")
       (get item source))))
 
-(fn/private emit [(item Fixture) (command bool/T)] unit/T
+(fn emit [(item Fixture) (command bool/T)] unit/T
   (let/* [
     (name (get item name))
     (path (text/format name ".dx"))
@@ -76,7 +76,7 @@
       (_ (trap)))))
 
 ; Command builds append main and the wrapper that calls it and drops the unit result.
-(fn/private code [(item Fixture) (command bool/T)] (array/T i32/T)
+(fn code [(item Fixture) (command bool/T)] (array/T i32/T)
   (let n (array/length (get item functions))
     (if command
       (match (array/concat (array/literal _
@@ -87,10 +87,10 @@
         (_ (trap)))
       (array/prepend n (get item bodies)))))
 
-(fn/private expect [(label text/T) (id i32/T) (matches bool/T)] unit/T
+(fn expect [(label text/T) (id i32/T) (matches bool/T)] unit/T
   (if matches () (do (cli/eprintln (text/format label " unexpected section " id)) (cli/exit 1))))
 
-(fn/private check [(item Fixture) (command bool/T)] unit/T
+(fn check [(item Fixture) (command bool/T)] unit/T
   (let/* [
     (path (text/format (get item name) ".wasm"))
     (bytes (match (cli/read-file-bytes path 4096) ((Ok data) data) (_ (trap))))
@@ -109,7 +109,7 @@
           (expect path id (equal/same actual (byte-array/of-array expected)))))))))
 
 ; Generates the independent sources or checks their complete memory and code payloads.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "generate" group)
       (array/for-each (fixtures) (lambda [item] (emit item (text/= group "memory-section-command")))))

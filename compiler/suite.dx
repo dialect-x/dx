@@ -22,11 +22,11 @@
 (import std/utf8)
 
 ; Locates the test body using the same one-based scalar coordinates as compiler diagnostics.
-(fn position [(test test-case/T)] line-index/Position
+(export/fn position [(test test-case/T)] line-index/Position
   (line-index/position (source/lines (get (get test target) source)) (get (get test body) start)))
 
 ; Store half-open UTF-16 ranges and diagnostic coordinates in function export order.
-(fn/private ranges [(tests (array/T test-case/T))] byte-array/T
+(fn ranges [(tests (array/T test-case/T))] byte-array/T
   (let data (byte-array/create (* 16 (array/length tests)))
     (do
       (array/fold tests 0 (lambda [at test]
@@ -38,23 +38,23 @@
             (+ at 16)))))
       data)))
 
-(fn/private checked [(index symbol/T) (items program/Checked) (tests (array/T test-case/T))]
+(fn checked [(index symbol/T) (items program/Checked) (tests (array/T test-case/T))]
   (result/T program/Checked signature/Error)
   (program/with-tests index items (try/result (test-case/bodies tests index))))
 
 ; Holds one successful program check for a group of loose sibling suites.
-(struct/opaque Group [(mut recent (option/T source/Program)) (mut saved (option/T Baseline))])
-(struct/private Baseline [(index symbol/T) (functions (array/T body/Function))])
+(export/struct/opaque Group [(mut recent (option/T source/Program)) (mut saved (option/T Baseline))])
+(struct Baseline [(index symbol/T) (functions (array/T body/Function))])
 
 ; Starts a test discovery worker with no previous check.
-(fn group [] Group (new Group (variant _ None) (variant _ None)))
+(export/fn group [] Group (new Group (variant _ None) (variant _ None)))
 
 ; Supplies prior declarations for unchanged source units without sharing the checking pass.
-(fn prior [(state Group)] (option/T symbol/T)
+(export/fn prior [(state Group)] (option/T symbol/T)
   (option/map (get state saved) (lambda [old] (get old index))))
 
 ; Checks the module and each entry-file test without lowering any Wasm instructions.
-(fn list [(input source/Program) (index symbol/T) (group (option/T Group) :default (variant _ None))]
+(export/fn list [(input source/Program) (index symbol/T) (group (option/T Group) :default (variant _ None))]
   (result/T (array/T test-case/T) signature/Error)
   (let/* [
     (tests (try/result (test-case/declarations input)))
@@ -79,7 +79,7 @@
       (variant _ Ok tests))))
 
 ; The compiler protocol names exports while the saved test cache names labels and table indices.
-(fn/private location-table [(tests (array/T test-case/T)) (saved bool/T)] text/T
+(fn location-table [(tests (array/T test-case/T)) (saved bool/T)] text/T
   (let rows (array/map-indexed tests (lambda [i test]
     (let/* [
       (body (get test body))
@@ -92,10 +92,10 @@
     (text/format "[" (text/join rows ",") "]")))
 
 ; Lists export names and source locations in test declaration order.
-(fn listing [(tests (array/T test-case/T))] text/T (location-table tests false))
+(export/fn listing [(tests (array/T test-case/T))] text/T (location-table tests false))
 
 ; Encodes the complete location table of a saved listing for the test runner's v4 cache.
-(fn record [(tests (array/T test-case/T)) (compiler text/T) (heap text/T) (inputs text/T)
+(export/fn record [(tests (array/T test-case/T)) (compiler text/T) (heap text/T) (inputs text/T)
   (workspace text/T :default "")] byte-array/T
   (let/* [
     (header (text/format "{\"compiler\":" (json/quote compiler) ",\"heap\":" (json/quote heap)
@@ -106,32 +106,32 @@
       ((Some bytes) bytes)
       (_ (trap)))))
 
-(fn/private matching [(tests (array/T test-case/T)) (filter text/T)] (array/T test-case/T)
+(fn matching [(tests (array/T test-case/T)) (filter text/T)] (array/T test-case/T)
   (if (text/= filter "") tests
     (array/filter tests (lambda [test] (text/contains (get test label) filter)))))
 
 ; Formats matching tests in declaration order after the whole suite has been checked.
-(fn display [(tests (array/T test-case/T)) (file text/T) (filter text/T)] (array/T text/T)
+(export/fn display [(tests (array/T test-case/T)) (file text/T) (filter text/T)] (array/T text/T)
   (array/map (matching tests filter) (lambda [test]
     (let point (position test)
       (text/format file ":" (get point line) ":" (get point column) " " (get test label))))))
 
 ; Receives a test section for later assembly with the input report.
 ; A successful build replaces the section and a failed build leaves it unchanged.
-(struct Metadata [(mut name text/T) (mut payload byte-array/T) (mut hints text/T)])
+(export/struct Metadata [(mut name text/T) (mut payload byte-array/T) (mut hints text/T)])
 
 ; Starts an empty test section.
-(fn metadata [] Metadata
+(export/fn metadata [] Metadata
   (new Metadata "" (byte-array/literal) "[]"))
 
 ; An ineligible build must not publish bytes from an earlier use of the target.
-(fn/private reset-pool [(pool (option/T emit/Pool))] unit/T
+(fn reset-pool [(pool (option/T emit/Pool))] unit/T
   (match pool
     ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
     (_ ())))
 
 ; Small suites rarely recover the cost of tracing literals during lowering.
-(fn/private filtered-pool [(items program/Checked) (filter text/T) (pool (option/T emit/Pool))] (option/T emit/Pool)
+(fn filtered-pool [(items program/Checked) (filter text/T) (pool (option/T emit/Pool))] (option/T emit/Pool)
   (if (and (! (text/= filter "")) (>= (array/length (get items functions)) 1024)) pool (variant _ None)))
 
 ; Builds the tests declared in the entry file.
@@ -140,7 +140,7 @@
 ; @param filter Limits emitted roots to tests whose source names contain this text.
 ; @param defer Receives the test section separately so the returned module omits it.
 ; @param pool Receives literal data for a large filtered native test table.
-(fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")
+(export/fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")
   (defer (option/T Metadata) :optional) (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
   (let/* [
@@ -152,7 +152,7 @@
     (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None) target)))
 
 ; Checks every test in a saved revision before reporting its declarations without emission.
-(fn prepared-list [(snapshot pipeline/Prepared) (report (-> (array/T test-case/T) (result/T byte-array/T text/T)))]
+(export/fn prepared-list [(snapshot pipeline/Prepared) (report (-> (array/T test-case/T) (result/T byte-array/T text/T)))]
   (result/T byte-array/T text/T)
   (let tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     ; The reporter owns fresh source references and may update its array.
@@ -160,13 +160,13 @@
       :resident true :listing true :tests (variant _ Some (array/clone tests)))))
 
 ; Save function names and an optional literal pool layout under the same input proof.
-(fn/private remember [(cache program/Dependencies) (layout text/T)] text/T
+(fn remember [(cache program/Dependencies) (layout text/T)] text/T
   (let rows (array/map (program/dependency-names cache) (lambda [key]
     (text/format "[" (json/quote (get key first)) "," (json/quote (get key second)) "]")))
     (text/format "[" layout (if (and (! (text/= layout "")) (> (array/length rows) 0)) "," "") (text/join rows ",") "]")))
 
 ; Hints prefill the same baseline as emission and never supply checked code.
-(fn/private preload [(index symbol/T) (cache program/Dependencies) (row json/T)] unit/T
+(fn preload [(index symbol/T) (cache program/Dependencies) (row json/T)] unit/T
   (match row
     ((Array (:array (String owner) (String name))) :when (text/starts-with owner "std/")
       (match (symbol/lookup index owner (variant _ Function) name)
@@ -175,22 +175,22 @@
     (_ ())))
 
 ; Keep the sites anchored to the last full emission, independently of later position shifts.
-(struct/private Lowered [(input source/Program) (tests (array/T test-case/T)) (trace literal-pool/Trace)
+(struct Lowered [(input source/Program) (tests (array/T test-case/T)) (trace literal-pool/Trace)
   (bytes byte-array/T)])
 
 ; Tracks the selected declarations for the module held by a single test host.
-(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program)) (mut lowered (option/T Lowered))
+(export/struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program)) (mut lowered (option/T Lowered))
   (edits pipeline/TestHistory)])
 
 ; Starts a test session without a loaded module.
-(fn retained [] Retained (new Retained (array/literal _) (variant _ None) (variant _ None) (pipeline/test-history)))
+(export/fn retained [] Retained (new Retained (array/literal _) (variant _ None) (variant _ None) (pipeline/test-history)))
 
 ; Compile-time computations and predictions can depend on more than the selected roots.
-(fn/private reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
+(fn reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
   (and (option/is-some dependencies) (= (array/length (get items computations)) 0)
     (! (symbol/has-predictions index))))
 
-(fn/private remember-tests [(host (option/T Retained)) (input source/Program) (tests (array/T test-case/T)) (index symbol/T)
+(fn remember-tests [(host (option/T Retained)) (input source/Program) (tests (array/T test-case/T)) (index symbol/T)
   (items program/Checked) (dependencies (option/T program/Dependencies))] unit/T
   (match host
     ((Some state)
@@ -202,7 +202,7 @@
 
 ; A changed offset can break declaration identity without changing the emitted code.
 ; Compare written forms only for the loaded module and never reuse checked bodies this way.
-(fn/private same-tests [(state Retained) (input source/Program) (tests (array/T test-case/T))] bool/T
+(fn same-tests [(state Retained) (input source/Program) (tests (array/T test-case/T))] bool/T
   (let prior (get state tests)
     (and (> (array/length tests) 0) (= (array/length tests) (array/length prior))
       (let slots (iter/range 0 (array/length tests))
@@ -216,7 +216,7 @@
             (_ false)))))))
 
 ; Rechecks a restored suite and retains checked bodies for edits without emitting another module.
-(fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)
+(export/fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)
   (host (option/T Retained) :optional)] (result/T text/T text/T)
   (let/* [
     (tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
@@ -244,7 +244,7 @@
 
 ; A restored layout has no local executable bytes and supplies the new prefix and changed strings.
 ; An unchanged selection needs neither code nor data.
-(fn/private repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
+(fn repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
   (pool (option/T emit/Pool)) (items program/Checked)] (option/T byte-array/T)
   (if (same-tests state input tests) (variant _ Some (byte-array/literal))
     (let/* [
@@ -256,7 +256,7 @@
 
 ; Reuse the host module only when all roots still match, including tests outside the selection.
 ; Build fresh locations without attaching old checked bodies to the new graph.
-(fn/private relocated [(host (option/T Retained)) (input source/Program) (all (array/T test-case/T)) (filter text/T)]
+(fn relocated [(host (option/T Retained)) (input source/Program) (all (array/T test-case/T)) (filter text/T)]
   (option/T (array/T test-case/T))
   (let/* [
     (state (try/option host))
@@ -277,7 +277,7 @@
 ; @param host Allows an empty result to reuse the last loaded module with fresh deferred metadata.
 ; @param pool Receives literal bytes for an eligible saved table or in-memory edit.
 ; @param auto-pool Restricts literal tracking for reports and import drafts to large filtered suites.
-(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
+(export/fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
   (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)
   (pool (option/T emit/Pool) :default (variant _ None)) (auto-pool bool/T :default false)]
   (result/T byte-array/T text/T)
@@ -326,7 +326,7 @@
         (result/map-error result signature/format-error))) :resident true :tests (variant _ Some all)
       :edits (option/map host (lambda [state] (get state edits))))))
 
-(fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
+(fn assemble [(input source/Program) (index symbol/T) (items program/Checked)
   (tests (array/T test-case/T)) (table bool/T) (dependencies (option/T program/Dependencies))
   (defer (option/T Metadata)) (reuse (option/T byte-array/T)) (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
@@ -339,7 +339,7 @@
         (variant _ Suite compact pool) :dependencies dependencies)))))]
     (variant _ Ok (finish bytes tests table defer))))
 
-(fn/private finish [(bytes byte-array/T) (tests (array/T test-case/T)) (table bool/T) (defer (option/T Metadata))] byte-array/T
+(fn finish [(bytes byte-array/T) (tests (array/T test-case/T)) (table bool/T) (defer (option/T Metadata))] byte-array/T
   (let/* [
     (name (if table "dx.test-list" "dx.tests"))
     (payload (if table

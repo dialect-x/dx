@@ -6,25 +6,25 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private require [(ok bool/T) (code i32/T) (size i32/T)] unit/T
+(fn require [(ok bool/T) (code i32/T) (size i32/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Unexpected atomic decoding for opcode " code " at body length " size))
     (cli/exit 1))))
 
 ; Places a valid end byte just outside the declared span to detect reads past the body.
-(fn/private decode [(bytes byte-array/T)] (result/T (list/T wasm/Instruction) wasm/InstructionError)
+(fn decode [(bytes byte-array/T)] (result/T (list/T wasm/Instruction) wasm/InstructionError)
   (wasm/body-instructions bytes (new wasm/CodeBody 1 (- (byte-array/length bytes) 2))))
 
-(fn/private operation [(op wasm/AtomicOp)] i32/T
+(fn operation [(op wasm/AtomicOp)] i32/T
   (match op
     ((Load) 0) ((Store) 1) ((Add) 2) ((Sub) 3) ((And) 4) ((Or) 5)
     ((Xor) 6) ((Exchange) 7) ((CompareExchange) 8) ((Notify) 9) ((Wait) 10)))
 
-(fn/private field [(value wasm/AtomicField)] i32/T
+(fn field [(value wasm/AtomicField)] i32/T
   (match value
     ((I32) 0) ((I64) 1) ((I32Byte) 2) ((I32Half) 3)
     ((I64Byte) 4) ((I64Half) 5) ((I64Word) 6)))
 
-(fn/private check-memory [(code i32/T) (kind i32/T) (index i32/T) (alignment i32/T)] unit/T
+(fn check-memory [(code i32/T) (kind i32/T) (index i32/T) (alignment i32/T)] unit/T
   (let bytes (byte-array/literal 99 0 254 128 0 64 129 1 131 128 128 128 16 11 11)
     (do
       (byte-array/set bytes 3 (+ code 128))
@@ -43,12 +43,12 @@
             (i64/= n (i64/literal "4294967299"))))
         (_ false)) code 13))))
 
-(fn/private fence [(bytes byte-array/T)] unit/T
+(fn fence [(bytes byte-array/T)] unit/T
   (require (match (decode bytes) ((Ok (Link (AtomicFence) (Link (End) (Empty)))) true) (_ false))
     3 (- (byte-array/length bytes) 2)))
 
 ; Checks padded atomic subopcodes, every truncated immediate and error offsets in the enclosing buffer.
-(fn check [] unit/T
+(export/fn check [] unit/T
   (do
     (check-memory 0 9 0 2)
     (check-memory 1 10 0 2)

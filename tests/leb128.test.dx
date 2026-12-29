@@ -9,7 +9,7 @@
       (= (byte-array/get data 1) 142)
       (= (byte-array/get data 2) 38))))
 
-(fn/private consecutive [] (result/T bool/T leb128/Error)
+(fn consecutive [] (result/T bool/T leb128/Error)
   (let/* [
     (data (byte-array/repeat 0 7))
     (next (try/result (leb128/write-u32 data 0 7 -1)))
@@ -31,7 +31,7 @@
         ((Err (TooLong 5)) (>= last 128))
         (_ false))))))
 
-(fn/private invalid-range [(at i32/T) (limit i32/T)] bool/T
+(fn invalid-range [(at i32/T) (limit i32/T)] bool/T
   (let data (byte-array/literal 1 2 3)
     (and (match (leb128/read-u32 data at limit)
       ((Err (InvalidRange start end)) (and (= start at) (= end limit)))

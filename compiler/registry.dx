@@ -20,21 +20,21 @@
 
 ; Describes a package relative to the directory selected by the caller.
 ; The source directory is relative to the package itself.
-(struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
+(export/struct Package [(name text/T) (directory text/T) (source text/T) (expose (array/T text/T))
   (targets (array/T text/T)) (subjects (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
 ; Chooses a readable listing, a JSON report or NUL-terminated relative directories.
-(enum Format (Text) (Json) (Paths))
+(export/enum Format (Text) (Json) (Paths))
 
-(struct/private Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
+(struct Report [(format text/T) (packages (array/T Package))] :derive [json/Encode])
 
 ; Treats a subject as a label, including when a directory supplies it.
-(fn/private valid-subject [(name text/T)] bool/T
+(fn valid-subject [(name text/T)] bool/T
   (and (! (text/= name "")) (! (text/= name ".")) (! (text/= name ".."))
     (! (text/starts-with name "-")) (! (text/contains name "/")) (text/= (text/trim name) name)))
 
 ; Reads optional labels from the existing module header without interpreting examples or inline comments.
-(fn/private subjects [(file text/T) (input text/T)] (result/T (option/T (array/T text/T)) text/T)
+(fn subjects [(file text/T) (input text/T)] (result/T (option/T (array/T text/T)) text/T)
   (match (comment/maybe-header input)
     ((Some header)
       (let/* [
@@ -51,26 +51,26 @@
     (_ (variant _ Ok (variant _ None)))))
 
 ; Matches exact parent components inside the scan root and any extra labels in the package header.
-(fn/private matches [(item Package) (subject text/T)] bool/T
+(fn matches [(item Package) (subject text/T)] bool/T
   (or (text/contains (text/format "/" (get item directory)) (text/format "/" subject "/"))
     (match (get item subjects)
       ((Some names) (array/any names (lambda [name] (text/= name subject))))
       (_ false))))
 
-(fn/private child [(parent text/T) (name text/T)] text/T
+(fn child [(parent text/T) (name text/T)] text/T
   (if (text/= parent ".") name (path/join parent name)))
 
 ; Selects all packages, a subject, the consumers of a change or a group to pin together.
-(enum Filter (All) (Subject text/T) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
+(export/enum Filter (All) (Subject text/T) (Affected (array/T text/T)) (PinGroup (array/T text/T)))
 
 ; A pin group follows each local path in both directions.
-(struct/private Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T))) (together bool/T)])
+(struct Links [(known (set/T text/T)) (neighbors (map/T text/T (list/T text/T))) (together bool/T)])
 
-(fn/private connect [(links Links) (from text/T) (to text/T)] unit/T
+(fn connect [(links Links) (from text/T) (to text/T)] unit/T
   (let neighbors (get links neighbors)
     (map/put neighbors from (list/prepend to (map/get-or neighbors from (list/empty))))))
 
-(fn/private record [(links Links) (dir text/T) (data manifest/T)] unit/T
+(fn record [(links Links) (dir text/T) (data manifest/T)] unit/T
   (do
     (set/insert (get links known) dir)
     (array/for-each (get data dependencies) (lambda [dep]
@@ -80,7 +80,7 @@
           (if (get links together) (connect links dir target) ())))))))
 
 ; Marks a directory before following its links so cycles and shared dependencies terminate.
-(fn/private follow [(links Links) (pending (list/T text/T)) (seen (set/T text/T))] unit/T
+(fn follow [(links Links) (pending (list/T text/T)) (seen (set/T text/T))] unit/T
   (match pending
     ((Empty) ())
     ((Link dir rest)
@@ -90,7 +90,7 @@
           rest)
         seen))))
 
-(fn/private select-linked [(items (array/T Package)) (links Links) (roots (array/T text/T))]
+(fn select-linked [(items (array/T Package)) (links Links) (roots (array/T text/T))]
   (result/T (array/T Package) text/T)
   (let/* [
     (known (get links known))
@@ -114,7 +114,7 @@
     (_ (follow links (list/of-array dirs) seen))]
     (variant _ Ok (array/filter items (lambda [item] (set/contains seen (get item directory)))))))
 
-(fn/private inspect [(dir text/T) (workspace text/T) (load source/Loader) (links (option/T Links))]
+(fn inspect [(dir text/T) (workspace text/T) (load source/Loader) (links (option/T Links))]
   (result/T (option/T Package) text/T)
   (let/* [
     (file (child dir "lib.dx"))
@@ -130,7 +130,7 @@
             (try/result (subjects file input)))))))
       (variant _ Ok (variant _ None)))))
 
-(fn/private children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
+(fn children [(dir text/T) (entries (array/T directory/Entry)) (rest (list/T text/T))] (list/T text/T)
   (let dirs (array/filter entries (lambda [entry]
     (match entry
       ({:name kind (Directory)}
@@ -140,7 +140,7 @@
       (lambda [pending entry] (list/prepend (child dir (get entry name)) pending)))))
 
 ; Traverse directories once and avoid opening files below a package boundary.
-(fn/private visit [(pending (list/T text/T)) (workspace text/T) (read directory/Reader)
+(fn visit [(pending (list/T text/T)) (workspace text/T) (read directory/Reader)
   (load source/Loader) (packages (vector/T Package)) (links (option/T Links))] (result/T (array/T Package) text/T)
   (match pending
     ((Empty)
@@ -156,11 +156,11 @@
           ((None) (children dir entries rest))))]
         (visit next workspace read load packages links)))))
 
-(fn/private names [(label text/T) (items (array/T text/T))] text/T
+(fn names [(label text/T) (items (array/T text/T))] text/T
   (if (= (array/length items) 0) ""
     (text/format "\n    (" label " " (text/join (array/map items json/quote) " ") ")")))
 
-(fn/private describe [(item Package)] text/T
+(fn describe [(item Package)] text/T
   (text/format "\n  (library " (json/quote (get item name))
     "\n    (directory " (json/quote (get item directory)) ")"
     "\n    (source " (json/quote (get item source)) ")"
@@ -170,7 +170,7 @@
 ; Reports the matching outermost packages in path order using the supplied directory and file readers.
 ; The readers receive relative names starting at the selected directory.
 ; Directory filters start at that root and follow declared path dependencies only.
-(fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (style Format)
+(export/fn report [(workspace text/T) (read directory/Reader) (load source/Loader) (style Format)
   (filter Filter :default (variant _ All))] (result/T text/T text/T)
   (let/* [
     (scan (lambda [(links (option/T Links))]

@@ -95,9 +95,9 @@ mutate() {
   [[ $before == 1 && $after == "$expected" ]]
 }
 
-mutate packed-digit '(replace (inside (form fn/private escape) (atom 49)) 65585 :expect 1)' equivalent
-mutate wrong-digit '(replace (inside (form fn/private escape) (atom 49)) 48 :expect 1)' escaped
-mutate short-advance '(replace (inside (form fn/private escape) (atom 2)) 1 :expect 1)' escaped
-mutate wrong-separator '(replace (inside (form fn/private finish) (atom 47)) 126 :expect 1)' plain
-mutate overwritten-slash '(replace (inside (form fn/private finish) (form u16-array/copy) (exact (+ at 1))) (+ at 0) :expect 1)' plain
-mutate token-offset '(replace (inside (form fn/private measure) (exact (raise offset))) (raise at) :expect 1)' malformed
+mutate packed-digit '(replace (inside (form fn escape) (atom 49)) 65585 :expect 1)' equivalent
+mutate wrong-digit '(replace (inside (form fn escape) (atom 49)) 48 :expect 1)' escaped
+mutate short-advance '(replace (inside (form fn escape) (atom 2)) 1 :expect 1)' escaped
+mutate wrong-separator '(replace (inside (form fn finish) (atom 47)) 126 :expect 1)' plain
+mutate overwritten-slash '(replace (inside (form fn finish) (form u16-array/copy) (exact (+ at 1))) (+ at 0) :expect 1)' plain
+mutate token-offset '(replace (inside (form fn measure) (exact (raise offset))) (raise at) :expect 1)' malformed

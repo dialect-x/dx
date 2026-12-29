@@ -2,7 +2,7 @@
 (import std/array)
 (import std/text)
 
-(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) count)
     (= (array/count-if cases (lambda [item]
@@ -25,7 +25,7 @@
           runs (:array {calls 0 ticks 1 result 5} {calls 1 ticks 2 result 7})}) true)
         (_ false))
       (match (array/get cases 255)
-        ((Propagated {queries (:array (:array "6 5" query)) runs (:array {calls 0 ticks 2 result 16} {calls 2 ticks 2 result 7})})
+        ((Propagated {queries (:array (:array "6 12" query)) runs (:array {calls 0 ticks 2 result 16} {calls 2 ticks 2 result 7})})
           (and
             (text/contains query "(result/T (FnRef i32/T :effects [(row 1)]) i32/T)")
             (text/contains query " :effects [tick (row 1)]")))
@@ -48,7 +48,7 @@
     (and
       (matrix cases 256 92)
       (match (array/get cases 40)
-        ((Chained {path (Some (:array "root" "read")) queries (:array (:array "4 5" query))})
+        ((Chained {path (Some (:array "root" "read")) queries (:array (:array "4 12" query))})
           (and (text/contains query "(row 2)") (! (text/contains query "(row 1)"))))
         (_ false))
       (match (array/get cases 74)
@@ -89,7 +89,7 @@
         (_ false))
       (match (array/get cases 214)
         ((Mapped {path (Some (:array "root" "relay" "wrap" "option/map" "read"))
-          queries (:array (:array "3 5" _) (:array "4 5" _) (:array "5 5" _))}) true) (_ false))
+          queries (:array (:array "3 12" _) (:array "4 12" _) (:array "5 12" _))}) true) (_ false))
       (array/all (array/literal i32/T 71 143 215) (lambda [i]
         (match (array/get cases i)
           ((Mapped {input 1 runs (:array {calls 1 result 5} {calls 3 result 7})}) true)
@@ -118,7 +118,7 @@
       (match (array/get cases 142)
         ((Mapped {path (Some (:array "root" "relay" "wrap" "option/try-map" "remote" "read"))
           runs (:array {calls 0 result 5 readInputs (:array)} {calls 2 result 17 readInputs (:array 3 3)})
-          queries (:array _ (:array "4 5" skip) _)})
+          queries (:array _ (:array "4 12" skip) _)})
           (text/= skip "(-> (-> i32/T (result/T i32/T i32/T)) (result/T (option/T i32/T) i32/T) :effects [])"))
         (_ false)))))
 

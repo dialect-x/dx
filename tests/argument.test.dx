@@ -6,7 +6,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private options [] (array/T argument/Spec)
+(fn options [] (array/T argument/Spec)
   (array/literal _
     (argument/flag "verbose" "v")
     (argument/integer "jobs" "j" :fallback 4 :max 8 :min 1)
@@ -79,13 +79,13 @@
       (equal/same (argument/complete specs (array/literal _ "--tag")) (array/literal _ "--tag"))
       (equal/same (argument/complete specs (array/literal _ "--tag=a=")) (array/literal _ "--tag=a=b")))))
 
-(fn/private version-options [] (array/T argument/Spec)
+(fn version-options [] (array/T argument/Spec)
   (array/literal _
     (argument/version "1.2.3" "V")
     (argument/flag "verbose" "v")
     (argument/required "file")))
 
-(fn/private version-request [(argv (array/T text/T))] bool/T
+(fn version-request [(argv (array/T text/T))] bool/T
   (match (argument/parse "demo" "" (version-options) argv)
     ((Ok (Version value)) (text/= value "1.2.3"))
     (_ false)))
@@ -109,7 +109,7 @@
     ((Ok (Run opts)) (text/= (option/value-or (argument/value opts "version") "") "old"))
     (_ false)))
 
-(fn/private invalid-version [(specs (array/T argument/Spec))] bool/T
+(fn invalid-version [(specs (array/T argument/Spec))] bool/T
   (match (argument/parse "demo" "" specs (array/literal _ "--version"))
     ((Err (BadSpec _)) true)
     (_ false)))
@@ -132,7 +132,7 @@
       ((Err (InCommand name (BadSpec key))) (and (text/= name "run") (text/= key "version")))
       (_ false))))
 
-(fn/private format-option [] argument/Spec
+(fn format-option [] argument/Spec
   (argument/one-of (argument/option "format" "f" :fallback "csv") (array/literal _ "csv" "json")))
 
 (test "text fallback preserves explicit occurrence information"
@@ -175,7 +175,7 @@
       ((Ok (Run opts)) (and (argument/has opts "filter") (text/= (argument/expect-value opts "filter") "")))
       (_ false))))
 
-(fn/private shared-format [(argv (array/T text/T))] text/T
+(fn shared-format [(argv (array/T text/T))] text/T
   (let commands (array/literal _ (argument/command 1 "run" ""))
     (match (argument/dispatch "demo" "" (array/literal _ (format-option)) commands argv)
       ((Ok (Selected _ opts)) (argument/expect-value opts "format"))
@@ -225,10 +225,10 @@
   (and (= (array/length (argument/complete (options) (array/literal _ "--fomrat"))) 0)
     (= (array/length (argument/complete (options) (array/literal _ "--fomrat" "--"))) 0)))
 
-(fn/private level-name [(level i32/T)] text/T
+(fn level-name [(level i32/T)] text/T
   (if (= level 1) "low" "high"))
 
-(fn/private levels [(spec argument/Spec)] (argument/Choices i32/T)
+(fn levels [(spec argument/Spec)] (argument/Choices i32/T)
   (argument/choices spec (array/literal _ 1 2) level-name))
 
 (test "typed positional distinguishes omission and the selected value"
@@ -269,7 +269,7 @@
             (equal/same choices (array/literal _ "low" "high"))))
         (_ false)))))
 
-(fn/private invalid-choices [(spec argument/Spec)] bool/T
+(fn invalid-choices [(spec argument/Spec)] bool/T
   (match (argument/parse "demo" "" (array/literal _ spec) (array/literal _ "-h"))
     ((Err (BadSpec name)) (text/= name "level"))
     (_ false)))
@@ -323,7 +323,7 @@
         (_ false))
       (equal/same (argument/complete specs (array/literal _ "low" "h")) (array/literal _ "high")))))
 
-(fn/private destination [] argument/Spec
+(fn destination [] argument/Spec
   (argument/option "output" "o" "FILE" :required true))
 
 (test "required option distinguishes absence from missing value and explicit empty text"
@@ -465,7 +465,7 @@
         ((Ok (Run opts)) (equal/same (argument/selections opts level) (array/literal _ 1 2 1)))
         (_ false)))))
 
-(fn/private limits [(argv (array/T text/T))] (result/T (argument/Action argument/T) argument/Error)
+(fn limits [(argv (array/T text/T))] (result/T (argument/Action argument/T) argument/Error)
   (argument/parse "demo" ""
     (array/literal _
       (argument/integer "limit" "l" :min -1 :max 9)
@@ -775,7 +775,7 @@
             (equal/same (argument/values opts "step") (array/literal _ "2" "-.5"))))
         (_ false)))))
 
-(fn/private invalid-default [(bits i64/T)] bool/T
+(fn invalid-default [(bits i64/T)] bool/T
   (let specs (array/literal _ (argument/decimal-or "rate" (f64/reinterpret-i64 bits)))
     (match (argument/parse "demo" "" specs (array/literal _ "--rate=1"))
       ((Err (BadSpec "rate")) true) (_ false))))
@@ -801,7 +801,7 @@
           (match (argument/decimal-value opts "offset") ((None) true) (_ false)))
         (_ false)))))
 
-(enum Level (Low) (Medium) (High) :derive [enum/Values equal/Eq])
+(export/enum Level (Low) (Medium) (High) :derive [enum/Values equal/Eq])
 
 (test "enum choices spell the default and each alternative once"
   (let/* [

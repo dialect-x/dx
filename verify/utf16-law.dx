@@ -7,13 +7,13 @@
 (import std/wasm)
 
 ; A step either returns an unpaired index or consumes one scalar.
-(struct/private Masks [(first i32/T) (high i32/T) (low i32/T) (second i32/T) (trail i32/T)])
+(struct Masks [(first i32/T) (high i32/T) (low i32/T) (second i32/T) (trail i32/T)])
 
-(fn/private word [(n i32/T)] text/T
+(fn word [(n i32/T)] text/T
   (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
 
 ; Relates one emitted iteration to the scalar boundaries at an arbitrary valid prefix.
-(fn/private query [(m Masks)] text/T
+(fn query [(m Masks)] text/T
   (text/format
     "(set-logic QF_BV)\n"
     "(define-sort W () (_ BitVec 32))\n"
@@ -44,10 +44,10 @@
     "            (distinct (bvsub next total) (bvadd (bvsub i pairs) one)))))))\n"
     "(check-sat)"))
 
-(type/alias/private Code (list/T wasm/Instruction))
+(type/alias Code (list/T wasm/Instruction))
 
 ; Every called function takes the same packed array followed by zero or three counters.
-(fn/private body [(m fixture/Module) (index i32/T) (words i32/T)] (option/T (array/T wasm/Instruction))
+(fn body [(m fixture/Module) (index i32/T) (words i32/T)] (option/T (array/T wasm/Instruction))
   (let/* [
     (f (try/option (array/maybe-get (get m functions) index)))
     (signature (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
@@ -62,13 +62,13 @@
       (_ (variant _ None)))))
 
 ; The paired case increments both counters and branches to the outer loop.
-(fn/private pair-step [(arm Code)] bool/T
+(fn pair-step [(arm Code)] bool/T
   (match (array/of-list arm)
     ((:array (LocalGet 1) (I32Const 2) (I32Add)
       (LocalGet 3) (I32Const 1) (I32Add) (LocalSet 3) (LocalSet 1) (Br 4)) true)
     (_ false)))
 
-(fn/private trailing-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
+(fn trailing-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
   (match (array/of-list code)
     ((:array (LocalGet 0) (LocalGet 1) (I32Const 1) (I32Add) (ArrayGetU 0)
       (I32Const mask) (I32And) (I32Const trail) (I32Eq)
@@ -78,7 +78,7 @@
     (_ (variant _ None))))
 
 ; Only a high surrogate with a following unit may reach the second read.
-(fn/private leading-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
+(fn leading-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
   (match (array/of-list code)
     ((:array (LocalGet 1) (I32Const 1) (I32Add) (LocalGet 2) (I32Eq)
       (If _ (Value (Numeric (I32))) (Link (LocalGet 1) (Empty)) (Some peek))
@@ -86,7 +86,7 @@
       (trailing-unit peek first high low))
     (_ (variant _ None))))
 
-(fn/private step [(code Code)] (option/T text/T)
+(fn step [(code Code)] (option/T text/T)
   (match (array/of-list code)
     ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU 0)
       (I32Const mask) (I32And) (LocalTee 4) (I32Const high) (I32Eq)
@@ -97,7 +97,7 @@
       (leading-unit lead mask high low))
     (_ (variant _ None))))
 
-(fn/private scan [(m fixture/Module) (index i32/T)] (option/T text/T)
+(fn scan [(m fixture/Module) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 3))
     ((:array (Loop _ (Value (Numeric (I32))) loop-body) (End))
       (match (array/of-list loop-body)
@@ -110,7 +110,7 @@
     (_ (variant _ None))))
 
 ; The predicate starts with an empty prefix and accepts only negative results.
-(fn/private predicate [(m fixture/Module) (index i32/T)] (option/T text/T)
+(fn predicate [(m fixture/Module) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 0))
     ((:array (LocalGet 0) (RefCast {nullable false heap (TypeIndex 0)})
       (I32Const 0) (LocalGet 0) (ArrayLen) (I32Const 0)
@@ -120,7 +120,7 @@
 
 ; Produces a counterexample query for the emitted UTF-16 predicate in a validated module.
 ; Rejects unsupported layouts and instruction sequences.
-(fn counterexample [(source byte-array/T)] (option/T text/T)
+(export/fn counterexample [(source byte-array/T)] (option/T text/T)
   (let m (try/option (fixture/read source))
     (match (try/option (array/maybe-get (get (get m types) types) 0))
       ({composite (Array {storage (I16)})}

@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Checks diagnostics produced inside a dependency even when no declaration is used.
-(fn/private reports [(dependency text/T) (expected text/T)] bool/T
+(fn reports [(dependency text/T) (expected text/T)] bool/T
   (let loaded (source/load "main.dx" (lambda [path]
     (match path
       ("main.dx" (variant _ Ok "(import dep :as d)"))
@@ -20,13 +20,13 @@
               (_ false))))))))
 
 (test "private generic fields require a concrete packed storage type"
-  (reports "(struct/private (Row A) [\n  (tag A :packed 8)])"
+  (reports "(struct (Row A) [\n  (tag A :packed 8)])"
     "dep.dx:2:10: packed field 'tag' requires i32/T"))
 
-(fn/private pattern [(arms text/T) (expected text/T)] bool/T
+(fn pattern [(arms text/T) (expected text/T)] bool/T
   (reports (text/format
-    "(struct Data [(mut tag i32/T :packed 8) (size i32/T :packed 16)])\n"
-    "(fn f [(d Data)] i32/T\n  (match d\n    " arms "))") expected))
+    "(export/struct Data [(mut tag i32/T :packed 8) (size i32/T :packed 16)])\n"
+    "(export/fn f [(d Data)] i32/T\n  (match d\n    " arms "))") expected))
 
 (test "packed pattern errors point to the offending bound in the imported file"
   (and

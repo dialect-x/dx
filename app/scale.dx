@@ -2,7 +2,7 @@
 (import std/cli)
 (import std/command)
 
-(fn/private scale [(factor f64/T) (values (array/T f64/T))] unit/T
+(fn scale [(factor f64/T) (values (array/T f64/T))] unit/T
   (array/for-each values (lambda [n] (cli/println (f64/* factor n)))))
 
 ; Applies one multiplier to several decimal values.

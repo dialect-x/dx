@@ -8,7 +8,7 @@
 (import std/text)
 (import std/uuid :as id)
 
-(fn/private parse [(s text/T)] id/T
+(fn parse [(s text/T)] id/T
   (match (id/try-parse s) ((Ok value) value) (_ (trap))))
 
 (test "UUID canonical text and bytes agree on network order across every field"
@@ -46,7 +46,7 @@
           (match (id/variant-kind value) ((Standard) true) (_ false))))
       (_ false))))
 
-(fn/private check-byte [(i i32/T)] bool/T
+(fn check-byte [(i i32/T)] bool/T
   (let data (byte-array/repeat i 16)
     (match (id/of-bytes data)
       ((Ok value)
@@ -69,7 +69,7 @@
             (_ false))))
       (_ false))))
 
-(fn/private all-bytes [(i i32/T)] bool/T
+(fn all-bytes [(i i32/T)] bool/T
   (if (= i 256) true (if (check-byte i) (all-bytes (+ i 1)) false)))
 
 (test "UUID covers every byte in version and variant fields and v4 preserves the remaining bits"
@@ -106,7 +106,7 @@
         (match (map/get table a) ((Some 20) true) (_ false))
         (match (map/get table c) ((Some 30) true) (_ false))))))
 
-(fn/private malformed [(s text/T) (i i32/T)] bool/T
+(fn malformed [(s text/T) (i i32/T)] bool/T
   (if (= i 36) true
     (let/* [
       (bad (text/format (text/slice s 0 i) "x" (text/slice s (+ i 1) 36)))

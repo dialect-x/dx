@@ -3,7 +3,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private vector [(plain text/T) (encoded text/T)] bool/T
+(fn vector [(plain text/T) (encoded text/T)] bool/T
   (and
     (match (utf8/encode plain)
       ((Ok bytes) (text/= (b64/encode bytes) encoded))
@@ -86,7 +86,7 @@
         (text/= (b64/finish-encode e) "")
         (text/= (b64/encode-chunk e (byte-array/literal 102 111 111)) "Zm9v")))))
 
-(fn/private empty-part [(d b64/Decoder) (s text/T)] bool/T
+(fn empty-part [(d b64/Decoder) (s text/T)] bool/T
   (match (b64/decode-chunk d s)
     ((Ok data) (= (byte-array/length data) 0))
     ((Err _) false)))
@@ -128,7 +128,7 @@
         ((Err (InvalidPadding (i64/literal "8"))) true)
         (_ false)))))
 
-(fn/private group-unit [(at i32/T) (unit i32/T)] bool/T
+(fn group-unit [(at i32/T) (unit i32/T)] bool/T
   (let/* [
     (raw (u16-array/repeat 65 20))
     (_ (u16-array/set raw at unit))

@@ -13,33 +13,33 @@
 (import std/text)
 (import std/vector)
 
-(type/alias/private Units (vector/T i32/T))
-(type/alias/private Mapping (map/T i32/T (array/T i32/T)))
-(type/alias/private Row (pair/T i32/T (array/T i32/T)))
+(type/alias Units (vector/T i32/T))
+(type/alias Mapping (map/T i32/T (array/T i32/T)))
+(type/alias Row (pair/T i32/T (array/T i32/T)))
 
-(fn/private ensure [(condition bool/T)] unit/T (if condition () (trap)))
+(fn ensure [(condition bool/T)] unit/T (if condition () (trap)))
 
-(fn/private rows [(source text/T) (visit (-> (array/T text/T) unit/T))] unit/T
+(fn rows [(source text/T) (visit (-> (array/T text/T) unit/T))] unit/T
   (array/for-each (text/lines source) (lambda [line]
     (let body (match (text/split-once line "#") ((Some [data _]) data) (_ line))
       (if (text/= (ascii/trim body) "") () (visit (array/map (text/split body ";") ascii/trim)))))))
 
-(fn/private code [(s text/T)] i32/T
+(fn code [(s text/T)] i32/T
   (do (ensure (! (text/= s "")))
     (iter/fold (iter/of-text s) 0 (lambda [n c]
       (+ (* n 16) (match (hex/maybe-digit c) ((Some digit) digit) (_ (trap))))))))
 
-(fn/private sequence [(s text/T)] (array/T i32/T)
+(fn sequence [(s text/T)] (array/T i32/T)
   (array/map (text/split s " ") code))
 
 ; Splits scalars below the surrogate range to keep the generated UTF-16 well formed.
-(fn/private scalar [(out Units) (c i32/T)] unit/T
+(fn scalar [(out Units) (c i32/T)] unit/T
   (do (vector/push out (i32/>>> c 12)) (vector/push out (i32/& c 4095))))
 
-(fn/private digit [(n i32/T) (shift i32/T)] i32/T
+(fn digit [(n i32/T) (shift i32/T)] i32/T
   (text/code-unit-at "0123456789abcdef" (i32/& (i32/>>> n shift) 15)))
 
-(fn/private literal [(name text/T) (units Units)] text/T
+(fn literal [(name text/T) (units Units)] text/T
   (let out (array/new-default i32/T (* (vector/length units) 6))
     (do
       (vector/fold units 0 (lambda [i n]
@@ -52,10 +52,10 @@
           (array/set out (+ i 4) (digit n 4))
           (array/set out (+ i 5) (digit n 0))
           (+ i 6))))
-      (text/format "(fn/private " name " [] text/T\n  \"" (text/from-code-units out 0 (array/length out)) "\")\n"))))
+      (text/format "(fn " name " [] text/T\n  \"" (text/from-code-units out 0 (array/length out)) "\")\n"))))
 
 ; UnicodeData describes large ranges by consecutive First and Last rows with the same category.
-(fn/private classify [(lines (array/T text/T)) (i i32/T) (classes byte-array/T)] unit/T
+(fn classify [(lines (array/T text/T)) (i i32/T) (classes byte-array/T)] unit/T
   (if (= i (array/length lines)) ()
     (let/* [
       (fields (text/split (array/get lines i) ";"))
@@ -80,20 +80,20 @@
           (byte-array/set classes start kind)
           (classify lines next classes))))))
 
-(fn/private block-count [(classes byte-array/T) (kind i32/T) (i i32/T)] i32/T
+(fn block-count [(classes byte-array/T) (kind i32/T) (i i32/T)] i32/T
   (if (< i 0) 0
     (if (= kind (byte-array/get classes i)) (+ (i32/>>> i 12) 1)
       (block-count classes kind (- i 1)))))
 
 ; Emit alternating start and exclusive end offsets within each block of 4096 code points.
-(fn/private boundaries [(classes byte-array/T) (kind i32/T) (base i32/T) (i i32/T)
+(fn boundaries [(classes byte-array/T) (kind i32/T) (base i32/T) (i i32/T)
   (inside bool/T) (out Units)] unit/T
   (let member (and (< i 4096) (= kind (byte-array/get classes (+ base i))))
     (do
       (if (bool/!= member inside) (vector/push out i) ())
       (if (= i 4096) () (boundaries classes kind base (+ i 1) member out)))))
 
-(fn/private blocks [(name text/T) (count i32/T) (emit (-> i32/T Units unit/T))] text/T
+(fn blocks [(name text/T) (count i32/T) (emit (-> i32/T Units unit/T))] text/T
   (let/* [
     (index ((vector/create i32/T)))
     (ranges ((vector/create i32/T)))]
@@ -105,12 +105,12 @@
       (vector/append index ranges)
       (literal name index))))
 
-(fn/private category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T
+(fn category-table [(name text/T) (classes byte-array/T) (kind i32/T)] text/T
   (blocks name (block-count classes kind (- (byte-array/length classes) 1))
     (lambda [base ranges] (boundaries classes kind base 0 false ranges))))
 
 ; Generates separate letter and decimal digit ranges from verified UnicodeData.txt.
-(fn category-tables [(data text/T)] text/T
+(export/fn category-tables [(data text/T)] text/T
   (let classes (byte-array/repeat 0 1114112)
     (do
       (classify (text/lines data) 0 classes)
@@ -118,13 +118,13 @@
       (byte-array/fill classes 0 0 128)
       (text/format (category-table "letter-ranges" classes 1) "\n" (category-table "digit-ranges" classes 2)))))
 
-(fn/private kind-index [(kinds (array/T text/T)) (name text/T)] i32/T
+(fn kind-index [(kinds (array/T text/T)) (name text/T)] i32/T
   (match (array/find-index kinds (lambda [kind] (text/= kind name)))
     ((Some i) i)
     (_ (trap))))
 
 ; Keep distinct properties where GB9c and GB11 must carry different context through an Extend.
-(fn/private merge-kind [(classes byte-array/T) (kinds (array/T text/T)) (span text/T) (extra text/T)] unit/T
+(fn merge-kind [(classes byte-array/T) (kinds (array/T text/T)) (span text/T) (extra text/T)] unit/T
   (let [first last] (range span)
     (iter/for-each (iter/range first (+ last 1)) (lambda [i]
       (let/* [
@@ -137,7 +137,7 @@
           (_ (trap))))]
         (byte-array/set classes i (kind-index kinds combined)))))))
 
-(fn/private grapheme-classes [(properties text/T) (emoji text/T) (core text/T)] byte-array/T
+(fn grapheme-classes [(properties text/T) (emoji text/T) (core text/T)] byte-array/T
   (let/* [
     (classes (byte-array/repeat 0 1114112))
     (kinds (grapheme-rule/kinds))]
@@ -163,7 +163,7 @@
       classes)))
 
 ; The high four bits hold the column and the low twelve hold the offset within a block.
-(fn/private grapheme-changes [(classes byte-array/T) (base i32/T) (i i32/T) (last i32/T) (out Units)] unit/T
+(fn grapheme-changes [(classes byte-array/T) (base i32/T) (i i32/T) (last i32/T) (out Units)] unit/T
   (if (= i 4096) ()
     (let kind (byte-array/get classes (+ base i))
       (do
@@ -171,14 +171,14 @@
         (grapheme-changes classes base (+ i 1) kind out)))))
 
 ; Generates the Unicode grapheme properties and extended boundary rules.
-(fn grapheme-tables [(properties text/T) (emoji text/T) (core text/T)] text/T
+(export/fn grapheme-tables [(properties text/T) (emoji text/T) (core text/T)] text/T
   (let classes (grapheme-classes properties emoji core)
     (text/format
       (blocks "properties" (i32/>>> (byte-array/length classes) 12)
         (lambda [base out] (grapheme-changes classes base 0 0 out)))
       "\n" (literal "transitions" (vector/of-iter (iter/of-array (grapheme-rule/transitions)))))))
 
-(fn/private characters [(data text/T) (upper Mapping) (lower Mapping)
+(fn characters [(data text/T) (upper Mapping) (lower Mapping)
   (canonical Mapping) (compatibility Mapping) (combining byte-array/T)] unit/T
   (array/for-each (text/lines data) (lambda [line]
     (let/* [
@@ -201,7 +201,7 @@
         (if (text/= capital "") () (map/put upper c (sequence capital)))
         (if (text/= small "") () (map/put lower c (sequence small))))))))
 
-(fn/private casing [(folding text/T) (special text/T) (fold Mapping) (upper Mapping) (lower Mapping)] unit/T
+(fn casing [(folding text/T) (special text/T) (fold Mapping) (upper Mapping) (lower Mapping)] unit/T
   (do
     (rows folding (lambda [fields]
       (match (array/get fields 1)
@@ -218,13 +218,13 @@
           (_ (ensure (match (array/get (text/split condition " ") 0) ((:or "lt" "tr" "az") true) (_ false))))))))))
 
 ; Folds adjacent mappings with a common delta into a step-one or step-two range.
-(fn/private run-end [(items (array/T Row)) (at i32/T) (end i32/T) (step i32/T) (delta i32/T)] i32/T
+(fn run-end [(items (array/T Row)) (at i32/T) (end i32/T) (step i32/T) (delta i32/T)] i32/T
   (if (or (= at (array/length items)) (and (!= step 1) (!= step 2))) at
     (let [c targets] (array/get items at)
       (if (and (= c (+ end step)) (= (array/length targets) 1) (= (array/get targets 0) (+ c delta)))
         (run-end items (+ at 1) c step delta) at))))
 
-(fn/private pack [(items (array/T Row)) (at i32/T) (table Units) (expansions Units)] unit/T
+(fn pack [(items (array/T Row)) (at i32/T) (table Units) (expansions Units)] unit/T
   (if (= at (array/length items)) ()
     (let [start targets] (array/get items at)
       (do
@@ -246,7 +246,7 @@
               (vector/push table (i32/& value 65535))
               (pack items next table expansions))))))))
 
-(fn/private tables [(name text/T) (mapping Mapping)] text/T
+(fn tables [(name text/T) (mapping Mapping)] text/T
   (let/* [
     (rows (array/filter (map/entries mapping) (lambda [[c targets]]
       (or (!= (array/length targets) 1) (!= c (array/get targets 0))))))
@@ -269,13 +269,13 @@
         (literal (text/format name "-supplementary") supplementary) "\n"
         (literal (text/format name "-expansions") expansions)))))
 
-(fn/private range [(s text/T)] (pair/T i32/T i32/T)
+(fn range [(s text/T)] (pair/T i32/T i32/T)
   (match (text/split-once s "..")
     ((Some [start end]) (pair/make (code start) (code end)))
     (_ (let c (code s) (pair/make c c)))))
 
 ; Keep fourteen low bits in the second unit so neither half needs UTF-16 surrogates.
-(fn/private changes [(classes byte-array/T) (bits i32/T) (i i32/T) (last i32/T) (out Units)] Units
+(fn changes [(classes byte-array/T) (bits i32/T) (i i32/T) (last i32/T) (out Units)] Units
   (if (= i (byte-array/length classes)) out
     (let value (byte-array/get classes i)
       (do
@@ -284,10 +284,10 @@
             (do (vector/push out (i32/>>> packed 14)) (vector/push out (i32/& packed 16383)))))
         (changes classes bits (+ i 1) value out)))))
 
-(fn/private transitions [(name text/T) (classes byte-array/T) (bits i32/T) (start i32/T)] text/T
+(fn transitions [(name text/T) (classes byte-array/T) (bits i32/T) (start i32/T)] text/T
   (literal name (changes classes bits start -1 ((vector/create i32/T)))))
 
-(fn/private case-classes [(source text/T)] text/T
+(fn case-classes [(source text/T)] text/T
   (let classes (byte-array/repeat 0 1114112)
     (do
       (rows source (lambda [fields]
@@ -300,18 +300,18 @@
       (transitions "case-classes" classes 2 0))))
 
 ; Sets a candidate bit for subsequent exact lookups.
-(fn/private mark [(blocks (array/T i32/T)) (bit i32/T)] unit/T
+(fn mark [(blocks (array/T i32/T)) (bit i32/T)] unit/T
   (let at (i32/>>> bit 4)
     (array/set blocks at (i32/| (array/get blocks at) (i32/<< 1 (i32/& bit 15))))))
 
-(fn/private masks [(name text/T) (blocks (array/T i32/T))] text/T
+(fn masks [(name text/T) (blocks (array/T i32/T))] text/T
   ; A mask in the surrogate range can conservatively request all sixteen checks.
   (let values (iter/map (iter/of-array blocks) (lambda [mask]
     (if (i32/less-unsigned (- mask 55296) 2048) 65535 mask)))
     (literal name (vector/of-iter values))))
 
 ; Share page and expansion filters across all three casing operations.
-(fn/private case-blocks [(fold Mapping) (upper Mapping) (lower Mapping)] text/T
+(fn case-blocks [(fold Mapping) (upper Mapping) (lower Mapping)] text/T
   (let blocks (array/new-default i32/T 64)
     (do
       (array/for-each (array/literal Mapping fold upper lower) (lambda [mapping]
@@ -324,18 +324,18 @@
 
 ; Mark every block containing a nonstarter or a Quick_Check No or Maybe.
 ; Each bit covers 16 basic-plane units or the 1024 supplementary scalars sharing one high surrogate.
-(fn/private mark-blocks [(quick byte-array/T) (combining byte-array/T) (blocks (array/T i32/T)) (i i32/T)] unit/T
+(fn mark-blocks [(quick byte-array/T) (combining byte-array/T) (blocks (array/T i32/T)) (i i32/T)] unit/T
   (if (= i (byte-array/length quick)) ()
     (do
       (if (and (= (byte-array/get quick i) 0) (= (byte-array/get combining i) 0)) ()
         (mark blocks (if (< i 65536) (i32/>>> i 4) (+ 4096 (i32/>>> (- i 65536) 10)))))
       (mark-blocks quick combining blocks (+ i 1)))))
 
-(fn/private block-table [(name text/T) (quick byte-array/T) (combining byte-array/T)] text/T
+(fn block-table [(name text/T) (quick byte-array/T) (combining byte-array/T)] text/T
   (let blocks (array/new-default i32/T 320)
     (do (mark-blocks quick combining blocks 0) (masks name blocks))))
 
-(fn/private quick-check [(source text/T) (excluded byte-array/T) (combining byte-array/T)] text/T
+(fn quick-check [(source text/T) (excluded byte-array/T) (combining byte-array/T)] text/T
   (let/* [
     (names (array/literal text/T "NFD_QC" "NFC_QC" "NFKD_QC" "NFKC_QC"))
     (quick ((map/create text/T byte-array/T)))]
@@ -362,13 +362,13 @@
           (text/format (transitions (text/format form "-quick") classes 2 0) "\n"
             (block-table (text/format form "-blocks") classes combining))))) "\n"))))
 
-(fn/private expand [(mapping Mapping) (c i32/T) (out Units)] unit/T
+(fn expand [(mapping Mapping) (c i32/T) (out Units)] unit/T
   (match (map/get mapping c)
     ((None) (scalar out c))
     ((Some values) (array/for-each values (lambda [value] (expand mapping value out))))))
 
 ; Interns the fully expanded sequences in ascending source order.
-(fn/private decompositions [(name text/T) (mapping Mapping)] text/T
+(fn decompositions [(name text/T) (mapping Mapping)] text/T
   (let/* [
     (index ((vector/create i32/T)))
     (pool ((vector/create i32/T)))
@@ -393,7 +393,7 @@
       (text/format (literal (text/format name "-index") index) "\n"
         (literal (text/format name "-pool") pool)))))
 
-(fn/private compositions [(canonical Mapping) (excluded byte-array/T)] text/T
+(fn compositions [(canonical Mapping) (excluded byte-array/T)] text/T
   (let/* [
     (pairs ((map/create (pair/T i32/T i32/T) i32/T)))
     (units ((vector/create i32/T)))]
@@ -408,7 +408,7 @@
       (literal "compositions" units))))
 
 ; Generates case and normalization tables from verified Unicode inputs.
-(fn generate [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
+(export/fn generate [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
   (let/* [
     (fold ((map/create i32/T (array/T i32/T))))
     (upper ((map/create i32/T (array/T i32/T))))

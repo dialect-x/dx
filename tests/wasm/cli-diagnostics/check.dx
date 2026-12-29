@@ -5,7 +5,7 @@
 (import patterns)
 
 ; Emits the ordered source revisions and checks for one isolated diagnostic project.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (match (cli/args)
       ((:array "names") (names/cases))

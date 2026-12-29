@@ -12,11 +12,11 @@
     (= (i32/reverse-bits 0x01234567) 0xE6A2C480)
     (i64/= (i64/reverse-bits (i64/literal "0x0123456789ABCDEF")) (i64/literal "0xF7B3D591E6A2C480"))))
 
-(fn/private one-bit [(index i32/T)] i64/T
+(fn one-bit [(index i32/T)] i64/T
   (i64/<< (i64/from-i32 1) (i64/from-i32 index)))
 
 ; A byte swap flips the bits of the byte index and preserves the three low bits of the position.
-(fn/private positions [(i i32/T)] bool/T
+(fn positions [(i i32/T)] bool/T
   (if (= i 64) true
     (let word (one-bit i)
       (and

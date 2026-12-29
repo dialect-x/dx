@@ -9,7 +9,7 @@
 
 ; Match symbol names, literal spellings and delimited forms exactly.
 ; Keywords other than the default parameter marker capture one expression.
-(fn/private captures [(holes (map/T text/T reader/Form)) (pattern reader/Form) (form reader/Form)] bool/T
+(fn captures [(holes (map/T text/T reader/Form)) (pattern reader/Form) (form reader/Form)] bool/T
   (match (pair/make (get pattern value) (get form value))
     ({first (Keyword "default")} (match (get form value) ((Keyword "default") true) (_ false)))
     ({first (Keyword name)}
@@ -25,10 +25,10 @@
 
 ; Matches one declaration against a pattern and binds its capture names once.
 ; A failed match can leave partial captures, so discard the map on failure.
-(fn accepts [(forms (array/T reader/Form)) (holes (map/T text/T reader/Form)) (source text/T)] bool/T
+(export/fn accepts [(forms (array/T reader/Form)) (holes (map/T text/T reader/Form)) (source text/T)] bool/T
   (match (reader/read-one source)
     ((Ok (Some (:as {value (Group 40 (:array {value (Symbol kind)} {value (Symbol name)} :rest))} pattern)))
-      (let other (if (text/= kind "fn") "fn/private" "fn")
+      (let other (if (text/= kind "export/fn") "fn" "export/fn")
         (match (law/declarations forms kind name)
           ((:array form) (and (= (array/length (law/declarations forms other name)) 0)
             (captures holes pattern form)))

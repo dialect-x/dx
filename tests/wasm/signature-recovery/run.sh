@@ -14,7 +14,7 @@ prepare_signatures() {
   queue_recovery "$family-separate" "$family-distinct" "$distinct"
   queue_recovery "$family-original" "$family-all"
   recover_queued
-  count_forms "$family-all" '(struct ' "$#"
+  count_forms "$family-all" '(export/struct ' "$#"
   for id in "$@"; do
     queue_recovery "$family-original" "$id-one" "${callback}_$id"
   done

@@ -3,12 +3,12 @@
 (import std/iter)
 (import std/text)
 
-(fn/private measure [(name text/T) (expected text/T) (rounds i32/T) (run (-> text/T))] unit/T
+(fn measure [(name text/T) (expected text/T) (rounds i32/T) (run (-> text/T))] unit/T
   (do
     (if (text/= (run) expected) () (trap))
     (sample/measure-sum name rounds (text/code-unit-length expected) (lambda [] (text/code-unit-length (run))))))
 
-(fn/private compare [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
+(fn compare [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
   (sep text/T)] unit/T
   (let/* [
     (fields (array/init count (lambda [i] (if (= (i32/& i 1) 0) a b))))
@@ -28,7 +28,7 @@
         (if (= (text/builder-length builder) 0) 65536 times)
         (lambda [] (text/of-builder builder))))))
 
-(fn/private workload [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
+(fn workload [(name text/T) (count i32/T) (times i32/T) (a text/T) (b text/T)
   (sep text/T)] sample/Workload
   (new sample/Workload name (lambda [label] (compare label count times a b sep))))
 

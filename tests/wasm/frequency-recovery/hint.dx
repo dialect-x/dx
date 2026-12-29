@@ -9,36 +9,36 @@
 (import std/wasm)
 
 ; Locates a payload at a raw opcode independently of the recovery decoder.
-(struct Entry [(index i32/T) (offset i32/T) (opcode i32/T) (data byte-array/T)])
+(export/struct Entry [(index i32/T) (offset i32/T) (opcode i32/T) (data byte-array/T)])
 
-(struct/private Cursor [(bytes byte-array/T) (mut at i32/T)])
+(struct Cursor [(bytes byte-array/T) (mut at i32/T)])
 
 ; Reports the failed comparison before leaving the driver.
-(fn expect [(label text/T) (ok bool/T)] unit/T
+(export/fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln label) (cli/exit 1))))
 
 ; Reads one module from the private fixture directory.
-(fn load [(name text/T)] byte-array/T
+(export/fn load [(name text/T)] byte-array/T
   (match (cli/read-file-bytes (text/format name ".wasm") 1048576)
     ((Ok bytes) bytes) (_ (trap))))
 
 ; Locates the code header and payload for comparisons with the recorded offsets.
-(fn code [(bytes byte-array/T)] wasm/Section
+(export/fn code [(bytes byte-array/T)] wasm/Section
   (let items (match (wasm/sections bytes) ((Ok entries) entries) (_ (trap)))
     (match (list/find items (lambda [item] (= (get item id) 10))) ((Some body) body) (_ (trap)))))
 
 ; Returns all custom sections with the requested name.
-(fn sections [(bytes byte-array/T) (name text/T)] (array/T byte-array/T)
+(export/fn sections [(bytes byte-array/T) (name text/T)] (array/T byte-array/T)
   (match (wasm/custom-sections bytes (text/format "metadata.code." name))
     ((Ok items) items) (_ (trap))))
 
-(fn/private word [(input Cursor)] i32/T
+(fn word [(input Cursor)] i32/T
   (let bytes (get input bytes)
     (match (leb128/read-u32 bytes (get input at) (byte-array/length bytes))
       ((Ok {value n end next}) (do (set input at next) n))
       (_ (trap)))))
 
-(fn/private payload [(input Cursor)] byte-array/T
+(fn payload [(input Cursor)] byte-array/T
   (let/* [
     (length (word input))
     (start (get input at))
@@ -48,7 +48,7 @@
       (match (byte-array/slice (get input bytes) start end) ((Some bytes) bytes) (_ (trap))))))
 
 ; Requires distinct instruction sites in function and byte order.
-(fn ordered [(items (array/T Entry))] bool/T
+(export/fn ordered [(items (array/T Entry))] bool/T
   (iter/all (iter/range 1 (array/length items)) (lambda [i]
     (let/* [
       (before (array/get items (- i 1)))
@@ -57,7 +57,7 @@
         (and (= (get before index) (get after index)) (< (get before offset) (get after offset))))))))
 
 ; Reads each recorded function and follows the byte offset from its local declarations.
-(fn entries [(bytes byte-array/T) (name text/T) (imports i32/T :default 0)] (array/T Entry)
+(export/fn entries [(bytes byte-array/T) (name text/T) (imports i32/T :default 0)] (array/T Entry)
   (let/* [
     (data (match (sections bytes name) ((:array one) one) (_ (trap))))
     (input (new Cursor data 0))
@@ -81,18 +81,18 @@
           items)))))
 
 ; Compares both coordinates of two metadata records.
-(fn same-site [(a Entry) (b Entry)] bool/T
+(export/fn same-site [(a Entry) (b Entry)] bool/T
   (and (= (get a index) (get b index)) (= (get a offset) (get b offset))))
 
 ; Checks which exported function owns an instruction even if several use the same opcode.
-(fn in-export [(bytes byte-array/T) (entry Entry) (name text/T)] bool/T
+(export/fn in-export [(bytes byte-array/T) (entry Entry) (name text/T)] bool/T
   (let exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap)))
     (match (list/find exports (lambda [item] (text/= (get item name) name)))
       ((Some {kind (Function) index i}) (= i (get entry index)))
       (_ false))))
 
 ; Checks single-byte hint payloads against alternating opcode and value bytes.
-(fn check [(label text/T) (items (array/T Entry)) (expected byte-array/T)] unit/T
+(export/fn check [(label text/T) (items (array/T Entry)) (expected byte-array/T)] unit/T
   (do
     (expect label (= (* 2 (array/length items)) (byte-array/length expected)))
     (iter/for-each (iter/range 0 (array/length items)) (lambda [i]

@@ -1,2 +1,2 @@
 ; Stores the associated integer.
-(struct T [(n i32/T)])
+(export/struct T [(n i32/T)])

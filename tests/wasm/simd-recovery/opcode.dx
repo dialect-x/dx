@@ -1,6 +1,6 @@
 ; Supplies each Wasm mnemonic, dX spelling and subopcode in lane shape order.
 ; The columns cover i8x16, i16x8, i32x4, i64x2, f32x4 and f64x2 with -1 for absent operations.
-(fn each [(visit (-> text/T text/T text/T text/T i32/T unit/T))] unit/T
+(export/fn each [(visit (-> text/T text/T text/T text/T i32/T unit/T))] unit/T
   (let row (lambda [(family text/T) (op text/T) (symbol text/T)
     (i8 i32/T) (i16 i32/T) (i32 i32/T) (i64 i32/T) (f32 i32/T) (f64 i32/T)]
     (do

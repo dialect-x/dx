@@ -8,7 +8,7 @@ cat > display.dx <<'DX'
 (import std/cli)
 (import std/text :as t)
 (struct Count [(value i32/T)])
-(fn/private describe [(count Count)] text/T
+(fn describe [(count Count)] text/T
   (t/join (array/literal text/T "count" (t/of (get count value))) "="))
 (impl t/Display Count (display describe))
 (fn main [] unit/T
@@ -27,11 +27,11 @@ cat > print.dx <<'DX'
 (import std/result)
 (struct Item [(label text/T)])
 (global (mut calls) i32/T 0)
-(fn/private render [(item Item)] text/T
+(fn render [(item Item)] text/T
   (do (global/set calls (+ (global/get calls) 1))
     (text/join (array/literal text/T (get item label) (text/of (global/get calls))) "")))
 (impl text/Display Item (display render))
-(fn/private some [(item Item)] (result/T (option/T Item) bool/T)
+(fn some [(item Item)] (result/T (option/T Item) bool/T)
   (variant result/T Ok (variant option/T Some item)))
 (fn main [] unit/T
   (do
@@ -60,7 +60,7 @@ cat > packed-display.dx <<'DX'
 (import std/text)
 (struct Counter [(mut n i32/T)])
 (global (mut renders) i32/T 0)
-(fn/private render [(c Counter)] text/T
+(fn render [(c Counter)] text/T
   (do (global/set renders (+ 1 (global/get renders))) (text/of (get c n))))
 (impl text/Display Counter (display render))
 (fn main [] unit/T
@@ -82,7 +82,7 @@ cat > numbers.dx <<'DX'
 (import std/cli)
 (import std/result)
 (import std/text)
-(fn/private parse [(arg text/T)] (result/T i32/T text/T)
+(fn parse [(arg text/T)] (result/T i32/T text/T)
   (match (text/parse-i32 arg)
     ((None) (variant result/T Err arg))
     ((Some n) (variant result/T Ok n))))
@@ -108,12 +108,12 @@ check_first_error first first bad
 check_first_error bad 10 bad worse
 cat > model.dx <<'DX'
 (import std/text :as fmt)
-(struct/private Details [(n i32/T)] :derive [fmt/Display])
-(struct/opaque (Box A) [(item A)] :derive [fmt/Display])
-(enum (Event A) (Stop) (Send text/T (Box A)) :derive [fmt/Display])
-(fn message [] (Event i32/T)
+(struct Details [(n i32/T)] :derive [fmt/Display])
+(export/struct/opaque (Box A) [(item A)] :derive [fmt/Display])
+(export/enum (Event A) (Stop) (Send text/T (Box A)) :derive [fmt/Display])
+(export/fn message [] (Event i32/T)
   (variant _ Send "λ" (new Box 42)))
-(fn describe [] text/T
+(export/fn describe [] text/T
   (fmt/of (new Details 7)))
 DX
 cat > derived.dx <<'DX'

@@ -4,63 +4,63 @@
 (import std/vector)
 
 ; Creates an empty vector.
-(fn vector [] (vector/T i32/T) (vector/create))
+(export/fn vector [] (vector/T i32/T) (vector/create))
 
 ; Reserves space without adding items.
-(fn reserved-vector [(n i32/T)] (vector/T i32/T) (vector/with-capacity n 42))
+(export/fn reserved-vector [(n i32/T)] (vector/T i32/T) (vector/with-capacity n 42))
 
 ; Reads an element by logical index.
-(fn vector-get [(xs (vector/T i32/T)) (i i32/T)] i32/T (vector/get xs i))
+(export/fn vector-get [(xs (vector/T i32/T)) (i i32/T)] i32/T (vector/get xs i))
 
 ; Appends a slice and folds the resulting digits.
-(fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
+(export/fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
   (do
     (vector/append-range xs (array/literal i32/T 1 2 3) start end)
     (vector/fold xs 0 (lambda [acc item] (+ (* 10 acc) item)))))
 
 ; Appends during a fold and reports both the digits and final length.
-(fn grow-during-fold [(count i32/T)] i32/T
+(export/fn grow-during-fold [(count i32/T)] i32/T
   (let xs (vector/of-iter (iter/range 1 (+ count 1)))
     (let digits (vector/fold xs 0 (lambda [acc item]
       (do (vector/push xs 9) (+ (* 10 acc) item))))
       (+ (* digits 10) (vector/length xs)))))
 
 ; Retains the tested vector between Wasmtime assertions.
-(global (mut active) (Nullable (vector/T i32/T)) (ref/null (vector/T i32/T)))
+(export/global (mut active) (Nullable (vector/T i32/T)) (ref/null (vector/T i32/T)))
 
 ; Selects a fresh vector with an optional reservation for subsequent trapping calls.
-(fn reset [(n i32/T)] i32/T
+(export/fn reset [(n i32/T)] i32/T
   (let fresh (if (= n 0) (vector) (reserved-vector n))
     (do
       (global/set active (ref/nullable fresh))
       (vector/length fresh))))
 
 ; Appends to the same vector across successful and trapping requests.
-(fn append [(start i32/T) (end i32/T)] i32/T
+(export/fn append [(start i32/T) (end i32/T)] i32/T
   (append-range (ref/require-non-null (global/get active)) start end))
 
 ; Reads the current vector after a successful or failed append.
-(fn read [(index i32/T)] i32/T
+(export/fn read [(index i32/T)] i32/T
   (vector-get (ref/require-non-null (global/get active)) index))
 
-(fn/private fill [(items (vector/T i32/T)) (i i32/T) (n i32/T)] unit/T
+(fn fill [(items (vector/T i32/T)) (i i32/T) (n i32/T)] unit/T
   (if (= i n) () (do (vector/push items i) (fill items (+ i 1) n))))
 
 ; Returns the number of consecutive indices in a list copied from a full vector.
-(fn snapshot [(n i32/T)] i32/T
+(export/fn snapshot [(n i32/T)] i32/T
   (let items (vector/with-capacity n 0)
     (do
       (fill items 0 n)
       (list/fold (list/of-vector items) 0 (lambda [next value]
         (if (= next value) (+ next 1) (trap)))))))
 
-(struct/private Progress [(mut seen i32/T)])
+(struct Progress [(mut seen i32/T)])
 
-(fn/private record [(progress Progress) (item i32/T)] unit/T
+(fn record [(progress Progress) (item i32/T)] unit/T
   (if (= (get progress seen) item) (set progress seen (+ item 1)) (trap)))
 
 ; Visits consecutive values without copying the vector.
-(fn visit [(n i32/T)] i32/T
+(export/fn visit [(n i32/T)] i32/T
   (let/* [
     (items (vector/with-capacity n 0))
     (progress (new Progress 0))]
@@ -70,7 +70,7 @@
       (get progress seen))))
 
 ; Reuses one successful callback result throughout a fallible traversal.
-(fn try-visit [(n i32/T)] i32/T
+(export/fn try-visit [(n i32/T)] i32/T
   (let/* [
     (items (vector/with-capacity n 0))
     (progress (new Progress 0))

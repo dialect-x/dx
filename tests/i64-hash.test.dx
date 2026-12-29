@@ -32,7 +32,7 @@
 
 ; Multiplying by the modular inverse of the hash multiplier gives one.
 ; Small multiples therefore share the same upper product bits as zero.
-(fn/private collision [(i i32/T)] i64/T
+(fn collision [(i i32/T)] i64/T
   (i64/* (i64/from-i32 i) (i64/literal "-1018231460777725123")))
 
 (test "i64 collision chains survive growth, replacement and removal"
@@ -50,7 +50,7 @@
           (= (option/value-or (map/get table (collision i)) -1)
             (if (or (= i 42) (= i 127)) -1 i))))))))
 
-(struct Offset [(end bool/T) (position i64/T)] :derive [equal/Eq hash/Hash])
+(export/struct Offset [(end bool/T) (position i64/T)] :derive [equal/Eq hash/Hash])
 
 (test "derived keys compare boolean and i64 fields across allocations"
   (let/* [

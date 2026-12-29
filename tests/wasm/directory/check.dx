@@ -3,31 +3,31 @@
 (import std/iter)
 
 ; Exposes the table used by the WASI adapter.
-(import/table callbacks "wasi_snapshot_preview1" "calls" funcref 7)
+(export/import/table callbacks "wasi_snapshot_preview1" "calls" funcref 7)
 ; Contains the provider's directory pages and host result slots.
-(import/memory scratch "provider" "memory" 1)
+(export/import/memory scratch "provider" "memory" 1)
 ; Reports the number of entries or a negative failure code.
-(import/fn count "provider" "run" [i32/T] i32/T)
+(export/import/fn count "provider" "run" [i32/T] i32/T)
 
 ; Describes a host page, read failure or invalid length.
-(enum Reply (Bytes byte-array/T) (Error i32/T) (Oversized))
+(export/enum Reply (Bytes byte-array/T) (Error i32/T) (Oversized))
 ; Pairs the expected position and buffer size with the host reply.
-(struct Page [(cookie i64/T) (capacity i32/T) (reply Reply)])
+(export/struct Page [(cookie i64/T) (capacity i32/T) (reply Reply)])
 ; Tracks descriptor lifetime and consumed replies for one enumeration.
-(struct/opaque Request [
+(export/struct/opaque Request [
   (root i32/T) (pages (array/T Page)) (opening i32/T) (closing i32/T)
   (mut index i32/T) (mut opened bool/T) (mut closed bool/T)])
 
 ; Stores one request for the host callbacks.
-(global (mut active) (Nullable Request) (ref/null Request))
+(export/global (mut active) (Nullable Request) (ref/null Request))
 
-(fn/private current [] Request (ref/require-non-null (global/get active)))
-(fn/private expect [(ok bool/T)] unit/T (if ok () (trap)))
-(fn/private capacity [] i32/T (- 65536 16))
-(fn/private ready [(r Request)] bool/T
+(fn current [] Request (ref/require-non-null (global/get active)))
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+(fn capacity [] i32/T (- 65536 16))
+(fn ready [(r Request)] bool/T
   (and (get r opened) (= (get r opening) 0) (! (get r closed))))
 
-(fn/private open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
+(fn open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
   (rights i64/T) (inherited i64/T) (fdflags i32/T) (out i32/T)] i32/T
   (let r (current)
     (do
@@ -39,14 +39,14 @@
       (if (= (get r opening) 0) (memory/store-i32 scratch out 5) ())
       (get r opening))))
 
-(fn/private close [(fd i32/T)] i32/T
+(fn close [(fd i32/T)] i32/T
   (let r (current)
     (do
       (expect (and (= fd 5) (ready r)))
       (set r closed true)
       (get r closing))))
 
-(fn/private read [(fd i32/T) (ptr i32/T) (size i32/T) (cookie i64/T) (out i32/T)] i32/T
+(fn read [(fd i32/T) (ptr i32/T) (size i32/T) (cookie i64/T) (out i32/T)] i32/T
   (let/* [
     (r (current))
     (index (get r index))
@@ -71,7 +71,7 @@
 ; Supplies the exact pages requested by the provider.
 (elements callbacks 6 [read])
 
-(fn/private check [(result i32/T) (pages (array/T Page)) (opening i32/T :default 0)
+(fn check [(result i32/T) (pages (array/T Page)) (opening i32/T :default 0)
   (closing i32/T :default 0) (root i32/T :default 3)] unit/T
   (let r (new Request root pages opening closing 0 false false)
     (do
@@ -81,13 +81,13 @@
         (if (= opening 0) (get r closed) (! (get r closed)))))
       (global/set active (ref/null Request)))))
 
-(fn/private join [(a byte-array/T) (b byte-array/T)] byte-array/T
+(fn join [(a byte-array/T) (b byte-array/T)] byte-array/T
   (match (b/concat (array/literal _ a b)) ((Some data) data) (_ (trap))))
 
-(fn/private prefix [(data byte-array/T) (n i32/T)] byte-array/T
+(fn prefix [(data byte-array/T) (n i32/T)] byte-array/T
   (match (b/slice data 0 n) ((Some part) part) (_ (trap))))
 
-(fn/private entry [(next i64/T) (name byte-array/T) (kind i32/T :default 4)] byte-array/T
+(fn entry [(next i64/T) (name byte-array/T) (kind i32/T :default 4)] byte-array/T
   (let header (byte-array/repeat 0 24)
     (do
       (expect (b/write-i64-le header 0 next))
@@ -95,12 +95,12 @@
       (byte-array/set header 20 kind)
       (join header name))))
 
-(fn/private page [(cookie i64/T) (data byte-array/T) (size i32/T :default 65520)] Page
+(fn page [(cookie i64/T) (data byte-array/T) (size i32/T :default 65520)] Page
   (new Page cookie size (variant _ Bytes data)))
 
-(fn/private number [(n i32/T)] i64/T (i64/from-i32 n))
+(fn number [(n i32/T)] i64/T (i64/from-i32 n))
 
-(fn/private errors [] unit/T
+(fn errors [] unit/T
   (let/* [
     (zero (number 0))
     (failed (new Page zero (capacity) (variant _ Error 10)))
@@ -119,7 +119,7 @@
       (check 0 (array/literal _ (page zero (join dot parent)))))))
 
 ; Cuts the final record at every byte, including inside its four-byte name.
-(fn/private splits [] unit/T
+(fn splits [] unit/T
   (let/* [
     (cookie (i64/literal "-9223372036854775791"))
     (last (entry (number 2) (byte-array/literal 240 159 153 130)))
@@ -135,7 +135,7 @@
       (expect (= (memory/size scratch) 1)))))
 
 ; Retries a partial record at the same cookie with a buffer sized to its header.
-(fn/private growth [] unit/T
+(fn growth [] unit/T
   (let/* [
     (long (entry (number 7) (byte-array/repeat 97 70000)))
     (size (byte-array/length long))
@@ -148,4 +148,4 @@
       (check 2 (array/literal _ (page (number 0) initial) (page (number 3) part) (page (number 3) long size) eof)))))
 
 ; Checks page boundaries, descriptor lifetime and error precedence with a controlled host.
-(fn verify [] bool/T (do (errors) (splits) (growth) true))
+(export/fn verify [] bool/T (do (errors) (splits) (growth) true))

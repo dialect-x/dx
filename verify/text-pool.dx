@@ -9,22 +9,22 @@
 (import std/wasm)
 
 ; Only the literal declarations and data headers need a private decoder.
-(struct/private Cursor [(source byte-array/T) (mut at i32/T) (limit i32/T)])
-(struct/private Literal [(slot i32/T) (type i32/T) (units i32/T)])
-(struct/private Pool [(index i32/T) (size i32/T)])
-(type/alias/private Code (list/T wasm/Instruction))
+(struct Cursor [(source byte-array/T) (mut at i32/T) (limit i32/T)])
+(struct Literal [(slot i32/T) (type i32/T) (units i32/T)])
+(struct Pool [(index i32/T) (size i32/T)])
+(type/alias Code (list/T wasm/Instruction))
 
-(fn/private open [(source byte-array/T) (sections (list/T wasm/Section)) (id i32/T)] (option/T Cursor)
+(fn open [(source byte-array/T) (sections (list/T wasm/Section)) (id i32/T)] (option/T Cursor)
   (let part (try/option (list/find sections (lambda [s] (= (get s id) id))))
     (variant _ Some (new Cursor source (get part payload-offset) (+ (get part payload-offset) (get part length))))))
 
-(fn/private byte [(c Cursor)] i32/T
+(fn byte [(c Cursor)] i32/T
   (let at (get c at)
     (if (= at (get c limit)) -1
       (do (set c at (+ at 1)) (byte-array/get (get c source) at)))))
 
 ; A validated nonnegative i32 constant also has a valid signed 33-bit encoding.
-(fn/private number [(c Cursor) (signed bool/T :default false)] (option/T i32/T)
+(fn number [(c Cursor) (signed bool/T :default false)] (option/T i32/T)
   (let n (if signed
     (let item (try/option (option/of-result (leb128/read-s33 (get c source) (get c at) (get c limit))))
       (do (set c at (get item end)) (i64/low-bits (get item value))))
@@ -32,12 +32,12 @@
       (do (set c at (get item end)) (get item value))))
     (if (< n 0) (variant _ None) (variant _ Some n))))
 
-(fn/private single [(c Cursor)] (option/T i32/T)
+(fn single [(c Cursor)] (option/T i32/T)
   (let n (try/option (number c))
     (if (= (get c at) (get c limit)) (variant _ Some n) (variant _ None))))
 
 ; Earlier user segments may also initialize a memory at a nonnegative i32 constant offset.
-(fn/private header [(c Cursor) (last bool/T)] (option/T unit/T)
+(fn header [(c Cursor) (last bool/T)] (option/T unit/T)
   (let flag (byte c)
     (if (= flag 1) (variant _ Some ())
       (if (or last (and (!= flag 0) (!= flag 2))) (variant _ None)
@@ -48,7 +48,7 @@
           (if (= (byte c) 11) (variant _ Some ()) (variant _ None)))))))
 
 ; Only the final passive segment supplies eager literals.
-(fn/private pool [(c Cursor) (count i32/T) (i i32/T :default 0)] (option/T Pool)
+(fn pool [(c Cursor) (count i32/T) (i i32/T :default 0)] (option/T Pool)
   (if (= count 0) (variant _ None)
     (let/* [
       (_ (try/option (header c (= (+ i 1) count))))
@@ -60,7 +60,7 @@
           (do (set c at (+ (get c at) size)) (pool c count (+ i 1))))))))
 
 ; Every accepted destination is a fresh immutable reference to a mutable packed i16 array.
-(fn/private globals [(c Cursor) (types wasm/TypeSection) (count i32/T) (out (vector/T Literal))
+(fn globals [(c Cursor) (types wasm/TypeSection) (count i32/T) (out (vector/T Literal))
   (i i32/T :default 0)] (option/T (array/T Literal))
   (if (= i count)
     (if (and (= (get c at) (get c limit)) (> (vector/length out) 0))
@@ -81,19 +81,19 @@
         (_ (return (variant _ None)))))]
       (if (= (byte c) 11) (globals c types count out (+ i 1)) (variant _ None)))))
 
-(fn/private body [(source byte-array/T) (functions (array/T wasm/DefinedFunction)) (index i32/T)] (option/T Code)
+(fn body [(source byte-array/T) (functions (array/T wasm/DefinedFunction)) (index i32/T)] (option/T Code)
   (let f (try/option (array/maybe-get functions index))
     (option/of-result (wasm/body-instructions source (get f body)))))
 
 ; A defaulted local must never stand in for the incoming array or offset.
-(fn/private signature [(types wasm/TypeSection) (f wasm/DefinedFunction) (type i32/T)] bool/T
+(fn signature [(types wasm/TypeSection) (f wasm/DefinedFunction) (type i32/T)] bool/T
   (match (wasm/function-type-at types (get f type-index))
     ((Ok {parameters (Link (Numeric (I32)) (Link (Reference {nullable false heap (TypeIndex input)}) (Empty)))
       results (Link (Numeric (I32)) (Empty))}) (= input type))
     (_ false)))
 
 ; Wasm validation and these exact operands make the helper a copy followed by offset + 2 * length.
-(fn/private helper [(code Code) (type i32/T) (data i32/T)] bool/T
+(fn helper [(code Code) (type i32/T) (data i32/T)] bool/T
   (match code
     ((Link (LocalGet 1) (Link (I32Const 0) (Link (LocalGet 0) (Link (LocalGet 1)
       (Link (ArrayLen) (Link (ArrayInitData t d) tail))))))
@@ -105,7 +105,7 @@
     (_ false)))
 
 ; Require exactly one drop and either no further action or a call to the specified user entry.
-(fn/private finish [(code Code) (pool Pool) (user i32/T)] bool/T
+(fn finish [(code Code) (pool Pool) (user i32/T)] bool/T
   (match code
     ((Link (DataDrop data) rest) :when (= data (get pool index))
       (match rest
@@ -115,7 +115,7 @@
     (_ false)))
 
 ; Each successful step consumes one whole array from the remaining bytes.
-(fn/private copies [(items (array/T Literal)) (pool Pool) (code Code) (fill i32/T) (user i32/T)
+(fn copies [(items (array/T Literal)) (pool Pool) (code Code) (fill i32/T) (user i32/T)
   (i i32/T :default 0) (offset i32/T :default 0)] bool/T
   (if (= i (array/length items))
     (and (= offset (get pool size))
@@ -135,7 +135,7 @@
         (_ (return false))))]
       (copies items pool next fill user (+ i 1) (+ offset (* 2 n))))))
 
-(fn/private prove [(source byte-array/T) (user i32/T)] (option/T bool/T)
+(fn prove [(source byte-array/T) (user i32/T)] (option/T bool/T)
   (let/* [
     (parts (try/option (option/of-result (wasm/sections source))))
     (imports (try/option (option/of-result (wasm/imports source))))
@@ -167,7 +167,7 @@
 
 ; Checks the eager text initialization prefix in a validated Wasm module.
 ; @param user Expected absolute function index of user startup or minus one for no user startup.
-(fn verified [(source byte-array/T) (user i32/T :default -1)] bool/T
+(export/fn verified [(source byte-array/T) (user i32/T :default -1)] bool/T
   (option/value-or (prove source user) false))
 
 ; Checks a validated Wasm module supplied on standard input.

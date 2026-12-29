@@ -1,2 +1,2 @@
 ; Reads an associated item.
-(trait Source (type Item) (read [Self] Item))
+(export/trait Source (type Item) (read [Self] Item))

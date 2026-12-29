@@ -3,11 +3,11 @@
 (import std/wasm)
 (import test-capture)
 
-(fn/private name [(value text/T)] byte-array/T
+(fn name [(value text/T)] byte-array/T
   (match (wasm/encode-name value) ((Ok bytes) bytes) (_ (trap))))
 
 ; Place custom sections on both sides of the guest memory declaration.
-(fn/private adapt [(field text/T) (pages i32/T)] (option/T byte-array/T)
+(fn adapt [(field text/T) (pages i32/T)] (option/T byte-array/T)
   (let/* [
     (encoded (name field))
     (signature (match field
@@ -29,7 +29,7 @@
       ((Ok items) (test-capture/adapt bytes items))
       (_ (trap)))))
 
-(fn/private marker [(bytes byte-array/T) (label text/T)] i32/T
+(fn marker [(bytes byte-array/T) (label text/T)] i32/T
   (match (wasm/custom-sections bytes label)
     ((Ok (:array value)) (byte-array/get value 0))
     (_ (trap))))

@@ -1,0 +1,124 @@
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Identifies the first invalid source export and its offset.
+(export/struct Error [(at i32/T) (why text/T)])
+
+; Returns the canonical declaration kind for a source export.
+; Quoted Wasm exports keep their own spelling.
+(export/fn exported-tag [(tag text/T)] text/T
+  (match tag
+    ("export/type" "type/alias")
+    ("export/values" tag)
+    (_ (if (text/starts-with tag "export/")
+      (text/slice-code-units tag 7 (text/code-unit-length tag)) tag))))
+
+(fn retag [(form reader/Form) (fields (array/T reader/Form)) (tag text/T)] reader/Form
+  (let/* [
+    (copy (array/clone fields))
+    (op (array/get copy 0))]
+    (do
+      (array/set copy 0 (with op {value (variant _ Symbol tag)}))
+      (with form {value (variant _ Group 40 copy)}))))
+
+(fn binding [(tag text/T) (head reader/Form) (count i32/T)] (option/T text/T)
+  (match tag
+    ; An anonymous active segment begins with the memory it initializes.
+    ("data" :when (!= count 5) (variant _ None))
+    ((:or "fn" "struct" "enum" "struct/opaque" "enum/opaque" "type/alias" "trait" "trait/view" "trait/object"
+      "global" "array/type" "fn/type" "cont/type" "passive-elements" "import/fn" "import/values" "import/global"
+      "import/tag" "import/memory" "import/table" "tag" "table" "memory" "passive-data" "data")
+      (match (get head value)
+        ((Symbol name) (variant _ Some name))
+        ((Group 40 (:array {value (Symbol "mut")} {value (Symbol name)}))
+          :when (or (text/= tag "global") (text/= tag "import/global")) (variant _ Some name))
+        ((Group 40 (:array {value (Symbol name)} :rest)) (variant _ Some name))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; A name-only export stores its offset until the first matching declaration claims it.
+; A second match must fail even across distinct type and value namespaces.
+(struct Plan [(named (map/T text/T i32/T)) (published (set/T i32/T)) (out (vector/T reader/Form))])
+
+(fn publish [(plan Plan) (at i32/T) (name text/T) (direct bool/T)] (result/T unit/T Error)
+  (match (map/get (get plan named) name)
+    ((Some _) :when direct (raise (new Error at (text/format "duplicate export " name))))
+    ((Some -1) (raise (new Error at (text/format "ambiguous export " name))))
+    ((Some _)
+      (do
+        (map/put (get plan named) name -1)
+        (set/insert (get plan published) at)
+        (variant _ Ok ())))
+    (_
+      (do
+        (if direct (do (set/insert (get plan published) at) ()) ())
+        (variant _ Ok ())))))
+
+(fn expose [(plan Plan) (form reader/Form) (wrapped bool/T)] (result/T unit/T Error)
+  (let/* [
+    (at (get form start))
+    (out (get plan out))
+    (invalid (new Error at "expected a named declaration in an export"))]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "export")} {value (Symbol _)})) :when (! wrapped) (variant _ Ok ()))
+      ((Group 40 (:array {value (Symbol "export/*")} :rest body)) :when (! wrapped)
+        (if (= (array/length body) 0) (raise invalid)
+          (array/try-for-each body (lambda [item]
+            (match (get item value)
+              ((Group 40 (:array {value (Symbol "test")} :rest)) (variant _ Ok (vector/push out item)))
+              (_ (expose plan item true)))))))
+      ((Group 40 (:array {value (Symbol "export")} (:as {value (Group 40 _)} item))) :when (! wrapped)
+        (expose plan item true))
+      ((Group 40 (:as (:array {value (Symbol raw)} head :rest) fields))
+        (let/* [
+          (tag (exported-tag raw))
+          (inline (! (text/= tag raw)))
+          (direct (or wrapped inline))]
+          (match (binding tag head (array/length fields))
+            ((Some name)
+              (do
+                (if (and inline wrapped) (return (raise (new Error at (text/format "duplicate export " name)))) ())
+                (try/result (publish plan at name direct))
+                (variant _ Ok (vector/push out (if inline (retag form fields tag) form)))))
+            (_ (if direct (raise invalid) (variant _ Ok (vector/push out form)))))))
+      (_ (if wrapped (raise invalid) (variant _ Ok (vector/push out form)))))))
+
+; Resolves source exports in one namespace and records the offsets of public declarations.
+; Preserves declaration order and the original token positions for diagnostics.
+(export/fn normalize [(forms (array/T reader/Form)) (published (set/T i32/T))] (result/T (array/T reader/Form) Error)
+  (let/* [
+    (named ((map/create text/T i32/T)))
+    (plan (new Plan named published (vector/create)))]
+    (do
+      (try/result (array/try-for-each forms (lambda [item]
+        (match (get item value)
+          ((Group 40 (:array {value (Symbol "export")} {value (Symbol name)}))
+            (if (map/contains named name)
+              (raise (new Error (get item start) (text/format "duplicate export " name)))
+              (variant _ Ok (map/put named name (get item start)))))
+          (_ (variant _ Ok ()))))))
+      (try/result (array/try-for-each forms (lambda [item] (expose plan item false))))
+      (if (= (map/size named) 0) ()
+        (try/result (array/try-for-each forms (lambda [item]
+          (match (get item value)
+            ((Group 40 (:array {value (Symbol "export")} {value (Symbol name)}))
+              :when (>= (map/get-or named name -1) 0)
+              (raise (new Error (get item start) (text/format "unknown export " name))))
+            (_ (variant _ Ok ())))))))
+      (variant _ Ok (array/of-vector (get plan out))))))
+
+; Returns public declarations and the module imports needed to interpret their types.
+(export/fn visible [(forms (array/T reader/Form))] (result/T (array/T reader/Form) Error)
+  (let/* [
+    (published ((set/create i32/T)))
+    (items (try/result (normalize forms published)))]
+    (variant _ Ok (array/filter items (lambda [item]
+      (match (get item value)
+        ((Group 40 (:array {value (Symbol "import")} :rest)) true)
+        (_ (set/contains published (get item start)))))))))

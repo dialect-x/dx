@@ -6,7 +6,7 @@
 (import std/text)
 
 ; Replay preserves both alias declarations and removes a rejected callback's permission clause.
-(fn/private groups [(cases (array/T bound/Case)) (size i32/T) (rejections i32/T)] bool/T
+(fn groups [(cases (array/T bound/Case)) (size i32/T) (rejections i32/T)] bool/T
   (and
     (= (array/length cases) size)
     (= (array/count-if cases (lambda [item] (get item expected))) rejections)
@@ -16,8 +16,8 @@
         (replay (get item replay))
         (slot (match (get item trace) ((Nullable _ (Field _)) "run") (_ "f")))
         (wrapper (match (get item trace) ((Optional _) "option/T") (_ "Nullable")))
-        (hook (text/contains replay "(type/alias (Hook A)"))
-        (whole (text/contains replay "(type/alias (Maybe A)"))]
+        (hook (text/contains replay "(export/type (Hook A)"))
+        (whole (text/contains replay "(export/type (Maybe A)"))]
         (and
           (match (i32/% i 3)
             (0 (and (! (get item sameAsPrevious)) (! hook) (! whole)))
@@ -71,7 +71,7 @@
           trace (Nullable (:array {input 0 calls 1 result 7} {input 1 ticks 1 result 11}) (Field _))} true)
         (_ false))
       (text/contains (get write text) "(mut run (Maybe i32/T))")
-      (text/ends-with (get write replay) "(type/alias (Hook A) (FnRef A))\n(type/alias (Maybe A) (Nullable (Hook A)))"))))
+      (text/ends-with (get write replay) "(export/type (Hook A) (FnRef A))\n(export/type (Maybe A) (Nullable (Hook A)))"))))
 
 (test "null defaults omit missing callbacks and still check overrides and writes"
   (let cases (bound/null-defaults)
@@ -96,7 +96,7 @@
       ((Array (:array accepted rejected field write))
         (and
           (match (json/field accepted "sameAsPrevious") ((Some (Bool false)) true) (_ false))
-          (match (json/field accepted "queries") ((Some (Array (:array (Array (:array (String "4 13") _))))) true) (_ false))
+          (match (json/field accepted "queries") ((Some (Array (:array (Array (:array (String "4 5") _))))) true) (_ false))
           (match (json/field rejected "reports") ((Some (Object _)) true) (_ false))
           (match (json/field rejected "report") ((None) true) (_ false))
           (match (json/field rejected "queries") ((None) true) (_ false))

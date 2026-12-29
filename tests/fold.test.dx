@@ -7,7 +7,7 @@
 (import std/result)
 (import std/vector)
 
-(fn (digits (T (fold/Foldable (Item i32/T)))) [(xs T)] i32/T
+(export/fn (digits (T (fold/Foldable (Item i32/T)))) [(xs T)] i32/T
   (fold/left xs 0 (lambda [n x] (+ (* 10 n) x))))
 
 (test "left folds preserve collection order and consume iterators"
@@ -31,9 +31,9 @@
   (and (= (fold/left (array/literal bool/T) 42 (lambda [_ _] (trap))) 42)
     (= (fold/count-if ((list/empty bool/T)) (lambda [_] (trap))) 0)))
 
-(struct Pair [(first bool/T) (second bool/T)])
+(export/struct Pair [(first bool/T) (second bool/T)])
 
-(fn (fold-pair A) [(xs Pair) (initial A) (step (-> A bool/T A))] A
+(export/fn (fold-pair A) [(xs Pair) (initial A) (step (-> A bool/T A))] A
   (step (step initial (get xs first)) (get xs second)))
 
 (impl fold/Foldable Pair (type Item bool/T) (fold fold-pair))
@@ -47,11 +47,11 @@
       (and (= (array/get trace 0) 12)
         (= (fold/count-if xs (lambda [b] b)) 1)))))
 
-(fn checked [(n i32/T) (x i32/T)] (result/T i32/T i32/T)
+(export/fn checked [(n i32/T) (x i32/T)] (result/T i32/T i32/T)
   (if (= x 0) (variant result/T Err n)
     (if (< x 0) (trap) (variant result/T Ok (+ n x)))))
 
-(fn (stops (T (fold/TryFold (Item i32/T)))) [(xs T)] bool/T
+(export/fn (stops (T (fold/TryFold (Item i32/T)))) [(xs T)] bool/T
   (match (fold/try-left xs 40 checked)
     ((Err n) (= n 42))
     ((Ok _) false)))
@@ -81,10 +81,10 @@
       ((Err e) (and (ref/same e error) (= (option/value-or (iter/next xs) 0) 3)))
       ((Ok _) false))))
 
-(type/alias Reading (result/T i32/T byte-array/T))
+(export/type Reading (result/T i32/T byte-array/T))
 
-(fn reading [(n i32/T)] Reading (variant Reading Ok n))
-(fn failed [(error byte-array/T)] Reading (variant Reading Err error))
+(export/fn reading [(n i32/T)] Reading (variant Reading Ok n))
+(export/fn failed [(error byte-array/T)] Reading (variant Reading Err error))
 
 (test "try-values skips the step for an input error and leaves the tail unread"
   (let/* [
@@ -109,19 +109,19 @@
         (match (iter/next stream) ((Some (Err tail)) (ref/same tail later)) (_ false))))
       ((Ok _) false))))
 
-(fn (total (T (fold/TryFold (Item Reading)))) [(xs T)] i32/T
+(export/fn (total (T (fold/TryFold (Item Reading)))) [(xs T)] i32/T
   (result/value-or (fold/try-values xs 0 (lambda [n x] (reading (+ n x)))) -1))
 
 (test "try-values preserves the seed and allows repeated array traversals"
   (let rows (array/literal _ (reading 40) (reading 2))
     (and (= (total (array/literal Reading)) 0) (= (total rows) 42) (= (total rows) 42))))
 
-(struct Sample [(reading Reading)])
+(export/struct Sample [(reading Reading)])
 
-(fn (fold-sample A) [(s Sample) (initial A) (step (-> A Reading A))] A
+(export/fn (fold-sample A) [(s Sample) (initial A) (step (-> A Reading A))] A
   (step initial (get s reading)))
 
-(fn (try-sample A E) [(s Sample) (initial A) (step (-> A Reading (result/T A E)))] (result/T A E)
+(export/fn (try-sample A E) [(s Sample) (initial A) (step (-> A Reading (result/T A E)))] (result/T A E)
   (step initial (get s reading)))
 
 (impl fold/Foldable Sample (type Item Reading) (fold fold-sample))
@@ -143,7 +143,7 @@
         (lambda [n x] (reading (+ n x))))
         ((Ok 42) true) (_ false)))))
 
-(fn/private (index-of-zero (S (fold/TryFold (Item i32/T)))) [(xs S)] (option/T i32/T)
+(fn (index-of-zero (S (fold/TryFold (Item i32/T)))) [(xs S)] (option/T i32/T)
   (fold/find-index xs (lambda [n] (if (< n 0) (trap) (= n 0)))))
 
 (test "shared searches stop at the same position across collections"
@@ -170,7 +170,7 @@
       (match (fold/find options (lambda [_] true)) ((Some (None)) true) (_ false))
       (match (fold/find-map options (lambda [item] item)) ((Some false) true) (_ false)))))
 
-(fn (try-fold-pair A E) [(xs Pair) (initial A) (step (-> A bool/T (result/T A E)))] (result/T A E)
+(export/fn (try-fold-pair A E) [(xs Pair) (initial A) (step (-> A bool/T (result/T A E)))] (result/T A E)
   (step (try/result (step initial (get xs first))) (get xs second)))
 
 (impl fold/TryFold Pair (try-fold try-fold-pair))
@@ -200,7 +200,7 @@
             (= (digits xs) 123))))
       (_ false))))
 
-(fn/private (subtracts (S (fold/Foldable (Item i32/T)))) [(xs S)] bool/T
+(fn (subtracts (S (fold/Foldable (Item i32/T)))) [(xs S)] bool/T
   (match (fold/reduce xs (lambda [a b] (- a b)))
     ((Some 42) true) (_ false)))
 
@@ -272,9 +272,9 @@
     (match (fold/min (array/literal _ 7 -2 3)) ((Some -2) true) (_ false))
     (match (fold/max (pair/make 13 42)) ((Some 42) true) (_ false))))
 
-(struct/private Job [(rank i32/T) (mut visits i32/T)])
+(struct Job [(rank i32/T) (mut visits i32/T)])
 
-(fn/private rank [(job Job)] i32/T
+(fn rank [(job Job)] i32/T
   (do
     (set job visits (+ (get job visits) 1))
     (get job rank)))

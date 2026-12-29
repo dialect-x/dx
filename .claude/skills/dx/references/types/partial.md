@@ -162,7 +162,7 @@ When the body returns the local, the expected result can fill missing types in t
 This works for the final name in a `do` sequence as long as no later binding shadows it.
 
 ```dx
-(fn/private empty [] (array/T i32/T)
+(fn empty [] (array/T i32/T)
   (let (rows (array/T _)) (array/literal _)
     (do (array/length rows) rows)))
 

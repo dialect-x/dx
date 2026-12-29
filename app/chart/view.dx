@@ -10,29 +10,29 @@
 (import std/text)
 (import ta/bar)
 
-(fn/private paper [] i32/T (rectangle/rgba 13 20 32 255))
-(fn/private ink [] i32/T (rectangle/rgba 231 239 248 255))
-(fn/private quiet [] i32/T (rectangle/rgba 138 161 186 255))
-(fn/private grid [] i32/T (rectangle/rgba 36 52 72 255))
-(fn/private mint [] i32/T (rectangle/rgba 61 222 182 255))
-(fn/private coral [] i32/T (rectangle/rgba 255 113 128 255))
-(fn/private gold [] i32/T (rectangle/rgba 255 201 95 255))
-(fn/private lilac [] i32/T (rectangle/rgba 183 152 255 255))
+(fn paper [] i32/T (rectangle/rgba 13 20 32 255))
+(fn ink [] i32/T (rectangle/rgba 231 239 248 255))
+(fn quiet [] i32/T (rectangle/rgba 138 161 186 255))
+(fn grid [] i32/T (rectangle/rgba 36 52 72 255))
+(fn mint [] i32/T (rectangle/rgba 61 222 182 255))
+(fn coral [] i32/T (rectangle/rgba 255 113 128 255))
+(fn gold [] i32/T (rectangle/rgba 255 201 95 255))
+(fn lilac [] i32/T (rectangle/rgba 183 152 255 255))
 
-(fn/private direction [(item bar/Bucket)] i32/T
+(fn direction [(item bar/Bucket)] i32/T
   (if (< (get item samples) 5) (gold)
     (if (i64/< (get item close) (get item open)) (coral) (mint))))
 
-(fn/private center [(slot i32/T)] i32/T (+ 37 (* slot 17)))
-(fn/private nearest [(value f64/T)] i32/T (i32/truncate-f64 (f64/nearest value)))
-(fn/private pair [(n i32/T)] text/T (if (< n 10) (text/format "0" n) (text/format n)))
-(fn/private price [(n i32/T)] text/T (text/format (i32// n 100) "." (pair (i32/% n 100))))
+(fn center [(slot i32/T)] i32/T (+ 37 (* slot 17)))
+(fn nearest [(value f64/T)] i32/T (i32/truncate-f64 (f64/nearest value)))
+(fn pair [(n i32/T)] text/T (if (< n 10) (text/format "0" n) (text/format n)))
+(fn price [(n i32/T)] text/T (text/format (i32// n 100) "." (pair (i32/% n 100))))
 
-(fn/private time [(slot i32/T)] text/T
+(fn time [(slot i32/T)] text/T
   (let minute (+ 570 (* slot 5))
     (text/format (pair (i32// minute 60)) ":" (pair (i32/% minute 60)))))
 
-(fn/private quotes [(c canvas/T) (point plot/Point)] unit/T
+(fn quotes [(c canvas/T) (point plot/Point)] unit/T
   (let/* [
     (item (get point bucket))
     (color (direction item))
@@ -55,7 +55,7 @@
       (font/draw c 810 80 2 (lilac) "RSI 7")
       (font/draw c 884 80 2 (ink) strength))))
 
-(fn/private header [(c canvas/T) (slot i32/T) (point (option/T plot/Point))] unit/T
+(fn header [(c canvas/T) (slot i32/T) (point (option/T plot/Point))] unit/T
   (do
     (canvas/fill c 0 0 960 64 (rectangle/rgba 20 31 47 255))
     (canvas/fill c 29 30 7 16 (mint))
@@ -72,7 +72,7 @@
       ((Some p) (quotes c p)))
     (canvas/fill c 0 109 960 1 (grid))))
 
-(fn/private labels [(c canvas/T) (slot i32/T)] unit/T
+(fn labels [(c canvas/T) (slot i32/T)] unit/T
   (if (>= slot 48) ()
     (let x (center slot)
       (do
@@ -80,10 +80,10 @@
         (font/draw c (- x 27) 569 2 (quiet) (time slot))
         (labels c (+ slot 6))))))
 
-(fn/private band [(c canvas/T) (y i32/T) (height i32/T) (color i32/T)] unit/T
+(fn band [(c canvas/T) (y i32/T) (height i32/T) (color i32/T)] unit/T
   (canvas/fill c 29 y (* 48 17) height color))
 
-(fn/private levels [(c canvas/T) (chart plot/T) (level i32/T) (cursor i32/T)] unit/T
+(fn levels [(c canvas/T) (chart plot/T) (level i32/T) (cursor i32/T)] unit/T
   (if (> level (get chart top)) ()
     (let y (plot/row chart level)
       (do
@@ -92,7 +92,7 @@
           (font/draw c 861 (- y 7) 2 (quiet) (price level)))
         (levels c chart (+ level (get chart step)) cursor)))))
 
-(fn/private axes [(c canvas/T) (chart plot/T) (slot i32/T) (cursor i32/T)] unit/T
+(fn axes [(c canvas/T) (chart plot/T) (slot i32/T) (cursor i32/T)] unit/T
   (do
     (band c 449 100 (rectangle/rgba 19 25 44 255))
     (band c 479 40 (rectangle/rgba 30 35 59 255))
@@ -107,7 +107,7 @@
     (font/draw c 861 472 2 (quiet) "70")
     (font/draw c 861 512 2 (quiet) "30")))
 
-(fn/private candle [(c canvas/T) (chart plot/T) (x i32/T) (item bar/Bucket)] unit/T
+(fn candle [(c canvas/T) (chart plot/T) (x i32/T) (item bar/Bucket)] unit/T
   (let/* [
     (high (plot/row chart (i64/low-bits (get item high))))
     (low (plot/row chart (i64/low-bits (get item low))))
@@ -128,7 +128,7 @@
         (canvas/fill c (- x 3) (+ top 2) 6 (- (- bottom top) 3) (paper)) ())
       (canvas/fill c (- x 5) (- 432 height) 10 height volume))))
 
-(fn/private candles [(c canvas/T) (chart plot/T) (i i32/T)] unit/T
+(fn candles [(c canvas/T) (chart plot/T) (i i32/T)] unit/T
   (if (= i 48) ()
     (do
       (match (array/get (get chart slots) i)
@@ -137,12 +137,12 @@
       (candles c chart (+ i 1)))))
 
 ; Merge adjacent horizontal pixels so shallow slopes take fewer rectangles.
-(fn/private flat-end [(delta i32/T) (i i32/T) (row i32/T)] i32/T
+(fn flat-end [(delta i32/T) (i i32/T) (row i32/T)] i32/T
   (if (or (= i 17) (!= (i32// (* delta (+ i 1)) 17) row)) i
     (flat-end delta (+ i 1) row)))
 
 ; Connect centers seventeen pixels apart with strips sharing their end rows.
-(fn/private line [(c canvas/T) (x i32/T) (a i32/T) (b i32/T) (color i32/T) (offset i32/T)] unit/T
+(fn line [(c canvas/T) (x i32/T) (a i32/T) (b i32/T) (color i32/T) (offset i32/T)] unit/T
   (if (>= offset 17) ()
     (let/* [
       (delta (- b a))
@@ -157,9 +157,9 @@
         (canvas/fill c (+ x (+ offset 1)) top (- next offset) (+ 2 (- bottom top)) color)
         (line c x a b color next)))))
 
-(type/alias/private Project (-> plot/Point (option/T i32/T)))
+(type/alias Project (-> plot/Point (option/T i32/T)))
 
-(fn/private curve [(c canvas/T) (chart plot/T) (project Project) (color i32/T)
+(fn curve [(c canvas/T) (chart plot/T) (project Project) (color i32/T)
   (i i32/T) (previous (option/T i32/T))] unit/T
   (if (= i 48) ()
     (let now (option/and-then (array/get (get chart slots) i) project)
@@ -172,7 +172,7 @@
               ((Some start) (line c (- (center i) 17) start y color 0)))))
         (curve c chart project color (+ i 1) now)))))
 
-(fn/private overlay [(c canvas/T) (chart plot/T) (slot i32/T) (color i32/T) (project Project)] unit/T
+(fn overlay [(c canvas/T) (chart plot/T) (slot i32/T) (color i32/T) (project Project)] unit/T
   (do
     (curve c chart project color 0 (variant _ None))
     (match (option/and-then (array/get (get chart slots) slot) project)
@@ -182,14 +182,14 @@
           (canvas/fill c (- (center slot) 4) (- y 4) 8 8 (paper))
           (canvas/fill c (- (center slot) 2) (- y 2) 4 4 color))))))
 
-(fn/private guide [(c canvas/T) (y i32/T) (x i32/T)] unit/T
+(fn guide [(c canvas/T) (y i32/T) (x i32/T)] unit/T
   (if (> x 838) ()
     (do
       (canvas/fill c x y 5 1 (quiet))
       (guide c y (+ x 12)))))
 
 ; Draws the synthetic session with an unsigned tick selecting one of 48 inspection slots.
-(fn draw [(chart plot/T) (width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
+(export/fn draw [(chart plot/T) (width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
   (let/* [
     (slot (i32/rem-unsigned tick 48))
     (point (array/get (get chart slots) slot))
@@ -220,7 +220,7 @@
   (and (text/= (price 3) "0.03") (text/= (price 10002) "100.02")
     (text/= (time 0) "09:30") (text/= (time 17) "10:55") (text/= (time 47) "13:25")))
 
-(fn/private painted [(items (array/T rectangle/T)) (slot i32/T) (color i32/T) (top i32/T)] bool/T
+(fn painted [(items (array/T rectangle/T)) (slot i32/T) (color i32/T) (top i32/T)] bool/T
   (let x (center slot)
     (array/any items (lambda [r]
       (and (= (get r rgba) color) (>= (get r y) top)

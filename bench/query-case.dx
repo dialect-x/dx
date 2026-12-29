@@ -6,37 +6,37 @@
 (import std/text)
 
 ; Pairs a resident request with an independent check of its first reply.
-(struct T [(query text/T) (accept (-> json/T bool/T))])
+(export/struct T [(query text/T) (accept (-> json/T bool/T))])
 
 ; Checks the success flag before considering the request-specific fields.
-(fn valid [(item T) (reply json/T)] bool/T
+(export/fn valid [(item T) (reply json/T)] bool/T
   (match (json/field reply "ok")
     ((Some (Bool true)) (let accept (get item accept) (accept reply)))
     (_ false)))
 
-(fn/private field [(reply json/T) (key text/T) (expected text/T)] bool/T
+(fn field [(reply json/T) (key text/T) (expected text/T)] bool/T
   (match (json/field reply key)
     ((Some (String s)) (text/= s expected))
     (_ false)))
 
-(fn/private hit [(reply json/T) (start i32/T) (definition text/T)] bool/T
+(fn hit [(reply json/T) (start i32/T) (definition text/T)] bool/T
   (and
     (match (json/field reply "start") ((Some (Number n)) (text/= n (text/of-i32 start))) (_ false))
     (match (json/field reply "end") ((Some (Number n)) (text/= n (text/of-i32 (+ start 5)))) (_ false))
     (field reply "type" "(-> Batch i64/T)")
     (field reply "definition" definition)))
 
-(fn/private row [(start i32/T) (definition text/T)] text/T
+(fn row [(start i32/T) (definition text/T)] text/T
   (text/format "(type \"total\" (span " start " " (+ start 5)
     ") :type (-> Batch i64/T) :result i64/T :definition " (json/quote definition) ")"))
 
-(fn/private revision [(query text/T) (source text/T)] T
+(fn revision [(query text/T) (source text/T)] T
   (new T query (lambda [reply] (field reply "source" source))))
 
 ; Derives written spans and diagnostic coordinates directly from the input fixture.
-(fn queries [(path text/T) (source text/T) (unsaved bool/T)] (result/T (array/T T) text/T)
+(export/fn queries [(path text/T) (source text/T) (unsaved bool/T)] (result/T (array/T T) text/T)
   (let/* [
-    (start (try/result (rename/anchor source "(fn/private total " "total")))
+    (start (try/result (rename/anchor source "(fn total " "total")))
     (pos (line-index/position (line-index/create source) start))
     (point (text/format (get pos line) " " (+ 1 (get pos column))))
     (definition (text/format path ":" (get pos line) ":" (get pos column)))
@@ -63,7 +63,7 @@
         (variant _ Ok (array/literal _ check kind location effects paired forms preview patch))))))
 
 ; Constructs a different body replacement for each round against the original text.
-(fn body [(source text/T) (i i32/T)] (result/T T text/T)
+(export/fn body [(source text/T) (i i32/T)] (result/T T text/T)
   (let/* [
     (original "(i64/from-i32 (get item cents))")
     (at (try/result (rename/anchor source original original)))
@@ -75,6 +75,6 @@
           (field reply "source" expected)))))))
 
 ; Requires a call listing for comparison with the one-shot command.
-(fn calls [] T
+(export/fn calls [] T
   (new T "calls --bindings" (lambda [reply]
     (match (json/field reply "calls") ((Some (String _)) true) (_ false)))))

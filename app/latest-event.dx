@@ -8,9 +8,9 @@
 (import std/timestamp)
 (import std/uuid)
 
-(struct/private Event [(id uuid/T) (at timestamp/T) (data json/T)] :derive [json/Decode json/Encode])
+(struct Event [(id uuid/T) (at timestamp/T) (data json/T)] :derive [json/Decode json/Encode])
 
-(fn/private latest [(events (map/T uuid/T Event)) (item Event)] (map/T uuid/T Event)
+(fn latest [(events (map/T uuid/T Event)) (item Event)] (map/T uuid/T Event)
   (let key (get item id)
     (do
       (match (map/get events key)
@@ -21,7 +21,7 @@
             (_ ()))))
       events)))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Selects the latest event for each UUID and prints JSON Lines in UUID order.

@@ -5,25 +5,25 @@
 (import std/vector)
 
 ; Predicts the return value and both host counters for one optional callback.
-(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Describes one arm of a conditional nullable argument or field assignment.
-(struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; A field exposes its declared bound while a parameter has distinct root and helper reports and a signature.
-(enum Site (Field text/T) (Parameter text/T text/T text/T))
+(export/enum Site (Field text/T) (Parameter text/T text/T text/T))
 
 ; Distinguishes one call with an option from two executions with a nullable callback.
-(enum Trace (Optional Run) (Nullable (array/T Branch) Site))
+(export/enum Trace (Optional Run) (Nullable (array/T Branch) Site))
 
 ; Compares three spellings of a bounded callback and preserves the selected aliases for replay.
-(struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
+(export/struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
   (trace Trace) (replay text/T) (sameAsPrevious bool/T)])
 
-(struct/private Reports [(helper text/T)] :derive [json/Encode])
+(struct Reports [(helper text/T)] :derive [json/Encode])
 
 ; Rejected parameters retain their helper report but have no root report or signature query.
-(fn/private encode-case [(item Case)] json/T
+(fn encode-case [(item Case)] json/T
   (let/* [
     (members (vector/single (new json/Member "text" (json/of (get item text)))))
     (add (lambda [(key text/T) (value json/T)] (vector/push members (new json/Member key value))))
@@ -43,48 +43,48 @@
             ((Parameter report helper query) (do
               (root report)
               (add "reports" (json/of (new Reports helper)))
-              (if rejected () (add "queries" (json/of (array/literal _ (array/literal _ "4 13" query)))))))))))
+              (if rejected () (add "queries" (json/of (array/literal _ (array/literal _ "4 5" query)))))))))))
       (add "unbounded" (json/of (get item text)))
       (add "replay" (json/of (get item replay)))
       (add "sameAsPrevious" (json/of (get item sameAsPrevious)))
       (variant _ Object (array/of-vector members)))))
 
 ; Encodes all selected predictions before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+(export/fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
 
-(enum/private Target (Local) (Read) (Tick) (Missing))
-(struct/private Contract [(wrapper text/T) (native bool/T) (read bool/T)])
+(enum Target (Local) (Read) (Tick) (Missing))
+(struct Contract [(wrapper text/T) (native bool/T) (read bool/T)])
 
-(fn/private odd [(i i32/T)] bool/T (= (i32/% i 2) 1))
+(fn odd [(i i32/T)] bool/T (= (i32/% i 2) 1))
 
-(fn/private target [(i i32/T)] Target
+(fn target [(i i32/T)] Target
   (match (i32/% i 4) (0 (variant _ Local)) (1 (variant _ Read)) (2 (variant _ Tick)) (_ (variant _ Missing))))
 
-(fn/private name [(callee Target)] text/T
+(fn name [(callee Target)] text/T
   (match callee ((Local) "local") ((Read) "read") ((Tick) "tick") ((Missing) (trap))))
 
-(fn/private reference [(contract Contract) (callee Target)] text/T
+(fn reference [(contract Contract) (callee Target)] text/T
   (if (get contract native) (text/format "(ref/func " (name callee) ")") (name callee)))
 
-(fn/private run [(callee Target) (used bool/T)] Run
+(fn run [(callee Target) (used bool/T)] Run
   (if used (match callee
     ((Local) (new Run 0 0 42)) ((Read) (new Run 1 0 7)) ((Tick) (new Run 0 1 11)) ((Missing) (new Run 0 0 0)))
     (new Run 0 0 0)))
 
-(fn/private imports [] text/T
-  (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
-    "(fn local [] i32/T 42)\n"))
+(fn imports [] text/T
+  (text/format "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(export/fn local [] i32/T 42)\n"))
 
-(fn/private arrow [(contract Contract)] text/T (if (get contract native) "FnRef" "->"))
+(fn arrow [(contract Contract)] text/T (if (get contract native) "FnRef" "->"))
 
-(fn/private clause [(contract Contract)] text/T (if (get contract read) " :effects [read]" " :effects []"))
+(fn clause [(contract Contract)] text/T (if (get contract read) " :effects [read]" " :effects []"))
 
-(fn/private expanded [(contract Contract)] text/T
+(fn expanded [(contract Contract)] text/T
   (text/format "(" (get contract wrapper) " (" (arrow contract) " i32/T" (clause contract) "))"))
 
 ; Every third program names the whole wrapper as well as the callback.
 ; Only the permission clause disappears when a rejected program replays.
-(fn/private sample [(i i32/T) (contract Contract) (callee Target) (trace Trace) (program (-> text/T text/T))] Case
+(fn sample [(i i32/T) (contract Contract) (callee Target) (trace Trace) (program (-> text/T text/T))] Case
   (let/* [
     (form (i32/% i 3))
     (named (!= form 0))
@@ -92,8 +92,8 @@
     (wrapper (get contract wrapper))
     (type (match form (0 (expanded contract)) (1 (text/format "(" wrapper " (Hook i32/T))")) (_ "(Maybe i32/T)")))
     (code (text/format (program type)
-      (if named (text/format "\n(type/alias (Hook A) (" (arrow contract) " A" (clause contract) "))") "")
-      (if whole (text/format "\n(type/alias (Maybe A) (" wrapper " (Hook A)))") "")))
+      (if named (text/format "\n(export/type (Hook A) (" (arrow contract) " A" (clause contract) "))") "")
+      (if whole (text/format "\n(export/type (Maybe A) (" wrapper " (Hook A)))") "")))
     (read (get contract read))
     (rejected (match callee ((Read) (! read)) ((Tick) true) (_ false)))
     (site (match trace
@@ -103,9 +103,9 @@
     (replay (if rejected (text/replace code (clause contract) "") code))]
     (new Case code rejected (diagnostic/callback site (if read "read" "") denied) denied trace replay named)))
 
-(enum/private Mode (Required) (Optional) (Defaulted))
+(enum Mode (Required) (Optional) (Defaulted))
 
-(fn/private option-case [(i i32/T)] Case
+(fn option-case [(i i32/T)] Case
   (let/* [
     (group (i32// i 3))
     (contract (new Contract "option/T" (odd (i32// group 48)) (>= group 96)))
@@ -125,22 +125,22 @@
     (body (if used (text/format "(match f ((Some g) " invoke ") ((None) 0))") "0"))]
     (sample i contract callee (variant _ Optional (run callee used)) (lambda [type]
       (text/format "(import std/option)\n" (imports)
-        "(fn/private helper [(f " type suffix ")] i32/T\n  " body ")\n"
-        "(fn root [] i32/T :effects [read tick] " call ")")))))
+        "(fn helper [(f " type suffix ")] i32/T\n  " body ")\n"
+        "(export/fn root [] i32/T :effects [read tick] " call ")")))))
 
 ; Checks required, optional and defaulted option parameters through direct calls and apply.
-(fn optional-bounds [] (array/T Case) (array/init 576 option-case))
+(export/fn optional-bounds [] (array/T Case) (array/init 576 option-case))
 
-(enum/private Use (Invoke) (Ignore) (Field) (Write))
+(enum Use (Invoke) (Ignore) (Field) (Write))
 
-(fn/private branch [(input i32/T) (callee Target) (used bool/T)] Branch
+(fn branch [(input i32/T) (callee Target) (used bool/T)] Branch
   (let result (run callee used)
     (new Branch input (get result calls) (get result ticks) (get result result))))
 
-(fn/private report [(path text/T) (read bool/T)] text/T
+(fn report [(path text/T) (read bool/T)] text/T
   (if read (text/format "(effects\n  (import/fn \"env\" \"read\" (path " path " \"read\")))") "(effects)"))
 
-(fn/private nullable-case [(i i32/T) (defaulted bool/T)] Case
+(fn nullable-case [(i i32/T) (defaulted bool/T)] Case
   (let/* [
     (group (i32// i 3))
     (read (>= group 32))
@@ -169,12 +169,12 @@
         (report "\"helper\"" (and used read)) (text/format "(-> " (expanded contract) " i32/T)"))))]
     (sample i contract callee (variant _ Nullable runs reports) (lambda [type]
       (text/format (imports)
-        (if field (text/format "(struct Hooks [(" (match site ((Write) "mut ") (_ "")) "run " type suffix ")])")
-          (text/format "(fn/private helper [(f " type suffix ")] i32/T " (if used invoke "0") ")"))
-        "\n(fn root [(flag bool/T)] i32/T " body ")")))))
+        (if field (text/format "(export/struct Hooks [(" (match site ((Write) "mut ") (_ "")) "run " type suffix ")])")
+          (text/format "(fn helper [(f " type suffix ")] i32/T " (if used invoke "0") ")"))
+        "\n(export/fn root [(flag bool/T)] i32/T " body ")")))))
 
 ; Checks nullable arguments, field construction and assignment with both flag values.
-(fn nullable-bounds [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i false))))
+(export/fn nullable-bounds [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i false))))
 
 ; Checks that an omitted null callback and explicit overrides retain the same declared bound.
-(fn null-defaults [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i true))))
+(export/fn null-defaults [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i true))))

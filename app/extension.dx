@@ -2,20 +2,20 @@
 (import std/utf8)
 
 ; Reserves one fixed page for input and output.
-(memory buffer 1 1)
+(export/memory buffer 1 1)
 ; Shares the buffer with the embedding host.
 (export "memory" (memory buffer))
 
-(fn/private edit [(source text/T)] text/T :effects []
+(fn edit [(source text/T)] text/T :effects []
   (text/replace source "->" "→"))
 
-(fn/private read [(data byte-array/T) (i i32/T)] unit/T
+(fn read [(data byte-array/T) (i i32/T)] unit/T
   (if (= i (byte-array/length data)) ()
     (do
       (byte-array/set data i (memory/load-byte buffer i))
       (read data (+ i 1)))))
 
-(fn/private write [(data byte-array/T) (i i32/T)] i32/T
+(fn write [(data byte-array/T) (i i32/T)] i32/T
   (if (= i (byte-array/length data)) i
     (do
       (memory/store-byte buffer i (byte-array/get data i))
@@ -23,7 +23,7 @@
 
 ; Replaces ASCII arrows in the first `length` UTF-8 bytes in place.
 ; @returns the output byte count, -1 for invalid lengths or -2 for invalid text.
-(fn transform [(length i32/T)] i32/T :effects []
+(export/fn transform [(length i32/T)] i32/T :effects []
   (if (or (< length 0) (> length 65536)) -1
     (let data (byte-array/repeat 0 length)
       (do

@@ -27,14 +27,14 @@ git -C registry config user.email example@example.invalid
 git -C registry config commit.gpgSign false
 cd registry/stable
 echo '(library "currency" (expose label))' > currency/lib.dx
-echo '(fn code [] text/T "CHF") ; Returns the currency code.' > currency/label.dx
+echo '(export/fn code [] text/T "CHF") ; Returns the currency code.' > currency/label.dx
 echo '(library "rates" (expose table))' > rates/lib.dx
-echo '(fn base [] i32/T 5) ; Returns the base fee.' > rates/table.dx
+echo '(export/fn base [] i32/T 5) ; Returns the base fee.' > rates/table.dx
 echo '(library "shipping" (depend fees (path "../rates")) (expose quote))' > shipping/lib.dx
 cat > shipping/quote.dx <<'DX'
 (import fees/table)
 ; Returns the shipping fee.
-(fn amount [] i32/T (table/base))
+(export/fn amount [] i32/T (table/base))
 DX
 cat > rates/table.test.dx <<'DX'
 (import table)
@@ -105,7 +105,7 @@ Keep them and any timing evidence outside the proposed change.
 Save the proposed lock separately so the shop keeps its accepted lock during review.
 
 ```sh
-echo '(fn base [] i32/T 7) ; Returns the base fee.' >| ../registry/stable/rates/table.dx
+echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| ../registry/stable/rates/table.dx
 GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z \
   git -C ../registry commit -qam "Change the base fee"
 second=$(git -C ../registry rev-parse HEAD)

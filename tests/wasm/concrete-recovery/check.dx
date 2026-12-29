@@ -2,14 +2,14 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file (text/format name ".wat") bytes)
       ((Ok _) ())
       (_ (trap))))
     (_ (trap))))
 
-(fn/private pair [(name text/T) (layout text/T) (make text/T) (read text/T) (first bool/T)] unit/T
+(fn pair [(name text/T) (layout text/T) (make text/T) (read text/T) (first bool/T)] unit/T
   (let/* [
     (results (if first "(ref $t) i32" "i32 (ref $t)"))
     (types (text/format "(module (type $t " layout ")\n"
@@ -30,13 +30,13 @@
         "  (elem declare func $values)\n"
         "  (func (export \"run\") (result i32) ref.func $values call $sum))\n")))))
 
-(fn/private both [(name text/T) (layout text/T) (make text/T) (read text/T)] unit/T
+(fn both [(name text/T) (layout text/T) (make text/T) (read text/T)] unit/T
   (do
     (pair (text/format name "-first") layout make read true)
     (pair (text/format name "-last") layout make read false)))
 
 ; Generates independent callers with a concrete reference in each result position.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (both "record" "(struct (field i32))" "struct.new $t" "struct.get $t 0")
     (both "array" "(array (mut i32))" "array.new_fixed $t 1" "i32.const 0 array.get $t")))

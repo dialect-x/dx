@@ -22,6 +22,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 - [Installation, native packages and upgrades](installation.md)
 - [Command entry points, builds and imports](commands.md)
 - [Libraries, names and dependency resolution](dependencies.md)
+- [Source exports and visibility](../../.claude/skills/dx/references/language/namespaces.md#source-exports)
 - [Package selection, reuse and native files](package-policy.md)
 - [Import JSON settings](data-imports.md), [single records](data-imports.md#single-records) and [typed rows](data-imports.md#arrays-of-objects)
 - [Import CSV columns](csv-imports.md)

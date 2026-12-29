@@ -4,7 +4,7 @@
 
 ; The inlined i32 body saves the input length in the original item slot.
 ; Each alternative below also produces well-typed Wasm.
-(fn/private binary [(extra i32/T :default 1) (destination i32/T :default 1) (source i32/T :default 1)
+(fn binary [(extra i32/T :default 1) (destination i32/T :default 1) (source i32/T :default 1)
   (offset i32/T :default 0) (count-op i32/T :default 32) (result i32/T :default 2)
   (storage i32/T :default 127)] byte-array/T
   (byte-array/of-array (array/literal _

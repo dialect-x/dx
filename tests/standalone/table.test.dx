@@ -1,4 +1,4 @@
-(type/alias Step (FnRef i32/T i32/T))
+(export/type Step (FnRef i32/T i32/T))
 
 ; Installs the original entries before copying an overlapping range to the right.
 (test "overlapping table copies preserve the original functions and empty slots"
@@ -11,7 +11,7 @@
       (= (table/call slots 3 [i32/T] i32/T 21) 42))))
 
 (elements slots 0 [increment (ref/null Step) twice])
-(table slots (Nullable Step) 4)
+(export/table slots (Nullable Step) 4)
 
 (test "a forward passive segment supplies typed entries before widening into an erased table"
   (do
@@ -27,9 +27,9 @@
       (= (table/call erased 2 [i32/T] i32/T 41) 42)
       (= (apply (table/get typed 0) 10) 20))))
 
-(table typed Step 2 :init (ref/func increment))
-(table erased funcref 3)
-(passive-elements handlers Step [twice increment])
+(export/table typed Step 2 :init (ref/func increment))
+(export/table erased funcref 3)
+(export/passive-elements handlers Step [twice increment])
 
 (test "table growth reports the previous size and a failed grow preserves the entries"
   (and
@@ -43,14 +43,14 @@
       (table/fill growing 0 (ref/func increment) 2)
       (= (table/call growing 1 [i32/T] i32/T 41) 42))))
 
-(table growing funcref 1 3)
+(export/table growing funcref 1 3)
 
-(fn/private increment [(n i32/T)] i32/T (+ n 1))
-(fn/private twice [(n i32/T)] i32/T (* n 2))
+(fn increment [(n i32/T)] i32/T (+ n 1))
+(fn twice [(n i32/T)] i32/T (* n 2))
 
-(table large i64/T Step 3 5 :init (ref/func increment))
+(export/table large i64/T Step 3 5 :init (ref/func increment))
 (elements large (i64/literal "1") [twice])
-(table narrow i32/T Step 1 :init (ref/func twice))
+(export/table narrow i32/T Step 1 :init (ref/func twice))
 
 (test "wide tables use 64-bit slots and growth returns the old size or all ones"
   (let/* [
@@ -85,10 +85,10 @@
         (= (apply (table/get large one) 21) 42)
         (= (apply (table/get large two) 41) 42)))))
 
-(type/alias MaybeStep (Nullable Step))
+(export/type MaybeStep (Nullable Step))
 
-(passive-elements steps Step [increment twice])
-(passive-elements reset MaybeStep [(ref/null Step) increment])
+(export/passive-elements steps Step [increment twice])
+(export/passive-elements reset MaybeStep [(ref/null Step) increment])
 
 (test "copied callbacks widen into nullable slots without sharing mutable storage"
   (let/* [
@@ -106,10 +106,10 @@
             (null false)
             ((non-null step) (= (step 41) 42))))))))
 
-(table dispatch funcref 4)
+(export/table dispatch funcref 4)
 (elements dispatch 0 [factory echo pass-exception countdown])
 
-(fn/private invoke [(cb MaybeStep) (n i32/T)] i32/T
+(fn invoke [(cb MaybeStep) (n i32/T)] i32/T
   (let f (block :found Step
     (if (ref/is-null cb) (return -1)
       (leave :found (ref/require-non-null cb))))
@@ -120,8 +120,8 @@
     (= (invoke (ref/null Step) 41) -1)
     (= (invoke (ref/nullable (ref/func increment)) 41) 42)))
 
-(fn/private factory [] Step (ref/func increment))
-(fn/private echo [(step MaybeStep)] MaybeStep step)
+(fn factory [] Step (ref/func increment))
+(fn echo [(step MaybeStep)] MaybeStep step)
 
 (test "an erased table can return a typed function and preserve a nullable callback"
   (let/* [
@@ -135,9 +135,9 @@
         ((non-null f) (= (f 6) 7))
         (null false)))))
 
-(tag problem [i32/T])
+(export/tag problem [i32/T])
 
-(fn/private pass-exception [(e exception)] (Nullable exception) (ref/nullable e))
+(fn pass-exception [(e exception)] (Nullable exception) (ref/nullable e))
 
 (test "exception payloads survive an indirect call with a nullable result"
   (try (throw problem 42)
@@ -146,7 +146,7 @@
         (null false)
         ((non-null e) (try (rethrow e) (catch problem [n] (= n 42))))))))
 
-(fn/private countdown [(n i64/T)] i64/T
+(fn countdown [(n i64/T)] i64/T
   (if (i64/is-zero n) (i64/literal "9007199254740993")
     (table/call dispatch 3 [i64/T] i64/T (i64/- n (i64/literal "1")))))
 

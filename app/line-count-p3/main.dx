@@ -10,7 +10,7 @@
 (import std/utf8)
 
 ; Closes each output stream before waiting for the host to finish writing.
-(fn/private write-line [(send (-> wit-type/stream--u8 wit-type/future--result--unit--enum--error-code)) (line text/T)] bool/T
+(fn write-line [(send (-> wit-type/stream--u8 wit-type/future--result--unit--enum--error-code)) (line text/T)] bool/T
   (match (utf8/encode (text/format line "\n"))
     ((Ok bytes)
       (let/* [
@@ -23,12 +23,12 @@
     (_ false)))
 
 ; Drains the stream before its completion future can be awaited.
-(fn/private count-owned [(stream wit-type/stream--u8) (total i64/T)] i64/T
+(fn count-owned [(stream wit-type/stream--u8) (total i64/T)] i64/T
   (match (wit-type/read--stream--u8 stream 65536)
     ((Some bytes) (count-owned stream (counter/count total bytes)))
     (_ (do (wit-type/drop--stream--u8 stream) total))))
 
-(fn/private count-stdin [] (result/T i64/T text/T)
+(fn count-stdin [] (result/T i64/T text/T)
   (let/* [
     ([stream finished] (incoming/stdin--read-via-stream))
     (total (count-owned stream (i64/from-i32 0)))
@@ -36,7 +36,7 @@
       :map-error (lambda [_] "input failed")))]
     (variant _ Ok total)))
 
-(fn/private error-message [(code wit-type/variant--error-code)] text/T
+(fn error-message [(code wit-type/variant--error-code)] text/T
   (match code
     ((case-no-entry) "no such file")
     ((case-access) "permission denied")
@@ -47,12 +47,12 @@
     ((case-other (Some why)) why)
     (_ "file operation failed")))
 
-(fn/private open [(directory wit-type/resource--descriptor) (path text/T)] (result/T wit-type/resource--descriptor text/T)
+(fn open [(directory wit-type/resource--descriptor) (path text/T)] (result/T wit-type/resource--descriptor text/T)
   (result/map-error (incoming/types--descriptor--open-at directory
     (wit-type/singleton--path-flags (variant _ flag-symlink-follow)) path
     (wit-type/empty--open-flags) (wit-type/singleton--descriptor-flags (variant _ flag-read))) error-message))
 
-(fn/private count-file [(directory wit-type/resource--descriptor) (path text/T)] (result/T i64/T text/T)
+(fn count-file [(directory wit-type/resource--descriptor) (path text/T)] (result/T i64/T text/T)
   (let/* [
     (file (try/result (open directory path)))
     ([stream finished] (incoming/types--descriptor--read-via-stream file (i64/from-i32 0)))
@@ -63,7 +63,7 @@
     (variant _ Ok total)))
 
 ; Prints one count per readable input and reports failure after processing all paths.
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (counter/run (incoming/environment--get-arguments) count-stdin
     incoming/preopens--get-directories count-file wit-type/drop--descriptor
     (lambda [line] (write-line incoming/stdout--write-via-stream line))

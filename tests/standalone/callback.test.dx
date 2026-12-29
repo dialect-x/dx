@@ -1,12 +1,12 @@
-(fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
+(fn (through A B) [(action (-> A B)) (value A)] B (action value))
 
-(fn/private (identity T) [(value T)] T value)
+(fn (identity T) [(value T)] T value)
 
-(fn/private make [] (-> i32/T i32/T) identity)
+(fn make [] (-> i32/T i32/T) identity)
 
-(fn/private increment [(x i32/T)] i32/T (+ x 1))
+(fn increment [(x i32/T)] i32/T (+ x 1))
 
-(fn/private (observe A) [(save (-> A unit/T))] (-> (-> A) A :effects [(call save) (row 0)]) :effects []
+(fn (observe A) [(save (-> A unit/T))] (-> (-> A) A :effects [(call save) (row 0)]) :effects []
   (lambda [task]
     (let value (task)
       (do (save value) value))))

@@ -18,14 +18,14 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Kind (Integer bool/T) (Operator i32/T))
-(struct/private Table [(slot i32/T) (run check-run/T)])
-(struct/private Site [(slot i32/T) (uses i32/T)])
-(struct/private Operand [(index i32/T) (kind Kind)])
+(enum Kind (Integer bool/T) (Operator i32/T))
+(struct Table [(slot i32/T) (run check-run/T)])
+(struct Site [(slot i32/T) (uses i32/T)])
+(struct Operand [(index i32/T) (kind Kind)])
 
 ; Records all uses of delayed literals and the direct expression sites in one source file.
 ; The emitter shares its final index so eager globals also exclude conflicting replacements.
-(struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
+(export/struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
   (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T)) (lengths (array/T i32/T))
   (saved (map/T i32/T Site)) (occupied (set/T i32/T))
   (words (vector/T i32/T)) (operands (map/T i32/T Operand))
@@ -33,21 +33,21 @@
 
 ; Starts tracking a single lowering pass.
 ; @param focus Selects one draft import in place of the entry for in-memory edits.
-(fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function))
+(export/fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function))
   (names (array/T text/T)) (focus text/T :default "")] Trace
   (new Trace (if (text/= focus "") (get (get unit source) path) focus) indices (map/create) (map/create) (array/literal _) (array/literal _)
     (map/create) (set/create) (vector/create) (map/create)
     (if (text/= focus "") (check-run/index unit functions names) (map/create)) (vector/create) (map/create)))
 
 ; Finds the first checked comparison of a run in its original test.
-(fn run [(state Trace) (form reader/Form)] (option/T check-run/T)
+(export/fn run [(state Trace) (form reader/Form)] (option/T check-run/T)
   (match (map/get (get state runs) (get form start))
     ; Wasm array.new_fixed accepts at most ten thousand input references.
     ((Some item) :when (and (ref/same (get item first) form) (<= (vector/length (get item texts)) 10000))
       (variant _ Some item))
     (_ (variant _ None))))
 
-(fn/private register [(state Trace) (slot i32/T) (item check-run/T)] unit/T
+(fn register [(state Trace) (slot i32/T) (item check-run/T)] unit/T
   (let/* [
     (tables (get state tables))
     (positions (get state positions))
@@ -56,7 +56,7 @@
       (vector/push tables (new Table slot item)))))
 
 ; Reserves a fixed pointer to the variable number of comparison inputs.
-(fn reserve [(state Trace) (item check-run/T)] i32/T
+(export/fn reserve [(state Trace) (item check-run/T)] i32/T
   (let/* [
     (words (get state words))
     (slot (vector/length words))]
@@ -65,14 +65,14 @@
       slot)))
 
 ; Bound the optional JSON metadata independently of the two MiB pool limit.
-(fn/private layout-limit [] i32/T 8192)
+(fn layout-limit [] i32/T 8192)
 
-(fn/private numbers [(items (array/T i32/T))] text/T
+(fn numbers [(items (array/T i32/T))] text/T
   (text/format "[" (text/join (array/map items text/of-i32) ",") "]"))
 
 ; Stores the position and edit rule of each word in slot order.
 ; Repeated specializations leave their slots uneditable.
-(fn/private locations [(state Trace)] (array/T i32/T)
+(fn locations [(state Trace)] (array/T i32/T)
   (let sites (array/init (* 2 (vector/length (get state words))) (lambda [_] -1))
     (do
       (vector/for-each (get state tables) (lambda [item]
@@ -91,7 +91,7 @@
 
 ; Keep the original strings in the host.
 ; A hash match can only reject an edit, including a collision with an eager global.
-(fn/private text-sites [(state Trace) (budget i32/T)] text/T
+(fn text-sites [(state Trace) (budget i32/T)] text/T
   (let/* [
     (sites (get state sites))
     (indices (get state indices))
@@ -109,7 +109,7 @@
     (text/format "[" (text/join entries ",") "]," (numbers (array/sorted hashes)))))
 
 ; Saves only the editable layout alongside the host's complete module and literal pool.
-(fn layout [(state Trace)] text/T
+(export/fn layout [(state Trace)] text/T
   (let/* [
     (values (get state values))
     (words (get state words))
@@ -119,7 +119,7 @@
         (numbers (array/of-vector words)) "," (numbers (locations state)) ","
         (text-sites state (- (layout-limit) size)) "]"))))
 
-(fn/private restore-site [(state Trace) (slot i32/T) (value i32/T) (pos i32/T) (tag i32/T)] bool/T
+(fn restore-site [(state Trace) (slot i32/T) (value i32/T) (pos i32/T) (tag i32/T)] bool/T
   (if (= tag -1) (= pos -1)
     (and (>= pos 0)
       (if (= tag -2)
@@ -136,7 +136,7 @@
               true)))))))
 
 ; Reject incomplete site records before inspecting any changed literals.
-(fn/private restore-text [(state Trace) (units (array/T i32/T)) (text-sites (array/T json/T)) (hashes (array/T json/T))]
+(fn restore-text [(state Trace) (units (array/T i32/T)) (text-sites (array/T json/T)) (hashes (array/T json/T))]
   (option/T bool/T)
   (let/* [
     (triples (try/option (option/of-result (array/try-map text-sites json/decode-i32))))
@@ -155,7 +155,7 @@
             (do (map/put sites pos (new Site slot uses)) true)))))))))
 
 ; Rebuilds comparison tables from checked source and restores scalar and literal edit constraints.
-(fn restored [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T)) (hint json/T)]
+(export/fn restored [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T)) (hint json/T)]
   (option/T Trace)
   (match hint
     ((Array (:array (String "slots") (Array lengths) (Array slots) (Array sites) (Array texts) (Array hashes)))
@@ -177,7 +177,7 @@
           (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private extra [(tables (array/T Table))] i32/T
+(fn extra [(tables (array/T Table))] i32/T
   (array/fold tables 0 (lambda [n item]
     (let/* [
       (run (get item run))
@@ -188,10 +188,10 @@
           (+ size (+ (+ 1 (vector/length strings)) (i32/>>> (+ units 1) 1)))))))))
 
 ; Counts the comparison words beyond the fixed slots for the host size limit.
-(fn extra-words [(state Trace)] i32/T (extra (array/of-vector (get state tables))))
+(export/fn extra-words [(state Trace)] i32/T (extra (array/of-vector (get state tables))))
 
 ; A repeated source position can denote several specializations and requires fresh lowering.
-(fn/private word [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (kind Kind)] i32/T
+(fn word [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (kind Kind)] i32/T
   (let/* [
     (at (get form start))
     (sites (get state operands))
@@ -203,16 +203,16 @@
         index))))
 
 ; Assigns a separate word to each written scalar operand in the selected file.
-(fn operand [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (nonzero bool/T)] i32/T
+(export/fn operand [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (nonzero bool/T)] i32/T
   (word state file form value (variant _ Integer nonzero)))
 
 ; Keep trapping operations, test equality snapshots and zero tests on their normal paths.
-(fn/private family [(code i32/T)] i32/T
+(fn family [(code i32/T)] i32/T
   (if (and (>= code 72) (<= code 79)) 1
     (if (or (and (>= code 106) (<= code 108)) (and (>= code 113) (<= code 120))) 2 0)))
 
 ; Records the operator token of a direct binary primitive in the selected file.
-(fn operator [(state Trace) (file source/Source) (form reader/Form) (code i32/T)] i32/T
+(export/fn operator [(state Trace) (file source/Source) (form reader/Form) (code i32/T)] i32/T
   (if (or (= (family code) 0) (! (text/= (get file path) (get state path)))) -1
     (match (get form value)
       ((Group 40 (:array (:as {value (Symbol name)} token) _ _))
@@ -221,12 +221,12 @@
       (_ -1))))
 
 ; Lists all Wasm opcodes accepted by the private binary i32 dispatcher.
-(fn operators [] (array/T i32/T)
+(export/fn operators [] (array/T i32/T)
   (array/of-iter (iter/filter (iter/range 72 121) (lambda [code] (!= (family code) 0)))))
 
 ; Counts every use, including patterns, generated code and dependencies.
 ; Only direct expression loads from a literal in the selected file provide replaceable sites.
-(fn record [(state Trace) (file source/Source) (value text/T) (at i32/T)] unit/T
+(export/fn record [(state Trace) (file source/Source) (value text/T) (at i32/T)] unit/T
   (let counts (get state counts)
     (do (map/put counts value (+ 1 (map/get-or counts value 0)))
       (if (and (>= at 0) (text/= (get file path) (get state path)))
@@ -234,7 +234,7 @@
 
 ; Each text row ends with a word index into a private directory after the fixed-width rows.
 ; Keep the next table word-aligned even when the strings occupy an odd number of UTF-16 units.
-(fn/private table-data [(out byte-array/T) (at i32/T) (run check-run/T)] i32/T
+(fn table-data [(out byte-array/T) (at i32/T) (run check-run/T)] i32/T
   (let/* [
     (rows (get run rows))
     (strings (get run expected))
@@ -254,7 +254,7 @@
     (do (byte-array/write-i32-le out (+ base (* 4 count)) end)
       (i32/& (+ end 3) -4))))
 
-(fn/private header [(out byte-array/T) (count i32/T) (words (array/T i32/T)) (tables (array/T Table))] i32/T
+(fn header [(out byte-array/T) (count i32/T) (words (array/T i32/T)) (tables (array/T Table))] i32/T
   (let base (array/fold words (* 4 (+ count 1)) (lambda [at word]
     (do (byte-array/write-i32-le out at word) (+ at 4))))
     (array/fold tables base (lambda [at item]
@@ -262,7 +262,7 @@
         (table-data out at (get item run)))))))
 
 ; Packs the text offsets, independent operand words and UTF-16 units in cache index order.
-(fn/private encode [(values (array/T text/T)) (words (array/T i32/T)) (tables (array/T Table)) (size i32/T)] byte-array/T
+(fn encode [(values (array/T text/T)) (words (array/T i32/T)) (tables (array/T Table)) (size i32/T)] byte-array/T
   (let/* [
     (out (byte-array/create size))
     (count (array/length values))
@@ -274,7 +274,7 @@
 
 ; Append changed slots in order so the host can copy the intervening original strings.
 ; The new directory gives the byte length of each replacement.
-(fn/private prefix [(original (array/T i32/T)) (words (array/T i32/T)) (tables (array/T Table))
+(fn prefix [(original (array/T i32/T)) (words (array/T i32/T)) (tables (array/T Table))
   (changes (map/T text/T Change))] (option/T byte-array/T)
   (let/* [
     (count (array/length original))
@@ -310,20 +310,20 @@
         (variant _ Some out)))))
 
 ; Packs text and the words of integer operands for one native evaluation request.
-(fn evaluation-data [(values (array/T text/T)) (words (array/T i32/T)) (size i32/T)] byte-array/T
+(export/fn evaluation-data [(values (array/T text/T)) (words (array/T i32/T)) (size i32/T)] byte-array/T
   (encode values words (array/literal _) size))
 
 ; Freezes the ordered literals after global initializers have claimed their slots.
-(fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
+(export/fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
   (do (set state values values) (encode values (array/of-vector (get state words)) (array/of-vector (get state tables)) size)))
 
-(struct/private Change [(value text/T) (site Site) (mut count i32/T)])
-(struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change)) (words (array/T i32/T))
+(struct Change [(value text/T) (site Site) (mut count i32/T)])
+(struct Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change)) (words (array/T i32/T))
   (operators (map/T i32/T reader/Form)) (tables (array/T Table)) (runs (map/T i32/T check-run/T))])
 
 ; Preserve the equivalence classes that assigned pool indices.
 ; Empty strings can change the failure tag of a validation assertion.
-(fn/private replace [(check Check) (at i32/T) (old text/T) (next text/T)] bool/T
+(fn replace [(check Check) (at i32/T) (old text/T) (next text/T)] bool/T
   (let/* [
     (state (get check trace))
     (site (if (= (array/length (get state lengths)) 0)
@@ -341,7 +341,7 @@
         (_ (do (map/put (get check changes) old (new Change next site 1)) true))))))
 
 ; Advance independently over the old and new rows, including insertions before an unchanged first check.
-(fn/private children [(check Check) (a (array/T reader/Form)) (b (array/T reader/Form)) (i i32/T) (j i32/T)] bool/T
+(fn children [(check Check) (a (array/T reader/Form)) (b (array/T reader/Form)) (i i32/T) (j i32/T)] bool/T
   (let/* [
     (_ (if (or (>= i (array/length a)) (>= j (array/length b)))
       (return (and (= i (array/length a)) (= j (array/length b)))) ()))
@@ -365,7 +365,7 @@
             (_ false))))
       (_ (and (compare check x y) (children check a b (+ i 1) (+ j 1)))))))
 
-(fn/private compare [(check Check) (a reader/Form) (b reader/Form)] bool/T
+(fn compare [(check Check) (a reader/Form) (b reader/Form)] bool/T
   (or (revision/same-written (get check left) a (get check right) b)
     (match (get a value)
       ((Number _ _)
@@ -400,7 +400,7 @@
 
 ; A local binding or declaration may shadow the replacement spelling.
 ; Verify the same token in the new checked body before accepting a changed operator.
-(fn/private resolved [(check Check) (functions (array/T body/Function))] bool/T
+(fn resolved [(check Check) (functions (array/T body/Function))] bool/T
   (let sites (get check operators)
     (do
       (if (= (map/size sites) 0) ()
@@ -420,7 +420,7 @@
 ; Rebuilds the pool when all selected roots retain their code and literal sharing.
 ; A restored layout returns the new prefix and any changed text slots.
 ; The caller must first validate the complete revision and exclude computations and predictions.
-(fn refresh [(state Trace) (before source/Program) (prior (array/T test-case/T))
+(export/fn refresh [(state Trace) (before source/Program) (prior (array/T test-case/T))
   (after source/Program) (tests (array/T test-case/T)) (functions (array/T body/Function))] (option/T byte-array/T)
   (let/* [
     (changes ((map/create text/T Change)))

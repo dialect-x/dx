@@ -1,18 +1,18 @@
 (import app/geometry :as geo)
-(import/fn ints "ints" "make" [] (array/T i32/T))
-(import/fn flags "flags" "make" [] (array/T bool/T))
-(import/fn units "units" "make" [] (array/T unit/T))
+(export/import/fn ints "ints" "make" [] (array/T i32/T))
+(export/import/fn flags "flags" "make" [] (array/T bool/T))
+(export/import/fn units "units" "make" [] (array/T unit/T))
 
-(enum/private Envelope (Item (Nullable eq/T)))
+(enum Envelope (Item (Nullable eq/T)))
 
-(fn/private classify [(v (Nullable eq/T))] i32/T
+(fn classify [(v (Nullable eq/T))] i32/T
   (match v
     ((:is geo/Point p) (+ (get p x) (get p y)))
     ((:is (array/T i32/T) xs) (array/length xs))
     (null -1)
     (_ 0)))
 
-(fn/private change [(v eq/T)] i32/T
+(fn change [(v eq/T)] i32/T
   (match (variant Envelope Item (ref/nullable v))
     ((Item (:is (array/T bool/T) xs)) :when (array/get xs 0)
       (do (array/set xs 0 false) 1))
@@ -23,7 +23,7 @@
     (_ 4)))
 
 ; Checks nullable and guarded matches while retaining each array across mutations.
-(fn run [] bool/T
+(export/fn run [] bool/T
   (let/* [
     (p (eq/of-ref (new geo/Point 30 12)))
     (xs (eq/of-ref (ints)))

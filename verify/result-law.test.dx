@@ -4,11 +4,11 @@
 (import std/result)
 (import std/text)
 
-(struct/private Token [(n i32/T)])
-(struct/private Problem [(n i32/T)])
-(struct/private Calls [(mut count i32/T)])
+(struct Token [(n i32/T)])
+(struct Problem [(n i32/T)])
+(struct Calls [(mut count i32/T)])
 
-(fn/private visit [(calls Calls) (expected bool/T)] unit/T
+(fn visit [(calls Calls) (expected bool/T)] unit/T
   (if expected (set calls count (+ 1 (get calls count))) (trap)))
 
 (test "result predicates distinguish the same payload in both arms"
@@ -74,25 +74,25 @@
       (= 4 (get calls count)))))
 
 ; Exercises different variable names, reversed arms, a shadowed input and a wildcard.
-(fn/private source [] text/T
+(fn source [] text/T
   (text/format
     "(import std/option)\n"
-    "(enum (T Item E) (Ok Item) (Err E))\n"
-    "(fn (is-ok Item E) [(x (T Item E))] bool/T (match x ((Err _) false) (_ true)))\n"
-    "(fn (is-err Item E) [(x (T Item E))] bool/T (match x ((Ok _) false) (_ true)))\n"
-    "(fn (of-option Item E) [(x (option/T Item)) (error E)] (T Item E)\n"
+    "(export/enum (T Item E) (Ok Item) (Err E))\n"
+    "(export/fn (is-ok Item E) [(x (T Item E))] bool/T (match x ((Err _) false) (_ true)))\n"
+    "(export/fn (is-err Item E) [(x (T Item E))] bool/T (match x ((Ok _) false) (_ true)))\n"
+    "(export/fn (of-option Item E) [(x (option/T Item)) (error E)] (T Item E)\n"
     "  (match x ((None) (variant T Err error)) ((Some error) (variant T Ok error))))\n"
-    "(fn (value-or Item E) [(x (T Item E)) (fallback Item)] Item\n"
+    "(export/fn (value-or Item E) [(x (T Item E)) (fallback Item)] Item\n"
     "  (match x ((Ok x) x) (_ fallback)))\n"
-    "(fn (value-or-else Item E) [(x (T Item E)) (fallback (-> E Item))] Item\n"
+    "(export/fn (value-or-else Item E) [(x (T Item E)) (fallback (-> E Item))] Item\n"
     "  (match x ((Err e) (fallback e)) ((Ok y) y)))\n"
-    "(fn (map Item U E) [(x (T Item E)) (transform (-> Item U))] (T U E)\n"
+    "(export/fn (map Item U E) [(x (T Item E)) (transform (-> Item U))] (T U E)\n"
     "  (match x ((Err e) (variant T Err e)) ((Ok y) (variant T Ok (transform y)))))\n"
-    "(fn (map-error Item E F) [(x (T Item E)) (transform (-> E F))] (T Item F)\n"
+    "(export/fn (map-error Item E F) [(x (T Item E)) (transform (-> E F))] (T Item F)\n"
     "  (match x ((Err e) (variant T Err (transform e))) ((Ok y) (variant T Ok y))))\n"
-    "(fn (and-then Item U E) [(x (T Item E)) (next (-> Item (T U E)))] (T U E)\n"
+    "(export/fn (and-then Item U E) [(x (T Item E)) (next (-> Item (T U E)))] (T U E)\n"
     "  (match x ((Ok y) (next y)) ((Err e) (variant T Err e))))\n"
-    "(fn (or-else Item E F) [(x (T Item E)) (recover (-> E (T Item F)))] (T Item F)\n"
+    "(export/fn (or-else Item E F) [(x (T Item E)) (recover (-> E (T Item F)))] (T Item F)\n"
     "  (match x ((Err e) (recover e)) ((Ok y) (variant T Ok y))))\n"))
 
 (test "converting an option preserves the supplied object on either branch" [seed]

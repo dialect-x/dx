@@ -5,14 +5,14 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private width [(types (list/T wasm/ValueType))] i32/T
+(fn width [(types (list/T wasm/ValueType))] i32/T
   (match types
     ((Link (Numeric (I32)) (Empty)) 32)
     ((Link (Numeric (I64)) (Empty)) 64)
     (_ 0)))
 
 ; The fixture starts with one operand and has at most two conversions.
-(fn/private interpret [(ops (list/T wasm/Instruction)) (bits i32/T) (out i32/T) (term text/T) (left i32/T)] (option/T text/T)
+(fn interpret [(ops (list/T wasm/Instruction)) (bits i32/T) (out i32/T) (term text/T) (left i32/T)] (option/T text/T)
   (match ops
     ((Link (End) (Empty)) :when (= bits out) (variant _ Some term))
     ((Link (I32WrapI64) tail) :when (and (> left 0) (= bits 64))
@@ -24,14 +24,14 @@
     (_ (variant _ None))))
 
 ; Specifies the two result words independently of the extension instructions.
-(fn/private expected [(output i32/T) (signed bool/T)] text/T
+(fn expected [(output i32/T) (signed bool/T)] text/T
   (let low "((_ extract 31 0) x0)"
     (if (= output 32) low
       (let high (if signed (text/format "(ite (bvslt " low " #x00000000) #xffffffff #x00000000)") "#x00000000")
         (text/format "(concat " high " " low ")")))))
 
 ; Asks whether the actual result x1 differs from the specified result x2 at input x0.
-(fn predicate [(m fixture/Module) (input i32/T) (output i32/T) (signed bool/T)] (option/T text/T)
+(export/fn predicate [(m fixture/Module) (input i32/T) (output i32/T) (signed bool/T)] (option/T text/T)
   (let/* [
     (source (get m source))
     (functions (get m functions))

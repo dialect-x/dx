@@ -69,7 +69,7 @@ A known data case or absent option contributes no callback calls.
 (struct Task [(action (result/T i32/T (-> i32/T)))])
 (struct Request [(task Task)])
 
-(fn/private run [(request Request)] i32/T
+(fn run [(request Request)] i32/T
   :effects [(call (get (get request task) action))]
   (match (get (get request task) action)
     ((Ok value) value)
@@ -90,7 +90,7 @@ Calling the success callback would fail the check even if every caller supplied 
 
 (struct Box [(task (option/T (result/T (-> i32/T) (-> i32/T))) :optional)])
 
-(fn/private recover [(box Box)] i32/T
+(fn recover [(box Box)] i32/T
   :effects [(call (get box task) Err)]
   (match (get box task)
     ((Some (Err retry)) (retry))

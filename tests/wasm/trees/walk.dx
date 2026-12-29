@@ -1,7 +1,7 @@
 (import std/digraph)
 (import std/iter)
 
-(fn/private check [(graph (digraph/T i32/T)) (rounds i32/T) (expected i32/T)] bool/T
+(fn check [(graph (digraph/T i32/T)) (rounds i32/T) (expected i32/T)] bool/T
   (or (= rounds 0)
     (let nodes (if (= (i32/& rounds 1) 0)
       (digraph/breadth-first graph 0)
@@ -9,7 +9,7 @@
       (and (= (iter/fold nodes 0 (lambda [sum node] (+ sum (+ node 1)))) expected)
         (check graph (- rounds 1) expected)))))
 
-(fn/private repeat [(size i32/T) (degree i32/T) (rounds i32/T)] bool/T
+(fn repeat [(size i32/T) (degree i32/T) (rounds i32/T)] bool/T
   (let graph ((digraph/create i32/T))
     (do
       (iter/for-each (iter/range 0 size) (lambda [i]
@@ -18,7 +18,7 @@
       (check graph rounds (i32/>> (* size (+ size 1)) 1)))))
 
 ; Walks a cycle in both directions with one neighbor per node.
-(fn cycle [] bool/T (repeat 1024 1 12))
+(export/fn cycle [] bool/T (repeat 1024 1 12))
 
 ; Visits all 4,096 edges on each walk of the complete graph.
-(fn dense [] bool/T (repeat 64 64 96))
+(export/fn dense [] bool/T (repeat 64 64 96))

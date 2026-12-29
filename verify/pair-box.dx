@@ -3,11 +3,11 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private template [(name text/T)] text/T
+(fn template [(name text/T)] text/T
   (let path (text/format "box-" name ".wast")
     (fixture/require (cli/read-file-text path) path)))
 
-(fn/private records [(variants (array/T text/T))] unit/T
+(fn records [(variants (array/T text/T))] unit/T
   (let/* [
     (pair (template "pair"))
     (host (text/replace (template "host") "@pair@" pair))
@@ -31,13 +31,13 @@
                 (cli/println (text/replace wrong "@wrong@" "$make"))
                 (fixture/reject client "p::values")))))))))))
 
-(fn/private pick [(client text/T) (input i32/T)] unit/T
+(fn pick [(client text/T) (input i32/T)] unit/T
   (do
     (cli/println client)
     (cli/println (text/format "(assert_return (invoke \"pick\" (i32.const " input
       ")) (i64.const 9007199254740993) (i32.const 1))"))))
 
-(fn/private flags [(variants (array/T text/T))] unit/T
+(fn flags [(variants (array/T text/T))] unit/T
   (let host (template "flag")
     (array/for-each variants (lambda [target]
       (let client (fixture/binary (text/format target "box-forward") false)
@@ -53,5 +53,5 @@
           (pick client 1)))))))
 
 ; Checks pair identity across adapters and boolean normalization next to a wide result.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (do (records variants) (flags variants)))

@@ -13,42 +13,42 @@
 (import std/vector)
 (import writer)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private (require A E) [(value (result/T A E)) (message text/T)] A
+(fn (require A E) [(value (result/T A E)) (message text/T)] A
   (match value
     ((Ok item) item)
     (_ (do (fail message) (trap)))))
 
-(fn/private lookup [(name text/T)] model/T
+(fn lookup [(name text/T)] model/T
   (match (array/find (get (model/inventory) models) (lambda [item] (text/= name (get item name))))
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 
 ; Retrieves the bounded source used for the model decision.
-(fn source [(row json/T)] text/T
+(export/fn source [(row json/T)] text/T
   (require (json/decode-field row "text" json/decode-text) "Missing program text"))
 
-(fn/private executable [(item model/T)] bool/T
+(fn executable [(item model/T)] bool/T
   (match (get item mode) ((Check) false) (_ true)))
 
-(fn/private save [(path text/T) (data text/T)] unit/T
+(fn save [(path text/T) (data text/T)] unit/T
   (require (cli/write-file path (require (utf8/encode data) path)) path))
 
 ; Reads a generator input from the test fixtures directory granted after the work directory.
-(fn fixture [(path text/T)] text/T
+(export/fn fixture [(path text/T)] text/T
   (match (text/split-once path "tests/fixtures/")
     ((Some ["" local]) (require (cli/read-file-text-at 4 local) path))
     (_ (do (fail (text/format "Invalid fixture path " path)) (trap)))))
 
 ; Publishes a shared import before starting any compiler session.
-(fn supply [(path text/T) (data text/T)] unit/T
+(export/fn supply [(path text/T) (data text/T)] unit/T
   (let bytes (require (utf8/encode data) path)
     (require (cli/with-create-new path (lambda [out] (cli/write-chunk out bytes))) path)))
 
 ; Save the predictions once so the reply checker consumes the same cases as the compiler.
-(fn/private prepare [(item model/T) (generated json/T)] unit/T
+(fn prepare [(item model/T) (generated json/T)] unit/T
   (let/* [
     (seen ((set/create text/T)))
     (cases (match generated ((Array values) (array/map values writer/complete)) (_ (trap))))
@@ -66,17 +66,17 @@
           (cli/println (program/request group)))))))))
 
 ; Reads one compiler reply per revision.
-(type/alias Replies (iter/T (result/T text/T cli/TextReadError)))
+(export/type Replies (iter/T (result/T text/T cli/TextReadError)))
 
 ; Requires another reply for the selected model.
-(fn next [(lines Replies) (file text/T)] text/T
+(export/fn next [(lines Replies) (file text/T)] text/T
   (match (iter/next lines)
     ((Some (Ok line)) line)
     ((Some (Err e)) (do (fail (cli/format-stdin-error e)) (trap)))
     (_ (do (fail (text/format "Missing compiler reply for " file)) (trap)))))
 
 ; Checks one program against its predictions and collects modules for replay.
-(fn compare [(file text/T) (read (-> program/Group text/T)) (row json/T)
+(export/fn compare [(file text/T) (read (-> program/Group text/T)) (row json/T)
   (execute bool/T) (modules (vector/T json/T))] i32/T
   (let/* [
     (rejected (require (json/decode-field row "expected" json/decode-bool) "Missing bound prediction"))
@@ -106,7 +106,7 @@
                     (fail (text/format file " unexpected " (program/command query) " reply: " answer "\n" (get group program)))))))))))
       (if rejected 1 0))))
 
-(fn/private replay [(file text/T) (modules (vector/T json/T))] i32/T
+(fn replay [(file text/T) (modules (vector/T json/T))] i32/T
   (let rows (array/of-vector modules)
     (do
       (save (text/format file ".jsonl")
@@ -115,7 +115,7 @@
         (match (json/field row "runs") ((Some (Array runs)) (+ total (array/length runs))) (_ (trap))))))))
 
 ; Loads the original predictions for a baseline, mutation or independent replay.
-(fn predictions [(item model/T)] (array/T json/T)
+(export/fn predictions [(item model/T)] (array/T json/T)
   (let/* [
     (path (text/format (get item name) ".json"))
     (data (require (cli/read-file-text path) path))]
@@ -124,11 +124,11 @@
       (_ (do (fail (text/format "Invalid predictions for " (get item name))) (trap))))))
 
 ; Count bound checks and explicit type queries for comparison with the original verifier.
-(fn/private evidence [(cases (array/T json/T))] i32/T
+(fn evidence [(cases (array/T json/T))] i32/T
   (array/fold cases (array/length cases) (lambda [n row]
     (match (json/field row "queries") ((Some (Array queries)) (+ n (array/length queries))) (_ n)))))
 
-(fn/private check [(item model/T) (rows bool/T)] unit/T
+(fn check [(item model/T) (rows bool/T)] unit/T
   (let/* [
     (name (get item name))
     (file (text/format name ".dx"))
@@ -143,7 +143,7 @@
       (_ (fail (text/format "Unexpected extra compiler reply for " file))))))
 
 ; Emits inspections from the selected generator and checks compiler replies before replay.
-(fn run [(setup (-> unit/T)) (generate (-> text/T json/T))] unit/T
+(export/fn run [(setup (-> unit/T)) (generate (-> text/T json/T))] unit/T
   (match (cli/args)
     ((:array "setup") (setup))
     ((:array "prepare" name) (prepare (lookup name) (generate name)))

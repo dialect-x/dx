@@ -8,8 +8,8 @@
   (import std/equal :as e)
   (import std/hash :as h)
   (import std/order :as o)
-  (enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq h/Hash o/Ord])
-  (fn make [(ready bool/T)] (T i32/T)
+  (export/enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq h/Hash o/Ord])
+  (export/fn make [(ready bool/T)] (T i32/T)
     (if ready (variant _ Ready) (variant _ Done))))
 
 (test "opaque generic keys hash by case across allocations"
@@ -27,20 +27,20 @@
         (= (option/value-or (map/get table second) 0) 42)
         (= (option/value-or (map/get table (status/make false)) 0) 7)))))
 
-(enum Setting (Off) (Pair i32/T i32/T) :derive [equal/Eq hash/Hash order/Ord])
+(export/enum Setting (Off) (Pair i32/T i32/T) :derive [equal/Eq hash/Hash order/Ord])
 
 (test "payload hashes mix the tag and fields in order"
   (and (= (hash/of (variant Setting Off)) 0)
     (= (hash/of (variant Setting Pair 2 3)) (+ (* (+ 31 2) 31) 3))))
 
-(enum Mode (A) (B) :derive [equal/Eq])
-(fn/private custom [(mode Mode)] i32/T 91)
+(export/enum Mode (A) (B) :derive [equal/Eq])
+(fn custom [(mode Mode)] i32/T 91)
 (impl hash/Hash Mode (hash custom))
 
 (test "handwritten hash implementations keep their own policy"
   (= (hash/of (variant Mode B)) 91))
 
-(enum Single (Only) :derive [equal/Eq hash/Hash order/Ord])
+(export/enum Single (Only) :derive [equal/Eq hash/Hash order/Ord])
 
 (test "hashing a single case still evaluates the argument once"
   (let calls (array/literal _ 0)
@@ -63,7 +63,7 @@
         ((Equal) (= (array/get trace 0) 12))
         (_ false)))))
 
-(fn/private reverse [(a Mode) (b Mode)] order/T
+(fn reverse [(a Mode) (b Mode)] order/T
   (if (equal/same a b) (variant _ Equal)
     (match a ((A) (variant _ Greater)) ((B) (variant _ Less)))))
 

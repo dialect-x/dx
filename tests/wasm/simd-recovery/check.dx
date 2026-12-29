@@ -6,13 +6,13 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private lane [(shape wasm/LaneShape)] text/T
+(fn lane [(shape wasm/LaneShape)] text/T
   (match shape
     ((I8x16) "i8x16") ((I16x8) "i16x8") ((I32x4) "i32x4")
     ((I64x2) "i64x2") ((F32x4) "f32x4") ((F64x2) "f64x2")))
 
 ; Checks each padded subopcode in a bounded body with an extra end byte outside it.
-(fn/private decode [(shape text/T) (family text/T) (op text/T) (symbol text/T) (code i32/T)] unit/T
+(fn decode [(shape text/T) (family text/T) (op text/T) (symbol text/T) (code i32/T)] unit/T
   (let/* [
     (bytes (byte-array/literal 99 0 253 128 128 0 11 11))
     (_ (byte-array/set bytes 3 (i32/| 128 (i32/& code 127))))
@@ -31,10 +31,10 @@
       (_ false)))]
     (if ok () (do (cli/eprintln (text/format "Invalid subopcode " code " for " shape "." op)) (cli/exit 1)))))
 
-(fn/private each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+(fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
   (do (predicate/each emit) (arithmetic/each emit)))
 
-(fn/private input [] unit/T
+(fn input [] unit/T
   (do
     (opcode/each decode)
     (cli/println "(module")
@@ -42,12 +42,12 @@
       (cli/println (text/format "  (func (export \"" name "\") (param i32) (result v128) " body ")"))))
     (cli/println ")")))
 
-(struct/private Observer [(mut index i32/T) (functions text/Builder) (checks text/Builder)])
+(struct Observer [(mut index i32/T) (functions text/Builder) (checks text/Builder)])
 
 ; Compares all 128 bits inside Wasm, including signed zero and NaN payloads.
-(fn/private observer [(source text/T)] unit/T
+(fn observer [(source text/T)] unit/T
   (let/* [
-    (bodies (text/split source "(fn/private "))
+    (bodies (text/split source "(fn "))
     (exports (text/split source "(export \""))
     (out (new Observer 0 (text/builder) (text/builder)))]
     (do
@@ -81,7 +81,7 @@
       (cli/println (text/of-builder (get out checks))))))
 
 ; Generates the original lane operations or the observer for a recovered module.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array) (input))
     ((:array path) (match (cli/read-file-text path) ((Ok source) (observer source)) (_ (trap))))

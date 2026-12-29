@@ -122,14 +122,14 @@ An unknown or inaccessible name fails the entire request without writing a parti
 The second command selects the report for `main` because only that entry point reaches host functions.
 
 Use `--select QUERY` to inspect functions without listing their names.
-The compiler matches written top-level `fn`, `fn/private`, `import/fn` and `import/values` declarations in the entry file.
+The compiler matches written top-level `fn`, `export/fn`, `import/fn` and `import/values` declarations in the entry file.
 It skips nested forms, including functions inside inline namespaces.
 A selector for atoms or a matching top-level declaration of another kind produces a diagnostic.
 
 ```sh
-./dx effects std/iter.dx --select '(form fn)'
-./dx effects std/iter.dx --select '(any (form fn fold) (form fn next))'
-./dx effects app/serve.dx --select '(any (form fn) (form fn/private))'
+./dx effects std/iter.dx --select '(form export/fn)'
+./dx effects std/iter.dx --select '(any (form export/fn fold) (form export/fn next))'
+./dx effects app/serve.dx --select '(any (form export/fn) (form fn))'
 ```
 
 Selector results always use the `(reports ...)` tree.

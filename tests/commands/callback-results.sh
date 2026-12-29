@@ -5,33 +5,33 @@ source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/callback-fixture.sh"
 printf '%s' '(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn/private make [(flag bool/T)] (-> i32/T :effects [read]) :effects [tick]
+(fn make [(flag bool/T)] (-> i32/T :effects [read]) :effects [tick]
   (let x (tick)
     (if flag (return (lambda [] (+ x (read)))) (lambda [] x))))
-(fn run [(flag bool/T)] i32/T :effects [tick read] (apply (make flag)))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))' >producer.dx
+(export/fn run [(flag bool/T)] i32/T :effects [tick read] (apply (make flag)))
+(export/fn skip [] i32/T :effects [tick] (do (make true) 0))' >producer.dx
 
 printf '%s' '(import std/pair)
 (import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
 (import/fn tick "env" "tick" [] i32/T)
-(fn/private local [] (pair/T i32/T i32/T) (pair/make 42 7))
-(fn/private make [(flag bool/T)] (FnRef [i32/T i32/T] :effects [fetch]) :effects [tick]
+(fn local [] (pair/T i32/T i32/T) (pair/make 42 7))
+(fn make [(flag bool/T)] (FnRef [i32/T i32/T] :effects [fetch]) :effects [tick]
   (do (tick) (if flag (return (ref/values fetch)) (ref/values local))))
-(fn run [(flag bool/T)] i32/T :effects [tick fetch]
+(export/fn run [(flag bool/T)] i32/T :effects [tick fetch]
   (let p (apply (make flag)) (- (get p first) (get p second))))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))' >native-producer.dx
+(export/fn skip [] i32/T :effects [tick] (do (make true) 0))' >native-producer.dx
 
 printf '%s' '(import std/option)
 (import std/pair)
 (import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
 (import/fn tick "env" "tick" [] i32/T)
-(fn/private make [(flag bool/T)] (option/T (FnRef [i32/T i32/T] :effects [fetch])) :effects [tick]
+(fn make [(flag bool/T)] (option/T (FnRef [i32/T i32/T] :effects [fetch])) :effects [tick]
   (if flag (return (variant _ Some (ref/values fetch))) (do (tick) (variant _ None))))
-(fn run [(flag bool/T)] i32/T :effects [tick fetch]
+(export/fn run [(flag bool/T)] i32/T :effects [tick fetch]
   (match (make flag)
     ((Some f) (let p (apply f) (- (get p first) (get p second))))
     ((None) 0)))
-(fn skip [] i32/T :effects [tick] (do (make true) 0))' >optional-producer.dx
+(export/fn skip [] i32/T :effects [tick] (do (make true) 0))' >optional-producer.dx
 
 for name in producer native-producer optional-producer; do
   check_erasure "$name"

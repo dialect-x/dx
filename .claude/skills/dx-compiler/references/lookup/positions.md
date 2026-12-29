@@ -120,7 +120,7 @@ Keep these labels independent of WASI directory grants and compare their rendere
 [Position queries](../../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
 Before inferring display rows for record arguments, use `function/row-data` to rule out projections from records that cannot carry callbacks.
 Keep callback inputs and returned callbacks as independent reasons to infer rows.
-Compare `./dx check std/wasm.dx` with `./dx type --sexp --with-definition std/wasm.dx --select '(name (form fn))'` to catch repeated traversal of large call graphs.
+Compare `./dx check std/wasm.dx` with `./dx type --sexp --with-definition std/wasm.dx --select '(name (form export/fn))'` to catch repeated traversal of large call graphs.
 Check record and callback projections in `compiler/position.test.dx` alongside the timing.
 Reuse display rows only inside the completed editor pass that supplied their bodies.
 Check the exact declaration and caller namespace before reuse because opaque fields can hide projected callbacks.

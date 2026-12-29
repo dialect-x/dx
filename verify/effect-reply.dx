@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Returns the module only if the successful build lists the inspected source.
-(fn compiled [(line text/T) (file text/T)] (option/T text/T)
+(export/fn compiled [(line text/T) (file text/T)] (option/T text/T)
   (match (json/read line)
     ((Ok (Object fields)) :when (= (array/length fields) 3)
       (let/* [
@@ -20,7 +20,7 @@
     (_ (variant _ None))))
 
 ; Accepts an exact effect report or inferred type regardless of object member order.
-(fn matches [(line text/T) (key text/T) (expected text/T)] bool/T
+(export/fn matches [(line text/T) (key text/T) (expected text/T)] bool/T
   (match (json/read line)
     ((Ok (Object (:or
       (:array {key "ok" value (Bool true)} {key name value (String value)})
@@ -28,11 +28,11 @@
       (and (or (text/= key "effects") (text/= key "type")) (text/= name key) (text/= value expected)))
     (_ false)))
 
-(fn/private position [(s text/T)] bool/T
+(fn position [(s text/T)] bool/T
   (match (text/parse-i32 s) ((Some n) (> n 0)) (_ false)))
 
 ; Compare the complete message after a one-based location in the selected entry.
-(fn/private allowed [(message text/T) (file text/T) (diagnostics (array/T text/T))] bool/T
+(fn allowed [(message text/T) (file text/T) (diagnostics (array/T text/T))] bool/T
   (let/* [
     (prefix (text/format file ":"))
     (_ (if (text/starts-with message prefix) () (return false)))
@@ -43,7 +43,7 @@
       (array/any diagnostics (lambda [candidate] (text/= candidate body))))))
 
 ; Checks acceptance or an allowed rejection diagnostic for the given entry file.
-(fn checked [(line text/T) (file text/T) (rejected bool/T) (diagnostics (array/T text/T))] bool/T
+(export/fn checked [(line text/T) (file text/T) (rejected bool/T) (diagnostics (array/T text/T))] bool/T
   (match (json/read line)
     ((Ok (Object (:array {key "ok" value (Bool true)}))) (! rejected))
     ((Ok (Object (:or

@@ -10,15 +10,15 @@
 (import std/vector)
 
 ; Records a tag name without its leading @ and the remaining text on its one-based line.
-(struct T [(line i32/T) (name text/T) (value text/T)])
+(export/struct T [(line i32/T) (name text/T) (value text/T)])
 
-(fn/private name-end [(s text/T) (i i32/T)] i32/T
+(fn name-end [(s text/T) (i i32/T)] i32/T
   (if (= i (text/code-unit-length s)) i
     (match (text/code-unit-at s i)
       ((:or (:range 65 90) (:range 97 122) 45) (name-end s (+ i 1)))
       (_ i))))
 
-(fn/private read-tag [(out (vector/T T)) (number i32/T) (line text/T)] unit/T
+(fn read-tag [(out (vector/T T)) (number i32/T) (line text/T)] unit/T
   (if (! (text/starts-with line "@")) ()
     (let/* [
       (end (name-end line 1))
@@ -28,7 +28,7 @@
           (vector/push out (new T number (text/slice line 1 end) value)))))))
 
 ; Lists line-initial tags with ASCII letters or hyphens outside code fences.
-(fn collect [(body text/T)] (array/T T)
+(export/fn collect [(body text/T)] (array/T T)
   (let out ((vector/create T))
     (do
       (array/for-each (markdown/parts body)

@@ -8,11 +8,11 @@
 
 ; Checks a constructor law for the typed list module without choosing concrete inputs.
 ; The two free terms remain opaque throughout reduction.
-(enum/private Term (Item) (Items) (Link Term Term) (SomeItem Term) (NoItem))
+(enum Term (Item) (Items) (Link Term Term) (SomeItem Term) (NoItem))
 
-(struct/private Binding [(name text/T) (term Term)])
+(struct Binding [(name text/T) (term Term)])
 
-(fn/private reduce [(expr reader/Form) (scope (array/T Binding))] (result/T Term text/T)
+(fn reduce [(expr reader/Form) (scope (array/T Binding))] (result/T Term text/T)
   (match (get expr value)
     ((Symbol name)
       (match (array/find scope (lambda [b] (text/= (get b name) name)))
@@ -35,7 +35,7 @@
         (_ (raise "cannot inspect an arbitrary input"))))
     (_ (raise "unsupported expression in list law"))))
 
-(fn/private select-link [(arms (array/T reader/Form)) (scope (array/T Binding)) (first Term) (rest Term)]
+(fn select-link [(arms (array/T reader/Form)) (scope (array/T Binding)) (first Term) (rest Term)]
   (result/T Term text/T)
   (match arms
     ((:array {value (Group 40 (:array {value (Symbol "_")} body))} :rest)
@@ -53,24 +53,24 @@
     (_ (raise "missing or unsupported match arm"))))
 
 ; Match a unary declaration or type application at the same type parameter.
-(fn/private applied [(form reader/Form) (name text/T)] bool/T
+(fn applied [(form reader/Form) (name text/T)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol head)} {value (Symbol "Item")})) (text/= head name))
     (_ false)))
 
-(fn/private representation [(forms (array/T reader/Form))] (result/T unit/T text/T)
+(fn representation [(forms (array/T reader/Form))] (result/T unit/T text/T)
   (do
     (try/result (law/direct-import forms "std/option"))
-    (match (law/declarations forms "enum" "T")
+    (match (law/declarations forms "export/enum" "T")
       ((:array {value (Group 40 (:array _ head
         {value (Group 40 (:array {value (Symbol "Empty")}))}
         {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol "Item")} rest))}))})
         :when (and (applied head "T") (applied rest "T")) (variant _ Ok ()))
       (_ (raise "expected the list representation Empty or Link Item (T Item)")))))
 
-(fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
+(fn invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
   (let mismatch (text/format "missing, ambiguous or unsupported signature for " name)
-    (match (law/declarations forms "fn" name)
+    (match (law/declarations forms "export/fn" name)
       ((:array {value (Group 40 (:array _ head {value (Group 91 (:array _ :rest params))} output body))})
         :when (and (applied head name) (applied output (if (text/= name "head") "option/T" "T"))
           (= (array/length params) (array/length args)))
@@ -87,7 +87,7 @@
       (_ (raise mismatch)))))
 
 ; Checks the two constructor laws against the declarations and bodies of a well-typed list module.
-(fn prove [(source text/T)] (result/T unit/T text/T)
+(export/fn prove [(source text/T)] (result/T unit/T text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "list.dx" source e))))
     (forms (get doc roots))

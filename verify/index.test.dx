@@ -5,7 +5,7 @@
 (import std/text)
 
 ; A rejected program needs a concrete first witness, including when a later callback returns locally.
-(fn/private witness [(c index/Case)] bool/T
+(fn witness [(c index/Case)] bool/T
   (match c
     ({expected false path (None) runs runs}
       (array/all runs (lambda [run] (= (get run calls) 0))))
@@ -15,7 +15,7 @@
         (array/all runs (lambda [run] (or (>= (get run input) i) (= (get run calls) 0))))))
     (_ false)))
 
-(fn/private witnesses [(cases (array/T index/Case)) (total i32/T) (rejected i32/T)] bool/T
+(fn witnesses [(cases (array/T index/Case)) (total i32/T) (rejected i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
@@ -120,7 +120,7 @@
           (text/contains source "(relay items (do (read) i) 0)"))
         (_ false)))))
 
-(fn/private same-run [(a index/Run) (b index/Run)] bool/T
+(fn same-run [(a index/Run) (b index/Run)] bool/T
   (and
     (= (get a input) (get b input))
     (= (get a calls) (get b calls))
@@ -147,7 +147,7 @@
                 (_ false)))
               (_ false)))))))))
 
-(fn/private setup-read [(plain index/Run) (eager index/Run)] bool/T
+(fn setup-read [(plain index/Run) (eager index/Run)] bool/T
   (and
     (= (get plain input) (get eager input))
     (= (+ (get plain calls) 1) (get eager calls))

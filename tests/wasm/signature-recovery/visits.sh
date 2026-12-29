@@ -23,7 +23,7 @@ prepare_visitors() {
   done
   recover_queued
   for name in all "${visitor_exports[@]}"; do
-    count_forms "visits-$name" '(struct ' 1
+    count_forms "visits-$name" '(export/struct ' 1
   done
 }
 

@@ -4,23 +4,23 @@
 (import std/text)
 
 ; Compiles a module or command from a fresh in-memory workspace.
-(import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
+(export/import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
   (result/T byte-array/T text/T))
 
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (if (text/starts-with path "std/")
     (cli/read-file-text-at 4 (text/slice-code-units path 4 (text/code-unit-length path)))
     (cli/read-file-text path))
     ((Ok source) source)
     (_ (do (cli/eprintln (text/format "Cannot read fixture " path)) (cli/exit 2) (trap)))))
 
-(fn/private emit [(paths (array/T text/T)) (command bool/T)] unit/T
+(fn emit [(paths (array/T text/T)) (command bool/T)] unit/T
   (match (build (array/get paths 0) paths (array/map paths read) command)
     ((Ok bytes) (cli/write-bytes bytes))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 ; Reads common dependencies once and exposes only one entry in each fresh workspace.
-(fn/private modules [(args (array/T text/T))] unit/T
+(fn modules [(args (array/T text/T))] unit/T
   (let/* [
     (split (match (array/find-index args (lambda [arg] (text/= arg "--")))
       ((Some i) :when (> i 0) i)
@@ -40,7 +40,7 @@
           (_ (do (cli/eprintln (text/format "Cannot create " output)) (cli/exit 1)))))))))
 
 ; Emits a single build on stdout or writes independent modules beside their sources.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let args (cli/args)
     (match args
       ((:array "--modules" :rest paths) (modules paths))

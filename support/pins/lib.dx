@@ -1,16 +1,16 @@
 ; Pins the source and test inputs used by the offline compiler checkout.
 (library "checkout-inputs"
   (depend analysis
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "incubator/tooling/analysis"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "incubator/tooling/analysis"))
   (depend documentation
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/tooling/documentation"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/tooling/documentation"))
   (depend frame
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/graphics/frame"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/graphics/frame"))
   (depend html
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/web/html"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/web/html"))
   (depend physics
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/simulation/physics"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/simulation/physics"))
   (depend stream
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/io/stream"))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/io/stream"))
   (depend technical-analysis
-    (git "https://github.com/dialect-x/pkg.git" "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a" "stable/finance/technical-analysis")))
+    (git "https://github.com/dialect-x/pkg.git" "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86" "stable/finance/technical-analysis")))

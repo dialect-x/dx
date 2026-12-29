@@ -2,12 +2,12 @@
 
 (namespace handlers
   (import std/pair)
-  (trait Invoke
+  (export/trait Invoke
     (type Input)
     (type Output)
     (run [Self Input] Output))
 
-  (fn/private (single A B) [(fs (array/T (FnRef A B))) (x A)] B
+  (fn (single A B) [(fs (array/T (FnRef A B))) (x A)] B
     (apply (array/get fs 0) x))
 
   (impl Invoke (array/T (FnRef I O)) :params [I O]
@@ -15,7 +15,7 @@
     (type Output O)
     (run single))
 
-  (fn/private (notify A) [(fs (array/T (FnRef A []))) (x A)] unit/T
+  (fn (notify A) [(fs (array/T (FnRef A []))) (x A)] unit/T
     (apply (array/get fs 0) x))
 
   (impl Invoke (array/T (FnRef I [])) :params [I]
@@ -23,9 +23,9 @@
     (type Output unit/T)
     (run notify))
 
-  (type/alias (Split A B) (FnRef A [A B bool/T]))
+  (export/type (Split A B) (FnRef A [A B bool/T]))
 
-  (fn/private (middle A B) [(fs (array/T (Split A B))) (x A)] B
+  (fn (middle A B) [(fs (array/T (Split A B))) (x A)] B
     (let [_ [value _]] (apply (array/get fs 0) x) value))
 
   (impl Invoke (array/T (Split I O)) :params [I O]
@@ -33,7 +33,7 @@
     (type Output O)
     (run middle))
 
-  (fn/private (direct A B) [(f (Split A B)) (x A)] B
+  (fn (direct A B) [(f (Split A B)) (x A)] B
     (let [_ [value _]] (apply f x) value))
 
   (impl Invoke (Split I O) :params [I O]
@@ -41,17 +41,17 @@
     (type Output O)
     (run direct)))
 
-(global (mut calls) i32/T 0)
+(export/global (mut calls) i32/T 0)
 
-(fn/private record [(n i32/T)] unit/T
+(fn record [(n i32/T)] unit/T
   (global/set calls (+ (global/get calls) n)))
 
-(fn/private parts [(n i32/T)] (pair/T i32/T (pair/T i64/T bool/T))
+(fn parts [(n i32/T)] (pair/T i32/T (pair/T i64/T bool/T))
   (do (record 1) (pair/make n (pair/make (i64/from-i32 (+ n 2)) true))))
 
-(fn/private positive [(n i32/T)] bool/T (> n 0))
+(fn positive [(n i32/T)] bool/T (> n 0))
 
-(fn/private (invoke I O (T (handlers/Invoke (Input I) (Output O)))) [(fs T) (x I)] O
+(fn (invoke I O (T (handlers/Invoke (Input I) (Output O)))) [(fs T) (x I)] O
   (method handlers/Invoke run fs x))
 
 (test "a native receiver projects its input and middle result through an alias"

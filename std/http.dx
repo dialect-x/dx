@@ -7,65 +7,65 @@
 (import std/vector)
 
 ; Retains the original field name and trims surrounding spaces and tabs from the value.
-(struct Header [(name text/T) (value text/T)])
+(export/struct Header [(name text/T) (value text/T)])
 
 ; Holds one HTTP/1.1 request with ordered headers and an uninterpreted body.
-(struct Request [(method text/T) (target text/T) (headers (array/T Header)) (body byte-array/T)])
+(export/struct Request [(method text/T) (target text/T) (headers (array/T Header)) (body byte-array/T)])
 
 ; Holds a final HTTP/1.1 response with ordered fields and an owned body.
-(struct Response [(status i32/T) (headers (array/T Header)) (body byte-array/T)])
+(export/struct Response [(status i32/T) (headers (array/T Header)) (body byte-array/T)])
 
 ; Supplies the ordered header fields of an HTTP message.
-(trait Headers (fields [Self] (array/T Header)))
+(export/trait Headers (fields [Self] (array/T Header)))
 
-(fn/private request-fields [(request Request)] (array/T Header) (get request headers))
-(fn/private reply-fields [(response Response)] (array/T Header) (get response headers))
+(fn request-fields [(request Request)] (array/T Header) (get request headers))
+(fn reply-fields [(response Response)] (array/T Header) (get response headers))
 
 (impl Headers Request (fields request-fields))
 (impl Headers Response (fields reply-fields))
 
 ; Returns every matching header value in wire order, preserving duplicates and original case.
 ; Field names compare without regard to ASCII letter case.
-(fn (header-values (Message Headers)) [(message Message) (name text/T)] (array/T text/T)
+(export/fn (header-values (Message Headers)) [(message Message) (name text/T)] (array/T text/T)
   (array/map (array/filter (method Headers fields message)
     (lambda [field] (ascii/equal-ignore-case (get field name) name)))
     (lambda [field] (get field value))))
 
 ; Reports whether another chunk is needed or where the request ends in the current chunk.
-(enum Step (More) (Complete Request i32/T))
+(export/enum Step (More) (Complete Request i32/T))
 
 ; Describes malformed, unsupported, oversized or unfinished HTTP input.
-(enum Error (RequestLine) (StatusLine) (InvalidMethod) (TrailingBytes) (InvalidHeader) (InvalidHost) (InvalidLength)
+(export/enum Error (RequestLine) (StatusLine) (InvalidMethod) (TrailingBytes) (InvalidHeader) (InvalidHost) (InvalidLength)
   (TransferEncoding) (UnsupportedExpectation) (HeaderLimit) (BodyLimit) (Incomplete) (Closed))
 
-(enum/private State (Reading) (Done) (Failed))
+(enum State (Reading) (Done) (Failed))
 
 ; Tracks a single request across arbitrary input boundaries.
-(struct/opaque Reader [
+(export/struct/opaque Reader [
   (line (array/T i32/T)) (mut used i32/T) (mut total i32/T) (mut cr bool/T)
   (mut method text/T) (mut target text/T) (headers (vector/T Header))
   (mut host bool/T) (mut length i32/T) (mut request (option/T Request))
   (mut copied i32/T) (mut state State)])
 
 ; Starts a reader with up to 128 fields, a 16 KiB head limit and a 1 MiB body limit.
-(fn reader [] Reader
+(export/fn reader [] Reader
   (new Reader (array/new-default i32/T 16384) 0 0 false "" "" ((vector/create Header))
     false -1 (variant _ None) 0 (variant State Reading)))
 
-(fn/private code [(s text/T) (i i32/T)] i32/T
+(fn code [(s text/T) (i i32/T)] i32/T
   (if (and (>= i 0) (< i (text/code-unit-length s))) (text/code-unit-at s i) -1))
 
-(fn/private token-end [(s text/T) (i i32/T)] i32/T
+(fn token-end [(s text/T) (i i32/T)] i32/T
   (match (code s i)
     ((:or (:range 48 57) (:range 65 90) (:range 97 122)
       33 35 36 37 38 39 42 43 45 46 94 95 96 124 126) (token-end s (+ i 1)))
     (_ i)))
 
-(fn/private is-hex [(c i32/T)] bool/T
+(fn is-hex [(c i32/T)] bool/T
   (match (hex/maybe-digit c) ((Some _) true) ((None) false)))
 
 ; Keeps path and query escapes intact for the application.
-(fn/private target-end [(s text/T) (i i32/T)] i32/T
+(fn target-end [(s text/T) (i i32/T)] i32/T
   (match (code s i)
     (37 (if (and (is-hex (code s (+ i 1))) (is-hex (code s (+ i 2))))
       (target-end s (+ i 3)) i))
@@ -73,7 +73,7 @@
       (target-end s (+ i 1)))
     (_ i)))
 
-(fn/private request-line [(r Reader) (s text/T)] (result/T unit/T Error)
+(fn request-line [(r Reader) (s text/T)] (result/T unit/T Error)
   (let/* [
     (m (token-end s 0))
     (a (+ m 1))
@@ -86,21 +86,21 @@
         (variant _ Ok ()))
       (raise (variant Error RequestLine)))))
 
-(fn/private skip [(s text/T) (i i32/T) (step i32/T)] i32/T
+(fn skip [(s text/T) (i i32/T) (step i32/T)] i32/T
   (match (code s i)
     ((:or 9 32) (skip s (+ i step) step))
     (_ i)))
 
 ; Holds a lowercase parameter name and its unquoted, case-preserving value.
-(struct Parameter [(name text/T) (value text/T)])
+(export/struct Parameter [(name text/T) (value text/T)])
 
 ; Holds a lowercase type/subtype and the parameters in field order.
-(struct MediaType [(name text/T) (parameters (array/T Parameter))])
+(export/struct MediaType [(name text/T) (parameters (array/T Parameter))])
 
 ; Distinguishes absent, repeated, malformed and oversized Content-Type fields.
-(enum MediaTypeError (Missing) (Repeated) (Malformed) (RepeatedParameter text/T) (Limit))
+(export/enum MediaTypeError (Missing) (Repeated) (Malformed) (RepeatedParameter text/T) (Limit))
 
-(fn/private quoted [(s text/T) (start i32/T) (i i32/T) (out text/Builder)] (result/T i32/T MediaTypeError)
+(fn quoted [(s text/T) (start i32/T) (i i32/T) (out text/Builder)] (result/T i32/T MediaTypeError)
   (match (code s i)
     (34 (do (text/append out (text/slice s start i)) (variant _ Ok (+ i 1))))
     (92
@@ -113,7 +113,7 @@
     ((:or 9 (:range 32 126)) (quoted s start (+ i 1) out))
     (_ (raise (variant MediaTypeError Malformed)))))
 
-(fn/private parameter [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T i32/T MediaTypeError)
+(fn parameter [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T i32/T MediaTypeError)
   (let/* [
     (end (token-end s at))
     (_ (if (or (= end at) (!= (code s end) 61)) (raise (variant MediaTypeError Malformed)) ()))
@@ -134,7 +134,7 @@
             (vector/push items (new Parameter name (text/slice s start next)))
             (variant _ Ok next)))))))
 
-(fn/private parameters [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T (array/T Parameter) MediaTypeError)
+(fn parameters [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T (array/T Parameter) MediaTypeError)
   (let i (skip s at 1)
     (match (code s i)
       (-1 (variant _ Ok (array/of-vector items)))
@@ -143,7 +143,7 @@
           (parameters s (try/result (parameter s (skip s (+ i 1) 1) items)) items)))
       (_ (raise (variant MediaTypeError Malformed))))))
 
-(fn/private media-type [(s text/T)] (result/T MediaType MediaTypeError)
+(fn media-type [(s text/T)] (result/T MediaType MediaTypeError)
   (let/* [
     (_ (if (> (text/code-unit-length s) 16384) (raise (variant MediaTypeError Limit)) ()))
     (start (skip s 0 1))
@@ -156,13 +156,13 @@
 
 ; Parses one Content-Type field on a request or response without combining duplicate fields.
 ; Accepts token and quoted parameter values with up to 128 distinct names and 16 KiB of ASCII input.
-(fn (content-type (Message Headers)) [(message Message)] (result/T MediaType MediaTypeError)
+(export/fn (content-type (Message Headers)) [(message Message)] (result/T MediaType MediaTypeError)
   (match (header-values message "Content-Type")
     ((:array) (raise (variant MediaTypeError Missing)))
     ((:array value) (media-type value))
     (_ (raise (variant MediaTypeError Repeated)))))
 
-(fn/private decimal [(s text/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
+(fn decimal [(s text/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
   (let c (code s i)
     (if (and (= c -1) (> i 0)) (variant _ Ok n)
       (if (! (ascii/is-digit c)) (raise (variant Error InvalidLength))
@@ -170,21 +170,21 @@
           (if (> next 1048576) (raise (variant Error BodyLimit))
             (decimal s (+ i 1) next)))))))
 
-(fn/private port [(s text/T) (i i32/T) (n i32/T)] bool/T
+(fn port [(s text/T) (i i32/T) (n i32/T)] bool/T
   (let c (code s i)
     (if (= c -1) true
       (if (ascii/is-digit c)
         (let next (+ (* n 10) (- c 48))
           (if (> next 65535) false (port s (+ i 1) next))) false))))
 
-(fn/private authority [(s text/T) (i i32/T)] bool/T
+(fn authority [(s text/T) (i i32/T)] bool/T
   (match (code s i)
     (-1 (> i 0))
     (58 (and (> i 0) (ascii/is-digit (code s (+ i 1))) (port s (+ i 1) 0)))
     ((:or 45 46 (:range 48 57) (:range 65 90) (:range 97 122)) (authority s (+ i 1)))
     (_ false)))
 
-(fn/private field [(r Reader) (s text/T) (request bool/T)] (result/T unit/T Error)
+(fn field [(r Reader) (s text/T) (request bool/T)] (result/T unit/T Error)
   (let end (token-end s 0)
     (do
       (if (>= (vector/length (get r headers)) 128) (raise (variant Error HeaderLimit)) ())
@@ -204,7 +204,7 @@
           (vector/push (get r headers) (new Header name value))
           (variant _ Ok ()))))))
 
-(fn/private begin-body [(r Reader)] (result/T unit/T Error)
+(fn begin-body [(r Reader)] (result/T unit/T Error)
   (do
     (if (! (get r host)) (raise (variant Error InvalidHost)) ())
     ; Decide before allocating a body that the client may be waiting to send.
@@ -218,20 +218,20 @@
         (set r request (variant _ Some req))
         (variant _ Ok ())))))
 
-(fn/private take-line [(r Reader)] text/T
+(fn take-line [(r Reader)] text/T
   (let s (text/from-code-units (get r line) 0 (get r used))
     (do
       (set r used 0)
       (set r cr false)
       s)))
 
-(fn/private request-part [(r Reader)] (result/T unit/T Error)
+(fn request-part [(r Reader)] (result/T unit/T Error)
   (let s (take-line r)
     (if (text/= (get r method) "") (request-line r s)
       (if (text/= s "") (begin-body r) (field r s true)))))
 
 ; Both readers count every byte up to and including the final CRLF.
-(fn/private consume [(r Reader) (c i32/T)] (result/T bool/T Error)
+(fn consume [(r Reader) (c i32/T)] (result/T bool/T Error)
   (do
     (set r total (+ (get r total) 1))
     (if (get r cr)
@@ -245,7 +245,7 @@
             (variant _ Ok false)))
         (_ (raise (variant Error InvalidHeader)))))))
 
-(fn/private read [(r Reader) (chunk byte-array/T) (at i32/T)] (result/T Step Error)
+(fn read [(r Reader) (chunk byte-array/T) (at i32/T)] (result/T Step Error)
   (match (get r request)
     ((Some req)
       (let/* [
@@ -267,7 +267,7 @@
 
 ; Consumes bytes through one request and leaves any suffix in the caller’s chunk.
 ; Completes without EOF and closes the reader on success or failure.
-(fn feed [(r Reader) (chunk byte-array/T)] (result/T Step Error)
+(export/fn feed [(r Reader) (chunk byte-array/T)] (result/T Step Error)
   (match (get r state)
     ((Reading)
       (let step (read r chunk 0)
@@ -280,17 +280,17 @@
     (_ (raise (variant Error Closed)))))
 
 ; Confirms completion at EOF or closes an unfinished reader with Incomplete.
-(fn finish [(r Reader)] (result/T unit/T Error)
+(export/fn finish [(r Reader)] (result/T unit/T Error)
   (match (get r state)
     ((Done) (variant _ Ok ()))
     ((Failed) (raise (variant Error Closed)))
     ((Reading) (do (set r state (variant State Failed)) (raise (variant Error Incomplete))))))
 
-(fn/private valid-method [(method text/T)] bool/T
+(fn valid-method [(method text/T)] bool/T
   (and (! (text/= method "")) (! (text/= method "CONNECT"))
     (= (token-end method 0) (text/code-unit-length method))))
 
-(fn/private response-line [(r Reader) (data byte-array/T)] (result/T text/T Error)
+(fn response-line [(r Reader) (data byte-array/T)] (result/T text/T Error)
   (let i (get r total)
     (if (= i 16384) (raise (variant Error HeaderLimit))
       (if (= i (byte-array/length data)) (raise (variant Error Incomplete))
@@ -298,7 +298,7 @@
           (variant _ Ok (take-line r))
           (response-line r data))))))
 
-(fn/private status-code [(s text/T)] (result/T i32/T Error)
+(fn status-code [(s text/T)] (result/T i32/T Error)
   (let/* [
     (a (code s 9))
     (b (code s 10))
@@ -308,14 +308,14 @@
       (variant _ Ok (+ (* (- a 48) 100) (+ (* (- b 48) 10) (- c 48))))
       (raise (variant Error StatusLine)))))
 
-(fn/private response-fields [(r Reader) (data byte-array/T)] (result/T unit/T Error)
+(fn response-fields [(r Reader) (data byte-array/T)] (result/T unit/T Error)
   (let s (try/result (response-line r data))
     (if (text/= s "") (variant _ Ok ())
       (do
         (try/result (field r s false))
         (response-fields r data)))))
 
-(fn/private payload-length [(method text/T) (status i32/T) (length i32/T)] (result/T i32/T Error)
+(fn payload-length [(method text/T) (status i32/T) (length i32/T)] (result/T i32/T Error)
   (match status
     (204 (if (= length -1) (variant _ Ok 0) (raise (variant Error InvalidLength))))
     (205 (if (= length 0) (variant _ Ok 0) (raise (variant Error InvalidLength))))
@@ -326,7 +326,7 @@
 ; Reads exactly one complete fixed-length HTTP/1.1 reply after the transport finishes.
 ; @param method Original request method so HEAD can advertise a length without transmitting bytes.
 ; @returns An error for transfer coding, ambiguous framing, missing bytes or extra input.
-(fn read-response [(method text/T) (data byte-array/T)] (result/T Response Error)
+(export/fn read-response [(method text/T) (data byte-array/T)] (result/T Response Error)
   (let/* [
     (_ (if (valid-method method) () (raise (variant Error InvalidMethod))))
     (r (reader))
@@ -344,22 +344,22 @@
 
 ; Identifies invalid request or response metadata, conflicting framing or a size violation.
 ; Field errors carry the zero-based index in the supplied header array.
-(enum WriteError (InvalidMethod) (InvalidTarget) (InvalidHost) (InvalidStatus) (BodyForbidden)
+(export/enum WriteError (InvalidMethod) (InvalidTarget) (InvalidHost) (InvalidStatus) (BodyForbidden)
   (InvalidField i32/T) (ReservedField i32/T) (HeaderLimit) (BodyLimit))
 
-(fn/private reserved [(name text/T)] bool/T
+(fn reserved [(name text/T)] bool/T
   (or (ascii/equal-ignore-case name "content-length") (ascii/equal-ignore-case name "transfer-encoding")
     (ascii/equal-ignore-case name "connection") (ascii/equal-ignore-case name "trailer")
     (ascii/equal-ignore-case name "upgrade")
     (ascii/equal-ignore-case name "keep-alive") (ascii/equal-ignore-case name "proxy-connection")))
 
-(fn/private valid-value [(s text/T) (i i32/T)] bool/T
+(fn valid-value [(s text/T) (i i32/T)] bool/T
   (match (code s i)
     (-1 true)
     ((:or 9 (:range 32 126)) (valid-value s (+ i 1)))
     (_ false)))
 
-(fn/private append-fields [(out text/Builder) (headers (array/T Header)) (i i32/T) (request bool/T)]
+(fn append-fields [(out text/Builder) (headers (array/T Header)) (i i32/T) (request bool/T)]
   (result/T unit/T WriteError)
   (if (= i (array/length headers)) (variant _ Ok ())
     (let/* [
@@ -381,7 +381,7 @@
         (text/append out "\r\n")
         (append-fields out headers (+ i 1) request)))))
 
-(fn/private reason [(status i32/T)] text/T
+(fn reason [(status i32/T)] text/T
   (match status
     (200 "OK")
     (201 "Created")
@@ -399,13 +399,13 @@
     (500 "Internal Server Error")
     (_ "")))
 
-(fn/private copy-head [(head text/T) (out byte-array/T) (i i32/T)] unit/T
+(fn copy-head [(head text/T) (out byte-array/T) (i i32/T)] unit/T
   (if (= i (text/code-unit-length head)) ()
     (do
       (byte-array/set out i (text/code-unit-at head i))
       (copy-head head out (+ i 1)))))
 
-(fn/private finish-write [(out text/Builder) (body byte-array/T) (sent i32/T)] (result/T byte-array/T WriteError)
+(fn finish-write [(out text/Builder) (body byte-array/T) (sent i32/T)] (result/T byte-array/T WriteError)
   (do
     (if (> (text/builder-length out) 16382) (raise (variant WriteError HeaderLimit)) ())
     (text/append out "\r\n")
@@ -419,7 +419,7 @@
 
 ; Encodes one HTTP/1.1 request with a calculated Content-Length and Connection: close.
 ; Supply exactly one Host field and an origin-form target including its leading slash.
-(fn write-request [(request Request)] (result/T byte-array/T WriteError)
+(export/fn write-request [(request Request)] (result/T byte-array/T WriteError)
   (let/* [
     (method (get request method))
     (target (get request target))
@@ -445,7 +445,7 @@
 ; Encodes one final HTTP/1.1 response with Connection: close and calculated framing.
 ; For HEAD, pass the corresponding GET payload to supply its length without sending it.
 ; Statuses 204, 205 and 304 require an empty payload.
-(fn write-response [(method text/T) (status i32/T) (body byte-array/T)
+(export/fn write-response [(method text/T) (status i32/T) (body byte-array/T)
   (headers (array/T Header) :default (array/literal _))] (result/T byte-array/T WriteError)
   (let/* [
     (size (byte-array/length body))

@@ -3,7 +3,7 @@
 (import std/wasm)
 
 ; Checks that recovery kept only the requested export.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (path (array/get (cli/args) 0))
     (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))

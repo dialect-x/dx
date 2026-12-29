@@ -3,7 +3,7 @@
 (import std/utf16)
 
 ; Finishes a split UTF-16 surrogate pair through a decoder alias.
-(fn probe [(n i32/T)] i32/T
+(export/fn probe [(n i32/T)] i32/T
   (let/* [
     (d (utf16/decoder (variant utf16/Order Little)))
     (alias d)

@@ -4,15 +4,15 @@
 (import std/json)
 (import std/text)
 
-(fn/private require [(ok bool/T) (label text/T)] unit/T
+(fn require [(ok bool/T) (label text/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Offline help mismatch in " label)) (cli/exit 1))))
 
-(fn/private read [(file text/T)] text/T
+(fn read [(file text/T)] text/T
   (match (cli/read-file-text file)
     ((Ok value) value)
     (_ (do (cli/eprintln (text/format "Cannot read " file)) (cli/exit 1) (trap)))))
 
-(fn/private page [(name text/T) (error bool/T :default false) (stderr bool/T :default false)] text/T
+(fn page [(name text/T) (error bool/T :default false) (stderr bool/T :default false)] text/T
   (let/* [
     (diagnostic (or error stderr))
     (status (read (text/format name ".status")))
@@ -23,7 +23,7 @@
       (require (text/= (if diagnostic out err) "") (text/format name " unexpected output stream"))
       (if diagnostic err out))))
 
-(fn/private forms [(source text/T) (prefix text/T)] (array/T text/T)
+(fn forms [(source text/T) (prefix text/T)] (array/T text/T)
   (array/filter-map (text/split source "\n") (lambda [line]
     (if (text/starts-with line prefix)
       (variant _ Some (text/slice line (text/code-unit-length prefix) (text/code-unit-length line)))
@@ -31,7 +31,7 @@
 
 ; Direct flags share the topic's syntax and preserve every line of their shorter guidance.
 ; The evaluator writes successful help to stderr.
-(fn/private direct [(command text/T) (guidance (array/T text/T))] unit/T
+(fn direct [(command text/T) (guidance (array/T text/T))] unit/T
   (let/* [
     (topic (page (text/format "topic-" command)))
     (lines (forms topic "dx "))
@@ -43,7 +43,7 @@
       (let name (text/format command flag)
         (require (text/= (page name :stderr (text/= command "eval")) expected) name))))))
 
-(fn/private syntax [(command text/T)] unit/T
+(fn syntax [(command text/T)] unit/T
   (let/* [
     (detail (page (text/format "topic-" command)))
     (usage (page (text/format "usage-" command)))
@@ -52,23 +52,23 @@
       (require (= (array/length lines) (if (text/= command "type") 3 1)) command)
       (require (equal/same lines (array/filter (text/split detail "\n") (lambda [line] (text/starts-with line "dx ")))) command))))
 
-(fn/private ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
+(fn ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
   (if (= index (array/length terms)) true
     (match (text/split-once line (array/get terms index))
       ((Some [_ rest]) (ordered rest terms (+ index 1)))
       (_ false))))
 
-(fn/private contains [(name text/T) (terms (array/T text/T))] unit/T
+(fn contains [(name text/T) (terms (array/T text/T))] unit/T
   (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0)))
     (text/format name " expected one line containing " (text/join terms " then "))))
 
-(fn/private includes [(name text/T) (part text/T)] unit/T
+(fn includes [(name text/T) (part text/T)] unit/T
   (require (text/contains (page name) part) (text/format name " missing " part)))
 
-(fn/private excludes [(source text/T) (part text/T)] unit/T
+(fn excludes [(source text/T) (part text/T)] unit/T
   (require (! (text/contains source part)) (text/format "unexpected " part)))
 
-(fn/private arrays [] unit/T
+(fn arrays [] unit/T
   (let/* [
     (mutable (page "array"))
     (public (array/get (text/split mutable "Built-in operations") 0))
@@ -77,7 +77,6 @@
     (do
       (require (text/contains mutable "(fn (map A B)") "array/map")
       (excludes public "copy-range")
-      (excludes public "fn/private")
       (excludes public "(array/get ")
       (contains "array" (array/literal _ "Built-in operations " "no import required"))
       (includes "array-get" "array/maybe-get")
@@ -92,7 +91,7 @@
       (includes "search-maybe" "std/array/maybe-get")
       (require (text/= (page "private" :error true) "Unknown symbol copy-range. Try dx help std/array.\n") "private symbol"))))
 
-(fn/private unsigned [(width text/T)] unit/T
+(fn unsigned [(width text/T)] unit/T
   (let/* [
     (module (page width))
     (search (page "unsigned"))]
@@ -102,7 +101,7 @@
           (require (text/contains module (text/format "(" name " left right)  (-> " width "/T " width "/T bool/T)")) name)
           (require (text/contains search (text/format "std/" name "  ")) name)))))))
 
-(fn/private modules [] unit/T
+(fn modules [] unit/T
   (do
     (arrays)
     (includes "parse" "(result/T (Action T) Error) :effects [])\n\n")
@@ -130,7 +129,7 @@
     (unsigned "i64")
     (require (ordered (page "compare") (array/literal _ "no import required" "less than or equal") 0) "unsigned comparison")))
 
-(fn/private builtin [(catalog text/T) (name text/T) (path text/T) (signature text/T)] unit/T
+(fn builtin [(catalog text/T) (name text/T) (path text/T) (signature text/T)] unit/T
   (let/* [
     (symbol (page (text/format "builtin-" name)))
     (form (text/format "(builtin " signature ")"))
@@ -141,7 +140,7 @@
       (require (text/= symbol (page (text/format "matches-" name))) (text/format "search " path)))))
 
 ; Compare the reader's escaped strings against names and documentation from plain pages.
-(fn/private catalog [] unit/T
+(fn catalog [] unit/T
   (let/* [
     (source (page "catalog"))
     (names (array/map (forms (page "index") "std/") (lambda [name] (json/quote (text/format "std/" name)))))
@@ -154,7 +153,6 @@
       (require (equal/same names (forms source "(module ")) "catalog module order")
       (require (equal/same matches (forms (page "matches-maybe") "  (member ")) "catalog search order")
       (excludes source "  (member \"std/array/copy-range\"")
-      (excludes source "\n    (fn/private ")
       (require (text/contains source "  (member \"std/argument/Spec\"\n    (struct/opaque Spec)\n") "catalog opaque type")
       (match (text/split (page "serial") "\n\n")
         ((:array _ doc :rest _)
@@ -182,11 +180,11 @@
       (require (text/= (page "no-matches" :error true)
         "No standard library documentation matches absent-symbol-for-test.\n") "catalog empty search"))))
 
-(fn/private expect [(name text/T) (expected text/T) (error bool/T :default false)] unit/T
+(fn expect [(name text/T) (expected text/T) (error bool/T :default false)] unit/T
   (require (text/= (page name :error error) expected) name))
 
 ; Compare complete catalogs so private declarations, opaque fields and built-ins cannot leak into local help.
-(fn/private file-pages [] unit/T
+(fn file-pages [] unit/T
   (let/* [
     (path "builtin \"helper\"/array.dx")
     (signature "(fn (keep A) [(x A)] A :effects [])")
@@ -194,13 +192,13 @@
     (detail (text/format signature "\n\n" doc "\n"))
     (header (text/format "(module " (json/quote path) "\n  (doc \"Local **tools**.\")\n"))
     (member (text/format "  (member " (json/quote (text/format path "/keep")) "\n    " signature
-      "\n    (location 9 185 190)\n    (doc " (json/quote doc) "))"))
+      "\n    (location 9 192 204)\n    (doc " (json/quote doc) "))"))
     (one (text/format header member ")\n"))
     (all (text/format header
       "  (member " (json/quote (text/format path "/Box")) "\n    (struct/opaque Box)\n"
-      "    (location 6 79 94)\n    (doc \"Hides the representation.\"))\n"
+      "    (location 6 79 101)\n    (doc \"Hides the representation.\"))\n"
       member "\n  (member " (json/quote (text/format path "/count")) "\n    (fn count [] i32/T)\n"
-      "    (location 11 272 276)\n    (doc \"Counts items.\")))\n"))]
+      "    (location 11 278 289)\n    (doc \"Counts items.\")))\n"))]
     (do
       (expect "local-page" (text/format path "\n\nLocal **tools**.\n\n"
         "(struct/opaque Box)\n  Hides the representation.\n" signature
@@ -220,30 +218,30 @@
         (expect name (page "bad-file" :error true) :error true))))))
 
 ; Count UTF-16 offsets across CRLF and a supplementary character before a multiline generic name.
-(fn/private unsaved [] unit/T
+(fn unsaved [] unit/T
   (let/* [
     (header "(module \"<stdin>\"\n")
-    (first "  (member \"<stdin>/a\"\n    (fn a [] i32/T)\n    (location 2 8 12)\n    (doc \"🦊\"))\n")
-    (second "  (member \"<stdin>/keep\"\n    (fn (keep A) [(x A)] A)\n    (location 2 26 50)\n    (doc \"\"))")]
+    (first "  (member \"<stdin>/a\"\n    (fn a [] i32/T)\n    (location 2 8 19)\n    (doc \"🦊\"))\n")
+    (second "  (member \"<stdin>/keep\"\n    (fn (keep A) [(x A)] A)\n    (location 2 33 64)\n    (doc \"\"))")]
     (do
       (expect "unsaved" (text/format header first second ")\n"))
       (expect "unsaved-search" (text/format header second ")\n"))
       (expect "partial" "<stdin>\n\n(fn keep [] text/T)\n    Keeps spacing.  \n(struct Empty [])\n  Tail.\n"))))
 
-(fn/private package-queries [] unit/T
+(fn package-queries [] unit/T
   (let/* [
     (paths (text/lines (read "paths")))
     (signatures (forms (read "bounded") "    (fn "))]
     (do
       (require (equal/same (forms (read "installed") "std/") (forms (page "index") "std/")) "installed module names")
       (require (text/= (read "local-fns") "(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n") "public signatures")
-      (require (text/= (read "search-location") "(location 2 26 50)\n") "search location")
-      (require (text/= (read "locations") "(location 2 8 12)\n(location 2 26 50)\n") "selected locations")
+      (require (text/= (read "search-location") "(location 2 33 64)\n") "search location")
+      (require (text/= (read "locations") "(location 2 8 19)\n(location 2 33 64)\n") "selected locations")
       (require (text/= (read "docs") "(doc \"🦊\")\n(doc \"\")\n") "selected docs")
-      (require (text/= (read "functions") "(span \"-\" 8 25)\n(span \"-\" 26 70)\n") "function spans")
-      (require (text/= (read "names") "(span \"-\" 12 13)\n(span \"-\" 50 54)\n") "name spans")
+      (require (text/= (read "functions") "(span \"-\" 8 32)\n(span \"-\" 33 84)\n") "function spans")
+      (require (text/= (read "names") "(span \"-\" 19 20)\n(span \"-\" 64 68)\n") "name spans")
       (require (text/= (read "definitions") (text/format
-        "[{\"type\":\"(-> i32/T)\",\"definition\":\"<stdin>:2:7\"},"
+        "[{\"type\":\"(-> i32/T)\",\"definition\":\"<stdin>:2:14\"},"
         "{\"type\":\"(-> A A)\",\"definition\":\"<stdin>:3:3\"}]\n")) "types at reported offsets")
       (array/for-each (array/literal text/T "std/argument/help" "std/argument/parse") (lambda [path]
         (require (array/any paths (lambda [line] (text/= line (json/quote path)))) path)))

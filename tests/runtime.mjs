@@ -25,7 +25,7 @@ const std = new URL('../std/', import.meta.url)
 for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = readFileSync(new URL(name, std), 'utf8')
   // A generic function's name is the first item in its type-parameter list.
-  assert.doesNotMatch(source, /^\s*\((?:fn(?:\/private)?|import\/fn|import\/values)\s+\(?\s*to-/m,
+  assert.doesNotMatch(source, /^\s*\((?:export\/)?(?:fn|import\/fn|import\/values)\s+\(?\s*to-/m,
     `std/${name}: put conversions on the destination module as of-source`)
 }
 
@@ -33,16 +33,16 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const visits = []
   const source = `
 (import std/result :as r)
-(import/fn mark "host" "mark" [i32/T] i32/T)
-(fn/private choose [(n i32/T)] (r/T bool/T i32/T)
+(export/import/fn mark "host" "mark" [i32/T] i32/T)
+(fn choose [(n i32/T)] (r/T bool/T i32/T)
   (let x (try/result (let/* [(arg (mark n)) (flag (= arg 0))]
     (do (mark 10)
       (if/likely flag (variant r/T Err (mark 20))
         (if/unlikely (= (mark 2) arg) (variant r/T Ok (mark 40)) (variant r/T Err (mark 30)))))))
     (variant r/T Ok (= x 40))))
-(enum Input (Value i32/T) (Empty))
-(fn/private (fail Item E) [(error E)] (r/T Item E) (variant r/T Err error))
-(fn/private guarded [(v Input)] (r/T bool/T i32/T)
+(export/enum Input (Value i32/T) (Empty))
+(fn (fail Item E) [(error E)] (r/T Item E) (variant r/T Err error))
+(fn guarded [(v Input)] (r/T bool/T i32/T)
   (let x (try/result (match v
     ((Value n) :when (< (mark n) 0)
       (if (= (mark n) -1)
@@ -54,10 +54,10 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
     ((Value n) (variant r/T Ok (mark n)))
     ((Empty) (variant r/T Err (mark 17)))))
     (variant r/T Ok (= x 4))))
-(fn run-match [(n i32/T)] i32/T
+(export/fn run-match [(n i32/T)] i32/T
   (match (guarded (if (= (mark n) 0) (variant Input Empty) (variant Input Value n)))
     ((Ok b) (if b 1 0)) ((Err e) e)))
-(fn run [(n i32/T)] i32/T
+(export/fn run [(n i32/T)] i32/T
   (match (choose n) ((Ok b) (if b 1 0)) ((Err e) e)))`
   const {run, "run-match": runMatch} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     host: {mark(n) { visits.push(n); return n }},
@@ -77,24 +77,24 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = `
 (import std/equal :as e)
 (import std/order :as o)
-(import/fn observe "host" "observe" [i32/T] unit/T)
-(struct Item [(value i32/T)] :derive [e/Eq])
-(fn/private by-value [(a Item) (b Item)] o/T
+(export/import/fn observe "host" "observe" [i32/T] unit/T)
+(export/struct Item [(value i32/T)] :derive [e/Eq])
+(fn by-value [(a Item) (b Item)] o/T
   (do (observe (get a value)) (o/compare (get a value) (get b value))))
 (impl o/Ord Item (compare by-value))
-(enum (Tree A) (Zero) (Leaf A A) (Branch (Tree A) (Tree A)) (End) :derive [o/Ord e/Eq])
-(fn zero [] (Tree Item) (variant Tree Zero))
-(fn leaf [(a i32/T) (b i32/T)] (Tree Item) (variant Tree Leaf (new Item a) (new Item b)))
-(fn branch [(a (Tree Item)) (b (Tree Item))] (Tree Item) (variant Tree Branch a b))
-(fn end [] (Tree Item) (variant Tree End))
-(fn compare-tree [(a (Tree Item)) (b (Tree Item))] i32/T (score (o/compare a b)))
-(struct (Row A) [(a A) (b A) (c A)] :derive [o/Ord e/Eq])
-(struct Empty [] :derive [e/Eq o/Ord])
-(fn/private score [(v o/T)] i32/T (match v ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn row [(a i32/T) (b i32/T) (c i32/T)] (Row Item)
+(export/enum (Tree A) (Zero) (Leaf A A) (Branch (Tree A) (Tree A)) (End) :derive [o/Ord e/Eq])
+(export/fn zero [] (Tree Item) (variant Tree Zero))
+(export/fn leaf [(a i32/T) (b i32/T)] (Tree Item) (variant Tree Leaf (new Item a) (new Item b)))
+(export/fn branch [(a (Tree Item)) (b (Tree Item))] (Tree Item) (variant Tree Branch a b))
+(export/fn end [] (Tree Item) (variant Tree End))
+(export/fn compare-tree [(a (Tree Item)) (b (Tree Item))] i32/T (score (o/compare a b)))
+(export/struct (Row A) [(a A) (b A) (c A)] :derive [o/Ord e/Eq])
+(export/struct Empty [] :derive [e/Eq o/Ord])
+(fn score [(v o/T)] i32/T (match v ((Less) -1) ((Equal) 0) ((Greater) 1)))
+(export/fn row [(a i32/T) (b i32/T) (c i32/T)] (Row Item)
   (new Row (new Item a) (new Item b) (new Item c)))
-(fn cmp [(a (Row Item)) (b (Row Item))] i32/T (score (o/compare a b)))
-(fn empty [] i32/T (score (o/compare (new Empty) (new Empty))))`
+(export/fn cmp [(a (Row Item)) (b (Row Item))] i32/T (score (o/compare a b)))
+(export/fn empty [] i32/T (score (o/compare (new Empty) (new Empty))))`
   const trace = []
   const {row, cmp, empty, zero, leaf, branch, end, "compare-tree": compareTree} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     host: {observe: n => trace.push(n)},
@@ -132,14 +132,14 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/equal :as e)
 (import std/map)
 (import std/option)
-(enum (Tree A) (Empty) (Leaf A A) (Node (Tree A) (Tree A)) :derive [e/Eq h/Hash])
-(fn empty [] (Tree i32/T) (variant Tree Empty))
-(fn leaf [(a i32/T) (b i32/T)] (Tree i32/T) (variant Tree Leaf a b))
-(fn node [(a (Tree i32/T)) (b (Tree i32/T))] (Tree i32/T) (variant Tree Node a b))
-(fn code [(v (Tree i32/T))] i32/T (h/of v))
-(fn create [] (map/T (Tree i32/T) i32/T) (map/create))
-(fn put [(m (map/T (Tree i32/T) i32/T)) (k (Tree i32/T)) (v i32/T)] unit/T (map/put m k v))
-(fn read [(m (map/T (Tree i32/T) i32/T)) (k (Tree i32/T))] i32/T
+(export/enum (Tree A) (Empty) (Leaf A A) (Node (Tree A) (Tree A)) :derive [e/Eq h/Hash])
+(export/fn empty [] (Tree i32/T) (variant Tree Empty))
+(export/fn leaf [(a i32/T) (b i32/T)] (Tree i32/T) (variant Tree Leaf a b))
+(export/fn node [(a (Tree i32/T)) (b (Tree i32/T))] (Tree i32/T) (variant Tree Node a b))
+(export/fn code [(v (Tree i32/T))] i32/T (h/of v))
+(export/fn create [] (map/T (Tree i32/T) i32/T) (map/create))
+(export/fn put [(m (map/T (Tree i32/T) i32/T)) (k (Tree i32/T)) (v i32/T)] unit/T (map/put m k v))
+(export/fn read [(m (map/T (Tree i32/T) i32/T)) (k (Tree i32/T))] i32/T
   (option/value-or (map/get m k) -1))`))).exports
   const {empty, leaf, node, code, create, put, read} = api
   assert.equal(code(empty()), 0)
@@ -163,11 +163,11 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/equal :as e)
 (import std/map)
 (import std/option)
-(struct Key [(first i32/T) (second i32/T)] :derive [h/Hash e/Eq])
-(struct Empty [] :derive [e/Eq h/Hash])
-(fn empty [] i32/T (h/of (new Empty)))
-(fn code [(a i32/T) (b i32/T)] i32/T (h/of (new Key a b)))
-(fn use-map [] i32/T
+(export/struct Key [(first i32/T) (second i32/T)] :derive [h/Hash e/Eq])
+(export/struct Empty [] :derive [e/Eq h/Hash])
+(export/fn empty [] i32/T (h/of (new Empty)))
+(export/fn code [(a i32/T) (b i32/T)] i32/T (h/of (new Key a b)))
+(export/fn use-map [] i32/T
   (let m ((map/create Key i32/T))
     (do
       (map/put m (new Key 1 0) 10)
@@ -184,16 +184,16 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const source = `
 (import std/equal :as e)
-(struct Key [(id i32/T)])
-(import/fn observe "host" "observe" [i32/T] unit/T)
-(fn/private same-key [(a Key) (b Key)] bool/T
+(export/struct Key [(id i32/T)])
+(export/import/fn observe "host" "observe" [i32/T] unit/T)
+(fn same-key [(a Key) (b Key)] bool/T
   (do (observe (get a id)) (= (get a id) (get b id))))
 (impl e/Eq Key (equal same-key))
-(enum (Tree A) (Empty) (Leaf A A) (Node (Tree A) (Tree A)) :derive [e/Eq])
-(fn empty [] (Tree Key) (variant Tree Empty))
-(fn leaf [(x i32/T) (y i32/T)] (Tree Key) (variant Tree Leaf (new Key x) (new Key y)))
-(fn node [(x (Tree Key)) (y (Tree Key))] (Tree Key) (variant Tree Node x y))
-(fn same [(x (Tree Key)) (y (Tree Key))] bool/T (e/same x y))`
+(export/enum (Tree A) (Empty) (Leaf A A) (Node (Tree A) (Tree A)) :derive [e/Eq])
+(export/fn empty [] (Tree Key) (variant Tree Empty))
+(export/fn leaf [(x i32/T) (y i32/T)] (Tree Key) (variant Tree Leaf (new Key x) (new Key y)))
+(export/fn node [(x (Tree Key)) (y (Tree Key))] (Tree Key) (variant Tree Node x y))
+(export/fn same [(x (Tree Key)) (y (Tree Key))] bool/T (e/same x y))`
   const trace = []
   const {empty, leaf, node, same} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     host: {observe: id => trace.push(id)},
@@ -213,11 +213,11 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/equal :as e)
 (import std/option :as opt)
-(struct Marker [])
-(struct (Link Item Phantom) [(value Item) (rest (opt/T (Link Item Phantom)))] :derive [e/Eq])
-(fn/private chain [(n i32/T)] (Link i32/T Marker)
+(export/struct Marker [])
+(export/struct (Link Item Phantom) [(value Item) (rest (opt/T (Link Item Phantom)))] :derive [e/Eq])
+(fn chain [(n i32/T)] (Link i32/T Marker)
   (new Link 1 (variant opt/T Some (new Link n (variant opt/T None)))))
-(fn same [(x i32/T) (y i32/T)] bool/T (e/same (chain x) (chain y)))`))).exports
+(export/fn same [(x i32/T) (y i32/T)] bool/T (e/same (chain x) (chain y)))`))).exports
   assert.equal(api.same(7, 7), 1)
   assert.equal(api.same(7, 8), 0)
 }
@@ -225,19 +225,19 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/equal :as e)
-(struct Key [(n i32/T)])
+(export/struct Key [(n i32/T)])
 (global (mut visits) i32/T 0)
-(fn/private same-key [(a Key) (b Key)] bool/T
+(fn same-key [(a Key) (b Key)] bool/T
   (do (global/set visits (+ 1 (global/get visits)))
     (= (i32/% (get a n) 10) (i32/% (get b n) 10))))
 (impl e/Eq Key (equal same-key))
-(struct Row [(mut flag bool/T) (key Key)] :derive [e/Eq])
-(struct Empty [] :derive [e/Eq])
-(fn row [(flag bool/T) (n i32/T)] Row (new Row flag (new Key n)))
-(fn change [(r Row)] unit/T (set r flag false))
-(fn same [(a Row) (b Row)] bool/T (e/same a b))
-(fn calls [] i32/T (global/get visits))
-(fn empty [] bool/T (e/same (new Empty) (new Empty)))`))).exports
+(export/struct Row [(mut flag bool/T) (key Key)] :derive [e/Eq])
+(export/struct Empty [] :derive [e/Eq])
+(export/fn row [(flag bool/T) (n i32/T)] Row (new Row flag (new Key n)))
+(export/fn change [(r Row)] unit/T (set r flag false))
+(export/fn same [(a Row) (b Row)] bool/T (e/same a b))
+(export/fn calls [] i32/T (global/get visits))
+(export/fn empty [] bool/T (e/same (new Empty) (new Empty)))`))).exports
   const a = api.row(1, 12), b = api.row(1, 22)
   assert.equal(api.same(a, b), 1)
   assert.equal(api.same(a, api.row(1, 21)), 0)
@@ -250,16 +250,16 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const source = `
-(import/fn observe "host" "observe" [] unit/T)
-(struct (Row A) [(mut active bool/T) (value A)])
-(fn/private (subject A) [(row (Row A))] (Row A) (do (observe) row))
-(fn (read A) [(row (Row A)) (fallback A)] A
+(export/import/fn observe "host" "observe" [] unit/T)
+(export/struct (Row A) [(mut active bool/T) (value A)])
+(fn (subject A) [(row (Row A))] (Row A) (do (observe) row))
+(export/fn (read A) [(row (Row A)) (fallback A)] A
   (match (subject row)
     ({active true value v} v)
     ({} :when (do (set row active true) false) fallback)
     ({active false} fallback)
     ({active true value v} v)))
-(fn run [(active bool/T)] i32/T (read (new Row active 42) 0))`
+(export/fn run [(active bool/T)] i32/T (read (new Row active 42) 0))`
   let reads = 0
   const {run} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     host: {observe() { reads++ }},
@@ -272,17 +272,17 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const source = `
 (import std/option)
-(struct Switch [(mut on bool/T)])
-(enum Event (Changed Switch))
-(fn mutate [] i32/T
+(export/struct Switch [(mut on bool/T)])
+(export/enum Event (Changed Switch))
+(export/fn mutate [] i32/T
   (let r (new Switch false)
     (match (variant Event Changed r)
       ((Changed {on true}) 1)
       ((Changed {}) :when (do (set r on true) false) 2)
       ((Changed {on false}) 3)
       ((Changed {on true}) 4))))
-(struct Flags [(active bool/T) (ready bool/T)])
-(fn choose [(active bool/T) (ready bool/T) (present bool/T)] i32/T
+(export/struct Flags [(active bool/T) (ready bool/T)])
+(export/fn choose [(active bool/T) (ready bool/T) (present bool/T)] i32/T
   (let (entry (option/T Flags))
     (if present (variant option/T Some (new Flags active ready)) (variant option/T None))
     (match entry
@@ -302,10 +302,10 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = `
 (import std/option)
 (import std/pair)
-(struct Box [(n i32/T)])
-(struct Row [(mut item Box) (coordinates (pair/T i32/T i32/T))])
-(fn box [(n i32/T)] Box (new Box n))
-(fn guarded [(first Box) (replacement Box) (take bool/T)] Box
+(export/struct Box [(n i32/T)])
+(export/struct Row [(mut item Box) (coordinates (pair/T i32/T i32/T))])
+(export/fn box [(n i32/T)] Box (new Box n))
+(export/fn guarded [(first Box) (replacement Box) (take bool/T)] Box
   (let row (new Row first (pair/make 7 9))
     (match (as (option/T Row) (variant option/T Some row))
       ((Some {item saved coordinates [x _]})
@@ -313,8 +313,8 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
         saved)
       ((Some {item current}) current)
       ((None) (trap)))))
-(enum Choice (Left Row) (Right Row))
-(fn choose [(right bool/T)] i32/T
+(export/enum Choice (Left Row) (Right Row))
+(export/fn choose [(right bool/T)] i32/T
   (let row (new Row (box 0) (pair/make 7 9))
     (match (if right (variant Choice Right row) (variant Choice Left row))
       ((:or (Left {coordinates [n _]}) (Right {coordinates [_ n]})) n))))`
@@ -330,26 +330,26 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const modules = new Map([['model', `
-(struct (Row T) [(mut count i32/T) (item T)])
-(fn (read T) [({item value} (Row T))] T value)`]])
+(export/struct (Row T) [(mut count i32/T) (item T)])
+(export/fn (read T) [({item value} (Row T))] T value)`]])
   const source = `
 (import model)
 (import std/pair)
-(import/fn observe "host" "observe" [] unit/T)
-(struct Box [(value i32/T)])
-(fn box [] Box (new Box 42))
-(fn/private (observe-row T) [(row (model/Row T))] (model/Row T)
+(export/import/fn observe "host" "observe" [] unit/T)
+(export/struct Box [(value i32/T)])
+(export/fn box [] Box (new Box 42))
+(fn (observe-row T) [(row (model/Row T))] (model/Row T)
   (do (observe) row))
-(fn snapshot [(n i32/T)] i32/T
+(export/fn snapshot [(n i32/T)] i32/T
   (let/* [(row (new model/Row n (pair/make 3 5)))
     ({item [first _] count old} (observe-row row))
     (saved (lambda [] (+ old first)))]
     (do (set row count 99) (apply saved))))
-(fn read [(b Box)] Box
+(export/fn read [(b Box)] Box
   (model/read (new model/Row 1 b)))
-(fn ignore-fields [] unit/T
+(export/fn ignore-fields [] unit/T
   (let {} (observe-row (new model/Row 0 1)) ()))
-(fn captured [(b Box)] Box
+(export/fn captured [(b Box)] Box
   (let f (as (-> (model/Row Box) (-> Box)) (lambda [{item x}] (lambda [] x)))
     (apply (apply f (new model/Row 0 b)))))`
   let visits = 0
@@ -368,11 +368,11 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const modules = new Map([['lib/project', `
 (import std/pair)
-(type/alias (P A B) (pair/T A B))
-(fn/private (select-first A B) [([[first _] _] (P (P A B) B))] (-> A)
+(export/type (P A B) (pair/T A B))
+(fn (select-first A B) [([[first _] _] (P (P A B) B))] (-> A)
   (lambda [] first))
-(fn (selected A B) [(p (P (P A B) B))] A (apply (select-first p)))
-(fn (capture T) [(p (P (P i32/T T) T))] (-> T)
+(export/fn (selected A B) [(p (P (P A B) B))] A (apply (select-first p)))
+(export/fn (capture T) [(p (P (P i32/T T) T))] (-> T)
   (let pick (as (-> (P (P i32/T T) T) (-> T))
     (lambda [[[_ first] _]] (lambda [] first)))
     (apply pick p)))`]])
@@ -381,14 +381,14 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/option)
 (import std/pair)
 (import lib/project :as project)
-(struct Box [(n i32/T)])
-(fn box [(n i32/T)] Box (new Box n))
-(fn capture [(a Box) (b Box)] Box
+(export/struct Box [(n i32/T)])
+(export/fn box [(n i32/T)] Box (new Box n))
+(export/fn capture [(a Box) (b Box)] Box
   (apply (project/capture (pair/make (pair/make 7 a) b))))
-(fn integer-pair [(a i32/T) (b i32/T)] (pair/T i32/T i32/T) (pair/make a b))
-(fn pair-sum [([a b] (pair/T i32/T i32/T))] i32/T (+ a b))
-(fn selected [(a Box)] Box (project/selected (pair/make (pair/make a 8) 9)))
-(fn sum [] i32/T
+(export/fn integer-pair [(a i32/T) (b i32/T)] (pair/T i32/T i32/T) (pair/make a b))
+(export/fn pair-sum [([a b] (pair/T i32/T i32/T))] i32/T (+ a b))
+(export/fn selected [(a Box)] Box (project/selected (pair/make (pair/make a 8) 9)))
+(export/fn sum [] i32/T
   (let/* [(left (iter/of-array (array/literal i32/T 2 3)))
     (right (iter/of-array (array/literal i32/T 10 20)))
     (sums (iter/map (iter/zip left right) (lambda [[a b]] (+ a b))))]
@@ -405,18 +405,18 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const source = `
 (import std/list)
-(struct Box [(value i32/T)])
-(fn (first A) [(item A) (items (list/T A))] A
+(export/struct Box [(value i32/T)])
+(export/fn (first A) [(item A) (items (list/T A))] A
   (match (list/head (list/prepend item items))
     ((Some value) value)
     ((None) (trap))))
-(fn integer [(n i32/T)] i32/T (first n (list/prepend 7 (list/empty))))
-(fn box [(n i32/T)] Box (new Box n))
-(fn empty [] (list/T Box) (list/empty))
-(fn prepend [(item Box) (items (list/T Box))] (list/T Box)
+(export/fn integer [(n i32/T)] i32/T (first n (list/prepend 7 (list/empty))))
+(export/fn box [(n i32/T)] Box (new Box n))
+(export/fn empty [] (list/T Box) (list/empty))
+(export/fn prepend [(item Box) (items (list/T Box))] (list/T Box)
   (list/prepend item items))
-(fn selected [(item Box) (items (list/T Box))] Box (first item items))
-(fn rest [(item Box) (items (list/T Box))] (list/T Box)
+(export/fn selected [(item Box) (items (list/T Box))] Box (first item items))
+(export/fn rest [(item Box) (items (list/T Box))] (list/T Box)
   (list/tail (list/prepend item items)))`
   const list = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
   for (const n of [-2147483648, 0, 2147483647]) assert.equal(list.integer(n), n)
@@ -434,10 +434,10 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const event = new WebAssembly.Tag({parameters: []})
   const observed = []
   const {run, ordinary} = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-    (import/tag event "env" "event" [])
-    (import/fn signal-event "env" "raise" [] unit/T)
-    (import/fn observe "env" "observe" [i32/T] unit/T)
-    (fn ordinary [(n i32/T)] unit/T
+    (export/import/tag event "env" "event" [])
+    (export/import/fn signal-event "env" "raise" [] unit/T)
+    (export/import/fn observe "env" "observe" [i32/T] unit/T)
+    (export/fn ordinary [(n i32/T)] unit/T
       (try (return (signal-event)) (catch event [] (observe n))))
     (export/values "run" ordinary)`)), {env: {
     event, raise() { throw new WebAssembly.Exception(event, []) },
@@ -456,16 +456,16 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/iter)
 (import std/option)
 (global (mut calls) i32/T 0)
-(fn unfold-calls [] i32/T (global/get calls))
-(fn countdown [(start i32/T)] (iter/T i32/T)
+(export/fn unfold-calls [] i32/T (global/get calls))
+(export/fn countdown [(start i32/T)] (iter/T i32/T)
   (iter/unfold start (lambda [n]
     (do
       (global/set calls (+ (global/get calls) 1))
       (if (= n 0) (variant option/T None)
         (variant option/T Some (pair/make (* 2 n) (- n 1))))))))
 (global (mut steps) i32/T 0)
-(fn step-count [] i32/T (global/get steps))
-(fn fold-until [(xs (iter/T i32/T)) (stop i32/T)] i64/T
+(export/fn step-count [] i32/T (global/get steps))
+(export/fn fold-until [(xs (iter/T i32/T)) (stop i32/T)] i64/T
   (match (iter/try-fold xs (i64/from-i32 7)
     (lambda [(acc i64/T) (item i32/T)] (result/T i64/T text/T)
       (do (global/set steps (+ (global/get steps) 1))
@@ -473,19 +473,19 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
           (variant result/T Ok (i64/+ acc (i64/from-i32 item)))))))
     ((Ok acc) acc)
     ((Err message) (if (text/= message "stop") (i64/from-i32 -1) (trap)))))
-(fn items [(q (queue/T i32/T))] (iter/T i32/T) (iter/of-queue q))
-(fn pull [(xs (iter/T i32/T))] i32/T
+(export/fn items [(q (queue/T i32/T))] (iter/T i32/T) (iter/of-queue q))
+(export/fn pull [(xs (iter/T i32/T))] i32/T
   (match (iter/next xs) ((Some x) x) ((None) -1)))
-(fn empty [] (queue/T i32/T) (queue/empty))
-(fn push [(q (queue/T i32/T)) (x i32/T)] (queue/T i32/T) (queue/push q x))
-(fn peek [(q (queue/T i32/T))] i32/T
+(export/fn empty [] (queue/T i32/T) (queue/empty))
+(export/fn push [(q (queue/T i32/T)) (x i32/T)] (queue/T i32/T) (queue/push q x))
+(export/fn peek [(q (queue/T i32/T))] i32/T
   (match (queue/peek q) ((Some x) x) ((None) -1)))
-(fn/private pop [(q (queue/T i32/T))] (pair/T i32/T (queue/T i32/T))
+(fn pop [(q (queue/T i32/T))] (pair/T i32/T (queue/T i32/T))
   (match (queue/pop q)
     ((Some entry) entry)
     ((None) (pair/make -1 q))))
 (export/values "pop" pop)
-(fn/private optional [(q (queue/T i32/T)) (present bool/T)] (pair/T (Nullable (queue/T i32/T)) i32/T)
+(fn optional [(q (queue/T i32/T)) (present bool/T)] (pair/T (Nullable (queue/T i32/T)) i32/T)
   (pair/make (if present (ref/nullable q) (ref/null (queue/T i32/T))) 17))
 (export/values "optional" optional)`
   const binary = compile(source)
@@ -535,21 +535,21 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const library = n => `
-(struct/private Cell [(value i32/T)])
-(trait/private Read (read [Self] Cell))
-(trait/private More :extends Read)
+(struct Cell [(value i32/T)])
+(trait Read (read [Self] Cell))
+(trait More :extends Read)
 (impl Read i32/T (read box))
 (impl More i32/T)
-(fn/private box [(x i32/T)] Cell (new Cell (+ x ${n})))
-(fn/private (read-local (T More)) [(x T)] i32/T (get (method More read x) value))
-(fn run [(n i32/T)] i32/T (read-local n))`
+(fn box [(x i32/T)] Cell (new Cell (+ x ${n})))
+(fn (read-local (T More)) [(x T)] i32/T (get (method More read x) value))
+(export/fn run [(n i32/T)] i32/T (read-local n))`
   const source = `
 (import demo/first :as a)
 (import demo/second :as b)
-(trait/private Read (read [Self] i32/T))
+(trait Read (read [Self] i32/T))
 (impl Read i32/T (read twice))
-(fn/private twice [(x i32/T)] i32/T (* x 2))
-(fn run [] i32/T (+ (method Read read 5) (+ (a/run 1) (b/run 2))))`
+(fn twice [(x i32/T)] i32/T (* x 2))
+(export/fn run [] i32/T (+ (method Read read 5) (+ (a/run 1) (b/run 2))))`
   const modules = new Map([['demo/first', library(11)], ['demo/second', library(19)]])
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, modules))).exports
   assert.equal(api.run(), 43)
@@ -557,18 +557,18 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const first = `
-(struct/private (Box A) [(value A)])
-(type/alias/private (Local A) (Box A))
-(fn/private (pack A) [(x A)] (Local A) (new (Local A) x))
-(fn run [(n i32/T)] i32/T (get (pack n) value))`
+(struct (Box A) [(value A)])
+(type/alias (Local A) (Box A))
+(fn (pack A) [(x A)] (Local A) (new (Local A) x))
+(export/fn run [(n i32/T)] i32/T (get (pack n) value))`
   const second = `
-(type/alias/private (Local A) (array/T A))
-(fn/private head [(xs (Local i32/T))] i32/T (array/get xs 0))
-(fn run [(n i32/T)] i32/T (head (array/literal i32/T n)))`
+(type/alias (Local A) (array/T A))
+(fn head [(xs (Local i32/T))] i32/T (array/get xs 0))
+(export/fn run [(n i32/T)] i32/T (head (array/literal i32/T n)))`
   const source = `
 (import demo/first :as a)
 (import demo/second :as b)
-(fn run [] i32/T (+ (a/run 11) (b/run 31)))`
+(export/fn run [] i32/T (+ (a/run 11) (b/run 31)))`
   const modules = new Map([['demo/first', first], ['demo/second', second]])
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, modules))).exports
   assert.equal(api.run(), 42)
@@ -576,25 +576,25 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const vault = `
-(struct/private (Cell A) [(value A)])
-(enum/opaque (T A) (Empty) (Held (Cell A)))
-(fn (empty A) [] (T A) (variant T Empty))
-(fn (make A) [(value A)] (T A) (variant T Held (new (Cell A) value)))
-(fn (reader A) [(fallback A)] (-> (T A) A)
+(struct (Cell A) [(value A)])
+(export/enum/opaque (T A) (Empty) (Held (Cell A)))
+(export/fn (empty A) [] (T A) (variant T Empty))
+(export/fn (make A) [(value A)] (T A) (variant T Held (new (Cell A) value)))
+(export/fn (reader A) [(fallback A)] (-> (T A) A)
   (lambda [item]
     (match item
       ((Held cell) (get cell value))
       ((Empty) fallback))))`
   const client = `
 (import data/vault :as v)
-(type/alias Ticket (v/T i32/T))
-(enum Envelope (Wrap Ticket))
-(fn read [(packet Envelope)] i32/T
+(export/type Ticket (v/T i32/T))
+(export/enum Envelope (Wrap Ticket))
+(export/fn read [(packet Envelope)] i32/T
   (match packet ((Wrap ticket) (apply (v/reader -1) ticket))))
-(fn roundtrip [(n i32/T)] i32/T (read (variant Envelope Wrap (v/make n))))
-(fn fallback [] i32/T (read (variant Envelope Wrap (v/empty))))
-(fn flag [] bool/T (apply (v/reader false) (v/make true)))
-(fn ignore-ticket [(ticket Ticket)] i32/T (match ticket (_ 42)))`
+(export/fn roundtrip [(n i32/T)] i32/T (read (variant Envelope Wrap (v/make n))))
+(export/fn fallback [] i32/T (read (variant Envelope Wrap (v/empty))))
+(export/fn flag [] bool/T (apply (v/reader false) (v/make true)))
+(export/fn ignore-ticket [(ticket Ticket)] i32/T (match ticket (_ 42)))`
   const binary = compile(client, new Map([['data/vault', vault]]))
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.roundtrip(73), 73)
@@ -604,20 +604,20 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const types = `
-(type/alias T Box)
-(type/alias Items (array/T Count))
-(struct Box [(n Count)])
-(type/alias Count i32/T)
-(fn box [(n Count)] T (new T n))
-(fn size [(b T)] Count (get b n))`
+(export/type T Box)
+(export/type Items (array/T Count))
+(export/struct Box [(n Count)])
+(export/type Count i32/T)
+(export/fn box [(n Count)] T (new T n))
+(export/fn size [(b T)] Count (get b n))`
   const source = `
 (import data/numbers :as n)
-(type/alias Local n/T)
-(fn (identity Local) [(x Local)] Local x)
-(fn count [(n-value n/Count)] i32/T
+(export/type Local n/T)
+(export/fn (identity Local) [(x Local)] Local x)
+(export/fn count [(n-value n/Count)] i32/T
   (let items (as n/Items (array/literal i32/T n-value))
     (n/size (as Local (n/box (array/get items 0))))))
-(fn flag [] bool/T (identity true))`
+(export/fn flag [] bool/T (identity true))`
   const binary = compile(source, new Map([['data/numbers', types]]))
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.count(42), 42)
@@ -627,29 +627,29 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const library = `
 (import std/pair)
-(type/alias (Items A) (array/T A))
-(type/alias (Swap A B) (pair/T B A))
-(type/alias (Callback A B) (-> A B))
-(type/alias (Id T) T)
-(type/alias (Forward T) (Id T))
-(type/alias (Maybe T) (Choice T))
-(enum (Choice T) (No) (Yes T))
-(fn (first A) [(xs (Items A))] A (array/get xs 0))
-(fn (second A B) [(p (Swap A B))] A (get p second))
-(fn (convert A B) [(x A) (f (Forward (Callback A B)))] B (apply f x))`
+(export/type (Items A) (array/T A))
+(export/type (Swap A B) (pair/T B A))
+(export/type (Callback A B) (-> A B))
+(export/type (Id T) T)
+(export/type (Forward T) (Id T))
+(export/type (Maybe T) (Choice T))
+(export/enum (Choice T) (No) (Yes T))
+(export/fn (first A) [(xs (Items A))] A (array/get xs 0))
+(export/fn (second A B) [(p (Swap A B))] A (get p second))
+(export/fn (convert A B) [(x A) (f (Forward (Callback A B)))] B (apply f x))`
   const source = `
 (import data/aliases :as a)
-(type/alias (Numbered T) (a/Swap Count T))
-(type/alias Count i32/T)
-(fn (number Count) [(x (Numbered Count))] i32/T (get x second))
-(fn run [] i32/T
+(export/type (Numbered T) (a/Swap Count T))
+(export/type Count i32/T)
+(export/fn (number Count) [(x (Numbered Count))] i32/T (get x second))
+(export/fn run [] i32/T
   (let/* [(items (as (a/Items i32/T) (array/literal i32/T 41)))
     (p (new (Numbered bool/T) true (a/first items)))
     (v (variant (a/Maybe i32/T) Yes (number p)))]
     (match v
       ((Yes n) (a/convert n (lambda [x] (+ x 1))))
       ((No) 0))))
-(fn other [] bool/T (a/second (new (a/Swap bool/T i32/T) 7 true)))`
+(export/fn other [] bool/T (a/second (new (a/Swap bool/T i32/T) 7 true)))`
   const binary = compile(source, new Map([['data/aliases', library]]))
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.run(), 42)
@@ -658,33 +658,33 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const traits = new Map([
-    ['traits/base', '(trait Base (level [Self] i32/T))'],
+    ['traits/base', '(export/trait Base (level [Self] i32/T))'],
     ['traits/refined', `
 (import traits/base :as b)
-(trait Leaf :extends Mid Side (leaf [Self] i32/T))
-(trait Side (side [Self] i32/T))
-(trait Mid :extends b/Base (middle [Self] i32/T))`],
+(export/trait Leaf :extends Mid Side (leaf [Self] i32/T))
+(export/trait Side (side [Self] i32/T))
+(export/trait Mid :extends b/Base (middle [Self] i32/T))`],
   ])
   const binary = compile(`
 (import traits/refined :as r)
 (import traits/base :as b)
-(struct (Box T) [(value T)])
+(export/struct (Box T) [(value T)])
 (impl r/Leaf i32/T (leaf id))
 (impl r/Mid i32/T (middle id))
 (impl r/Side i32/T (side id))
 (impl b/Base i32/T (level id))
-(fn/private id [(x i32/T)] i32/T x)
+(fn id [(x i32/T)] i32/T x)
 (impl r/Leaf Box (leaf box-leaf))
 (impl r/Mid Box (middle box-mid))
 (impl r/Side Box (side box-side))
 (impl b/Base Box (level box-base))
-(fn/private (box-leaf (T r/Leaf)) [(x (Box T))] i32/T (method r/Leaf leaf (get x value)))
-(fn/private (box-side (T r/Side)) [(x (Box T))] i32/T (method r/Side side (get x value)))
-(fn/private (box-mid (T r/Mid)) [(x (Box T))] i32/T (method r/Mid middle (get x value)))
-(fn/private (box-base (T b/Base)) [(x (Box T))] i32/T (method b/Base level (get x value)))
-(fn/private (level (T b/Base)) [(x T)] i32/T (method b/Base level x))
-(fn/private (total (T r/Leaf)) [(x T)] i32/T (+ (level x) (method r/Leaf side x)))
-(fn run [(n i32/T)] i32/T (total (new Box n)))`, traits)
+(fn (box-leaf (T r/Leaf)) [(x (Box T))] i32/T (method r/Leaf leaf (get x value)))
+(fn (box-side (T r/Side)) [(x (Box T))] i32/T (method r/Side side (get x value)))
+(fn (box-mid (T r/Mid)) [(x (Box T))] i32/T (method r/Mid middle (get x value)))
+(fn (box-base (T b/Base)) [(x (Box T))] i32/T (method b/Base level (get x value)))
+(fn (level (T b/Base)) [(x T)] i32/T (method b/Base level x))
+(fn (total (T r/Leaf)) [(x T)] i32/T (+ (level x) (method r/Leaf side x)))
+(export/fn run [(n i32/T)] i32/T (total (new Box n)))`, traits)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.run(21), 42)
 }
@@ -692,14 +692,14 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 {
   const graph = `
 (import traits/root :as r)
-(trait Diamond :extends Left Right)
-(trait Flipped :extends Right Left)
-(trait Refined :extends Redefined Right)
-(trait Colliding :extends Redefined Other)
-(trait Left :extends r/Base)
-(trait Right :extends r/Base)
-(trait Redefined :extends r/Base (code [Self] i32/T))
-(trait Other (code [Self] i32/T))`
+(export/trait Diamond :extends Left Right)
+(export/trait Flipped :extends Right Left)
+(export/trait Refined :extends Redefined Right)
+(export/trait Colliding :extends Redefined Other)
+(export/trait Left :extends r/Base)
+(export/trait Right :extends r/Base)
+(export/trait Redefined :extends r/Base (code [Self] i32/T))
+(export/trait Other (code [Self] i32/T))`
   const binary = compile(`
 (import traits/graph :as g)
 (import traits/root :as r)
@@ -712,15 +712,15 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (impl g/Redefined i32/T (code two))
 (impl g/Other i32/T (code three))
 (impl r/Base i32/T (code one))
-(fn/private one [(x i32/T)] i32/T 1)
-(fn/private two [(x i32/T)] i32/T 2)
-(fn/private three [(x i32/T)] i32/T 3)
-(fn/private (resolve (T g/Colliding)) [(x T)] i32/T
+(fn one [(x i32/T)] i32/T 1)
+(fn two [(x i32/T)] i32/T 2)
+(fn three [(x i32/T)] i32/T 3)
+(fn (resolve (T g/Colliding)) [(x T)] i32/T
   (+ (method g/Redefined code x) (method g/Other code x)))
-(fn shared [] i32/T (+ (method g/Diamond code 0) (method g/Flipped code 0)))
-(fn refined [] i32/T (method g/Refined code 0))
-(fn separate [] i32/T (resolve 0))`, new Map([
-    ['traits/graph', graph], ['traits/root', '(trait Base (code [Self] i32/T))'],
+(export/fn shared [] i32/T (+ (method g/Diamond code 0) (method g/Flipped code 0)))
+(export/fn refined [] i32/T (method g/Refined code 0))
+(export/fn separate [] i32/T (resolve 0))`, new Map([
+    ['traits/graph', graph], ['traits/root', '(export/trait Base (code [Self] i32/T))'],
   ]))
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.shared(), 2)
@@ -730,31 +730,31 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const modules = new Map([['data/metric', `
-(trait Metric
+(export/trait Metric
   (raw [Self] i32/T)
   (score [Self i32/T] i32/T :default default-score))
-(fn/private (default-score (T Metric)) [(value T) (offset i32/T)] i32/T
+(fn (default-score (T Metric)) [(value T) (offset i32/T)] i32/T
   (+ (method Metric raw value) offset))
-(trait Ranked :extends Metric)`]])
+(export/trait Ranked :extends Metric)`]])
   const binary = compile(`
 (import data/metric :as m)
 (import std/order)
-(struct (Box A) [(item A)])
+(export/struct (Box A) [(item A)])
 (impl m/Metric i32/T (raw int-raw))
 (impl m/Ranked i32/T)
-(fn/private int-raw [(x i32/T)] i32/T (* x 2))
+(fn int-raw [(x i32/T)] i32/T (* x 2))
 (impl m/Metric bool/T (raw bool-raw) (score custom))
 (impl m/Ranked bool/T)
-(fn/private bool-raw [(x bool/T)] i32/T (if x 1 0))
-(fn/private custom [(x bool/T) (offset i32/T)] i32/T (if x (- 0 offset) offset))
+(fn bool-raw [(x bool/T)] i32/T (if x 1 0))
+(fn custom [(x bool/T) (offset i32/T)] i32/T (if x (- 0 offset) offset))
 (impl m/Metric Box (raw box-raw))
-(fn/private (box-raw (A m/Metric)) [(box (Box A))] i32/T
+(fn (box-raw (A m/Metric)) [(box (Box A))] i32/T
   (method m/Metric raw (get box item)))
-(fn direct [] i32/T (method m/Ranked score 20 2))
-(fn overridden [] i32/T (method m/Ranked score true 7))
-(fn boxed [] i32/T (method m/Metric score (new Box 20) 2))
-(fn low [(a i32/T) (b i32/T)] i32/T (order/min a b))
-(fn high [(a i64/T) (b i64/T)] i64/T (order/max a b))`, modules)
+(export/fn direct [] i32/T (method m/Ranked score 20 2))
+(export/fn overridden [] i32/T (method m/Ranked score true 7))
+(export/fn boxed [] i32/T (method m/Metric score (new Box 20) 2))
+(export/fn low [(a i32/T) (b i32/T)] i32/T (order/min a b))
+(export/fn high [(a i64/T) (b i64/T)] i64/T (order/max a b))`, modules)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   assert.equal(api.direct(), 42)
   assert.equal(api.overridden(), -7)
@@ -768,25 +768,25 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/array :as a)
 (import std/order :as o)
 (import std/equal :as e)
-(struct Ticket [(key i32/T) (serial i32/T)])
+(export/struct Ticket [(key i32/T) (serial i32/T)])
 (global (mut calls) i32/T 0)
-(fn compare-ticket [(x Ticket) (y Ticket)] o/T
+(export/fn compare-ticket [(x Ticket) (y Ticket)] o/T
   (do (global/set calls (+ (global/get calls) 1))
     (o/compare (get y key) (get x key))))
-(fn equal-ticket [(x Ticket) (y Ticket)] bool/T (= (get x key) (get y key)))
+(export/fn equal-ticket [(x Ticket) (y Ticket)] bool/T (= (get x key) (get y key)))
 (impl o/Ord Ticket (compare compare-ticket))
 (impl e/Eq Ticket (equal equal-ticket))
-(fn create [(n i32/T)] (array/T Ticket)
+(export/fn create [(n i32/T)] (array/T Ticket)
   (a/init n (lambda [i] (new Ticket 0 i))))
-(fn put [(items (array/T Ticket)) (i i32/T) (key i32/T)] unit/T
+(export/fn put [(items (array/T Ticket)) (i i32/T) (key i32/T)] unit/T
   (array/set items i (new Ticket key i)))
-(fn sorted [(items (array/T Ticket))] (array/T Ticket)
+(export/fn sorted [(items (array/T Ticket))] (array/T Ticket)
   (do (global/set calls 0) (a/sorted items)))
-(fn sort-in-place [(items (array/T Ticket))] unit/T (a/sort items))
-(fn comparisons [] i32/T (global/get calls))
-(fn serial [(items (array/T Ticket)) (i i32/T)] i32/T (get (array/get items i) serial))
-(fn element [(items (array/T Ticket)) (i i32/T)] Ticket (array/get items i))
-(fn lower [(items (array/T Ticket)) (key i32/T)] i32/T
+(export/fn sort-in-place [(items (array/T Ticket))] unit/T (a/sort items))
+(export/fn comparisons [] i32/T (global/get calls))
+(export/fn serial [(items (array/T Ticket)) (i i32/T)] i32/T (get (array/get items i) serial))
+(export/fn element [(items (array/T Ticket)) (i i32/T)] Ticket (array/get items i))
+(export/fn lower [(items (array/T Ticket)) (key i32/T)] i32/T
   (a/lower-bound items (new Ticket key -1)))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   for (const size of [0, 1, 2, 3, 31, 32, 33, 8193]) {
@@ -816,12 +816,12 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const binary = compile(`
 (import std/order)
 (import std/array :as a)
-(fn units [(length i32/T)] (array/T i32/T) (array/new-default i32/T length))
-(fn put [(buffer (array/T i32/T)) (at i32/T) (value i32/T)] unit/T (array/set buffer at value))
-(fn as-text [(buffer (array/T i32/T))] text/T (text/from-code-units buffer 0 (array/length buffer)))
-(fn rank [(left text/T) (right text/T)] i32/T
+(export/fn units [(length i32/T)] (array/T i32/T) (array/new-default i32/T length))
+(export/fn put [(buffer (array/T i32/T)) (at i32/T) (value i32/T)] unit/T (array/set buffer at value))
+(export/fn as-text [(buffer (array/T i32/T))] text/T (text/from-code-units buffer 0 (array/length buffer)))
+(export/fn rank [(left text/T) (right text/T)] i32/T
   (match (order/compare left right) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn sort-index [(a text/T) (b text/T) (c text/T)] i32/T
+(export/fn sort-index [(a text/T) (b text/T) (c text/T)] i32/T
   (let/* [(names (array/literal text/T a b c))
     (indices (a/sorted-by (array/literal i32/T 0 1 2) (lambda [i] (array/get names i))))]
     (+ (* 100 (array/get indices 0)) (+ (* 10 (array/get indices 1)) (array/get indices 2)))))`)
@@ -853,54 +853,54 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/pair)
 (import std/iter)
 (import std/set)
-(struct Key [(id i32/T)])
-(fn same [(left Key) (right Key)] bool/T (= (get left id) (get right id)))
-(import/fn collide "host" "code" [i32/T] i32/T)
-(fn code [(key Key)] i32/T (collide (get key id)))
+(export/struct Key [(id i32/T)])
+(export/fn same [(left Key) (right Key)] bool/T (= (get left id) (get right id)))
+(export/import/fn collide "host" "code" [i32/T] i32/T)
+(export/fn code [(key Key)] i32/T (collide (get key id)))
 (impl equal/Eq Key (equal same))
 (impl hash/Hash Key (hash code))
-(fn cursor [(n i32/T)] (iter/T i32/T) (iter/range 0 n))
-(fn pull [(xs (iter/T i32/T))] i32/T (option/value-or (iter/next xs) -1))
-(fn key [(id i32/T)] Key (new Key id))
-(fn key-map [] (map/T Key Key) (map/create))
-(fn store [(m (map/T Key Key)) (k Key) (v Key)] unit/T (map/put m k v))
-(fn erase [(m (map/T Key Key)) (k Key)] bool/T (map/remove m k))
-(fn pairs [(m (map/T Key Key))] (iter/T (pair/T Key Key)) (iter/of-map m))
-(fn group [] (set/T Key) (set/create))
-(fn add [(s (set/T Key)) (k Key)] bool/T (set/insert s k))
-(fn discard [(s (set/T Key)) (k Key)] bool/T (set/remove s k))
-(fn items [(s (set/T Key))] (iter/T Key) (iter/of-set s))
-(fn take-entry [(xs (iter/T (pair/T Key Key))) (k Key) (v Key)] bool/T
+(export/fn cursor [(n i32/T)] (iter/T i32/T) (iter/range 0 n))
+(export/fn pull [(xs (iter/T i32/T))] i32/T (option/value-or (iter/next xs) -1))
+(export/fn key [(id i32/T)] Key (new Key id))
+(export/fn key-map [] (map/T Key Key) (map/create))
+(export/fn store [(m (map/T Key Key)) (k Key) (v Key)] unit/T (map/put m k v))
+(export/fn erase [(m (map/T Key Key)) (k Key)] bool/T (map/remove m k))
+(export/fn pairs [(m (map/T Key Key))] (iter/T (pair/T Key Key)) (iter/of-map m))
+(export/fn group [] (set/T Key) (set/create))
+(export/fn add [(s (set/T Key)) (k Key)] bool/T (set/insert s k))
+(export/fn discard [(s (set/T Key)) (k Key)] bool/T (set/remove s k))
+(export/fn items [(s (set/T Key))] (iter/T Key) (iter/of-set s))
+(export/fn take-entry [(xs (iter/T (pair/T Key Key))) (k Key) (v Key)] bool/T
   (match (iter/next xs)
     ((Some p) (and (ref/same (get p first) k) (ref/same (get p second) v)))
     (_ false)))
-(fn take-key [(xs (iter/T Key)) (k Key)] bool/T
+(export/fn take-key [(xs (iter/T Key)) (k Key)] bool/T
   (match (iter/next xs) ((Some value) (ref/same value k)) (_ false)))
-(fn entry-count [(xs (iter/T (pair/T Key Key)))] i32/T
+(export/fn entry-count [(xs (iter/T (pair/T Key Key)))] i32/T
   (iter/fold xs 0 (lambda [n _] (+ n 1))))
-(fn key-count [(xs (iter/T Key))] i32/T
+(export/fn key-count [(xs (iter/T Key))] i32/T
   (iter/fold xs 0 (lambda [n _] (+ n 1))))
-(fn collect-map [(xs (iter/T i32/T))] (map/T Key i32/T)
+(export/fn collect-map [(xs (iter/T i32/T))] (map/T Key i32/T)
   (map/of-iter (iter/map xs (lambda [n] (pair/make (new Key (i32/% n 3)) n)))))
-(fn collect-set [(xs (iter/T i32/T))] (set/T Key)
+(export/fn collect-set [(xs (iter/T i32/T))] (set/T Key)
   (set/of-iter (iter/map xs (lambda [n] (new Key (i32/% n 3))))))
-(fn members [(s (set/T Key))] i32/T (set/size s))
-(fn has [(s (set/T Key)) (n i32/T)] bool/T (set/contains s (new Key n)))
-(fn make [] (map/T Key i32/T) (map/create))
-(fn put [(m (map/T Key i32/T)) (n i32/T) (value i32/T)] unit/T (map/put m (new Key n) value))
-(fn find [(m (map/T Key i32/T)) (n i32/T)] i32/T (option/value-or (map/get m (new Key n)) -1))
-(fn take [(m (map/T Key i32/T)) (n i32/T)] i32/T (option/value-or (map/take m (new Key n)) -1))
-(fn remove [(m (map/T Key i32/T)) (n i32/T)] bool/T (map/remove m (new Key n)))
-(fn size [(m (map/T Key i32/T))] i32/T (array/length (map/keys-unsorted m)))
-(fn entries [(m (map/T Key i32/T))] (array/T (pair/T Key i32/T)) (map/entries-unsorted m))
-(fn length [(xs (array/T (pair/T Key i32/T)))] i32/T (array/length xs))
-(fn id [(xs (array/T (pair/T Key i32/T))) (i i32/T)] i32/T (get (get (array/get xs i) first) id))
-(fn value [(xs (array/T (pair/T Key i32/T))) (i i32/T)] i32/T (get (array/get xs i) second))
-(fn sorted [] (array/T i32/T)
+(export/fn members [(s (set/T Key))] i32/T (set/size s))
+(export/fn has [(s (set/T Key)) (n i32/T)] bool/T (set/contains s (new Key n)))
+(export/fn make [] (map/T Key i32/T) (map/create))
+(export/fn put [(m (map/T Key i32/T)) (n i32/T) (value i32/T)] unit/T (map/put m (new Key n) value))
+(export/fn find [(m (map/T Key i32/T)) (n i32/T)] i32/T (option/value-or (map/get m (new Key n)) -1))
+(export/fn take [(m (map/T Key i32/T)) (n i32/T)] i32/T (option/value-or (map/take m (new Key n)) -1))
+(export/fn remove [(m (map/T Key i32/T)) (n i32/T)] bool/T (map/remove m (new Key n)))
+(export/fn size [(m (map/T Key i32/T))] i32/T (array/length (map/keys-unsorted m)))
+(export/fn entries [(m (map/T Key i32/T))] (array/T (pair/T Key i32/T)) (map/entries-unsorted m))
+(export/fn length [(xs (array/T (pair/T Key i32/T)))] i32/T (array/length xs))
+(export/fn id [(xs (array/T (pair/T Key i32/T))) (i i32/T)] i32/T (get (get (array/get xs i) first) id))
+(export/fn value [(xs (array/T (pair/T Key i32/T))) (i i32/T)] i32/T (get (array/get xs i) second))
+(export/fn sorted [] (array/T i32/T)
   (let m ((map/create i32/T bool/T))
     (do (map/put m 2147483647 true) (map/put m -2147483648 false)
       (map/put m 0 false) (map/keys m))))
-(fn at [(keys (array/T i32/T)) (i i32/T)] i32/T (array/get keys i))`)
+(export/fn at [(keys (array/T i32/T)) (i i32/T)] i32/T (array/get keys i))`)
   let hashes = 0
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
     host: {code() { hashes++; return -1 }},
@@ -988,22 +988,22 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (import std/map)
 (import std/hash)
 (import std/option)
-(fn hash-text [(s text/T)] i32/T (hash/of s))
-(fn hash-int [(n i32/T)] i32/T (hash/of n))
-(fn size [(m (map/T text/T i64/T))] i32/T (map/size m))
-(fn lookup [(m (map/T text/T i64/T)) (k text/T)] i64/T (option/value-or (map/get m k) (i64/from-i32 -2)))
-(fn make [] (map/T text/T i64/T) ((map/create text/T i64/T)))
-(fn put [(m (map/T text/T i64/T)) (k text/T) (v i64/T)] unit/T (map/put m k v))
-(fn remove [(m (map/T text/T i64/T)) (k text/T)] bool/T (map/remove m k))
-(fn keys [(m (map/T text/T i64/T))] (array/T text/T) (map/keys m))
-(fn count [(keys (array/T text/T))] i32/T (array/length keys))
-(fn key [(keys (array/T text/T)) (i i32/T)] text/T (array/get keys i))
-(fn replace [(keys (array/T text/T)) (i i32/T) (k text/T)] unit/T (array/set keys i k))
-(fn units [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
-(fn write-unit [(buf (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set buf i v))
-(fn encode [(buf (array/T i32/T))] text/T (text/from-code-units buf 0 (array/length buf)))
-(fn length [(s text/T)] i32/T (text/code-unit-length s))
-(fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))`)
+(export/fn hash-text [(s text/T)] i32/T (hash/of s))
+(export/fn hash-int [(n i32/T)] i32/T (hash/of n))
+(export/fn size [(m (map/T text/T i64/T))] i32/T (map/size m))
+(export/fn lookup [(m (map/T text/T i64/T)) (k text/T)] i64/T (option/value-or (map/get m k) (i64/from-i32 -2)))
+(export/fn make [] (map/T text/T i64/T) ((map/create text/T i64/T)))
+(export/fn put [(m (map/T text/T i64/T)) (k text/T) (v i64/T)] unit/T (map/put m k v))
+(export/fn remove [(m (map/T text/T i64/T)) (k text/T)] bool/T (map/remove m k))
+(export/fn keys [(m (map/T text/T i64/T))] (array/T text/T) (map/keys m))
+(export/fn count [(keys (array/T text/T))] i32/T (array/length keys))
+(export/fn key [(keys (array/T text/T)) (i i32/T)] text/T (array/get keys i))
+(export/fn replace [(keys (array/T text/T)) (i i32/T) (k text/T)] unit/T (array/set keys i k))
+(export/fn units [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
+(export/fn write-unit [(buf (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set buf i v))
+(export/fn encode [(buf (array/T i32/T))] text/T (text/from-code-units buf 0 (array/length buf)))
+(export/fn length [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   function encode(s) {
     const buf = api.units(s.length)
@@ -1055,16 +1055,16 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 }
 
 for (const keyDefinition of [
-  `(type/alias Key text/T)
-   (fn key [(i i32/T)] Key (match i (0 "Aa") (1 "BB") (2 "") (_ "new")))`,
+  `(export/type Key text/T)
+   (export/fn key [(i i32/T)] Key (match i (0 "Aa") (1 "BB") (2 "") (_ "new")))`,
   `(import std/pair)
-   (type/alias Key (pair/T text/T (pair/T i32/T i32/T)))
-   (fn key [(i i32/T)] Key (pair/make "group" (pair/make i (- 0 (* i 31)))))`,
+   (export/type Key (pair/T text/T (pair/T i32/T i32/T)))
+   (export/fn key [(i i32/T)] Key (pair/make "group" (pair/make i (- 0 (* i 31)))))`,
   `(import std/hash)
-   (struct Key [(id i32/T)])
-   (fn key [(i i32/T)] Key (new Key i))
-   (fn same-id [(a Key) (b Key)] bool/T (= (get a id) (get b id)))
-   (fn collide [(k Key)] i32/T -1)
+   (export/struct Key [(id i32/T)])
+   (export/fn key [(i i32/T)] Key (new Key i))
+   (export/fn same-id [(a Key) (b Key)] bool/T (= (get a id) (get b id)))
+   (export/fn collide [(k Key)] i32/T -1)
    (impl equal/Eq Key (equal same-id))
    (impl hash/Hash Key (hash collide))`,
 ]) {
@@ -1072,21 +1072,21 @@ for (const keyDefinition of [
 (import std/set :as s)
 (import std/equal)
 ${keyDefinition}
-(fn (equivalent (Item equal/Eq)) [(left Item) (right Item)] bool/T (equal/same left right))
-(fn same [(left (s/T Key)) (right (s/T Key))] bool/T (equivalent left right))
-(fn subset [(left (s/T Key)) (right (s/T Key))] bool/T (s/is-subset left right))
-(fn create [] (s/T Key) (s/create))
+(export/fn (equivalent (Item equal/Eq)) [(left Item) (right Item)] bool/T (equal/same left right))
+(export/fn same [(left (s/T Key)) (right (s/T Key))] bool/T (equivalent left right))
+(export/fn subset [(left (s/T Key)) (right (s/T Key))] bool/T (s/is-subset left right))
+(export/fn create [] (s/T Key) (s/create))
 
-(fn insert [(xs (s/T Key)) (index i32/T)] bool/T (s/insert xs (key index)))
-(fn members [(xs (s/T Key))] i32/T
+(export/fn insert [(xs (s/T Key)) (index i32/T)] bool/T (s/insert xs (key index)))
+(export/fn members [(xs (s/T Key))] i32/T
   (+ (if (s/contains xs (key 0)) 1 0)
     (+ (if (s/contains xs (key 1)) 2 0) (if (s/contains xs (key 2)) 4 0))))
-(fn merge [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/union x y))
-(fn common [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/intersection x y))
-(fn subtract [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/difference x y))
-(fn mark [(xs (s/T Key))] bool/T (s/insert xs (key 3)))
-(fn marked [(xs (s/T Key))] bool/T (s/contains xs (key 3)))
-(fn count [(xs (s/T Key))] i32/T (array/length (s/values-unsorted xs)))`)
+(export/fn merge [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/union x y))
+(export/fn common [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/intersection x y))
+(export/fn subtract [(x (s/T Key)) (y (s/T Key))] (s/T Key) (s/difference x y))
+(export/fn mark [(xs (s/T Key))] bool/T (s/insert xs (key 3)))
+(export/fn marked [(xs (s/T Key))] bool/T (s/contains xs (key 3)))
+(export/fn count [(xs (s/T Key))] i32/T (array/length (s/values-unsorted xs)))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   const sets = Array.from({length: 8}, (_, bits) => {
     const xs = api.create()
@@ -1118,23 +1118,23 @@ ${keyDefinition}
 
 {
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(fn first [] i32/T 11)
-(fn second [] i32/T 22)
-(global seed non-null-funcref (ref/func first))
-(table slots non-null-funcref 3 5 :init (ref/func first))
+(export/fn first [] i32/T 11)
+(export/fn second [] i32/T 22)
+(export/global seed non-null-funcref (ref/func first))
+(export/table slots non-null-funcref 3 5 :init (ref/func first))
 (elements slots 1 [second])
 (export "slots" (table slots))
 (export "seed" (global seed))`))).exports
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import/table slots "p" "slots" non-null-funcref 3 5)
-(import/global seed "p" "seed" non-null-funcref)
-(fn other [] i32/T 33)
-(table local non-null-funcref 3 :init (global/get seed))
-(table nullable funcref 3)
-(passive-elements entries [other])
-(fn read [(i i32/T)] i32/T (table/call slots i [] i32/T))
-(fn copied [] i32/T (table/call nullable 0 [] i32/T))
-(fn update [] unit/T
+(export/import/table slots "p" "slots" non-null-funcref 3 5)
+(export/import/global seed "p" "seed" non-null-funcref)
+(export/fn other [] i32/T 33)
+(export/table local non-null-funcref 3 :init (global/get seed))
+(export/table nullable funcref 3)
+(export/passive-elements entries [other])
+(export/fn read [(i i32/T)] i32/T (table/call slots i [] i32/T))
+(export/fn copied [] i32/T (table/call nullable 0 [] i32/T))
+(export/fn update [] unit/T
   (let f (ref/func other)
     (do
       (table/init local entries 0 0 1)
@@ -1142,9 +1142,9 @@ ${keyDefinition}
       (table/copy nullable slots 0 1 1)
       (table/set slots 0 f)
       (table/fill slots 2 (table/get slots 0) 1))))
-(fn grow [] i32/T (table/grow slots (global/get seed) 1))
-(fn write [(x funcref)] unit/T (table/set slots 0 (ref/require-non-null x)))
-(fn widened [] funcref (table/get slots 0))`)), {p: provider}).exports
+(export/fn grow [] i32/T (table/grow slots (global/get seed) 1))
+(export/fn write [(x funcref)] unit/T (table/set slots 0 (ref/require-non-null x)))
+(export/fn widened [] funcref (table/get slots 0))`)), {p: provider}).exports
   assert.deepEqual([0, 1, 2].map(api.read), [11, 22, 11])
   api.update()
   assert.deepEqual([0, 1, 2].map(api.read), [33, 33, 33])
@@ -1161,18 +1161,18 @@ ${keyDefinition}
 {
   const events = []
   const source = `
-(import/fn track "env" "track" [i32/T] i32/T)
-(type/alias Unary (FnRef i32/T i32/T))
-(fn plus-one [(x i32/T)] i32/T (+ x 1))
-(fn choose [] Unary (do (track 1) (ref/func plus-one)))
-(fn ordered [] i32/T (+ 10 (apply (choose) (track 2))))
-(fn (invoke A B) [(callee (FnRef A B)) (x A)] B (callee x))
-(fn through-import [] i32/T (invoke (ref/func track) 42))
-(fn countdown [(n i32/T)] i32/T
+(export/import/fn track "env" "track" [i32/T] i32/T)
+(export/type Unary (FnRef i32/T i32/T))
+(export/fn plus-one [(x i32/T)] i32/T (+ x 1))
+(export/fn choose [] Unary (do (track 1) (ref/func plus-one)))
+(export/fn ordered [] i32/T (+ 10 (apply (choose) (track 2))))
+(export/fn (invoke A B) [(callee (FnRef A B)) (x A)] B (callee x))
+(export/fn through-import [] i32/T (invoke (ref/func track) 42))
+(export/fn countdown [(n i32/T)] i32/T
   (if (= n 0) 42 (invoke (ref/func countdown) (- n 1))))
-(fn higher [(factory (FnRef Unary))] i32/T (apply (apply factory) 41))
-(fn nested [] i32/T (higher (ref/func choose)))
-(fn untyped [] funcref (ref/func plus-one))`
+(export/fn higher [(factory (FnRef Unary))] i32/T (apply (apply factory) 41))
+(export/fn nested [] i32/T (higher (ref/func choose)))
+(export/fn untyped [] funcref (ref/func plus-one))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     env: {track(x) { events.push(x); return x }},
   }).exports
@@ -1186,25 +1186,25 @@ ${keyDefinition}
 
 {
   const library = `
-(struct (Box T) [(item T) (read (FnRef (Box T) (array/T T)))])
-(fn unpack [(box (Box i32/T))] (array/T i32/T) (array/literal i32/T (get box item)))
-(fn reader [] (FnRef (Box i32/T) (array/T i32/T)) (ref/func unpack))
-(fn make [(item i32/T)] (Box i32/T) (new (Box i32/T) item (reader)))`
+(export/struct (Box T) [(item T) (read (FnRef (Box T) (array/T T)))])
+(export/fn unpack [(box (Box i32/T))] (array/T i32/T) (array/literal i32/T (get box item)))
+(export/fn reader [] (FnRef (Box i32/T) (array/T i32/T)) (ref/func unpack))
+(export/fn make [(item i32/T)] (Box i32/T) (new (Box i32/T) item (reader)))`
   const source = `
 (import pkg/boxes :as b)
-(type/alias Read (FnRef (b/Box i32/T) (array/T i32/T)))
-(fn (call A B) [(f (FnRef A B)) (arg A)] B (f arg))
-(fn unpack-with [(factory (FnRef Read)) (box (b/Box i32/T))] i32/T
+(export/type Read (FnRef (b/Box i32/T) (array/T i32/T)))
+(export/fn (call A B) [(f (FnRef A B)) (arg A)] B (f arg))
+(export/fn unpack-with [(factory (FnRef Read)) (box (b/Box i32/T))] i32/T
   (array/get (call (apply factory) box) 0))
-(fn through-factory [(n i32/T)] i32/T (unpack-with (ref/func b/reader) (b/make n)))
-(fn through-field [(n i32/T)] i32/T
+(export/fn through-factory [(n i32/T)] i32/T (unpack-with (ref/func b/reader) (b/make n)))
+(export/fn through-field [(n i32/T)] i32/T
   (let box (b/make n) (array/get (call (get box read) box) 0)))
-(enum Verdict (Keep i32/T) (Skip))
-(fn decide [(predicate (-> i32/T bool/T)) (n i32/T)] Verdict
+(export/enum Verdict (Keep i32/T) (Skip))
+(export/fn decide [(predicate (-> i32/T bool/T)) (n i32/T)] Verdict
   (if (predicate n) (variant Verdict Keep n) (variant Verdict Skip)))
-(fn decide-with [(f (FnRef (-> i32/T bool/T) i32/T Verdict)) (n i32/T)] i32/T
+(export/fn decide-with [(f (FnRef (-> i32/T bool/T) i32/T Verdict)) (n i32/T)] i32/T
   (match (f (lambda [(x i32/T)] bool/T (> x 0)) n) ((Keep x) x) ((Skip) 0)))
-(fn decide-positive [(n i32/T)] i32/T (decide-with (ref/func decide) n))`
+(export/fn decide-positive [(n i32/T)] i32/T (decide-with (ref/func decide) n))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, new Map([['pkg/boxes', library]])))).exports
   for (const n of [-9, 0, 42]) {
     assert.equal(api['through-field'](n), n)
@@ -1215,18 +1215,18 @@ ${keyDefinition}
 
 {
   const library = `
-(struct Box [(n i32/T)])
-(type/alias Reader (FnRef Box i32/T))
-(fn first [(b Box)] i32/T (get b n))
-(fn/private twice [(b Box)] i32/T (* 2 (get b n)))
-(table slots Reader 2 :init (ref/func first))
+(export/struct Box [(n i32/T)])
+(export/type Reader (FnRef Box i32/T))
+(export/fn first [(b Box)] i32/T (get b n))
+(fn twice [(b Box)] i32/T (* 2 (get b n)))
+(export/table slots Reader 2 :init (ref/func first))
 (elements slots 1 [twice])
-(passive-elements patch Reader [twice])`
+(export/passive-elements patch Reader [twice])`
   const source = `
 (import lib/callbacks :as cb)
-(table copy cb/Reader 2 :init (ref/func cb/first))
-(table erased funcref 2)
-(fn run [(n i32/T)] i32/T
+(export/table copy cb/Reader 2 :init (ref/func cb/first))
+(export/table erased funcref 2)
+(export/fn run [(n i32/T)] i32/T
   (let b (new cb/Box n)
     (do
       (table/init cb/slots cb/patch 0 0 1)
@@ -1237,16 +1237,16 @@ ${keyDefinition}
   assert.equal(api.run(11), 44)
 
   const producer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(fn add [(n i32/T)] i32/T (+ n 1))
-(table slots (FnRef i32/T i32/T) 1 2 :init (ref/func add))
+(export/fn add [(n i32/T)] i32/T (+ n 1))
+(export/table slots (FnRef i32/T i32/T) 1 2 :init (ref/func add))
 (export "slots" (table slots))`))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(type/alias F (FnRef i32/T i32/T))
-(import/table slots "p" "slots" F 1 2)
-(fn twice [(n i32/T)] i32/T (* n 2))
-(fn run [(n i32/T)] i32/T (apply (table/get slots 0) n))
-(fn grow [] i32/T (table/grow slots (ref/func twice) 1))
-(fn update [] unit/T (table/fill slots 0 (table/get slots 1) 1))`)), {p: producer}).exports
+(export/type F (FnRef i32/T i32/T))
+(export/import/table slots "p" "slots" F 1 2)
+(export/fn twice [(n i32/T)] i32/T (* n 2))
+(export/fn run [(n i32/T)] i32/T (apply (table/get slots 0) n))
+(export/fn grow [] i32/T (table/grow slots (ref/func twice) 1))
+(export/fn update [] unit/T (table/fill slots 0 (table/get slots 1) 1))`)), {p: producer}).exports
   assert.equal(consumer.run(5), 6)
   assert.equal(consumer.grow(), 1)
   consumer.update()
@@ -1256,31 +1256,31 @@ ${keyDefinition}
 
 {
   const library = `
-(type/alias F (FnRef i32/T i32/T))
-(fn/private inc [(n i32/T)] i32/T (+ n 1))
-(global seed F (as F (ref/func inc)))
-(global (mut cell) F (global/get seed))
-(struct Box [(value i32/T) (read (FnRef Box i32/T))])
-(fn/private unpack [(b Box)] i32/T (get b value))
-(global reader (FnRef Box i32/T) (ref/func unpack))
-(fn (through A) [(unused A) (b Box)] i32/T (apply (global/get reader) b))
-(fn from-record [(n i32/T)] i32/T (through true (new Box n (global/get reader))))`
+(export/type F (FnRef i32/T i32/T))
+(fn inc [(n i32/T)] i32/T (+ n 1))
+(export/global seed F (as F (ref/func inc)))
+(export/global (mut cell) F (global/get seed))
+(export/struct Box [(value i32/T) (read (FnRef Box i32/T))])
+(fn unpack [(b Box)] i32/T (get b value))
+(export/global reader (FnRef Box i32/T) (ref/func unpack))
+(export/fn (through A) [(unused A) (b Box)] i32/T (apply (global/get reader) b))
+(export/fn from-record [(n i32/T)] i32/T (through true (new Box n (global/get reader))))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import pkg/callback :as cb)
 (export "from-record" cb/from-record)
 (export "seed" (global cb/seed))
 (export "cell" (global cb/cell))`, new Map([['pkg/callback', library]])))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(type/alias F (FnRef i32/T i32/T))
-(import/global seed "p" "seed" F)
-(import/global (mut cell) "p" "cell" F)
+(export/type F (FnRef i32/T i32/T))
+(export/import/global seed "p" "seed" F)
+(export/import/global (mut cell) "p" "cell" F)
 (export "cell" (global cell))
 (export "seed" (global seed))
-(table slots F 1 :init (global/get seed))
-(fn twice [(n i32/T)] i32/T (* 2 n))
-(fn update [] unit/T (global/set cell (ref/func twice)))
-(fn from-table [(n i32/T)] i32/T (apply (table/get slots 0) n))
-(fn from-cell [(n i32/T)] i32/T (apply (global/get cell) n))`)), {p: provider}).exports
+(export/table slots F 1 :init (global/get seed))
+(export/fn twice [(n i32/T)] i32/T (* 2 n))
+(export/fn update [] unit/T (global/set cell (ref/func twice)))
+(export/fn from-table [(n i32/T)] i32/T (apply (table/get slots 0) n))
+(export/fn from-cell [(n i32/T)] i32/T (apply (global/get cell) n))`)), {p: provider}).exports
   assert.equal(provider['from-record'](37), 37)
   assert.equal(consumer.seed, provider.seed)
   assert.equal(consumer.cell, provider.cell)
@@ -1292,36 +1292,36 @@ ${keyDefinition}
 
 {
   const types = `
-(struct Box [(n i32/T) (read (FnRef Box i32/T))])
-(type/alias Read (FnRef Box i32/T))`
+(export/struct Box [(n i32/T) (read (FnRef Box i32/T))])
+(export/type Read (FnRef Box i32/T))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 ${types}
-(tag visit [v128/T Read funcref non-null-funcref])
+(export/tag visit [v128/T Read funcref non-null-funcref])
 (export "visit" (tag visit))
-(fn/private unbox [(b Box)] i32/T (get b n))
-(fn/private (signal A) [(unused A) (n i32/T)] i32/T
+(fn unbox [(b Box)] i32/T (get b n))
+(fn (signal A) [(unused A) (n i32/T)] i32/T
   (throw visit (i32x4/splat n) (ref/func unbox) (ref/null-func) (ref/func unbox)))
-(fn fire [(n i32/T)] i32/T (signal true n))`))).exports
+(export/fn fire [(n i32/T)] i32/T (signal true n))`))).exports
   const consumer = new WebAssembly.Module(compile(`
-(struct Other [(f (FnRef bool/T i32/T))])
+(export/struct Other [(f (FnRef bool/T i32/T))])
 ${types}
-(import/tag visit "p" "visit" [v128/T Read funcref non-null-funcref])
-(import/fn fire "p" "fire" [i32/T] i32/T)
+(export/import/tag visit "p" "visit" [v128/T Read funcref non-null-funcref])
+(export/import/fn fire "p" "fire" [i32/T] i32/T)
 (export "shared" (tag visit))
-(enum Recovery (Retry Read non-null-funcref))
-(fn/private recover [(plan Recovery) (b Box)] i32/T
+(export/enum Recovery (Retry Read non-null-funcref))
+(fn recover [(plan Recovery) (b Box)] i32/T
   (match plan
     ((Retry read present) :when (> (read b) 0)
       (if (ref/is-null present) 0 (read b)))
     (_ -1)))
-(fn/private (handle A) [(unused A) (n i32/T)] i32/T
+(fn (handle A) [(unused A) (n i32/T)] i32/T
   (try (fire n)
     (catch/ref visit [lanes read missing present original]
       (if (< n 0) (rethrow original)
         (if (ref/is-null missing)
           (recover (variant Recovery Retry read present) (new Box (i32x4/extract-lane lanes 1) read))
           0)))))
-(fn run [(n i32/T)] i32/T (handle true n))`))
+(export/fn run [(n i32/T)] i32/T (handle true n))`))
   const api = new WebAssembly.Instance(consumer, {p: provider}).exports
   assert.equal(api.run(0), -1)
   assert.equal(api.shared, provider.visit)
@@ -1329,38 +1329,38 @@ ${types}
   assert.throws(() => api.run(-7), error =>
     error instanceof WebAssembly.Exception && error.is(provider.visit))
   const mismatch = new WebAssembly.Module(compile(`
-(import/tag visit "p" "visit" [v128/T (FnRef i32/T i64/T) funcref non-null-funcref])`))
+(export/import/tag visit "p" "visit" [v128/T (FnRef i32/T i64/T) funcref non-null-funcref])`))
   assert.throws(() => new WebAssembly.Instance(mismatch, {p: provider}), WebAssembly.LinkError)
 }
 
 {
   const library = `
-(type/alias Step (FnRef i32/T i32/T))
-(type/alias Slot (Nullable Step))
-(fn/private inc [(n i32/T)] i32/T (+ n 1))
-(table slots Slot 3 4)
+(export/type Step (FnRef i32/T i32/T))
+(export/type Slot (Nullable Step))
+(fn inc [(n i32/T)] i32/T (+ n 1))
+(export/table slots Slot 3 4)
 (elements slots 0 [inc (ref/null Step)])
-(passive-elements patch Slot [(ref/null Step) inc])
-(fn patch-slots [] unit/T (table/init slots patch 0 0 2))`
+(export/passive-elements patch Slot [(ref/null Step) inc])
+(export/fn patch-slots [] unit/T (table/init slots patch 0 0 2))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import pkg/hooks :as h)
 (export "slots" (table h/slots))
 (export "patch" h/patch-slots)`, new Map([['pkg/hooks', library]])))).exports
   const consumer = new WebAssembly.Module(compile(`
-(type/alias F (FnRef i32/T i32/T))
-(type/alias Slot (Nullable F))
-(import/table slots "p" "slots" Slot 3 4)
-(table empty Slot 1 :init (ref/null F))
-(table ready F 1 :init (ref/func twice))
-(fn twice [(n i32/T)] i32/T (* n 2))
-(fn read [(i i32/T)] i32/T
+(export/type F (FnRef i32/T i32/T))
+(export/type Slot (Nullable F))
+(export/import/table slots "p" "slots" Slot 3 4)
+(export/table empty Slot 1 :init (ref/null F))
+(export/table ready F 1 :init (ref/func twice))
+(export/fn twice [(n i32/T)] i32/T (* n 2))
+(export/fn read [(i i32/T)] i32/T
   (match (table/get slots i) (null -1) ((non-null f) (f 20))))
-(fn indirect [(i i32/T)] i32/T (table/call slots i [i32/T] i32/T 20))
-(fn install [] unit/T (table/set slots 2 (ref/func twice)))
-(fn clear [] unit/T (table/fill slots 0 (ref/null F) 3))
-(fn grow [] i32/T (table/grow slots (ref/func twice) 1))
-(fn copy [] unit/T (table/copy slots ready 0 0 1))
-(fn reset [] unit/T (table/copy slots empty 0 0 1))`))
+(export/fn indirect [(i i32/T)] i32/T (table/call slots i [i32/T] i32/T 20))
+(export/fn install [] unit/T (table/set slots 2 (ref/func twice)))
+(export/fn clear [] unit/T (table/fill slots 0 (ref/null F) 3))
+(export/fn grow [] i32/T (table/grow slots (ref/func twice) 1))
+(export/fn copy [] unit/T (table/copy slots ready 0 0 1))
+(export/fn reset [] unit/T (table/copy slots empty 0 0 1))`))
   const api = new WebAssembly.Instance(consumer, {p: provider}).exports
   assert.deepEqual([0, 1, 2].map(api.read), [21, -1, -1])
   assert.throws(() => api.indirect(1), WebAssembly.RuntimeError)
@@ -1377,7 +1377,7 @@ ${types}
   api.reset()
   assert.equal(provider.slots.get(0), null)
   for (const type of ['(Nullable (FnRef i32/T i64/T))', '(FnRef i32/T i32/T)']) {
-    const wrong = new WebAssembly.Module(compile(`(import/table slots "p" "slots" ${type} 3 4)`))
+    const wrong = new WebAssembly.Module(compile(`(export/import/table slots "p" "slots" ${type} 3 4)`))
     assert.throws(() => new WebAssembly.Instance(wrong, {p: provider}), WebAssembly.LinkError)
   }
 }
@@ -1385,15 +1385,15 @@ ${types}
 {
   const types = `
 (import std/pair)
-(type/alias F (FnRef i32/T i32/T))
-(type/alias Slot (Nullable F))`
+(export/type F (FnRef i32/T i32/T))
+(export/type Slot (Nullable F))`
   const library = `
 ${types}
-(fn/private inc [(x i32/T)] i32/T (+ x 1))
-(global seed Slot (as Slot (ref/nullable (as F (ref/func inc)))))
-(global (mut slot) Slot (ref/null F))
-(fn snapshots [(next Slot)] (pair/T Slot Slot) (pair/make (global/get slot) next))
-(fn exchange [(next Slot)] Slot
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(export/global seed Slot (as Slot (ref/nullable (as F (ref/func inc)))))
+(export/global (mut slot) Slot (ref/null F))
+(export/fn snapshots [(next Slot)] (pair/T Slot Slot) (pair/make (global/get slot) next))
+(export/fn exchange [(next Slot)] Slot
   (let previous (global/get slot)
     (do (global/set slot next) previous)))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
@@ -1404,25 +1404,25 @@ ${types}
 (export "exchange" r/exchange)`, new Map([['pkg/register', library]])))).exports
   const consumer = new WebAssembly.Module(compile(`
 ${types}
-(import/global seed "p" "seed" Slot)
-(import/global (mut slot) "p" "slot" Slot)
-(import/fn exchange "p" "exchange" [Slot] Slot)
-(import/values snapshots "p" "snapshots" [Slot] (pair/T Slot Slot))
-(tag snapshot [Slot])
-(fn captured [] i32/T
+(export/import/global seed "p" "seed" Slot)
+(export/import/global (mut slot) "p" "slot" Slot)
+(export/import/fn exchange "p" "exchange" [Slot] Slot)
+(export/import/values snapshots "p" "snapshots" [Slot] (pair/T Slot Slot))
+(export/tag snapshot [Slot])
+(export/fn captured [] i32/T
   (let [previous _] (snapshots (ref/null F))
     (try (throw snapshot previous)
       (catch snapshot [value] (match value (null -1) ((non-null f) (f 20)))))))
-(global backup Slot (global/get seed))
-(table cached Slot 1 :init (global/get seed))
+(export/global backup Slot (global/get seed))
+(export/table cached Slot 1 :init (global/get seed))
 (export "slot" (global slot))
-(fn twice [(n i32/T)] i32/T (* n 2))
-(fn install [] Slot (exchange (ref/func twice)))
-(fn reset [] Slot (apply (ref/func exchange) (ref/null F)))
-(fn read [] i32/T
+(export/fn twice [(n i32/T)] i32/T (* n 2))
+(export/fn install [] Slot (exchange (ref/func twice)))
+(export/fn reset [] Slot (apply (ref/func exchange) (ref/null F)))
+(export/fn read [] i32/T
   (match (global/get slot) (null -1) ((non-null f) (f 20))))
-(fn restore [] unit/T (global/set slot (global/get backup)))
-(fn cached-read [] i32/T (table/call cached 0 [i32/T] i32/T 20))`))
+(export/fn restore [] unit/T (global/set slot (global/get backup)))
+(export/fn cached-read [] i32/T (table/call cached 0 [i32/T] i32/T 20))`))
   const api = new WebAssembly.Instance(consumer, {p: provider}).exports
   assert.equal(api.slot, provider.slot)
   assert.equal(api.read(), -1)
@@ -1439,22 +1439,22 @@ ${types}
   for (const ty of ['F', '(Nullable (FnRef i64/T i32/T))']) {
     const incompatible = new WebAssembly.Module(compile(`
 ${types}
-(import/global (mut slot) "p" "slot" ${ty})`))
+(export/import/global (mut slot) "p" "slot" ${ty})`))
     assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
   }
 }
 
 for (const width of ['i32', 'i64']) {
-  const source = `(import/memory heap "host" "heap" ${width}/T 1)
-(fn put [(p ${width}/T) (x i64/T)] unit/T (memory/store-i64 heap :offset 3 :align 8 p x))
-(fn get-word [(p ${width}/T)] i64/T (memory/load-i64 heap :align 1 :offset 3 p))
-(fn get-half [(p ${width}/T)] i64/T (memory/load-i16-as-i64 heap :align 2 :offset 3 p))
-(fn get-half-u [(p ${width}/T)] i64/T (memory/load-u16-as-i64 heap :offset 3 p))
-(fn put-byte [(p ${width}/T) (x i64/T)] unit/T (memory/store-i64-as-i8 heap :offset 5 p x))
-(fn put-single [(p ${width}/T) (x f32/T)] unit/T (memory/store-f32 heap :offset 1 p x))
-(fn get-single [(p ${width}/T)] f32/T (memory/load-f32 heap :offset 1 p))
-(fn put-double [(p ${width}/T) (x f64/T)] unit/T (memory/store-f64 heap :offset 9 p x))
-(fn get-double [(p ${width}/T)] f64/T (memory/load-f64 heap :offset 9 p))`
+  const source = `(export/import/memory heap "host" "heap" ${width}/T 1)
+(export/fn put [(p ${width}/T) (x i64/T)] unit/T (memory/store-i64 heap :offset 3 :align 8 p x))
+(export/fn get-word [(p ${width}/T)] i64/T (memory/load-i64 heap :align 1 :offset 3 p))
+(export/fn get-half [(p ${width}/T)] i64/T (memory/load-i16-as-i64 heap :align 2 :offset 3 p))
+(export/fn get-half-u [(p ${width}/T)] i64/T (memory/load-u16-as-i64 heap :offset 3 p))
+(export/fn put-byte [(p ${width}/T) (x i64/T)] unit/T (memory/store-i64-as-i8 heap :offset 5 p x))
+(export/fn put-single [(p ${width}/T) (x f32/T)] unit/T (memory/store-f32 heap :offset 1 p x))
+(export/fn get-single [(p ${width}/T)] f32/T (memory/load-f32 heap :offset 1 p))
+(export/fn put-double [(p ${width}/T) (x f64/T)] unit/T (memory/store-f64 heap :offset 9 p x))
+(export/fn get-double [(p ${width}/T)] f64/T (memory/load-f64 heap :offset 9 p))`
   const heap = new WebAssembly.Memory(width === 'i32' ? {initial: 1} : {address: 'i64', initial: 1n})
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {host: {heap}}).exports
   const addr = width === 'i32' ? Number : BigInt
@@ -1476,27 +1476,27 @@ for (const width of ['i32', 'i64']) {
 }
 
 const wideMemoryProvider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(memory heap i64/T 1 2)
+(export/memory heap i64/T 1 2)
 (export "heap" (memory heap))
 (data heap (i64/literal "7") [42])`))).exports
 const mixedMemory = new WebAssembly.Module(compile(`
 (import mem/wide :as w)
-(memory small i32/T 1)
+(export/memory small i32/T 1)
 (data small 4 [19])
-(passive-data segment [21 22])
-(fn pages [] i64/T (memory/size w/heap))
-(fn grow [(count i64/T)] i64/T (memory/grow w/heap count))
-(fn read-wide [(p i64/T)] i32/T (memory/load-byte w/heap p))
-(fn read-small [(p i32/T)] i32/T (memory/load-byte small p))
-(fn store-wide [(p i64/T) (v i32/T)] unit/T (memory/store-byte w/heap p v))
-(fn copy-wide [(dst i64/T) (src i64/T) (n i64/T)] unit/T (memory/copy w/heap w/heap dst src n))
-(fn from-small [(dst i64/T) (src i32/T) (n i32/T)] unit/T (memory/copy w/heap small dst src n))
-(fn copy-to-small [(dst i32/T) (src i64/T) (n i32/T)] unit/T (memory/copy small w/heap dst src n))
-(fn fill [(p i64/T) (n i64/T)] unit/T (memory/fill w/heap p 255 n))
-(fn init [(p i64/T) (n i32/T)] unit/T (memory/init w/heap segment p 0 n))
-(fn lane [(p i64/T)] i32/T
+(export/passive-data segment [21 22])
+(export/fn pages [] i64/T (memory/size w/heap))
+(export/fn grow [(count i64/T)] i64/T (memory/grow w/heap count))
+(export/fn read-wide [(p i64/T)] i32/T (memory/load-byte w/heap p))
+(export/fn read-small [(p i32/T)] i32/T (memory/load-byte small p))
+(export/fn store-wide [(p i64/T) (v i32/T)] unit/T (memory/store-byte w/heap p v))
+(export/fn copy-wide [(dst i64/T) (src i64/T) (n i64/T)] unit/T (memory/copy w/heap w/heap dst src n))
+(export/fn from-small [(dst i64/T) (src i32/T) (n i32/T)] unit/T (memory/copy w/heap small dst src n))
+(export/fn copy-to-small [(dst i32/T) (src i64/T) (n i32/T)] unit/T (memory/copy small w/heap dst src n))
+(export/fn fill [(p i64/T) (n i64/T)] unit/T (memory/fill w/heap p 255 n))
+(export/fn init [(p i64/T) (n i32/T)] unit/T (memory/init w/heap segment p 0 n))
+(export/fn lane [(p i64/T)] i32/T
   (i8x16/extract-lane-unsigned (memory/load8-lane w/heap p (i8x16/splat 0) 13) 13))`,
-  new Map([['mem/wide', '(import/memory heap "env" "heap" i64/T 1 2)']])))
+  new Map([['mem/wide', '(export/import/memory heap "env" "heap" i64/T 1 2)']])))
 const mixed = new WebAssembly.Instance(mixedMemory, {env: wideMemoryProvider}).exports
 assert.equal(mixed.pages(), 1n)
 assert.equal(mixed['read-wide'](7n), 42)
@@ -1521,20 +1521,20 @@ const listModule = compile(`
 (import std/list)
 (import std/pair)
 (import std/option)
-(import/fn classify "host" "classify" [i32/T] i32/T)
-(import/fn emit "host" "emit" [i32/T i32/T] unit/T)
-(fn/private build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
+(export/import/fn classify "host" "classify" [i32/T] i32/T)
+(export/import/fn emit "host" "emit" [i32/T i32/T] unit/T)
+(fn build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
   (if (= n 0) items (build (- n 1) (list/prepend n items))))
-(fn/private convert [(x i32/T)] (option/T i64/T)
+(fn convert [(x i32/T)] (option/T i64/T)
   (if (= (classify x) 0) (variant option/T None)
     (variant option/T Some (i64/+ (i64/literal "9007199254740993") (i64/from-i32 x)))))
-(import/fn wide "host" "wide" [i64/T] unit/T)
-(fn collect [(n i32/T)] unit/T
+(export/import/fn wide "host" "wide" [i64/T] unit/T)
+(export/fn collect [(n i32/T)] unit/T
   (list/fold (list/filter-map (build n (list/empty)) convert) ()
     (lambda [_ x] (wide x))))
-(fn first [(n i32/T)] i64/T
+(export/fn first [(n i32/T)] i64/T
   (option/value-or (list/find-map (build n (list/empty)) convert) (i64/literal "-1")))
-(fn run [(n i32/T)] unit/T
+(export/fn run [(n i32/T)] unit/T
   (let [matched remaining] (list/partition (build n (list/empty))
     (lambda [x] (!= (classify x) 0)))
     (do
@@ -1570,38 +1570,38 @@ const iteratorModule = compile(`
 (import std/iter :as it)
 (import std/list)
 (import std/option)
-(struct Box [(value i32/T)])
-(fn box [(n i32/T)] Box (new Box n))
-(import/fn observe "host" "observe" [i32/T] unit/T)
-(fn/private build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
+(export/struct Box [(value i32/T)])
+(export/fn box [(n i32/T)] Box (new Box n))
+(export/import/fn observe "host" "observe" [i32/T] unit/T)
+(fn build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
   (if (= n 0) items (build (- n 1) (list/prepend n items))))
-(fn numbers [(n i32/T)] (it/T i32/T) (it/of-list (build n (list/empty))))
-(fn pipeline [(source (it/T i32/T)) (minimum i32/T)] (it/T Box)
+(export/fn numbers [(n i32/T)] (it/T i32/T) (it/of-list (build n (list/empty))))
+(export/fn pipeline [(source (it/T i32/T)) (minimum i32/T)] (it/T Box)
   (it/map
     (it/filter source (lambda [n] (do (observe n) (>= n minimum))))
     (lambda [n] (do (observe (- 0 n)) (box n)))))
-(fn value [(item Box)] i32/T (get item value))
-(fn limit [(items (it/T Box)) (n i32/T)] (it/T Box) (it/take items n))
-(fn collect [(items (it/T Box))] (list/T Box) (list/of-iter items))
-(fn boxes [(a Box) (b Box)] (array/T Box) (array/literal Box a b))
-(fn array-cursor [(items (array/T Box))] (it/T Box) (it/of-array items))
-(fn change [(items (array/T Box)) (index i32/T) (value Box)] unit/T (array/set items index value))
-(fn zip-difference [(left (it/T i32/T)) (right (it/T Box))] (it/T i32/T)
+(export/fn value [(item Box)] i32/T (get item value))
+(export/fn limit [(items (it/T Box)) (n i32/T)] (it/T Box) (it/take items n))
+(export/fn collect [(items (it/T Box))] (list/T Box) (list/of-iter items))
+(export/fn boxes [(a Box) (b Box)] (array/T Box) (array/literal Box a b))
+(export/fn array-cursor [(items (array/T Box))] (it/T Box) (it/of-array items))
+(export/fn change [(items (array/T Box)) (index i32/T) (value Box)] unit/T (array/set items index value))
+(export/fn zip-difference [(left (it/T i32/T)) (right (it/T Box))] (it/T i32/T)
   (it/zip-with left right (lambda [a b] (do (observe a) (- (value b) a)))))
-(fn zipped-box [(left (it/T i32/T)) (right (it/T Box))] Box
+(export/fn zipped-box [(left (it/T i32/T)) (right (it/T Box))] Box
   (match (it/next (it/zip left right))
     ((None) (trap))
     ((Some p) (get p second))))
-(fn read-number [(source (it/T i32/T))] i32/T (option/value-or (it/next source) -1))
-(fn seek [(source (it/T i32/T)) (target i32/T)] i32/T
+(export/fn read-number [(source (it/T i32/T))] i32/T (option/value-or (it/next source) -1))
+(export/fn seek [(source (it/T i32/T)) (target i32/T)] i32/T
   (option/value-or (it/find source (lambda [n] (do (observe n) (= n target)))) -1))
-(fn sum [(source (it/T i32/T)) (initial i64/T)] i64/T
+(export/fn sum [(source (it/T i32/T)) (initial i64/T)] i64/T
   (it/fold source initial
     (lambda [acc n] (do (observe n) (i64/+ acc (i64/from-i32 n))))))
-(fn empty [] (list/T Box) (list/empty))
-(fn prepend [(item Box) (items (list/T Box))] (list/T Box) (list/prepend item items))
-(fn cursor [(items (list/T Box))] (it/T Box) (it/of-list items))
-(fn take [(items (it/T Box)) (fallback Box)] Box (option/value-or (it/next items) fallback))`)
+(export/fn empty [] (list/T Box) (list/empty))
+(export/fn prepend [(item Box) (items (list/T Box))] (list/T Box) (list/prepend item items))
+(export/fn cursor [(items (list/T Box))] (it/T Box) (it/of-list items))
+(export/fn take [(items (it/T Box)) (fallback Box)] Box (option/value-or (it/next items) fallback))`)
 const visits = []
 const iter = new WebAssembly.Instance(new WebAssembly.Module(iteratorModule), {
   host: {observe(n) { visits.push(n) }},
@@ -1706,30 +1706,30 @@ const callbackModule = compile(`
 (import std/equal)
 (import std/list)
 (import std/option)
-(fn (identity T) [(x T)] T x)
-(fn (identity-for T) [] (-> T T) identity)
-(fn (equal-for (T equal/Eq)) [] (-> T T bool/T) equal/same)
-(fn generic-int [(n i32/T)] i32/T (apply ((identity-for i32/T)) n))
-(fn generic-i64 [(n i64/T)] i64/T (apply ((identity-for i64/T)) n))
-(fn compare [(x i32/T) (y i32/T)] bool/T (apply ((equal-for i32/T)) x y))
-(fn mapped [(n i32/T)] i32/T
+(export/fn (identity T) [(x T)] T x)
+(export/fn (identity-for T) [] (-> T T) identity)
+(export/fn (equal-for (T equal/Eq)) [] (-> T T bool/T) equal/same)
+(export/fn generic-int [(n i32/T)] i32/T (apply ((identity-for i32/T)) n))
+(export/fn generic-i64 [(n i64/T)] i64/T (apply ((identity-for i64/T)) n))
+(export/fn compare [(x i32/T) (y i32/T)] bool/T (apply ((equal-for i32/T)) x y))
+(export/fn mapped [(n i32/T)] i32/T
   (let values (list/map (list/prepend n (list/empty)) identity)
     (option/value-or (list/head values) -1)))
-(fn direct [(n i32/T)] i32/T (apply m/twice n))
-(fn capture [(n i32/T)] i32/T
+(export/fn direct [(n i32/T)] i32/T (apply m/twice n))
+(export/fn capture [(n i32/T)] i32/T
   (let m/twice (lambda [(_ i32/T)] i32/T n)
     (apply (lambda [] i32/T (m/twice 0)))))
-(fn from-module [(n i32/T)] i32/T (apply (m/pick) n))
-(fn pass [(n i32/T)] i32/T (invoke m/twice n))
-(fn/private shuttle [(n i32/T)] i32/T
+(export/fn from-module [(n i32/T)] i32/T (apply (m/pick) n))
+(export/fn pass [(n i32/T)] i32/T (invoke m/twice n))
+(fn shuttle [(n i32/T)] i32/T
   (if (= n 0) 42 (let next (factory) (next (- n 1)))))
-(fn/private factory [] (-> i32/T i32/T) (lambda [n] (shuttle n)))
-(fn bounce [(n i32/T)] i32/T (shuttle n))
-(fn (invoke T) [(f (-> T T)) (n T)] T (f n))`,
+(fn factory [] (-> i32/T i32/T) (lambda [n] (shuttle n)))
+(export/fn bounce [(n i32/T)] i32/T (shuttle n))
+(export/fn (invoke T) [(f (-> T T)) (n T)] T (f n))`,
   new Map([['math/core', `
-(fn twice [(n i32/T)] i32/T (+ n n))
-(fn pick [] (-> i32/T i32/T) increment)
-(fn/private increment [(n i32/T)] i32/T (+ n 1))`]]))
+(export/fn twice [(n i32/T)] i32/T (+ n n))
+(export/fn pick [] (-> i32/T i32/T) increment)
+(fn increment [(n i32/T)] i32/T (+ n 1))`]]))
 const namedCallbacks = new WebAssembly.Instance(new WebAssembly.Module(callbackModule)).exports
 assert.equal(namedCallbacks['generic-int'](-42), -42)
 assert.equal(namedCallbacks['generic-i64'](9007199254740993n), 9007199254740993n)
@@ -1743,19 +1743,19 @@ assert.equal(namedCallbacks['from-module'](41), 42)
 assert.equal(namedCallbacks.pass(21), 42)
 
 const directionModule = compile(`
-(enum Direction (North) (South) (East) (West))
+(export/enum Direction (North) (South) (East) (West))
 (global (mut visits) i32/T 0)
-(fn/private visit [] i32/T
+(fn visit [] i32/T
   (do (global/set visits (+ (global/get visits) 1)) (global/get visits)))
-(fn/private direction [(n i32/T)] Direction
+(fn direction [(n i32/T)] Direction
   (match n (0 (variant Direction North)) (1 (variant Direction South))
     (2 (variant Direction East)) (_ (variant Direction West))))
-(fn classify [(n i32/T)] i32/T
+(export/fn classify [(n i32/T)] i32/T
   (match (direction n)
     ((:or (North) (South)) (visit))
     ((East) 30)
     ((West) 40)))
-(fn guarded [(n i32/T) (allow bool/T)] i32/T
+(export/fn guarded [(n i32/T) (allow bool/T)] i32/T
   (match (direction n)
     ((:or (North) (South)) :when allow (visit))
     (_ 0)))`)
@@ -1765,9 +1765,9 @@ assert.deepEqual([0, 1, 2, 3].map(n => directions.guarded(n, false)), [0, 0, 0, 
 assert.deepEqual([0, 1, 2, 3].map(n => directions.guarded(n, true)), [3, 4, 0, 0])
 
 const payloadModule = compile(`
-(struct Box [(value i32/T)])
-(enum Event (First Box i32/T) (Second i32/T Box) (Third Box bool/T i32/T) (Empty))
-(fn evaluate [(tag i32/T) (n i32/T)] i32/T
+(export/struct Box [(value i32/T)])
+(export/enum Event (First Box i32/T) (Second i32/T Box) (Third Box bool/T i32/T) (Empty))
+(export/fn evaluate [(tag i32/T) (n i32/T)] i32/T
   (let box (new Box 40)
     (let event (match tag
       (0 (variant Event First box n))
@@ -1784,13 +1784,13 @@ assert.deepEqual([0, 1, 2, 3].map(tag => events.evaluate(tag, 2)), [42, 42, 42, 
 assert.deepEqual([0, 1, 2, 3].map(tag => events.evaluate(tag, 0)), [-1, -1, -1, -1])
 
 const nestedAlternatives = compile(`
-(enum Value (Number i32/T) (Empty))
-(enum Message (Left Value) (Right bool/T Value) (Stop))
+(export/enum Value (Number i32/T) (Empty))
+(export/enum Message (Left Value) (Right bool/T Value) (Stop))
 (global (mut visits) i32/T 0)
-(fn/private positive [(n i32/T)] bool/T
+(fn positive [(n i32/T)] bool/T
   (do (global/set visits (+ (global/get visits) 1)) (> n 0)))
-(fn count [] i32/T (global/get visits))
-(fn run [(side i32/T) (empty bool/T) (n i32/T)] i32/T
+(export/fn count [] i32/T (global/get visits))
+(export/fn run [(side i32/T) (empty bool/T) (n i32/T)] i32/T
   (let/* [(v (if empty (variant Value Empty) (variant Value Number n)))
       (m (match side (0 (variant Message Left v)) (1 (variant Message Right true v))
         (2 (variant Message Right false v)) (_ (variant Message Stop))))]
@@ -1810,12 +1810,12 @@ for (const [side, empty, n, expected] of [
 assert.equal(nested.count(), 3)
 
 const sameConstructor = compile(`
-(enum Row (Entry bool/T i32/T bool/T i32/T))
+(export/enum Row (Entry bool/T i32/T bool/T i32/T))
 (global (mut calls) i32/T 0)
-(fn/private positive [(n i32/T)] bool/T
+(fn positive [(n i32/T)] bool/T
   (do (global/set calls (+ (global/get calls) 1)) (> n 0)))
-(fn count [] i32/T (global/get calls))
-(fn choose [(left bool/T) (a i32/T) (right bool/T) (b i32/T)] i32/T
+(export/fn count [] i32/T (global/get calls))
+(export/fn choose [(left bool/T) (a i32/T) (right bool/T) (b i32/T)] i32/T
   (match (variant Row Entry left a right b)
     ((:or (Entry true x _ _) (Entry _ _ true x)) :when (positive x) x)
     (_ -1)))`)
@@ -1828,14 +1828,14 @@ assert.equal(rows.count(), 3)
 
 {
   const grouped = compile(`
-(import/fn visit "host" "visit" [i32/T] i32/T)
-(enum Row (Entry bool/T i32/T bool/T i32/T) (Other i32/T) (Last i32/T))
-(fn choose [(left bool/T) (a i32/T) (right bool/T) (b i32/T)] i32/T
+(export/import/fn visit "host" "visit" [i32/T] i32/T)
+(export/enum Row (Entry bool/T i32/T bool/T i32/T) (Other i32/T) (Last i32/T))
+(export/fn choose [(left bool/T) (a i32/T) (right bool/T) (b i32/T)] i32/T
   (match (variant Row Entry left (visit a) right b)
     ((:or (:or (Other x) (Entry true x _ _)) (:or (Entry _ _ true x) (Last x)))
       :when (> (visit x) 0) x)
     (_ -1)))
-(fn inside [(n i32/T)] bool/T
+(export/fn inside [(n i32/T)] bool/T
   (match (variant Row Other n)
     ((Other (:or 1 (:or 2 (:or 3 4)))) true)
     (_ false)))`)
@@ -1852,21 +1852,21 @@ assert.equal(rows.count(), 3)
 }
 
 const scalarAliases = compile(`
-(import/fn mark "host" "mark" [i32/T] i32/T)
-(fn range [(n i32/T) (allow bool/T)] i32/T
+(export/import/fn mark "host" "mark" [i32/T] i32/T)
+(export/fn range [(n i32/T) (allow bool/T)] i32/T
   (match (mark n)
     ((:as (:range 1 9) x) :when (do (mark (+ 10 x)) allow) (mark (+ 20 x)))
     ((:or (:as 2 x) (:as 8 x)) (mark (+ 30 x)))
     ((:as _ rest) (mark (- 0 rest)))))
-(fn boolean [(flag bool/T) (allow bool/T)] i32/T
+(export/fn boolean [(flag bool/T) (allow bool/T)] i32/T
   (match (do (mark 1) flag)
     ((:as (:or false true) b) :when (do (mark 2) allow) (if b 3 4))
     ((:as _ b) (if b 5 6))))
-(fn wide [(n i64/T)] i64/T
+(export/fn wide [(n i64/T)] i64/T
   (match n
     ((:as (:range (i64/literal "9007199254740992") (i64/literal "9007199254740994")) x) (i64/+ x (i64/literal "1")))
     ((:as _ x) x)))
-(fn text-alias [] i32/T
+(export/fn text-alias [] i32/T
   (match "hello"
     ((:as (:or "hi" "hello") word) (text/code-unit-length word))
     (_ 0)))`)
@@ -1889,13 +1889,13 @@ assert.equal(scalar.wide(-7n), -7n)
 assert.equal(scalar['text-alias'](), 5)
 
 const groupedBools = compile(`
-(import/fn visit "test" "visit" [i32/T] i32/T)
-(fn run [(subject bool/T) (enabled bool/T)] i32/T
+(export/import/fn visit "test" "visit" [i32/T] i32/T)
+(export/fn run [(subject bool/T) (enabled bool/T)] i32/T
   (match (do (visit 1) subject)
     ((:or true false) :when (do (visit 2) enabled) (visit 3))
     (true (visit 4))
     (false (visit 5))))
-(fn both [(b bool/T)] i32/T (match b ((:or false true) 42)))`)
+(export/fn both [(b bool/T)] i32/T (match b ((:or false true) 42)))`)
 const boolVisits = []
 const boolChoices = new WebAssembly.Instance(new WebAssembly.Module(groupedBools), {
   test: {visit(n) { boolVisits.push(n); return n }},
@@ -1910,18 +1910,18 @@ for (const subject of [0, 1]) {
 }
 
 const nestedChoices = compile(`
-(enum Row (Entry bool/T i32/T bool/T i32/T))
-(enum P (Pair Row Row) (Absent))
-(import/fn visit "test" "visit" [i32/T] i32/T)
-(fn/private pick [(v P)] i32/T
+(export/enum Row (Entry bool/T i32/T bool/T i32/T))
+(export/enum P (Pair Row Row) (Absent))
+(export/import/fn visit "test" "visit" [i32/T] i32/T)
+(fn pick [(v P)] i32/T
   (match v
     ((Pair (:or (Entry true x _ _) (Entry _ _ true x))
         (:or (Entry true y _ _) (Entry _ _ true y)))
       :when (> (visit (+ x y)) 0) (+ x y))
     (_ -1)))
-(fn run [(a i32/T) (take-first bool/T)] i32/T
+(export/fn run [(a i32/T) (take-first bool/T)] i32/T
   (pick (variant P Pair (variant Row Entry take-first a true 7) (variant Row Entry false 0 true 3))))
-(fn absent [] i32/T (pick (variant P Absent)))`)
+(export/fn absent [] i32/T (pick (variant P Absent)))`)
 const visited = []
 const choices = new WebAssembly.Instance(new WebAssembly.Module(nestedChoices), {
   test: {visit(n) { visited.push(n); return n }},
@@ -1933,19 +1933,19 @@ assert.equal(choices.absent(), -1)
 assert.deepEqual(visited, [5, -1, 10])
 
 const wholePatterns = compile(`
-(enum E (Left i32/T) (Right i32/T) (Empty))
-(struct R [(mut n i32/T)])
-(import/fn visit "host" "visit" [i32/T] i32/T)
-(fn inspect [(e E)] i32/T (match e ((Left x) x) ((Right x) (- 0 x)) ((Empty) 0)))
-(fn choice [(e E)] i32/T
+(export/enum E (Left i32/T) (Right i32/T) (Empty))
+(export/struct R [(mut n i32/T)])
+(export/import/fn visit "host" "visit" [i32/T] i32/T)
+(export/fn inspect [(e E)] i32/T (match e ((Left x) x) ((Right x) (- 0 x)) ((Empty) 0)))
+(export/fn choice [(e E)] i32/T
   (match (do (visit 1) e)
     ((:or (:as (Left x) item) (:as (Right x) item))
       :when (> (visit x) 0) (inspect item))
     ((:as _ other) (+ 100 (inspect other)))))
-(fn left [(n i32/T)] i32/T (choice (variant E Left n)))
-(fn right [(n i32/T)] i32/T (choice (variant E Right n)))
-(fn empty [] i32/T (choice (variant E Empty)))
-(fn record [(n i32/T)] i32/T
+(export/fn left [(n i32/T)] i32/T (choice (variant E Left n)))
+(export/fn right [(n i32/T)] i32/T (choice (variant E Right n)))
+(export/fn empty [] i32/T (choice (variant E Empty)))
+(export/fn record [(n i32/T)] i32/T
   (let r (new R n)
     (match r
       ((:as (:or {n 0} {n 1}) saved) (do (set saved n 42) (get r n)))
@@ -1962,15 +1962,15 @@ assert.deepEqual(wholeVisits, [1, 7, 1, 7, 1, -4, 1])
 assert.deepEqual([whole.record(0), whole.record(1), whole.record(9)], [42, 42, 9])
 
 const refAliases = compile(`
-(struct R [(n i32/T)])
-(fn/private read [(r (Nullable R))] i32/T
+(export/struct R [(n i32/T)])
+(fn read [(r (Nullable R))] i32/T
   (match r
     ((:as null original) (if (ref/is-null original) -1 0))
     ((:as (non-null item) original)
       (+ (get item n) (get (ref/require-non-null original) n)))))
-(fn run [(present bool/T)] i32/T
+(export/fn run [(present bool/T)] i32/T
   (read (if present (ref/nullable (new R 21)) (ref/null R))))
-(fn classify [(v eq/T)] i32/T
+(export/fn classify [(v eq/T)] i32/T
   (match v
     ((:as (i31 item) original) :when (> (i32/from-i31 item) 0)
       (if (ref/test i31/T original) (i32/from-i31 item) 0))
@@ -1982,10 +1982,10 @@ assert.equal(refsWithAliases.classify(9), 9)
 assert.equal(refsWithAliases.classify(-4), -1)
 
 const capturedPattern = compile(`
-(struct Cell [(mut n i32/T)])
-(enum Value (Present Cell) (Absent))
-(struct Holder [(mut item Value)])
-(fn run [(accept bool/T)] i32/T
+(export/struct Cell [(mut n i32/T)])
+(export/enum Value (Present Cell) (Absent))
+(export/struct Holder [(mut item Value)])
+(export/fn run [(accept bool/T)] i32/T
   (let/* [(cell (new Cell 7))
     (holder (new Holder (variant Value Present cell)))]
     (match holder
@@ -1999,9 +1999,9 @@ assert.equal(capturedValue.run(true), 42)
 assert.equal(capturedValue.run(false), 10)
 
 const mutableChoice = compile(`
-(enum Kind (Small i32/T) (Large i32/T) (Absent))
-(struct Box [(mut kind Kind)])
-(fn run [(n i32/T) (accept bool/T)] i32/T
+(export/enum Kind (Small i32/T) (Large i32/T) (Absent))
+(export/struct Box [(mut kind Kind)])
+(export/fn run [(n i32/T) (accept bool/T)] i32/T
   (let box (new Box (variant Kind Large n))
     (match box
       ({kind (:or (Small x) (Large x))}
@@ -2013,25 +2013,25 @@ assert.equal(mutableField.run(7, true), 7)
 assert.equal(mutableField.run(7, false), 17)
 
 const modules = new Map([
-  ['v1.2/local', '(memory bytes 1 2) (data bytes 4 [7]) (passive-data seed [11])'],
-  ['platform/host', '(import/memory bytes "host" "buffer" 1 3) (data bytes 4 [21]) (passive-data seed [31])'],
+  ['v1.2/local', '(export/memory bytes 1 2) (data bytes 4 [7]) (export/passive-data seed [11])'],
+  ['platform/host', '(export/import/memory bytes "host" "buffer" 1 3) (data bytes 4 [21]) (export/passive-data seed [31])'],
 ])
 const source = `
 (import v1.2/local :as a)
 (import platform/host :as b)
 (export "owned" (memory a/bytes))
 (export "shared" (memory b/bytes))
-(fn put [] unit/T (memory/store-i64 a/bytes 8 (i64/literal "9007199254740993")))
-(fn read [] i64/T (memory/load-i64 b/bytes 8))
-(fn copy [] unit/T (memory/copy b/bytes a/bytes 8 8 8))
-(fn init [] unit/T (memory/init a/bytes b/seed 0 0 1))
-(fn drop [] unit/T (data/drop b/seed))
-(fn restore [] unit/T (memory/init a/bytes a/seed 0 0 1))
-(fn write16 [(p i32/T) (v i32/T)] unit/T (memory/store-i16 a/bytes p v))
-(fn signed16 [(p i32/T)] i32/T (memory/load-i16 a/bytes p))
-(fn unsigned16 [(p i32/T)] i32/T (memory/load-u16 a/bytes p))
-(fn signed8 [(p i32/T)] i32/T (memory/load-byte-signed a/bytes p))
-(fn grow [] i32/T (memory/grow a/bytes 1))`
+(export/fn put [] unit/T (memory/store-i64 a/bytes 8 (i64/literal "9007199254740993")))
+(export/fn read [] i64/T (memory/load-i64 b/bytes 8))
+(export/fn copy [] unit/T (memory/copy b/bytes a/bytes 8 8 8))
+(export/fn init [] unit/T (memory/init a/bytes b/seed 0 0 1))
+(export/fn drop [] unit/T (data/drop b/seed))
+(export/fn restore [] unit/T (memory/init a/bytes a/seed 0 0 1))
+(export/fn write16 [(p i32/T) (v i32/T)] unit/T (memory/store-i16 a/bytes p v))
+(export/fn signed16 [(p i32/T)] i32/T (memory/load-i16 a/bytes p))
+(export/fn unsigned16 [(p i32/T)] i32/T (memory/load-u16 a/bytes p))
+(export/fn signed8 [(p i32/T)] i32/T (memory/load-byte-signed a/bytes p))
+(export/fn grow [] i32/T (memory/grow a/bytes 1))`
 const shared = new WebAssembly.Memory({initial: 1, maximum: 3})
 const mod = new WebAssembly.Module(compile(source, modules))
 const api = new WebAssembly.Instance(mod, {host: {buffer: shared}}).exports
@@ -2069,9 +2069,9 @@ assert.equal(shared.buffer.byteLength, 65536)
 
 const packedWidths = [8, 16, 32]
 const packedFunctions = packedWidths.map(bits => `
-(fn signed${bits} [(p i32/T)] i64/T (memory/load-i${bits}-as-i64 bytes p))
-(fn unsigned${bits} [(p i32/T)] i64/T (memory/load-u${bits}-as-i64 bytes p))
-(fn write${bits} [(p i32/T) (v i64/T)] unit/T (memory/store-i64-as-i${bits} bytes p v))`).join('\n')
+(export/fn signed${bits} [(p i32/T)] i64/T (memory/load-i${bits}-as-i64 bytes p))
+(export/fn unsigned${bits} [(p i32/T)] i64/T (memory/load-u${bits}-as-i64 bytes p))
+(export/fn write${bits} [(p i32/T) (v i64/T)] unit/T (memory/store-i64-as-i${bits} bytes p v))`).join('\n')
 const packedModule = compile('(memory bytes 1) (export "bytes" (memory bytes))' + packedFunctions)
 const packed = new WebAssembly.Instance(new WebAssembly.Module(packedModule)).exports
 const octets = new Uint8Array(packed.bytes.buffer)
@@ -2104,20 +2104,20 @@ for (const bits of packedWidths) {
 const ordering = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/order :as o)
 (import std/equal)
-(struct Score [(points i32/T)])
-(fn/private compare-score [(a Score) (b Score)] o/T
+(export/struct Score [(points i32/T)])
+(fn compare-score [(a Score) (b Score)] o/T
   (o/compare (get a points) (get b points)))
 (impl o/Ord Score (compare compare-score))
-(fn/private same-score [(a Score) (b Score)] bool/T (= (get a points) (get b points)))
+(fn same-score [(a Score) (b Score)] bool/T (= (get a points) (get b points)))
 (impl equal/Eq Score (equal same-score))
-(fn/private (same-rank (Item o/Ord)) [(a Item) (b Item)] bool/T (equal/same a b))
-(fn tied [(a i32/T) (b i32/T)] bool/T (same-rank (new Score a) (new Score b)))
-(fn/private (rank (Item o/Ord)) [(a Item) (b Item)] i32/T
+(fn (same-rank (Item o/Ord)) [(a Item) (b Item)] bool/T (equal/same a b))
+(export/fn tied [(a i32/T) (b i32/T)] bool/T (same-rank (new Score a) (new Score b)))
+(fn (rank (Item o/Ord)) [(a Item) (b Item)] i32/T
   (match (o/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn small [(a i32/T) (b i32/T)] i32/T (rank a b))
-(fn large [(a i64/T) (b i64/T)] i32/T (rank a b))
-(fn score [(a i32/T) (b i32/T)] i32/T (rank (new Score a) (new Score b)))
-(fn ties-keep-left [] bool/T
+(export/fn small [(a i32/T) (b i32/T)] i32/T (rank a b))
+(export/fn large [(a i64/T) (b i64/T)] i32/T (rank a b))
+(export/fn score [(a i32/T) (b i32/T)] i32/T (rank (new Score a) (new Score b)))
+(export/fn ties-keep-left [] bool/T
   (let/* [(left (new Score 7)) (right (new Score 7))]
     (and (ref/same left (o/min left right)) (ref/same left (o/max left right)))))`))).exports
 assert.equal(ordering['ties-keep-left'](), 1)
@@ -2138,9 +2138,9 @@ for (const [compare, values] of [
 const pairEquality = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair :as p)
 (import std/equal :as eq)
-(fn (nested (A eq/Eq)) [(x A) (y A) (left bool/T) (right bool/T)] bool/T
+(export/fn (nested (A eq/Eq)) [(x A) (y A) (left bool/T) (right bool/T)] bool/T
   (eq/same (p/make (p/make 7 x) left) (p/make (p/make 7 y) right)))
-(fn compare [(a i32/T) (b i32/T) (x bool/T) (y bool/T)] bool/T (nested a b x y))`))).exports
+(export/fn compare [(a i32/T) (b i32/T) (x bool/T) (y bool/T)] bool/T (nested a b x y))`))).exports
 assert.equal(pairEquality.compare(42, 42, 1, 1), 1)
 assert.equal(pairEquality.compare(42, 41, 1, 1), 0)
 assert.equal(pairEquality.compare(42, 42, 1, 0), 0)
@@ -2154,63 +2154,63 @@ const enumEquality = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/list)
 (import std/queue)
 (import std/order)
-(struct Probe [(value i32/T)])
+(export/struct Probe [(value i32/T)])
 (global (mut count) i32/T 0)
-(fn/private same [(a Probe) (b Probe)] bool/T
+(fn same [(a Probe) (b Probe)] bool/T
   (do (global/set count (+ (global/get count) 1)) (= (get a value) (get b value))))
 (impl equal/Eq Probe (equal same))
-(fn/private compare-probes [(a Probe) (b Probe)] order/T
+(fn compare-probes [(a Probe) (b Probe)] order/T
   (do
     (global/set count (+ (global/get count) 1))
     (order/compare (get a value) (get b value))))
 (impl order/Ord Probe (compare compare-probes))
-(fn probes [(length i32/T)] (array/T Probe) (array/repeat (new Probe 1) length))
-(fn change [(items (array/T Probe)) (at i32/T) (n i32/T)] unit/T
+(export/fn probes [(length i32/T)] (array/T Probe) (array/repeat (new Probe 1) length))
+(export/fn change [(items (array/T Probe)) (at i32/T) (n i32/T)] unit/T
   (array/set items at (new Probe n)))
-(fn arrays [(a (array/T Probe)) (b (array/T Probe))] bool/T (equal/same a b))
-(fn array-rank [(a (array/T Probe)) (b (array/T Probe))] i32/T
+(export/fn arrays [(a (array/T Probe)) (b (array/T Probe))] bool/T (equal/same a b))
+(export/fn array-rank [(a (array/T Probe)) (b (array/T Probe))] i32/T
   (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn sort-rows [(a (array/T Probe)) (b (array/T Probe)) (c (array/T Probe))] (array/T (array/T Probe))
+(export/fn sort-rows [(a (array/T Probe)) (b (array/T Probe)) (c (array/T Probe))] (array/T (array/T Probe))
   (array/sorted (array/literal (array/T Probe) a b c)))
-(fn row-at [(rows (array/T (array/T Probe))) (index i32/T)] (array/T Probe)
+(export/fn row-at [(rows (array/T (array/T Probe))) (index i32/T)] (array/T Probe)
   (array/get rows index))
-(fn nested-arrays [(a (array/T Probe)) (b (array/T Probe))] bool/T
+(export/fn nested-arrays [(a (array/T Probe)) (b (array/T Probe))] bool/T
   (equal/same (array/literal (array/T Probe) a) (array/literal (array/T Probe) b)))
-(fn calls [] i32/T (global/get count))
-(fn empty [] (list/T Probe) (list/empty))
-(fn prepend [(n i32/T) (rest (list/T Probe))] (list/T Probe)
+(export/fn calls [] i32/T (global/get count))
+(export/fn empty [] (list/T Probe) (list/empty))
+(export/fn prepend [(n i32/T) (rest (list/T Probe))] (list/T Probe)
   (list/prepend (new Probe n) rest))
-(fn range [(n i32/T) (rest (list/T Probe))] (list/T Probe)
+(export/fn range [(n i32/T) (rest (list/T Probe))] (list/T Probe)
   (if (= n 0) rest (range (- n 1) (prepend n rest))))
-(fn queue-empty [] (queue/T Probe) (queue/empty))
-(fn queue-push [(q (queue/T Probe)) (x i32/T)] (queue/T Probe)
+(export/fn queue-empty [] (queue/T Probe) (queue/empty))
+(export/fn queue-push [(q (queue/T Probe)) (x i32/T)] (queue/T Probe)
   (queue/push q (new Probe x)))
-(fn queue-tail [(q (queue/T Probe))] (queue/T Probe)
+(export/fn queue-tail [(q (queue/T Probe))] (queue/T Probe)
   (match (queue/pop q) ((Some p) (get p second)) ((None) (trap))))
-(fn queues [(a (queue/T Probe)) (b (queue/T Probe))] bool/T (equal/same a b))
-(fn queue-rank [(a (queue/T Probe)) (b (queue/T Probe))] i32/T
+(export/fn queues [(a (queue/T Probe)) (b (queue/T Probe))] bool/T (equal/same a b))
+(export/fn queue-rank [(a (queue/T Probe)) (b (queue/T Probe))] i32/T
   (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn lists [(a (list/T Probe)) (b (list/T Probe))] bool/T (equal/same a b))
-(fn rank [(a (list/T Probe)) (b (list/T Probe))] i32/T
+(export/fn lists [(a (list/T Probe)) (b (list/T Probe))] bool/T (equal/same a b))
+(export/fn rank [(a (list/T Probe)) (b (list/T Probe))] i32/T
   (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn min-left [(a (list/T Probe)) (b (list/T Probe))] bool/T
+(export/fn min-left [(a (list/T Probe)) (b (list/T Probe))] bool/T
   (ref/same (order/min a b) a))
-(fn nested-lists [(a (list/T Probe)) (b (list/T Probe))] bool/T
+(export/fn nested-lists [(a (list/T Probe)) (b (list/T Probe))] bool/T
   (equal/same (list/prepend a (list/empty)) (list/prepend b (list/empty))))
-(fn/private optional [(present bool/T) (n i32/T)] (option/T Probe)
+(fn optional [(present bool/T) (n i32/T)] (option/T Probe)
   (if present (variant option/T Some (new Probe n)) (variant option/T None)))
-(fn/private outcome [(ok bool/T) (n i32/T)] (result/T (pair/T i32/T (option/T Probe)) Probe)
+(fn outcome [(ok bool/T) (n i32/T)] (result/T (pair/T i32/T (option/T Probe)) Probe)
   (if ok (variant result/T Ok (pair/make 1 (optional true n)))
     (variant result/T Err (new Probe n))))
-(fn options [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] bool/T
+(export/fn options [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] bool/T
   (equal/same (optional a x) (optional b y)))
-(fn key-rank [(a i32/T) (a-present bool/T) (x i32/T) (b i32/T) (b-present bool/T) (y i32/T)] i32/T
+(export/fn key-rank [(a i32/T) (a-present bool/T) (x i32/T) (b i32/T) (b-present bool/T) (y i32/T)] i32/T
   (match (order/compare (pair/make (new Probe a) (optional a-present x))
     (pair/make (new Probe b) (optional b-present y)))
     ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn result-rank [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] i32/T
+(export/fn result-rank [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] i32/T
   (match (order/compare (outcome a x) (outcome b y)) ((Less) -1) ((Equal) 0) ((Greater) 1)))
-(fn results [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] bool/T
+(export/fn results [(a bool/T) (x i32/T) (b bool/T) (y i32/T)] bool/T
   (equal/same (outcome a x) (outcome b y)))`))).exports
 {
   const {probes, change, arrays, calls} = enumEquality
@@ -2320,16 +2320,16 @@ for (const [compare, isOption] of [[enumEquality.options, true], [enumEquality.r
 
 const exceptionModule = compile(`
 (import errors/events :as e)
-(tag stop [])
+(export/tag stop [])
 (export "stop" (tag stop))
 (export "payload" (tag e/problem))
 (global (mut ticks) i32/T 0)
-(fn tick [] i32/T (do (global/set ticks (+ (global/get ticks) 1)) (global/get ticks)))
-(fn count [] i32/T (global/get ticks))
-(fn stop-now [] i64/T (throw stop))
-(fn mixed [] bool/T (throw e/problem (tick) (i64/from-i32 (tick)) (f32/literal "1.5") (f64/literal -2.5)))
-(fn early [] i32/T (throw e/problem (tick) (return 17) (f32/from-i32 (tick)) (f64/from-i32 (tick))))`,
-  new Map([['errors/events', '(tag problem [i32/T i64/T f32/T f64/T])']]))
+(export/fn tick [] i32/T (do (global/set ticks (+ (global/get ticks) 1)) (global/get ticks)))
+(export/fn count [] i32/T (global/get ticks))
+(export/fn stop-now [] i64/T (throw stop))
+(export/fn mixed [] bool/T (throw e/problem (tick) (i64/from-i32 (tick)) (f32/literal "1.5") (f64/literal -2.5)))
+(export/fn early [] i32/T (throw e/problem (tick) (return 17) (f32/from-i32 (tick)) (f64/from-i32 (tick))))`,
+  new Map([['errors/events', '(export/tag problem [i32/T i64/T f32/T f64/T])']]))
 const exceptions = new WebAssembly.Instance(new WebAssembly.Module(exceptionModule)).exports
 assert.throws(() => exceptions['stop-now'](), e =>
   e instanceof WebAssembly.Exception && e.is(exceptions.stop) && !e.is(exceptions.payload))
@@ -2342,16 +2342,16 @@ assert.equal(exceptions.early(), 17)
 assert.equal(exceptions.count(), 3)
 
 const consumerModule = new WebAssembly.Module(compile(`
-(tag local [])
+(export/tag local [])
 (import host/events :as events)
 (export "received" (tag events/problem))
 (export "local" (tag local))
-(fn fail [(code i32/T) (detail i64/T)] i32/T
+(export/fn fail [(code i32/T) (detail i64/T)] i32/T
   (throw events/problem code detail (f32/literal "3.5") (f64/literal -4.5)))
-(fn stop-now [] i32/T (throw events/stop))
-(fn local-stop [] i32/T (throw local))`, new Map([['host/events', `
-(import/tag problem "provider" "payload" [i32/T i64/T f32/T f64/T])
-(import/tag stop "provider" "stop" [])`]])))
+(export/fn stop-now [] i32/T (throw events/stop))
+(export/fn local-stop [] i32/T (throw local))`, new Map([['host/events', `
+(export/import/tag problem "provider" "payload" [i32/T i64/T f32/T f64/T])
+(export/import/tag stop "provider" "stop" [])`]])))
 const consumer = new WebAssembly.Instance(consumerModule, {provider: exceptions}).exports
 assert.equal(consumer.received, exceptions.payload)
 assert.throws(() => consumer.fail(17, -42n), e => {
@@ -2368,22 +2368,22 @@ assert.throws(() => new WebAssembly.Instance(consumerModule, {
 
 const handlerModule = new WebAssembly.Module(compile(`
 (import host/events :as e)
-(import/fn invoke "host" "invoke" [i32/T] i64/T)
-(tag stop [])
-(fn run [(mode i32/T)] i64/T
+(export/import/fn invoke "host" "invoke" [i32/T] i64/T)
+(export/tag stop [])
+(export/fn run [(mode i32/T)] i64/T
   (try (invoke mode)
     (catch e/problem [code detail] (i64/+ (i64/from-i32 code) detail))))
-(fn early [(mode i32/T)] i64/T
+(export/fn early [(mode i32/T)] i64/T
   (i64/+ (i64/from-i32 1)
     (try (return (invoke mode)) (catch e/problem [_ detail] detail))))
-(fn nested [] i64/T
+(export/fn nested [] i64/T
   (try
     (try (throw stop) (catch stop [] (throw e/problem 7 (i64/from-i32 11))))
     (catch e/problem [a b] (i64/- b (i64/from-i32 a)))))
-(fn capture [] i32/T
+(export/fn capture [] i32/T
   (apply (try (throw e/problem 23 (i64/from-i32 0))
     (catch e/problem [code _] (lambda [] i32/T code)))))`,
-  new Map([['host/events', '(import/tag problem "host" "problem" [i32/T i64/T])']])))
+  new Map([['host/events', '(export/import/tag problem "host" "problem" [i32/T i64/T])']])))
 const problem = new WebAssembly.Tag({parameters: ['i32', 'i64']})
 const unrelated = new WebAssembly.Tag({parameters: ['i32', 'i64']})
 const handlers = new WebAssembly.Instance(handlerModule, {host: {
@@ -2403,14 +2403,14 @@ assert.equal(handlers.capture(), 23)
 
 const laneCases = [0, 1, 2, 3]
 const laneFunctions = laneCases.map(replaced => `
-(fn/private replace${replaced} [(v v128/T) (n i32/T)] v128/T (i32x4/replace-lane v ${replaced} n))
+(fn replace${replaced} [(v v128/T) (n i32/T)] v128/T (i32x4/replace-lane v ${replaced} n))
 ${laneCases.map(read => `
-(fn read${replaced}-${read} [(base i32/T) (value i32/T) (updated bool/T)] i32/T
+(export/fn read${replaced}-${read} [(base i32/T) (value i32/T) (updated bool/T)] i32/T
   (let/* [(original (i32x4/splat base))
     (changed (replace${replaced} original value))]
     (i32x4/extract-lane (select changed original updated) ${read})))`).join('\n')}`).join('\n')
 const vectors = new WebAssembly.Instance(new WebAssembly.Module(compile(laneFunctions + `
-(fn zero [] i32/T (i32x4/extract-lane (array/get (array/new-default v128/T 1) 0) 3))`))).exports
+(export/fn zero [] i32/T (i32x4/extract-lane (array/get (array/new-default v128/T 1) 0) 3))`))).exports
 assert.equal(vectors.zero(), 0)
 for (const replaced of laneCases) {
   for (const read of laneCases) {
@@ -2426,7 +2426,7 @@ const vectorOps = [
   ['mul', '*', Math.imul],
 ]
 const laneArithmetic = vectorOps.map(([name, op]) => laneCases.map(lane => `
-(fn ${name}${lane} [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (e i32/T) (f i32/T) (g i32/T) (h i32/T)] i32/T
+(export/fn ${name}${lane} [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (e i32/T) (f i32/T) (g i32/T) (h i32/T)] i32/T
   (i32x4/extract-lane (i32x4/${op} (pack a b c d) (pack e f g h)) ${lane}))`).join('\n')).join('\n')
 const maskCases = [
   ['=', (a, b) => a === b], ['!=', (a, b) => a !== b],
@@ -2438,24 +2438,24 @@ const maskCases = [
   ['greater-equal-unsigned', (a, b) => (a >>> 0) >= (b >>> 0)],
 ]
 const comparisons = maskCases.map(([op], i) => `
-(fn compare${i} [] unit/T
+(export/fn compare${i} [] unit/T
   (memory/store-v128 data-page 32
     (i32x4/${op} (memory/load-v128 data-page 0) (memory/load-v128 data-page 16))))`).join('\n')
 const arithmetic = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(memory data-page 1)
+(export/memory data-page 1)
 (export "page" (memory data-page))
-(fn mask-bits [] i32/T (i32x4/bitmask (memory/load-v128 data-page 32)))
-(fn any-set [] bool/T (v128/any-true (memory/load-v128 data-page 32)))
-(fn all-set [] bool/T (i32x4/all-true (memory/load-v128 data-page 32)))
-(fn blend [] unit/T
+(export/fn mask-bits [] i32/T (i32x4/bitmask (memory/load-v128 data-page 32)))
+(export/fn any-set [] bool/T (v128/any-true (memory/load-v128 data-page 32)))
+(export/fn all-set [] bool/T (i32x4/all-true (memory/load-v128 data-page 32)))
+(export/fn blend [] unit/T
   (memory/store-v128 data-page 48
     (v128/bit-select (memory/load-v128 data-page 0)
       (memory/load-v128 data-page 16)
       (memory/load-v128 data-page 32))))
-(fn add-into [(dest i32/T) (a i32/T) (b i32/T)] unit/T
+(export/fn add-into [(dest i32/T) (a i32/T) (b i32/T)] unit/T
   (memory/store-v128 data-page dest
     (i32x4/+ (memory/load-v128 data-page a) (memory/load-v128 data-page b))))
-(fn/private pack [(a i32/T) (b i32/T) (c i32/T) (d i32/T)] v128/T
+(fn pack [(a i32/T) (b i32/T) (c i32/T) (d i32/T)] v128/T
   (i32x4/replace-lane
     (i32x4/replace-lane (i32x4/replace-lane (i32x4/splat a) 1 b) 2 c)
     3 d))
@@ -2528,14 +2528,14 @@ const shapes = [
 const laneClients = shapes.map(([shape, scalar, width]) => {
   const last = 16 / width - 1
   const extra = width < 4 ? `
-    (fn unsigned-${shape} [] i32/T
+    (export/fn unsigned-${shape} [] i32/T
       (${shape}/extract-lane-unsigned (memory/load-v128 m 16) ${last}))` : ''
   return `
-    (fn build-${shape} [] unit/T
+    (export/fn build-${shape} [] unit/T
       (memory/store-v128 m 16
         (${shape}/replace-lane (${shape}/splat (memory/load-${scalar} m 0))
           ${last} (memory/load-${scalar} m 8))))
-    (fn read-${shape} [] unit/T
+    (export/fn read-${shape} [] unit/T
       (memory/store-${scalar} m 32
         (${shape}/extract-lane (memory/load-v128 m 16) ${last})))
     ${extra}`
@@ -2584,18 +2584,18 @@ checkRelaxedProducts(compile)
 {
   const source = `
 (import std/pair)
-(type/alias Nested (pair/T (pair/T i32/T i32/T) (pair/T i32/T i32/T)))
+(export/type Nested (pair/T (pair/T i32/T i32/T) (pair/T i32/T i32/T)))
 (global (mut calls) i32/T 0)
-(fn/private make [(x i32/T)] Nested
+(fn make [(x i32/T)] Nested
   (do (global/set calls (+ (global/get calls) 1))
     (pair/make (pair/make x 1) (pair/make 2 3))))
-(fn count [] i32/T (global/get calls))
-(fn use [(x i32/T)] i32/T
+(export/fn count [] i32/T (global/get calls))
+(export/fn use [(x i32/T)] i32/T
   (let/* [([[x a] [_ b]] (make (+ x 1)))
     ([x [_ y]] (pair/make (+ x a) (pair/make 0 b)))]
     (apply (lambda [] (+ x y)))))
-(fn discard [] i32/T (let [[_ _] [_ _]] (make 0) (count)))
-(fn exit [] i32/T (let [[x _] _] (as Nested (return 42)) false))`
+(export/fn discard [] i32/T (let [[_ _] [_ _]] (make 0) (count)))
+(export/fn exit [] i32/T (let [[x _] _] (as Nested (return 42)) false))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
   assert.equal(api.use(37), 42)
   assert.equal(api.count(), 1)
@@ -2607,60 +2607,60 @@ const constructors = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
 (import std/pair)
 (import std/list)
-(fn contextual-map [(items (list/T i32/T)) (offset i32/T)] (list/T i32/T)
+(export/fn contextual-map [(items (list/T i32/T)) (offset i32/T)] (list/T i32/T)
   (list/map items (lambda [item] (+ item offset))))
-(fn map-flags [(offset i32/T)] i32/T
+(export/fn map-flags [(offset i32/T)] i32/T
   (let/* [(counter (new Counter 0))
     (numbers (list/prepend 2 (list/prepend 0 (list/empty))))
     (flags (list/map numbers (lambda [n] (do (bump counter) (> n offset)))))]
     (+ (get counter value)
       (+ (if (option/value-or (list/head flags) false) 10 0)
         (if (option/value-or (list/head (list/tail flags)) false) 100 0)))))
-(fn captured-callback [] i32/T
+(export/fn captured-callback [] i32/T
   (let mapped (contextual-map (list/prepend 40 (list/empty)) 2)
     (option/value-or (list/head mapped) 0)))
-(fn nested-callback [(x i32/T)] (-> i32/T (-> i32/T))
+(export/fn nested-callback [(x i32/T)] (-> i32/T (-> i32/T))
   (lambda [y] (lambda [] (return (+ x y)))))
-(fn escaped-callback [] i32/T (apply (apply (nested-callback 39) 3)))
-(fn inferred-result [(short bool/T)] i64/T
+(export/fn escaped-callback [] i32/T (apply (apply (nested-callback 39) 3)))
+(export/fn inferred-result [(short bool/T)] i64/T
   (let/* [(counter (new Counter 0))
     (choose (lambda [(x i32/T)] (if short (return (i64/from-i32 x)) (i64/literal "40"))))
     (make (lambda [] (lambda [] (apply choose (bump counter)))))
     (run (apply make))]
     (i64/+ (apply run) (i64/from-i32 (get counter value)))))
-(fn empty-numbers [] (list/T i32/T) (list/empty))
-(fn (identity A) [(value A)] A value)
-(fn result-context [] i32/T
+(export/fn empty-numbers [] (list/T i32/T) (list/empty))
+(export/fn (identity A) [(value A)] A value)
+(export/fn result-context [] i32/T
   (option/value-or (list/head (list/prepend 42 (identity (list/empty)))) 0))
-(fn early [] bool/T (identity (return true)))
-(fn (first A) [(value A) (ignored bool/T)] A value)
-(fn exit-before-result [] bool/T (first 42 (return true)))
-(struct Counter [(mut value i32/T)])
-(fn bump [(counter Counter)] i32/T
+(export/fn early [] bool/T (identity (return true)))
+(export/fn (first A) [(value A) (ignored bool/T)] A value)
+(export/fn exit-before-result [] bool/T (first 42 (return true)))
+(export/struct Counter [(mut value i32/T)])
+(export/fn bump [(counter Counter)] i32/T
   (do (set counter value (+ (get counter value) 1)) (get counter value)))
-(global annotated i32/T (as i32/T (+ 20 (as i32/T 22))))
-(fn ascribed [] i32/T
+(export/global annotated i32/T (as i32/T (+ 20 (as i32/T 22))))
+(export/fn ascribed [] i32/T
   (let/* [(c (new Counter 0))
     (v (as (option/T i32/T) (variant option/T Some (bump c))))]
     (+ (global/get annotated) (+ (option/value-or v 0) (get c value)))))
-(fn ascribed-exit [] i64/T
+(export/fn ascribed-exit [] i64/T
   (as bool/T (return (i64/literal "42"))))
-(fn typed-locals [] i32/T
+(export/fn typed-locals [] i32/T
   (let/* [((counter Counter) (new Counter 0))
     ((x i32/T) (bump counter))
     ((x i32/T) (+ (* 10 x) (bump counter)))
     ((items (list/T i32/T)) (list/empty))]
     (+ x (option/value-or (list/head items) 0))))
-(fn typed-exit [] i32/T
+(export/fn typed-exit [] i32/T
   (let (unused (list/T bool/T)) (return 42) false))
-(fn inferred [] i32/T
+(export/fn inferred [] i32/T
   (let/* [(counter (new Counter 0))
           (p (new pair/T (variant option/T Some (bump counter)) (bump counter)))]
     (+ (* 10 (option/value-or (get p first) 0)) (get p second))))
-(fn choose [] (-> bool/T (option/T i32/T))
+(export/fn choose [] (-> bool/T (option/T i32/T))
   (lambda [(present bool/T)] (option/T i32/T)
     (if present (return (variant option/T Some 42)) (variant option/T None))))
-(fn run [(present bool/T)] i32/T
+(export/fn run [(present bool/T)] i32/T
   (let pair (pair/make (apply (choose) present) 7)
     (option/value-or (get pair first) (get pair second))))`))).exports
 assert.equal(constructors['inferred-result'](1), 2n)
@@ -2682,39 +2682,39 @@ assert.equal(constructors.run(0), 7)
 
 const dispatch = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (global (mut effects) i32/T 0)
-(enum Event (Small i32/T) (Wide i64/T) (Pair i32/T i32/T) (Empty))
-(fn source [(n i32/T)] Event
+(export/enum Event (Small i32/T) (Wide i64/T) (Pair i32/T i32/T) (Empty))
+(export/fn source [(n i32/T)] Event
   (do (mark 1)
     (match n (0 (variant Event Small 42)) (1 (variant Event Wide (i64/literal "9007199254740993")))
       (2 (variant Event Pair 2 3)) (_ (variant Event Empty)))))
-(fn enum-result [(n i32/T)] i64/T
+(export/fn enum-result [(n i32/T)] i64/T
   (do (global/set effects 0)
     (match (source n)
       ((Pair x y) (do (mark 2) (i64/from-i32 (+ x y))))
       ((Wide x) (do (mark 3) (return x)))
       ((Small x) (do (mark 4) (i64/from-i32 x)))
       (_ (do (mark 5) (i64/literal "-1"))))))
-(fn trace [] i32/T (global/get effects))
-(fn mark [(value i32/T)] i32/T
+(export/fn trace [] i32/T (global/get effects))
+(export/fn mark [(value i32/T)] i32/T
   (do (global/set effects (+ (* 10 (global/get effects)) value)) value))
-(fn run [(n i32/T)] i32/T
+(export/fn run [(n i32/T)] i32/T
   (do (global/set effects 0)
     (match (do (mark 1) n) (-1 (mark 2)) (2 (mark 3)) (0 (mark 4)) (_ (mark 5)))
     (global/get effects)))
-(fn grouped [(n i32/T)] i32/T
+(export/fn grouped [(n i32/T)] i32/T
   (do (global/set effects 0)
     (match (do (mark 1) n)
       ((:or -2 0 1) (mark 2))
       ((:or 2 3) (mark 3))
       (_ (mark 4)))))
-(fn ranges [(n i32/T) (allow bool/T)] i32/T
+(export/fn ranges [(n i32/T) (allow bool/T)] i32/T
   (do (global/set effects 0)
     (match (do (mark 1) n)
       ((:or -1 (:range 0 127)) :when (do (mark 2) allow) (mark 3))
       ((:range -2147483648 0) (mark 4))
       ((:range 0 127) (mark 5))
       ((:range 128 2147483647) (mark 6)))))
-(fn wide-range [(n i64/T) (allow bool/T)] i32/T
+(export/fn wide-range [(n i64/T) (allow bool/T)] i32/T
   (do (global/set effects 0)
     (match (do (mark 1) n)
       ((:or (i64/literal "-9223372036854775808")
@@ -2722,23 +2722,23 @@ const dispatch = new WebAssembly.Instance(new WebAssembly.Module(compile(`
         :when (do (mark 2) allow) (mark 3))
       ((:range (i64/literal "-9223372036854775808") (i64/literal "9007199254740992")) (mark 4))
       ((:range (i64/literal "9007199254740992") (i64/literal "9223372036854775807")) (mark 5)))))
-(fn payload-wide [(n i64/T)] i32/T
+(export/fn payload-wide [(n i64/T)] i32/T
   (match (variant Event Wide n)
     ((Wide (:range (i64/literal "9223372036854775806") (i64/literal "9223372036854775807"))) 1)
     (_ 0)))
-(fn payload-range [(n i32/T)] i32/T
+(export/fn payload-range [(n i32/T)] i32/T
   (match (variant Event Small n)
     ((Small (:range 48 57)) 1)
     (_ 0)))
-(fn sparse [(n i32/T)] i32/T
+(export/fn sparse [(n i32/T)] i32/T
   (match n ((:or -2147483648 2147483647) 1) (_ 0)))
-(fn guarded [(n i32/T)] i32/T
+(export/fn guarded [(n i32/T)] i32/T
   (do (global/set effects 0)
     (match (do (mark 1) n)
       ((:or 0 1) :when (= (mark 2) n) (mark 3))
       ((:or 1 2) (mark 4))
       (_ (mark 5)))))
-(fn edge [(n i32/T)] i64/T
+(export/fn edge [(n i32/T)] i64/T
   (match n
     (2147483647 (return (i64/literal "10")))
     (2147483645 (i64/literal "20"))
@@ -2794,15 +2794,15 @@ for (const [input, result, trace] of [[0, 42n, 14], [1, 9007199254740993n, 13], 
 const elements = ['i32', 'i64', 'f32', 'f64', 'bool', 'unit', 'funcref']
 const defaultArrays = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (global (mut calls) i32/T 0)
-(fn size [] i32/T (do (global/set calls (+ 1 (global/get calls))) 2))
-(fn once [] i32/T
+(export/fn size [] i32/T (do (global/set calls (+ 1 (global/get calls))) 2))
+(export/fn once [] i32/T
   (let a (array/new-default i32/T (size))
     (do (array/set a 1 40) (+ (array/get a 1) (+ (array/get a 0) (global/get calls))))))
-(fn length [(n i32/T)] i32/T (array/length (array/new-default i32/T n)))
-(fn exit-size [] i32/T (array/length (array/new-default i64/T (return 42))))
+(export/fn length [(n i32/T)] i32/T (array/length (array/new-default i32/T n)))
+(export/fn exit-size [] i32/T (array/length (array/new-default i64/T (return 42))))
 ${elements.map(name => {
   const type = name === 'funcref' ? name : name + '/T'
-  return `(fn read-${name} [] ${type} (array/get (array/new-default ${type} 2) 1))`
+  return `(export/fn read-${name} [] ${type} (array/get (array/new-default ${type} 2) 1))`
 }).join('\n')}`))).exports
 for (const type of elements) {
   const expected = type === 'i64' ? 0n : type === 'funcref' ? null : 0
@@ -2815,29 +2815,29 @@ assert.equal(defaultArrays['exit-size'](), 42)
 
 {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(type/alias F (FnRef i32/T i32/T))
-(type/alias Slot (Nullable F))
-(fn inc [(n i32/T)] i32/T (+ n 1))
-(fn twice [(n i32/T)] i32/T (* n 2))
-(fn make [] (array/T Slot) (array/new-default Slot 4))
-(fn read [(xs (array/T Slot)) (i i32/T)] i32/T
+(export/type F (FnRef i32/T i32/T))
+(export/type Slot (Nullable F))
+(export/fn inc [(n i32/T)] i32/T (+ n 1))
+(export/fn twice [(n i32/T)] i32/T (* n 2))
+(export/fn make [] (array/T Slot) (array/new-default Slot 4))
+(export/fn read [(xs (array/T Slot)) (i i32/T)] i32/T
   (match (array/get xs i) (null -1) ((non-null f) (f 20))))
-(fn set-first [(xs (array/T Slot))] unit/T (array/set xs 0 (ref/func inc)))
-(fn fill [(xs (array/T Slot)) (at i32/T) (n i32/T)] unit/T
+(export/fn set-first [(xs (array/T Slot))] unit/T (array/set xs 0 (ref/func inc)))
+(export/fn fill [(xs (array/T Slot)) (at i32/T) (n i32/T)] unit/T
   (array/fill xs at (ref/func twice) n))
-(fn copy [(xs (array/T Slot)) (at i32/T) (from i32/T) (n i32/T)] unit/T
+(export/fn copy [(xs (array/T Slot)) (at i32/T) (from i32/T) (n i32/T)] unit/T
   (array/copy xs at (array/literal F (ref/func inc) (ref/func twice)) from n))
-(fn shift [(xs (array/T Slot)) (to i32/T) (from i32/T) (n i32/T)] unit/T
+(export/fn shift [(xs (array/T Slot)) (to i32/T) (from i32/T) (n i32/T)] unit/T
   (array/copy xs to xs from n))
-(fn erase [(xs (array/T Slot)) (at i32/T)] funcref
+(export/fn erase [(xs (array/T Slot)) (at i32/T)] funcref
   (let dst (array/new-default funcref 1)
     (do (array/copy dst 0 xs at 1) (array/get dst 0))))
 (global (mut visits) i32/T 0)
-(fn mark [(xs (array/T Slot))] (array/T Slot)
+(export/fn mark [(xs (array/T Slot))] (array/T Slot)
   (do (global/set visits (+ 1 (global/get visits))) xs))
-(fn early [(xs (array/T Slot))] i32/T
+(export/fn early [(xs (array/T Slot))] i32/T
   (do (array/copy (mark xs) 0 (return (global/get visits)) (trap) 1) 0))
-(fn early-fill [(xs (array/T Slot))] i32/T
+(export/fn early-fill [(xs (array/T Slot))] i32/T
   (do (array/fill (mark xs) 0 (return (global/get visits)) (trap)) 0))`))).exports
   const xs = api.make()
   const contents = () => [0, 1, 2, 3].map(i => api.read(xs, i))
@@ -2867,23 +2867,23 @@ assert.equal(defaultArrays['exit-size'](), 42)
 (import std/array)
 (import std/vector :as v)
 (import std/option :as o)
-(struct Item [(n i32/T)])
-(fn create [] (v/T i32/T) (v/create))
-(fn push [(xs (v/T i32/T)) (n i32/T)] unit/T (v/push xs n))
-(fn size [(xs (v/T i32/T))] i32/T (v/length xs))
-(fn read [(xs (v/T i32/T)) (i i32/T)] i32/T (o/value-or (v/maybe-get xs i) -1))
-(fn snapshot [(xs (v/T i32/T))] (array/T i32/T) (array/of-vector xs))
-(fn edit [(a (array/T i32/T)) (i i32/T) (n i32/T)] unit/T (array/set a i n))
-(fn at [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))
-(fn length [(a (array/T i32/T))] i32/T (array/length a))
-(fn cursor [(xs (v/T Item))] (iter/T Item) (iter/of-vector xs))
-(fn pull [(xs (iter/T Item))] Item (match (iter/next xs) ((Some item) item) (_ (trap))))
-(fn collect [(xs (iter/T Item))] (v/T Item) (v/of-iter xs))
-(fn count-items [(xs (v/T Item))] i32/T (v/length xs))
-(fn objects [] (v/T Item) (v/create))
-(fn box [(n i32/T)] Item (new Item n))
-(fn append [(xs (v/T Item)) (item Item)] unit/T (v/push xs item))
-(fn copied [(xs (v/T Item)) (i i32/T)] Item (array/get (array/of-vector xs) i))`))).exports
+(export/struct Item [(n i32/T)])
+(export/fn create [] (v/T i32/T) (v/create))
+(export/fn push [(xs (v/T i32/T)) (n i32/T)] unit/T (v/push xs n))
+(export/fn size [(xs (v/T i32/T))] i32/T (v/length xs))
+(export/fn read [(xs (v/T i32/T)) (i i32/T)] i32/T (o/value-or (v/maybe-get xs i) -1))
+(export/fn snapshot [(xs (v/T i32/T))] (array/T i32/T) (array/of-vector xs))
+(export/fn edit [(a (array/T i32/T)) (i i32/T) (n i32/T)] unit/T (array/set a i n))
+(export/fn at [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))
+(export/fn length [(a (array/T i32/T))] i32/T (array/length a))
+(export/fn cursor [(xs (v/T Item))] (iter/T Item) (iter/of-vector xs))
+(export/fn pull [(xs (iter/T Item))] Item (match (iter/next xs) ((Some item) item) (_ (trap))))
+(export/fn collect [(xs (iter/T Item))] (v/T Item) (v/of-iter xs))
+(export/fn count-items [(xs (v/T Item))] i32/T (v/length xs))
+(export/fn objects [] (v/T Item) (v/create))
+(export/fn box [(n i32/T)] Item (new Item n))
+(export/fn append [(xs (v/T Item)) (item Item)] unit/T (v/push xs item))
+(export/fn copied [(xs (v/T Item)) (i i32/T)] Item (array/get (array/of-vector xs) i))`))).exports
   const xs = api.create()
   assert.equal(api.length(api.snapshot(xs)), 0)
   assert.equal(api.read(xs, 0), -1)
@@ -2930,36 +2930,36 @@ assert.equal(defaultArrays['exit-size'](), 42)
 (import std/option)
 (import std/pair)
 (global (mut calls) i32/T 0)
-(fn source [(end i32/T)] (iter/T i32/T)
+(export/fn source [(end i32/T)] (iter/T i32/T)
   (iter/unfold 0 (lambda [i]
     (do
       (global/set calls (+ 1 (global/get calls)))
       (if (< i end) (variant option/T Some (pair/make i (+ i 1))) (variant option/T None))))))
-(fn wrap [(xs (iter/T i32/T))] (lookahead/T i32/T) (lookahead/of-iter xs))
-(fn peek [(c (lookahead/T i32/T))] i32/T (option/value-or (lookahead/peek c) -1))
-(fn take [(c (lookahead/T i32/T))] i32/T (option/value-or (lookahead/next c) -1))
-(fn pull [(xs (iter/T i32/T))] i32/T (option/value-or (iter/next xs) -1))
+(export/fn wrap [(xs (iter/T i32/T))] (lookahead/T i32/T) (lookahead/of-iter xs))
+(export/fn peek [(c (lookahead/T i32/T))] i32/T (option/value-or (lookahead/peek c) -1))
+(export/fn take [(c (lookahead/T i32/T))] i32/T (option/value-or (lookahead/next c) -1))
+(export/fn pull [(xs (iter/T i32/T))] i32/T (option/value-or (iter/next xs) -1))
 (global (mut checks) i32/T 0)
-(fn checked-digit [(ch i32/T)] bool/T
+(export/fn checked-digit [(ch i32/T)] bool/T
   (do
     (global/set checks (+ 1 (global/get checks)))
     (and (<= 48 ch) (<= ch 57))))
-(fn decimal [(c (lookahead/T i32/T)) (acc i32/T)] i32/T
+(export/fn decimal [(c (lookahead/T i32/T)) (acc i32/T)] i32/T
   (match (lookahead/next-if c checked-digit)
     ((Some ch) (decimal c (+ (* acc 10) (- ch 48))))
     ((None) acc)))
-(fn buffer [(length i32/T)] byte-array/T (byte-array/repeat 0 length))
-(fn put [(data byte-array/T) (index i32/T) (byte i32/T)] unit/T (byte-array/set data index byte))
-(fn read-bytes [(data byte-array/T)] (iter/T i32/T) (iter/of-byte-array data))
-(fn expect [(c (lookahead/T i32/T)) (ch i32/T)] i32/T
+(export/fn buffer [(length i32/T)] byte-array/T (byte-array/repeat 0 length))
+(export/fn put [(data byte-array/T) (index i32/T) (byte i32/T)] unit/T (byte-array/set data index byte))
+(export/fn read-bytes [(data byte-array/T)] (iter/T i32/T) (iter/of-byte-array data))
+(export/fn expect [(c (lookahead/T i32/T)) (ch i32/T)] i32/T
   (option/value-or (lookahead/next-if c (lambda [x] (= x ch))) -1))
-(fn inspect-next [(c (lookahead/T i32/T))] i32/T
+(export/fn inspect-next [(c (lookahead/T i32/T))] i32/T
   (option/value-or (lookahead/next-if c (lambda [_] (do (take c) (peek c) true))) -1))
-(fn digits-prefix [(c (lookahead/T i32/T))] (iter/T i32/T)
+(export/fn digits-prefix [(c (lookahead/T i32/T))] (iter/T i32/T)
   (lookahead/take-while c checked-digit))
-(fn skip-digits [(c (lookahead/T i32/T))] unit/T (lookahead/skip-while c checked-digit))
-(fn check-count [] i32/T (global/get checks))
-(fn count [] i32/T (global/get calls))`))).exports
+(export/fn skip-digits [(c (lookahead/T i32/T))] unit/T (lookahead/skip-while c checked-digit))
+(export/fn check-count [] i32/T (global/get checks))
+(export/fn count [] i32/T (global/get calls))`))).exports
   const xs = api.source(4)
   const c = api.wrap(xs)
   assert.equal(api.count(), 0)
@@ -3042,35 +3042,35 @@ assert.equal(defaultArrays['exit-size'](), 42)
 const indexedArrays = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/array :as a)
 (import std/option :as o)
-(fn digits [(xs (array/T i32/T))] i64/T
+(export/fn digits [(xs (array/T i32/T))] i64/T
   (a/fold xs (i64/literal "1")
     (lambda [acc x] (i64/+ (i64/* acc (i64/literal "10")) (i64/from-i32 x)))))
-(fn example [] i64/T (digits (array/literal i32/T 2 3 4)))
-(fn empty-fold [] i64/T (digits (array/literal i32/T)))
-(struct Box [(mut value i32/T)])
+(export/fn example [] i64/T (digits (array/literal i32/T 2 3 4)))
+(export/fn empty-fold [] i64/T (digits (array/literal i32/T)))
+(export/struct Box [(mut value i32/T)])
 (global (mut calls) i32/T 0)
-(fn build [(n i32/T)] (array/T Box)
+(export/fn build [(n i32/T)] (array/T Box)
   (do (global/set calls 0)
     (a/init n (lambda [i]
       (do (if (= i (global/get calls)) () (trap))
         (global/set calls (+ i 1))
         (new Box i))))))
-(fn count [] i32/T (global/get calls))
-(fn read [(xs (array/T Box)) (i i32/T)] i32/T (get (array/get xs i) value))
-(fn write [(xs (array/T Box)) (i i32/T) (n i32/T)] unit/T (set (array/get xs i) value n))
-(fn mapped [(xs (array/T Box))] (array/T i32/T)
+(export/fn count [] i32/T (global/get calls))
+(export/fn read [(xs (array/T Box)) (i i32/T)] i32/T (get (array/get xs i) value))
+(export/fn write [(xs (array/T Box)) (i i32/T) (n i32/T)] unit/T (set (array/get xs i) value n))
+(export/fn mapped [(xs (array/T Box))] (array/T i32/T)
   (a/map xs (lambda [box] (+ (get box value) 40))))
-(fn number [(xs (array/T i32/T)) (i i32/T)] i32/T (array/get xs i))
-(fn seek [(xs (array/T Box)) (target i32/T)] i32/T
+(export/fn number [(xs (array/T i32/T)) (i i32/T)] i32/T (array/get xs i))
+(export/fn seek [(xs (array/T Box)) (target i32/T)] i32/T
   (do (global/set calls 0)
     (match (a/find xs (lambda [box]
       (do (global/set calls (+ (global/get calls) 1)) (= (get box value) target))))
       ((Some box) (get box value))
       ((None) -1))))
-(fn snapshot [] i32/T
+(export/fn snapshot [] i32/T
   (let xs (array/literal i32/T 41)
     (o/value-or (a/find xs (lambda [x] (do (array/set xs 0 99) true))) 0)))
-(fn empty-map [] i32/T
+(export/fn empty-map [] i32/T
   (array/length ((a/map i32/T i32/T) (array/literal i32/T) (lambda [x] (trap)))))`))).exports
 indexedArrays.build(0)
 assert.equal(indexedArrays.count(), 0)
@@ -3097,20 +3097,20 @@ assert.equal(indexedArrays.snapshot(), 41)
 
 const guarded = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option :as opt)
-(enum Envelope (Item (opt/T i32/T)) (Empty))
-(fn filter-positive [(present bool/T) (n i32/T)] i32/T
+(export/enum Envelope (Item (opt/T i32/T)) (Empty))
+(export/fn filter-positive [(present bool/T) (n i32/T)] i32/T
   (let (v (opt/T i32/T)) (if present (variant opt/T Some n) (variant opt/T None))
     (opt/value-or (opt/filter v (lambda [x] (do (mark 5) (> x 0)))) 0)))
 (global (mut trace) i32/T 0)
-(fn mark [(digit i32/T)] unit/T
+(export/fn mark [(digit i32/T)] unit/T
   (global/set trace (+ (* (global/get trace) 10) digit)))
-(fn build [(n i32/T)] Envelope
+(export/fn build [(n i32/T)] Envelope
   (do
     (mark 1)
     (if (= n 0) (variant Envelope Empty)
       (variant Envelope Item (if (= n 1) (variant opt/T None) (variant opt/T Some n))))))
-(fn trace-value [] i32/T (global/get trace))
-(fn choose [(n i32/T)] i32/T
+(export/fn trace-value [] i32/T (global/get trace))
+(export/fn choose [(n i32/T)] i32/T
   (do
     (global/set trace 0)
     (match (build n)
@@ -3122,11 +3122,11 @@ const guarded = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       ((Item (Some x)) (+ x 10))
       ((Item (None)) 1)
       ((Empty) 2))))
-(fn guard-exit [(v (opt/T i32/T))] i32/T
+(export/fn guard-exit [(v (opt/T i32/T))] i32/T
   (match v
     ((Some n) :when (return n) 0)
     (_ 7)))
-(fn exiting [] i32/T (guard-exit (variant opt/T Some 42)))`))).exports
+(export/fn exiting [] i32/T (guard-exit (variant opt/T Some 42)))`))).exports
 for (const [n, value, trace] of [[12, 112, 12], [0, 0, 13], [1, 1, 13], [-2, -2, 1234], [2, 12, 1234]]) {
   assert.equal(guarded.choose(n), value)
   assert.equal(guarded['trace-value'](), trace)
@@ -3141,17 +3141,17 @@ assert.equal(guarded['trace-value'](), 123455)
 const initializedTables = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import lib/callbacks :as cb)
 (import lib/fns :as f)
-(table remote funcref 2 :init (ref/func f/answer))
+(export/table remote funcref 2 :init (ref/func f/answer))
 (export "remote" (table remote))
 (export "slots" (table cb/slots))
-(fn invoke [(slot i32/T)] i32/T (table/call cb/slots slot [] i32/T))
-(fn host-default [] i32/T (table/call remote 1 [] i32/T))`, new Map([
-  ['lib/fns', '(import/fn answer "host" "answer" [] i32/T)'],
+(export/fn invoke [(slot i32/T)] i32/T (table/call cb/slots slot [] i32/T))
+(export/fn host-default [] i32/T (table/call remote 1 [] i32/T))`, new Map([
+  ['lib/fns', '(export/import/fn answer "host" "answer" [] i32/T)'],
   ['lib/callbacks', `
-(table slots funcref 4 5 :init (ref/func default))
+(export/table slots funcref 4 5 :init (ref/func default))
 (elements slots 1 [replacement (ref/null-func)])
-(fn/private default [] i32/T 42)
-(fn/private replacement [] i32/T 7)`],
+(fn default [] i32/T 42)
+(fn replacement [] i32/T 7)`],
 ]))), {host: {answer: () => 99}}).exports
 assert.deepEqual([0, 1, 3].map(i => initializedTables.invoke(i)), [42, 7, 42])
 assert.equal(initializedTables.slots.get(2), null)
@@ -3163,16 +3163,16 @@ assert.equal(initializedTables.slots.get(4), null)
 const tableGlobalClient = new WebAssembly.Module(compile(`
 (import config/handlers :as cfg)
 (import app/routing :as r)
-(table direct funcref 2 :init (global/get cfg/seed))
+(export/table direct funcref 2 :init (global/get cfg/seed))
 (export "direct" (table direct))
 (export "routes" (table r/routes))
-(fn invoke [(slot i32/T)] i32/T (table/call r/routes slot [] i32/T))`, new Map([
-  ['config/handlers', '(import/global seed "host" "default" funcref)'],
+(export/fn invoke [(slot i32/T)] i32/T (table/call r/routes slot [] i32/T))`, new Map([
+  ['config/handlers', '(export/import/global seed "host" "default" funcref)'],
   ['app/routing', `
-(table routes funcref 3 3 :init (global/get local-default))
-(import/global local-default "host" "default" funcref)
+(export/table routes funcref 3 3 :init (global/get local-default))
+(export/import/global local-default "host" "default" funcref)
 (elements routes 1 [override])
-(fn/private override [] i32/T 7)`],
+(fn override [] i32/T 7)`],
 ])))
 for (const seed of [null, initializedTables.slots.get(0)]) {
   const imported = new WebAssembly.Global({value: 'anyfunc', mutable: false}, seed)
@@ -3187,19 +3187,19 @@ for (const seed of [null, initializedTables.slots.get(0)]) {
 
 const literalBytes = [0, 1, 2, 3, 127, 128, 254, 255, 16, 32, 48, 64, 170, 187, 204, 221]
 const vectorGlobals = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(global seed v128/T (v128/literal [${literalBytes.join(' ')}]))
+(export/global seed v128/T (v128/literal [${literalBytes.join(' ')}]))
 (global (mut current) v128/T (global/get seed))
 (export "seed" (global seed))
 (export "current" (global current))
-(fn last-word [] i32/T (i32x4/extract-lane (global/get current) 3))`))).exports
+(export/fn last-word [] i32/T (i32x4/extract-lane (global/get current) 3))`))).exports
 const literalClient = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import/global seed "provider" "seed" v128/T)
-(import/global (mut current) "provider" "current" v128/T)
-(global snapshot v128/T (global/get seed))
-(memory page 1)
+(export/import/global seed "provider" "seed" v128/T)
+(export/import/global (mut current) "provider" "current" v128/T)
+(export/global snapshot v128/T (global/get seed))
+(export/memory page 1)
 (export "bytes" (memory page))
-(fn write [] unit/T (memory/store-v128 page 3 (global/get snapshot)))
-(fn replace [] unit/T (global/set current (v128/literal [0 0 0 0 0 0 0 0 0 0 0 0 4 3 2 1])))`)),
+(export/fn write [] unit/T (memory/store-v128 page 3 (global/get snapshot)))
+(export/fn replace [] unit/T (global/set current (v128/literal [0 0 0 0 0 0 0 0 0 0 0 0 4 3 2 1])))`)),
   {provider: vectorGlobals}).exports
 literalClient.write()
 const stored = new Uint8Array(literalClient.bytes.buffer, 2, 18)
@@ -3210,23 +3210,23 @@ assert.equal(vectorGlobals['last-word'](), 0x01020304)
 
 const vectorProvider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)
-(fn double [(x v128/T)] v128/T (i32x4/+ x x))
-(fn split [(x v128/T)] (pair/T v128/T i32/T) (pair/make (double x) (i32x4/extract-lane x 2)))
+(export/fn double [(x v128/T)] v128/T (i32x4/+ x x))
+(export/fn split [(x v128/T)] (pair/T v128/T i32/T) (pair/make (double x) (i32x4/extract-lane x 2)))
 (export/values "parts" split)`))).exports
 const vectorClient = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)
-(import/fn twice "provider" "double" [v128/T] v128/T)
-(import/values parts "provider" "parts" [v128/T] (pair/T v128/T i32/T))
-(table functions funcref 2 :init (ref/func twice))
+(export/import/fn twice "provider" "double" [v128/T] v128/T)
+(export/import/values parts "provider" "parts" [v128/T] (pair/T v128/T i32/T))
+(export/table functions funcref 2 :init (ref/func twice))
 (elements functions 1 [parts])
-(fn vector [(n i32/T)] v128/T (i32x4/replace-lane (i32x4/splat n) 2 7))
-(fn via-table [(n i32/T)] v128/T (table/call functions 0 [v128/T] v128/T (vector n)))
-(fn lane [(n i32/T)] i32/T (i32x4/extract-lane (via-table n) 0))
-(fn score [(r (pair/T v128/T i32/T))] i32/T (+ (i32x4/extract-lane (get r first) 0) (get r second)))
-(fn direct [(n i32/T)] i32/T (score (parts (vector n))))
-(fn indirect [(n i32/T)] i32/T
+(export/fn vector [(n i32/T)] v128/T (i32x4/replace-lane (i32x4/splat n) 2 7))
+(export/fn via-table [(n i32/T)] v128/T (table/call functions 0 [v128/T] v128/T (vector n)))
+(export/fn lane [(n i32/T)] i32/T (i32x4/extract-lane (via-table n) 0))
+(export/fn score [(r (pair/T v128/T i32/T))] i32/T (+ (i32x4/extract-lane (get r first) 0) (get r second)))
+(export/fn direct [(n i32/T)] i32/T (score (parts (vector n))))
+(export/fn indirect [(n i32/T)] i32/T
   (score (table/call-values functions 1 [v128/T] (pair/T v128/T i32/T) (vector n))))
-(fn wrong-slot [] i32/T (i32x4/extract-lane (table/call functions 1 [v128/T] v128/T (vector 0)) 0))`)),
+(export/fn wrong-slot [] i32/T (i32x4/extract-lane (table/call functions 1 [v128/T] v128/T (vector 0)) 0))`)),
   {provider: vectorProvider}).exports
 assert.equal(vectorClient.lane(21), 42)
 assert.equal(vectorClient.direct(4), 15)
@@ -3235,9 +3235,9 @@ assert.throws(() => vectorClient['wrong-slot'](), WebAssembly.RuntimeError)
 
 const nullablePayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
-(struct Box [(value i32/T)])
-(enum Pair (Fields (Nullable Box) (Nullable Box)))
-(fn choose [(v (option/T Pair))] i32/T
+(export/struct Box [(value i32/T)])
+(export/enum Pair (Fields (Nullable Box) (Nullable Box)))
+(export/fn choose [(v (option/T Pair))] i32/T
   (match v
     ((Some (Fields null null)) 0)
     ((Some (Fields null (non-null right))) (get right value))
@@ -3247,9 +3247,9 @@ const nullablePayloads = new WebAssembly.Instance(new WebAssembly.Module(compile
       (- (get right value) (get left value)))
     ((Some (Fields (non-null left) (non-null right))) (+ (get left value) (get right value)))
     ((None) -1)))
-(fn box [(n i32/T)] (Nullable Box)
+(export/fn box [(n i32/T)] (Nullable Box)
   (if (= n 0) (ref/null Box) (ref/nullable (new Box n))))
-(fn run [(present bool/T) (x i32/T) (y i32/T)] i32/T
+(export/fn run [(present bool/T) (x i32/T) (y i32/T)] i32/T
   (choose
     (if present (variant option/T Some (variant Pair Fields (box x) (box y))) (variant option/T None))))`))).exports
 for (const [x, y, expected] of [[0, 0, 0], [0, 7, 7], [3, 0, 3], [3, 7, 4], [7, 3, 10]]) {
@@ -3259,8 +3259,8 @@ for (const [x, y, expected] of [[0, 0, 0], [0, 7, 7], [3, 0, 3], [3, 7, 4], [7, 
 
 const textPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
-(enum Request (Command text/T (option/T text/T)))
-(fn classify [(r Request) (allow bool/T)] i32/T
+(export/enum Request (Command text/T (option/T text/T)))
+(export/fn classify [(r Request) (allow bool/T)] i32/T
   (match r
     ((Command "run" (Some "😀")) :when allow 1)
     ((Command "run" (Some "😀")) 2)
@@ -3270,7 +3270,7 @@ const textPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
     ((Command _ (Some "😀")) 6)
     ((Command _ (Some _)) 7)
     ((Command _ (None)) 8)))
-(fn run [(name i32/T) (arg i32/T) (allow bool/T)] i32/T
+(export/fn run [(name i32/T) (arg i32/T) (allow bool/T)] i32/T
   (let/*
     [
       (cmd (match name (0 (text/slice "#run" 1 4)) (1 "") (_ "runs")))
@@ -3291,8 +3291,8 @@ for (const [name, results] of [
 
 const integerPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
-(enum Point (At i32/T (option/T i64/T)))
-(fn classify [(p Point) (enabled bool/T)] i32/T
+(export/enum Point (At i32/T (option/T i64/T)))
+(export/fn classify [(p Point) (enabled bool/T)] i32/T
   (match p
     ((At -2147483648 (Some (i64/literal "-9223372036854775808"))) 1)
     ((At 2147483647 (Some (i64/literal "9223372036854775807"))) 2)
@@ -3302,7 +3302,7 @@ const integerPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(
     ((At 0 (Some _)) 6)
     ((At n (Some _)) n)
     ((At _ (None)) 8)))
-(fn run [(x i32/T) (y i64/T) (present bool/T) (enabled bool/T)] i32/T
+(export/fn run [(x i32/T) (y i64/T) (present bool/T) (enabled bool/T)] i32/T
   (classify (variant Point At x (if present (variant option/T Some y) (variant option/T None))) enabled))`))).exports
 for (const x of [-2147483648, 0, 7, 2147483647]) {
   for (const y of [-(1n << 63n), 9007199254740992n, 9007199254740993n, (1n << 63n) - 1n]) {
@@ -3321,8 +3321,8 @@ for (const x of [-2147483648, 0, 7, 2147483647]) {
 
 const boolPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
-(enum Flags (Pair bool/T (option/T bool/T)) (Empty))
-(fn classify [(v Flags) (ready bool/T)] i32/T
+(export/enum Flags (Pair bool/T (option/T bool/T)) (Empty))
+(export/fn classify [(v Flags) (ready bool/T)] i32/T
   (match v
     ((Pair true (Some false)) :when ready 1)
     ((Pair true (Some false)) 2)
@@ -3330,7 +3330,7 @@ const boolPayloads = new WebAssembly.Instance(new WebAssembly.Module(compile(`
     ((Pair _ (Some true)) 4)
     ((Pair _ (None)) 5)
     ((Empty) 6)))
-(fn run [(a bool/T) (tag i32/T) (b bool/T) (ready bool/T)] i32/T
+(export/fn run [(a bool/T) (tag i32/T) (b bool/T) (ready bool/T)] i32/T
   (classify
     (if (= tag 0) (variant Flags Empty)
       (variant Flags Pair a (if (= tag 1) (variant option/T None) (variant option/T Some b))))
@@ -3343,10 +3343,10 @@ for (const [a, tag, b, ready, expected] of [
 const textPatterns = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/equal)
 (global (mut trace) i32/T 0)
-(fn mark [(digit i32/T)] unit/T
+(export/fn mark [(digit i32/T)] unit/T
   (global/set trace (+ (* (global/get trace) 10) digit)))
-(fn trace-value [] i32/T (global/get trace))
-(fn select-text [(choice i32/T) (enabled bool/T)] i32/T
+(export/fn trace-value [] i32/T (global/get trace))
+(export/fn select-text [(choice i32/T) (enabled bool/T)] i32/T
   (do
     (global/set trace 0)
     (match
@@ -3364,10 +3364,10 @@ const textPatterns = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       ("a" 30)
       ("é" 40)
       (_ 50))))
-(fn compare-dynamic [] bool/T
+(export/fn compare-dynamic [] bool/T
   (let a (text/slice "xa😀" 1 4)
     (and (text/= a "a😀") (equal/same a "a😀"))))
-(fn early [] i32/T
+(export/fn early [] i32/T
   (do (text/= (return 42) (trap)) 0))`))).exports
 for (const [choice, enabled, expected, trace] of [
   [0, 0, 10, 1], [1, 1, 20, 12], [1, 0, 21, 12], [2, 1, 20, 12], [2, 0, 50, 12],
@@ -3381,10 +3381,10 @@ assert.equal(textPatterns.early(), 42)
 
 const scalarGuards = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (global (mut trace) i32/T 0)
-(fn mark [(n i32/T)] unit/T
+(export/fn mark [(n i32/T)] unit/T
   (global/set trace (+ (* (global/get trace) 10) n)))
-(fn trace-value [] i32/T (global/get trace))
-(fn select-int [(x i32/T) (enabled bool/T)] i32/T
+(export/fn trace-value [] i32/T (global/get trace))
+(export/fn select-int [(x i32/T) (enabled bool/T)] i32/T
   (do
     (global/set trace 0)
     (match (do (mark 1) x)
@@ -3395,7 +3395,7 @@ const scalarGuards = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       (-0 :when (return 3) 4)
       (2147483647 5)
       (_ 6))))
-(fn select-wide [(x i64/T) (allow bool/T)] i32/T
+(export/fn select-wide [(x i64/T) (allow bool/T)] i32/T
   (do
     (global/set trace 0)
     (match (do (mark 1) x)
@@ -3406,7 +3406,7 @@ const scalarGuards = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       ((i64/literal "+09007199254740993") 4)
       ((i64/literal "9223372036854775807") 5)
       (_ 6))))
-(fn select-bool [(value bool/T) (enabled bool/T)] i32/T
+(export/fn select-bool [(value bool/T) (enabled bool/T)] i32/T
   (do
     (global/set trace 0)
     (match (do (mark 1) value)
@@ -3438,20 +3438,20 @@ for (const [n, allow, expected, trace] of [
 }
 
 const nullableGuards = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(struct Box [(n i32/T)])
+(export/struct Box [(n i32/T)])
 (global (mut trace) i32/T 0)
-(fn mark [(digit i32/T)] unit/T
+(export/fn mark [(digit i32/T)] unit/T
   (global/set trace (+ (* (global/get trace) 10) digit)))
-(fn observe [(n i32/T)] (Nullable Box)
+(export/fn observe [(n i32/T)] (Nullable Box)
   (do (mark 1)
     (if (= n 0) (ref/null Box) (ref/nullable (new Box n)))))
-(enum Wrapped (Empty) (Item Box))
-(fn enum-guard [(n i32/T)] i32/T
+(export/enum Wrapped (Empty) (Item Box))
+(export/fn enum-guard [(n i32/T)] i32/T
   (match (variant Wrapped Item (new Box n))
     ((Item box) :when (> (get box n) 0) (get box n))
     (_ -1)))
-(fn trace-value [] i32/T (global/get trace))
-(fn choose [(n i32/T) (skip bool/T)] i32/T
+(export/fn trace-value [] i32/T (global/get trace))
+(export/fn choose [(n i32/T) (skip bool/T)] i32/T
   (do
     (global/set trace 0)
     (match (observe n)
@@ -3461,7 +3461,7 @@ const nullableGuards = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       (null 0)
       ((non-null box) :when (do (mark 5) (< (get box n) 0)) (return (get box n)))
       ((non-null box) (+ 10 (get box n))))))
-(fn exit-from-guard [(n i32/T)] i32/T
+(export/fn exit-from-guard [(n i32/T)] i32/T
   (match (observe n)
     ((non-null box) :when (return (get box n)) 0)
     (_ 42)))`))).exports
@@ -3482,9 +3482,9 @@ assert.equal(nullableGuards['exit-from-guard'](0), 42)
   const {run} = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/array)
 (import std/result)
-(struct Box [(value i32/T)])
-(import/fn visit "test" "visit" [i32/T] unit/T)
-(fn run [(length i32/T) (stop i32/T)] i32/T
+(export/struct Box [(value i32/T)])
+(export/import/fn visit "test" "visit" [i32/T] unit/T)
+(export/fn run [(length i32/T) (stop i32/T)] i32/T
   (let/* [(items (array/init length (lambda [i] (+ i 1))))
     (problem (new Box stop))
     (mapped (array/try-map items
@@ -3509,10 +3509,10 @@ assert.equal(nullableGuards['exit-from-guard'](0), 42)
 
 const mappedResult = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/result)
-(struct Problem [(code i32/T)])
+(export/struct Problem [(code i32/T)])
 (global (mut calls) i32/T 0)
-(fn calls-made [] i32/T (global/get calls))
-(fn run [(ok bool/T) (n i32/T)] i32/T
+(export/fn calls-made [] i32/T (global/get calls))
+(export/fn run [(ok bool/T) (n i32/T)] i32/T
   (let/*
     [
       (problem (new Problem n))
@@ -3535,8 +3535,8 @@ assert.equal(mappedResult['calls-made'](), 2)
 const optional = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
 (global (mut calls) i32/T 0)
-(fn calls-made [] i32/T (global/get calls))
-(fn run [(present bool/T) (positive bool/T)] i32/T
+(export/fn calls-made [] i32/T (global/get calls))
+(export/fn run [(present bool/T) (positive bool/T)] i32/T
   (let/*
     [(start (if present (variant (option/T bool/T) Some positive) (variant (option/T bool/T) None)))
       (number (option/map start
@@ -3557,7 +3557,7 @@ assert.equal(optional['calls-made'](), 4)
 
 const blocks = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
-(fn inferred [(mode i32/T)] i32/T
+(export/fn inferred [(mode i32/T)] i32/T
   (let choice
     (block :outer
       (match mode
@@ -3566,20 +3566,20 @@ const blocks = new WebAssembly.Instance(new WebAssembly.Module(compile(`
         (_ (variant option/T Some 7))))
     (option/value-or choice -1)))
 (global (mut calls) i32/T 0)
-(fn value [] i64/T (do (global/set calls (+ 1 (global/get calls))) (i64/literal "9007199254740993")))
-(fn run [(exit bool/T)] i64/T
+(export/fn value [] i64/T (do (global/set calls (+ 1 (global/get calls))) (i64/literal "9007199254740993")))
+(export/fn run [(exit bool/T)] i64/T
   (block :done i64/T
     (do (while :done exit
       (block :inner unit/T (leave :done (value))))
       (i64/literal "-1"))))
-(fn count [] i32/T (global/get calls))
-(fn shadow [] i32/T
+(export/fn count [] i32/T (global/get calls))
+(export/fn shadow [] i32/T
   (block :done i32/T
     (+ 2 (block :done i32/T (do (leave :done 40) (trap))))))
-(fn nested [] i32/T
+(export/fn nested [] i32/T
   (block :outer i32/T
     (block :inner i64/T (leave :inner (leave :outer 42)))))
-(fn returned [] i32/T (block :b bool/T (return 42)))`))).exports
+(export/fn returned [] i32/T (block :b bool/T (return 42)))`))).exports
 assert.equal(blocks.inferred(0), 42)
 assert.equal(blocks.inferred(1), -1)
 assert.equal(blocks.inferred(2), 7)
@@ -3592,20 +3592,20 @@ assert.equal(blocks.nested(), 42)
 assert.equal(blocks.returned(), 42)
 
 const select = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(struct Box [(n i32/T)])
+(export/struct Box [(n i32/T)])
 (global (mut visits) i32/T 0)
-(fn mark [(n i32/T)] i32/T (do (global/set visits (+ (* 10 (global/get visits)) n)) n))
-(fn trace [] i32/T (global/get visits))
-(fn eager [(flag bool/T)] i32/T
+(export/fn mark [(n i32/T)] i32/T (do (global/set visits (+ (* 10 (global/get visits)) n)) n))
+(export/fn trace [] i32/T (global/get visits))
+(export/fn eager [(flag bool/T)] i32/T
   (do (global/set visits 0) (select (mark 1) (mark 2) (do (mark 3) flag))))
-(fn stop-first [] i64/T
+(export/fn stop-first [] i64/T
   (select (return (i64/literal "42")) (trap) (trap)))
-(fn stop-second [] i64/T
+(export/fn stop-second [] i64/T
   (do (global/set visits 0) (select (mark 1) (return (i64/literal "42")) (trap))))
-(fn stop-condition [] i64/T
+(export/fn stop-condition [] i64/T
   (do (global/set visits 0) (select (mark 1) (mark 2) (return (i64/literal "42")))))
-(fn ref-result [(flag bool/T)] i32/T (get (select (new Box 5) (new Box 6) flag) n))
-(fn ref-func [(flag bool/T)] funcref (select (ref/func trace) (ref/null-func) flag))`))).exports
+(export/fn ref-result [(flag bool/T)] i32/T (get (select (new Box 5) (new Box 6) flag) n))
+(export/fn ref-func [(flag bool/T)] funcref (select (ref/func trace) (ref/null-func) flag))`))).exports
 for (const flag of [0, 1]) {
   assert.equal(select.eager(flag), flag ? 1 : 2)
   assert.equal(select.trace(), 123)
@@ -3620,34 +3620,34 @@ assert.equal(select.trace(), 12)
 
 const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/equal)
-(import/fn echo "host" "echo" [eq/T] eq/T)
+(export/import/fn echo "host" "echo" [eq/T] eq/T)
 (global (mut last) (Nullable eq/T) (ref/null eq/T))
-(struct Box [(n i32/T)])
-(enum Event (Value i32/T))
+(export/struct Box [(n i32/T)])
+(export/enum Event (Value i32/T))
 (global (mut visits) i32/T 0)
-(fn box [] Box (new Box 42))
-(fn event [] Event (variant Event Value 42))
-(fn items [] (array/T bool/T) (array/literal bool/T true))
-(fn buffer [] byte-array/T (byte-array/repeat 42 2))
-(fn string [] text/T (text/from-code-units (array/literal i32/T 65) 0 1))
-(fn closure [(n i32/T)] (-> i32/T) (lambda [] n))
-(fn boxes [(a Box) (b Box)] bool/T (ref/same a b))
-(fn events [(a Event) (b Event)] bool/T (ref/same a b))
-(fn arrays [(a (array/T bool/T)) (b (array/T bool/T))] bool/T (ref/same a b))
-(fn buffers [(a byte-array/T) (b byte-array/T)] bool/T (ref/same a b))
-(fn strings [(a text/T) (b text/T)] bool/T (ref/same a b))
-(fn closures [(a (-> i32/T)) (b (-> i32/T))] bool/T (ref/same a b))
-(fn test-array [(v (Nullable eq/T))] bool/T (ref/test arrayref v))
-(fn test-maybe-array [(v (Nullable eq/T))] bool/T (ref/test (Nullable arrayref) v))
-(fn cast-array [(v (Nullable eq/T))] (Nullable arrayref) (ref/cast (Nullable arrayref) v))
-(fn cast-number [(v (Nullable eq/T))] i32/T (i32/from-i31 (ref/cast i31/T v)))
-(fn erase-box [(a Box)] eq/T (eq/of-ref a))
-(fn erase-maybe [(a (Nullable Box))] (Nullable eq/T) (eq/of-ref a))
-(fn same [(a eq/T) (b eq/T)] bool/T (ref/same a b))
-(fn i31-value [(n i32/T)] eq/T (eq/of-ref (i31/from-i32 n)))
-(fn note [(digit i32/T)] unit/T
+(export/fn box [] Box (new Box 42))
+(export/fn event [] Event (variant Event Value 42))
+(export/fn items [] (array/T bool/T) (array/literal bool/T true))
+(export/fn buffer [] byte-array/T (byte-array/repeat 42 2))
+(export/fn string [] text/T (text/from-code-units (array/literal i32/T 65) 0 1))
+(export/fn closure [(n i32/T)] (-> i32/T) (lambda [] n))
+(export/fn boxes [(a Box) (b Box)] bool/T (ref/same a b))
+(export/fn events [(a Event) (b Event)] bool/T (ref/same a b))
+(export/fn arrays [(a (array/T bool/T)) (b (array/T bool/T))] bool/T (ref/same a b))
+(export/fn buffers [(a byte-array/T) (b byte-array/T)] bool/T (ref/same a b))
+(export/fn strings [(a text/T) (b text/T)] bool/T (ref/same a b))
+(export/fn closures [(a (-> i32/T)) (b (-> i32/T))] bool/T (ref/same a b))
+(export/fn test-array [(v (Nullable eq/T))] bool/T (ref/test arrayref v))
+(export/fn test-maybe-array [(v (Nullable eq/T))] bool/T (ref/test (Nullable arrayref) v))
+(export/fn cast-array [(v (Nullable eq/T))] (Nullable arrayref) (ref/cast (Nullable arrayref) v))
+(export/fn cast-number [(v (Nullable eq/T))] i32/T (i32/from-i31 (ref/cast i31/T v)))
+(export/fn erase-box [(a Box)] eq/T (eq/of-ref a))
+(export/fn erase-maybe [(a (Nullable Box))] (Nullable eq/T) (eq/of-ref a))
+(export/fn same [(a eq/T) (b eq/T)] bool/T (ref/same a b))
+(export/fn i31-value [(n i32/T)] eq/T (eq/of-ref (i31/from-i32 n)))
+(export/fn note [(digit i32/T)] unit/T
   (global/set visits (+ (* (global/get visits) 10) digit)))
-(fn classify [(input (Nullable eq/T))] i32/T
+(export/fn classify [(input (Nullable eq/T))] i32/T
   (do (global/set visits 0)
     (match (do (note 1) input)
       ((i31 n) :when (do (note 2) (< (i32/from-i31 n) 0))
@@ -3655,8 +3655,8 @@ const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       (null (do (note 4) 0))
       ((i31 n) (do (note 5) (i32/from-i31-unsigned n)))
       ((non-null _) (do (note 6) -1)))))
-(enum Entry (Fields (Nullable eq/T) eq/T) (Empty))
-(fn nested [(a (Nullable eq/T)) (b eq/T)] i32/T
+(export/enum Entry (Fields (Nullable eq/T) eq/T) (Empty))
+(export/fn nested [(a (Nullable eq/T)) (b eq/T)] i32/T
   (match (variant Entry Fields a b)
     ((:or (Fields (i31 n) _) (Fields _ (i31 n))) :when (< (i32/from-i31 n) 0)
       (i32/from-i31 n))
@@ -3668,15 +3668,15 @@ const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
     ((Fields (non-null _) _) 5)
     ((Empty) 6)))
 (global (mut saved-struct) (Nullable structref) (ref/null structref))
-(fn saved-struct-value [] (Nullable structref) (global/get saved-struct))
-(fn kind [(v (Nullable eq/T)) (save bool/T)] i32/T
+(export/fn saved-struct-value [] (Nullable structref) (global/get saved-struct))
+(export/fn kind [(v (Nullable eq/T)) (save bool/T)] i32/T
   (match v
     ((struct s) :when save (do (global/set saved-struct (ref/nullable s)) 3))
     ((array _) 2)
     ((i31 _) 1)
     ((struct _) 4)
     (null 0)))
-(fn nested-kind [(v (Nullable eq/T))] i32/T
+(export/fn nested-kind [(v (Nullable eq/T))] i32/T
   (match (variant Entry Fields v (eq/of-ref (i31/from-i32 0)))
     ((Fields (struct s) _) (if (ref/same (eq/of-ref s) (ref/require-non-null v)) 3 -1))
     ((Fields (array _) _) 2)
@@ -3684,37 +3684,37 @@ const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
     ((Fields null _) 0)
     ((Empty) -1)))
 (global (mut saved-array) (Nullable arrayref) (ref/null arrayref))
-(fn array-size [(v (Nullable eq/T))] i32/T
+(export/fn array-size [(v (Nullable eq/T))] i32/T
   (match v
     ((array a) :when (= (array/length a) 0) 0)
     ((array a) (do (global/set saved-array (ref/nullable a)) (array/length a)))
     (null -1)
     (_ -2)))
-(fn saved [] (Nullable arrayref) (global/get saved-array))
-(fn nested-size [(v (Nullable eq/T))] i32/T
+(export/fn saved [] (Nullable arrayref) (global/get saved-array))
+(export/fn nested-size [(v (Nullable eq/T))] i32/T
   (match (variant Entry Fields v (eq/of-ref (i31/from-i32 1)))
     ((Fields (array a) _) (array/length a))
     (_ -1)))
-(fn astral [] eq/T (eq/of-ref "A🙂"))
-(fn empty-array [] eq/T (eq/of-ref (array/literal i32/T)))
-(fn captured [(input eq/T)] (-> i32/T)
+(export/fn astral [] eq/T (eq/of-ref "A🙂"))
+(export/fn empty-array [] eq/T (eq/of-ref (array/literal i32/T)))
+(export/fn captured [(input eq/T)] (-> i32/T)
   (match input
     ((i31 n) (lambda [] (i32/from-i31 n)))
     (_ (lambda [] -1))))
-(fn invoke [(f (-> i32/T))] i32/T (apply f))
-(fn remember [(a eq/T)] eq/T
+(export/fn invoke [(f (-> i32/T))] i32/T (apply f))
+(export/fn remember [(a eq/T)] eq/T
   (do (global/set last (ref/nullable (echo a)))
     (ref/require-non-null (global/get last))))
-(fn erased-array [(a Box) (b Event)] (array/T eq/T)
+(export/fn erased-array [(a Box) (b Event)] (array/T eq/T)
   (array/literal eq/T (eq/of-ref a) (eq/of-ref b)))
-(fn at [(items (array/T eq/T)) (i i32/T)] eq/T (array/get items i))
-(fn early [] i32/T (do (eq/of-ref (return 42)) 0))
-(fn content [(a text/T) (b text/T)] bool/T (equal/text a b))
-(fn mark [(x i32/T) (a Box)] Box (do (global/set visits (+ (* 10 (global/get visits)) x)) a))
-(fn ordered [(a Box)] bool/T (do (global/set visits 0) (ref/same (mark 1 a) (mark 2 a))))
-(fn stop-first [(a Box)] bool/T (do (global/set visits 0) (ref/same (return false) (mark 2 a))))
-(fn stop-second [(a Box)] bool/T (do (global/set visits 0) (ref/same (mark 1 a) (return true))))
-(fn trace [] i32/T (global/get visits))`)), { host: { echo: value => value } }).exports
+(export/fn at [(items (array/T eq/T)) (i i32/T)] eq/T (array/get items i))
+(export/fn early [] i32/T (do (eq/of-ref (return 42)) 0))
+(export/fn content [(a text/T) (b text/T)] bool/T (equal/text a b))
+(export/fn mark [(x i32/T) (a Box)] Box (do (global/set visits (+ (* 10 (global/get visits)) x)) a))
+(export/fn ordered [(a Box)] bool/T (do (global/set visits 0) (ref/same (mark 1 a) (mark 2 a))))
+(export/fn stop-first [(a Box)] bool/T (do (global/set visits 0) (ref/same (return false) (mark 2 a))))
+(export/fn stop-second [(a Box)] bool/T (do (global/set visits 0) (ref/same (mark 1 a) (return true))))
+(export/fn trace [] i32/T (global/get visits))`)), { host: { echo: value => value } }).exports
 for (const [make, same] of [['box', 'boxes'], ['event', 'events'], ['items', 'arrays'],
   ['buffer', 'buffers'], ['string', 'strings'], ['closure', 'closures']]) {
   const a = identity[make](42)
@@ -3790,30 +3790,30 @@ assert.equal(identity['stop-second'](box), 1)
 assert.equal(identity.trace(), 1)
 
 const nullable = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(struct Box [(value i32/T)])
-(struct Node [(next (Nullable Node))])
+(export/struct Box [(value i32/T)])
+(export/struct Node [(next (Nullable Node))])
 (global (mut calls) i32/T 0)
-(fn source [(x (Nullable Box))] (Nullable Box)
+(export/fn source [(x (Nullable Box))] (Nullable Box)
   (do (global/set calls (+ 1 (global/get calls))) x))
-(fn trace [] i32/T (global/get calls))
-(fn matched [(x (Nullable Box))] (-> i32/T)
+(export/fn trace [] i32/T (global/get calls))
+(export/fn matched [(x (Nullable Box))] (-> i32/T)
   (match (source x)
     ((non-null x) (lambda [] (get x value)))
     (null (lambda [] -1))))
-(fn invoke [(callback (-> i32/T))] i32/T (apply callback))
-(fn wildcard [(x (Nullable Box))] bool/T (match (source x) (_ true)))
-(fn present [(x (Nullable Box))] bool/T (match x (null false) (_ true)))
-(fn reverse [(x (Nullable Box))] bool/T (match x ((non-null _) true) (_ false)))
-(fn nodes [] (Nullable Node) (ref/nullable (new Node (ref/null Node))))
-(fn tail [(n (Nullable Node))] (Nullable Node) (get (ref/require-non-null n) next))
-(fn slots [] (array/T (Nullable Box)) (array/new-default (Nullable Box) 2))
-(fn box [] Box (new Box 42))
-(fn store [(slots (array/T (Nullable Box))) (b Box)] unit/T (array/set slots 1 (ref/nullable b)))
-(fn load [(slots (array/T (Nullable Box))) (i i32/T)] (Nullable Box) (array/get slots i))
-(fn read [(b (Nullable Box))] i32/T (get (ref/require-non-null b) value))
-(fn empty [(b (Nullable Box))] bool/T (ref/is-null b))
-(fn identical [(a (Nullable Box)) (b (Nullable Box))] bool/T (ref/same a b))
-(fn maybe-array [(b bool/T)] (Nullable (array/T i64/T))
+(export/fn invoke [(callback (-> i32/T))] i32/T (apply callback))
+(export/fn wildcard [(x (Nullable Box))] bool/T (match (source x) (_ true)))
+(export/fn present [(x (Nullable Box))] bool/T (match x (null false) (_ true)))
+(export/fn reverse [(x (Nullable Box))] bool/T (match x ((non-null _) true) (_ false)))
+(export/fn nodes [] (Nullable Node) (ref/nullable (new Node (ref/null Node))))
+(export/fn tail [(n (Nullable Node))] (Nullable Node) (get (ref/require-non-null n) next))
+(export/fn slots [] (array/T (Nullable Box)) (array/new-default (Nullable Box) 2))
+(export/fn box [] Box (new Box 42))
+(export/fn store [(slots (array/T (Nullable Box))) (b Box)] unit/T (array/set slots 1 (ref/nullable b)))
+(export/fn load [(slots (array/T (Nullable Box))) (i i32/T)] (Nullable Box) (array/get slots i))
+(export/fn read [(b (Nullable Box))] i32/T (get (ref/require-non-null b) value))
+(export/fn empty [(b (Nullable Box))] bool/T (ref/is-null b))
+(export/fn identical [(a (Nullable Box)) (b (Nullable Box))] bool/T (ref/same a b))
+(export/fn maybe-array [(b bool/T)] (Nullable (array/T i64/T))
   (if b (ref/nullable (array/literal i64/T (i64/literal "42"))) (ref/null (array/T i64/T))))`))).exports
 const slots = nullable.slots()
 const live = nullable.box()
@@ -3841,33 +3841,33 @@ assert.equal(nullable['maybe-array'](0), null)
 assert.notEqual(nullable['maybe-array'](1), null)
 
 {
-  const types = '(import std/pair) (type/alias Parts (pair/T text/T text/T))'
+  const types = '(import std/pair) (export/type Parts (pair/T text/T text/T))'
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 ${types}
-(fn echo [(s text/T)] text/T s)
-(tag problem [text/T])
+(export/fn echo [(s text/T)] text/T s)
+(export/tag problem [text/T])
 (export "problem" (tag problem))
-(fn signal-text [(s text/T)] text/T (throw problem s))
-(fn/private split [(s text/T) (at i32/T)] Parts
+(export/fn signal-text [(s text/T)] text/T (throw problem s))
+(fn split [(s text/T) (at i32/T)] Parts
   (pair/make (text/slice s 0 at) (text/slice s at (text/code-unit-length s))))
 (export/values "split" split)`))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 ${types}
-(import/tag problem "p" "problem" [text/T])
-(import/fn signal-text "p" "signal-text" [text/T] text/T)
-(fn caught [(s text/T)] text/T (try (signal-text s) (catch problem [message] message)))
-(import/fn echo "p" "echo" [text/T] text/T)
-(import/values split "p" "split" [text/T i32/T] Parts)
-(table callbacks funcref 2)
+(export/import/tag problem "p" "problem" [text/T])
+(export/import/fn signal-text "p" "signal-text" [text/T] text/T)
+(export/fn caught [(s text/T)] text/T (try (signal-text s) (catch problem [message] message)))
+(export/import/fn echo "p" "echo" [text/T] text/T)
+(export/import/values split "p" "split" [text/T i32/T] Parts)
+(export/table callbacks funcref 2)
 (elements callbacks 0 [echo split])
-(fn empty [] text/T "")
-(fn sample [] text/T "a🙂z")
-(fn size [(s text/T)] i32/T (text/code-unit-length s))
-(fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
-(fn direct [(s text/T)] text/T (echo s))
-(fn indirect [(s text/T)] text/T (table/call callbacks 0 [text/T] text/T s))
-(fn native [(s text/T)] text/T (apply (ref/func echo) s))
-(fn/private partition [(s text/T) (at i32/T)] Parts
+(export/fn empty [] text/T "")
+(export/fn sample [] text/T "a🙂z")
+(export/fn size [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+(export/fn direct [(s text/T)] text/T (echo s))
+(export/fn indirect [(s text/T)] text/T (table/call callbacks 0 [text/T] text/T s))
+(export/fn native [(s text/T)] text/T (apply (ref/func echo) s))
+(fn partition [(s text/T) (at i32/T)] Parts
   (table/call-values callbacks 1 [text/T i32/T] Parts s at))
 (export/values "partition" partition)
 (export/values "again" split)`)), {p: provider}).exports
@@ -3886,37 +3886,37 @@ ${types}
       assert.deepEqual(units(right), original.slice(at))
     }
   }
-  const wrongTag = new WebAssembly.Module(compile('(import/tag problem "p" "problem" [i32/T])'))
+  const wrongTag = new WebAssembly.Module(compile('(export/import/tag problem "p" "problem" [i32/T])'))
   assert.throws(() => new WebAssembly.Instance(wrongTag, {p: provider}), WebAssembly.LinkError)
   assert.deepEqual(units(consumer.sample()), [97, 0xd83d, 0xde42, 122])
 }
 
 {
   const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(type/alias Message text/T)
-(global seed Message "a🙂z")
-(global snapshot text/T (global/get seed))
+(export/type Message text/T)
+(export/global seed Message "a🙂z")
+(export/global snapshot text/T (global/get seed))
 (global (mut current) Message "")
 (global (mut observed) i32/T 0)
-(fn/private initialize [] unit/T
+(fn initialize [] unit/T
   (global/set observed (text/code-unit-at (global/get snapshot) 2)))
 (start initialize)
 (export "seed" (global seed))
 (export "current" (global current))
-(fn started [] i32/T (global/get observed))
-(fn read [] text/T (global/get current))
-(fn replace [(s text/T)] unit/T (global/set current s))`))).exports
+(export/fn started [] i32/T (global/get observed))
+(export/fn read [] text/T (global/get current))
+(export/fn replace [(s text/T)] unit/T (global/set current s))`))).exports
   const reader = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import/global seed "p" "seed" text/T)
-(import/global (mut current) "p" "current" text/T)
-(global initial text/T (global/get seed))
+(export/import/global seed "p" "seed" text/T)
+(export/import/global (mut current) "p" "current" text/T)
+(export/global initial text/T (global/get seed))
 (export "again" (global seed))
 (export "cell" (global current))
-(fn read [] text/T (global/get current))
-(fn size [(s text/T)] i32/T (text/code-unit-length s))
-(fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
-(fn reset [] unit/T (global/set current (global/get initial)))
-(fn blank [] text/T "")`)), {p: provider}).exports
+(export/fn read [] text/T (global/get current))
+(export/fn size [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+(export/fn reset [] unit/T (global/set current (global/get initial)))
+(export/fn blank [] text/T "")`)), {p: provider}).exports
   assert.equal(reader.again, provider.seed)
   assert.equal(reader.cell, provider.current)
   assert.equal(provider.started(), 0xde42)
@@ -3929,7 +3929,7 @@ ${types}
   provider.replace(blank)
   assert.equal(reader.read(), blank)
   const large = 'λ🙂'.repeat(5000)
-  const largeModule = compile(`(global s text/T "${large}") (fn last [] i32/T (text/code-unit-at (global/get s) ${large.length - 1}))`)
+  const largeModule = compile(`(export/global s text/T "${large}") (export/fn last [] i32/T (text/code-unit-at (global/get s) ${large.length - 1}))`)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(largeModule)).exports.last(), 0xde42)
 }
 
@@ -3937,10 +3937,10 @@ ${types}
 {
   const module = new WebAssembly.Module(compile(`
 (import std/cli)
-(fn send [] unit/T (cli/print "a🙂b"))
-(fn read [] byte-array/T (match (cli/read-bytes) ((Ok b) b) ((Err _) (trap))))
-(fn read-status [] i32/T (match (cli/read-bytes) ((Ok b) (byte-array/length b)) ((Err e) (- 0 e))))
-(fn byte [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))`))
+(export/fn send [] unit/T (cli/print "a🙂b"))
+(export/fn read [] byte-array/T (match (cli/read-bytes) ((Ok b) b) ((Err _) (trap))))
+(export/fn read-status [] i32/T (match (cli/read-bytes) ((Ok b) (byte-array/length b)) ((Err e) (- 0 e))))
+(export/fn byte [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))`))
   let memory
   let mode = 'partial'
   const output = []

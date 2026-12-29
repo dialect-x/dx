@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Count rejection independently of invocation and compare each alias with its adjacent inline case.
-(fn/private matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (each-host i32/T)] bool/T
+(fn matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (each-host i32/T)] bool/T
   (and
     (= (array/length cases) size)
     (array/all cases (lambda [item] (= (array/length (get item diagnostics)) (if (get item expected) 1 0))))
@@ -17,8 +17,8 @@
         (named (array/get cases (+ (* 2 i) 1)))]
         (and
           (! (get plain sameAsPrevious)) (get named sameAsPrevious)
-          (! (text/contains (get plain text) "(type/alias"))
-          (text/contains (get named text) "(type/alias (Hook A)")
+          (! (text/contains (get plain text) "(export/type"))
+          (text/contains (get named text) "(export/type (Hook A)")
           (if (get plain expected)
             (and (get named expected)
               (! (text/contains (get plain replay) ":effects"))
@@ -36,7 +36,7 @@
       (matrix direct 288 144 64)
       (matrix optional 576 216 72)
       (matrix writes 336 144 64)
-      (text/contains (get (array/get optional 1) text) "(type/alias (Maybe A) (o/T (Hook A)))")
+      (text/contains (get (array/get optional 1) text) "(export/type (Maybe A) (o/T (Hook A)))")
       (match (array/get direct 14)
         ({expected true denied (:array "read") runs (:array {calls 0 ticks 0 result 0})} true)
         (_ false))

@@ -6,7 +6,7 @@
 
 ; Keeps each parent step because a preceding component may be a symbolic link.
 ; Only the display label changes, leaving the original directory grant intact.
-(fn directory-label [(path text/T)] text/T
+(export/fn directory-label [(path text/T)] text/T
   (let/* [
     (parts (array/filter (text/split path "/")
       (lambda [part] (! (or (text/= part "") (text/= part "."))))))
@@ -14,23 +14,23 @@
     (if (text/starts-with path "/") (text/format "/" relative)
       (if (text/= relative "") "." relative))))
 
-(fn/private visible [(item directory/Visit)] bool/T
+(fn visible [(item directory/Visit)] bool/T
   (let name (get item name)
     (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules")))))
 
-(fn/private matches [(name text/T) (items (array/T text/T)) (i i32/T)] bool/T
+(fn matches [(name text/T) (items (array/T text/T)) (i i32/T)] bool/T
   (if (= i (array/length items)) false
     (if (text/ends-with name (array/get items i)) true
       (matches name items (+ i 1)))))
 
 ; Lists the accepted spellings of the Markdown filename extension.
-(fn markdown-suffixes [] (array/T text/T)
+(export/fn markdown-suffixes [] (array/T text/T)
   (array/literal text/T ".md" ".MD" ".Md" ".mD"))
 
 ; Shares file selection across repository tools.
 ; Streams visible files matching the optional suffixes and retains traversal errors.
 ; @param checkout Includes hidden files and descends into .claude for repository formatting.
-(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
+(export/fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
   (checkout bool/T :default false)] (iter/T directory/Step)
   (let steps (directory/walk root read :descend (lambda [item]
     (or (visible item) (and checkout (text/= (get item name) ".claude")))))
@@ -45,5 +45,5 @@
             (_ false))))))))
 
 ; Labels a relative input using the caller’s directory name without the synthetic dot prefix.
-(fn label [(base text/T) (relative text/T)] text/T
+(export/fn label [(base text/T) (relative text/T)] text/T
   (if (text/= base ".") relative (path/join base relative)))

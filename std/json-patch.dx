@@ -5,30 +5,30 @@
 (import std/result)
 (import std/text)
 
-(enum/private Action
+(enum Action
   (Edit pointer/Edit)
   (Copy pointer/T)
   (Move pointer/T)
   (Test json/T))
 
-(struct/private Step [(path pointer/T) (action Action)])
+(struct Step [(path pointer/T) (action Action)])
 
 ; Stores a JSON Patch with parsed pointers for repeated use.
 ; Decode it with `json/read-as` or `json/decode`.
-(struct/opaque T [(steps (array/T Step))])
+(export/struct/opaque T [(steps (array/T Step))])
 
 ; Distinguishes source and destination failures from a failed test or invalid value.
-(enum Problem (From pointer/Error) (Path pointer/Error) (Descendant) (MissingRoot) (FailedTest) (Invalid json/UniqueError))
+(export/enum Problem (From pointer/Error) (Path pointer/Error) (Descendant) (MissingRoot) (FailedTest) (Invalid json/UniqueError))
 
 ; Identifies an invalid target document or the zero-based operation that failed.
-(enum Error (Target json/UniqueError) (AtIndex i32/T Problem))
+(export/enum Error (Target json/UniqueError) (AtIndex i32/T Problem))
 
-(fn/private describe [(error json/UniqueError)] text/T
+(fn describe [(error json/UniqueError)] text/T
   (match error
     ((DuplicateKey name) (text/format "duplicate key " (json/quote name)))
     ((DepthLimit) "JSON nesting limit exceeded")))
 
-(fn/private problem [(cause Problem)] text/T
+(fn problem [(cause Problem)] text/T
   (match cause
     ((From error) (text/format "from: " error))
     ((Path error) (text/format "path: " error))
@@ -37,7 +37,7 @@
     ((FailedTest) "test failed")
     ((Invalid error) (describe error))))
 
-(fn/private display [(error Error)] text/T
+(fn display [(error Error)] text/T
   (match error
     ((Target cause) (text/format "target: " (describe cause)))
     ((AtIndex i cause) (text/format "operation " i ": " (problem cause)))))
@@ -45,20 +45,20 @@
 (impl text/Display Error (display display))
 
 ; Inspect only the fields used by this operation and ignore extension members.
-(fn/private (required A) [(obj json/T) (key text/T) (decode (json/Decoder A))] (result/T A json/DecodeError)
+(fn (required A) [(obj json/T) (key text/T) (decode (json/Decoder A))] (result/T A json/DecodeError)
   (let fields (try/result (json/decode-object obj))
     (if (> (array/count-if fields (lambda [m] (text/= key (get m key)))) 1)
       (raise (variant _ DuplicateField key))
       (json/decode-field obj key decode))))
 
-(fn/private path [(value json/T)] (result/T pointer/T json/DecodeError)
+(fn path [(value json/T)] (result/T pointer/T json/DecodeError)
   (result/map-error (pointer/try-parse (try/result (json/decode-text value)))
     (lambda [at] (variant json/DecodeError Validation (text/format "invalid JSON Pointer at UTF-16 offset " at)))))
 
-(fn/private payload [(obj json/T)] (result/T json/T json/DecodeError)
+(fn payload [(obj json/T)] (result/T json/T json/DecodeError)
   (required obj "value" json/decode))
 
-(fn/private step [(obj json/T)] (result/T Step json/DecodeError)
+(fn step [(obj json/T)] (result/T Step json/DecodeError)
   (let/* [
     (op (try/result (required obj "op" json/decode-text)))
     (target (try/result (required obj "path" path)))
@@ -72,13 +72,13 @@
       (_ (raise (variant _ AtField "op" (variant _ Validation "unknown JSON Patch operation"))))))]
     (variant _ Ok (new Step target action))))
 
-(fn/private decode [(value json/T)] (result/T T json/DecodeError)
+(fn decode [(value json/T)] (result/T T json/DecodeError)
   (result/map (apply (json/decode-array step) value) (lambda [steps] (new T steps))))
 
 (impl json/Decode T (decode decode))
 
 ; Compare decoded tokens to distinguish the descendant /a/b from the sibling /ab.
-(fn/private prefix [(from pointer/T) (to pointer/T) (i i32/T)] bool/T
+(fn prefix [(from pointer/T) (to pointer/T) (i i32/T)] bool/T
   (match (pointer/maybe-token from i)
     ((None) true)
     ((Some x)
@@ -86,16 +86,16 @@
         ((Some y) (and (text/= x y) (prefix from to (+ i 1))))
         (_ false)))))
 
-(type/alias/private Document (option/T json/T))
+(type/alias Document (option/T json/T))
 
 ; Save a parent only when there are siblings left to visit.
 ; Each frame remembers the depth budget for those siblings and where to resume in its own parent.
-(enum/private Parents
+(enum Parents
   (Done)
   (Elements (array/T json/T) i32/T i32/T Parents)
   (Members (array/T json/Member) i32/T i32/T Parents))
 
-(fn/private sibling [(frames Parents) (index i32/T)] bool/T
+(fn sibling [(frames Parents) (index i32/T)] bool/T
   (match frames
     ((Done) true)
     ((Elements items room resume parent)
@@ -107,7 +107,7 @@
         (if (= (+ index 1) (array/length members)) (fits child room parent resume)
           (fits child room frames (+ index 1)))))))
 
-(fn/private fits [(item json/T) (room i32/T) (frames Parents) (resume i32/T)] bool/T
+(fn fits [(item json/T) (room i32/T) (frames Parents) (resume i32/T)] bool/T
   (match item
     ((Array items)
       (and (> room 0)
@@ -127,7 +127,7 @@
               (fits (get (array/get members 0) value) (- room 1) rest 1))))))
     (_ (sibling frames resume))))
 
-(fn/private change [(doc Document) (target pointer/T) (edit pointer/Edit)] (result/T Document Problem)
+(fn change [(doc Document) (target pointer/T) (edit pointer/Edit)] (result/T Document Problem)
   (match doc
     ((Some value) (result/map-error (pointer/edit target value edit) (variant/fn Problem Path)))
     ((None)
@@ -135,7 +135,7 @@
         ((Add item) :when (= (pointer/token-count target) 0) (variant _ Ok (variant _ Some item)))
         (_ (raise (variant _ MissingRoot)))))))
 
-(fn/private execute [(doc Document) (op Step) (limit i32/T)] (result/T Document Problem)
+(fn execute [(doc Document) (op Step) (limit i32/T)] (result/T Document Problem)
   (let target (get op path)
     (match (get op action)
       ((Edit edit)
@@ -171,7 +171,7 @@
             (change base target (variant _ Add item))
             (raise (variant _ Invalid (variant _ DepthLimit)))))))))
 
-(fn/private run [(steps (array/T Step)) (i i32/T) (doc Document) (limit i32/T)] (result/T Document Error)
+(fn run [(steps (array/T Step)) (i i32/T) (doc Document) (limit i32/T)] (result/T Document Error)
   (if (= i (array/length steps)) (variant _ Ok doc)
     (let next (try/result (execute doc (array/get steps i) limit)
       :map-error (lambda [cause] (variant Error AtIndex i cause)))
@@ -181,7 +181,7 @@
 ; Returns None if the patch removes the root without restoring it.
 ; Treat shared arrays and objects in the document, patch and result as read-only.
 ; @param max-depth Maximum container nesting of the target and each intermediate result.
-(fn edit [(patch T) (document json/T) (max-depth i32/T)] (result/T (option/T json/T) Error)
+(export/fn edit [(patch T) (document json/T) (max-depth i32/T)] (result/T (option/T json/T) Error)
   (do
     (try/result (json/check-unique document max-depth) :map-error (variant/fn Error Target))
     (run (get patch steps) 0 (variant _ Some document) max-depth)))

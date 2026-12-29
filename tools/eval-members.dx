@@ -3,10 +3,10 @@
 (import std/array)
 
 ; Carries a bounded array and the collection name chosen by the compiler.
-(struct Snapshot [(length i32/T) (items eq/T) (label eq/T)] :wasm/structural)
+(export/struct Snapshot [(length i32/T) (items eq/T) (label eq/T)] :wasm/structural)
 
 ; Evaluates the checked collection once and reads its widened members.
-(import/fn value "expr" "value" [] Snapshot)
+(export/import/fn value "expr" "value" [] Snapshot)
 
 ; Displays the snapshot with the original collection length and omission count.
 (fn main [] unit/T

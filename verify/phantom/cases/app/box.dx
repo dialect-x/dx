@@ -1,2 +1,2 @@
 ; Stores a callback at its declared type.
-(struct (T A) [(value A)])
+(export/struct (T A) [(value A)])

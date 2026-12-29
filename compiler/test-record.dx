@@ -18,14 +18,14 @@
 (import std/wasm)
 
 ; Each memoized read belongs to the directory grant that validated the name.
-(struct/private Root [(prefix text/T) (fd i32/T) (hashes (map/T text/T text/T))
+(struct Root [(prefix text/T) (fd i32/T) (hashes (map/T text/T text/T))
   (directories (map/T text/T (map/T text/T directory/Kind)))])
 
-(fn/private root [(name text/T) (fd i32/T)] Root
+(fn root [(name text/T) (fd i32/T)] Root
   (new Root (if (text/= name "/") name (text/format name "/")) fd (map/create) (map/create)))
 
 ; Check every parent component before allowing a nested input to share a digest.
-(fn/private children [(grant Root) (parent text/T)] (option/T (map/T text/T directory/Kind))
+(fn children [(grant Root) (parent text/T)] (option/T (map/T text/T directory/Kind))
   (match (map/get (get grant directories) parent)
     ((Some known) (variant _ Some known))
     (_ (let/* [
@@ -41,7 +41,7 @@
         (map/put (get grant directories) parent entries)
         (variant _ Some entries))))))
 
-(fn/private file-hash [(grant Root) (name text/T)] (option/T text/T)
+(fn file-hash [(grant Root) (name text/T)] (option/T text/T)
   (match (map/get (get grant hashes) name)
     ((Some known) (variant _ Some known))
     (_ (let/* [
@@ -52,7 +52,7 @@
       (actual (sha256/hex data))]
       (do (map/put (get grant hashes) name actual) (variant _ Some actual))))))
 
-(fn/private matches [(grant Root) (name text/T) (expected json/T)] bool/T
+(fn matches [(grant Root) (name text/T) (expected json/T)] bool/T
   (if (or (text/= name ".") (text/= name "..") (text/starts-with name "../")
     (text/starts-with name "/") (! (text/= (path/normalize name) name))) false
     (match expected
@@ -63,7 +63,7 @@
           (_ false)))
       (_ false))))
 
-(fn/private valid [(local Root) (standard Root) (entry text/T) (workspace text/T) (inputs json/T)] bool/T
+(fn valid [(local Root) (standard Root) (entry text/T) (workspace text/T) (inputs json/T)] bool/T
   (match inputs
     ((Object rows)
       (and
@@ -81,12 +81,12 @@
                 (get row value))))))))
     (_ false)))
 
-(struct/private Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
+(struct Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root)) (workspace text/T)])
 
-(struct/private Selection [(changes (map/T text/T unit/T)) (mut cause text/T)])
+(struct Selection [(changes (map/T text/T unit/T)) (mut cause text/T)])
 
-(fn/private listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
+(fn listing [(local Root) (standard Root) (entry text/T) (workspace text/T) (std text/T)
   (compiler text/T) (label text/T) (filter text/T) (selection Selection)] (option/T (array/T text/T))
   (let data (try/option (option/of-result (cli/read-file-bytes-at 3 (cache-record/slot std entry) 16777216 :follow false)))
     (cache-record/display data compiler workspace (lambda [inputs]
@@ -95,7 +95,7 @@
           ((Some file) (do (set selection cause file) false))
           (_ (valid local standard entry workspace inputs))))) label filter)))
 
-(fn/private lookup [(request Request) (label text/T) (selection Selection)] (option/T (array/T text/T))
+(fn lookup [(request Request) (label text/T) (selection Selection)] (option/T (array/T text/T))
   (let/* [
     (entry (path/resolve (get request cwd) label))
     (parent (path/parent entry))
@@ -109,15 +109,15 @@
     (grant (if (text/= workspace "") local (try/option (map/get roots workspace))))]
     (listing grant (get request standard) entry workspace (get request std) (get request compiler) label (get request filter) selection)))
 
-(fn/private field [(value text/T)] unit/T
+(fn field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
 
 ; An empty path introduces a contiguous run of ready output.
-(fn/private flush [(out text/Builder)] unit/T
+(fn flush [(out text/Builder)] unit/T
   (if (= (text/builder-length out) 0) () (do (field "") (field (text/of-builder out)))))
 
 ; Delay the diagnostic until the first miss so a complete listing can be copied verbatim.
-(fn/private plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
+(fn plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
   (let label (if (= i (array/length files)) "" (array/get files i))
     (if (text/= label "")
       (if complete
@@ -140,25 +140,25 @@
             (field label)
             (plan request files (+ i 1) (text/builder) false)))))))
 
-(fn/private grants [(roots (map/T text/T Root)) (names (array/T text/T)) (i i32/T)] unit/T
+(fn grants [(roots (map/T text/T Root)) (names (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let name (array/get names i)
       (do (map/put roots name (root name (+ 5 i))) (grants roots names (+ i 1))))))
 
 ; Read regular files without following the final path component.
-(fn/private bytes [(fd i32/T) (name text/T)] (option/T byte-array/T)
+(fn bytes [(fd i32/T) (name text/T)] (option/T byte-array/T)
   (match (cli/path-kind-at fd name)
     ((Ok (File)) (option/of-result (cli/read-file-bytes-at fd name 16777216 :follow false)))
     (_ (variant _ None))))
 
 ; Only loose source paths accepted by the launcher's input verifier are eligible.
-(fn/private component [(s text/T) (i i32/T)] bool/T
+(fn component [(s text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length s)) (> i 0)
     (match (text/code-unit-at s i)
       ((:or (:range 48 57) (:range 65 90) (:range 97 122) 45 95) (component s (+ i 1)))
       (_ false))))
 
-(fn/private import-sum [(local Root) (standard Root) (name text/T)] (option/T text/T)
+(fn import-sum [(local Root) (standard Root) (name text/T)] (option/T text/T)
   (let/* [
     (_ (if (> (text/code-unit-length name) 4096) (return (variant _ None)) ()))
     (std (text/starts-with name "std/"))
@@ -174,11 +174,11 @@
     (digest (try/option (file-hash grant file)))]
     (variant _ Some (text/format digest "  " (get grant prefix) file "\n"))))
 
-(struct/private Suite [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
+(struct Suite [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
 
 ; The first line carries the padded source digest and the proof of all ordered inputs.
 ; Publish the verified module atomically and keep the original padded source for diagnostics.
-(fn/private restore [(page Suite) (i i32/T) (single bool/T)] (option/T unit/T)
+(fn restore [(page Suite) (i i32/T) (single bool/T)] (option/T unit/T)
   (let/* [
     (stage (get page stage))
     (entry (get page entry))
@@ -189,16 +189,16 @@
     (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
 
 ; A verified cache hit returns the bytes that were checked even during another publication.
-(fn/private saved-module [(key text/T) (fd i32/T :default 3)] (option/T byte-array/T)
+(fn saved-module [(key text/T) (fd i32/T :default 3)] (option/T byte-array/T)
   (let/* [
     (module (try/option (bytes fd (text/format key ".wasm"))))
     (header (try/option (byte-array/slice module 0 8)))]
     (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) (variant _ Some module) (variant _ None))))
 
-(enum/private RecordKind (Command) (Tests) (Fence))
+(enum RecordKind (Command) (Tests) (Fence))
 
 ; Rejects a missing record before hashing the compiler or loading a module.
-(fn/private input-lines [(key text/T)] (option/T (array/T text/T))
+(fn input-lines [(key text/T)] (option/T (array/T text/T))
   (let/* [
     (record (try/option (bytes 3 (text/format key ".inputs"))))
     (inputs (try/option (option/of-result (utf8/decode record))))
@@ -208,7 +208,7 @@
       (variant _ None))))
 
 ; Compares the ordered input hashes for a loose file or a padded Markdown fence.
-(fn/private verified-inputs [(suite Suite) (lines (array/T text/T)) (digest text/T) (kind RecordKind)
+(fn verified-inputs [(suite Suite) (lines (array/T text/T)) (digest text/T) (kind RecordKind)
   (first text/T)] (option/T unit/T)
   (let/* [
     (entry (get suite entry))
@@ -234,7 +234,7 @@
     (if (text/= proof (cache-record/text-digest (text/of-builder sums))) (variant _ Some ()) (variant _ None))))
 
 ; Loose suites and padded fences bind the same ordered imports and exact filter to a module.
-(fn/private verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
+(fn verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
   (let/* [
     (lines (try/option (input-lines key)))
     (module (try/option (saved-module key)))
@@ -243,7 +243,7 @@
     (variant _ Some module)))
 
 ; A check binds the standard preopen and a run binds the emitted module.
-(fn/private saved-command [(run bool/T) (entry text/T) (dir text/T) (std text/T) (snapshot text/T)] (option/T unit/T)
+(fn saved-command [(run bool/T) (entry text/T) (dir text/T) (std text/T) (snapshot text/T)] (option/T unit/T)
   (let/* [
     (key (cache-record/text-digest entry))
     (lines (try/option (input-lines key)))
@@ -259,7 +259,7 @@
       (variant _ Some ()))))
 
 ; A focused run can cache an empty selection, which needs the aggregate discovery diagnostic.
-(fn/private stage-suite [(fd i32/T) (slot text/T) (source byte-array/T) (module byte-array/T)] (option/T unit/T)
+(fn stage-suite [(fd i32/T) (slot text/T) (source byte-array/T) (module byte-array/T)] (option/T unit/T)
   (let/* [
     (_ (match (wasm/custom-sections module "dx.test-list")
       ((Ok (:array listing)) :when (> (byte-array/length listing) 2) ())
@@ -268,7 +268,7 @@
     (option/of-result (cli/replace-file-at fd (text/format slot "/suite.wasm") module))))
 
 ; A miss leaves its numbered directory empty for the compiler worker.
-(fn/private restore-local [(request Request) (stage i32/T) (item text/T) (i i32/T)] (option/T unit/T)
+(fn restore-local [(request Request) (stage i32/T) (item text/T) (i i32/T)] (option/T unit/T)
   (let/* [
     (_ (if (text/starts-with item "T") () (return (variant _ None))))
     (entry (path/resolve (get request cwd) (text/slice item 1 (text/code-unit-length item))))
@@ -296,7 +296,7 @@
     (stage-suite stage (text/format i) source module)))
 
 ; Interleave large neighboring suites while keeping each output in its original numbered directory.
-(fn/private restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T) (step i32/T)] unit/T
+(fn restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T) (step i32/T)] unit/T
   (if (>= i (array/length items)) ()
     (do
       (restore-local request stage (array/get items i) i)
@@ -305,7 +305,7 @@
 
 ; A staged source marks a complete compiler result and must match the padded fence.
 ; Verify each module with the same input hashes used on a later cache hit.
-(fn/private save-fence [(page Suite) (i i32/T)] (option/T unit/T)
+(fn save-fence [(page Suite) (i i32/T)] (option/T unit/T)
   (let/* [
     (source (try/option (bytes 6 (text/format i ".source"))))
     (block (try/option (bytes 6 (text/format i ".block"))))
@@ -325,14 +325,14 @@
     (_ (try/option (option/of-result (cli/replace-file-at 3 (text/format key ".wasm") module))))]
     (option/of-result (cli/replace-file-at 3 (text/format key ".inputs") proof))))
 
-(fn/private page-fences [(page Suite) (size i32/T) (i i32/T) (save bool/T)] unit/T
+(fn page-fences [(page Suite) (size i32/T) (i i32/T) (save bool/T)] unit/T
   (if (>= i size) ()
     (do
       (if save (save-fence page i) (restore page i (= size 1)))
       (page-fences page size (+ i 1) save))))
 
 ; Share digests only for pages whose imports resolve through the same preopens.
-(fn/private restore-pages [(page Suite) (names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
+(fn restore-pages [(page Suite) (names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let/* [
       (stage (text/format (+ first i) "/"))
@@ -347,10 +347,10 @@
         (restore-pages page names first (+ i 1))))))
 
 ; A saved suite can run without loading the compiler only after every input matches.
-(fn/private verified-source [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T :default true)] (option/T text/T)
+(fn verified-source [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T :default true)] (option/T text/T)
   (verified-source-in entry library rows examples (root "." 3) (root "std" 4)))
 
-(fn/private verified-source-in [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T)
+(fn verified-source-in [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T)
   (local Root) (standard Root)] (option/T text/T)
   (let/* [
     (dir (path/parent entry))
@@ -379,10 +379,10 @@
       ((String digest) :when (text/= (cache-record/text-digest source) digest) (variant _ Some source))
       (_ (variant _ None)))))
 
-(fn/private read-rows [(data text/T)] (option/T (array/T json/T))
+(fn read-rows [(data text/T)] (option/T (array/T json/T))
   (match (json/read data) ((Ok (Array rows)) (variant _ Some rows)) (_ (variant _ None))))
 
-(fn/private checked [(entry text/T) (dir text/T) (standard text/T) (compiler text/T)] (option/T text/T)
+(fn checked [(entry text/T) (dir text/T) (standard text/T) (compiler text/T)] (option/T text/T)
   (let/* [
     (lines (cli/stdin-lines))
     (proof (try/option (option/of-result (try/option (iter/next lines)))))
@@ -395,7 +395,7 @@
       (_ (variant _ None)))))
 
 ; Checks every source before returning a publication frame or a portable command.
-(fn/private saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
+(fn saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
   (let/* [
     (data (try/option (option/of-result (cli/read-stdin-bytes 16777216))))
     (end (try/option (byte-array/index-of data 10 64)))
@@ -408,7 +408,7 @@
     (variant _ Some frame)))
 
 ; Verify the module and all inputs before staging any bytes for the batch host.
-(fn/private stored-suite [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
+(fn stored-suite [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
   (data byte-array/T) (local Root) (std Root) (stage text/T) (stage-fd i32/T :default 6)
   (library bool/T :default true)] (option/T unit/T)
   (let/* [
@@ -425,11 +425,11 @@
         (if (text/= source snapshot) (variant _ Some (cli/write-bytes module)) (variant _ None)))
       (stage-suite stage-fd stage (try/option (option/of-result (utf8/encode source))) module))))
 
-(struct/private Libraries [(cwd text/T) (workspace text/T) (standard text/T) (compiler text/T) (filter text/T)
+(struct Libraries [(cwd text/T) (workspace text/T) (standard text/T) (compiler text/T) (filter text/T)
   (local Root) (std Root) (seen (map/T text/T bool/T))])
 
 ; A missing or stale module leaves its numbered directory for ordinary compilation.
-(fn/private restore-library [(batch Libraries) (item text/T) (i i32/T)] (option/T unit/T)
+(fn restore-library [(batch Libraries) (item text/T) (i i32/T)] (option/T unit/T)
   (let/* [
     (_ (if (text/starts-with item "T") () (return (variant _ None))))
     (file (path/resolve (get batch cwd) (text/slice item 1 (text/code-unit-length item))))
@@ -444,14 +444,14 @@
     (stored-suite (get batch workspace) entry (get batch standard) (get batch compiler) (get batch filter)
       data (get batch local) (get batch std) (text/format i))))
 
-(fn/private restore-libraries [(batch Libraries) (items (array/T text/T)) (i i32/T)] unit/T
+(fn restore-libraries [(batch Libraries) (items (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length items)) ()
     (do
       (restore-library batch (array/get items i) i)
       (restore-libraries batch items (+ i 1)))))
 
 ; A miss ends the helper before the host executes any cases.
-(fn/private run-saved [(entry text/T) (library bool/T) (file text/T) (seed text/T) (cases text/T)] (option/T unit/T)
+(fn run-saved [(entry text/T) (library bool/T) (file text/T) (seed text/T) (cases text/T)] (option/T unit/T)
   (let/* [
     (lines (cli/stdin-lines))
     (line (try/option (option/of-result (try/option (iter/next lines)))))

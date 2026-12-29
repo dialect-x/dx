@@ -17,7 +17,7 @@
 (import record-array)
 (import scalar-array)
 
-(fn/private report [(suite text/T)] unit/T
+(fn report [(suite text/T)] unit/T
   (match suite
     ("scalar-arrays" (scalar-array/report))
     ("nominal-enums" (nominal-enum/report))

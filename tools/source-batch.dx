@@ -7,14 +7,14 @@
 (import std/utf8)
 
 ; Describes one file in a batch of concatenated source bytes.
-(struct File [(label text/T) (bytes byte-array/T) (start i32/T) (end i32/T)])
+(export/struct File [(label text/T) (bytes byte-array/T) (start i32/T) (end i32/T)])
 
 ; Decodes a single file after the caller has applied any filename filter.
-(fn source [(file File)] (result/T text/T i32/T)
+(export/fn source [(file File)] (result/T text/T i32/T)
   (utf8/decode-range (get file bytes) (get file start) (get file end)))
 
 ; Check every boundary before emitting a result so a retry cannot duplicate earlier matches.
-(fn/private collect [(bytes byte-array/T) (args (array/T text/T)) (files (array/T File))
+(fn collect [(bytes byte-array/T) (args (array/T text/T)) (files (array/T File))
   (i i32/T) (start i32/T)] (option/T (array/T File))
   (if (= i (array/length files))
     (if (= start (byte-array/length bytes)) (variant _ Some files) (variant _ None))
@@ -28,12 +28,12 @@
 
 ; Splits bytes using alternating file labels and cumulative byte counts.
 ; Returns `None` unless the labels account for the entire stream in order.
-(fn split [(bytes byte-array/T) (args (array/T text/T))] (option/T (array/T File))
+(export/fn split [(bytes byte-array/T) (args (array/T text/T))] (option/T (array/T File))
   (let n (array/length args)
     (if (!= (i32/& n 1) 0) (variant _ None)
       (collect bytes args (array/repeat (new File "" bytes 0 0) (i32// n 2)) 0 0))))
 
-(fn/private frames [(bytes byte-array/T) (labels (array/T text/T)) (files (array/T File))
+(fn frames [(bytes byte-array/T) (labels (array/T text/T)) (files (array/T File))
   (i i32/T) (at i32/T)] (option/T (array/T File))
   (if (= i (array/length labels))
     (if (= at (byte-array/length bytes)) (variant _ Some files) (variant _ None))
@@ -46,18 +46,18 @@
       (_ (variant _ None)))))
 
 ; Matches a little-endian byte count and payload to every explicit path before decoding any file.
-(fn framed [(bytes byte-array/T) (labels (array/T text/T))] (option/T (array/T File))
+(export/fn framed [(bytes byte-array/T) (labels (array/T text/T))] (option/T (array/T File))
   (frames bytes labels (array/repeat (new File "" bytes 0 0) (array/length labels)) 0 0))
 
 ; Exits with status 4 to retry the original paths when the batch is incomplete or invalid.
-(fn (require Item) [(value (option/T Item))] Item
+(export/fn (require Item) [(value (option/T Item))] Item
   (match value
     ((Some item) item)
     (_ (do (cli/exit 4) (trap)))))
 
 ; Reads a bounded stream or exits with status 4 to retry the original file list.
 ; A framed stream carries its lengths in the payload and takes only labels as arguments.
-(fn read [(args (array/T text/T)) (frames bool/T :default false)] (array/T File)
+(export/fn read [(args (array/T text/T)) (frames bool/T :default false)] (array/T File)
   (require (match (cli/read-stdin-bytes (if frames 8388608 524288))
     ((Ok bytes) (if frames (framed bytes args) (split bytes args)))
     (_ (variant _ None)))))

@@ -4,7 +4,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private process-line [(_ unit/T) (line text/T)] (result/T unit/T json/WriteError)
+(fn process-line [(_ unit/T) (line text/T)] (result/T unit/T json/WriteError)
   (match (try/result (rpc/handle line))
     ((None) (variant result/T Ok ()))
     ((Some message) (variant result/T Ok (cli/println message)))))

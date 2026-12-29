@@ -395,7 +395,7 @@ Here is a complete example.
 
 ````markdown
 ```dx
-(fn/private twice [(x i32/T)] i32/T (+ x x))
+(fn twice [(x i32/T)] i32/T (+ x x))
 
 (test "doubling" [n]
   (= (twice n) (* 2 n)))

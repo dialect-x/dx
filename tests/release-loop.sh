@@ -25,54 +25,54 @@ check_nested_library() (
   mkdir -p "$work/nested project/lib"/{src,tests}
   cd "$work/nested project"
   printf '%s\n' '(library "sample" (source "src") (expose answer))' > lib/lib.dx
-  printf '%s\n' '(fn value [] i32/T 42)' '(fn select [] i32/T (select 42 0 true))' > lib/src/answer.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' '(export/fn select [] i32/T (select 42 0 true))' > lib/src/answer.dx
   printf '%s\n' '(import answer)' '(test "nested" (= (answer/value) 42))' > lib/tests/value.test.dx
   "$1" check --find-library lib/tests/value.test.dx
   expect_status 0 "$1" check --as-module lib/src/answer.dx
   "$1" check --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx <<'DX'
-(fn value [] i32/T 43)
+(export/fn value [] i32/T 43)
 DX
   expect_status 1 "$1" check --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx \
     > rejected.out 2> rejected.err <<'DX'
-(fn value [] bool/T false)
+(export/fn value [] bool/T false)
 DX
   [[ ! -s rejected.out ]] || exit 1
   grep -Fq "$(pwd -P)/lib/tests/value.test.dx:2:" rejected.err
-  expect '(-> i32/T)' "$1" type --as-module lib/src/answer.dx 2 5
+  expect '(-> i32/T)' "$1" type --as-module lib/src/answer.dx 2 12
   expect '(effects)' "$1" effects --as-module lib/src/answer.dx select
-  expect $'(fn value [] i32/T 42)\n(fn select [] i32/T (select 42 1 true))' \
+  expect $'(export/fn value [] i32/T 42)\n(export/fn select [] i32/T (select 42 1 true))' \
     "$1" select --check --as-module --against lib/tests/value.test.dx --source '(replace (atom 0) 1 :expect 1)' lib/src/answer.dx
   expect_status 2 "$1" select --check --as-module --against lib/tests/value.test.dx --write \
-    '(replace (form fn value) (fn value [] bool/T false) :expect 1)' lib/src/answer.dx > stopped.out 2> stopped.err
+    '(replace (form export/fn value) (export/fn value [] bool/T false) :expect 1)' lib/src/answer.dx > stopped.out 2> stopped.err
   [[ ! -s stopped.out ]] || exit 1
   grep -Fq "$(pwd -P)/lib/tests/value.test.dx:2:" stopped.err
-  grep -Fxq '(fn value [] i32/T 42)' lib/src/answer.dx
+  grep -Fxq '(export/fn value [] i32/T 42)' lib/src/answer.dx
   "$1" select --check --workspace . --find-library --write '(replace (atom 42) (+ 40 2) :expect 1)' lib/tests/value.test.dx > edit
   grep -Fxq '(test "nested" (= (answer/value) (+ 40 2)))' lib/tests/value.test.dx
   local draft=lib/src/draft.dx
-  expect $'(fn select [] i32/T (select 9 0 true))\n(fn fee [] i32/T 9)\n(test "fee" (= (fee) 9))' \
+  expect $'(export/fn select [] i32/T (select 9 0 true))\n(export/fn fee [] i32/T 9)\n(test "fee" (= (fee) 9))' \
     "$1" select --check --as-module --test "$draft" --source '(replace (atom 7) 9 :expect 2)' --stdin-file "$draft" <<'DX'
-(fn select [] i32/T (select 7 0 true))
-(fn fee [] i32/T 7)
+(export/fn select [] i32/T (select 7 0 true))
+(export/fn fee [] i32/T 7)
 (test "fee" (= (fee) 9))
 DX
   [[ ! -e $draft ]] || exit 1
-  expect '(-> bool/T)' "$1" type --as-module --stdin-file lib/src/answer.dx 1 5 <<'DX'
-(fn select [] bool/T true)
+  expect '(-> bool/T)' "$1" type --as-module --stdin-file lib/src/answer.dx 1 12 <<'DX'
+(export/fn select [] bool/T true)
 DX
-  expect "$(pwd -P)/lib/src/answer.dx:1:5" "$1" definition --find-library lib/tests/value.test.dx 2 20
-  printf '%s\n' check 'check-source "(fn select [] i32/T 1)"' | "$1" check --as-module --stdio lib/src/answer.dx > replies
+  expect "$(pwd -P)/lib/src/answer.dx:1:12" "$1" definition --find-library lib/tests/value.test.dx 2 20
+  printf '%s\n' check 'check-source "(export/fn select [] i32/T 1)"' | "$1" check --as-module --stdio lib/src/answer.dx > replies
   printf '%s\n' '{"ok":true}' '{"ok":true}' | cmp - replies
   expect_status 2 "$1" check --find-library > missing.out 2> missing.err
   [[ ! -s missing.out ]] || exit 1
   grep -q 'dx check [^|]*--find-library' missing.err
   expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
     "$1" test --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx <<'DX'
-(fn value [] i32/T (compile (+ 41 1)))
+(export/fn value [] i32/T (compile (+ 41 1)))
 DX
   expect_status 1 "$1" test --find-library --stdin-import lib/src/answer.dx lib/tests/value.test.dx \
     > revised.out 2> revised.err <<'DX'
-(fn value [] i32/T 43)
+(export/fn value [] i32/T 43)
 DX
   grep -Fxq '0 passed, 1 failed, 0 file errors' revised.out
   grep -Fxq '  (= (answer/value) (+ 40 2))' revised.err
@@ -81,10 +81,10 @@ DX
     '(replace (atom 42) 43 :expect 2)' lib/src/answer.dx > failed.out 2> failed.err
   [[ ! -s failed.out ]] || exit 1
   grep -Fxq '    actual: 43' failed.err
-  grep -Fxq '(fn value [] i32/T 42)' lib/src/answer.dx
+  grep -Fxq '(export/fn value [] i32/T 42)' lib/src/answer.dx
   "$1" select --check --as-module --test lib/tests/value.test.dx --write \
     '(replace (atom 42) (+ 40 2) :expect 2)' lib/src/answer.dx > applied
-  grep -Fxq '(fn value [] i32/T (+ 40 2))' lib/src/answer.dx
+  grep -Fxq '(export/fn value [] i32/T (+ 40 2))' lib/src/answer.dx
   expect $'ok lib/tests/value.test.dx · nested\n1 passed, 0 failed, 0 file errors' \
     "$1" test --workspace . --find-library lib
   if "$1" check --workspace lib/tests --find-library lib/tests/value.test.dx > out 2> error; then exit 1; fi
@@ -98,8 +98,8 @@ check_updated_consumer() (
   printf '%s\n' '(library "client" (depend sample (path "../lib")))' >client/lib.dx
   cat >client/cost.dx <<'DX'
 (import sample/answer)
-(fn total [] i32/T (+ (answer/value) 1))
-(fn select [] i32/T (select (total) 0 true))
+(export/fn total [] i32/T (+ (answer/value) 1))
+(export/fn select [] i32/T (select (total) 0 true))
 (test "updated total" (= (total) 44))
 DX
   printf '%s\n' '(import cost)' '(import std/cli)' '(import std/text)' \
@@ -112,33 +112,33 @@ DX
 ; ```dx
 ; (test "total" (= (cost/total) 44))
 ; ```
-(fn due [] i32/T (cost/total))
+(export/fn due [] i32/T (cost/total))
 (test "positive" (> (due) 0))
 DX
   local passed=$'ok client/order.test.dx · total\nok client/order.test.dx · positive\n2 passed, 0 failed, 0 file errors'
-  local patch='(replace (inside (form fn value) (atom 2)) 3 :expect 1)'
+  local patch='(replace (inside (form export/fn value) (atom 2)) 3 :expect 1)'
   "$1" build --workspace . client/order.dx -o order.wasm
   expect 43 wasmtime order.wasm
   cp -p "$module" original
   "$1" check --workspace . --stdio client/order.dx > caller.replies <<'REQUESTS'
 check
-check-import "lib/src/answer.dx" "(fn value [] bool/T true)"
-check-import "lib/src/answer.dx" "(fn value [] i32/T 44)"
+check-import "lib/src/answer.dx" "(export/fn value [] bool/T true)"
+check-import "lib/src/answer.dx" "(export/fn value [] i32/T 44)"
 check-import "std/text.dx" ""
 check
 REQUESTS
   cmp - caller.replies <<EXPECTED
 {"ok":true}
-{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:23: argument 1 of '+' expects i32/T, got bool/T"}
+{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:30: argument 1 of '+' expects i32/T, got bool/T"}
 {"ok":true}
 {"ok":false,"diagnostic":"std/text.dx: not an editable import of client/order.dx"}
 {"ok":true}
 EXPECTED
   "$1" test --workspace . --stdio "$suite" > suite.replies <<'REQUESTS'
 test
-list-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
-test-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
-results-import "lib/src/answer.dx" "(fn value [] i32/T 43)"
+list-import "lib/src/answer.dx" "(export/fn value [] i32/T 43)"
+test-import "lib/src/answer.dx" "(export/fn value [] i32/T 43)"
+results-import "lib/src/answer.dx" "(export/fn value [] i32/T 43)"
 test
 REQUESTS
   cmp - suite.replies <<'EXPECTED'
@@ -155,17 +155,17 @@ EXPECTED
   expect "$passed" "$1" test --workspace . --stdin-import "$module" "$suite" < preview
   "$1" build --workspace . --stdin-import "$module" client/order.dx -o preview.wasm < preview
   expect 44 wasmtime preview.wasm
-  local draft='(fn value [] i32/T (+ 40 3))\n(fn select [] i32/T (select (+ 40 2) 0 true))\n'
+  local draft='(export/fn value [] i32/T (+ 40 3))\n(export/fn select [] i32/T (select (+ 40 2) 0 true))\n'
   printf '%b' "$draft" | cmp - preview
   "$1" build --workspace . --stdio client/order.dx -o resident.wasm > builds <<REQUESTS
 build
 build-import "lib/src/answer.dx" "$draft"
-build-import "lib/src/answer.dx" "(fn value [] bool/T true)"
+build-import "lib/src/answer.dx" "(export/fn value [] bool/T true)"
 REQUESTS
   cmp - builds <<EXPECTED
 {"ok":true}
 {"ok":true}
-{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:23: argument 1 of '+' expects i32/T, got bool/T"}
+{"ok":false,"diagnostic":"$(pwd -P)/client/cost.dx:2:30: argument 1 of '+' expects i32/T, got bool/T"}
 EXPECTED
   cmp preview.wasm resident.wasm
   "$1" build --workspace . client/order.dx -o saved.wasm
@@ -240,7 +240,7 @@ SH
 release_project() {
   cat > answer.dx <<'DX'
 ; Computes the example result.
-(fn value [] i32/T (+ 40 2))
+(export/fn value [] i32/T (+ 40 2))
 DX
   cat > main.dx <<'DX'
 (import answer)
@@ -274,6 +274,16 @@ release_example() {
   fi
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
     "$work/release-example.wasm" "$2" "${3:-1}" <"$1"
+}
+
+# Exercise the upgrade on examples as originally published.
+legacy_example() {
+  if [[ ! -f $work/migrate-exports.wasm ]]; then
+    cp "${BASH_SOURCE[0]%/*}/../tools/migrate-exports.dx" "$work/migrate-exports.dx"
+    dx build "$work/migrate-exports.dx" -o "$work/migrate-exports.wasm"
+  fi
+  release_example "$@" |
+    wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y "$work/migrate-exports.wasm"
 }
 
 # Link a saved command to an external host without making that host available to the launcher.
@@ -324,7 +334,7 @@ WIT
 (import incoming)
 
 ; Excludes values inside the half-open interval.
-(fn root--outside [(x i32/T)] bool/T
+(export/fn root--outside [(x i32/T)] bool/T
   (! (incoming/bounds--contains -3 6 x)))
 DX
   dx deps --wit --target client --write-adapters logic
@@ -342,7 +352,7 @@ prepare_interval_provider() (
 DX
   cat >wasm.dx <<'DX'
 ; Checks whether the value is inside the half-open interval.
-(fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
+(export/fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
   (and (<= lower x) (< x upper)))
 DX
   dx deps --wit --target provider --write-contract
@@ -512,12 +522,12 @@ check_outbox_example() (
   source "${BASH_SOURCE[0]%/*}/commands/binary.sh"
   mkdir "$work/outbox example"
   cd -P -- "$work/outbox example"
-  release_example "$page" dx > outbox.dx
+  legacy_example "$page" dx > outbox.dx
   dx check outbox.dx
   expect $'ok outbox.dx · a draft needs no mail service\n1 passed, 0 failed, 0 file errors' dx test outbox.dx
   expect '(effects
   (import/fn "mail" "save" (path "hold" "stage-id" "enqueue" "save")))' dx effects outbox.dx hold
-  dx references outbox.dx --select '(inside (form trait Queue) (atom stage))' > references
+  dx references outbox.dx --select '(inside (form export/trait Queue) (atom stage))' > references
   dx definition outbox.dx --select '(atom stage)' | cmp - references
   [[ $(grep -o '"definition":' references | wc -l) -eq 5 ]] || exit 1
   dx select --source '(replace (form send) () :expect 1)' outbox.dx |
@@ -526,7 +536,7 @@ check_outbox_example() (
   expect '(effects
   (import/fn "mail" "save" (path "deliver" "stage-id" "enqueue" "save"))
   (import/fn "mail" "send" (path "deliver" "send")))' dx effects outbox.dx deliver
-  dx select --source '(remove (inside (form fn deliver) (atom send)))' outbox.dx > denied.dx
+  dx select --source '(remove (inside (form export/fn deliver) (atom send)))' outbox.dx > denied.dx
   expect_status 1 dx check --stdin-file outbox.dx < denied.dx > out 2> error
   [[ ! -s out ]] || exit 1
   grep -Fq 'cannot verify :effects [save]: deliver -> send -> mail.send' error
@@ -536,13 +546,13 @@ check_outbox_example() (
 (global (mut events) i32/T 0)
 
 ; Returns the events in call order.
-(fn history [] i32/T (global/get events))
+(export/fn history [] i32/T (global/get events))
 
 ; Records a save.
-(fn save [] unit/T (global/set events (+ (* (history) 10) 1)))
+(export/fn save [] unit/T (global/set events (+ (* (history) 10) 1)))
 
 ; Records a delivery.
-(fn send [] unit/T (global/set events (+ (* (history) 10) 2)))
+(export/fn send [] unit/T (global/set events (+ (* (history) 10) 2)))
 DX
   dx build --module mail.dx -o mail.wasm
   {
@@ -614,9 +624,9 @@ check_factory_example() (
   mkdir -p "$work/factory example/flow" "$work/factory example/shop"
   cd "$work/factory example"
   release_example "$page" lisp 1 > flow/lib.dx
-  release_example "$page" dx 1 > flow/pipe.dx
+  legacy_example "$page" dx 1 > flow/pipe.dx
   release_example "$page" lisp 2 > shop/lib.dx
-  release_example "$page" dx 2 > shop/order.dx
+  legacy_example "$page" dx 2 > shop/order.dx
   release_example "$page" text > expected
   dx test flow/pipe.dx > results
   grep -Fxq 'ok flow/pipe.dx · the second step receives a boolean' results
@@ -629,10 +639,10 @@ check_factory_example() (
     dx effects --workspace . shop/order.dx quote publish
   dx run --workspace . shop/order.dx > actual
   cmp expected actual
-  sed 's/^[(]fn publish .*$/& :effects []/' shop/order.dx > shop/denied.dx
+  sed 's/^[(]export\/fn publish .*$/& :effects []/' shop/order.dx > shop/denied.dx
   if dx check --workspace . shop/denied.dx > out 2> error; then exit 1; fi
   [[ ! -s out ]] || exit 1
-  grep -Fq 'shop/denied.dx:21:35: cannot verify :effects []: publish -> pipe/apply-both -> report -> cli/println -> cli/write -> cli/exit -> wasi_snapshot_preview1.proc_exit' error
+  grep -Fq 'shop/denied.dx:21:42: cannot verify :effects []: publish -> pipe/apply-both -> report -> cli/println -> cli/write -> cli/exit -> wasi_snapshot_preview1.proc_exit' error
 )
 
 # Compare a command built with the bundled compiler and the standalone download.
@@ -640,7 +650,7 @@ check_package_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.11.0.md
   mkdir "$work/package example"
   cd "$work/package example"
-  release_example "$page" dx > probe.dx
+  legacy_example "$page" dx > probe.dx
   dx build probe.dx -o bundled.wasm
   dx build --compiler "$1" probe.dx -o standalone.wasm
   cmp bundled.wasm standalone.wasm
@@ -704,7 +714,7 @@ DX
 (fn wait [(id i32/T) (delay i32/T)] i32/T delay)
 (fn demo [] i32/T (let elapsed (time/now) (wait :delay elapsed :id 0)))
 DX
-  printf '%s\n' '; @returns-unit ms' '(fn now [] i32/T 1000)' > clock/time.dx
+  printf '%s\n' '; @returns-unit ms' '(export/fn now [] i32/T 1000)' > clock/time.dx
   expect_status 3 dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units
   grep -Fq '(file 1 "clock/time.dx" ' units
   # Source parents collapse before following links while a workspace follows the link first.
@@ -724,10 +734,10 @@ DX
   expect_status 3 dx lint --workspace . --deny-warnings alias/../client > walked
   grep -Fq 'alias/../client/units.dx:' walked
   grep -Fq '(warning unit-mismatch (at 122 132) (input 133 160 1) (via (read 146 153 2)) "ms" "s")' units
-  printf '%s\n' '; @returns-unit s' '(fn now [] i32/T 1000)' >| clock/time.dx
+  printf '%s\n' '; @returns-unit s' '(export/fn now [] i32/T 1000)' >| clock/time.dx
   expect 'unit checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0' \
     dx lint --workspace . --rule unit --deny-warnings client/units.dx
-  echo '(fn now [] i32/T 1000)' >| clock/time.dx
+  echo '(export/fn now [] i32/T 1000)' >| clock/time.dx
   expect 'unit checked 0, unknown inputs 1, exhausted inputs 0, indirect calls 0' \
     dx lint --workspace . --rule unit --deny-warnings client/units.dx
   dx lint --workspace . --rule flow --explain --deny-warnings client/units.dx > incomplete
@@ -863,7 +873,7 @@ check_page_cache() (
   mkdir "$work/page"
   cd "$work/page"
   export DX_CACHE_DIR=$PWD/cache
-  printf '%s\n' '(fn value [] i32/T 42)' > value.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' > value.dx
   cat > sample.md <<'MD'
 ~~~dx
 (import value)
@@ -893,7 +903,7 @@ MD
   if dx "${selected[@]}" --seed 41 sample.md > result 2> failure; then exit 1; fi
   grep -Fq 'sample.md:3:' failure
   [[ previous -ef ${modules[0]} ]]
-  printf '%s\n' '(fn value [] i32/T 41)' >| value.dx
+  printf '%s\n' '(export/fn value [] i32/T 41)' >| value.dx
   touch -r previous value.dx
   expect "$both" dx "${selected[@]}" --seed 41 sample.md 'second page.md'
   [[ ! warm-first -ef ${grouped[0]} && ! warm-second -ef ${grouped[1]} ]]
@@ -914,7 +924,7 @@ check_shared_fences() (
   mkdir "$work/shared"
   cd "$work/shared"
   export DX_CACHE_DIR=$PWD/cache
-  printf '%s\n' '(fn n [] i32/T 1)' > shared.dx
+  printf '%s\n' '(export/fn n [] i32/T 1)' > shared.dx
   cat > shared.md <<'MD'
 ~~~dx
 (import shared)
@@ -946,7 +956,7 @@ MD
   printf '\0asm\1\0\0\0' >| "${files[1]}"
   expect "$ok" dx test shared.md
   [[ ! refreshed-second -ef ${files[1]} ]]
-  printf '%s\n' '(fn n [] i32/T 2)' >| shared.dx
+  printf '%s\n' '(export/fn n [] i32/T 2)' >| shared.dx
   touch -d @1 shared.dx
   if dx test shared.md > output 2> failures; then exit 1; fi
   [[ $(<output) == '0 passed, 2 failed, 0 file errors' ]]
@@ -964,7 +974,7 @@ check_module_examples() (
 ; ~~~dx
 ; (test "answer" (yes))
 ; ~~~
-(fn/private yes [] bool/T true)
+(fn yes [] bool/T true)
 (test "ordinary" true)
 (fn main [] unit/T ())
 DX
@@ -1097,15 +1107,15 @@ check_native_package() (
 
   # A draft dependency can introduce a new host import into a native build.
   cd child
-  printf '%s\n' '(fn value [] i32/T 42)' >cost.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' >cost.dx
   printf '%s\n' '(import std/cli)' '(import cost)' '(fn main [] unit/T (cli/println (cost/value)))' >order.dx
-  printf '%s\n' '(import std/clock)' '(fn value [] i32/T (do (clock/now) 43))' >draft
+  printf '%s\n' '(import std/clock)' '(export/fn value [] i32/T (do (clock/now) 43))' >draft
   dx build --allow-clock --stdin-import cost.dx order.dx --format native -o order <draft
   PATH='' expect 43 ./order
   if dx build --stdin-import cost.dx order.dx --format native -o order <draft 2>missing; then exit 1; fi
   grep -Fq 'requires --allow-clock' missing
   PATH='' expect 43 ./order
-  printf '%s\n' '(fn value [] i32/T 42)' | cmp - cost.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' | cmp - cost.dx
 )
 
 # Exercise the combined runner without opening a socket, even on a matching port.
@@ -1453,7 +1463,7 @@ check_process_environment() (
 (import std/clock)
 (import std/process)
 
-(fn/private show [(name text/T)] unit/T
+(fn show [(name text/T)] unit/T
   (cli/println (match (cli/env name) ((Some value) value) (_ "missing"))))
 
 ; Prints the guest values and the entire child environment.
@@ -1607,7 +1617,7 @@ SH
     )
   fi
   printf '%s\n' '(import dep)' '(fn main [] i32/T (dep/value))' > check.dx
-  printf '%s\n' '(fn value [] i32/T 1)' > dep.dx
+  printf '%s\n' '(export/fn value [] i32/T 1)' > dep.dx
   cp -p dep.dx before
   expect '' dx check --compiler "$selected" check.dx
   local checks=("$DX_CACHE_DIR"/dx-check-v1/*.inputs)
@@ -1615,15 +1625,15 @@ SH
   ln "${checks[0]}" original.inputs
   DX_COMPILER="$selected" expect '' dx check check.dx
   [[ original.inputs -ef ${checks[0]} ]]
-  printf '%s\n' '(fn value [] i32/T bad)' >| dep.dx
+  printf '%s\n' '(export/fn value [] i32/T bad)' >| dep.dx
   touch -r before dep.dx
   if dx check --compiler "$selected" check.dx > checked 2> check-error; then exit 1; else [[ $? == 1 ]]; fi
-  [[ ! -s checked && $(<check-error) == "$PWD/dep.dx:1:20: unbound name 'bad'" ]]
-  printf '%s\n' '(fn value [] i32/T 2)' >| dep.dx
+  [[ ! -s checked && $(<check-error) == "$PWD/dep.dx:1:27: unbound name 'bad'" ]]
+  printf '%s\n' '(export/fn value [] i32/T 2)' >| dep.dx
   touch -r before dep.dx
   expect '' dx check --compiler "$selected" check.dx
   [[ ! original.inputs -ef ${checks[0]} ]]
-  printf '%s\n' '(import dep)' '(import std/cli)' '(fn main [] unit/T (cli/println (dep/value)))' > command.dx
+  printf '%s\n' '(import dep)' '(import std/cli)' '(export/fn main [] unit/T (cli/println (dep/value)))' > command.dx
   dx build --compiler "$selected" command.dx -o command.wasm
   expect 2 wasmtime command.wasm
   local commands=("$DX_CACHE_DIR"/dx-run-v1/*.wasm)
@@ -1648,7 +1658,7 @@ SH
   [[ first.frames -ef ${traces[0]} ]]
   expect 2 dx run --compiler "$selected" command.dx
   [[ first.wasm -ef ${commands[0]} ]]
-  printf '%s\n' '(fn value [] i32/T 3)' >| dep.dx
+  printf '%s\n' '(export/fn value [] i32/T 3)' >| dep.dx
   touch -r before dep.dx
   dx build --compiler "$selected" command.dx -o changed.wasm
   expect 3 wasmtime changed.wasm
@@ -1714,13 +1724,13 @@ SH
   [[ replaced.wasm -ef ${records[0]} ]]
 
   # An extensionless entry can import a sibling with the same stem.
-  printf '%s\n' '(fn get [] i32/T 7)' > task.dx
+  printf '%s\n' '(export/fn get [] i32/T 7)' > task.dx
   printf '%s\n' '#!/usr/bin/env dx' '(import task)' '(import std/cli)' '(fn main [] unit/T (cli/println (task/get)))' > task
   expect '' dx check task
   expect 7 dx run task
   dx build --module task -o task.wasm
   wasm-tools validate task.wasm
-  printf '%s\n' '(fn get [] i32/T 8)' >| task.dx
+  printf '%s\n' '(export/fn get [] i32/T 8)' >| task.dx
   expect 8 dx ./task
   printf '%s\n' '#!/usr/bin/env dx' '(fn main [] unit/T bad)' >| task
   if dx run task > bad-script 2> location; then exit 1; else [[ $? == 1 ]]; fi
@@ -1758,7 +1768,7 @@ check_listing_imports() (
   project=$(mktemp -d "$work/suite-XXXXXXXX")
   trap 'rm -rf -- "$project"' EXIT
   cd "$project"
-  printf '%s\n' '(fn value [] i32/T 42)' >value.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' >value.dx
   for file in a b c d e f g h; do
     printf '%s\n' '(import value)' '(test "shared" (= (value/value) 42))' "(test \"$file\" true)" >"$file.test.dx"
   done
@@ -1774,14 +1784,14 @@ check_listing_imports() (
   grep -Fq 'c.test.dx' edited.err
   grep -Fq 'd.test.dx' edited.out
   printf '%s\n' '(import value)' '(test "shared" (= (value/value) 42))' '(test "c" true)' >|c.test.dx
-  printf '%s\n' '(fn value [] bool/T false)' >|value.dx
+  printf '%s\n' '(export/fn value [] bool/T false)' >|value.dx
   if DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 . >bad.out 2>bad.err; then exit 1; fi
   for file in a b c d e f g h; do
     if DX_CACHE_DIR="$PWD/$file" dx test --list "$file.test.dx"; then exit 1; fi
   done >each.out 2>each.err
   cmp bad.out each.out
   cmp bad.err each.err
-  printf '%s\n' '(fn value [] i32/T 41)' >|value.dx
+  printf '%s\n' '(export/fn value [] i32/T 41)' >|value.dx
   DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 . >fixed
   cmp fixed .independent
 )
@@ -1922,11 +1932,11 @@ check_fetch_blobs() (
 check_fetch_lock() (
   mkdir "$work/lock workspace"
   cd "$work/lock workspace"
-  local digest=01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570
+  local digest=8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee
   local snapshot=app/_build/dx-deps/$digest
   mkdir -p "$snapshot"
   printf '%s' '(library "lib" (expose api other))' > "$snapshot/lib.dx"
-  echo '(fn version [] i32/T 7)' > "$snapshot/api.dx"
+  echo '(export/fn version [] i32/T 7)' > "$snapshot/api.dx"
   echo '(library "app" (depend dep (git "../lib" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))' > app/lib.dx
   cat > candidate <<JSON
 {"version":2,"roots":{"dep":"lib"},"libraries":{"lib":{"commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repository":"../lib","dependencies":{},"digest":"$digest","files":["api.dx","lib.dx"]}}}
@@ -1980,9 +1990,9 @@ DX
   sed -n '/^cat > main\.dx /,/^DX$/p' client | sed '1d;$d' > shop/main.dx
   sed -n '/^cat > quote\.test\.dx /,/^DX$/p' client | sed '1d;$d' > shop/quote.test.dx
   echo '(library "currency" (expose label))' > registry/stable/currency/lib.dx
-  echo '(fn code [] text/T "CHF") ; Returns the currency code.' > registry/stable/currency/label.dx
+  echo '(export/fn code [] text/T "CHF") ; Returns the currency code.' > registry/stable/currency/label.dx
   echo '(library "rates" (expose table))' > registry/stable/rates/lib.dx
-  echo '(fn base [] i32/T 5) ; Returns the base fee.' > registry/stable/rates/table.dx
+  echo '(export/fn base [] i32/T 5) ; Returns the base fee.' > registry/stable/rates/table.dx
   echo '(library "shipping" (depend fees (path "../rates")) (expose quote))' > registry/stable/shipping/lib.dx
   first=$(revision initial)
   pin_shipping "$first"
@@ -1991,14 +2001,14 @@ DX
   printf '    (directory "stable/%s")\n' currency rates shipping | cmp - directories
   dx fetch shop > first
   cp shop/lib.dx shop/dx.lock review/
-  expect '5 CHF' dx run shop/main.dx
-  echo '(fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
+  if [[ ${1-} != --lock-only ]]; then expect '5 CHF' dx run shop/main.dx; fi
+  echo '(export/fn base [] i32/T 7) ; Returns the base fee.' >| registry/stable/rates/table.dx
   second=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z revision updated)
   pin_shipping "$second"
   dx fetch shop > second
   printf 'currency %s\nrates %s\nshipping %s\n' "$first" "$second" "$second" | cmp - second
   cp shop/dx.lock review/accepted.lock
-  expect '7 CHF' dx run shop/main.dx
+  if [[ ${1-} != --lock-only ]]; then expect '7 CHF' dx run shop/main.dx; fi
   dx deps --json shop > review/graph
   cp shop/{lib.dx,dx.lock,main.dx,quote.test.dx} replay/
 )
@@ -2058,6 +2068,8 @@ check_package_transfer() (
   mkdir update
   cp review/{lib.dx,dx.lock} update/
   dx fetch --locked --from shop/_build/dx-deps update | cmp - first
+  cp replay/main.dx update/
+  expect '5 CHF' dx run update/main.dx
   dx fetch --locked --plan update fresh > two-projects
   grep -Fq '"requested":{"snapshots":6,' two-projects
   grep -Fq '"transfer":{"snapshots":4,' two-projects
@@ -2182,7 +2194,7 @@ check_git_fetch() (
   mkdir app child 'pin λ'
   git init --quiet --template= 'pin λ'
   echo '(library "pin" (expose api))' > 'pin λ/lib.dx'
-  echo '(import "labels.json" :as cfg) (fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
+  echo '(import "labels.json" :as cfg) (export/fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
   echo '{"count":42}' > 'pin λ/labels.json'
   mkdir -p 'pin λ/wit' 'pin λ/host/viewport-wasmtime'
   cp "$source/app/viewport/wit/"*.wit 'pin λ/wit/'
@@ -2230,11 +2242,11 @@ SH
   expect '{"format":"dx-lock-changes-v1","packages":[],"bindings":[]}' \
     dx deps --compiler "$1" --workspace . --json --compare-lock - app < original
   # A pinned source must come from the verified snapshot even if stdin names its exact path.
-  printf '%s\n' '(import p/api)' '(fn cost [] i32/T (api/value))' > app/cost.dx
+  printf '%s\n' '(import p/api)' '(export/fn cost [] i32/T (api/value))' > app/cost.dx
   dx check --workspace . app/cost.dx
   expect_status 1 dx check --workspace . --stdin-import "$snapshot/api.dx" app/cost.dx \
     > locked.out 2> locked.err <<'DX'
-(fn value [] i32/T 99)
+(export/fn value [] i32/T 99)
 DX
   [[ ! -s locked.out ]] || exit 1
   grep -Fxq "$snapshot/api.dx: not an editable import of app/cost.dx" locked.err
@@ -2300,9 +2312,9 @@ check_mapping_example() (
   cd "$work/mapping example"
   export DX_CACHE_DIR="$PWD/cache"
   release_example "$page" lisp 1 > scale/lib.dx
-  release_example "$page" dx 1 > scale/ratio.dx
+  legacy_example "$page" dx 1 > scale/ratio.dx
   release_example "$page" lisp 2 > demo/lib.dx
-  release_example "$page" dx 2 > demo/measure.dx
+  legacy_example "$page" dx 2 > demo/measure.dx
   release_example "$page" text > expected
   dx test scale/ratio.dx > tests
   grep -Fxq 'ok scale/ratio.dx · a valid calibration factor' tests
@@ -2375,7 +2387,7 @@ check_portable_example() (
   cd "$work/portable example"
   export DX_CACHE_DIR="$PWD/cache"
   expect '3 : i32/T' dx eval '(i32// (+ 25 11) 12)'
-  release_example "$page" dx > shipment.dx
+  legacy_example "$page" dx > shipment.dx
   expect "$results" dx test shipment.dx
   expect 3 dx run shipment.dx
   dx select --check --write '(replace (exact (boxes 25)) (boxes 37))' shipment.dx
@@ -2391,9 +2403,9 @@ check_effect_example() (
   mkdir -p "$work/effect example/steps" "$work/effect example/demo"
   cd "$work/effect example"
   release_example "$page" lisp 1 > steps/lib.dx
-  release_example "$page" dx 1 > steps/pipeline.dx
+  legacy_example "$page" dx 1 > steps/pipeline.dx
   release_example "$page" lisp 2 > demo/lib.dx
-  release_example "$page" dx 2 > demo/delay.dx
+  legacy_example "$page" dx 2 > demo/delay.dx
   dx test steps/pipeline.dx > results
   grep -Fxq 'ok steps/pipeline.dx · the first step runs before the second' results
   dx check --workspace . demo/delay.dx
@@ -2429,8 +2441,8 @@ check_reader_example() (
   local page=${BASH_SOURCE[0]%/*}/../releases/v0.7.0.md
   mkdir "$work/reader example"
   cd "$work/reader example"
-  release_example "$page" dx 1 > counter.dx
-  release_example "$page" dx 2 > inspect.dx
+  legacy_example "$page" dx 1 > counter.dx
+  legacy_example "$page" dx 2 > inspect.dx
   dx build --module counter.dx -o counter.wasm
   dx test inspect.dx > results
   grep -Fxq 'ok inspect.dx · a truncated name length stops at the next section' results
@@ -2449,7 +2461,7 @@ check_component_example() (
   cd "$work/score example"
   release_example "$page" wit > wit/scores.wit
   release_example "$page" lisp > lib.dx
-  release_example "$page" dx > logic.dx
+  legacy_example "$page" dx > logic.dx
   dx test logic.dx > results
   grep -Fxq 'ok logic.dx · scores at the cutoff pass' results
   dx deps --wit --target scores --write-adapters logic > generated
@@ -3046,12 +3058,12 @@ MD
   cat > examples.md <<'MD'
 ~~~dx
 (import answer)
-(fn/private n [] i32/T (answer/value))
+(fn n [] i32/T (answer/value))
 (test "猫" (= (compile (n)) 42))
 ~~~
 ~~~dx
 (import answer)
-(fn/private n [] i32/T 2)
+(fn n [] i32/T 2)
 (test "猫" (= (n) 2))
 (test "extra" true)
 ~~~
@@ -3142,10 +3154,10 @@ MD
       dx run dormant.dx
       # The same script can change host requirements through a backdated import.
       printf '%s\n' '(import std/cli) (import tick)' '(fn main [] unit/T (do (tick/read) (cli/println "ran")))' > measured.dx
-      printf '%s\n' '(import std/clock) (fn read [] unit/T ())' > tick.dx
+      printf '%s\n' '(import std/clock) (export/fn read [] unit/T ())' > tick.dx
       cp -p tick.dx idle
       expect ran dx run measured.dx
-      printf '%s\n' '(import std/clock) (fn read [] unit/T (do (clock/now) ()))' >| tick.dx
+      printf '%s\n' '(import std/clock) (export/fn read [] unit/T (do (clock/now) ()))' >| tick.dx
       touch -r idle tick.dx
       local key record plain
       key=$(printf '%s' "$PWD/measured.dx" | sha256sum)
@@ -3170,7 +3182,7 @@ MD
       expect ran dx run measured.dx
       # Use a plain mapped record before a backdated import first requires a clock.
       expect ran dx run --source-map measured.dx
-      printf '%s\n' '(import std/clock)' '(fn read [] unit/T (do (clock/now) (trap)))' >| tick.dx
+      printf '%s\n' '(import std/clock)' '(export/fn read [] unit/T (do (clock/now) (trap)))' >| tick.dx
       touch -r idle tick.dx
       denied_clock --source-map
       record=$DX_CACHE_DIR/dx-clock-trace-v1/${key%% *}
@@ -3183,7 +3195,7 @@ MD
         exit 1
       else [[ $? == 1 ]]
       fi
-      grep -aFq '  0: tick.dx:2:36' tick-error
+      grep -aFq '  0: tick.dx:2:43' tick-error
       grep -aFq '  1: measured.dx:2:24' tick-error
       denied_clock --source-map
       cp -p idle tick.dx
@@ -3234,16 +3246,16 @@ DX
       export DX_CACHE_DIR="$PWD/cache"
       printf '%s\n' '(library "mapped" (depend dep (path "provider")))' > lib.dx
       printf '%s\n' '(library "provider" (expose api))' > provider/lib.dx
-      printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > provider/api.dx
+      printf '%s\n' '(export/fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > provider/api.dx
       printf '%s\n' '(import dep/api)' '(fn main [] unit/T (do (api/fail (compile (+ 20 22))) ()))' > main.dx
       local line
       for line in 1 2; do
         expect '' dx build --source-map main.dx -o out/app.wasm
         if wasmtime out/app.wasm 2>| frames; then exit 1; fi
         [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
-        expect "../provider/api.dx:$line:40" dx locate "${BASH_REMATCH[1]}" < out/app.wasm.map
+        expect "../provider/api.dx:$line:47" dx locate "${BASH_REMATCH[1]}" < out/app.wasm.map
         if dx run --source-map main.dx 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
-        [[ $(<trace) == *"provider/api.dx:$line:40"$'\n  1: main.dx:2:24' ]]
+        [[ $(<trace) == *"provider/api.dx:$line:47"$'\n  1: main.dx:2:24' ]]
         if [[ $line == 1 ]]; then
           cp -p provider/api.dx previous
           { printf '\n'; cat previous; } >| provider/api.dx
@@ -3270,10 +3282,10 @@ DX
       grep -Fq '"../consumer/main.dx"' sibling.wasm.map
       grep -Fq '"../provider/api.dx"' sibling.wasm.map
       if dx run "${args[@]}" 2> trace; then exit 1; else [[ $? == 134 ]]; fi
-      [[ $(<trace) == *$'  0: ../provider/api.dx:2:40\n  1: ../consumer/main.dx:2:24' ]]
+      [[ $(<trace) == *$'  0: ../provider/api.dx:2:47\n  1: ../consumer/main.dx:2:24' ]]
       cp -p ../previous ../provider/api.dx
       if dx run "${args[@]}" 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
-      [[ $(<trace) == *$'  0: ../provider/api.dx:1:40\n  1: ../consumer/main.dx:2:24' ]]
+      [[ $(<trace) == *$'  0: ../provider/api.dx:1:47\n  1: ../consumer/main.dx:2:24' ]]
       if dx build --workspace . --source-map ../consumer/main.dx -o outside.wasm 2> outside; then
         exit 1
       else [[ $? == 1 ]]
@@ -3289,7 +3301,7 @@ DX
       mkdir -p mapped/out
       cd mapped
       local entry='猫 #.dx' module='out/🌱 #.wasm'
-      printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > fail.dx
+      printf '%s\n' '(export/fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > fail.dx
       printf '%s\n' '(import fail)' '(fn main [] unit/T (do (fail/fail (compile (+ 20 22))) ()))' > "$entry"
       expect '' dx build --source-map "$entry" -o "$module"
       grep -aFq '%F0%9F%8C%B1%20%23.wasm.map' "$module"
@@ -3297,7 +3309,7 @@ DX
       grep -Fq '"../%E7%8C%AB%20%23.dx"' "$module.map"
       if wasmtime "$module" 2> frames; then exit 1; fi
       [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
-      expect '../fail.dx:1:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
+      expect '../fail.dx:1:47' dx locate "${BASH_REMATCH[1]}" < "$module.map"
       # Count only mapped compiles so a cache hit can still run the guest and resolve its trap.
       (
         export DX_CACHE_DIR="$PWD/cache"
@@ -3314,7 +3326,7 @@ SH
         base=$DX_CACHE_DIR/dx-trace-v1/${key%% *}
         check_mapped_trap() {
           if dx run --source-map "$entry" >| trap-out 2>| trap-error; then exit 1; else [[ $? == 134 ]]; fi
-          [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:'"$1"$':40\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
+          [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:'"$1"$':47\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
           [[ $(<monitor/compiles) == "$2" ]]
         }
         check_mapped_trap 1 x
@@ -3337,7 +3349,7 @@ SH
         [[ $(<monitor/compiles) == xxx ]]
         if wasmtime "$module" 2>| frames; then exit 1; fi
         [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
-        expect '../fail.dx:2:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
+        expect '../fail.dx:2:47' dx locate "${BASH_REMATCH[1]}" < "$module.map"
         check_mapped_trap 2 xxx
         if dx run "$entry" 2> plain-error; then exit 1; else [[ $? == 134 ]]; fi
         [[ $(<plain-error) != *'dX source locations'* ]]
@@ -3414,8 +3426,8 @@ DX
       "${driver[@]}" check main.dx check 'check-source "(fn f [] bool/T true)" type 1 5' check
     mkdir consumer provider
     printf '%s\n' '(library "provider" (expose api))' > provider/lib.dx
-    printf '%s\n' '(fn value [] i32/T 42)' > provider/api.dx
-    printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/value))' > consumer/use.dx
+    printf '%s\n' '(export/fn value [] i32/T 42)' > provider/api.dx
+    printf '%s\n' '(import dep/api)' '(export/fn f [] i32/T (api/value))' > consumer/use.dx
     printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/lib.dx
     printf '%s\n' check 'check-source "(import dep/api)\n(fn g [] i32/T (api/value))" type 2 5' |
       expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
@@ -3436,11 +3448,11 @@ DX
       printf 'damaged' >> saved
       dx build --workspace . --module consumer/use.dx -o - | cmp sibling.wasm -
       [[ ! saved -ef ${records[0]} ]]
-      printf '%s\n' '(fn value [] i32/T 43)' >| provider/api.dx
+      printf '%s\n' '(export/fn value [] i32/T 43)' >| provider/api.dx
       touch -d @1 provider/api.dx
       expect '' dx build --workspace . --module consumer/use.dx -o changed.wasm
       expect 43 wasmtime --invoke f changed.wasm 2>/dev/null
-      printf '%s\n' '(fn value [] i32/T 42)' >| provider/api.dx
+      printf '%s\n' '(export/fn value [] i32/T 42)' >| provider/api.dx
     )
     (
       export DX_CACHE_DIR="$PWD/run cache" DX_SAMPLE=visible
@@ -3462,10 +3474,10 @@ DX
       expect '' dx build --workspace . consumer/command.dx -o command.wasm
       printf 'next' | expect $'42\nsecond\nvisible\nnext' dx run --workspace . --env DX_SAMPLE consumer/command.dx second
       [[ command-record -ef ${commands[0]} ]]
-      printf '%s\n' '(fn value [] i32/T 44)' >| provider/api.dx
+      printf '%s\n' '(export/fn value [] i32/T 44)' >| provider/api.dx
       touch -d @1 provider/api.dx
       expect $'44\nmissing\nhidden' dx run --workspace . consumer/command.dx </dev/null
-      printf '%s\n' '(fn value [] i32/T 42)' >| provider/api.dx
+      printf '%s\n' '(export/fn value [] i32/T 42)' >| provider/api.dx
       printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/exit 17))' > consumer/status.dx
       if dx run --workspace . consumer/status.dx; then exit 1; else [[ $? == 17 ]]; fi
     )
@@ -3474,7 +3486,7 @@ DX
       printf '%s\n' '(import dep/api)' '(import std/cli)' '(fn main [] unit/T (cli/println (api/value)))' > consumer/timed.dx
       expect 42 dx run --workspace . consumer/timed.dx
       cp -p provider/api.dx prior
-      printf '%s\n' '(import std/clock) (fn value [] i32/T (do (clock/now) 46))' >| provider/api.dx
+      printf '%s\n' '(import std/clock) (export/fn value [] i32/T (do (clock/now) 46))' >| provider/api.dx
       touch -r prior provider/api.dx
       expect '' dx build --workspace . consumer/timed.dx -o timed.wasm
       local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
@@ -3513,9 +3525,9 @@ DX
     expect "$computed" dx test provider
     expect "$computed" dx test provider
     mkdir loose
-    printf '%s\n' '(fn value [] bool/T true)' > loose/helper.dx
-    printf '%s\n' '(fn value [] i32/T 42)' > helper.dx
-    printf '%s\n' '(import helper)' '(fn f [] bool/T (helper/value))' > loose/main.dx
+    printf '%s\n' '(export/fn value [] bool/T true)' > loose/helper.dx
+    printf '%s\n' '(export/fn value [] i32/T 42)' > helper.dx
+    printf '%s\n' '(import helper)' '(export/fn f [] bool/T (helper/value))' > loose/main.dx
     printf 'check\n' | expect '{"ok":true}' dx check --workspace . --stdio loose/main.dx
     printf 'build\n' | expect '{"ok":true}' dx build --workspace . --module --stdio loose/main.dx -o loose.wasm
     expect 1 wasmtime --invoke f loose.wasm 2>/dev/null
@@ -3578,13 +3590,13 @@ SH
       dx fmt "${edits[@]}"
       cmp first-edit.dx - <<< $'(a\n  x)'
       cmp final-edit.dx - <<< $'(b\n  Y)'
-      local value='(fn value [] i32/T 42)'
+      local value='(export/fn value [] i32/T 42)'
       expect $'provider/api.dx\n./provider/api.dx' dx search -i -l 'FN VALUE' provider/api.dx "${paths[@]}" ./provider/api.dx
-      expect "$value"$'\n'"$value" dx select --forms '(form fn value)' provider/api.dx "${paths[@]}" provider/api.dx
+      expect "$value"$'\n'"$value" dx select --forms '(form export/fn value)' provider/api.dx "${paths[@]}" provider/api.dx
       if dx search absent "${paths[@]}" > misses; then exit 1; else [[ $? == 1 && ! -s misses ]]; fi
       if dx select '(form fn absent)' "${paths[@]}" > misses-select; then exit 1; else [[ $? == 1 && ! -s misses-select ]]; fi
       printf '\377' > invalid-source.dx
-      if dx select --forms '(form fn value)' provider/api.dx "${paths[@]}" invalid-source.dx > matches 2> diagnostic; then
+      if dx select --forms '(form export/fn value)' provider/api.dx "${paths[@]}" invalid-source.dx > matches 2> diagnostic; then
         exit 1
       else [[ $? == 2 ]]
       fi
@@ -3595,14 +3607,14 @@ SH
       printf '%s\n' '(fn other [] bool/T true)' > other.dx
       local grouped=(provider/api.dx other.dx huge.dx other.dx ./provider/api.dx other.dx)
       expect $'provider/api.dx\nhuge.dx\n./provider/api.dx' dx search -l '[] i32/T ' "${grouped[@]}"
-      expect "$value"$'\n(fn huge [] i32/T 0)\n'"$value" dx select --forms '(any (form fn value) (form fn huge))' "${grouped[@]}"
+      expect "$value"$'\n(fn huge [] i32/T 0)\n'"$value" dx select --forms '(any (form export/fn value) (form fn huge))' "${grouped[@]}"
       if dx search -l absent "${grouped[@]}" > none; then exit 1; else [[ $? == 1 && ! -s none ]]; fi
       if dx select --forms '(form fn)' invalid-source.dx "${grouped[@]}" > later 2> first-error; then
         exit 1
       else [[ $? == 2 && ! -s later ]]
       fi
       cmp diagnostic first-error
-      if dx select --forms '(form fn value)' "${grouped[@]}" invalid-source.dx > prior-results 2> last-error; then
+      if dx select --forms '(form export/fn value)' "${grouped[@]}" invalid-source.dx > prior-results 2> last-error; then
         exit 1
       else [[ $? == 2 ]]
       fi
@@ -3663,7 +3675,7 @@ SH
         [[ target-check -ef ${records[0]} ]]
         cmp checks - <<< $'combined\nverify\nverify'
         cp -p answer.dx initial-answer
-        printf '%s\n' '(fn value [] i32/T unknown)' >| answer.dx
+        printf '%s\n' '(export/fn value [] i32/T unknown)' >| answer.dx
         touch -r initial-answer answer.dx
         if dx check --target app 2> invalid-helper; then exit 1; else [[ $? == 1 ]]; fi
         if dx check main.dx 2> direct-error; then exit 1; else [[ $? == 1 ]]; fi
@@ -3794,9 +3806,9 @@ DX
   printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
   dx build main.dx -o checked.wasm
   cmp main.wasm checked.wasm
-  dx build --module - > literal.wasm <<< '(fn value [] i32/T 42)'
+  dx build --module - > literal.wasm <<< '(export/fn value [] i32/T 42)'
   # Exercise saved sources with both a cold and a populated proof cache.
-  printf '%s\n' '(fn value [] i32/T (compile (+ 40 2)))' > number.dx
+  printf '%s\n' '(export/fn value [] i32/T (compile (+ 40 2)))' > number.dx
   printf '%s\n' '(import std/cli)' '(import number)' \
     '(fn main [] unit/T (cli/println (number/value)))' > saved.dx
   for pass in cold warm; do
@@ -3804,32 +3816,32 @@ DX
     dx build --module number.dx -o "$pass.wasm"
     cmp literal.wasm "$pass.wasm"
   done
-  printf '%s\n' '(fn value [] i32/T (compile (+ 40 3)))' >| number.dx
+  printf '%s\n' '(export/fn value [] i32/T (compile (+ 40 3)))' >| number.dx
   dx build saved.dx -o saved.wasm
   expect 43 wasmtime saved.wasm
   expect 43 dx run --read-dir . saved.dx
   expect 43 dx run --source-map --read-dir . saved.dx
-  printf '%s\n' '(fn value [] i32/T (compile (i32/div 1 0)))' >| number.dx
+  printf '%s\n' '(export/fn value [] i32/T (compile (i32/div 1 0)))' >| number.dx
   if dx build saved.dx -o saved.wasm 2> saved.err; then exit 1; fi
-  grep -Fxq "$PWD/number.dx:1:21: compile-time expression trapped" saved.err
+  grep -Fxq "$PWD/number.dx:1:28: compile-time expression trapped" saved.err
   expect 43 wasmtime saved.wasm
   printf '%s\n' '(import std/cli)' \
     '(fn main [] unit/T (cli/println (compile (match (cli/env "HOME") ((Some _) true) (_ false)))))' > denied.dx
   if dx run --env HOME denied.dx 2> denied.err; then exit 1; fi
   grep -Fq 'compile cannot depend on a host import' denied.err
   # A failed evaluation must leave stdout empty and the next source independent.
-  if dx build --module - >failed.wasm 2>failed.err <<< '(fn value [] i32/T (compile (i32/div 1 0)))'; then
+  if dx build --module - >failed.wasm 2>failed.err <<< '(export/fn value [] i32/T (compile (i32/div 1 0)))'; then
     echo 'Expected compile-time evaluation to trap' >&2
     exit 1
   fi
   [[ ! -s failed.wasm ]]
-  grep -Fxq '<stdin>:1:21: compile-time expression trapped' failed.err
-  dx build --workspace . --module - >nested.wasm <<< '(import answer) (fn value [] i32/T (compile (+ (answer/value) (compile 0))))'
+  grep -Fxq '<stdin>:1:28: compile-time expression trapped' failed.err
+  dx build --workspace . --module - >nested.wasm <<< '(import answer) (export/fn value [] i32/T (compile (+ (answer/value) (compile 0))))'
   cmp literal.wasm nested.wasm
   dx build - >calculated.wasm <<< '(import std/cli) (fn main [] unit/T (cli/println (compile (+ 40 2))))'
   expect 42 wasmtime calculated.wasm
   printf '%s\n' '(fn f [] i32/T true)' >broken.dx
-  if dx build --workspace . --module - >broken.wasm 2>broken.err <<< '(import broken) (fn value [] i32/T (compile (broken/f)))'; then
+  if dx build --workspace . --module - >broken.wasm 2>broken.err <<< '(import broken) (export/fn value [] i32/T (compile (broken/f)))'; then
     echo 'Expected an error in the imported file' >&2
     exit 1
   fi
@@ -3848,8 +3860,8 @@ DX
   dx help std/array >array-help
   grep -Fqx '(import std/array)' array-help
   expect main.dx dx search -l 'answer/value' main.dx
-  expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx
-  expect $'; Computes the example result.\n(fn value [] i32/T (+ 40 3))' dx select --check --source '(replace (atom 2) 3)' answer.dx
+  expect 'answer.dx:2:1: (export/fn value [] i32/T (+ 40 2))' dx select '(form export/fn value)' answer.dx
+  expect $'; Computes the example result.\n(export/fn value [] i32/T (+ 40 3))' dx select --check --source '(replace (atom 2) 3)' answer.dx
   printf 'test\n' | expect '{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}' dx test --stdio answer.test.dx
   expect "answer.test.dx:3:16 answer" dx test --list
   expect "answer.test.dx:3:16 answer" dx test --list --filter answer

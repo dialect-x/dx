@@ -4,11 +4,11 @@
 (import std/option)
 (import std/text)
 
-(fn/private total [(cases (array/T model/Case)) (measure (-> model/Run i32/T))] i32/T
+(fn total [(cases (array/T model/Case)) (measure (-> model/Run i32/T))] i32/T
   (array/fold cases 0 (lambda [n sample]
     (array/fold (get sample runs) n (lambda [sum run] (+ sum (measure run)))))))
 
-(fn/private matrix [(cases (array/T model/Case)) (programs i32/T) (rejected i32/T) (runs i32/T) (calls i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (programs i32/T) (rejected i32/T) (runs i32/T) (calls i32/T)] bool/T
   (and
     (= (array/length cases) programs)
     (= (array/count-if cases (lambda [sample] (get sample expected))) rejected)

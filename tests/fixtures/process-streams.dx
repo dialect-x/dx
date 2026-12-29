@@ -5,7 +5,7 @@
 (import std/process)
 (import std/text)
 
-(fn/private run [(out-limit i32/T) (err-limit i32/T) (program text/T) (args (array/T text/T))] unit/T
+(fn run [(out-limit i32/T) (err-limit i32/T) (program text/T) (args (array/T text/T))] unit/T
   (let input (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap)))
     (match (process/capture-streams program args input out-limit err-limit)
       ((Ok streams)
@@ -24,11 +24,11 @@
       ((Err (InvalidArgument)) (cli/println "invalid"))
       (_ (trap)))))
 
-(fn/private expect [(ok bool/T)] unit/T
+(fn expect [(ok bool/T)] unit/T
   (if ok () (trap)))
 
 ; Compares the host result with the child's own reading in KiB.
-(fn/private sample [(program text/T) (size text/T)] i64/T
+(fn sample [(program text/T) (size text/T)] i64/T
   (match (process/measure-streams program (array/literal _ size) (byte-array/literal 0 255 10) 8 3)
     ((Ok {streams {status (Exited 37) :stdout :stderr} :elapsed peak-resident-bytes (Some peak)})
       (let/* [
@@ -44,7 +44,7 @@
     (_ (trap))))
 
 ; Checks a measured capture or prints the status and both byte streams of an ordinary capture.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "printf")
       (match (process/measure-streams "/usr/bin/printf" (array/literal _ "fixture") (byte-array/literal) 7 0)

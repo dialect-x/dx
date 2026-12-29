@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T (Nullable i31/T)))
+(export/import/fn value "expr" "value" [] (option/T (Nullable i31/T)))
 
 ; Distinguishes absence and null from a signed 31-bit value.
 (fn main [] unit/T

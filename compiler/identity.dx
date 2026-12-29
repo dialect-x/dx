@@ -9,7 +9,7 @@
 (import std/vector)
 
 ; These tags distinguish type arguments that have identical Wasm storage.
-(fn/private type-code [(name text/T)] i32/T
+(fn type-code [(name text/T)] i32/T
   (match name
     ("i32/T" 0)
     ("i64/T" 1)
@@ -44,13 +44,13 @@
     ("immutable-recursive-array/Required" 30)
     (_ -1)))
 
-(fn/private unicode-suffix [(out (vector/T i32/T)) (value text/T)] unit/T
+(fn unicode-suffix [(out (vector/T i32/T)) (value text/T)] unit/T
   (match (utf8/encode value)
     ((Ok bytes) (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b))))
     (_ (trap))))
 
 ; An ASCII prefix ends on a scalar boundary, so the strict encoder can take over at the first other unit.
-(fn/private component [(out (vector/T i32/T)) (value text/T) (i i32/T)] unit/T
+(fn component [(out (vector/T i32/T)) (value text/T) (i i32/T)] unit/T
   (if (= i (text/code-unit-length value)) ()
     (let code (text/code-unit-at value i)
       (if (< code 128)
@@ -59,7 +59,7 @@
 
 ; A 253 separator restores the standard owner prefix and 255 keeps the complete owner.
 ; Neither separator nor the 254 terminator can occur in a UTF-8 component.
-(fn/private qualified [(out (vector/T i32/T)) (owner text/T) (name text/T)] unit/T
+(fn qualified [(out (vector/T i32/T)) (owner text/T) (name text/T)] unit/T
   (let standard (text/starts-with owner "std/")
     (do
       (component out owner (if standard 4 0))
@@ -68,9 +68,9 @@
 
 ; Only a named application or function signature has a pending argument list.
 ; A top-level name has no terminator.
-(struct/private Frame [(args (array/T signature/Type)) (mut next i32/T) (close bool/T) (rest (Nullable Frame))])
+(struct Frame [(args (array/T signature/Type)) (mut next i32/T) (close bool/T) (rest (Nullable Frame))])
 
-(fn/private resume [(out (vector/T i32/T)) (entry text/T) (pending (Nullable Frame))] bool/T
+(fn resume [(out (vector/T i32/T)) (entry text/T) (pending (Nullable Frame))] bool/T
   (match pending
     (null true)
     ((non-null frame)
@@ -82,7 +82,7 @@
             (encode out entry (signature/underlying (array/get (get frame args) i)) true pending)))))))
 
 ; A nested application always has an argument separator and an explicit terminator.
-(fn/private encode [(out (vector/T i32/T)) (entry text/T) (type signature/Type) (nested bool/T)
+(fn encode [(out (vector/T i32/T)) (entry text/T) (type signature/Type) (nested bool/T)
   (pending (Nullable Frame))] bool/T
   (let args (get type args)
     (match type
@@ -118,7 +118,7 @@
 ; Distinguishes imported nominal types across Wasm modules.
 ; A mapped entry keeps the same file owner as an import from its directory.
 ; Ordinary entry declarations and explicit structural layouts use no package marker.
-(fn marker [(entry text/T) (type signature/Type)] (array/T i32/T)
+(export/fn marker [(entry text/T) (type signature/Type)] (array/T i32/T)
   (if (signature/structural-layout type) (array/literal i32/T)
     (let/* [
       (local (if (module/mapped entry) "" entry))
@@ -127,19 +127,19 @@
         (array/of-vector out) (array/literal i32/T)))))
 
 ; Stores a finite type identity independently of its runtime layout.
-(struct/private Part [(bytes (array/T i32/T)) (children (array/T signature/Type))])
+(struct Part [(bytes (array/T i32/T)) (children (array/T signature/Type))])
 ; Caps the estimated flat size once this identity will use an interned type.
-(struct/private Plan [(bytes (array/T i32/T)) (args (array/T Plan)) (size i32/T) (mut index i32/T)])
-(struct/private Saved [(type signature/Type) (plan (Nullable Plan))])
+(struct Plan [(bytes (array/T i32/T)) (args (array/T Plan)) (size i32/T) (mut index i32/T)])
+(struct Saved [(type signature/Type) (plan (Nullable Plan))])
 
 ; Caches identity plans within one module's layout.
-(struct/opaque Plans [(entry text/T) (heap binary/Heap) (slots (array/T (Nullable Saved)))])
+(export/struct/opaque Plans [(entry text/T) (heap binary/Heap) (slots (array/T (Nullable Saved)))])
 
 ; Starts planning identities for a single module.
-(fn plans [(entry text/T) (heap binary/Heap)] Plans
+(export/fn plans [(entry text/T) (heap binary/Heap)] Plans
   (new Plans (if (module/mapped entry) "" entry) heap (array/new-default (Nullable Saved) 8192)))
 
-(fn/private part [(entry text/T) (type signature/Type)] (Nullable Part)
+(fn part [(entry text/T) (type signature/Type)] (Nullable Part)
   (let args (get type args)
     (match type
       ({head (Named {owner owner token {value (Symbol name)}})}
@@ -171,20 +171,20 @@
             (ref/nullable (new Part (array/literal i32/T code) args)))))
       (_ (ref/null Part)))))
 
-(fn/private slot [(plans Plans) (type signature/Type)] i32/T
+(fn slot [(plans Plans) (type signature/Type)] i32/T
   (let token (get type token)
     (i32/& (i32/^ (* 31 (get token start)) (get token end)) (- (array/length (get plans slots)) 1))))
 
-(struct/private Build [(type signature/Type) (part Part) (outer (Nullable Build))
+(struct Build [(type signature/Type) (part Part) (outer (Nullable Build))
   (mut next i32/T) (mut size i32/T) (mut args (Nullable (array/T Plan)))])
 
-(fn/private save-plan [(plans Plans) (type signature/Type) (result (Nullable Plan)) (outer (Nullable Build))]
+(fn save-plan [(plans Plans) (type signature/Type) (result (Nullable Plan)) (outer (Nullable Build))]
   (Nullable Plan)
   (do
     (array/set (get plans slots) (slot plans type) (ref/nullable (new Saved type result)))
     (accept-plan plans result outer)))
 
-(fn/private accept-plan [(plans Plans) (result (Nullable Plan)) (outer (Nullable Build))] (Nullable Plan)
+(fn accept-plan [(plans Plans) (result (Nullable Plan)) (outer (Nullable Build))] (Nullable Plan)
   (match outer
     (null result)
     ((non-null frame)
@@ -210,7 +210,7 @@
                 (set frame size size)
                 (build-plan plans (array/get children end) (ref/nullable frame))))))))))
 
-(fn/private build-plan [(plans Plans) (raw signature/Type) (outer (Nullable Build))] (Nullable Plan)
+(fn build-plan [(plans Plans) (raw signature/Type) (outer (Nullable Build))] (Nullable Plan)
   (let type (signature/underlying raw)
     (match (array/get (get plans slots) (slot plans type))
       ((non-null prior) :when (ref/same (get prior type) type) (accept-plan plans (get prior plan) outer))
@@ -224,9 +224,9 @@
               ((:array first :rest)
                 (build-plan plans first (ref/nullable (new Build type item outer 0 size (ref/null (array/T Plan))))))))))))))
 
-(struct/private Emit [(plan Plan) (next i32/T) (outer (Nullable Emit))])
+(struct Emit [(plan Plan) (next i32/T) (outer (Nullable Emit))])
 
-(fn/private emit-plan [(heap binary/Heap) (plan Plan) (next i32/T) (outer (Nullable Emit))] unit/T
+(fn emit-plan [(heap binary/Heap) (plan Plan) (next i32/T) (outer (Nullable Emit))] unit/T
   (if (>= (get plan index) 0) (after-plan heap outer)
     (let args (get plan args)
       (if (= next (array/length args))
@@ -237,14 +237,14 @@
           (if (>= (get child index) 0) (emit-plan heap plan (+ next 1) outer)
             (emit-plan heap child 0 (ref/nullable (new Emit plan (+ next 1) outer)))))))))
 
-(fn/private after-plan [(heap binary/Heap) (outer (Nullable Emit))] unit/T
+(fn after-plan [(heap binary/Heap) (outer (Nullable Emit))] unit/T
   (match outer
     (null ())
     ((non-null frame) (emit-plan heap (get frame plan) (get frame next) (get frame outer)))))
 
 ; Emits small markers directly and interns the arguments of large markers.
 ; Plans share the module's heap so every reference keeps its assigned index.
-(fn planned-marker [(plans Plans) (type signature/Type)] (array/T i32/T)
+(export/fn planned-marker [(plans Plans) (type signature/Type)] (array/T i32/T)
   (let base (signature/underlying type)
     (if (or (= (array/length (get base args)) 0) (signature/structural-layout base))
       (marker (get plans entry) base)

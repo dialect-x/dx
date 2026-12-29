@@ -13,10 +13,10 @@ for file in "$work/"*.wat "$fixtures/"*.wat; do
 done
 
 recover_source links local-only local
-count_forms local-only '(type/alias/private ' 4
+count_forms local-only '(type/alias ' 4
 recover_source links links-all
-count_forms links-all '\(type/alias R[0-9]+ ' 4 -E
-count_forms links-all '\(struct R[0-9]+ ' 1 -E
+count_forms links-all '\(export/type R[0-9]+ ' 4 -E
+count_forms links-all '\(export/struct R[0-9]+ ' 1 -E
 queue_recovery links rows rows
 queue_recovery twins twins-all
 orders=(reverse inner outer first required)

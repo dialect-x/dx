@@ -5,11 +5,11 @@
 (import std/text)
 
 ; Exposes a two-unit input for replaying the boundary proof in Wasm.
-(fn check [(left i32/T) (right i32/T) (at i32/T)] bool/T
+(export/fn check [(left i32/T) (right i32/T) (at i32/T)] bool/T
   (line-index/is-editor-boundary (ref/cast text/T (u16-array/literal left right)) at))
 
 ; A split position retains its raw column while its diagnostic position advances past the pair.
-(fn/private agrees [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T)
+(fn agrees [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T)
   (line i32/T) (column i32/T) (back i32/T)] bool/T
   (let/* [
     (raw (line-index/utf16-position index at))
@@ -30,7 +30,7 @@
         (_ false)))))
 
 ; Walk whole symbols from left to right without an index, counting isolated units once.
-(fn/private walk [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T) (column i32/T)] bool/T
+(fn walk [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T) (column i32/T)] bool/T
   (let/* [
     (line (+ row 1))
     (end (= at (text/code-unit-length s)))
@@ -59,7 +59,7 @@
             (walk s index next next-row (if newline 0 (+ units width)) next-column)))))))
 
 ; Complete each fixed-length word before checking every cursor position.
-(fn/private suffixes [(alphabet (array/T i32/T)) (units u16-array/T) (at i32/T)] bool/T
+(fn suffixes [(alphabet (array/T i32/T)) (units u16-array/T) (at i32/T)] bool/T
   (if (= at (u16-array/length units))
     (let s (ref/cast text/T units)
       (walk s (line-index/create s) 0 0 0 1))
@@ -69,7 +69,7 @@
         (suffixes alphabet units (+ at 1)))))))
 
 ; Each leading unit owns all suffixes of length zero through five.
-(fn/private starting [(first i32/T)] bool/T
+(fn starting [(first i32/T)] bool/T
   (let alphabet (array/literal i32/T 13 10 55295 55296 56319 56320 57343 57344)
     (iter/all (iter/range 1 7) (lambda [length]
       (let units (u16-array/repeat first length)

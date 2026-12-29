@@ -5,7 +5,7 @@
 (import std/wasm)
 
 ; Decode the original bind with both type indices before checking its recovered source.
-(fn/private instructions [] bool/T
+(fn instructions [] bool/T
   (let/* [
     (bytes (match (cli/read-file-bytes "bound.wasm" 1048576) ((Ok data) data) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))]
@@ -17,43 +17,44 @@
               (Link (Resume 3 (Empty)) (Link (End) (Empty)))))))) true)
       (_ false))))
 
-(fn/private count [(source text/T) (pattern text/T)] i32/T
+(fn count [(source text/T) (pattern text/T)] i32/T
   (- (array/length (text/split source pattern)) 1))
 
-(fn/private after [(source text/T) (prefix text/T)] text/T
+(fn after [(source text/T) (prefix text/T)] text/T
   (match (text/split source prefix)
     ((:array _ tail) tail)
     (_ (trap))))
 
-(fn/private open-types [(source text/T)] bool/T
+(fn open-types [(source text/T)] bool/T
   (let/* [
-    (input (array/get (text/split (after source "(cont/type ") " ") 0))
-    (target (array/get (text/split (after source "(cont/type/private ") " ") 0))]
+    (input (array/get (text/split (after source "(export/cont/type ") " ") 0))
+    (target (array/get (text/split (after source "(cont/type ") " ") 0))]
     (and
-      (= (count source "(cont/type") 2)
-      (text/contains source (text/format "(cont/type " input " (FnRef i32/T i32/T) :wasm/open)"))
-      (text/contains source (text/format "(cont/type/private " target " (FnRef i32/T) :wasm/open)"))
+      (= (count source "(export/cont/type ") 1)
+      (= (count source "(cont/type ") 1)
+      (text/contains source (text/format "(export/cont/type " input " (FnRef i32/T i32/T) :wasm/open)"))
+      (text/contains source (text/format "(cont/type " target " (FnRef i32/T) :wasm/open)"))
       (text/contains source (text/format "(ref/null " input ")"))
       (text/contains source (text/format "(caught " input ")"))
       (text/contains source (text/format "(as " input " (cont/new "))
       (= (count source (text/format "(as " target " (cont/bind ")) 2)
       (text/contains source "(as (cont/T i32/T) (cont/bind "))))
 
-(fn/private group-names [(source text/T)] (array/T text/T)
+(fn group-names [(source text/T)] (array/T text/T)
   (text/split (array/get (text/split (after source "(wasm/rec [") "])") 0) " "))
 
-(fn/private recursive-types [(source text/T)] bool/T
+(fn recursive-types [(source text/T)] bool/T
   (match (group-names source)
     ((:array callback task)
       (and
         (= (count source "(wasm/rec ") 1)
-        (text/contains source (text/format "(fn/type " callback " (FnRef (Nullable " task ") i32/T))"))
-        (text/contains source (text/format "(cont/type " task " " callback ")"))
+        (text/contains source (text/format "(export/fn/type " callback " (FnRef (Nullable " task ") i32/T))"))
+        (text/contains source (text/format "(export/cont/type " task " " callback ")"))
         (= (count (text/replace source "\n" " ") (text/format ":wasm/type " callback " ")) 2)))
     (_ false)))
 
 ; The immediate handler passes both results directly, even if another function allocates a record.
-(fn/private immediate [(source text/T)] bool/T
+(fn immediate [(source text/T)] bool/T
   (match (array/find (text/split source "(func ") (lambda [body] (text/contains body "(on 0 ")))
     ((Some body)
       (and
@@ -65,7 +66,7 @@
     (_ false)))
 
 ; Checks type sharing and annotations in each recovered generation.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "handlers" path mode)
       (if (handler/check path mode) () (do (cli/eprintln path) (cli/exit 1))))

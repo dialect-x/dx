@@ -8,19 +8,19 @@
 (import std/text)
 (import std/vector)
 
-(fn/private pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+(fn pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
   (directory text/T :default ".")] manifest/Pin
   (new manifest/Pin name repo commit directory))
 
-(fn/private library [(name text/T) (git (array/T manifest/Pin))] manifest/T
+(fn library [(name text/T) (git (array/T manifest/Pin))] manifest/T
   (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git
     (array/literal text/T) (array/literal manifest/Target) (array/literal text/T)))
 
-(fn/private root [] manifest/T
+(fn root [] manifest/T
   (with (library "app" (array/literal manifest/Pin (pin "z" "right") (pin "a" "left")))
     {allowed (array/literal text/T "leaf")}))
 
-(fn/private run [(app manifest/T) (requests (vector/T text/T)) (right (option/T manifest/Pin) :optional)
+(fn run [(app manifest/T) (requests (vector/T text/T)) (right (option/T manifest/Pin) :optional)
   (locked bool/T :default false) (old (option/T text/T) :default (variant _ None))]
   (result/T fetch-graph/Candidate text/T)
   (fetch-graph/resolve app old locked
@@ -72,7 +72,7 @@
           (= (vector/length requests) 3)))
       (_ false))))
 
-(fn/private registry [(last manifest/Pin)] manifest/T
+(fn registry [(last manifest/Pin)] manifest/T
   (library "app" (array/literal _
     last
     (pin "b" "registry" :directory "y" :commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")

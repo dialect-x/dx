@@ -65,13 +65,13 @@ Primitive operations, trait dispatch and expressions interrupted before invocati
 Recheck after edits and verify every referenced revision before joining results to other data.
 When the report names files relative to different roots, pass explicit `NAME=PATH` arguments to `support/check-flow.dx` under one directory grant.
 For example, `check-flow.dx=support/check-flow.dx` maps the entry while `std/text.dx` needs no mapping.
-Use [`call/try-parse`](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) for these checks and [`support/check-flow.dx`](../../../../../support/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
-Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
+Use [`call/try-parse`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) for these checks and [`support/check-flow.dx`](../../../../../support/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
+Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
 
 ## Binding snapshots
 
-Run `./dx lint FILE` for [unread names](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#finding-unread-names) without running the program.
-For [multiple files](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-several-files), put flags first and read one `(source "PATH" REPORT)` per successful file with `--sexp`.
+Run `./dx lint FILE` for [unread names](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#finding-unread-names) without running the program.
+For [multiple files](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#checking-several-files), put flags first and read one `(source "PATH" REPORT)` per successful file with `--sexp`.
 Pass a directory to check visible `.dx` files recursively, for example `./dx lint --workspace . --rule flow support/vendor/analysis`.
 Check the exit status because a failed file does not stop later checks.
 Use `./dx lint --sexp FILE` to read the rule ID, severity, source revision and ranges in one versioned report.

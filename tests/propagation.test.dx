@@ -3,10 +3,10 @@
 (import std/result :as r)
 (import std/text)
 
-(fn/private describe [(retry bool/T)] text/T
+(fn describe [(retry bool/T)] text/T
   (if retry "retry" "stop"))
 
-(fn/private increment [(v (r/T i32/T bool/T))] (r/T i32/T text/T)
+(fn increment [(v (r/T i32/T bool/T))] (r/T i32/T text/T)
   (let n (try/result v :map-error describe)
     (variant r/T Ok (+ n 1))))
 
@@ -19,7 +19,7 @@
       ((Ok 42) true)
       (_ false))))
 
-(fn/private (recover A) [(input (r/T A bool/T)) (fallback A)] (r/T A text/T)
+(fn (recover A) [(input (r/T A bool/T)) (fallback A)] (r/T A text/T)
   (r/or-else input (lambda [(retry bool/T)] (r/T A text/T)
     (if retry (variant r/T Ok fallback) (raise "stop")))))
 
@@ -92,7 +92,7 @@
         (variant (r/T i32/T text/T) Ok 42))))
     (match (f true) ((Ok 21) true) (_ false))))
 
-(fn/private nested-return [] (r/T i32/T text/T)
+(fn nested-return [] (r/T i32/T text/T)
   (raise (return (variant r/T Ok 42))))
 
 (test "a return in a raised payload exits before the error is built"
@@ -167,10 +167,10 @@
         (variant r/T Ok n))))
     (match (f 0) ((Err (Some 0)) true) (_ false))))
 
-(fn/private mark [(log (array/T i32/T)) (n i32/T)] unit/T
+(fn mark [(log (array/T i32/T)) (n i32/T)] unit/T
   (array/set log 0 (+ (* 10 (array/get log 0)) n)))
 
-(fn/private mapped [(log (array/T i32/T)) (v (r/T i32/T i32/T))] (r/T i32/T i32/T)
+(fn mapped [(log (array/T i32/T)) (v (r/T i32/T i32/T))] (r/T i32/T i32/T)
   (let n (try/result (do (mark log 1) v)
     :map-error (do (mark log 2)
       (lambda [e] (do (mark log 3) (+ 40 e)))))
@@ -194,7 +194,7 @@
     (and (match (read (variant r/T Err 2)) ((Err 42) true) (_ false))
       (r/value-or (read (variant r/T Ok false)) false))))
 
-(fn/private (keep E) [(err E)] E err)
+(fn (keep E) [(err E)] E err)
 
 (test "generic error mapper keeps the payload when both result types agree"
   (let f (lambda [(v (r/T i32/T bool/T))] (r/T i32/T bool/T)
@@ -206,7 +206,7 @@
     (variant r/T Ok (try/result (variant r/T Ok 42) :map-error describe)))
     (= (r/value-or (f) 0) 42)))
 
-(fn/private required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
+(fn required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
   (let n (try/option (do (mark log 1) v) :error (do (mark log 2) 42))
     (do (mark log 3) (variant r/T Ok n))))
 
@@ -231,7 +231,7 @@
       (_ false))
       (= (r/value-or (read (variant o/T Some 40)) 0) 42))))
 
-(fn/private deferred-error [(v (o/T i32/T))] _
+(fn deferred-error [(v (o/T i32/T))] _
   (let/* [
     (reason 42)
     (n (try/option v :error (variant _ Some reason)))

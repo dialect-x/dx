@@ -5,20 +5,20 @@
 (import std/byte-array)
 
 ; Prefixes a sequence of sections with the core Wasm header.
-(fn/private binary [(sections byte-array/T)] byte-array/T
+(fn binary [(sections byte-array/T)] byte-array/T
   (match (byte-array/concat (array/literal _ (byte-array/literal 0 97 115 109 1 0 0 0) sections))
     ((Some bytes) bytes)
     (_ (trap))))
 
 ; Exports an i32 identity function with one additional i64 local.
-(fn/private identity-module [] byte-array/T
+(fn identity-module [] byte-array/T
   (binary (byte-array/literal
     1 6 1 96 1 127 1 127
     3 2 1 0
     7 5 1 1 102 0 0
     10 8 1 6 1 1 126 32 0 11)))
 
-(fn/private identity-signature [(sig wasm/FunctionType)] bool/T
+(fn identity-signature [(sig wasm/FunctionType)] bool/T
   (match sig
     ({parameters (Link (Numeric (I32)) (Empty)) results (Link (Numeric (I32)) (Empty))} true)
     (_ false)))
@@ -211,7 +211,7 @@
     (and
       (match (read 100 1 0)
         ((Ok source)
-          (and (text/contains source "(type/alias R0000000002 (array/T R0000000000))")
+          (and (text/contains source "(export/type R0000000002 (array/T R0000000000))")
             (text/contains source "(array/literal R0000000000 ")))
         (_ false))
       (match (read 99 1 0) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false))
@@ -235,7 +235,7 @@
     (and
       (match (read 120 1 100 1)
         ((Ok source)
-          (and (text/contains source "(type/alias R0000000001 (array/T R0000000000))")
+          (and (text/contains source "(export/type R0000000001 (array/T R0000000000))")
             (text/contains source "(mut field0 (Nullable R0000000001))")))
         (_ false))
       (match (read 119 1 100 1) ((Err (Expression (UnsupportedOperandType 2))) true) (_ false))
@@ -256,7 +256,7 @@
     (and
       (match (read 120 1)
         ((Ok source)
-          (and (text/contains source "(type/alias R0000000000 byte-array/T)")
+          (and (text/contains source "(export/type R0000000000 byte-array/T)")
             (text/contains source "(mut field0 (Nullable R0000000000))")))
         (_ false))
       (match (read 120 0) ((Err (Expression (UnsupportedOperandType 2))) true) (_ false))
@@ -349,9 +349,9 @@
     (and
       (match (read 127 1 1)
         ((Ok source) (and (text/contains source "(namespace recovered-layout")
-          (text/contains source "(type/alias R0000000000 (array/T i32/T))"))) (_ false))
+          (text/contains source "(export/type R0000000000 (array/T i32/T))"))) (_ false))
       (match (read 124 0 1)
-        ((Ok source) (text/contains source "(type/alias R0000000000 (immutable-array/T f64/T))")) (_ false))
+        ((Ok source) (text/contains source "(export/type R0000000000 (immutable-array/T f64/T))")) (_ false))
       (match (read 123 1 0)
         ((Ok source) (and (text/contains source ":wasm/structural")
           (text/contains source "(array/T v128/T)"))) (_ false))
@@ -371,7 +371,7 @@
         (and
           (match (wasm/declaration (module index 0) "f")
             ((Ok source) (and
-              (text/contains source (text/format "(struct R0000000001 [(field0 (Nullable R000000000" index
+              (text/contains source (text/format "(export/struct R0000000001 [(field0 (Nullable R000000000" index
                 "))] :wasm/parent R0000000000 :wasm/structural)"))
               (text/contains source "(wasm/rec [R0000000000 R0000000001 R0000000002 (FnRef f64/T i64/T [])])")
               (text/contains source "(ref/test R0000000001 ")))
@@ -406,8 +406,8 @@
     (and
       (match (read 0)
         ((Ok source) (and
-          (text/contains source "(struct R0000000000 [(field0 (Nullable (:wasm/exact R0000000001)))] :wasm/structural)")
-          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/structural)")))
+          (text/contains source "(export/struct R0000000000 [(field0 (Nullable (:wasm/exact R0000000001)))] :wasm/structural)")
+          (text/contains source "(export/struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/structural)")))
         (_ false))
       (match (read 1) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
 
@@ -420,7 +420,7 @@
       (match (wasm/declaration (module 0) "f")
         ((Ok source) (and
           (text/contains source "(import/fn f0 \"m\" \"f\" [] R0000000000)")
-          (text/contains source "(struct R0000000000 [(field0 i32/T)] :wasm/structural)")))
+          (text/contains source "(export/struct R0000000000 [(field0 i32/T)] :wasm/structural)")))
         (_ false))
       (match (wasm/declaration (module 1) "f")
         ((Err (Expression (UnsupportedSignature))) true)
@@ -435,8 +435,8 @@
     (and
       (match (read 109 0)
         ((Ok source) (and
-          (text/contains source "(struct R0000000001 [(field0 (Nullable (FnRef eq/T i32/T)))] :wasm/structural)")
-          (text/contains source "(struct R0000000002 [(field0 R0000000001)] :wasm/structural)")))
+          (text/contains source "(export/struct R0000000001 [(field0 (Nullable (FnRef eq/T i32/T)))] :wasm/structural)")
+          (text/contains source "(export/struct R0000000002 [(field0 R0000000001)] :wasm/structural)")))
         (_ false))
       (match (read 109 1) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 111 0) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
@@ -451,7 +451,7 @@
     (accept (lambda [kind writable type]
       (match (read kind writable 0)
         ((Ok source) (and (text/contains source type)
-          (text/contains source "(struct R0000000001 [(field0 R0000000000)] :wasm/structural)")))
+          (text/contains source "(export/struct R0000000001 [(field0 R0000000000)] :wasm/structural)")))
         (_ false))))]
     (and
       (accept 127 1 "(array/T i32/T)")
@@ -463,7 +463,7 @@
       (match (read 127 1 1) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 109 1 0) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
 
-(fn/private structural-slots [(declared bool/T)] bool/T
+(fn structural-slots [(declared bool/T)] bool/T
   (let/* [
     ; An open array needs a declaration and cannot use a standalone array alias.
     (read (lambda [kind heap mutable]
@@ -514,8 +514,8 @@
     (and
       (match (read 0 0)
         ((Ok source) (and
-          (text/contains source "(type/alias R0000000000 immutable-u16-array/T)")
-          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/structural)")))
+          (text/contains source "(export/type R0000000000 immutable-u16-array/T)")
+          (text/contains source "(export/struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/structural)")))
         (_ false))
       (match (read 1 0) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 0 1) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
@@ -561,10 +561,10 @@
       (match (wasm/declaration module "f")
         ((Ok source) (and
           (text/contains source "(wasm/rec [R0000000000 R0000000001 (FnRef f64/T i64/T [])])")
-          (! (text/contains source "(fn/type "))))
+          (! (text/contains source "(export/fn/type "))))
         (_ false))
       (match (wasm/declaration module "g")
-        ((Ok source) (text/contains source "(fn/type R0000000002 (FnRef f64/T i64/T []))"))
+        ((Ok source) (text/contains source "(export/fn/type R0000000002 (FnRef f64/T i64/T []))"))
         (_ false))
       (match (wasm/all-declarations module)
         ((Err (Expression (UnsupportedSignature))) true)
@@ -582,7 +582,7 @@
       (match (wasm/declaration (module 0) "f")
         ((Ok source) (and
           (text/contains source "[(Nullable R0000000000)] R0000000000")
-          (text/contains source "(array/type R0000000000 immutable-byte-array/T :wasm/open :wasm/structural)")))
+          (text/contains source "(export/array/type R0000000000 immutable-byte-array/T :wasm/open :wasm/structural)")))
         (_ false))
       (match (wasm/declaration (module 1) "f")
         ((Err (Expression (UnsupportedSignature))) true)
@@ -631,7 +631,7 @@
     (match (wasm/declaration bytes "f")
       ((Ok source) (and
         (text/contains source "[R0000000002] unit/T")
-        (text/contains source "(struct R0000000002 [] :wasm/structural)")
+        (text/contains source "(export/struct R0000000002 [] :wasm/structural)")
         (text/contains source "(wasm/rec [R0000000000 R0000000001 R0000000002])")))
       (_ false))))
 
@@ -764,7 +764,7 @@
       (match (wasm/declaration (module 1) "make")
         ((Ok source)
           (and
-            (text/contains source "(struct R0000000000 [] :wasm/descriptor R0000000001 :wasm/structural)")
+            (text/contains source "(export/struct R0000000000 [] :wasm/descriptor R0000000001 :wasm/structural)")
             (text/contains source "(wasm/rec [R0000000000 R0000000001])")))
         (_ false))
       (match (wasm/declaration (module 0) "make")
@@ -804,8 +804,8 @@
     (match (wasm/all-declarations bytes)
       ((Ok source)
         (and
-          (text/contains source "(array/type R0000000000 (array/T (Nullable R0000000001)))")
-          (text/contains source "(struct R0000000001 [(field0 R0000000000)])")))
+          (text/contains source "(export/array/type R0000000000 (array/T (Nullable R0000000001)))")
+          (text/contains source "(export/struct R0000000001 [(field0 R0000000000)])")))
       (_ false))))
 
 (test "an open recursive array keeps its own element type"
@@ -815,7 +815,7 @@
     7 5 1 1 102 0 0
     10 6 1 4 0 32 0 11))
     (match (wasm/all-declarations bytes)
-      ((Ok source) (text/contains source "(array/type R0000000000 (array/T (Nullable R0000000000)) :wasm/open)"))
+      ((Ok source) (text/contains source "(export/array/type R0000000000 (array/T (Nullable R0000000000)) :wasm/open)"))
       (_ false))))
 
 (test "recursive record recovery attaches finality to the correct group member"
@@ -827,8 +827,8 @@
     (match (wasm/all-declarations bytes)
       ((Ok source)
         (and
-          (text/contains source "(struct R0000000000 [(field0 (Nullable R0000000001))])")
-          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
+          (text/contains source "(export/struct R0000000000 [(field0 (Nullable R0000000001))])")
+          (text/contains source "(export/struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
 (test "a non-null branch refines an external reference only on the taken path"
@@ -1002,7 +1002,7 @@
 ; The first i32 is bound and the remaining callback slot changes nullability.
 ; Tags 99 and 100 encode nullable and non-null references respectively.
 ; The result points to function type zero or the abstract function heap 112.
-(fn/private bind-module [(input i32/T) (remaining i32/T) (result i32/T) (exposed i32/T)] byte-array/T
+(fn bind-module [(input i32/T) (remaining i32/T) (result i32/T) (exposed i32/T)] byte-array/T
   (binary (byte-array/literal
     1 28 6 96 0 0 96 2 127 input 0 1 100 result 96 1 remaining 0 1 100 exposed 93 1 93 2 96 1 100 3 0
     3 2 1 5
@@ -1027,7 +1027,7 @@
         (_ false)))))
 
 ; The parameter heap is the expected function zero, abstract func 112 or bottom nofunc 115.
-(fn/private cont-new-module [(reference i32/T) (heap i32/T)] byte-array/T
+(fn cont-new-module [(reference i32/T) (heap i32/T)] byte-array/T
   (binary (byte-array/literal
     1 13 3 96 0 0 93 0 96 1 reference heap 1 100 1
     3 2 1 2
@@ -1051,7 +1051,7 @@
       (_ false))))
 
 ; Open roots one and three share the same underlying function as final root two.
-(fn/private zero-bind [(target i32/T) (result i32/T)] byte-array/T
+(fn zero-bind [(target i32/T) (result i32/T)] byte-array/T
   (binary (byte-array/literal
     1 21 5 96 0 0 80 0 93 0 93 0 80 0 93 0 96 1 100 1 1 100 result
     3 2 1 4
@@ -1060,7 +1060,7 @@
 
 (test "a zero-prefix bind keeps an equivalent open root"
   (match (wasm/declaration (zero-bind 3 1) "f")
-    ((Ok source) (and (text/contains source "(cont/type ") (text/contains source "(FnRef []) :wasm/open)")
+    ((Ok source) (and (text/contains source "(export/cont/type ") (text/contains source "(FnRef []) :wasm/open)")
       (text/contains source "(cont/bind p0)") (! (text/contains source "(as "))))
     (_ false)))
 
@@ -1089,7 +1089,7 @@
     (and
       (match (wasm/declaration (module 1) "f")
         ((Ok source) (and
-          (text/contains source "(cont/type R0000000003 R0000000000)")
+          (text/contains source "(export/cont/type R0000000003 R0000000000)")
           (text/contains source "(as R0000000003 (cont/new (as (Nullable R0000000000) p0)))")))
         (_ false))
       (match (wasm/declaration (module 2) "f")
@@ -1105,7 +1105,7 @@
     (match (wasm/declaration bytes "f")
       ((Ok source) (and
         (text/contains source "[(p0 R0000000002)] R0000000002")
-        (text/contains source "(cont/type R0000000002 R0000000000)")
+        (text/contains source "(export/cont/type R0000000002 R0000000000)")
         (! (text/contains source "R0000000003"))))
       (_ false))))
 
@@ -1122,8 +1122,8 @@
       (match (wasm/declaration (module 3 1) "f")
         ((Ok source) (and
           (text/contains source "(as (Nullable R0000000001) p0)")
-          (text/contains source "(cont/type R0000000002 (FnRef []) :wasm/open :wasm/parent R0000000001)")
-          (text/contains source "(cont/type R0000000003 (FnRef []) :wasm/parent R0000000002)")))
+          (text/contains source "(export/cont/type R0000000002 (FnRef []) :wasm/open :wasm/parent R0000000001)")
+          (text/contains source "(export/cont/type R0000000003 (FnRef []) :wasm/parent R0000000002)")))
         (_ false))
       (match (wasm/declaration (module 1 3) "f")
         ((Err (Expression (UnsupportedOperandType 1))) true)
@@ -1137,7 +1137,7 @@
     10 8 1 6 0 32 0 224 2 11))
     (match (wasm/declaration bytes "f")
       ((Ok source) (and
-        (text/contains source "(cont/type/private R0000000002 (FnRef []) :wasm/open :wasm/parent R0000000001)")
+        (text/contains source "(cont/type R0000000002 (FnRef []) :wasm/open :wasm/parent R0000000001)")
         (text/contains source "(as R0000000002 (cont/new p0))")
         (text/contains source "(as R0000000001 v1)")))
       (_ false))))
@@ -1182,7 +1182,7 @@
         10 4 1 2 0 11))))]
     (and
       (match (wasm/declaration (module 0) "f")
-        ((Ok source) (text/contains source "(struct R0000000004 [(field0 (Nullable R0000000002))] :wasm/parent R0000000003)"))
+        ((Ok source) (text/contains source "(export/struct R0000000004 [(field0 (Nullable R0000000002))] :wasm/parent R0000000003)"))
         (_ false))
       (match (wasm/declaration (module 1) "f")
         ((Err (Expression (UnsupportedSignature))) true)
@@ -1244,8 +1244,8 @@
     (and
       (match (wasm/declaration (module 0) "f")
         ((Ok source) (and
-          (text/contains source "(fn/type R0000000000 (FnRef []))")
-          (text/contains source "(cont/type R0000000001 R0000000000)")
+          (text/contains source "(export/fn/type R0000000000 (FnRef []))")
+          (text/contains source "(export/cont/type R0000000001 R0000000000)")
           (text/contains source "(wasm/rec [R0000000000 R0000000001])")
           (text/contains source "(cont/resume p0)")))
         (_ false))
@@ -1262,8 +1262,8 @@
     10 9 1 7 0 32 0 227 0 0 11))
     (match (wasm/declaration bytes "f")
       ((Ok source) (and
-        (text/contains source "(cont/type R0000000000 R0000000001 :wasm/open)")
-        (text/contains source "(fn/type R0000000001 (FnRef (Nullable R0000000000)))")
+        (text/contains source "(export/cont/type R0000000000 R0000000001 :wasm/open)")
+        (text/contains source "(export/fn/type R0000000001 (FnRef (Nullable R0000000000)))")
         (text/contains source "(wasm/rec [R0000000000 R0000000001])")
         (text/contains source "(cont/resume p0)")))
       (_ false))))
@@ -1285,9 +1285,9 @@
       (match (wasm/declaration (module 127 1) "f")
         ((Ok source) (and
           (text/contains source "(wasm/rec [R0000000004 R0000000005 R0000000006])")
-          (text/contains source "(cont/type R0000000006 R0000000005)")
-          (text/contains source "(cont/type/private R0000000003 R0000000004)")
-          (text/contains source "(cont/type R0000000007 R0000000005)")
+          (text/contains source "(export/cont/type R0000000006 R0000000005)")
+          (text/contains source "(cont/type R0000000003 R0000000004)")
+          (text/contains source "(export/cont/type R0000000007 R0000000005)")
           (text/contains source "(as R0000000003 (cont/bind p0 123))")))
         (_ false))
       (match (wasm/declaration (module 126 1) "f")
@@ -1316,8 +1316,8 @@
     (and
       (match (wasm/declaration (module 100 1 3) "f")
         ((Ok source) (and
-          (text/contains source "(fn/type R0000000001 (FnRef R0000000004) :wasm/open :wasm/parent R0000000000)")
-          (text/contains source "(cont/type R0000000004 R0000000001 :wasm/open :wasm/parent R0000000003)")
+          (text/contains source "(export/fn/type R0000000001 (FnRef R0000000004) :wasm/open :wasm/parent R0000000000)")
+          (text/contains source "(export/cont/type R0000000004 R0000000001 :wasm/open :wasm/parent R0000000003)")
           (text/contains source "(as R0000000003 p0)")))
         (_ false))
       (match (wasm/declaration (module 100 2 3) "f")
@@ -1377,7 +1377,7 @@
 
 ; The tag returns a reference from heap 112 (func) or zero (a nullary function type).
 ; The label receives a continuation with its own input heap and nullability.
-(fn/private handler-module [(reply i32/T) (input i32/T) (label i32/T)] byte-array/T
+(fn handler-module [(reply i32/T) (input i32/T) (label i32/T)] byte-array/T
   (binary (byte-array/literal
     1 23 6 96 0 0 93 0 96 1 100 input 0 93 2 96 0 1 100 reply 96 1 100 1 0
     3 2 1 5
@@ -1560,8 +1560,8 @@
     (match (wasm/declaration bytes "run")
       ((Ok source)
         (and
-          (text/contains source "(fn/type R0000000000 (FnRef (Nullable eq/T) i32/T) :wasm/open)")
-          (text/contains source "(fn/type R0000000001 (FnRef (Nullable any/T) i32/T) :wasm/parent R0000000000)")
+          (text/contains source "(export/fn/type R0000000000 (FnRef (Nullable eq/T) i32/T) :wasm/open)")
+          (text/contains source "(export/fn/type R0000000001 (FnRef (Nullable any/T) i32/T) :wasm/parent R0000000000)")
           (text/contains source "(wasm/rec [R0000000000 R0000000001])")
           (text/contains source "(apply (as R0000000000 p0) (ref/null eq/T))")))
       (_ false))))
@@ -1577,8 +1577,8 @@
     (match (wasm/declaration bytes "run")
       ((Ok source)
         (and
-          (text/contains source "(fn/type R0000000000 (FnRef (Nullable eq/T) i32/T) :wasm/open)")
-          (text/contains source "(fn/type R0000000001 (FnRef (Nullable any/T) i32/T) :wasm/parent R0000000000)")
+          (text/contains source "(export/fn/type R0000000000 (FnRef (Nullable eq/T) i32/T) :wasm/open)")
+          (text/contains source "(export/fn/type R0000000001 (FnRef (Nullable any/T) i32/T) :wasm/parent R0000000000)")
           (text/contains source ":wasm/type R0000000001")
           (text/contains source "(apply (as R0000000000 (ref/func ")))
       (_ false))))
@@ -1594,7 +1594,7 @@
       ((Ok source)
         (and
           (text/contains source "(p0 (FnRef R0000000000 R0000000000)) (p1 R0000000000)")
-          (text/contains source "(struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
+          (text/contains source "(export/struct R0000000001 [(field0 (Nullable R0000000000))] :wasm/open)")))
       (_ false))))
 
 (test "a standalone callback can return a record carrying a recursive visitor"
@@ -1822,7 +1822,7 @@
     (_ false)))
 
 ; The body includes its local declarations and its terminating end instruction.
-(fn/private body [(bytes byte-array/T)] wasm/CodeBody
+(fn body [(bytes byte-array/T)] wasm/CodeBody
   (new wasm/CodeBody 0 (byte-array/length bytes)))
 
 ; Branching from eqref to anyref widens the declared source.
@@ -2039,7 +2039,7 @@
         (Link (StructNew 5) (Link (StructGet 5 3) (Link (End) (Empty))))))))) true)
       (_ false))))
 
-(fn/private names [(payload byte-array/T)] byte-array/T
+(fn names [(payload byte-array/T)] byte-array/T
   (match (wasm/encode-custom-section "name" payload)
     ((Ok section) (binary section))
     (_ (trap))))
@@ -2126,7 +2126,7 @@
             (= (text/code-unit-length b) 128) (= (text/code-unit-at b 127) 98)))
         (_ false)))))
 
-(fn/private import-error [(payload byte-array/T) (expected (-> wasm/ImportError bool/T))] bool/T
+(fn import-error [(payload byte-array/T) (expected (-> wasm/ImportError bool/T))] bool/T
   (let bytes (binary payload)
     (and
       (match (wasm/imports bytes) ((Err e) (expected e)) (_ false))
@@ -2186,7 +2186,7 @@
     ((Ok (Link {name "a" kind (Tag) index -1} (Empty))) true)
     (_ false)))
 
-(fn/private export-label [(prefix byte-array/T) (length i32/T)] bool/T
+(fn export-label [(prefix byte-array/T) (length i32/T)] bool/T
   (match (byte-array/concat (array/literal _ prefix (byte-array/repeat 97 length) (byte-array/literal 0 42)))
     ((Some section)
       (match (wasm/exports (binary section))

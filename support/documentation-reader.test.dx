@@ -4,7 +4,7 @@
 (import std/text)
 (import std/transfer)
 
-(fn/private copy-pages [(input transfer/TextInput) (source text/T) (offset i32/T)] unit/T
+(fn copy-pages [(input transfer/TextInput) (source text/T) (offset i32/T)] unit/T
   (let remaining (- (text/code-unit-length source) offset)
     (if (= remaining 0) ()
       (let count (if (< remaining 32768) remaining 32768)
@@ -13,7 +13,7 @@
           (transfer/read-text input offset count)
           (copy-pages input source (+ offset count)))))))
 
-(fn/private read [(source text/T) (term bool/T)] (pair/T i32/T text/T)
+(fn read [(source text/T) (term bool/T)] (pair/T i32/T text/T)
   (let input (transfer/text-buffer (text/code-unit-length source))
     (do
       (copy-pages input source 0)

@@ -5,10 +5,10 @@
 (import std/semver)
 (import std/text)
 
-(fn/private parse [(s text/T)] semver/T
+(fn parse [(s text/T)] semver/T
   (match (semver/try-parse s) ((Ok v) v) (_ (trap))))
 
-(fn/private valid [(name text/T) (s text/T) (count i32/T)] unit/T
+(fn valid [(name text/T) (s text/T) (count i32/T)] unit/T
   (let input (array/repeat s count)
     (sample/measure name
       (lambda [] (array/map input parse))
@@ -16,7 +16,7 @@
         (and (= (array/length results) count)
           (array/all results (lambda [v] (text/= (text/of v) s))))))))
 
-(fn/private invalid [(name text/T) (s text/T) (issue text/T)] unit/T
+(fn invalid [(name text/T) (s text/T) (issue text/T)] unit/T
   (let input (array/repeat s 4096)
     (sample/measure name
       (lambda [] (array/map input semver/try-parse))
@@ -25,7 +25,7 @@
           (array/all results (lambda [r]
             (match r ((Err e) (text/= (text/of e) issue)) (_ false)))))))))
 
-(fn/private compare [(name text/T) (a text/T) (b text/T) (count i32/T)] unit/T
+(fn compare [(name text/T) (a text/T) (b text/T) (count i32/T)] unit/T
   (let/* [
     (left (array/repeat (parse a) count))
     (right (parse b))]
@@ -35,7 +35,7 @@
         (and (= (array/length results) count)
           (array/all results (lambda [r] (match r ((Less) true) (_ false)))))))))
 
-(fn/private read-pre [(name text/T) (pre text/T) (count i32/T)] unit/T
+(fn read-pre [(name text/T) (pre text/T) (count i32/T)] unit/T
   (let versions (array/repeat (parse (text/format "1.2.3-" pre "+nightly")) count)
     (sample/measure name
       (lambda [] (array/map versions semver/prerelease))

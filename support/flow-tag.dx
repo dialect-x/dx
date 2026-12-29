@@ -9,7 +9,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private add [(out (vector/T flow/Annotation)) (hint tag/T)] (result/T unit/T text/T)
+(fn add [(out (vector/T flow/Annotation)) (hint tag/T)] (result/T unit/T text/T)
   (match (get hint name)
     ("encode"
       (match (array/of-iter (text/words (get hint value)))
@@ -30,7 +30,7 @@
     (_ (variant _ Ok ()))))
 
 ; Converts recognized tags outside fenced examples to typed annotations for both rules.
-(fn try-read [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
+(export/fn try-read [(item call/Declaration)] (result/T (array/T flow/Annotation) text/T)
   (match (get item leading)
     ((Some block)
       (let/* [

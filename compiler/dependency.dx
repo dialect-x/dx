@@ -10,13 +10,13 @@
 (import std/result)
 (import std/text)
 
-(fn/private connect [(g (digraph/T text/T)) (body module/T)] unit/T
+(fn connect [(g (digraph/T text/T)) (body module/T)] unit/T
   (let owner (get body owner)
     (do (digraph/add-node g owner)
       (array/for-each (get body imports) (lambda [binding]
         (do (digraph/connect g owner (module/display (get binding target))) ()))))))
 
-(fn/private file [(g (digraph/T text/T)) (prefix text/T) (file text/T)] (result/T unit/T text/T)
+(fn file [(g (digraph/T text/T)) (prefix text/T) (file text/T)] (result/T unit/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file)
       :map-error (lambda [_] (text/format "cannot read " file))))
@@ -30,12 +30,12 @@
       (array/for-each (get unit namespaces) (lambda [body] (connect g body)))
       (variant _ Ok ()))))
 
-(fn/private visible [(item directory/Visit)] bool/T
+(fn visible [(item directory/Visit)] bool/T
   (match (get item name)
     ((:or "node_modules" "_build") false)
     (_ (! (text/starts-with (get item name) ".")))))
 
-(fn/private graph [(prefix text/T)] (result/T (digraph/T text/T) text/T)
+(fn graph [(prefix text/T)] (result/T (digraph/T text/T) text/T)
   (let/* [
     (g ((digraph/create text/T)))
     (steps (directory/walk "." cli/read-directory :descend visible))]
@@ -51,16 +51,16 @@
                 (_ (variant _ Ok ()))))))))
       (variant _ Ok g))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private direct-neighbors [(g (digraph/T text/T)) (starts (array/T text/T)) (backward bool/T)] (iter/T text/T)
+(fn direct-neighbors [(g (digraph/T text/T)) (starts (array/T text/T)) (backward bool/T)] (iter/T text/T)
   (iter/distinct (iter/flat-map (iter/distinct (iter/of-array starts)) (lambda [start]
     (iter/of-array (if backward (digraph/predecessors g start) (digraph/neighbors g start)))))))
 
-(struct/private View [(backward bool/T) (direct bool/T) (component bool/T)])
+(struct View [(backward bool/T) (direct bool/T) (component bool/T)])
 
-(fn/private run [(view View) (prefix text/T) (starts (array/T text/T))] unit/T
+(fn run [(view View) (prefix text/T) (starts (array/T text/T))] unit/T
   (match (graph prefix)
     ((Err message) (fail message))
     ((Ok g)

@@ -5,20 +5,20 @@
 (import std/result)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(enum/private Mode (Summary) (Echo) (Replay))
+(enum Mode (Summary) (Echo) (Replay))
 
-(fn/private spelling [(mode Mode)] text/T
+(fn spelling [(mode Mode)] text/T
   (match mode ((Summary) "summary") ((Echo) "echo") ((Replay) "replay")))
 
-(fn/private write [(response (result/T byte-array/T text/T))] unit/T
+(fn write [(response (result/T byte-array/T text/T))] unit/T
   (match response
     ((Ok data) (cli/write-bytes data))
     ((Err message) (fail message))))
 
-(fn/private respond [(request http/Request) (mode Mode)] unit/T
+(fn respond [(request http/Request) (mode Mode)] unit/T
   (match mode
     ((Summary)
       (cli/println (text/format (get request method) " " (get request target)
@@ -26,7 +26,7 @@
     ((Echo) (write (router/echo request)))
     ((Replay) (write (router/route request)))))
 
-(fn/private inspect [(reader http/Reader) (mode Mode)] unit/T
+(fn inspect [(reader http/Reader) (mode Mode)] unit/T
   (match (cli/read-bytes)
     ((Err _) (fail "cannot read input"))
     ((Ok chunk)

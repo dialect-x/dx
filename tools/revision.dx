@@ -4,7 +4,7 @@
 (import std/utf8)
 
 ; Reports the byte count separately so the host can reject a partial revision.
-(fn stage [(source text/T) (result text/T)] unit/T
+(export/fn stage [(source text/T) (result text/T)] unit/T
   (if (text/= result source) (cli/eprintln "unchanged")
     (match (utf8/encode result)
       ((Ok bytes)

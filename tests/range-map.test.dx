@@ -59,10 +59,10 @@
     (and (option/value-or (r/get items "dx") false)
       (= (r/size (r/remove items "a" "z")) 0))))
 
-(struct/private Edit [(start i32/T) (end i32/T) (value i32/T)])
+(struct Edit [(start i32/T) (end i32/T) (value i32/T)])
 
 ; Zero means uncovered in the independent per-position model.
-(fn/private agrees [(items (r/T i32/T i32/T)) (points (array/T i32/T))] bool/T
+(fn agrees [(items (r/T i32/T i32/T)) (points (array/T i32/T))] bool/T
   (let spans (r/ranges items)
     (and
       (= (array/length spans) (r/size items))
@@ -77,7 +77,7 @@
       (iter/all (iter/range 0 17) (lambda [k]
         (= (option/value-or (r/get items k) 0) (array/get points k)))))))
 
-(fn/private replay [(items (r/T i32/T i32/T)) (points (array/T i32/T)) (edits (array/T Edit)) (i i32/T)] bool/T
+(fn replay [(items (r/T i32/T i32/T)) (points (array/T i32/T)) (edits (array/T Edit)) (i i32/T)] bool/T
   (and (agrees items points)
     (or (= i (array/length edits))
       (let/* [

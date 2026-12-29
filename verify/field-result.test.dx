@@ -5,7 +5,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private valid [(c field-result/Case) (i i32/T) (paired bool/T)] bool/T
+(fn valid [(c field-result/Case) (i i32/T) (paired bool/T)] bool/T
   (let/* [
     (runs (get c runs))
     (host (array/any runs (lambda [run] (> (get run calls) 0))))
@@ -22,16 +22,16 @@
         ((None) (! host)))
       (if (and paired (< i 192))
         (and
-          (text/= (array/get query 0) "5 5")
+          (text/= (array/get query 0) "5 12")
           (= (array/length runs) 1)
           (match (json/field (json/of (array/get runs 0)) "input") ((None) true) (_ false)))
         (and
-          (text/= (array/get query 0) "6 5")
+          (text/= (array/get query 0) "6 12")
           (= (array/length runs) 2)
           (= (option/value-or (get (array/get runs 0) input) -1) 0)
           (= (option/value-or (get (array/get runs 1) input) -1) 1))))))
 
-(fn/private selection [(cases (array/T field-result/Case)) (total i32/T) (denied i32/T)
+(fn selection [(cases (array/T field-result/Case)) (total i32/T) (denied i32/T)
   (check (-> i32/T field-result/Case bool/T))] bool/T
   (let seen ((set/create text/T))
     (and
@@ -40,7 +40,7 @@
       (= (array/length (array/filter-indexed cases (lambda [i c]
         (and (set/insert seen (get c text)) (check i c))))) total))))
 
-(fn/private type-of [(c field-result/Case)] text/T
+(fn type-of [(c field-result/Case)] text/T
   (array/get (array/get (get c queries) 0) 1))
 
 (test "copying a native callback field into a closure preserves its row and changes the returned type"
@@ -79,7 +79,7 @@
       (= (get (array/get runs 0) result) 0)
       (= (get (array/get runs 1) result) 42))))
 
-(fn/private arms [(i i32/T) (c field-result/Case) (grants bool/T)] bool/T
+(fn arms [(i i32/T) (c field-result/Case) (grants bool/T)] bool/T
   (let/* [
     (runs (get c runs))
     (optional (text/contains (get c text) "(import std/option)"))
@@ -102,7 +102,7 @@
           (= (option/value-or (get run input) -1) input)
           (or (< input 2) (and (= (get run calls) 0) (= (get run result) 0))))))) (array/length runs)))))
 
-(fn/private helper [(c field-result/Case)] text/T
+(fn helper [(c field-result/Case)] text/T
   (match (get c reports) ((Some report) (get report helper)) ((None) "")))
 
 (test "a missing result grant points to that case even when only the permitted case reads the host"

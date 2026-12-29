@@ -23,15 +23,15 @@
 (import symbol)
 
 ; A named segment can be dropped independently of any other copy of its bytes.
-(struct/private Payload [(token (option/T reader/Form)) (bytes byte-array/T)])
+(struct Payload [(token (option/T reader/Form)) (bytes byte-array/T)])
 
 ; Assigns memory indices as functions become reachable.
 ; Retains each declaration once and reserves export names across all index spaces.
-(struct/opaque T [(segments (array/T Segment)) (active (array/T Initializer)) (pool (vector/T Payload))
+(export/struct/opaque T [(segments (array/T Segment)) (active (array/T Initializer)) (pool (vector/T Payload))
   (definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
 ; Reserves the initial data indices for active segments in declaration order.
-(fn create [(names (array/T text/T)) (segments (array/T Segment))] T
+(export/fn create [(names (array/T text/T)) (segments (array/T Segment))] T
   (let/* [
     (seen ((set/create text/T)))
     (active (array/of-iter (iter/filter-map (iter/of-array segments) (lambda [segment]
@@ -40,9 +40,9 @@
       (new T segments active (vector/create) (vector/create) (vector/create) seen))))
 
 ; Lists the initializers that must run even when no function uses their memory.
-(fn initializers [(state T)] (array/T Initializer) (get state active))
+(export/fn initializers [(state T)] (array/T Initializer) (get state active))
 
-(fn/private passive-slot [(state T) (token (option/T reader/Form)) (bytes byte-array/T)] i32/T
+(fn passive-slot [(state T) (token (option/T reader/Form)) (bytes byte-array/T)] i32/T
   (let/* [
     (pool (get state pool))
     (found (vector/find-index pool (lambda [item]
@@ -55,25 +55,25 @@
         ((None) (let i (vector/length pool) (do (vector/push pool (new Payload token bytes)) i)))))))
 
 ; Shares equal byte literals without exposing them to user data drops.
-(fn literal-slot [(state T) (bytes byte-array/T)] i32/T
+(export/fn literal-slot [(state T) (bytes byte-array/T)] i32/T
   (passive-slot state (variant _ None) bytes))
 
 ; Appends reachable passive segments and byte literals in first-use order before the text pool.
-(fn with-passive [(state T) (data (array/T binary/Data))] (array/T binary/Data)
+(export/fn with-passive [(state T) (data (array/T binary/Data))] (array/T binary/Data)
   (let pool (get state pool)
     (if (= (vector/length pool) 0) data
       (array/of-iter (iter/chain (iter/of-array data)
         (iter/map (iter/of-vector pool) (lambda [item] (variant binary/Data Passive (get item bytes)))))))))
 
-(struct/private Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
+(struct Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
 
 ; The reader has already checked the range and every digit of each hexadecimal token.
-(fn/private integer-token [(raw text/T)] bool/T
+(fn integer-token [(raw text/T)] bool/T
   (or (text/starts-with raw "0x") (decimal/is-integer raw)))
 
 ; Numeric literals are exact up to 2^53 - 1.
 ; An i64 literal supplies all 64 bits, including words with the sign bit set.
-(fn/private immediate [(context Address) (form reader/Form) (table bool/T :default false)] (result/T i64/T signature/Error)
+(fn immediate [(context Address) (form reader/Form) (table bool/T :default false)] (result/T i64/T signature/Error)
   (let/* [
     (wide (get context wide))
     (file (get context file))]
@@ -95,18 +95,18 @@
       (_ (raise (signature/problem file form "invalid memory immediate"))))))
 
 ; Reads a table bound with the same address width and literal rules as a memory immediate.
-(fn table-limit [(symbols symbol/T) (item symbol/Definition) (form reader/Form) (wide bool/T)]
+(export/fn table-limit [(symbols symbol/T) (item symbol/Definition) (form reader/Form) (wide bool/T)]
   (result/T i64/T signature/Error)
   (immediate (new Address symbols (get item owner) (get item source) wide) form :table true))
 
-(fn/private pages [(context Address) (form reader/Form) (exponent i32/T)] (result/T i64/T signature/Error)
+(fn pages [(context Address) (form reader/Form) (exponent i32/T)] (result/T i64/T signature/Error)
   (let limit (try/result (immediate context form))
     (if (or (= exponent 0)
       (i64/less-equal-unsigned limit (if (get context wide) (i64/literal "281474976710656") (i64/literal "65536"))))
       (variant _ Ok limit)
       (raise (signature/problem (get context file) form "invalid memory page count")))))
 
-(fn/private exports [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T)]
+(fn exports [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T)]
   (result/T (vector/T text/T) signature/Error)
   (let names ((vector/create text/T))
     (do
@@ -122,7 +122,7 @@
       (variant _ Ok names))))
 
 ; An omitted page size and an explicit 64 KiB page size have different encodings.
-(fn/private limits [(context Address) (items (array/T reader/Form)) (start i32/T) (end i32/T)
+(fn limits [(context Address) (items (array/T reader/Form)) (start i32/T) (end i32/T)
   (origin binary/MemoryOrigin) (shared bool/T) (exponent i32/T)] (result/T binary/Memory signature/Error)
   (if (<= end start) (raise (signature/problem (get context file) (array/get items 0) "expected memory limits"))
     (let/* [
@@ -150,7 +150,7 @@
               (_ (raise (signature/problem (get context file) last "invalid memory limits or options")))))]
             (variant _ Ok (new binary/Memory origin (get context wide) low high shared exponent (vector/create)))))))))
 
-(fn/private explicit-type [(symbols symbol/T) (item symbol/Definition) (items (array/T reader/Form)) (at i32/T)]
+(fn explicit-type [(symbols symbol/T) (item symbol/Definition) (items (array/T reader/Form)) (at i32/T)]
   (result/T (option/T text/T) signature/Error)
   (match (array/maybe-get items at)
     ((Some {value (Symbol name)})
@@ -160,7 +160,7 @@
     (_ (variant _ Ok (variant _ None)))))
 
 ; Resolves a memory's address type in the namespace that declared it.
-(fn address-type [(symbols symbol/T) (item symbol/Definition)] (result/T text/T signature/Error)
+(export/fn address-type [(symbols symbol/T) (item symbol/Definition)] (result/T text/T signature/Error)
   (match (get (get item form) value)
     ((Group 40 (:as (:array {value (Symbol tag)} :rest) items))
       (let at (if (text/= tag "memory") 2 4)
@@ -168,12 +168,12 @@
     (_ (raise (signature/problem (get item source) (get item form) "invalid memory declaration")))))
 
 ; Renders an unsigned memory or table limit without losing bits in numeric literals.
-(fn limit-text [(count i64/T)] text/T
+(export/fn limit-text [(count i64/T)] text/T
   (if (i64/greater-unsigned count (i64/literal "9007199254740991"))
     (text/format "(i64/literal \"" count "\")")
     (text/of-i64 count)))
 
-(fn/private describe [(memory binary/Memory)] text/T
+(fn describe [(memory binary/Memory)] text/T
   (let/* [
     (width (if (get memory wide) "i64/T" "i32/T"))
     (upper (match (get memory maximum)
@@ -187,7 +187,7 @@
       (if (get memory shared) " :shared)" ")"))))
 
 ; Validates a memory declaration before assigning its index.
-(fn declaration [(symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
+(export/fn declaration [(symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
   (let/* [
     (file (get item source))
     (form (get item form))
@@ -211,7 +211,7 @@
       (variant _ Ok memory))))
 
 ; Resolves a memory operand and reports its limits only for a query on that occurrence.
-(fn lookup [(symbols symbol/T) (owner text/T) (file source/Source) (token reader/Form)]
+(export/fn lookup [(symbols symbol/T) (owner text/T) (file source/Source) (token reader/Form)]
   (result/T symbol/Definition signature/Error)
   (let/* [
     (name (match (get token value)
@@ -226,14 +226,14 @@
         (_ ()))
       (variant _ Ok item))))
 
-(fn/private layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
+(fn layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
   (let/* [
     (memory (try/result (declaration symbols item)))
     (name (match (get (get item token) value) ((Symbol name) name) (_ (trap))))
     (names (try/result (exports state symbols item name)))]
     (variant _ Ok (with memory {names names}))))
 
-(fn/private register [(state T) (symbols symbol/T) (item symbol/Definition) (i i32/T)]
+(fn register [(state T) (symbols symbol/T) (item symbol/Definition) (i i32/T)]
   (result/T i32/T signature/Error)
   (match (vector/maybe-get (get state definitions) i)
     ((Some known)
@@ -244,15 +244,15 @@
         (variant _ Ok i)))))
 
 ; Represents an integer constant expression evaluated at instantiation.
-(enum Offset (Constant i32/T) (Wide i64/T) (Read cell/T) (Binary i32/T Offset Offset))
+(export/enum Offset (Constant i32/T) (Wide i64/T) (Read cell/T) (Binary i32/T Offset Offset))
 
 ; Describes a write to linear memory during instantiation.
-(struct Initializer [(token (option/T reader/Form)) (target symbol/Definition) (offset Offset) (bytes byte-array/T)])
+(export/struct Initializer [(token (option/T reader/Form)) (target symbol/Definition) (offset Offset) (bytes byte-array/T)])
 
 ; Describes a declared data segment in source order.
-(enum Segment (Active Initializer) (Passive reader/Form byte-array/T))
+(export/enum Segment (Active Initializer) (Passive reader/Form byte-array/T))
 
-(fn/private address-bits [(file source/Source) (form reader/Form) (n f64/T) (nested bool/T)]
+(fn address-bits [(file source/Source) (form reader/Form) (n f64/T) (nested bool/T)]
   (result/T i32/T signature/Error)
   ; Encode the upper half of the Wasm32 address space as signed i32 bits.
   (let bits (if (f64/>= n (f64/literal 2147483648.0)) (f64/- n (f64/literal 4294967296.0)) n)
@@ -261,7 +261,7 @@
         (variant _ Ok value))
       (_ (raise (signature/problem file form "invalid Wasm32 offset"))))))
 
-(fn/private constant-offset [(ctx Address) (form reader/Form) (nested bool/T)] (result/T Offset signature/Error)
+(fn constant-offset [(ctx Address) (form reader/Form) (nested bool/T)] (result/T Offset signature/Error)
   (let/* [
     (file (get ctx file))
     (wide (get ctx wide))
@@ -307,11 +307,11 @@
       (_ (raise (signature/problem file form (text/format "expected a constant " type " offset")))))))
 
 ; Checks a data or element offset in the namespace containing the segment.
-(fn offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (wide bool/T :default false)]
+(export/fn offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (wide bool/T :default false)]
   (result/T Offset signature/Error)
   (constant-offset (new Address symbols owner file wide) form false))
 
-(fn/private integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
+(fn integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
   (result/T i64/T signature/Error)
   (match (get form value)
     ((Text digits) :when (and (= width 8) (text/starts-with digits "0x"))
@@ -338,7 +338,7 @@
     (_ (raise (signature/problem file form "expected an integer data literal")))))
 
 ; Construct special values as bits to preserve signaling NaNs and their signs.
-(fn/private special [(name text/T) (single bool/T)] (option/T i64/T)
+(fn special [(name text/T) (single bool/T)] (option/T i64/T)
   (let/* [
     (negative (text/starts-with name "-"))
     (magnitude (if (or negative (text/starts-with name "+"))
@@ -357,7 +357,7 @@
       (_ (return (variant _ None)))))]
     (variant _ Some (i64/| sign (i64/| exponent fraction)))))
 
-(fn/private float-bits [(file source/Source) (form reader/Form) (width i32/T)]
+(fn float-bits [(file source/Source) (form reader/Form) (width i32/T)]
   (result/T i64/T signature/Error)
   (let bits (match (get form value)
     ((Symbol name) (special name (= width 4)))
@@ -373,12 +373,12 @@
       ((Some value) (variant _ Ok value))
       (_ (raise (signature/problem file form "invalid floating-point data literal"))))))
 
-(fn/private little-endian [(out byte-array/T) (at i32/T) (bits i64/T) (width i32/T)] unit/T
+(fn little-endian [(out byte-array/T) (at i32/T) (bits i64/T) (width i32/T)] unit/T
   (if (= width 0) ()
     (do (byte-array/set out at (i64/low-bits bits))
       (little-endian out (+ at 1) (i64/>>> bits (i64/literal "8")) (- width 1)))))
 
-(fn/private lanes [(out byte-array/T) (items (array/T reader/Form)) (at i32/T) (width i32/T)
+(fn lanes [(out byte-array/T) (items (array/T reader/Form)) (at i32/T) (width i32/T)
   (read (-> reader/Form (result/T i64/T signature/Error))) (pos i32/T :default 0)]
   (result/T byte-array/T signature/Error)
   (if (= pos (byte-array/length out)) (variant _ Ok out)
@@ -387,7 +387,7 @@
         (little-endian out pos bits width)
         (lanes out items (+ at 1) width read (+ pos width))))))
 
-(fn/private typed-run [(file source/Source) (form reader/Form) (kind text/T) (items (array/T reader/Form))]
+(fn typed-run [(file source/Source) (form reader/Form) (kind text/T) (items (array/T reader/Form))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (count (- (array/length items) 1))
@@ -406,19 +406,19 @@
         (lanes (byte-array/create (* width count)) items 1 width
           (lambda [item] (apply read file item width)))))))
 
-(fn/private data-byte [(file source/Source) (item reader/Form)] (result/T i64/T signature/Error)
+(fn data-byte [(file source/Source) (item reader/Form)] (result/T i64/T signature/Error)
   (match (reader/maybe-i32-literal item)
     ((Some b) :when (i32/less-unsigned b 256) (variant _ Ok (i64/from-i32 b)))
     (_ (raise (signature/problem file item "expected a byte in 0 through 255")))))
 
 ; Collect adjacent bare bytes as one run to avoid an allocation for every literal.
-(fn/private byte-end [(items (array/T reader/Form)) (at i32/T)] i32/T
+(fn byte-end [(items (array/T reader/Form)) (at i32/T)] i32/T
   (if (= at (array/length items)) at
     (match (get (array/get items at) value)
       ((Number _ _) (byte-end items (+ at 1)))
       (_ at))))
 
-(fn/private chunk [(file source/Source) (item reader/Form)] (result/T byte-array/T signature/Error)
+(fn chunk [(file source/Source) (item reader/Form)] (result/T byte-array/T signature/Error)
   (match (get item value)
     ((Group 40 (:as (:array {value (Keyword kind)} :rest) items))
       (typed-run file item kind items))
@@ -426,7 +426,7 @@
       (result/map-error (utf8/encode value) (lambda [_] (signature/problem file item "invalid UTF-8 data"))))
     (_ (raise (signature/problem file item "expected a byte, text literal or typed data run")))))
 
-(fn/private parts [(file source/Source) (items (array/T reader/Form)) (at i32/T)
+(fn parts [(file source/Source) (items (array/T reader/Form)) (at i32/T)
   (chunks (vector/T byte-array/T))] (result/T byte-array/T signature/Error)
   (if (>= at (array/length items))
     (match (byte-array/concat (array/of-vector chunks))
@@ -442,10 +442,10 @@
           (vector/push chunks bytes)
           (parts file items next chunks))))))
 
-(fn/private contents [(file source/Source) (items (array/T reader/Form))] (result/T byte-array/T signature/Error)
+(fn contents [(file source/Source) (items (array/T reader/Form))] (result/T byte-array/T signature/Error)
   (parts file items 1 (vector/create)))
 
-(fn/private active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))
+(fn active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))
   (target reader/Form) (address reader/Form) (items (array/T reader/Form))] (result/T Segment signature/Error)
   (let/* [
     (item (try/result (lookup symbols owner file target)))
@@ -454,7 +454,7 @@
     (variant _ Ok (variant _ Active (new Initializer token item base (try/result (contents file items)))))))
 
 ; Checks the bytes of every segment and the target and offset of active segments.
-(fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
+(export/fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
   (match (get form value)
     ((Group 40 (:array {value (Symbol "passive-data")} (:as {value (Symbol _)} token) {value (Group 91 items)}))
       (variant _ Ok (variant _ Passive token (try/result (contents file items)))))
@@ -465,11 +465,11 @@
     (_ (raise (signature/problem file form "invalid data segment")))))
 
 ; Distinguishes memory and segment operands before emitting bulk operations.
-(enum Bulk (Init symbol/Definition symbol/Definition) (Drop symbol/Definition)
+(export/enum Bulk (Init symbol/Definition symbol/Definition) (Drop symbol/Definition)
   (Copy symbol/Definition symbol/Definition) (Fill symbol/Definition))
 
 ; Shares one index per named segment for memory, array and drop instructions.
-(fn data-slot [(state T) (item symbol/Definition)] (result/T i32/T signature/Error)
+(export/fn data-slot [(state T) (item symbol/Definition)] (result/T i32/T signature/Error)
   (let token (get item token)
     (match (array/find-index (get state active) (lambda [segment]
       (match (get segment token) ((Some name) (ref/same name token)) (_ false))))
@@ -483,7 +483,7 @@
           ((None) (raise (signature/problem (get item source) token "missing data segment"))))))))
 
 ; Emits the bulk instruction and its indices before the caller supplies the unit result.
-(fn bulk [(state T) (symbols symbol/T) (op Bulk) (out (vector/T i32/T))] (result/T unit/T signature/Error)
+(export/fn bulk [(state T) (symbols symbol/T) (op Bulk) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (do (vector/push out 252)
     (match op
       ((Init target data)
@@ -503,16 +503,16 @@
     (variant _ Ok ())))
 
 ; Retains the memory targeted by an active segment even when no function reads it.
-(fn segment-slot [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T i32/T signature/Error)
+(export/fn segment-slot [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T i32/T signature/Error)
   (register state symbols item 0))
 
 ; Reserves an imported memory before assigning local indices.
-(fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
+(export/fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
   (do (try/result (register state symbols item 0)) (variant _ Ok ())))
 
 ; Retains the memory exported by a live WASI Preview 1 provider.
 ; Even proc_exit requires the caller's memory export in Wasmtime.
-(fn retain-wasi [(state T) (symbols symbol/T) (host symbol/Definition)] (result/T unit/T signature/Error)
+(export/fn retain-wasi [(state T) (symbols symbol/T) (host symbol/Definition)] (result/T unit/T signature/Error)
   (array/try-for-each (symbol/exports symbols host)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
@@ -524,7 +524,7 @@
         (_ (variant _ Ok ()))))))
 
 ; Retains an explicit export even when no live function reads the memory.
-(fn retain-exports [(state T) (symbols symbol/T) (entry source/Unit)] (result/T unit/T signature/Error)
+(export/fn retain-exports [(state T) (symbols symbol/T) (entry source/Unit)] (result/T unit/T signature/Error)
   (array/try-for-each (get (module/selection (get entry body)) exports)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
@@ -544,13 +544,13 @@
         (_ (variant _ Ok ()))))))
 
 ; Describes a checked instruction with its encoded alignment and unsigned offset bits.
-(struct Access [(operation memory-op/T) (alignment i32/T) (offset i64/T) (lane i32/T)])
+(export/struct Access [(operation memory-op/T) (alignment i32/T) (offset i64/T) (lane i32/T)])
 
-(fn/private indexed [(op memory-op/T)] bool/T
+(fn indexed [(op memory-op/T)] bool/T
   (match (get op kind) ((Indexed) true) (_ false)))
 
 ; The access width determines the legal hints even when the result is wider.
-(fn/private alignment-log2 [(file source/Source) (value reader/Form) (op memory-op/T)]
+(fn alignment-log2 [(file source/Source) (value reader/Form) (op memory-op/T)]
   (result/T i32/T signature/Error)
   (let/* [
     (exponent (match (reader/maybe-i32-literal value)
@@ -567,7 +567,7 @@
         (3 "expected :align 1, 2, 4 or 8")
         (_ "expected :align 1, 2, 4, 8 or 16"))))))))
 
-(fn/private options [(ctx Address) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
+(fn options [(ctx Address) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
   (alignment i32/T) (base i64/T) (has-offset bool/T) (lane i32/T)] (result/T Access signature/Error)
   (if (>= at end)
     (variant _ Ok (new Access op (if (< alignment 0) (get op natural) alignment) base lane))
@@ -585,13 +585,13 @@
         (_ (raise (signature/problem (get ctx file) key "unknown or duplicate memory option")))))))
 
 ; Checks static options between the memory name and the first operand.
-(fn instruction [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)
+(export/fn instruction [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)
   (items (array/T reader/Form)) (op memory-op/T) (end i32/T) (lane i32/T)]
   (result/T Access signature/Error)
   (options (new Address symbols owner file wide) items op 2 end -1 (i64/literal "0") false lane))
 
 ; Emits one memory instruction with its index, offset and optional lane.
-(fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
+(export/fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
     (index (try/result (register state symbols item 0)))
@@ -612,4 +612,4 @@
 
 ; Writes the memory section.
 ; @returns reachable memories in instruction index order.
-(fn layouts [(state T)] (array/T binary/Memory) (array/of-vector (get state items)))
+(export/fn layouts [(state T)] (array/T binary/Memory) (array/of-vector (get state items)))

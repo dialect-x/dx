@@ -12,44 +12,44 @@
 (import std/utf8)
 (import std/vector)
 
-(struct/private Pin [(name text/T) (repository text/T) (directory text/T) (commit text/T) (digest text/T)]
+(struct Pin [(name text/T) (repository text/T) (directory text/T) (commit text/T) (digest text/T)]
   :derive [json/Encode])
 
-(struct/private Project [(path text/T) (name text/T) (pins (array/T Pin)) (requested Totals)] :derive [json/Encode])
+(struct Project [(path text/T) (name text/T) (pins (array/T Pin)) (requested Totals)] :derive [json/Encode])
 
-(struct/private Snapshot [(digest text/T) (files i32/T) (bytes i64/T) (included bool/T)] :derive [json/Encode])
+(struct Snapshot [(digest text/T) (files i32/T) (bytes i64/T) (included bool/T)] :derive [json/Encode])
 
-(struct/private Totals [(mut snapshots i32/T) (mut files i64/T) (mut bytes i64/T)] :derive [json/Encode])
+(struct Totals [(mut snapshots i32/T) (mut files i64/T) (mut bytes i64/T)] :derive [json/Encode])
 
-(struct/private Report [(format text/T) (projects (array/T Project)) (snapshots (array/T Snapshot))
+(struct Report [(format text/T) (projects (array/T Project)) (snapshots (array/T Snapshot))
   (requested Totals) (transfer Totals)] :derive [json/Encode])
 
 ; Collects one transfer in project order without keeping the input graphs alive.
-(struct/opaque T [(skip (set/T text/T)) (seen (set/T text/T))
+(export/struct/opaque T [(skip (set/T text/T)) (seen (set/T text/T))
   (projects (vector/T Project)) (snapshots (vector/T Snapshot)) (requested Totals) (transfer Totals)])
 
-(fn/private zero [] Totals
+(fn zero [] Totals
   (new Totals 0 (i64/from-i32 0) (i64/from-i32 0)))
 
 ; Starts a selection with the snapshot digests the receiver already has.
-(fn create [(skip (set/T text/T))] T
+(export/fn create [(skip (set/T text/T))] T
   (new T skip (set/create) (vector/create) (vector/create) (zero) (zero)))
 
-(enum/private Choice (Repeated) (Retained) (Include))
+(enum Choice (Repeated) (Retained) (Include))
 
-(fn/private choose [(state T) (digest text/T)] Choice
+(fn choose [(state T) (digest text/T)] Choice
   (if (set/insert (get state seen) digest)
     (if (set/contains (get state skip) digest) (variant _ Retained) (variant _ Include))
     (variant _ Repeated)))
 
-(fn/private count [(totals Totals) (files i32/T) (bytes i64/T)] unit/T
+(fn count [(totals Totals) (files i32/T) (bytes i64/T)] unit/T
   (do
     (set totals snapshots (+ 1 (get totals snapshots)))
     (set totals files (i64/+ (get totals files) (i64/from-i32 files)))
     (set totals bytes (i64/+ (get totals bytes) bytes))))
 
 ; Lock verification retained every listed file as valid text, including its original line endings.
-(fn/private size [(base text/T) (snapshot lock/Snapshot)] i64/T
+(fn size [(base text/T) (snapshot lock/Snapshot)] i64/T
   (array/fold (get (get snapshot entry) files) (i64/from-i32 0) (lambda [total file]
     (match (map/get (get snapshot sources) (path/join base file))
       ((Some s)
@@ -59,7 +59,7 @@
       (_ (trap))))))
 
 ; Counts each project's pins separately and describes each distinct payload at its first occurrence.
-(fn preview [(state T) (path text/T) (graph library/Graph)] unit/T
+(export/fn preview [(state T) (path text/T) (graph library/Graph)] unit/T
   (let/* [
     (requested (zero))
     (pins (array/filter-map (library/packages graph) (lambda [item]
@@ -86,13 +86,13 @@
     (vector/push (get state projects) (new Project path (get (library/root-manifest graph) name) pins requested))))
 
 ; Encodes the completed preview without rereading the snapshots.
-(fn report [(state T)] (result/T text/T text/T)
+(export/fn report [(state T)] (result/T text/T text/T)
   (let value (new Report "dx-snapshot-plan-v1"
     (array/of-vector (get state projects)) (array/of-vector (get state snapshots))
     (get state requested) (get state transfer))
     (result/map-error (json/write value) (lambda [_] "Cannot encode snapshot plan"))))
 
 ; Keeps every pin in the export report and selects the first verified copy of each missing digest.
-(fn selection [(state T) (graph library/Graph)] restore/Plan
+(export/fn selection [(state T) (graph library/Graph)] restore/Plan
   (restore/selection graph (lambda [digest]
     (match (choose state digest) ((Include) true) (_ false)))))

@@ -4,16 +4,16 @@
 (import std/result)
 (import std/text)
 
-(fn/private input-error [(error cli/ByteReadError)] text/T
+(fn input-error [(error cli/ByteReadError)] text/T
   (match error ((Io _) "cannot read stdin") ((InputLimit) "input limit exceeded")))
 
-(fn/private process [(transform (-> text/T byte-array/T i32/T (result/T byte-array/T text/T)))
+(fn process [(transform (-> text/T byte-array/T i32/T (result/T byte-array/T text/T)))
   (format text/T) (limit i32/T) (input-limit i32/T)] (result/T byte-array/T text/T)
   (let input (try/result (cli/read-stdin-bytes input-limit) :map-error input-error)
     (transform format input limit)))
 
 ; Runs a binary filter with separate limits for input and output.
-(fn run [(name text/T) (summary text/T)
+(export/fn run [(name text/T) (summary text/T)
   (transform (-> text/T byte-array/T i32/T (result/T byte-array/T text/T)))] unit/T
   (match (cli/parse-as name summary
     (command/combine3

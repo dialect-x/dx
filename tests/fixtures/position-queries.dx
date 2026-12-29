@@ -5,35 +5,35 @@
 (import query-file :as file)
 
 ; Keeps the CRLF separators and the supplementary character before both uses.
-(fn/private calls [(name text/T)] text/T
-  (text/format "(import helper :as h)\r\n(fn/private value [] i32/T 1)\r\n"
+(fn calls [(name text/T)] text/T
+  (text/format "(import helper :as h)\r\n(fn value [] i32/T 1)\r\n"
     "(fn use [] i32/T (let _ \"😀\" (+ (value) (h/value))))\r\n"
     "(fn shadow [(" name " (-> i32/T))] i32/T (" name "))"))
 
-(fn/private row [(path text/T) (line i32/T) (col i32/T) (start i32/T) (name text/T)] text/T
+(fn row [(path text/T) (line i32/T) (col i32/T) (start i32/T) (name text/T)] text/T
   (text/format "{\"path\":" (json/quote path) ",\"line\":" line ",\"column\":" col
     ",\"start\":" start ",\"end\":" (+ start (text/code-unit-length name)) ",\"text\":" (json/quote name) "}\n"))
 
-(fn/private batch [(items (array/T text/T))] text/T
+(fn batch [(items (array/T text/T))] text/T
   (text/format "[" (text/join items ",") "]"))
 
-(fn/private fields [(mode text/T) (location text/T)] text/T
+(fn fields [(mode text/T) (location text/T)] text/T
   (let/* [
     (type (if (text/= location "null") "null" "\"(-> i32/T)\""))
     (a (text/format "\"type\":" type))
     (b (text/format "\"definition\":" location))]
     (match mode ("type" a) ("definition" b) (_ (text/format a "," b)))))
 
-(fn/private match-row [(start i32/T) (mode text/T) (location text/T)] text/T
-  (text/format "{\"start\":" start ",\"end\":" (+ start (if (= start 95) 7 5)) "," (fields mode location) "}"))
+(fn match-row [(start i32/T) (mode text/T) (location text/T)] text/T
+  (text/format "{\"start\":" start ",\"end\":" (+ start (if (= start 87) 7 5)) "," (fields mode location) "}"))
 
-(fn/private responses [(mode text/T) (a text/T) (b text/T) (c text/T)] unit/T
+(fn responses [(mode text/T) (a text/T) (b text/T) (c text/T)] unit/T
   (let/* [
-    (first (match-row 35 mode a))
-    (use (match-row 87 mode a))
-    (external (match-row 95 mode b))
-    (param (match-row 121 mode c))
-    (last (match-row 147 mode c))
+    (first (match-row 27 mode a))
+    (use (match-row 79 mode a))
+    (external (match-row 87 mode b))
+    (param (match-row 113 mode c))
+    (last (match-row 139 mode c))
     (matches (batch (array/literal text/T first use external param last)))
     (point (lambda [(location text/T)] text/T
       (match mode
@@ -56,30 +56,30 @@
         ()))))
 
 ; Writes source bytes and independent expected answers for file, offset and selection queries.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array root)
       (let/* [
         (path (text/format root "/calls.dx"))
-        (a (text/format path ":2:13"))
-        (b (text/format root "/helper.dx:1:5"))
+        (a (text/format path ":2:5"))
+        (b (text/format root "/helper.dx:1:12"))
         (c (text/format path ":4:14"))]
         (do
           (file/save "calls.dx" (calls "value"))
           (file/save "preview" (calls "action"))
           (file/save "sample.dx" (file/sample))
-          (file/save "helper.dx" "(fn value [] i32/T 2)")
-          (file/save "edited" "\n  (fn value [] i32/T 2)")
-          (file/save "imported" (row path 3 41 95 "h/value"))
-          (file/save "selected" (text/format (row path 2 13 35 "value") (row path 3 33 87 "value")
-            (row path 4 14 121 "value") (row path 4 40 147 "value")))
+          (file/save "helper.dx" "(export/fn value [] i32/T 2)")
+          (file/save "edited" "\n  (export/fn value [] i32/T 2)")
+          (file/save "imported" (row path 3 41 87 "h/value"))
+          (file/save "selected" (text/format (row path 2 5 27 "value") (row path 3 33 79 "value")
+            (row path 4 14 113 "value") (row path 4 40 139 "value")))
           (file/line "type" "(-> i32/T)")
           (file/line "definition" b)
           (file/line "param" c)
           (file/line "fn-target" (json/quote a))
           (file/line "param-target" (json/quote c))
           (file/line "import-target" (json/quote b))
-          (file/line "moved-target" (json/quote (text/format root "/helper.dx:2:7")))
+          (file/line "moved-target" (json/quote (text/format root "/helper.dx:2:14")))
           (file/line "hole" "[{\"start\":84,\"end\":85,\"type\":\"i32/T\",\"definition\":null}]")
           (file/line "empty" "[]")
           (array/for-each (array/literal text/T "type" "definition" "both")

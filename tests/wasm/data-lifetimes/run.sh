@@ -2,7 +2,7 @@ cp tests/wasm/data-lifetimes/{live,bulk,payload}.dx "$work/"
 export_provider live copy discard read literal
 {
   echo '(passive-data unused ["never copied"])'
-  echo '(fn/private dead [] unit/T (data/drop unused))'
+  echo '(fn dead [] unit/T (data/drop unused))'
   cat "$work/live.dx"
 } >"$work/pruned.dx"
 if [[ $group != "$suite" ]]; then

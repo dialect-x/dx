@@ -2,7 +2,7 @@
 (import std/command)
 (import std/iter)
 
-(fn/private repeat [(count i32/T) (message text/T)] unit/T
+(fn repeat [(count i32/T) (message text/T)] unit/T
   (iter/for-each (iter/range 0 count) (lambda [_] (cli/println message))))
 
 ; Produces a short block of repeated text.

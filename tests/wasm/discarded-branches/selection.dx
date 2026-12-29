@@ -1,11 +1,11 @@
 ; Records an operand and returns it.
-(import/fn observe "host" "observe" [i32/T] i32/T)
+(export/import/fn observe "host" "observe" [i32/T] i32/T)
 
 ; Supplies a value used only by discarded expressions.
-(global dead i32/T 10)
+(export/global dead i32/T 10)
 
 ; Keeps the predicted branches with observable arms.
-(fn decide [(n i32/T)] i32/T
+(export/fn decide [(n i32/T)] i32/T
   (do
     (if/likely (> (observe n) 0)
       (+ (global/get dead) (observe 11))

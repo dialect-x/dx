@@ -6,13 +6,13 @@
 (test "a shared leaf differs from a chain with one wrapping edge"
   (and
     (text/= (layout/fixture "shared" 2)
-      "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (G2 (Wrap A))))\n(enum (G1 A) (Item (G2 (Wrap A))))\n(enum (G2 A) (End A))")
+      "(export/enum (Wrap A) (Box A))\n(export/enum (G0 A) (Item (G2 (Wrap A))))\n(export/enum (G1 A) (Item (G2 (Wrap A))))\n(export/enum (G2 A) (End A))")
     (text/= (layout/fixture "single" 2)
-      "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (G1 (Wrap A))))\n(enum (G1 A) (Item (G2 A)))\n(enum (G2 A) (End A))")))
+      "(export/enum (Wrap A) (Box A))\n(export/enum (G0 A) (Item (G1 (Wrap A))))\n(export/enum (G1 A) (Item (G2 A)))\n(export/enum (G2 A) (End A))")))
 
 (test "independent layout targets each own a leaf"
   (text/= (layout/fixture "independent" 1)
-    "(enum (Wrap A) (Box A))\n(enum (G0 A) (Item (Leaf0 (Wrap A))))\n(enum (Leaf0 A) (End A))"))
+    "(export/enum (Wrap A) (Box A))\n(export/enum (G0 A) (Item (Leaf0 (Wrap A))))\n(export/enum (Leaf0 A) (End A))"))
 
 (test "receiver cases vary the search without changing the calls"
   (let/* [
@@ -34,8 +34,8 @@
     (bound (layout/derivations "bound" 1))]
     (and
       (text/= concrete (text/format "(import std/equal)\n"
-        "(struct Row0 [(next Row1)] :derive [equal/Eq])\n"
-        "(struct Row1 [] :derive [equal/Eq])"))
+        "(export/struct Row0 [(next Row1)] :derive [equal/Eq])\n"
+        "(export/struct Row1 [] :derive [equal/Eq])"))
       (text/= phantom (text/replace (text/replace concrete "Row0" "(Row0 A)") "Row1" "(Row1 A)"))
       (text/= bound (text/replace phantom "[]" "[(value A)]")))))
 

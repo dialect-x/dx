@@ -3,11 +3,11 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private script [(stem text/T)] text/T
+(fn script [(stem text/T)] text/T
   (let path (text/format "entry-" stem ".wast")
     (fixture/require (cli/read-file-text path) path)))
 
-(fn/private check [(source text/T) (raw i32/T)] unit/T
+(fn check [(source text/T) (raw i32/T)] unit/T
   (let/* [
     (zero (= raw 0))
     (input (text/replace source "@raw@" (text/format raw)))
@@ -15,7 +15,7 @@
     (one (text/replace expected "@one@" (if zero "2" "3")))]
     (cli/println (text/replace one "@four@" (if zero "16" "31")))))
 
-(fn/private clients [(provider text/T) (prefix text/T)] unit/T
+(fn clients [(provider text/T) (prefix text/T)] unit/T
   (let/* [
     (name (text/format prefix "entry-client"))
     (client (fixture/binary name true))
@@ -32,7 +32,7 @@
           (cli/println install)))))))
 
 ; Exercises boolean and unit normalization at exported functions, globals and mutable tables.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (array/for-each variants (lambda [prefix]
     (let/* [
       (provider (text/format prefix "entry-provider"))

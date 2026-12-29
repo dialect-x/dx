@@ -14,7 +14,7 @@ chmod +x bin/node
 export PATH="$work/bin:$PATH" DX_CACHE_DIR=$work/cache
 printf '%s\n' '(fn f [] i32/T 42)' > project/main.dx
 printf '%s\n' '(library "numbers" (expose api))' > dependency/lib.dx
-printf '%s\n' '(fn value [] i32/T 42)' > dependency/api.dx
+printf '%s\n' '(export/fn value [] i32/T 42)' > dependency/api.dx
 cp "$root/lib/dx.wasm" pinned.wasm
 # On macOS a caller under /var can refer to the same workspace through /private/var.
 # Test both relative and absolute names while preserving the workspace boundary.
@@ -140,14 +140,14 @@ printf '%65537s' '' > large
 cmp large magic
 
 # Recheck output aliases after a successful publication in the same session.
-printf '%s\n' '(import leaf)' '(fn f [] i32/T (leaf/value))' >| project/main.dx
-printf '%s\n' '(fn value [] i32/T (compile (* 6 7)))' > project/leaf.dx
+printf '%s\n' '(import leaf)' '(export/fn f [] i32/T (leaf/value))' >| project/main.dx
+printf '%s\n' '(export/fn value [] i32/T (compile (* 6 7)))' > project/leaf.dx
 cp project/leaf.dx saved.dx
 start_session build --module --stdio project/main.dx -o result.wasm
 printf 'build\n' >&3
 reply "$ok"
 mv result.wasm saved.wasm
-draft='build-import "leaf.dx" "(fn value [] i32/T (compile (+ 40 3)))"'
+draft='build-import "leaf.dx" "(export/fn value [] i32/T (compile (+ 40 3)))"'
 printf '%s\n' "$draft" >&3
 reply "$ok"
 wasmtime run --invoke f result.wasm >draft.value 2>draft.error
@@ -165,7 +165,7 @@ cmp saved.dx project/leaf.dx
 rm result.wasm
 cp saved.wasm result.wasm
 chmod 640 result.wasm
-printf '%s\n' '(fn value [] i32/T (compile (i32/div 1 0)))' >| project/leaf.dx
+printf '%s\n' '(export/fn value [] i32/T (compile (i32/div 1 0)))' >| project/leaf.dx
 printf 'build\n' >&3
 reply "$bad"
 cmp saved.wasm result.wasm
@@ -230,19 +230,19 @@ reply "$passed"
 reply '{"status":0,"stdout":"ok project/live.test.dx · answer (2 cases)\n1 passed, 0 failed, 0 file errors\n","stderr":"","outcome":"passed","results":[{"label":"answer","line":2,"column":23,"outcome":"pass","cases":2}]}'
 reply "$passed"
 reply '{"status":2,"stdout":"","stderr":"expected test, list, results, test-import, list-import or results-import\n"}'
-printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' 'list-import "leaf.dx" "(fn value [] i32/T 43)"' \
-  'results-import "leaf.dx" "(fn value [] i32/T 43)"' test >&3
+printf '%s\n' 'test-import "leaf.dx" "(export/fn value [] i32/T 43)"' 'list-import "leaf.dx" "(export/fn value [] i32/T 43)"' \
+  'results-import "leaf.dx" "(export/fn value [] i32/T 43)"' test >&3
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
 reply "$listed"
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer (returned false)\n  (= (leaf/value) 42)\n  expected: 42\n    actual: 43\n  case 1 of 2, replay with --seed 3 --cases 1\n","outcome":"failed","results":[{"label":"answer","line":2,"column":23,"outcome":"false","cases":1,"seed":3}]}'
 reply "$passed"
-printf '%s\n' '(fn value [] i32/T true)' >| project/leaf.dx
+printf '%s\n' '(export/fn value [] i32/T true)' >| project/leaf.dx
 printf 'test\n' >&3
 reply '{"status":1,"stdout":"","stderr":"project/live.test.dx:'
-printf '%s\n' '(fn value [] i32/T 43)' >| project/leaf.dx
+printf '%s\n' '(export/fn value [] i32/T 43)' >| project/leaf.dx
 printf 'test\n' >&3
 reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
-printf '%s\n' '(import/fn pulse "demo" "pulse" [] i32/T)' '(fn value [] i32/T (pulse))' >| project/leaf.dx
+printf '%s\n' '(import/fn pulse "demo" "pulse" [] i32/T)' '(export/fn value [] i32/T (pulse))' >| project/leaf.dx
 printf 'test\ntest\nlist\n' >&3
 missing='{"status":1,"stdout":"","stderr":"project/live.test.dx: Missing test host function \"demo\" \"pulse\"\n"}'
 reply "$missing"
@@ -298,7 +298,7 @@ check_restart list '{"status":1,"stdout":"","stderr":"stopping\n"}' \
 # An older worker can start sending the saved test table in response to a draft.
 printf '%s\n' 'DXTEST1 0' > stop-worker
 start_session test --filter answer --stdio project/live.test.dx
-printf '%s\n' 'test-import "leaf.dx" "(fn value [] i32/T 43)"' list >&3
+printf '%s\n' 'test-import "leaf.dx" "(export/fn value [] i32/T 43)"' list >&3
 exec 3>&-
 reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the draft.\n"}'
 reply "$listed"
@@ -316,7 +316,7 @@ finish_session
 # Confirming a draft alone cannot promise a detailed report.
 printf '%s\n' 'DXDRAFT1' > stop-worker
 start_session test --filter answer --stdio project/live.test.dx
-printf '%s\n' 'results-import "leaf.dx" "(fn value [] i32/T 43)"' list >&3
+printf '%s\n' 'results-import "leaf.dx" "(export/fn value [] i32/T 43)"' list >&3
 exec 3>&-
 reply '{"status":1,"stdout":"","stderr":"Test worker did not acknowledge the results request.\n"}'
 reply "$listed"

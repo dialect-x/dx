@@ -5,10 +5,10 @@
 (import std/result)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private encode [] unit/T
+(fn encode [] unit/T
   (let state (base64/encoder)
     (match (cli/fold-stdin state
       (lambda [encoder chunk]
@@ -17,14 +17,14 @@
       ((Ok encoder) (cli/print (base64/finish-encode encoder)))
       ((Err _) (fail "could not read stdin")))))
 
-(fn/private invalid [(error base64/Error)] unit/T
+(fn invalid [(error base64/Error)] unit/T
   (match error
     ((InvalidCharacter at) (fail (text/format "invalid Base64 character at " at)))
     ((InvalidPadding at) (fail (text/format "invalid Base64 padding at " at)))
     ((UnexpectedEnd at) (fail (text/format "incomplete Base64 at " at)))
     ((NonzeroBits at) (fail (text/format "nonzero Base64 padding bits at " at)))))
 
-(fn/private decode [] unit/T
+(fn decode [] unit/T
   (match (cli/read-stdin-text)
     ((Err (Io _)) (fail "could not read stdin"))
     ((Err (InvalidUtf8 at)) (fail (text/format "invalid UTF-8 at byte " at)))
@@ -33,7 +33,7 @@
         ((Ok data) (cli/write-bytes data))
         ((Err error) (invalid error))))))
 
-(fn/private stream-decode [] unit/T
+(fn stream-decode [] unit/T
   (let state (base64/decoder)
     (do
       (iter/for-each (cli/stdin-chunks)
@@ -51,7 +51,7 @@
         ((Ok _) ())
         ((Err error) (invalid error))))))
 
-(fn/private run [(decoding bool/T) (stream bool/T)] unit/T
+(fn run [(decoding bool/T) (stream bool/T)] unit/T
   (if decoding (if stream (stream-decode) (decode))
     (if stream
       (do (cli/eprintln "base64: --stream requires --decode") (cli/exit 2))

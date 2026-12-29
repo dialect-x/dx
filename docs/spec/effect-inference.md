@@ -47,7 +47,7 @@ The bound on `answer` holds because its argument takes only the `More` and `Valu
 ```dx
 (enum Step (More Step) (Value i32/T) (Call (-> i32/T)))
 
-(fn/private visit [(step Step)] i32/T
+(fn visit [(step Step)] i32/T
   (match step
     ((More next) (visit next))
     ((Value n) n)
@@ -89,7 +89,7 @@ Discarding the outer record still counts host calls in every evaluated initializ
 (struct Cell [(n i32/T)])
 (struct Counter [(read (-> i32/T))])
 
-(fn/private counter [(empty bool/T)] Counter
+(fn counter [(empty bool/T)] Counter
   (let cell (new Cell (if empty (return (new Counter (lambda [] 0))) 42))
     (new Counter (lambda [] (get cell n)))))
 
@@ -113,7 +113,7 @@ The checker follows the copy through a choice between fields or between whole re
 ```dx
 (struct Clock [(now (-> i32/T))])
 
-(fn/private copy-clock [(fixed bool/T) (read (-> i32/T))] Clock :effects []
+(fn copy-clock [(fixed bool/T) (read (-> i32/T))] Clock :effects []
   (new Clock
     (get (if fixed
       (new Clock (lambda [] 42))

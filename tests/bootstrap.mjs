@@ -188,8 +188,9 @@ async function verify() {
   const verified = join(work, 'verified compilers')
   const path = join(work, 'without node')
   mkdirSync(path)
-  const required = ['bash', 'cp', 'link', 'mkdir', 'mktemp', 'rm', 'wasmtime']
-  if (direct) required.push('awk', 'cat', 'chmod', 'cmp', 'dirname', 'grep', 'ln', 'mkfifo', 'mv', 'od', 'sed', 'sha256sum', 'wasm-tools')
+  const required = ['bash', 'cp', 'link', 'mkdir', 'mktemp', 'rm', 'sed', 'wasmtime',
+    process.platform === 'darwin' ? 'shasum' : 'sha256sum']
+  if (direct) required.push('awk', 'cat', 'chmod', 'cmp', 'dirname', 'grep', 'ln', 'mkfifo', 'mv', 'od', 'wasm-tools')
   for (const tool of required) linkTool(tool, path)
   const shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
   const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})
@@ -312,7 +313,7 @@ async function verify() {
   console.log(`Built ${examples.length} examples`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
     cwd: join(cwd, 'app/outline'), env, encoding: 'utf8',
-    input: '(fn/private hidden [] i32/T 0)\n(fn size [] i32/T 1)',
+    input: '(fn hidden [] i32/T 0)\n(export/fn size [] i32/T 1)',
   })
   assert.equal(outline, '2\tsize\n')
   for (const [ticks, checksum] of [[0, -1575238379], [256, 1696810863], [256, 1696810863]]) {

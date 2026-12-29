@@ -5,7 +5,7 @@
 (import std/wasm)
 
 ; Lists core function imports in module order and rejects other import kinds.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (bytes (match (cli/read-stdin-bytes 1048576) ((Ok data) data) (_ (trap))))
     (imports (match (wasm/imports bytes) ((Ok items) (array/of-list items)) (_ (trap))))]

@@ -4,7 +4,7 @@
 (import std/selector)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Prints half-open UTF-16 ranges for a query over standard input.

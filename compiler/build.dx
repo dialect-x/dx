@@ -2,6 +2,7 @@
 (import compile-request)
 (import emit)
 (import line-map)
+(import module)
 (import pipeline)
 (import program :as graph)
 (import revision)
@@ -18,7 +19,7 @@
 (import std/vector)
 
 ; Emits only the requested functions and their dependencies in a host module.
-(fn selected [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
+(export/fn selected [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
   (result/T byte-array/T text/T)
   (let/* [
     (seen ((set/create text/T)))
@@ -34,16 +35,16 @@
 
 ; Emits a plain module with implicit functions and explicit exports.
 ; @param mapping Collects source positions and enables Wasm function names.
-(fn plain [(input source/Program) (index symbol/T)
+(export/fn plain [(input source/Program) (index symbol/T)
   (mapping (option/T line-map/T) :default (variant _ None))] (result/T byte-array/T text/T)
   (let items (try/result (graph/check input index) :map-error signature/format-error)
     (module-of input index items (variant _ Plain) :mapping mapping)))
 
 ; Pairs the adapted core module with its host declarations in import order.
-(struct Component [(bytes byte-array/T) (hosts (array/T emit/HostFunction))])
+(export/struct Component [(bytes byte-array/T) (hosts (array/T emit/HostFunction))])
 
 ; Uses structural function types at the canonical ABI boundary and records retained imports.
-(fn component [(input source/Program) (index symbol/T)] (result/T Component text/T)
+(export/fn component [(input source/Program) (index symbol/T)] (result/T Component text/T)
   (let/* [
     (items (try/result (graph/check input index) :map-error signature/format-error))
     (hosts ((vector/create emit/HostFunction)))
@@ -51,17 +52,17 @@
     (variant _ Ok (new Component bytes (array/of-vector hosts)))))
 
 ; Retain one independent module check separately from the editor's cursor recording.
-(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))
+(struct ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))
   (dependencies graph/Dependencies)])
 
 ; Keeps a checked baseline for plain module builds in one workspace.
-(struct/opaque Cache [(mut current (option/T ModuleCheck))])
+(export/struct/opaque Cache [(mut current (option/T ModuleCheck))])
 
 ; Starts a module compiler without a previous check.
-(fn cache [] Cache (new Cache (variant _ None)))
+(export/fn cache [] Cache (new Cache (variant _ None)))
 
 ; Rechecks affected declarations and emits a fresh module after every edit.
-(fn module [(cache Cache) (input source/Program)
+(export/fn module [(cache Cache) (input source/Program)
   (evaluator (option/T compile-request/Evaluator) :default (variant _ None))] (result/T byte-array/T text/T)
   (let/* [
     (expanded (try/result (pipeline/expand input "function" "")))
@@ -89,7 +90,7 @@
         (_ ()))
       (variant _ Ok bytes))))
 
-(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (mode emit/Mode)
+(fn module-of [(input source/Program) (index symbol/T) (items graph/Checked) (mode emit/Mode)
   (dependencies (option/T graph/Dependencies) :default (variant _ None))
   (mapping (option/T line-map/T) :default (variant _ None))]
   (result/T byte-array/T text/T)
@@ -107,8 +108,8 @@
           ((Some target) (vector/push exports (new graph/Export "main" target false)))
           (_ (try/result (array/try-for-each (get entry declarations)
             (lambda [(form reader/Form)] (result/T unit/T text/T)
-              (match (get form value)
-                ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
+              (match (module/implicit-function entry form)
+                ((Some name)
                   (variant _ Ok (vector/push exports (new graph/Export name (try/result (pipeline/export-target index start name)) false))))
                 (_ (variant _ Ok ())))))))))
       (vector/append exports (get declared functions))
@@ -116,7 +117,7 @@
         mode (get declared externals) mapping dependencies)
         signature/format-error))))
 
-(fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)
+(fn command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)
   (mapping (option/T line-map/T) :default (variant _ None))
   (hosts (option/T (vector/T emit/HostFunction)) :default (variant _ None))
   (dependencies (option/T graph/Dependencies) :default (variant _ None))] (result/T byte-array/T text/T)
@@ -126,7 +127,7 @@
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 ; @param hosts Collects the module, name and declaration of each retained function import.
-(fn command [(input source/Program) (index symbol/T)
+(export/fn command [(input source/Program) (index symbol/T)
   (mapping (option/T line-map/T) :default (variant _ None))
   (hosts (option/T (vector/T emit/HostFunction)) :optional)] (result/T byte-array/T text/T)
   (let/* [
@@ -134,7 +135,7 @@
     (items (try/result (graph/check input index (variant _ Some (get entry main))) :map-error signature/format-error))]
     (command-of input index items entry mapping hosts)))
 
-(fn/private lower [(input source/Program) (index symbol/T) (items graph/Checked)
+(fn lower [(input source/Program) (index symbol/T) (items graph/Checked)
   (entry (option/T pipeline/Command)) (dependencies (option/T graph/Dependencies))]
   (result/T byte-array/T text/T)
   (match entry
@@ -143,7 +144,7 @@
 
 ; Builds a command or plain module from an editor snapshot with a fresh symbol pass.
 ; @param resident Keeps larger checked programs available for repeated edits.
-(fn prepared [(snapshot pipeline/Prepared) (plain bool/T)
+(export/fn prepared [(snapshot pipeline/Prepared) (plain bool/T)
   (evaluator (option/T compile-request/Evaluator) :default (variant _ None)) (resident bool/T :default false)] (result/T byte-array/T text/T)
   (pipeline/with-build snapshot plain (lambda [input index items entry dependencies]
     ; A successful lowering can retain this index as a baseline for subsequent edits.

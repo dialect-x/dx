@@ -30,10 +30,10 @@ prepare_markers() {
 
   recover_source identity identity-one probe
   test "$(grep -Ec '^\(wasm/rec .* \(FnRef f64/T .* \[\]\)\]\)' "$work/identity-one.dx")" = 2
-  if grep -F '(fn/type ' "$work/identity-one.dx"; then exit 1; fi
+  if grep -F '(export/fn/type ' "$work/identity-one.dx"; then exit 1; fi
   recover_source marker marker-all
-  awk '/^\(struct R/ { n++ ; next }
-    /^\(fn\/type R/ && n == 2 { n++ ; next }
+  awk '/^\(export\/struct R/ { n++ ; next }
+    /^\(export\/fn\/type R/ && n == 2 { n++ ; next }
     /^\(wasm\/rec / && n == 3 { found=1 }
     { n=0 }
     END { exit !found }' "$work/marker-all.dx"

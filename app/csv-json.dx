@@ -11,9 +11,9 @@
 (import std/set)
 (import std/text)
 
-(struct/private Problem [(at csv/Position) (message text/T)])
+(struct Problem [(at csv/Position) (message text/T)])
 
-(fn/private header-error [(field i32/T) (message text/T)] Problem
+(fn header-error [(field i32/T) (message text/T)] Problem
   (new Problem (new csv/Position (i64/from-i32 1) field) message))
 
 ; Checks decoded column names and prepares the JSON keys once for the entire stream.
@@ -24,7 +24,7 @@
 ;     ((Err {at {field 3}}) true)
 ;     (_ false)))
 ; ```
-(fn/private keys [(header csv/Row)] (result/T csv/Row Problem)
+(fn keys [(header csv/Row)] (result/T csv/Row Problem)
   (let seen ((set/create text/T))
     (if (= (array/length header) 0) (raise (header-error 1 "empty CSV header"))
       (array/try-map-indexed header (lambda [i name]
@@ -32,7 +32,7 @@
           (if (set/insert seen name) (variant _ Ok (text/format (json/quote name) ":"))
             (raise (header-error (+ i 1) (text/format "duplicate column " (json/quote name)))))))))))
 
-(fn/private object [(names csv/Row) (record i64/T) (fields csv/Row)] (result/T text/T Problem)
+(fn object [(names csv/Row) (record i64/T) (fields csv/Row)] (result/T text/T Problem)
   (let/* [
     (expected (array/length names))
     (actual (array/length fields))]
@@ -43,14 +43,14 @@
         (text/format (array/get names i) (json/quote value))))
         (variant _ Ok (text/format "{" (text/join entries ",") "}"))))))
 
-(fn/private supplied [(names csv/Row)] (result/T csv/Row text/T)
+(fn supplied [(names csv/Row)] (result/T csv/Row text/T)
   (result/map-error (keys names) (lambda [problem]
     (text/format "name " (get (get problem at) field) ": " (get problem message)))))
 
-(fn/private describe [(problem Problem)] text/T
+(fn describe [(problem Problem)] text/T
   (text/format (get problem at) ": " (get problem message)))
 
-(fn/private run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (explicit (option/T csv/Row))] (result/T unit/T text/T)
+(fn run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (explicit (option/T csv/Row))] (result/T unit/T text/T)
   (let/* [
     (names (match explicit
       ((Some values) values)

@@ -4,9 +4,9 @@
 
 ; Carries two related values with independent types.
 ; Stores them in first and second fields.
-(struct (T A B) [(first A) (second B)] :derive [equal/Eq hash/Hash order/Ord])
+(export/struct (T A B) [(first A) (second B)] :derive [equal/Eq hash/Hash order/Ord])
 
 ; Combines two values into one result.
 ; Places the arguments in first and second in that order.
-(fn (make A B) [(first A) (second B)] (T A B)
+(export/fn (make A B) [(first A) (second B)] (T A B)
   (new T first second))

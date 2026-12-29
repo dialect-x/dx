@@ -3,10 +3,10 @@
 (import std/set)
 (import std/text)
 
-(fn/private silent [(item sample/Case)] bool/T
+(fn silent [(item sample/Case)] bool/T
   (array/all (get item runs) (lambda [run] (= (get run calls) 0))))
 
-(fn/private prediction [(item sample/Case)] bool/T
+(fn prediction [(item sample/Case)] bool/T
   (let/* [
     (code (get item text))
     (denied (get item expected))
@@ -18,14 +18,14 @@
         ((None) (and (! denied) (silent item)))
         ((Some _) (if grant (! denied) denied))))))
 
-(fn/private witness [(item sample/Case)] bool/T
+(fn witness [(item sample/Case)] bool/T
   (and
     (match (get item runs) ((:array {input 0} {input 1}) true) (_ false))
     (match (get item path)
       ((None) true)
       ((Some _) (> (get (array/get (get item runs) (get item input)) calls) 0)))))
 
-(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (quiet i32/T)
+(fn matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (quiet i32/T)
   (check (-> sample/Case bool/T))] bool/T
   (let seen ((set/create text/T))
     (and (= (array/length cases) count)
@@ -40,14 +40,14 @@
     (matrix (sample/optional-helper-rows) 384 144 96 witness)
     (matrix (sample/result-helper-rows) 768 288 192 witness)))
 
-(fn/private signatures [(cases (array/T sample/Case))] bool/T
+(fn signatures [(cases (array/T sample/Case))] bool/T
   (array/all cases (lambda [item]
     (let code (get item text)
       (match (get item queries)
         ((:array) (text/contains code " :k (lambda [f]"))
         ((:array (:array at type))
           (and (text/contains code " :k invoke")
-            (text/= at (if (text/contains code "(fn/private fetch ") "6 13" "5 13"))
+            (text/= at (if (text/contains code "(fn fetch ") "6 5" "5 5"))
             (text/ends-with type " i32/T :effects [(row 0)])")
             (= (array/length (text/split type " :effects [(row 0)]")) 3)))
         (_ false))))))
@@ -86,13 +86,13 @@
           (text/contains code "(if flag (variant _ Ok 3) (variant _ Err (ref/values fetch)))"))
         (_ false)))))
 
-(fn/private transformed [(item sample/Case)] bool/T
+(fn transformed [(item sample/Case)] bool/T
   (let code (get item text)
     (and
       (match (get item runs)
-        ((:array {input 0}) (text/contains code "(fn root []"))
-        ((:array {input -9} {input (:or 2147483647 1073741823)}) (text/contains code "(fn root [(n i32/T)]"))
-        ((:array {input -11} {input 42}) (text/contains code "(fn root [(n i32/T)]"))
+        ((:array {input 0}) (text/contains code "(export/fn root []"))
+        ((:array {input -9} {input (:or 2147483647 1073741823)}) (text/contains code "(export/fn root [(n i32/T)]"))
+        ((:array {input -11} {input 42}) (text/contains code "(export/fn root [(n i32/T)]"))
         (_ false))
       (match (get item queries)
         ((:array) (text/contains code "(use (lambda [y g]"))
@@ -288,6 +288,6 @@
         (_ false))
       (match (array/get cases 12) ({runs (:array {result -11} {result 42})} true) (_ false))
       (match (array/get cases 359)
-        ({queries (:array (:array "8 36" signature)) runs (:array {result -3} {result 50})}
+        ({queries (:array (:array "8 43" signature)) runs (:array {result -3} {result 50})}
           (text/contains signature "(FnRef (Event i32/T) (Event i32/T) :effects [(row 1)])"))
         (_ false)))))

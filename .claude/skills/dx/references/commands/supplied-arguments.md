@@ -10,7 +10,7 @@ Use the same declarations with [cli/parse-as](cli.md) at a command’s entry poi
 ```dx
 (import std/command)
 
-(fn/private input [] (command/Parser i32/T)
+(fn input [] (command/Parser i32/T)
   (command/combine
     (command/integer-or "jobs" 4 "j" :min 1 :max 8)
     (command/flag "serial")
@@ -72,7 +72,7 @@ For example, decode a positional Base64 value before passing bytes to the comman
 (import std/command)
 (import std/result)
 
-(fn/private payload [(word text/T)] (result/T byte-array/T text/T)
+(fn payload [(word text/T)] (result/T byte-array/T text/T)
   (result/map-error (base64/decode word) (lambda [_] "expected Base64 data")))
 
 (test "the command receives decoded bytes"
@@ -95,7 +95,7 @@ Use the constructor to turn related options into a single value that the rest of
 (import std/command)
 (import std/result)
 
-(fn/private workers [(jobs i32/T) (serial bool/T)] (result/T i32/T text/T)
+(fn workers [(jobs i32/T) (serial bool/T)] (result/T i32/T text/T)
   (if (and serial (> jobs 1))
     (raise "serial mode requires one worker")
     (variant _ Ok jobs)))

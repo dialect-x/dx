@@ -5,7 +5,7 @@
 (import std/f32x4 :as lanes)
 (import std/f64x2)
 
-(fn/private check-byte [(v i8x16/T) (i i32/T)] bool/T
+(fn check-byte [(v i8x16/T) (i i32/T)] bool/T
   (or (= i 16)
     (and (= (i8x16/lane v i) (- i 8))
       (= (i8x16/lane-unsigned v i) (i32/& (- i 8) 255))
@@ -38,7 +38,7 @@
       (i64/= (i64x2/lane wide 0) big)
       (i64/= (i64x2/lane wide 1) (i64/from-i32 -2)))))
 
-(fn/private double [(v lanes/T)] lanes/T (lanes/+ v v))
+(fn double [(v lanes/T)] lanes/T (lanes/+ v v))
 
 (test "an aliased shape resolves its type, helpers and instructions together"
   (let/* [

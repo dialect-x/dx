@@ -29,56 +29,56 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Target [(item symbol/Definition) (types (array/T signature/Type))])
-(struct/private Alias [(token reader/Form) (target Target)])
-(struct/private SavedRows [(item symbol/Definition) (owner text/T) (rows effect/Rows)])
-(struct/private RowCache [(entries (map/T (pair/T text/T text/T) SavedRows))
+(struct Target [(item symbol/Definition) (types (array/T signature/Type))])
+(struct Alias [(token reader/Form) (target Target)])
+(struct SavedRows [(item symbol/Definition) (owner text/T) (rows effect/Rows)])
+(struct RowCache [(entries (map/T (pair/T text/T text/T) SavedRows))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))])
 
-(struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
+(struct Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
   (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))
   (rows (option/T RowCache))])
 
-(fn/private offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
+(fn offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
   (option/value-or (line-index/maybe-offset (source/lines file) line column) -1))
 
-(fn/private contains [(q Query) (token reader/Form)] bool/T
+(fn contains [(q Query) (token reader/Form)] bool/T
   (and (<= (get token start) (get q at)) (< (get q at) (get token end))))
 
-(fn/private hit [(q Query) (token reader/Form)] bool/T
+(fn hit [(q Query) (token reader/Form)] bool/T
   (and (contains q token) (match (get token value) ((:or (Symbol _) (Keyword _)) true) (_ false))))
 
-(fn/private render [(q Query) (type signature/Type)] text/T
+(fn render [(q Query) (type signature/Type)] text/T
   (signature/render-in (get q index) (get q owner) type))
 
-(fn/private answer [(q Query) (file source/Source) (target reader/Form) (type signature/Type)] unit/T
+(fn answer [(q Query) (file source/Source) (target reader/Form) (type signature/Type)] unit/T
   (set q answer (if (get q definition) (source/location file (get target start)) (render q type))))
 
-(fn/private local [(q Query) (token reader/Form) (type signature/Type)] unit/T
+(fn local [(q Query) (token reader/Form) (type signature/Type)] unit/T
   (if (hit q token) (do (set q binder (get token start)) (answer q (get q source) token type)) ()))
 
 ; A written type parameter is a definition but cannot be renamed as a value binding.
-(fn/private type-parameters [(q Query) (tokens (array/T reader/Form))] unit/T
+(fn type-parameters [(q Query) (tokens (array/T reader/Form))] unit/T
   (if (get q definition)
     (match (array/find tokens (lambda [token] (hit q token)))
       ((Some token) (set q answer (source/location (get q source) (get token start))))
       (_ ())) ()))
 
-(fn/private field [(q Query) (token reader/Form) (item declaration/Field)] unit/T
+(fn field [(q Query) (token reader/Form) (item declaration/Field)] unit/T
   (if (hit q token)
     ; Shorthand labels also introduce or reference a local at the same span.
     (if (get q definition)
       (set (get q cursor) answer (source/location (get (get item record) source) (get (get item token) start)))
       (set q answer (render q (get item type)))) ()))
 
-(fn/private constructor [(q Query) (token reader/Form) (item declaration/Case) (type signature/Type)] unit/T
+(fn constructor [(q Query) (token reader/Form) (item declaration/Case) (type signature/Type)] unit/T
   (if (hit q token)
     (set q answer (if (get q definition)
       (source/location (get (get item definition) source) (get (get item token) start))
       (let args (array/map (get item payload) (lambda [arg] (text/format (render q arg) " ")))
         (text/format "(-> " (text/join args "") (render q type) ")")))) ()))
 
-(fn/private inspect-pattern [(q Query) (p declaration/Pattern)] unit/T
+(fn inspect-pattern [(q Query) (p declaration/Pattern)] unit/T
   (let visit (lambda [(child declaration/Pattern)] unit/T (inspect-pattern q child))
     (match (get p op)
       ((Bind) (local q (get p form) (get p type)))
@@ -94,7 +94,7 @@
       ((Or items) (array/for-each items (lambda [item] (apply visit (get item pattern)))))
       (_ ()))))
 
-(fn/private default-value [(q Query) (presence declaration/Presence) (type signature/Type)] unit/T
+(fn default-value [(q Query) (presence declaration/Presence) (type signature/Type)] unit/T
   (match presence
     ((CaseDefault form token item)
       (do
@@ -105,7 +105,7 @@
         (constructor q token item type)))
     (_ ())))
 
-(fn/private parameters [(q Query) (params (array/T declaration/Parameter))] unit/T
+(fn parameters [(q Query) (params (array/T declaration/Parameter))] unit/T
   (array/for-each params (lambda [param]
     (do (default-value q (get param presence) (get param type))
       (match (get param projection)
@@ -117,7 +117,7 @@
               (_ (if (hit q token) (answer q (get q source) token (get param type)) ()))))))))))
 
 ; Pattern projections are visited in the body, while plain slots have no expression at their declaration.
-(fn/private handler-locals [(q Query) (names (array/T reader/Form)) (payload (array/T signature/Type))
+(fn handler-locals [(q Query) (names (array/T reader/Form)) (payload (array/T signature/Type))
   (rest (option/T signature/Type)) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let token (array/get names i)
@@ -133,7 +133,7 @@
 
 ; A shorthand label and its value can share a span.
 ; Record the field first and follow the selected value in tail position.
-(fn/private initializers [(q Query) (items (array/T body/Initializer)) (i i32/T)] unit/T
+(fn initializers [(q Query) (items (array/T body/Initializer)) (i i32/T)] unit/T
   (if (= i (array/length items)) ()
     (let item (array/get items i)
       (do
@@ -141,7 +141,7 @@
         (if (contains q (get (get item value) form)) (visit q (get item value))
           (initializers q items (+ i 1)))))))
 
-(fn/private follow [(q Query) (token reader/Form) (kind symbol/Kind)] unit/T
+(fn follow [(q Query) (token reader/Form) (kind symbol/Kind)] unit/T
   (if (and (get q definition) (hit q token))
     (match (get token value)
       ((Symbol name)
@@ -150,38 +150,38 @@
           (_ ())))
       (_ ())) ()))
 
-(fn/private method-site [(form reader/Form)] reader/Form
+(fn method-site [(form reader/Form)] reader/Form
   (match (get form value)
     ((Group 40 (:array {value (Symbol "apply")} callee :rest)) callee)
     (_ form)))
 
-(fn/private follow-method [(q Query) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
+(fn follow-method [(q Query) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
   (if (and (get q definition) (hit q token))
     (match (trait/method-token item name)
       ((Some target) (set q answer (source/location (get item source) (get target start))))
       (_ ())) ()))
 
-(fn/private arrow [(q Query) (inputs (array/T signature/Type)) (result signature/Type)] text/T
+(fn arrow [(q Query) (inputs (array/T signature/Type)) (result signature/Type)] text/T
   (let parts (array/map inputs (lambda [arg] (text/format (render q arg) " ")))
     (text/format "(-> " (text/join parts "") (render q result) ")")))
 
-(fn/private method-arrow [(q Query) (members trait/Members) (sig trait/Method)] text/T
+(fn method-arrow [(q Query) (members trait/Members) (sig trait/Method)] text/T
   (let display (trait/method-display (array/map (get members prefix) (lambda [arg] (get arg name))) (get sig variables))
     (arrow q (array/map (get sig parameters) display) (display (get sig result)))))
 
-(fn/private direct [(type signature/Type)] bool/T
+(fn direct [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "->" permissions null} true)
     (_ false)))
 
 ; Keep the outer wrapper visible when marking an inferred callback slot.
-(fn/private row-type [(type signature/Type)] signature/Type
+(fn row-type [(type signature/Type)] signature/Type
   (match (propagation/parts type)
     ((Some {success success failure failure}) (if (propagation/error-callback type) failure success))
     (_ :when (function/option-result type) (row-type (default/row-leaf type)))
     (_ (default/row-leaf type))))
 
-(fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
+(fn with-row [(type signature/Type) (row signature/Effects)] signature/Type
   (let marked (with (signature/underlying (row-type type)) {permissions (ref/nullable row)})
     (match (default/row-payload type)
       ((non-null _) (default/with-row-leaf type (with-row (default/row-leaf type) row)))
@@ -194,11 +194,11 @@
               (array/literal _ marked failure)))}))
         (_ marked))))))
 
-(fn/private slot-bound [(slot i32/T) (tag text/T :default "")] signature/Effects
+(fn slot-bound [(slot i32/T) (tag text/T :default "")] signature/Effects
   (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _)
     (if (text/= tag "") (array/literal _) (array/literal _ (new signature/RowBinding slot tag)))))
 
-(fn/private mark-cases [(type signature/Type) (rows effect/CaseRows)] signature/Type
+(fn mark-cases [(type signature/Type) (rows effect/CaseRows)] signature/Type
   (match (propagation/parts type)
     (_ :when (function/option-result type) (default/with-row-leaf type (mark-cases (default/row-leaf type) rows)))
     ((Some {type base success success failure failure})
@@ -207,12 +207,12 @@
         (if (signature/bounded failure) failure (with-row failure (get rows failure))))}))
     (_ type)))
 
-(fn/private callback [(type signature/Type)] bool/T
+(fn callback [(type signature/Type)] bool/T
   (signature/callable (row-type type)))
 
 ; Display rows can follow only visible, immutable fields and immutable callback arrays.
 ; An exact cycle adds no fields, but another specialization or an uncertain layout still needs inference.
-(fn/private projected-input [(ctx signature/Context) (type signature/Type) (seen (vector/T signature/Type))] bool/T
+(fn projected-input [(ctx signature/Context) (type signature/Type) (seen (vector/T signature/Type))] bool/T
   (let base (signature/underlying type)
     (match base
       ({head (:or (Variable _ _) (Projection _ _ _))} true)
@@ -232,7 +232,7 @@
 
 ; Keep at most one completed display summary per declaration in the saved pass.
 ; Specializations can differ in permissions even when their nominal types agree.
-(fn/private display-rows [(q Query) (item symbol/Definition) (types (array/T signature/Type))]
+(fn display-rows [(q Query) (item symbol/Definition) (types (array/T signature/Type))]
   (result/T effect/Rows signature/Error)
   (let/* [
     (owner (get q owner))
@@ -251,7 +251,7 @@
 
 ; A returned helper can use the same slot number as its producer.
 ; Mark its binders inside the returned arrow to distinguish the two scopes.
-(fn/private helper-payload [(type signature/Type)] signature/Type
+(fn helper-payload [(type signature/Type)] signature/Type
   (match (default/row-leaf type)
     ((:as {head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})} arrow)
       (let marked (array/clone args)
@@ -264,7 +264,7 @@
           (default/with-row-leaf type (with arrow {args marked})))))
     (_ type)))
 
-(fn/private helper-result [(type signature/Type)] signature/Type
+(fn helper-result [(type signature/Type)] signature/Type
   (match (propagation/parts (default/row-leaf type))
     ((Some {type base :success :failure})
       (let/* [
@@ -276,7 +276,7 @@
 
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
-(fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
+(fn helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
   (types (array/T signature/Type) :default (array/literal _))] text/T
   (let/* [
     (candidate (lambda [(input signature/Type)] bool/T
@@ -355,12 +355,12 @@
             (render q output) " :effects [" effects "])")))
       (_ (arrow q marked output)))))
 
-(fn/private origin [(q Query) (token reader/Form)] (option/T Target)
+(fn origin [(q Query) (token reader/Form)] (option/T Target)
   (match (map/get (get q aliases) (get token start))
     ((Some alias) :when (ref/same token (get alias token)) (variant _ Some (get alias target)))
     (_ (variant _ None))))
 
-(fn/private reference [(q Query) (file source/Source) (token reader/Form) (type signature/Type)
+(fn reference [(q Query) (file source/Source) (token reader/Form) (type signature/Type)
   (target (option/T Target))] unit/T
   (match target
     ((Some {:item :types}) :when (and (! (get q definition)) (direct type))
@@ -371,7 +371,7 @@
         (set q answer (helper q item inputs (array/get args last) types))))
     (_ (answer q file token type))))
 
-(fn/private binding [(q Query) (entry body/Binding)] unit/T
+(fn binding [(q Query) (entry body/Binding)] unit/T
   (let/* [
     (token (get entry token))
     (value (get entry value))
@@ -385,7 +385,7 @@
         (_ ()))
       (if (hit q token) (do (set q binder (get token start)) (reference q (get q source) token (get value type) target)) ()))))
 
-(fn/private member [(q Query) (item symbol/Definition) (members trait/Members)
+(fn member [(q Query) (item symbol/Definition) (members trait/Members)
   (part reader/Form) (implementation bool/T)] (result/T unit/T signature/Error)
   (if (! (contains q part)) (variant _ Ok ())
     (match (get part value)
@@ -418,13 +418,13 @@
       (_ (variant _ Ok ())))))
 
 ; A checked primitive retains the written head even when the receiver came from a pipeline.
-(fn/private operation-hit [(q Query) (form reader/Form)] bool/T
+(fn operation-hit [(q Query) (form reader/Form)] bool/T
   (and (! (get q definition)) (contains q form)
     (match (get form value)
       ((Group 40 (:array head :rest)) (hit q head))
       (_ false))))
 
-(fn/private typed-primitive [(op text/T)] bool/T
+(fn typed-primitive [(op text/T)] bool/T
   (match op
     ((:or "array/length" "array/get" "array/set" "array/fill" "array/copy"
       "packed-array/length" "packed-array/get" "packed-array/get-signed"
@@ -435,12 +435,12 @@
       (text/starts-with op "f32/") (text/starts-with op "f64/")))))
 
 ; Checked operands can retain a use site after an earlier operand exits.
-(fn/private visit-body [(q Query) (item body/Function)] unit/T
+(fn visit-body [(q Query) (item body/Function)] unit/T
   (do
     (match (get item body) ((Some expr) (visit q expr)) (_ ()))
     (list/for-each (get item omitted) (lambda [expr] (visit q expr)))))
 
-(fn/private visit [(q Query) (expr body/Expr)] unit/T
+(fn visit [(q Query) (expr body/Expr)] unit/T
   (let/* [
     (form (get expr form))
     (type (get expr type))
@@ -547,12 +547,12 @@
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)
         (Default) (Absent) (Trap)) ()))))
 
-(fn/private function-site [(q Query) (sig declaration/Function)] unit/T
+(fn function-site [(q Query) (sig declaration/Function)] unit/T
   (let item (get sig definition)
     (set q answer (if (get q definition) (source/location (get item source) (get (get item token) start))
       (helper q item (array/map (get sig parameters) (lambda [param] (get param type))) (get sig result))))))
 
-(fn/private declaration [(q Query) (form reader/Form)] (result/T unit/T signature/Error)
+(fn declaration [(q Query) (form reader/Form)] (result/T unit/T signature/Error)
   (match (get form value)
     ; Export targets are normally resolved after the editor's program check.
     ((Group 40 (:or
@@ -584,7 +584,7 @@
         (members (try/result (trait/implementation-members (get q index) impl)))]
         (array/try-for-each parts (lambda [part]
           (if (ref/same part receiver) (variant _ Ok ()) (member q item members part true))))))
-    ((Group 40 (:as (:array {value (Symbol (:or "trait" "trait/private"))}
+    ((Group 40 (:as (:array {value (Symbol "trait")}
       (:as {value (Symbol name)} head) :rest) parts))
       (let/* [
         (item (match (symbol/lookup (get q index) (get q owner) (variant _ Trait) name)
@@ -595,8 +595,8 @@
             ((Symbol _) :when (>= (get part start) (get head start))
               (do (follow q part (variant _ Trait)) (variant _ Ok ())))
             (_ (member q item members part false)))))))
-    ((Group 40 (:array {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque"
-      "struct" "struct/private" "struct/opaque" "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") tag))} head :rest))
+    ((Group 40 (:array {value (Symbol (:as (:or "enum" "enum/opaque"
+      "struct" "struct/opaque" "array/type" "fn/type" "cont/type" "type/alias") tag))} head :rest))
       (let/* [
         (token (match (get head value) ((Group _ (:array name :rest)) name) (_ head)))
         (name (match (get token value) ((Symbol value) value) (_ (return (variant _ Ok ())))))
@@ -619,7 +619,7 @@
 
 ; Queries a checked function at a one-based line and Unicode scalar column.
 ; @returns The definition location or inferred type, or empty text outside a supported token.
-(fn query [(input source/Program) (index symbol/T)
+(export/fn query [(input source/Program) (index symbol/T)
   (line i32/T) (column i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))] (result/T text/T signature/Error)
   (let file (get (array/get (get input units) 0) source)
     (let at (offset file line column)
@@ -627,11 +627,11 @@
 
 ; Resolves a zero-based UTF-16 position in the entry source.
 ; The end of the document is a valid cursor with no token.
-(fn query-offset [(input source/Program) (index symbol/T) (at i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
+(export/fn query-offset [(input source/Program) (index symbol/T) (at i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
   (result/T text/T text/T)
   (variant _ Ok (array/get (try/result (query-offsets input index (array/literal i32/T at) definition :cache cache)) 0)))
 
-(fn/private validate-offset [(s text/T) (at i32/T)] (result/T unit/T text/T)
+(fn validate-offset [(s text/T) (at i32/T)] (result/T unit/T text/T)
   (if (i32/greater-unsigned at (text/code-unit-length s)) (raise "UTF-16 offset outside source")
     ; Only a supplementary scalar starting one unit earlier straddles this offset.
     (match (text/scalar-at s (- at 1))
@@ -639,7 +639,7 @@
       (_ (variant _ Ok ())))))
 
 ; Resolves positions in request order after validating the entire batch.
-(fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
+(export/fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
   (result/T (array/T text/T) text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
@@ -648,16 +648,16 @@
     (result/map-error (lookup input index file offsets definition cache) signature/format-error)))
 
 ; Identifies a resolved definition and the written symbols that refer to it.
-(struct References [(definition text/T) (forms (array/T reader/Form))])
+(export/struct References [(definition text/T) (forms (array/T reader/Form))])
 
 ; Converts a one-based source position into a UTF-16 anchor.
-(fn anchor-offset [(input source/Program) (line i32/T) (column i32/T)] (result/T i32/T text/T)
+(export/fn anchor-offset [(input source/Program) (line i32/T) (column i32/T)] (result/T i32/T text/T)
   (let file (get (array/get (get input units) 0) source)
     (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
       (variant _ Ok (offset file line column)))))
 
 ; Returns the spelling of the written symbol under a validated anchor.
-(fn spelling-at [(input source/Program) (at i32/T)] (result/T text/T text/T)
+(export/fn spelling-at [(input source/Program) (at i32/T)] (result/T text/T text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (_ (try/result (validate-offset (get file text) at)))
@@ -670,7 +670,7 @@
 
 ; Finds same-spelling symbols that resolve to the selected definition in one checking pass.
 ; Written symbols are leaves so their closing order is also their source order.
-(fn references-at [(input source/Program) (index symbol/T) (at i32/T) (cache (option/T Cache) :default (variant _ None))] (result/T References text/T)
+(export/fn references-at [(input source/Program) (index symbol/T) (at i32/T) (cache (option/T Cache) :default (variant _ None))] (result/T References text/T)
   (let/* [
     (name (try/result (spelling-at input at)))
     (written (get (get input document) written))
@@ -683,14 +683,14 @@
     (hits (array/filter-indexed forms (lambda [i _] (text/= target (array/get answers i)))))]
     (variant _ Ok (new References target hits))))
 
-(struct/private Resolution [(answer text/T) (binder i32/T)])
+(struct Resolution [(answer text/T) (binder i32/T)])
 
 ; Creates source cursors in request order for a single checking pass.
-(fn cursors [(file source/Source) (offsets (array/T i32/T)) (definition bool/T)] (array/T symbol/Cursor)
+(export/fn cursors [(file source/Source) (offsets (array/T i32/T)) (definition bool/T)] (array/T symbol/Cursor)
   (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" -1 (variant _ None)))))
 
 ; Returns local binder offsets from checked bodies or -1 where no editable local was found.
-(fn local-binders [(input source/Program) (index symbol/T) (items (array/T body/Function))
+(export/fn local-binders [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (tests (array/T body/Function)) (requests (array/T symbol/Cursor))] (result/T (array/T i32/T) signature/Error)
   (let local (source-functions items requests)
     (array/try-map requests (lambda [cursor]
@@ -700,24 +700,24 @@
 
 ; Retains the original inference results alongside the bodies checked with them.
 ; The lazy decisions and entry references belong to this pass and retain no state from later edits.
-(struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
+(export/struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
   (dependencies (option/T program/Dependencies)) (mut isolated-edits (option/T bool/T)) (mut independent-entry (option/T bool/T))
   (mut local-functions (Nullable (array/T body/Function)))])
 
 ; Verifies body edits against known headers or summarizes a complete check after a header change.
 ; A verification returns a conclusive answer or Ok false to request ordinary checking.
 ; The optional entry decision belongs to the same headers as the verification.
-(enum Revision (Verify (-> (result/T bool/T text/T)) (option/T bool/T)) (Remember (-> Checked unit/T)))
+(export/enum Revision (Verify (-> (result/T bool/T text/T)) (option/T bool/T)) (Remember (-> Checked unit/T)))
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
-(enum/private Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
+(enum Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
   (Verified (option/T bool/T)) (Entry Cache (option/T reader/Form)))
 
 ; Retain a diagnostic only when the shared declaration check fails.
-(enum/private Recording (Unseen) (Rejected text/T) (Recorded Checked))
+(enum Recording (Unseen) (Rejected text/T) (Recorded Checked))
 
 ; Associates a recording and its optional revision proof with one exact graph and symbol index.
-(struct/opaque Cache [(input source/Program) (index symbol/T)
+(export/struct/opaque Cache [(input source/Program) (index symbol/T)
   (previous (option/T Checked)) (unchanged-entry bool/T) (mut recording Recording) (rows RowCache) (mut inspection Inspection)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
@@ -725,7 +725,7 @@
 ; @param revision Checks changed bodies and current exports or observes the first complete recording.
 ; @param unchanged-entry Requires an unchanged entry and a revision checking only bodies against the same baseline.
 ; @param built Supplies candidates from a successful build after invalidating changed units and their importers.
-(fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
+(export/fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
   (revision (option/T Revision) :optional) (built (option/T (array/T body/Function)) :optional)
   (unchanged-entry bool/T :default false)] Cache
   (new Cache input index previous unchanged-entry (variant _ Unseen) (new RowCache (map/create) program/check-definition)
@@ -734,13 +734,13 @@
       (_ (match built ((Some functions) (variant _ Built functions)) (_ (variant _ Ordinary)))))))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
-(fn saved [(state Cache)] (option/T Checked)
+(export/fn saved [(state Cache)] (option/T Checked)
   (match (get state recording) ((Recorded pass) (variant _ Some pass)) (_ (variant _ None))))
 
 ; Supplies earlier functions for a fresh build of the current graph and symbol index.
 ; A planned revision can offer independent bodies even before its first check.
 ; The checker still matches declarations by identity after invalidating affected namespaces.
-(fn for-emission [(state Cache) (input source/Program) (index symbol/T) (baseline bool/T :default false)]
+(export/fn for-emission [(state Cache) (input source/Program) (index symbol/T) (baseline bool/T :default false)]
   (array/T body/Function)
   (if (or (! (current input index state))
     (match (get state previous) ((Some prior) (symbol/has-predictions (get prior index))) (_ false)))
@@ -755,19 +755,19 @@
       (_ (array/literal _)))))
 
 ; Each retry reads the last successful baseline through a fresh dependency cache.
-(fn/private dependencies [(previous (option/T Checked))] (option/T program/Dependencies)
+(fn dependencies [(previous (option/T Checked))] (option/T program/Dependencies)
   (variant _ Some (program/dependency-cache
     (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true
     :baseline-index (option/map previous (lambda [prior] (get prior index))))))
 
-(fn/private validate [(state Cache) (index symbol/T)
+(fn validate [(state Cache) (index symbol/T)
   (request (option/T (-> source/Program symbol/T (result/T unit/T text/T))))] (result/T unit/T text/T)
   (match request ((Some check) (apply check (get state input) index)) (_ (variant _ Ok ()))))
 
 ; Requests a complete editor recording and publishes cursor reports only after success.
 ; A failed declaration check precedes export and test validation in every request order.
 ; @param exports Validates exports before testing a new recording or returning an existing one.
-(fn record [(state Cache) (exports (option/T (-> source/Program symbol/T (result/T unit/T text/T))) :optional)]
+(export/fn record [(state Cache) (exports (option/T (-> source/Program symbol/T (result/T unit/T text/T))) :optional)]
   (result/T Checked text/T)
   (match (get state recording)
     ((Rejected message) (raise message))
@@ -796,7 +796,7 @@
         (set state inspection (variant _ Ordinary))
         (variant _ Ok pass))))))
 
-(fn/private check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))
+(fn check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))
   (dependencies (option/T program/Dependencies))]
   (result/T Checked signature/Error)
   (let/* [
@@ -806,11 +806,11 @@
     (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Tests whether an editor recording belongs to this exact graph and symbol index.
-(fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
+(export/fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
   (and (ref/same input (get state input)) (ref/same index (get state index))))
 
 ; Remember a single body error exactly as the ordinary declaration pass would.
-(fn/private prove [(state Cache)] bool/T
+(fn prove [(state Cache)] bool/T
   (match (get state inspection)
     ((Pending (Verify run entry))
       (do
@@ -824,12 +824,12 @@
     ((:or (Verified _) (Entry _ _)) true)))
 
 ; Shares an isolated check between an explicit check and a first editor query in either order.
-(fn verified [(input source/Program) (index symbol/T) (state Cache)] bool/T
+(export/fn verified [(input source/Program) (index symbol/T) (state Cache)] bool/T
   (and (current input index state) (prove state)))
 
 ; A cycle or sibling namespace could contribute later cursor reports from the same source.
 ; Descriptor links use the complete graph's recursion groups.
-(fn/private separate [(input source/Program) (entry source/Unit)] bool/T
+(fn separate [(input source/Program) (entry source/Unit)] bool/T
   (array/all (get input units) (lambda [unit]
     (let body (get unit body)
       (and (or (ref/same entry unit) (! (ref/same (get entry source) (get unit source))))
@@ -841,7 +841,7 @@
 
 ; Checks that no local specialization can add entry reports.
 ; Only reuse this decision after checking changed bodies against matching signatures and imports.
-(fn independent [(prior Checked)] bool/T
+(export/fn independent [(prior Checked)] bool/T
   (match (get prior independent-entry)
     ((Some allowed) allowed)
     (_ (let/* [
@@ -855,11 +855,11 @@
 
 ; Other callers can revisit a declared signature, but only this function checks its written body.
 ; Keep headers and inferred results on the full entry path.
-(fn/private selected-body [(form reader/Form) (requests (array/T symbol/Cursor))] bool/T
+(fn selected-body [(form reader/Form) (requests (array/T symbol/Cursor))] bool/T
   (match requests
     ((:array {at at source file} :rest) :when (and (<= (get form start) at) (< at (get form end)))
       (match (get form value)
-        ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} {value (Symbol _)} _ result body))
+        ((Group 40 (:array {value (Symbol "fn")} {value (Symbol _)} _ result body))
           ; A wider request rechecks this declaration, so skip the shortcut for large parts of the file.
           (and (<= (- (get form end) (get form start)) (i32// (text/code-unit-length (get file text)) 4))
             (! (signature/has-hole result))
@@ -868,14 +868,14 @@
         (_ false)))
     (_ false)))
 
-(fn/private allow-entry [(input source/Program) (state Cache) (prior Checked) (known (option/T bool/T))] bool/T
+(fn allow-entry [(input source/Program) (state Cache) (prior Checked) (known (option/T bool/T))] bool/T
   (and (match known ((Some value) value) (_ (independent prior)))
     (separate input (array/get (get input units) 0))
     (prove state)))
 
 ; Resolve current callers against every current declaration.
 ; Widen a one-body recording on the first different request and keep the complete entry thereafter.
-(fn/private inspection [(input source/Program) (index symbol/T) (state Cache) (requests (array/T symbol/Cursor))]
+(fn inspection [(input source/Program) (index symbol/T) (state Cache) (requests (array/T symbol/Cursor))]
   (option/T Cache)
   (if (! (current input index state)) (variant _ None)
     (let/* [
@@ -909,7 +909,7 @@
         (variant _ Some local)))))
 
 ; Keeps the unchanged entry's declarations in their original order without retaining later revisions.
-(fn/private local-functions [(prior Checked)] (array/T body/Function)
+(fn local-functions [(prior Checked)] (array/T body/Function)
   (match (get prior local-functions)
     ((non-null items) items)
     (null (let/* [
@@ -920,11 +920,11 @@
 
 ; Supplies entry expressions for local binding and call reports only.
 ; A dependency edit can move call targets, so resolve their declarations against the supplied index.
-(struct Reports [(functions (array/T body/Function)) (tests (array/T body/Function)) (refresh (option/T symbol/T))])
+(export/struct Reports [(functions (array/T body/Function)) (tests (array/T body/Function)) (refresh (option/T symbol/T))])
 
 ; Keeps binding and call sites in an unchanged entry after successful isolated verification.
 ; Position and effect queries still require their own current recording.
-(fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)] (option/T Reports)
+(export/fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)] (option/T Reports)
   (let/* [
     (prior (try/option (get state previous)))
     (reuse (and (get state unchanged-entry) (current input index state)
@@ -938,7 +938,7 @@
 
 ; Reuses completed bodies only in their original snapshot.
 ; After a failed recording, retry the requested positions with a fresh symbol pass.
-(fn checked [(input source/Program) (index symbol/T) (requests (array/T symbol/Cursor)) (cache (option/T Cache))]
+(export/fn checked [(input source/Program) (index symbol/T) (requests (array/T symbol/Cursor)) (cache (option/T Cache))]
   (result/T Checked signature/Error)
   (let/* [
     (previous (match cache
@@ -956,7 +956,7 @@
         (check-bodies input targeted (get prior functions) (dependencies previous)))
       (_ (check-bodies input targeted (array/literal _) (variant _ None))))))
 
-(fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
+(fn lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
   (let/* [
     (requests (cursors file offsets definition))
@@ -983,7 +983,7 @@
           (variant _ Ok (get hit answer))))))))
 
 ; Keep the declaration order and avoid allocating a result for every miss.
-(fn/private declarations [(q Query) (owner text/T) (forms (array/T reader/Form)) (i i32/T)] (result/T unit/T signature/Error)
+(fn declarations [(q Query) (owner text/T) (forms (array/T reader/Form)) (i i32/T)] (result/T unit/T signature/Error)
   (if (= i (array/length forms)) (variant _ Ok ())
     (let form (array/get forms i)
       (do
@@ -992,13 +992,13 @@
         (declarations q owner forms (+ i 1))))))
 
 ; Narrow repeated source scans while keeping the whole graph available for callback rows.
-(fn/private source-functions [(items (array/T body/Function)) (requests (array/T symbol/Cursor))] (array/T body/Function)
+(fn source-functions [(items (array/T body/Function)) (requests (array/T symbol/Cursor))] (array/T body/Function)
   (match requests
     ((:array first _ :rest) :when (array/all requests (lambda [cursor] (ref/same (get cursor source) (get first source))))
       (array/filter items (lambda [item] (ref/same (get (get (get item signature) definition) source) (get first source)))))
     (_ items)))
 
-(fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
+(fn resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)
   (rows (option/T RowCache) :default (variant _ None))] (result/T Resolution signature/Error)
   (let/* [

@@ -67,7 +67,7 @@ printf '%s\n' 'declaration/normal.test.dx:1:24 ordinary suite' | cmp - ../out
 "$repo/dx" check "${scope[@]}" --stdio declaration/lib.dx > ../out <<'EOF'
 check
 check-source "(library \"app\" (target t (command \"../bad.dx\")))"
-check-source "(fn answer [] i32/T 42)"
+check-source "(export/fn answer [] i32/T 42)"
 check
 EOF
 cat <<EOF | cmp - ../out
@@ -76,8 +76,8 @@ $ok
 $ok
 $ok
 EOF
-printf '%s\n' '(fn answer [] i32/T 42)' > declaration/lib.dx
-printf '%s\n' '(import lib) (fn value [] i32/T (lib/answer))' > declaration/caller.dx
+printf '%s\n' '(export/fn answer [] i32/T 42)' > declaration/lib.dx
+printf '%s\n' '(import lib) (export/fn value [] i32/T (lib/answer))' > declaration/caller.dx
 scoped 0 check declaration/caller.dx
 scoped 1 deps declaration
 grep -Fq 'expected (library' ../err
@@ -85,7 +85,7 @@ printf '%s\n' '(library "demo" (depend missing (path "../missing")))' > declarat
 scoped 0 check declaration/lib.dx
 scoped 1 check declaration/caller.dx
 grep -Fq 'missing/lib.dx' ../err
-printf '%s\n' '(fn answer [] i32/T 42)' > declaration/lib.dx
+printf '%s\n' '(export/fn answer [] i32/T 42)' > declaration/lib.dx
 scoped 0 check declaration/caller.dx
 
 invoke 0 deps -h
@@ -96,13 +96,13 @@ scoped 1 deps
 grep -Fq lib.dx ../err
 program=$'(import std/cli)\n(import numbers/math :as m)\n(fn main [] unit/T (cli/println (m/message)))'
 printf %s "$program" > main.dx
-printf %s '(fn message [] text/T "local")' > numbers/math.dx
-printf %s '(fn value [] text/T "wrong")' > detail.dx
+printf %s '(export/fn message [] text/T "local")' > numbers/math.dx
+printf %s '(export/fn value [] text/T "wrong")' > detail.dx
 for name in first second; do
   mkdir -p "../$name/src"
   printf %s '(library "arithmetic" (source "src") (expose math))' > "../$name/lib.dx"
-  printf %s '(import detail) (fn/private secret [] text/T (detail/value)) (fn message [] text/T (secret))' > "../$name/src/math.dx"
-  printf '(fn value [] text/T "%s")' "$name" > "../$name/src/detail.dx"
+  printf %s '(import detail) (fn secret [] text/T (detail/value)) (export/fn message [] text/T (secret))' > "../$name/src/math.dx"
+  printf '(export/fn value [] text/T "%s")' "$name" > "../$name/src/detail.dx"
 done
 run local
 query
@@ -151,10 +151,10 @@ query
 run local
 connect first
 query
-printf %s '(fn value [] text/T "edited")' > ../first/src/detail.dx
+printf %s '(export/fn value [] text/T "edited")' > ../first/src/detail.dx
 run edited
-printf %s '(fn value [] i32/T 1)' > ../first/src/detail.dx
-mismatch="$work/first/src/math.dx:1:46: function result expects text/T, got i32/T"
+printf %s '(export/fn value [] i32/T 1)' > ../first/src/detail.dx
+mismatch="$work/first/src/math.dx:1:38: function result expects text/T, got i32/T"
 reject_query "$mismatch"
 scoped 1 check "$entry"
 printf '%s\n' "$mismatch" | cmp - ../err
@@ -192,7 +192,7 @@ edge() {
   printf '(library "%s" (expose api) (depend %s (path "../%s")))' "$@" > "../$1/lib.dx"
 }
 item() {
-  printf '(struct/opaque T [(s text/T)]) (fn new-item [] T (new T "%s")) (fn read [(x T)] text/T (get x s))' "$1" > ../common/item.dx
+  printf '(export/struct/opaque T [(s text/T)]) (export/fn new-item [] T (new T "%s")) (export/fn read [(x T)] text/T (get x s))' "$1" > ../common/item.dx
 }
 mkdir ../{left,right,common,other}
 shared='(library "common" (expose item))'
@@ -201,8 +201,8 @@ printf %s "$shared" > ../other/lib.dx
 item shared
 edge left model common
 edge right data common/
-printf %s '(import model/item) (fn make [] item/T (item/new-item))' > ../left/api.dx
-printf %s '(import data/item :as i) (fn read [(x i/T)] text/T (i/read x))' > ../right/api.dx
+printf %s '(import model/item) (export/fn make [] item/T (item/new-item))' > ../left/api.dx
+printf %s '(import data/item :as i) (export/fn read [(x i/T)] text/T (i/read x))' > ../right/api.dx
 diamond='(library "app" (depend factory (path "../left")) (depend query (path "../right")))'
 printf %s "$diamond" > lib.dx
 scoped 0 deps
@@ -260,9 +260,9 @@ libs = json.load(sys.stdin)["libraries"]
 assert next(lib for lib in libs if lib["name"] == "bridge")["dependencies"]["chosen"] == sys.argv[1]' "$1" < ../out
 }
 mkdir ../bridge
-printf %s '(fn value [] i32/T 42)' > ../left/api.dx
-printf %s '(fn value [] bool/T true)' > ../right/api.dx
-printf %s '(import chosen/api :as c) (fn (unused A) [(x A)] i32/T (c/value))' > ../bridge/api.dx
+printf %s '(export/fn value [] i32/T 42)' > ../left/api.dx
+printf %s '(export/fn value [] bool/T true)' > ../right/api.dx
+printf %s '(import chosen/api :as c) (export/fn (unused A) [(x A)] i32/T (c/value))' > ../bridge/api.dx
 edge bridge chosen left
 printf '%s (depend link (path "../bridge")))' "${diamond%)}" > lib.dx
 printf %s '(import factory/api :as a) (import query/api :as b) (import link/api) (fn main [] unit/T ())' > main.dx

@@ -4,7 +4,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private probe [(before text/T)] model/Site
+(fn probe [(before text/T)] model/Site
   (new model/Site "sample" (new model/Edit "compiler/test.dx" before "replacement")))
 
 (test "model lookup lists the generator and fixture without independent mutation probes"

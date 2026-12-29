@@ -4,7 +4,7 @@
 (import std/wasm)
 
 ; Checks the names and order of all exported functions.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array file :rest names)
       (let/* [

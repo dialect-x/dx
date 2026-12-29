@@ -8,11 +8,11 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private units [(facts call/T) (budget i32/T)] (result/T flow/Report text/T)
+(fn units [(facts call/T) (budget i32/T)] (result/T flow/Report text/T)
   (variant _ Ok (flow/units (try/result (flow/try-prepare facts flow-tag/try-read)) budget)))
 
 ; Keep offsets relative to each declaration while varying the documentation between them.
-(fn/private check [(before text/T) (between text/T)] (result/T flow/Report text/T)
+(fn check [(before text/T) (between text/T)] (result/T flow/Report text/T)
   (let/* [
     (clock "(fn now [] i32/T 1000)")
     (wait "(fn wait [(id i32/T) (delay i32/T)] i32/T delay)")
@@ -73,7 +73,7 @@
       (fails "; @returns-unit ms\n; @returns-unit s\n" "\n" "duplicate @returns-unit"))))
 
 ; Captured from dx calls --bindings on this source.
-(fn/private alias-source [] text/T
+(fn alias-source [] text/T
   (text/format
     "; @returns-unit ms\n"
     "(fn now [] i32/T 1000)\n"
@@ -87,7 +87,7 @@
     "    (x (now))]\n"
     "    (+ (f) (wait x))))\n"))
 
-(fn/private alias-report [] text/T
+(fn alias-report [] text/T
   (text/format
     "(calls 1 (file 0 \"alias.dx\" \"sha256:a5cfe705ba213bd150585ea8a19e7141f7e9239ad715f5ee04972b99458ca2b0\")"
     " (decl 0 0 64 101 68 72)"
@@ -112,7 +112,7 @@
     " (read 1 160 161)))"))
 
 ; Captured from dx calls --bindings on this source.
-(fn/private unknown-source [] text/T
+(fn unknown-source [] text/T
   (text/format
     "; @returns-unit ms\n"
     "(fn clock [] i32/T 1000)\n"
@@ -127,7 +127,7 @@
     "    (c (+ 1 (clock)))]\n"
     "    (+ (wait a) (+ (wait b) (wait c)))))\n"))
 
-(fn/private unknown-report [] text/T
+(fn unknown-report [] text/T
   (text/format
     "(calls 1 (file 0 \"unknown.dx\" \"sha256:0e0223ab0a4e0dec9fc3ebf1987e351b4b1c88c2e4159aba73d79b497fc81fb9\")"
     " (decl 0 0 66 103 70 74)"
@@ -153,7 +153,7 @@
     " (read 2 262 263)"
     " (read 1 218 221)))"))
 
-(fn/private analyze [(path text/T) (code text/T) (report text/T)] (result/T flow/Report text/T)
+(fn analyze [(path text/T) (code text/T) (report text/T)] (result/T flow/Report text/T)
   (let sources ((map/create text/T text/T))
     (do
       (map/put sources path code)
@@ -212,7 +212,7 @@
     (_ false)))
 
 ; Keep compiler row order to exercise source ordering before budget allocation.
-(fn/private paths [] call/T
+(fn paths [] call/T
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -301,7 +301,7 @@
         ((Ok {checked 3 unknown 1 exhausted 2}) true)
         (_ false)))))
 
-(fn/private arms [(alias-read bool/T :default true)] call/T
+(fn arms [(alias-read bool/T :default true)] call/T
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -454,7 +454,7 @@
       (_ false))))
 
 ; The decoder labels in this fixture have equal widths so all call and binding ranges stay valid.
-(fn/private codec-source [(label text/T)] text/T
+(fn codec-source [(label text/T)] text/T
   (text/format
     "; @returns-unit ms\n"
     "; @decode url\n"
@@ -468,7 +468,7 @@
     "  (let once (escape (raw))\n"
     "    (escape (if flag once (undo once)))))\n"))
 
-(fn/private codec [(label text/T)] (result/T flow/T text/T)
+(fn codec [(label text/T)] (result/T flow/T text/T)
   (let/* [
     (source (codec-source label))
     (digest (sha256/hex (try/result (utf8/encode source) :map-error (lambda [_] "encoding failure"))))
@@ -528,7 +528,7 @@
         (match (flow/encoding state 100) ({exhausted 0 checked 3} true) (_ false))))
     (_ false)))
 
-(fn/private roundtrip [(budget i32/T)] (result/T diagnostic/T text/T)
+(fn roundtrip [(budget i32/T)] (result/T diagnostic/T text/T)
   (let/* [
     (sources ((map/create text/T text/T)))
     (_ (map/put sources "codec.dx" (codec-source "hex")))
@@ -564,7 +564,7 @@
     (_ false)))
 
 ; Captured with dx calls --bindings on a helper that shadows its first parameter.
-(fn/private returned-aliases [(include bool/T)] (result/T flow/Report text/T)
+(fn returned-aliases [(include bool/T)] (result/T flow/Report text/T)
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -667,7 +667,7 @@
     (_ false)))
 
 ; Varies the one-character else arm and its binding row in a checked snapshot.
-(fn/private conditional-helper [(other text/T) (read text/T)] (result/T flow/T text/T)
+(fn conditional-helper [(other text/T) (read text/T)] (result/T flow/T text/T)
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -737,7 +737,7 @@
           (_ false))))
     (_ false)))
 
-(fn/private incomplete-helper [(other text/T) (read text/T)] bool/T
+(fn incomplete-helper [(other text/T) (read text/T)] bool/T
   (match (conditional-helper other read)
     ((Ok state)
       (and
@@ -753,7 +753,7 @@
   (and (incomplete-helper "x" " (read 2 211 212)") (incomplete-helper "0" "")))
 
 ; Captures the checked calls from three pipelines with shared prefix offsets.
-(fn/private pipeline-files [] (map/T text/T text/T)
+(fn pipeline-files [] (map/T text/T text/T)
   (let files ((map/create text/T text/T))
     (do
       (map/put files "p.dx" (text/format
@@ -769,7 +769,7 @@
         "(fn unknown [(f (-> i32/T i32/T))] i32/T (|> 1 f wait))\n"))
       files)))
 
-(fn/private pipeline-report [] text/T
+(fn pipeline-report [] text/T
   (text/format
     "(calls 1 (file 0 \"p.dx\" \"sha256:1b3afc1837bf8807e99485efa96e7798db618040b07f4484d0890667d9d59770\")"
     " (decl 0 0 91 157 95 99)"
@@ -796,7 +796,7 @@
     " (bind 4 \"f\" 339 340)"
     " (read 4 372 373)))"))
 
-(fn/private pipeline-diagnostics [(budget i32/T)] (result/T diagnostic/T text/T)
+(fn pipeline-diagnostics [(budget i32/T)] (result/T diagnostic/T text/T)
   (let/* [
     (files (pipeline-files))
     (facts (try/result (call/try-parse files (pipeline-report))))
@@ -847,7 +847,7 @@
       (apply bad "arg 1 270 271" "arg 1 243 250"))))
 
 ; Captured with dx calls --bindings on the source below.
-(fn/private helper-chain [] call/T
+(fn helper-chain [] call/T
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -985,7 +985,7 @@
           (_ false)))
       (_ false))))
 
-(fn/private lambda-files [] (map/T text/T text/T)
+(fn lambda-files [] (map/T text/T text/T)
   (let files ((map/create text/T text/T))
     (do
       (map/put files "p.dx" (text/format
@@ -1001,7 +1001,7 @@
         "(fn changed [] i32/T (|> (clock) (lambda [v] (+ v 1)) wait))\n"))
       files)))
 
-(fn/private lambda-report [] text/T
+(fn lambda-report [] text/T
   (text/format
     "(calls 1 (file 0 \"p.dx\" \"sha256:838084ac69796942f991014fd9365c16d63894625db71871a3365ce8b9854b51\")"
     " (decl 0 0 59 88 63 67)"
@@ -1034,7 +1034,7 @@
     " (bind 9 \"v\" 366 367) (read 9 370 371)"
     " (bind 10 \"v\" 427 428) (read 10 433 434)))"))
 
-(fn/private lambda-wire [(report text/T)] (result/T text/T text/T)
+(fn lambda-wire [(report text/T)] (result/T text/T text/T)
   (let/* [
     (facts (try/result (call/try-parse (lambda-files) report)))
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))]
@@ -1077,7 +1077,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private callback-files [] (map/T text/T text/T)
+(fn callback-files [] (map/T text/T text/T)
   (let files ((map/create text/T text/T))
     (do
       (map/put files "c.dx" (text/format
@@ -1099,7 +1099,7 @@
         "        (|> (clock) f wait)))))\n"))
       files)))
 
-(fn/private callback-report [] text/T
+(fn callback-report [] text/T
   (text/format
     "(calls 1 (file 0 \"c.dx\" \"sha256:6a03ca54f720af216affab4ebdb440b66a7b49cb61760183d65a3445fa3ee00e\")"
     " (decl 0 0 59 88 63 67)"
@@ -1128,7 +1128,7 @@
     " (bind 5 \"x\" 286 287) (read 5 305 306) (read 2 249 250) (read 2 220 221)"
     " (bind 6 \"x\" 187 188) (read 6 203 204) (read 1 143 144)))"))
 
-(fn/private callback-diagnostics [(report text/T)] (result/T diagnostic/T text/T)
+(fn callback-diagnostics [(report text/T)] (result/T diagnostic/T text/T)
   (let/* [
     (files (callback-files))
     (facts (try/result (call/try-parse files report)))
@@ -1158,7 +1158,7 @@
     ((Err "expression outside call") true)
     (_ false)))
 
-(fn/private apply-files [] (map/T text/T text/T)
+(fn apply-files [] (map/T text/T text/T)
   (let files ((map/create text/T text/T))
     (do
       (map/put files "p.dx" (text/format
@@ -1173,7 +1173,7 @@
         "(fn direct [] i32/T (|> wait (apply (clock))))\n"))
       files)))
 
-(fn/private apply-report [] text/T
+(fn apply-report [] text/T
   (text/format
     "(calls 1 (file 0 \"p.dx\" \"sha256:325f845f7f71ed8beb44f669c721a00fbd27a80953902789e7a35bc70cad84a0\")"
     " (decl 0 0 59 88 63 67)"

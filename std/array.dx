@@ -10,28 +10,28 @@
 ; Looks up an element by index.
 ; @param index Zero-based position in `items`.
 ; @returns `Some` with the element or `None` if the index is out of bounds.
-(fn (maybe-get T) [(items (array/T T)) (index i32/T)] (option/T T)
+(export/fn (maybe-get T) [(items (array/T T)) (index i32/T)] (option/T T)
   (if (i32/less-unsigned index (array/length items))
     (variant _ Some (array/get items index))
     (variant _ None)))
 
-(fn/private (copy-range T) [(items (array/T T)) (start i32/T) (length i32/T)] (array/T T)
+(fn (copy-range T) [(items (array/T T)) (start i32/T) (length i32/T)] (array/T T)
   (if (= length 0) (array/literal T)
     (let result (array/repeat (array/get items start) length)
       (do (array/copy result 0 items start length) result))))
 
 ; Copies the array into independent slots.
 ; The two arrays share any referenced elements.
-(fn (clone T) [(items (array/T T))] (array/T T)
+(export/fn (clone T) [(items (array/T T))] (array/T T)
   (copy-range items 0 (array/length items)))
 
 ; Puts `item` before a shallow copy of `items`.
 ; Copies the slots in linear time and shares any referenced elements.
-(fn (prepend T) [(item T) (items (array/T T))] (array/T T)
+(export/fn (prepend T) [(item T) (items (array/T T))] (array/T T)
   (let result (array/repeat item (+ 1 (array/length items)))
     (do (array/copy result 1 items 0 (array/length items)) result)))
 
-(fn/private (copy-groups T) [(groups (array/T (array/T T))) (at i32/T) (out (array/T T)) (offset i32/T)] (array/T T)
+(fn (copy-groups T) [(groups (array/T (array/T T))) (at i32/T) (out (array/T T)) (offset i32/T)] (array/T T)
   (if (= at (array/length groups)) out
     (let/* [
       (group (array/get groups at))
@@ -40,7 +40,7 @@
         (array/copy out offset group 0 size)
         (copy-groups groups (+ at 1) out (+ offset size))))))
 
-(fn/private (concat-from T) [(groups (array/T (array/T T))) (at i32/T) (first i32/T) (size i32/T) (limit i32/T)]
+(fn (concat-from T) [(groups (array/T (array/T T))) (at i32/T) (first i32/T) (size i32/T) (limit i32/T)]
   (option/T (array/T T))
   (if (= at (array/length groups))
     (if (= size 0) (variant _ Some (array/literal T))
@@ -53,41 +53,41 @@
 
 ; Joins arrays in order into fresh slots and shares any referenced elements.
 ; @returns None before allocating the output if the element limit is negative or too small.
-(fn (concat T) [(groups (array/T (array/T T))) (limit i32/T :default 2147483647)] (option/T (array/T T))
+(export/fn (concat T) [(groups (array/T (array/T T))) (limit i32/T :default 2147483647)] (option/T (array/T T))
   (if (< limit 0) (variant _ None)
     (concat-from groups 0 0 0 limit)))
 
 ; Copies the half-open range from `start` up to `end` into independent slots.
 ; @returns `None` for reversed or out-of-bounds indices.
-(fn (slice T) [(items (array/T T)) (start i32/T) (end i32/T)] (option/T (array/T T))
+(export/fn (slice T) [(items (array/T T)) (start i32/T) (end i32/T)] (option/T (array/T T))
   (if (or (< start 0) (< end start) (> end (array/length items)))
     (variant _ None)
     (variant _ Some (copy-range items start (- end start)))))
 
-(fn/private (init-rest T) [(items (array/T T)) (index i32/T) (make (-> i32/T T))] (array/T T)
+(fn (init-rest T) [(items (array/T T)) (index i32/T) (make (-> i32/T T))] (array/T T)
   (if (= index (array/length items)) items
     (do (array/set items index (make index))
       (init-rest items (+ index 1) make))))
 
 ; Builds an array from its indices.
 ; Calls `make` in ascending order and traps on a negative length.
-(fn (init T) [(length i32/T) (make (-> i32/T T))] (array/T T)
+(export/fn (init T) [(length i32/T) (make (-> i32/T T))] (array/T T)
   (if (< length 0) (trap)
     (if (= length 0) (array/literal T)
       (init-rest (array/repeat (make 0) length) 1 make))))
 
-(fn/private (map-rest A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (transform (-> A B))] (array/T B)
+(fn (map-rest A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (transform (-> A B))] (array/T B)
   (if (= index (array/length items)) out
     (do (array/set out index (transform (array/get items index)))
       (map-rest items out (+ index 1) transform))))
 
 ; Reads and transforms each element once in ascending index order.
 ; @returns a fresh array in the same order.
-(fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
+(export/fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
   (if (= (array/length items) 0) (array/literal B)
     (map-rest items (array/repeat (transform (array/get items 0)) (array/length items)) 1 transform)))
 
-(fn/private (map-indexed-rest A B) [(items (array/T A)) (out (array/T B)) (index i32/T)
+(fn (map-indexed-rest A B) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> i32/T A B))] (array/T B)
   (if (= index (array/length items)) out
     (do
@@ -96,17 +96,17 @@
 
 ; Transforms each element with its original zero-based index in ascending order.
 ; Reads each slot just before its call and returns a fresh array of the results.
-(fn (map-indexed A B) [(items (array/T A)) (transform (-> i32/T A B))] (array/T B)
+(export/fn (map-indexed A B) [(items (array/T A)) (transform (-> i32/T A B))] (array/T B)
   (if (= (array/length items) 0) (array/literal B)
     (let first (transform 0 (array/get items 0))
       (map-indexed-rest items (array/repeat first (array/length items)) 1 transform))))
 
-(fn/private (trim-output T) [(out (array/T T)) (count i32/T)] (array/T T)
+(fn (trim-output T) [(out (array/T T)) (count i32/T)] (array/T T)
   (if (= count (array/length out)) out (copy-range out 0 count)))
 
 ; Keep each predicate signature in its own loop so a program using both can call each one directly.
 ; Both loops grow only on a match and use the same limit as filter-map.
-(fn/private (filter-indexed-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
+(fn (filter-indexed-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
     (trim-output out count)
@@ -120,10 +120,10 @@
             (filter-indexed-from items keep out next (+ count 1))))))))
 
 ; Selects elements by their original zero-based index and value in ascending order.
-(fn (filter-indexed T) [(items (array/T T)) (keep (-> i32/T T bool/T))] (array/T T)
+(export/fn (filter-indexed T) [(items (array/T T)) (keep (-> i32/T T bool/T))] (array/T T)
   (filter-indexed-from items keep (array/literal T) 0 0))
 
-(fn/private (filter-from T) [(items (array/T T)) (keep (-> T bool/T)) (out (array/T T))
+(fn (filter-from T) [(items (array/T T)) (keep (-> T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
     (trim-output out count)
@@ -138,10 +138,10 @@
 
 ; Selects a subsequence of the array.
 ; Copies matching elements in their original order.
-(fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
+(export/fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
   (filter-from items keep (array/literal T) 0 0))
 
-(fn/private (filter-map-from A B) [(items (array/T A)) (transform (-> A (option/T B)))
+(fn (filter-map-from A B) [(items (array/T A)) (transform (-> A (option/T B)))
   (out (array/T B)) (index i32/T) (count i32/T)] (array/T B)
   (if (= index (array/length items))
     (trim-output out count)
@@ -155,23 +155,23 @@
 
 ; Transforms elements once in index order and collects the values returned in Some.
 ; Skips None and keeps the remaining values in fresh array slots.
-(fn (filter-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (array/T B)
+(export/fn (filter-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (array/T B)
   (filter-map-from items transform (array/literal B) 0 0))
 
-(fn/private output-capacity [(used i32/T) (limit i32/T)] i32/T
+(fn output-capacity [(used i32/T) (limit i32/T)] i32/T
   (if (= used 0) (if (< limit 16) limit 16)
     ; Grow fourfold while the new capacity stays well below the limit without overflowing.
     (if (< used (i32/shift-right-unsigned limit 3)) (* used 4) limit)))
 
 ; Grows a full output and initializes the next slot with the current item.
 ; The remaining input includes the current item and bounds the number of additional slots.
-(fn/private (grow-output B) [(out (array/T B)) (remaining i32/T) (item B)] (array/T B)
+(fn (grow-output B) [(out (array/T B)) (remaining i32/T) (item B)] (array/T B)
   (let/* [
     (used (array/length out))
     (grown (array/repeat item (output-capacity used (+ used remaining))))]
     (do (array/copy grown 0 out 0 used) grown)))
 
-(fn/private (partition-from T) [(items (array/T T)) (keep (-> T bool/T)) (index i32/T)
+(fn (partition-from T) [(items (array/T T)) (keep (-> T bool/T)) (index i32/T)
   (matched (array/T T)) (count i32/T) (remaining (array/T T))] (pair/T (array/T T) (array/T T))
   (let/* [
     (length (array/length items))
@@ -191,10 +191,10 @@
 
 ; Splits the elements by calling `keep` once per slot from left to right.
 ; @returns fresh arrays of matches and nonmatches in their original order.
-(fn (partition T) [(items (array/T T)) (keep (-> T bool/T))] (pair/T (array/T T) (array/T T))
+(export/fn (partition T) [(items (array/T T)) (keep (-> T bool/T))] (pair/T (array/T T) (array/T T))
   (partition-from items keep 0 (array/literal T) 0 (array/literal T)))
 
-(fn/private (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))
+(fn (try-init-rest B E) [(length i32/T) (make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
   (if (= index length) (variant _ Ok out)
     (let/* [
@@ -206,11 +206,11 @@
 
 ; Builds an array when generating an element can fail.
 ; Visits indices in order and grows the output only after successful calls.
-(fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
+(export/fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
   (if (< length 0) (trap)
     (try-init-rest length make (array/literal B) 0)))
 
-(fn/private (try-map-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
+(fn (try-map-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (if (= index (array/length items)) (variant _ Ok out)
     (let/* [
@@ -222,10 +222,10 @@
 
 ; Transforms elements in ascending index order until the first error.
 ; @returns the fresh array or the first error.
-(fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+(export/fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (try-map-rest items (array/literal B) 0 transform))
 
-(fn/private (try-map-indexed-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
+(fn (try-map-indexed-rest A B E) [(items (array/T A)) (out (array/T B)) (index i32/T)
   (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
   (if (= index (array/length items)) (variant _ Ok out)
     (let/* [
@@ -238,19 +238,19 @@
 ; Transforms each element with its zero-based index in ascending order.
 ; Reads each slot immediately before calling `transform` and stops at the first error.
 ; @returns a fresh array of transformed values or the first error.
-(fn (try-map-indexed A B E) [(items (array/T A)) (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
+(export/fn (try-map-indexed A B E) [(items (array/T A)) (transform (-> i32/T A (result/T B E)))] (result/T (array/T B) E)
   (try-map-indexed-rest items (array/literal B) 0 transform))
 
-(fn/private (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
+(fn (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
   (if (= index (array/length items)) acc
     (fold-from items (+ index 1) (step acc (array/get items index)) step)))
 
 ; Computes a summary in index order.
 ; Updates the accumulator once per element starting with initial.
-(fn (fold A B) [(items (array/T A)) (initial B) (step (-> B A B))] B
+(export/fn (fold A B) [(items (array/T A)) (initial B) (step (-> B A B))] B
   (fold-from items 0 initial step))
 
-(fn/private (fold-prefix A B) [(items (array/T A)) (end i32/T) (acc B) (step (-> A B B))] B
+(fn (fold-prefix A B) [(items (array/T A)) (end i32/T) (acc B) (step (-> A B B))] B
   (if (= end 0) acc
     (let i (- end 1)
       (fold-prefix items i (step (array/get items i) acc) step))))
@@ -258,30 +258,30 @@
 ; Folds an array from the last element to the first.
 ; Reads each slot just before calling `step` with the element followed by the accumulator.
 ; Returns `initial` unchanged for an empty array.
-(fn (fold-right A B) [(items (array/T A)) (initial B) (step (-> A B B))] B
+(export/fn (fold-right A B) [(items (array/T A)) (initial B) (step (-> A B B))] B
   (fold-prefix items (array/length items) initial step))
 
-(fn/private (try-fold-from A B E) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A (result/T B E)))] (result/T B E)
+(fn (try-fold-from A B E) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A (result/T B E)))] (result/T B E)
   (if (= index (array/length items)) (variant result/T Ok acc)
     (let next (try/result (step acc (array/get items index)))
       (try-fold-from items (+ index 1) next step))))
 
 ; Accumulates a result that may fail.
 ; Stops at the first error or returns the final accumulator in Ok.
-(fn (try-fold A B E) [(items (array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
+(export/fn (try-fold A B E) [(items (array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
   (try-fold-from items 0 initial step))
 
-(fn/private (visit-from T) [(items (array/T T)) (index i32/T) (visit (-> T unit/T))] unit/T
+(fn (visit-from T) [(items (array/T T)) (index i32/T) (visit (-> T unit/T))] unit/T
   (if (= index (array/length items)) ()
     (do (visit (array/get items index))
       (visit-from items (+ index 1) visit))))
 
 ; Performs an action for every element.
 ; Calls visit in ascending index order.
-(fn (for-each T) [(items (array/T T)) (visit (-> T unit/T))] unit/T
+(export/fn (for-each T) [(items (array/T T)) (visit (-> T unit/T))] unit/T
   (visit-from items 0 visit))
 
-(fn/private (try-visit-from T E) [(items (array/T T)) (index i32/T)
+(fn (try-visit-from T E) [(items (array/T T)) (index i32/T)
   (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
   (if (= index (array/length items)) (variant _ Ok ())
     (do
@@ -290,39 +290,39 @@
 
 ; Runs fallible actions in index order.
 ; Stops on the first error and skips all later elements.
-(fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
+(export/fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
   (try-visit-from items 0 visit))
 
-(fn/private (count-from T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (n i32/T)] i32/T
+(fn (count-from T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (n i32/T)] i32/T
   (if (= index (array/length items)) n
     (count-from items (+ index 1) test (if (test (array/get items index)) (+ n 1) n))))
 
 ; Counts the elements for which `test` returns true.
 ; Reads each element once in index order immediately before testing it.
-(fn (count-if T) [(items (array/T T)) (test (-> T bool/T))] i32/T
+(export/fn (count-if T) [(items (array/T T)) (test (-> T bool/T))] i32/T
   (count-from items 0 test 0))
 
-(fn/private (first-index T) [(items (array/T T)) (index i32/T) (stop bool/T) (test (-> T bool/T))] i32/T
+(fn (first-index T) [(items (array/T T)) (index i32/T) (stop bool/T) (test (-> T bool/T))] i32/T
   (if (= index (array/length items)) index
     (if (bool/= (test (array/get items index)) stop) index
       (first-index items (+ index 1) stop test))))
 
 ; Checks whether an array contains a match.
 ; Stops at the first match and returns false for an empty array.
-(fn (any T) [(items (array/T T)) (test (-> T bool/T))] bool/T
+(export/fn (any T) [(items (array/T T)) (test (-> T bool/T))] bool/T
   (< (first-index items 0 true test) (array/length items)))
 
 ; Checks a condition across the entire array.
 ; Stops at the first failure and returns true for an empty array.
-(fn (all T) [(items (array/T T)) (test (-> T bool/T))] bool/T
+(export/fn (all T) [(items (array/T T)) (test (-> T bool/T))] bool/T
   (= (first-index items 0 false test) (array/length items)))
 
 ; Returns the zero-based index of the first match or `None`.
-(fn (find-index Item) [(items (array/T Item)) (test (-> Item bool/T))] (option/T i32/T)
+(export/fn (find-index Item) [(items (array/T Item)) (test (-> Item bool/T))] (option/T i32/T)
   (let i (first-index items 0 true test)
     (if (= i (array/length items)) (variant _ None) (variant _ Some i))))
 
-(fn/private (find-from T) [(items (array/T T)) (index i32/T) (keep (-> T bool/T))] (option/T T)
+(fn (find-from T) [(items (array/T T)) (index i32/T) (keep (-> T bool/T))] (option/T T)
   (if (= index (array/length items)) (variant option/T None)
     (let item (array/get items index)
       (if (keep item) (variant option/T Some item)
@@ -330,10 +330,10 @@
 
 ; Locates an element by a predicate.
 ; @returns the first match or `None`.
-(fn (find T) [(items (array/T T)) (keep (-> T bool/T))] (option/T T)
+(export/fn (find T) [(items (array/T T)) (keep (-> T bool/T))] (option/T T)
   (find-from items 0 keep))
 
-(fn/private (find-map-from A B) [(items (array/T A)) (index i32/T) (transform (-> A (option/T B)))] (option/T B)
+(fn (find-map-from A B) [(items (array/T A)) (index i32/T) (transform (-> A (option/T B)))] (option/T B)
   (if (= index (array/length items)) (variant option/T None)
     (let candidate (transform (array/get items index))
       (match candidate
@@ -342,10 +342,10 @@
 
 ; Searches for the first successful conversion.
 ; Stops when transform returns Some or returns None after the last element.
-(fn (find-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (option/T B)
+(export/fn (find-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (option/T B)
   (find-map-from items 0 transform))
 
-(fn/private (bound-range Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
+(fn (bound-range Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
   (if (= low high) low
     (let/* [
       (mid (+ low (i32/shift-right-unsigned (- high low) 1)))
@@ -356,55 +356,55 @@
 
 ; Finds the insertion point before matches in comparator order.
 ; @returns the first index where `compare item key` returns `Equal` or `Greater` or the array length.
-(fn (lower-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
+(export/fn (lower-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
   (bound-range items key compare 0 (array/length items) false))
 
 ; Finds the insertion point after matches in comparator order.
 ; @returns the first index where `compare item key` returns `Greater` or the array length.
-(fn (upper-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
+(export/fn (upper-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
   (bound-range items key compare 0 (array/length items) true))
 
 ; Locates the contiguous run of items that compare equal to the key.
 ; @returns a half-open range or two copies of the insertion point for a missing key.
-(fn (equal-range-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] (pair/T i32/T i32/T)
+(export/fn (equal-range-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] (pair/T i32/T i32/T)
   (let start (lower-bound-with items key compare)
     (pair/make start (bound-range items key compare start (array/length items) true))))
 
 ; Finds the insertion point before equal projected keys in sorted data.
 ; @returns the first index whose key is at least the target or the array length.
-(fn (lower-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
+(export/fn (lower-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
   (lower-bound-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Finds the insertion point after equal projected keys in sorted data.
 ; @returns the first index whose key exceeds the target or the array length.
-(fn (upper-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
+(export/fn (upper-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
   (upper-bound-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Locates all entries with a given key in sorted data.
 ; @returns their start and exclusive end indices.
-(fn (equal-range-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] (pair/T i32/T i32/T)
+(export/fn (equal-range-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] (pair/T i32/T i32/T)
   (equal-range-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Finds the insertion point before equal elements in a sorted array.
 ; @returns the first index whose value is at least the key or the array length.
-(fn (lower-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
+(export/fn (lower-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
   (lower-bound-with items key order/compare))
 
 ; Finds the insertion point after equal elements in a sorted array.
 ; @returns the first index whose value exceeds the key or the array length.
-(fn (upper-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
+(export/fn (upper-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
   (upper-bound-with items key order/compare))
 
 ; Locates all copies of a key in a sorted array.
 ; @returns a half-open range with equal endpoints for a missing key.
-(fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
+(export/fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
   (equal-range-with items key order/compare))
 
-(fn/private insertion-limit [] i32/T 16)
+(fn insertion-limit [] i32/T 16)
 
 ; The gap from `out` to `right` shrinks by one each time the merge consumes a saved item.
 ; When it closes, the rest of the right half is already in place.
-(fn/private (merge T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+(fn (merge T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
   (left i32/T) (out i32/T) (right i32/T) (end i32/T)] unit/T
   (if (= out right) ()
     (if (= right end) (array/copy items out saved left (- right out))
@@ -423,7 +423,7 @@
 
 ; Probes the previous item's new position first so nondecreasing and strictly decreasing prefixes need one comparison per step.
 ; The upper bound inserts the next item after every equal key.
-(fn/private (sort-small T) [(items (array/T T)) (compare (-> T T order/T))
+(fn (sort-small T) [(items (array/T T)) (compare (-> T T order/T))
   (start i32/T) (i i32/T) (end i32/T) (previous i32/T)] unit/T
   (if (>= i end) ()
     (let/* [
@@ -440,7 +440,7 @@
         (sort-small items compare start (+ i 1) end at)))))
 
 ; Swaps whole halves only when all the right keys precede all the left keys.
-(fn/private (join-ranges T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+(fn (join-ranges T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
   (start i32/T) (middle i32/T) (end i32/T)] unit/T
   (let half (- middle start)
     (do
@@ -453,14 +453,14 @@
         (_ (merge items saved compare 0 start middle end))))))
 
 ; Returns the length of the longest nondecreasing prefix.
-(fn/private (ordered-prefix T) [(items (array/T T)) (compare (-> T T order/T)) (i i32/T)] i32/T
+(fn (ordered-prefix T) [(items (array/T T)) (compare (-> T T order/T)) (i i32/T)] i32/T
   (if (= i (array/length items)) i
     (match (compare (array/get items (- i 1)) (array/get items i))
       ((Greater) i)
       (_ (ordered-prefix items compare (+ i 1))))))
 
 ; Each call extends past the ordered prefix, so only the left half can already be complete.
-(fn/private (sort-range T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+(fn (sort-range T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
   (start i32/T) (end i32/T) (ordered i32/T)] unit/T
   (let length (- end start)
     (if (<= length (insertion-limit))
@@ -477,7 +477,7 @@
 ; Sorts an array in place using a comparator that returns `Less`, `Equal` or `Greater`.
 ; Preserves input order for items that compare equal.
 ; Uses no merge buffer on ordered input and at most half the array length in temporary slots otherwise.
-(fn (sort-with T) [(items (array/T T)) (compare (-> T T order/T))] unit/T
+(export/fn (sort-with T) [(items (array/T T)) (compare (-> T T order/T))] unit/T
   (let length (array/length items)
     (if (<= length (insertion-limit)) (sort-small items compare 0 1 length 0)
       (let ordered (ordered-prefix items compare 1)
@@ -486,32 +486,32 @@
 
 ; Sorts a shallow copy with the supplied comparator.
 ; @returns a fresh array with equal items in their original order.
-(fn (sorted-with T) [(items (array/T T)) (compare (-> T T order/T))] (array/T T)
+(export/fn (sorted-with T) [(items (array/T T)) (compare (-> T T order/T))] (array/T T)
   (let result (clone items)
     (do (sort-with result compare) result)))
 
 ; Reorders an array in place.
 ; Sorts in ascending order while preserving the order of equal elements.
-(fn (sort (T order/Ord)) [(items (array/T T))] unit/T
+(export/fn (sort (T order/Ord)) [(items (array/T T))] unit/T
   (sort-with items order/compare))
 
 ; Sorts data without modifying the input array.
 ; @returns a stably sorted copy in ascending order.
-(fn (sorted (T order/Ord)) [(items (array/T T))] (array/T T)
+(export/fn (sorted (T order/Ord)) [(items (array/T T))] (array/T T)
   (sorted-with items order/compare))
 
-(struct/private (Keyed Item Key) [(item Item) (key Key)])
+(struct (Keyed Item Key) [(item Item) (key Key)])
 
 ; Orders items by a derived key.
 ; Computes each key once and returns a stably sorted copy.
-(fn (sorted-by Item (Key order/Ord)) [(items (array/T Item)) (key (-> Item Key))] (array/T Item)
+(export/fn (sorted-by Item (Key order/Ord)) [(items (array/T Item)) (key (-> Item Key))] (array/T Item)
   (let entries (map items (lambda [item] (new Keyed item (key item))))
     (do
       (sort-with entries (lambda [a b] (order/compare (get a key) (get b key))))
       (map entries (lambda [entry] (get entry item))))))
 
 ; Copies immutable slots into a fresh mutable array while sharing referenced elements.
-(fn (of-immutable-array Item) [(items (immutable-array/T Item))] (array/T Item)
+(export/fn (of-immutable-array Item) [(items (immutable-array/T Item))] (array/T Item)
   (let length (immutable-array/length items)
     (if (= length 0) (array/literal Item)
       (let copy (array/repeat (immutable-array/get items 0) length)
@@ -519,7 +519,7 @@
 
 ; Snapshots the current contents of a vector.
 ; Copies its elements into a fresh array in insertion order.
-(fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)
+(export/fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)
   (let length (vector/length xs)
     (if (= length 0) (array/literal Item)
       (let copy (array/repeat (vector/get xs 0) length)
@@ -527,14 +527,14 @@
 
 ; Transforms a vector's original elements in order into a fresh array.
 ; Ignores items appended by the callback.
-(fn (map-vector A B) [(xs (vector/T A)) (transform (-> A B))] (array/T B)
+(export/fn (map-vector A B) [(xs (vector/T A)) (transform (-> A B))] (array/T B)
   (let length (vector/length xs)
     (if (= length 0) (array/literal B)
       (let out (array/repeat (transform (vector/get xs 0)) length)
         (do (vector/map-range-into xs 1 length out 1 transform) out)))))
 
 ; The first success seeds each larger array before the range operation fills its remaining slots.
-(fn/private (try-map-vector-rest A B E) [(xs (vector/T A)) (out (array/T B)) (length i32/T)
+(fn (try-map-vector-rest A B E) [(xs (vector/T A)) (out (array/T B)) (length i32/T)
   (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (let start (array/length out)
     (if (= start length) (variant _ Ok out)
@@ -547,19 +547,19 @@
 
 ; Transforms a vector's original elements in order into a fresh array or returns the first error.
 ; Ignores items appended by the callback and grows the output only after successful calls.
-(fn (try-map-vector A B E) [(xs (vector/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+(export/fn (try-map-vector A B E) [(xs (vector/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (try-map-vector-rest xs (array/literal B) (vector/length xs) transform))
 
 ; Collects a finite iterator for indexed access.
 ; Consumes all remaining elements in order.
-(fn (of-iter Item) [(items (iter/T Item))] (array/T Item)
+(export/fn (of-iter Item) [(items (iter/T Item))] (array/T Item)
   (of-vector (vector/of-iter items)))
 
 ; Collects successful items in order into a fresh array or stops at the first error.
-(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (array/T Item) E)
+(export/fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (array/T Item) E)
   (result/map (vector/try-of-iter items) of-vector))
 
-(fn/private (copy-list-tail Item) [(items (list/T Item)) (out (array/T Item)) (at i32/T)] (array/T Item)
+(fn (copy-list-tail Item) [(items (list/T Item)) (out (array/T Item)) (at i32/T)] (array/T Item)
   (match items
     ((Empty) out)
     ((Link first rest)
@@ -569,7 +569,7 @@
 
 ; Accesses list elements by index.
 ; Copies the list into a fresh array starting with its head.
-(fn (of-list Item) [(items (list/T Item))] (array/T Item)
+(export/fn (of-list Item) [(items (list/T Item))] (array/T Item)
   (match items
     ((Empty) (array/literal Item))
     ((Link first rest)

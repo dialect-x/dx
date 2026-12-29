@@ -6,10 +6,10 @@
 (import std/text)
 (import std/validation :as v)
 
-(fn/private parse [(s text/T)] pointer/T
+(fn parse [(s text/T)] pointer/T
   (match (pointer/try-parse s) ((Ok pointer) pointer) (_ (trap))))
 
-(fn/private document [(s text/T)] json/T
+(fn document [(s text/T)] json/T
   (match (json/read s) ((Ok value) value) (_ (trap))))
 
 (test "a JSON Pointer distinguishes the root from an empty token"
@@ -102,9 +102,9 @@
       (spelling (array/literal _ "" "" "0") "///0")
       (spelling (array/literal _ "a/b" "~1" "#%2F" "🍋\u0000") "/a~1b/~01/#%2F/🍋\u0000"))))
 
-(struct/private Token [(buffer u16-array/T) (unit i32/T) (mut calls i32/T)])
+(struct Token [(buffer u16-array/T) (unit i32/T) (mut calls i32/T)])
 
-(fn/private render [(token Token)] text/T
+(fn render [(token Token)] text/T
   (do
     (set token calls (+ (get token calls) 1))
     (u16-array/set (get token buffer) 0 (get token unit))
@@ -252,7 +252,7 @@
           ((Err problem) (! (pointer/is-missing problem)))
           (_ false)))))))
 
-(fn/private edited [(source text/T) (path text/T) (change pointer/Edit) (expected text/T)] bool/T
+(fn edited [(source text/T) (path text/T) (change pointer/Edit) (expected text/T)] bool/T
   (let original (document source)
     (match (pointer/edit (parse path) original change)
       ((Ok (Some value))

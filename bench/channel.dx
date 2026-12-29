@@ -3,24 +3,24 @@
 (import std/channel :as c)
 (import std/text)
 
-(type/alias/private Buffer (c/T i32/T))
+(type/alias Buffer (c/T i32/T))
 
-(fn/private add [(state Buffer) (item i32/T)] Buffer
+(fn add [(state Buffer) (item i32/T)] Buffer
   (match (c/send state item) ((Sent full) full) (_ (trap))))
 
-(fn/private cycle [(state Buffer) (i i32/T) (score i32/T)] i32/T
+(fn cycle [(state Buffer) (i i32/T) (score i32/T)] i32/T
   (if (= i 0) score
     (match (c/receive (add state i))
       ((Received value next) (cycle next (- i 1) (+ score value)))
       (_ (trap)))))
 
-(fn/private pick [(inputs (array/T Buffer)) (i i32/T)] i32/T
+(fn pick [(inputs (array/T Buffer)) (i i32/T)] i32/T
   (match (c/receive-any inputs :start i)
     ((Selected index value next) (+ (* 2 index) (+ (c/size next) value)))
     ((Pending) -1)
     ((Finished) -2)))
 
-(fn/private grade [(name text/T) (n i32/T) (rounds i32/T)] unit/T
+(fn grade [(name text/T) (n i32/T) (rounds i32/T)] unit/T
   (let/* [
     (idle (match ((c/create i32/T) n) ((Some s) s) (_ (trap))))
     (closed (c/close idle))

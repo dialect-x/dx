@@ -11,7 +11,7 @@ runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/proof.was
 
 prove() {
   local size=$1 op=$2 path="$work/$1-$2"
-  printf '(import std/i%s)\n(fn check [(x i%s/T)] i%s/T (i%s/%s x))\n' "$size" "$size" "$size" "$size" "$op" |
+  printf '(import std/i%s)\n(export/fn check [(x i%s/T)] i%s/T (i%s/%s x))\n' "$size" "$size" "$size" "$size" "$op" |
     ./dx build --module - -o "$path.wasm"
   wasm-tools validate "$path.wasm"
   wasm-tools print "$path.wasm" > "$path.wat"

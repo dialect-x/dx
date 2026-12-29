@@ -127,7 +127,7 @@ def input_batches(directory, wit):
     shutil.copytree("app/motion", app)
     shutil.copytree(wit, directory / wit)
     parts = [app / f"part-{i}.dx" for i in range(67)]
-    source = b"(fn value [] i32/T 1)\n"
+    source = b"(export/fn value [] i32/T 1)\n"
     for part in parts:
         put(part, source)
     main = app / "motion.dx"
@@ -248,7 +248,7 @@ def targets(directory, wit, world, component):
         matches(mismatch, hit(1, mode, *flags))
     assert output.read_bytes() == good, output
     contract.write_bytes(definition)
-    source.write_bytes(b"(fn position [] i32/T 0)")
+    source.write_bytes(b"(export/fn position [] i32/T 0)")
     matches(mismatch, run(1, "build", *flags))
     source.write_bytes(program)
     manifest.write_bytes(config.replace(b"@0.1.0", b"@0.2.0", 1))
@@ -565,7 +565,7 @@ world api {
   export answer: func(value: width) -> limit;
 }
 """)
-    put(app / "answer.dx", b"(fn answer [(value i32/T)] i32/T (+ value 1))")
+    put(app / "answer.dx", b"(export/fn answer [(value i32/T)] i32/T (+ value 1))")
     declaration = '(library "app" (wit (depend left) (depend right)) ' \
         '(target api (component "answer.dx") (world "demo:app/api@1.0.0")) '
     manifest = app / "lib.dx"
@@ -678,7 +678,7 @@ def pinned_wit_directories(root):
         (provider / directory).mkdir(parents=True)
     put(app / "wit/root.wit", b"package demo:app@1.0.0; world root {}")
     put(provider / "wit/root.wit", b"package demo:contracts@1.0.0; world root {}")
-    source = b"(fn answer [(value i32/T)] i32/T (+ value 1))"
+    source = b"(export/fn answer [(value i32/T)] i32/T (+ value 1))"
     put(provider / "answer.dx", source)
     put(app / "answer.dx", source)
     put(provider / "lib.dx", b'''(library "contracts"
@@ -709,8 +709,8 @@ world guest {
     output = app / "answer.component.wasm"
     editable = run(0, "deps", *inspect)
     declarations = run(0, "deps", *bindings)
-    assert [line for line in declarations.splitlines() if line.startswith("(import/fn ")] == [
-        '(import/fn root--tick "$root" "tick" [i32/T] unit/T)',
+    assert [line for line in declarations.splitlines() if line.startswith("(export/import/fn ")] == [
+        '(export/import/fn root--tick "$root" "tick" [i32/T] unit/T)',
     ], declarations
     editable_index = json.loads(run(0, "deps", *index))["packages"]
     expected_target = {"world": "demo:api/guest@1.0.0", "contract": {
@@ -810,12 +810,12 @@ def scalar_import_declarations(root):
     run = launcher(root, {**os.environ, "DX_CACHE_DIR": str(root / "cache")})
     flags = ("--wit", "--target", "guest", "--import-declarations")
     generated = run(0, "deps", *flags)
-    declarations = [line for line in generated.splitlines() if line.startswith("(import/fn ")]
+    declarations = [line for line in generated.splitlines() if line.startswith("(export/import/fn ")]
     assert declarations == [
-        '(import/fn root--tick "$root" "tick" [i64/T] unit/T)',
-        '(import/fn verify--both--1 "demo:metrics/verify@1.2.3" "both" [i32/T i32/T i32/T i64/T f32/T f64/T bool/T] bool/T)',
-        '(import/fn verify--both--2 "demo:metrics/verify@2.0.0" "both" [] bool/T)',
-        '(import/fn local--echo "local" "echo" [i32/T] i32/T)',
+        '(export/import/fn root--tick "$root" "tick" [i64/T] unit/T)',
+        '(export/import/fn verify--both--1 "demo:metrics/verify@1.2.3" "both" [i32/T i32/T i32/T i64/T f32/T f64/T bool/T] bool/T)',
+        '(export/import/fn verify--both--2 "demo:metrics/verify@2.0.0" "both" [] bool/T)',
+        '(export/import/fn local--echo "local" "echo" [i32/T] i32/T)',
     ], generated
     assert run(0, "deps", *flags) == generated
     assert '$root#non-scalar: unsupported WIT stream element' in run(
@@ -824,7 +824,7 @@ def scalar_import_declarations(root):
     put(root / "import.dx", generated.encode())
     run(0, "fmt", "--check", "import.dx")
     put(root / "guest.dx", b'''(import import)
-(fn answer [(sample i32/T) (position i32/T) (ordinal i32/T) (ticks i64/T)
+(export/fn answer [(sample i32/T) (position i32/T) (ordinal i32/T) (ticks i64/T)
   (ratio f32/T) (time f64/T) (enabled bool/T) (letter i32/T)] bool/T
   (do
     (import/root--tick ticks)
@@ -879,10 +879,10 @@ def scalar_export_adapters(root):
     put(root / "adapter.dx", source.encode())
     run(0, "fmt", "--check", "adapter.dx")
     logic = root / "impl/logic.dx"
-    implementation = b'''(fn root--answer [(value bool/T) (limit i64/T)] bool/T
+    implementation = b'''(export/fn root--answer [(value bool/T) (limit i64/T)] bool/T
   (and value (i64/< (i64/from-i32 0) limit)))
-(fn root--signal [(value bool/T)] unit/T (if value (trap) ()))
-(fn metrics--twice [(value f64/T)] f64/T (f64/+ value value))'''
+(export/fn root--signal [(value bool/T)] unit/T (if value (trap) ()))
+(export/fn metrics--twice [(value f64/T)] f64/T (f64/+ value value))'''
     put(logic, implementation)
     binary = root / "guest.wasm"
     run(0, "build", "--target", "guest", "-o", binary)
@@ -935,7 +935,7 @@ def enum_adapters(root):
     provider = ("--wit", "--target", "provider")
     types = run(0, "deps", *guest, "--type-declarations")
     assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
-    assert types.count("(enum enum--mode (case-idle) (case-ready) (case-done) :derive [equal/Eq hash/Hash])") == 1, types
+    assert types.count("(export/enum enum--mode (case-idle) (case-ready) (case-done) :derive [equal/Eq hash/Hash])") == 1, types
     put(root / "wit-type.dx", types.encode())
     put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
     put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
@@ -943,12 +943,12 @@ def enum_adapters(root):
     run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
     put(root / "logic.dx", b'''(import wit-type)
 (import incoming)
-(fn relay--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+(export/fn relay--answer [(value wit-type/enum--mode)] wit-type/enum--mode
   (incoming/channel--rotate value))
-(fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+(export/fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
   (relay--answer value))''')
     put(root / "rotation.dx", b'''(import wit-type)
-(fn channel--rotate [(value wit-type/enum--mode)] wit-type/enum--mode
+(export/fn channel--rotate [(value wit-type/enum--mode)] wit-type/enum--mode
   (match value
     ((case-idle) (variant _ case-ready))
     ((case-ready) (variant _ case-done))
@@ -1024,7 +1024,7 @@ def enum_adapters(root):
     put(local / "wit-type.dx", generate(0, "deps", *guest, "--type-declarations").encode())
     put(local / "adapter.dx", generate(0, "deps", *guest, "--export-adapters", "logic").encode())
     put(local / "logic.dx", b'''(import wit-type)
-(fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
+(export/fn root--answer [(value wit-type/enum--mode)] wit-type/enum--mode
   (match value
     ((case-idle) (variant _ case-ready))
     ((case-ready) (variant _ case-done))
@@ -1053,8 +1053,8 @@ def enum_sizes(root):
     put(root / "adapter.dx", run(0, *guest, "--export-adapters", "logic").encode())
     run(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
     put(root / "logic.dx", ("(import wit-type)\n" + "".join(
-        f"(fn root--pass{n} [(value wit-type/enum--size{n})] wit-type/enum--size{n} value)\n"
-        f"(fn root--last{n} [(value wit-type/enum--size{n})] bool/T\n"
+        f"(export/fn root--pass{n} [(value wit-type/enum--size{n})] wit-type/enum--size{n} value)\n"
+        f"(export/fn root--last{n} [(value wit-type/enum--size{n})] bool/T\n"
         f"  (match value ((case-c{n - 1}) true){' (_ false)' if n > 1 else ''}))\n" for n in sizes)).encode())
     run(0, "build", "--module", "--target", "guest")
     image = "".join(f"\\{byte:02x}" for byte in (root / "adapter.core.wasm").read_bytes())
@@ -1104,16 +1104,16 @@ def flags_adapters(root):
     run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
     put(root / "logic.dx", b'''(import wit-type)
 (import incoming)
-(fn root--answer [(value wit-type/flags--mode)] wit-type/flags--mode
+(export/fn root--answer [(value wit-type/flags--mode)] wit-type/flags--mode
   (let checked (incoming/access--check value)
     (if (wit-type/has--mode checked (variant _ flag-write))
       (wit-type/union--mode checked (wit-type/singleton--mode (variant _ flag-read)))
       checked)))
-(fn root--wide-answer [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode
+(export/fn root--wide-answer [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode
   (incoming/access--wide (wit-type/union--wide-mode value (wit-type/empty--wide-mode))))''')
     put(root / "permissions.dx", b'''(import wit-type)
-(fn access--check [(value wit-type/flags--mode)] wit-type/flags--mode value)
-(fn access--wide [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode value)''')
+(export/fn access--check [(value wit-type/flags--mode)] wit-type/flags--mode value)
+(export/fn access--wide [(value wit-type/flags--wide-mode)] wit-type/flags--wide-mode value)''')
     module = "demo:permissions/access@1.0.0"
     triple = "wasm32-unknown-unknown"
     put(root / "host/permissions/provider.json", json.dumps({
@@ -1185,7 +1185,7 @@ def record_adapters(root):
     provider = ("--wit", "--target", "provider")
     types = run(0, "deps", *guest, "--type-declarations")
     assert run(0, "deps", *provider, "--type-declarations").split("\n\n", 1)[1] in types
-    assert types.count("(struct record--packet ") == 1 and "record--request" not in types, types
+    assert types.count("(export/struct record--packet ") == 1 and "record--request" not in types, types
     put(root / "wit-type.dx", types.encode())
     put(root / "incoming.dx", run(0, "deps", *guest, "--import-declarations").encode())
     put(root / "adapter.dx", run(0, "deps", *guest, "--export-adapters", "logic").encode())
@@ -1193,11 +1193,11 @@ def record_adapters(root):
     run(0, "fmt", "--check", "wit-type.dx", "incoming.dx", "adapter.dx", "service.dx")
     put(root / "logic.dx", b'''(import wit-type)
 (import incoming)
-(fn root--answer [(prefix i32/T) (value wit-type/record--packet) (suffix i32/T)] i32/T
+(export/fn root--answer [(prefix i32/T) (value wit-type/record--packet) (suffix i32/T)] i32/T
   (+ (* prefix 1000) (+ (incoming/reader--inspect value) suffix)))
-(fn root--dx-type-a0 [] i32/T 73)''')
+(export/fn root--dx-type-a0 [] i32/T 73)''')
     put(root / "packets.dx", b'''(import wit-type)
-(fn reader--inspect [(value wit-type/record--packet)] i32/T
+(export/fn reader--inspect [(value wit-type/record--packet)] i32/T
   (let/* [
     (stamp (get value stamp))
     (ready (match (get stamp mode) ((case-ready) true) (_ false)))
@@ -1240,7 +1240,7 @@ def record_adapters(root):
     put(limits / "wit-type.dx", generate(0, "deps", *guest, "--type-declarations").encode())
     put(limits / "adapter.dx", generate(0, "deps", *guest, "--export-adapters", "logic").encode())
     put(limits / "logic.dx", b'''(import wit-type)
-(fn root--total [(packet wit-type/record--packet) (tail i32/T)] i32/T
+(export/fn root--total [(packet wit-type/record--packet) (tail i32/T)] i32/T
   (+ (get packet field-a0) (+ (* 10 (get packet field-a14)) tail)))''')
     limit_binary = limits / "guest.wasm"
     generate(0, "build", "--target", "guest", "-o", limit_binary)
@@ -1250,7 +1250,7 @@ def record_adapters(root):
     (limits / "wit-type.dx").write_text(generate(0, "deps", *guest, "--type-declarations"))
     (limits / "adapter.dx").write_text(generate(0, "deps", *guest, "--export-adapters", "logic"))
     (limits / "logic.dx").write_text('''(import wit-type)
-(fn root--total [(packet wit-type/record--packet) (tail i32/T) (overflow i32/T)] i32/T
+(export/fn root--total [(packet wit-type/record--packet) (tail i32/T) (overflow i32/T)] i32/T
   (+ (get packet field-a0) (+ (* 10 (get packet field-a14)) (+ tail overflow))))''')
     generate(0, "fmt", "--check", "wit-type.dx", "adapter.dx")
     generate(0, "build", "--target", "guest", "-o", limit_binary)
@@ -1307,21 +1307,21 @@ def record_result_adapters(root):
     direct_source = (root / "direct.dx").read_text()
     assert '(export "memory"' not in direct_source and "cabi_post_" not in direct_source, direct_source
     put(root / "logic.dx", b'''(import wit-type)
-(fn root--one [] wit-type/record--leaf
+(export/fn root--one [] wit-type/record--leaf
   (new wit-type/record--leaf (new wit-type/record--tiny 50000)))
-(fn output--many [(marker i32/T)] wit-type/record--packet
+(export/fn output--many [(marker i32/T)] wit-type/record--packet
   (new wit-type/record--packet marker (variant _ case-ready)
     (wit-type/union--access (wit-type/singleton--access (variant _ flag-first))
       (wit-type/singleton--access (variant _ flag-ninth)))
     (new wit-type/record--stamp (i64/literal "4294967299") true)
     50001 (f32/literal "1.25") (f64/literal -2.5) -7))
-(fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))
-(fn output--one [] wit-type/record--single (new wit-type/record--single 50000))
-(fn output--wide [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--packet
+(export/fn output--again [(marker i32/T)] wit-type/record--packet (output--many marker))
+(export/fn output--one [] wit-type/record--single (new wit-type/record--single 50000))
+(export/fn output--wide [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--packet
   (if (and (get payload active) (i64/= (get payload wide) (i64/literal "4294967299")))
     (output--many (+ extra (+ (get payload tag) (+ (get payload byte-a0) (get payload byte-a12)))))
     (trap)))
-(fn output--wide-count [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--single
+(export/fn output--wide-count [(payload wit-type/record--wide-block) (extra i32/T)] wit-type/record--single
   (new wit-type/record--single (get (output--wide payload extra) marker)))''')
     direct_binary = root / "direct.wasm"
     run(0, "build", "--target", "direct", "-o", direct_binary)
@@ -1349,10 +1349,10 @@ def record_result_adapters(root):
     put(root / "guest.dx", f'''(module/exports explicit)
 (memory page 1 1)
 (export "memory" (memory page))
-(import/fn many "{module}" "many" [i32/T i32/T] unit/T)
-(import/fn again "{module}" "again" [i32/T i32/T] unit/T)
-(import/fn pass "{sink_module}" "pass" [i32/T] unit/T)
-(fn/private valid [(base i32/T)] bool/T
+(export/import/fn many "{module}" "many" [i32/T i32/T] unit/T)
+(export/import/fn again "{module}" "again" [i32/T i32/T] unit/T)
+(export/import/fn pass "{sink_module}" "pass" [i32/T] unit/T)
+(fn valid [(base i32/T)] bool/T
   (and (= (memory/load-byte page (+ base 1)) 1)
        (= (memory/load-u16 page (+ base 2)) 257)
        (i64/= (memory/load-i64 page (+ base 8)) (i64/literal "4294967299"))
@@ -1361,7 +1361,7 @@ def record_result_adapters(root):
        (f32/= (memory/load-f32 page (+ base 28)) (f32/literal "1.25"))
        (f64/= (memory/load-f64 page (+ base 32)) (f64/literal -2.5))
        (= (memory/load-byte page (+ base 40)) 249)))
-(fn/private check [] i32/T
+(fn check [] i32/T
   (do
     (many 9 64)
     (again 21 128)
@@ -1406,7 +1406,7 @@ def record_result_adapters(root):
     assert "1 passed, 0 failed" in generate(0, "test", "allocator.test.dx")
     put(bridge / "logic.dx", b'''(import incoming)
 (import wit-type)
-(fn/private valid [(packet wit-type/record--packet)] bool/T
+(fn valid [(packet wit-type/record--packet)] bool/T
   (let/* [
     (stamp (get packet stamp))
     (access (get packet access))]
@@ -1419,7 +1419,7 @@ def record_result_adapters(root):
       (= (get packet delta) -7)
       (f32/= (get packet fraction) (f32/literal "1.25"))
       (f64/= (get packet ratio) (f64/literal -2.5)))))
-(fn sink--pass [] wit-type/record--summary
+(export/fn sink--pass [] wit-type/record--summary
   (let/* [
     (first (incoming/output--many 9))
     (second (incoming/output--again 21))
@@ -1587,22 +1587,22 @@ def choice_adapters(root):
         "merge-bool": "(result/T bool/T f32/T)",
         "flat-nested": "(option/T (result/T (option/T text/T) i64/T))",
     }
-    identities = "\n".join(f"(fn wire--{name} [(value {typ})] {typ} value)" for name, typ in abi_types.items())
+    identities = "\n".join(f"(export/fn wire--{name} [(value {typ})] {typ} value)" for name, typ in abi_types.items())
     parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(pairs))
     put(provider / "logic.dx", f'''(import std/option)
 (import std/result)
 (import wit-type)
 {identities}
-(fn wire--turn [(value (result/T f32/T i64/T))] (result/T f32/T i64/T)
+(export/fn wire--turn [(value (result/T f32/T i64/T))] (result/T f32/T i64/T)
   (match value
     ((Ok number) (variant _ Err (i64/| (i64/literal "4294967296")
       (i64/from-i32-unsigned (i32/reinterpret-f32 number)))))
     ((Err number) (variant _ Ok (f32/from-bits (i64/low-bits number))))))
-(fn wire--wide [(value wit-type/record--packet) {parameters}] wit-type/record--packet
+(export/fn wire--wide [(value wit-type/record--packet) {parameters}] wit-type/record--packet
   (new wit-type/record--packet (+ (get value right) extra-a0) (get value inner) (+ (get value left) extra-a13)))'''.encode())
     bridge, _ = packages["bridge"]
     delegates = "\n".join(
-        f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
+        f"(export/fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
         for name, typ in {"turn": "(result/T f32/T i64/T)", **abi_types}.items())
     wide_values = " ".join(str(index + 1) for index in range(pairs))
     put(bridge / "logic.dx", f'''(import std/option)
@@ -1610,7 +1610,7 @@ def choice_adapters(root):
 (import incoming)
 (import wit-type)
 {delegates}
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (payload (array/literal i32/T -32768 32767))
@@ -1700,34 +1700,34 @@ def variant_adapters(root):
     provider, serve = packages["provider"]
     bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
-    assert declarations.count("(enum variant--signal (case-off) (case-DIM) (case-on))") == 1, declarations
-    assert declarations.count("(enum variant--message ") == 1 and "envelope" not in declarations, declarations
+    assert declarations.count("(export/enum variant--signal (case-off) (case-DIM) (case-on))") == 1, declarations
+    assert declarations.count("(export/enum variant--message ") == 1 and "envelope" not in declarations, declarations
     parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(extras))
     total = " ".join(f"(= extra-a{index} {index + 1})" for index in range(extras))
     values = " ".join(str(index + 1) for index in range(extras))
     put(provider / "logic.dx", f'''(import wit-type)
-(fn wire--rotate [(value wit-type/variant--signal)] wit-type/variant--signal
+(export/fn wire--rotate [(value wit-type/variant--signal)] wit-type/variant--signal
   (match value
     ((case-off) (variant _ case-DIM))
     ((case-DIM) (variant _ case-on))
     ((case-on) (variant _ case-off))))
-(fn wire--send [(value wit-type/variant--message)] wit-type/variant--message value)
-(fn wire--widen [(value wit-type/variant--broad)] wit-type/variant--broad value)
-(fn wire--LIMIT-u8 [(value wit-type/variant--narrow)] wit-type/variant--narrow value)
-(fn wire--enclose [(value wit-type/record--frame)] wit-type/record--frame value)
-(fn wire--wide [(value wit-type/variant--message) {parameters}] wit-type/variant--message
+(export/fn wire--send [(value wit-type/variant--message)] wit-type/variant--message value)
+(export/fn wire--widen [(value wit-type/variant--broad)] wit-type/variant--broad value)
+(export/fn wire--LIMIT-u8 [(value wit-type/variant--narrow)] wit-type/variant--narrow value)
+(export/fn wire--enclose [(value wit-type/record--frame)] wit-type/record--frame value)
+(export/fn wire--wide [(value wit-type/variant--message) {parameters}] wit-type/variant--message
   (if (and {total}) value (trap)))'''.encode())
     delegates = "\n".join(
-        f"(fn root--{name} [(value wit-type/variant--{typ})] wit-type/variant--{typ} (incoming/wire--{name} value))"
+        f"(export/fn root--{name} [(value wit-type/variant--{typ})] wit-type/variant--{typ} (incoming/wire--{name} value))"
         for name, typ in (("rotate", "signal"), ("send", "message"), ("widen", "broad"), ("LIMIT-u8", "narrow")))
     put(bridge / "logic.dx", f'''(import std/array)
 (import incoming)
 (import wit-type)
 {delegates}
-(fn root--enclose [(value wit-type/record--frame)] wit-type/record--frame (incoming/wire--enclose value))
-(fn root--wide [(value wit-type/variant--message)] wit-type/variant--message
+(export/fn root--enclose [(value wit-type/record--frame)] wit-type/record--frame (incoming/wire--enclose value))
+(export/fn root--wide [(value wit-type/variant--message)] wit-type/variant--message
   (incoming/wire--wide value {values}))
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (payload (array/literal i32/T -32768 32767))
@@ -1826,7 +1826,7 @@ def tuple_adapters(root):
     provider, _ = packages["provider"]
     bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
-    assert declarations.count("(struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])") == 1, declarations
+    assert declarations.count("(export/struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])") == 1, declarations
     assert "tuple--2" not in declarations, declarations
     types = {
         "locate": "(wit-type/tuple--3 i32/T wit-type/enum--mode text/T)",
@@ -1842,7 +1842,7 @@ def tuple_adapters(root):
         "wide": f"(wit-type/tuple--{count} {' '.join(['i32/T'] * count)})",
     }
     changed = {"wide", "swap"}
-    identities = "\n".join(f"(fn wire--{name} [(value {typ})] {typ} value)"
+    identities = "\n".join(f"(export/fn wire--{name} [(value {typ})] {typ} value)"
                            for name, typ in types.items() if name not in changed)
     reverse = " ".join(f"(get value item-{index})" for index in reversed(range(count)))
     put(provider / "logic.dx", f'''(import std/option)
@@ -1851,11 +1851,11 @@ def tuple_adapters(root):
 (import std/text)
 (import wit-type)
 {identities}
-(fn wire--swap [(value {types["swap"]})] {types["swap"]}
+(export/fn wire--swap [(value {types["swap"]})] {types["swap"]}
   (pair/make (text/format (get value first) "!") (i64/+ (get value second) (i64/literal "1"))))
-(fn wire--wide [(value {types["wide"]})] {types["wide"]}
+(export/fn wire--wide [(value {types["wide"]})] {types["wide"]}
   (new wit-type/tuple--{count} {reverse}))'''.encode())
-    delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
+    delegates = "\n".join(f"(export/fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))"
                           for name, typ in types.items())
     put(bridge / "logic.dx", f'''(import std/array)
 (import std/option)
@@ -1864,7 +1864,7 @@ def tuple_adapters(root):
 (import incoming)
 (import wit-type)
 {delegates}
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (payload (array/literal i32/T -32768 32767))
@@ -1942,20 +1942,20 @@ def list_adapters(root):
     bridge, _ = packages["bridge"]
     declarations = (bridge / "wit-type.dx").read_text()
     # Two functions and a record field share the text helper.
-    assert declarations.count("(fn read-list--string ") == 1, declarations
+    assert declarations.count("(export/fn read-list--string ") == 1, declarations
     types = {name: item[2] for name, item in functions.items()}
     imports = "\n".join(f"(import std/{name})" for name in ("array", "byte-array", "option", "pair", "result"))
     reversed_items = {"pairs", "rows"}
     bodies = "\n".join(
-        f"(fn wire--{name} [(value {typ})] {typ} " + ("(let last (- (array/length value) 1) (array/init (+ last 1) (lambda [index] (array/get value (- last index))))))" if name in reversed_items else "value)")
+        f"(export/fn wire--{name} [(value {typ})] {typ} " + ("(let last (- (array/length value) 1) (array/init (+ last 1) (lambda [index] (array/get value (- last index))))))" if name in reversed_items else "value)")
         for name, typ in types.items())
     put(provider / "logic.dx", f"{imports}\n(import wit-type)\n{bodies}".encode())
-    delegates = "\n".join(f"(fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))" for name, typ in types.items())
+    delegates = "\n".join(f"(export/fn root--{name} [(value {typ})] {typ} (incoming/wire--{name} value))" for name, typ in types.items())
     put(bridge / "logic.dx", f'''{imports}
 (import incoming)
 (import wit-type)
 {delegates}
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (inner (array/literal i32/T 1 2))
@@ -2055,26 +2055,26 @@ def resource_adapters(root):
 (import std/text)
 (import incoming)
 (import wit-type)
-(global/private (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
-(fn relay--inspect [(item wit-type/resource--file) (others (array/T wit-type/resource--file))] i32/T
+(global (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
+(export/fn relay--inspect [(item wit-type/resource--file) (others (array/T wit-type/resource--file))] i32/T
   (do
     (global/set saved (ref/nullable item))
     (array/fold others (incoming/files--file--id item) (lambda [sum other] (+ sum (incoming/files--file--id other))))))
-(fn relay--pass [(item wit-type/resource--file)] (option/T wit-type/resource--file) (variant _ Some item))
-(fn relay--reuse [] i32/T (incoming/files--file--id (ref/require-non-null (global/get saved))))
-(fn relay--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
-(fn relay--describe [(item wit-type/resource--file) (codes (wit-type/tuple--17 ''' + b" ".join([b"i32/T"] * 17) + b'''))] text/T
+(export/fn relay--pass [(item wit-type/resource--file)] (option/T wit-type/resource--file) (variant _ Some item))
+(export/fn relay--reuse [] i32/T (incoming/files--file--id (ref/require-non-null (global/get saved))))
+(export/fn relay--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
+(export/fn relay--describe [(item wit-type/resource--file) (codes (wit-type/tuple--17 ''' + b" ".join([b"i32/T"] * 17) + b'''))] text/T
   (text/format (incoming/files--file--id item) ":" (get codes item-16)))''')
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/option)
 (import std/result)
 (import incoming)
 (import wit-type)
-(fn/private opened [(name text/T)] i32/T
+(fn opened [(name text/T)] i32/T
   (match (incoming/files--file--open name)
     ((Ok item) (let id (incoming/files--file--id item) (do (wit-type/drop--file item) id)))
     ((Err code) (- 0 code))))
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (let/* [
     (first (incoming/files--file--constructor 1))
     (second (incoming/files--file--constructor 2))
@@ -2176,7 +2176,7 @@ def exported_resources(root):
     # The state module refers back to the generated types that import it.
     put(provider / "wit-state.dx", b'''(import std/option)
 (import wit-type)
-(struct file [(mut name text/T) (mut inner (option/T wit-type/resource--file))])''')
+(export/struct file [(mut name text/T) (mut inner (option/T wit-type/resource--file))])''')
     put(provider / "logic.dx", b'''(import std/array)
 (import std/option)
 (import std/result)
@@ -2184,40 +2184,40 @@ def exported_resources(root):
 (import std/vector)
 (import wit-state)
 (import wit-type)
-(global/private (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
-(global/private (mut log) (array/T text/T) (array/literal text/T))
-(fn wire--file--constructor [(name text/T)] wit-type/resource--file
+(global (mut saved) (Nullable wit-type/resource--file) (ref/null wit-type/resource--file))
+(global (mut log) (array/T text/T) (array/literal text/T))
+(export/fn wire--file--constructor [(name text/T)] wit-type/resource--file
   (wit-type/new--file (new wit-state/file name (variant _ None))))
-(fn wire--file--destructor [(state wit-state/file)] unit/T
+(export/fn wire--file--destructor [(state wit-state/file)] unit/T
   (let/* [
     (count (array/length (global/get log)))
     (old (global/get log))]
     (do
       (global/set log (array/init (+ count 1) (lambda [at] (if (= at count) (get state name) (array/get old at)))))
       (match (get state inner) ((Some item) (wit-type/drop--file item)) (_ ())))))
-(fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
-(fn wire--file--rename [(self wit-type/resource--file) (name text/T)] text/T
+(export/fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
+(export/fn wire--file--rename [(self wit-type/resource--file) (name text/T)] text/T
   (let/* [
     (state (wit-type/state--file self))
     (old (get state name))]
     (do (set state name name) old)))
-(fn wire--file--open [(id i32/T)] (result/T wit-type/resource--file text/T)
+(export/fn wire--file--open [(id i32/T)] (result/T wit-type/resource--file text/T)
   (if (= id 0) (variant _ Err "missing") (variant _ Ok (wire--file--constructor (text/format "file-" id)))))
-(fn wire--nest [(outer wit-type/resource--file) (inner wit-type/resource--file)] wit-type/resource--file
+(export/fn wire--nest [(outer wit-type/resource--file) (inner wit-type/resource--file)] wit-type/resource--file
   (do (set (wit-type/state--file outer) inner (variant _ Some inner)) outer))
-(fn wire--names [(items (array/T wit-type/resource--file))] (array/T text/T) (array/map items wire--file--name))
-(fn wire--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
-(fn wire--save [(item wit-type/resource--file)] unit/T (global/set saved (ref/nullable item)))
-(fn wire--reuse [] text/T (wire--file--name (ref/require-non-null (global/get saved))))
-(fn wire--steal [(item wit-type/resource--file)] wit-type/resource--file item)
-(fn wire--destroyed [] (array/T text/T) (global/get log))''')
+(export/fn wire--names [(items (array/T wit-type/resource--file))] (array/T text/T) (array/map items wire--file--name))
+(export/fn wire--discard [(item wit-type/resource--file)] unit/T (wit-type/drop--file item))
+(export/fn wire--save [(item wit-type/resource--file)] unit/T (global/set saved (ref/nullable item)))
+(export/fn wire--reuse [] text/T (wire--file--name (ref/require-non-null (global/get saved))))
+(export/fn wire--steal [(item wit-type/resource--file)] wit-type/resource--file item)
+(export/fn wire--destroyed [] (array/T text/T) (global/get log))''')
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/result)
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn/private joined [(items (array/T text/T))] text/T (text/join items ","))
-(fn root--check [(mode i32/T)] i32/T
+(fn joined [(items (array/T text/T))] text/T (text/join items ","))
+(export/fn root--check [(mode i32/T)] i32/T
   (let/* [
     (outer (incoming/wire--file--constructor "outer"))
     (inner (incoming/wire--file--constructor "inner"))
@@ -2284,67 +2284,67 @@ def wrapped_resources(root):
     # Only the types that contain a resource need a version for each side.
     for name, count in (("record--entry", 1), ("record--export--entry", 1), ("variant--slot", 1), ("variant--export--slot", 1),
                         ("record--label", 1), ("record--export--label", 0), ("resource--file", 1), ("resource--export--file", 1)):
-        assert len(re.findall(rf"(?m)^\((?:struct|struct/opaque|enum) {name} ", types)) == count, (name, types)
+        assert len(re.findall(rf"(?m)^\(export/(?:struct|struct/opaque|enum) {name} ", types)) == count, (name, types)
 
     provider, serve = packages["provider"]
-    put(provider / "wit-state.dx", b"(struct file [(name text/T)])")
+    put(provider / "wit-state.dx", b"(export/struct file [(name text/T)])")
     put(provider / "logic.dx", b'''(import std/array)
 (import std/text)
 (import wit-state)
 (import wit-type)
-(global/private (mut count) i32/T 0)
-(fn wire--file--constructor [(name text/T)] wit-type/resource--file
+(global (mut count) i32/T 0)
+(export/fn wire--file--constructor [(name text/T)] wit-type/resource--file
   (do (global/set count (+ (global/get count) 1)) (wit-type/new--file (new wit-state/file name))))
-(fn wire--file--destructor [(state wit-state/file)] unit/T (global/set count (- (global/get count) 1)))
-(fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
-(fn wire--grow [(value wit-type/record--entry)] wit-type/record--entry
+(export/fn wire--file--destructor [(state wit-state/file)] unit/T (global/set count (- (global/get count) 1)))
+(export/fn wire--file--name [(self wit-type/resource--file)] text/T (get (wit-type/state--file self) name))
+(export/fn wire--grow [(value wit-type/record--entry)] wit-type/record--entry
   (new wit-type/record--entry (+ (get value size) 1) (get value item)))
-(fn wire--move [(value wit-type/variant--slot)] wit-type/variant--slot value)
-(fn wire--note [(value wit-type/record--label)] wit-type/record--label
+(export/fn wire--move [(value wit-type/variant--slot)] wit-type/variant--slot value)
+(export/fn wire--note [(value wit-type/record--label)] wit-type/record--label
   (new wit-type/record--label (text/format (get value text) "!")))
-(fn wire--join [(items (array/T wit-type/resource--file))] text/T (text/join (array/map items wire--file--name) "+"))
-(fn wire--live [] i32/T (global/get count))''')
+(export/fn wire--join [(items (array/T wit-type/resource--file))] text/T (text/join (array/map items wire--file--name) "+"))
+(export/fn wire--live [] i32/T (global/get count))''')
 
     state = b'''(import std/option)
 (import wit-type)
-(struct export--file [(mut inner (option/T wit-type/resource--file))])'''
+(export/struct export--file [(mut inner (option/T wit-type/resource--file))])'''
     logic = b'''(import std/array)
 (import std/option)
 (import std/text)
 (import incoming)
 (import wit-state)
 (import wit-type)
-(fn/private wrap [(item wit-type/resource--file)] wit-type/resource--export--file
+(fn wrap [(item wit-type/resource--file)] wit-type/resource--export--file
   (wit-type/new--export--file (new wit-state/export--file (variant _ Some item))))
-(fn/private inner [(item wit-type/resource--export--file)] wit-type/resource--file
+(fn inner [(item wit-type/resource--export--file)] wit-type/resource--file
   (match (get (wit-type/state--export--file item) inner) ((Some file) file) (_ (trap))))
 ; Moves the wrapped file out so that the destructor leaves it alone.
-(fn/private unwrap [(item wit-type/resource--export--file)] wit-type/resource--file
+(fn unwrap [(item wit-type/resource--export--file)] wit-type/resource--file
   (let file (inner item)
     (do
       (set (wit-type/state--export--file item) inner (variant _ None))
       (wit-type/drop--export--file item)
       file)))
-(fn wire--file--constructor [(name text/T)] wit-type/resource--export--file
+(export/fn wire--file--constructor [(name text/T)] wit-type/resource--export--file
   (wrap (incoming/wire--file--constructor (text/format "<" name ">"))))
-(fn wire--file--destructor [(state wit-state/export--file)] unit/T
+(export/fn wire--file--destructor [(state wit-state/export--file)] unit/T
   (match (get state inner) ((Some file) (wit-type/drop--file file)) (_ ())))
-(fn wire--file--name [(self wit-type/resource--export--file)] text/T (incoming/wire--file--name (inner self)))
-(fn wire--grow [(value wit-type/record--export--entry)] wit-type/record--export--entry
+(export/fn wire--file--name [(self wit-type/resource--export--file)] text/T (incoming/wire--file--name (inner self)))
+(export/fn wire--grow [(value wit-type/record--export--entry)] wit-type/record--export--entry
   (let {:size :item} (incoming/wire--grow (new wit-type/record--entry (* (get value size) 10) (unwrap (get value item))))
     (new wit-type/record--export--entry size (wrap item))))
-(fn wire--move [(value wit-type/variant--export--slot)] wit-type/variant--export--slot
+(export/fn wire--move [(value wit-type/variant--export--slot)] wit-type/variant--export--slot
   (match value
     ((case-empty) (variant _ case-full (wire--file--constructor "filled")))
     ((case-full item)
       (match (incoming/wire--move (variant wit-type/variant--slot case-full (unwrap item)))
         ((case-full file) (variant _ case-full (wrap file)))
         (_ (trap))))))
-(fn wire--note [(value wit-type/record--label)] wit-type/record--label (incoming/wire--note value))
-(fn wire--join [(items (array/T wit-type/resource--export--file))] text/T (incoming/wire--join (array/map items inner)))
-(fn wire--live [] i32/T (incoming/wire--live))'''
+(export/fn wire--note [(value wit-type/record--label)] wit-type/record--label (incoming/wire--note value))
+(export/fn wire--join [(items (array/T wit-type/resource--export--file))] text/T (incoming/wire--join (array/map items inner)))
+(export/fn wire--live [] i32/T (incoming/wire--live))'''
     for target, extra in (("wrapper", b""), ("mixed", b'''
-(fn root--peek [(item wit-type/resource--file)] text/T (incoming/wire--file--name item))''')):
+(export/fn root--peek [(item wit-type/resource--file)] text/T (incoming/wire--file--name item))''')):
         package, run = packages[target]
         put(package / "wit-state.dx", state)
         put(package / "logic.dx", logic + extra)
@@ -2355,7 +2355,7 @@ def wrapped_resources(root):
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (first (incoming/wire--file--constructor "a"))
     (second (incoming/wire--file--constructor "b"))
@@ -2407,25 +2407,25 @@ def async_functions(root):
     packages = adapter_pair(root, "later", contract)
     provider, _ = packages["provider"]
     bridge, run = packages["bridge"]
-    put(provider / "wit-state.dx", b"(struct store [(name text/T)])")
+    put(provider / "wit-state.dx", b"(export/struct store [(name text/T)])")
     put(provider / "logic.dx", b'''(import std/array)
 (import std/result)
 (import std/text)
 (import wit-state)
 (import wit-type)
-(fn wire--store--constructor [(name text/T)] wit-type/resource--store (wit-type/new--store (new wit-state/store name)))
-(fn wire--store--open [(name text/T)] wit-type/resource--store (wire--store--constructor (text/format name "?")))
-(fn wire--store--destructor [(state wit-state/store)] unit/T ())
-(fn wire--store--read [(self wit-type/resource--store) (key text/T)] (result/T text/T i32/T)
+(export/fn wire--store--constructor [(name text/T)] wit-type/resource--store (wit-type/new--store (new wit-state/store name)))
+(export/fn wire--store--open [(name text/T)] wit-type/resource--store (wire--store--constructor (text/format name "?")))
+(export/fn wire--store--destructor [(state wit-state/store)] unit/T ())
+(export/fn wire--store--read [(self wit-type/resource--store) (key text/T)] (result/T text/T i32/T)
   (if (text/= key "") (variant _ Err 7) (variant _ Ok (text/format (get (wit-type/state--store self) name) "/" key))))
-(fn wire--double [(values (array/T i32/T))] (array/T i32/T) (array/map values (lambda [value] (* value 2))))
-(fn wire--size [(value text/T)] i32/T (text/code-unit-length value))''')
+(export/fn wire--double [(values (array/T i32/T))] (array/T i32/T) (array/map values (lambda [value] (* value 2))))
+(export/fn wire--size [(value text/T)] i32/T (text/code-unit-length value))''')
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/pair)
 (import std/result)
 (import incoming)
 (import wit-type)
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (store (incoming/wire--store--open "a"))
     (read (incoming/wire--store--read store "b"))
@@ -2435,8 +2435,8 @@ def async_functions(root):
     (match (pair/make read missing)
       ([(Ok "a?/b") (Err 7)] :when (= (array/fold doubled 0 (lambda [sum value] (+ sum value))) 12) 73)
       (_ (trap)))))
-(fn root--blocked [] i32/T (array/length (incoming/wire--double (array/literal _ 1))))
-(fn root--plain [] i32/T (incoming/wire--size "four"))''')
+(export/fn root--blocked [] i32/T (array/length (incoming/wire--double (array/literal _ 1))))
+(export/fn root--plain [] i32/T (incoming/wire--size "four"))''')
     binary = compose_pair(root, "later", packages, [(name, signature) for name, _, signature in functions])
     check_invocations(binary, (("check()", "73"), ("plain()", "4")))
     failed = subprocess.run(("wasmtime", "run", "--invoke", "blocked()", binary), capture_output=True)
@@ -2521,14 +2521,14 @@ def byte_streams(root):
 (import std/pair)
 (import incoming)
 (import wit-type)
-(fn wire--source [(count i32/T)] wit-type/stream--u8 (incoming/wire--source count))
-(fn/private measure [(rest wit-type/stream--u8) (bytes i32/T) (reads i32/T)] (pair/T i32/T i32/T)
+(export/fn wire--source [(count i32/T)] wit-type/stream--u8 (incoming/wire--source count))
+(fn measure [(rest wit-type/stream--u8) (bytes i32/T) (reads i32/T)] (pair/T i32/T i32/T)
   (match (wit-type/read--stream--u8 rest 1000)
     ((Some chunk) (measure rest (+ bytes (byte-array/length chunk)) (+ reads 1)))
     (_ (do (wit-type/drop--stream--u8 rest) (pair/make bytes reads)))))
-(fn wire--measure [(rest (option/T wit-type/stream--u8))] (pair/T i32/T i32/T)
+(export/fn wire--measure [(rest (option/T wit-type/stream--u8))] (pair/T i32/T i32/T)
   (match rest ((Some stream) (measure stream 0 0)) (_ (pair/make 0 0))))
-(fn wire--stopped [] i32/T (incoming/wire--stopped))''')
+(export/fn wire--stopped [] i32/T (incoming/wire--stopped))''')
     bridge, run = packages["bridge"]
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/byte-array)
@@ -2536,23 +2536,23 @@ def byte_streams(root):
 (import std/pair)
 (import incoming)
 (import wit-type)
-(fn/private size [(stream wit-type/stream--u8) (limit i32/T)] i32/T
+(fn size [(stream wit-type/stream--u8) (limit i32/T)] i32/T
   (match (wit-type/read--stream--u8 stream limit)
     ((Some bytes) (if (= (byte-array/get bytes (- (byte-array/length bytes) 1)) 1) (byte-array/length bytes) (trap)))
     (_ -1)))
-(fn/private transferred [] i32/T
+(fn transferred [] i32/T
   (let/* [
     (stream (incoming/wire--source 100000))
     (first (size stream 7))
     ([bytes reads] (incoming/wire--measure (variant _ Some stream)))]
     (if (and (= first 7) (= bytes 99993) (= reads 100) (= (incoming/wire--stopped) 0)) 73 (trap))))
-(fn/private ended [] i32/T
+(fn ended [] i32/T
   (let/* [
     (stream (incoming/wire--source 5))
     (sizes (array/literal _ (size stream 3) (size stream 100000) (size stream 1) (size stream 1)))
     (_ (wit-type/drop--stream--u8 stream))]
     (match sizes ((:array 3 2 -1 -1) 74) (_ (trap)))))
-(fn/private abandoned [] i32/T
+(fn abandoned [] i32/T
   (let/* [
     (stream (incoming/wire--source 5))
     (read (size stream 2))
@@ -2561,7 +2561,7 @@ def byte_streams(root):
     (last (size other 9))
     (closed (size other 9))]
     (if (and (= read 2) (= last 1) (= closed -1) (= (incoming/wire--stopped) 1)) 75 (trap))))
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (transferred))
     (1 (ended))
@@ -2695,10 +2695,10 @@ def received_futures(root):
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn wire--status [(fail bool/T)] (pair/T {status} wit-type/stream--u8) (incoming/wire--status fail))
-(fn wire--later [] {label} (incoming/wire--later))
-(fn wire--signal [] wit-type/future--unit (incoming/wire--signal))
-(fn wire--relay [(value (option/T {label}))] text/T
+(export/fn wire--status [(fail bool/T)] (pair/T {status} wit-type/stream--u8) (incoming/wire--status fail))
+(export/fn wire--later [] {label} (incoming/wire--later))
+(export/fn wire--signal [] wit-type/future--unit (incoming/wire--signal))
+(export/fn wire--relay [(value (option/T {label}))] text/T
   (match value
     ((Some future)
       (let {{:text :ids}} (wit-type/await--future--record--label future)
@@ -2712,7 +2712,7 @@ def received_futures(root):
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn/private failed [(expected bool/T)] bool/T
+(fn failed [(expected bool/T)] bool/T
   (let/* [
     ([status stream] (incoming/wire--status expected))
     (size (match (wit-type/read--stream--u8 stream 9) ((Some bytes) (byte-array/length bytes)) (_ 0)))
@@ -2721,11 +2721,11 @@ def received_futures(root):
       ((Ok _) (! expected))
       ((Err (case-broken)) expected)
       (_ false)))))
-(fn/private repeated [(count i32/T)] unit/T
+(fn repeated [(count i32/T)] unit/T
   (if (= count 0) ()
     (let {:text :ids} (wit-type/await--future--record--label (incoming/wire--later))
       (if (and (text/= text "ready") (= (array/length ids) 2) (= (array/get ids 1) 5)) (repeated (- count 1)) (trap)))))
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (if (and (failed true) (failed false)) 73 (trap)))
     (1 (do (repeated 200) 74))
@@ -2775,7 +2775,7 @@ def started_calls(root):
                       [("collect", "async (data: stream<u8>) -> list<string>")])
     generated = (bridge / "incoming.dx").read_text()
     # Every asynchronous import has both forms.
-    assert "(fn wire--total [" in generated and "(fn wire--total--start [" in generated
+    assert "(export/fn wire--total [" in generated and "(export/fn wire--total--start [" in generated
     assert '"[async-lower]measure" [i32/T i32/T] i32/T' in generated and '"[async-lower]add" [i32/T i32/T i32/T] i32/T' in generated
     binary = compose_pair(root, "begin", packages, [(name, signature) for name, _, signature in functions])
     check_invocations(binary, (("check(0)", "73"), ("check(1)", "74"), ("check(2)", "75"), ("check(4)", "76")))
@@ -2810,19 +2810,19 @@ def created_futures(root):
 (import std/result)
 (import std/text)
 (import wit-type)
-(fn wire--relay [(value {label}) (extra {extra}) (done wit-type/future--unit)] text/T
+(export/fn wire--relay [(value {label}) (extra {extra}) (done wit-type/future--unit)] text/T
   (let/* [
     ({{:text :ids}} (wit-type/await--future--record--label value))
     (more (match (wit-type/await--future--result--unit--string extra) ((Ok _) "ok") ((Err why) why)))
     (_ (wit-type/await--future--unit done))]
     (text/format text ":" (text/join (array/map ids text/of) ",") ":" more)))
-(fn wire--ignore [(value {label})] unit/T (wit-type/drop--future--record--label value))'''.encode())
+(export/fn wire--ignore [(value {label})] unit/T (wit-type/drop--future--record--label value))'''.encode())
     put(bridge / "logic.dx", b'''(import std/array)
 (import std/result)
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn/private supplied [(left i32/T)] i32/T
+(fn supplied [(left i32/T)] i32/T
   (if (= left 0) 73
     (let/* [
       ([value first] (wit-type/create--future--record--label))
@@ -2834,9 +2834,9 @@ def created_futures(root):
       (three (wit-type/write--future--unit done ()))
       (reply (wit-type/await-call call))]
       (if (and one two three (text/= reply (text/format "late:" left ",5:gone"))) (supplied (- left 1)) (trap)))))
-(fn/private write [(value wit-type/writer--future--record--label)] bool/T
+(fn write [(value wit-type/writer--future--record--label)] bool/T
   (wit-type/write--future--record--label value (new wit-type/record--label "unread" (array/literal _))))
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (if (= mode 0) (supplied 5000)
     (let/* [
       ([value reader] (wit-type/create--future--record--label))
@@ -2875,14 +2875,14 @@ def returned_streams(root):
 (import std/pair)
 (import std/text)
 (import wit-type)
-(global/private (mut events) text/T "")
-(fn/private note [(event text/T)] unit/T (global/set events (text/format (global/get events) event ";")))
-(fn/private send [(writer wit-type/writer--stream--u8) (left i32/T)] unit/T
+(global (mut events) text/T "")
+(fn note [(event text/T)] unit/T (global/set events (text/format (global/get events) event ";")))
+(fn send [(writer wit-type/writer--stream--u8) (left i32/T)] unit/T
   (if (= left 0) (do (wit-type/close--stream--u8 writer) (note "sent"))
     (if (wit-type/write--stream--u8 writer (byte-array/repeat (i32/& left 255) (if (< left 1000) left 1000)))
       (send writer (if (< left 1000) 0 (- left 1000)))
       (do (wit-type/close--stream--u8 writer) (note "stopped")))))
-(fn wire--produce [(count i32/T)] wit-type/stream--u8
+(export/fn wire--produce [(count i32/T)] wit-type/stream--u8
   (let [writer reader] (wit-type/create--stream--u8)
     (do
       (wit-type/after-return (lambda []
@@ -2890,31 +2890,31 @@ def returned_streams(root):
       (wit-type/after-return (lambda [] (note "second")))
       (note "returned")
       reader)))
-(fn wire--promise [(name text/T)] (pair/T text/T wit-type/future--string)
+(export/fn wire--promise [(name text/T)] (pair/T text/T wit-type/future--string)
   (let [writer reader] (wit-type/create--future--string)
     (do
       (wit-type/after-return (lambda [] (do (wit-type/write--future--string writer (text/format "later " name)) ())))
       (pair/make (text/format "now " name) reader))))
-(fn wire--spread [(seed i32/T)] wit-type/record--wide (new wit-type/record--wide {values} "wide"))
-(fn wire--log [] text/T (let all (global/get events) (do (global/set events "") all)))
-(fn wire--misplaced [] unit/T (wit-type/after-return (lambda [] ())))'''.encode())
+(export/fn wire--spread [(seed i32/T)] wit-type/record--wide (new wit-type/record--wide {values} "wide"))
+(export/fn wire--log [] text/T (let all (global/get events) (do (global/set events "") all)))
+(export/fn wire--misplaced [] unit/T (wit-type/after-return (lambda [] ())))'''.encode())
     put(bridge / "logic.dx", b'''(import std/byte-array)
 (import std/option)
 (import std/pair)
 (import std/text)
 (import incoming)
 (import wit-type)
-(fn/private length [(data wit-type/stream--u8) (sum i32/T)] i32/T
+(fn length [(data wit-type/stream--u8) (sum i32/T)] i32/T
   (match (wit-type/read--stream--u8 data 700)
     ((Some bytes) (length data (+ sum (byte-array/length bytes))))
     (_ (do (wit-type/drop--stream--u8 data) sum))))
-(fn/private promised [(left i32/T)] unit/T
+(fn promised [(left i32/T)] unit/T
   (if (= left 0) ()
     (let/* [
       ([now later] (incoming/wire--promise "word"))
       (value (wit-type/await--future--string later))]
       (if (and (text/= now "now word") (text/= value "later word")) (promised (- left 1)) (trap)))))
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (let/* [
       (size (length (incoming/wire--produce 123456) 0))
@@ -3021,8 +3021,8 @@ def created_streams(root):
 (import std/byte-array)
 (import incoming)
 (import wit-type)
-(fn/private bytes [] byte-array/T (byte-array/of-array (array/literal _ 1 2 3 4 5 6 7 8 9 10)))
-(fn root--check [(mode i32/T)] i32/T
+(fn bytes [] byte-array/T (byte-array/of-array (array/literal _ 1 2 3 4 5 6 7 8 9 10)))
+(export/fn root--check [(mode i32/T)] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (count (incoming/wire--sink reader (if (= mode 1) 12 1000)))
@@ -3055,16 +3055,16 @@ def written_streams(root, contract):
 (import std/result)
 (import incoming)
 (import wit-type)
-(fn/private numbered [(size i32/T)] byte-array/T
+(fn numbered [(size i32/T)] byte-array/T
   (let bytes (byte-array/repeat 0 size)
     (do (fill bytes 0) bytes)))
-(fn/private fill [(bytes byte-array/T) (at i32/T)] unit/T
+(fn fill [(bytes byte-array/T) (at i32/T)] unit/T
   (if (= at (byte-array/length bytes)) ()
     (do (byte-array/set bytes at (i32/& (+ at (i32/>>> at 8)) 255)) (fill bytes (+ at 1)))))
 ; Stops early once the reader is gone.
-(fn/private repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] bool/T
+(fn repeat [(writer wit-type/writer--stream--u8) (bytes byte-array/T) (left i32/T)] bool/T
   (or (= left 0) (and (wit-type/write--stream--u8 writer bytes) (repeat writer bytes (- left 1)))))
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (finished (incoming/stdout--write-via-stream reader))
@@ -3136,12 +3136,12 @@ def wasi_streams(root):
 (import incoming)
 (import wit-type)
 ; Skips one line of at most 64 bytes and copies the rest.
-(fn/private skip-line [(stream wit-type/stream--u8) (left i32/T)] bool/T
+(fn skip-line [(stream wit-type/stream--u8) (left i32/T)] bool/T
   (if (= left 0) false
     (match (wit-type/read--stream--u8 stream 1)
       ((Some bytes) (or (= (byte-array/get bytes 0) 10) (skip-line stream (- left 1))))
       (_ false))))
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let [stream finished] (incoming/stdin--read-via-stream)
     (if (skip-line stream 64)
       (let written (incoming/stdout--write-via-stream stream)
@@ -3194,7 +3194,7 @@ def adapter_files(root):
     flags = ("deps", "--workspace", ".", "--wit", "--target", "guest")
     for name, options in zip(names, (("--type-declarations",), ("--import-declarations",), ("--export-adapters", "logic"))):
         assert written[name].decode() == run(0, *flags, *options, "app")
-    put(source / "logic.dx", b"(import incoming)\n(fn root--answer [] text/T (incoming/root--read))")
+    put(source / "logic.dx", b"(import incoming)\n(export/fn root--answer [] text/T (incoming/root--read))")
     run(0, "check", "--workspace", ".", source / "entry.dx")
     times = {name: (source / name).stat().st_mtime_ns for name in names}
     assert adapters(0, "--write-adapters") == "" == adapters(0, "--check-adapters")
@@ -3284,7 +3284,7 @@ def wasi_resources(root):
 (import std/utf8)
 (import incoming)
 (import wit-type)
-(fn root--run [] i32/T
+(export/fn root--run [] i32/T
   (let/* [
     (out (incoming/stdout--get-stdout))
     (bytes (match (utf8/encode "stream ready\\n") ((Ok bytes) bytes) (_ (trap))))
@@ -3349,29 +3349,29 @@ def scalar_list_adapters(root):
 
     provider, serve = packages["provider"]
     definitions = "\n".join(
-        f"(fn values--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (reversed value))"
+        f"(export/fn values--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (reversed value))"
         for tag, (typ, _, _) in cases.items())
     put(provider / "logic.dx", f'''(import std/array)
 (import wit-type)
-(fn/private (reversed T) [(items (array/T T))] (array/T T)
+(fn (reversed T) [(items (array/T T))] (array/T T)
   (let count (array/length items)
     (array/init count (lambda [index] (array/get items (- (- count 1) index))))))
 {definitions}
-(fn values--wide [(value wit-type/record--packet)] wit-type/record--packet
+(export/fn values--wide [(value wit-type/record--packet)] wit-type/record--packet
   (new wit-type/record--packet (get value right) (get value inner) (get value left)))'''.encode())
     bridge, run = packages["bridge"]
     put(bridge / "incoming.dx", run(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
     definitions = "\n".join(
-        f"(fn root--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (incoming/values--turn-{tag} value))"
+        f"(export/fn root--turn-{tag} [(value (array/T {typ}/T))] (array/T {typ}/T) (incoming/values--turn-{tag} value))"
         for tag, (typ, _, _) in cases.items())
     empty_fields = " ".join(
         "values" if tag == "s16" else f"(array/literal {typ}/T)" for tag, (typ, _, _) in cases.items())
     put(bridge / "logic.dx", f'''(import incoming)
 (import wit-type)
 {definitions}
-(fn/private packet [(values (array/T i32/T))] wit-type/record--packet
+(fn packet [(values (array/T i32/T))] wit-type/record--packet
   (new wit-type/record--packet 17 (new wit-type/record--payload {empty_fields}) 29))
-(fn root--check [] i32/T
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (input (array/literal i32/T -32768 32767))
@@ -3499,17 +3499,17 @@ def byte_list_adapters(root):
     provider, serve = packages["provider"]
     put(provider / "logic.dx", b'''(import std/byte-array)
 (import wit-type)
-(fn data--echo [(value byte-array/T)] byte-array/T value)
-(fn data--reflect [(value wit-type/record--packet)] wit-type/record--packet
+(export/fn data--echo [(value byte-array/T)] byte-array/T value)
+(export/fn data--reflect [(value wit-type/record--packet)] wit-type/record--packet
   (new wit-type/record--packet (get value suffix) (get value payload) (get value prefix)))''')
     bridge, run = packages["bridge"]
     put(bridge / "bytes.test.dx", b'''(import std/byte-array)
 (import std/iter)
 (import wit-type)
 
-(fn/private pattern [(i i32/T)] i32/T (i32/& (* 157 i) 255))
+(fn pattern [(i i32/T)] i32/T (i32/& (* 157 i) 255))
 
-(fn/private check-size [(size i32/T)] bool/T
+(fn check-size [(size i32/T)] bool/T
   (let/* [
     (mark (wit-type/area-mark))
     (start (- (* 65536 (memory/size wit-type/abi-memory)) size))
@@ -3534,8 +3534,8 @@ def byte_list_adapters(root):
     put(bridge / "logic.dx", b'''(import std/byte-array)
 (import incoming)
 (import wit-type)
-(fn root--echo [(value byte-array/T)] byte-array/T (incoming/data--echo value))
-(fn root--check [] i32/T
+(export/fn root--echo [(value byte-array/T)] byte-array/T (incoming/data--echo value))
+(export/fn root--check [] i32/T
   (let/* [
     (mark (wit-type/area-mark))
     (input (byte-array/repeat 255 3))
@@ -3629,14 +3629,14 @@ def string_export_adapters(root):
     parameters = " ".join(f"(extra-a{index} i32/T)" for index in range(11))
     put(root / "logic.dx", f'''(import std/text)
 (import wit-type)
-(fn root--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
-(fn root--identity [(value text/T)] text/T value)
-(fn root--measure [(value text/T)] i32/T (text/code-unit-length value))
-(fn root--mirror [(value wit-type/record--envelope)] wit-type/record--envelope
+(export/fn root--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
+(export/fn root--identity [(value text/T)] text/T value)
+(export/fn root--measure [(value text/T)] i32/T (text/code-unit-length value))
+(export/fn root--mirror [(value wit-type/record--envelope)] wit-type/record--envelope
   (new wit-type/record--envelope (get value note) (get value sequence) (get value label) (get value active)))
-(fn root--broken [] wit-type/record--envelope
+(export/fn root--broken [] wit-type/record--envelope
   (new wit-type/record--envelope "first payload" (i64/from-i32 7) (text/slice-code-units "🧪" 0 1) true))
-(fn root--bulk [(value wit-type/record--envelope) {parameters}] wit-type/record--envelope
+(export/fn root--bulk [(value wit-type/record--envelope) {parameters}] wit-type/record--envelope
   (new wit-type/record--envelope (get value note) (i64/from-i32 (+ extra-a0 extra-a10)) (get value label) (get value active)))'''.encode())
     direct_binary = root / "direct.wasm"
     run(0, "build", "--target", "direct", "-o", direct_binary)
@@ -3672,16 +3672,16 @@ def string_export_adapters(root):
     put(root / "guest.dx", f'''(module/exports explicit)
 (memory page 1 1)
 (export "memory" (memory page))
-(global/private (mut cursor) i32/T 128)
-(import/fn join "{module}" "join" [i32/T i32/T i32/T i32/T i32/T] unit/T)
-(import/fn echo "{relay}" "echo" [i32/T i32/T i32/T] unit/T)
-(fn/private allocate [(old i32/T) (old-size i32/T) (alignment i32/T) (length i32/T)] i32/T
+(global (mut cursor) i32/T 128)
+(export/import/fn join "{module}" "join" [i32/T i32/T i32/T i32/T i32/T] unit/T)
+(export/import/fn echo "{relay}" "echo" [i32/T i32/T i32/T] unit/T)
+(fn allocate [(old i32/T) (old-size i32/T) (alignment i32/T) (length i32/T)] i32/T
   (let start (global/get cursor)
     (if (and (= old 0) (= old-size 0) (= alignment 1) (<= length (- 65536 start)))
       (do (global/set cursor (+ start length)) start)
       (trap))))
 (export "cabi_realloc" allocate)
-(fn/private check [] i32/T
+(fn check [] i32/T
   (do
     (memory/store-i16 page 0 43459)
     (memory/store-i32 page 16 -1431855120)
@@ -3716,11 +3716,11 @@ def string_export_adapters(root):
     params = " ".join(f"(extra-a{index} i32/T)" for index in range(14))
     put(provider / "logic.dx", f'''(import std/text)
 (import wit-type)
-(fn text-api--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
-(fn text-api--identity [(value text/T)] text/T value)
-(fn text-api--measure [(value text/T)] i32/T (text/code-unit-length value))
-(fn text-api--mirror [(value wit-type/record--message)] wit-type/record--message value)
-(fn text-api--bulk [(value wit-type/record--message) {params}] wit-type/record--message
+(export/fn text-api--join [(first text/T) (second text/T)] text/T (text/format second "/" first))
+(export/fn text-api--identity [(value text/T)] text/T value)
+(export/fn text-api--measure [(value text/T)] i32/T (text/code-unit-length value))
+(export/fn text-api--mirror [(value wit-type/record--message)] wit-type/record--message value)
+(export/fn text-api--bulk [(value wit-type/record--message) {params}] wit-type/record--message
   (new wit-type/record--message (get value value) (+ (get value code) (+ extra-a0 extra-a13)) (get value note)))'''.encode())
     bridge, generate = packages["bridge"]
     put(bridge / "incoming.dx", generate(0, "deps", "--wit", "--target", "entry", "--import-declarations").encode())
@@ -3728,7 +3728,7 @@ def string_export_adapters(root):
     put(bridge / "logic.dx", f'''(import std/text)
 (import incoming)
 (import wit-type)
-(fn relay--echo [(value text/T)] text/T
+(export/fn relay--echo [(value text/T)] text/T
   (let/* [
     (mark (wit-type/area-mark))
     (joined (incoming/text-api--join value "🧪"))
@@ -3739,7 +3739,7 @@ def string_export_adapters(root):
              (text/= (incoming/text-api--identity "") "") (= (wit-type/area-mark) mark))
       (get wide value)
       (trap))))
-(fn relay--invalid [] i32/T
+(export/fn relay--invalid [] i32/T
   (text/code-unit-length (incoming/text-api--join "first payload" (text/slice-code-units "🧪" 0 1))))'''.encode())
     generate(0, "fmt", "--check", "incoming.dx", "adapter.dx", "wit-type.dx")
     serve(0, "build", "--target", "entry", "-o", root / "stage/text.wasm")

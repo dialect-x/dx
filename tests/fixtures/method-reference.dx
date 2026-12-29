@@ -18,20 +18,20 @@
   (let missing (variant (option/T i32/T) None)
     (= (option/value-or-else missing (method/ref default/T value _)) 0)))
 
-(trait Factory
+(export/trait Factory
   (make [i32/T] Self :static)
   (zero [] Self :static :default zero)
   (read [Self] i32/T))
 
-(fn/private (zero (A Factory)) [] A (method/static Factory make A 0))
-(struct Box [(value i32/T)])
-(fn/private wrap [(n i32/T)] Box (new Box n))
-(fn/private read [(box Box)] i32/T (get box value))
+(fn (zero (A Factory)) [] A (method/static Factory make A 0))
+(export/struct Box [(value i32/T)])
+(fn wrap [(n i32/T)] Box (new Box n))
+(fn read [(box Box)] i32/T (get box value))
 (impl Factory Box (make wrap) (read read))
-(trait Child :extends Factory)
+(export/trait Child :extends Factory)
 (impl Child Box)
 
-(fn/private (factory (A Child)) [] (-> i32/T A)
+(fn (factory (A Child)) [] (-> i32/T A)
   (method/ref Child make _))
 
 (test "inherited static factories and defaults have no receiver parameter"
@@ -43,19 +43,19 @@
       (= (get-value (empty)) 0)
       (= (read (apply (method/ref Child zero Box))) 0))))
 
-(fn/private increment [(n i32/T)] i32/T (+ n 1))
-(fn/private identity [(n i32/T)] i32/T n)
+(fn increment [(n i32/T)] i32/T (+ n 1))
+(fn identity [(n i32/T)] i32/T n)
 (impl Factory i32/T (make increment) (read identity))
 
-(fn/private number-ref [] (-> i32/T i32/T) (method/ref Factory make _))
+(fn number-ref [] (-> i32/T i32/T) (method/ref Factory make _))
 
-(fn/private factory-ref [] (-> i32/T Box) (method/ref Factory make _))
+(fn factory-ref [] (-> i32/T Box) (method/ref Factory make _))
 
-(fn/private default-ref [] (-> Box) (method/ref Child zero _))
+(fn default-ref [] (-> Box) (method/ref Child zero _))
 
-(fn/private build [(n i32/T)] Box (apply (method/ref Child make _) n))
+(fn build [(n i32/T)] Box (apply (method/ref Child make _) n))
 
-(fn/private delayed [(n i32/T)] Box
+(fn delayed [(n i32/T)] Box
   (let/* [
     (create (method/ref Child make _))
     (alias create)]
@@ -77,22 +77,22 @@
     (and (= (read (empty)) 0)
       (= (read (apply (method/ref Child zero _))) 0))))
 
-(trait Parse
+(export/trait Parse
   (maybe-parse [i32/T] (option/T Self) :static)
   (try-parse [i32/T] (result/T (option/T Self) bool/T) :static))
 
-(fn/private maybe-box [(n i32/T)] (option/T Box)
+(fn maybe-box [(n i32/T)] (option/T Box)
   (if (< n 0) (variant _ None) (variant _ Some (new Box n))))
 
-(fn/private try-box [(n i32/T)] (result/T (option/T Box) bool/T)
+(fn try-box [(n i32/T)] (result/T (option/T Box) bool/T)
   (variant _ Ok (maybe-box n)))
 
 (impl Parse Box (maybe-parse maybe-box) (try-parse try-box))
 
-(fn/private parse-box [(n i32/T)] (option/T Box)
+(fn parse-box [(n i32/T)] (option/T Box)
   (apply (method/ref Parse maybe-parse _) n))
 
-(fn/private (parser (A Parse)) [] (-> i32/T (option/T A))
+(fn (parser (A Parse)) [] (-> i32/T (option/T A))
   (method/ref Parse maybe-parse _))
 
 (test "an option result selects the factory through a bound or an immediate call"
@@ -101,7 +101,7 @@
       (match (parse 42) ((Some {value 42}) true) (_ false))
       (match (parse-box -1) ((None) true) (_ false)))))
 
-(fn/private delayed-parse [(n i32/T)] (result/T (option/T Box) bool/T)
+(fn delayed-parse [(n i32/T)] (result/T (option/T Box) bool/T)
   (let/* [
     (parse (method/ref Parse try-parse _))
     (alias parse)]
@@ -112,7 +112,7 @@
     ((Ok (Some {value 42})) true)
     (_ false)))
 
-(fn/private (from-input (A Parse)) [(n i32/T)] (option/T A)
+(fn (from-input (A Parse)) [(n i32/T)] (option/T A)
   (method/static Parse maybe-parse _ n))
 
 (test "direct static calls retain their arguments and infer through the result"
@@ -125,7 +125,7 @@
       (match parsed ((Some {value 42}) true) (_ false))
       (match ((from-input Box) 23) ((Some {value 23}) true) (_ false)))))
 
-(fn/private parse-number [(input text/T)] (result/T i32/T json/ReadError)
+(fn parse-number [(input text/T)] (result/T i32/T json/ReadError)
   (json/read-with input (method/ref json/Decode decode _)))
 
 (test "a decoder callback uses the result type supplied by the reader"
@@ -133,10 +133,10 @@
     (match (parse-number "42") ((Ok 42) true) (_ false))
     (match (parse-number "true") ((Err (Decode _)) true) (_ false))))
 
-(trait Recover
+(export/trait Recover
   ((recover E) [E] (result/T Self E) :static))
 
-(fn/private (recover-box E) [(error E)] (result/T Box E)
+(fn (recover-box E) [(error E)] (result/T Box E)
   (variant _ Ok (new Box 42)))
 
 (impl Recover Box (recover recover-box))
@@ -147,13 +147,13 @@
       ((Ok {value 42}) true)
       (_ false))))
 
-(trait Choose ((choose A) [Self A A] A))
-(fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
+(export/trait Choose ((choose A) [Self A A] A))
+(fn (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
 (impl Choose bool/T (choose pick))
 
 ; Produces empty slots without taking a value that fixes the item type.
-(trait Slots ((empty T) [] (option/T T) :static))
-(fn/private (vacant T) [] (option/T T) (variant _ None))
+(export/trait Slots ((empty T) [] (option/T T) :static))
+(fn (vacant T) [] (option/T T) (variant _ None))
 (impl Slots bool/T (empty vacant))
 
 (test "explicit method arguments select a result without context and preserve receiver inference"
@@ -177,7 +177,7 @@
       (flag true true false)
       (= (apply (method/ref Choose choose bool/T) false 1 42) 42))))
 
-(fn/private (pull A (C (iter/Cursor (Item A)))) [(cursor C)] (-> C (option/T A))
+(fn (pull A (C (iter/Cursor (Item A)))) [(cursor C)] (-> C (option/T A))
   (method/ref iter/Cursor next C))
 
 (test "an associated result follows each supplied receiver"
@@ -211,14 +211,14 @@
       (do (array/set trace 0 (+ (array/get trace 0) 10)) 0))
       (and (= result 1) (= (array/get trace 0) 11)))))
 
-(fn/private (read-with (A Factory)) [(item A)] i32/T
+(fn (read-with (A Factory)) [(item A)] i32/T
   (let (read-item (-> A _)) (method/ref Factory read _)
     (read-item item)))
 
 (test "a bounded receiver supplies an unknown output in a partial annotation"
   (= (read-with (new Box 42)) 42))
 
-(fn/private (earlier A) [(op (-> A A A)) (a A) (b A)] A (op a b))
+(fn (earlier A) [(op (-> A A A)) (a A) (b A)] A (op a b))
 
 (test "a reference before its receiver evidence waits for later arguments"
   (let smaller (method/ref order/Ord min _)

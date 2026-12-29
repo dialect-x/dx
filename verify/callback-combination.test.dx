@@ -4,7 +4,7 @@
 (import std/option)
 (import std/text)
 
-(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) total)
     (= (array/count-if cases (lambda [item]
@@ -63,7 +63,7 @@
       (matrix cases 64 36)
       (match (array/get cases 60)
         ((Repeated {expected false runs (:array {calls 0 ticks 1 result 0})
-          queries (:array (:array "4 5" "(-> (-> i32/T :effects [read]) :effects [])"))}) true)
+          queries (:array (:array "4 12" "(-> (-> i32/T :effects [read]) :effects [])"))}) true)
         (_ false))
       (match (array/get cases 62)
         ((Repeated {expected true runs (:array {calls 4 ticks 1 result 28})}) true)

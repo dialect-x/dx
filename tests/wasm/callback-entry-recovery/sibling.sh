@@ -57,7 +57,7 @@ WAT
     test "$(grep -c '^(wasm/rec ' "$work/$name-all.dx")" = 1
     for entry in run read keep; do
       recover_source "$name" "$name-$entry" "$entry"
-      test "$(grep -c '^(fn/type ' "$work/$name-$entry.dx")" = 3
+      test "$(grep -c '^(export/fn/type ' "$work/$name-$entry.dx")" = 3
       sibling_builds+=("$name-$entry")
     done
     sibling_builds+=("$name-all")

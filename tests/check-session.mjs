@@ -84,7 +84,7 @@ async function checkOverlay() {
   assert.deepEqual(freshReplies([rename, 'check', 'check-source ' + JSON.stringify(marked) + ' ' + rename, 'check'],
     {launcher: true}), [renamed, ok, renamed, ok])
   writeFileSync(file, disk)
-  writeFileSync(dep, '(fn value [] i32/T 42)')
+  writeFileSync(dep, '(export/fn value [] i32/T 42)')
   assert.deepEqual(await request(), ok)
   const invalid = await request('unknown')
   assert.equal(invalid.ok, false)
@@ -112,14 +112,14 @@ async function checkOverlay() {
   assert.ok(bad.diagnostic.startsWith(file + ':3:'), bad.diagnostic)
   assert.match(bad.diagnostic, /expects i64\/T, got i32\/T/)
   assert.deepEqual(await overlay(code), ok)
-  writeFileSync(dep, '(fn value [] bool/T true)')
+  writeFileSync(dep, '(export/fn value [] bool/T true)')
   assert.equal((await overlay(code)).ok, false)
   assert.deepEqual(await request(), ok)
   assert.equal((await overlay(code)).ok, false)
   rmSync(dep)
   assert.match((await overlay(code)).diagnostic, /dep\.dx: not found/)
   assert.deepEqual(await overlay(disk), ok)
-  writeFileSync(dep, '(fn value [] i32/T 43)', {flag: 'wx'})
+  writeFileSync(dep, '(export/fn value [] i32/T 43)', {flag: 'wx'})
   assert.deepEqual(await overlay(code), ok)
   for (const invalid of ['null', '"unterminated']) {
     assert.deepEqual(await request('check-source ' + invalid),
@@ -148,9 +148,9 @@ async function checkOverlay() {
     return expected
   }
   const answers = await compareRevision(code)
-  assert.deepEqual(answers[5].matches, [{start: offset, end: offset + 9, type: '(-> i32/T)', definition: dep + ':1:5'}])
+  assert.deepEqual(answers[5].matches, [{start: offset, end: offset + 9, type: '(-> i32/T)', definition: dep + ':1:12'}])
   const forms = line => ({ok: true, forms: '(type "dep/value" (span ' + offset + ' ' + (offset + 9) +
-    ') :type (-> i32/T) :result i32/T :definition ' + JSON.stringify(dep + ':' + line + ':5') + ')'})
+    ') :type (-> i32/T) :result i32/T :definition ' + JSON.stringify(dep + ':' + line + ':12') + ')'})
   assert.deepEqual(answers.at(-1), forms(1))
   assert.deepEqual(await request(formsQuery), {ok: true, forms: ''})
   assert.equal((await overlay(code, 'type --sexp --select (form fn)')).ok, false)
@@ -158,15 +158,15 @@ async function checkOverlay() {
   assert.equal((await overlay(code, 'type --with-definition --offsets 99999')).ok, false)
   assert.deepEqual(await overlay(code, queries[5]), answers[5])
   assert.deepEqual(await request(queries[5]), {ok: true, matches: []})
-  writeFileSync(dep, '\n(fn value [] i32/T 43)')
-  assert.equal((await overlay(code, queries[5])).matches[0].definition, dep + ':2:5')
+  writeFileSync(dep, '\n(export/fn value [] i32/T 43)')
+  assert.equal((await overlay(code, queries[5])).matches[0].definition, dep + ':2:12')
   assert.deepEqual(await overlay(code, formsQuery), forms(2))
-  writeFileSync(dep, '(fn value [] bool/T true)')
+  writeFileSync(dep, '(export/fn value [] bool/T true)')
   const changed = await compareRevision(code.replace('i32/T', 'bool/T'))
   assert.equal(changed[5].matches[0].type, '(-> bool/T)')
   assert.match(changed.at(-1).forms, /:result bool\/T/)
   assert.deepEqual(await overlay(code, queries[5]), await overlay(code))
-  writeFileSync(dep, '(fn value [] i32/T 43)')
+  writeFileSync(dep, '(export/fn value [] i32/T 43)')
   assert.equal((await overlay('(')).ok, false)
   assert.deepEqual(await overlay(code), ok)
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
@@ -198,7 +198,7 @@ async function checkOverlay() {
   assert.deepEqual(await request(), ok)
   const changeImport = '(replace (atom dep) other) (replace (atom dep/value) other/value)'
   const other = join(dir, 'other.dx')
-  writeFileSync(other, '(fn value [] i32/T 10)', {flag: 'wx'})
+  writeFileSync(other, '(export/fn value [] i32/T 10)', {flag: 'wx'})
   for (const [clauses, status] of [
     ['(replace (atom x) amount) (replace (atom y) x)', 0],
     [changeImport, 0],
@@ -260,29 +260,29 @@ async function checkOverlay() {
   assert.deepEqual(await overlay(draft, 'patch (replace (atom dep) dep :expect 1)'), {ok: true, source: draft})
   const revised = {ok: true, source: draft.replaceAll('dep', 'other')}
   assert.deepEqual(await overlay(draft, patch), revised)
-  writeFileSync(other, '(fn value [] bool/T false)')
+  writeFileSync(other, '(export/fn value [] bool/T false)')
   assert.equal((await overlay(draft, patch)).ok, false)
   rmSync(other)
   assert.match((await overlay(draft, patch)).diagnostic, /other\.dx: not found/)
-  writeFileSync(other, '(fn value [] i32/T 11)', {flag: 'wx'})
+  writeFileSync(other, '(export/fn value [] i32/T 11)', {flag: 'wx'})
   assert.deepEqual(await overlay(draft, patch), revised)
   // The same request becomes cacheable when the original graph starts watching other.
-  writeFileSync(dep, '(import other) (fn value [] i32/T (other/value))')
+  writeFileSync(dep, '(import other) (export/fn value [] i32/T (other/value))')
   assert.deepEqual(await overlay(draft, patch), revised)
   assert.deepEqual(await overlay(draft, patch), revised)
-  writeFileSync(other, '(fn value [] bool/T false)')
+  writeFileSync(other, '(export/fn value [] bool/T false)')
   assert.equal((await overlay(draft, patch)).ok, false)
-  writeFileSync(other, '(fn value [] i32/T 12)')
+  writeFileSync(other, '(export/fn value [] i32/T 12)')
   assert.deepEqual(await overlay(draft, patch), revised)
   // Removing the transitive edge must also remove coverage for the preview.
-  writeFileSync(dep, '(fn value [] i32/T 43)')
+  writeFileSync(dep, '(export/fn value [] i32/T 43)')
   assert.deepEqual(await overlay(draft, patch), revised)
   rmSync(other)
   assert.match((await overlay(draft, patch)).diagnostic, /other\.dx: not found/)
   assert.deepEqual(await overlay(draft, 'type 3 9'), {ok: true, type: 'i32/T'})
-  writeFileSync(dep, '(fn value [] bool/T true)')
+  writeFileSync(dep, '(export/fn value [] bool/T true)')
   assert.equal((await overlay(draft, cases[0][0])).ok, false)
-  writeFileSync(dep, '(fn value [] i32/T 0)')
+  writeFileSync(dep, '(export/fn value [] i32/T 0)')
   assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
   assert.equal((await request(cases[0][0])).ok, false)
   assert.equal(readFileSync(file, 'utf8'), disk)
@@ -297,7 +297,7 @@ async function checkNameSuggestions() {
     ['(coust 3)', null],
     ['(other 4)', "unbound name 'coust'"],
   ]) {
-    writeFileSync(dep, `(fn value [] i32/T\n  (let/* [${bindings}]\n    coust))`)
+    writeFileSync(dep, `(export/fn value [] i32/T\n  (let/* [${bindings}]\n    coust))`)
     await compare(expected === null)
     if (expected) assert.equal((await request()).diagnostic, `${dep}:3:5: ${expected}`)
   }
@@ -312,7 +312,7 @@ async function checkNameSuggestions() {
     ['(count A) (court A)', missing],
     ['(mut coust A)', null],
   ]) {
-    writeFileSync(dep, `(struct (Box A) [${fields}])`)
+    writeFileSync(dep, `(export/struct (Box A) [${fields}])`)
     await compare(expected === null)
     if (expected) assert.equal((await request()).diagnostic, expected)
   }
@@ -325,7 +325,7 @@ async function checkNameSuggestions() {
     ['(Coust A)', null],
     ['(Other A)', unknown],
   ]) {
-    writeFileSync(dep, `(enum (T A) (Empty) ${cases})`)
+    writeFileSync(dep, `(export/enum (T A) (Empty) ${cases})`)
     await compare(expected === null)
     assert.deepEqual(await request('type 3 14'), expected
       ? {ok: false, diagnostic: expected}
@@ -338,17 +338,17 @@ async function checkNameSuggestions() {
     const hint = missing + ". Did you mean 'd/value'?"
     writeFileSync(file, '(import dep :as d)\n' + call)
     for (const [declaration, diagnostic] of [
-      ['(fn value [] i32/T 42)', hint],
-      ['(fn/private value [] i32/T 42)', missing],
+      ['(export/fn value [] i32/T 42)', hint],
+      ['(fn value [] i32/T 42)', missing],
       ['(global value i32/T 42)', missing],
-      ['(fn value [] i32/T 42)', hint],
+      ['(export/fn value [] i32/T 42)', hint],
     ]) {
       writeFileSync(dep, declaration)
       assert.deepEqual(await request(), {ok: false, diagnostic})
     }
     writeFileSync(file, '(import dep :as d)\n' + call.replace('dep/value', 'd/value'))
     assert.deepEqual(await request(), {ok: true})
-    assert.deepEqual(await request('definition 2 ' + column), {ok: true, definition: dep + ':1:5'})
+    assert.deepEqual(await request('definition 2 ' + column), {ok: true, definition: dep + ':1:12'})
   }
 }
 // Compare both arm orders while the parameter, result or body changes.
@@ -601,8 +601,8 @@ async function checkCallbacks() {
     (do (run) (d/invoke :f other))))`)
     for (const [type, value] of [['i32/T', '41'], ['bool/T', 'false'], [null, null], ['text/T', '"ok"']]) {
       writeFileSync(dep, type
-        ? `(fn invoke [(f (-> ${type} i32/T))] i32/T (f ${value}))`
-        : '(fn invoke [(f i32/T)] i32/T f)')
+        ? `(export/fn invoke [(f (-> ${type} i32/T))] i32/T (f ${value}))`
+        : '(export/fn invoke [(f i32/T)] i32/T f)')
       await compare(type !== null)
       if (type) {
         for (const position of ['3 12', '4 6']) {
@@ -629,7 +629,7 @@ async function checkCallbacks() {
   // A qualified built-in can become a user function after an import edit.
   {
     const entry = '(fn answer [] i32/T\n  (let keep (lambda [x] 42) (do () (keep (i64/+ 1 2)))))'
-    writeFileSync(dep, '(fn + [(x i32/T) (y i32/T)] bool/T (< x y))')
+    writeFileSync(dep, '(export/fn + [(x i32/T) (y i32/T)] bool/T (< x y))')
     const builtin = entry.replace('1 2', '(i64/literal "1") (i64/literal "2")')
     for (const [program, input] of [
       [builtin, 'i64/T'], ['(import dep :as i64) ' + entry, 'bool/T'],
@@ -756,7 +756,7 @@ ${line}`)
   }
   writeFileSync(file, '(import dep)')
   for (const body of ['(let/*)', '(let/* [(x 1)])', '(let/* [] 0 1)']) {
-    writeFileSync(dep, `(fn f [] i32/T\n  ${body})`)
+    writeFileSync(dep, `(export/fn f [] i32/T\n  ${body})`)
     await compare(false)
     assert.equal((await request()).diagnostic,
       `${dep}:2:4: let/* expects a binding list and a body. Use (let/* [(name value)] body)`)
@@ -774,7 +774,7 @@ ${line}`)
       ['[(x 1) (x (+ x 1))]', null, null],
     ]) {
       const line = `  (do "🙂" (let/* ${bindings} x)))`
-      writeFileSync(dep, '(fn f [(x i32/T)] i32/T\n' + line)
+      writeFileSync(dep, '(export/fn f [(x i32/T)] i32/T\n' + line)
       await compare(!reason)
       if (reason) {
         const column = [...line.slice(0, line.indexOf(token))].length + 1
@@ -833,7 +833,7 @@ async function checkConstructors() {
   }
 
   // The same parameter can be visible or hidden behind an alias after a dependency edit.
-  const declarations = '(enum (Choice A B) (Left A) (Right B)) (struct (Box A B) [(value A)])'
+  const declarations = '(export/enum (Choice A B) (Left A) (Right B)) (export/struct (Box A B) [(value A)])'
   for (const [expression, owner] of [
     ['(new d/Row 1)', 'd/Row'],
     ['(new (d/Row _) 1)', 'd/Row'],
@@ -845,8 +845,8 @@ async function checkConstructors() {
     writeFileSync(file, '(import dep :as d)\n' + line)
     for (const slots of ['i32/T Item', 'Item i32/T']) {
       writeFileSync(dep, `${declarations}
-(type/alias (Reply Item) (Choice ${slots}))
-(type/alias (Row Item) (Box ${slots}))`)
+(export/type (Reply Item) (Choice ${slots}))
+(export/type (Row Item) (Box ${slots}))`)
       const valid = slots.startsWith('Item')
       // An unapplied constructor has no payload argument to infer from.
       if (valid && expression.startsWith('(variant/fn ')) {
@@ -1116,7 +1116,7 @@ async function checkNestedCallbacks() {
       '    (array/map (d/samples 42) step)))'].join('\n')
     writeFileSync(file, source)
     for (const type of ['i32/T', 'bool/T', 'text/T']) {
-      writeFileSync(dep, `(fn samples [(n i32/T)] (array/T ${type}) (array/literal ${type}))`)
+      writeFileSync(dep, `(export/fn samples [(n i32/T)] (array/T ${type}) (array/literal ${type}))`)
       await compare(true)
       assert.deepEqual(await request('type 4 22'), {ok: true, type})
     }
@@ -1175,7 +1175,7 @@ async function checkNestedCallbacks() {
       '  (let/* [(step (lambda [x] 21)) (next step)]',
       '    (+ (d/first step) (d/second :action next))))'].join('\n'))
     const receiver = (name, type, value) =>
-      `(fn ${name} [(action (-> ${type} i32/T))] i32/T (action ${value}))`
+      `(export/fn ${name} [(action (-> ${type} i32/T))] i32/T (action ${value}))`
     const count = ['i32/T', '1']
     const flag = ['bool/T', 'true']
     for (const [a, b] of [[count, count], [count, flag], [flag, flag], [count, count]]) {
@@ -1218,7 +1218,7 @@ async function checkNestedCallbacks() {
     for (const error of ['text/T', 'bool/T', null, 'text/T']) {
       const result = `(r/T A ${error ?? 'E'})`
       writeFileSync(dep, ['(import std/result :as r)',
-        `(fn (use ${error ? 'A' : 'A E'}) [(step (-> i32/T ${result})) (n i32/T)] ${result} (step n))`].join('\n'))
+        `(export/fn (use ${error ? 'A' : 'A E'}) [(step (-> i32/T ${result})) (n i32/T)] ${result} (step n))`].join('\n'))
       await compare(error !== null)
       if (error) {
         assert.deepEqual(await request('type 4 8'), {ok: true, type: `(-> i32/T (r/T i32/T ${error}))`})
@@ -1256,7 +1256,7 @@ async function checkNestedCallbacks() {
       for (const [item, type] of [['42', 'i32/T'], ['true', 'bool/T'], ['', null], ['43', 'i32/T']]) {
         writeFileSync(path, [
           '(fn (read A) [(get (-> bool/T A)) (fallback A)] A (get true))',
-          '(fn count [] i32/T',
+          '(export/fn count [] i32/T',
           '  (let xs (read',
           '    (lambda [flag]',
           body,
@@ -1279,7 +1279,7 @@ async function checkNestedCallbacks() {
       if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
       for (const [item, ok] of [['42', true], ['false', false], ['43', true]]) {
         writeFileSync(path, [
-          '(fn use [] i32/T',
+          '(export/fn use [] i32/T',
           '  (let x ' + item,
           '    (let f (lambda [(flag bool/T)]',
           body,
@@ -1302,10 +1302,10 @@ async function checkPrivateResults() {
   {
     const depth = 1200
     const chain = Array.from({length: depth}, (_, i) =>
-      `(fn/private f${i} [] _ (+ (f${i + 1}) (f${i + 1})))`).join('\n')
+      `(fn f${i} [] _ (+ (f${i + 1}) (f${i + 1})))`).join('\n')
     const column = chain.indexOf('_') + 1
     for (const last of ['0', '(f0)', '1']) {
-      writeFileSync(file, chain + `\n(fn/private f${depth} [] _ ${last})`)
+      writeFileSync(file, chain + `\n(fn f${depth} [] _ ${last})`)
       await compare(last !== '(f0)')
       if (last === '(f0)') {
         assert.equal((await request()).diagnostic,
@@ -1318,12 +1318,12 @@ async function checkPrivateResults() {
   // Same-named helpers in different namespaces must never share a result.
   for (const [body, type] of [['true', 'bool/T'], ['"dx"', 'text/T'], ['false', 'bool/T']]) {
     writeFileSync(file, [
-      '(namespace left (fn/private get-value [] _ 42) (fn read [] i32/T (get-value)))',
-      `(namespace right (fn/private get-value [] _ ${body}) (fn read [] ${type} (get-value)))`,
+      '(namespace left (fn get-value [] _ 42) (export/fn read [] i32/T (get-value)))',
+      `(namespace right (fn get-value [] _ ${body}) (export/fn read [] ${type} (get-value)))`,
       '(fn run [] i32/T (do (right/read) (left/read)))',
     ].join('\n'))
     await compare(true)
-    assert.deepEqual(await request('type 2 43'), {ok: true, type})
+    assert.deepEqual(await request('type 2 35'), {ok: true, type})
   }
   // The missing parameter can move without changing the body or the declaration name.
   const prefix = '(import std/result) (type/alias (Flip E A) (result/T A E))\n'
@@ -1336,7 +1336,7 @@ async function checkPrivateResults() {
     ['(array/T _)', '(array/literal _)', 0],
     ['(array/T _)', '(array/literal _ 42)', null],
   ]) {
-    const header = '(fn/private f [] ' + annotation
+    const header = '(fn f [] ' + annotation
     writeFileSync(file, prefix + header + ' ' + body + ')')
     await compare(missing === null)
     if (missing !== null) {
@@ -1353,16 +1353,16 @@ async function checkPrivateResults() {
     ['_ (let x (array/literal _) 42)', '_)', "cannot infer array element type, replace '_' with an element type"],
     ['_ (variant result/T Ok 42)', 'result/T', "cannot infer type argument 'E' for 'result/T'"],
   ]) {
-    const line = '(fn/private f [] ' + body + ')'
+    const line = '(fn f [] ' + body + ')'
     writeFileSync(file, prefix + line)
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:2:${line.indexOf(token) + 1}: ${message}`)
   }
   // A body edit can change the element inferred for an earlier empty exit.
   {
-    const header = '(fn/private items [(flag bool/T)] (array/T _) '
+    const header = '(fn items [(flag bool/T)] (array/T _) '
     const column = header.indexOf('_') + 1
-    const caller = '(fn use [] i32/T (array/get (items false) 0))'
+    const caller = '(export/fn use [] i32/T (array/get (items false) 0))'
     for (const path of [file, dep]) {
       if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
       for (const [item, ok] of [['42', true], ['true', false], ['', false], ['43', true]]) {
@@ -1377,12 +1377,12 @@ async function checkPrivateResults() {
   }
   // Changing a payload changes the inferred result even though the written owner, the caller and the function header are unchanged.
   {
-    const header = '(fn/private item [] (o/T _) '
+    const header = '(fn item [] (o/T _) '
     const column = header.indexOf('_') + 1
     for (const [path, caller] of [
-      [file, '(fn use [] i32/T (o/value-or (item) 0))'],
+      [file, '(export/fn use [] i32/T (o/value-or (item) 0))'],
       [file, '(fn (use A) [(x A)] (o/T i32/T) (item))'],
-      [dep, '(fn use [] i32/T (o/value-or (item) 0))'],
+      [dep, '(export/fn use [] i32/T (o/value-or (item) 0))'],
     ]) {
       if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
       for (const [payload, ok] of [['Some 42', true], ['Some false', false], ['None', false], ['Some 43', true]]) {
@@ -1401,12 +1401,12 @@ async function checkPrivateResults() {
   // Change the result under an unchanged concrete or generic caller.
   // Check both the entry and an imported module with a private helper.
   {
-    const header = '(fn/private (pick A B) [(x A) (y B)] _ '
+    const header = '(fn (pick A B) [(x A) (y B)] _ '
     const column = header.indexOf('_') + 1
     for (const [path, caller] of [
-      [file, '(fn use [] i32/T (pick 42 true))'],
+      [file, '(export/fn use [] i32/T (pick 42 true))'],
       [file, '(fn (use T) [(x T)] T (pick x true))'],
-      [dep, '(fn use [] i32/T (pick 42 true))'],
+      [dep, '(export/fn use [] i32/T (pick 42 true))'],
     ]) {
       if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
       for (const [body, ok] of [['x', true], ['y', false], ['(pick x y)', false], ['x', true]]) {
@@ -1424,7 +1424,7 @@ async function checkPrivateResults() {
   }
   // An inferred helper's body is part of the contract of every caller.
   for (const caller of ['(fn use [] i32/T (value))', '(fn (use A) [(x A)] i32/T (value))']) {
-    const prefix = '(fn/private value [] _ '
+    const prefix = '(fn value [] _ '
     for (const [body, ok] of [['42', true], ['true', false], ['(value)', false], ['(trap)', false], ['43', true]]) {
       writeFileSync(file, caller + '\n' + prefix + body + ')')
       await compare(ok)
@@ -1473,7 +1473,7 @@ async function checkIndirectCalls() {
       ['A B', null],
     ]) {
       const second = params.includes('B') ? 'B' : 'A'
-      writeFileSync(dep, `(fn (choose ${params}) [(x A) (y ${second})] A x)`)
+      writeFileSync(dep, `(export/fn (choose ${params}) [(x A) (y ${second})] A x)`)
       await compare(error === null)
       if (error) {
         const at = call.indexOf(second === 'A' ? 'true' : 'd/choose') + 1
@@ -1509,7 +1509,7 @@ async function checkIndirectCalls() {
         `${file}:3:${call.indexOf('true') + 1}: argument ${bad} of 'apply' expects i32/T, got bool/T`)
     }
   }
-  writeFileSync(dep, '(fn (id A) [(x A)] A x)')
+  writeFileSync(dep, '(export/fn (id A) [(x A)] A x)')
   for (const other of ['(lambda [(x bool/T)] x)', 'h/id', '(lambda [(x i32/T)] x)']) {
     const line = `  (let f (if true h/id ${other}) ()))`
     const column = line.indexOf('h/id') + 1
@@ -1625,7 +1625,7 @@ ${binding}
       ['[(x i32/T)]', null],
     ]) {
       const line = `  (lambda ${params} 42))`
-      writeFileSync(dep, '(fn make [] (-> i32/T i32/T)\n' + line)
+      writeFileSync(dep, '(export/fn make [] (-> i32/T i32/T)\n' + line)
       await compare(message === null)
       if (message) {
         const column = line.indexOf(params.includes('bool/T') ? 'bool/T' : '[') + 1
@@ -1675,16 +1675,16 @@ ${binding}
     await checkExits()
   }
   {
-    const compose = '(fn (compose A B C) [(g (-> B C)) (f (-> A B))] (-> A C) (lambda [x] (g (f x))))'
+    const compose = '(export/fn (compose A B C) [(g (-> B C)) (f (-> A B))] (-> A C) (lambda [x] (g (f x))))'
     const choice = ['(import dep :as h)',
-      '(fn run [(flag bool/T)] unit/T',
+      '(export/fn run [(flag bool/T)] unit/T',
       '  (let step (h/compose',
       '    (lambda [x] x)',
       '    (let base h/inc',
       '      (match flag (true base) (false (lambda [n] n))))) ()))'].join('\n')
     writeFileSync(file, choice)
     for (const type of ['text/T', 'i32/T']) {
-      writeFileSync(dep, `(fn inc [(n ${type})] ${type} n)\n${compose}`)
+      writeFileSync(dep, `(export/fn inc [(n ${type})] ${type} n)\n${compose}`)
       await compare(true)
       assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} ${type})`})
       for (const pos of ['4 14', '6 47']) {
@@ -1703,13 +1703,13 @@ ${binding}
     await compare(true)
   }
   {
-    const twice = '(fn (twice A) [(step (-> A A))] (-> A A) (lambda [x] (step (step x))))'
+    const twice = '(export/fn (twice A) [(step (-> A A))] (-> A A) (lambda [x] (step (step x))))'
     const choice = ['(import dep :as h)',
-      '(fn run [(flag bool/T)] unit/T',
+      '(export/fn run [(flag bool/T)] unit/T',
       '  (let f (h/twice (if flag h/inc (lambda [x] x))) ()))'].join('\n')
     writeFileSync(file, choice)
     for (const type of ['bool/T', 'i32/T']) {
-      writeFileSync(dep, `(fn inc [(n ${type})] ${type} n)\n${twice}`)
+      writeFileSync(dep, `(export/fn inc [(n ${type})] ${type} n)\n${twice}`)
       await compare(true)
       assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} ${type})`})
       assert.deepEqual(await request('type 3 43'), {ok: true, type})
@@ -1728,11 +1728,11 @@ ${binding}
   }
   {
     const choice = ['(import dep :as h)',
-      '(fn run [(flag bool/T)] unit/T',
+      '(export/fn run [(flag bool/T)] unit/T',
       '  (let step (if flag (lambda [x] x) h/known) ()))'].join('\n')
     writeFileSync(file, choice)
     for (const ty of ['bool/T', 'text/T', 'i32/T']) {
-      writeFileSync(dep, `(fn known [(x ${ty})] ${ty} x)\n(fn (id A) [(x A)] A x)`)
+      writeFileSync(dep, `(export/fn known [(x ${ty})] ${ty} x)\n(export/fn (id A) [(x A)] A x)`)
       await compare(true)
       assert.deepEqual(await request('type 3 31'), {ok: true, type: ty})
       for (const column of [8, 37]) {
@@ -1752,7 +1752,7 @@ ${binding}
     assert.deepEqual(await request('type 3 22'), {ok: true, type: '(-> i32/T i32/T)'})
   }
   {
-    const choice = ['(fn run [(flag bool/T)] unit/T',
+    const choice = ['(export/fn run [(flag bool/T)] unit/T',
       '  (let step (if flag',
       '    (lambda [x] x)',
       '    (lambda [(x i32/T)] x))',
@@ -1777,9 +1777,9 @@ ${binding}
     await compare(true)
   }
   {
-    writeFileSync(dep, '(fn (invoke T U) [(step (-> T U)) (value T)] U (step value))')
+    writeFileSync(dep, '(export/fn (invoke T U) [(step (-> T U)) (value T)] U (step value))')
     const choice = ['(import dep :as h)',
-      '(fn run [(flag bool/T)] unit/T',
+      '(export/fn run [(flag bool/T)] unit/T',
       '  (let answer (h/invoke',
       '    (if flag (lambda [x] x) (lambda [x] false)) 42) ()))'].join('\n')
     for (const value of ['true', '42', 'false']) {
@@ -1971,7 +1971,7 @@ async function checkPatterns() {
     ['dep', 'Gone', 'i32/T'], ['dep', 'Item', 'f32/T'], ['dep', 'Item', 'i32/T'],
   ]) {
     writeFileSync(file, `(import dep :as z) (import dep :as ${alias})\n(fn read [(value z/T)] i32/T\n${branch}`)
-    const declaration = `(enum T (Empty) (${name} ${payload}))`
+    const declaration = `(export/enum T (Empty) (${name} ${payload}))`
     writeFileSync(dep, declaration)
     const ok = name === 'Item' && payload === 'i32/T'
     await compare(ok)
@@ -1989,7 +1989,7 @@ async function checkPatterns() {
     }
   }
   // Narrowing an imported record preserves both field and local source locations.
-  const row = '(struct (Row A) [(value A)])'
+  const row = '(export/struct (Row A) [(value A)])'
   for (const [subject, pattern, fallback] of [
     ['(Nullable (d/Row i32/T))', 'non-null', ''],
     ['(Nullable eq/T)', ':is (d/Row i32/T)', ' (_ -1)'],
@@ -2018,7 +2018,7 @@ async function checkPatterns() {
   for (const [storage, missing] of [
     [':packed 8', null], [':packed 16', 256], ['', -2147483648], [':packed 8', null],
   ]) {
-    writeFileSync(dep, `(struct (Row A) [(tag i32/T ${storage}) (data A)])`)
+    writeFileSync(dep, `(export/struct (Row A) [(tag i32/T ${storage}) (data A)])`)
     await compare(missing === null)
     const reply = await request('type 3 ' + use)
     if (missing === null) {
@@ -2062,7 +2062,7 @@ async function checkPatterns() {
       choice + ') true) (dep/values)) (array/length xs)))',
     ].join('\n'))
     for (const type of ['bool/T', 'i32/T']) {
-      writeFileSync(dep, `(fn values [] (array/T ${type}) (array/literal _))`)
+      writeFileSync(dep, `(export/fn values [] (array/T ${type}) (array/literal _))`)
       await compare(true)
       for (const marker of choice.matchAll(/_\)/g)) {
         assert.deepEqual(await request(`type 5 ${marker.index + 1}`), {ok: true, type})
@@ -2080,13 +2080,13 @@ async function checkPatterns() {
       '    (p/make (dep/values) (array/literal _))) 42))',
     ].join('\n'))
     for (const type of ['i32/T', 'bool/T']) {
-      writeFileSync(dep, `(fn values [] (array/T ${type}) (array/literal _))`)
+      writeFileSync(dep, `(export/fn values [] (array/T ${type}) (array/literal _))`)
       await compare(true)
       assert.deepEqual(await request(`type 5 ${left.indexOf('_') + 1}`), {ok: true, type})
     }
   }
   {
-    const header = '(import std/pair :as p)\n(fn (choose A B) [(row (p/T A B)) (fallback A)] A (get row first))\n'
+    const header = '(import std/pair :as p)\n(export/fn (choose A B) [(row (p/T A B)) (fallback A)] A (get row first))\n'
     const begin = '  (let xs (choose (p/make (array/literal _) true) '
     for (const [fallback, type] of [['(array/literal _ 42)', 'i32/T'], ['false', null], ['(array/literal _ true)', 'bool/T']]) {
       writeFileSync(file, header + '(fn f [] i32/T\n' + begin + fallback + ') (array/length xs)))')
@@ -2100,7 +2100,7 @@ async function checkPatterns() {
     }
   }
   {
-    const header = '(import std/pair :as p)\n(fn (first A B) [(row (p/T A B))] A (get row first))\n'
+    const header = '(import std/pair :as p)\n(export/fn (first A B) [(row (p/T A B))] A (get row first))\n'
     const body = '  (first (p/make (array/literal _) true)))'
     for (const type of ['i32/T', 'bool/T']) {
       writeFileSync(file, header + `(fn run [] (array/T ${type})\n` + body)
@@ -2115,7 +2115,7 @@ async function checkPatterns() {
   }
   writeFileSync(file, '(import dep)')
   {
-    const header = '(import std/pair :as p)\n(fn f [] i32/T\n'
+    const header = '(import std/pair :as p)\n(export/fn f [] i32/T\n'
     for (const item of ['bool/T', '_', 'i32/T']) {
       const line = `  (let ([[xs n] ok] (p/T (p/T (array/T ${item}) _) _)) (p/make (p/make (array/literal _) 42) true) n))`
       writeFileSync(dep, header + line)
@@ -2128,7 +2128,7 @@ async function checkPatterns() {
     }
   }
   {
-    const header = '(import std/pair :as p)\n(fn f [] i32/T\n'
+    const header = '(import std/pair :as p)\n(export/fn f [] i32/T\n'
     for (const [pattern, item, reason] of [
       ['[xs n]', 'i32/T', null],
       ['[xs n]', '_', "cannot infer array element type, replace '_' with an element type"],
@@ -2145,7 +2145,7 @@ async function checkPatterns() {
     }
   }
   {
-    const header = '(import std/pair)\n(struct Row [(x (pair/T i32/T i32/T))])\n(fn f [(r Row)] i32/T\n'
+    const header = '(import std/pair)\n(export/struct Row [(x (pair/T i32/T i32/T))])\n(export/fn f [(r Row)] i32/T\n'
     for (const [pattern, token, reason] of [
       ['{x [a]}', '[', 'pair pattern expects two entries, got 1. Use [left right]'],
       ['{x [a :b]}', ':b', "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern"],
@@ -2177,7 +2177,7 @@ async function checkPatterns() {
     }
   }
   {
-    const header = '(struct Row [(x i32/T) (n i32/T)])\n(fn f [(r Row)] i32/T\n'
+    const header = '(export/struct Row [(x i32/T) (n i32/T)])\n(export/fn f [(r Row)] i32/T\n'
     for (const [pattern, token, reason] of [
       ['x n :n', ':n', "duplicate binding 'n'"],
       ['n x :n', ':n', "duplicate field 'n' in record pattern"],
@@ -2226,7 +2226,7 @@ async function checkPropagation() {
   // A warm checker must use the alias and result type at the propagation site.
   const forward = [
     '(import std/result :as r)', '(import std/option :as maybe)', '(import std/pair :as p)',
-    '(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
+    '(export/fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
     '  (variant r/T Ok (try/result x)))'
   ].join('\n')
   writeFileSync(file, '(import std/option :as other) (import dep)')
@@ -2263,13 +2263,13 @@ async function checkPropagation() {
     '  (variant r/T Ok (try/option v :error (d/reason))))',
   ].join('\n'))
   for (const ty of ['text/T', 'bool/T', 'text/T']) {
-    writeFileSync(dep, `(fn reason [] ${ty} ${ty === 'text/T' ? '"missing"' : 'false'})`)
+    writeFileSync(dep, `(export/fn reason [] ${ty} ${ty === 'text/T' ? '"missing"' : 'false'})`)
     await compare(ty === 'text/T')
   }
   // A change to the mapper signature can invalidate the propagation site.
   for (const output of ['text/T', 'bool/T', 'text/T']) {
     const value = output === 'text/T' ? '"bad"' : 'false'
-    writeFileSync(dep, `(fn describe [(code i32/T)] ${output} ${value})`)
+    writeFileSync(dep, `(export/fn describe [(code i32/T)] ${output} ${value})`)
     writeFileSync(file, [
       '(import dep :as d)',
       '(import std/result :as r)',
@@ -2314,7 +2314,7 @@ async function checkLibraryItems() {
   (do (f/try-values xs 0
     (lambda [n x] (variant r/T Ok (+ n x)))) ()))`, '5:40: ' + mismatch)
 
-  const header = '(import std/json)\n(import std/map)\n(struct Token [])\n'
+  const header = '(import std/json)\n(import std/map)\n(export/struct Token [])\n'
   await reject(header + '(fn bad [(m (map/T i32/T bool/T))] json/T (json/of m))',
     "4:44: 'json/of' requires (map/T i32/T bool/T) to implement json/Encode")
   await reject(header + '(fn bad [(m (map/T text/T (array/T Token)))] json/T (json/of m))',
@@ -2327,7 +2327,7 @@ async function checkLibraryItems() {
 async function checkAliasChain() {
   const chain = Array.from({length: 10000}, (_, i) => `(type/alias A${i} A${i + 1})\n`).join('')
   function edit(target, value = '42') {
-    writeFileSync(file, chain + `(type/alias A10000 ${target})\n(fn answer [] A0 ${value})`)
+    writeFileSync(file, chain + `(type/alias A10000 ${target})\n(fn answer [] A0 ${value})\n(export "answer" answer)`)
   }
   edit('i32/T')
   assert.deepEqual(await request(), {ok: true})
@@ -2346,10 +2346,10 @@ async function checkAliasChain() {
   assert.deepEqual(await request(), {ok: true})
 
   // Change only the defining namespace while retaining both the alias and its caller.
-  writeFileSync(join(dir, 'bridge.dx'), '(import dep) (type/alias Wrapped dep/T)', {flag: 'wx'})
+  writeFileSync(join(dir, 'bridge.dx'), '(import dep) (export/type Wrapped dep/T)', {flag: 'wx'})
   writeFileSync(file, '(import bridge) (fn f [] bridge/Wrapped (new bridge/Wrapped))')
   for (const tag of ['struct', 'struct/opaque', 'struct']) {
-    writeFileSync(dep, `(${tag} Secret []) (type/alias T Secret)`)
+    writeFileSync(dep, `(export/${tag} Secret []) (export/type T Secret)`)
     const expected = tag === 'struct' ? {ok: true}
       : {ok: false, diagnostic: `${file}:1:46: opaque record 'dep/Secret'`}
     assert.deepEqual(await request(), expected)
@@ -2360,9 +2360,9 @@ async function checkItems() {
   await checkAliasChain()
   await checkLibraryItems()
   // Change the shape and element independently while retaining the caller.
-  const call = '(fn/private run [] _ (forward 0))'
+  const call = '(fn run [] _ (forward 0))'
   const read = '(fn (head E (T (d/Read (Item (array/T E))))) [(x T)] E (array/get (method d/Read get x) 0))'
-  const forward = '(fn (forward A (B (d/Read (Item (array/T A))))) [(x B)] A (head x))'
+  const forward = '(export/fn (forward A (B (d/Read (Item (array/T A))))) [(x B)] A (head x))'
   writeFileSync(file, ['(import dep :as d)', read, forward, call].join('\n'))
   for (const [item, value, element] of [
     ['(array/T i32/T)', '(array/literal _ 42)', 'i32/T'],
@@ -2371,8 +2371,8 @@ async function checkItems() {
     ['(array/T i32/T)', '(array/literal _ 42)', 'i32/T'],
   ]) {
     writeFileSync(dep, [
-      '(trait Read (type Item) (get [Self] Item))',
-      `(fn get-value [(x i32/T)] ${item} ${value})`,
+      '(export/trait Read (type Item) (get [Self] Item))',
+      `(export/fn get-value [(x i32/T)] ${item} ${value})`,
       `(impl Read i32/T (type Item ${item}) (get get-value))`,
     ].join('\n'))
     await compare(element !== null)
@@ -2381,7 +2381,7 @@ async function checkItems() {
         {ok: true, type: `(-> i32/T ${element})`})
     } else {
       assert.equal((await request()).diagnostic,
-        `${file}:4:23: expected 'Item' of 'd/Read' to be (array/T A), got i32/T`)
+        `${file}:4:15: expected 'Item' of 'd/Read' to be (array/T A), got i32/T`)
     }
   }
   for (const declaration of [
@@ -2398,7 +2398,7 @@ async function checkItems() {
     ['((extract _ _) 0)', 'extract'],
     ['(method Use run true 0)', 'run'],
   ]) {
-    const use = `(fn/private call [] _ ${expression})`
+    const use = `(fn call [] _ ${expression})`
     writeFileSync(file, [
       '(import dep :as d)',
       '(fn (extract E (T (d/Read (Item (-> E E))))) [(v T)] E (trap))',
@@ -2411,7 +2411,7 @@ async function checkItems() {
       ['(-> i32/T bool/T)', false], ['(-> bool/T bool/T)', true],
       ['(-> i32/T bool/T i32/T)', false], ['(-> i32/T i32/T)', true],
     ]) {
-      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
+      writeFileSync(dep, `(export/trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
       await compare(valid)
       if (!valid) assert.equal((await request()).diagnostic,
         `${file}:6:${use.indexOf(name) + 1}: expected 'Item' of 'd/Read' to be (-> E E), got ${actual}`)
@@ -2431,7 +2431,7 @@ async function checkItems() {
     for (const [actual, inferred] of [
       ['(-> bool/T bool/T)', 'bool/T'], ['(-> bool/T i32/T)', null], ['(-> i32/T i32/T)', 'i32/T'],
     ]) {
-      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
+      writeFileSync(dep, `(export/trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
       await compare(inferred !== null)
       if (inferred) {
         assert.deepEqual(await request('type 3 ' + (use.indexOf('[n]') + 2)), {ok: true, type: inferred})
@@ -2443,13 +2443,13 @@ async function checkItems() {
   }
   // A generic view must follow a changed receiver item across warm queries.
   {
-    const call = '(fn/private run [] _ (v/pack 42))'
+    const call = '(fn run [] _ (v/pack 42))'
     writeFileSync(file, ['(import dep :as v)', call].join('\n'))
     for (const [item, value] of [['bool/T', 'true'], ['i32/T', 'n'], ['bool/T', 'false']]) {
       writeFileSync(dep, [
-        '(trait Source (type Item) (read [Self] Item))',
-        '(trait/view (T E) :of (Source (Item E)) :pack pack)',
-        `(fn read [(n i32/T)] ${item} ${value})`,
+        '(export/trait Source (type Item) (read [Self] Item))',
+        '(export/trait/view (T E) :of (Source (Item E)) :pack pack)',
+        `(export/fn read [(n i32/T)] ${item} ${value})`,
         `(impl Source i32/T (type Item ${item}) (read read))`,
       ].join('\n'))
       await compare(true)
@@ -2466,8 +2466,8 @@ async function checkItems() {
     ].join('\n'))
     for (const [item, value] of [['i32/T', '42'], ['bool/T', 'true'], ['i32/T', '43']]) {
       writeFileSync(dep, [
-        '(trait Source (type Item) (read [Self] Item))',
-        `(fn read [(x i32/T)] ${item} ${value})`,
+        '(export/trait Source (type Item) (read [Self] Item))',
+        `(export/fn read [(x i32/T)] ${item} ${value})`,
         `(impl Source i32/T (type Item ${item}) (read read))`,
       ].join('\n'))
       await compare(item === 'i32/T')
@@ -2476,7 +2476,7 @@ async function checkItems() {
   // A method label in an implementation uses the local receiver and the imported contract, even when the target has never been called.
   {
     for (const [item, value] of [['i32/T', '42'], ['bool/T', 'true'], ['i32/T', '42']]) {
-      writeFileSync(dep, '(trait Source (type Item) (read [Self] Item))')
+      writeFileSync(dep, '(export/trait Source (type Item) (read [Self] Item))')
       writeFileSync(file, [
         '(import dep :as d)',
         `(fn pick [(x bool/T)] ${item} ${value})`,
@@ -2490,7 +2490,7 @@ async function checkItems() {
   // A projected method result must follow edits to the source's item.
   {
     const signature = '  ((peek (S d/Source)) [Self S] (type/of d/Source Item S)))'
-    const run = '(fn/private run [] _ (method Inspect peek 0 true))'
+    const run = '(fn run [] _ (method Inspect peek 0 true))'
     writeFileSync(file, [
       '(import dep :as d)',
       '(trait Inspect',
@@ -2501,8 +2501,8 @@ async function checkItems() {
     ].join('\n'))
     for (const [item, value] of [['i32/T', '42'], ['bool/T', 'false'], ['i32/T', '42']]) {
       writeFileSync(dep, [
-        '(trait Source (type Item) (read [Self] Item))',
-        `(fn read [(x bool/T)] ${item} ${value})`,
+        '(export/trait Source (type Item) (read [Self] Item))',
+        `(export/fn read [(x bool/T)] ${item} ${value})`,
         `(impl Source bool/T (type Item ${item}) (read read))`,
       ].join('\n'))
       await compare(true)
@@ -2531,7 +2531,7 @@ async function checkItems() {
       ['i32/T', 'i32/T', false],
       ['i32/T', 'A', true],
     ]) {
-      writeFileSync(dep, `(trait Source (type Item))\n(impl Source bool/T (type Item ${item}))`)
+      writeFileSync(dep, `(export/trait Source (type Item))\n(impl Source bool/T (type Item ${item}))`)
       writeFileSync(file, main(requirement))
       await compare(ok)
       if (requirement !== 'A') assert.equal((await request()).diagnostic,
@@ -2550,7 +2550,7 @@ async function checkItems() {
       '(fn run [] i32/T (method Child get 42))',
     ].join('\n'))
     for (const item of ['i32/T', 'bool/T', 'i32/T']) {
-      writeFileSync(dep, `(trait Base (type Item))\n(impl Base i32/T (type Item ${item}))`)
+      writeFileSync(dep, `(export/trait Base (type Item))\n(impl Base i32/T (type Item ${item}))`)
       await compare(item === 'i32/T')
     }
   }
@@ -2563,7 +2563,7 @@ async function checkItems() {
       '(fn run [] unit/T (do (known 1) (known 2) (accept 0)))',
     ].join('\n'))
     for (const item of ['i32/T', 'bool/T', 'i32/T']) {
-      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
+      writeFileSync(dep, `(export/trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
       await compare(item === 'i32/T')
     }
   }
@@ -2576,7 +2576,7 @@ async function checkItems() {
     ].join('\n'))
     for (const [a, b] of [['i32/T', 'i32/T'], ['i32/T', 'bool/T'], ['bool/T', 'bool/T'], ['i32/T', 'bool/T']]) {
       writeFileSync(dep, [
-        '(trait Read (type Item))',
+        '(export/trait Read (type Item))',
         `(impl Read i32/T (type Item ${a}))`,
         `(impl Read bool/T (type Item ${b}))`,
       ].join('\n'))
@@ -2586,8 +2586,8 @@ async function checkItems() {
   // The implementation alone can change a method's result type.
   {
     const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
-    const wrapper = '(fn/private (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
-    const inferred = '(fn/private infer [] _ (read-value 0))'
+    const wrapper = '(fn (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
+    const inferred = '(fn infer [] _ (read-value 0))'
     writeFileSync(file, [
       '(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))',
       '(fn (read-value E (T (d/Read (Item E)))) [(x T)] E (method d/Read read x))',
@@ -2600,8 +2600,8 @@ async function checkItems() {
       ['i32/T', 'i32/T', '43', true],
     ]) {
       writeFileSync(dep, [
-        '(trait Read (type Item) (read [Self] Item))',
-        `(fn/private pick [(n i32/T)] ${target} ${value})`,
+        '(export/trait Read (type Item) (read [Self] Item))',
+        `(fn pick [(n i32/T)] ${target} ${value})`,
         `(impl Read i32/T (type Item ${item}) (read pick))`,
       ].join('\n'))
       await compare(ok)
@@ -2628,12 +2628,12 @@ async function checkDerivations() {
     for (const host of [false, true, false]) {
       writeFileSync(dep, `(import std/equal)
 (import std/array)
-(struct/private Key [(n i32/T)])
-(import/fn signal "env" "signal" [] unit/T)
-(fn/private same-key [(a Key) (b Key)] bool/T
+(struct Key [(n i32/T)])
+(export/import/fn signal "env" "signal" [] unit/T)
+(fn same-key [(a Key) (b Key)] bool/T
   (do ${host ? '(signal)' : '()'} (= (get a n) (get b n))))
 (impl equal/Eq Key (equal same-key))
-(struct/opaque T [(keys (array/T Key))] :derive [equal/Eq])`)
+(export/struct/opaque T [(keys (array/T Key))] :derive [equal/Eq])`)
       await compare(!host)
       if (host) assert.match((await request()).diagnostic,
         /same -> equal\/same -> m\/T -> .* -> m\/same-key -> m\/signal -> env\.signal$/)
@@ -2643,11 +2643,11 @@ async function checkDerivations() {
 (fn config [] m/T :effects [] (d/value))`)
     for (const written of [true, false, true]) {
       writeFileSync(dep, `(import std/default :as d)
-(enum/private Mode (Off))
-(import/fn signal "env" "signal" [] unit/T)
-(fn/private load [] Mode (do (signal) (variant _ Off)))
+(enum Mode (Off))
+(export/import/fn signal "env" "signal" [] unit/T)
+(fn load [] Mode (do (signal) (variant _ Off)))
 (impl d/T Mode (value load))
-(struct/opaque T [(mode Mode${written ? ' :default (variant _ Off)' : ''})] :derive [d/T])`)
+(export/struct/opaque T [(mode Mode${written ? ' :default (variant _ Off)' : ''})] :derive [d/T])`)
       await compare(written)
       if (!written) assert.match((await request()).diagnostic,
         /config -> d\/value -> m\/T -> m\/load -> m\/signal -> env\.signal$/)
@@ -2676,8 +2676,8 @@ async function checkDerivations() {
   for (const field of ['old', 'renamed', null, 'old']) {
     writeFileSync(dep, [
       '(import std/equal :as eq)',
-      `(struct (Inner A) [${field ? '(' + field + ' A)' : ''}] :derive [eq/Eq])`,
-      '(struct (Outer A) [(nested (Inner A))] :derive [eq/Eq])',
+      `(export/struct (Inner A) [${field ? '(' + field + ' A)' : ''}] :derive [eq/Eq])`,
+      '(export/struct (Outer A) [(nested (Inner A))] :derive [eq/Eq])',
     ].join('\n'))
     await compare(!field, field ? [cause, `  required by e/Eq for (r/Inner Key) (field ${field})`, outer + ' (field nested)'].join('\n') : undefined)
   }
@@ -2695,7 +2695,7 @@ async function checkGrowth() {
   // An unchanged generic caller must satisfy the current signature of its dependency.
   writeFileSync(file, '(import dep) (fn (wrap B) [(x B)] B (dep/id x))')
   for (const bounded of [false, true, false]) {
-    writeFileSync(dep, `(import std/equal) (fn (id ${bounded ? '(A equal/Eq)' : 'A'}) [(x A)] A x)`)
+    writeFileSync(dep, `(import std/equal) (export/fn (id ${bounded ? '(A equal/Eq)' : 'A'}) [(x A)] A x)`)
     await compare(!bounded)
     if (bounded) {
       assert.equal((await request()).diagnostic, `${file}:1:38: 'dep/id' requires B to implement equal/Eq`)
@@ -2703,15 +2703,15 @@ async function checkGrowth() {
   }
   // Recheck unused bodies even when the imported entry point keeps its signature.
   writeFileSync(file, source)
-  const helper = '(enum (Box A) (Wrap A)) (fn (id A) [(x A)] A x) '
-  const valid = '(fn value [] i32/T (id 41))'
+  const helper = '(export/enum (Box A) (Wrap A)) (export/fn (id A) [(x A)] A x) '
+  const valid = '(export/fn value [] i32/T (id 41))'
   for (const [body, ok, expected] of [
     [valid, true],
-    ['(fn value [] i32/T (let x 42 (id x)))', true],
-    ['(fn value [] i32/T false)', false],
+    ['(export/fn value [] i32/T (let x 42 (id x)))', true],
+    ['(export/fn value [] i32/T false)', false],
     [valid, true],
     [valid + ' (fn (unused A) [(x A)] A 0)', false],
-    [valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', false, `${dep}:1:105: expanding generic call is unsupported`],
+    [valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', false, `${dep}:1:126: expanding generic call is unsupported`],
     [valid, true],
   ]) {
     writeFileSync(dep, helper + body)
@@ -2728,28 +2728,28 @@ async function checkGrowth() {
   const left = join(dir, 'left.dx')
   const right = join(dir, 'right.dx')
   writeFileSync(file, '(import left) (import right)')
-  writeFileSync(left, '(import right :as r) (struct (A T) [(b (r/B (array/T T)))])', {flag: 'wx'})
+  writeFileSync(left, '(import right :as r) (export/struct (A T) [(b (r/B (array/T T)))])', {flag: 'wx'})
   for (const arg of ['i32/T', 'U', 'bool/T']) {
-    writeFileSync(right, `(import left :as l) (enum (B U) (Next (l/A ${arg})))`)
-    await compare(arg !== 'U', arg === 'U' ? `${left}:1:41: expanding generic layout for 'r/B'` : undefined)
+    writeFileSync(right, `(import left :as l) (export/enum (B U) (Next (l/A ${arg})))`)
+    await compare(arg !== 'U', arg === 'U' ? `${left}:1:48: expanding generic layout for 'r/B'` : undefined)
   }
   // Keep the caller unchanged while an imported private body selects different instances of the same generic.
   // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
   writeFileSync(file, source)
   const dispatch = [
-    '(trait Measure (read [Self] i32/T :default fallback))',
-    '(struct (Box A) [(v A)])',
+    '(export/trait Measure (read [Self] i32/T :default fallback))',
+    '(export/struct (Box A) [(v A)])',
     '(impl Measure Box)',
     '(impl Measure bool/T)',
-    '(fn plain [(x i32/T)] i32/T x)',
+    '(export/fn plain [(x i32/T)] i32/T x)',
     '(impl Measure i32/T (read plain))',
-    '(fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))',
-    '(fn (use (A Measure)) [(x A)] i32/T (method Measure read x))',
-    '(fn value [] i32/T (local))',
+    '(export/fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))',
+    '(export/fn (use (A Measure)) [(x A)] i32/T (method Measure read x))',
+    '(export/fn value [] i32/T (local))',
   ].join('\n')
   for (const [arg, ok] of [['1', true], ['2', true], ['true', false], ['3', true]]) {
-    writeFileSync(dep, dispatch + `\n(fn/private local [] i32/T (use ${arg}))`)
-    await compare(ok, ok ? undefined : `${dep}:7:42: expanding generic method is unsupported`)
+    writeFileSync(dep, dispatch + `\n(fn local [] i32/T (use ${arg}))`)
+    await compare(ok, ok ? undefined : `${dep}:7:49: expanding generic method is unsupported`)
   }
 }
 async function checkAnnotations() {
@@ -2765,9 +2765,9 @@ async function checkAnnotations() {
       (set (as p/Base child) slot (ref/func p/read))
       (apply (get child run)))))`)
     for (const bound of [' :effects [read]', ' :effects [tick]', '', ' :effects [read tick]', ' :effects [read]']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(struct Base [(mut slot (FnRef i32/T${bound}))] :wasm/open)`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/struct Base [(mut slot (FnRef i32/T${bound}))] :wasm/open)`)
       const valid = bound === ' :effects [read]'
       await compare(valid, valid ? undefined :
         `${file}:3:21: mutable inherited callback field 'run' must preserve the parent effect bound`)
@@ -2798,7 +2798,7 @@ async function checkAnnotations() {
   :effects [(call f)]
   (k x f))`)
     for (const element of ['i32/T', '(-> i32/T)', 'any/T', 'text/T']) {
-      writeFileSync(dep, `(type/alias Data (array/T (immutable-array/T ${element})))`)
+      writeFileSync(dep, `(export/type Data (array/T (immutable-array/T ${element})))`)
       const reply = await request()
       if (element === 'i32/T' || element === 'text/T') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /a callback row requires/)
@@ -2816,7 +2816,7 @@ async function checkAnnotations() {
       ['struct Point [(mut x any/T)]', false], ['struct Point [(x (-> i32/T))]', false],
       ['struct Point [(x i32/T)]', true],
     ]) {
-      writeFileSync(dep, `(${record})\n(enum Event (Move Point))`)
+      writeFileSync(dep, `(export/${record})\n(export/enum Event (Move Point))`)
       const reply = await request()
       if (eligible) assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /a callback row requires/)
@@ -2830,8 +2830,8 @@ async function checkAnnotations() {
     for (const [tag, body] of [
       ['struct', 'p'], ['struct', '(f p)'], ['struct', 'p'], ['struct/opaque', 'p'], ['struct', 'p'],
     ]) {
-      writeFileSync(dep, `(${tag} Point [(x i32/T)])
-(fn use [(p Point) (f (-> Point Point))] Point ${body})`)
+      writeFileSync(dep, `(export/${tag} Point [(x i32/T)])
+(export/fn use [(p Point) (f (-> Point Point))] Point ${body})`)
       const reply = await request()
       if (tag === 'struct' && body === 'p') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
@@ -2842,7 +2842,7 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects [] (dep/use :f (lambda [] (read))))`)
     for (const body of ['0', '(match f ((Some g) (g)) ((None) 0))', '0']) {
       writeFileSync(dep, `(import std/option)
-(fn use [(f (option/T (-> i32/T)) :optional)] i32/T ${body})`)
+(export/fn use [(f (option/T (-> i32/T)) :optional)] i32/T ${body})`)
       const reply = await request()
       if (body === '0') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
@@ -2891,7 +2891,7 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects [] (dep/use (variant _ Ok (lambda [] 42))))`)
     for (const error of ['i32/T', '(-> i32/T)', 'i32/T']) {
       writeFileSync(dep, `(import std/result :as r)
-(fn use [(task (r/T (-> i32/T :effects [(row E)]) ${error}))] i32/T
+(export/fn use [(task (r/T (-> i32/T :effects [(row E)]) ${error}))] i32/T
   :effects [(row E)]
   (match task ((Ok f) (f)) ((Err _) 0)))`)
       const reply = await request()
@@ -2902,7 +2902,7 @@ async function checkAnnotations() {
     // A change to just the second binder must invalidate the shared slot.
     for (const name of ['E', 'F', 'E']) {
       writeFileSync(dep, `(import std/result :as r)
-(fn use [(task (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row ${name})])))]
+(export/fn use [(task (r/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row ${name})])))]
   i32/T :effects [(row E)]
   (match task ((Ok f) (f)) ((Err f) (f))))`)
       const reply = await request()
@@ -2913,7 +2913,7 @@ async function checkAnnotations() {
     // Swapping only the two row names must revoke the old case and restore it on undo.
     for (const [ok, err] of [['E', 'F'], ['F', 'E'], ['E', 'F']]) {
       writeFileSync(dep, `(import std/result)
-(fn use [(task (result/T (-> i32/T :effects [(row ${ok})]) (-> i32/T :effects [(row ${err})])))]
+(export/fn use [(task (result/T (-> i32/T :effects [(row ${ok})]) (-> i32/T :effects [(row ${err})])))]
   i32/T :effects [(row E)]
   (match task ((Ok f) (f)) ((Err _) 0)))`)
       const reply = await request()
@@ -2929,7 +2929,7 @@ async function checkAnnotations() {
       const mark = name => name ? ` :effects [(row ${name})]` : ''
       const body = active === 'Ok' ? '((Ok f) (f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (g))'
       writeFileSync(dep, `(import std/result)
-(fn use [(task (result/T (-> i32/T${mark(ok)}) (-> i32/T${mark(err)})))]
+(export/fn use [(task (result/T (-> i32/T${mark(ok)}) (-> i32/T${mark(err)})))]
   i32/T${mark(ok && 'E')}
   (match task ${body}))`)
       const row = tag => ok && ok === err ? '(row 0)' : `(row 0 ${tag})`
@@ -2962,8 +2962,8 @@ async function checkAnnotations() {
       for (const row of ['E', 'F', 'E']) {
         writeFileSync(dep, `(import std/option)
 (import std/result)
-(type/alias Handler (-> ${bound} i32/T :effects [(row ${row})]))
-(fn use [(k Handler) (t ${input})] i32/T :effects [(call t)] (k t))`)
+(export/type Handler (-> ${bound} i32/T :effects [(row ${row})]))
+(export/fn use [(k Handler) (t ${input})] i32/T :effects [(call t)] (k t))`)
         const reply = await request()
         if (row === 'F') assert.match(reply.diagnostic, /callback argument 'k' exceeds .*\(row 0 Err\).*indirect call/)
         else assert.deepEqual(reply, {ok: true})
@@ -2982,9 +2982,9 @@ async function checkAnnotations() {
         const fixed = `(-> i32/T :effects [${grant}])`
         const pair = tag === 'Ok' ? `${open} ${fixed}` : `${fixed} ${open}`
         writeFileSync(dep, `(import std/result) (import std/option)
-(import/fn tick "env" "tick" [] i32/T)
-(type/alias Handler (-> ${wrap('option/T', `(result/T ${pair})`)} i32/T :effects [tick (row E)]))
-(fn use [(k Handler)] i32/T :effects [tick] (k ${wrap('variant _ Some', '(variant _ Err tick)')}))`)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/type Handler (-> ${wrap('option/T', `(result/T ${pair})`)} i32/T :effects [tick (row E)]))
+(export/fn use [(k Handler)] i32/T :effects [tick] (k ${wrap('variant _ Some', '(variant _ Err tick)')}))`)
         const queries = ['type 3 5', 'check']
         const replies = freshReplies(queries)
         if (grant) {
@@ -3004,11 +3004,11 @@ async function checkAnnotations() {
       const fixed = '(-> i32/T :effects [])'
       const handler = (a, b) => `(-> (result/T ${a} ${b}) i32/T :effects [(row E)])`
       writeFileSync(dep, `(import std/result)
-(type/alias Handler ${handler(open, fixed)})
-(type/alias Receiver (-> Handler i32/T))
-(type/alias Forward (-> (-> ${moved ? handler(fixed, open) : 'Handler'} i32/T) i32/T))
-(fn use [(k Handler)] i32/T (k (variant _ Err (lambda [] 7))))
-(fn pass [(run Receiver)] i32/T (run (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))`)
+(export/type Handler ${handler(open, fixed)})
+(export/type Receiver (-> Handler i32/T))
+(export/type Forward (-> (-> ${moved ? handler(fixed, open) : 'Handler'} i32/T) i32/T))
+(export/fn use [(k Handler)] i32/T (k (variant _ Err (lambda [] 7))))
+(export/fn pass [(run Receiver)] i32/T (run (lambda [t] (match t ((Ok f) (f)) ((Err g) (g))))))`)
       const queries = ['type 3 9', 'check']
       const replies = freshReplies(queries)
       if (moved) assert.ok(replies[1].diagnostic.startsWith(file + ':3:17: alias receiver input 0 must accept'), replies[1].diagnostic)
@@ -3027,8 +3027,8 @@ async function checkAnnotations() {
     for (const field of ['local', 'remote', 'local']) {
       let previous
       for (const bound of [` :effects [(call (get box ${field}))]`, '']) {
-        writeFileSync(dep, `(struct Box [(local (-> i32/T)) (remote (-> i32/T))])
-(fn save [(box Box)] (-> i32/T${bound}) :effects []
+        writeFileSync(dep, `(export/struct Box [(local (-> i32/T)) (remote (-> i32/T))])
+(export/fn save [(box Box)] (-> i32/T${bound}) :effects []
   (lambda [] (apply (get box ${field}))))`)
         const queries = ['check', 'type 4 11', 'effects root']
         const replies = freshReplies(queries)
@@ -3048,8 +3048,8 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects []
   (apply (dep/save (new dep/Box (lambda [] 1) read))))`)
     for (const field of ['local', 'remote', 'local']) {
-      writeFileSync(dep, `(struct Box [(local (-> i32/T)) (remote (-> i32/T))])
-(fn save [(box Box)] (-> i32/T :effects [(call (get box ${field}))]) :effects []
+      writeFileSync(dep, `(export/struct Box [(local (-> i32/T)) (remote (-> i32/T))])
+(export/fn save [(box Box)] (-> i32/T :effects [(call (get box ${field}))]) :effects []
   (lambda [] 0))`)
       const queries = ['check', 'type 4 11', 'effects root']
       const replies = freshReplies(queries)
@@ -3072,7 +3072,7 @@ async function checkAnnotations() {
         ? '(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))'
         : '(result/T (-> i32/T) (-> i32/T))'
       writeFileSync(dep, `(import std/result)
-(fn save [(task ${task})]
+(export/fn save [(task ${task})]
   (-> i32/T :effects [(${permission})]) :effects []
   (lambda [] 0))`)
       const reply = await request()
@@ -3089,7 +3089,7 @@ async function checkAnnotations() {
     for (const tag of ['Err', 'Ok', 'Err']) {
       const other = tag === 'Ok' ? 'Err' : 'Ok'
       writeFileSync(dep, `(import std/result)
-(fn save [(task (result/T (-> i32/T) (-> i32/T)))] (-> i32/T) :effects []
+(export/fn save [(task (result/T (-> i32/T) (-> i32/T)))] (-> i32/T) :effects []
   (lambda []
     (let saved task
       (match saved ((${tag} f) (f)) ((${other} _) 0)))))`)
@@ -3110,7 +3110,7 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects [] (apply-one read))`)
     for (const tag of ['Ok', 'Err', 'Ok']) {
       writeFileSync(dep, `(import std/result)
-(fn use [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
+(export/fn use [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
   (match value ((${tag} n) (f n)) (_ 5)))`)
       const reply = await request()
       if (tag === 'Err') assert.match(reply.diagnostic, /root -> apply-one -> dep\/use -> read -> env\.read/)
@@ -3128,9 +3128,9 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects [] (apply-one read))`)
     for (const tag of ['Ok', 'Err', 'Ok']) {
       writeFileSync(dep, `(import std/result)
-(fn relay [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
+(export/fn relay [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
   (use :f f :value value))
-(fn use [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
+(export/fn use [(value (result/T i32/T i32/T)) (f (-> i32/T i32/T))] i32/T
   (match value ((${tag} n) (f n)) (_ 5)))`)
       const reply = await request()
       if (tag === 'Err') assert.match(reply.diagnostic, /root -> apply-one -> dep\/relay -> dep\/use -> read -> env\.read/)
@@ -3150,10 +3150,10 @@ async function checkAnnotations() {
     (dep/wrap alias)))
 (fn root [] i32/T (dep/next (build)))`)
     for (const setup of ['0', '(saved)', '0']) {
-      writeFileSync(dep, `(struct/opaque T [(pull (-> i32/T))])
-(fn wrap [(f (-> i32/T))] T
+      writeFileSync(dep, `(export/struct/opaque T [(pull (-> i32/T))])
+(export/fn wrap [(f (-> i32/T))] T
   (let saved f (do ${setup} (new T (lambda [] (saved))))))
-(fn next [(item T)] i32/T (apply (get item pull)))`)
+(export/fn next [(item T)] i32/T (apply (get item pull)))`)
       const reply = await request()
       if (setup === '0') {
         assert.deepEqual(reply, {ok: true})
@@ -3169,11 +3169,11 @@ async function checkAnnotations() {
 (fn build [] dep/T :effects [] (dep/delay (lambda [] (read))))
 (fn root [] i32/T (dep/next (build)))`)
     for (const eager of [false, true, false]) {
-      writeFileSync(dep, `(struct/opaque T [(pull (-> i32/T))])
-(fn wrap [(f (-> i32/T))] T
+      writeFileSync(dep, `(export/struct/opaque T [(pull (-> i32/T))])
+(export/fn wrap [(f (-> i32/T))] T
   ${eager ? '(let x (f) (new T (lambda [] x)))' : '(new T (lambda [] (f)))'})
-(fn delay [(f (-> i32/T))] T (wrap (lambda [] (f))))
-(fn next [(item T)] i32/T (apply (get item pull)))`)
+(export/fn delay [(f (-> i32/T))] T (wrap (lambda [] (f))))
+(export/fn next [(item T)] i32/T (apply (get item pull)))`)
       const reply = await request()
       if (eager) assert.match(reply.diagnostic, /build -> read -> env\.read/)
       else {
@@ -3192,9 +3192,9 @@ async function checkAnnotations() {
     const copied = '(let run f (let f run (f)))'
     for (const body of ['(f)', '(do (tick) (f))', copied, '(let unused (tick) (f))',
       '(relay f)', '(let f tick (f))', copied, '(f)']) {
-      writeFileSync(dep, `(import/fn tick "env" "tick" [] i32/T)
-(fn relay [(f (-> i32/T))] i32/T (forward f))
-(fn forward [(f (-> i32/T))] i32/T ${body})`)
+      writeFileSync(dep, `(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn relay [(f (-> i32/T))] i32/T (forward f))
+(export/fn forward [(f (-> i32/T))] i32/T ${body})`)
       const reply = await request()
       if (body === '(f)' || body === copied) {
         assert.deepEqual(reply, {ok: true})
@@ -3216,7 +3216,7 @@ async function checkAnnotations() {
   (dep/use (lambda [arg] (match arg ((Ok f) (f)) ((Err n) n))) read))`)
     for (const value of ['Err 3', 'Ok read', 'Err 3']) {
       writeFileSync(dep, `(import std/result)
-(fn use [(k (-> (result/T (-> i32/T) i32/T) i32/T :effects [(row 0)])) (read (-> i32/T))]
+(export/fn use [(k (-> (result/T (-> i32/T) i32/T) i32/T :effects [(row 0)])) (read (-> i32/T))]
   i32/T :effects [(call read)]
   (k (variant _ ${value})))`)
       const reply = await request()
@@ -3232,7 +3232,7 @@ async function checkAnnotations() {
     for (const include of [true, false, true]) {
       const mark = include ? ' :effects [(row E)]' : ''
       writeFileSync(dep, `(import std/option)
-(fn use [(k (-> (option/T (-> i32/T${mark})) (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))] i32/T
+(export/fn use [(k (-> (option/T (-> i32/T${mark})) (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))] i32/T
   :effects []
   (k (variant _ None) (lambda [] 1)))`)
       const reply = await request()
@@ -3246,7 +3246,7 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects []
   (api/pick :y (lambda [] 1) :x (lambda [] (read))))`)
     for (const slot of ['y', 'x', 'y']) {
-      writeFileSync(dep, `(fn pick [(x (-> i32/T)) (y (-> i32/T))] i32/T (${slot}))`)
+      writeFileSync(dep, `(export/fn pick [(x (-> i32/T)) (y (-> i32/T))] i32/T (${slot}))`)
       const reply = await request()
       if (slot === 'y') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /cannot verify :effects \[\]: root -> read -> env\.read$/)
@@ -3286,9 +3286,9 @@ async function checkAnnotations() {
     const arrow = '(-> (-> i32/T) i32/T (-> i32/T) i32/T'
     for (const slots of [[2, 0], [0], [2], [0, 2]]) {
       const rows = slots.map(i => `(row ${i})`).join(' ')
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn use [(k ${arrow} :effects [${rows}]))] i32/T :effects [read tick] (k read 3 tick))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn use [(k ${arrow} :effects [${rows}]))] i32/T :effects [read tick] (k read 3 tick))`)
       if (slots.length === 2) {
         assert.deepEqual(await request(), {ok: true})
         assert.deepEqual(await request('type 3 20'), {
@@ -3308,9 +3308,9 @@ async function checkAnnotations() {
     api/use
     (safe (lambda [x n y] (+ n (x))))))`)
     for (const rows of ['(row 0) (row 2)', '(row 2)', '(row 0)']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 2)
-(fn use [(k ${arrow} :effects [${rows}]))] i32/T (k local 3 read))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn local [] i32/T 2)
+(export/fn use [(k ${arrow} :effects [${rows}]))] i32/T (k local 3 read))`)
       if (rows === '(row 2)') {
         assert.match((await request()).diagnostic, /alias widens the permitted callback effects/)
       } else {
@@ -3327,9 +3327,9 @@ async function checkAnnotations() {
   (run (lambda [x n y] (+ n (x)))))
 (fn root [] i32/T :effects [] (pass api/use))`)
     for (const [rows, left] of [['(row 0)', 'local'], ['(row 2)', 'local'], ['(row 0)', 'read'], ['(row 0) (row 2)', 'local']]) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 2)
-(fn use [(k ${arrow} :effects [${rows}]))] i32/T (k ${left} 3 read))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn local [] i32/T 2)
+(export/fn use [(k ${arrow} :effects [${rows}]))] i32/T (k ${left} 3 read))`)
       if (rows === '(row 2)') {
         assert.match((await request()).diagnostic, /matching helper parameter/)
       } else if (left === 'read') {
@@ -3345,8 +3345,8 @@ async function checkAnnotations() {
     const helper = names => `(-> (-> i32/T) i32/T :effects [${names} (row 0)])`
     const receiver = names => `(-> i32/T ${helper(names)} i32/T)`
     const forward = names => `(-> (-> i32/T ${helper(names)} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`
-    writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)
-(fn pass [(run ${receiver('log')})] i32/T (run 3 (lambda [x] (+ (log) (x)))))`)
+    writeFileSync(dep, `(export/import/fn log "env" "log" [] i32/T)
+(export/fn pass [(run ${receiver('log')})] i32/T (run 3 (lambda [x] (+ (log) (x)))))`)
     for (const names of ['api/log log', 'log', 'api/log']) {
       writeFileSync(file, `(import dep :as api)
 (import/fn log "env" "log" [] i32/T)
@@ -3405,10 +3405,10 @@ async function checkAnnotations() {
 (fn root [] i32/T :effects []
   (api/relay (lambda [r] (r (lambda [x] (x))))))`)
     for (const callback of ['local', 'read', 'local']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${callback}))
-(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn local [] i32/T 3)
+(export/fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${callback}))
+(export/fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
   (f use))`)
       if (callback === 'read') {
         const {diagnostic} = await request()
@@ -3505,7 +3505,7 @@ async function checkAnnotations() {
 (fn local [] i32/T 3)
 (fn root [] i32/T :effects [] (apply (api/keep local read)))`)
     for (const [bound, body] of [['f', 'f'], ['g', 'f'], ['g', 'g'], ['f', 'f']]) {
-      writeFileSync(dep, `(fn keep [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T :effects [(call ${bound})]) :effects [] (lambda [] (${body})))`)
+      writeFileSync(dep, `(export/fn keep [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T :effects [(call ${bound})]) :effects [] (lambda [] (${body})))`)
       if (bound !== body) {
         assert.match((await request()).diagnostic, /returned callback exceeds .*keep -> indirect call/)
       } else if (bound === 'g') {
@@ -3532,7 +3532,7 @@ async function checkAnnotations() {
         return `(-> ${slot ? plain : marked} ${slot ? marked : plain} ${marked} :effects [])`
       }
       for (const bound of [` :effects [(call ${name})]`, '']) {
-        writeFileSync(dep, `(fn (keep A) [(f (-> A)) (g (-> A))] (-> A${bound}) (let alias ${name} alias))`)
+        writeFileSync(dep, `(export/fn (keep A) [(f (-> A)) (g (-> A))] (-> A${bound}) (let alias ${name} alias))`)
         for (const column of [24, 28, 45]) {
           assert.deepEqual(await request('type 4 ' + column), {ok: true, type: type(column === 45 ? 'i32/T' : 'A')})
         }
@@ -3571,17 +3571,17 @@ async function checkAnnotations() {
     for (const kind of ['->', 'FnRef']) {
       const argument = name => kind === 'FnRef' ? `(ref/func ${name})` : name
       const library = `(import std/option :as o)
-(type/alias Callback (o/T (${kind} i32/T)))
-(import/fn log "env" "log" [] i32/T)
-(fn invoke [(n i32/T) (f Callback :optional)] i32/T
+(export/type Callback (o/T (${kind} i32/T)))
+(export/import/fn log "env" "log" [] i32/T)
+(export/fn invoke [(n i32/T) (f Callback :optional)] i32/T
   (+ n (match f ((Some g) (+ (apply g) (apply g))) ((None) (log)))))`
       const client = `(import dep :as api)
 (import std/option :as opt)
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 1)
-(fn omitted [] i32/T :effects [api/log] (api/invoke 2))
-(fn pure [] i32/T :effects [api/log] (api/invoke 3 :f ${argument('local')}))
-(fn host [] i32/T :effects [api/log read] (api/invoke 4 :f ${argument('read')}))`
+(export/fn omitted [] i32/T :effects [api/log] (api/invoke 2))
+(export/fn pure [] i32/T :effects [api/log] (api/invoke 3 :f ${argument('local')}))
+(export/fn host [] i32/T :effects [api/log read] (api/invoke 4 :f ${argument('read')}))`
       writeFileSync(dep, library)
       writeFileSync(file, client)
       const bytes = () => {
@@ -3611,7 +3611,7 @@ async function checkAnnotations() {
       writeFileSync(file, client.replace('[api/log read]', '[api/log]'))
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
       writeFileSync(dep, library.replace('(+ (apply g) (apply g))', '0'))
-      assert.deepEqual(await request('type 5 43'), {ok: true, type: `(-> i32/T (opt/T (${kind} i32/T)) i32/T :effects [api/log])`})
+      assert.deepEqual(await request('type 5 50'), {ok: true, type: `(-> i32/T (opt/T (${kind} i32/T)) i32/T :effects [api/log])`})
       writeFileSync(dep, library)
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }
@@ -3619,8 +3619,8 @@ async function checkAnnotations() {
     // A field edit can invalidate the inferred row without changing the helper signature.
     {
       const library = `(import std/option)
-(struct (Event A) [(value A) (count i32/T)])
-(fn (report A) [(x (Event A)) (f (option/T (-> (Event A) i32/T)) :optional)] i32/T
+(export/struct (Event A) [(value A) (count i32/T)])
+(export/fn (report A) [(x (Event A)) (f (option/T (-> (Event A) i32/T)) :optional)] i32/T
   (match f ((Some g) (g x)) ((None) 0)))`
       writeFileSync(file, `(import dep :as api)
 (import std/option :as o)
@@ -3647,7 +3647,7 @@ async function checkAnnotations() {
 (fn nested [(x Envelope) (f (option/T (-> Envelope i32/T)) :optional)] i32/T
   (match f ((Some g) (g x)) ((None) 0)))`)
       for (const tag of ['struct', 'struct/opaque', 'struct']) {
-        writeFileSync(dep, `(${tag} Event [(x i32/T)])`)
+        writeFileSync(dep, `(export/${tag} Event [(x i32/T)])`)
         const row = tag === 'struct' ? ' :effects [(row 1)]' : ''
         for (const [line, input] of [[3, 'dep/Event'], [6, 'Envelope']]) {
           const type = `(-> ${input} (option/T (-> ${input} i32/T${row})) i32/T${row})`
@@ -3659,7 +3659,7 @@ async function checkAnnotations() {
     // Specialize the same imported transform independently for visible and hidden results.
     {
       writeFileSync(dep, `(import std/option)
-(fn (change A) [(x A) (f (option/T (-> A A)) :optional)] A
+(export/fn (change A) [(x A) (f (option/T (-> A A)) :optional)] A
   (match f ((Some g) (g x)) ((None) x)))`)
       const client = `(import dep)
 (import std/option)
@@ -3679,8 +3679,8 @@ async function checkAnnotations() {
     // An added enum case can invalidate a row even when the client only constructs scalar cases.
     {
       const library = `(import std/option)
-(enum Failure (Timeout) (Host i32/T))
-(fn report [(failure Failure) (remaining i32/T) (notify (option/T (-> Failure i32/T unit/T)) :optional)] unit/T
+(export/enum Failure (Timeout) (Host i32/T))
+(export/fn report [(failure Failure) (remaining i32/T) (notify (option/T (-> Failure i32/T unit/T)) :optional)] unit/T
   (match notify ((Some f) (f failure remaining)) ((None) ())))`
       const client = `(import dep :as api)
 (import std/option :as o)
@@ -3707,7 +3707,7 @@ async function checkAnnotations() {
     {
       writeFileSync(dep, `(import std/option)
 (import std/result)
-(fn (report A B) [(x A) (y B) (f (option/T (-> (result/T A B) unit/T)) :optional)] unit/T
+(export/fn (report A B) [(x A) (y B) (f (option/T (-> (result/T A B) unit/T)) :optional)] unit/T
   (match f ((Some g) (g (variant (result/T A B) Ok x))) ((None) ())))`)
       const client = `(import dep :as api)
 (import std/option :as o)
@@ -3736,7 +3736,7 @@ async function checkAnnotations() {
     // Specializations share a declaration but must account for their own callback imports.
     {
       writeFileSync(dep, `(import std/option)
-(fn (invoke A) [(n A) (f (option/T (-> A A)) :optional)] A
+(export/fn (invoke A) [(n A) (f (option/T (-> A A)) :optional)] A
   (match f ((Some g) (g n)) ((None) n)))`)
       const client = `(import dep :as api)
 (import std/option :as opt)
@@ -3802,7 +3802,7 @@ async function checkAnnotations() {
       ['', false], [' (Retry (-> i32/T))', true], [' (Again (Error A))', false],
       [' (Again (Error A)) (Retry (-> i32/T))', true], ['', false],
     ]) {
-      writeFileSync(dep, `(enum (Error A) (Missing) (Status A)${extra})`)
+      writeFileSync(dep, `(export/enum (Error A) (Missing) (Status A)${extra})`)
       const callback = '(-> i32/T :effects [(row 1)])'
       const output = hidden ? '(-> i32/T)' : callback
       const type = `(-> bool/T ${callback} (r/T ${output} (api/Error i32/T)) :effects [${hidden ? '(row 1)' : ''}])`
@@ -3838,8 +3838,8 @@ async function checkAnnotations() {
     for (const known of [true, false, true]) {
       const other = known ? '(variant _ Err (tick))' : '(variant _ Ok (array/get (array/literal (-> i32/T) f) 0))'
       writeFileSync(dep, `(import std/result)
-(import/fn tick "env" "tick" [] i32/T)
-(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
   (if flag (variant _ Ok (lambda [] (f))) ${other}))`)
       if (known) {
         assert.deepEqual(await request(), {ok: true})
@@ -3854,14 +3854,14 @@ async function checkAnnotations() {
     // Discarding a closure runs setup alone, even through an alias of its factory.
     for (const declared of [false, true]) {
       const bound = name => declared ? ` :effects [${name}]` : ''
-      writeFileSync(dep, `(import/fn open "env" "open" [] i32/T)
-(import/fn read "env" "read" [] i32/T)
-(fn make [] (-> i32/T${bound('read')})${bound('open')}
+      writeFileSync(dep, `(export/import/fn open "env" "open" [] i32/T)
+(export/import/fn read "env" "read" [] i32/T)
+(export/fn make [] (-> i32/T${bound('read')})${bound('open')}
   (do (open) (lambda [] (read))))`)
       const source = `(import dep :as api)
-(fn discard [] i32/T :effects [api/open] (let job (api/make) 0))
-(fn direct [] i32/T :effects [api/open api/read] (apply (api/make)))
-(fn alias [] i32/T :effects [api/open api/read]
+(export/fn discard [] i32/T :effects [api/open] (let job (api/make) 0))
+(export/fn direct [] i32/T :effects [api/open api/read] (apply (api/make)))
+(export/fn alias [] i32/T :effects [api/open api/read]
   (let via api/make (apply (via))))`
       writeFileSync(file, source)
       const type = '(-> (-> i32/T :effects [api/read]) :effects [api/open])'
@@ -3895,9 +3895,9 @@ async function checkAnnotations() {
 (import/fn read "env" "read" [i32/T] i32/T)
 (import/fn write "env" "write" [i32/T] bool/T)
 (fn values [] (list/T i32/T) (list/prepend 3 (list/prepend 7 (list/empty))))
-(fn mapped [] i32/T :effects [read] (list/length (list/map (values) read)))
-(fn filtered [] i32/T :effects [write] (list/length (list/filter (values) write)))
-(fn local [] i32/T :effects [] (list/length (list/map (values) (lambda [x] (+ x 1)))))`
+(export/fn mapped [] i32/T :effects [read] (list/length (list/map (values) read)))
+(export/fn filtered [] i32/T :effects [write] (list/length (list/filter (values) write)))
+(export/fn local [] i32/T :effects [] (list/length (list/map (values) (lambda [x] (+ x 1)))))`
       writeFileSync(file, source)
       for (const [line, name, result] of [[5, 'map', 'i32/T'], [6, 'filter', 'bool/T'], [7, 'map', 'i32/T']]) {
         const column = source.split('\n')[line - 1].indexOf('list/' + name) + 1
@@ -3925,13 +3925,13 @@ async function checkAnnotations() {
 
     // Each use of the same imported helper instantiates its callback row independently.
     for (const row of ['', ' :effects [(row E)]']) {
-      writeFileSync(dep, `(fn invoke [(f (-> i32/T${row}))] i32/T${row} (f))`)
+      writeFileSync(dep, `(export/fn invoke [(f (-> i32/T${row}))] i32/T${row} (f))`)
       const source = `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn direct [] i32/T :effects [read tick]
+(export/fn direct [] i32/T :effects [read tick]
   (+ (api/invoke read) (api/invoke tick)))
-(fn alias [] i32/T :effects [read tick]
+(export/fn alias [] i32/T :effects [read tick]
   (let via api/invoke
     (+ (via read) (via tick))))`
       writeFileSync(file, source)
@@ -3962,8 +3962,8 @@ async function checkAnnotations() {
 
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
-      writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)
-(fn invoke [(f (-> i32/T))] i32/T${bound} (+ (log) (f)))`)
+      writeFileSync(dep, `(export/import/fn log "env" "log" [] i32/T)
+(export/fn invoke [(f (-> i32/T))] i32/T${bound} (+ (log) (f)))`)
       for (const [callback, allowRead] of [['local', false], ['read', true], ['read', false], ['api/log', false]]) {
         writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)
@@ -3998,12 +3998,12 @@ async function checkAnnotations() {
     (+ ((use i32/T) api/local)
       ((use bool/T) api/local))))`)
     for (const flipped of [false, true, false]) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 0)
-(trait Source (value [] i32/T :static))
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn local [] i32/T 0)
+(export/trait Source (value [] i32/T :static))
 (impl Source i32/T (value ${flipped ? 'read' : 'local'}))
 (impl Source bool/T (value ${flipped ? 'local' : 'read'}))
-(fn (invoke (A Source)) [(f (-> i32/T))] i32/T
+(export/fn (invoke (A Source)) [(f (-> i32/T))] i32/T
   (+ (f) (method/static Source value A)))`)
       assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> (-> i32/T) i32/T)'})
       for (const [at, reads] of [['4 10', flipped], ['5 9', !flipped]]) {
@@ -4052,9 +4052,9 @@ async function checkAnnotations() {
 (import/fn read "env" "read" [] i32/T)
 (fn run [] i32/T (d/use ${argument}))`)
       for (const name of ['read', 'tick', 'read']) {
-        writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn use [(f (${kind} i32/T :effects [${name}]))] i32/T ${call})`)
+        writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn use [(f (${kind} i32/T :effects [${name}]))] i32/T ${call})`)
         if (name === 'tick') {
           assert.match((await request()).diagnostic, /cannot verify :effects \[d\/tick\]: run -> d\/read -> env.read/)
         } else {
@@ -4071,9 +4071,9 @@ async function checkAnnotations() {
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T :effects [api/read] (apply (get (new api/Hooks api/read) run)))`)
     for (const bound of ['read', 'tick', 'read']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(struct Hooks [(run (-> i32/T :effects [${bound}]))])`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/struct Hooks [(run (-> i32/T :effects [${bound}]))])`)
       if (bound === 'tick') {
         assert.match((await request()).diagnostic, /callback field 'run' exceeds .*run -> api\/read -> env.read/)
       } else {
@@ -4087,14 +4087,14 @@ async function checkAnnotations() {
     // Widening the field invalidates a narrower forwarding site even though the initializer still fits.
     writeFileSync(file, `(import dep :as api)
 (import std/option)
-(fn/private pass [(v (option/T (-> i32/T :effects [api/read])))] i32/T :effects [api/read]
+(fn pass [(v (option/T (-> i32/T :effects [api/read])))] i32/T :effects [api/read]
   (match v ((Some f) (f)) ((None) 0)))
 (fn run [] i32/T :effects [api/read] (pass (get (new api/Hooks {run api/read}) run)))`)
     for (const bound of ['read', 'read tick', 'read']) {
       writeFileSync(dep, `(import std/option :as o)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(struct Hooks [(run (o/T (-> i32/T :effects [${bound}])) :optional)])`)
+(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/struct Hooks [(run (o/T (-> i32/T :effects [${bound}])) :optional)])`)
       if (bound === 'read tick') {
         assert.match((await request()).diagnostic, /callback argument 'v' exceeds .*run -> api\/tick -> env.tick/)
       } else {
@@ -4108,15 +4108,15 @@ async function checkAnnotations() {
     // A saved callback and a saved receiver observe opposite sides of the same write.
     for (const checked of [false, true, false]) {
       const bound = checked ? ' :effects [read tick]' : ''
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(struct Box [(mut task (-> i32/T${bound}))])
-(fn defer [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get h task))))
-(fn copy [(h Box)] (-> i32/T) :effects [] (get h task))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/struct Box [(mut task (-> i32/T${bound}))])
+(export/fn defer [(h Box)] (-> i32/T) :effects [] (lambda [] (apply (get h task))))
+(export/fn copy [(h Box)] (-> i32/T) :effects [] (get h task))`)
       const source = `(import dep)
-(fn discard [] i32/T :effects []
+(export/fn discard [] i32/T :effects []
   (let job (dep/defer (new dep/Box dep/read)) 0))
-(fn run [] i32/T${checked ? ' :effects [dep/read dep/tick]' : ''}
+(export/fn run [] i32/T${checked ? ' :effects [dep/read dep/tick]' : ''}
   (let/* [
     (h (new dep/Box dep/read))
     (later (dep/defer h))
@@ -4140,18 +4140,18 @@ async function checkAnnotations() {
       assert.deepEqual(trace, [])
       assert.equal(instance.exports.run(), 42)
       assert.deepEqual(trace, ['read', 'tick'])
-      writeFileSync(file, source.replace(/\(fn run \[\] i32\/T.*/, '(fn run [] i32/T :effects [dep/read]'))
+      writeFileSync(file, source.replace(/\(export\/fn run \[\] i32\/T.*/, '(export/fn run [] i32/T :effects [dep/read]'))
       assert.match((await request()).diagnostic, checked ? /run -> dep\/tick -> env.tick/ : /run -> indirect call/)
     }
 
     // Recheck assignments in a dependent file even when the changed field is never read.
     writeFileSync(file, `(import dep :as api)
-(fn/private install [(h api/Hooks)] unit/T :effects []
+(fn install [(h api/Hooks)] unit/T :effects []
   (let alias h (set alias run (lambda [] (api/read)))))`)
     for (const bound of ['read', 'tick', 'read']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(struct Hooks [(mut run (-> i32/T :effects [${bound}]))])`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/struct Hooks [(mut run (-> i32/T :effects [${bound}]))])`)
       if (bound === 'tick') {
         assert.match((await request()).diagnostic, /callback field 'run' exceeds .*install -> api\/read -> env.read/)
       } else {
@@ -4167,9 +4167,9 @@ async function checkAnnotations() {
     ((Run _ f) (f))
     ((Idle) 0)))`)
     for (const bound of ['read', 'tick', 'read tick', 'read']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(enum Event (Run i32/T (-> i32/T :effects [${bound}])) (Idle))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/enum Event (Run i32/T (-> i32/T :effects [${bound}])) (Idle))`)
       if (bound === 'tick') {
         assert.match((await request()).diagnostic, /callback payload 'Run\[2\]' exceeds .*run -> api\/read -> env.read/)
       } else if (bound === 'read tick') {
@@ -4192,9 +4192,9 @@ async function checkAnnotations() {
     (event (apply alias 2 api/read))]
     (match event ((Run n f) (+ n (f))) ((Idle) 0))))`)
       for (const bound of ['read', 'tick', 'read']) {
-        writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(enum (Event A) (Run A (-> i32/T :effects [${bound}])) (Idle))`)
+        writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/enum (Event A) (Run A (-> i32/T :effects [${bound}])) (Idle))`)
         if (bound === 'tick') {
           assert.match((await request()).diagnostic, /callback argument 'alias' exceeds .*run -> api\/read -> env.read/)
         } else {
@@ -4220,9 +4220,9 @@ async function checkAnnotations() {
         const value = optional ? `(variant _ Some ${target})` : target
         const result = wrap(`(${kind} i32/T :effects [${bound}])`)
         writeFileSync(dep, `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn make [] ${result} :effects [] ${value})`)
+(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn make [] ${result} :effects [] ${value})`)
         if (bound !== body) {
           assert.match((await request()).diagnostic, /returned callback exceeds .*make -> tick -> env.tick/)
         } else if (bound === 'tick') {
@@ -4239,11 +4239,11 @@ async function checkAnnotations() {
 
     // Changing a nested requirement changes which helpers the caller can pass.
     writeFileSync(file, `(import dep)
-(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
+(fn invoke [(f (-> i32/T :effects []))] i32/T (f))
 (fn run [] i32/T (dep/pass invoke))`)
     for (const required of [true, false, true]) {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
-      writeFileSync(dep, `(fn pass [(k (-> ${type} i32/T))] i32/T (k (lambda [] 42)))`)
+      writeFileSync(dep, `(export/fn pass [(k (-> ${type} i32/T))] i32/T (k (lambda [] 42)))`)
       if (required) {
         assert.deepEqual(await request('type 3 19'), {ok: true, type: `(-> (-> ${type} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`})
       } else {
@@ -4255,13 +4255,13 @@ async function checkAnnotations() {
     for (const choice of ['(if flag left dep/pick)', '(select left dep/pick flag)', '(match flag (true left) (_ dep/pick))']) {
       writeFileSync(file, `(import dep)
 (fn local [] i32/T 42)
-(fn/private left [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f))
-(fn/private pass [(k (-> (-> i32/T :effects []) (-> i32/T) i32/T))] i32/T (k local local))
+(fn left [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f))
+(fn pass [(k (-> (-> i32/T :effects []) (-> i32/T) i32/T))] i32/T (k local local))
 (fn run [(flag bool/T)] i32/T (pass ${choice}))`)
       for (const swap of [false, true, false]) {
         const inputs = ['(-> i32/T :effects [])', '(-> i32/T)']
         if (swap) inputs.reverse()
-        writeFileSync(dep, `(fn pick [(f ${inputs[0]}) (g ${inputs[1]})] i32/T (g))`)
+        writeFileSync(dep, `(export/fn pick [(f ${inputs[0]}) (g ${inputs[1]})] i32/T (g))`)
         if (swap) {
           assert.match((await request()).diagnostic, /must be called directly/)
         } else {
@@ -4273,7 +4273,7 @@ async function checkAnnotations() {
     // Changing only a dependency's callback guarantee must invalidate the caller.
     for (const [required, target] of [[false, 'read'], [true, 'read'], [true, 'local'], [false, 'read']]) {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
-      writeFileSync(dep, `(fn invoke [(f ${type})] i32/T (f))`)
+      writeFileSync(dep, `(export/fn invoke [(f ${type})] i32/T (f))`)
       writeFileSync(file, `(import dep)
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 42)
@@ -4301,7 +4301,7 @@ ${chain}]
     (apply a4000 read)))`)
     for (const required of [false, true, false]) {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
-      writeFileSync(dep, `(fn invoke [(f ${type})] i32/T (f))`)
+      writeFileSync(dep, `(export/fn invoke [(f ${type})] i32/T (f))`)
       const reply = await request()
       assert.equal(reply.ok, !required, reply.diagnostic)
       if (required) assert.match(reply.diagnostic, /callback argument 'f' must be host-independent/)
@@ -4310,15 +4310,15 @@ ${chain}]
     // A long alias chain can also end in a checked argument.
     writeFileSync(file, `(import dep)
 (fn local [] i32/T 42)
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))
+(fn pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))
 (fn run [] i32/T :effects []
   (pass (let/* [
     (a0 dep/invoke)
 ${chain}]
     (do 0 a4000))))`)
     for (const body of ['(f)', '(read)', '(f)']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn invoke [(f (-> i32/T :effects []))] i32/T ${body})`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn invoke [(f (-> i32/T :effects []))] i32/T ${body})`)
       const reply = await request()
       if (body === '(read)') {
         assert.match(reply.diagnostic, /run -> pass -> dep\/invoke -> dep\/read -> env.read/)
@@ -4486,8 +4486,8 @@ ${wrappers.join('\n')}
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T (api/helper))`)
     for (const host of [false, true, false]) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(fn helper [] i32/T ${host ? '(read)' : '0'})`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/fn helper [] i32/T ${host ? '(read)' : '0'})`)
       assert.deepEqual(await request('effects run'), {
         ok: true,
         effects: host ? '(effects\n  (import/fn "env" "read" (path "run" "api/helper" "api/read")))' : '(effects)'
@@ -4503,8 +4503,8 @@ ${wrappers.join('\n')}
 (fn root [(flag bool/T)] i32/T (run (if flag (variant _ Ok read) (variant _ Err tick))))`)
     for (const tag of ['Ok', 'Err', 'Ok']) {
       writeFileSync(dep, `(import std/result)
-(type/alias Task (result/T (-> i32/T) (-> i32/T)))
-(fn invoke [(t Task)] i32/T (match t ((${tag} f) (f)) (_ 0)))`)
+(export/type Task (result/T (-> i32/T) (-> i32/T)))
+(export/fn invoke [(t Task)] i32/T (match t ((${tag} f) (f)) (_ 0)))`)
       const host = tag === 'Ok' ? 'read' : 'tick'
       const queries = ['effects run', 'effects root']
       const replies = freshReplies(queries)
@@ -4557,14 +4557,14 @@ ${wrappers.join('\n')}
   :effects [(call (get h run))]
   (api/invoke h))`)
     for (const kind of ['struct', 'struct/opaque', 'struct']) {
-      writeFileSync(dep, `(${kind} (Hooks A) [(run (-> A)) (unused (-> A))])
-(fn (invoke A) [(h (Hooks A))] A :effects [(call (get h run))]
+      writeFileSync(dep, `(export/${kind} (Hooks A) [(run (-> A)) (unused (-> A))])
+(export/fn (invoke A) [(h (Hooks A))] A :effects [(call (get h run))]
   (apply (get h run)))`)
       if (kind === 'struct/opaque') {
         assert.match((await request()).diagnostic, /opaque record '\(api\/Hooks i32\/T\)'$/)
       } else {
         assert.deepEqual(await request('type 3 26'), {ok: true, type: '(-> i32/T)'})
-        assert.deepEqual(await request('definition 3 26'), {ok: true, definition: dep + ':1:21'})
+        assert.deepEqual(await request('definition 3 26'), {ok: true, definition: dep + ':1:28'})
         assert.deepEqual(await request('effects use'), {
           ok: true, effects: '(effects\n  (callback "h" "run" (path "use" "api/invoke")))'
         })
@@ -4602,8 +4602,8 @@ ${annotation}
       ['struct', 'task', 'Err'], ['struct', 'mut task', 'Err'], ['struct', 'task', 'Ok'],
     ]) {
       writeFileSync(dep, `(import std/result)
-(${kind} Box [(${field} (result/T (-> i32/T) (-> i32/T)))])
-(fn invoke [(box Box)] i32/T
+(export/${kind} Box [(${field} (result/T (-> i32/T) (-> i32/T)))])
+(export/fn invoke [(box Box)] i32/T
   (match (get box task) ((${tag} f) (f)) (_ 0)))`)
       const query = 'effects run'
       const finding = kind === 'struct' && field === 'task'
@@ -4626,8 +4626,8 @@ ${annotation}
 
     // A visible parent cannot expose the fields of an opaque child.
     for (const kind of ['struct', 'struct/opaque', 'struct']) {
-      writeFileSync(dep, `(${kind} (Hook A) [(run (-> A))])
-(fn (invoke A) [(h (Hook A))] A :effects [(call (get h run))]
+      writeFileSync(dep, `(export/${kind} (Hook A) [(run (-> A))])
+(export/fn (invoke A) [(h (Hook A))] A :effects [(call (get h run))]
   (apply (get h run)))`)
       const nested = `(import dep :as api)
 (struct Box [(inner (api/Hook i32/T))])
@@ -4645,7 +4645,7 @@ ${annotation}
         for (const [column, type, definition] of [
           [29, 'Box', file + ':3:12'],
           [33, '(api/Hook i32/T)', file + ':2:15'],
-          [40, '(-> i32/T)', dep + ':1:20'],
+          [40, '(-> i32/T)', dep + ':1:27'],
         ]) {
           assert.deepEqual(await request('type 4 ' + column), {ok: true, type})
           assert.deepEqual(await request('definition 4 ' + column), {ok: true, definition})
@@ -4664,7 +4664,7 @@ ${annotation}
     for (const i of [0, 1, 0]) {
       for (const grant of ['', ` :effects [(call (immutable-array/get xs ${i}))]`]) {
         writeFileSync(dep, `(import std/immutable-array)
-(fn pick [(xs (immutable-array/T (-> i32/T)))] i32/T${grant}
+(export/fn pick [(xs (immutable-array/T (-> i32/T)))] i32/T${grant}
   (match (immutable-array/maybe-get xs ${i}) ((Some f) (f)) ((None) 0)))`)
         assert.deepEqual(await request('check'), {ok: true})
         const expected = `(-> (immutable-array/T (-> i32/T)) i32/T :effects [(row (immutable-array/get 0 ${i}))])`
@@ -4681,7 +4681,7 @@ ${annotation}
 (fn local [] i32/T 42)
 (fn root [] i32/T (apply (dep/save (immutable-array/literal (-> i32/T) local read))))`)
     for (const i of [0, 1]) {
-      const save = grant => `(fn save [(xs (immutable-array/T (-> i32/T)))] (-> i32/T${grant}) :effects []
+      const save = grant => `(export/fn save [(xs (immutable-array/T (-> i32/T)))] (-> i32/T${grant}) :effects []
   (lambda [] (apply (immutable-array/get xs ${i}))))`
       const permit = j => ` :effects [(call (immutable-array/get xs ${j}))]`
       writeFileSync(dep, save(permit(1 - i)))
@@ -4702,9 +4702,9 @@ ${annotation}
 (fn root [] i32/T :effects []
   (dep/relay (immutable-array/literal (-> i32/T) read local) 0 1))`)
     for (const key of ['second', 'first', '(+ second 0)', 'second']) {
-      writeFileSync(dep, `(type/alias Table (immutable-array/T (-> i32/T)))
-(fn run [(xs Table) (i i32/T)] i32/T (apply (immutable-array/get xs i)))
-(fn relay [(xs Table) (first i32/T) (second i32/T)] i32/T (run :i ${key} :xs xs))`)
+      writeFileSync(dep, `(export/type Table (immutable-array/T (-> i32/T)))
+(export/fn run [(xs Table) (i i32/T)] i32/T (apply (immutable-array/get xs i)))
+(export/fn relay [(xs Table) (first i32/T) (second i32/T)] i32/T (run :i ${key} :xs xs))`)
       const reply = await request('check')
       if (key === 'second') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> dep\/relay -> dep\/run -> read -> env\.read/)
@@ -4764,7 +4764,7 @@ ${choices}]
       ['(immutable-array/repeat f 1)', true],
       ['(immutable-array/repeat g 1)', false]
     ]) {
-      writeFileSync(dep, `(fn table [(f (-> i32/T)) (g (-> i32/T))] (immutable-array/T (-> i32/T))
+      writeFileSync(dep, `(export/fn table [(f (-> i32/T)) (g (-> i32/T))] (immutable-array/T (-> i32/T))
   ${body})`)
       const effects = callsRead ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
       assert.deepEqual(await request('effects root'), {ok: true, effects})
@@ -4775,7 +4775,7 @@ ${choices}]
 (fn local [] i32/T 42)
 (fn root [] i32/T (apply (dep/make read local)))`)
     for (const index of [0, 1, 0]) {
-      writeFileSync(dep, `(fn make [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T)
+      writeFileSync(dep, `(export/fn make [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T)
   (lambda []
     (let items (immutable-array/literal (-> i32/T) f g)
       (apply (immutable-array/get items ${index})))))`)
@@ -4824,7 +4824,7 @@ ${choices}]
     (callback "step" (path "fold")))))
 `)
     const byForm = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', '--select',
-      '(any (form fn fold) (form fn next) (form fn fold))'], {encoding: 'utf8'})
+      '(any (form export/fn fold) (form export/fn next) (form export/fn fold))'], {encoding: 'utf8'})
     assert.equal(byForm.status, 0, byForm.stderr)
     assert.equal(byForm.stdout, batch.stdout)
     for (const [args, status] of [[[], 2], [['(form fn)', 'extra'], 2], [['(form fn'], 1], [['(atom fold)'], 1]]) {
@@ -4872,9 +4872,9 @@ ${choices}]
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T :effects [api/read] (api/helper))`)
     for (const name of ['read', 'tick', 'read']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn helper [] i32/T (${name}))`)
+      writeFileSync(dep, `(export/import/fn read "env" "read" [] i32/T)
+(export/import/fn tick "env" "tick" [] i32/T)
+(export/fn helper [] i32/T (${name}))`)
       await compare(name === 'read')
       if (name === 'read') {
         assert.deepEqual(await request('type 2 31'), {ok: true, type: '(-> i32/T)'})
@@ -4919,12 +4919,12 @@ ${choices}]
   const local = "cannot infer '_' in the type of local 'xs'"
   const literal = "cannot infer array element type, replace '_' with an element type"
   writeFileSync(dep, [
-    '(type/alias (Tail A B) (array/T B))',
-    '(struct (Entry A B) [(a A) (b B)])',
-    '(type/alias (Fixed A) (Entry A bool/T))',
-    '(type/alias (Row A) (array/T (array/T A)))',
-    '(type/alias Flag bool/T)',
-    '(type/alias (Reverse A B) (Entry B A))',
+    '(export/type (Tail A B) (array/T B))',
+    '(export/struct (Entry A B) [(a A) (b B)])',
+    '(export/type (Fixed A) (Entry A bool/T))',
+    '(export/type (Row A) (array/T (array/T A)))',
+    '(export/type Flag bool/T)',
+    '(export/type (Reverse A B) (Entry B A))',
   ].join('\n'))
   for (const [body, message] of [
     ['(let (xs (|d/Fixed _)) (new d/Entry 1 2) 0)', "type argument 'd/Fixed' expects bool/T, got i32/T"],
@@ -4944,10 +4944,10 @@ ${choices}]
   }
   // A resolved type can change without moving the caller's partial annotation.
   const slots = [
-    '(type/alias Flag bool/T)',
-    '(struct (Entry A B) [(a A) (b B)])',
-    '(type/alias (Reverse B A) (Entry A B))',
-    '(fn (keep T) [(x T)] T x)',
+    '(export/type Flag bool/T)',
+    '(export/struct (Entry A B) [(a A) (b B)])',
+    '(export/type (Reverse B A) (Entry A B))',
+    '(export/fn (keep T) [(x T)] T x)',
   ].join('\n')
   const nested = [
     '(import dep :as d)',
@@ -4988,7 +4988,7 @@ ${choices}]
 async function checkDiagnosticNames() {
   {
     // A local alias named text must not acquire the standard formatter's special handling.
-    writeFileSync(dep, '(fn format [] i32/T 42)')
+    writeFileSync(dep, '(export/fn format [] i32/T 42)')
     writeFileSync(file, '(import dep :as text) (fn f [] i32/T (text/format))')
     await compareLauncher(true)
     writeFileSync(file, '(import std/text :as t) (fn (render (A t/Display)) [(x A)] text/T (t/format "got " x)) (fn answer [] text/T (render 42))')
@@ -5005,9 +5005,9 @@ async function checkDiagnosticNames() {
     for (const type of ['i32/T', 'text/T']) {
       writeFileSync(dep, [
         '(import std/pair :as p)',
-        '(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])',
-        '(type/alias (Reversed B A) (Rows A B))',
-        `(fn values [] (array/T ${type}) (array/literal _))`,
+        '(export/struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])',
+        '(export/type (Reversed B A) (Rows A B))',
+        `(export/fn values [] (array/T ${type}) (array/literal _))`,
       ].join('\n'))
       await compare(true)
       assert.deepEqual(await request('type 3 29'), {ok: true, type: '(array/T bool/T)'})
@@ -5189,9 +5189,9 @@ async function checkDiagnosticNames() {
   }
   writeFileSync(dep, [
     '(import std/option :as inner)',
-    '(struct (Entry A) [(value (inner/T A))])',
-    '(fn value [(n (inner/T i32/T))] i32/T 0)',
-    '(fn read [] (inner/T i32/T) (variant inner/T None))',
+    '(export/struct (Entry A) [(value (inner/T A))])',
+    '(export/fn value [(n (inner/T i32/T))] i32/T 0)',
+    '(export/fn read [] (inner/T i32/T) (variant inner/T None))',
   ].join('\n'))
   const local = join(dir, 'other-option.dx')
   writeFileSync(local, '(struct T [])', {flag: 'wx'})
@@ -5230,12 +5230,12 @@ async function checkLibraryRebinding(manifest) {
   writeFileSync(file, '(import a/api :as a) (import b/api :as b) (import c/api :as c) (fn main [] i32/T (c/read))')
   write('left/lib.dx', '(library "left" (expose api))')
   write('right/lib.dx', '(library "right" (expose api))')
-  write('left/api.dx', '(fn value [] i32/T 1)')
-  write('right/api.dx', '(fn value [] bool/T true)')
+  write('left/api.dx', '(export/fn value [] i32/T 1)')
+  write('right/api.dx', '(export/fn value [] bool/T true)')
   // Both providers stay loaded while only the bridge manifest changes.
   for (const body of [
-    '(fn/private inferred [] _ (api/value)) (fn read [] i32/T (inferred))',
-    '(fn read [] i32/T (api/value))',
+    '(fn inferred [] _ (api/value)) (export/fn read [] i32/T (inferred))',
+    '(export/fn read [] i32/T (api/value))',
   ]) {
     write('bridge/api.dx', '(import chosen/api) ' + body)
     for (const name of ['left', 'right', 'left']) {
@@ -5264,48 +5264,48 @@ async function checkProjectEdits() {
     await checkLibraryRebinding(manifest)
     rmSync(manifest)
     writeFileSync(file, source)
-    writeFileSync(dep, '(fn value [] i32/T false)')
+    writeFileSync(dep, '(export/fn value [] i32/T false)')
     await compareLauncher(false)
     const first = await request()
-    writeFileSync(dep, '(fn value [] i32/T (missing))')
+    writeFileSync(dep, '(export/fn value [] i32/T (missing))')
     await compareLauncher(false)
     assert.notDeepEqual(await request(), first)
-    writeFileSync(dep, '(fn value [] i32/T 7)')
+    writeFileSync(dep, '(export/fn value [] i32/T 7)')
     await compareLauncher(true)
     rmSync(dep)
     await compareLauncher(false)
-    writeFileSync(dep, '(fn value [] i32/T 8)')
+    writeFileSync(dep, '(export/fn value [] i32/T 8)')
     await compareLauncher(true)
   }
   {
-    const body = '(fn add [(x i32/T)] i32/T (+ x 1))'
+    const body = '(export/fn add [(x i32/T)] i32/T (+ x 1))'
     const caller = '(fn use [] i32/T (m/add 41))'
     const inline = `(namespace math :as m\n  ${body})\n${caller}`
     const math = join(dir, 'math.dx')
     const definition = () => request('definition 3 19')
     writeFileSync(file, inline)
     await compare(true)
-    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:7'})
-    assert.deepEqual(await request('type 2 7'), {ok: true, type: '(-> i32/T i32/T)'})
+    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:14'})
+    assert.deepEqual(await request('type 2 14'), {ok: true, type: '(-> i32/T i32/T)'})
     writeFileSync(file, inline.replace('(+ x 1)', 'false'))
     await compare(false)
     writeFileSync(math, body, {flag: 'wx'})
     writeFileSync(file, '(import math :as m)\n\n' + caller)
-    assert.deepEqual(await definition(), {ok: true, definition: math + ':1:5'})
+    assert.deepEqual(await definition(), {ok: true, definition: math + ':1:12'})
     await compare(true)
     writeFileSync(math, '\n' + body)
-    assert.deepEqual(await definition(), {ok: true, definition: math + ':2:5'})
+    assert.deepEqual(await definition(), {ok: true, definition: math + ':2:12'})
     writeFileSync(math, body.replace('(+ x 1)', 'false'))
     await compare(false)
     writeFileSync(file, inline)
-    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:7'})
+    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:14'})
     await compare(true)
     rmSync(math)
     rmSync(file)
   }
   await compare(false)
   writeFileSync(file, source)
-  writeFileSync(dep, '(fn value [] i32/T 42)')
+  writeFileSync(dep, '(export/fn value [] i32/T 42)')
   await compare(true)
   await compare(true)
   writeFileSync(file, '(import dep :as d)\n(fn main [] unit/T (let x (d/value) ()))')
@@ -5314,13 +5314,13 @@ async function checkProjectEdits() {
   assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('type 2 26'), {ok: true, type: null})
   assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
-  writeFileSync(dep, '(fn value [] bool/T true)')
+  writeFileSync(dep, '(export/fn value [] bool/T true)')
   assert.deepEqual(await query(), {ok: true, type: 'bool/T'})
-  writeFileSync(dep, '(fn value [] bool/T 1)')
+  writeFileSync(dep, '(export/fn value [] bool/T 1)')
   const failed = await query()
   assert.equal(failed.ok, false)
   assert.deepEqual(failed, await request())
-  writeFileSync(dep, '(fn value [] i32/T 42)')
+  writeFileSync(dep, '(export/fn value [] i32/T 42)')
   assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('type 2 26'), {ok: true, type: null})
   writeFileSync(file, '(import dep :as d)\n(fn main [] unit/T (let xy false ()))')
@@ -5353,12 +5353,12 @@ async function checkProjectEdits() {
   // Moving a field changes its definition even when its type stays fixed.
   writeFileSync(file, '(import dep :as m)\n(fn read [(r (m/T i32/T))] i32/T\n  (get r value))')
   for (const [fields, target] of [
-    ['(value A) (flag bool/T)', '1:17'],
+    ['(value A) (flag bool/T)', '1:24'],
     ['(flag bool/T)\n  (mut value A)', '2:8'],
     ['(flag bool/T)', null],
-    ['(value A)', '1:17'],
+    ['(value A)', '1:24'],
   ]) {
-    writeFileSync(dep, `(struct (T A) [${fields}])`)
+    writeFileSync(dep, `(export/struct (T A) [${fields}])`)
     if (target) {
       assert.deepEqual(await request('type 3 10'), {ok: true, type: 'i32/T'})
       assert.deepEqual(await request('definition 3 10'), {ok: true, definition: dep + ':' + target})
@@ -5371,10 +5371,10 @@ async function checkProjectEdits() {
   // Keep the spelled alias even if it expands to the same nominal type.
   writeFileSync(file, '(import dep :as m)\n(fn keep [(x m/Box)] m/Box x)')
   for (const [declaration, target] of [
-    ['(struct Box [])', '1:9'],
-    ['(struct T [])\n(type/alias Box T)', '2:13'],
-    ['(type/alias Box T)\n(struct T [])', '1:13'],
-    ['(enum Box (Empty))', '1:7'],
+    ['(export/struct Box [])', '1:16'],
+    ['(export/struct T [])\n(export/type Box T)', '2:14'],
+    ['(export/type Box T)\n(export/struct T [])', '1:14'],
+    ['(export/enum Box (Empty))', '1:14'],
   ]) {
     writeFileSync(dep, declaration)
     assert.deepEqual(await request('definition 2 14'), {ok: true, definition: dep + ':' + target})
@@ -5384,14 +5384,14 @@ async function checkProjectEdits() {
   // Moving a contract to a parent leaves the written trait and signature intact.
   writeFileSync(file, '(import dep :as m)\n(fn (read (T m/Read)) [(x T)] i32/T\n  (method m/Read value x))')
   for (const [declaration, target] of [
-    ['(trait Read (value [Self] i32/T))', '1:14'],
-    ['(trait Read :extends Base)\n(trait Base (value [Self] i32/T))', '2:14'],
-    ['(trait Read (other [Self] i32/T))', null],
-    ['(trait Read (value [Self] i32/T))', '1:14'],
+    ['(export/trait Read (value [Self] i32/T))', '1:21'],
+    ['(export/trait Read :extends Base)\n(export/trait Base (value [Self] i32/T))', '2:21'],
+    ['(export/trait Read (other [Self] i32/T))', null],
+    ['(export/trait Read (value [Self] i32/T))', '1:21'],
   ]) {
     writeFileSync(dep, declaration)
     if (target) {
-      assert.deepEqual(await request('definition 3 11'), {ok: true, definition: dep + ':1:8'})
+      assert.deepEqual(await request('definition 3 11'), {ok: true, definition: dep + ':1:15'})
       assert.deepEqual(await request('definition 3 18'), {ok: true, definition: dep + ':' + target})
     } else {
       const error = await request('definition 3 18')
@@ -5402,28 +5402,28 @@ async function checkProjectEdits() {
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
   const signature = () => request('type 2 27')
-  writeFileSync(dep, '(struct T []) (fn make [] T (new T))')
+  writeFileSync(dep, '(export/struct T []) (export/fn make [] T (new T))')
   assert.deepEqual(await signature(), {ok: true, type: '(-> model/T)'})
   const definition = () => request('definition 2 27')
-  assert.deepEqual(await definition(), {ok: true, definition: dep + ':1:19'})
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':1:33'})
   assert.deepEqual(await signature(), {ok: true, type: '(-> model/T)'})
   assert.deepEqual(await request('definition 2 1'), {ok: true, definition: null})
-  writeFileSync(dep, '(struct T [])\n(fn make [] T (new T))')
-  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:5'})
-  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:5'})
-  writeFileSync(dep, '(fn make [] bool/T true)')
+  writeFileSync(dep, '(export/struct T [])\n(export/fn make [] T (new T))')
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:12'})
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:12'})
+  writeFileSync(dep, '(export/fn make [] bool/T true)')
   assert.deepEqual(await signature(), {ok: true, type: '(-> bool/T)'})
-  writeFileSync(dep, '(fn make [] bool/T 1)')
+  writeFileSync(dep, '(export/fn make [] bool/T 1)')
   await compare(false)
   assert.deepEqual(await definition(), await request())
   assert.deepEqual(await signature(), await request())
-  writeFileSync(dep, '(fn make [] i32/T 42)')
+  writeFileSync(dep, '(export/fn make [] i32/T 42)')
   assert.deepEqual(await signature(), {ok: true, type: '(-> i32/T)'})
   // A warm query still needs the entry's symbolic body.
   // A changed dependency must also recheck its unused generic declarations.
   const forwarded = '(fn (forward B) [(x B)] B (d/id x))'
   writeFileSync(file, '(import dep :as d)\n' + forwarded)
-  const genericSource = '(fn (id A) [(x A)] A x) (fn (unused A) [(v A)] A v)'
+  const genericSource = '(export/fn (id A) [(x A)] A x) (export/fn (unused A) [(v A)] A v)'
   writeFileSync(dep, genericSource)
   await compare(true)
   const symbolic = () => request('type 2 ' + (forwarded.indexOf('d/id') + 1))
@@ -5438,18 +5438,18 @@ async function checkProjectEdits() {
   const matchCase = '(fn run [(v (m/T bool/T))] unit/T (match v ((Item _) ())))'
   writeFileSync(file, '(import dep :as m)\n' + matchCase)
   const caseType = () => request('type 2 ' + (matchCase.indexOf('Item') + 1))
-  writeFileSync(dep, '(enum (T A) (Item A))')
+  writeFileSync(dep, '(export/enum (T A) (Item A))')
   assert.deepEqual(await caseType(), {ok: true, type: '(-> bool/T (m/T bool/T))'})
-  writeFileSync(dep, '(enum (T A) (Item text/T))')
+  writeFileSync(dep, '(export/enum (T A) (Item text/T))')
   assert.deepEqual(await caseType(), {ok: true, type: '(-> text/T (m/T bool/T))'})
-  writeFileSync(dep, '(enum (T A) (Changed A))')
+  writeFileSync(dep, '(export/enum (T A) (Changed A))')
   const missingCase = await caseType()
   assert.deepEqual(missingCase, {ok: false, diagnostic:
     `${file}:2:${matchCase.indexOf('Item') + 1}: unknown case 'Item' for (m/T bool/T)`})
   assert.deepEqual(missingCase, await request())
-  writeFileSync(dep, '(enum (T A) (Item A))')
+  writeFileSync(dep, '(export/enum (T A) (Item A))')
   assert.deepEqual(await caseType(), {ok: true, type: '(-> bool/T (m/T bool/T))'})
-  writeFileSync(dep, '(enum (T A) (Item A A) (Empty))')
+  writeFileSync(dep, '(export/enum (T A) (Item A A) (Empty))')
   for (const [body, token, reason] of [
     ['(variant m/T Item 42 false)', 'false', "argument 2 of 'Item' expects i32/T, got bool/T"],
     ['(variant m/T Missing)', 'Missing', "unknown case 'Missing' for m/T"],
@@ -5471,10 +5471,10 @@ async function checkProjectEdits() {
   }
   const inferred = '(fn run [] (m/T i32/T) (variant _ Item 42))'
   writeFileSync(file, '(import dep :as m)\n' + inferred)
-  writeFileSync(dep, '(enum (T A) (Item A))')
+  writeFileSync(dep, '(export/enum (T A) (Item A))')
   const inferredType = () => request('type 2 ' + (inferred.indexOf('Item') + 1))
   assert.deepEqual(await inferredType(), {ok: true, type: '(-> i32/T (m/T i32/T))'})
-  writeFileSync(dep, '(enum (T A) (Item bool/T))')
+  writeFileSync(dep, '(export/enum (T A) (Item bool/T))')
   await compare(false)
   assert.equal((await inferredType()).diagnostic,
     `${file}:2:${inferred.indexOf('42') + 1}: argument 1 of 'Item' expects bool/T, got i32/T`)
@@ -5486,25 +5486,25 @@ async function checkProjectEdits() {
   assert.equal((await request()).diagnostic, `${file}:2:33: cannot infer enum type, replace '_' with an enum name`)
   // A parameter rename changes the labels accepted by an unchanged generic caller.
   writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] A (d/value :item x))')
-  writeFileSync(dep, '(fn (value A) [(item A)] A item)')
+  writeFileSync(dep, '(export/fn (value A) [(item A)] A item)')
   await compare(true)
-  writeFileSync(dep, '(fn (value A) [(data A)] A data)')
+  writeFileSync(dep, '(export/fn (value A) [(data A)] A data)')
   await compare(false)
   assert.match((await request()).diagnostic, /unknown argument label :item/)
-  writeFileSync(dep, '(fn (value A) [(item A)] A item)')
+  writeFileSync(dep, '(export/fn (value A) [(item A)] A item)')
   await compare(true)
   // A label still names the same parameter after a dependency changes order.
   writeFileSync(file, '(import dep :as d) (fn run [] i32/T (d/value :n 42 :active true))')
-  writeFileSync(dep, '(fn value [(n i32/T) (active bool/T)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(n i32/T) (active bool/T)] i32/T n)')
   await compare(true)
-  writeFileSync(dep, '(fn value [(active bool/T) (n i32/T)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(active bool/T) (n i32/T)] i32/T n)')
   await compare(true)
-  writeFileSync(dep, '(fn value [(active bool/T) (n bool/T)] i32/T 0)')
+  writeFileSync(dep, '(export/fn value [(active bool/T) (n bool/T)] i32/T 0)')
   await compare(false)
   assert.match((await request()).diagnostic, /argument :n of 'd\/value' expects bool\/T, got i32\/T/)
-  writeFileSync(dep, '(fn value [(active bool/T) (n i32/T)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(active bool/T) (n i32/T)] i32/T n)')
   await compare(true)
-  writeFileSync(dep, '(fn (choose T) [(flag bool/T) (fallback T) (step i32/T :default 1)] T fallback)')
+  writeFileSync(dep, '(export/fn (choose T) [(flag bool/T) (fallback T) (step i32/T :default 1)] T fallback)')
   for (const [call, token, reason] of [
     ['((d/choose i32/T) :fallback false :flag true)', 'false', "argument :fallback of 'd/choose' expects i32/T, got bool/T"],
     ['(d/choose :fallback 42 :flag 0)', '0', "argument :flag of 'd/choose' expects bool/T, got i32/T"],
@@ -5525,20 +5525,20 @@ async function checkProjectEdits() {
   await compare(true)
   // Default values belong to the signature, including for unused generic callers.
   writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] i32/T (d/value))')
-  writeFileSync(dep, '(fn value [(n i32/T :default 42)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(n i32/T :default 42)] i32/T n)')
   await compare(true)
-  writeFileSync(dep, '(fn value [(n i32/T)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(n i32/T)] i32/T n)')
   await compare(false)
-  writeFileSync(dep, '(fn value [(n i32/T :default false)] i32/T n)')
+  writeFileSync(dep, '(export/fn value [(n i32/T :default false)] i32/T n)')
   await compare(false)
-  assert.match((await request()).diagnostic, /dep.dx:1:21: default for 'n' expects i32\/T, got bool\/T/)
-  writeFileSync(dep, '(fn value [(n i32/T :default 43)] i32/T n)')
+  assert.match((await request()).diagnostic, /dep.dx:1:28: default for 'n' expects i32\/T, got bool\/T/)
+  writeFileSync(dep, '(export/fn value [(n i32/T :default 43)] i32/T n)')
   await compare(true)
   // An edit to an enum can invalidate a default without changing the function.
   const modes = [
-    '(enum Mode (Full) (Quick))',
-    '(type/alias Choice Mode)',
-    '(fn pick [(mode Choice :default (variant _ Quick))] Mode mode)',
+    '(export/enum Mode (Full) (Quick))',
+    '(export/type Choice Mode)',
+    '(export/fn pick [(mode Choice :default (variant _ Quick))] Mode mode)',
   ].join('\n')
   writeFileSync(file, '(import dep :as d) (fn run [] d/Mode (d/pick))')
   writeFileSync(dep, modes)
@@ -5546,19 +5546,19 @@ async function checkProjectEdits() {
   writeFileSync(dep, modes.replace('(Quick)', '(Quick i32/T)'))
   await compare(false)
   assert.equal((await request()).diagnostic,
-    `${dep}:3:24: case 'Quick' in default for 'mode' requires a payload`)
+    `${dep}:3:31: case 'Quick' in default for 'mode' requires a payload`)
   writeFileSync(dep, modes.replace('(Quick)', '(Slow)'))
   await compare(false)
   assert.equal((await request()).diagnostic,
-    `${dep}:3:24: unknown case 'Quick' in default for 'mode'`)
+    `${dep}:3:31: unknown case 'Quick' in default for 'mode'`)
   writeFileSync(dep, modes.replace('(Full) (Quick)', '(Quick) (Full)'))
   await compare(true)
   // Forward references must use the current enum after a dependency edit.
   const jobs = [
-    '(struct (Job A) [(item A) (mode Choice',
+    '(export/struct (Job A) [(item A) (mode Choice',
     '  :default (variant _ Quick))])',
-    '(type/alias Choice Mode)',
-    '(enum Mode (Full) (Quick))',
+    '(export/type Choice Mode)',
+    '(export/enum Mode (Full) (Quick))',
   ].join('\n')
   writeFileSync(file, '(import dep :as d) (fn run [] (d/Job i32/T) (new d/Job {item 42}))')
   writeFileSync(dep, jobs)
@@ -5575,10 +5575,10 @@ async function checkProjectEdits() {
   await compare(true)
   // A default may depend on the outer shape of an imported generic alias.
   const batches = [
-    '(type/alias (Items A) (array/T A))',
-    '(struct (Batch A) [(seed A) (values (Items A)',
+    '(export/type (Items A) (array/T A))',
+    '(export/struct (Batch A) [(seed A) (values (Items A)',
     '    :default (array/literal _))])',
-    '(fn (fresh A) [(items (Items A)',
+    '(export/fn (fresh A) [(items (Items A)',
     '    :default (array/literal _))] (Items A) items)',
   ].join('\n')
   const buildBatch = '(import dep :as d)\n(fn run [] (d/Batch i32/T) (new d/Batch {seed 42}))'
@@ -5596,14 +5596,14 @@ async function checkProjectEdits() {
   await compare(true)
   // Imported field defaults are part of a generic constructor's contract.
   writeFileSync(file, '(import dep :as d) (fn (unused A) [(x A)] (d/Box A) (new {item x}))')
-  const box = '(struct (Box A) [(mut n i32/T :default 3) (item A)])'
+  const box = '(export/struct (Box A) [(mut n i32/T :default 3) (item A)])'
   writeFileSync(dep, box)
   await compare(true)
   writeFileSync(dep, box.replace(' :default 3', ''))
   await compare(false)
   writeFileSync(dep, box.replace('3)', 'false)'))
   await compare(false)
-  assert.match((await request()).diagnostic, /dep.dx:1:31: default for 'n' expects i32\/T, got bool\/T/)
+  assert.match((await request()).diagnostic, /dep.dx:1:38: default for 'n' expects i32\/T, got bool\/T/)
   writeFileSync(dep, box)
   await compare(true)
   // A positional field remains checked when the command reads only its sibling.
@@ -5616,7 +5616,7 @@ async function checkProjectEdits() {
   }
   // A missing field has no label to anchor.
   // Keep each brace distinct through module rewriting, including an earlier valid initializer on the same line.
-  writeFileSync(dep, '(import std/option) (struct (Box A) [(n i32/T :default 3) (note (option/T A) :optional) (item A)])')
+  writeFileSync(dep, '(import std/option) (export/struct (Box A) [(n i32/T :default 3) (note (option/T A) :optional) (item A)])')
   const recordHeader = '(import dep :as d)\n(fn (edit A) [(item A)] (d/Box A)\n  (let b (new d/Box {:item}) '
   const recordType = '(d/Box A)'
   for (const [expr, anchor, message] of [
@@ -5659,14 +5659,14 @@ async function checkProjectEdits() {
   }
   // Resolving a shorthand against an imported field depends on name and visibility.
   writeFileSync(file, '(import dep :as d)\n(fn read [(row d/Row)] i32/T\n  (let {:id} row id))')
-  writeFileSync(dep, '(struct Row [(id i32/T)])')
+  writeFileSync(dep, '(export/struct Row [(id i32/T)])')
   await compare(true)
-  writeFileSync(dep, '(struct Row [(key i32/T)])')
+  writeFileSync(dep, '(export/struct Row [(key i32/T)])')
   await compare(false)
   assert.match((await request()).diagnostic, /main.dx:3:9: .*id/)
-  writeFileSync(dep, '(struct/opaque Row [(id i32/T)])')
+  writeFileSync(dep, '(export/struct/opaque Row [(id i32/T)])')
   await compare(false)
-  writeFileSync(dep, '(struct Row [(id i32/T)])')
+  writeFileSync(dep, '(export/struct Row [(id i32/T)])')
   await compare(true)
   // The packed marker survives type resolution, generic validation and derivation.
   for (const path of [file, dep]) {
@@ -5694,7 +5694,7 @@ async function checkProjectEdits() {
     await compare(true)
   }
   // The stored field type stays the same when the optional marker changes.
-  const entry = '(import std/option :as o)\n(struct (Entry A) [(value (o/T A) :optional)])'
+  const entry = '(import std/option :as o)\n(export/struct (Entry A) [(value (o/T A) :optional)])'
   writeFileSync(file, '(import dep :as d) (fn (wrap A) [(value A)] (d/Entry A) (new {:value}))')
   writeFileSync(dep, entry)
   await compare(true)
@@ -5702,11 +5702,11 @@ async function checkProjectEdits() {
   await compare(false)
   writeFileSync(dep, entry.replace('(o/T A)', 'i32/T'))
   await compare(false)
-  assert.match((await request()).diagnostic, /dep.dx:2:33: optional field 'value' expects/)
+  assert.match((await request()).diagnostic, /dep.dx:2:40: optional field 'value' expects/)
   writeFileSync(dep, entry)
   await compare(true)
   // Direct calls depend on optional wrapping even when the Wasm signature stays the same.
-  const optional = '(import std/option :as o) (fn value [(n (o/T i32/T) :optional)] i32/T (o/value-or n 0))'
+  const optional = '(import std/option :as o) (export/fn value [(n (o/T i32/T) :optional)] i32/T (o/value-or n 0))'
   writeFileSync(dep, optional)
   writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] i32/T (d/value :n 7))')
   await compare(true)
@@ -5718,7 +5718,7 @@ async function checkProjectEdits() {
   await compare(false)
   assert.match((await request()).diagnostic, /main.dx:3:3: argument :n of 'd\/value' expects i32\/T, got bool\/T/)
   // An alias can change the payload, or stop being an option entirely.
-  const aliases = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n(type/alias Count (Maybe i32/T))'
+  const aliases = '(import std/option :as o)\n(export/type (Maybe A) (o/T A))\n(export/type Count (Maybe i32/T))'
   const caller = '(import dep :as d)\n(fn value [(n d/Count :optional)] i32/T 0)\n(fn main [] i32/T (+ (value) (value :n 7)))'
   writeFileSync(dep, aliases)
   writeFileSync(file, caller)
@@ -5749,18 +5749,18 @@ async function checkProjectEdits() {
   writeFileSync(file, shadow)
   await compare(true)
   // A generic alias must follow signature and visibility changes in its owner.
-  const keepDecl = '(fn (keep A) [(x A)] A x)'
+  const keepDecl = '(export/fn (keep A) [(x A)] A x)'
   writeFileSync(dep, keepDecl)
   writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T\n  (let pass d/keep (if (pass true) (pass 42) 0)))')
   await compare(true)
-  writeFileSync(dep, '(fn keep [(x bool/T)] bool/T x)')
+  writeFileSync(dep, '(export/fn keep [(x bool/T)] bool/T x)')
   await compare(false)
-  writeFileSync(dep, keepDecl.replace('(fn ', '(fn/private '))
+  writeFileSync(dep, keepDecl.replace('(export/fn ', '(fn '))
   await compare(false)
   writeFileSync(dep, keepDecl)
   await compare(true)
   // A dependency edit can remove the only constraint for a placeholder.
-  const generic = '(fn (take A B) [(item A) (flag B)] A item)'
+  const generic = '(export/fn (take A B) [(item A) (flag B)] A item)'
   const partial = '(import dep :as d)\n(fn run [] i32/T\n  ((d/take i32/T\n    _) :flag true :item 42))'
   writeFileSync(dep, generic)
   writeFileSync(file, partial)
@@ -5773,7 +5773,7 @@ async function checkProjectEdits() {
   assert.match((await request()).diagnostic, /main.dx:4:7: cannot infer type argument 'B'/)
   writeFileSync(dep, generic)
   await compare(true)
-  const rows = '(enum (Reply A E) (Ok A) (Err E))\n(type/alias (Rows A) (array/T (Reply A bool/T)))'
+  const rows = '(export/enum (Reply A E) (Ok A) (Err E))\n(export/type (Rows A) (array/T (Reply A bool/T)))'
   const items = '(import dep :as d)\n(fn run [] i32/T (array/length (as (d/Rows _) (array/literal _ (variant d/Reply Ok 1)\n    (variant d/Reply Err true)))))'
   writeFileSync(dep, rows)
   writeFileSync(file, items)
@@ -5783,7 +5783,7 @@ async function checkProjectEdits() {
   assert.equal((await request()).diagnostic, `${file}:3:26: argument 1 of 'Err' expects text/T, got bool/T`)
   writeFileSync(file, items.replace('Err true', 'Err "changed"'))
   await compare(true)
-  const measure = '(fn (measure A) [(items (array/T A)) (seed A)] i32/T (array/length items))'
+  const measure = '(export/fn (measure A) [(items (array/T A)) (seed A)] i32/T (array/length items))'
   writeFileSync(dep, measure)
   writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (d/measure (array/literal\n    _) 42))')
   await compare(true)
@@ -5794,8 +5794,8 @@ async function checkProjectEdits() {
   await compare(true)
   // A field or variant may stop constraining a slot without changing its arity.
   for (const [declaration, expression] of [
-    ['(struct (T A B) [(value B)])', '(new (d/T bool/T\n    _) 1)'],
-    ['(enum (T A B) (Item B))', '(variant (d/T bool/T\n    _) Item 1)'],
+    ['(export/struct (T A B) [(value B)])', '(new (d/T bool/T\n    _) 1)'],
+    ['(export/enum (T A B) (Item B))', '(variant (d/T bool/T\n    _) Item 1)'],
   ]) {
     writeFileSync(dep, declaration)
     const source = '(import dep :as d)\n(fn run [] i32/T (let item ' + expression + ' 0))'
@@ -5814,7 +5814,7 @@ async function checkProjectEdits() {
     await compare(true)
   }
   // The alias can change which slot is observable without changing the enum.
-  const choice = '(enum (Choice A B) (Left A) (Right B))\n(type/alias (Reply Item) (Choice Item i32/T))'
+  const choice = '(export/enum (Choice A B) (Left A) (Right B))\n(export/type (Reply Item) (Choice Item i32/T))'
   writeFileSync(dep, choice)
   writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (let item (variant (d/Reply\n    _) Left 1) 0))')
   await compare(true)
@@ -5845,7 +5845,7 @@ async function checkProjectEdits() {
   writeFileSync(file, '(import dep :as local)\n(fn (unused T) [(x (local/Gone T))] T x)')
   await compare(false)
   assert.deepEqual(await request(), {ok: false, diagnostic: file + ":2:21: unknown type 'local/Gone'"})
-  writeFileSync(dep, '(struct T []) (fn use [(x T)] i32/T 1)')
+  writeFileSync(dep, '(export/struct T []) (export/fn use [(x T)] i32/T 1)')
   for (const label of ['model', 'other']) {
     writeFileSync(file, `(import dep :as ${label}) (import std/json :as j)\n(fn run [(v j/T)] i32/T\n  (${label}/use v))`)
     await compareLauncher(false)
@@ -5855,7 +5855,7 @@ async function checkProjectEdits() {
   }
   // Editing a derived implementation in a dependency invalidates callers.
   writeFileSync(file, '(import dep :as d) (import std/text :as t)\n(fn show [(v d/Row)] text/T (t/of v))')
-  const displayRow = '(import std/text :as fmt)\n(struct Row [(value i32/T)] :derive [fmt/Display])'
+  const displayRow = '(import std/text :as fmt)\n(export/struct Row [(value i32/T)] :derive [fmt/Display])'
   for (const [model, ok] of [
     [displayRow, true],
     [displayRow.replace(' :derive [fmt/Display]', ''), false],
@@ -5866,7 +5866,7 @@ async function checkProjectEdits() {
     await compare(ok)
   }
   for (const [model, eq] of [['model', 'e'], ['data', 'compare']]) {
-    writeFileSync(dep, '(struct Key [])')
+    writeFileSync(dep, '(export/struct Key [])')
     writeFileSync(file, [
       `(import dep :as ${model})`, `(import std/equal :as ${eq})`,
       '(import std/list :as xs)', '(import std/pair :as p)',
@@ -5880,7 +5880,7 @@ async function checkProjectEdits() {
     ].join('\n')
     await compare(false, failure(' (field second)'))
     assert.deepEqual(await request(), {ok: false, diagnostic: failure(' (field second)')})
-    writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
+    writeFileSync(dep, '(import std/equal) (export/struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
   // Recheck a generic method contract and its callers after dependency edits.
@@ -5890,8 +5890,8 @@ async function checkProjectEdits() {
   ].join('\n'))
   for (const [result, ok] of [['B', true], ['bool/T', false], ['B', true]]) {
     writeFileSync(dep, [
-      '(trait Keep ((keep A) [Self A] A))',
-      `(fn (pick B) [(n i32/T) (b B)] ${result} ${ok ? 'b' : 'true'})`,
+      '(export/trait Keep ((keep A) [Self A] A))',
+      `(export/fn (pick B) [(n i32/T) (b B)] ${result} ${ok ? 'b' : 'true'})`,
       '(impl Keep i32/T (keep pick))',
     ].join('\n'))
     await compare(ok)
@@ -5901,14 +5901,14 @@ async function checkProjectEdits() {
     '(import dep :as d)', '(trait Read (read [Self] i32/T :default ; target',
     '  d/value))', '(fn ok [(v i32/T)] i32/T v)', '(impl Read i32/T (read ok))',
   ].join('\n'))
-  writeFileSync(dep, '(fn (value T) [(x T)] bool/T true)')
+  writeFileSync(dep, '(export/fn (value T) [(x T)] bool/T true)')
   await compare(false)
   assert.deepEqual(await request(), {ok: false, diagnostic:
     `${file}:3:3: 'd/value' cannot implement 'read' of trait 'Read': expected result i32/T, got bool/T`})
-  writeFileSync(dep, '(fn (value T) [(x T)] i32/T 42)')
+  writeFileSync(dep, '(export/fn (value T) [(x T)] i32/T 42)')
   await compare(true)
   // Exercise the concrete body cache across multiple edits, a newly specialized dependency, a broken import and its repair.
-  const library = '(fn (id A) [(v A)] A v) (fn value [] i32/T 7)'
+  const library = '(export/fn (id A) [(v A)] A v) (export/fn value [] i32/T 7)'
   writeFileSync(dep, library)
   for (const [left, right, ok] of [
     ['1', '(f)', true], ['(+ 1 2)', '(+ (f) 1)', true],
@@ -5916,14 +5916,14 @@ async function checkProjectEdits() {
     ['(dep/id 2)', '(f)', true], ['(dep/id false)', '(f)', false],
     ['(dep/value)', '(f)', true],
   ]) {
-    writeFileSync(file, `(import dep)\n(fn/private f [] i32/T ${left})\n(fn g [] i32/T ${right})`)
+    writeFileSync(file, `(import dep)\n(fn f [] i32/T ${left})\n(fn g [] i32/T ${right})`)
     await compare(ok)
   }
   writeFileSync(dep, library.replace('i32/T 7', 'i32/T false'))
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
-  writeFileSync(dep, '(fn value [] i32/T 43)')
+  writeFileSync(dep, '(export/fn value [] i32/T 43)')
   writeFileSync(file, source)
   assert.equal((await request('unknown')).ok, false)
   await compare(true)
@@ -5969,7 +5969,7 @@ async function checkReuse() {
     return expected.slice(4)
   }
   writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
-  const body = '(fn value [] i32/T 1)'
+  const body = '(export/fn value [] i32/T 1)'
   const prefix = ';' + 'x'.repeat(4093) + '🌍\n'
   writeFileSync(dep, prefix + '; @returns-unit ms\n' + body)
   const reports = await revision(true)
@@ -6009,17 +6009,17 @@ async function checkReuse() {
   await revision(false)
   rmSync(dep)
   await revision(false)
-  writeFileSync(dep, '(import/fn value "io" "read" [] i32/T)', {flag: 'wx'})
+  writeFileSync(dep, '(export/import/fn value "io" "read" [] i32/T)', {flag: 'wx'})
   await revision(true)
   writeFileSync(file, '(import dep)\n(fn run [] i32/T 0)')
   assert.doesNotMatch((await request('effects run')).effects, /read/)
 
   // A private edit can shift the public declaration and call site below it.
   const stable = join(dir, 'stable.dx')
-  writeFileSync(stable, '(fn (id A) [(x A)] A x) (import/fn tick "clock" "tick" [] i32/T)', {flag: 'wx'})
+  writeFileSync(stable, '(export/fn (id A) [(x A)] A x) (export/import/fn tick "clock" "tick" [] i32/T)', {flag: 'wx'})
   writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
   const helper = (expr, type = 'i32/T') =>
-    `(import stable)\n(fn/private helper [] ${type} ${expr}) (fn value [] i32/T :effects [] (helper))`
+    `(import stable)\n(fn helper [] ${type} ${expr}) (export/fn value [] i32/T :effects [] (helper))`
   for (const [expr, problem] of [
     ['1'], ['(stable/id 200)'], ['badA', /badA/], ['badB', /badB/],
     ['(stable/tick)', /clock/], ['(stable/id false)', /bool\/T/], ['(stable/id 3)'],
@@ -6035,7 +6035,7 @@ async function checkReuse() {
   writeFileSync(dep, helper('1'))
   await revision(true)
   // A later edit uses the shifted public body while the independent baseline still has both original bodies.
-  const pair = (a, b) => `(import stable)\n(fn/private helper [] i32/T ${a}) (fn value [] i32/T ${b})`
+  const pair = (a, b) => `(import stable)\n(fn helper [] i32/T ${a}) (export/fn value [] i32/T ${b})`
   for (const [a, b, first, ok, host] of [
     ['1', '(helper)', 'check', true, false],
     ['(stable/id 234)', '(helper)', 'definition 2 21', true, false],
@@ -6050,7 +6050,7 @@ async function checkReuse() {
   }
   // Changing a public body can add a host effect through an unchanged import chain.
   const provider = join(dir, 'provider.dx')
-  const library = expr => `(import stable) (fn read [] i32/T ${expr})`
+  const library = expr => `(import stable) (export/fn read [] i32/T ${expr})`
   writeFileSync(provider, library('0'), {flag: 'wx'})
   // Edit both ends of an import cycle before the next request.
   for (const [read, value, first, ok, tick] of [
@@ -6060,13 +6060,13 @@ async function checkReuse() {
     ['(stable/id 42)', '(stable/id (provider/read))', 'definition 2 21', true, false],
   ]) {
     writeFileSync(provider, `(import dep) ${library(read)}`)
-    writeFileSync(dep, `(import provider) (import stable) (fn value [] i32/T ${value})`)
+    writeFileSync(dep, `(import provider) (import stable) (export/fn value [] i32/T ${value})`)
     await revision(ok, first)
     if (ok) assert.equal((await request('effects run')).effects.includes('clock'), tick)
   }
   writeFileSync(provider, library('0'))
   for (const bounded of [true, false]) {
-    writeFileSync(dep, `(import provider) (fn value [] i32/T ${bounded ? ':effects [] ' : ''}(provider/read))`)
+    writeFileSync(dep, `(import provider) (export/fn value [] i32/T ${bounded ? ':effects [] ' : ''}(provider/read))`)
     await revision(true)
     for (const first of ['type 2 21', 'effects run', 'calls --bindings', 'check']) {
       writeFileSync(provider, library('(stable/tick)'))
@@ -6090,9 +6090,9 @@ async function checkReuse() {
     ['200', 'type 2 21'],
   ]) {
     writeFileSync(dep, [
-      '(import stable) (enum (Box A) (Wrap A))',
-      `(fn (read A) [(x A)] i32/T :effects [] ${expr})`,
-      '(fn value [] i32/T (read true))',
+      '(import stable) (export/enum (Box A) (Wrap A))',
+      `(export/fn (read A) [(x A)] i32/T :effects [] ${expr})`,
+      '(export/fn value [] i32/T (read true))',
     ].join('\n'))
     await revision(!problem, first)
     if (problem) assert.match((await request('check')).diagnostic, problem)
@@ -6104,18 +6104,18 @@ async function checkReuse() {
   ]) {
     writeFileSync(dep, [
       '(import stable) (import std/option)',
-      `(fn/private helper [] (option/T (option/T i32/T)) (variant _ Some (variant _ Some ${expr})))`,
-      '(fn value [] i32/T (option/value-or (option/value-or (helper) (variant _ None)) 0))',
+      `(fn helper [] (option/T (option/T i32/T)) (variant _ Some (variant _ Some ${expr})))`,
+      '(export/fn value [] i32/T (option/value-or (option/value-or (helper) (variant _ None)) 0))',
     ].join('\n'))
     await revision(ok, first)
   }
   // An inline namespace shares the entry source even when only its sibling imports the dependency.
-  const inline = '(namespace local (fn pass [(x i32/T)] i32/T (i32/+ x 1)))'
-  const proxy = '(fn/private proxy [] _ (d/value))'
+  const inline = '(namespace local (export/fn pass [(x i32/T)] i32/T (i32/+ x 1)))'
+  const proxy = '(fn proxy [] _ (d/value))'
   writeFileSync(file, ['(import dep :as d)', inline, proxy, '(fn run [] i32/T (local/pass (proxy)))'].join('\n'))
   const localType = 'type 2 ' + (inline.lastIndexOf('x') + 1)
   const definition = 'definition 3 ' + (proxy.indexOf('d/value') + 1)
-  const mixed = ['check', localType, 'type 3 14', definition, 'effects run', 'calls --bindings', 'bindings']
+  const mixed = ['check', localType, 'type 3 6', definition, 'effects run', 'calls --bindings', 'bindings']
   for (const [expr, first] of [
     ['1', 'check'], ['(stable/id 200)', localType], ['bad', 'check'], ['300', 'calls --bindings'],
     ['(stable/id 42)', definition], ['2', 'effects run'], ['10000', 'bindings'],
@@ -6133,7 +6133,7 @@ async function checkReuse() {
     }
   }
   writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
-  writeFileSync(stable, '(fn (id A) [(x A)] A missing)')
+  writeFileSync(stable, '(export/fn (id A) [(x A)] A missing)')
   writeFileSync(dep, helper('invalid'))
   await revision(false)
   assert.match((await request()).diagnostic, /stable\.dx:.*missing/)

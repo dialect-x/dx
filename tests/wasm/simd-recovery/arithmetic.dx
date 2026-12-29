@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Finite values keep relaxed multiply-add results independent of rounding.
-(fn/private operands [(shape text/T) (op text/T)] (array/T text/T)
+(fn operands [(shape text/T) (op text/T)] (array/T text/T)
   (if (or (text/contains op "f64x2")
     (and (text/= shape "f64x2") (! (text/contains op "i32x4")) (! (text/contains op "f32x4"))))
     (array/literal text/T "f64x2 2.25 9" "f64x2 4 2" "f64x2 1 3")
@@ -14,7 +14,7 @@
         (array/literal text/T "i32x4 0x807fff00 0x7fff8000 0x7fffffff 0x80000000"
           "i32x4 0x01010101 0x00010001 2 -1" "i32x4 -1 0 -1 0")))))
 
-(fn/private arguments [(shape text/T) (family text/T) (op text/T)] text/T
+(fn arguments [(shape text/T) (family text/T) (op text/T)] text/T
   (let/* [
     (values (operands shape op))
     (operand (lambda [(i i32/T)] text/T (text/format "v128.const " (array/get values i))))
@@ -27,7 +27,7 @@
       (_ (trap)))))
 
 ; Alternates both signed limits or the unsigned limits in adjacent lanes.
-(fn/private limits [(shape text/T) (op text/T) (name text/T) (symbol text/T)
+(fn limits [(shape text/T) (op text/T) (name text/T) (symbol text/T)
   (emit (-> text/T text/T text/T bool/T unit/T))] unit/T
   (let/* [
     (bits (match shape ("i8x16" 8) ("i16x8" 16) ("i32x4" 32) ("i64x2" 64) (_ (trap))))
@@ -44,7 +44,7 @@
       (example "1" " -1 0"))))
 
 ; Visits each arithmetic case with its expected dX operator and whether it takes a shift count.
-(fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+(export/fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
   (opcode/each (lambda [shape family op spelling code]
     (let/* [
       (name (text/format shape "_" op))

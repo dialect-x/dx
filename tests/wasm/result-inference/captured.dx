@@ -1,6 +1,6 @@
 (import std/option)
 ; Captures an offset in a lambda with a partially inferred return type.
-(fn answer [] i32/T
+(export/fn answer [] i32/T
   (let/* [
     (offset 2)
     (wrap (lambda [(x i32/T)] (option/T _)

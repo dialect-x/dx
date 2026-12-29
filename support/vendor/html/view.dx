@@ -8,13 +8,13 @@
 (import std/url)
 
 ; Holds a rendered fragment whose text has already been escaped.
-(struct/opaque T [(markup text/T)])
+(export/struct/opaque T [(markup text/T)])
 
 ; Selects an element for document structure or inline formatting.
-(enum Tag (Article) (Section) (Nav) (Aside) (Heading) (Subheading) (Paragraph)
+(export/enum Tag (Article) (Section) (Nav) (Aside) (Heading) (Subheading) (Paragraph)
   (Pre) (Code) (Strong) (Em) (Small) (List) (Item))
 
-(fn/private name [(tag Tag)] text/T
+(fn name [(tag Tag)] text/T
   (match tag
     ((Article) "article")
     ((Section) "section")
@@ -32,41 +32,41 @@
     ((Item) "li")))
 
 ; Escapes plain text for use as an HTML child.
-(fn text [(value text/T)] T
+(export/fn text [(value text/T)] T
   (new T (text/replace (text/replace (text/replace value "&" "&amp;") "<" "&lt;") ">" "&gt;")))
 
-(fn/private wrap [(label text/T) (children (array/T T))] T
+(fn wrap [(label text/T) (children (array/T T))] T
   (let body (text/join (array/map children (lambda [child] (get child markup))) "")
     (new T (text/format "<" label ">" body "</" label ">"))))
 
 ; Wraps children in order and snapshots their contents.
-(fn element [(tag Tag) (children (array/T T))] T
+(export/fn element [(tag Tag) (children (array/T T))] T
   (wrap (name tag) children))
 
 ; Creates a heading with its level clamped to the HTML range from 1 through 6.
-(fn heading [(level i32/T) (children (array/T T))] T
+(export/fn heading [(level i32/T) (children (array/T T))] T
   (let depth (if (< level 1) 1 (if (> level 6) 6 level))
     (wrap (text/format "h" depth) children)))
 
 ; Colons cannot occur in the encoded input and stay literal during fragment navigation.
-(fn/private token [(id text/T)] text/T
+(fn token [(id text/T)] text/T
   (if (text/= id "") ":"
     (match (url/encode-component id)
       ((Ok value) (text/replace value "%" ":"))
       ((Err _) "::"))))
 
 ; Wraps a block in a div that can be targeted by a local link.
-(fn anchor [(id text/T) (child T)] T
+(export/fn anchor [(id text/T) (child T)] T
   (new T (text/format "<div id=\"" (token id) "\">" (get child markup) "</div>")))
 
 ; Links to an anchor with the same identifier in the current document.
-(fn link [(id text/T) (child T)] T
+(export/fn link [(id text/T) (child T)] T
   (new T (text/format "<a href=\"#" (token id) "\">" (get child markup) "</a>")))
 
 ; Returns the fragment for an HTML element's content position.
-(fn render [(value T)] text/T (get value markup))
+(export/fn render [(value T)] text/T (get value markup))
 
-(fn/private stylesheet [] text/T
+(fn stylesheet [] text/T
   (text/join (array/literal _
     ":root{color-scheme:light dark;--paper:#fafbf8;--ink:#192d32;--muted:#485f64;--rule:#cedbd8;--accent:#036957;--tint:#ddf2eb;--block:#162c33;--syntax:#e3f8f2}"
     "@media(prefers-color-scheme:dark){:root{--paper:#102026;--ink:#e4efed;--muted:#a5bebe;--rule:#345158;--accent:#71e3c1;--tint:#1c3839;--block:#09191f}}"
@@ -94,7 +94,7 @@
     "\n"))
 
 ; Produces a self-contained HTML document with an escaped title and a main landmark.
-(fn document [(title text/T) (body T)] text/T
+(export/fn document [(title text/T) (body T)] text/T
   (text/format "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
     "<title>" (render (text title)) "</title><style>" (stylesheet) "</style></head>"

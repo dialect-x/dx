@@ -22,16 +22,16 @@ printf 'check\ntype 2 17\ndefinition 2 17\n' >valid.requests
 cat >valid.expected <<EOF
 {"ok":true}
 {"ok":true,"type":"(-> i32/T)"}
-{"ok":true,"definition":"$work/provider/api.dx:1:5"}
+{"ok":true,"definition":"$work/provider/api.dx:1:12"}
 EOF
 printf 'check\n' >broken.requests
 printf '{"ok":false,"diagnostic":"%s/consumer/main.dx:2:16: function result expects i32/T, got bool/T"}\n' "$work" >broken.expected
 printf '%s\n' 'check-source "(fn g [] i32/T 5)" type 1 5' >overlay.requests
 printf '%s\n' '{"ok":true,"type":"(-> i32/T)"}' >overlay.expected
 cat >draft.requests <<'REQUESTS'
-check-import "provider/api.dx" "(fn answer [] i32/T 42)"
-check-import "provider/api.dx" "(fn answer [] i32/T 42)" type 2 17
-check-import "provider/api.dx" "(fn answer [] i32/T 42)" patch (replace (atom f) value)
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)"
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)" type 2 17
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)" patch (replace (atom f) value)
 check-import "provider/not-there.dx" "("
 check-import "consumer/main.dx" ""
 check-import "../provider/api.dx" ""
@@ -44,24 +44,24 @@ cat >draft.expected <<'EXPECTED'
 {"ok":false,"diagnostic":"consumer/main.dx: expected a relative .dx import distinct from the entry"}
 {"ok":false,"diagnostic":"expected a relative .dx import path"}
 EXPECTED
-printf '%s\n' 'check-import "provider/api.dx" "(import tax)\n(fn answer [] i32/T (+ 40 (tax/discount)))" definition 2 17' >tax.requests
+printf '%s\n' 'check-import "provider/api.dx" "(import tax)\n(export/fn answer [] i32/T (+ 40 (tax/discount)))" definition 2 17' >tax.requests
 cp tax.requests tax-broken.requests
 cat >tax.expected <<EOF
-{"ok":true,"definition":"$work/provider/api.dx:2:5"}
+{"ok":true,"definition":"$work/provider/api.dx:2:12"}
 EOF
 cat >tax-broken.expected <<EOF
-{"ok":false,"diagnostic":"$work/provider/api.dx:2:27: argument 2 of '+' expects i32/T, got bool/T"}
+{"ok":false,"diagnostic":"$work/provider/api.dx:2:34: argument 2 of '+' expects i32/T, got bool/T"}
 EOF
 # The same bytes in two different dependencies must produce different replies.
 printf '%s\n' '(import dep/api)' '(import backup)' '(fn f [(x i32/T)] i32/T (+ x (api/answer)))' \
   '(fn g [] bool/T (backup/answer))' >consumer/client.dx
-printf '%s\n' '(fn answer [] bool/T true)' >consumer/backup.dx
+printf '%s\n' '(export/fn answer [] bool/T true)' >consumer/backup.dx
 cat >switch.requests <<'REQUESTS'
-check-import "provider/api.dx" "(fn answer [] i32/T 42)"
-check-import "consumer/backup.dx" "(fn answer [] i32/T 42)"
-check-import "provider/api.dx" "(fn answer [] i32/T 42)"
-check-import "provider/api.dx" "(fn answer [] i32/T 42)" rename 3 9 amount
-check-import "provider/api.dx" "(fn answer [] i32/T 42)" patch (remove (form import dep/api)) (replace (exact (api/answer)) 1)
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)"
+check-import "consumer/backup.dx" "(export/fn answer [] i32/T 42)"
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)"
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)" rename 3 9 amount
+check-import "provider/api.dx" "(export/fn answer [] i32/T 42)" patch (remove (form import dep/api)) (replace (exact (api/answer)) 1)
 check-import "provider/api.dx" "bad json
 check
 REQUESTS
@@ -78,7 +78,7 @@ EOF
 mkdir peer flags loose
 printf '%s\n' '(library "peer" (depend dep (path "../flags")))' >peer/lib.dx
 printf '%s\n' '(library "flags" (expose api))' >flags/lib.dx
-printf '%s\n' '(fn answer [] bool/T true)' >flags/api.dx
+printf '%s\n' '(export/fn answer [] bool/T true)' >flags/api.dx
 cat >entries.requests <<'REQUESTS'
 check-entry "consumer/main.dx" "(import dep/api)\n(fn f [] i32/T (api/answer))"
 check-entry "peer/new.dx" "(import dep/api)\n(fn f [] bool/T (api/answer))"
@@ -108,11 +108,11 @@ cat >entries.expected <<EOF
 {"ok":true}
 EOF
 change_tax() {
-  printf '(fn discount [] %-11s)\n' "$1" >provider/tax.dx
+  printf '(export/fn discount [] %-11s)\n' "$1" >provider/tax.dx
   touch -d @1 provider/tax.dx
 }
 change() {
-  printf '(fn answer [] %s)\n' "$1" >provider/api.dx
+  printf '(export/fn answer [] %s)\n' "$1" >provider/api.dx
   touch -d @1 provider/api.dx
 }
 exercise() {

@@ -19,21 +19,21 @@
 (import std/text)
 
 ; Recognizes a resolved record declaration.
-(fn is-record [(type signature/Type)] bool/T
+(export/fn is-record [(type signature/Type)] bool/T
   (match (get type head)
     ((Named item) (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} :rest)) true)
+      ((Group 40 (:array {value (Symbol (:or "struct" "struct/opaque"))} :rest)) true)
       (_ false)))
     (_ false)))
 
 ; Reports whether the caller cannot inspect the fields of an opaque record.
-(fn opaque [(owner text/T) (type signature/Type)] bool/T
+(export/fn opaque [(owner text/T) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Named {owner scope form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}})}
       (! (text/= owner scope)))
     (_ false)))
 
-(fn/private descriptor-token [(type signature/Type)] (option/T reader/Form)
+(fn descriptor-token [(type signature/Type)] (option/T reader/Form)
   (match (signature/ordinary-reference type)
     ({head (Named {form {value (Group 40 (:or
       (:array _ _ _ {value (Keyword "wasm/descriptor")} target :rest)
@@ -44,10 +44,10 @@
     (_ (variant _ None))))
 
 ; Identifies a record whose instances require a custom descriptor at allocation.
-(fn described [(type signature/Type)] bool/T
+(export/fn described [(type signature/Type)] bool/T
   (match (descriptor-token type) ((Some _) true) (_ false)))
 
-(fn/private check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T) (is-array bool/T)]
+(fn check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T) (is-array bool/T)]
   (result/T unit/T signature/Error)
   (if (= at (array/length forms)) (variant _ Ok ())
     (let token (array/get forms at)
@@ -57,11 +57,11 @@
           (and (! is-array) (= (+ at 3) (array/length forms))
             (match (get (array/get forms (+ at 1)) value) ((Keyword "derive") true) (_ false))))
           (match forms
-            ((:array {value (Symbol (:or "struct" "struct/private" "array/type" "array/type/private"))} {value (Symbol _)} :rest) (variant _ Ok ()))
+            ((:array {value (Symbol (:or "struct" "array/type"))} {value (Symbol _)} :rest) (variant _ Ok ()))
             (_ (raise (signature/problem (get item source) token ":wasm/structural requires a concrete record or array with visible storage")))))
         ((Keyword "wasm/descriptor")
           (match forms
-            ((:array {value (Symbol (:or "struct" "struct/private"))} {value (Symbol _)} :rest)
+            ((:array {value (Symbol "struct")} {value (Symbol _)} :rest)
               :when (match (array/maybe-get forms (+ at 1)) ((Some {value (Symbol _)}) true) (_ false))
               (if (or (= (+ at 2) (array/length forms))
                 (and (= (+ at 3) (array/length forms))
@@ -80,7 +80,7 @@
           "expected :wasm/open, :wasm/parent Base, :wasm/descriptor Info, :wasm/structural or :derive [traits] in that order"))))))))
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
-(fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
+(export/fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
   (match type
     ; A continuation inferred from a named callback does not inherit the callback's parent.
     ({name "cont/T"} :when (! (signature/named-continuation type)) (variant _ Ok (variant _ None)))
@@ -113,19 +113,19 @@
 ; Links a member to its successor, its optional descriptor and the record it describes.
 ; The slot is its position in the explicit group before assigning heap indices.
 ; The group may end with an anonymous scalar signature outside this declaration cycle.
-(struct GroupMember [(members (array/T signature/Type)) (next signature/Type) (slot i32/T)
+(export/struct GroupMember [(members (array/T signature/Type)) (next signature/Type) (slot i32/T)
   (marker (option/T (array/T signature/Type)))
   (mut describes (option/T signature/Type)) (mut descriptor (option/T signature/Type))])
 
 ; Maps local type declarations to explicit Wasm recursion groups.
-(type/alias Groups (map/T (pair/T text/T text/T) GroupMember))
+(export/type Groups (map/T (pair/T text/T text/T) GroupMember))
 
-(fn/private heap-declaration [(type signature/Type)] symbol/Definition
+(fn heap-declaration [(type signature/Type)] symbol/Definition
   (match type
     ((:or {head (Named item)} {native-id (non-null item)}) item)
     (_ (trap))))
 
-(fn/private resolve-descriptor [(index symbol/T) (item symbol/Definition) (token reader/Form)]
+(fn resolve-descriptor [(index symbol/T) (item symbol/Definition) (token reader/Form)]
   (result/T signature/Type signature/Error)
   (let/* [
     (ctx (signature/context index item (get item owner)))
@@ -133,7 +133,7 @@
     (signature/annotation declaration token)))
 
 ; Resolves the descriptor in the namespace of its described record.
-(fn descriptor [(index symbol/T) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
+(export/fn descriptor [(index symbol/T) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
   (match (descriptor-token type)
     ((Some token)
       (let item (heap-declaration (signature/ordinary-reference type))
@@ -143,7 +143,7 @@
 ; An anonymous final sibling preserves a local layout without introducing a callable type.
 ; A compact marker has a leading f64 and up to sixteen base-four digits, low digit first.
 ; Exclude lengths divisible by four because full nominal markers encode four parameters per byte.
-(fn/private inert-marker [(index symbol/T) (owner text/T) (file source/Source)
+(fn inert-marker [(index symbol/T) (owner text/T) (file source/Source)
   (members (array/T signature/Type)) (token reader/Form)] (result/T (array/T signature/Type) signature/Error)
   (let/* [
     (invalid (signature/problem file token "expected an anonymous compact marker after structural records"))
@@ -169,7 +169,7 @@
       (raise invalid))))
 
 ; Registers a group of concrete declarations in their written order.
-(fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
+(export/fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
   (form reader/Form) (items (array/T reader/Form))] (result/T unit/T signature/Error)
   (let/* [
     (last (- (array/length items) 1))
@@ -215,7 +215,7 @@
         (variant _ Ok (map/put groups key (new GroupMember members
           (array/get members (if (= (+ i 1) count) 0 (+ i 1))) i marker (variant _ None) (variant _ None)))))))))
 
-(fn/private link-descriptor [(groups Groups) (index symbol/T) (subject signature/Type) (token reader/Form)]
+(fn link-descriptor [(groups Groups) (index symbol/T) (subject signature/Type) (token reader/Form)]
   (result/T unit/T signature/Error)
   (let/* [
     (item (heap-declaration subject))
@@ -243,13 +243,13 @@
       (variant _ Ok ()))))
 
 ; Follows one side of a reciprocal pair through an explicit recursion group.
-(fn/private related [(groups Groups) (type signature/Type) (forward bool/T)] (option/T signature/Type)
+(fn related [(groups Groups) (type signature/Type) (forward bool/T)] (option/T signature/Type)
   (match (map/get groups (symbol/result-key (heap-declaration type)))
     ((Some group) (if forward (get group descriptor) (get group describes)))
     ((None) (variant _ None))))
 
 ; A child and its parent agree on each role and the corresponding types extend one another.
-(fn/private check-link [(groups Groups) (ctx signature/Context) (child signature/Type) (base signature/Type) (forward bool/T)]
+(fn check-link [(groups Groups) (ctx signature/Context) (child signature/Type) (base signature/Type) (forward bool/T)]
   (result/T unit/T signature/Error)
   (let/* [
     (subject (related groups child forward))
@@ -265,7 +265,7 @@
         "child and parent must describe records with the same parent relation"))))))
 
 ; Derives reverse links before checking the two sides of every declared parent relation.
-(fn link-descriptors [(groups Groups) (index symbol/T) (records (array/T signature/Type))]
+(export/fn link-descriptors [(groups Groups) (index symbol/T) (records (array/T signature/Type))]
   (result/T unit/T signature/Error)
   (do
     (try/result (array/try-for-each records (lambda [type]
@@ -285,7 +285,7 @@
                 (check-link groups ctx type base false))))))))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
-(fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)
+(fn chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)
   (seen (list/T signature/Type)) (depth i32/T)]
   (result/T (list/T signature/Type) signature/Error)
   (match (try/result (parent ctx type))
@@ -299,23 +299,23 @@
             (chain ctx origin base (list/prepend base seen) (+ depth 1))))))))
 
 ; Lists declared WasmGC ancestors from the immediate parent to the root.
-(fn/private ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
+(fn ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
   (chain ctx type type (list/empty) 0))
 
 ; Tracks a field initializer.
 ; Pairs the destination field with its optional label and written expression.
-(struct Input [(field declaration/Field) (label (option/T reader/Form)) (value reader/Form)])
+(export/struct Input [(field declaration/Field) (label (option/T reader/Form)) (value reader/Form)])
 ; Separates record evaluation from storage order.
 ; Preserves supplied inputs in source order and lists fields left out.
-(struct Plan [(supplied (array/T Input)) (omitted (array/T declaration/Field))])
+(export/struct Plan [(supplied (array/T Input)) (omitted (array/T declaration/Field))])
 
 ; Checks a pattern against the unsigned value read from storage.
 ; @returns the maximum for a packed field or zero for ordinary storage.
-(fn limit [(field declaration/Field)] i32/T
+(export/fn limit [(field declaration/Field)] i32/T
   (match (get field width) (8 255) (16 65535) (_ 0)))
 
 ; Validate the declaration before substitution so an unconstrained parameter cannot become packed.
-(fn/private width [(ctx signature/Context) (name text/T) (type signature/Type)
+(fn width [(ctx signature/Context) (name text/T) (type signature/Type)
   (parts (array/T reader/Form)) (at i32/T)] (result/T i32/T signature/Error)
   (let remaining (- (array/length parts) at)
     (if (= remaining 0) (variant _ Ok 0)
@@ -342,7 +342,7 @@
                 (_ (variant _ Ok 0)))))
           (_ (variant _ Ok 0)))))))
 
-(fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (map/T text/T i32/T))
+(fn field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (map/T text/T i32/T))
   (form reader/Form) (index i32/T) (data-only bool/T)] (result/T declaration/Field signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
@@ -378,38 +378,38 @@
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
 
-(fn/private field-heap [(type signature/Type)] signature/Type
+(fn field-heap [(type signature/Type)] signature/Type
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
     ((:as _ resolved) resolved)))
 
-(fn/private array-reference [(type signature/Type)] bool/T
+(fn array-reference [(type signature/Type)] bool/T
   (match (get type head)
     ((Builtin) (signature/array-heap (get type name)))
     (_ false)))
 
-(fn/private abstract-data-heap [(type signature/Type)] bool/T
+(fn abstract-data-heap [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "any/T" "eq/T" "i31/T" "none/T" "structref" "arrayref")} true)
     (_ false)))
 
-(fn/private data-reference [(type signature/Type)] bool/T
+(fn data-reference [(type signature/Type)] bool/T
   (or (abstract-data-heap type) (array-reference type) (signature/named-array type) (is-record type)))
 
-(fn/private field-reference [(type signature/Type)] bool/T
+(fn field-reference [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T"
       "FnRef" ":wasm/exact" "funcref" "non-null-funcref" "nofunc/T" "cont/T" "contref/T" "nocont/T")} true)
     (_ (data-reference type))))
 
-(fn/private nullable [(type signature/Type)] bool/T
+(fn nullable [(type signature/Type)] bool/T
   (match (signature/underlying type) ({head (Builtin) name (:or "Nullable" "funcref")} true) (_ false)))
 
-(fn/private named-callback [(type signature/Type)] bool/T
+(fn named-callback [(type signature/Type)] bool/T
   (match type ({name "FnRef" native-id (non-null _)} true) (_ false)))
 
 ; Checks whether an explicit view can widen a record, array, named function or named continuation.
-(fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
+(export/fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
     (source (signature/ordinary-reference (field-heap actual)))
@@ -423,7 +423,7 @@
             (list/any (try/result (ancestors ctx source)) (lambda [base] (signature/same base target))))))))))
 
 ; A read-only slot can refine an abstract heap without changing a concrete array's elements.
-(fn/private refines [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
+(fn refines [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
     (source (field-heap actual))
@@ -438,7 +438,7 @@
           (_ (try/result (widens ctx expected actual)))))))))
 
 ; Flattens the native result list while preserving the parameter prefix.
-(fn callback-slots [(type signature/Type)] (array/T signature/Type)
+(export/fn callback-slots [(type signature/Type)] (array/T signature/Type)
   (let/* [
     (parts (get type args))
     (count (- (array/length parts) 1))]
@@ -449,7 +449,7 @@
       (_ parts))))
 
 ; Checks contravariant parameters and covariant results for two native signatures.
-(fn check-native-slots [(ctx signature/Context) (type signature/Type) (base signature/Type)]
+(export/fn check-native-slots [(ctx signature/Context) (type signature/Type) (base signature/Type)]
   (result/T unit/T signature/Error)
   (let/* [
     (count (- (array/length (get type args)) 1))
@@ -469,7 +469,7 @@
               "function result must fit the parent result type"))))))))))
 
 ; Checks the declared parent of a function or continuation even when no function uses the child.
-(fn check-native [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
+(export/fn check-native [(ctx signature/Context) (type signature/Type)] (result/T unit/T signature/Error)
   (match (try/result (ancestors ctx type))
     ((Empty) (variant _ Ok ()))
     ((Link base _) :when (signature/named-continuation type)
@@ -483,17 +483,17 @@
     ((Link base _) (check-native-slots ctx type base))))
 
 ; Both views can read a callback, and a mutable field also permits writes through either view.
-(fn/private accepts-field-bound [(required declaration/Field) (offered declaration/Field)] bool/T
+(fn accepts-field-bound [(required declaration/Field) (offered declaration/Field)] bool/T
   (or (! (get required checked)) (signature/accepts-bound (get required type) (get offered type))))
 
 ; Boolean and unit elements need distinct sibling signatures despite sharing i32 storage.
-(fn/private numeric-storage [(type signature/Type)] bool/T
+(fn numeric-storage [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
     (_ false)))
 
 ; Wasm field identity depends on position and storage rather than the source label.
-(fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
+(fn check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
   (slots (array/T declaration/Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
   (let/* [
     (file (get item source))
@@ -527,7 +527,7 @@
 ; Resolves its fields in declaration order under the supplied type arguments.
 ; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
 ; @param label Names the constructor as seen by the caller when its type arguments are still being inferred.
-(fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+(export/fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)
   (label (option/T text/T) :optional)] (result/T (array/T declaration/Field) signature/Error)
   (if (signature/named-array type)
@@ -536,14 +536,14 @@
 
 ; Resolves storage slots for records and the single element slot of a declared array.
 ; Data proofs inspect the written types without checking nested contracts again.
-(fn layout-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+(export/fn layout-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (data-only bool/T :default false)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false data-only (variant _ None) (try/result (ancestors ctx type))))
 
-(fn/private structural-data [(type signature/Type)] bool/T
+(fn structural-data [(type signature/Type)] bool/T
   (or (numeric-storage type) (abstract-data-heap type)))
 
-(fn/private structural-slot [(slot declaration/Field) (is-array bool/T)] bool/T
+(fn structural-slot [(slot declaration/Field) (is-array bool/T)] bool/T
   (and (! (get slot mutable))
     (match (signature/ordinary-reference (field-heap (get slot type)))
       ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} (! is-array))
@@ -558,7 +558,7 @@
       ((:as _ heap) (structural-data heap)))))
 
 ; Every parent contributes to the runtime type even when the child has no additional fields.
-(fn/private check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
+(fn check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
   (slots (array/T declaration/Field)) (data-only bool/T) (bases (list/T signature/Type))] (result/T unit/T signature/Error)
   (let structural (signature/structural-layout type)
     (do
@@ -577,13 +577,13 @@
             (check-prefix ctx item base slots data-only rest)))
         (_ (variant _ Ok ()))))))
 
-(fn/private checked-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+(fn checked-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T) (data-only bool/T)
   (label (option/T text/T)) (bases (list/T signature/Type))] (result/T (array/T declaration/Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
-        ((Group 40 (:as (:array {value (Symbol (:as (:or "array/type" "array/type/private") tag))} head storage :rest) forms))
+        ((Group 40 (:as (:array {value (Symbol (:as "array/type" tag))} head storage :rest) forms))
           (let/* [
             (_ (if (= (array/length (get type args)) 0) ()
               (raise (signature/problem (get item source) head "expected a non-generic array"))))
@@ -603,9 +603,9 @@
             (do
               (try/result (check-layout ctx item type slots data-only bases))
               (variant _ Ok slots))))
-        ((Group 40 (:array {value (Symbol (:or "array/type" "array/type/private"))} _))
+        ((Group 40 (:array {value (Symbol "array/type")} _))
           (raise (signature/problem source use "expected an array storage type")))
-        ((Group 40 (:as (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
+        ((Group 40 (:as (:array {value (Symbol (:as (:or "struct" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest) forms))
           (if (opaque owner type)
             (raise (signature/problem source use (text/format "opaque record '"
@@ -633,7 +633,7 @@
 
 ; Validates a field selection.
 ; Finds the accessible field or reports the failure at its use.
-(fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
+(export/fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
   (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T declaration/Field signature/Error)
   (let/* [
     (type (signature/ordinary-reference receiver))
@@ -642,17 +642,17 @@
 
 ; Exclude labels on both sides of a typo.
 ; Collect them only on a failed lookup.
-(fn/private supplied [(entries (array/T reader/Form)) (name text/T) (i i32/T)] bool/T
+(fn supplied [(entries (array/T reader/Form)) (name text/T) (i i32/T)] bool/T
   (and (< i (array/length entries))
     (or (match (get (array/get entries i) value) ((Symbol key) (text/= name key)) (_ false))
       (supplied entries name (+ i 2)))))
 
-(fn/private field-named [(all (array/T declaration/Field)) (name text/T)] (option/T declaration/Field)
+(fn field-named [(all (array/T declaration/Field)) (name text/T)] (option/T declaration/Field)
   (match all
     ((:array first :rest) (array/maybe-get all (map/get-or (get first slots) name -1)))
     (_ (variant _ None))))
 
-(fn/private find [(all (array/T declaration/Field)) (record text/T) (source source/Source)
+(fn find [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T declaration/Field signature/Error)
   (match (field-named all name)
     ((Some found) :when (and write (! (get found mutable)))
@@ -672,7 +672,7 @@
 
 ; Checks an ordered record initializer.
 ; Assigns expressions to consecutive fields and validates omissions.
-(fn positional [(all (array/T declaration/Field)) (record text/T) (source source/Source)
+(export/fn positional [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (count (array/length all))
@@ -685,11 +685,11 @@
 
 ; Chooses the rules for a named field list.
 ; Distinguishes construction, copying and pattern matching.
-(enum Mode (Construct) (Copy) (Pattern))
+(export/enum Mode (Construct) (Copy) (Pattern))
 
 ; Resolves field labels in a record expression.
 ; Checks the labels under the selected mode and returns the initialization plan.
-(fn named [(all (array/T declaration/Field)) (record text/T) (source source/Source)
+(export/fn named [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signature/Error)
   (let/* [
     (seen ((set/create text/T)))

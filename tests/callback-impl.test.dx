@@ -1,12 +1,12 @@
 (namespace callbacks
-  (type/alias (Handler A B) (-> A B))
+  (export/type (Handler A B) (-> A B))
 
-  (trait Invoke
+  (export/trait Invoke
     (type Input)
     (type Output)
     (run [Self Input] Output))
 
-  (fn/private (first A B) [(handlers (array/T (Handler A B))) (value A)] B
+  (fn (first A B) [(handlers (array/T (Handler A B))) (value A)] B
     (apply (array/get handlers 0) value))
 
   (impl Invoke (array/T (Handler I O)) :params [I O]
@@ -14,7 +14,7 @@
     (type Output O)
     (run first))
 
-  (fn/private (call A B) [(f (Handler A B)) (value A)] B
+  (fn (call A B) [(f (Handler A B)) (value A)] B
     (apply f value))
 
   (impl Invoke (Handler I O) :params [I O]
@@ -22,7 +22,7 @@
     (type Output O)
     (run call))
 
-  (fn/private (native A B) [(f (FnRef A B)) (value A)] B
+  (fn (native A B) [(f (FnRef A B)) (value A)] B
     (apply f value))
 
   (impl Invoke (FnRef I O) :params [I O]
@@ -30,7 +30,7 @@
     (type Output O)
     (run native)))
 
-(fn/private (through A B (T (callbacks/Invoke (Input A) (Output B))))
+(fn (through A B (T (callbacks/Invoke (Input A) (Output B))))
   [(handlers T) (value A)] B
   (method callbacks/Invoke run handlers value))
 
@@ -43,10 +43,10 @@
       (! (through predicates 41))
       (= (through scores true) 42))))
 
-(trait Arity (arity [Self] i32/T))
-(fn/private (zero R) [(_ (array/T (-> R)))] i32/T 0)
-(fn/private (one A R) [(_ (array/T (-> A R)))] i32/T 1)
-(fn/private (two A R) [(_ (array/T (-> A A R)))] i32/T 2)
+(export/trait Arity (arity [Self] i32/T))
+(fn (zero R) [(_ (array/T (-> R)))] i32/T 0)
+(fn (one A R) [(_ (array/T (-> A R)))] i32/T 1)
+(fn (two A R) [(_ (array/T (-> A A R)))] i32/T 2)
 (impl Arity (array/T (-> X X Y)) :params [X Y] (arity two))
 (impl Arity (array/T (-> X)) :params [X] (arity zero))
 (impl Arity (array/T (-> X Y)) :params [X Y] (arity one))
@@ -56,7 +56,7 @@
     (= (method Arity arity (array/literal (-> i32/T bool/T))) 1)
     (= (method Arity arity (array/literal (-> i32/T i32/T bool/T))) 2)))
 
-(fn/private positive [(n i32/T)] bool/T (> n 0))
+(fn positive [(n i32/T)] bool/T (> n 0))
 
 (test "direct receivers project a capturing closure and a native function separately"
   (let/* [
@@ -68,10 +68,10 @@
       (through native 41)
       (! (method callbacks/Invoke run native 0)))))
 
-(fn/type/private Step (FnRef i32/T i32/T))
+(fn/type Step (FnRef i32/T i32/T))
 
-(fn/private increment [(x i32/T)] i32/T :wasm/type Step (+ x 1))
-(fn/private twice [(f Step) (x i32/T)] i32/T (apply f (apply f x)))
+(fn increment [(x i32/T)] i32/T :wasm/type Step (+ x 1))
+(fn twice [(f Step) (x i32/T)] i32/T (apply f (apply f x)))
 
 (impl callbacks/Invoke Step
   (type Input i32/T)
@@ -83,9 +83,9 @@
     (and (= (through step 40) 42)
       (= (method callbacks/Invoke run step 0) 2))))
 
-(fn/private (arity0 R) [(_ (-> R))] i32/T 0)
-(fn/private (arity1 A R) [(_ (-> A R))] i32/T 1)
-(fn/private (arity2 A R) [(_ (-> A A R))] i32/T 2)
+(fn (arity0 R) [(_ (-> R))] i32/T 0)
+(fn (arity1 A R) [(_ (-> A R))] i32/T 1)
+(fn (arity2 A R) [(_ (-> A A R))] i32/T 2)
 (impl Arity (-> A A R) :params [A R] (arity arity2))
 (impl Arity (-> R) :params [R] (arity arity0))
 (impl Arity (-> A R) :params [A R] (arity arity1))

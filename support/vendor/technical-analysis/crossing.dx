@@ -11,16 +11,16 @@
 
 ; Records a move from at or below to strictly above (`Up`) or from at or above to strictly below (`Down`).
 ; All other transitions yield `Quiet`, including a move onto the reference.
-(enum T (Quiet) (Up) (Down) :derive [equal/Eq])
+(export/enum T (Quiet) (Up) (Down) :derive [equal/Eq])
 
 ; Identifies a nonfinite level or reports the left and right lengths when they differ.
-(enum Error (InvalidLevel) (LengthMismatch i32/T i32/T) :derive [equal/Eq])
+(export/enum Error (InvalidLevel) (LengthMismatch i32/T i32/T) :derive [equal/Eq])
 
-(type/alias/private Values (array/T (option/T f64/T)))
-(type/alias/private Reference (-> i32/T (option/T f64/T)))
+(type/alias Values (array/T (option/T f64/T)))
+(type/alias Reference (-> i32/T (option/T f64/T)))
 
 ; Equality allows either direction on the next observation and a gap allows neither.
-(fn/private scan [(values Values) (reference Reference) (events (array/T T)) (i i32/T)
+(fn scan [(values Values) (reference Reference) (events (array/T T)) (i i32/T)
   (can-rise bool/T) (can-fall bool/T)] (array/T T)
   (if (= i (array/length events)) events
     (match (array/get values i)
@@ -34,13 +34,13 @@
           (_ (scan values reference events (+ i 1) false false))))
       (_ (scan values reference events (+ i 1) false false)))))
 
-(fn/private detect [(values Values) (reference Reference)] (result/T (array/T T) Error)
+(fn detect [(values Values) (reference Reference)] (result/T (array/T T) Error)
   (let events (array/repeat (variant T Quiet) (array/length values))
     (variant _ Ok (scan values reference events 0 false false))))
 
 ; Marks crossings of a finite `threshold` between consecutive observations in `values`.
 ; Returns `InvalidLevel` for NaN or either infinity even when the input is empty.
-(fn level [(values (array/T (option/T f64/T))) (threshold f64/T)] (result/T (array/T T) Error)
+(export/fn level [(values (array/T (option/T f64/T))) (threshold f64/T)] (result/T (array/T T) Error)
   (if (f64/is-finite threshold)
     (let fixed (variant option/T Some threshold)
       (detect values (lambda [_] fixed)))
@@ -49,7 +49,7 @@
 ; Marks crossings of `left` relative to `right` at corresponding indices.
 ; Both inputs must cover the same buckets in the same order.
 ; Returns `LengthMismatch` when the arrays have different lengths.
-(fn pair [(left (array/T (option/T f64/T))) (right (array/T (option/T f64/T)))]
+(export/fn pair [(left (array/T (option/T f64/T))) (right (array/T (option/T f64/T)))]
   (result/T (array/T T) Error)
   (if (= (array/length left) (array/length right))
     (detect left (lambda [i] (array/get right i)))

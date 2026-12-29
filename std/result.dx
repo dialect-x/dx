@@ -5,20 +5,20 @@
 
 ; Reports success or a typed failure.
 ; Carries the successful item in Ok or the error in Err.
-(enum (T Item E) (Ok Item) (Err E) :derive [equal/Eq hash/Hash order/Ord])
+(export/enum (T Item E) (Ok Item) (Err E) :derive [equal/Eq hash/Hash order/Ord])
 
 ; Checks for success without extracting the item.
 ; @returns `true` only for `Ok`.
-(fn (is-ok Item E) [(value (T Item E))] bool/T
+(export/fn (is-ok Item E) [(value (T Item E))] bool/T
   (match value ((Ok _) true) ((Err _) false)))
 
 ; Checks for failure without extracting the error.
-(fn (is-err Item E) [(value (T Item E))] bool/T
+(export/fn (is-err Item E) [(value (T Item E))] bool/T
   (match value ((Ok _) false) ((Err _) true)))
 
 ; Moves the option outside a result and keeps errors present.
 ; Converts Ok None to None and wraps a failure in Some.
-(fn (transpose Item E) [(value (T (option/T Item) E))] (option/T (T Item E))
+(export/fn (transpose Item E) [(value (T (option/T Item) E))] (option/T (T Item E))
   (match value
     ((Ok (None)) (variant _ None))
     ((Ok (Some item)) (variant _ Some (variant _ Ok item)))
@@ -26,20 +26,20 @@
 
 ; Attaches an error to a missing value.
 ; Converts Some to Ok and None to Err with the supplied error.
-(fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)
+(export/fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)
   (match value ((Some item) (variant T Ok item)) ((None) (variant T Err error))))
 
 ; Recovers from any error with a ready default.
 ; @returns the successful item or the fallback.
-(fn (value-or Item E) [(value (T Item E)) (fallback Item)] Item
+(export/fn (value-or Item E) [(value (T Item E)) (fallback Item)] Item
   (match value ((Ok item) item) ((Err _) fallback)))
 
 ; Computes a replacement from an error.
 ; Calls the fallback only when the result is Err.
-(fn (value-or-else Item E) [(value (T Item E)) (fallback (-> E Item))] Item
+(export/fn (value-or-else Item E) [(value (T Item E)) (fallback (-> E Item))] Item
   (match value ((Ok item) item) ((Err error) (fallback error))))
 
-(fn/private (collect-from Item E) [(items (array/T (T Item E))) (index i32/T) (out (array/T Item))] (T (array/T Item) E)
+(fn (collect-from Item E) [(items (array/T (T Item E))) (index i32/T) (out (array/T Item))] (T (array/T Item) E)
   (if (= index (array/length items)) (variant T Ok out)
     (let item (try/result (array/get items index))
       (do (array/set out index item)
@@ -47,7 +47,7 @@
 
 ; Combines an array of results.
 ; @returns successful items in order or the first error by index.
-(fn (collect Item E) [(items (array/T (T Item E)))] (T (array/T Item) E)
+(export/fn (collect Item E) [(items (array/T (T Item E)))] (T (array/T Item) E)
   (let length (array/length items)
     (if (= length 0) (variant T Ok (array/literal Item))
       (let first (try/result (array/get items 0))
@@ -55,28 +55,28 @@
 
 ; Transforms a successful result.
 ; Applies the callback only to Ok and preserves any error.
-(fn (map Item U E) [(value (T Item E)) (transform (-> Item U))] (T U E)
+(export/fn (map Item U E) [(value (T Item E)) (transform (-> Item U))] (T U E)
   (match value
     ((Ok item) (variant T Ok (transform item)))
     ((Err error) (variant T Err error))))
 
 ; Translates failures into another error type.
 ; Applies the callback only to Err and preserves successful items.
-(fn (map-error Item E F) [(value (T Item E)) (transform (-> E F))] (T Item F)
+(export/fn (map-error Item E F) [(value (T Item E)) (transform (-> E F))] (T Item F)
   (match value
     ((Ok item) (variant T Ok item))
     ((Err error) (variant T Err (transform error)))))
 
 ; Chains operations that can fail.
 ; Invokes next on success and propagates errors unchanged.
-(fn (and-then Item U E) [(value (T Item E)) (next (-> Item (T U E)))] (T U E)
+(export/fn (and-then Item U E) [(value (T Item E)) (next (-> Item (T U E)))] (T U E)
   (match value
     ((Ok item) (next item))
     ((Err error) (variant T Err error))))
 
 ; Attempts recovery after failure.
 ; Applies recover to the error or keeps the successful result.
-(fn (or-else Item E F) [(value (T Item E)) (recover (-> E (T Item F)))] (T Item F)
+(export/fn (or-else Item E F) [(value (T Item E)) (recover (-> E (T Item F)))] (T Item F)
   (match value
     ((Ok item) (variant T Ok item))
     ((Err error) (recover error))))

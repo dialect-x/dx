@@ -4,14 +4,14 @@
 
 ; Filters focused tests by subject.
 ; Classifies groups by the functionality they exercise.
-(enum Area (Collections) (Encoding) (Streams) (Protocols) (Wasm) :derive [equal/Eq])
+(export/enum Area (Collections) (Encoding) (Streams) (Protocols) (Wasm) :derive [equal/Eq])
 ; Describes one focused test group.
 ; Pairs its name and area with a summary of coverage.
-(struct Row [(name text/T) (area Area) (coverage text/T)])
+(export/struct Row [(name text/T) (area Area) (coverage text/T)])
 
 ; Enumerates available focused tests.
 ; Yields all group descriptions in catalog order.
-(fn rows [] (iter/T Row)
+(export/fn rows [] (iter/T Row)
   (iter/of-immutable-array
     (immutable-array/literal Row
       (new Row "arrays" (variant Area Collections) "Projected arrays and reference element identity")
@@ -155,12 +155,12 @@
 
 ; Narrows the test catalog by subject.
 ; Keeps groups in any selected area or all groups for an empty selection.
-(fn in-areas [(areas (array/T Area))] (iter/T Row)
+(export/fn in-areas [(areas (array/T Area))] (iter/T Row)
   (if (= (array/length areas) 0) (rows)
     (iter/filter (rows) (lambda [row]
       (array/any areas (lambda [area] (equal/same (get row area) area)))))))
 
 ; Prepares group arguments for a test run.
 ; Yields only the names in the input order.
-(fn names [(items (iter/T Row))] (iter/T text/T)
+(export/fn names [(items (iter/T Row))] (iter/T text/T)
   (iter/map items (lambda [row] (get row name))))

@@ -5,13 +5,13 @@
 (import std/text)
 
 ; Stores a validated semantic version without imposing integer width limits.
-(struct/opaque T [(source text/T) (core (array/T text/T)) (pre text/T) (multiple bool/T) (metadata (option/T text/T))])
+(export/struct/opaque T [(source text/T) (core (array/T text/T)) (pre text/T) (multiple bool/T) (metadata (option/T text/T))])
 
 ; Reports the zero-based UTF-16 offset of the first malformed part.
-(enum Error (ExpectedNumber i32/T) (ExpectedDot i32/T) (LeadingZero i32/T)
+(export/enum Error (ExpectedNumber i32/T) (ExpectedDot i32/T) (LeadingZero i32/T)
   (ExpectedIdentifier i32/T) (UnexpectedCharacter i32/T))
 
-(fn/private display-error [(e Error)] text/T
+(fn display-error [(e Error)] text/T
   (match e
     ((ExpectedNumber at) (text/format "expected a number at offset " at))
     ((ExpectedDot at) (text/format "expected a dot at offset " at))
@@ -21,29 +21,29 @@
 
 (impl text/Display Error (display display-error))
 
-(fn/private unit-at [(s text/T) (i i32/T)] i32/T
+(fn unit-at [(s text/T) (i i32/T)] i32/T
   (if (< i (text/code-unit-length s)) (text/code-unit-at s i) -1))
 
-(fn/private digits-end [(s text/T) (i i32/T)] i32/T
+(fn digits-end [(s text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
     (digits-end s (+ i 1)) i))
 
-(fn/private leading-zero [(s text/T) (start i32/T) (end i32/T)] bool/T
+(fn leading-zero [(s text/T) (start i32/T) (end i32/T)] bool/T
   (and (> (- end start) 1) (= (unit-at s start) 48)))
 
-(fn/private number-end [(s text/T) (start i32/T) (dot bool/T)] (result/T i32/T Error)
+(fn number-end [(s text/T) (start i32/T) (dot bool/T)] (result/T i32/T Error)
   (let end (digits-end s start)
     (if (= end start) (raise (variant _ ExpectedNumber start))
       (if (leading-zero s start end) (raise (variant _ LeadingZero start))
         (if (and dot (!= (unit-at s end) 46)) (raise (variant _ ExpectedDot end))
           (variant _ Ok end))))))
 
-(fn/private identifier-end [(s text/T) (i i32/T)] i32/T
+(fn identifier-end [(s text/T) (i i32/T)] i32/T
   (match (unit-at s i)
     ((:or 45 (:range 48 57) (:range 65 90) (:range 97 122)) (identifier-end s (+ i 1)))
     (_ i)))
 
-(fn/private suffix-end [(s text/T) (start i32/T) (end i32/T) (pre bool/T)] (result/T i32/T Error)
+(fn suffix-end [(s text/T) (start i32/T) (end i32/T) (pre bool/T)] (result/T i32/T Error)
   (if (= end start) (raise (variant _ ExpectedIdentifier start))
     (if (and pre (leading-zero s start end) (= (digits-end s start) end))
       (raise (variant _ LeadingZero start))
@@ -51,7 +51,7 @@
         (variant _ Ok end)))))
 
 ; Parses a complete SemVer 2.0.0 version including optional prerelease and build identifiers.
-(fn try-parse [(s text/T)] (result/T T Error)
+(export/fn try-parse [(s text/T)] (result/T T Error)
   (let/* [
     (major-end (try/result (number-end s 0 true)))
     (minor-end (try/result (number-end s (+ major-end 1) true)))
@@ -69,17 +69,17 @@
         (if (= end pre-end) (variant _ None) (variant _ Some (text/slice-code-units s (+ pre-end 1) end))))))))
 
 ; Returns the major number as decimal digits.
-(fn major [(v T)] text/T (array/get (get v core) 0))
+(export/fn major [(v T)] text/T (array/get (get v core) 0))
 
 ; Returns the minor number as decimal digits.
-(fn minor [(v T)] text/T (array/get (get v core) 1))
+(export/fn minor [(v T)] text/T (array/get (get v core) 1))
 
 ; Returns the patch number as decimal digits.
-(fn patch [(v T)] text/T (array/get (get v core) 2))
+(export/fn patch [(v T)] text/T (array/get (get v core) 2))
 
 ; Returns the dot-separated prerelease identifiers without the leading hyphen.
 ; A single identifier is shared and a dotted prerelease is copied on each read.
-(fn prerelease [(v T)] (option/T text/T)
+(export/fn prerelease [(v T)] (option/T text/T)
   (let/* [
     (s (get v pre))
     (n (text/code-unit-length s))]
@@ -87,14 +87,14 @@
       (variant _ Some (if (get v multiple) (text/slice-code-units s 0 n) s)))))
 
 ; Returns the build metadata without the leading plus sign.
-(fn build [(v T)] (option/T text/T) (get v metadata))
+(export/fn build [(v T)] (option/T text/T) (get v metadata))
 
-(fn/private display [(v T)] text/T (get v source))
+(fn display [(v T)] text/T (get v source))
 
 (impl text/Display T (display display))
 
 ; Only canonical digit strings reach this comparison.
-(fn/private compare-core [(a (array/T text/T)) (b (array/T text/T)) (i i32/T)] order/T
+(fn compare-core [(a (array/T text/T)) (b (array/T text/T)) (i i32/T)] order/T
   (let/* [
     (x (array/get a i))
     (y (array/get b i))
@@ -106,15 +106,15 @@
       (_ outcome))))
 
 ; Returns the end of a decimal suffix or a negative value for a nonnumeric identifier.
-(fn/private numeric-end [(s text/T) (at i32/T)] i32/T
+(fn numeric-end [(s text/T) (at i32/T)] i32/T
   (let end (digits-end s at)
     (match (unit-at s end) ((:or -1 46) end) (_ -1))))
 
 ; End of text sorts before a dot, which sorts before every identifier character.
-(fn/private rank [(unit i32/T)] i32/T (if (= unit 46) 0 unit))
+(fn rank [(unit i32/T)] i32/T (if (= unit 46) 0 unit))
 
 ; The common prefix puts both identifiers at the same start, so their end offsets order their lengths.
-(fn/private difference [(a text/T) (b text/T) (at i32/T) (digits bool/T)] order/T
+(fn difference [(a text/T) (b text/T) (at i32/T) (digits bool/T)] order/T
   (let/* [
     (an (if digits (numeric-end a at) -1))
     (bn (if digits (numeric-end b at) -1))]
@@ -123,7 +123,7 @@
         (if (< bn 0) (variant _ Less) (order/compare an bn))))))
 
 ; A dot resets the numeric check for the next pair of identifiers.
-(fn/private sequence [(a text/T) (b text/T) (at i32/T) (end i32/T) (digits bool/T)] order/T
+(fn sequence [(a text/T) (b text/T) (at i32/T) (end i32/T) (digits bool/T)] order/T
   (if (= at end) (difference a b at digits)
     (let x (text/code-unit-at a at)
       (if (= x (text/code-unit-at b at))
@@ -131,7 +131,7 @@
         (difference a b at digits)))))
 
 ; Compares version precedence and ignores build metadata.
-(fn compare [(left T) (right T)] order/T
+(export/fn compare [(left T) (right T)] order/T
   (let/* [
     (core (compare-core (get left core) (get right core) 0))
     (_ (match core ((Equal) ()) (_ (return core))))

@@ -30,7 +30,7 @@
             (match (uri/decode-component encoded) ((Ok value) (text/= s value)) (_ false)))
           (_ false))))))
 
-(fn/private canonical [(input text/T) (expected text/T)] bool/T
+(fn canonical [(input text/T) (expected text/T)] bool/T
   (match (uri/read-query input)
     ((Ok fields)
       (match (uri/write-query fields)

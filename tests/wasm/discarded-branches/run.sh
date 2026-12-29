@@ -1,7 +1,7 @@
 build_trace
 cp tests/wasm/discarded-branches/{gated,selection,updates,ordered}.dx "$work/"
 echo '(export "select" decide)' >>"$work/selection.dx"
-if [[ $group != "$suite" ]]; then echo '(fn main [] unit/T ())' >>"$work/selection.dx"; fi
+if [[ $group != "$suite" ]]; then echo '(export/fn main [] unit/T ())' >>"$work/selection.dx"; fi
 compile_provider selection
 build_driver discarded-branches/check
 "${engine[@]}" --dir "$work::." "$work/check.wasm"

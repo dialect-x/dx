@@ -22,14 +22,14 @@ A generic function can also call a named factory and return its callback.
 (fn local [] i32/T 3)
 (fn safe [] (-> i32/T) local)
 (fn host [] (-> i32/T) read)
-(fn/private (produce A) [(make (-> A))] A :effects [(call make)] (make))
+(fn (produce A) [(make (-> A))] A :effects [(call make)] (make))
 
 (fn offline [] i32/T :effects []
   (let _ (produce host) (apply (produce safe))))
 (fn online [(flag bool/T)] i32/T :effects [read]
   (apply (produce (if flag safe host))))
 
-(fn/private wrap [(f (-> i32/T))] (-> i32/T)
+(fn wrap [(f (-> i32/T))] (-> i32/T)
   (produce (lambda [] f)))
 (fn both [] i32/T :effects [read]
   (+ (apply (wrap local)) (apply (wrap read))))
@@ -68,7 +68,7 @@ The checker follows a zero-argument factory through the helper’s parameters an
 (fn local [] i32/T 3)
 (fn safe [] (-> i32/T) local)
 (fn host [] (-> i32/T) read)
-(fn/private (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A
+(fn (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A
   :effects [(call x) (call y)]
   (k x y))
 (fn offline [] i32/T :effects []

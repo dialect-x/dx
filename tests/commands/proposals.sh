@@ -8,43 +8,43 @@ cat > continuation.dx <<'DX'
 (import std/cli)
 (tag first [])
 (tag second [i32/T] i32/T)
-(fn/type/private Root (FnRef i32/T i32/T) :wasm/open)
-(fn/type/private Step (FnRef i32/T i32/T) :wasm/parent Root)
+(fn/type Root (FnRef i32/T i32/T) :wasm/open)
+(fn/type Step (FnRef i32/T i32/T) :wasm/parent Root)
 (wasm/rec [Root Step])
 
-(fn/private increment [(n i32/T)] i32/T :wasm/type Step (+ n 1))
+(fn increment [(n i32/T)] i32/T :wasm/type Step (+ n 1))
 
-(fn/private prepared [] (cont/T i32/T)
+(fn prepared [] (cont/T i32/T)
   (cont/bind (cont/new (ref/func increment)) 41))
 
-(fn/private unchanged [] (cont/T i32/T i32/T)
+(fn unchanged [] (cont/T i32/T i32/T)
   (cont/bind (cont/new (ref/func increment))))
 
-(fn/private answer [] i32/T 42)
-(fn/private pass [(n i32/T) (f non-null-funcref)] (FnRef i32/T)
+(fn answer [] i32/T 42)
+(fn pass [(n i32/T) (f non-null-funcref)] (FnRef i32/T)
   (if (= n 41) (ref/cast (FnRef i32/T) f) (trap)))
-(fn/private adapt [] (cont/T (FnRef i32/T) non-null-funcref)
+(fn adapt [] (cont/T (FnRef i32/T) non-null-funcref)
   (cont/bind (cont/new (ref/func pass)) 41))
-(fn/private bound [] i32/T
+(fn bound [] i32/T
   (apply (ref/cast (FnRef i32/T) (cont/resume (adapt) (ref/func answer)))))
 
-(fn/private choose [(n i32/T)] i32/T
+(fn choose [(n i32/T)] i32/T
   (+ 2
     (if (= n 1) (do (cont/suspend first) 0)
       (if (= n 2) (cont/suspend second 40) 0))))
-(fn/private run [(n i32/T)] i32/T
+(fn run [(n i32/T)] i32/T
   (if false (let unused "discard" 0)
     (cont/resume (cont/new (ref/func choose)) n
       (:on first [_] 7)
       (:on second [x rest] (cont/resume rest x))
       (:on first [_] -1))))
-(fn/private local-run [(n i32/T)] i32/T
+(fn local-run [(n i32/T)] i32/T
   (let resume (lambda [(input i32/T)]
     (cont/resume (cont/new (ref/func choose)) input
       (:on first [_] (+ input 6))
       (:on second [x rest] (+ n x))))
     (resume n)))
-(fn/private shared-run [(first-offset i32/T) (second-offset i32/T)] i32/T
+(fn shared-run [(first-offset i32/T) (second-offset i32/T)] i32/T
   (let resume (lambda [(input i32/T)]
     (cont/resume (cont/new (ref/func choose)) input
       (:on first [_] (+ input first-offset))
@@ -136,12 +136,12 @@ cat > exceptional.dx <<'DX'
 (tag request [] i64/T)
 (tag failed [i32/T])
 (tag recovered [i32/T] i32/T)
-(fn/private work [] i32/T
+(fn work [] i32/T
   (try (i64/low-bits (cont/suspend request))
     (catch failed [code] (+ 1 (cont/suspend recovered code)))))
-(fn/private capture [] exception
+(fn capture [] exception
   (try (throw failed 40) (catch/all [original] original)))
-(fn/private run [(forward bool/T)] i32/T
+(fn run [(forward bool/T)] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on request [rest]
       (if forward
@@ -159,21 +159,21 @@ cat > transfer.dx <<'DX'
 (import std/pair)
 (global (mut visits) i32/T 0)
 (tag handoff [] i32/T)
-(fn/private peer [(back (cont/T i32/T i32/T))] i32/T (cont/resume back 40))
-(fn/private work [] i32/T
+(fn peer [(back (cont/T i32/T i32/T))] i32/T (cont/resume back 40))
+(fn work [] i32/T
   (+ 2 (cont/switch (cont/new (ref/func peer)) handoff)))
-(fn/private send-flag [(back (cont/T bool/T i32/T))] i32/T (cont/resume back true))
-(fn/private flag [] i32/T
+(fn send-flag [(back (cont/T bool/T i32/T))] i32/T (cont/resume back true))
+(fn flag [] i32/T
   (if (cont/switch (cont/new (ref/func send-flag)) handoff) 42 0))
-(fn/private send-wide [(back (cont/T i64/T i32/T))] i32/T
+(fn send-wide [(back (cont/T i64/T i32/T))] i32/T
   (cont/resume back (i64/literal "42")))
-(fn/private wide [] i32/T
+(fn wide [] i32/T
   (i64/low-bits (cont/switch (cont/new (ref/func send-wide)) handoff)))
-(fn/private send-three [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
+(fn send-three [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
   (do
     (global/set visits (+ 1 (global/get visits)))
     (cont/resume back (i64/literal "30") true 12)))
-(fn/private ignored [] i32/T
+(fn ignored [] i32/T
   (let [_ _] (cont/switch (cont/new (ref/func send-three)) handoff)
     (if (= (global/get visits) 1) 42 0)))
 (fn main [] unit/T

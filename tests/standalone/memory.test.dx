@@ -1,7 +1,7 @@
-(memory narrow 1 2)
-(memory wide i64/T 1 2)
+(export/memory narrow 1 2)
+(export/memory wide i64/T 1 2)
 
-(passive-data masks [(:i64 0xffffffff "0xFFFFFFFFFFFFFFFF") (:i16 0xBEEF) (:i8 0x80)])
+(export/passive-data masks [(:i64 0xffffffff "0xFFFFFFFFFFFFFFFF") (:i16 0xBEEF) (:i8 0x80)])
 
 (test "hexadecimal data checks its unsigned width before writing little-endian bytes"
   (do

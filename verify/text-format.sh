@@ -15,7 +15,7 @@ runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/check.was
 ./dx build --module "$client" -o "$work/inline.wasm"
 for n in 2 3 4 130; do
   {
-    printf '(import std/text) (fn check ['
+    printf '(import std/text) (export/fn check ['
     for ((i=0; i<n; i++)); do printf '(x%d text/T)' "$i"; done
     printf '] text/T (text/format'
     for ((i=0; i<n; i++)); do printf ' x%d' "$i"; done

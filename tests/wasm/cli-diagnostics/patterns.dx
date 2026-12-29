@@ -1,16 +1,16 @@
 (import plan)
 (import std/text)
 
-(fn/private model [(source text/T) (expected text/T)] unit/T
+(fn model [(source text/T) (expected text/T)] unit/T
   (do
     (plan/save "patterns/model.dx" source)
     (plan/reject "patterns.dx" (text/format "patterns/model.dx:" expected))))
 
-(fn/private binding [(pattern text/T) (expected text/T)] unit/T
+(fn binding [(pattern text/T) (expected text/T)] unit/T
   (model (text/format "(fn read [] i32/T\n  (do \"🙂\" (let " pattern " 1 0)))") expected))
 
 ; Checks match coverage, binding locations and errors inside type aliases.
-(fn cases [] unit/T
+(export/fn cases [] unit/T
   (do
     (plan/save
       "mutated.dx"
@@ -22,7 +22,7 @@
       "7:7: unreachable match pattern")
     (plan/save
       "inline.dx"
-      "\n    (import/fn next \"host\" \"next\" [] (Nullable any/T))\n    (fn classify [] i32/T\n      (match (next)\n        (null 0)\n        ((:is i31/T n) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))\n        ((:is (array/T i32/T) (:array n)) (+ 1 n))\n        ((:is eq/T obj) (if (ref/same obj obj) -1 -2))\n        ((non-null _) -3)))\n    (fn items [] (array/T i32/T) (array/literal _ 42))")
+      "\n    (import/fn next \"host\" \"next\" [] (Nullable any/T))\n    (export/fn classify [] i32/T\n      (match (next)\n        (null 0)\n        ((:is i31/T n) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))\n        ((:is (array/T i32/T) (:array n)) (+ 1 n))\n        ((:is eq/T obj) (if (ref/same obj obj) -1 -2))\n        ((non-null _) -3)))\n    (export/fn items [] (array/T i32/T) (array/literal _ 42))")
     (plan/classify)
     (model
       "(fn f [(n i32/T)] bool/T\n  (match n\n    ((:or (:or 1 2) (:or 3\n      2)) :when false true)\n    (_ false)))"
@@ -71,14 +71,14 @@
     (model
       "(fn bad [] i32/T (let/* [([a [b]] missing)] 1))"
       "1:30: pair pattern expects two entries, got 1. Use [left right]")
-    (plan/save "aliases.dx" "(import pkg/left) (fn answer [] i32/T 0)")
-    (plan/save "pkg/left.dx" "(import pkg/right :as r)\r\n(type/alias A (array/T ; r/B\r\n  r/B))")
-    (plan/save "pkg/right.dx" "(import pkg/left :as l) (type/alias B l/A)")
+    (plan/save "aliases.dx" "(import pkg/left) (export/fn answer [] i32/T 0)")
+    (plan/save "pkg/left.dx" "(import pkg/right :as r)\r\n(export/type A (array/T ; r/B\r\n  r/B))")
+    (plan/save "pkg/right.dx" "(import pkg/left :as l) (export/type B l/A)")
     (plan/reject "aliases.dx" "pkg/left.dx:3:3: cyclic type alias: pkg/right/B -> pkg/left/A -> pkg/right/B")
-    (plan/save "pkg/right.dx" "(type/alias (Items T) (array/T T))")
+    (plan/save "pkg/right.dx" "(export/type (Items T) (array/T T))")
     (plan/save
       "pkg/left.dx"
-      "(import pkg/right :as r)\r\n(type/alias A (array/T ; r/Items\r\n  (r/Items i32/T bool/T)))")
+      "(import pkg/right :as r)\r\n(export/type A (array/T ; r/Items\r\n  (r/Items i32/T bool/T)))")
     (plan/reject "aliases.dx" "pkg/left.dx:3:4: type alias 'r/Items' expects 1 type argument, got 2")
     (plan/save
       "pkg/left.dx"
@@ -86,12 +86,12 @@
     (plan/reject "aliases.dx" "pkg/left.dx:3:3: type alias 'r/Items' expects 1 type argument, got 0")
     (plan/save "pkg/left.dx" "(import pkg/right :as r)\r\n(type/alias Names (array/T\r\n  (r/Items)))")
     (plan/reject "aliases.dx" "pkg/left.dx:3:4: type alias 'r/Items' expects 1 type argument, got 0")
-    (plan/save "pkg/left.dx" "(import pkg/right :as r)\n(fn (copy A) [(x (r/Items A))] (r/Items A) x)")
+    (plan/save "pkg/left.dx" "(import pkg/right :as r)\n(export/fn (copy A) [(x (r/Items A))] (r/Items A) x)")
     (plan/save
       "alias-use.dx"
-      "(import pkg/left :as l) (fn answer [] i32/T (array/get (l/copy (array/literal i32/T 42)) 0))")
+      "(import pkg/left :as l) (export/fn answer [] i32/T (array/get (l/copy (array/literal i32/T 42)) 0))")
     (plan/answer "alias-use.dx" 42)
     (plan/save
       "inline.dx"
-      "\n  (type/alias Chain Node)\n  (enum Node (End) (Next Chain))\n  (fn answer [] i32/T\n    (match (variant Chain Next (variant Chain End))\n      ((Next (End)) 42)\n      (_ 0)))")
+      "\n  (type/alias Chain Node)\n  (enum Node (End) (Next Chain))\n  (export/fn answer [] i32/T\n    (match (variant Chain Next (variant Chain End))\n      ((Next (End)) 42)\n      (_ 0)))")
     (plan/answer "inline.dx" 42)))

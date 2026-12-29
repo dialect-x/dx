@@ -4,24 +4,24 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Session [(dx text/T) (compiler text/T) (path text/T) (steps (array/T text/T))])
+(struct Session [(dx text/T) (compiler text/T) (path text/T) (steps (array/T text/T))])
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (trap)))
 
-(fn/private (require A E) [(value (result/T A E)) (label text/T)] A
+(fn (require A E) [(value (result/T A E)) (label text/T)] A
   (match value ((Ok x) x) (_ (do (fail label) (trap)))))
 
-(fn/private load [(path text/T)] text/T
+(fn load [(path text/T)] text/T
   (require (cli/read-file-text path) path))
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (require (utf8/encode s) "Invalid UTF-8"))
 
-(fn/private copy [(from text/T) (path text/T)] unit/T
+(fn copy [(from text/T) (path text/T)] unit/T
   (require (cli/write-file path (require (cli/read-file-bytes from 1048576) from)) path))
 
-(fn/private compare [(want byte-array/T) (at i32/T) (part byte-array/T) (i i32/T) (label text/T)] unit/T
+(fn compare [(want byte-array/T) (at i32/T) (part byte-array/T) (i i32/T) (label text/T)] unit/T
   (if (< i (byte-array/length part))
     (if (and (< at (byte-array/length want)) (= (byte-array/get want at) (byte-array/get part i)))
       (compare want (+ at 1) part (+ i 1) label)
@@ -29,7 +29,7 @@
     ()))
 
 ; Compare raw chunks so a read may split a code point but never consume part of the next reply.
-(fn/private receive [(child process/Child) (want byte-array/T) (at i32/T) (label text/T)] unit/T
+(fn receive [(child process/Child) (want byte-array/T) (at i32/T) (label text/T)] unit/T
   (if (= at (byte-array/length want)) ()
     (match (require (process/read child 20000) label)
       ((Stdout part)
@@ -39,7 +39,7 @@
       ((Idle) (fail (text/format "Timed out waiting for " label)))
       (_ (fail (text/format "Missing reply for " label))))))
 
-(fn/private ask [(child process/Child) (name text/T) (query text/T) (exact bool/T)] unit/T
+(fn ask [(child process/Child) (name text/T) (query text/T) (exact bool/T)] unit/T
   (let/* [
     (raw (load name))
     (_ (if (text/ends-with raw "\n") () (fail name)))
@@ -47,7 +47,7 @@
     (do (require (process/write child (bytes (text/format query "\n"))) query)
       (receive child (bytes reply) 0 (text/format name " " query)))))
 
-(fn/private fresh [(s Session) (query text/T) (flag text/T) (status i32/T) (out text/T) (err text/T)] unit/T
+(fn fresh [(s Session) (query text/T) (flag text/T) (status i32/T) (out text/T) (err text/T)] unit/T
   (let/* [
     (path (get s path))
     (before (load path))
@@ -61,7 +61,7 @@
       (text/= (load path) before))
       () (fail (text/format "Unexpected command result for " flag " " query)))))
 
-(fn/private steps [(s Session) (child process/Child) (i i32/T)] (result/T i32/T process/Error)
+(fn steps [(s Session) (child process/Child) (i i32/T)] (result/T i32/T process/Error)
   (let line (array/get (get s steps) i)
     (if (text/= line "stop")
       (do (try/result (process/close-input child))
@@ -79,7 +79,7 @@
           (_ (fail line)))
         (steps s child (+ i 1))))))
 
-(fn/private run [(dx text/T) (compiler text/T) (lines (array/T text/T)) (i i32/T)] unit/T
+(fn run [(dx text/T) (compiler text/T) (lines (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length lines)) ()
     (match (text/split (array/get lines i) "\t")
       ((:array "start" source path)
@@ -93,7 +93,7 @@
       (_ (fail (array/get lines i))))))
 
 ; Replays each group of edits in one live selector and checks fresh commands between replies.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array dx compiler) (run dx compiler (text/lines (load "steps")) 0))
     (_ (trap))))

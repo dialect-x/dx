@@ -2,6 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Wasm interfaces](../wasm-interop.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use [`export/fn`](../language/namespaces.md#source-exports) to publish a dX function by its source name.
 Use `(export "名前" answer)` at module level to add a Wasm name for a monomorphic function.
 Targets may be declared later.
 A file can export its own private helper, or re-export a reachable public function.
@@ -11,10 +12,11 @@ An explicit label must be unique among the exports of the linked module.
 Only library builds add implicit function exports.
 Labels are exact UTF-8 strings and can be empty or contain NUL.
 Within dX, calls still use the original function name.
+A quoted label alone leaves the dX declaration private.
 
 ```lisp
 (export "倍" twice)
-(fn/private twice [(n i32/T)] i32/T (+ n n))
+(fn twice [(n i32/T)] i32/T (+ n n))
 ```
 
 After instantiation, `instance.exports["倍"](21)` returns 42.
@@ -38,7 +40,7 @@ Hosts writing shared fields or array elements must still store valid representat
 
 Use `(export/values "label" target)` to expose a monomorphic pair-producing function with multiple native Wasm results.
 Import `std/pair` and give the target a `(pair/T A B)` result whose fields are [supported import values](imports.md) or local enum references.
-A same-module `fn/private` can be the target.
+A same-module `fn` can be the target.
 The native entry returns each `first` followed by the final `second`.
 It applies the same scalar argument conversions.
 All `export/values` labels and `ref/values` references for the target share that entry.

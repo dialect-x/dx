@@ -1,9 +1,9 @@
 (import std/enum)
 (import std/equal)
 
-(enum Color (Red) (Blue) (Green) :derive [enum/Values equal/Eq])
+(export/enum Color (Red) (Blue) (Green) :derive [enum/Values equal/Eq])
 
-(fn/private (count (A enum/Values)) [] i32/T
+(fn (count (A enum/Values)) [] i32/T
   (array/length ((enum/values A))))
 
 (test "values follow declaration order and each call owns its array"
@@ -20,8 +20,8 @@
 
 (namespace status
   (import std/enum :as e)
-  (enum/opaque State (Idle) (Busy) :derive [e/Values])
-  (fn busy [(s State)] bool/T
+  (export/enum/opaque State (Idle) (Busy) :derive [e/Values])
+  (export/fn busy [(s State)] bool/T
     (match s ((Idle) false) ((Busy) true))))
 
 (test "an opaque enum can expose its values across a namespace boundary"
@@ -30,13 +30,13 @@
       (! (status/busy (array/get states 0)))
       (status/busy (array/get states 1)))))
 
-(struct Token [])
-(enum (Flag A) (Off) (On) :derive [enum/Values])
+(export/struct Token [])
+(export/enum (Flag A) (Off) (On) :derive [enum/Values])
 
 (test "phantom parameters need no enumeration bound"
   (= ((count (Flag Token))) 2))
 
-(enum Single (Only) :derive [enum/Values equal/Eq])
+(export/enum Single (Only) :derive [enum/Values equal/Eq])
 
 (test "alternatives exclude a middle case without changing the remaining order"
   (let others (enum/alternatives (variant Color Blue))
@@ -49,10 +49,10 @@
 
 (namespace grade
   (import std/enum)
-  (enum/opaque (T A)
+  (export/enum/opaque (T A)
     (A0) (A1) (A2) (A3) (A4) (A5) (A6) (A7) (A8)
     :derive [enum/Values])
-  (fn (middle A) [(v (T A))] bool/T
+  (export/fn (middle A) [(v (T A))] bool/T
     (match v ((A4) true) (_ false))))
 
 (test "enumerating opaque phantom types keeps arrays and elements fresh"

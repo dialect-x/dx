@@ -2,12 +2,12 @@
 (import std/duration)
 (import std/task-group :as group)
 
-(fn/private claim [(session batch/Session) (expected i32/T) (elapsed i32/T)] batch/Job
+(fn claim [(session batch/Session) (expected i32/T) (elapsed i32/T)] batch/Job
   (match (batch/admit session (i64/from-i32 elapsed))
     ((Claimed index job) :when (= index expected) job)
     (_ (trap))))
 
-(fn/private unavailable [(session batch/Session) (elapsed i32/T)] bool/T
+(fn unavailable [(session batch/Session) (elapsed i32/T)] bool/T
   (match (batch/admit session (i64/from-i32 elapsed))
     ((Unavailable (:array)) true)
     (_ false)))

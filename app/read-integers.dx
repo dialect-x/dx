@@ -3,16 +3,16 @@
 (import std/result)
 (import std/text)
 
-(struct/private InvalidInteger [(line i64/T) (word text/Word)])
+(struct InvalidInteger [(line i64/T) (word text/Word)])
 
-(fn/private diagnostic [(problem InvalidInteger)] text/T
+(fn diagnostic [(problem InvalidInteger)] text/T
   (let word (get problem word)
     (text/format "line " (get problem line)
       ", column " (+ (get word start) 1) ": invalid integer: " (get word value))))
 
 (impl text/Display InvalidInteger (display diagnostic))
 
-(fn/private scan-line [(previous i64/T) (line text/T)] (result/T i64/T InvalidInteger)
+(fn scan-line [(previous i64/T) (line text/T)] (result/T i64/T InvalidInteger)
   (let number (i64/+ previous (i64/literal "1"))
     (do
       (try/result (iter/try-for-each (text/words line)

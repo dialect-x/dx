@@ -8,21 +8,21 @@
 (import std/pair)
 (import std/vector)
 
-(type/alias/private (Chain K V) (Nullable (Entry K V)))
-(struct/private (Entry K V) [(key K) (code i32/T) (mut value V) (mut next (Chain K V))])
+(type/alias (Chain K V) (Nullable (Entry K V)))
+(struct (Entry K V) [(key K) (code i32/T) (mut value V) (mut next (Chain K V))])
 ; Updates values by key.
 ; Keeps one entry per distinct key.
-(struct/opaque (T K V) [(mut buckets (array/T (Chain K V))) (mut size i32/T)])
+(export/struct/opaque (T K V) [(mut buckets (array/T (Chain K V))) (mut size i32/T)])
 
 ; Starts a new index.
 ; Allocates an empty hash map.
-(fn (create (K hash/Hash) V) [] (T K V)
+(export/fn (create (K hash/Hash) V) [] (T K V)
   (new (T K V) (array/new-default (Chain K V) 8) 0))
 
-(fn/private (copy-entry K V) [(entry (Entry K V))] (Entry K V)
+(fn (copy-entry K V) [(entry (Entry K V))] (Entry K V)
   (new (Entry K V) (get entry key) (get entry code) (get entry value) (ref/null (Entry K V))))
 
-(fn/private (clone-tail K V) [(entry (Entry K V)) (copy (Entry K V))] unit/T
+(fn (clone-tail K V) [(entry (Entry K V)) (copy (Entry K V))] unit/T
   (match (get entry next)
     (null ())
     ((non-null next)
@@ -31,7 +31,7 @@
           (set copy next (ref/nullable fresh))
           (clone-tail next fresh))))))
 
-(fn/private (clone-buckets K V) [(from (array/T (Chain K V))) (out (array/T (Chain K V)))
+(fn (clone-buckets K V) [(from (array/T (Chain K V))) (out (array/T (Chain K V)))
   (i i32/T)] (array/T (Chain K V))
   (if (= i (array/length from)) out
     (do
@@ -46,7 +46,7 @@
 
 ; Copies the mappings in their current iteration order without calling key operations.
 ; Changes to either table are independent while referenced keys and values remain shared.
-(fn (clone K V) [(table (T K V))] (T K V)
+(export/fn (clone K V) [(table (T K V))] (T K V)
   (let/* [
     (size (get table size))
     (from (get table buckets))
@@ -55,24 +55,24 @@
 
 ; Indexes a stream of key and value pairs.
 ; Keeps the last value supplied for each key.
-(fn (of-iter (K hash/Hash) V) [(entries (iter/T (pair/T K V)))] (T K V)
+(export/fn (of-iter (K hash/Hash) V) [(entries (iter/T (pair/T K V)))] (T K V)
   (iter/fold entries ((create K V))
     (lambda [table [key value]] (do (put table key value) table))))
 
 ; Indexes successful pairs by key or stops at the first error.
 ; Keeps the last value supplied for each key.
-(fn (try-of-iter (K hash/Hash) V E) [(entries (iter/T (result/T (pair/T K V) E)))] (result/T (T K V) E)
+(export/fn (try-of-iter (K hash/Hash) V E) [(entries (iter/T (result/T (pair/T K V) E)))] (result/T (T K V) E)
   (iter/fold-results entries ((create K V))
     (lambda [table [key value]] (do (put table key value) table))))
 
 ; Counts distinct keys.
 ; @returns the current number of entries.
-(fn (size K V) [(table (T K V))] i32/T (get table size))
+(export/fn (size K V) [(table (T K V))] i32/T (get table size))
 
-(fn/private (slot K V) [(buckets (array/T (Chain K V))) (code i32/T)] i32/T
+(fn (slot K V) [(buckets (array/T (Chain K V))) (code i32/T)] i32/T
   (i32/& code (- (array/length buckets) 1)))
 
-(fn/private (find-entry (K equal/Eq) V) [(chain (Chain K V)) (key K) (code i32/T)] (Chain K V)
+(fn (find-entry (K equal/Eq) V) [(chain (Chain K V)) (key K) (code i32/T)] (Chain K V)
   (if (ref/is-null chain) chain
     (let entry (ref/require-non-null chain)
       (if (and (= code (get entry code)) (equal/same key (get entry key))) chain
@@ -80,7 +80,7 @@
 
 ; Tests whether a key has a mapping.
 ; @returns `true` even when the mapped value is itself `None`.
-(fn (contains (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
+(export/fn (contains (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))]
@@ -88,7 +88,7 @@
 
 ; Tests whether a key maps to an equal value.
 ; Returns false for a missing key without comparing values.
-(fn (contains-entry (K hash/Hash) (V equal/Eq)) [(table (T K V)) (key K) (value V)] bool/T
+(export/fn (contains-entry (K hash/Hash) (V equal/Eq)) [(table (T K V)) (key K) (value V)] bool/T
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))]
@@ -98,7 +98,7 @@
 
 ; Reads an entry without removing it.
 ; @returns `Some` with its value or `None` for a missing key.
-(fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
+(export/fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))
@@ -108,7 +108,7 @@
 
 ; Reads a value or supplies a ready default for a missing key.
 ; Evaluates the fallback before lookup and preserves a stored null.
-(fn (get-or (K hash/Hash) V) [(table (T K V)) (key K) (fallback V)] V
+(export/fn (get-or (K hash/Hash) V) [(table (T K V)) (key K) (fallback V)] V
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))]
@@ -116,7 +116,7 @@
       ((non-null entry) (get entry value))
       (null fallback))))
 
-(fn/private (move-chain K V) [(chain (Chain K V)) (buckets (array/T (Chain K V)))] unit/T
+(fn (move-chain K V) [(chain (Chain K V)) (buckets (array/T (Chain K V)))] unit/T
   (if (ref/is-null chain) ()
     (let/* [
       (entry (ref/require-non-null chain))
@@ -126,11 +126,11 @@
         (array/set buckets i chain)
         (move-chain next buckets)))))
 
-(fn/private (move-buckets K V) [(old (array/T (Chain K V))) (fresh (array/T (Chain K V))) (i i32/T)] unit/T
+(fn (move-buckets K V) [(old (array/T (Chain K V))) (fresh (array/T (Chain K V))) (i i32/T)] unit/T
   (if (= i (array/length old)) ()
     (do (move-chain (array/get old i) fresh) (move-buckets old fresh (+ i 1)))))
 
-(fn/private (insert K V) [(table (T K V)) (key K) (code i32/T) (value V)] unit/T
+(fn (insert K V) [(table (T K V)) (key K) (code i32/T) (value V)] unit/T
   (let/* [
     (old (get table buckets))
     (capacity (array/length old))
@@ -144,7 +144,7 @@
 
 ; Adds or updates an entry.
 ; Replaces the previous value when the key already exists.
-(fn (put (K hash/Hash) V) [(table (T K V)) (key K) (value V)] unit/T
+(export/fn (put (K hash/Hash) V) [(table (T K V)) (key K) (value V)] unit/T
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))
@@ -154,7 +154,7 @@
 
 ; Appends `item` to the vector stored at `key`.
 ; Creates a fresh vector for a missing key and extends an existing one in place.
-(fn (push (K hash/Hash) A) [(table (T K (vector/T A))) (key K) (item A)] unit/T
+(export/fn (push (K hash/Hash) A) [(table (T K (vector/T A))) (key K) (item A)] unit/T
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))
@@ -167,7 +167,7 @@
 ; Calls `change` exactly once on a hit and skips it on a miss.
 ; Stores the returned value even if `change` removed or replaced this key.
 ; Preserves changes to other keys.
-(fn (update-or-insert (K hash/Hash) V)
+(export/fn (update-or-insert (K hash/Hash) V)
   [(table (T K V)) (key K) (initial V) (change (-> V V))] unit/T
   (let/* [
     (code (hash/of key))
@@ -183,7 +183,7 @@
           (set entry value value)
           (put table key value))))))
 
-(fn/private (unlink (K equal/Eq) V) [(table (T K V)) (i i32/T) (key K) (code i32/T) (prev (Chain K V)) (chain (Chain K V))] (Chain K V)
+(fn (unlink (K equal/Eq) V) [(table (T K V)) (i i32/T) (key K) (code i32/T) (prev (Chain K V)) (chain (Chain K V))] (Chain K V)
   (if (ref/is-null chain) chain
     (let entry (ref/require-non-null chain)
       (if (and (= code (get entry code)) (equal/same key (get entry key)))
@@ -195,7 +195,7 @@
           (set table size (- (get table size) 1)) chain)
         (unlink table i key code chain (get entry next))))))
 
-(fn/private (detach (K hash/Hash) V) [(table (T K V)) (key K)] (Chain K V)
+(fn (detach (K hash/Hash) V) [(table (T K V)) (key K)] (Chain K V)
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))
@@ -204,19 +204,19 @@
 
 ; Deletes a key without retrieving its value.
 ; @returns `true` only when an entry was removed.
-(fn (remove (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
+(export/fn (remove (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
   (! (ref/is-null (detach table key))))
 
 ; Retrieves and deletes a mapping together.
 ; @returns its previous value or `None` if absent.
-(fn (take (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
+(export/fn (take (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
   (let chain (detach table key)
     (if (ref/is-null chain) (variant _ None)
       (variant _ Some (get (ref/require-non-null chain) value)))))
 
 ; A missing destination checks that every key is present and stops on the first miss.
 ; Each input already has distinct keys, so a selected entry needs no second lookup.
-(fn/private (scan-keys (K equal/Eq) V W) [(buckets (array/T (Chain K V))) (i i32/T)
+(fn (scan-keys (K equal/Eq) V W) [(buckets (array/T (Chain K V))) (i i32/T)
   (chain (Chain K V)) (remaining i32/T) (other (array/T (Chain K W)))
   (out (Nullable (T K V))) (keep-present bool/T)] bool/T
   (if (= remaining 0) true
@@ -237,7 +237,7 @@
                   true)))
             (scan-keys buckets i (get entry next) (- remaining 1) other out keep-present)))))))
 
-(fn/private (copy-matches (K equal/Eq) V W) [(source (T K V)) (other (T K W))
+(fn (copy-matches (K equal/Eq) V W) [(source (T K V)) (other (T K W))
   (out (T K V)) (keep-present bool/T)] (T K V)
   (if (= (size source) 0) out
     (let buckets (get source buckets)
@@ -247,27 +247,27 @@
         out))))
 
 ; Copy dense tables directly and rebuild sparse ones so old deletions do not inflate the result.
-(fn/private (copy-for-merge (K hash/Hash) V) [(source (T K V))] (T K V)
+(fn (copy-for-merge (K hash/Hash) V) [(source (T K V))] (T K V)
   (if (= (size source) 0) ((create K V))
     (if (< (size source) (i32/>>> (array/length (get source buckets)) 2))
       (copy-matches source ((create K V)) ((create K V)) false)
       (clone source))))
 
 ; Checks whether every key in the left map occurs in the right map, ignoring the values.
-(fn (is-key-subset (K hash/Hash) V W) [(left (T K V)) (right (T K W))] bool/T
+(export/fn (is-key-subset (K hash/Hash) V W) [(left (T K V)) (right (T K W))] bool/T
   (or (ref/same (eq/of-ref left) (eq/of-ref right))
     (and (<= (size left) (size right))
       (scan-keys (get left buckets) 0 (ref/null (Entry K V)) (size left)
         (get right buckets) (ref/null (T K V)) true))))
 
 ; Combines the mappings into a fresh map, keeping the left key and value on a match.
-(fn (union (K hash/Hash) V) [(left (T K V)) (right (T K V))] (T K V)
+(export/fn (union (K hash/Hash) V) [(left (T K V)) (right (T K V))] (T K V)
   (if (= (size left) 0) (copy-for-merge right)
     (if (or (ref/same left right) (= (size right) 0)) (copy-for-merge left)
       (copy-matches right left (copy-for-merge left) false))))
 
 ; Checks whether a sparse scan will finish within a bounded prefix without calling key operations.
-(fn/private (fits-prefix K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)
+(fn (fits-prefix K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)
   (chain (Chain K V)) (remaining i32/T)] bool/T
   (if (= remaining 0) true
     (match chain
@@ -279,7 +279,7 @@
 
 ; Estimates the cost of one lookup as eight bucket checks.
 ; A smaller map can still finish early if deletions left all its entries near the start.
-(fn/private (prefer-smaller K V W) [(small (T K V)) (large (T K W))] bool/T
+(fn (prefer-smaller K V W) [(small (T K V)) (large (T K W))] bool/T
   (let/* [
     (buckets (get small buckets))
     (capacity (array/length buckets))]
@@ -290,7 +290,7 @@
         (ref/null (Entry K V)) (size small)))))
 
 ; A scan of the right side still copies the original left key and value.
-(fn/private (copy-found (K equal/Eq) V W) [(buckets (array/T (Chain K W))) (i i32/T)
+(fn (copy-found (K equal/Eq) V W) [(buckets (array/T (Chain K W))) (i i32/T)
   (chain (Chain K W)) (remaining i32/T) (left (array/T (Chain K V))) (out (T K V))] (T K V)
   (if (= remaining 0) out
     (match chain
@@ -308,7 +308,7 @@
             (copy-found buckets i (get entry next) (- remaining 1) left out)))))))
 
 ; Copies the left mappings whose keys also occur in the right map.
-(fn (intersection (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
+(export/fn (intersection (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
   (if (or (= (size left) 0) (= (size right) 0)) ((create K V))
     (if (ref/same (eq/of-ref left) (eq/of-ref right)) (copy-for-merge left)
       (let scan-left (if (<= (size left) (size right))
@@ -320,18 +320,18 @@
               (ref/null (Entry K W)) (size right) (get left buckets) ((create K V)))))))))
 
 ; Copies the left mappings whose keys do not occur in the right map.
-(fn (difference (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
+(export/fn (difference (K hash/Hash) V W) [(left (T K V)) (right (T K W))] (T K V)
   (if (or (= (size left) 0) (ref/same (eq/of-ref left) (eq/of-ref right))) ((create K V))
     (if (= (size right) 0) (copy-for-merge left)
       (copy-matches left right ((create K V)) false))))
 
 ; Returns the first occupied bucket in the scan or its exclusive end.
-(fn/private (first-bucket K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)] i32/T
+(fn (first-bucket K V) [(buckets (array/T (Chain K V))) (i i32/T) (end i32/T)] i32/T
   (if (= i end) i
     (if (ref/is-null (array/get buckets i)) (first-bucket buckets (+ i 1) end) i)))
 
 ; A full snapshot stops at the last entry even when many empty buckets follow.
-(fn/private (copy-all K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (chain (Chain K V))
+(fn (copy-all K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (chain (Chain K V))
   (out (array/T Item)) (at i32/T) (project (-> (Entry K V) Item))] (array/T Item)
   (if (= at (array/length out)) out
     (if (ref/is-null chain)
@@ -341,7 +341,7 @@
           (array/set out at (project entry))
           (copy-all buckets bucket (get entry next) out (+ at 1) project))))))
 
-(fn/private (snapshot K V Item) [(table (T K V)) (project (-> (Entry K V) Item))] (array/T Item)
+(fn (snapshot K V Item) [(table (T K V)) (project (-> (Entry K V) Item))] (array/T Item)
   (if (= (size table) 0) (array/literal Item)
     (let/* [
       (buckets (get table buckets))
@@ -352,22 +352,22 @@
 
 ; Snapshots keys without requiring an ordering.
 ; @returns a fresh array in unspecified order.
-(fn (keys-unsorted K V) [(table (T K V))] (array/T K)
+(export/fn (keys-unsorted K V) [(table (T K V))] (array/T K)
   (snapshot table (lambda [(entry (Entry K V))] K (get entry key))))
 
 ; Inspects all mappings without sorting them.
 ; @returns a snapshot of key and value pairs in unspecified order.
-(fn (entries-unsorted K V) [(table (T K V))] (array/T (pair/T K V))
+(export/fn (entries-unsorted K V) [(table (T K V))] (array/T (pair/T K V))
   (snapshot table (lambda [(entry (Entry K V))] (pair/T K V)
     (pair/make (get entry key) (get entry value)))))
 
 ; Uses the first item to initialize the new slots even for non-nullable elements.
-(fn/private (resize-preview Item) [(items (array/T Item)) (keep i32/T) (size i32/T)] (array/T Item)
+(fn (resize-preview Item) [(items (array/T Item)) (keep i32/T) (size i32/T)] (array/T Item)
   (let out (array/repeat (array/get items 0) size)
     (do (array/copy out 0 items 0 keep) out)))
 
 ; Keeps the bounded scan separate so complete snapshots can skip the growth checks.
-(fn/private (fill-preview K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (end i32/T)
+(fn (fill-preview K V Item) [(buckets (array/T (Chain K V))) (bucket i32/T) (end i32/T)
   (chain (Chain K V)) (out (array/T Item)) (at i32/T) (count i32/T) (project (-> (Entry K V) Item))] (array/T Item)
   (if (= at count) out
     (if (ref/is-null chain)
@@ -382,7 +382,7 @@
           (array/set items at (project entry))
           (fill-preview buckets bucket end (get entry next) items (+ at 1) count project))))))
 
-(fn/private (project-preview K V Item) [(table (T K V)) (limit i32/T) (project (-> (Entry K V) Item))] (array/T Item)
+(fn (project-preview K V Item) [(table (T K V)) (limit i32/T) (project (-> (Entry K V) Item))] (array/T Item)
   (if (or (<= limit 0) (= (size table) 0)) (array/literal Item)
     (let/* [
       (buckets (get table buckets))
@@ -408,27 +408,27 @@
 ; Reads at most `max(64, limit)` buckets without hashing or comparing keys.
 ; A sparse table can yield fewer entries or none.
 ; A nonpositive limit gives an empty array.
-(fn (preview K V) [(table (T K V)) (limit i32/T)] (array/T (pair/T K V))
+(export/fn (preview K V) [(table (T K V)) (limit i32/T)] (array/T (pair/T K V))
   (project-preview table limit (lambda [(entry (Entry K V))] (pair/T K V)
     (pair/make (get entry key) (get entry value)))))
 
 ; Returns keys in the same order and within the same scan limits as `preview`.
-(fn (preview-keys K V) [(table (T K V)) (limit i32/T)] (array/T K)
+(export/fn (preview-keys K V) [(table (T K V)) (limit i32/T)] (array/T K)
   (project-preview table limit (lambda [(entry (Entry K V))] K (get entry key))))
 
 ; Returns values in the same order and within the same scan limits as `preview`.
-(fn (preview-values K V) [(table (T K V)) (limit i32/T)] (array/T V)
+(export/fn (preview-values K V) [(table (T K V)) (limit i32/T)] (array/T V)
   (project-preview table limit (lambda [(entry (Entry K V))] V (get entry value))))
 
 ; Obtains a deterministic list of keys.
 ; @returns a fresh array sorted in ascending order.
-(fn (keys (K order/Ord) V) [(table (T K V))] (array/T K)
+(export/fn (keys (K order/Ord) V) [(table (T K V))] (array/T K)
   (let out (keys-unsorted table)
     (do (array/sort out) out)))
 
 ; Snapshots entries in ascending key order.
 ; @returns a fresh array of key and value pairs without comparing values.
-(fn (entries (K order/Ord) V) [(table (T K V))] (array/T (pair/T K V))
+(export/fn (entries (K order/Ord) V) [(table (T K V))] (array/T (pair/T K V))
   (let out (entries-unsorted table)
     (do
       (array/sort-with out (lambda [[a _] [b _]] (order/compare a b)))

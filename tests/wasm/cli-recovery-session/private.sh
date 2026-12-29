@@ -11,12 +11,12 @@ wasm-tools parse - -o "$work/private.wasm" <<'WAT'
 WAT
 "${engine[@]}" "$work/recover.wasm" <"$work/private.wasm" >"$work/private.dx"
 for symbol in visible unused twice idle; do
-  count_forms private "(fn/private $symbol " 1
+  count_forms private "(fn $symbol " 1
 done
-grep -Fq '(fn/private unused [(value i32/T)]' "$work/private.dx"
+grep -Fq '(fn unused [(value i32/T)]' "$work/private.dx"
 grep -Fq '(import std/pair)' "$work/private.dx"
 "${engine[@]}" "$work/recover.wasm" answer <"$work/private.wasm" >"$work/answer-only.dx"
-if grep -Eq 'fn/private (unused|twice|idle) ' "$work/answer-only.dx"; then exit 1; fi
+if grep -Eq 'fn (unused|twice|idle) ' "$work/answer-only.dx"; then exit 1; fi
 
 # Expose the private functions only in the second revision of the same entry.
 compile_edit private --pair-functions answer
@@ -52,7 +52,7 @@ wasm-tools parse - -o "$work/none.wasm" <<'WAT'
 (module (func $hidden (result i64 i32) i64.const 7 i32.const 3))
 WAT
 "${engine[@]}" "$work/recover.wasm" <"$work/none.wasm" >"$work/none.dx"
-grep -Fq '(fn/private hidden ' "$work/none.dx"
+grep -Fq '(fn hidden ' "$work/none.dx"
 compile_edit none --pair-functions
 
 wasm-tools parse - -o "$work/mask.wasm" <<'WAT'

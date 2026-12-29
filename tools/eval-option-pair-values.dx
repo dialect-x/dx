@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Reads the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (Nullable constructor-preview/PairFields))
+(export/import/fn value "expr" "value" [] (Nullable constructor-preview/PairFields))
 
 ; Displays a present pair or the absent constructor without reading any fields.
 (fn main [] unit/T

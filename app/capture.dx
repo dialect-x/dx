@@ -3,7 +3,7 @@
 (import std/process)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
 ; Collects a child process's output within a size limit.

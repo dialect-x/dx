@@ -13,35 +13,35 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Job [(dx text/T) (args (array/T text/T)) (lines (iter/T (result/T text/T cli/TextReadError)))])
-(struct/private Row [(key text/T) (values (array/T i64/T))])
+(struct Job [(dx text/T) (args (array/T text/T)) (lines (iter/T (result/T text/T cli/TextReadError)))])
+(struct Row [(key text/T) (values (array/T i64/T))])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private write [(path text/T) (bytes byte-array/T)] unit/T
+(fn write [(path text/T) (bytes byte-array/T)] unit/T
   (match (cli/write-file path bytes)
     ((Ok _) ())
     (_ (fail (text/format "Cannot write " path)))))
 
-(fn/private save [(name text/T) (s text/T)] unit/T
+(fn save [(name text/T) (s text/T)] unit/T
   (match (utf8/encode s) ((Ok bytes) (write name bytes)) (_ (trap))))
 
-(fn/private receive [(job Job)] text/T
+(fn receive [(job Job)] text/T
   (match (iter/next (get job lines))
     ((Some (Ok line)) :when (! (text/= line "")) line)
     (_ (do (fail "Worker stopped before replying") (trap)))))
 
-(fn/private time [(job Job)] i64/T
+(fn time [(job Job)] i64/T
   (match (text/parse-i64 (receive job))
     ((Some ns) :when (i64/>= ns (i64/from-i32 0)) ns)
     (_ (do (fail "Invalid call timing") (trap)))))
 
-(fn/private record [(rows (array/T Row)) (index i32/T) (round i32/T) (ns i64/T)] unit/T
+(fn record [(rows (array/T Row)) (index i32/T) (round i32/T) (ns i64/T)] unit/T
   (if (< round 2) ()
     (array/set (get (array/get rows index) values) (- round 2) ns)))
 
-(fn/private compile-one [(job Job) (index i32/T)] i64/T
+(fn compile-one [(job Job) (index i32/T)] i64/T
   (let start (clock/now)
     (do
       (if (= index 0)
@@ -54,7 +54,7 @@
             (if (build/accepted s) () (fail (text/format "Resident payment build failed " s))))))
       (duration/nanoseconds (clock/since start)))))
 
-(fn/private verify [] i32/T
+(fn verify [] i32/T
   (match (cli/read-file-bytes "fresh.wasm" 16777216)
     ((Ok bytes)
       (match (cli/file-equals-at 3 "session.wasm" bytes)
@@ -62,7 +62,7 @@
         (_ (do (fail "Payment module differs from fresh build") (trap)))))
     (_ (do (fail "Cannot read fresh module") (trap)))))
 
-(fn/private execute [(job Job) (rows (array/T Row)) (round i32/T) (minimum i32/T)] unit/T
+(fn execute [(job Job) (rows (array/T Row)) (round i32/T) (minimum i32/T)] unit/T
   (let/* [
     (request (text/format "sample " (cases/expected minimum)))
     (start (clock/now))
@@ -75,7 +75,7 @@
       (record rows 3 round (time job))
       (record rows 4 round (time job)))))
 
-(fn/private report [(rows (array/T Row)) (input i32/T) (size i32/T) (first i64/T)] unit/T
+(fn report [(rows (array/T Row)) (input i32/T) (size i32/T) (first i64/T)] unit/T
   (let/* [
     (medians (array/map rows (lambda [row]
       (text/format (json/quote (get row key)) ":" (sample/milliseconds (array/get (array/sorted (get row values)) 3))))))

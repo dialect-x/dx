@@ -103,6 +103,8 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.25.0.
+This checkout uses private declarations by default.
+For existing code, follow the [v0.26.0 migration example](releases/v0.26.0.md#upgrading-from-v0250) before building against the checkout.
 [Run one compiled client](releases/v0.25.0.md) with two interchangeable components and use the richer dX interface from the same library.
 Try the [text extension](releases/v0.24.0.md) to edit several documents in one process and recover after invalid input.
 Use the [streaming report](releases/v0.23.0.md) to preview files and stdin and save the complete result after every input succeeds.
@@ -131,10 +133,12 @@ tools/seed.sh
 ./dx test README.md
 ```
 
-The first command uses Bash, curl, link and either sha256sum or shasum without Node.
+The first command uses Bash, curl, sed, link, Wasmtime and either sha256sum or shasum without Node.
 It downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.25.0) and checks its SHA-256 digest against the value recorded in this checkout.
+The seed installer uses that command to build a reader for explicit source exports.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
+If your checkout still uses the v0.25.0 binary, [update its reader](docs/guide/compiler.md#update-an-existing-checkout) before testing compiler changes.
 To build and verify both compiler interfaces without Node, start with [`tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout.
 The same command accepts a local seed for offline builds.
 
@@ -173,10 +177,12 @@ To inspect the generated code, [build a Wasm module and recover its dX source](d
 ## Namespaces
 
 Start with a small [inline namespace](.claude/skills/dx/references/language/namespaces.md).
+Declarations are private by default.
+Use [`export/fn`](.claude/skills/dx/references/language/namespaces.md#source-exports) to let another namespace call a function.
 
 ```dx
 (namespace math
-  (fn twice [(x i32/T)] i32/T (+ x x)))
+  (export/fn twice [(x i32/T)] i32/T (+ x x)))
 
 (test "double a number" (= (math/twice 21) 42))
 ```
@@ -216,7 +222,7 @@ A named test contains a boolean expression.
 Save this as `math.test.dx`.
 
 ```dx
-(fn/private next [(n i32/T)] i32/T (+ n 1))
+(fn next [(n i32/T)] i32/T (+ n 1))
 
 (test "next increments once"
   (= (next 41) 42))

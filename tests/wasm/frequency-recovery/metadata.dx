@@ -8,28 +8,28 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private slice [(bytes byte-array/T) (start i32/T) (end i32/T)] byte-array/T
+(fn slice [(bytes byte-array/T) (start i32/T) (end i32/T)] byte-array/T
   (match (byte-array/slice bytes start end) ((Some data) data) (_ (trap))))
 
-(fn/private join [(chunks (array/T byte-array/T))] byte-array/T
+(fn join [(chunks (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat chunks) ((Some data) data) (_ (trap))))
 
-(fn/private section [(label text/T) (payload byte-array/T)] byte-array/T
+(fn section [(label text/T) (payload byte-array/T)] byte-array/T
   (match (wasm/encode-custom-section (text/format "metadata.code." label) payload)
     ((Ok data) data) (_ (trap))))
 
 ; Places the raw metadata before the code without changing any instruction.
-(fn/private inject [(bytes byte-array/T) (name text/T) (custom byte-array/T)] unit/T
+(fn inject [(bytes byte-array/T) (name text/T) (custom byte-array/T)] unit/T
   (let at (get (hint/code bytes) header-offset)
     (fixture/write (text/format name ".wasm")
       (join (array/literal _ (slice bytes 0 at) custom (slice bytes at (byte-array/length bytes)))))))
 
-(fn/private attach [(bytes byte-array/T) (prefix text/T) (label text/T) (sets (array/T byte-array/T))] unit/T
+(fn attach [(bytes byte-array/T) (prefix text/T) (label text/T) (sets (array/T byte-array/T))] unit/T
   (iter/for-each (iter/range 0 (array/length sets)) (lambda [i]
     (inject bytes (text/format prefix i) (section label (array/get sets i))))))
 
 ; Only the function import shifts the two defined functions by one.
-(fn/private branches [(bytes byte-array/T) (directions byte-array/T)] unit/T
+(fn branches [(bytes byte-array/T) (directions byte-array/T)] unit/T
   (let/* [
     (short (section "branch_hint" (byte-array/literal 1 2 2 3 1 0 11 1)))
     (invalid (section "branch_hint" (byte-array/literal 1 2 1 3 1 2)))
@@ -43,7 +43,7 @@
       (inject bytes "bad-direction" (join (array/literal _ invalid frequency)))
       (inject bytes "short-direction" (join (array/literal _ short frequency))))))
 
-(fn/private priorities [(bytes byte-array/T) (directions byte-array/T)] unit/T
+(fn priorities [(bytes byte-array/T) (directions byte-array/T)] unit/T
   (let records (byte-array/literal 2 1 1 0 1 0 2 1 0 4 130 1 127 99)
     (do
       (inject bytes "prioritized" (join (array/literal _ (section "compilation_priority" records) directions)))
@@ -59,19 +59,19 @@
         (byte-array/literal 1 2 2 0 1 1 0 1 2))))))
 
 ; Generates valid and malformed metadata with shared function bodies.
-(fn generate [] unit/T
+(export/fn generate [] unit/T
   (let/* [
     (conditions (hint/load "conditions"))
     (directions (section "branch_hint" (byte-array/literal 1 2 2 3 1 0 11 1 1)))
-    (plain "(fn f [] i32/T 42)")]
+    (plain "(export/fn f [] i32/T 42)")]
     (do
       (branches conditions directions)
       (priorities conditions directions)
       (fixture/save "unmarked.dx" plain)
-      (fixture/save "unused.dx" (text/format "(fn/private unused [] i32/T :priority [1] 0) " plain))
+      (fixture/save "unused.dx" (text/format "(fn unused [] i32/T :priority [1] 0) " plain))
       (fixture/save "large.dx" (text/format (fixture/imports "fun") "\n"
-        "(fn/private add [(n i32/T)] i32/T (+ n 1))\n"
-        "(fn run [(x i32/T)] i32/T :priority [42]\n"
+        "(fn add [(n i32/T)] i32/T (+ n 1))\n"
+        "(export/fn run [(x i32/T)] i32/T :priority [42]\n"
         "  (if/likely (= x 0)\n"
         "    (call/frequency 127 (add (call/frequency 32 (add 40))))\n"
         "    (call/frequency 255 (ext129 x))))"))
@@ -81,7 +81,7 @@
         (byte-array/literal 1 1 1 1 1)
         (byte-array/literal 1 1 2 1 1 32 1 1 64))))))
 
-(fn/private annotations [(name text/T)] unit/T
+(fn annotations [(name text/T)] unit/T
   (let/* [
     (dx (fixture/source (text/format name ".dx")))
     (wat (fixture/source (text/format name ".wat")))
@@ -95,7 +95,7 @@
         (_ false)))
       (hint/check name (hint/entries (hint/load name) "branch_hint") (byte-array/literal 4 0 4 1)))))
 
-(fn/private directions [] unit/T
+(fn directions [] unit/T
   (do
     (annotations "hinted-run")
     (annotations "branch-run")
@@ -109,12 +109,12 @@
     (array/for-each (array/literal _ "hinted-plain" "conditions-run" "truncated-run") (lambda [name]
       (hint/expect name (! (text/contains (fixture/source (text/format name ".dx")) "if/")))))))
 
-(fn/private priority [(name text/T) (expected byte-array/T)] unit/T
+(fn priority [(name text/T) (expected byte-array/T)] unit/T
   (hint/expect name (match (hint/sections (hint/load name) "compilation_priority")
     ((:array one) (equal/same one expected))
     (_ false))))
 
-(fn/private marked [] unit/T
+(fn marked [] unit/T
   (let/* [
     (chosen (fixture/source "prioritized-run.dx"))
     (other (fixture/source "prioritized-plain.dx"))
@@ -131,7 +131,7 @@
       (priority "priority-first" expected))))
 
 ; The code section starts with a one-byte body count and a one-byte first body size.
-(fn/private calls [(name text/T) (base i32/T)] unit/T
+(fn calls [(name text/T) (base i32/T)] unit/T
   (let/* [
     (bytes (hint/load name))
     (data (array/get (hint/sections bytes "instr_freq") 0))
@@ -157,7 +157,7 @@
             (equal/same target (slice bytes at (+ at (byte-array/length target))))))))))))
 
 ; Compares decoded hints with the disassembly and exact binary payloads.
-(fn verify [] unit/T
+(export/fn verify [] unit/T
   (let source (fixture/source "large-run.dx")
     (do
       (directions)

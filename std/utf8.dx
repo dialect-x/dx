@@ -4,14 +4,14 @@
 (import std/u16-array :as units)
 
 ; Finds an ASCII prefix in groups of four code units.
-(fn/private ascii-prefix [(s text/T) (at i32/T) (length i32/T)] i32/T
+(fn ascii-prefix [(s text/T) (at i32/T) (length i32/T)] i32/T
   (if (and (>= (- length at) 4)
     (< (i32/| (i32/| (text/code-unit-at s at) (text/code-unit-at s (+ at 1)))
       (i32/| (text/code-unit-at s (+ at 2)) (text/code-unit-at s (+ at 3)))) 128))
     (ascii-prefix s (+ at 4) length)
     at))
 
-(fn/private write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T) (dest i32/T)] byte-array/T
+(fn write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T) (dest i32/T)] byte-array/T
   (if (= at end) (write-suffix s at (text/code-unit-length s) out dest)
     (do
       (byte-array/set out dest (text/code-unit-at s at))
@@ -21,7 +21,7 @@
       (write-prefix s out (+ at 4) end (+ dest 4)))))
 
 ; Start with one byte per code unit and count only the extra bytes outside ASCII.
-(fn/private encoded-size [(s text/T) (at i32/T) (length i32/T) (total i64/T)] (result/T i64/T i32/T)
+(fn encoded-size [(s text/T) (at i32/T) (length i32/T) (total i64/T)] (result/T i64/T i32/T)
   (if (= at length) (variant _ Ok total)
     (let unit (text/code-unit-at s at)
       (if (< unit 128) (encoded-size s (+ at 1) length total)
@@ -33,7 +33,7 @@
           (encoded-size s (+ at 1) length (i64/+ total (i64/from-i32 (if (< unit 2048) 1 2)))))))))
 
 ; The size pass has already validated each surrogate pair.
-(fn/private write-suffix [(s text/T) (at i32/T) (length i32/T) (out byte-array/T) (i i32/T)] byte-array/T
+(fn write-suffix [(s text/T) (at i32/T) (length i32/T) (out byte-array/T) (i i32/T)] byte-array/T
   (if (= at length) out
     (let unit (text/code-unit-at s at)
       (match unit
@@ -64,14 +64,14 @@
 ; Counts UTF-8 bytes without allocating an output buffer.
 ; Each UTF-16 unit contributes at most three bytes, so the count fits in i64 even when no byte array can hold it.
 ; Reports the zero-based UTF-16 offset of the first unpaired surrogate.
-(fn encoded-length [(s text/T)] (result/T i64/T i32/T)
+(export/fn encoded-length [(s text/T)] (result/T i64/T i32/T)
   (let length (text/code-unit-length s)
     (encoded-size s (ascii-prefix s 0 length) length (i64/from-i32 length))))
 
 ; Converts text into UTF-8 bytes.
 ; Reports the UTF-16 offset of an invalid surrogate.
 ; Traps if the output length exceeds the signed i32 range.
-(fn encode [(s text/T)] (result/T byte-array/T i32/T)
+(export/fn encode [(s text/T)] (result/T byte-array/T i32/T)
   (let/* [
     (length (text/code-unit-length s))
     (start (ascii-prefix s 0 length))
@@ -82,11 +82,11 @@
 
 ; Describes a bad byte offset, an unpaired surrogate at a UTF-16 offset or insufficient space.
 ; ShortBuffer carries the encoded byte count of the string, excluding the destination offset.
-(enum WriteError (InvalidOffset i32/T) (InvalidText i32/T) (ShortBuffer i64/T))
+(export/enum WriteError (InvalidOffset i32/T) (InvalidText i32/T) (ShortBuffer i64/T))
 
 ; Writes the complete UTF-8 encoding at a byte offset and returns the next byte offset.
 ; Checks the offset, text and available space in that order and leaves the buffer unchanged on error.
-(fn encode-into [(s text/T) (out byte-array/T) (at i32/T)] (result/T i32/T WriteError)
+(export/fn encode-into [(s text/T) (out byte-array/T) (at i32/T)] (result/T i32/T WriteError)
   (let/* [
     (size (byte-array/length out))
     (_ (if (i32/greater-unsigned at size) (raise (variant WriteError InvalidOffset at)) ()))
@@ -101,7 +101,7 @@
 ; Returns the byte width, zero for an incomplete prefix or the negated length of an invalid subpart.
 ; A multibyte sequence starts with a byte from 194 through 244.
 ; Bounding the second byte excludes overlong encodings, surrogates and scalars beyond U+10FFFF.
-(fn/private sequence-width [(data byte-array/T) (at i32/T) (end i32/T) (lead i32/T)] i32/T
+(fn sequence-width [(data byte-array/T) (at i32/T) (end i32/T) (lead i32/T)] i32/T
   (let/* [
     (left (- end at))
     (_ (if (i32/greater-unsigned (- lead 194) 50) (return -1) ()))
@@ -121,14 +121,14 @@
     (if (= left 3) 0 (if (= (i32/& (byte-array/get data (+ at 3)) 192) 128) 4 -3))))
 
 ; Skips complete groups of four ASCII bytes without crossing the range boundary.
-(fn/private ascii-byte-end [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
+(fn ascii-byte-end [(data byte-array/T) (at i32/T) (end i32/T)] i32/T
   (if (and (>= (- end at) 4)
     (< (i32/| (i32/| (byte-array/get data at) (byte-array/get data (+ at 1)))
       (i32/| (byte-array/get data (+ at 2)) (byte-array/get data (+ at 3)))) 128))
     (ascii-byte-end data (+ at 4) end)
     at))
 
-(fn/private decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T) (utf16 bool/T)]
+(fn decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T) (utf16 bool/T)]
   (result/T i32/T i32/T)
   (if (= at length) (variant (result/T i32/T i32/T) Ok total)
     (let lead (byte-array/get data at)
@@ -137,7 +137,7 @@
           (if (<= n 0) (variant _ Err at)
             (decoded-size data (+ at n) length (+ total (if (and utf16 (= n 4)) 2 1)) utf16)))))))
 
-(fn/private range-size [(data byte-array/T) (start i32/T) (end i32/T) (utf16 bool/T)] (result/T i32/T i32/T)
+(fn range-size [(data byte-array/T) (start i32/T) (end i32/T) (utf16 bool/T)] (result/T i32/T i32/T)
   (if (i32/greater-unsigned start (byte-array/length data)) (raise start)
     (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (raise end)
       (let at (ascii-byte-end data start end)
@@ -145,18 +145,18 @@
 
 ; Counts Unicode scalars in a half-open byte range without allocating text.
 ; Reports an invalid bound or malformed sequence at its offset in the original buffer.
-(fn scalar-count-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T i32/T i32/T)
+(export/fn scalar-count-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T i32/T i32/T)
   (range-size data start end false))
 
 ; Counts Unicode scalars without allocating decoded text.
 ; @returns the count or the byte offset of the first malformed sequence.
-(fn scalar-count [(data byte-array/T)] (result/T i32/T i32/T)
+(export/fn scalar-count [(data byte-array/T)] (result/T i32/T i32/T)
   (let at (ascii-byte-end data 0 (byte-array/length data))
     (decoded-size data at (byte-array/length data) at false)))
 
 ; Writes UTF-16 into the caller's buffer and returns the number of units written.
 ; Strict decoding validates during sizing and lossy decoding validates as it writes.
-(fn/private decode-into [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T) (lossy bool/T)] i32/T
+(fn decode-into [(data byte-array/T) (at i32/T) (end i32/T) (out units/T) (i i32/T) (lossy bool/T)] i32/T
   (let/* [
     (_ (if (= at end) (return i) ()))
     (lead (byte-array/get data at))
@@ -182,7 +182,7 @@
           (decode-into data (+ at 4) end out (+ i 2) lossy))))))
 
 ; Widens four validated ASCII bytes at a time and copies the tail one byte at a time.
-(fn/private widen-ascii [(data byte-array/T) (at i32/T) (out units/T) (i i32/T)] text/T
+(fn widen-ascii [(data byte-array/T) (at i32/T) (out units/T) (i i32/T)] text/T
   (if (< (- (units/length out) i) 4)
     (if (= i (units/length out)) (ref/cast text/T out)
       (do (units/set out i (byte-array/get data at))
@@ -196,7 +196,7 @@
 
 ; Every valid multibyte sequence takes more bytes than UTF-16 units.
 ; Equal lengths therefore identify ASCII without another scan.
-(fn/private decode-valid [(data byte-array/T) (start i32/T) (end i32/T) (size i32/T)] text/T
+(fn decode-valid [(data byte-array/T) (start i32/T) (end i32/T) (size i32/T)] text/T
   (let out (units/repeat 0 size)
     (if (= size 0) (ref/cast text/T out)
       (if (= size (- end start)) (widen-ascii data start out 0)
@@ -204,16 +204,16 @@
 
 ; Reads a bounded UTF-8 field.
 ; Decodes the half-open byte range or reports an invalid offset in the original buffer.
-(fn decode-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
+(export/fn decode-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
   (let n (try/result (range-size data start end true))
     (variant (result/T text/T i32/T) Ok (decode-valid data start end n))))
 
 ; Converts a complete UTF-8 buffer into text.
 ; Checks every sequence and reports the byte offset of a malformed sequence.
-(fn decode [(data byte-array/T)] (result/T text/T i32/T)
+(export/fn decode [(data byte-array/T)] (result/T text/T i32/T)
   (decode-range data 0 (byte-array/length data)))
 
-(fn/private lossy-prefix [(data byte-array/T) (size i32/T)] text/T
+(fn lossy-prefix [(data byte-array/T) (size i32/T)] text/T
   (let/* [
     (out (units/repeat 0 size))
     (length (decode-into data 0 size out 0 true))]
@@ -224,30 +224,30 @@
 
 ; Decodes UTF-8 and replaces each maximal subpart of an ill-formed sequence with one U+FFFD.
 ; Preserves a leading byte order mark and never consumes a valid following scalar as part of an error.
-(fn decode-lossy [(data byte-array/T)] text/T
+(export/fn decode-lossy [(data byte-array/T)] text/T
   (lossy-prefix data (byte-array/length data)))
 
 ; Base locates the pending prefix, the next chunk, or the first error.
 
 ; Retains UTF-8 parsing state across calls.
 ; Tracks pending bytes and their absolute stream position.
-(struct/opaque Decoder [(mut pending byte-array/T) (mut base i64/T) (mut failed bool/T)])
+(export/struct/opaque Decoder [(mut pending byte-array/T) (mut base i64/T) (mut failed bool/T)])
 
 ; Begins reading a UTF-8 stream.
 ; Creates fresh state at byte offset zero.
-(fn decoder [] Decoder (new Decoder (byte-array/repeat 0 0) (i64/from-i32 0) false))
+(export/fn decoder [] Decoder (new Decoder (byte-array/repeat 0 0) (i64/from-i32 0) false))
 
 ; Pending bytes are private and replaced as a whole on each decode.
 
 ; Branches a partially decoded stream.
 ; Copies the pending sequence and offset into an independent decoder.
-(fn clone [(d Decoder)] Decoder (new Decoder (get d pending) (get d base) (get d failed)))
+(export/fn clone [(d Decoder)] Decoder (new Decoder (get d pending) (get d base) (get d failed)))
 
 ; Recovers text before a malformed sequence.
 ; Pairs the valid prefix with the absolute byte offset of the error.
-(struct ChunkError [(offset i64/T) (prefix text/T)])
+(export/struct ChunkError [(offset i64/T) (prefix text/T)])
 
-(fn/private stream-prefix [(d Decoder) (data byte-array/T) (at i32/T) (size i32/T)] (result/T text/T ChunkError)
+(fn stream-prefix [(d Decoder) (data byte-array/T) (at i32/T) (size i32/T)] (result/T text/T ChunkError)
   (let/* [
     (end (byte-array/length data))
     (width (if (= at end) 0
@@ -268,7 +268,7 @@
                   (do (byte-array/copy tail 0 data at n) (set d pending tail))) ())
               (variant result/T Ok (decode-valid data 0 at size)))))))))
 
-(fn/private with-prefix [(pending byte-array/T) (chunk byte-array/T)] byte-array/T
+(fn with-prefix [(pending byte-array/T) (chunk byte-array/T)] byte-array/T
   (let n (byte-array/length pending)
     (if (= n 0) chunk
       (let combined (byte-array/repeat 0 (+ n (byte-array/length chunk)))
@@ -279,7 +279,7 @@
 ; Feeds one byte fragment to a UTF-8 decoder.
 ; Retains any incomplete sequence for the next chunk.
 ; @returns complete scalars.
-(fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
+(export/fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
   (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
     (let/* [
       (data (with-prefix (get d pending) chunk))
@@ -289,27 +289,27 @@
 ; Detects truncated UTF-8 at end of input.
 ; A successful check leaves the decoder ready for more bytes.
 ; Reports the absolute offset of an incomplete sequence or previous error.
-(fn finish [(d Decoder)] (result/T unit/T i64/T)
+(export/fn finish [(d Decoder)] (result/T unit/T i64/T)
   (if (or (get d failed) (!= (byte-array/length (get d pending)) 0))
     (do (set d failed true) (variant result/T Err (get d base)))
     (variant result/T Ok ())))
 
 ; Handles errors from a UTF-8 stream.
 ; Distinguishes a source failure from an invalid byte offset.
-(enum (ReadError E) (Io E) (InvalidUtf8 i64/T))
-(type/alias/private (Step E) (option/T (result/T text/T (ReadError E))))
-(enum/private State (Reading) (Failed i64/T) (Done))
-(struct/private (Stream E) [(read (-> (result/T byte-array/T E)))
+(export/enum (ReadError E) (Io E) (InvalidUtf8 i64/T))
+(type/alias (Step E) (option/T (result/T text/T (ReadError E))))
+(enum State (Reading) (Failed i64/T) (Done))
+(struct (Stream E) [(read (-> (result/T byte-array/T E)))
   (decoder Decoder) (mut state State)])
 
-(fn/private (fail E) [(s (Stream E)) (error (ReadError E))] (Step E)
+(fn (fail E) [(s (Stream E)) (error (ReadError E))] (Step E)
   (do (set s state (variant State Done))
     (variant option/T Some (variant result/T Err error))))
 
-(fn/private (invalid E) [(s (Stream E)) (at i64/T)] (Step E)
+(fn (invalid E) [(s (Stream E)) (at i64/T)] (Step E)
   (fail s (variant (ReadError E) InvalidUtf8 at)))
 
-(fn/private (pull E) [(s (Stream E))] (Step E)
+(fn (pull E) [(s (Stream E))] (Step E)
   (match (get s state)
     ((Done) (variant option/T None))
     ((Failed at) (invalid s at))
@@ -335,12 +335,12 @@
 
 ; Decodes bytes supplied by a reader callback.
 ; Yields text lazily and treats an empty read as the end of the stream.
-(fn (read-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
+(export/fn (read-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
   (iter/of-cursor (new (Stream E) read (decoder) (variant State Reading))))
 
 ; An unfinished scalar can start only in the last three bytes.
 ; Keep a suffix only when its bytes could still begin a valid scalar.
-(fn/private complete-end [(data byte-array/T) (size i32/T) (n i32/T)] i32/T
+(fn complete-end [(data byte-array/T) (size i32/T) (n i32/T)] i32/T
   (if (or (> n size) (> n 3)) size
     (let/* [
       (at (- size n))
@@ -348,9 +348,9 @@
       (if (and (>= lead 128) (< lead 192)) (complete-end data size (+ n 1))
         (if (= (sequence-width data at size lead) 0) at size)))))
 
-(struct/private (LossyStream E) [(read (-> (result/T byte-array/T E))) (mut pending (Nullable byte-array/T))])
+(struct (LossyStream E) [(read (-> (result/T byte-array/T E))) (mut pending (Nullable byte-array/T))])
 
-(fn/private (pull-lossy E) [(s (LossyStream E))] (option/T (result/T text/T E))
+(fn (pull-lossy E) [(s (LossyStream E))] (option/T (result/T text/T E))
   (match (get s pending)
     (null (variant _ None))
     ((non-null pending)
@@ -376,10 +376,10 @@
 
 ; Decodes a byte reader lazily with the same replacements as `decode-lossy` across buffer boundaries.
 ; An empty read ends the stream and a reader error stops it without completing a pending scalar.
-(fn (read-lossy-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T E))
+(export/fn (read-lossy-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T E))
   (iter/of-cursor (new (LossyStream E) read (ref/nullable (byte-array/repeat 0 0)))))
 
-(fn/private (read-next E) [(source (iter/T (result/T byte-array/T E)))] (result/T byte-array/T E)
+(fn (read-next E) [(source (iter/T (result/T byte-array/T E)))] (result/T byte-array/T E)
   (match (iter/next source)
     ((None) (variant result/T Ok (byte-array/repeat 0 0)))
     ((Some item)
@@ -389,5 +389,5 @@
 
 ; Decodes a fallible byte iterator.
 ; Skips empty chunks and reports malformed sequences or source failures.
-(fn (try-chunks E) [(source (iter/T (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
+(export/fn (try-chunks E) [(source (iter/T (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
   (read-chunks (lambda [] (read-next source))))

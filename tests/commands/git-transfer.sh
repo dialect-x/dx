@@ -11,14 +11,14 @@ second='../second app'
 # Two revisions of a reader use the same data, including its original UTF-8 and CRLF bytes.
 fixture_git -C ../shared init -q
 echo '(library "shared" (expose api))' > ../shared/lib.dx
-printf '(fn value [] text/T "🍎")\r\n' > ../shared/api.dx
+printf '(export/fn value [] text/T "🍎")\r\n' > ../shared/api.dx
 fixture_git -C ../shared add .
 fixture_git -C ../shared commit -qm Shared
 shared=$(fixture_git -C ../shared rev-parse HEAD)
 fixture_git -C ../reader init -q
 echo "(library \"reader\" (depend data (git \"../shared\" \"$shared\")) (expose api))" > ../reader/lib.dx
 prepare() {
-  printf '(import data/api) (fn read [] text/T (api/value))\n; Revision %s.\n' "$1" > ../reader/api.dx
+  printf '(import data/api) (export/fn read [] text/T (api/value))\n; Revision %s.\n' "$1" > ../reader/api.dx
   fixture_git -C ../reader add .
   fixture_git -C ../reader commit -qm "Reader $1"
   revision=$(fixture_git -C ../reader rev-parse HEAD)

@@ -9,7 +9,7 @@
 (import std/text)
 
 ; Every rejected program must reach the host on the selected input.
-(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (indirect i32/T)] bool/T
+(fn matrix [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (indirect i32/T)] bool/T
   (let sources ((set/create text/T))
     (and
       (= (array/length cases) count)
@@ -26,7 +26,7 @@
             ((None) (and (! (get item expected)) (! (get item unresolved))))
             ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
             ((Some (:array "root" "invoke" "read"))
-              (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(fn invoke ")))
+              (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(export/fn invoke ")))
             ((Some (:array "root" "wrap" "read"))
               (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(do (f) ")))
             ((Some (:array "root" "eager" "read"))
@@ -34,11 +34,11 @@
             ((Some (:array "root")) (and (get item expected) (get item unresolved)))
             (_ false))))))))
 
-(fn/private value [(source text/T) (saved bool/T)] i32/T
+(fn value [(source text/T) (saved bool/T)] i32/T
   (let code (text/replace source "(ref/func read)" "read")
     (if (text/contains code (if saved "saved read" "(visit read ")) 7 3)))
 
-(fn/private outcome [(run sample/Run) (input i32/T) (result i32/T)] bool/T
+(fn outcome [(run sample/Run) (input i32/T) (result i32/T)] bool/T
   (and (= (get run input) input) (= (get run result) result) (= (get run calls) (if (= result 7) 1 0))))
 
 (test "duplicate callbacks keep both orders of a separate choice reachable"
@@ -59,7 +59,7 @@
                   (and (= (get reached calls) 0) (= (get reached result) 8))))))
           (_ false)))))))
 
-(fn/private field-value [(code text/T) (pair text/T)] i32/T
+(fn field-value [(code text/T) (pair text/T)] i32/T
   (let/* [
     (right (text/contains code "(get pair right)"))
     (saved (if (text/starts-with pair "{")
@@ -95,7 +95,7 @@
                 (_ false)))
             (_ false))))))))
 
-(fn/private case-outcome [(item sample/Case)] bool/T
+(fn case-outcome [(item sample/Case)] bool/T
   (let/* [
     (code (get item text))
     (first (text/contains code "(Both x y) (x)"))
@@ -162,7 +162,7 @@
         (item (array/get cases i))
         (code (get item text))]
         (and
-          (= (array/length (text/split code "(struct Layer")) 28)
+          (= (array/length (text/split code "(export/struct Layer")) 28)
           (iter/all (iter/range 0 26) (lambda [k]
             (text/contains code (text/format "(x" (+ k 1) " (new Layer" (+ k 1) " x" k " x" k "))"))))
           (text/contains code (text/format "(apply (get " leaf " run))"))
@@ -170,7 +170,7 @@
             ({input 0 runs (:array run)} (outcome run 0 (value code false)))
             (_ false))))))))
 
-(fn/private pair [(run sample/Run) (code text/T) (input i32/T)] bool/T
+(fn pair [(run sample/Run) (code text/T) (input i32/T)] bool/T
   (let/* [
     (calls (text/split code "(wrap flag "))
     (x (text/starts-with (array/get calls 1) "read"))
@@ -211,7 +211,7 @@
           ((Some (:array "root" "read")) (text/contains (get item text) "(wrap flag read)"))
           (_ false)))))))
 
-(fn/private factory-branches [(item sample/Case)] bool/T
+(fn factory-branches [(item sample/Case)] bool/T
   (let/* [
     (left (text/replace (get item text) "(lambda [] (do (return read) local))" "host"))
     (code (text/replace left "(lambda [] (do (return local) read))" "safe"))
@@ -256,7 +256,7 @@
             runs (:array {input 0 calls 0 result 3} {input 1 calls 1 result 7})} true)
           (_ false)))))))
 
-(fn/private matched [(item sample/Case)] bool/T
+(fn matched [(item sample/Case)] bool/T
   (let/* [
     (code (text/replace (text/replace (get item text) "(ref/func read)" "read") "(ref/func local)" "local"))
     (left (text/contains code "(new Pair read local) (new Pair local read)"))
@@ -299,7 +299,7 @@
               ({input 1 runs (:array {calls 0 result 3} {calls 1 result 7})} true)
               (_ false)))))))))
 
-(fn/private first-read [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn first-read [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (matrix cases count denied 0)
     (array/all cases (lambda [item]
@@ -310,7 +310,7 @@
             (match (get item path) ((Some (:array "root" "invoke" "read")) true) (_ false))
             true)))))))
 
-(fn/private same-choice [(a sample/Case) (b sample/Case)] bool/T
+(fn same-choice [(a sample/Case) (b sample/Case)] bool/T
   (let/* [
     (xs (get a runs))
     (ys (get b runs))]

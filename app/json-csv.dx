@@ -10,22 +10,22 @@
 (import std/result)
 (import std/text)
 
-(struct/private Projection [(header csv/Row) (decode (json/Decoder csv/Row))])
+(struct Projection [(header csv/Row) (decode (json/Decoder csv/Row))])
 
-(fn/private scalar [(value json/T)] (result/T text/T text/T)
+(fn scalar [(value json/T)] (result/T text/T text/T)
   (match value
     ((Null) (variant _ Ok ""))
     ((Bool b) (variant _ Ok (if b "true" "false")))
     ((:or (Number s) (String s)) (variant _ Ok s))
     (_ (raise "expected a scalar or null"))))
 
-(fn/private cell [(value json/T)] (result/T text/T json/DecodeError)
+(fn cell [(value json/T)] (result/T text/T json/DecodeError)
   (result/map-error (scalar value) (variant/fn json/DecodeError Validation)))
 
-(fn/private problem [(i i32/T) (path pointer/T) (message text/T)] json/DecodeError
+(fn problem [(i i32/T) (path pointer/T) (message text/T)] json/DecodeError
   (variant _ Validation (text/format "column " (+ i 1) " (" path "): " message)))
 
-(fn/private lookup [(i i32/T) (path pointer/T) (value json/T) (missing (option/T text/T))] (result/T text/T json/DecodeError)
+(fn lookup [(i i32/T) (path pointer/T) (value json/T) (missing (option/T text/T))] (result/T text/T json/DecodeError)
   (match (pointer/resolve path value)
     ((Ok item) (result/map-error (scalar item) (lambda [message] (problem i path message))))
     ((Err error)
@@ -33,11 +33,11 @@
         ((Some fallback) :when (pointer/is-missing error) (variant _ Ok fallback))
         (_ (raise (problem i path (text/of error))))))))
 
-(fn/private parse-path [(i i32/T) (key text/T)] (result/T pointer/T text/T)
+(fn parse-path [(i i32/T) (key text/T)] (result/T pointer/T text/T)
   (result/map-error (pointer/try-parse key) (lambda [at]
     (text/format "invalid JSON Pointer in column " (+ i 1) " at UTF-16 offset " at))))
 
-(fn/private choose [(keys csv/Row) (missing (option/T text/T)) (paths bool/T)] (result/T Projection text/T)
+(fn choose [(keys csv/Row) (missing (option/T text/T)) (paths bool/T)] (result/T Projection text/T)
   (if paths
     (let parsed (try/result (array/try-map-indexed keys parse-path))
       (variant _ Ok (new Projection keys (lambda [value]
@@ -47,7 +47,7 @@
       ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
       (variant _ Ok (new Projection keys decode)))))
 
-(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files input/Plan)] unit/T
+(fn run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files input/Plan)] unit/T
   (input/write files (lambda [out]
     (do
       (if omit-header () (try/result (input/line out (csv/write-row (get projection header)))))

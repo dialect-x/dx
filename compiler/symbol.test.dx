@@ -9,11 +9,11 @@
 (import std/text)
 
 ; Collecting declarations must leave associated types to the checker.
-(fn/private collect [(program source/Program) (previous (option/T symbol/T) :default (variant _ None))]
+(fn collect [(program source/Program) (previous (option/T symbol/T) :default (variant _ None))]
   (result/T symbol/T symbol/Error)
   (symbol/collect program (lambda [_ _ _ _ _ _] (trap)) previous))
 
-(fn/private index [(source text/T)] symbol/T
+(fn index [(source text/T)] symbol/T
   (match (source/single (source/create "<test>" source))
     ((Err _) (trap))
     ((Ok program)
@@ -21,7 +21,7 @@
         ((Ok table) table)
         ((Err _) (trap))))))
 
-(fn/private reload [(cache source/Cache) (entry text/T) (api text/T) (previous (option/T symbol/T) :optional)] symbol/T
+(fn reload [(cache source/Cache) (entry text/T) (api text/T) (previous (option/T symbol/T) :optional)] symbol/T
   (let graph (source/load-entry "main.dx" (lambda [path]
     (match path
       ("main.dx" (variant _ Ok entry))
@@ -57,9 +57,9 @@
 (test "every declaration category keeps its own definition for a shared spelling"
   (let/* [
     (table (index (text/format
-      "(fn F [] i32/T 1) (struct F []) (trait F (read [Self] i32/T)) "
-      "(global (mut F) i32/T 2) (memory F 1) (passive-data F [3]) "
-      "(passive-elements F []) (table F funcref 1) (tag F [])")))
+      "(export/fn F [] i32/T 1) (export/struct F []) (export/trait F (read [Self] i32/T)) "
+      "(export/global (mut F) i32/T 2) (memory F 1) (passive-data F [3]) "
+      "(export/passive-elements F []) (table F funcref 1) (tag F [])")))
     (kinds ((enum/values symbol/Kind)))]
     (array/all kinds (lambda [kind]
       (let expected (match kind
@@ -79,13 +79,13 @@
 (test "shared scopes resolve implementations against the current trait in declaration order"
   (let/* [
     (cache (source/cache))
-    (entry (text/format "(import api :as x) (fn keep [] i32/T 0) "
+    (entry (text/format "(import api :as x) (export/fn keep [] i32/T 0) "
       "(impl x/Read i32/T) (impl x/Read) (impl x/Missing i32/T) (impl x/Read f32/T) "
       "(namespace z (import api) (impl api/Read i64/T)) "
       "(namespace a (import api) (impl api/Read bool/T))"))
-    (old (reload cache entry "(trait/private Read (read [Self] i32/T)) (impl Read i31/T)"))
-    (next (reload cache entry "(trait Read (read [Self] i32/T)) (impl Read i31/T)" :previous old))
-    (again (reload cache entry "(trait Read (read [Self] bool/T)) (impl Read i31/T)" :previous next))
+    (old (reload cache entry "(trait Read (read [Self] i32/T)) (impl Read i31/T)"))
+    (next (reload cache entry "(export/trait Read (read [Self] i32/T)) (impl Read i31/T)" :previous old))
+    (again (reload cache entry "(export/trait Read (read [Self] bool/T)) (impl Read i31/T)" :previous next))
     (removed (reload cache entry "" :previous again))
     (trait-at (lambda [(table symbol/T)]
       (match (symbol/lookup table "api" (variant _ Trait) "Read") ((Ok item) item) (_ (trap)))))
@@ -111,18 +111,18 @@
 
 (test "checked storage survives a shared scope and disappears when its declaration is removed"
   (array/all (array/literal text/T
-    "(type/alias/private Handler (option/T (result/T i32/T (FnRef i32/T :effects []))))"
-    "(struct Cell [(action (-> i32/T :effects []))])"
-    "(struct/opaque Cell [(mut action (-> i32/T :effects []))])"
-    "(enum/private Action (Run (-> i32/T :effects [])))")
+    "(type/alias Handler (option/T (result/T i32/T (FnRef i32/T :effects []))))"
+    "(export/struct Cell [(action (-> i32/T :effects []))])"
+    "(export/struct/opaque Cell [(mut action (-> i32/T :effects []))])"
+    "(enum Action (Run (-> i32/T :effects [])))")
     (lambda [code]
       (let/* [
         (cache (source/cache))
         (entry "(import api)")
-        (plain "(fn use [(f (-> i32/T :effects []))] i32/T (f))")
+        (plain "(export/fn use [(f (-> i32/T :effects []))] i32/T (f))")
         (before (reload cache entry plain))
         ; The imported scope needs its own flag even when the entry already requires storage checks.
-        (added (reload cache "(import api) (type/alias Other (-> i32/T :effects []))" code :previous before))
+        (added (reload cache "(import api) (export/type Other (-> i32/T :effects []))" code :previous before))
         (shared (reload cache entry code :previous added))
         (again (reload cache "(import api :as dep)" code :previous shared))
         (removed (reload cache "(import api :as dep)" plain :previous again))]
@@ -134,7 +134,7 @@
 
 (test "cursor matches preserve duplicate positions and exclude the end of a name"
   (let/* [
-    (table (index "(fn value [] i32/T 42)"))
+    (table (index "(export/fn value [] i32/T 42)"))
     (item (match (symbol/lookup table "" (variant _ Function) "value") ((Ok item) item) (_ (trap))))
     (file (get item source))
     (token (get item token))
@@ -160,18 +160,18 @@
 (test "member reuse requires the same defining scope and two silent passes"
   (let/* [
     (cache (source/cache))
-    (api "(struct Box [])")
+    (api "(export/struct Box [])")
     (old (reload cache "(import api)" api))
     (item (match (symbol/lookup old "api" (variant _ Type) "Box") ((Ok value) value) (_ (trap))))
     (type (signature/make (get item source) (get item token) "Box" (variant _ Named item) (array/literal _)))
     (ctx (lambda [(table symbol/T)] (signature/context table item "api")))
-    (same (lambda [] (reload cache "(import api) (fn f [] unit/T ())" api :previous old)))
+    (same (lambda [] (reload cache "(import api) (export/fn f [] unit/T ())" api :previous old)))
     (next (same))
     (other (reload cache "(import api)" api))
     (recording (symbol/recording (same) (get item source)))
     (recorded (symbol/recording old (get item source)))
     (silent (same))
-    (changed (reload cache "(import api)" "(struct Box [(x i32/T)])" :previous old))
+    (changed (reload cache "(import api)" "(export/struct Box [(x i32/T)])" :previous old))
     (save (lambda [(table symbol/T)]
       (symbol/remember-members (ctx table) type false (variant _ Fields (array/literal _)) 0)))
     (has (lambda [(table symbol/T)] (option/is-some (symbol/members (ctx table) type false))))]
@@ -240,7 +240,7 @@
 (test "qualified names split at the first slash and require the entire imported member"
   (let table (index (text/format
     "(import std/text :as fmt) (import std/i32 :as whole) "
-    "(namespace model :as m (fn format [] i32/T 42))"))
+    "(namespace model :as m (export/fn format [] i32/T 42))"))
     (and
       (symbol/imports table "" "fmt/format" "std/text" "format")
       (symbol/imports table "" "whole//" "std/i32" "/")
@@ -272,7 +272,7 @@
       (lambda [_ _ _] (variant _ Ok ""))
       (lambda [_] (trap))
       (lambda [_ _ _] (trap))))
-    (entry "(import app :as i32) (fn read [] bool/T true)")]
+    (entry "(import app :as i32) (export/fn read [] bool/T true)")]
     (match (source/load-library "app.dx" (lambda [_] (variant _ Ok entry)) false (variant _ None) resolver)
       ((Ok graph)
         (match (collect graph)
@@ -304,8 +304,8 @@
 
 (test "scalar lookup distinguishes empty names from shadowed built-ins"
   (let table (index (text/format
-    "(namespace model :as i32 (struct T [])) "
-    "(namespace data :as text (fn size [] bool/T true))"))
+    "(namespace model :as i32 (export/struct T [])) "
+    "(namespace data :as text (export/fn size [] bool/T true))"))
     (and
       (match (symbol/scalar table "" "") ((non-null "") true) (_ false))
       (match (symbol/scalar table "" "i32/T") (null true) (_ false))
@@ -315,8 +315,8 @@
 
 (test "qualified names keep UTF-16 alias boundaries and preserve an absent separator"
   (let table (index (text/format
-    "(import std/i32 :as 𐐀) (namespace tools :as 文 (fn take [] i32/T 42)) "
-    "(fn take [] i32/T 7)"))
+    "(import std/i32 :as 𐐀) (namespace tools :as 文 (export/fn take [] i32/T 42)) "
+    "(export/fn take [] i32/T 7)"))
     (and
       (symbol/imports table "" "𐐀//" "std/i32" "/")
       (! (symbol/imports table "" "𐐀" "std/i32" ""))
@@ -332,7 +332,7 @@
         ((Err (Unknown "")) true) (_ false)))))
 
 (test "aliases are local, forward references work and imports do not re-export names"
-  (let table (index "(namespace a (import pkg/b :as x)) (namespace pkg/b :as y (fn (id A) [(x A)] A x))")
+  (let table (index "(namespace a (import pkg/b :as x)) (namespace pkg/b :as y (export/fn (id A) [(x A)] A x))")
     (match (symbol/lookup table "a" (variant _ Function) "x/id")
       ((Ok first)
         (match (symbol/lookup table "" (variant _ Function) "y/id")
@@ -355,19 +355,19 @@
       (text/= (symbol/prefix table "absent" "pkg/item") "pkg/item"))))
 
 (test "private types stay local and opaque types expose the name"
-  (let table (index "(namespace n (enum/private Secret (A)) (struct/opaque (Box A) [(x A)]))")
+  (let table (index "(namespace n (enum Secret (A)) (export/struct/opaque (Box A) [(x A)]))")
     (and (result/is-ok (symbol/lookup table "n" (variant _ Type) "Secret"))
       (match (symbol/lookup table "" (variant _ Type) "n/Secret")
         ((Err (Private "Secret")) true) (_ false))
       (result/is-ok (symbol/lookup table "" (variant _ Type) "n/Box")))))
 
 (test "trait names, operator functions and alias types use distinct keys"
-  (let table (index "(namespace math (trait Add (sum [Self Self] Self)) (fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (type/alias T i32/T))")
+  (let table (index "(namespace math (export/trait Add (sum [Self Self] Self)) (export/fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (export/type T i32/T))")
     (and (result/is-ok (symbol/lookup table "" (variant _ Trait) "math/Add"))
       (result/is-ok (symbol/lookup table "" (variant _ Function) "math/+"))
       (result/is-ok (symbol/lookup table "" (variant _ Type) "math/T")))))
 
-(fn/private rejects [(code text/T) (name text/T)] bool/T
+(fn rejects [(code text/T) (name text/T)] bool/T
   (match (source/single (source/create "case.dx" code))
     ((Ok input)
       (match (collect input)
@@ -380,56 +380,56 @@
     "if" "get" "try/result" "name?" "é" "+" "-" "*" "=" "!=" "i32/count-ones" "f32//"
     "array/get" "memory/load-i32" "memory/atomic-compare-exchange-u16-as-i64" "i16x8/widen-high"
     "i8x16/shuffle" "f32x4/relaxed-min" "i64x2/greater" "table/init" "ref/cast")
-    (lambda [name] (rejects (text/format "(fn " name " [] i32/T 0)") name))))
+    (lambda [name] (rejects (text/format "(export/fn " name " [] i32/T 0)") name))))
 
 (test "only implemented instruction shapes reserve a name"
-  (let table (index "(fn i64x2/greater-unsigned [] i32/T 1) (fn i32x4/shuffle [] i32/T 2) (fn memory/load-custom [] i32/T 3)")
+  (let table (index "(export/fn i64x2/greater-unsigned [] i32/T 1) (export/fn i32x4/shuffle [] i32/T 2) (export/fn memory/load-custom [] i32/T 3)")
     (array/all (array/literal text/T "i64x2/greater-unsigned" "i32x4/shuffle" "memory/load-custom")
       (lambda [name] (result/is-ok (symbol/lookup table "" (variant _ Function) name))))))
 
 (test "public names use their namespace and private helpers retain local rules"
-  (let table (index "(namespace n (fn get [] i32/T 0) (fn if [] i32/T 0) (fn/private + [] i32/T 1))")
+  (let table (index "(namespace n (export/fn get [] i32/T 0) (export/fn if [] i32/T 0) (fn + [] i32/T 1))")
     (and (result/is-ok (symbol/lookup table "" (variant _ Function) "n/get"))
       (result/is-ok (symbol/lookup table "" (variant _ Function) "n/if"))
       (result/is-ok (symbol/lookup table "n" (variant _ Function) "+"))
-      (rejects "(namespace n (fn/private get [] i32/T 0))" "get")
-      (rejects "(namespace n (fn nested/name [] i32/T 0))" "nested/name")
-      (rejects "(namespace memory (fn size [] i32/T 0))" "memory/size")
-      (rejects "(namespace i32x4 (fn + [] i32/T 0))" "i32x4/+"))))
+      (rejects "(namespace n (fn get [] i32/T 0))" "get")
+      (rejects "(namespace n (export/fn nested/name [] i32/T 0))" "nested/name")
+      (rejects "(namespace memory (export/fn size [] i32/T 0))" "memory/size")
+      (rejects "(namespace i32x4 (export/fn + [] i32/T 0))" "i32x4/+"))))
 
 (test "generic headers and host imports check the declared symbol"
-  (and (rejects "(fn/private (if A) [(x A)] A x)" "if")
-    (rejects "(import/fn get \"env\" \"get\" [] i32/T)" "get")
-    (rejects "(import/values bad? \"env\" \"read\" [] Pair)" "bad?")))
+  (and (rejects "(fn (if A) [(x A)] A x)" "if")
+    (rejects "(export/import/fn get \"env\" \"get\" [] i32/T)" "get")
+    (rejects "(export/import/values bad? \"env\" \"read\" [] Pair)" "bad?")))
 
 (test "named Wasm declarations check the name even inside a mutable binder"
-  (array/all (array/literal text/T "(global (mut if) i32/T 0)" "(memory if 1)" "(table if funcref 1)"
-    "(passive-data if [1])" "(data if m 0 [1])" "(passive-elements if [])" "(tag if [])"
-    "(namespace n (global if i32/T 1))")
+  (array/all (array/literal text/T "(export/global (mut if) i32/T 0)" "(memory if 1)" "(table if funcref 1)"
+    "(passive-data if [1])" "(data if m 0 [1])" "(export/passive-elements if [])" "(tag if [])"
+    "(namespace n (export/global if i32/T 1))")
     (lambda [code] (rejects code "if"))))
 
 (test "built-in types cannot be shadowed by unused declarations"
   (array/all (array/literal text/T "array/T" "i32/T" "unit/T" "Nullable" "cont/T" "FnRef" "->" "funcref")
     (lambda [name]
-      (and (rejects (text/format "(type/alias " name " i32/T)") name)
-        (rejects (text/format "(struct (" name " A) [])") name)
-        (rejects (text/format "(enum/private " name " (Unit))") name)))))
+      (and (rejects (text/format "(export/type " name " i32/T)") name)
+        (rejects (text/format "(export/struct (" name " A) [])") name)
+        (rejects (text/format "(enum " name " (Unit))") name)))))
 
 (test "qualified type and trait names are checked in the declaring namespace"
-  (let table (index "(struct a/S []) (enum a/E (A)) (trait a/Read (read [Self] i32/T))")
+  (let table (index "(export/struct a/S []) (export/enum a/E (A)) (export/trait a/Read (read [Self] i32/T))")
     (and (result/is-ok (symbol/lookup table "" (variant _ Type) "a/S"))
       (result/is-ok (symbol/lookup table "" (variant _ Type) "a/E"))
       (result/is-ok (symbol/lookup table "" (variant _ Trait) "a/Read"))
-      (rejects "(namespace n (struct (a/S A) []))" "a/S")
-      (rejects "(namespace n (enum a/E (A)))" "a/E")
-      (rejects "(namespace n (trait a/Read (read [Self] i32/T)))" "a/Read")
-      (rejects "(trait/private a/Read (read [Self] i32/T))" "a/Read")
-      (rejects "(type/alias/private a/S i32/T)" "a/S"))))
+      (rejects "(namespace n (export/struct (a/S A) []))" "a/S")
+      (rejects "(namespace n (export/enum a/E (A)))" "a/E")
+      (rejects "(namespace n (export/trait a/Read (read [Self] i32/T)))" "a/Read")
+      (rejects "(trait a/Read (read [Self] i32/T))" "a/Read")
+      (rejects "(type/alias a/S i32/T)" "a/S"))))
 
 (test "alias hints require one visible member in the requested declaration category"
   (let table (index (text/format
-    "(namespace left/item :as a (fn value [] i32/T 1) (fn/private hidden [] i32/T 0) (struct T [])) "
-    "(namespace right/item :as b (fn value [] i32/T 2) (global value i32/T 3)) "
+    "(namespace left/item :as a (export/fn value [] i32/T 1) (fn hidden [] i32/T 0) (export/struct T [])) "
+    "(namespace right/item :as b (export/fn value [] i32/T 2) (export/global value i32/T 3)) "
     "(namespace client (import left/item :as item) (import right/item :as other))"))
     (and
       (text/= (symbol/alias-hint table "" (variant _ Function) "item/value") "")
@@ -440,13 +440,13 @@
       (text/= (symbol/alias-hint table "client" (variant _ Global) "item/value") "")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "right/item/value") ". Did you mean 'other/value'?"))))
 
-(fn/private package-index [(entry text/T)] symbol/T
+(fn package-index [(entry text/T)] symbol/T
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match path
       ("lib.dx" (variant _ Ok "(library \"app\" (depend sizes (path \"provider\")))"))
       ("provider/lib.dx" (variant _ Ok "(library \"units\" (expose sheet))"))
       ("main.dx" (variant _ Ok entry))
-      ("provider/sheet.dx" (variant _ Ok "(fn width [] i32/T 42) (fn/private hidden [] i32/T 0)"))
+      ("provider/sheet.dx" (variant _ Ok "(export/fn width [] i32/T 42) (fn hidden [] i32/T 0)"))
       (_ (raise path))))
     (match (library/resolve "." load)
       ((Ok graph)
@@ -472,7 +472,7 @@
   (let/* [
     (table (package-index "(import sizes/sheet :as s)"))
     (both (package-index "(import sizes/sheet :as s) (import sizes/sheet :as another)"))
-    (shadow (package-index "(import sizes/sheet :as s) (namespace shadow :as sizes (fn other [] i32/T 0))"))
+    (shadow (package-index "(import sizes/sheet :as s) (namespace shadow :as sizes (export/fn other [] i32/T 0))"))
     (function (variant symbol/Kind Function))]
     (and
       (text/= (symbol/alias-hint table "" function "sizes/sheet/hidden") "")
@@ -484,7 +484,7 @@
 
 (test "trait evidence requires a closed receiver and the same declarations and checking pass"
   (let/* [
-    (code "(trait Read) (struct Box []) (impl Read Box)")
+    (code "(export/trait Read) (export/struct Box []) (impl Read Box)")
     (first (index code))
     (other (index code))
     (trait (lambda [(table symbol/T)]
@@ -510,7 +510,7 @@
 
 (test "receiver templates keep successful resolutions local to one implementation and pass"
   (let/* [
-    (table (index "(trait Read) (impl Read (array/T A) :params [A])"))
+    (table (index "(export/trait Read) (impl Read (array/T A) :params [A])"))
     (item (match (symbol/lookup table "" (variant _ Trait) "Read") ((Ok entry) entry) (_ (trap))))
     (impl (array/get (symbol/implementations table item (lambda [entry]
       (variant (option/T symbol/Implementation) Some entry))) 0))
@@ -546,8 +546,8 @@
   (let/* [
     (cache (source/cache))
     (entry "(import left :as l) (import right :as r) (impl l/Read r/Box) (impl r/Read l/Box) (impl l/Read l/Box)")
-    (shared "(trait Read (read [Self] i32/T)) ")
-    (left (text/format shared "(struct Box [])"))
+    (shared "(export/trait Read (read [Self] i32/T)) ")
+    (left (text/format shared "(export/struct Box [])"))
     (load (lambda [(right text/T) (previous (option/T symbol/T))]
       (match (source/load-entry "main.dx" (lambda [path]
         (match path
@@ -561,9 +561,9 @@
             ((Ok table) table)
             (_ (trap))))
         (_ (trap)))))
-    (old (load "(struct Box [])" (variant _ None)))
-    (current (load "(struct Box [(value i32/T)])" (variant _ Some old)))
-    (hidden (load "(struct/private Box [])" (variant _ Some current)))
+    (old (load "(export/struct Box [])" (variant _ None)))
+    (current (load "(export/struct Box [(value i32/T)])" (variant _ Some old)))
+    (hidden (load "(struct Box [])" (variant _ Some current)))
     (trait (lambda [(table symbol/T) (scope text/T)]
       (match (symbol/lookup table scope (variant _ Trait) "Read") ((Ok item) item) (_ (trap)))))
     (box (lambda [(table symbol/T) (scope text/T)]

@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T text/T))
+(export/import/fn value "expr" "value" [] (option/T text/T))
 
 ; Quotes a present string using the nested text limit.
 (fn main [] unit/T

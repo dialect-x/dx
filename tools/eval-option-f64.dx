@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T f64/T))
+(export/import/fn value "expr" "value" [] (option/T f64/T))
 
 ; Formats a present value with the same precision as a standalone double.
 (fn main [] unit/T

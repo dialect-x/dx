@@ -8,50 +8,50 @@
 (import std/vector)
 
 ; Identifies the offending delimiter or quote by its original UTF-16 offset.
-(struct Error [(offset i32/T) (message text/T)])
+(export/struct Error [(offset i32/T) (message text/T)])
 
 ; Describes one run of missing closing delimiters at an original UTF-16 offset.
-(struct Insertion [(offset i32/T) (closers text/T)])
+(export/struct Insertion [(offset i32/T) (closers text/T)])
 
-(enum/private Role (Head) (Sequential) (Bindings) (Body) (Ordinary))
+(enum Role (Head) (Sequential) (Bindings) (Body) (Ordinary))
 ; Each opener points directly to the enclosing frame.
-(struct/private Frame [(outer (Nullable Frame)) (start i32/T) (close i32/T) (margin i32/T)
+(struct Frame [(outer (Nullable Frame)) (start i32/T) (close i32/T) (margin i32/T)
   (mut role Role) (mut children i32/T)])
-(struct/private State [(source text/T) (out text/Builder) (mut from i32/T)
+(struct State [(source text/T) (out text/Builder) (mut from i32/T)
   (mut frames (Nullable Frame)) (mut margin i32/T) (mut first i32/T) (newline text/T) (strict bool/T)
   (head Role) (ordinary Role) (repair bool/T) (separate bool/T)
   (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
 
-(fn/private char [(c i32/T)] text/T
+(fn char [(c i32/T)] text/T
   (text/from-code-units (array/literal i32/T c) 0 1))
 
 ; Copy only when a spelling or margin changes.
-(fn/private replace [(state State) (start i32/T) (end i32/T) (content text/T)] unit/T
+(fn replace [(state State) (start i32/T) (end i32/T) (content text/T)] unit/T
   (do
     (text/append (get state out) (text/slice (get state source) (get state from) start))
     (text/append (get state out) content)
     (set state from end)))
 
-(fn/private spaces [(count i32/T)] text/T
+(fn spaces [(count i32/T)] text/T
   (text/from-code-units (array/repeat 32 count) 0 count))
 
-(fn/private skip-indent [(s text/T) (at i32/T)] i32/T
+(fn skip-indent [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
       ((:or 9 32) (skip-indent s (+ at 1)))
       (_ at))))
 
-(fn/private trim-end [(s text/T) (at i32/T)] i32/T
+(fn trim-end [(s text/T) (at i32/T)] i32/T
   (if (= at 0) at
     (match (text/code-unit-at s (- at 1))
       ((:or 9 32) (trim-end s (- at 1)))
       (_ at))))
 
-(fn/private plain-spaces [(s text/T) (start i32/T) (end i32/T)] bool/T
+(fn plain-spaces [(s text/T) (start i32/T) (end i32/T)] bool/T
   (or (= start end) (and (= (text/code-unit-at s start) 32) (plain-spaces s (+ start 1) end))))
 
 ; A run of leading closers aligns with the outermost opening line it closes.
-(fn/private margin [(s text/T) (at i32/T) (frames (Nullable Frame)) (aligned i32/T)] i32/T
+(fn margin [(s text/T) (at i32/T) (frames (Nullable Frame)) (aligned i32/T)] i32/T
   (if (= at (text/code-unit-length s)) aligned
     (match (text/code-unit-at s at)
       ((:or 41 93 125)
@@ -60,28 +60,28 @@
           (_ 0)))
       (_ aligned))))
 
-(fn/private insert [(state State) (at i32/T) (closers text/T)] unit/T
+(fn insert [(state State) (at i32/T) (closers text/T)] unit/T
   (do
     (replace state at at closers)
     (match (get state edits)
       ((non-null edits) (vector/push edits (new Insertion at closers)))
       (_ ()))))
 
-(fn/private closers [(frames (Nullable Frame)) (out text/Builder)] text/T
+(fn closers [(frames (Nullable Frame)) (out text/Builder)] text/T
   (match frames
     (null (text/of-builder out))
     ((non-null top)
       (do (text/append out (char (get top close))) (closers (get top outer) out)))))
 
 ; Flush pending closers ahead of trailing separators and comments.
-(fn/private finish [(state State)] unit/T
+(fn finish [(state State)] unit/T
   (match (get state frames)
     (null ())
     ((:as _ frames) (do
       (insert state (get state last-code) (closers frames (text/builder)))
       (set state frames (ref/null Frame))))))
 
-(fn/private declaration [(s text/T) (at i32/T)] bool/T
+(fn declaration [(s text/T) (at i32/T)] bool/T
   (and (= (text/code-unit-at s at) 40)
     (let/* [
       (start (+ at 1))
@@ -98,7 +98,7 @@
           ((:or "fn" "struct" "enum" "impl" "trait" "type" "namespace" "import" "export" "memory") true)
           (_ false))))))
 
-(fn/private line [(state State) (start i32/T)] (result/T i32/T Error)
+(fn line [(state State) (start i32/T)] (result/T i32/T Error)
   (let/* [
     (s (get state source))
     (at (skip-indent s start))
@@ -118,7 +118,7 @@
       (set state margin (if (and (get state repair) (= at start)) 0 width))
       (variant _ Ok at))))
 
-(fn/private next-line [(state State) (at i32/T)] (result/T i32/T Error)
+(fn next-line [(state State) (at i32/T)] (result/T i32/T Error)
   (let/* [
     (s (get state source))
     (next (+ at 1))
@@ -126,12 +126,12 @@
       (= (text/code-unit-at s next) 10)) (+ next 1) next))]
     (line state end)))
 
-(fn/private first-newline [(s text/T) (at i32/T)] text/T
+(fn first-newline [(s text/T) (at i32/T)] text/T
   (let end (text/line-end s at)
     (if (or (= end (text/code-unit-length s)) (= (text/code-unit-at s end) 10)) "\n"
       (if (and (< (+ end 1) (text/code-unit-length s)) (= (text/code-unit-at s (+ end 1)) 10)) "\r\n" "\r"))))
 
-(fn/private split [(state State) (at i32/T) (parent Frame)] unit/T
+(fn split [(state State) (at i32/T) (parent Frame)] unit/T
   (if (or (get state repair) (= at (get state first))) ()
     (let/* [
       (s (get state source))
@@ -140,19 +140,15 @@
         (replace state (trim-end s at) at (text/format (get state newline) (spaces width)))
         (set state margin width)))))
 
-; Only a declaration head can change spelling.
-; Nested forms need a copy only for a possible `let/*` token.
-(fn/private head [(state State) (frame Frame) (at i32/T) (end i32/T) (root bool/T)] unit/T
-  (if (or root (= (- end at) (text/code-unit-length "let/*")))
-    (match (text/slice (get state source) at end)
-      ("let/*" (set frame role (variant _ Sequential)))
-      ("trait/private&object" :when root (replace state at end "trait/object&private"))
-      ("trait/view&private" :when root (replace state at end "trait/private&view"))
-      (_ ()))
+; Recognizes the binding list before formatting its children.
+(fn head [(state State) (frame Frame) (at i32/T) (end i32/T)] unit/T
+  (if (and (= (- end at) (text/code-unit-length "let/*"))
+    (text/= (text/slice (get state source) at end) "let/*"))
+    (set frame role (variant _ Sequential))
     ()))
 
 ; Replace only the horizontal gap after the previous root and keep scanning the original offsets.
-(fn/private separate-root [(state State) (at i32/T)] unit/T
+(fn separate-root [(state State) (at i32/T)] unit/T
   (let previous (get state last-code)
     (if (and (> previous 0) (= (skip-indent (get state source) previous) at))
       (do
@@ -163,7 +159,7 @@
 
 ; Share the two common immutable roles across tokens in a scan.
 ; Track direct children so nested forms cannot split an enclosing binding.
-(fn/private child [(state State) (at i32/T) (end i32/T) (c i32/T)] Role
+(fn child [(state State) (at i32/T) (end i32/T) (c i32/T)] Role
   (do
     (if (and (get state separate) (ref/is-null (get state frames))) (separate-root state at) ())
     (set state last-code end)
@@ -178,14 +174,14 @@
               ((Ordinary) role)
               ((Head)
                 (do (set parent role (get state ordinary))
-                  (head state parent at end (and (! (get state repair)) (ref/is-null (get parent outer)))) role))
+                  (head state parent at end) role))
               ((Sequential)
                 (do (set parent role (get state ordinary))
                   (if (= c 91) (variant _ Bindings) role)))
               ((Body) (do (set parent role (get state ordinary)) (split state at parent) role)))))))))
 
 ; Only a failed close needs a diagnostic object.
-(fn/private close [(state State) (at i32/T) (c i32/T)] (Nullable Error)
+(fn close [(state State) (at i32/T) (c i32/T)] (Nullable Error)
   (match (get state frames)
     (null :when (! (get state strict)) (ref/null Error))
     (null (ref/nullable (new Error at (text/format "unexpected '" (char c) "'"))))
@@ -206,7 +202,7 @@
             (_ ()))
           (ref/null Error))))))
 
-(fn/private quote-end [(s text/T) (at i32/T)] i32/T
+(fn quote-end [(s text/T) (at i32/T)] i32/T
   (if (>= at (text/code-unit-length s)) -1
     (match (text/code-unit-at s at)
       ((:or 10 13) -1)
@@ -216,7 +212,7 @@
         (quote-end s (+ at 2)) -1))
       (_ (quote-end s (+ at 1))))))
 
-(fn/private scan [(state State) (s text/T) (at i32/T)] (result/T text/T Error)
+(fn scan [(state State) (s text/T) (at i32/T)] (result/T text/T Error)
   (if (= at (text/code-unit-length s))
     (do
       (if (get state repair) (finish state) ())
@@ -250,7 +246,7 @@
           (if (= end at) next (do (child state at end c) end))))))]
       (scan state s end))))
 
-(fn/private run [(source text/T) (strict bool/T) (repair bool/T)
+(fn run [(source text/T) (strict bool/T) (repair bool/T)
   (edits (Nullable (vector/T Insertion))) (separate bool/T :default false)] (result/T text/T Error)
   (let state (new State source (text/builder) 0 (ref/null Frame) 0 0 (first-newline source 0) strict
     (variant _ Head) (variant _ Ordinary) repair separate 0 edits)
@@ -259,16 +255,16 @@
 ; Formats dX source with two-space continuation lines and one binding per line.
 ; Preserves line endings and reports delimiter errors against the original text.
 ; @param strict Set to false for documentation fragments with incomplete forms.
-(fn try-format [(source text/T) (strict bool/T :default true)] (result/T text/T Error)
+(export/fn try-format [(source text/T) (strict bool/T :default true)] (result/T text/T Error)
   (run source strict false (ref/null (vector/T Insertion))))
 
 ; Formats dX source and separates adjacent top-level forms with the first line ending or LF.
 ; Replaces only empty gaps and runs of spaces or tabs between forms.
 ; Reports delimiter errors at their original UTF-16 offsets.
-(fn try-format-forms [(source text/T)] (result/T text/T Error)
+(export/fn try-format-forms [(source text/T)] (result/T text/T Error)
   (run source true false (ref/null (vector/T Insertion)) :separate true))
 
-(fn/private repair [(source text/T) (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
+(fn repair [(source text/T) (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
   (match (reader/try-validate source)
     ((Ok _) (variant _ Ok source))
     ((Err original)
@@ -279,12 +275,12 @@
 
 ; Inserts missing closing delimiters only when the resulting source parses.
 ; Preserves readable input exactly and reports errors against the original text.
-(fn try-repair [(source text/T)] (result/T text/T Error)
+(export/fn try-repair [(source text/T)] (result/T text/T Error)
   (repair source (ref/null (vector/T Insertion))))
 
 ; Lists validated insertions in source order with one run per original UTF-16 offset.
 ; Returns an empty array for readable input and no partial edits when validation fails.
-(fn try-repair-edits [(source text/T)] (result/T (array/T Insertion) Error)
+(export/fn try-repair-edits [(source text/T)] (result/T (array/T Insertion) Error)
   (let edits ((vector/create Insertion))
     (do
       (try/result (repair source (ref/nullable edits)))
@@ -292,7 +288,7 @@
 
 ; Renders missing delimiters at one-based lines and Unicode scalar columns in the original source.
 ; Returns one newline-terminated diagnostic per insertion or an empty string for readable input.
-(fn try-repair-report [(label text/T) (source text/T)] (result/T text/T Error)
+(export/fn try-repair-report [(label text/T) (source text/T)] (result/T text/T Error)
   (let edits (try/result (try-repair-edits source))
     (if (= 0 (array/length edits)) (variant _ Ok "")
       (let/* [
@@ -305,7 +301,7 @@
 
 ; Formats only closed dX and Lisp fragments, keeping fence markers and surrounding prose unchanged.
 ; Accepts incomplete forms in documentation snippets and returns the original string when unchanged.
-(fn format-examples [(source text/T)] text/T
+(export/fn format-examples [(source text/T)] text/T
   (let/* [
     (out (text/builder))
     (from (array/fold (markdown/code-blocks source) 0 (lambda [from block]
@@ -328,7 +324,7 @@
 ; Formats the contents of a named source without opening the file.
 ; A case-insensitive `.md` suffix selects closed Markdown examples.
 ; Every other name selects strict dX source formatting.
-(fn try-format-file [(label text/T) (source text/T)] (result/T text/T Error)
+(export/fn try-format-file [(label text/T) (source text/T)] (result/T text/T Error)
   (if (ascii/ends-with-ignore-case label ".md")
     (variant _ Ok (format-examples source))
     (try-format source)))

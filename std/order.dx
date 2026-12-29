@@ -2,51 +2,51 @@
 
 ; Represents a three-way comparison.
 ; Distinguishes Less, Equal and Greater.
-(enum T (Less) (Equal) (Greater))
+(export/enum T (Less) (Equal) (Greater))
 
 ; Defines a total order consistent with equality.
 ; Implements compare and optionally overrides min and max.
-(trait Ord :extends equal/Eq
+(export/trait Ord :extends equal/Eq
   (compare [Self Self] T)
   (min [Self Self] Self :default default-min)
   (max [Self Self] Self :default default-max))
 
-(fn/private (default-min (Item Ord)) [(left Item) (right Item)] Item
+(fn (default-min (Item Ord)) [(left Item) (right Item)] Item
   (match (method Ord compare left right)
     ((Greater) right)
     (_ left)))
 
-(fn/private (default-max (Item Ord)) [(left Item) (right Item)] Item
+(fn (default-max (Item Ord)) [(left Item) (right Item)] Item
   (match (method Ord compare left right)
     ((Less) right)
     (_ left)))
 
 ; Chooses the smaller of two values.
 ; @returns the left value on ties with the default implementation.
-(fn (min (Item Ord)) [(left Item) (right Item)] Item
+(export/fn (min (Item Ord)) [(left Item) (right Item)] Item
   (method Ord min left right))
 
 ; Chooses the larger of two values.
 ; @returns the left value on ties with the default implementation.
-(fn (max (Item Ord)) [(left Item) (right Item)] Item
+(export/fn (max (Item Ord)) [(left Item) (right Item)] Item
   (method Ord max left right))
 
 ; Determines the relative order of two values.
 ; @returns `Less`, `Equal` or `Greater` through the type’s comparison method.
-(fn (compare (Item Ord)) [(left Item) (right Item)] T
+(export/fn (compare (Item Ord)) [(left Item) (right Item)] T
   (method Ord compare left right))
 
 ; Compares projected keys using the supplied comparison function.
 ; Projects each operand once per comparison in left-to-right order.
-(fn (by-with A Key) [(project (-> A Key)) (cmp (-> Key Key T))] (-> A A T)
+(export/fn (by-with A Key) [(project (-> A Key)) (cmp (-> Key Key T))] (-> A A T)
   (lambda [left right] (cmp (project left) (project right))))
 
 ; Orders values by a projected key in ascending order.
-(fn (by A (Key Ord)) [(project (-> A Key))] (-> A A T)
+(export/fn (by A (Key Ord)) [(project (-> A Key))] (-> A A T)
   (by-with project compare))
 
 ; Reverses a comparison without changing the argument types or evaluation order.
-(fn (reverse A B) [(cmp (-> A B T))] (-> A B T)
+(export/fn (reverse A B) [(cmp (-> A B T))] (-> A B T)
   (lambda [left right]
     (match (cmp left right)
       ((Less) (variant T Greater))
@@ -54,26 +54,26 @@
       ((Equal) (variant T Equal)))))
 
 ; Breaks ties with a second comparison only when the first returns Equal.
-(fn (then A B) [(first (-> A B T)) (second (-> A B T))] (-> A B T)
+(export/fn (then A B) [(first (-> A B T)) (second (-> A B T))] (-> A B T)
   (lambda [left right]
     (let result (first left right)
       (match result
         ((Equal) (second left right))
         (_ result)))))
 
-(fn/private compare-bool [(left bool/T) (right bool/T)] T
+(fn compare-bool [(left bool/T) (right bool/T)] T
   (if (equal/bool left right) (variant T Equal)
     (if left (variant T Greater) (variant T Less))))
 
-(fn/private compare-i32 [(left i32/T) (right i32/T)] T
+(fn compare-i32 [(left i32/T) (right i32/T)] T
   (if (< left right) (variant T Less)
     (if (= left right) (variant T Equal) (variant T Greater))))
 
-(fn/private compare-i64 [(left i64/T) (right i64/T)] T
+(fn compare-i64 [(left i64/T) (right i64/T)] T
   (if (i64/< left right) (variant T Less)
     (if (i64/= left right) (variant T Equal) (variant T Greater))))
 
-(fn/private compare-i31 [(left i31/T) (right i31/T)] T
+(fn compare-i31 [(left i31/T) (right i31/T)] T
   (compare-i32 (i32/from-i31 left) (i32/from-i31 right)))
 
 (impl Ord bool/T (compare compare-bool))
@@ -81,7 +81,7 @@
 (impl Ord i32/T (compare compare-i32))
 (impl Ord i64/T (compare compare-i64))
 
-(fn/private compare-text-units [(left text/T) (right text/T) (index i32/T) (end i32/T)] T
+(fn compare-text-units [(left text/T) (right text/T) (index i32/T) (end i32/T)] T
   (if (= index end)
     (compare-i32 (text/code-unit-length left) (text/code-unit-length right))
     (let/* [
@@ -90,7 +90,7 @@
       (if (= a b) (compare-text-units left right (+ index 1) end)
         (compare-i32 a b)))))
 
-(fn/private compare-text [(left text/T) (right text/T)] T
+(fn compare-text [(left text/T) (right text/T)] T
   (let/* [
     (a (text/code-unit-length left))
     (b (text/code-unit-length right))]
@@ -98,14 +98,14 @@
 
 (impl Ord text/T (compare compare-text))
 
-(fn/private (compare-array-items (Item Ord)) [(left (array/T Item)) (right (array/T Item)) (index i32/T) (end i32/T)] T
+(fn (compare-array-items (Item Ord)) [(left (array/T Item)) (right (array/T Item)) (index i32/T) (end i32/T)] T
   (if (= index end) (compare-i32 (array/length left) (array/length right))
     (let ordering (compare (array/get left index) (array/get right index))
       (match ordering
         ((Equal) (compare-array-items left right (+ index 1) end))
         (_ ordering)))))
 
-(fn/private (compare-array (Item Ord)) [(left (array/T Item)) (right (array/T Item))] T
+(fn (compare-array (Item Ord)) [(left (array/T Item)) (right (array/T Item))] T
   (let/* [
     (a (array/length left))
     (b (array/length right))]

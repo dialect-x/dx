@@ -2,21 +2,21 @@
 
 ; Measures elapsed time through the raw host interface.
 ; Reads the monotonic clock as a nanosecond count.
-(import/fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+(export/import/fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
 
 ; Marks an instant during a measurement.
 ; Keeps the monotonic reading separate from elapsed durations.
-(struct/opaque T [(ticks i64/T)])
+(export/struct/opaque T [(ticks i64/T)])
 
 ; Starts or ends a timed operation.
 ; Captures the current monotonic instant.
-(fn now [] T (new T (read-nanoseconds)))
+(export/fn now [] T (new T (read-nanoseconds)))
 
 ; Measures an interval after collecting both endpoints.
 ; Subtracts the starting reading from the ending reading.
-(fn between [(start T) (end T)] duration/T
+(export/fn between [(start T) (end T)] duration/T
   (duration/of-nanoseconds (i64/- (get end ticks) (get start ticks))))
 
 ; Checks how long an operation has run.
 ; Measures the interval from the supplied instant to the current reading.
-(fn since [(start T)] duration/T (between start (now)))
+(export/fn since [(start T)] duration/T (between start (now)))

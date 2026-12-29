@@ -16,32 +16,32 @@
 
 ; Distinguishes parsed form kinds.
 ; Represents groups, names, keywords and literal values.
-(enum Value (Group i32/T (array/T Form)) (Symbol text/T) (Keyword text/T) (Text text/T)
+(export/enum Value (Group i32/T (array/T Form)) (Symbol text/T) (Keyword text/T) (Text text/T)
   (Boolean bool/T) (Null) (Number text/T f64/T))
 ; Retains a source occurrence.
 ; Pairs the parsed value with its UTF-16 start and end offsets.
-(struct Form [(start i32/T) (end i32/T) (value Value)])
+(export/struct Form [(start i32/T) (end i32/T) (value Value)])
 ; Reports malformed input.
 ; Identifies a delimiter, atom or string failure at its source offset.
-(enum Error (ExtraForm i32/T) (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
+(export/enum Error (ExtraForm i32/T) (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
   (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T) (UnpairedSurrogate i32/T) (HexOverflow i32/T))
 ; Inspects parsed source at two levels.
 ; Keeps the root forms and the written occurrences in closing order.
-(struct Document [(roots (array/T Form)) (written (array/T Form))])
+(export/struct Document [(roots (array/T Form)) (written (array/T Form))])
 
-(type/alias/private Names (array/T (Nullable Value)))
+(type/alias Names (array/T (Nullable Value)))
 
 ; Open groups share a stack of completed children.
-(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame))
+(struct Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame))
   (limit i32/T) (names (Nullable Names))])
 
 ; The root of the active stack has no parent and starts at base zero.
 ; An open group owns the pending children from its base until it closes.
 ; A closed frame joins a separate stack using the same parent link.
-(struct/private Frame [(mut parent (Nullable Frame))
+(struct Frame [(mut parent (Nullable Frame))
   (mut base i32/T) (mut start i32/T) (mut close i32/T) (mut fields bool/T)])
 
-(fn/private hex-atom [(token text/T) (at i32/T)] (result/T Value Error)
+(fn hex-atom [(token text/T) (at i32/T)] (result/T Value Error)
   (match (hex/read-u64 token 2)
     ((Err (Malformed)) (variant _ Ok (variant _ Symbol token)))
     ((Ok n) :when (= (i64/high-bits n) 0)
@@ -50,7 +50,7 @@
 
 ; Reads exact i64/literal bits or reports the invalid spelling.
 ; Accepts a signed decimal string with an optional plus or an unsigned hexadecimal string.
-(fn try-i64 [(arg Form)] (result/T i64/T text/T)
+(export/fn try-i64 [(arg Form)] (result/T i64/T text/T)
   (match (get arg value)
     ((Text digits) :when (text/starts-with digits "0x")
       (match (hex/read-u64 digits 2)
@@ -70,10 +70,10 @@
     (_ (raise "expected a signed decimal i64/T literal"))))
 
 ; Preserves exact integers and floating-point bit patterns across literal uses.
-(enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Vector128 (array/T i32/T)))
+(export/enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Vector128 (array/T i32/T)))
 
 ; Identifies the built-in type of a decoded numeric literal.
-(fn wide-type [(value Wide)] text/T
+(export/fn wide-type [(value Wide)] text/T
   (match value
     ((Int64 _) "i64/T")
     ((Float32 _) "f32/T")
@@ -81,10 +81,10 @@
     ((Vector128 _) "v128/T")))
 
 ; Identifies the argument or individual vector lane that failed to decode.
-(struct LiteralError [(form Form) (message text/T)])
+(export/struct LiteralError [(form Form) (message text/T)])
 
 ; Reads sixteen literal bytes or shuffle selectors in source order.
-(fn lanes [(arg Form) (limit i32/T)] (result/T (array/T i32/T) LiteralError)
+(export/fn lanes [(arg Form) (limit i32/T)] (result/T (array/T i32/T) LiteralError)
   (match (get arg value)
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items)) :when (= (array/length items) 17)
       (array/try-init 16 (lambda [i]
@@ -99,7 +99,7 @@
 
 ; Decodes the argument of a numeric literal without rounding binary32 through binary64.
 ; @returns the exact value or a diagnostic at the offending form.
-(fn try-wide [(name text/T) (arg Form)] (result/T Wide LiteralError)
+(export/fn try-wide [(name text/T) (arg Form)] (result/T Wide LiteralError)
   (match name
     ("v128/literal" (variant _ Ok (variant Wide Vector128 (try/result (lanes arg 256)))))
     ("i64/literal"
@@ -124,12 +124,12 @@
     (_ (raise (new LiteralError arg "expected a numeric literal")))))
 
 ; Comma is the only separator among ASCII codes 33 through 127.
-(fn/private separator [(c i32/T)] bool/T
+(fn separator [(c i32/T)] bool/T
   (or (= c 44) (and (! (i32/less-unsigned (- c 33) 95)) (character/is-whitespace c))))
 
 ; Full reads reject lone surrogates while boundary queries skip their raw units.
 ; Encode a malformed offset as -1 minus the offset so zero is unambiguous.
-(fn/private atom-limit [(s text/T) (at i32/T) (check bool/T)] i32/T
+(fn atom-limit [(s text/T) (at i32/T) (check bool/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let c (text/code-unit-at s at)
       (match c
@@ -149,47 +149,49 @@
 
 ; Finds the exclusive UTF-16 end of an atom without decoding its value.
 ; Returns the starting offset at a separator, a delimiter, a quote or a comment.
-(fn atom-end [(s text/T) (at i32/T)] i32/T (atom-limit s at false))
+(export/fn atom-end [(s text/T) (at i32/T)] i32/T (atom-limit s at false))
 
 ; Skip a script header only at offset zero so every span still refers to the original source.
-(fn/private source-start [(s text/T)] i32/T
+(fn source-start [(s text/T)] i32/T
   (if (text/starts-with s "#!") (text/line-end s 2) 0))
 
 ; Check for a closing quote only after JSON decoding fails.
 ; An unfinished string takes precedence over an invalid escape or control character.
-(fn/private closed-string [(s text/T) (at i32/T)] bool/T
+(fn closed-string [(s text/T) (at i32/T)] bool/T
   (and (< at (text/code-unit-length s))
     (match (text/code-unit-at s at)
       (34 true)
       (92 (closed-string s (+ at 2)))
       (_ (closed-string s (+ at 1))))))
 
-(fn/private string-error [(s text/T) (start i32/T) (offset i32/T)] Error
+(fn string-error [(s text/T) (start i32/T) (offset i32/T)] Error
   (if (closed-string s (+ start 1)) (variant Error InvalidString offset)
     (variant Error UnterminatedString start)))
 
 ; Stop at the first test head so an unfinished test still reaches the normal parser.
-(fn/private test-head [(s text/T) (at i32/T) (depth i32/T) (head bool/T)] bool/T
+(fn test-head [(s text/T) (at i32/T) (depth i32/T) (head bool/T) (group bool/T)] bool/T
   (if (>= at (text/code-unit-length s)) false
     (let c (text/code-unit-at s at)
       (match c
-        (59 (test-head s (text/line-end s (+ at 1)) depth head))
+        (59 (test-head s (text/line-end s (+ at 1)) depth head group))
         (34 (match (json/try-skip-string-at s at)
-          ((Ok end) (test-head s end depth false))
+          ((Ok end) (test-head s end depth false group))
           (_ false)))
-        ((:or 40 91 123) (test-head s (+ at 1) (+ depth 1) (and (= c 40) (= depth 0))))
-        ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false))
-        (_ (if (separator c) (test-head s (+ at 1) depth head)
+        ((:or 40 91 123) (test-head s (+ at 1) (+ depth 1)
+          (and (= c 40) (or (= depth 0) (and group (= depth 1)))) group))
+        ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false (and group (> depth 1))))
+        (_ (if (separator c) (test-head s (+ at 1) depth head group)
           (let end (atom-end s at)
             (or (and head (= (- end at) 4) (text/= (text/slice-code-units s at end) "test"))
-              (test-head s end depth false)))))))))
+              (test-head s end depth false (or group
+                (and head (= depth 1) (= (- end at) 8) (text/= (text/slice-code-units s at end) "export/*"))))))))))))
 
-; Detects top-level tests in documentation without requiring unrelated fragments to parse.
-(fn has-test [(s text/T)] bool/T (test-head s (source-start s) 0 false))
+; Detects top-level and grouped tests without requiring unrelated documentation fragments to parse.
+(export/fn has-test [(s text/T)] bool/T (test-head s (source-start s) 0 false false))
 
 ; JSON syntax excludes spellings such as +1 and 01, which remain symbols.
 ; After syntax validation, a failed finite conversion means overflow.
-(fn/private numeric [(token text/T)] Value
+(fn numeric [(token text/T)] Value
   (match (json/read-number token)
     ((Err _) (variant Value Symbol token))
     ((Ok _)
@@ -201,7 +203,7 @@
 
 ; Reads an i32 literal as a signed decimal integer or an unsigned hexadecimal bit pattern.
 ; Rejects fractional values that happen to round to integers in binary64.
-(fn maybe-i32-literal [(form Form)] (option/T i32/T)
+(export/fn maybe-i32-literal [(form Form)] (option/T i32/T)
   (match (get form value)
     ((Number token n) :when (text/starts-with token "0x")
       (let bits (i32/truncate-saturating-f64-unsigned n)
@@ -211,12 +213,12 @@
 
 ; Recognizes a signed integer literal.
 ; @returns the 32-bit value only for an exact in-range number.
-(fn maybe-i32 [(number f64/T)] (option/T i32/T)
+(export/fn maybe-i32 [(number f64/T)] (option/T i32/T)
   (let value (i32/truncate-saturating-f64 number)
     (if (f64/= (f64/from-i32 value) number) (variant _ Some value) (variant _ None))))
 
 ; A lone minus is a symbol and one digit is already an exact number.
-(fn/private atom [(token text/T)] Value
+(fn atom [(token text/T)] Value
   (match (text/code-unit-at token 0)
     (45 (if (= (text/code-unit-length token) 1) (variant Value Symbol token) (numeric token)))
     ((:as (:range 48 57) c) (if (= (text/code-unit-length token) 1)
@@ -226,11 +228,11 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
-(fn/private symbol-slot [(n i32/T) (first i32/T) (last i32/T)] i32/T
+(fn symbol-slot [(n i32/T) (first i32/T) (last i32/T)] i32/T
   (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))
 
 ; Checks every unit of a cached symbol before reusing its value.
-(fn/private shared-atom [(names Names) (s text/T) (start i32/T) (end i32/T) (first i32/T)] Value
+(fn shared-atom [(names Names) (s text/T) (start i32/T) (end i32/T) (first i32/T)] Value
   (let/* [
     (n (- end start))
     (last (text/code-unit-at s (- end 1)))
@@ -252,7 +254,7 @@
         (do (array/set names slot (ref/nullable value)) value))))))
 
 ; Shorthand fields already have nonempty, well-formed keyword names.
-(fn/private symbol-name [(token text/T)] bool/T
+(fn symbol-name [(token text/T)] bool/T
   (and (!= (text/code-unit-at token 0) 58)
     (if (text/starts-with token "0x")
       (match (hex/read-u64 token 2) ((Err (Malformed)) true) (_ false))
@@ -260,10 +262,10 @@
 
 ; Checks whether a token without its leading colon can stand for a binding name.
 ; Returns false for empty or malformed UTF-16 input.
-(fn is-symbol [(token text/T)] bool/T
+(export/fn is-symbol [(token text/T)] bool/T
   (and (> (text/code-unit-length token) 0) (utf16/is-well-formed token) (symbol-name token)))
 
-(fn/private push [(items Pending) (item Form)] unit/T
+(fn push [(items Pending) (item Form)] unit/T
   (let/* [
     (data (get items data))
     (size (get items size))]
@@ -277,7 +279,7 @@
         (array/set data size item))
       (set items size (+ size 1)))))
 
-(fn/private children [(items Pending) (start i32/T)] (array/T Form)
+(fn children [(items Pending) (start i32/T)] (array/T Form)
   (let count (- (get items size) start)
     (if (= count 0) (array/literal Form)
       (let/* [
@@ -289,7 +291,7 @@
           parts)))))
 
 ; A pipeline supplies the receiver before the first written update argument.
-(fn/private pipeline-stage [(items Pending) (frame Frame)] bool/T
+(fn pipeline-stage [(items Pending) (frame Frame)] bool/T
   (match (get frame parent)
     ((non-null parent)
       (let start (get parent base)
@@ -299,7 +301,7 @@
             (_ false)))))
     (_ false)))
 
-(fn/private field-context [(items Pending) (frame Frame)] bool/T
+(fn field-context [(items Pending) (frame Frame)] bool/T
   (let/* [
     (start (get frame base))
     (count (- (get items size) start))]
@@ -309,15 +311,15 @@
         ((Symbol "with") (or (= count 2) (pipeline-stage items frame)))
         (_ false)))))
 
-(fn/private field-label [(items Pending) (frame Frame)] bool/T
+(fn field-label [(items Pending) (frame Frame)] bool/T
   (and (get frame fields) (= (i32/& (- (get items size) (get frame base)) 1) 1)))
 
 ; In ASCII the two parentheses are adjacent while bracket and brace pairs differ by two.
-(fn/private closer [(c i32/T)] i32/T
+(fn closer [(c i32/T)] i32/T
   (+ c (if (= c 40) 1 2)))
 
 ; Synthetic heads are anchored to the opener and absent from written ranges.
-(fn/private open-group [(items Pending) (parent Frame) (at i32/T) (c i32/T)] Frame
+(fn open-group [(items Pending) (parent Frame) (at i32/T) (c i32/T)] Frame
   (let/* [
     (base (get items size))
     (fields (and (= c 123) (field-context items parent)))
@@ -340,15 +342,15 @@
             frame))))))
 
 ; A shorthand label and its reference have distinct occurrences at one span.
-(fn/private add-field [(items Pending) (item Form) (name text/T)] unit/T
+(fn add-field [(items Pending) (item Form) (name text/T)] unit/T
   (do
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum/private Mode (All) (Single bool/T) (Filter (-> Form bool/T)) (Roots))
+(enum Mode (All) (Single bool/T) (Filter (-> Form bool/T)) (Roots))
 
-(fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
+(fn finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
     ((:or (All) (Single true)) (vector/push out item))
     ((Filter keep)
@@ -359,13 +361,13 @@
     (_ ())))
 
 ; Skip the run of ASCII spaces that commonly follows a newline.
-(fn/private after-indent [(s text/T) (at i32/T)] i32/T
+(fn after-indent [(s text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length s)) (= (text/code-unit-at s at) 32))
     (after-indent s (+ at 1))
     at))
 
 ; The scanner finishes each token before testing the exclusive limit.
-(fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
+(fn scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
   (if (>= at (get items limit))
     (if (ref/is-null (get frame parent))
@@ -427,11 +429,11 @@
               (match mode ((Roots) ()) (_ (finish mode items frame out item)))
               (scan s (get item end) items frame out mode))))))))
 
-(fn/private parse-with [(source text/T) (mode Mode) (names (Nullable Names))] (result/T Document Error)
+(fn parse-with [(source text/T) (mode Mode) (names (Nullable Names))] (result/T Document Error)
   (let items (new Pending (array/literal Form) 0 (ref/null Frame) (text/code-unit-length source) names)
     (scan source (source-start source) items (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode)))
 
-(fn/private parse [(source text/T) (mode Mode) (share-symbols bool/T :default false)] (result/T Document Error)
+(fn parse [(source text/T) (mode Mode) (share-symbols bool/T :default false)] (result/T Document Error)
   (parse-with source mode (if (and share-symbols (>= (text/code-unit-length source) 1024))
     (ref/nullable (array/repeat (ref/null Value) 512))
     (ref/null Names))))
@@ -439,16 +441,16 @@
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
 ; @returns a document with occurrence spans or the first reader error.
-(fn read [(source text/T)] (result/T Document Error)
+(export/fn read [(source text/T)] (result/T Document Error)
   (parse source (variant _ All)))
 
-(fn/private common-prefix [(a text/T) (b text/T) (i i32/T) (limit i32/T)] i32/T
+(fn common-prefix [(a text/T) (b text/T) (i i32/T) (limit i32/T)] i32/T
   (if (and (< i limit) (= (text/code-unit-at a i) (text/code-unit-at b i)))
     (common-prefix a b (+ i 1) limit) i))
 
 ; Compares units from start through i against the same range shifted by delta in b.
 ; Check two units per step so the shift costs one addition per pair.
-(fn/private same-units [(a text/T) (b text/T) (start i32/T) (i i32/T) (delta i32/T)] bool/T
+(fn same-units [(a text/T) (b text/T) (start i32/T) (i i32/T) (delta i32/T)] bool/T
   (or (< i start)
     (let j (+ i delta)
       (and (= (text/code-unit-at a i) (text/code-unit-at b j))
@@ -457,20 +459,20 @@
             (same-units a b start (- i 2) delta)))))))
 
 ; Roots and written occurrences both follow closing order.
-(fn/private through [(items (array/T Form)) (end i32/T)] i32/T
+(fn through [(items (array/T Form)) (end i32/T)] i32/T
   (array/upper-bound-by items end (lambda [item] (get item end))))
 
-(fn/private resume [(source text/T) (at i32/T) (limit i32/T) (roots (array/T Form)) (count i32/T)
+(fn resume [(source text/T) (at i32/T) (limit i32/T) (roots (array/T Form)) (count i32/T)
   (out (vector/T Form))] (result/T Document Error)
   (scan source at (new Pending (array/clone roots) count (ref/null Frame) limit (ref/null Names))
     (new Frame (ref/null Frame) 0 0 0 false) out (variant _ All)))
 
-(fn/private shifted [(item Form) (delta i32/T)] Form
+(fn shifted [(item Form) (delta i32/T)] Form
   (new Form (+ (get item start) delta) (+ (get item end) delta) (get item value)))
 
 ; Brackets and braces add a synthetic head.
 ; Only a shorthand expands one written keyword into two siblings with the same start.
-(fn/private shifted-parts [(items Pending) (parts (array/T Form)) (i i32/T) (delta i32/T)] unit/T
+(fn shifted-parts [(items Pending) (parts (array/T Form)) (i i32/T) (delta i32/T)] unit/T
   (if (= i 0) (array/set parts 0 (shifted (array/get parts 0) delta))
     (let/* [
       (top (- (get items size) 1))
@@ -488,7 +490,7 @@
 
 ; Rebuild occurrences from closing order without walking nested groups recursively.
 ; Completed children already have their new offsets and entries in the written array.
-(fn/private shift-suffix [(items Pending) (written (array/T Form)) (at i32/T)
+(fn shift-suffix [(items Pending) (written (array/T Form)) (at i32/T)
   (out (array/T Form)) (next i32/T) (delta i32/T)] unit/T
   (if (= at (array/length written)) ()
     (let/* [
@@ -508,7 +510,7 @@
 
 ; Reuse the suffix only when exactly one complete group still closes at its new boundary.
 ; The same first root and count preserve field shorthand and pipeline context.
-(fn/private single-group [(source text/T) (previous text/T) (document Document) (at i32/T) (count i32/T)] (option/T Document)
+(fn single-group [(source text/T) (previous text/T) (document Document) (at i32/T) (count i32/T)] (option/T Document)
   (let/* [
     (roots (get document roots))
     (_ (if (>= count (- (array/length roots) 1)) (return (variant _ None)) ()))
@@ -552,10 +554,10 @@
 
 ; Each revision has a distinct identity without a link to an older syntax tree.
 ; Only the reader writes this slot while building a snapshot.
-(struct/private Revision [(mut root i32/T)])
+(struct Revision [(mut root i32/T)])
 
 ; A changed separator can extend an old atom, but it cannot extend a closed group.
-(fn/private reread [(source text/T) (previous text/T) (document Document) (revision Revision)] (result/T Document Error)
+(fn reread [(source text/T) (previous text/T) (document Document) (revision Revision)] (result/T Document Error)
   (let/* [
     (roots (get document roots))
     (_ (if (= (array/length roots) 0) (return (read source)) ()))
@@ -576,12 +578,12 @@
       (resume source at size roots count out))))
 
 ; Associates a full parse with the exact source it describes.
-(struct/opaque Snapshot [(source text/T) (document Document) (revision Revision) (anchor Revision)])
+(export/struct/opaque Snapshot [(source text/T) (document Document) (revision Revision) (anchor Revision)])
 
 ; Reads a new source revision and shares unchanged forms with the previous snapshot when available.
 ; A failed read leaves the previous snapshot intact.
 ; @param share-symbols Allows equal symbols to share values on the first read without merging occurrences.
-(fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))
+(export/fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))
   (share-symbols bool/T :default false)] (result/T Snapshot Error)
   (let/* [
     (revision (new Revision -1))
@@ -601,7 +603,7 @@
 ; Later spans can shift and the reparsed group can be unchanged.
 ; Accepts repeated edits or branches of the same group from one starting snapshot.
 ; Returns None when a complete comparison may be necessary.
-(fn reparsed-root [(before Snapshot) (after Snapshot)] (option/T i32/T)
+(export/fn reparsed-root [(before Snapshot) (after Snapshot)] (option/T i32/T)
   (let/* [
     (index (get (get after revision) root))
     (anchor (get after anchor))]
@@ -613,18 +615,18 @@
 
 ; Returns the complete document of a snapshot.
 ; Treat its arrays and nested forms as read-only because other revisions can share them.
-(fn document [(snapshot Snapshot)] Document (get snapshot document))
+(export/fn document [(snapshot Snapshot)] Document (get snapshot document))
 
 ; Retains every root and reports whether a symbol occurs in the written source.
-(struct SymbolScan [(roots (array/T Form)) (found bool/T)])
+(export/struct SymbolScan [(roots (array/T Form)) (found bool/T)])
 
-(fn/private mentions [(form Form) (name text/T)] bool/T
+(fn mentions [(form Form) (name text/T)] bool/T
   (match (get form value) ((Symbol atom) (text/= atom name)) (_ false)))
 
 ; Reads all roots and tests for an exact symbol among the written occurrences.
 ; Excludes strings, keywords, comments and implicit names such as the list head of a bracket group.
 ; Returns the same nested forms, spans and first error as `read-roots`.
-(fn read-for-symbol [(source text/T) (name text/T)] (result/T SymbolScan Error)
+(export/fn read-for-symbol [(source text/T) (name text/T)] (result/T SymbolScan Error)
   (let/* [
     (n (text/code-unit-length name))
     (_ (if (or (= n 0) (> n 32) (<= (text/code-unit-at name 0) 58) (< (text/code-unit-length source) 1024))
@@ -643,18 +645,18 @@
 ; Reads all top-level forms without indexing every occurrence.
 ; Preserves the nested forms, spans and first error of `read`.
 ; @param share-symbols Allows equal symbols in this read to share values without merging forms or spans.
-(fn read-roots [(source text/T) (share-symbols bool/T :default false)] (result/T (array/T Form) Error)
+(export/fn read-roots [(source text/T) (share-symbols bool/T :default false)] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Roots) share-symbols)) roots)))
 
 ; Keeps selected written forms in closing order without retaining every root.
 ; The predicate sees each completed form, including those before a later reader error.
 ; Treat each form and its nested arrays as read-only.
-(fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
+(export/fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
 
 ; Consume adjacent matching closers before dispatching the next token.
 ; Leave the first mismatch to validate so it reports the original position.
-(fn/private after-closers [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] i32/T
+(fn after-closers [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] i32/T
   (if (and (> depth 0) (< at (text/code-unit-length s))
     (= (text/code-unit-at s at) (closer (text/code-unit-at s (array/get stack (- depth 1))))))
     (after-closers s (+ at 1) stack (- depth 1))
@@ -662,37 +664,37 @@
 
 ; Only true, false and null can start with a lowercase letter and fail as a field name.
 ; Leave those initials and other possible literal spellings to the atom classifier.
-(fn/private shorthand-name [(s text/T) (at i32/T) (end i32/T)] bool/T
+(fn shorthand-name [(s text/T) (at i32/T) (end i32/T)] bool/T
   (let c (text/code-unit-at s at)
     (or (and (i32/less-unsigned (- c 97) 26) (!= c 116) (!= c 102) (!= c 110))
       (symbol-name (text/slice-code-units s at end)))))
 
 ; Only the parser knows whether an ambiguous keyword in braces is field shorthand.
-(fn/private atom-error [(at i32/T) (end i32/T)] (result/T bool/T Error)
+(fn atom-error [(at i32/T) (end i32/T)] (result/T bool/T Error)
   (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
     (if (= end (+ at 1)) (raise (variant Error InvalidKeyword at)) (variant _ Ok false))))
 
 ; A visitor sees one run of matched delimiters and the stack before they close.
 ; Returning false transfers the complete source to the ordinary parser.
-(type/alias/private Closers (-> i32/T i32/T (array/T i32/T) i32/T bool/T))
+(type/alias Closers (-> i32/T i32/T (array/T i32/T) i32/T bool/T))
 
 ; The scanner already has the first code unit of each written token.
 ; Use -1 for an empty query so no code unit can match it.
-(struct/private Atoms [(first i32/T) (word text/T) (starts (vector/T i32/T))])
+(struct Atoms [(first i32/T) (word text/T) (starts (vector/T i32/T))])
 
 ; Callers have already matched the first unit.
-(fn/private same-token-tail [(s text/T) (start i32/T) (end i32/T) (word text/T)] bool/T
+(fn same-token-tail [(s text/T) (start i32/T) (end i32/T) (word text/T)] bool/T
   (let size (- end start)
     (and (= size (text/code-unit-length word))
       (same-units word s 1 (- size 1) start))))
 
-(fn/private record-atom [(s text/T) (start i32/T) (end i32/T) (atoms Atoms)] unit/T
+(fn record-atom [(s text/T) (start i32/T) (end i32/T) (atoms Atoms)] unit/T
   (if (same-token-tail s start end (get atoms word)) (vector/push (get atoms starts) start) ()))
 
 ; Keep each open delimiter's original offset so failures can reuse the first scan.
 ; Once a group closes, its next sibling reuses the same slot.
 ; An ambiguous field label or a visitor that stops early needs the full parse.
-(fn/private validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)
+(fn validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)
   (closed (Nullable Closers)) (atoms (Nullable Atoms))]
   (result/T bool/T Error)
   (if (= at (text/code-unit-length s))
@@ -749,7 +751,7 @@
               (atom-error at end)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
-(fn try-validate [(source text/T)] (result/T unit/T Error)
+(export/fn try-validate [(source text/T)] (result/T unit/T Error)
   (if (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/null Closers) (ref/null Atoms)))
     (variant _ Ok ())
     (do (try/result (read-filtered source (lambda [_] false))) (variant _ Ok ()))))
@@ -757,7 +759,7 @@
 ; Returns each written atom with the exact spelling in source order.
 ; Includes keywords and literal tokens but excludes strings, comments and implicit operands.
 ; Checks the whole source even when no atom matches.
-(fn read-atoms [(source text/T) (word text/T)] (result/T (array/T Form) Error)
+(export/fn read-atoms [(source text/T) (word text/T)] (result/T (array/T Form) Error)
   (let/* [
     (size (text/code-unit-length word))
     (first (if (= size 0) -1 (text/code-unit-at word 0)))
@@ -780,23 +782,23 @@
     (variant _ Ok (array/init count (lambda [i]
       (let start (vector/get starts i) (new Form start (+ start size) value)))))))
 
-(struct/private Range [(start i32/T) (end i32/T)])
-(struct/private Candidates [(data (array/T Range)) (mut count i32/T)])
+(struct Range [(start i32/T) (end i32/T)])
+(struct Candidates [(data (array/T Range)) (mut count i32/T)])
 
-(fn/private skip-trivia [(s text/T) (at i32/T)] i32/T
+(fn skip-trivia [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let c (text/code-unit-at s at)
       (if (= c 59) (skip-trivia s (text/line-end s (+ at 1)))
         (if (separator c) (skip-trivia s (+ at 1)) at)))))
 
-(fn/private token-at [(s text/T) (at i32/T) (word text/T)] bool/T
+(fn token-at [(s text/T) (at i32/T) (word text/T)] bool/T
   (and (< at (text/code-unit-length s))
     (= (text/code-unit-at s at) (text/code-unit-at word 0))
     (same-token-tail s at (atom-end s at) word)))
 
 ; A grouped name starts with its first written child.
 ; Leave braces to the parser because a shorthand field can stand for two symbols.
-(fn/private candidate [(s text/T) (at i32/T) (head text/T) (name text/T)] bool/T
+(fn candidate [(s text/T) (at i32/T) (head text/T) (name text/T)] bool/T
   (let start (skip-trivia s at)
     (and (token-at s start head)
       (let next (skip-trivia s (+ start (text/code-unit-length head)))
@@ -808,11 +810,11 @@
 
 ; An enclosing match replaces all its nested candidates at the end of the array.
 ; Each range can leave that prefix at most once.
-(fn/private before-group [(data (array/T Range)) (n i32/T) (start i32/T)] i32/T
+(fn before-group [(data (array/T Range)) (n i32/T) (start i32/T)] i32/T
   (if (and (> n 0) (> (get (array/get data (- n 1)) start) start))
     (before-group data (- n 1) start) n))
 
-(fn/private record-ranges [(s text/T) (head text/T) (name text/T) (ranges Candidates)
+(fn record-ranges [(s text/T) (head text/T) (name text/T) (ranges Candidates)
   (at i32/T) (end i32/T) (stack (array/T i32/T)) (depth i32/T)] bool/T
   (if (= at end) true
     (let start (array/get stack (- depth 1))
@@ -830,7 +832,7 @@
 ; The predicate sees each matching group and all its written descendants once in closing order.
 ; It can also see unrelated forms and run before a later reader error.
 ; Check each candidate and treat the forms and their nested arrays as read-only.
-(fn read-candidates [(source text/T) (head text/T) (name text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
+(export/fn read-candidates [(source text/T) (head text/T) (name text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (let/* [
     ; Dense matches cost less to parse together than in separate ranges.
     (limit (i32/>>> (text/code-unit-length source) 8))
@@ -846,7 +848,7 @@
     (read-ranges source ranges 0 keep out)))
 
 ; Reuse the original source so the scanner keeps absolute offsets for every descendant.
-(fn/private read-ranges [(source text/T) (ranges Candidates) (i i32/T) (keep (-> Form bool/T)) (out (vector/T Form))]
+(fn read-ranges [(source text/T) (ranges Candidates) (i i32/T) (keep (-> Form bool/T)) (out (vector/T Form))]
   (result/T (array/T Form) Error)
   (if (= i (get ranges count)) (variant _ Ok (array/of-vector out))
     (let/* [
@@ -857,7 +859,7 @@
         (vector/append-range out found 0 (array/length found))
         (read-ranges source ranges (+ i 1) keep out)))))
 
-(fn/private read-range [(source text/T) (range Range) (mode Mode)] (result/T Document Error)
+(fn read-range [(source text/T) (range Range) (mode Mode)] (result/T Document Error)
   (let/* [
     (items (new Pending (array/literal Form) 0 (ref/null Frame) (get range end) (ref/null Names)))
     (root (new Frame (ref/null Frame) 0 0 0 false))]
@@ -865,7 +867,7 @@
 
 ; Each run of closers can finish at most one top-level group.
 ; A root brace can take its field context from earlier roots.
-(fn/private head-range [(s text/T) (heads (array/T text/T)) (ranges (vector/T Range))
+(fn head-range [(s text/T) (heads (array/T text/T)) (ranges (vector/T Range))
   (limit i32/T) (start i32/T) (end i32/T)] bool/T
   (let wanted (match (text/code-unit-at s start)
     (123 (return false))
@@ -877,7 +879,7 @@
 ; Reads the top-level groups whose first child is a symbol in `heads`.
 ; Preserves source order, nested forms, spans and the first error of `read-roots`.
 ; Checks the whole document even when the list is empty.
-(fn read-headed-roots [(source text/T) (heads (array/T text/T))] (result/T (array/T Form) Error)
+(export/fn read-headed-roots [(source text/T) (heads (array/T text/T))] (result/T (array/T Form) Error)
   (let/* [
     (limit (i32/>>> (text/code-unit-length source) 7))
     (ranges ((vector/create Range)))
@@ -901,20 +903,20 @@
 ; Reads at most one root with its written occurrences in closing order.
 ; Rejects the start of a second form before scanning its contents.
 ; @param written Skips the occurrence list when false.
-(fn read-one-document [(source text/T) (written bool/T :default true)] (result/T Document Error)
+(export/fn read-one-document [(source text/T) (written bool/T :default true)] (result/T Document Error)
   (parse source (variant _ Single written)))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.
-(fn read-one [(source text/T)] (result/T (option/T Form) Error)
+(export/fn read-one [(source text/T)] (result/T (option/T Form) Error)
   (let doc (try/result (read-one-document source :written false))
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.
 ; Human-facing columns count Unicode scalars and each unpaired unit once.
-(struct/private Position [(line i32/T) (column i32/T)])
+(struct Position [(line i32/T) (column i32/T)])
 
-(fn/private advance [(s text/T) (end i32/T) (at i32/T) (line i32/T) (column i32/T)] Position
+(fn advance [(s text/T) (end i32/T) (at i32/T) (line i32/T) (column i32/T)] Position
   (if (= at end) (new Position line column)
     (match (text/code-unit-at s at)
       (13 (advance s end (+ at 1) (+ line 1) 1))
@@ -925,28 +927,28 @@
         (advance s end (+ at 1) line column))
       (_ (advance s end (+ at 1) line (+ column 1))))))
 
-(fn/private delimiter [(code i32/T)] text/T
+(fn delimiter [(code i32/T)] text/T
   (text/from-code-units (array/literal i32/T code) 0 1))
 
 ; Describes a UTF-16 source offset.
 ; Renders the file label with a one-based line and Unicode scalar column.
-(fn location [(label text/T) (source text/T) (at i32/T)] text/T
+(export/fn location [(label text/T) (source text/T) (at i32/T)] text/T
   (let where (advance source at 0 1 1)
     (text/format label ":" (get where line) ":" (get where column))))
 
 ; Reports a failure at a known offset.
 ; Prefixes the message with its rendered source location.
-(fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
+(export/fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
   (text/format (location label source at) ": " message))
 
 ; Returns the UTF-16 offset of the reader failure.
-(fn error-offset [(error Error)] i32/T
+(export/fn error-offset [(error Error)] i32/T
   (match error
     ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
       (UnterminatedString offset) (InvalidString offset) (UnpairedSurrogate offset) (HexOverflow offset)) offset)))
 
 ; Describes a reader failure without its location.
-(fn error-message [(error Error)] text/T
+(export/fn error-message [(error Error)] text/T
   (match error
     ((ExtraForm _) "expected one expression")
     ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
@@ -957,5 +959,5 @@
     ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))
 
 ; Translates the error into a located diagnostic.
-(fn format-error [(label text/T) (source text/T) (error Error)] text/T
+(export/fn format-error [(label text/T) (source text/T) (error Error)] text/T
   (diagnostic label source (error-offset error) (error-message error)))

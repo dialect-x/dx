@@ -5,28 +5,28 @@
 (import std/iter)
 (import std/text)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok ()
     (do
       (cli/eprintln (text/format "JSON string check failed for " (api/quote label)))
       (cli/exit 1))))
 
 ; Builds raw UTF-16 ranges, including unpaired surrogates.
-(fn/private units [(start i32/T) (end i32/T)] text/T
+(fn units [(start i32/T) (end i32/T)] text/T
   (let out (u16-array/repeat 0 (- end start))
     (do
       (iter/for-each (iter/range start end) (lambda [i] (u16-array/set out (- i start) i)))
       (ref/cast text/T out))))
 
-(fn/private escapes [(start i32/T) (end i32/T)] text/T
+(fn escapes [(start i32/T) (end i32/T)] text/T
   (text/join (array/init (- end start) (lambda [i]
     (let n (+ start i)
       (text/format "\\u" (hex/encode (byte-array/literal (i32/>>> n 8) (i32/& n 255))))))) ""))
 
-(fn/private controls [] text/T
+(fn controls [] text/T
   (text/format (escapes 0 8) "\\b\\t\\n\\u000b\\f\\r" (escapes 14 32)))
 
-(fn/private quoted [(input text/T) (body text/T) (valid bool/T)] unit/T
+(fn quoted [(input text/T) (body text/T) (valid bool/T)] unit/T
   (let/* [
     (result (api/quote input))
     (label (text/format "quote of " (text/code-unit-length input) " units"))]
@@ -34,7 +34,7 @@
       (expect label (api/same result (text/format "\"" body "\"")))
       (expect label (if valid (api/same (api/read result) input) (>= (api/error result) 0))))))
 
-(fn/private quotes [] unit/T
+(fn quotes [] unit/T
   (let/* [
     (many (text/repeat "🙂" 20000))
     (staggered (text/repeat "a🙂ab🙂abc🙂" 16384))
@@ -54,21 +54,21 @@
       (quoted (units 0 65536)
         (text/format prefix (escapes 55296 56319) (units 56319 56321) (escapes 56321 57344) suffix) false))))
 
-(fn/private decoded [(encoded text/T) (expected text/T)] unit/T
+(fn decoded [(encoded text/T) (expected text/T)] unit/T
   (expect encoded (api/same (api/read encoded) expected)))
 
-(enum/private Kind (Plain) (High) (Low) (Invalid))
-(struct/private Piece [(source text/T) (decoded text/T) (kind Kind)])
+(enum Kind (Plain) (High) (Low) (Invalid))
+(struct Piece [(source text/T) (decoded text/T) (kind Kind)])
 
 ; No second piece supplies the two missing hex digits of a truncated escape.
-(fn/private accepted [(a Kind) (b Kind)] bool/T
+(fn accepted [(a Kind) (b Kind)] bool/T
   (match a
     ((Plain) (match b ((Plain) true) (_ false)))
     ((High) (match b ((Low) true) (_ false)))
     (_ false)))
 
 ; Joins raw units so an unpaired surrogate can reach the reader.
-(fn/private adjacent [(prefix text/T) (a Piece) (b Piece)] unit/T
+(fn adjacent [(prefix text/T) (a Piece) (b Piece)] unit/T
   (let/* [
     (encoded (text/join (array/literal text/T "\"" prefix (get a source) (get b source) "\"") ""))
     (offset (api/error encoded))]
@@ -86,7 +86,7 @@
               (expect encoded (api/same (api/payload (api/field m)) expected)))))
         (expect encoded (and (>= offset 0) (<= offset (text/code-unit-length encoded))))))))
 
-(fn/private pairs [] unit/T
+(fn pairs [] unit/T
   (let/* [
     (high (units 55296 55297))
     (low (units 56320 56321))
@@ -109,11 +109,11 @@
       (array/for-each pieces (lambda [a]
         (array/for-each pieces (lambda [b] (adjacent prefix a b)))))))))
 
-(fn/private invalid [(encoded text/T) (at i32/T)] unit/T
+(fn invalid [(encoded text/T) (at i32/T)] unit/T
   (expect encoded (= (api/error encoded) at)))
 
 ; Checks JSON quoting, escape decoding, adjacent UTF-16 pieces and error positions.
-(fn check [] unit/T
+(export/fn check [] unit/T
   (do
     (quotes)
     (decoded " \t\r\n\"abc\"\n " "abc")

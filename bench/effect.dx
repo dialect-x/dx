@@ -11,13 +11,13 @@
 (import std/utf8)
 
 ; Carries one response per resident check.
-(type/alias Replies (iter/T (result/T text/T cli/TextReadError)))
-(struct/private Job [(name text/T) (samples (array/T i64/T))])
+(export/type Replies (iter/T (result/T text/T cli/TextReadError)))
+(struct Job [(name text/T) (samples (array/T i64/T))])
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private save [(path text/T) (value text/T)] unit/T
+(fn save [(path text/T) (value text/T)] unit/T
   (match (utf8/encode value)
     ((Ok bytes) (match (cli/overwrite-file-at 3 path bytes)
       ((Ok _) ())
@@ -25,7 +25,7 @@
     (_ (trap))))
 
 ; Checks the complete success reply or the expected host call path.
-(fn valid [(mode text/T) (host bool/T) (line text/T)] bool/T
+(export/fn valid [(mode text/T) (host bool/T) (line text/T)] bool/T
   (match (json/read line)
     ((Ok reply)
       (if (or (! host) (text/= mode "none"))
@@ -41,7 +41,7 @@
           (_ false))))
     (_ false)))
 
-(fn/private check [(lines Replies) (mode text/T) (value i32/T) (host bool/T)] i64/T
+(fn check [(lines Replies) (mode text/T) (value i32/T) (host bool/T)] i64/T
   (let/* [
     (_ (save "cycle.dx" (cases/program mode value host)))
     (start (clock/now))
@@ -54,7 +54,7 @@
           (do (fail (text/format mode " unexpected checker reply " line)) (trap))))
       (_ (do (fail (text/format mode " missing checker reply")) (trap))))))
 
-(fn/private sample [(lines Replies) (jobs (array/T Job)) (round i32/T) (index i32/T)] unit/T
+(fn sample [(lines Replies) (jobs (array/T Job)) (round i32/T) (index i32/T)] unit/T
   (let size (array/length jobs)
     (if (= round 9) ()
       (if (= index size) (sample lines jobs (+ round 1) 0)
@@ -63,10 +63,10 @@
             (array/set (get job samples) round (check lines (get job name) (+ round 3) false))
             (sample lines jobs round (+ index 1))))))))
 
-(fn/private milliseconds [(ns i64/T)] text/T
+(fn milliseconds [(ns i64/T)] text/T
   (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
 
-(fn/private metrics [(jobs (array/T Job)) (median bool/T)] text/T
+(fn metrics [(jobs (array/T Job)) (median bool/T)] text/T
   (let field (lambda [(job Job)]
     (let samples (get job samples)
       (text/format (json/quote (get job name)) ":"

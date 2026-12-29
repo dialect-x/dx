@@ -6,30 +6,30 @@
 (import integer-model :as model)
 (import integer-mutation :as mutation)
 
-(struct/private Case [(name text/T) (target text/T) (source text/T) (control bool/T) (optimized bool/T)])
+(struct Case [(name text/T) (target text/T) (source text/T) (control bool/T) (optimized bool/T)])
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private widen [(target text/T) (op text/T)] Case
-  (new Case target target (text/format "(fn check [(n i32/T)] i64/T (" op " n))") (text/= target "signed") false))
+(fn widen [(target text/T) (op text/T)] Case
+  (new Case target target (text/format "(export/fn check [(n i32/T)] i64/T (" op " n))") (text/= target "signed") false))
 
-(fn/private wrap [(target text/T) (op text/T)] Case
+(fn wrap [(target text/T) (op text/T)] Case
   (new Case (text/format "wrap-" target) "round-trip"
-    (text/format "(fn check [(n i32/T)] i32/T (i64/low-bits (" op " n)))") false false))
+    (text/format "(export/fn check [(n i32/T)] i32/T (i64/low-bits (" op " n)))") false false))
 
-(fn/private low [(target text/T) (op text/T)] Case
+(fn low [(target text/T) (op text/T)] Case
   (let name (text/format target "-low")
-    (new Case name name (text/format "(fn check [(n i64/T)] i64/T (" op " (i64/low-bits n)))") false false)))
+    (new Case name name (text/format "(export/fn check [(n i64/T)] i64/T (" op " (i64/low-bits n)))") false false)))
 
-(fn/private wide [(target text/T) (op text/T) (optimized bool/T)] Case
+(fn wide [(target text/T) (op text/T) (optimized bool/T)] Case
   (new Case (if optimized (text/format "opt-" target) target) target
     (text/format "(import std/wide :as w)\n(import std/pair)\n"
-      "(fn/private check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T\n"
+      "(fn check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T\n"
       "  (w/" op " (pair/make al ah) (pair/make bl bh)))\n"
       "(export/values \"check\" check)") true optimized))
 
-(fn/private cases [(optimized bool/T)] (array/T Case)
+(fn cases [(optimized bool/T)] (array/T Case)
   (let/* [
     (signed "i64/from-i32")
     (unsigned "i64/from-i32-unsigned")]
@@ -40,22 +40,22 @@
       (wide "subtract" "-" false) (wide "subtract" "-" true))
       (lambda [c] (or optimized (! (get c optimized)))))))
 
-(fn/private plan [(c Case)] unit/T
+(fn plan [(c Case)] unit/T
   (cli/println (text/format (get c name) " " (get c target) (if (get c control) " mutate" " prove"))))
 
-(fn/private alter [(target text/T)] unit/T
+(fn alter [(target text/T)] unit/T
   (match (mutation/alter (fixture/require (cli/read-stdin-text) "disassembly") (! (text/= target "signed")))
     ((Some wat) (cli/println wat))
     (_ (fail (text/format "Expected one instruction to mutate for " target)))))
 
-(fn/private constant [(value i64/T)] text/T
+(fn constant [(value i64/T)] text/T
   (text/format "(i64.const " value ")"))
 
-(fn/private assertion [(script text/Builder) (name text/T) (args text/T) (words (array/T i64/T)) (at i32/T) (signed bool/T)] unit/T
+(fn assertion [(script text/Builder) (name text/T) (args text/T) (words (array/T i64/T)) (at i32/T) (signed bool/T)] unit/T
   (text/append script (text/format (fixture/binary name false) "\n(assert_return (invoke \"check\" " args ") "
     (constant (array/get words at)) (if signed "" (text/format " " (constant (array/get words (+ at 1))))) ")\n")))
 
-(fn/private replay [(script text/Builder) (c Case) (label text/T) (line text/T)] unit/T
+(fn replay [(script text/Builder) (c Case) (label text/T) (line text/T)] unit/T
   (let/* [
     (name (get c name))
     (mutant (text/format name "-mutant"))
@@ -83,7 +83,7 @@
           (assertion script mutant args words count signed)
           (cli/println (text/format label " mutant: sat, replayed " (text/join inputs ", "))))))))
 
-(fn/private check [(script text/Builder) (lines (array/T text/T)) (at i32/T) (c Case)] i32/T
+(fn check [(script text/Builder) (lines (array/T text/T)) (at i32/T) (c Case)] i32/T
   (let/* [
     (label (if (get c optimized) (text/format (get c target) " -O3") (get c name)))
     (end (+ at (if (get c control) 2 1)))]
@@ -94,7 +94,7 @@
       (if (get c control) (replay script c label (array/get lines (+ at 1))) ())
       end)))
 
-(fn/private verify [(items (array/T Case))] unit/T
+(fn verify [(items (array/T Case))] unit/T
   (let/* [
     (script (text/builder))
     (lines (text/split (text/trim-end (fixture/require (cli/read-stdin-text) "solver answers")) "\n"))

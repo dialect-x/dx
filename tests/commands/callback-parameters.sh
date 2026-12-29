@@ -4,12 +4,12 @@ set -euCo pipefail
 source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/callback-fixture.sh"
 
-printf '%s' '(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
-(fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))' >constrained.dx
-printf '%s' '(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T)) (n i32/T)] i32/T
+printf '%s' '(fn invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
+(export/fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))' >constrained.dx
+printf '%s' '(fn invoke [(f (-> i32/T :effects []))] i32/T (f))
+(fn pass [(k (-> (-> i32/T :effects []) i32/T)) (n i32/T)] i32/T
   (apply k (lambda [] (+ n 1))))
-(fn run [(n i32/T)] i32/T (pass invoke n))' >higher.dx
+(export/fn run [(n i32/T)] i32/T (pass invoke n))' >higher.dx
 
 sed 's/ :effects \[\]//g' constrained.dx >ordinary.dx
 sed 's/(invoke (lambda \[\] (+ n 1)))/(let local invoke (apply local (lambda [] (+ n 1))))/' constrained.dx >alias.dx
@@ -30,8 +30,8 @@ check_erasure higher
 bounded='cannot export a function requiring a bounded callback'
 { cat higher.dx; printf '\n(export "pass" pass)'; } >export-helper.dx
 reject_callback export-helper 5:16 check "$bounded"
-sed 's|fn/private|fn|' constrained.dx >public.dx
-reject_callback public 1:5 module "$bounded"
+sed 's|(fn |(export/fn |' constrained.dx >public.dx
+reject_callback public 1:12 module "$bounded"
 { cat constrained.dx; printf '\n(export "call" invoke)'; } >explicit.dx
 reject_callback explicit 3:16 check "$bounded"
 {
@@ -47,8 +47,8 @@ permitted() {
   local modifier=:optional supplied=$argument
   if [[ $mode == required ]]; then
     printf '%s' "(import/fn read \"env\" \"read\" [] i32/T)
-(fn/private use [(f ($kind i32/T :effects [read]))] i32/T :effects [read] $call)
-(fn run [] i32/T :effects [read] (use $argument))" >"$name.dx"
+(fn use [(f ($kind i32/T :effects [read]))] i32/T :effects [read] $call)
+(export/fn run [] i32/T :effects [read] (use $argument))" >"$name.dx"
   else
     name=$mode-$name
     position=6:15
@@ -58,9 +58,9 @@ permitted() {
     fi
     printf '%s' "(import std/option)
 (import/fn read \"env\" \"read\" [] i32/T)
-(fn/private use [(callback (option/T ($kind i32/T :effects [read])) $modifier)] i32/T :effects [read]
+(fn use [(callback (option/T ($kind i32/T :effects [read])) $modifier)] i32/T :effects [read]
   (match callback ((Some f) $call) ((None) 0)))
-(fn run [] i32/T :effects [read] (+ (use) (use :callback $supplied)))" >"$name.dx"
+(export/fn run [] i32/T :effects [read] (+ (use) (use :callback $supplied)))" >"$name.dx"
   fi
   if [[ $mode == default ]]; then
     # Pass None explicitly to compare the default with its expansion.

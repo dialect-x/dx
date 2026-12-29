@@ -11,13 +11,13 @@
 (import std/text)
 (import std/vector)
 
-(fn/private fail [(mode text/T) (message text/T)] unit/T
+(fn fail [(mode text/T) (message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit (if (text/= mode "stage") 3 1))))
 
-(fn/private invalid [(label text/T)] text/T
+(fn invalid [(label text/T)] text/T
   (text/format label ": The encoded data was not valid for encoding utf-8"))
 
-(fn/private preview [(mode text/T) (label text/T) (source text/T) (stage (-> text/T text/T unit/T))] text/T
+(fn preview [(mode text/T) (label text/T) (source text/T) (stage (-> text/T text/T unit/T))] text/T
   (match (match mode
     ((:or "check" "stage") (formatter/try-format-file label source))
     (_ (formatter/try-format source)))
@@ -27,7 +27,7 @@
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
 ; Keeps diagnostics separate from revisions until every file has been checked.
-(fn/private batch [(mode text/T) (files (array/T source-batch/File))] unit/T
+(fn batch [(mode text/T) (files (array/T source-batch/File))] unit/T
   (let/* [
     (out (text/builder))
     (edits ((vector/create (-> unit/T))))
@@ -46,20 +46,20 @@
         (do (vector/for-each edits (lambda [emit] (emit))) (cli/eprintln "ready")) ())
       (do (cli/eprint errors) (cli/exit (if (text/= mode "stage") 3 1))))))
 
-(struct/private Edit [(fd i32/T) (path text/T) (label text/T) (source text/T) (result text/T)])
+(struct Edit [(fd i32/T) (path text/T) (label text/T) (source text/T) (result text/T)])
 
-(fn/private verify [(edit Edit)] unit/T
+(fn verify [(edit Edit)] unit/T
   (match (cli/read-file-text-at (get edit fd) (get edit path) :follow false)
     ((Ok source) :when (text/= source (get edit source)) ())
     (_ (fail "write" (text/format (get edit label) ": file changed during edit")))))
 
-(fn/private save [(edit Edit)] unit/T
+(fn save [(edit Edit)] unit/T
   (let bytes (match (utf8/encode (get edit result)) ((Ok data) data) (_ (trap)))
     (match (cli/overwrite-file-at (get edit fd) (get edit path) bytes)
       ((Ok _) ())
       ((Err code) (fail "write" (text/format (get edit label) ": cannot write file (errno " code ")"))))))
 
-(fn/private check-entry [(fd i32/T) (base text/T) (path text/T) (mode text/T) (edits (vector/T Edit))] text/T
+(fn check-entry [(fd i32/T) (base text/T) (path text/T) (mode text/T) (edits (vector/T Edit))] text/T
   (let label (repository-path/label base path)
     (match (cli/read-file-text-at fd path :follow false)
       ((Ok source) (preview mode label source (lambda [original result]
@@ -67,7 +67,7 @@
       ((Err (InvalidUtf8 _)) (invalid label))
       ((Err (Io code)) (text/format label ": cannot read file (errno " code ")")))))
 
-(fn/private check-tree [(fd i32/T) (root text/T) (mode text/T) (edits (vector/T Edit))] bool/T
+(fn check-tree [(fd i32/T) (root text/T) (mode text/T) (edits (vector/T Edit))] bool/T
   (let/* [
     (base (repository-path/directory-label root))
     (files (repository-path/files "." (lambda [path] (cli/read-directory-at fd path))
@@ -78,11 +78,11 @@
         ((Err problem) (text/format "Cannot list directory: " (repository-path/label base (get problem path)))))
         (if (text/= message "") failed (do (cli/eprintln message) true)))))))
 
-(fn/private check-trees [(paths (array/T text/T)) (mode text/T) (edits (vector/T Edit)) (i i32/T) (failed bool/T)] bool/T
+(fn check-trees [(paths (array/T text/T)) (mode text/T) (edits (vector/T Edit)) (i i32/T) (failed bool/T)] bool/T
   (if (= i (array/length paths)) failed
     (check-trees paths mode edits (+ i 1) (or (check-tree (+ i 3) (array/get paths i) mode edits) failed))))
 
-(fn/private trees [(paths (array/T text/T)) (mode text/T)] unit/T
+(fn trees [(paths (array/T text/T)) (mode text/T)] unit/T
   (let/* [
     (edits ((vector/create Edit)))
     (failed (check-trees paths mode edits 0 false))]

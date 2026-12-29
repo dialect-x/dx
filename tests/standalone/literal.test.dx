@@ -10,24 +10,24 @@
   (import std/v128 :as vector)
 
   ; Classifies an exact integer using a literal or an inclusive interval.
-  (fn classify [(value w/T :default (w/literal "9007199254740993"))] i32/T
+  (export/fn classify [(value w/T :default (w/literal "9007199254740993"))] i32/T
     (match value
       ((:or (w/literal "9007199254740993") (w/literal "-9223372036854775808")) 1)
       ((:range (w/literal "-7") (w/literal "7")) 2)
       (_ 3)))
 
   ; Keeps omitted fields in their declared types.
-  (struct Reading [
+  (export/struct Reading [
     (count w/T :default (w/literal "-9223372036854775808"))
     (ratio single/T :default (single/literal "-0"))
     (factor double/T :default (double/literal 3.5))
     (data (xs/T i32/T) :default (xs/literal _))])
 
   ; Reads the final byte of a default vector.
-  (fn last [(v vector/T :default (vector/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 255]))] i32/T
+  (export/fn last [(v vector/T :default (vector/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 255]))] i32/T
     (i8x16/extract-lane-unsigned v 15)))
 
-(fn/private swap-adjacent [(word i32/T :default 0x80FF00AB)] i32/T
+(fn swap-adjacent [(word i32/T :default 0x80FF00AB)] i32/T
   (i32/| (i32/>>> (i32/& word 0xFF00FF00) 8)
     (i32/<< (i32/& word 0x00FF00FF) 8)))
 

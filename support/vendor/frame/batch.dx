@@ -4,11 +4,11 @@
 (import rectangle)
 
 ; Reserves one list descriptor and up to 3276 five-word rectangles.
-(memory output 1 1)
+(export/memory output 1 1)
 ; Exposes the result page to the host.
 (export "memory" (memory output))
 
-(fn/private write [(offset i32/T) (item rectangle/T)] unit/T
+(fn write [(offset i32/T) (item rectangle/T)] unit/T
   (if (or (< (get item width) 0) (< (get item height) 0)) (trap)
     (do
       (memory/store-i32 output offset (get item x))
@@ -17,7 +17,7 @@
       (memory/store-i32 output (+ offset 12) (get item height))
       (memory/store-i32 output (+ offset 16) (get item rgba)))))
 
-(fn/private copy [(items (array/T rectangle/T)) (index i32/T)] unit/T
+(fn copy [(items (array/T rectangle/T)) (index i32/T)] unit/T
   (if (= index (array/length items)) ()
     (do
       (write (+ 8 (* index 20)) (array/get items index))
@@ -25,7 +25,7 @@
 
 ; Returns the address of a list descriptor valid until the next call.
 ; Traps on negative extents or more than 3276 rectangles.
-(fn encode [(items (array/T rectangle/T))] i32/T
+(export/fn encode [(items (array/T rectangle/T))] i32/T
   (if (> (array/length items) 3276) (trap)
     (do
       (copy items 0)

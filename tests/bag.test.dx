@@ -5,10 +5,10 @@
 (import std/option)
 (import std/pair)
 
-(fn/private (some A) [(value (option/T A))] A
+(fn (some A) [(value (option/T A))] A
   (match value ((Some x) x) ((None) (trap))))
 
-(fn/private (absent A) [(value (option/T A))] bool/T
+(fn (absent A) [(value (option/T A))] bool/T
   (match value ((None) true) (_ false)))
 
 (test "empty bag has no ranks to select and removing an absent item leaves it empty"
@@ -79,7 +79,7 @@
       (= (bag/size (bag/remove full 10)) 2147483646))))
 
 ; Selects the lower median directly from occurrence ranks.
-(fn/private median [(values (bag/T i32/T))] (option/T i32/T)
+(fn median [(values (bag/T i32/T))] (option/T i32/T)
   (bag/maybe-at values (i32// (- (bag/size values) 1) 2)))
 
 (test "bag median follows a sliding window with repeated samples"

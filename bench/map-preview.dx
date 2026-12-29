@@ -8,11 +8,11 @@
 (import std/set)
 (import std/text)
 
-(fn/private (repeat T) [(run (-> T)) (n i32/T)] T
+(fn (repeat T) [(run (-> T)) (n i32/T)] T
   (let value (run)
     (if (= n 1) value (repeat run (- n 1)))))
 
-(fn/private (check T) [(name text/T) (rounds i32/T) (expected (array/T i32/T)) (length i32/T)
+(fn (check T) [(name text/T) (rounds i32/T) (expected (array/T i32/T)) (length i32/T)
   (run (-> (array/T T))) (valid (-> T i32/T bool/T))] unit/T
   (sample/measure name
     (lambda [] (repeat run rounds))
@@ -20,12 +20,12 @@
       (and (= (array/length items) length)
         (iter/all (iter/range 0 length) (lambda [i] (valid (array/get items i) (array/get expected i))))))))
 
-(fn/private same-key [(item i32/T) (key i32/T)] bool/T (= item key))
+(fn same-key [(item i32/T) (key i32/T)] bool/T (= item key))
 
-(fn/private same-entry [(item (pair/T i32/T i32/T)) (key i32/T)] bool/T
+(fn same-entry [(item (pair/T i32/T i32/T)) (key i32/T)] bool/T
   (and (= (get item first) key) (= (get item second) (+ key 1))))
 
-(fn/private run [(name text/T) (n i32/T) (stride i32/T) (skip i32/T) (limit i32/T) (size i32/T) (rounds i32/T)] unit/T
+(fn run [(name text/T) (n i32/T) (stride i32/T) (skip i32/T) (limit i32/T) (size i32/T) (rounds i32/T)] unit/T
   (let/* [
     (table ((map/create i32/T i32/T)))
     (items ((set/create i32/T)))
@@ -58,7 +58,7 @@
           (check (text/format name "-entries") rounds expected size (lambda [] (map/entries-unsorted table)) same-entry))
         ()))))
 
-(fn/private branches [] unit/T
+(fn branches [] unit/T
   (let tree (radix-trie/create)
     (do
       (iter/for-each (iter/range 0 64) (lambda [i]

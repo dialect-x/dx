@@ -1,6 +1,6 @@
 (import std/immutable-array :as fixed)
 
-(fn/private (first A) [(items (fixed/T A))] A (fixed/get items 0))
+(fn (first A) [(items (fixed/T A))] A (fixed/get items 0))
 
 (test "an immutable literal preserves order and supplies a mutable copy"
   (let/* [

@@ -1,11 +1,11 @@
-(type/alias Node recursive-array/T)
-(type/alias Branch recursive-array/Required)
-(type/alias Frozen immutable-recursive-array/Required)
+(export/type Node recursive-array/T)
+(export/type Branch recursive-array/Required)
+(export/type Frozen immutable-recursive-array/Required)
 
-(passive-elements clear (Nullable Node) [(ref/null Node)])
-(passive-elements frozen (Nullable immutable-recursive-array/T) [(ref/null immutable-recursive-array/T)])
-(passive-elements leaves Branch [])
-(passive-elements frozen-leaves Frozen [])
+(export/passive-elements clear (Nullable Node) [(ref/null Node)])
+(export/passive-elements frozen (Nullable immutable-recursive-array/T) [(ref/null immutable-recursive-array/T)])
+(export/passive-elements leaves Branch [])
+(export/passive-elements frozen-leaves Frozen [])
 
 (test "recursive segment constructors retain the destination heap and accept empty ranges after drop"
   (let/* [

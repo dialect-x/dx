@@ -17,36 +17,36 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Shape
+(enum Shape
   (Continuation signature/Type (option/T signature/Type))
   (Native (array/T signature/Type) (option/T signature/Type))
   (Closure (array/T signature/Type))
   (Array signature/Type)
   (Fields (array/T declaration/Field) (option/T signature/Type))
   (Cases (array/T declaration/Case) bool/T))
-(struct/private Node [(type signature/Type) (shape Shape) (mut marker (array/T i32/T))
+(struct Node [(type signature/Type) (shape Shape) (mut marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T) (prior (Nullable Node))])
 
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
-(struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
+(export/struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
   (types signature/TypeStack) (identities identity/Plans) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))
   (mut prior (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut step i32/T) (mut suffix i32/T)
   (mut branch (Nullable signature/Type)) (mut branch-suffix i32/T) (mut right (Nullable signature/Type)) (mut weight i32/T)])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
-(fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
+(export/fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
   (new T groups entry symbols heap (signature/type-stack :retain true) (identity/plans entry heap) (map/create) 0 (list/empty)
     (ref/null signature/Type) (ref/null signature/Type) 0 0
     (ref/null signature/Type) 0 (ref/null signature/Type) 0))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
-(struct Record [(fields (array/T declaration/Field)) (index i32/T)])
+(export/struct Record [(fields (array/T declaration/Field)) (index i32/T)])
 
 ; Explicit recursive groups are indexed by declaration.
-(fn/private key [(type signature/Type)] (pair/T text/T text/T)
+(fn key [(type signature/Type)] (pair/T text/T text/T)
   (match (signature/underlying type)
     ({head (Named item)} (symbol/result-key item))
     ; A continuation built from a named callback depends on the group without joining it.
@@ -55,13 +55,13 @@
     ({name label} (pair/make "" label))))
 
 ; Include later siblings so a short first branch cannot hide a deep application.
-(fn/private sibling-key [(work signature/TypeStack) (args (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
+(fn sibling-key [(work signature/TypeStack) (args (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
   (if (= i (array/length args)) code
     (sibling-key work args (+ i 1) (+ code (signature/compound-count work (array/get args i))))))
 
 ; Nested applications can share the same head and immediate argument heads at every level.
 ; Follow the first compound argument and mix in its final type without hashing each intermediate type.
-(fn/private chain-key [(work signature/TypeStack) (args (array/T signature/Type)) (slot i32/T) (code i32/T) (last (Nullable signature/Type))] i32/T
+(fn chain-key [(work signature/TypeStack) (args (array/T signature/Type)) (slot i32/T) (code i32/T) (last (Nullable signature/Type))] i32/T
   (if (= slot (array/length args))
     (match last ((non-null item) (+ (* code 31) (signature/type-key item))) (null code))
     (match (signature/underlying (array/get args slot))
@@ -71,14 +71,14 @@
 
 ; A projected field may hold a shallow slot copy with the same resolved arguments.
 ; Only layout keys can ignore that occurrence boundary.
-(fn/private same-layout [(prior (Nullable signature/Type)) (type signature/Type)] bool/T
+(fn same-layout [(prior (Nullable signature/Type)) (type signature/Type)] bool/T
   (match prior
     (null false)
     ((non-null base) (or (ref/same base type)
       (and (ref/same (get base args) (get type args)) (signature/same-head base type))))))
 
 ; Reuse the endpoint and count when two lookups follow the same compound edge.
-(fn/private adjacent-suffix [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
+(fn adjacent-suffix [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
   (let suffix (if (ref/same (get state child) (ref/nullable type))
     (- (get state suffix) (* 31 (get state step)))
     (if (same-layout (get state prior) child)
@@ -94,7 +94,7 @@
       suffix)))
 
 ; Count wrapper edges skipped by walk and assigned while preserving the final constructor.
-(fn/private follow-edge [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
+(fn follow-edge [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
   (match child
     ({head (Builtin) name (:or "Nullable" ":wasm/exact") args (:array inner)}
       (match (signature/underlying inner)
@@ -106,7 +106,7 @@
 ; Keep the last binary branch across visits to its unary siblings.
 ; Subtract the current root and left subtree on descent and restore them on ascent.
 ; An oversized right subtree remains oversized on ascent and must be recounted on descent.
-(fn/private branch-key [(state T) (type signature/Type) (left signature/Type) (right signature/Type)] i32/T
+(fn branch-key [(state T) (type signature/Type) (left signature/Type) (right signature/Type)] i32/T
   (let/* [
     (work (get state types))
     (prior (get state weight))
@@ -127,7 +127,7 @@
       suffix)))
 
 ; Only arguments after the first compound child contribute to the edge's weight.
-(fn/private first-compound-key [(state T) (type signature/Type) (args (array/T signature/Type))
+(fn first-compound-key [(state T) (type signature/Type) (args (array/T signature/Type))
   (slot i32/T) (code i32/T)] i32/T
   (if (= slot (array/length args)) code
     (match (signature/underlying (array/get args slot))
@@ -140,7 +140,7 @@
             (follow-edge state type child (sibling-key (get state types) args (+ slot 1) 1)))))
       (_ (first-compound-key state type args (+ slot 1) code)))))
 
-(fn/private layout-key [(state T) (type signature/Type)] i32/T
+(fn layout-key [(state T) (type signature/Type)] i32/T
   (let code (signature/type-key type)
     (match (signature/underlying type)
       ((:as {native-id null args (:as (:array _ :rest) args)} base)
@@ -150,17 +150,17 @@
       (_ code))))
 
 ; Only the type key is shared within a bucket.
-(fn/private find-node [(items (Nullable Node)) (type signature/Type)] (Nullable Node)
+(fn find-node [(items (Nullable Node)) (type signature/Type)] (Nullable Node)
   (match items
     (null items)
     ((non-null node)
       (if (signature/same (get node type) type) items (find-node (get node prior) type)))))
 
-(fn/private known [(state T) (type signature/Type)] (Nullable Node)
+(fn known [(state T) (type signature/Type)] (Nullable Node)
   (find-node (map/get-or (get state nodes) (layout-key state type) (ref/null Node)) type))
 
 ; A null result requests further lowering, while a nullable Wasm reference has a concrete binary/Value.
-(fn/private scalar [(state T) (type signature/Type)] (Nullable binary/Value)
+(fn scalar [(state T) (type signature/Type)] (Nullable binary/Value)
   (match (get type head)
     ((Builtin)
       (ref/nullable
@@ -193,7 +193,7 @@
     ((Exit _) (ref/nullable (variant binary/Value I32)))
     (_ (ref/null binary/Value))))
 
-(fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
+(fn describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
     ({head (Builtin) name (:or "cont/T" "FnRef")}
       (let parent (match (get type native-id)
@@ -224,7 +224,7 @@
     (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
 
 ; Use declaration names so a local import alias cannot reorder the group.
-(fn/private name [(state T) (input signature/Type)] text/T
+(fn name [(state T) (input signature/Type)] text/T
   (let/* [
     (type (signature/underlying input))
     (base (match type
@@ -240,16 +240,16 @@
     (if (or (= (array/length args) 0) (! (ref/is-null (get type native-id)))) base
       (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
 
-(struct/private NamedNode [(node Node) (name text/T)])
+(struct NamedNode [(node Node) (name text/T)])
 
 ; The ABI orders by UTF-16 length first and then by code units.
-(fn/private node-order [] (-> NamedNode NamedNode order/T)
+(fn node-order [] (-> NamedNode NamedNode order/T)
   (order/then
     (order/by (lambda [entry] (text/code-unit-length (get entry name))))
     (order/by (lambda [entry] (get entry name)))))
 
 ; The base and its subtypes precede all nominal markers.
-(fn/private reserve [(index i32/T) (node Node)] i32/T
+(fn reserve [(index i32/T) (node Node)] i32/T
   (do (set node index index)
     (match (get node shape)
       ((Closure _) (do (set node index (+ index 1)) (+ index 2)))
@@ -258,13 +258,13 @@
       (_ (+ index 1)))))
 
 ; Nullability changes the reference encoding but shares the underlying heap definition.
-(fn/private nullable [(type binary/Value)] binary/Value
+(fn nullable [(type binary/Value)] binary/Value
   (match type
     ((Ref index) (variant _ Nullable index))
     ((ExactRef index false) (variant _ ExactRef index true))
     (_ (trap))))
 
-(fn/private assigned [(state T) (input signature/Type)] binary/Value
+(fn assigned [(state T) (input signature/Type)] binary/Value
   (let type (signature/underlying input)
     (do (match type
       ({head (Builtin) name "Nullable" args (:array inner)} (return (nullable (assigned state inner))))
@@ -277,15 +277,15 @@
           ((non-null node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
           (_ (trap))))))))
 
-(fn/private linked-index [(state T) (type (option/T signature/Type))] (option/T i32/T)
+(fn linked-index [(state T) (type (option/T signature/Type))] (option/T i32/T)
   (option/map type (lambda [target]
     (match (assigned state target) ((Ref index) index) (_ (trap))))))
 
-(fn/private group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
+(fn group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
   (if (> (map/size (get state groups)) 0) (map/get (get state groups) (key type))
     (variant _ None)))
 
-(fn/private member [(state T) (node Node)] binary/Member
+(fn member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
     ((Continuation callback parent)
       (match (assigned state callback)
@@ -309,7 +309,7 @@
         (linked-index state (get group describes)) (linked-index state (get group descriptor))))
       (_ (new binary/Member {:shape marker (get node marker)})))))
 
-(fn/private pop-group [(state T) (root Node) (items (vector/T Node))] (array/T Node)
+(fn pop-group [(state T) (root Node) (items (vector/T Node))] (array/T Node)
   (match (get state stack)
     ((Empty) (trap))
     ((Link node rest)
@@ -319,7 +319,7 @@
 
 ; A field can point forward inside a recursion group, but a parent index must precede its child.
 ; Preserve the usual name order except where an unassigned parent has to move first.
-(fn/private reserve-member [(state T) (members (vector/T Node)) (index i32/T) (node Node)] i32/T
+(fn reserve-member [(state T) (members (vector/T Node)) (index i32/T) (node Node)] i32/T
   (if (>= (get node index) 0) index
     (let next (match (get node shape)
       ((:or (Fields _ (Some parent)) (Native _ (Some parent)) (Continuation _ (Some parent)))
@@ -330,7 +330,7 @@
       (do (vector/push members node) (reserve next node)))))
 
 ; An explicit group may join components but cannot split a real cycle.
-(fn/private finish [(state T) (root Node)] (result/T unit/T signature/Error)
+(fn finish [(state T) (root Node)] (result/T unit/T signature/Error)
   (let/* [
     (heap (get state heap))
     (nodes (pop-group state root (vector/create)))
@@ -383,11 +383,11 @@
               (lambda [index entry] (reserve-member state members index (get entry node))))
             (binary/group heap (array/map-vector members (lambda [node] (member state node))))))))))))
 
-(struct/private Frame [(node Node) (path (list/T signature/Specialization))
+(struct Frame [(node Node) (path (list/T signature/Specialization))
   (projected bool/T) (mut pending (list/T signature/Type))])
 
 ; Preserve declaration order when suspending a parent to visit a new dependency.
-(fn/private dependencies [(shape Shape)] (list/T signature/Type)
+(fn dependencies [(shape Shape)] (list/T signature/Type)
   (match shape
     ((Closure parts) (list/of-array parts))
     ((Native parts parent)
@@ -403,7 +403,7 @@
 
 ; Wide function signatures project their slots in order.
 ; Bound the scan for out-of-order fields so discovering projections stays linear in the dependency count.
-(fn/private projected-dependencies [(args (array/T signature/Type)) (slots (array/T signature/Type))
+(fn projected-dependencies [(args (array/T signature/Type)) (slots (array/T signature/Type))
   (pending (list/T signature/Type)) (next i32/T) (out (list/T signature/Type))] (option/T (list/T signature/Type))
   (match pending
     ((Empty) (variant _ Some (list/reverse out)))
@@ -419,16 +419,16 @@
           (_ (variant _ None)))))))
 
 ; Establish a fresh identity for each immediate slot without copying its descendants.
-(fn/private separate-slots [(input signature/Type)] signature/Type
+(fn separate-slots [(input signature/Type)] signature/Type
   (let base (signature/underlying input)
     (with base {args (array/map (get base args) (lambda [arg]
       (let part (signature/underlying arg) (with part {args (get part args)}))))})))
 
-(struct/private Entry [(type signature/Type) (shape Shape) (pending (list/T signature/Type)) (projected bool/T)])
+(struct Entry [(type signature/Type) (shape Shape) (pending (list/T signature/Type)) (projected bool/T)])
 
 ; Built-in arrays and functions project their original slots in order.
 ; Keep the same child identities during descent and final member assignment.
-(fn/private projected-entry [(state T) (input signature/Type)] (option/T Entry)
+(fn projected-entry [(state T) (input signature/Type)] (option/T Entry)
   (let direct (match input
     ({head (Builtin) name (:or "array/T" "immutable-array/T" "->")} true)
     ; A multi-value result expands into separate callback slots.
@@ -444,7 +444,7 @@
       (project-fields state input))))
 
 ; Compare against distinct slots before following a projection through a declaration.
-(fn/private project-fields [(state T) (input signature/Type)] (option/T Entry)
+(fn project-fields [(state T) (input signature/Type)] (option/T Entry)
   (let slots (separate-slots input)
     (match (describe state slots)
       ((Ok shape)
@@ -458,7 +458,7 @@
       (_ (variant _ None)))))
 
 ; Follow direct projections before starting the occurrence-sensitive growth walk.
-(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Specialization)) (shared bool/T)]
+(fn enter [(state T) (input signature/Type) (path (list/T signature/Specialization)) (shared bool/T)]
   (result/T Frame signature/Error)
   (let/* [
     (base (if shared (signature/underlying input) input))
@@ -506,7 +506,7 @@
 
 ; A new child contributes its low link on return.
 ; An edge to an active node uses its discovery order instead.
-(fn/private walk [(state T) (frames (list/T Frame))] (result/T unit/T signature/Error)
+(fn walk [(state T) (frames (list/T Frame))] (result/T unit/T signature/Error)
   (match frames
     ((Empty) (variant _ Ok ()))
     ((Link {node parent pending (Empty)} rest)
@@ -539,10 +539,10 @@
 
 ; Layout needs distinct occurrences for growth checks.
 ; Copy only resolved arguments because an alias retains both its inputs and their expansion.
-(struct/private CopyFrame [(source (array/T signature/Type)) (out (array/T signature/Type))
+(struct CopyFrame [(source (array/T signature/Type)) (out (array/T signature/Type))
   (next i32/T) (rest (Nullable CopyFrame))])
 
-(fn/private copy-arguments [(source (array/T signature/Type)) (out (array/T signature/Type))
+(fn copy-arguments [(source (array/T signature/Type)) (out (array/T signature/Type))
   (i i32/T) (rest (Nullable CopyFrame))] unit/T
   (if (= i (array/length source))
     (match rest
@@ -562,14 +562,14 @@
             (copy-arguments args children 0 (if (= next (array/length source)) rest
               (ref/nullable (new CopyFrame source out next rest))))))))))
 
-(fn/private fresh [(input signature/Type)] signature/Type
+(fn fresh [(input signature/Type)] signature/Type
   (let/* [
     (base (signature/underlying input))
     (args (get base args))
     (out (array/repeat base (array/length args)))]
     (do (copy-arguments args out 0 (ref/null CopyFrame)) (with base {args out}))))
 
-(fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
+(fn resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
   (match (known state type)
     ((non-null node) (variant _ Ok node))
     (null
@@ -579,7 +579,7 @@
 
 ; Lowers a concrete parameter, result or local.
 ; Resolves dependencies and returns its Wasm storage type.
-(fn value [(state T) (type signature/Type)] (result/T binary/Value signature/Error)
+(export/fn value [(state T) (type signature/Type)] (result/T binary/Value signature/Error)
   (match type
     ({head (Builtin) name "Nullable" args (:array inner)}
       (variant _ Ok (nullable (try/result (value state (signature/underlying inner))))))
@@ -593,7 +593,7 @@
 
 ; Addresses the fields of a concrete record.
 ; Resolves its heap group and returns its fields in declaration order.
-(fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
+(export/fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
   (let node (try/result (resolve state (signature/ordinary-reference type)))
     (match (get node shape)
       ((Fields fields _) :when (! (signature/named-array (get node type))) (variant _ Ok (new Record fields (get node index))))
@@ -602,7 +602,7 @@
 
 ; Lowers an enum case or payload pattern.
 ; Locates the base tag type and its case subtypes.
-(fn enum-layout [(state T) (type signature/Type)] (result/T binary/Enum signature/Error)
+(export/fn enum-layout [(state T) (type signature/Type)] (result/T binary/Enum signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
       ((Cases _ payload) (variant _ Ok (new binary/Enum (get node index) payload)))
@@ -610,7 +610,7 @@
 
 ; Inspects a specialized enum during method generation.
 ; @returns the same ordered cases used to lay out its payloads.
-(fn enum-cases [(state T) (type signature/Type)] (result/T (array/T declaration/Case) signature/Error)
+(export/fn enum-cases [(state T) (type signature/Type)] (result/T (array/T declaration/Case) signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
       ((Cases cases _) (variant _ Ok cases))

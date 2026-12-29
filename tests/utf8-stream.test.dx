@@ -5,7 +5,7 @@
 (import std/utf8)
 
 ; Represents one byte chunk or a failure supplied by the test reader.
-(type/alias Block (result/T byte-array/T text/T))
+(export/type Block (result/T byte-array/T text/T))
 
 (test "UTF-8 sizing rejects unpaired surrogates at their original code unit offsets"
   (let encode (lambda [(data units/T)] (utf8/encode (ref/cast text/T data)))
@@ -198,7 +198,7 @@
     (text/= (utf8/decode-lossy (byte-array/literal 240 143 191 191 244 144 128 128)) "��������")
     (text/= (utf8/decode-lossy (byte-array/literal 255 240 144 240 159 153 130 194)) "��🙂�")))
 
-(fn/private lossy [(source (iter/T Block))] (iter/T (result/T text/T text/T))
+(fn lossy [(source (iter/T Block))] (iter/T (result/T text/T text/T))
   (utf8/read-lossy-chunks (lambda []
     (match (iter/next source)
       ((Some block) block)

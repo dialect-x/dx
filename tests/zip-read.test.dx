@@ -7,41 +7,41 @@
 (import std/text)
 (import std/zip)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
 
-(fn/private part [(data byte-array/T) (first i32/T) (end i32/T)] byte-array/T
+(fn part [(data byte-array/T) (first i32/T) (end i32/T)] byte-array/T
   (match (byte-array/slice data first end) ((Some chunk) chunk) (_ (trap))))
 
-(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+(fn join [(parts (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat parts) ((Some data) data) (_ (trap))))
 
 ; The local header starts at 0, the directory at 33 and the end record at 80.
-(fn/private stored [] byte-array/T
+(fn stored [] byte-array/T
   (bytes (text/format "504b0304140000000000000021009a65f825020000000200000001000000616458"
     "504b01021400140000000000000021009a65f8250200000002000000010000000000000000000000800100000000"
     "61504b050600000000010001002f000000210000000000")))
 
 ; A writer without seeking leaves zero sizes in the local header and emits the descriptor after the data.
-(fn/private streamed [] byte-array/T
+(fn streamed [] byte-array/T
   (bytes (text/format "504b03041400080008000000210000000000000000000000000001000000"
     "614b4c4a4e1c454944050200504b070884b8c4d00b0000002c010000"
     "504b010214001400080008000000210084b8c4d00b0000002c010000010000000000000000000000800100000000"
     "61504b050600000000010001002f0000003a0000000000")))
 
-(fn/private valid [(data byte-array/T)] bool/T
+(fn valid [(data byte-array/T)] bool/T
   (match (zip/decode data 2 :max-entries 1)
     ((Ok (:array {name "a" data (:bytes 100 88)})) true)
     (_ false)))
 
-(fn/private pattern [(data byte-array/T)] bool/T
+(fn pattern [(data byte-array/T)] bool/T
   (match (zip/decode data 300)
     ((Ok (:array {name "a" data body}))
       (and (= (byte-array/length body) 300)
         (iter/all (iter/range 0 300) (lambda [i] (= (byte-array/get body i) (+ 97 (i32/% i 3)))))))
     (_ false)))
 
-(fn/private corrupt [(data byte-array/T) (offset i32/T)] bool/T
+(fn corrupt [(data byte-array/T) (offset i32/T)] bool/T
   (let copy (byte-array/clone data)
     (do
       (byte-array/set copy offset (i32/^ 1 (byte-array/get copy offset)))
@@ -196,7 +196,7 @@
       (! (result/is-ok (zip/decode data 2147483647))))))
 
 ; Each file occupies 32 bytes and each central directory record occupies 47.
-(fn/private pair [] byte-array/T
+(fn pair [] byte-array/T
   (let entries (array/literal _
     (new zip/Entry "x" (byte-array/literal 33)) (new zip/Entry "y" (byte-array/literal 44)))
     (match (zip/encode entries 180) ((Ok data) data) (_ (trap)))))

@@ -5,15 +5,15 @@
 (import std/set)
 (import std/text)
 
-(struct/private Key [(id i32/T)] :derive [equal/Eq])
-(fn/private collide [(_ Key)] i32/T 0)
+(struct Key [(id i32/T)] :derive [equal/Eq])
+(fn collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
 
-(fn/private (measure Item) [(name text/T) (rounds i32/T) (count i32/T)
+(fn (measure Item) [(name text/T) (rounds i32/T) (count i32/T)
   (run (-> (set/T Item)))] unit/T
   (sample/measure-sum name rounds count (lambda [] (set/size (run)))))
 
-(fn/private (compare (Item hash/Hash)) [(label text/T) (rounds i32/T) (left (set/T Item))
+(fn (compare (Item hash/Hash)) [(label text/T) (rounds i32/T) (left (set/T Item))
   (right (set/T Item)) (both i32/T)] unit/T
   (let only (- (set/size left) both)
     (do
@@ -26,17 +26,17 @@
       (sample/measure-sum (text/format label "-subset") rounds (if (= only 0) 1 0)
         (lambda [] (if (set/is-subset left right) 1 0))))))
 
-(fn/private sparse [(size i32/T) (keep i32/T)] (set/T i32/T)
+(fn sparse [(size i32/T) (keep i32/T)] (set/T i32/T)
   (let s (set/of-iter (iter/range 0 size))
     (do
       (iter/for-each (iter/range 0 size) (lambda [i]
         (if (= i keep) () (do (set/remove s i) ()))))
       s)))
 
-(fn/private keys [(start i32/T) (n i32/T)] (set/T Key)
+(fn keys [(start i32/T) (n i32/T)] (set/T Key)
   (set/of-iter (iter/map (iter/range start (+ start n)) (lambda [i] (new Key i)))))
 
-(fn/private names [(start i32/T) (n i32/T)] (set/T text/T)
+(fn names [(start i32/T) (n i32/T)] (set/T text/T)
   (set/of-iter (iter/map (iter/range start (+ start n)) (lambda [i]
     (text/format "compiler/source/generated/module-" (text/of-i32 i) ".dx")))))
 

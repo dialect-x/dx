@@ -10,7 +10,7 @@ recover_source inflate inflate-one inflate
 recover_source inflate inflate-all
 grep -Eq '\(mut field[0-9]+ R[0-9]+\)' "$work/base64-one.dx"
 grep -Fq ':wasm/structural' "$work/order-one.dx"
-grep -Fq '(fn/type ' "$work/order-one.dx"
+grep -Fq '(export/fn/type ' "$work/order-one.dx"
 if grep -F 'recovered-layout' "$work/order-one.dx"; then exit 1; fi
 grep -Fq '(namespace recovered-layout' "$work/leb-one.dx"
 

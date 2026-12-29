@@ -23,7 +23,7 @@ mixed --jobs 2
 mixed --compiler "$compiler" --jobs 1
 rm err.test.dx
 printf '%s\n' '(test "alpha" true)' >a.test.dx
-printf '%s\n' '(fn value [] i32/T 42)' >'sub dir/dep.dx'
+printf '%s\n' '(export/fn value [] i32/T 42)' >'sub dir/dep.dx'
 printf '%s\n' '(import dep)' '(test "gamma" (= (compile (dep/value)) 42))' >'sub dir/c.test.dx'
 touch -t 200001010000 'sub dir/dep.dx'
 all=$'ok a.test.dx · alpha\nok b.test.dx · beta\nok sub dir/c.test.dx · gamma\n3 passed, 0 failed, 0 file errors\n'
@@ -36,7 +36,7 @@ ln "${tables[@]}" originals/
 invoke 0 "$all" test
 for file in "${tables[@]}"; do [[ $file -ef originals/${file##*/} ]] || exit 1; done
 invoke 0 $'ok sub dir/c.test.dx · gamma\n1 passed, 0 failed, 0 file errors\n' test --filter gamma .
-printf '%s\n' '(fn value [] i32/T 43)' >'sub dir/dep.dx'
+printf '%s\n' '(export/fn value [] i32/T 43)' >'sub dir/dep.dx'
 touch -t 200001010000 'sub dir/dep.dx'
 invoke 1 $'ok a.test.dx · alpha\nok b.test.dx · beta\n2 passed, 1 failed, 0 file errors\n' test .
 grep -Fxq '    actual: 43' err

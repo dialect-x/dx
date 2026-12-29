@@ -4,7 +4,7 @@
 (import std/pair)
 (import std/result :as r)
 
-(fn/private (record A) [(log (array/T i32/T)) (digit i32/T) (value A)] A
+(fn (record A) [(log (array/T i32/T)) (digit i32/T) (value A)] A
   (do (array/set log 0 (+ (* 10 (array/get log 0)) digit)) value))
 
 (test "present values skip fallback bodies even for false and nested absence"
@@ -40,10 +40,10 @@
       (lambda [error] (record log 4 (if error (+ n 2) 0)))))]
     (and (= out 42) (= (array/get log 0) 1234))))
 
-(fn/private (recover A E) [(input (r/T A E)) (make (-> E A))] A
+(fn (recover A E) [(input (r/T A E)) (make (-> E A))] A
   (r/value-or-else input (lambda [error] (make error))))
 
-(fn/private (or-default A) [(input (o/T A)) (fallback A)] A
+(fn (or-default A) [(input (o/T A)) (fallback A)] A
   (o/value-or-else input (lambda [] fallback)))
 
 (test "generic callers preserve the error and payload types"
@@ -67,7 +67,7 @@
       (do (map/put overrides "port" (variant _ Err true))
         (= (read "port") 8000)))))
 
-(fn/private (with-handler A E) [(input (r/T A E)) (handler (-> E A))] A
+(fn (with-handler A E) [(input (r/T A E)) (handler (-> E A))] A
   (r/value-or-else input handler))
 
 (test "a callback passed as a parameter retains its captures"

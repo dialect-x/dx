@@ -6,7 +6,7 @@
 (import std/text)
 
 ; The scalar scan counts a CR immediately and skips the next byte only if it is LF.
-(fn/private check [(pattern search/Pattern) (code i32/T) (at i32/T) (left i32/T)
+(fn check [(pattern search/Pattern) (code i32/T) (at i32/T) (left i32/T)
   (line i32/T) (start i32/T) (cr bool/T)] bool/T
   (if (= left 0)
     (let/* [

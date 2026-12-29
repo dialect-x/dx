@@ -6,10 +6,10 @@
 (import std/text)
 
 ; Pairs a benchmark name with a driver that uses it as an output prefix.
-(struct Workload [(name text/T) (run (-> text/T unit/T))])
+(export/struct Workload [(name text/T) (run (-> text/T unit/T))])
 
 ; Selects every requested workload before timing any of them.
-(fn/private select-workloads [(group text/T) (all (array/T Workload)) (names (array/T text/T))] (array/T Workload)
+(fn select-workloads [(group text/T) (all (array/T Workload)) (names (array/T text/T))] (array/T Workload)
   (if (= (array/length names) 0) all
     (array/map names (lambda [name]
       (match (array/find all (lambda [item] (text/= (get item name) name)))
@@ -18,27 +18,27 @@
 
 ; Runs the requested benchmarks in command line order or all of them when no names are given.
 ; An unknown name stops the command before the first measurement.
-(fn run [(group text/T) (cases (array/T Workload))] unit/T
+(export/fn run [(group text/T) (cases (array/T Workload))] unit/T
   (array/for-each (select-workloads group cases (cli/args))
     (lambda [item] (apply (get item run) (get item name)))))
 
 ; Reads the WASI monotonic clock into the command's scratch memory.
-(import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
+(export/import/fn clock "wasi_snapshot_preview1" "clock_time_get" [i32/T i64/T i32/T] i32/T)
 
 ; Returns a monotonic nanosecond reading for drivers running directly under Wasmtime.
-(fn now [] i64/T
+(export/fn now [] i64/T
   (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
 
 ; Returns thread CPU time in nanoseconds or a negative value when the host lacks this clock.
-(fn thread-cpu [] i64/T
+(export/fn thread-cpu [] i64/T
   (if (= (clock 3 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (i64/from-i32 -1)))
 
 ; Formats a nanosecond measurement as milliseconds without rounding to whole microseconds.
-(fn milliseconds [(ns i64/T)] text/T
+(export/fn milliseconds [(ns i64/T)] text/T
   (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
 
 ; Averages the middle two samples of an even, nonempty series and formats milliseconds.
-(fn middle-ms [(times (array/T i64/T))] text/T
+(export/fn middle-ms [(times (array/T i64/T))] text/T
   (let/* [
     (sorted (array/sorted times))
     (right (i32/>>> (array/length times) 1))
@@ -46,7 +46,7 @@
     (text/of-f64 (f64// (f64/from-i64 sum) (f64/from-i32 2000000)))))
 
 ; Formats one named JSON timing field for a nonempty series in measurement order.
-(fn timing [(name text/T) (times (array/T i64/T))] text/T
+(export/fn timing [(name text/T) (times (array/T i64/T))] text/T
   (let median (if (= (i32/& (array/length times) 1) 0)
     (middle-ms times)
     (milliseconds (array/get (array/sorted times) (i32/>>> (array/length times) 1))))
@@ -54,7 +54,7 @@
       ",\"samples_ms\":[" (text/join (array/map times milliseconds) ",") "]}")))
 
 ; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
-(fn median-ms [(samples (array/T i64/T))] text/T
+(export/fn median-ms [(samples (array/T i64/T))] text/T
   (let/* [
     (times (array/sorted samples))
     (ns (array/get times (i32/>>> (array/length times) 1)))
@@ -65,7 +65,7 @@
 
 ; Reports median milliseconds over fifteen samples after four warmups.
 ; Checks each result outside the timed interval.
-(fn (measure Item) [(name text/T) (run (-> Item)) (valid (-> Item bool/T))] unit/T
+(export/fn (measure Item) [(name text/T) (run (-> Item)) (valid (-> Item bool/T))] unit/T
   (let times (array/repeat (i64/from-i32 0) 15)
     (do
       (iter/for-each (iter/range -4 15) (lambda [i]
@@ -78,16 +78,16 @@
             (if (>= i 0) (array/set times i ns) ())))))
       (cli/println (text/format name " " (median-ms times))))))
 
-(fn/private repeat [(run (-> i32/T)) (n i32/T) (total i32/T)] i32/T
+(fn repeat [(run (-> i32/T)) (n i32/T) (total i32/T)] i32/T
   (if (= n 0) total
     (repeat run (- n 1) (+ total (run)))))
 
 ; Sums one integer score per call and checks the batch against a constant per-call score.
-(fn measure-sum [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
+(export/fn measure-sum [(name text/T) (rounds i32/T) (expected i32/T) (run (-> i32/T))] unit/T
   (if (< rounds 0) (trap)
     (measure name (lambda [] (repeat run rounds 0))
       (lambda [sum] (= sum (* rounds expected))))))
 
 ; Measures text production and verifies the expected UTF-16 units after each sample.
-(fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
+(export/fn measure-text [(name text/T) (expected text/T) (run (-> text/T))] unit/T
   (measure name run (lambda [actual] (text/= actual expected))))

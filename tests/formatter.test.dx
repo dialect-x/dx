@@ -3,7 +3,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private formats [(source text/T) (expected text/T) (strict bool/T :default true)] bool/T
+(fn formats [(source text/T) (expected text/T) (strict bool/T :default true)] bool/T
   (match (formatter/try-format source strict)
     ((Ok formatted) :when (text/= expected formatted)
       (match (formatter/try-format formatted strict)
@@ -11,7 +11,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private separates [(source text/T) (expected text/T)] bool/T
+(fn separates [(source text/T) (expected text/T)] bool/T
   (match (formatter/try-format-forms source)
     ((Ok formatted) :when (text/= expected formatted)
       (match (formatter/try-format-forms formatted)
@@ -79,12 +79,12 @@
     (formats "(f [(x 1) (y 2)] y)" "(f [(x 1) (y 2)] y)")
     (formats "(f (let/a [(x 1)] x) (let/*a [(y 2)] y))" "(f (let/a [(x 1)] x) (let/*a [(y 2)] y))")))
 
-(test "only complete top-level trait modifiers are ordered"
+(test "exported trait declarations keep their written form"
   (and
-    (formats "( ; comment\ntrait/private&object T)" "( ; comment\n  trait/object&private T)")
-    (formats "(trait/view&private T)" "(trait/private&view T)")
-    (formats "(trait/private&objects T)" "(trait/private&objects T)")
-    (formats "(f (trait/view&private T) \"trait/view&private\")" "(f (trait/view&private T) \"trait/view&private\")")))
+    (formats "( ; comment\nexport/trait/object T)" "( ; comment\n  export/trait/object T)")
+    (formats "(export/*\n(trait/view T)\n(fn read [] unit/T ()))"
+      "(export/*\n  (trait/view T)\n  (fn read [] unit/T ()))")
+    (formats "(export/trait/view T)" "(export/trait/view T)")))
 
 (test "strict diagnostics use original scalar columns even after inserted line breaks"
   (let fails (lambda [(source text/T) (expected text/T)] bool/T
@@ -113,7 +113,7 @@
     (formats ")\n  [x" ")\n[x" false)
     (formats "(x\n\"example\n)" "(x\n  \"example\n)" false)))
 
-(fn/private repairs [(source text/T) (expected text/T)] bool/T
+(fn repairs [(source text/T) (expected text/T)] bool/T
   (match (formatter/try-repair source)
     ((Ok fixed) :when (text/= expected fixed)
       (match (formatter/try-repair fixed)
@@ -132,7 +132,7 @@
         (_ false))
       (ref/same page (formatter/format-examples page)))))
 
-(fn/private refuses [(source text/T) (expected text/T)] bool/T
+(fn refuses [(source text/T) (expected text/T)] bool/T
   (match (formatter/try-repair source)
     ((Err {offset at message message}) (text/= (reader/diagnostic "x" source at message) expected))
     (_ false)))
@@ -152,7 +152,7 @@
     (refuses "🙂 0x100000000" "x:1:3: hexadecimal literal exceeds 32 bits")))
 
 (test "repair preserves readable code even with unconventional indentation"
-  (let source " \t(trait/view&private T)\n(let/* [(x 1)]\n x)"
+  (let source " \t(export/trait/view T)\n(let/* [(x 1)]\n x)"
     (repairs source source)))
 
 (test "repair validates field shorthand and quoted text before and after inserting closers"
@@ -166,9 +166,9 @@
 (test "repair closes before comments and declarations without reformatting"
   (and
     (repairs "(f [{x 1, ; end\r" "(f [{x 1}]), ; end\r")
-    (repairs "#!dx\r\n(fn f [] text/T \"🙂;)\" ; )\r; gap\n(fn/private g [] i32/T 2"
-      "#!dx\r\n(fn f [] text/T \"🙂;)\") ; )\r; gap\n(fn/private g [] i32/T 2)")
-    (repairs "(trait/view&private T" "(trait/view&private T)")))
+    (repairs "#!dx\r\n(fn f [] text/T \"🙂;)\" ; )\r; gap\n(export/fn g [] i32/T 2"
+      "#!dx\r\n(fn f [] text/T \"🙂;)\") ; )\r; gap\n(export/fn g [] i32/T 2)")
+    (repairs "(export/trait/view T" "(export/trait/view T)")))
 
 (test "repair edits group closers and use original offsets and scalar columns"
   (let source "(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T \"🙂;)\""

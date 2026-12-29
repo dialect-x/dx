@@ -5,7 +5,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private type-contract [(base i32/T) (length i32/T) (package text/T) (padding text/T :default "")] json/T
+(fn type-contract [(base i32/T) (length i32/T) (package text/T) (padding text/T :default "")] json/T
   (let source (text/format
     "{\"worlds\":[{\"exports\":{\"interface-1\":{\"interface\":{\"id\":1}}}}],"
     "\"interfaces\":[{\"name\":\"foreign\",\"package\":0},{\"name\":\"types\",\"package\":1,\"types\":{\"docs\":" (+ base 2) "}}],"
@@ -40,14 +40,14 @@
           (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
             (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok imports) (Ok exports))
-              (and (text/contains types "(enum enum--state--0 (case-idle) (case-ready) :derive [equal/Eq hash/Hash])")
-                (text/contains types "(enum enum--state--1 (case-queued) :derive [equal/Eq hash/Hash])")
-                (text/contains imports "(fn root--load [] wit-types/enum--state--0")
+              (and (text/contains types "(export/enum enum--state--0 (case-idle) (case-ready) :derive [equal/Eq hash/Hash])")
+                (text/contains types "(export/enum enum--state--1 (case-queued) :derive [equal/Eq hash/Hash])")
+                (text/contains imports "(export/fn root--load [] wit-types/enum--state--0")
                 (text/contains exports "(wit-types/of-ordinal--state--1 argument-0)")))
             (_ false))))
       (_ false))))
 
-(fn/private variant-contract [(types text/T)] json/T
+(fn variant-contract [(types text/T)] json/T
   (let source (text/format
     "{\"worlds\":[{\"name\":\"guest\",\"package\":0,"
     "\"imports\":{\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":2}}},"
@@ -79,7 +79,7 @@
     (source (text/format
       "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},\"exports\":{"
       "\"read\":{\"function\":{\"name\":\"read\",\"kind\":\"freestanding\",\"params\":[],"
-      "\"docs\":{\"contents\":\"Reads a line.\\r(fn other [] unit/T ())\"}}},"
+      "\"docs\":{\"contents\":\"Reads a line.\\r(export/fn other [] unit/T ())\"}}},"
       "\"send\":{\"function\":{\"name\":\"send\",\"kind\":\"freestanding\",\"params\":[],"
       "\"docs\":{\"contents\":\"@example\\nSkipped.\"}}}}}],"
       "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"interfaces\":[],\"types\":[]}"))
@@ -87,9 +87,9 @@
     (match (wit/export-stubs graph "demo:fixture/guest@1.0.0")
       ((Ok stubs)
         (and
-          (text/contains stubs "; Reads a line.\n(fn root--read ")
+          (text/contains stubs "; Reads a line.\n(export/fn root--read ")
           (text/contains stubs "; Implements the WIT export ")
-          (text/contains stubs "(fn root--send ")
+          (text/contains stubs "(export/fn root--send ")
           (! (text/contains stubs "other"))
           (! (text/contains stubs "@example"))))
       (_ false))))
@@ -108,7 +108,7 @@
           (and
             (text/contains source "(import lib/wit-type :as wit-types)")
             (text/contains source "(import std/pair)")
-            (text/contains source (text/format "(fn root--save [(value (wit-types/tuple--3 (pair/T i32/T text/T) f32/T bool/T))] "
+            (text/contains source (text/format "(export/fn root--save [(value (wit-types/tuple--3 (pair/T i32/T text/T) f32/T bool/T))] "
               "unit/T\n  (trap))"))
             (! (text/contains source "root--load"))
             (! (text/contains source "(import std/option)"))))
@@ -124,10 +124,10 @@
     (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
       (wit/export-adapters graph world "implementation"))
       ((:array (Ok types) (Ok imports) (Ok exports))
-        (and (text/contains types "(enum variant--event--0 (case-idle) (case-code f32/T))")
-          (text/contains types "(enum variant--event--1 (case-next (option/T variant--event--0)) (case-size i64/T))")
+        (and (text/contains types "(export/enum variant--event--0 (case-idle) (case-code f32/T))")
+          (text/contains types "(export/enum variant--event--1 (case-next (option/T variant--event--0)) (case-size i64/T))")
           (text/contains types "(import std/option)")
-          (text/contains imports "(fn root--load [] wit-types/variant--event--0")
+          (text/contains imports "(export/fn root--load [] wit-types/variant--event--0")
           (! (text/contains imports "(import std/option)"))
           (text/contains exports "[(argument-0-0 i32/T) (argument-0-1 i64/T) (argument-0-2 i32/T) (argument-0-3 f32/T)] unit/T")
           (text/contains exports "(variant wit-types/variant--event--1 case-size ")))
@@ -142,9 +142,9 @@
     (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
       (wit/export-adapters graph world "implementation"))
       ((:array (Ok types) (Ok imports) (Ok exports))
-        (and (= (array/length (text/split types "(struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])")) 2)
+        (and (= (array/length (text/split types "(export/struct (tuple--3 A0 A1 A2) [(item-0 A0) (item-1 A1) (item-2 A2)])")) 2)
           (! (text/contains types "tuple--2"))
-          (text/contains imports "(fn root--load [] (wit-types/tuple--3 i64/T i64/T i64/T)")
+          (text/contains imports "(export/fn root--load [] (wit-types/tuple--3 i64/T i64/T i64/T)")
           (! (text/contains imports "(import std/pair)"))
           (= (array/length (text/split exports "(import std/pair)")) 2)
           (text/contains exports "(new wit-types/tuple--3 (new pair/T argument-0-0-0 ")))
@@ -158,11 +158,11 @@
     (world "demo:fixture/guest@1.0.0")]
     (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world))
       ((:array (Ok types) (Ok imports))
-        (and (text/contains types "(fn read-list--tuple--2--u8--u64 [(start i32/T) (count i32/T)] (array/T (pair/T i32/T i64/T))")
+        (and (text/contains types "(export/fn read-list--tuple--2--u8--u64 [(start i32/T) (count i32/T)] (array/T (pair/T i32/T i64/T))")
           (text/contains types "(check-list-range start count 16 8)")
-          (text/contains types "(fn read-list--option--list--string ")
+          (text/contains types "(export/fn read-list--option--list--string ")
           (text/contains types "(check-list-range start count 12 4)")
-          (= (array/length (text/split types "(fn read-list--string ")) 2)
+          (= (array/length (text/split types "(export/fn read-list--string ")) 2)
           (text/contains imports "(wit-types/read-list--option--list--string ")))
       (_ false))))
 
@@ -177,7 +177,7 @@
       (wit/export-adapters graph world "implementation"))
       ((:array (Ok types) (Ok imports) (Ok exports))
         (and (text/contains types "\"demo:fixture/other@1.0.0\" \"[resource-drop]file\"")
-          (text/contains types "(import/fn release-handle--file--3 \"$root\" \"[resource-drop]file\" [i32/T] unit/T)")
+          (text/contains types "(export/import/fn release-handle--file--3 \"$root\" \"[resource-drop]file\" [i32/T] unit/T)")
           (text/contains imports "(wit-types/of-own--file--3 ")
           (text/contains exports "(wit-implementation/root--save (wit-types/of-borrow--file--0 argument-0))")
           (text/contains exports "(wit-types/release-borrows borrows)")))
@@ -191,9 +191,9 @@
       "{\"kind\":{\"tuple\":{\"types\":[1,2]}}},{\"kind\":{\"option\":3}}")) world)))]
     (match (pair/make (apply types "\"u8\"") (apply types "\"u16\""))
       ([(Ok source) (Ok words)]
-        (and (= (array/length (text/split source "(import/fn start-read--stream--u8 \"$root\" \"[async-lower][stream-read-0]load\"")) 2)
-          (= (array/length (text/split source "(struct/opaque stream--u8 ")) 2)
-          (= (array/length (text/split words "(struct/opaque stream--u16 ")) 2)
+        (and (= (array/length (text/split source "(export/import/fn start-read--stream--u8 \"$root\" \"[async-lower][stream-read-0]load\"")) 2)
+          (= (array/length (text/split source "(export/struct/opaque stream--u8 ")) 2)
+          (= (array/length (text/split words "(export/struct/opaque stream--u16 ")) 2)
           (text/contains words "(read-list--u16 (+ area 8) count)")
           (text/contains words "(lower-list--u16 items)")
           (text/contains words "(+ start (* count 2))")))
@@ -205,8 +205,8 @@
     "{\"kind\":{\"type\":0}}"))
     (match (wit/type-declarations graph "demo:fixture/guest@1.0.0")
       ((Ok source)
-        (and (text/contains source "(fn read--stream--unit [(value stream--unit) (limit i32/T)] (option/T i32/T)")
-          (text/contains source "(fn write--stream--unit [(writer writer--stream--unit) (count i32/T)] bool/T")
+        (and (text/contains source "(export/fn read--stream--unit [(value stream--unit) (limit i32/T)] (option/T i32/T)")
+          (text/contains source "(export/fn write--stream--unit [(writer writer--stream--unit) (count i32/T)] bool/T")
           (! (text/contains source "list-size"))
           (! (text/contains source "std/byte-array"))))
       (_ false))))
@@ -232,7 +232,7 @@
             ((:array (Ok types) (Ok exports))
               (and (text/contains types "(import wit-state)")
                 (text/contains types "\"[export]demo:fixture/store@1.0.0\" \"[resource-new]file\"")
-                (text/contains types "(fn remove--file [(representation i32/T)] wit-state/file")
+                (text/contains types "(export/fn remove--file [(representation i32/T)] wit-state/file")
                 (text/contains exports "(wit-implementation/store--file--destructor (wit-types/remove--file representation))")
                 (text/contains exports "(export/values \"demo:fixture/store@1.0.0#[dtor]file\" store--file--destructor)")))
             (_ false))))
@@ -269,9 +269,9 @@
         (let world "demo:fixture/guest@1.0.0"
           (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok exports))
-              (and (text/contains types "(enum enum--access (case-off) :derive [equal/Eq hash/Hash])")
-                (text/contains types "(enum flag--access--0 (flag-write) (flag-read) :derive [equal/Eq hash/Hash])")
-                (text/contains types "(enum flag--access--1 (flag-read) (flag-write) :derive [equal/Eq hash/Hash])")
+              (and (text/contains types "(export/enum enum--access (case-off) :derive [equal/Eq hash/Hash])")
+                (text/contains types "(export/enum flag--access--0 (flag-write) (flag-read) :derive [equal/Eq hash/Hash])")
+                (text/contains types "(export/enum flag--access--1 (flag-read) (flag-write) :derive [equal/Eq hash/Hash])")
                 (text/contains exports "(wit-types/of-bits--access--0 argument-0)")
                 (text/contains exports "(wit-types/of-bits--access--1 argument-1)")
                 (text/contains exports "(wit-types/of-ordinal--access argument-2)")))
@@ -297,9 +297,9 @@
           ((:array (Ok types) (Ok exports) (Ok imports) (Ok import-only))
             (and (text/contains types "(byte-a16 i32/T)")
               (text/contains exports "(memory/store-byte wit-types/abi-memory 16 (get value byte-a16))")
-              (text/contains types "(memory abi-memory 1)")
-              (text/contains types "(global/private (mut area-cursor) i32/T 24)")
-              (text/contains imports "(import/fn raw--root--fetch \"$root\" \"fetch\" [i32/T] unit/T)")
+              (text/contains types "(export/memory abi-memory 1)")
+              (text/contains types "(global (mut area-cursor) i32/T 24)")
+              (text/contains imports "(export/import/fn raw--root--fetch \"$root\" \"fetch\" [i32/T] unit/T)")
               (text/contains imports "(memory/load-byte wit-types/abi-memory :offset 16 address)")
               (text/contains imports "(wit-types/release-area area 24)")
               (text/contains import-only "(export \"memory\" (memory wit-types/abi-memory))")
@@ -320,11 +320,11 @@
         (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
           (wit/export-adapters graph world "implementation"))
           ((:array (Ok types) (Ok imports) (Ok exports))
-            (and (text/contains types "(memory abi-memory 1)")
-              (text/contains imports "(import/fn raw--root--take \"$root\" \"take\" [i32/T] i32/T)")
+            (and (text/contains types "(export/memory abi-memory 1)")
+              (text/contains imports "(export/import/fn raw--root--take \"$root\" \"take\" [i32/T] i32/T)")
               (text/contains imports "(wit-types/acquire-area 72)")
               (text/contains imports "(memory/store-i32 wit-types/abi-memory :offset 64 area argument-16)")
-              (text/contains exports "(fn/private root--give [(address i32/T)] i32/T")
+              (text/contains exports "(fn root--give [(address i32/T)] i32/T")
               (text/contains exports "(wit-types/release-area address 72)")
               (text/contains exports "(export \"cabi_realloc\" wit-realloc)")))
           (_ false)))
@@ -340,9 +340,9 @@
         (let world "demo:fixture/guest@1.0.0"
           (match (array/literal _ (wit/type-declarations graph world) (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok exports))
-              (and (text/contains types "(memory abi-memory 1)")
-                (text/contains types "(fn read-text [(start i32/T) (size i32/T)] text/T")
-                (text/contains exports "(fn/private root--echo [(argument-0-0 i32/T) (argument-0-1 i32/T)] i32/T")
+              (and (text/contains types "(export/memory abi-memory 1)")
+                (text/contains types "(export/fn read-text [(start i32/T) (size i32/T)] text/T")
+                (text/contains exports "(fn root--echo [(argument-0-0 i32/T) (argument-0-1 i32/T)] i32/T")
                 (text/contains exports "(wit-types/read-text argument-0-0 argument-0-1)")
                 (text/contains exports "(wit-types/write-text 0 value)")
                 (text/contains exports "(export/values \"cabi_post_echo\" wit-post--root--echo)")))
@@ -360,8 +360,8 @@
           (match (array/literal _ (wit/type-declarations graph world) (wit/import-declarations graph world)
             (wit/export-adapters graph world "implementation"))
             ((:array (Ok types) (Ok imports) (Ok exports))
-              (and (text/contains types "(memory abi-memory 1)")
-                (text/contains imports "(import/fn raw--root--echo \"$root\" \"echo\" [i32/T i32/T i32/T] unit/T)")
+              (and (text/contains types "(export/memory abi-memory 1)")
+                (text/contains imports "(export/import/fn raw--root--echo \"$root\" \"echo\" [i32/T i32/T i32/T] unit/T)")
                 (text/contains imports "(payload--argument-0 (wit-types/encode-text argument-0))\n    (mark (wit-types/area-mark))")
                 (text/contains imports "(wit-types/end-import)\n      (wit-types/restore-areas mark)\n      (wit-types/read-text")
                 (text/contains exports "(export \"memory\" (memory wit-types/abi-memory))")
@@ -369,7 +369,7 @@
             (_ false))))
       (_ false))))
 
-(fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
+(fn read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
   (types text/T :default "")] (result/T (array/T wit/Function) text/T)
   (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces
     "],\"packages\":[" packages "],\"types\":[" types "]}")
@@ -505,7 +505,7 @@
     ((Ok (:array {module "dx:viewport/metrics@0.1.0" signature "() -> type pixel = type lab:base/numbers@0.2.0#pixel = s32"})) true)
     (_ false)))
 
-(fn/private root [(types text/T)] (result/T (array/T wit/Function) text/T)
+(fn root [(types text/T)] (result/T (array/T wit/Function) text/T)
   (read "\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}"
     :types types))
 
@@ -526,10 +526,10 @@
           ((Ok types)
             (and (text/contains types "(import std/array)")
               (text/contains types "(import std/option)")
-              (text/contains types "(fn (waitable Result) [(value (call Result))] Waitable")
-              (text/contains types "(fn wait-any [(values (array/T Waitable))] i32/T")
-              (text/contains types "(fn poll-any [(values (array/T Waitable))] (option/T i32/T)")
-              (text/contains types "(import/fn poll-waitable-set \"$root\" \"[waitable-set-poll]\" [i32/T i32/T] i32/T)")))
+              (text/contains types "(export/fn (waitable Result) [(value (call Result))] Waitable")
+              (text/contains types "(export/fn wait-any [(values (array/T Waitable))] i32/T")
+              (text/contains types "(export/fn poll-any [(values (array/T Waitable))] (option/T i32/T)")
+              (text/contains types "(export/import/fn poll-waitable-set \"$root\" \"[waitable-set-poll]\" [i32/T i32/T] i32/T)")))
           (_ false)))
       (_ false))))
 

@@ -1,2 +1,2 @@
 ; Returns its argument unchanged.
-(fn id [(x bool/T)] bool/T x)
+(export/fn id [(x bool/T)] bool/T x)

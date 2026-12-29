@@ -15,33 +15,33 @@
 (import std/utf8)
 (import std/vector)
 
-(struct/private Call [(program text/T) (args (array/T text/T)) (input byte-array/T)])
-(struct/private Task [(name text/T) (call Call) (file text/T) (expected byte-array/T) (times (array/T i64/T))])
-(struct/private Suite [(work text/T) (dx text/T) (baseline text/T) (runtime text/T)
+(struct Call [(program text/T) (args (array/T text/T)) (input byte-array/T)])
+(struct Task [(name text/T) (call Call) (file text/T) (expected byte-array/T) (times (array/T i64/T))])
+(struct Suite [(work text/T) (dx text/T) (baseline text/T) (runtime text/T)
   (count i32/T) (full bool/T) (tasks (vector/T Task)) (details (vector/T text/T))])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (match (cli/read-file-bytes path 16777216)
     ((Ok data) data)
     (_ (do (fail (text/format "Cannot read " path)) (trap)))))
 
-(fn/private join [(prefix (array/T text/T)) (args (array/T text/T))] (array/T text/T)
+(fn join [(prefix (array/T text/T)) (args (array/T text/T))] (array/T text/T)
   (match (array/concat (array/literal _ prefix args)) ((Some all) all) (_ (trap))))
 
-(fn/private invoke [(call Call)] byte-array/T
+(fn invoke [(call Call)] byte-array/T
   (match (process/capture-input (get call program) (get call args) (get call input) 16777216)
     ((Ok {status (Exited 0) :stdout}) stdout)
     (_ (do (fail (text/format "Failed " (get call program) " " (text/join (get call args) " "))) (trap)))))
 
-(fn/private paired [(suite Suite)] bool/T (! (text/= (get suite baseline) "")))
+(fn paired [(suite Suite)] bool/T (! (text/= (get suite baseline) "")))
 
-(fn/private launcher [(suite Suite) (previous bool/T) (args (array/T text/T)) (input byte-array/T)] Call
+(fn launcher [(suite Suite) (previous bool/T) (args (array/T text/T)) (input byte-array/T)] Call
   (if (paired suite)
     (let/* [
       (cache (text/format "DX_CACHE_DIR=" (get suite work) (if previous "/baseline" "/current")))
@@ -49,16 +49,16 @@
       (new Call "/usr/bin/env" (join (array/literal _ cache path) args) input))
     (new Call (get suite dx) args input)))
 
-(fn/private add [(suite Suite) (name text/T) (call Call) (file text/T) (expected byte-array/T)] unit/T
+(fn add [(suite Suite) (name text/T) (call Call) (file text/T) (expected byte-array/T)] unit/T
   (vector/push (get suite tasks) (new Task name call file expected (array/repeat (i64/from-i32 0) (get suite count)))))
 
-(fn/private launches [(suite Suite) (name text/T) (args (array/T text/T)) (input byte-array/T) (expected byte-array/T)] unit/T
+(fn launches [(suite Suite) (name text/T) (args (array/T text/T)) (input byte-array/T) (expected byte-array/T)] unit/T
   (do
     (add suite (text/format name " full") (launcher suite false args input) "" expected)
     (if (paired suite)
       (add suite (text/format name " baseline") (launcher suite true args input) "" expected) ())))
 
-(fn/private build [(suite Suite) (name text/T) (entry text/T) (format text/T)] unit/T
+(fn build [(suite Suite) (name text/T) (entry text/T) (format text/T)] unit/T
   (let/* [
     (label (text/format name " build " format))
     (file (text/format name "-build." format))
@@ -72,7 +72,7 @@
       (add suite label current file expected)
       (if (paired suite) (add suite (text/format label " baseline") reference file expected) ()))))
 
-(fn/private direct [(suite Suite) (name text/T) (entry text/T) (args (array/T text/T))
+(fn direct [(suite Suite) (name text/T) (entry text/T) (args (array/T text/T))
   (input byte-array/T) (expected byte-array/T)] unit/T
   (let/* [
     (file (text/format name ".wasm"))
@@ -86,10 +86,10 @@
       (if (= (byte-array/length input) 0)
         (do (build suite name entry "wasm") (build suite name entry "wat")) ()))))
 
-(fn/private fixture [(suite Suite) (file text/T)] text/T
+(fn fixture [(suite Suite) (file text/T)] text/T
   (if (paired suite) (path/join (path/parent (get suite dx)) file) file))
 
-(fn/private script [(suite Suite) (name text/T) (file text/T) (args (array/T text/T)) (record text/T) (output text/T)] unit/T
+(fn script [(suite Suite) (name text/T) (file text/T) (args (array/T text/T)) (record text/T) (output text/T)] unit/T
   (let/* [
     (entry (fixture suite file))
     (stream (! (text/= record "")))
@@ -109,7 +109,7 @@
       (launches suite name command input expected)
       (if (get suite full) (direct suite name entry args input expected) ()))))
 
-(fn/private hosts [(suite Suite)] unit/T
+(fn hosts [(suite Suite)] unit/T
   (let/* [
     (expected (bytes "hello\n"))
     (capture (fixture suite "app/capture.dx"))]
@@ -122,17 +122,17 @@
         "--allow-run" "/usr/bin/printenv" capture "/usr/bin/printenv" "DX_BENCH_VALUE") (bytes "") expected))))
 
 ; Formats the expected checksum line with the filename escaping used by shasum.
-(fn hash-record [(shasum bool/T) (digest text/T) (path text/T)] text/T
+(export/fn hash-record [(shasum bool/T) (digest text/T) (path text/T)] text/T
   (if shasum
     (let escaped (text/replace (text/replace path "\\" "\\\\") "\n" "\\n")
       (text/format (if (text/= path escaped) "" "\\") digest "  " escaped "\n"))
     (text/format digest "  " path "\u0000")))
 
 ; Reverses task order after warmup and again after each measured round.
-(fn index [(count i32/T) (round i32/T) (position i32/T)] i32/T
+(export/fn index [(count i32/T) (round i32/T) (position i32/T)] i32/T
   (if (= (i32/& round 1) 0) position (- (- count 1) position)))
 
-(fn/private measure [(task Task) (round i32/T)] unit/T
+(fn measure [(task Task) (round i32/T)] unit/T
   (let/* [
     (file (get task file))
     (build (! (text/= file "")))
@@ -146,7 +146,7 @@
       (if (equal/same actual (get task expected)) () (fail (text/format "Unexpected output for " (get task name))))
       (if (> round 0) (array/set (get task times) (- round 1) ns) ()))))
 
-(fn/private run-suite [(suite Suite)] text/T
+(fn run-suite [(suite Suite)] text/T
   (let/* [
     (tasks (array/of-vector (get suite tasks)))
     (n (array/length tasks))]

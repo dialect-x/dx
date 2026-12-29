@@ -31,7 +31,7 @@ client() {
   cat >"$work/$name.dx" <<DX
 (import std/array)
 
-(fn check [(item $type) (items (array/T $type))] (array/T $type)
+(export/fn check [(item $type) (items (array/T $type))] (array/T $type)
   $body)
 DX
   ./dx build --module "$work/$name.dx" -o "$work/$name.wasm"

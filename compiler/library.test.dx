@@ -7,7 +7,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private report-at [(base text/T) (first text/T) (second text/T)] (result/T text/T text/T)
+(fn report-at [(base text/T) (first text/T) (second text/T)] (result/T text/T text/T)
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
@@ -23,7 +23,7 @@
 (test "automatic discovery distinguishes a sibling module from a library declaration"
   (let/* [
     (ordinary (lambda [(path text/T)] (result/T text/T text/T)
-      (if (text/= path "pkg/lib.dx") (variant _ Ok "(fn value [] i32/T 42)") (trap))))
+      (if (text/= path "pkg/lib.dx") (variant _ Ok "(export/fn value [] i32/T 42)") (trap))))
     (inspect (lambda [input] (library/discover-root "pkg" (lambda [_] (variant _ Ok input)) (variant _ None) ".")))]
     (and
       (match (library/discover-root "pkg" ordinary (variant _ None) ".") ((Ok (None)) true) (_ false))
@@ -101,7 +101,7 @@
           (text/contains (library/report graph true) "\"source\":\"../common/src\"")))
       (_ false))))
 
-(fn/private fails [(input text/T) (message text/T)] bool/T
+(fn fails [(input text/T) (message text/T)] bool/T
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match path
       ("lib.dx" (variant _ Ok input))
@@ -119,7 +119,7 @@
     (fails "(library \"a\" (depend c (path \"child\")) (depend d (path \"./child/\")))" "duplicate dependency directory")
     (fails "(library \"a\" (depend c (path \"../secret\")))" "outside the granted directory")))
 
-(fn/private project [(file text/T)] (result/T text/T text/T)
+(fn project [(file text/T)] (result/T text/T text/T)
   (match file
     ("lib.dx" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"std\")))"))
     ("std/lib.dx" (variant _ Ok "(library \"provider\" (expose api))"))
@@ -158,7 +158,7 @@
           ((Ok name)
             (match (source/load-entry "src/nested/items.dx" project true (variant _ None)
               (variant _ Some (library/resolver graph)) :entry-name name
-              :overlay (variant _ Some "(import nested/items) (fn select [] i32/T 1)"))
+              :overlay (variant _ Some "(import nested/items) (export/fn select [] i32/T 1)"))
               ((Ok {entry "app/nested/items" units (:array
                 {source {path "src/nested/items.dx"} body {owner "app/nested/items"
                   imports (:array {target "app/nested/items"})}})}) true)

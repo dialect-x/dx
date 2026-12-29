@@ -53,7 +53,7 @@ reject() {
 }
 reject 'dx:motion@0\.2\.0' embed --world dx:motion/simulation@0.2.0 "$wit" "$core"
 reject 'unknown.*dx:motion@0\.1\.0' embed --world dx:motion/unknown@0.1.0 "$wit" "$core"
-printf '(fn position [(x i32/T)] i32/T x)' >"$work/bad.dx"
+printf '(export/fn position [(x i32/T)] i32/T x)' >"$work/bad.dx"
 ./dx build --module "$work/bad.dx" -o "$work/wrong.wasm"
 wasm-tools component embed --world "$world" "$wit" "$work/wrong.wasm" |
   reject 'type mismatch.*position' new -

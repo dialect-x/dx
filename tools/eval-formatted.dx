@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Reads the complete display text of a checked standard value.
-(import/fn value "expr" "value" [] (Nullable text/T))
+(export/import/fn value "expr" "value" [] (Nullable text/T))
 
 ; Quotes present values and keeps the original type of the expression.
 (fn main [] unit/T

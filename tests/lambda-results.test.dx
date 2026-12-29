@@ -7,7 +7,7 @@
       (if (= x 0) (return (variant _ None)) (variant _ Some x))) 0)
     42) 42))
 
-(fn/private make [(offset i32/T)] _
+(fn make [(offset i32/T)] _
   (lambda [(x i32/T)] (result/T _ _)
     (if (= x 0)
       (return (variant _ Err false))
@@ -18,7 +18,7 @@
     (and (= (result/value-or (f 40) 0) 42)
       (= (result/value-or (f 0) 7) 7))))
 
-(fn/private (invoke A B) [(f (-> A (result/T B bool/T))) (x A)] (result/T B bool/T)
+(fn (invoke A B) [(f (-> A (result/T B bool/T))) (x A)] (result/T B bool/T)
   (f x))
 
 (test "the generic callback supplies the missing error type"
@@ -30,7 +30,7 @@
   (let (f (-> (option/T i32/T))) (lambda [] (option/T _) (variant _ None))
     (= (option/value-or (f) 42) 42)))
 
-(fn/private nested [(x i32/T)] (option/T _)
+(fn nested [(x i32/T)] (option/T _)
   (let f (lambda [(_ i32/T)] (result/T _ bool/T)
     (return (variant _ Ok x)))
     (return (variant _ Some (result/value-or (f 0) 0)))))
@@ -54,7 +54,7 @@
     (apply (lambda [flag] _
       (if flag (return (array/literal _)) (array/literal _ 42))) true))) 1))
 
-(fn/private (collect A) [(x A)] _
+(fn (collect A) [(x A)] _
   (lambda [(keep bool/T)]
     (if keep (array/literal _ x) (return (array/literal _)))))
 
@@ -76,7 +76,7 @@
     (lambda [n] (array/literal _ n)))
     (= (array/length (f 42)) 0)))
 
-(fn/private singleton [(x i32/T)] (array/T i32/T)
+(fn singleton [(x i32/T)] (array/T i32/T)
   (array/literal _ x))
 
 (test "an array of callbacks can use a named sibling's result"

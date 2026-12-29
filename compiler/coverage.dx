@@ -9,11 +9,11 @@
 (import std/text)
 
 ; Distinguishes literal tags from constructors whose payloads need explicit patterns.
-(enum Labels (Tags (array/T text/T)) (Constructors (array/T declaration/Case)))
+(export/enum Labels (Tags (array/T text/T)) (Constructors (array/T declaration/Case)))
 
 ; Compares arms independently of binder names.
 ; Describes the values covered by nested pattern tests.
-(enum Pattern
+(export/enum Pattern
   (Any)
   (Checked signature/Type Pattern)
   (Record text/T (array/T declaration/Field) (array/T Pattern) bool/T)
@@ -27,12 +27,12 @@
 
 ; Explains an exhaustiveness failure.
 ; Identifies the missing case and the path to it.
-(struct Missing [(type text/T) (name text/T) (path (list/T text/T))])
+(export/struct Missing [(type text/T) (name text/T) (path (list/T text/T))])
 
-(fn/private gap [(type text/T) (name text/T)] Missing
+(fn gap [(type text/T) (name text/T)] Missing
   (new Missing type name (list/prepend name (list/empty))))
 
-(fn/private prefix [(value text/T) (skip i32/T) (answer (option/T Missing))] (option/T Missing)
+(fn prefix [(value text/T) (skip i32/T) (answer (option/T Missing))] (option/T Missing)
   (match answer
     ((None) (variant _ None))
     ((Some found) (variant _ Some (with found
@@ -40,35 +40,35 @@
 
 ; Each row is a stack of patterns still to check.
 ; Specializing the head pushes its payload ahead of the siblings, sharing the rest of the row.
-(fn/private row [(pattern Pattern)] (list/T Pattern)
+(fn row [(pattern Pattern)] (list/T Pattern)
   (list/prepend pattern (list/empty)))
 
-(fn/private push [(fields (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
+(fn push [(fields (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (if (= count 0) rest
     (push fields (- count 1) (list/prepend (array/get fields (- count 1)) rest))))
 
 ; Expand just the current column.
 ; Alternatives share the same suffix, including any choices in later fields.
-(fn/private add-row [(rows (list/T (list/T Pattern))) (items (list/T Pattern))]
+(fn add-row [(rows (list/T (list/T Pattern))) (items (list/T Pattern))]
   (list/T (list/T Pattern))
   (match items
     ((Link (Or choices) rest)
       (list/fold choices rows (lambda [acc choice] (add-row acc (list/prepend choice rest)))))
     (_ (list/prepend items rows))))
 
-(fn/private expand [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
+(fn expand [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
   (list/fold rows (list/empty) add-row))
 
-(fn/private selected [(items (Nullable (list/T (list/T Pattern))))] (list/T (list/T Pattern))
+(fn selected [(items (Nullable (list/T (list/T Pattern))))] (list/T (list/T Pattern))
   (match items (null (list/empty)) ((non-null rows) rows)))
 
 ; An empty choice can leave no expanded rows even after a match.
 ; Reserve null for a branch that matched no row.
-(fn/private specialize [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))]
+(fn specialize [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))]
   (Nullable (list/T (list/T Pattern)))
   (specialize-into rows index fields (ref/null (list/T (list/T Pattern)))))
 
-(fn/private specialize-into [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))
+(fn specialize-into [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))
   (out (Nullable (list/T (list/T Pattern))))] (Nullable (list/T (list/T Pattern)))
   (match rows
     ((Empty) out)
@@ -80,18 +80,18 @@
         (_ out))
         (specialize-into tail index fields next)))))
 
-(fn/private absent [(arities (array/T i32/T)) (i i32/T)] i32/T
+(fn absent [(arities (array/T i32/T)) (i i32/T)] i32/T
   (if (or (= i (array/length arities)) (< (array/get arities i) 0)) i
     (absent arities (+ i 1))))
 
-(fn/private positional [(head text/T) (count i32/T) (values (array/T text/T))] text/T
+(fn positional [(head text/T) (count i32/T) (values (array/T text/T))] text/T
   (let fields (array/init count (lambda [i]
     (if (and (< i (array/length values)) (! (text/= (array/get values i) "")))
       (array/get values i) "_")))
     (text/format "(" head (if (= count 0) "" " ") (text/join fields " ") ")")))
 
 ; A bare constructor or reference class in a nested pattern would bind a new name.
-(fn/private case-pattern [(labels Labels) (i i32/T) (path (list/T text/T))] text/T
+(fn case-pattern [(labels Labels) (i i32/T) (path (list/T text/T))] text/T
   (match labels
     ((Tags tags)
       (match (array/get tags i)
@@ -105,7 +105,7 @@
         (count (array/length (get item payload)))]
         (positional (get item name) count (array/of-list (list/take path count)))))))
 
-(fn/private split [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn split [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (arities (array/T i32/T)) (labels Labels) (i i32/T)] (option/T Missing)
   (if (= i (array/length arities)) (variant _ None)
     (let/* [
@@ -118,7 +118,7 @@
 
 ; If any constructor is absent, only wildcard rows can cover it.
 ; Their suffixes suffice to decide all constructors, including those present.
-(fn/private wildcard [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn wildcard [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (labels Labels)] (option/T Missing)
   (let/* [
     (count (match labels ((Tags tags) (array/length tags)) ((Constructors cases) (array/length cases))))
@@ -139,10 +139,10 @@
                   (variant _ Some (new Missing type name (list/prepend example (list/empty))))))
               ((non-null defaults) (prefix example 0 (search-column defaults rest))))))))))
 
-(fn/private search [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
+(fn search [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (search-column (expand rows) candidate))
 
-(fn/private alternatives [(rows (list/T (list/T Pattern))) (choices (list/T Pattern))
+(fn alternatives [(rows (list/T (list/T Pattern))) (choices (list/T Pattern))
   (rest (list/T Pattern))] (option/T Missing)
   (match choices
     ((Empty) (variant _ None))
@@ -151,10 +151,10 @@
         ((None) (alternatives rows more rest))
         ((:as _ gap) gap)))))
 
-(fn/private witness [(point i64/T) (wide bool/T)] text/T
+(fn witness [(point i64/T) (wide bool/T)] text/T
   (if wide (text/format "(i64/literal \"" point "\")") (text/of-i64 point)))
 
-(fn/private at-point [(rows (list/T (list/T Pattern))) (point i64/T)] (list/T (list/T Pattern))
+(fn at-point [(rows (list/T (list/T Pattern))) (point i64/T)] (list/T (list/T Pattern))
   (list/filter-map rows (lambda [items]
     (match items
       ((Link item rest) :when (accepts-point item point) (variant _ Some rest))
@@ -162,14 +162,14 @@
 
 ; The active rows stay constant until the next start or inclusive end.
 ; Subtract only from a later start and advance only below the upper bound.
-(fn/private segment-end [(rows (list/T (list/T Pattern))) (point i64/T) (limit i64/T)] i64/T
+(fn segment-end [(rows (list/T (list/T Pattern))) (point i64/T) (limit i64/T)] i64/T
   (list/fold rows limit (lambda [end items]
     (match items
       ((Link (Interval low _ _) _) :when (and (i64/> low point) (i64/<= low end)) (i64/- low (i64/from-i32 1)))
       ((Link (Interval _ high _) _) :when (and (i64/>= high point) (i64/< high end)) high)
       (_ end)))))
 
-(fn/private interval [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn interval [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (point i64/T) (limit i64/T) (wide bool/T)] (option/T Missing)
   (match (at-point rows point)
     ((Empty) (variant _ Some (gap (if wide "i64/T" "i32/T") (witness point wide))))
@@ -180,13 +180,13 @@
             (if (i64/= end limit) (variant _ None) (interval rows rest (i64/+ end (i64/from-i32 1)) limit wide))))
         ((:as _ answer) (prefix (witness point wide) 0 answer))))))
 
-(fn/private full-range [(rows (list/T (list/T Pattern))) (rest (list/T Pattern)) (wide bool/T)]
+(fn full-range [(rows (list/T (list/T Pattern))) (rest (list/T Pattern)) (wide bool/T)]
   (option/T Missing)
   (if wide
     (interval rows rest (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807") true)
     (interval rows rest (i64/from-i32 -2147483648) (i64/from-i32 2147483647) false)))
 
-(fn/private accepts-point [(item Pattern) (point i64/T)] bool/T
+(fn accepts-point [(item Pattern) (point i64/T)] bool/T
   (match item
     ((Any) true)
     ((Interval low high _) (and (i64/<= low point) (i64/<= point high)))
@@ -194,12 +194,12 @@
     (_ false)))
 
 ; A short prefix must not expand an arbitrarily long literal into pattern columns.
-(fn/private accepts-units [(fields (array/T Pattern)) (value text/T) (i i32/T)] bool/T
+(fn accepts-units [(fields (array/T Pattern)) (value text/T) (i i32/T)] bool/T
   (or (= i (array/length fields))
     (and (accepts-point (array/get fields i) (i64/from-i32 (text/code-unit-at value i)))
       (accepts-units fields value (+ i 1)))))
 
-(fn/private accepts-text [(item Pattern) (value text/T)] bool/T
+(fn accepts-text [(item Pattern) (value text/T)] bool/T
   (match item
     ((Any) true)
     ((Text prior) (text/= value prior))
@@ -210,7 +210,7 @@
     ((Or choices) (has-text choices value))
     (_ false)))
 
-(fn/private strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (candidate (option/T text/T))] (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
     (match items
@@ -227,7 +227,7 @@
           (_ (variant _ Some (gap "text/T" "_")))))
         (_ (variant _ None)))))))
 
-(fn/private render-product [(type text/T) (labels (option/T (array/T declaration/Field))) (count i32/T)
+(fn render-product [(type text/T) (labels (option/T (array/T declaration/Field))) (count i32/T)
   (path (list/T text/T))] text/T
   (let values (array/of-list (list/take path count))
     (match labels
@@ -242,19 +242,19 @@
 
 ; Pad a prefix to the length being examined.
 ; All remaining columns (including constraints on sibling payloads) stay attached to the row.
-(fn/private pad [(items (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
+(fn pad [(items (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (if (= count (array/length items)) (push items count rest)
     (pad items (- count 1) (list/prepend (variant Pattern Any) rest))))
 
 ; Limit wildcard candidates to the values an unsigned packed load can produce.
-(fn/private domain [(item Pattern) (limit i32/T)] Pattern
+(fn domain [(item Pattern) (limit i32/T)] Pattern
   (if (= limit 0) item
     (match item
       ((Any) (variant _ Interval (i64/from-i32 0) (i64/from-i32 limit) false))
       ((Or choices) (variant _ Or (list/map choices (lambda [part] (domain part limit)))))
       (_ item))))
 
-(fn/private candidate [(type text/T) (labels (option/T (array/T declaration/Field)))
+(fn candidate [(type text/T) (labels (option/T (array/T declaration/Field)))
   (parts (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (match labels
     ((Some fields)
@@ -266,7 +266,7 @@
           (domain (if (< i (array/length parts)) (array/get parts i) (variant Pattern Any)) limit)))
           count rest))))))
 
-(fn/private product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (labels (option/T (array/T declaration/Field))) (parts (array/T Pattern)) (count i32/T)]
   (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
@@ -290,7 +290,7 @@
 
 ; Lengths past the longest prefix have identical constraints.
 ; Prefer reporting a completely absent length before a missing element pattern.
-(fn/private lengths [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn lengths [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (parts (array/T Pattern)) (size i32/T) (limit i32/T) (first (option/T Missing))]
   (option/T Missing)
   (let present (list/find rows (lambda [items]
@@ -305,7 +305,7 @@
         (_ (product rows rest type (variant _ None) parts size)))
         (if (>= size limit) answer (lengths rows rest type parts (+ size 1) limit answer)))))))
 
-(fn/private sequence [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn sequence [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (parts (array/T Pattern)) (more bool/T)] (option/T Missing)
   (let/* [
     (size (array/length parts))
@@ -317,7 +317,7 @@
 
 ; Wasm tests the storage type of a packed string even inside arrays.
 ; Nominal type arguments keep their own identity markers.
-(fn/private same-checked-heap [(left signature/Type) (right signature/Type)] bool/T
+(fn same-checked-heap [(left signature/Type) (right signature/Type)] bool/T
   (let/* [
     (a (signature/underlying left))
     (b (signature/underlying right))]
@@ -330,7 +330,7 @@
 
 ; Exact literals longer than every tested prefix cannot close a gap.
 ; An uncovered sequence at that length can always be extended past all literals.
-(fn/private slots [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+(fn slots [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (parts (array/T Pattern)) (more bool/T)] (option/T Missing)
   (if (and (text/= type "u16-array/T")
     (list/any rows (lambda [items] (match items ((Link (Text _) _) true) (_ false)))))
@@ -354,12 +354,12 @@
 
 ; Each head here is a wildcard.
 ; Expand the next column directly in the same order as the rows.
-(fn/private suffixes [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
+(fn suffixes [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
   (list/fold rows (list/empty) (lambda [out items] (add-row out (list/tail items)))))
 
 ; A matching row covers an empty candidate.
 ; An empty choice can leave no rows after expansion.
-(fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
+(fn search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
     ((Link (Record type labels parts _) rest)
@@ -413,10 +413,10 @@
         (_ (prefix "" 0 (search-column (suffixes rows) rest)))))))
 
 ; Construct and expand the first column in one pass.
-(fn/private matrix [(previous (list/T Pattern))] (list/T (list/T Pattern))
+(fn matrix [(previous (list/T Pattern))] (list/T (list/T Pattern))
   (list/fold previous (list/empty) (lambda [rows pattern] (add-row rows (row pattern)))))
 
-(fn/private tests-mutable [(item Pattern)] bool/T
+(fn tests-mutable [(item Pattern)] bool/T
   (match item
     ((Array (:or "immutable-byte-array/T" "immutable-u16-array/T") _ _) false)
     ((Array _ parts _) (array/any parts (lambda [p] (match p ((Any) false) (_ true)))))
@@ -428,7 +428,7 @@
     (_ false)))
 
 ; A failed guard can change fields and elements through aliases but cannot change lengths or enum tags.
-(fn/private affected [(item Pattern) (guard Pattern)] bool/T
+(fn affected [(item Pattern) (guard Pattern)] bool/T
   (match guard
     ((Or choices) (list/any choices (lambda [choice] (affected item choice))))
     (_ (match item
@@ -446,25 +446,25 @@
       (_ (tests-mutable item))))))
 
 ; Keep stable alternatives when a sibling tests storage that a guard can change.
-(fn/private retain [(rows (list/T Pattern)) (item Pattern) (guard Pattern)] (list/T Pattern)
+(fn retain [(rows (list/T Pattern)) (item Pattern) (guard Pattern)] (list/T Pattern)
   (match item
     ((Or choices) (list/fold choices rows (lambda [acc choice] (retain acc choice guard))))
     (_ (if (affected item guard) rows (list/prepend item rows)))))
 
 ; Updates the newest-first list of exclusions after a possibly effectful guard.
 ; Retains earlier exclusions that do not depend on mutable contents the guard could change.
-(fn after-guard [(previous (list/T Pattern)) (guard Pattern)] (list/T Pattern)
+(export/fn after-guard [(previous (list/T Pattern)) (guard Pattern)] (list/T Pattern)
   (list/fold (list/reverse previous) (list/empty) (lambda [acc item] (retain acc item guard))))
 
 ; A single conflicting field excludes the whole product.
 ; Only compare the shared prefix because a longer array pattern may accept more elements.
-(fn/private separate-fields [(left (array/T Pattern)) (right (array/T Pattern)) (i i32/T)] bool/T
+(fn separate-fields [(left (array/T Pattern)) (right (array/T Pattern)) (i i32/T)] bool/T
   (and (< i (array/length left)) (< i (array/length right))
     (or (separate (array/get left i) (array/get right i)) (separate-fields left right (+ i 1)))))
 
 ; Prove disjointness without building a matrix or expanding combinations of alternatives.
 ; Leave checked heap types and uncertain intersections to the full coverage search.
-(fn/private separate [(previous Pattern) (candidate Pattern)] bool/T
+(fn separate [(previous Pattern) (candidate Pattern)] bool/T
   (match previous
     ; Retain an empty choice so specialization distinguishes it from an absent row.
     ((Or (:as (Link _ _) choices)) (list/all choices (lambda [choice] (separate choice candidate))))
@@ -491,23 +491,23 @@
     (_ false)))
 
 ; Retain the original arm order for specialization and avoid allocating disjoint rows.
-(fn/private overlapping [(rows (list/T Pattern)) (candidate Pattern) (out (list/T Pattern))] (list/T Pattern)
+(fn overlapping [(rows (list/T Pattern)) (candidate Pattern) (out (list/T Pattern))] (list/T Pattern)
   (match rows
     ((Empty) out)
     ((Link item rest) (overlapping rest candidate (if (separate item candidate) out (list/prepend item out))))))
 
-(fn/private has-text [(rows (list/T Pattern)) (value text/T)] bool/T
+(fn has-text [(rows (list/T Pattern)) (value text/T)] bool/T
   (match rows
     ((Empty) false)
     ((Link item rest) (or (accepts-text item value) (has-text rest value)))))
 
-(fn/private has-point [(rows (list/T Pattern)) (value i64/T)] bool/T
+(fn has-point [(rows (list/T Pattern)) (value i64/T)] bool/T
   (match rows
     ((Empty) false)
     ((Link item rest) (or (accepts-point item value) (has-point rest value)))))
 
 ; Checks whether the candidate covers a value left by earlier arms, newest first.
-(fn useful [(previous (list/T Pattern)) (candidate Pattern)] bool/T
+(export/fn useful [(previous (list/T Pattern)) (candidate Pattern)] bool/T
   (or (match previous ((Empty) true) (_ false))
     (match candidate
       ((:or (Case _ _ _ _) (Record _ _ _ _) (Array _ _ _))
@@ -520,7 +520,7 @@
 
 ; Verifies match coverage from the retained arms in source order.
 ; Finds a missing case given the subject type and its constructor names.
-(fn missing [(previous (list/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
+(export/fn missing [(previous (list/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
   (let rows (matrix previous)
     (if (or (text/= type "i32/T") (text/= type "i64/T"))
       (match (full-range rows (list/empty) (text/= type "i64/T"))

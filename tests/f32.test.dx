@@ -3,7 +3,7 @@
 (import std/f32)
 (import std/option)
 
-(fn/private same-bits [(source text/T) (expected i32/T)] bool/T
+(fn same-bits [(source text/T) (expected i32/T)] bool/T
   (match (f32/of-text source)
     ((Some value) (= (i32/reinterpret-f32 value) expected))
     (_ false)))
@@ -15,7 +15,7 @@
     (same-bits "1.0000001788139343261718749999999999" 1065353217)
     (same-bits "1.000000178813934326171875" 1065353218)))
 
-(fn/private rejects [(source text/T)] bool/T
+(fn rejects [(source text/T)] bool/T
   (match (f32/of-text source) ((None) true) (_ false)))
 
 (test "binary32 handles signed underflow, subnormals and the normal boundary"

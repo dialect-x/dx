@@ -398,8 +398,8 @@ JSON
     # An imported resource can require host behavior without listing a freestanding function.
     wit.write_bytes(b'''package dx:viewport@0.1.0;
     interface metrics { resource window; }''')
-    entry.write_bytes(b'''(import/fn drop "dx:viewport/metrics@0.1.0" "[resource-drop]window" [i32/T] unit/T)
-(fn center [(x i32/T)] i32/T (do (drop x) x))''')
+    entry.write_bytes(b'''(export/import/fn drop "dx:viewport/metrics@0.1.0" "[resource-drop]window" [i32/T] unit/T)
+(export/fn center [(x i32/T)] i32/T (do (drop x) x))''')
     error = run(1, *command, *linux, viewport, invalid=True)
     assert re.search(r'no exact WIT function.*resource-drop', error), error
 
@@ -407,8 +407,8 @@ JSON
     wit.write_bytes(b'''package dx:viewport@0.1.0;
     interface metrics { width: func() -> s32; }''')
     for operation in ('[stream-drop-readable-0]width', '[async-lower][stream-read-0]width'):
-        entry.write_bytes(f'''(import/fn drop "dx:viewport/metrics@0.1.0" "{operation}" [i32/T] unit/T)
-(fn center [(x i32/T)] i32/T (do (drop x) x))'''.encode())
+        entry.write_bytes(f'''(export/import/fn drop "dx:viewport/metrics@0.1.0" "{operation}" [i32/T] unit/T)
+(export/fn center [(x i32/T)] i32/T (do (drop x) x))'''.encode())
         error = run(1, *command, *linux, viewport, invalid=True)
         assert operation in error, error
 
@@ -1174,8 +1174,8 @@ world owner { export types; }
       (target demo (component "app.dx")
         (world "demo:render/consume@1.1.0" (from screen (path "contracts/api"))
           (depend screen (path "contracts/types")))))''')
-    (app / 'app.dx').write_text('''(import/fn read "demo:render/display@1.1.0" "read" [] i32/T)
-(fn answer [] i32/T (+ 41 (read)))''')
+    (app / 'app.dx').write_text('''(export/import/fn read "demo:render/display@1.1.0" "read" [] i32/T)
+(export/fn answer [] i32/T (+ 41 (read)))''')
     run(0, 'fetch', cwd=app)
     repo.rename(workspace / 'offline')
     publish = ['build', '--publish-pinned-provider', 'screen', 'deliver', triple, 'release', 'main', candidate]
@@ -1444,10 +1444,10 @@ world guest {
 """)
     (package / 'lib.dx').write_text('(library "pair" (target pair (component "pair.dx") '
                                      '(world "dx:pair/guest@1.0.0" (path "wit"))))')
-    (package / 'pair.dx').write_text("""(import/fn left "dx:pair/left@1.0.0" "value" [] i32/T)
-(import/fn right "dx:pair/right@1.0.0" "value" [] i32/T)
-(fn difference [] i32/T (- (left) (right)))
-(fn right-value [] i32/T (right))
+    (package / 'pair.dx').write_text("""(export/import/fn left "dx:pair/left@1.0.0" "value" [] i32/T)
+(export/import/fn right "dx:pair/right@1.0.0" "value" [] i32/T)
+(export/fn difference [] i32/T (- (left) (right)))
+(export/fn right-value [] i32/T (right))
 """)
     triple = 'wasm32-unknown-unknown'
     # The implementation IDs sort in the opposite order from the two interfaces.
@@ -1796,8 +1796,8 @@ def check_transitive_composition(root):
     (pure / 'lib.dx').write_text(
         '(library "pure" (target pure (component "answer.dx") (world "demo:pure/guest@1.0.0")))')
     (pure / 'answer.dx').write_text('''(module/exports explicit)
-(fn answer [] i32/T 9)
-(fn twice [(value i32/T)] i32/T (* 2 value))
+(export/fn answer [] i32/T 9)
+(export/fn twice [(value i32/T)] i32/T (* 2 value))
 (export "answer" answer)
 (export "demo:pure/metrics@1.0.0#twice" twice)
 ''')

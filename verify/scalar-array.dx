@@ -3,9 +3,9 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(struct/private Sample [(name text/T) (value text/T)])
+(struct Sample [(name text/T) (value text/T)])
 
-(fn/private samples [] (array/T Sample)
+(fn samples [] (array/T Sample)
   (array/literal Sample
     (new Sample "i32" "42")
     (new Sample "bool" "true")
@@ -16,7 +16,7 @@
     (new Sample "v128" "(i32x4/splat 42)")))
 
 ; Separate the two imports so a link check can mismatch just one of them.
-(fn/private generate [(sample Sample)] unit/T
+(fn generate [(sample Sample)] unit/T
   (let/* [
     (name (get sample name))
     (type (text/format name "/T"))
@@ -25,27 +25,27 @@
     (value (get sample value))]
     (do
       (fixture/save (text/format "make-" name) (text/format
-        "(fn make [] " xs " (array/literal " type " " value "))\n"
-        "(fn check [(v eq/T)] bool/T (ref/test " xs " v))\n"
-        "(fn cast [(v eq/T)] " xs " (ref/cast " xs " v))\n"))
-      (fixture/save (text/format "echo-" name) (text/format "(fn echo [(xs " maybe ")] " maybe " xs)\n"))
+        "(export/fn make [] " xs " (array/literal " type " " value "))\n"
+        "(export/fn check [(v eq/T)] bool/T (ref/test " xs " v))\n"
+        "(export/fn cast [(v eq/T)] " xs " (ref/cast " xs " v))\n"))
+      (fixture/save (text/format "echo-" name) (text/format "(export/fn echo [(xs " maybe ")] " maybe " xs)\n"))
       (fixture/save (text/format "use-" name) (text/format
-        "(import/fn make \"p\" \"make\" [] " xs ")\n"
-        "(import/fn echo \"a\" \"echo\" [" maybe "] " maybe ")\n"
-        "(fn optional [(v (Nullable eq/T))] bool/T (ref/test " maybe " v))\n"
-        "(fn absent [] bool/T (ref/is-null (echo (ref/null " xs "))))\n"
-        "(fn run [] " xs "\n"
+        "(export/import/fn make \"p\" \"make\" [] " xs ")\n"
+        "(export/import/fn echo \"a\" \"echo\" [" maybe "] " maybe ")\n"
+        "(export/fn optional [(v (Nullable eq/T))] bool/T (ref/test " maybe " v))\n"
+        "(export/fn absent [] bool/T (ref/is-null (echo (ref/null " xs "))))\n"
+        "(export/fn run [] " xs "\n"
         "  (let xs (ref/require-non-null (echo (ref/nullable (make))))\n"
         "    (do (array/set xs 0 " value ") xs)))\n")))))
 
 ; Spell out the three distinct i32-storage groups in the independent Wasm client.
-(fn/private layout [(id text/T) (name text/T)] text/T
+(fn layout [(id text/T) (name text/T)] text/T
   (match name
     ("bool" (text/format "(rec (type $" id " (array (mut i32))) (type (func)))"))
     ("unit" (text/format "(rec (type $" id " (array (mut i32))) (type (func (param i32))))"))
     (_ (text/format "(type $" id " (array (mut " name ")))"))))
 
-(fn/private pair [(provider text/T) (expected text/T) (actual text/T) (consumer text/T) (client text/T) (casts text/T)] unit/T
+(fn pair [(provider text/T) (expected text/T) (actual text/T) (consumer text/T) (client text/T) (casts text/T)] unit/T
   (do
     (fixture/register "p" (text/format provider "make-" actual))
     (fixture/register "a" (text/format provider "echo-" expected))
@@ -67,7 +67,7 @@
         (fixture/reject consumer "a::echo")))))
 
 ; Check a consumer against each provider build, including all mismatched element types.
-(fn/private check-consumer [(target text/T) (name text/T) (variants (array/T text/T))
+(fn check-consumer [(target text/T) (name text/T) (variants (array/T text/T))
   (all (array/T Sample)) (client text/T) (casts text/T)] unit/T
   (let/* [
     (type (layout "expected" name))
@@ -81,7 +81,7 @@
           (pair provider name (get factory name) consumer matching probe))))))))
 
 ; Emits the scalar array link and cast matrix for each pair of build variants.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let/* [
     (all (samples))
     (client (fixture/require (cli/read-file-text "client.wast") "client.wast"))
@@ -101,13 +101,13 @@
       (cli/println (fixture/binary "classify" false))
       (cli/println "(assert_return (invoke \"run\") (i32.const 1))"))))
 
-(fn/private report-size [(name text/T)] unit/T
+(fn report-size [(name text/T)] unit/T
   (let size (fixture/size (text/format "make-" name))
     (cli/println (text/format name "/T array fixture: type section " (get size types)
       " bytes, binary " (get size binary) " bytes"))))
 
 ; Generates factories, echoes and callers for independently compiled scalar arrays.
-(fn sources [] unit/T (array/for-each (samples) generate))
+(export/fn sources [] unit/T (array/for-each (samples) generate))
 
 ; Reports sizes for the three arrays that share i32 storage.
-(fn report [] unit/T (array/for-each (array/literal text/T "i32" "bool" "unit") report-size))
+(export/fn report [] unit/T (array/for-each (array/literal text/T "i32" "bool" "unit") report-size))

@@ -3,12 +3,12 @@
 (import std/json)
 (import std/text)
 
-(fn/private unique [(s text/T) (max-depth i32/T)] bool/T
+(fn unique [(s text/T) (max-depth i32/T)] bool/T
   (match (json/read s)
     ((Ok tree) (match (json/check-unique tree max-depth) ((Ok _) true) (_ false)))
     (_ false)))
 
-(fn/private too-deep [(s text/T) (max-depth i32/T)] bool/T
+(fn too-deep [(s text/T) (max-depth i32/T)] bool/T
   (match (json/read s)
     ((Ok tree) (match (json/check-unique tree max-depth) ((Err (DepthLimit)) true) (_ false)))
     (_ false)))
@@ -21,7 +21,7 @@
         (match (json/write tree) ((Ok s) (text/= s "{\"a\":1e0,\"a\":false}")) (_ false))))
     (_ false)))
 
-(fn/private colliding-keys [(width i32/T)] bool/T
+(fn colliding-keys [(width i32/T)] bool/T
   (let/* [
     (fields (array/init width (lambda [i]
       (new json/Member (text/format (text/repeat "Aa" i) (text/repeat "BB" (- width i)))

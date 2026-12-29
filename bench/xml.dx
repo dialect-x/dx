@@ -3,10 +3,10 @@
 (import std/text)
 (import std/xml)
 
-(fn/private tokens [(s text/T)] (array/T xml/Token)
+(fn tokens [(s text/T)] (array/T xml/Token)
   (match (xml/tokenize s) ((Ok list) list) (_ (trap))))
 
-(fn/private xml-case [(name text/T) (inside text/T) (n i32/T) (count i32/T)] unit/T
+(fn xml-case [(name text/T) (inside text/T) (n i32/T) (count i32/T)] unit/T
   (let/* [
     (source (text/format "<a>" inside "</a>"))
     (input (array/repeat source n))]

@@ -8,21 +8,21 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private begin-scan [(state cache/T) (expr text/T :default "(atom x)")] cache/Scan
+(fn begin-scan [(state cache/T) (expr text/T :default "(atom x)")] cache/Scan
   (match (selector/try-parse-request expr) ((Ok request) (cache/begin state request)) (_ (trap))))
 
-(fn/private snapshot [(raw text/T)] cli/FileSnapshot
+(fn snapshot [(raw text/T)] cli/FileSnapshot
   (match (utf8/encode raw)
     ((Ok bytes) (new cli/FileSnapshot raw (cli/file-content bytes)))
     (_ (trap))))
 
 ; A new file must not call the comparator even when another path has identical bytes.
-(fn/private fresh [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
+(fn fresh [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
   (match (cache/try-input scan name (lambda [_] (trap)) (lambda [] (variant _ Ok file)))
     ((Ok hit) hit)
     (_ (trap))))
 
-(fn/private again [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
+(fn again [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
   (match (cache/try-input scan name (lambda [saved] (variant _ Ok (ref/same saved (get file saved)))) (lambda [] (trap)))
     ((Ok hit) hit)
     (_ (trap))))
@@ -99,7 +99,7 @@
       (option/is-none (again (begin-scan state "(form row)") "x.json" file)))))
 
 ; Only successful scans may finish and evict unseen files.
-(fn/private revision [(state cache/T) (query text/T) (file cli/FileSnapshot)
+(fn revision [(state cache/T) (query text/T) (file cli/FileSnapshot)
   (previous (option/T cli/FileSnapshot) :default (variant _ None))]
   (result/T (option/T input/T) text/T)
   (let/* [
@@ -112,7 +112,7 @@
       (lambda [] (variant _ Ok file)))))]
     (do (cache/finish scan) (variant _ Ok doc))))
 
-(fn/private reused [(state cache/T) (query text/T) (file cli/FileSnapshot) (doc input/T)] bool/T
+(fn reused [(state cache/T) (query text/T) (file cli/FileSnapshot) (doc input/T)] bool/T
   (let/* [
     (scan (begin-scan state query))
     (hit (again scan "value.json" file))]
@@ -146,7 +146,7 @@
         ((Ok (Some doc)) (reused state "(form bool)" last doc))
         (_ false)))))
 
-(fn/private field-match [(hit (option/T input/T)) (expr text/T)] bool/T
+(fn field-match [(hit (option/T input/T)) (expr text/T)] bool/T
   (match hit
     ((Some doc)
       (let query (match (selector/try-parse expr) ((Ok q) q) (_ (trap)))
@@ -158,7 +158,7 @@
             (_ false)))))
     (_ false)))
 
-(fn/private view-budget [(room i32/T) (retained bool/T)] bool/T
+(fn view-budget [(room i32/T) (retained bool/T)] bool/T
   (let/* [
     (state (cache/create :max-units room))
     (label "budget.json")
@@ -186,15 +186,15 @@
 (test "a skipped JSON view needs exactly the raw and rendered units plus a newline"
   (and (view-budget 35 false) (view-budget 36 true)))
 
-(fn/private record-path [(out text/Builder) (name text/T)] unit/T
+(fn record-path [(out text/Builder) (name text/T)] unit/T
   (do
     (if (> (text/builder-length out) 0) (text/append out " ") ())
     (text/append out name)))
 
-(struct/private Entry [(name text/T) (file cli/FileSnapshot)])
+(struct Entry [(name text/T) (file cli/FileSnapshot)])
 
 ; Records the paths that actually need a new snapshot, including failed reads.
-(fn/private visit [(scan cache/Scan) (query selector/T) (entry Entry) (reads text/Builder)
+(fn visit [(scan cache/Scan) (query selector/T) (entry Entry) (reads text/Builder)
   (hits text/Builder)] (result/T unit/T text/T)
   (let/* [
     ({:name :file} entry)
@@ -212,7 +212,7 @@
             (array/for-each forms (lambda [_] (record-path hits name)))
             (variant _ Ok ())))))))
 
-(fn/private scan-files [(state cache/T) (expr text/T) (files (array/T Entry))
+(fn scan-files [(state cache/T) (expr text/T) (files (array/T Entry))
   (expected-reads text/T) (expected-hits text/T)] bool/T
   (let/* [
     (request (match (selector/try-parse-request expr) ((Ok plan) plan) (_ (trap))))
@@ -231,7 +231,7 @@
         ((Err message) (text/= message expected-hits))
         ((Ok _) (do (cache/finish scan) (text/= (text/of-builder hits) expected-hits)))))))
 
-(fn/private three-files [(state cache/T)] bool/T
+(fn three-files [(state cache/T)] bool/T
   (let/* [
     (a (new Entry "a.dx" (snapshot "(x)")))
     (b (new Entry "b.dx" (snapshot "(x)")))

@@ -1,6 +1,6 @@
 (import std/option)
 
-(fn/private (single A) [(xs (array/T A)) (fallback A)] A
+(fn (single A) [(xs (array/T A)) (fallback A)] A
   (match xs
     ((:array x) x)
     (_ fallback)))
@@ -17,7 +17,7 @@
       ((:or (:array x) (:array 0 x)) (and (= x 42) (= (array/get count 0) 1)))
       (_ false))))
 
-(struct/private Row [(cells (array/T (option/T i32/T)))])
+(struct Row [(cells (array/T (option/T i32/T)))])
 
 (test "nested array patterns short circuit and inspect constructor payloads"
   (let run (lambda [(row Row)]
@@ -89,7 +89,7 @@
       (= (run (variant _ Some (array/literal _ (array/literal _)))) 2)
       (= (run (variant _ None)) 3))))
 
-(fn/private (first-or A) [(xs (array/T A)) (fallback A)] A
+(fn (first-or A) [(xs (array/T A)) (fallback A)] A
   (match xs
     ((:array) fallback)
     ((:array item :rest) item)))

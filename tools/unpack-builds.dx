@@ -5,10 +5,10 @@
 (import std/utf8)
 (import std/wasm)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private save [(path text/T) (data byte-array/T)] unit/T
+(fn save [(path text/T) (data byte-array/T)] unit/T
   (match (wasm/sections data)
     ((Ok _)
       (match (cli/write-file path data)
@@ -17,7 +17,7 @@
     (_ (fail (text/format "Invalid Wasm for " path)))))
 
 ; The input cap keeps nine decimal digits and the payload offset within i32 range.
-(fn/private frame [(bytes byte-array/T) (path text/T) (at i32/T) (size i32/T) (digits i32/T) (error bool/T)] i32/T
+(fn frame [(bytes byte-array/T) (path text/T) (at i32/T) (size i32/T) (digits i32/T) (error bool/T)] i32/T
   (match (byte-array/maybe-get bytes at)
     ((Some 45) :when (and (= digits 0) (! error))
       (frame bytes path (+ at 1) 0 0 true))

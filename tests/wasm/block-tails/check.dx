@@ -3,9 +3,9 @@
 (import std/list)
 (import std/wasm)
 
-(struct/private TailCalls [(mut direct bool/T) (mut indirect bool/T) (mut reference bool/T)])
+(struct TailCalls [(mut direct bool/T) (mut indirect bool/T) (mut reference bool/T)])
 
-(fn/private scan [(calls TailCalls) (ops (list/T wasm/Instruction))] unit/T
+(fn scan [(calls TailCalls) (ops (list/T wasm/Instruction))] unit/T
   (list/for-each ops (lambda [op]
     (match op
       ((ReturnCall _ _) (set calls direct true))
@@ -19,7 +19,7 @@
       (_ ())))))
 
 ; Checks that all three tail-call instructions occur in the emitted function bodies.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok data) data) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))

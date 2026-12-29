@@ -30,7 +30,7 @@
           (:array 7 8 7) (:array 8 7 7) (:array 8 7 7)) true)
         (_ false)))))
 
-(fn/private one-empty [(cursor (iter/T (array/T i32/T)))] bool/T
+(fn one-empty [(cursor (iter/T (array/T i32/T)))] bool/T
   (and
     (match (iter/next cursor) ((Some (:array)) true) (_ false))
     (match (iter/next cursor) ((None) true) (_ false))
@@ -53,7 +53,7 @@
         (= (array/length (array/of-iter (iter/combinations items n))) 0)
         (= (array/length (array/of-iter (iter/permutations items n))) 0))))))
 
-(fn/private independent [(cursor (iter/T (array/T i32/T)))] bool/T
+(fn independent [(cursor (iter/T (array/T i32/T)))] bool/T
   (match (iter/next cursor)
     ((Some row)
       (do

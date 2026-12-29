@@ -6,7 +6,7 @@
 (import logic :as wit-implementation)
 
 ; Adapts the WIT export `allowed`.
-(fn/private root--allowed [(argument-0 i32/T)] bool/T
+(fn root--allowed [(argument-0 i32/T)] bool/T
   (as bool/T (wit-implementation/root--allowed argument-0)))
 ; Exports `allowed` through the canonical ABI.
 (export "allowed" root--allowed)

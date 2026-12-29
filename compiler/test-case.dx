@@ -17,17 +17,17 @@
 
 ; Identifies an entry-file test and the source expression used in failure reports.
 ; The source label is independent of the exported function name.
-(struct T [(label text/T) (name text/T) (target symbol/Definition) (body reader/Form) (written reader/Form)])
+(export/struct T [(label text/T) (name text/T) (target symbol/Definition) (body reader/Form) (written reader/Form)])
 
-(fn/private blank [(name text/T) (at i32/T)] bool/T
+(fn blank [(name text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length name))
     (and (character/is-whitespace (text/code-unit-at name at)) (blank name (+ at 1)))))
 
-(fn/private symbol [(site reader/Form) (name text/T)] reader/Form
+(fn symbol [(site reader/Form) (name text/T)] reader/Form
   (with site {value (variant _ Symbol name)}))
 
 ; Use a separate definition for each test without adding callable names to the source namespace.
-(fn/private declaration [(unit source/Unit) (form reader/Form) (head reader/Form) (items (array/T reader/Form))
+(fn declaration [(unit source/Unit) (form reader/Form) (head reader/Form) (items (array/T reader/Form))
   (seen (set/T text/T))] (result/T T signature/Error)
   (let/* [
     (source (get unit source))
@@ -49,13 +49,13 @@
       (_ (raise (signature/problem source head "expected (test \"name\" [seed] boolean-expression)")))))
     (params (with head {value (variant _ Group 91 args)}))
     (body (array/get items (- (array/length items) 1)))
-    (parts (array/literal reader/Form (symbol head "fn/private") token params (symbol head "bool/T") body))
+    (parts (array/literal reader/Form (symbol head "fn") token params (symbol head "bool/T") body))
     (target (new symbol/Definition source (get (get unit body) owner) token
       (with form {value (variant _ Group 40 parts)}) true))]
     (variant _ Ok (new T label name target body form))))
 
 ; Collects named tests in source order and rejects duplicates before checking bodies.
-(fn declarations [(input source/Program)] (result/T (array/T T) signature/Error)
+(export/fn declarations [(input source/Program)] (result/T (array/T T) signature/Error)
   (let/* [
     (unit (array/get (get input units) 0))
     (seen ((set/create text/T)))
@@ -69,16 +69,16 @@
     (variant _ Ok (array/of-vector out))))
 
 ; Retains the synthetic definitions and checked bodies of a successfully built suite.
-(struct Saved [(input source/Program) (index symbol/T) (tests (array/T T)) (functions (array/T body/Function))])
+(export/struct Saved [(input source/Program) (index symbol/T) (tests (array/T T)) (functions (array/T body/Function))])
 
-(fn/private ordinary [(unit source/Unit)] (array/T reader/Form)
+(fn ordinary [(unit source/Unit)] (array/T reader/Form)
   (array/filter (get (get unit body) declarations) (lambda [form]
     (match (get form value)
       ((Group 40 (:array {value (Symbol "test")} :rest)) false)
       (_ true)))))
 
 ; Shared syntax fixes UTF-16 spans but a change before the form can shift diagnostic coordinates.
-(fn/private same-place [(left source/Source) (right source/Source) (at i32/T)] bool/T
+(fn same-place [(left source/Source) (right source/Source) (at i32/T)] bool/T
   (or (ref/same left right)
     (let/* [
       (a (line-index/position (source/lines left) at))
@@ -88,7 +88,7 @@
 ; Checks whether a planned revision can retain the previous bindings and their source locations.
 ; The revision already guarantees identical paths, namespace owners and resolved imports.
 ; Tests introduce no bindings and every other declaration must retain its original syntax.
-(fn reusable [(input source/Program) (prior Saved)] bool/T
+(export/fn reusable [(input source/Program) (prior Saved)] bool/T
   (let/* [
     (left (get (get prior input) units))
     (right (get input units))
@@ -109,7 +109,7 @@
 
 ; Resolves test declarations using their original export identities.
 ; With a reusable baseline, updates the supplied array with the exact definitions used for emission.
-(fn bodies [(tests (array/T T)) (index symbol/T) (prior (option/T Saved) :default (variant _ None))]
+(export/fn bodies [(tests (array/T T)) (index symbol/T) (prior (option/T Saved) :default (variant _ None))]
   (result/T (array/T body/Function) signature/Error)
   (match prior
     ((Some saved)
@@ -124,7 +124,7 @@
     (_ (array/try-map tests (lambda [test] (program/check-definition index (get test target)))))))
 
 ; Checks entry-file tests without emitting code or adding test names to the callable functions.
-(fn check [(input source/Program) (index symbol/T) (checked program/Checked)] (result/T (array/T body/Function) signature/Error)
+(export/fn check [(input source/Program) (index symbol/T) (checked program/Checked)] (result/T (array/T body/Function) signature/Error)
   (let tests (try/result (bodies (try/result (declarations input)) index))
     (do
       (if (array/any tests (lambda [item] (get (get item signature) staged)))

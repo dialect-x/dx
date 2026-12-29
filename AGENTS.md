@@ -12,6 +12,8 @@ Keep tool-required extensions and test suffixes.
 Name reusable dX modules with singular nouns, such as `std/argument.dx` and `std/byte-array.dx`.
 Command names may describe actions on multiple items, such as `find-files`.
 
+Declarations are private to their namespace by default.
+Use [source exports](.claude/skills/dx/references/language/namespaces.md#source-exports) such as `export/fn` and `export/type` for names other modules need.
 Document every exported symbol.
 In dX, start each comment with a single `;`.
 Write a direct third-person summary immediately above the form or a short tail comment after its closing delimiter on the same line.
@@ -51,8 +53,8 @@ Use `./dx select --forms '(nth (form heading) 1)' FILE.md` to list titles or [qu
 Use another tool for regular expressions or when the dX compiler cannot build.
 
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
-Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to inspect the private functions that mention a token.
-Use `./dx select --forms '(any (form fn NAME) (form fn/private NAME))' FILE` to find a declaration regardless of visibility.
+Use `./dx select --forms '(enclosing (form fn) (atom NAME))' FILE` to inspect plain `fn` declarations that mention a token.
+Use `./dx select --forms '(any (form export/fn NAME) (form fn NAME))' FILE` to match both declaration heads, including `fn` inside an export group.
 Use `./dx select --forms '(inside (file "lib.dx") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
 Use `./dx select --forms '(exact (get walk read))' FILE` for a complete expression, ignoring comments, commas and spacing between tokens.
 For repeated queries under a directory grant, send one selector per line to `./dx select --stdio DIR -- PATH ...` and read one JSON reply per line.
@@ -79,7 +81,8 @@ Write new portable tooling and test logic in dX and migrate existing JavaScript 
 Reserve JavaScript for browser host integration.
 Implement each feature once and keep the compiler sources buildable by the supported seed.
 Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.claude/skills/dx-compiler/SKILL.md).
-On a fresh checkout use `tools/seed.sh` to install the pinned release command if `lib/dx.wasm` is absent.
+On a fresh checkout use `tools/seed.sh` to install a compatible checkout reader if `lib/dx.wasm` is absent.
+[Update an older checkout](docs/guide/compiler.md#update-an-existing-checkout) if its seed is the original v0.25.0 release.
 With a trusted `lib/dx.wasm`, leave `DX_COMPILER` unset to test local compiler edits.
 An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.

@@ -4,12 +4,12 @@
 (import std/text)
 
 ; Generates one call at column four on each line after the three-line header.
-(fn program [(count i32/T)] text/T
-  (text/format "(fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n"
+(export/fn program [(count i32/T)] text/T
+  (text/format "(export/fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n"
     (text/repeat "    (divide 1)\n" count) "    ()))"))
 
 ; Checks every mapped call against the expected zero-based source line and module extent.
-(fn valid [(mappings text/T) (size i32/T) (count i32/T)] bool/T
+(export/fn valid [(mappings text/T) (size i32/T) (count i32/T)] bool/T
   (match (sm/try-decode mappings)
     ((Err _) false)
     ((Ok index)

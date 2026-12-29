@@ -7,7 +7,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private accepted [(input text/T) (conflict bool/T)] bool/T
+(fn accepted [(input text/T) (conflict bool/T)] bool/T
   (let/* [
     (loaded (source/load "app.dx" (lambda [_] (variant _ Ok input))))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
@@ -18,7 +18,7 @@
         (text/starts-with (signature/format-error problem) "app.dx:3:12: overlapping implementations of Read for ")
         (text/ends-with (get problem message) " at app.dx:2:12"))))))
 
-(fn/private both [(left text/T) (right text/T) (conflict bool/T) (extra text/T :default "")] bool/T
+(fn both [(left text/T) (right text/T) (conflict bool/T) (extra text/T :default "")] bool/T
   (let prefix (text/format extra "(struct (Box K V) [(key K) (value V)]) (trait Read (type Item)) "
     "(type/alias (Split A B) (FnRef A [A B])) (type/alias Row (array/T i32/T)) ")
     (and (accepted (text/format prefix "\n" left "\n" right) conflict)
@@ -105,7 +105,7 @@
       (compare "(Box (Box X Y) (Box (array/T Y) (Maybe X)))" "X Y" false)
       (compare "(Box (Box X Y) (Box (array/T Y) (Maybe i32/T)))" "X Y" true))))
 
-(fn/private nested [(left text/T) (right text/T) (conflict bool/T)] bool/T
+(fn nested [(left text/T) (right text/T) (conflict bool/T)] bool/T
   (both (text/format "(impl Read (array/T " left ") :params [A B] (type Item A))")
     (text/format "(impl Read (array/T " right ") :params [X] (type Item X))") conflict))
 
@@ -195,12 +195,12 @@
 
 (test "identical spellings in different namespaces keep distinct nominal identities"
   (accepted (text/format
-    "(namespace a (struct T [])) (namespace b (struct T [])) "
+    "(namespace a (export/struct T [])) (namespace b (export/struct T [])) "
     "(trait Read (type Item)) (impl Read a/T (type Item i32/T)) (impl Read b/T (type Item bool/T))") false))
 
 (test "two names for the same nominal receiver still conflict"
   (accepted (text/format
-    "(namespace a (struct T [])) (type/alias Alias a/T) "
+    "(namespace a (export/struct T [])) (type/alias Alias a/T) "
     "(trait Read (type Item))\n(impl Read a/T (type Item i32/T))\n(impl Read Alias (type Item bool/T))") true))
 
 ; Each level references the previous variable twice, alternating the side that binds it.

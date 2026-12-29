@@ -4,7 +4,7 @@
 (import std/json-pointer :as pointer)
 (import std/text)
 
-(fn/private resolve [(label text/T) (key text/T) (value json/T) (leaf json/T) (count i32/T)] unit/T
+(fn resolve [(label text/T) (key text/T) (value json/T) (leaf json/T) (count i32/T)] unit/T
   (let path (match (pointer/try-parse key) ((Ok path) path) (_ (trap)))
     (sample/measure-sum label count 1
       (lambda []

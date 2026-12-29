@@ -6,16 +6,16 @@
 (import std/text)
 (import std/wasm)
 
-(type/alias/private Code (list/T wasm/Instruction))
-(struct/private Fill [(stop i32/T) (decrement i32/T) (mark i32/T)])
-(struct/private Step [(tail i32/T) (test i32/T) (empty i32/T) (short i32/T)])
+(type/alias Code (list/T wasm/Instruction))
+(struct Fill [(stop i32/T) (decrement i32/T) (mark i32/T)])
+(struct Step [(tail i32/T) (test i32/T) (empty i32/T) (short i32/T)])
 
-(fn/private word [(n i32/T)] text/T
+(fn word [(n i32/T)] text/T
   (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
 
 ; A match d units ahead aligns the last unit with needle[n - (d + 1)].
 ; An arbitrary mask combined with this unit's bit covers any earlier or later additions.
-(fn/private query [(limit i32/T) (cap i32/T) (fill Fill) (step Step)] text/T
+(fn query [(limit i32/T) (cap i32/T) (fill Fill) (step Step)] text/T
   (text/format
     "(set-logic QF_BV)\n"
     "(define-sort W () (_ BitVec 32))\n"
@@ -48,7 +48,7 @@
     "(check-sat)"))
 
 ; All proof inputs have been validated and contain only short, import-free functions.
-(fn/private body [(m fixture/Module) (index i32/T) (arity i32/T) (fill bool/T :default false)]
+(fn body [(m fixture/Module) (index i32/T) (arity i32/T) (fill bool/T :default false)]
   (option/T (array/T wasm/Instruction))
   (let/* [
     (f (try/option (array/maybe-get (get m functions) index)))
@@ -66,7 +66,7 @@
       (variant _ None))))
 
 ; Check the complete loop, including the back edge and the order of its local updates.
-(fn/private fill-step [(m fixture/Module) (index i32/T)] (option/T Fill)
+(fn fill-step [(m fixture/Module) (index i32/T)] (option/T Fill)
   (match (try/option (body m index 3 :fill true))
     ((:array (Loop _ (Value (Numeric (I64))) block) (End))
       (match (array/of-list block)
@@ -83,7 +83,7 @@
     (_ (variant _ None))))
 
 ; Stop at the computed next position, before comparing the current candidate.
-(fn/private advance [(code Code)] (option/T Step)
+(fn advance [(code Code)] (option/T Step)
   (match (array/of-list code)
     ((:array (LocalGet 0) (LocalGet 6) (LocalGet 9) (I32Const tail) (I32Sub) (I32Add) (ArrayGetU 0) (LocalSet 10)
       (I32Const test) (I64ExtendI32S) (LocalGet 10) (I64ExtendI32S) (I64Shl) (LocalSet 11)
@@ -93,7 +93,7 @@
       (variant _ Some (new Step tail test empty short)))
     (_ (variant _ None))))
 
-(fn/private window-step [(m fixture/Module) (index i32/T)] (option/T Step)
+(fn window-step [(m fixture/Module) (index i32/T)] (option/T Step)
   (match (try/option (body m index 9))
     ((:array (Loop _ (Value (Numeric (I32))) block) (End))
       (match (array/of-list block)
@@ -105,7 +105,7 @@
     (_ (variant _ None))))
 
 ; Follow the same stride and mask from construction into the search loop.
-(fn/private setup [(m fixture/Module) (index i32/T)] (option/T text/T)
+(fn setup [(m fixture/Module) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 4))
     ((:array (LocalGet 1) (ArrayLen) (LocalSet 4)
       (LocalGet 1) (I32Const 0) (ArrayGetU 0) (LocalSet 5)
@@ -121,7 +121,7 @@
     (_ (variant _ None))))
 
 ; The last alternative of locate follows the first rejected candidate.
-(fn/private fallback [(code Code) (depth i32/T)] (option/T i32/T)
+(fn fallback [(code Code) (depth i32/T)] (option/T i32/T)
   (let items (array/of-list code)
     (match items
       ((:array (LocalGet 0) (LocalGet 1) (LocalGet 5) (LocalGet 6) (ReturnCall _ index)) (variant _ Some index))
@@ -131,7 +131,7 @@
           (_ (variant _ None))))
       (_ (variant _ None)))))
 
-(fn/private locate [(m fixture/Module) (index i32/T)] (option/T text/T)
+(fn locate [(m fixture/Module) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 3))
     ((:array (LocalGet 1) (ArrayLen) (LocalTee 3) (I32Const 1) (I32Eq)
       (If _ (Value (Numeric (I32))) _ (Some rest)) (End))
@@ -139,7 +139,7 @@
     (_ (variant _ None))))
 
 ; Builds a counterexample query for the skip mask and next position in a validated search module.
-(fn counterexample [(source byte-array/T)] (option/T text/T)
+(export/fn counterexample [(source byte-array/T)] (option/T text/T)
   (let m (try/option (fixture/read source))
     (match (try/option (array/maybe-get (get (get m types) types) 0))
       ({composite (Array {storage (I16)})}

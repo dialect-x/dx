@@ -3,7 +3,7 @@
 (import std/hex)
 (import std/uuid)
 
-(fn/private show [(compact bool/T) (input text/T)] unit/T
+(fn show [(compact bool/T) (input text/T)] unit/T
   (match (uuid/try-parse input)
     ((Ok id)
       (if compact (cli/println (hex/encode (uuid/bytes id))) (cli/println id)))

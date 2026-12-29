@@ -324,7 +324,7 @@ The [directory session checks](../../tests/commands/select-directory.sh) follow 
 They replay the same three-file sequence as the cache tests, which check every snapshot read with room for two files or six UTF-16 units.
 
 The [`nth` selector](../../.claude/skills/dx/references/commands/select.md) extracts children by written position, counting backward from the end for negative indices.
-For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](../../std/array.dx).
+For example, `(nth (form export/fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](../../std/array.dx).
 [Selector tests](../../tests/selector.test.dx) check nested groups and edits whose projected children appear in a different order from their parents.
 
 [`std/selector`](../../std/selector.dx) resolves `rows`, `where` and `column` against the same indexed document as other selectors.

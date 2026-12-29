@@ -1,13 +1,13 @@
 (import std/bitset)
 
-(fn/private populate [(bits bitset/T) (left i32/T)] unit/T
+(fn populate [(bits bitset/T) (left i32/T)] unit/T
   (if (= left 0) ()
     (do
       (bitset/insert bits (- left 1))
       (populate bits (- left 1)))))
 
 ; Returns the final member of a snapshot containing every index.
-(fn dense [(size i32/T)] i32/T
+(export/fn dense [(size i32/T)] i32/T
   (match (bitset/create size)
     ((Some bits)
       (do

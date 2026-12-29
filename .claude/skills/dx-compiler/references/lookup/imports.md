@@ -40,7 +40,7 @@ The exact decimal boundaries are covered in `tests/decimal.test.dx` and `compile
 
 Use `data-runs` to compare single rounding, explicit NaN payloads and mixed lane groups with independently assembled Wasm.
 Keep NaN fractions as integer bits until writing the data section.
-For fixtures shared by library and command builds, use `fn/private` with explicit exports to avoid duplicate labels from automatic library exports.
+For fixtures shared by library and command builds, use `fn` with explicit exports to avoid duplicate labels from automatic library exports.
 
 Run the `array-data` group in the same command to check packed and numeric arrays against the same segments.
 Use `memory/data-slot` for both array instructions and bulk memory instructions.

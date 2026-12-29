@@ -223,6 +223,14 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.25.0
+
+This checkout makes dX declarations private by default.
+Use the [one-time source converter](../../releases/v0.26.0.md#upgrading-from-v0250) for projects written with the previous syntax.
+Publish each library's source changes before updating the pins of its consumers.
+Check any existing WIT worlds and regenerate their dX adapters.
+The [checkout upgrade](compiler.md#update-an-existing-checkout) also explains how to keep a copy of the old compiler.
+
 ## Upgrading from v0.19.0
 
 Upgrade the launcher and compiler together and restart open sessions.
@@ -453,7 +461,7 @@ It calculates how many items remain after filling a shipment.
 ```dx
 (import std/cli)
 
-(fn/private remaining [(stock i32/T) (boxes i32/T)] i32/T
+(fn remaining [(stock i32/T) (boxes i32/T)] i32/T
   (- stock (* boxes 6)))
 
 (test "two full boxes" (= (remaining 12 2) 0))
@@ -485,7 +493,7 @@ Save this function in `state.dx`.
 
 ```lisp
 ; Returns the current count.
-(fn value [] i32/T 42)
+(export/fn value [] i32/T 42)
 ```
 
 Save this program in `app.dx`.
@@ -543,7 +551,7 @@ It supplies the number of boxes available today.
 
 ```dx
 ; Reports how many boxes are available.
-(fn available [] i32/T 7)
+(export/fn available [] i32/T 7)
 ```
 
 Save the following command as `check.dx`.

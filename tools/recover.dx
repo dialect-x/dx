@@ -4,17 +4,17 @@
 (import std/option)
 (import std/pair)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Decodes a nonempty export selection so an empty array cannot request the entire module.
-(fn export-names [(input text/T)] (option/T (array/T text/T))
+(export/fn export-names [(input text/T)] (option/T (array/T text/T))
   (match ((json/read-as (array/T text/T)) input)
     ((Ok names) :when (> (array/length names) 0) (variant _ Some names))
     (_ (variant _ None))))
 
 ; Recovers one module with the same selection and cast options as the command.
-(fn source [(bytes byte-array/T) (args (array/T text/T))] (pair/T i32/T text/T)
+(export/fn source [(bytes byte-array/T) (args (array/T text/T))] (pair/T i32/T text/T)
   (match args
     ((:array "--exports-json" input mode)
       (match (export-names input)
@@ -25,7 +25,7 @@
     (_ (recovery/source bytes args false))))
 
 ; Recovers binary stdin with the supplied selection and reports errors on stderr.
-(fn stdin [(args (array/T text/T))] unit/T
+(export/fn stdin [(args (array/T text/T))] unit/T
   (match (cli/read-stdin-bytes 2147483647)
     ((Err (InputLimit)) (fail "Wasm input too large"))
     ((Err (Io _)) (fail "Cannot read Wasm input"))

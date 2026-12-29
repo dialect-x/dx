@@ -6,16 +6,16 @@
 (import std/array)
 (import std/iter)
 
-(fn/private sky [(c canvas/T) (i i32/T)] unit/T
+(fn sky [(c canvas/T) (i i32/T)] unit/T
   (if (= i 40) ()
     (do
       (canvas/fill c 0 (* i 3) 320 3 (rectangle/rgba (+ 20 (* 6 i)) (+ 23 (* 2 i)) (+ 70 i) 255))
       (sky c (+ i 1)))))
 
-(fn/private radius [(half i32/T) (y i32/T)] i32/T
+(fn radius [(half i32/T) (y i32/T)] i32/T
   (if (<= (+ (* half half) (* y y)) 1296) half (radius (- half 1) y)))
 
-(fn/private sun [(c canvas/T) (y i32/T)] unit/T
+(fn sun [(c canvas/T) (y i32/T)] unit/T
   (if (= y 36) ()
     (let half (radius 36 y)
       (do
@@ -23,11 +23,11 @@
           (rectangle/rgba 255 (- 203 y) (- 121 y) 255))
         (sun c (+ y 2))))))
 
-(fn/private wave [(x i32/T) (span i32/T)] i32/T
+(fn wave [(x i32/T) (span i32/T)] i32/T
   (let offset (i32/% x (* span 2))
     (if (< offset span) offset (- (* span 2) offset))))
 
-(fn/private ridge [(c canvas/T) (x i32/T)] unit/T
+(fn ridge [(c canvas/T) (x i32/T)] unit/T
   (if (= x 320) ()
     (let/* [
       (h (+ (wave (+ x 14) 46) (wave (* x 2) 13)))
@@ -36,7 +36,7 @@
         (canvas/fill c x (- 120 height) 4 height (rectangle/rgba 66 42 94 255))
         (ridge c (+ x 4))))))
 
-(fn/private water [(c canvas/T) (tick i32/T) (i i32/T)] unit/T
+(fn water [(c canvas/T) (tick i32/T) (i i32/T)] unit/T
   (if (= i 40) ()
     (let/* [
       (y (+ 120 (* i 2)))
@@ -49,7 +49,7 @@
           (rectangle/rgba 255 166 102 (- 224 (* i 5))))
         (water c tick (+ i 1))))))
 
-(fn/private boat [(c canvas/T) (tick i32/T)] unit/T
+(fn boat [(c canvas/T) (tick i32/T)] unit/T
   (let/* [
     (x (+ 68 (i32// (wave tick 240) 8)))
     (y (+ 132 (i32// (wave tick 72) 24)))
@@ -64,7 +64,7 @@
       (canvas/fill c (+ x 2) (- y 37) 6 4 (rectangle/rgba 252 101 83 255))
       (sail c x y 1 light))))
 
-(fn/private sail [(c canvas/T) (x i32/T) (y i32/T) (i i32/T) (ink i32/T)] unit/T
+(fn sail [(c canvas/T) (x i32/T) (y i32/T) (i i32/T) (ink i32/T)] unit/T
   (if (= i 16) ()
     (do
       (canvas/fill c (- x (+ 2 i)) (+ (- y 33) (* i 2)) i 2 ink)
@@ -73,7 +73,7 @@
       (sail c x y (+ i 1) ink))))
 
 ; Paints one replayable frame for a viewport between 1 and 16384 pixels on each axis.
-(fn draw [(width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
+(export/fn draw [(width i32/T) (height i32/T) (tick i32/T)] (array/T rectangle/T)
   (let/* [
     (c (canvas/create 320 200 width height))
     (time (i32/rem-unsigned tick 1440))]
@@ -85,12 +85,12 @@
       (boat c time)
       (canvas/rectangles c))))
 
-(fn/private same [(a rectangle/T) (b rectangle/T)] bool/T
+(fn same [(a rectangle/T) (b rectangle/T)] bool/T
   (and (= (get a x) (get b x)) (= (get a y) (get b y))
     (= (get a width) (get b width)) (= (get a height) (get b height))
     (= (get a rgba) (get b rgba))))
 
-(fn/private matches [(left (array/T rectangle/T)) (right (array/T rectangle/T)) (i i32/T)] bool/T
+(fn matches [(left (array/T rectangle/T)) (right (array/T rectangle/T)) (i i32/T)] bool/T
   (if (= i (array/length left)) (= i (array/length right))
     (and (< i (array/length right))
       (same (array/get left i) (array/get right i))
@@ -102,7 +102,7 @@
       (! (matches first (draw 320 200 48) 0))
       (matches (draw 320 200 -1) (draw 320 200 (i32/rem-unsigned -1 1440)) 0))))
 
-(fn/private fits [(w i32/T) (h i32/T) (tick i32/T)] bool/T
+(fn fits [(w i32/T) (h i32/T) (tick i32/T)] bool/T
   (let items (draw w h tick)
     (and (> (array/length items) 0) (<= (array/length items) 3276)
       (array/all items (lambda [r]

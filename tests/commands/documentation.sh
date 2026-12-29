@@ -19,16 +19,16 @@ def check(*args, out='', err=''):
 
 with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     root = Path(directory)
-    (root / 'valid.dx').write_bytes(b'#!/usr/bin/env dx\n; Reads.\n(fn read [] i32/T 1)')
+    (root / 'valid.dx').write_bytes(b'#!/usr/bin/env dx\n; Reads.\n(export/fn read [] i32/T 1)')
     check('valid.dx', out='1 documented dX declarations\n')
-    (root / 'bad.dx').write_bytes(b'; @module\r\n; Attached.\r\n(fn f [] unit/T ())\r\n(struct Empty [])')
+    (root / 'bad.dx').write_bytes(b'; @module\r\n; Attached.\r\n(export/fn f [] unit/T ())\r\n(export/struct Empty [])')
     check('bad.dx', err='bad.dx:1: expected a detached module header\n'
                         'bad.dx:3: expected a documentation summary for fn\n'
                         'bad.dx:4: expected a documentation summary for struct\n')
 
     guide = root / 'guide'
     guide.mkdir()
-    (guide / 'helper.dx').write_bytes(b'(fn n [] i32/T 42)')
+    (guide / 'helper.dx').write_bytes(b'(export/fn n [] i32/T 42)')
     index = root / 'index.md'
     entry = guide / 'notes.md'
     index.write_bytes(b'# Start\n[notes](guide/notes.md#tpoic)\n')

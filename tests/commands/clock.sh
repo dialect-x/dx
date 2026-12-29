@@ -11,7 +11,7 @@ cat > pure.dx <<'DX'
 (import std/text)
 (import std/task-group :as group)
 (fn unused [] clock/T (clock/now))
-(fn/private timeout [] bool/T :effects []
+(fn timeout [] bool/T :effects []
   (match ((group/create i32/T) 1 :timeout (duration/of-milliseconds 1))
     ((Some open)
       (match (group/check-deadline open (duration/of-milliseconds 1))
@@ -33,7 +33,7 @@ cat > sample.dx <<'DX'
 (import std/text)
 (import std/task-group :as group)
 
-(fn/private check-timer [(origin clock/T)] bool/T
+(fn check-timer [(origin clock/T)] bool/T
   (let/* [
     (open (match ((group/create i32/T) 1 :timeout (duration/of-milliseconds 1))
       ((Some state) state) (_ (trap))))

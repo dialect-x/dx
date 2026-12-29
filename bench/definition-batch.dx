@@ -7,15 +7,15 @@
 (import std/text)
 
 ; Queries UTF-16 offsets against one checked entry.
-(type/alias Query (-> (array/T i32/T) bool/T (result/T text/T text/T)))
+(export/type Query (-> (array/T i32/T) bool/T (result/T text/T text/T)))
 ; Opens and checks an independent snapshot before timing its first query.
-(type/alias Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Query text/T)))
+(export/type Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Query text/T)))
 
 ; Keeps the fixture and its expected definition together across rounds.
-(struct Input [(source text/T) (offsets (array/T i32/T)) (expected text/T)])
+(export/struct Input [(source text/T) (offsets (array/T i32/T)) (expected text/T)])
 
 ; Places 128 reads of one binding after the requested number of CRLF comment lines.
-(fn fixture [(lines i32/T)] Input
+(export/fn fixture [(lines i32/T)] Input
   (let/* [
     (comments (text/repeat "; 0123456789 🙂\r\n" lines))
     (prefix (text/format comments "(fn foo [(x i32/T)] i32/T (do "))
@@ -25,17 +25,17 @@
     (new Input source offsets (text/format "sample.dx:" (+ lines 1) ":11"))))
 
 ; Checks the number and value of every definition after stopping the clock.
-(fn valid [(input Input) (reply text/T)] bool/T
+(export/fn valid [(input Input) (reply text/T)] bool/T
   (match ((json/read-as (array/T text/T)) reply)
     ((Ok values)
       (and (= (array/length values) (array/length (get input offsets)))
         (array/all values (lambda [s] (text/= s (get input expected))))))
     (_ false)))
 
-(fn/private fail [(adapter text/T) (message text/T)] unit/T
+(fn fail [(adapter text/T) (message text/T)] unit/T
   (do (cli/eprintln (text/format adapter ": " message)) (cli/exit 1)))
 
-(fn/private measure [(prepare Prepare) (adapter text/T) (input Input)] i64/T
+(fn measure [(prepare Prepare) (adapter text/T) (input Input)] i64/T
   (let/* [
     (entry "sample.dx")
     (query (match (prepare entry (array/literal _ entry) (array/literal _ (get input source)))
@@ -49,13 +49,13 @@
       ((Ok _) (do (fail adapter "unexpected definition batch") (trap)))
       ((Err error) (do (fail adapter error) (trap))))))
 
-(fn/private report [(adapter text/T) (lines i32/T) (times (array/T i64/T))] text/T
+(fn report [(adapter text/T) (lines i32/T) (times (array/T i64/T))] text/T
   (text/format "{\"adapter\":" (json/quote adapter) ",\"lines\":" lines
     ",\"median_ms\":" (sample/milliseconds (array/get (array/sorted times) 4))
     ",\"samples_ms\":[" (text/join (array/map times sample/milliseconds) ",") "]}"))
 
 ; Reverses fixture and adapter order after each round and discards four warmups.
-(fn run [(adapters (array/T Prepare))] unit/T
+(export/fn run [(adapters (array/T Prepare))] unit/T
   (let/* [
     (names (cli/args))
     (count (* 2 (array/length adapters)))

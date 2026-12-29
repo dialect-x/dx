@@ -4,12 +4,12 @@
 (import std/cli)
 (import std/text)
 
-(fn/private constant [(bits i32/T) (value i64/T)] text/T
+(fn constant [(bits i32/T) (value i64/T)] text/T
   (if (= bits 32) (text/format "(i32.const " (i64/low-bits value) ")")
     (text/format "(i64.const " value ")")))
 
 ; Retains the sentinel bytes on both sides of the addressed field.
-(fn/private snapshot [(mask i64/T) (value i64/T)] unit/T
+(fn snapshot [(mask i64/T) (value i64/T)] unit/T
   (let/* [
     (sentinel (i64/literal "0x5555555555555555"))
     (outside (i64/& sentinel (i64/^ mask (i64/from-i32 -1))))
@@ -17,7 +17,7 @@
     (cli/println (text/format "(assert_return (invoke $env \"snapshot\") "
       (constant 64 sentinel) " " (constant 64 middle) " " (constant 64 sentinel) ")"))))
 
-(fn/private updated [(op text/T) (old i64/T) (operand i64/T) (expected i64/T)] i64/T
+(fn updated [(op text/T) (old i64/T) (operand i64/T) (expected i64/T)] i64/T
   (match op
     ("load" old)
     ("store" operand)
@@ -30,7 +30,7 @@
     ("cmpxchg" (if (i64/= old expected) operand old))
     (_ (trap))))
 
-(fn/private exercise [(address text/T) (field input/Field) (op text/T)] unit/T
+(fn exercise [(address text/T) (field input/Field) (op text/T)] unit/T
   (let/* [
     (bits (get field bits))
     (width (get field width))
@@ -64,7 +64,7 @@
       (bad 65528 "out of bounds memory access"))))
 
 ; Emits the input module or checks each operation against its expected result and memory bytes.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "encoding") (encoding/check))
     ((:array "input" address) (input/generate address))

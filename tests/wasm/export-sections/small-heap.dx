@@ -2,7 +2,7 @@
 (import std/wasm)
 
 ; Encodes each ordinal as three ASCII letters and a two-byte LEB128 index.
-(fn/private fill [(bytes byte-array/T) (i i32/T)] unit/T
+(fn fill [(bytes byte-array/T) (i i32/T)] unit/T
   (if (= i 12000) ()
     (let at (+ 14 (* i 7))
       (do
@@ -15,7 +15,7 @@
         (fill bytes (+ i 1))))))
 
 ; Decodes the ordinal independently of the function index.
-(fn/private ordinal [(name text/T)] i32/T
+(fn ordinal [(name text/T)] i32/T
   (let/* [
     (a (- (text/code-unit-at name 0) 97))
     (b (- (text/code-unit-at name 1) 97))
@@ -23,7 +23,7 @@
     (+ (* (+ (* a 26) b) 26) c)))
 
 ; Checks the name, kind and index of every export in declaration order.
-(fn exports [] i32/T
+(export/fn exports [] i32/T
   (let/* [
     ; The payload is a two-byte count followed by 12,000 entries of seven bytes.
     (prefix (byte-array/literal 0 97 115 109 1 0 0 0 7 162 144 5 224 93))

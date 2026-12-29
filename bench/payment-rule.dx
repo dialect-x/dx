@@ -1,2 +1,2 @@
 ; Selects a minimum payment in cents for the benchmark.
-(fn minimum [] i32/T 100)
+(export/fn minimum [] i32/T 100)

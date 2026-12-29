@@ -103,7 +103,7 @@ For example, this batch finds call sites, shows the enclosing functions and prev
 ```sh
 ./dx select --stdio compiler std <<'EOF'
 (atom reader/read)
-(enclosing (form fn/private) (atom reader/read))
+(enclosing (form fn) (atom reader/read))
 (replace (atom reader/read) reader/parse)
 EOF
 ```

@@ -2,12 +2,12 @@
 (import std/process)
 (import std/result)
 
-(type/alias Check (result/T unit/T process/Error)) ; Reports a child operation failure.
+(export/type Check (result/T unit/T process/Error)) ; Reports a child operation failure.
 
-(fn/private expect [(ok bool/T)] unit/T
+(fn expect [(ok bool/T)] unit/T
   (if ok () (trap)))
 
-(fn/private receive [(child process/Child) (n i32/T)] Check
+(fn receive [(child process/Child) (n i32/T)] Check
   (if (= n 0) (variant _ Ok ())
     (match (try/result (process/read child 1000))
       ((Stdout bytes)
@@ -15,11 +15,11 @@
           (receive child (- n (byte-array/length bytes)))))
       (_ (trap)))))
 
-(fn/private echo [(child process/Child) (bytes byte-array/T)] Check
+(fn echo [(child process/Child) (bytes byte-array/T)] Check
   (do (try/result (process/write child bytes))
     (receive child (byte-array/length bytes))))
 
-(fn/private converse [(child process/Child)] Check
+(fn converse [(child process/Child)] Check
   (do
     (expect (match (try/result (process/read child 5)) ((Idle) true) (_ false)))
     (try/result (echo child (byte-array/literal 102 105 114 115 116 10)))
@@ -30,35 +30,35 @@
     (expect (match (try/result (process/read child 1000)) ((Done (Exited 0)) true) (_ false)))
     (variant _ Ok ())))
 
-(fn/private drain [(child process/Child) (out i32/T) (err i32/T)] Check
+(fn drain [(child process/Child) (out i32/T) (err i32/T)] Check
   (match (try/result (process/read child 2000))
     ((Stdout bytes) (drain child (- out (byte-array/length bytes)) err))
     ((Stderr bytes) (drain child out (- err (byte-array/length bytes))))
     ((Done (Exited 37)) (do (expect (and (= out 0) (= err 0))) (variant _ Ok ())))
     (_ (trap))))
 
-(fn/private pressure [(child process/Child)] Check
+(fn pressure [(child process/Child)] Check
   (do (try/result (process/write child (byte-array/repeat 0 1048576)))
     (try/result (process/close-input child))
     (drain child 1048576 524288)))
 
-(fn/private signal [(child process/Child) (interrupt bool/T)] Check
+(fn signal [(child process/Child) (interrupt bool/T)] Check
   (do (try/result (if interrupt (process/interrupt child) (process/terminate child)))
     (expect (match (try/result (process/read child 1000))
       ((Done (Signaled n)) (= n (if interrupt 2 15)))
       (_ false)))
     (variant _ Ok ())))
 
-(fn/private cat [(use (-> process/Child Check))] Check
+(fn cat [(use (-> process/Child Check))] Check
   (process/with-child "/usr/bin/cat" (array/literal text/T) 10 5000 use))
 
-(fn/private wait [(child process/Child)] Check
+(fn wait [(child process/Child)] Check
   (do (try/result (process/read child 2000)) (variant _ Ok ())))
 
 ; Exercises cleanup across an exception handled outside the callback.
-(tag stop [i32/T])
+(export/tag stop [i32/T])
 
-(fn/private expect-byte [(child process/Child) (expected i32/T)] Check
+(fn expect-byte [(child process/Child) (expected i32/T)] Check
   (match (try/result (process/read child 1000))
     ((Stdout bytes)
       (do
@@ -66,12 +66,12 @@
         (variant _ Ok ())))
     (_ (trap))))
 
-(fn/private round-trip-byte [(child process/Child) (byte i32/T)] Check
+(fn round-trip-byte [(child process/Child) (byte i32/T)] Check
   (do
     (try/result (process/write child (byte-array/repeat byte 1)))
     (expect-byte child byte)))
 
-(fn/private siblings [(outer process/Child)] Check
+(fn siblings [(outer process/Child)] Check
   (cat (lambda [inner]
     (do
       (try/result (process/write outer (byte-array/literal 65)))
@@ -82,7 +82,7 @@
       (round-trip-byte outer 66)))))
 
 ; Closing the outer input must deliver EOF while the inner process is still alive.
-(fn/private nested-eof [(outer process/Child)] Check
+(fn nested-eof [(outer process/Child)] Check
   (cat (lambda [inner]
     (do
       (try/result (round-trip-byte inner 70))
@@ -90,7 +90,7 @@
       (expect (match (try/result (process/read outer 1000)) ((Done (Exited 0)) true) (_ false)))
       (round-trip-byte inner 71)))))
 
-(fn/private isolation [(outer process/Child)] Check
+(fn isolation [(outer process/Child)] Check
   (let empty (array/literal text/T)
     (do
       ; The outer byte is written only while the expiring child owns its scope.
@@ -114,7 +114,7 @@
         (_ false)))
       (round-trip-byte outer 68))))
 
-(fn/private capacity [(remaining i32/T)] Check
+(fn capacity [(remaining i32/T)] Check
   (if (= remaining 0)
     (do
       (expect (match (cat (lambda [_] (trap))) ((Err (TooLarge)) true) (_ false)))
@@ -126,7 +126,7 @@
         (if (= remaining 2) (try/result (cat (lambda [next] (round-trip-byte next 240)))) ())
         (round-trip-byte child remaining))))))
 
-(fn/private checks [] Check
+(fn checks [] Check
   (let/* [
     (empty (array/literal text/T))
     (old (try/result (process/with-child "/usr/bin/cat" empty 0 5000
@@ -157,7 +157,7 @@
           (process/with-child "/bin/sh" args 1572864 5000 pressure))))))
 
 ; Reaps the capture independently while the interactive child's watchdog expires.
-(fn/private capture-during-timeout [(child process/Child) (measured bool/T)] Check
+(fn capture-during-timeout [(child process/Child) (measured bool/T)] Check
   (let/* [
     (args (array/literal _ "-c" "echo $$ > capture.pid; printf x; printf y >&2; exec /usr/bin/sleep 0.45"))
     (output (if measured
@@ -171,7 +171,7 @@
       (expect (match (process/read child 0) ((Err (TimeLimit)) true) (_ false)))
       (variant _ Ok ()))))
 
-(fn/private lifetime [(mode text/T)] Check
+(fn lifetime [(mode text/T)] Check
   (process/with-child "/bin/sh" (array/literal text/T "-c" "echo $$; exec /usr/bin/sleep 30")
     32 (if (or (text/= mode "watch") (text/= mode "capture") (text/= mode "measure")) 300 10000)
     (lambda [child]
@@ -198,7 +198,7 @@
             (variant _ Ok ()))))))))
 
 ; Exercises the public interactive API in the native command and script hosts.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (match (array/get (cli/args) 0)
     ("echo" (cat converse))
     ("checks" (checks))

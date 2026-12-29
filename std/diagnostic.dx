@@ -8,20 +8,20 @@
 (import std/validation :as v)
 
 ; Counts finished operations in one phase, including those that failed.
-(struct Counts [(processed i32/T) (failed i32/T)])
+(export/struct Counts [(processed i32/T) (failed i32/T)])
 
 ; Records a path-specific failure or a snapshot of a phase's progress.
-(enum T (Failure text/T text/T v/Error) (Progress text/T Counts))
+(export/enum T (Failure text/T text/T v/Error) (Progress text/T Counts))
 
 ; Counts one completed operation regardless of how many issues it reported.
-(fn advance [(counts Counts) (failed bool/T)] Counts
+(export/fn advance [(counts Counts) (failed bool/T)] Counts
   (new Counts (+ (get counts processed) 1) (+ (get counts failed) (if failed 1 0))))
 
-(struct/private Problem [(event text/T) (phase text/T) (file text/T)
+(struct Problem [(event text/T) (phase text/T) (file text/T)
   (issues (array/T v/Issue)) (truncated bool/T)] :derive [json/Encode])
-(struct/private Update [(event text/T) (phase text/T) (processed i32/T) (failed i32/T)] :derive [json/Encode])
+(struct Update [(event text/T) (phase text/T) (processed i32/T) (failed i32/T)] :derive [json/Encode])
 
-(fn/private encode [(event T)] json/T
+(fn encode [(event T)] json/T
   (match event
     ((Failure phase file error)
       (json/of (new Problem "failure" phase file (get error issues) (get error truncated))))
@@ -30,12 +30,12 @@
 
 (impl json/Encode T (encode encode))
 
-(fn/private describe [(error v/Error)] text/T
+(fn describe [(error v/Error)] text/T
   (match error
     ({issues (:array {path (:array) reason message}) truncated false} :when (! (text/= message "")) message)
     (_ (text/of error))))
 
-(fn/private display [(event T)] text/T
+(fn display [(event T)] text/T
   (match event
     ((Failure _ file error)
       (let prefix (text/format (json/quote file) ": ")
@@ -46,15 +46,15 @@
 (impl text/Display T (display display))
 
 ; Describes one completed operation before progress counting or rendering.
-(enum Outcome (Success) (Failed text/T v/Error))
+(export/enum Outcome (Success) (Failed text/T v/Error))
 
-(fn/private finish [(phase text/T) (counts Counts) (every i32/T) (emit (-> T unit/T))] Counts
+(fn finish [(phase text/T) (counts Counts) (every i32/T) (emit (-> T unit/T))] Counts
   (do
     (if (and (> every 0) (or (= (get counts processed) 0) (!= (i32/% (get counts processed) every) 0)))
       (emit (variant T Progress phase counts)) ())
     counts))
 
-(fn/private consume [(phase text/T) (items (iter/T Outcome)) (counts Counts)
+(fn consume [(phase text/T) (items (iter/T Outcome)) (counts Counts)
   (emit (-> T unit/T)) (every i32/T) (stop bool/T)] Counts
   (match (iter/next items)
     ((None) (finish phase counts every emit))
@@ -73,6 +73,6 @@
 ; Emits failures in input order and returns totals for the consumed operations.
 ; A positive interval emits progress at each multiple and once at the end without duplication.
 ; Set stop to leave the rest of the stream unread after the first failure.
-(fn process [(phase text/T) (items (iter/T Outcome)) (emit (-> T unit/T))
+(export/fn process [(phase text/T) (items (iter/T Outcome)) (emit (-> T unit/T))
   (every i32/T :default 0) (stop bool/T :default false)] Counts
   (consume phase items (new Counts 0 0) emit every stop))

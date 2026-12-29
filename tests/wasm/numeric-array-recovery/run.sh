@@ -16,8 +16,8 @@ done
 for name in operations bytes data i64 f32 f64 v128; do
   recover_source "$name" "$name-all"
 done
-count_forms operations-all '(type/alias/private ' 1
-count_forms bytes-all '\(type/alias/private [[:alnum:]_]+ byte-array/T\)' 1 -E
+count_forms operations-all '(type/alias ' 1
+count_forms bytes-all '\(type/alias [[:alnum:]_]+ byte-array/T\)' 1 -E
 for method in literal length get-signed; do grep -Fq "byte-array/$method" "$work/bytes-all.dx"; done
 recover_source bytes bytes-length length
 recover_source operations length length
@@ -27,7 +27,7 @@ grep -Fq 'array/init-data seed' "$work/data-all.dx"
 for name in open-exnref open-i32 disconnected; do
   recover_source "$name" "$name-run" run
 done
-for type in exnref i32; do grep -Fq '(array/type/private ' "$work/open-$type-run.dx"; done
+for type in exnref i32; do grep -Fq '(array/type ' "$work/open-$type-run.dx"; done
 grep -Fq '(wasm/rec ' "$work/disconnected-run.dx"
 compile_recovered bytes-length {operations,bytes,data,i64,f32,f64,v128}-all length {open-exnref,open-i32,disconnected}-run
 

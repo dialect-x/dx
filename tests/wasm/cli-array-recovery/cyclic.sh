@@ -37,7 +37,7 @@ WAT
     local.get 0 i32.const 0 array.get \$node))
 WAT
     recover_module "$cyclic_case" "$cyclic_case-rebuilt"
-    grep -E '\(array/type node .* :wasm/open\)' "$work/$cyclic_case-rebuilt.dx" >/dev/null
+    grep -E '\(export/array/type node .* :wasm/open\)' "$work/$cyclic_case-rebuilt.dx" >/dev/null
     if grep -Fq 'recursive-array/' "$work/$cyclic_case-rebuilt.dx"; then
       echo "Found a synthetic recursive-array type in $cyclic_case" >&2
       exit 1
@@ -198,10 +198,10 @@ WAT
 WAT
   recover_module "$cyclic_case" "$cyclic_case-rebuilt" make
   if [[ $cyclic_form == final-first ]]; then
-    grep -F '(array/type R0000000000 (array/T (Nullable R0000000001)))' "$work/$cyclic_case-rebuilt.dx" >/dev/null
+    grep -F '(export/array/type R0000000000 (array/T (Nullable R0000000001)))' "$work/$cyclic_case-rebuilt.dx" >/dev/null
   fi
   if [[ $cyclic_form == structural-tail ]]; then
-    grep -F '(type/alias R0000000001 ' "$work/$cyclic_case-rebuilt.dx" >/dev/null
+    grep -F '(export/type R0000000001 ' "$work/$cyclic_case-rebuilt.dx" >/dev/null
   fi
   wasm-tools validate "$work/$cyclic_case.wasm"
   {

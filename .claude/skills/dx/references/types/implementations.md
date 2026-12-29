@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Types, patterns and polymorphism](../types.md) · [Glossary](../../../../../docs/glossary.md)
 
-Declare a file-local trait with `(trait/private Read (read [Self] i32/T))`.
+Declare a file-local trait with `(trait Read (read [Self] i32/T))`.
 Within that file, use `Read` in private function bounds, method calls, implementations and the parent list of another private trait.
 Its method signatures may use file-local types.
 Each module owns its own declaration, so two modules can independently implement their private `Read` for i32.

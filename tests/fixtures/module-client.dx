@@ -6,16 +6,16 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private (fail A) [(message text/T)] A
+(fn (fail A) [(message text/T)] A
   (do (cli/eprintln message) (cli/exit 1) (trap)))
 
-(fn/private (require A E) [(input (result/T A E)) (message text/T)] A
+(fn (require A E) [(input (result/T A E)) (message text/T)] A
   (match input ((Ok value) value) (_ (fail message))))
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (require (cli/read-file-bytes path 1048576) path))
 
-(fn/private check-exports [] unit/T
+(fn check-exports [] unit/T
   (do
     (match (require (wasm/exports (read "data-only.wasm")) "Invalid data exports")
       ((Link {name "heap" kind (Memory)} (Link {name "answer" kind (Global)} (Empty))) ())
@@ -27,7 +27,7 @@
       (_ ((fail unit/T) "Expected exactly two aliases of one function")))))
 
 ; The consumer needs the provider's entire recursion groups, including nominal ABI markers.
-(fn/private copy-types [(bytes byte-array/T)] unit/T
+(fn copy-types [(bytes byte-array/T)] unit/T
   (match (require (wasm/sections bytes) "Invalid suite sections")
     ((Link {id 1 payload-offset start length size} _)
       (match (byte-array/slice bytes 0 (+ start size))
@@ -36,7 +36,7 @@
     (_ ((fail unit/T) "Expected the suite type section first"))))
 
 ; Resolves each <producer> in a client local or global to its concrete reference type.
-(fn/private bind [(source text/T) (item wasm/Export) (types wasm/TypeSection) (indices (array/T i32/T))] text/T
+(fn bind [(source text/T) (item wasm/Export) (types wasm/TypeSection) (indices (array/T i32/T))] text/T
   (let/* [
     (name (get item name))
     (index (array/get indices (get item index)))
@@ -49,7 +49,7 @@
         (_ source)))))
 
 ; Checks fixture exports and binds the Wasmtime client to a standalone suite.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (bytes (read "test.wasm"))
     (types (require (wasm/type-section bytes) "Invalid suite types"))

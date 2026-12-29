@@ -2,7 +2,7 @@
 (import std/text)
 
 ; Emits a three-level callback hierarchy with one local reference and a call through the base.
-(fn generate [(op text/T) (kind text/T)] unit/T
+(export/fn generate [(op text/T) (kind text/T)] unit/T
   (let/* [
     (parameter (if (text/= kind "narrow") "(ref eq)" "anyref"))
     (local (match kind

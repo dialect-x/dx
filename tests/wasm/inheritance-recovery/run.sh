@@ -17,7 +17,7 @@ done
 cp "$fixtures/"*-direct.dx "$work/"
 for name in parent ancestor; do
   # Stop before the first reader to exercise a constructor with no explicit parent use.
-  sed '/^(fn make /q' "$fixtures/$name-direct.dx" >"$work/$name-only.dx"
+  sed '/^(export\/fn make /q' "$fixtures/$name-direct.dx" >"$work/$name-only.dx"
   queue_recovery "$name" "$name-make" make
 done
 groups=(open exception self packed parent ancestor duplicates recursive refined)
@@ -28,15 +28,15 @@ queue_recovery depth-63 up up
 recover_queued
 count_forms up ':wasm/parent ' 63
 count_forms open-all ':wasm/open' 1
-count_forms open-all '(struct ' 2
+count_forms open-all '(export/struct ' 2
 count_forms parent-all ':wasm/parent ' 2
 count_forms parent-make ':wasm/open' 1
 count_forms parent-make ':wasm/parent ' 1
-count_forms duplicates-all '(struct ' 3
+count_forms duplicates-all '(export/struct ' 3
 count_forms ancestor-all ':wasm/open :wasm/parent ' 2
 count_forms ancestor-make ':wasm/open' 2
 count_forms ancestor-make ':wasm/parent ' 2
-count_forms recursive-all '(struct ' 2
+count_forms recursive-all '(export/struct ' 2
 prepare_fields
 compile_recovered "${fields[@]/%/-all}" "${arrays[@]/%/-read}" chain-all nested-run callback-run graph-direct visitor-direct \
   "${groups[@]/%/-all}" open-read open-make up {parent,ancestor}-{only,make,direct} recursive-direct

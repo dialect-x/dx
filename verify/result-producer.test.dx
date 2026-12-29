@@ -2,7 +2,7 @@
 (import std/array)
 (import std/text)
 
-(fn/private result [(item sample/Case) (input i32/T) (calls i32/T) (ticks i32/T) (value i32/T)] bool/T
+(fn result [(item sample/Case) (input i32/T) (calls i32/T) (ticks i32/T) (value i32/T)] bool/T
   (let run (array/get (get item runs) input)
     (and (= (get run input) input) (= (get run calls) calls)
       (= (get run ticks) ticks) (= (get run result) value))))
@@ -40,7 +40,7 @@
       (! (get item expected))
       (text/= (get (get item reports) make) "(effects)")
       (match (get item queries)
-        ((:array (:array "5 5" "(-> bool/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])) :effects [])")) true)
+        ((:array (:array "5 12" "(-> bool/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])) :effects [])")) true)
         (_ false))
       (match (get item report)
         ((Some report) (and (text/contains report "(path \"root\" \"read\")") (text/contains report "(path \"root\" \"tick\")")))

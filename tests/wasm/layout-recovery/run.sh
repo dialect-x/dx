@@ -62,7 +62,7 @@ done
 grep -Fq '(array/T i32/T)' "$work/bits-one.dx"
 grep -Fq ':wasm/structural' "$work/mixed-scalar.dx"
 if grep -F 'recovered-layout' "$work/"{mixed-scalar,list-one}.dx; then exit 1; fi
-if grep -E ':wasm/structural|\(fn/type |\(wasm/rec ' "$work/"mixed-{one,all}.dx; then exit 1; fi
+if grep -E ':wasm/structural|\(export/fn/type |\(wasm/rec ' "$work/"mixed-{one,all}.dx; then exit 1; fi
 count_forms list-one ':wasm/structural' 6
 count_forms list-one '(wasm/rec ' 2
 

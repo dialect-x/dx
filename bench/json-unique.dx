@@ -3,7 +3,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private run [(label text/T) (prefix text/T) (width i32/T) (count i32/T)] unit/T
+(fn run [(label text/T) (prefix text/T) (width i32/T) (count i32/T)] unit/T
   (let row (variant json/T Object (array/init width (lambda [i]
     (new json/Member (text/format prefix i) (variant json/T Null)))))
     (sample/measure-sum label count 1

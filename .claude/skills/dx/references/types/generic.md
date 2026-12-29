@@ -15,12 +15,12 @@ Repeated occurrences of a parameter must agree.
 (fn answer [] i32/T (unwrap (none) 42))
 ```
 
-An unexported generic `fn/private` can use `_` for its entire result or within a result such as `(array/T _)`.
+An unexported generic `fn` can use `_` for its entire result or within a result such as `(array/T _)`.
 The compiler infers one signature from the body before checking individual calls.
 In this example the result is `(-> A)` for every `A`.
 
 ```dx
-(fn/private (constant A) [(value A)] _ (lambda [] value))
+(fn (constant A) [(value A)] _ (lambda [] value))
 
 (test "a generic helper returns a typed closure"
   (and (= (apply (constant 42)) 42)
@@ -28,7 +28,7 @@ In this example the result is `(-> A)` for every `A`.
 ```
 
 The body may rely on declared bounds.
-For example, with `std/equal` imported, `(fn/private (same (A equal/Eq)) [(x A) (y A)] _ (equal/same x y))` infers `bool/T`.
+For example, with `std/equal` imported, `(fn (same (A equal/Eq)) [(x A) (y A)] _ (equal/same x y))` infers `bool/T`.
 Without the bound the declaration fails even if all callers supply integers.
 See [inferred private results](../language/pipelines.md) for recursion and type queries.
 
@@ -113,7 +113,7 @@ When a local function accepts the same callback twice, a typed parameter can sup
 Passing an alias in one position preserves the identity of the closure for that signature.
 
 ```dx
-(fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
+(fn (through A B) [(action (-> A B)) (value A)] B (action value))
 
 (fn answer [] i32/T
   (let/* [

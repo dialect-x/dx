@@ -3,13 +3,13 @@
 (import std/json)
 (import std/text)
 
-(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) count)
     (= (array/count-if cases (lambda [item]
       (match (get item input) ((None) false) ((Some _) true)))) denied)))
 
-(fn/private encoded [(item model/Case)] json/T
+(fn encoded [(item model/Case)] json/T
   (match (model/encode (array/literal _ item)) ((Array (:array value)) value) (_ (variant _ Null))))
 
 (test "discarding a successful callback preserves the original or mapped failure value"
@@ -85,7 +85,7 @@
       (matrix cases 60 30)
       (match probes
         ((:array {input (None) runs (:array {calls 0 result 0} {calls 0 result 0})
-          evidence (Generic (:array (:array "4 6" _) (:array "10 9" scalar) (:array "9 9" callback)) true)})
+          evidence (Generic (:array (:array "4 13" _) (:array "10 9" scalar) (:array "9 9" callback)) true)})
           (and
             (text/contains scalar "(-> bool/T i32/T ")
             (text/contains callback "(-> bool/T (-> i32/T) ")))

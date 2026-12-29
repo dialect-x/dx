@@ -7,10 +7,10 @@
 (import std/text)
 
 ; Pairs a logical snapshot name with a file under the granted directory.
-(struct T [(name text/T) (path text/T)])
+(export/struct T [(name text/T) (path text/T)])
 
 ; Parses plain paths and NAME=PATH mappings in command order before any file opens.
-(fn try-parse [(args (array/T text/T))] (result/T (array/T T) text/T)
+(export/fn try-parse [(args (array/T text/T))] (result/T (array/T T) text/T)
   (let seen ((set/create text/T))
     (array/try-map args (lambda [(arg text/T)] (result/T T text/T)
       (let/* [
@@ -28,7 +28,7 @@
 
 ; Maps a compiler path to the project grant or the separate standard library grant.
 ; Rejects absolute paths, empty components and parent traversal before opening a file.
-(fn project-path [(path text/T)] (result/T T text/T)
+(export/fn project-path [(path text/T)] (result/T T text/T)
   (if (array/any (text/split path "/") (lambda [part]
     (or (text/= part "") (text/= part ".") (text/= part ".."))))
     (raise (text/format "invalid project source: " path))

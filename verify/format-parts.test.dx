@@ -4,7 +4,7 @@
 (import std/u16-array :as units)
 
 ; Exposes one inline format to the instruction checker.
-(fn check [(a text/T) (b text/T) (c text/T) (d text/T) (e text/T)] text/T
+(export/fn check [(a text/T) (b text/T) (c text/T) (d text/T) (e text/T)] text/T
   (text/format a b c d e))
 
 (test "adjacent surrogate pairs can cross empty fragments at either end of the surrogate range"

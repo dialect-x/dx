@@ -16,18 +16,18 @@
 
 ; Records the one-based line, written destination, resolved path and fragment without its hash.
 ; An image embeds its destination instead of offering a link to follow.
-(struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T) (image bool/T)])
+(export/struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T) (image bool/T)])
 
 ; Pairs a page's heading fragments with its outgoing links in source order.
-(struct Page [(headings (set/T text/T)) (links (array/T T))])
+(export/struct Page [(headings (set/T text/T)) (links (array/T T))])
 
-(struct/private Cursor [
+(struct Cursor [
   (resolve (-> text/T (option/T text/T)))
   (links (vector/T T))
   (mut line i32/T)
   (mut labels (list/T bool/T))])
 
-(fn/private record [(cursor Cursor) (destination text/T) (image bool/T)] unit/T
+(fn record [(cursor Cursor) (destination text/T) (image bool/T)] unit/T
   (let/* [
     (parts (text/split-once destination "#"))
     (name (match parts ((Some [name _]) name) (_ destination)))
@@ -39,7 +39,7 @@
           (vector/push (get cursor links) (new T (get cursor line) destination target fragment image)))))))
 
 ; Only a closing parenthesis outside balanced pairs ends a bare destination.
-(fn/private close [(s text/T) (i i32/T) (depth i32/T)] i32/T
+(fn close [(s text/T) (i i32/T) (depth i32/T)] i32/T
   (if (= i (text/code-unit-length s)) -1
     (match (text/code-unit-at s i)
       ((:range 0 32) -1)
@@ -47,7 +47,7 @@
       (41 (if (= depth 0) i (close s (+ i 1) (- depth 1))))
       (_ (close s (+ i 1) depth)))))
 
-(fn/private after-label [(cursor Cursor) (s text/T) (next i32/T) (image bool/T)] i32/T
+(fn after-label [(cursor Cursor) (s text/T) (next i32/T) (image bool/T)] i32/T
   (if (or (= next (text/code-unit-length s)) (!= (text/code-unit-at s next) 40)) next
     (let/* [
       (start (+ next 1))
@@ -56,7 +56,7 @@
         (do (record cursor (text/slice-code-units s start end) image) (+ end 1))))))
 
 ; Code inside a label can contain brackets and line breaks of its own.
-(fn/private scan [(cursor Cursor) (s text/T) (i i32/T) (literal bool/T)] unit/T
+(fn scan [(cursor Cursor) (s text/T) (i i32/T) (literal bool/T)] unit/T
   (if (= i (text/code-unit-length s)) ()
     (let/* [
       (next (+ i 1))
@@ -74,7 +74,7 @@
         (_ next)))]
       (scan cursor s after literal))))
 
-(fn/private collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline))] unit/T
+(fn collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline))] unit/T
   (do
     (set cursor line line)
     (set cursor labels (list/empty))
@@ -83,7 +83,7 @@
         ((Plain s) (scan cursor s 0 false))
         ((Code s) (scan cursor s 0 true)))))))
 
-(fn/private slug [(name text/T)] text/T
+(fn slug [(name text/T)] text/T
   (let codes (iter/filter-map (iter/of-text (unicode/lowercase name)) (lambda [c]
     (match c
       (32 (variant _ Some 45))
@@ -91,24 +91,24 @@
       (_ (variant _ None)))))
     (match (text/of-iter codes) ((Ok s) s) (_ (trap)))))
 
-(struct/private Fragments [(used (set/T text/T)) (next (map/T text/T i32/T))])
+(struct Fragments [(used (set/T text/T)) (next (map/T text/T i32/T))])
 
 ; Skip suffixes already claimed by an earlier heading, including explicit numbers.
-(fn/private reserve [(ids Fragments) (name text/T) (n i32/T)] text/T
+(fn reserve [(ids Fragments) (name text/T) (n i32/T)] text/T
   (let candidate (if (= n 0) name (text/format name "-" n))
     (if (set/insert (get ids used) candidate)
       (do (map/put (get ids next) name (+ n 1)) candidate)
       (reserve ids name (+ n 1)))))
 
-(fn/private fragment [(ids Fragments) (label text/T)] text/T
+(fn fragment [(ids Fragments) (label text/T)] text/T
   (let name (slug label)
     (reserve ids name (map/get-or (get ids next) name 0))))
 
 ; Locates an ATX heading by one-based line, zero-based UTF-16 start and unique fragment without its hash.
-(struct Heading [(line i32/T) (start i32/T) (level i32/T) (title text/T) (fragment text/T)])
+(export/struct Heading [(line i32/T) (start i32/T) (level i32/T) (title text/T) (fragment text/T)])
 
 ; Lists the headings in source order using the same fragment names as local links.
-(fn outline [(source text/T)] (array/T Heading)
+(export/fn outline [(source text/T)] (array/T Heading)
   (let/* [
     (out ((vector/create Heading)))
     (ids (new Fragments (set/create) (map/create)))]
@@ -118,27 +118,27 @@
           (vector/push out (new Heading line start level label (fragment ids label))))))
       (array/of-vector out))))
 
-(fn/private section-end [(headings (array/T Heading)) (i i32/T) (level i32/T) (end i32/T)] i32/T
+(fn section-end [(headings (array/T Heading)) (i i32/T) (level i32/T) (end i32/T)] i32/T
   (if (= i (array/length headings)) end
     (let heading (array/get headings i)
       (if (<= (get heading level) level) (get heading start)
         (section-end headings (+ i 1) level end)))))
 
-(struct/private Span [(start i32/T) (end i32/T)])
+(struct Span [(start i32/T) (end i32/T)])
 
-(fn/private bounds [(headings (array/T Heading)) (name text/T) (end i32/T)] (option/T Span)
+(fn bounds [(headings (array/T Heading)) (name text/T) (end i32/T)] (option/T Span)
   (option/map (array/find-index headings (lambda [h] (text/= (get h fragment) name))) (lambda [i]
     (let h (array/get headings i)
       (new Span (get h start) (section-end headings (+ i 1) (get h level) end))))))
 
 ; Returns a heading and its subsections up to the next heading of equal or lower numeric level.
 ; Accepts a fragment without its hash and preserves all source text and line endings in that range.
-(fn section [(source text/T) (name text/T)] (option/T text/T)
+(export/fn section [(source text/T) (name text/T)] (option/T text/T)
   (option/map (bounds (outline source) name (text/code-unit-length source))
     (lambda [span] (text/slice-code-units source (get span start) (get span end)))))
 
 ; Stop at the next heading of any level so a nested match belongs to exactly one heading.
-(fn/private contains-source [(source text/T) (headings (array/T Heading)) (i i32/T) (start i32/T) (needle text/T)] bool/T
+(fn contains-source [(source text/T) (headings (array/T Heading)) (i i32/T) (start i32/T) (needle text/T)] bool/T
   (let end (if (< (+ i 1) (array/length headings)) (get (array/get headings (+ i 1)) start)
     (text/code-unit-length source))
     (text/contains (unicode/fold-case (text/slice-code-units source start end)) needle)))
@@ -147,7 +147,7 @@
 ; Keeps original lines and fragment suffixes even when searching within one section.
 ; The optional contains filter matches the original Markdown from the heading line up to the next heading.
 ; Returns None only if the requested section is missing.
-(fn find-headings [(source text/T) (term text/T) (within (option/T text/T) :default (variant _ None))
+(export/fn find-headings [(source text/T) (term text/T) (within (option/T text/T) :default (variant _ None))
   (contains text/T :default "")]
   (option/T (array/T Heading))
   (let/* [
@@ -167,7 +167,7 @@
 
 ; Collects headings and links using a caller's destination resolver.
 ; Passes each destination without its fragment to `resolve` and skips links that return `None`.
-(fn read-with [(source text/T) (resolve (-> text/T (option/T text/T)))] Page
+(export/fn read-with [(source text/T) (resolve (-> text/T (option/T text/T)))] Page
   (let/* [
     (cursor (new Cursor resolve (vector/create) 0 (list/empty)))
     (ids (new Fragments (set/create) (map/create)))]
@@ -184,14 +184,14 @@
 
 ; Resolves same-line links against the source path without filesystem access.
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.
-(fn read [(file text/T) (source text/T)] Page
+(export/fn read [(file text/T) (source text/T)] Page
   (let base (path/normalize file)
     (read-with source (lambda [name]
       (if (or (text/contains name ":") (text/starts-with name "//")) (variant _ None)
         (variant _ Some (if (text/= name "") base (path/resolve (path/parent base) name))))))))
 
 ; Checks a one-based source line fragment such as `L12` against the supplied file contents.
-(fn has-line [(source text/T) (fragment text/T)] bool/T
+(export/fn has-line [(source text/T) (fragment text/T)] bool/T
   (and (text/starts-with fragment "L")
     (match (text/parse-i32 (text/slice fragment 1 (text/code-unit-length fragment)))
       ((Some n) (and (> n 0) (text/= fragment (text/format "L" n)) (<= n (array/length (text/lines source)))))

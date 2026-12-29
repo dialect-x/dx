@@ -9,11 +9,11 @@
 (import std/text)
 
 ; Adds the line feeds in one raw byte chunk to a running total.
-(fn count [(total i64/T) (bytes byte-array/T)] i64/T
+(export/fn count [(total i64/T) (bytes byte-array/T)] i64/T
   (i64/+ total (i64/from-i32 (byte-array/count bytes 10))))
 
 ; Returns the path below a preopened directory.
-(fn/private below [(directory text/T) (path text/T)] (option/T text/T)
+(fn below [(directory text/T) (path text/T)] (option/T text/T)
   (if (text/= directory ".")
     (if (text/starts-with path "/") (variant _ None) (variant _ Some path))
     (let prefix (if (text/ends-with directory "/") directory (text/format directory "/"))
@@ -21,7 +21,7 @@
         ((Some ["" rest]) (variant _ Some rest))
         (_ (variant _ None))))))
 
-(fn/private (count-file D) [(directories (array/T (pair/T D text/T))) (path text/T)
+(fn (count-file D) [(directories (array/T (pair/T D text/T))) (path text/T)
   (file (-> D text/T (result/T i64/T text/T)))] (result/T i64/T text/T)
   (let/* [
     (found (array/find-map directories (lambda [[directory name]]
@@ -29,7 +29,7 @@
     ([directory rest] (try/option found :error "outside the granted directories"))]
     (file directory rest)))
 
-(fn/private report [(out (-> text/T bool/T)) (errors (-> text/T bool/T)) (label (option/T text/T))
+(fn report [(out (-> text/T bool/T)) (errors (-> text/T bool/T)) (label (option/T text/T))
   (total (result/T i64/T text/T))] bool/T
   (match total
     ((Ok count) (out (match label ((Some path) (text/format count " " path)) (_ (text/of count)))))
@@ -39,7 +39,7 @@
         false))))
 
 ; Visits arguments after the program name without copying the path array or stopping on failure.
-(fn/private (count-paths D) [(arguments (array/T text/T)) (index i32/T) (directories (array/T (pair/T D text/T)))
+(fn (count-paths D) [(arguments (array/T text/T)) (index i32/T) (directories (array/T (pair/T D text/T)))
   (file (-> D text/T (result/T i64/T text/T))) (out (-> text/T bool/T)) (errors (-> text/T bool/T)) (all bool/T)] bool/T
   (if (= index (array/length arguments)) all
     (let/* [
@@ -49,7 +49,7 @@
 
 ; Counts standard input or all named paths and releases the preopened directories after the last file.
 ; Each output callback writes a line and reports whether it succeeded.
-(fn (run D) [(arguments (array/T text/T)) (stdin (-> (result/T i64/T text/T)))
+(export/fn (run D) [(arguments (array/T text/T)) (stdin (-> (result/T i64/T text/T)))
   (preopens (-> (array/T (pair/T D text/T)))) (file (-> D text/T (result/T i64/T text/T)))
   (release (-> D unit/T)) (out (-> text/T bool/T)) (errors (-> text/T bool/T))] (result/T unit/T unit/T)
   (let succeeded (if (<= (array/length arguments) 1)

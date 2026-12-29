@@ -113,10 +113,10 @@ Use `(command/empty)` for either position when there are no fields.
 (import std/command)
 (import std/text)
 
-(fn/private greet [(loud bool/T) (name text/T)] unit/T
+(fn greet [(loud bool/T) (name text/T)] unit/T
   (cli/println (text/format (if loud "HELLO " "Hello ") name)))
 
-(fn/private bye [(loud bool/T) (unused unit/T)] unit/T
+(fn bye [(loud bool/T) (unused unit/T)] unit/T
   (cli/println (if loud "BYE" "Bye")))
 
 (fn main [] unit/T
@@ -154,7 +154,7 @@ Omit the final array of declarations when a command only uses shared options.
 (import std/argument)
 (import std/cli)
 
-(fn/private greet [(opts argument/T)] unit/T
+(fn greet [(opts argument/T)] unit/T
   (cli/println (if (argument/has opts "loud") "HELLO" "Hello")))
 
 (fn main [] unit/T

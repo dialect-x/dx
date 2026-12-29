@@ -12,7 +12,7 @@
 (import std/vector)
 (import std/wasm)
 
-(fn/private octets [(data byte-array/T)] (array/T i32/T)
+(fn octets [(data byte-array/T)] (array/T i32/T)
   (array/of-iter (iter/of-byte-array data)))
 
 (test "instruction immediates agree with canonical signed and unsigned LEB128"
@@ -33,7 +33,7 @@
       (binary/value out (variant _ ExactRef 128 true))
       (equal/same (array/of-vector out) (array/literal i32/T 100 192 0 100 98 64 99 98 128 1)))))
 
-(fn/private scalar [(params i32/T) (locals i32/T) (body (array/T i32/T))] binary/Function
+(fn scalar [(params i32/T) (locals i32/T) (body (array/T i32/T))] binary/Function
   (let number (variant binary/Value I32)
     (binary/single-result (array/repeat number params) number (array/repeat number locals) body)))
 
@@ -398,7 +398,7 @@
         10 24 2 4 0 35 0 11 17 0 35 0 65 0 65 0 65 3 251 18 0 0 252 9 0 11
         11 9 1 1 6 65 0 61 216 0 222))))
 
-(fn/private body-bytes [(bytes byte-array/T) (body wasm/CodeBody)] (array/T i32/T)
+(fn body-bytes [(bytes byte-array/T) (body wasm/CodeBody)] (array/T i32/T)
   (let at (get body offset)
     (match (byte-array/slice bytes at (+ at (get body length)))
       ((Some raw) (octets raw))
@@ -518,7 +518,7 @@
       (= (binary/text-type heap) 8))))
 
 ; Exposes the first record through a global so its marker must link across modules.
-(fn/private public-record [(heap binary/Heap)] byte-array/T
+(fn public-record [(heap binary/Heap)] byte-array/T
   (binary/module (array/literal _) (array/literal _) heap
     (array/literal _ (variant _ Imported "host" "record" (variant _ Nullable 0) false))))
 
@@ -544,12 +544,12 @@
       (_ false))))
 
 ; Reads parameters from the emitted Wasm type section.
-(fn/private parameters-at [(types (array/T wasm/Subtype)) (index i32/T)] (list/T wasm/ValueType)
+(fn parameters-at [(types (array/T wasm/Subtype)) (index i32/T)] (list/T wasm/ValueType)
   (match (get (array/get types index) composite)
     ((Function {:parameters results (Empty)}) parameters)
     (_ (trap))))
 
-(fn/private digit [(value wasm/ValueType)] i32/T
+(fn digit [(value wasm/ValueType)] i32/T
   (match value
     ((Numeric (I32)) 0)
     ((Numeric (I64)) 1)
@@ -557,7 +557,7 @@
     ((Numeric (F64)) 3)
     (_ (trap))))
 
-(fn/private number [(digits (list/T wasm/ValueType))] i32/T
+(fn number [(digits (list/T wasm/ValueType))] i32/T
   (list/fold digits 0 (lambda [n value] (+ (* n 4) (digit value)))))
 
 (test "commands preserve every distinct marker chunk and reuse an identical chunk"
@@ -602,16 +602,16 @@
             (_ false)))))
       (_ false))))
 
-(fn/private marked-heap [] binary/Heap
+(fn marked-heap [] binary/Heap
   (let heap (binary/heap)
     (do (binary/aggregate-type heap (array/literal _) (array/repeat 97 32)) heap)))
 
-(fn/private parameter-count [(bytes byte-array/T) (index i32/T :default 1)] i32/T
+(fn parameter-count [(bytes byte-array/T) (index i32/T :default 1)] i32/T
   (match (wasm/type-section bytes)
     ((Ok {:types}) (list/length (parameters-at types index)))
     (_ (trap))))
 
-(fn/private marker-width [(heap binary/Heap)
+(fn marker-width [(heap binary/Heap)
   (slots (array/T binary/Global) :default (array/literal _))
   (exports (array/T binary/External) :default (array/literal _)) (index i32/T :default 1)] i32/T
   (let/* [
@@ -937,7 +937,7 @@
           (array/literal i32/T 4 0 0 1 1 2 0 128 2 0 1 0 128 0 1 0 2 0 0))))))
 
 ; Reads the ordered count and fields before LEB128 encoding.
-(fn/private matches-positions [(table line-map/T) (path text/T) (expected (array/T i32/T))] bool/T
+(fn matches-positions [(table line-map/T) (path text/T) (expected (array/T i32/T))] bool/T
   (let stream ((vector/create i32/T))
     (and
       (text/= (line-map/stream table (lambda [word] (vector/push stream word))) (text/format "[\"" path "\"]"))

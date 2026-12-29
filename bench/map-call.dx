@@ -6,23 +6,23 @@
 (import std/text)
 
 ; Generates distinct keys before timing begins.
-(import/fn keys "collection" "keys" [i32/T] (array/T text/T))
+(export/import/fn keys "collection" "keys" [i32/T] (array/T text/T))
 ; Allocates an independent map for one round.
-(import/fn empty "collection" "empty" [] (map/T text/T i32/T))
+(export/import/fn empty "collection" "empty" [] (map/T text/T i32/T))
 ; Returns the number of stored keys.
-(import/fn size "collection" "size" [(map/T text/T i32/T)] i32/T)
+(export/import/fn size "collection" "size" [(map/T text/T i32/T)] i32/T)
 ; Stores the index plus an offset for each key.
-(import/fn put "collection" "put" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+(export/import/fn put "collection" "put" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
 ; Totals the values associated with the supplied keys.
-(import/fn sum "collection" "sum" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+(export/import/fn sum "collection" "sum" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
 ; Returns the number of successful removals.
-(import/fn remove "collection" "remove" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
+(export/import/fn remove "collection" "remove" [(map/T text/T i32/T) (array/T text/T) i32/T i32/T] i32/T)
 
-(fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
+(fn expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
     (do (cli/eprintln (text/format label " expected " expected ", got " actual)) (cli/exit 1))))
 
-(fn/private check [] unit/T
+(fn check [] unit/T
   (let/* [
     (xs (keys 17))
     (m (empty))
@@ -34,7 +34,7 @@
       (expect "removed" (remove m xs 0 0) 17)
       (expect "final size" (size m) 0))))
 
-(fn/private round [(xs (array/T text/T))] (array/T i64/T)
+(fn round [(xs (array/T text/T))] (array/T i64/T)
   (let/* [
     (m (empty))
     (insert (sample/now))
@@ -59,7 +59,7 @@
     (_ (expect "final size" (size m) 0))]
     (array/literal _ inserted replaced elapsed removed)))
 
-(fn/private measure [] unit/T
+(fn measure [] unit/T
   (let/* [
     (xs (keys 4096))
     (_ (iter/for-each (iter/range 0 10) (lambda [i] (let _ (round xs) ()))))

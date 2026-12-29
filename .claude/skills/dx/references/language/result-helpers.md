@@ -10,27 +10,27 @@ The caller supplies both callbacks when it invokes the selected helper.
 (import std/cli)
 (import std/result)
 
-(type/alias/private Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]))
-(type/alias/private Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))
+(type/alias Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]))
+(type/alias Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))
 
-(type/alias/private Lookup (result/T Hit Miss))
+(type/alias Lookup (result/T Hit Miss))
 
-(fn/private lookup [(present bool/T)] Lookup :effects []
+(fn lookup [(present bool/T)] Lookup :effects []
   (if present
     (variant _ Ok (lambda [cached fetch] (cached)))
     (variant _ Err (lambda [cached fetch] (fetch)))))
 
-(fn/private open [(present bool/T)] Lookup :effects []
+(fn open [(present bool/T)] Lookup :effects []
   (let hit (try/result (lookup present))
     (variant _ Ok hit)))
 
-(fn/private read [] i32/T :effects [] 42)
+(fn read [] i32/T :effects [] 42)
 
-(fn/private unused [] i32/T :effects [] (trap))
+(fn unused [] i32/T :effects [] (trap))
 
-(fn/private fetch [] i32/T (do (cli/println "cache miss") 0))
+(fn fetch [] i32/T (do (cli/println "cache miss") 0))
 
-(fn/private cached [] i32/T :effects []
+(fn cached [] i32/T :effects []
   (match (lookup true)
     ((Ok hit) (hit read fetch))
     ((Err miss) (miss read fetch))))
@@ -68,9 +68,9 @@ The lookup runs only if the caller invokes the recovery helper.
 ```dx
 (import std/result)
 
-(type/alias/private Recover (-> (-> i32/T) i32/T :effects [(row 0)]))
+(type/alias Recover (-> (-> i32/T) i32/T :effects [(row 0)]))
 
-(fn/private total [(input (result/T i32/T i32/T))] (result/T i32/T Recover) :effects []
+(fn total [(input (result/T i32/T i32/T))] (result/T i32/T Recover) :effects []
   (let amount (try/result input :map-error (lambda [subtotal]
     (lambda [missing] (+ subtotal (missing)))))
     (variant _ Ok amount)))

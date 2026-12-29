@@ -76,7 +76,7 @@ The exported function returns a typed null.
     0 16 4 110 97 109 101 4 9 1 0 6 86 97 108 117 101 115)
     (match (wasm/declaration data "empty")
       ((Ok source)
-        (and (text/contains source "(type/alias Values (array/T i32/T))")
+        (and (text/contains source "(export/type Values (array/T i32/T))")
           (text/contains source "(ref/null Values)")))
       (_ false))))
 ```

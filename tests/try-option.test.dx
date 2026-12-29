@@ -1,6 +1,6 @@
 (import std/option :as o)
 
-(fn/private (positive A) [(value (o/T A)) (check (-> A bool/T))] (o/T bool/T)
+(fn (positive A) [(value (o/T A)) (check (-> A bool/T))] (o/T bool/T)
   (variant o/T Some (check (try/option value))))
 
 (test "try/option changes the enclosing payload and skips the callback on absence"
@@ -13,7 +13,7 @@
       (match absent ((None) true) (_ false))
       (match present ((Some true) true) (_ false)))))
 
-(fn/private twice [(calls (array/T i32/T)) (value (o/T i32/T))] (o/T i32/T)
+(fn twice [(calls (array/T i32/T)) (value (o/T i32/T))] (o/T i32/T)
   (let n (try/option (do (array/set calls 0 (+ 1 (array/get calls 0))) value))
     (variant o/T Some (+ n n))))
 

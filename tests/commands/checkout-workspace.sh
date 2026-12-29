@@ -61,7 +61,7 @@ printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
 printf '%s\n' '(import dep/api) (test "second" (= (api/answer) 42))' >consumer/two.test.dx
 change() {
-  printf '(fn answer [] i32/T %s)\n' "$1" >provider/api.dx
+  printf '(export/fn answer [] i32/T %s)\n' "$1" >provider/api.dx
   touch -t 200001010000 provider/api.dx
 }
 both=$'ok consumer/two.test.dx · second\nok consumer/use.test.dx · dependency\n2 passed, 0 failed, 0 file errors\n'
@@ -97,7 +97,7 @@ printf '%s\n' '```dx' '(import dep/api)' '(test "page" (= (api/answer) 42))' '``
 [[ ! -e consumer/example.md && ! -s err ]] || exit 1
 
 # Named entries also work with the portable scalar relay and a seed-only checkout.
-draft='(import dep/api) (fn answer [] i32/T (compile (api/answer)))'
+draft='(import dep/api) (export/fn answer [] i32/T (compile (api/answer)))'
 printf '%s' "$draft" | invoke 0 '' check --workspace . --stdin-file consumer/draft.dx
 [[ ! -s err ]] || exit 1
 printf '%s' "$draft" | invoke 0 '' build --workspace . --module --stdin-file consumer/draft.dx -o draft.wasm

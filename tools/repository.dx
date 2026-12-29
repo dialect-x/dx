@@ -11,7 +11,7 @@
 ; Visits a named file or walks the visible files in a directory under a retained grant.
 ; The callback receives the relative path and whether the caller named that file directly.
 ; @param optional Permits a missing implicit directory at the root of the traversal.
-(fn try-visit [(fd i32/T) (base text/T) (relative text/T)
+(export/fn try-visit [(fd i32/T) (base text/T) (relative text/T)
   (read directory/Reader) (visit (-> text/T bool/T (result/T unit/T text/T))) (optional bool/T :default false)] (result/T unit/T text/T)
   (let/* [
     (name (repository-path/directory-label relative))
@@ -32,16 +32,16 @@
       (_ (raise (text/format "Cannot read " (repository-path/label base relative)))))))
 
 ; Checks the path arguments following the directory grant and separator.
-(fn/private valid-paths [(paths (array/T text/T))] bool/T
+(fn valid-paths [(paths (array/T text/T))] bool/T
   (and (> (array/length paths) 0)
     (array/all paths (lambda [path]
       (! (or (text/= path "") (text/= path "-") (text/starts-with path "/")))))))
 
 ; A root keeps its original relative path for file labels and its own directory grant.
-(struct Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
+(export/struct Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
 
 ; Assigns one preopen per directory or shares a single grant for the paths following `--`.
-(fn session-roots [(args (array/T text/T))] (option/T (array/T Root))
+(export/fn session-roots [(args (array/T text/T))] (option/T (array/T Root))
   (match args
     ((:array base "--" :rest paths)
       (if (! (valid-paths paths)) (variant _ None)
@@ -51,7 +51,7 @@
       (new Root (+ 3 i) (repository-path/directory-label path) "." false)))))))
 
 ; Reports invalid relative paths before reading any session requests.
-(fn require-session-roots [(tool text/T) (args (array/T text/T))] (array/T Root)
+(export/fn require-session-roots [(tool text/T) (args (array/T text/T))] (array/T Root)
   (match (session-roots args)
     ((Some roots) roots)
     ((None)
@@ -60,19 +60,19 @@
         (cli/exit 2)
         (trap)))))
 
-(fn/private next [(labels (array/T text/T)) (walk (-> i32/T text/T bool/T))
+(fn next [(labels (array/T text/T)) (walk (-> i32/T text/T bool/T))
   (i i32/T) (prior bool/T)] bool/T
   (if (= i (array/length labels)) prior
     (next labels walk (+ i 1) (or (apply walk (+ i 3) (array/get labels i)) prior))))
 
 ; Traverses the launcher's directory grants in argument order.
 ; Each label names a separate preopen starting at descriptor 3.
-(fn directories [(labels (array/T text/T)) (walk (-> i32/T text/T bool/T))] bool/T
+(export/fn directories [(labels (array/T text/T)) (walk (-> i32/T text/T bool/T))] bool/T
   (next labels walk 0 false))
 
 ; The ASCII tags are `f` (102) for a file and `d` (100) for a directory.
 ; A directory takes no bytes in the stream and consumes exactly one preopen.
-(fn/private valid [(kinds text/T) (items (array/T source-batch/File)) (i i32/T)] bool/T
+(fn valid [(kinds text/T) (items (array/T source-batch/File)) (i i32/T)] bool/T
   (if (= i (array/length items)) true
     (and
       (match (text/code-unit-at kinds i)
@@ -81,7 +81,7 @@
         (_ false))
       (valid kinds items (+ i 1)))))
 
-(fn/private visit [(kinds text/T) (items (array/T source-batch/File))
+(fn visit [(kinds text/T) (items (array/T source-batch/File))
   (scan (-> source-batch/File bool/T)) (walk (-> i32/T text/T bool/T))
   (i i32/T) (fd i32/T) (prior bool/T)] bool/T
   (if (= i (array/length items)) prior
@@ -93,7 +93,7 @@
 ; Visits streamed files (`f`) and granted directories (`d`) in the original argument order.
 ; The `frames` tag denotes explicit files only and never opens a directory.
 ; Returns `None` before the first callback on invalid tags or directory spans.
-(fn batch [(kinds text/T) (items (array/T source-batch/File))
+(export/fn batch [(kinds text/T) (items (array/T source-batch/File))
   (scan (-> source-batch/File bool/T)) (walk (-> i32/T text/T bool/T))] (option/T bool/T)
   (match kinds
     ("frames" (variant _ Some (array/fold items false (lambda [found file] (or (apply scan file) found)))))

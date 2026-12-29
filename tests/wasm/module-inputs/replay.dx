@@ -4,30 +4,30 @@
 (import std/text)
 
 ; Builds successive workspaces on one adapter instance.
-(import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
+(export/import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
   (result/T byte-array/T text/T))
 
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (cli/read-file-text path) ((Ok source) source) (_ (trap))))
 
-(fn/private assemble [(path text/T)] (result/T byte-array/T text/T)
+(fn assemble [(path text/T)] (result/T byte-array/T text/T)
   (let entry (read "entry.dx")
     (if (text/= path "")
       (build "entry.dx" (array/literal _ "entry.dx") (array/literal _ entry) false)
       (build "entry.dx" (array/literal _ "entry.dx" "example.dx") (array/literal _ entry (read path)) false))))
 
-(fn/private emit [(path text/T) (output text/T)] unit/T
+(fn emit [(path text/T) (output text/T)] unit/T
   (match (assemble path)
     ((Ok bytes) (match (cli/write-file output bytes) ((Ok _) ()) (_ (trap))))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
-(fn/private reject [(path text/T) (expected text/T)] unit/T
+(fn reject [(path text/T) (expected text/T)] unit/T
   (match (assemble path)
     ((Err message) (if (text/contains message expected) () (do (cli/eprintln message) (cli/exit 1))))
     ((Ok _) (do (cli/eprintln (text/format "Expected " expected)) (cli/exit 1)))))
 
 ; Exercises a missing import and a failed type check between two valid builds.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array missing invalid)
       (do

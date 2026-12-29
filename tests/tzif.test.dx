@@ -3,7 +3,7 @@
 (import std/utf8)
 
 ; Builds a 44-byte header and leaves the reserved bytes and leap count zero.
-(fn/private header [(data byte-array/T) (at i32/T) (version i32/T) (count i32/T) (size i32/T) (chars i32/T)] unit/T
+(fn header [(data byte-array/T) (at i32/T) (version i32/T) (count i32/T) (size i32/T) (chars i32/T)] unit/T
   (do
     (byte-array/copy data at (byte-array/literal 84 90 105 102) 0 4)
     (byte-array/set data (+ at 4) version)
@@ -12,7 +12,7 @@
     (byte-array/write-i32-be data (+ at 40) chars)
     ()))
 
-(fn/private with-footer [(data byte-array/T) (rule text/T)] byte-array/T
+(fn with-footer [(data byte-array/T) (rule text/T)] byte-array/T
   (let/* [
     (tail (match (utf8/encode rule) ((Ok bytes) bytes) (_ (trap))))
     (lf (byte-array/literal 10))
@@ -20,7 +20,7 @@
     (match (byte-array/concat chunks) ((Some bytes) bytes) (_ (trap)))))
 
 ; Uses two 64-bit transitions outside the signed 32-bit range and overlapping names.
-(fn/private sample [(version i32/T) (rule text/T)] byte-array/T
+(fn sample [(version i32/T) (rule text/T)] byte-array/T
   (let data (byte-array/create 134)
     (do
       (header data 0 version 0 1 1)
@@ -80,16 +80,16 @@
           ((Ok z) (= (tzif/offset-seconds z (i64/from-i32 1)) 5400))
           (_ false))))))
 
-(fn/private rejects [(data byte-array/T)] bool/T
+(fn rejects [(data byte-array/T)] bool/T
   (match (tzif/try-parse data) ((Err _) true) (_ false)))
 
-(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+(fn prefixes [(data byte-array/T) (end i32/T)] bool/T
   (if (= end (byte-array/length data)) true
     (match (byte-array/slice data 0 end)
       ((Some part) (if (rejects part) (prefixes data (+ end 1)) false))
       (_ false))))
 
-(fn/private damaged [(at i32/T) (value i32/T)] bool/T
+(fn damaged [(at i32/T) (value i32/T)] bool/T
   (let data (sample 50 "")
     (do (byte-array/set data at value) (rejects data))))
 
@@ -140,22 +140,22 @@
     (rejects (sample 52 "💡"))
     (rejects (sample 52 "bad"))))
 
-(fn/private parse [(data byte-array/T)] tzif/T
+(fn parse [(data byte-array/T)] tzif/T
   (match (tzif/try-parse data) ((Ok zone) zone) (_ (trap))))
 
-(fn/private fixed-or-recurring [(rule text/T)] tzif/T
+(fn fixed-or-recurring [(rule text/T)] tzif/T
   (let data (byte-array/create 102)
     (do
       (header data 0 51 0 1 1)
       (header data 51 51 0 1 1)
       (parse (with-footer data rule)))))
 
-(fn/private unique [(zone tzif/T) (local i32/T) (expected i32/T)] bool/T
+(fn unique [(zone tzif/T) (local i32/T) (expected i32/T)] bool/T
   (match (tzif/resolve zone (i64/from-i32 local))
     ((Unique utc) (i64/= utc (i64/from-i32 expected)))
     (_ false)))
 
-(fn/private skipped [(zone tzif/T) (local i32/T) (first i32/T) (last i32/T)] bool/T
+(fn skipped [(zone tzif/T) (local i32/T) (first i32/T) (last i32/T)] bool/T
   (match (tzif/resolve zone (i64/from-i32 local))
     ((Skipped a b) (and (i64/= a (i64/from-i32 first)) (i64/= b (i64/from-i32 last))))
     (_ false)))
@@ -196,7 +196,7 @@
             (_ false))
           (unique z 5400 5400))))))
 
-(fn/private outside [(zone tzif/T) (wall i64/T)] bool/T
+(fn outside [(zone tzif/T) (wall i64/T)] bool/T
   (match (tzif/resolve zone wall) ((OutOfRange) true) (_ false)))
 
 (test "TZif rejects unrepresentable wall and UTC years without overflowing"

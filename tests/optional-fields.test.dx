@@ -3,11 +3,11 @@
 (import std/jsonrpc :as rpc)
 (import std/json)
 
-(type/alias (Maybe A) (o/T A))
-(type/alias (Identity A) A)
-(struct (Box A) [(mut item (Identity (Maybe A)) :optional)])
+(export/type (Maybe A) (o/T A))
+(export/type (Identity A) A)
+(export/struct (Box A) [(mut item (Identity (Maybe A)) :optional)])
 
-(fn/private missing [] (Box i32/T) (new {}))
+(fn missing [] (Box i32/T) (new {}))
 
 (test "optional field inference uses a supplied payload or the expected type"
   (let item 42
@@ -22,7 +22,7 @@
         (and (= (o/value-or (get copy item) 0) 0)
           (= (o/value-or (get b item) 0) 8))))))
 
-(fn/private bump [(cell (Box i32/T))] (Box i32/T)
+(fn bump [(cell (Box i32/T))] (Box i32/T)
   (new {item (do (set cell item (variant o/T Some 42)) 1)}))
 
 (test "discarding an optional field preserves effects in its payload"
@@ -35,7 +35,7 @@
       ((Some (None)) true)
       (_ false))))
 
-(struct (Task A) [(callback (o/T (-> A i32/T)) :optional) (input A)])
+(export/struct (Task A) [(callback (o/T (-> A i32/T)) :optional) (input A)])
 
 (test "optional callback receives context from a later required field"
   (let t (new Task {callback (lambda [x] (+ x 1)) input 41})
@@ -62,12 +62,12 @@
       ((Some (Null)) true)
       (_ false))))
 
-(struct Schedule [(mut tries (o/T i32/T) :optional) (delay i32/T :default 5)
+(export/struct Schedule [(mut tries (o/T i32/T) :optional) (delay i32/T :default 5)
   (limit (o/T i32/T) :optional)])
 
-(global (mut calls) i32/T 0)
+(export/global (mut calls) i32/T 0)
 
-(fn/private tick [] i32/T
+(fn tick [] i32/T
   (do (global/set calls (+ (global/get calls) 1)) (global/get calls)))
 
 (test "reordered optional fields evaluate each payload once in source order"
@@ -76,8 +76,8 @@
       (= (get plan delay) 5) (= (o/value-or (get plan limit) 0) 1)
       (= (global/get calls) 2))))
 
-(struct (Row A) [(item A)])
-(struct (Container A) [(child (Maybe (Row A)) :optional)])
+(export/struct (Row A) [(item A)])
+(export/struct (Container A) [(child (Maybe (Row A)) :optional)])
 
 (test "optional fields guide nested constructors before type arguments are known"
   (let parent (new Container {child (new {item 42})})
@@ -85,7 +85,7 @@
       ((Some {:item}) (= item 42))
       ((None) false))))
 
-(struct/private (Entry A) [(mut visits i32/T :default 0) (value A)
+(struct (Entry A) [(mut visits i32/T :default 0) (value A)
   (note (Maybe A) :optional)])
 
 (test "local record constructors omit defaults and optional fields"
@@ -111,7 +111,7 @@
       (match (get nested item) ((Some (None)) true) (_ false))
       (o/value-or (get flag item) false))))
 
-(struct/private (Choice A) [(first (Maybe A) :optional) (second (Maybe A) :optional)])
+(struct (Choice A) [(first (Maybe A) :optional) (second (Maybe A) :optional)])
 
 (test "local record constructors distinguish omissions at the same signature"
   (let/* [
@@ -126,7 +126,7 @@
       (match (get a second) ((None) true) (_ false))
       (match (get b first) ((None) true) (_ false)))))
 
-(type/alias (Nested X) (Box (Maybe X)))
+(export/type (Nested X) (Box (Maybe X)))
 
 (test "local alias constructors wrap only the outer optional field"
   (let/* [

@@ -3,22 +3,22 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(struct/private Clients [(cast text/T) (read text/T) (accepts text/T)])
+(struct Clients [(cast text/T) (read text/T) (accepts text/T)])
 
-(fn/private template [(path text/T)] text/T
+(fn template [(path text/T)] text/T
   (fixture/require (cli/read-file-text path) path))
 
-(fn/private expect [(name text/T) (result i32/T)] unit/T
+(fn expect [(name text/T) (result i32/T)] unit/T
   (cli/println (text/format "(assert_return (invoke \"" name "\") (i32.const " result "))")))
 
-(fn/private cast [(index i32/T) (matches bool/T)] unit/T
+(fn cast [(index i32/T) (matches bool/T)] unit/T
   (let call (text/format "(invoke \"identity\" (i32.const " index "))")
     (cli/println (if matches
       (text/format "(assert_return " call " (i32.const 1))")
       (text/format "(assert_trap " call " \"cast failure\")")))))
 
 ; Check the leaf, branch, empty term, record and array in that order.
-(fn/private terms [(clients Clients) (matches bool/T)] unit/T
+(fn terms [(clients Clients) (matches bool/T)] unit/T
   (do
     (cli/println (get clients read))
     (array/for-each (array/literal i32/T 0 1 2 3 4) (lambda [i]
@@ -30,7 +30,7 @@
     (cast 2 matches)))
 
 ; Retain the correctly linked client while passing erased values from incompatible providers.
-(fn/private check [(clients Clients) (prefix text/T) (target text/T) (reader text/T)
+(fn check [(clients Clients) (prefix text/T) (target text/T) (reader text/T)
   (own text/T) (providers (array/T text/T)) (field text/T) (expected i32/T)] unit/T
   (let/* [
     (consumer (fixture/binary (text/format target reader) false))
@@ -62,7 +62,7 @@
                   (cast 0 matches)))
               (_ (trap))))))))))
 
-(fn/private tags [(clients Clients) (source text/T) (target text/T)] unit/T
+(fn tags [(clients Clients) (source text/T) (target text/T)] unit/T
   (let labels (array/literal text/T "tag-ib" "tag-bi" "tag-bb")
     (array/for-each labels (lambda [type]
       (do
@@ -74,7 +74,7 @@
             (expect "accepts" (if (text/= type actual) 1 0))))))))))
 
 ; Compares recursive and fieldless variants across independent builds and optimization levels.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let/* [
     (clients (new Clients (template "cast.wast") (template "read.wast") (template "accepts.wast")))
     (terms (array/literal text/T "term" "other" "extended"))
@@ -95,7 +95,7 @@
             (tags clients source target)))))))))
 
 ; Checks that the owner marker changes only the type section and reports the phantom cost.
-(fn report [] unit/T
+(export/fn report [] unit/T
   (let/* [
     (local (fixture/size "local"))
     (marked (fixture/size "marked"))

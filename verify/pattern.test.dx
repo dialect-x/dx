@@ -4,10 +4,10 @@
 (import std/set)
 (import std/text)
 
-(fn/private discarded [(item pattern/Case)] bool/T
+(fn discarded [(item pattern/Case)] bool/T
   (array/all (get item runs) (lambda [run] (= (get run result) 0))))
 
-(fn/private witness [(item pattern/Case)] bool/T
+(fn witness [(item pattern/Case)] bool/T
   (let/* [
     (runs (get item runs))
     (drop (discarded item))
@@ -24,8 +24,8 @@
               "cannot verify :effects [tick]: root -> read -> env.read"))))
         (_ false))
       (match (array/length runs)
-        ((:or 2 3 4) (! (text/contains (get item text) "(fn pick ")))
-        ((:or 5 8 16) (text/contains (get item text) "(fn pick "))
+        ((:or 2 3 4) (! (text/contains (get item text) "(export/fn pick ")))
+        ((:or 5 8 16) (text/contains (get item text) "(export/fn pick "))
         (_ false))
       (iter/all (iter/range 0 (array/length runs)) (lambda [i] (= (get (array/get runs i) input) i)))
       (match first
@@ -37,7 +37,7 @@
           ({calls 1 result 7} (! drop))
           (_ false)))))))
 
-(fn/private matrix [(cases (array/T pattern/Case)) (count i32/T) (denied i32/T) (ignored i32/T)
+(fn matrix [(cases (array/T pattern/Case)) (count i32/T) (denied i32/T) (ignored i32/T)
   (executions i32/T)] bool/T
   (let sources ((set/create text/T))
     (and (= (array/length cases) count)
@@ -119,7 +119,7 @@
     (matrix (pattern/covered-cases) 384 186 96 3840)
     (matrix (pattern/remaining-cases) 320 144 64 1600)))
 
-(fn/private same-call [(run pattern/Run) (actual pattern/Run) (ticks i32/T)] bool/T
+(fn same-call [(run pattern/Run) (actual pattern/Run) (ticks i32/T)] bool/T
   (and (= (get actual calls) (get run calls))
     (= (get actual ticks) ticks)
     (= (get actual result) (get run result))))
@@ -394,7 +394,7 @@
           runs (:array {calls 1 ticks 0 result 5} {calls 1 ticks 1 result 11})}
           (and (text/= source plain)
             (text/contains source "(set b run")
-            (text/contains source "(type/alias Hook (r/T i32/T (-> i32/T :effects [tick])))")
+            (text/contains source "(export/type Hook (r/T i32/T (-> i32/T :effects [tick])))")
             (! (text/contains source "[(flag bool/T)] i32/T :effects"))))
         (_ false))
       (match (array/get cases 208)

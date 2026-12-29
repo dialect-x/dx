@@ -1,9 +1,9 @@
 (namespace model
-  (struct Row [(mut active bool/T) (value i32/T)])
-  (struct Other [(mut active bool/T) (value i32/T)])
-  (enum Flag (On i32/T) (Off)))
+  (export/struct Row [(mut active bool/T) (value i32/T)])
+  (export/struct Other [(mut active bool/T) (value i32/T)])
+  (export/enum Flag (On i32/T) (Off)))
 
-(fn/private read [(x (Nullable eq/T))] i32/T
+(fn read [(x (Nullable eq/T))] i32/T
   (match x
     ((:is model/Row {active true value n}) n)
     ((:is model/Row {active false}) -1)
@@ -25,9 +25,9 @@
     ((:is model/Row {active true value n}) (= n 42))
     (_ false)))
 
-(enum/private Packet (Item eq/T))
+(enum Packet (Item eq/T))
 
-(fn/private payload [(x Packet)] i32/T
+(fn payload [(x Packet)] i32/T
   (match x
     ((Item (:is model/Row {active true value n})) n)
     ((Item (:is model/Row {active false})) 0)
@@ -39,7 +39,7 @@
   (and (= (payload (variant Packet Item (eq/of-ref (new model/Row true 42)))) 42)
     (= (payload (variant Packet Item (eq/of-ref (new model/Other true 42)))) 1)))
 
-(fn/private extract [(x eq/T)] i32/T
+(fn extract [(x eq/T)] i32/T
   (match x
     ((:or (:is model/Flag (On n)) (:is (array/T i32/T) (:array n))) n)
     ((:is model/Flag (Off)) 0)
@@ -56,9 +56,9 @@
     (= (extract (eq/of-ref "ready")) 1)))
 
 (namespace entries
-  (struct Entry [(data eq/T)]))
+  (export/struct Entry [(data eq/T)]))
 
-(fn/private nested [(x eq/T)] i32/T
+(fn nested [(x eq/T)] i32/T
   (match x
     ((:is entries/Entry {data (:is model/Row {value n})}) n)
     ((:is entries/Entry _) 0)

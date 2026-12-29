@@ -97,7 +97,7 @@ Changes to a candidate declaration, including the creation of a closer `lib.dx`,
 Use `dx check --as-module` to check a named source in the namespace assigned by an import.
 It finds the closest library within the workspace and removes the source directory and `.dx` suffix to recover the local import path.
 For example, with `(library "shop" (source "src") (expose menu/items))` in `app/lib.dx`, the file `app/src/menu/items.dx` belongs to `shop/menu/items`.
-It can define `(fn select [] i32/T (select 42 0 true))` because the public name is qualified and the call uses the built-in operation.
+It can define `(export/fn select [] i32/T (select 42 0 true))` because the public name is qualified and the call uses the built-in operation.
 
 ```sh
 dx check --workspace . --as-module app/src/menu/items.dx
@@ -179,8 +179,8 @@ The [quantity discount example](../guide/inspection.md#test-a-module-before-savi
 
 ```sh
 dx check --workspace . --find-library --stdio shop/tests/order.test.dx <<'EOF'
-check-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] bool/T false)"
-check-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 8)" type --select (atom cart/total)
+check-import "shop/src/price.dx" "(export/fn unit-price [(count i32/T)] bool/T false)"
+check-import "shop/src/price.dx" "(export/fn unit-price [(count i32/T)] i32/T 8)" type --select (atom cart/total)
 check
 EOF
 ```
@@ -202,7 +202,7 @@ For example, try charging 9 per item in the [shop](../guide/inspection.md#test-a
 
 ```sh
 dx build --workspace . --stdio shop/quote.dx -o trial.wasm <<'EOF'
-build-import "shop/src/price.dx" "(fn unit-price [(count i32/T)] i32/T 9)"
+build-import "shop/src/price.dx" "(export/fn unit-price [(count i32/T)] i32/T 9)"
 EOF
 wasmtime trial.wasm
 ```
@@ -241,7 +241,10 @@ dx select --check --as-module --test shop/src/price.dx --test-module shop/src/ca
 
 ## Namespace checks on exports
 
-Checks and builds validate explicit exports in each declaring namespace.
+Checks and builds validate [source exports](../../.claude/skills/dx/references/language/namespaces.md#source-exports) separately in each declaring namespace.
+Use `export/fn` to make a function available to dX callers and `(export "label" name)` to name it for a core Wasm host.
+A command can call a private `main`.
+A [component target](components.md#generating-wit-from-dx) selects its own WIT world.
 Only the entry namespace supplies [host function labels](../../.claude/skills/dx/references/language/functions.md).
 
 ## Exporting globals, tables and tags

@@ -19,7 +19,7 @@
 
 ; Maps the resolver's content-addressed files to one readable directory per library.
 ; Rejects ambiguous or unsafe names before inspecting or creating any copies.
-(fn paths [(entries (map/T text/T lock/Entry))] (result/T (map/T text/T text/T) text/T)
+(export/fn paths [(entries (map/T text/T lock/Entry))] (result/T (map/T text/T text/T) text/T)
   (let/* [
     (files ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each (map/entries entries) (lambda [[name entry]] (result/T unit/T text/T)
@@ -35,11 +35,11 @@
               (variant _ Ok (map/put files source (path/join dest file))))))))))))]
     (variant _ Ok files)))
 
-(fn/private read [(file text/T)] (result/T text/T text/T)
+(fn read [(file text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text file :follow false)
     (lambda [error] (text/format file ": " (library-input/read-error error)))))
 
-(fn/private inventory [(files (map/T text/T text/T))] (result/T unit/T text/T)
+(fn inventory [(files (map/T text/T text/T))] (result/T unit/T text/T)
   (let/* [
     (expected ((set/create text/T)))
     (_ (array/for-each (map/entries-unsorted files) (lambda [[_ dest]] (do (set/insert expected dest) ()))))
@@ -54,7 +54,7 @@
         ((Ok {:path}) (raise (text/format path ": unexpected vendor entry")))
         ((Err {:path}) (raise (text/format path ": cannot read directory"))))))))
 
-(fn/private save [(file text/T) (source text/T)] (result/T unit/T text/T)
+(fn save [(file text/T) (source text/T)] (result/T unit/T text/T)
   (let/* [
     (data (try/result (utf8/encode source) :map-error (lambda [_] (text/format file ": invalid Unicode"))))
     (_ (try/result (cli/ensure-directory (path/parent file))
@@ -62,7 +62,7 @@
     (result/map-error (cli/with-create-new file (lambda [writer] (cli/write-chunk writer data)))
       (lambda [_] (text/format file ": cannot create file")))))
 
-(fn/private write-vendor [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
+(fn write-vendor [(snapshots (map/T text/T lock/Snapshot)) (files (map/T text/T text/T))] (result/T unit/T text/T)
   (do
     (try/result (cli/create-directory "vendor") :map-error (lambda [_] "cannot create a new vendor directory"))
     (array/try-for-each (map/entries snapshots) (lambda [[_ snapshot]] (result/T unit/T text/T)
@@ -71,7 +71,7 @@
           ((Some dest) (save dest source))
           (_ (raise (text/format key ": missing vendor destination"))))))))))
 
-(fn/private write-export [(snapshots (map/T text/T lock/Snapshot))] (result/T unit/T text/T)
+(fn write-export [(snapshots (map/T text/T lock/Snapshot))] (result/T unit/T text/T)
   (do
     (try/result (cli/create-directory "export")
       :map-error (lambda [_] "cannot create a new export directory"))
@@ -81,9 +81,9 @@
         "pins/_build/dx-deps"
         snapshot)))))
 
-(enum/private Mode (Check) (Stage) (Export))
+(enum Mode (Check) (Stage) (Export))
 
-(fn/private run [(mode Mode)] (result/T text/T text/T)
+(fn run [(mode Mode)] (result/T text/T text/T)
   (let/* [
     (stage (match mode ((Stage) true) (_ false)))
     (raw (try/result (read "pins/dx.lock")))

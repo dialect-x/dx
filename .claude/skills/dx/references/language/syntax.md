@@ -50,10 +50,10 @@ A tail comment can stand alone for a short declaration.
 ; Negative indices count as out of bounds.
 ; @param index Zero-based position in `items`.
 ; @returns `None` when the position is outside the array.
-(fn (lookup T) [(items (array/T T)) (index i32/T)] (option/T T)
+(export/fn (lookup T) [(items (array/T T)) (index i32/T)] (option/T T)
   (array/maybe-get items index))
 
-(struct Point [(x i32/T) (y i32/T)]) ; A point in pixel coordinates.
+(export/struct Point [(x i32/T) (y i32/T)]) ; A point in pixel coordinates.
 
 (test "lookup treats a negative index as out of bounds"
   (= (option/value-or (lookup (array/literal _ 42) -1) 0) 0))

@@ -8,44 +8,44 @@
 (import std/text)
 
 ; Locates a data import diagnostic in the original file in UTF-16 code units.
-(struct Error [(at i32/T) (message text/T)])
+(export/struct Error [(at i32/T) (message text/T)])
 
 ; Synthetic syntax occupies an empty span at the corresponding source token.
-(fn/private token [(at i32/T) (name text/T)] reader/Form
+(fn token [(at i32/T) (name text/T)] reader/Form
   (new reader/Form at at (variant _ Symbol name)))
 
-(fn/private group [(at i32/T) (items (array/T reader/Form))] reader/Form
+(fn group [(at i32/T) (items (array/T reader/Form))] reader/Form
   (new reader/Form at at (variant _ Group 40 items)))
 
-(fn/private getter [(name reader/Form) (result reader/Form) (body reader/Form)] reader/Form
+(fn getter [(name reader/Form) (result reader/Form) (body reader/Form)] reader/Form
   (let/* [
     (at (get name start))
     (list (token (get name end) "list"))
     (params (with list {value (variant _ Group 91 (array/literal reader/Form list))}))]
     (new reader/Form at (get body end) (variant _ Group 40
-      (array/literal reader/Form (token at "fn") name params result body)))))
+      (array/literal reader/Form (token at "export/fn") name params result body)))))
 
 ; Stores one immutable value and maps its getter back to the entire written key.
-(fn/private store-value [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+(fn store-value [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
   (slot reader/Form) (type reader/Form) (values reader/Form)] unit/T
   (let/* [
     (at (get name end))
     (read (with (group at (array/literal _ (token at "global/get") slot)) {start (get name start)}))
-    (storage (group at (array/literal _ (token at "global/private") slot type values)))]
+    (storage (group at (array/literal _ (token at "global") slot type values)))]
     (do
       (array/set roots out (getter name type read))
       (array/set roots (+ 1 out) storage))))
 
-(fn/private store-array [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+(fn store-array [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
   (slot reader/Form) (item reader/Form) (values reader/Form)] unit/T
   (let at (get name end)
     (store-value roots out name slot (group at (array/literal _ (token at "immutable-array/T") item)) values)))
 
 ; A decimal point or exponent selects f64 even when the value rounds to an integer.
-(fn/private floating [(raw text/T)] bool/T
+(fn floating [(raw text/T)] bool/T
   (or (text/contains raw ".") (text/contains raw "e") (text/contains raw "E")))
 
-(fn/private scalar [(value json/T) (at i32/T) (end i32/T) (element bool/T :default false)]
+(fn scalar [(value json/T) (at i32/T) (end i32/T) (element bool/T :default false)]
   (result/T reader/Form Error)
   (let literal (match value
     ((String s) (variant reader/Value Text s))
@@ -65,7 +65,7 @@
       "expected a string, boolean, signed 32-bit integer, finite f64/T number, nonempty object or nonempty array")))))
     (variant _ Ok (new reader/Form at end literal))))
 
-(fn/private scalar-type [(value reader/Form)] text/T
+(fn scalar-type [(value reader/Form)] text/T
   (match (get value value)
     ((Text _) "text/T")
     ((Boolean _) "bool/T")
@@ -73,15 +73,15 @@
     ((Group 40 _) "f64/T")
     (_ (trap))))
 
-(fn/private element [(item json/LocatedElement)] (result/T reader/Form Error)
+(fn element [(item json/LocatedElement)] (result/T reader/Form Error)
   (scalar (get item value) (get item start) (get item end) :element true))
 
-(struct/private Literal [(type reader/Form) (label text/T) (value reader/Form) (element text/T)])
+(struct Literal [(type reader/Form) (label text/T) (value reader/Form) (element text/T)])
 
 ; An empty element name denotes a scalar column.
-(struct/private Column [(slot i32/T) (label text/T) (element text/T)])
+(struct Column [(slot i32/T) (label text/T) (element text/T)])
 
-(fn/private array-literal [(field json/LocatedMember)] (result/T Literal Error)
+(fn array-literal [(field json/LocatedMember)] (result/T Literal Error)
   (let/* [
     (first (match (get field elements)
       ((:array head :rest) (try/result (element head)))
@@ -94,13 +94,13 @@
     (variant _ Ok (new Literal array-type (text/format "(immutable-array/T " type ")") values type))))
 
 ; Later rows supply the element type even when their array is empty.
-(fn/private array-values [(field json/LocatedMember) (type text/T)
+(fn array-values [(field json/LocatedMember) (type text/T)
   (first (Nullable reader/Form) :default (ref/null _))] (result/T reader/Form Error)
   (scalar-items (get field elements) (get field value-start) (get field end) type
     (token (get field key-end) type) first
     (if (ref/is-null first) "the first JSON row" "the first JSON array element")))
 
-(fn/private scalar-items [(items (array/T json/LocatedElement)) (base i32/T) (end i32/T)
+(fn scalar-items [(items (array/T json/LocatedElement)) (base i32/T) (end i32/T)
   (type text/T) (item reader/Form) (first (Nullable reader/Form)) (origin text/T)] (result/T reader/Form Error)
   (let/* [
     (count (array/length items))
@@ -120,7 +120,7 @@
     (variant _ Ok values)))
 
 ; Leading empty rows take their element type from the first scalar in source order.
-(fn/private nested-type [(rows (array/T json/LocatedElement)) (base i32/T) (i i32/T)] (result/T text/T Error)
+(fn nested-type [(rows (array/T json/LocatedElement)) (base i32/T) (i i32/T)] (result/T text/T Error)
   (if (= i (array/length rows))
     (raise (new Error base "expected a nonempty JSON row to infer the nested array element type"))
     (let row (array/get rows i)
@@ -131,7 +131,7 @@
           (_ (nested-type rows base (+ i 1)))))
         (_ (raise (new Error (get row start) "expected a JSON array row")))))))
 
-(fn/private nested-array [(field json/LocatedMember) (name reader/Form) (roots (array/T reader/Form))
+(fn nested-array [(field json/LocatedMember) (name reader/Form) (roots (array/T reader/Form))
   (out i32/T)] (result/T unit/T Error)
   (let/* [
     (base (get field value-start))
@@ -158,16 +158,16 @@
       (variant _ Ok ()))))
 
 ; Identifies the declaration and type shared by all uses of one JSON record field.
-(struct Field [(start i32/T) (type text/T)])
+(export/struct Field [(start i32/T) (type text/T)])
 
 ; Pairs each written JSON key with its record field or null for a top-level getter.
-(struct/opaque Rows [(written (array/T reader/Form)) (fields (array/T (Nullable Field)))])
+(export/struct/opaque Rows [(written (array/T reader/Form)) (fields (array/T (Nullable Field)))])
 
 ; Keeps the optional field index with the document whose key ranges it describes.
-(struct Settings [(document reader/Document) (rows (Nullable Rows))])
+(export/struct Settings [(document reader/Document) (rows (Nullable Rows))])
 
 ; Resolves a position inside an original quoted key, including its escape sequences.
-(fn field-at [(rows Rows) (at i32/T)] (Nullable Field)
+(export/fn field-at [(rows Rows) (at i32/T)] (Nullable Field)
   (let/* [
     (keys (get rows written))
     (i (- (array/upper-bound-by keys at (lambda [key] (get key start))) 1))]
@@ -177,23 +177,23 @@
 
 ; Slots zero and one of each constructor hold new and the type name.
 ; The first constructor provides one typed literal for each remaining slot.
-(struct/private Schema [(item reader/Form) (fields (array/T json/LocatedMember))
+(struct Schema [(item reader/Form) (fields (array/T json/LocatedMember))
   (columns (map/T text/T Column)) (first (array/T reader/Form)) (rows (Nullable Rows)) (offset i32/T) (table bool/T)])
 
-(fn/private field-kind [(schema Schema)] text/T
+(fn field-kind [(schema Schema)] text/T
   (if (get schema table) "row" "record"))
 
-(fn/private key-token [(field json/LocatedMember)] reader/Form
+(fn key-token [(field json/LocatedMember)] reader/Form
   (new reader/Form (get field start) (get field key-end) (variant _ Symbol (get field key))))
 
-(fn/private cell [(field json/LocatedMember)] (result/T reader/Form Error)
+(fn cell [(field json/LocatedMember)] (result/T reader/Form Error)
   (scalar (get field value) (get field value-start) (get field end) :element true))
 
-(fn/private duplicate [(schema Schema) (field json/LocatedMember)] Error
+(fn duplicate [(schema Schema) (field json/LocatedMember)] Error
   (new Error (get field start) (text/format "duplicate JSON " (field-kind schema) " field " (json/quote (get field key)))))
 
 ; Build field declarations and constructor arguments together so the first row is decoded once.
-(fn/private row-field [(field json/LocatedMember) (name reader/Form) (slot i32/T) (schema Schema)] (result/T reader/Form Error)
+(fn row-field [(field json/LocatedMember) (name reader/Form) (slot i32/T) (schema Schema)] (result/T reader/Form Error)
   (let/* [
     (key (get field key))
     (at (get field start))
@@ -219,7 +219,7 @@
         (_ ()))
       (variant _ Ok (new reader/Form at (get field end) (variant _ Group 40 pair))))))
 
-(fn/private row-type [(row json/LocatedElement) (schema Schema)] (result/T reader/Form Error)
+(fn row-type [(row json/LocatedElement) (schema Schema)] (result/T reader/Form Error)
   (let/* [
     (at (get row start))
     (fields (get row members))
@@ -228,10 +228,10 @@
         (let field (array/get fields (- i 1))
           (row-field field (key-token field) (+ i 1) schema)))))))
     (list (new reader/Form at (get row end) (variant _ Group 91 decls)))
-    (record (array/literal reader/Form (token at "struct") (get schema item) list))]
+    (record (array/literal reader/Form (token at "export/struct") (get schema item) list))]
     (variant _ Ok (new reader/Form at (get row end) (variant _ Group 40 record)))))
 
-(fn/private column-value [(field json/LocatedMember) (column Column)] (result/T reader/Form Error)
+(fn column-value [(field json/LocatedMember) (column Column)] (result/T reader/Form Error)
   (let/* [
     (item (get column element))
     (type (get column label))
@@ -246,7 +246,7 @@
       (text/format "expected " type " for JSON row field " (json/quote (get field key)))))))
 
 ; The shared type token marks unfilled slots and cannot occur as a field value.
-(fn/private fill-row [(members (array/T json/LocatedMember)) (schema Schema)
+(fn fill-row [(members (array/T json/LocatedMember)) (schema Schema)
   (parts (array/T reader/Form)) (base i32/T) (i i32/T)] (result/T unit/T Error)
   (if (= i (array/length members)) (variant _ Ok ())
     (let/* [
@@ -273,17 +273,17 @@
           (_ ()))
         (fill-row members schema parts base (+ i 1))))))
 
-(fn/private missing-field [(schema Schema) (parts (array/T reader/Form)) (i i32/T)] text/T
+(fn missing-field [(schema Schema) (parts (array/T reader/Form)) (i i32/T)] text/T
   (if (ref/same (array/get parts (+ i 2)) (get schema item))
     (get (array/get (get schema fields) i) key)
     (missing-field schema parts (+ i 1))))
 
-(fn/private row-value [(row json/LocatedElement) (parts (array/T reader/Form))] reader/Form
+(fn row-value [(row json/LocatedElement) (parts (array/T reader/Form))] reader/Form
   (do
     (array/set parts 0 (token (get row start) "new"))
     (new reader/Form (get row start) (get row end) (variant _ Group 40 parts))))
 
-(fn/private next-row [(row json/LocatedElement) (schema Schema) (index i32/T)] (result/T reader/Form Error)
+(fn next-row [(row json/LocatedElement) (schema Schema) (index i32/T)] (result/T reader/Form Error)
   (let/* [
     (_ (match (get row value)
       ((Object _) ())
@@ -299,12 +299,12 @@
       (variant _ Ok (row-value row parts)))))
 
 ; Constructs a literal count for the exact range of a private element segment.
-(fn/private count-token [(at i32/T) (n i32/T)] reader/Form
+(fn count-token [(at i32/T) (n i32/T)] reader/Form
   (new reader/Form at at (variant _ Number (text/of-i32 n) (f64/from-i32 n))))
 
 ; Build the array once, then release the segment's references to the same rows.
 ; Keeping the rows in a segment avoids a single large initializer with every row live at once.
-(fn/private load-rows [(name reader/Form) (item reader/Form) (slot reader/Form) (segment reader/Form)
+(fn load-rows [(name reader/Form) (item reader/Form) (slot reader/Form) (segment reader/Form)
   (count i32/T)] reader/Form
   (let/* [
     (at (get name end))
@@ -322,25 +322,25 @@
     (miss (group at (array/literal _ (token at "_") init)))]
     (with (group at (array/literal _ (token at "match") read hit miss)) {start (get name start)})))
 
-(fn/private store-rows [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+(fn store-rows [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
   (item reader/Form) (entries reader/Form) (count i32/T)] unit/T
   (let/* [
     (at (get name end))
     (slot (token at (text/format "array-" out)))
     (segment (token at (text/format "rows-" out)))
     (type (group at (array/literal _ (token at "immutable-array/T") item)))
-    (storage (group at (array/literal _ (token at "global/private")
+    (storage (group at (array/literal _ (token at "global")
       (group at (array/literal _ (token at "mut") slot))
       (group at (array/literal _ (token at "Nullable") type))
       (group at (array/literal _ (token at "ref/null") type)))))
-    (data (group at (array/literal _ (token at "passive-elements/private") segment item entries)))]
+    (data (group at (array/literal _ (token at "passive-elements") segment item entries)))]
     (do
       (array/set roots out (getter name type (load-rows name item slot segment count)))
       (array/set roots (+ out 1) storage)
       (array/set roots (+ out 2) data))))
 
 ; The first object gives either a single setting or a table its nominal record type.
-(fn/private setting-records [(field json/LocatedMember) (name reader/Form) (first json/LocatedElement)
+(fn setting-records [(field json/LocatedMember) (name reader/Form) (first json/LocatedElement)
   (settings Settings) (out i32/T) (at i32/T)] (result/T unit/T Error)
   (let/* [
     (rows (get field elements))
@@ -378,7 +378,7 @@
       (variant _ Ok ()))))
 
 ; Count the actual fields before validation so a wide first row followed by empty objects cannot inflate the index.
-(fn/private layout [(fields (array/T json/LocatedMember)) (locate bool/T) (i i32/T) (roots i32/T) (names i32/T)] Settings
+(fn layout [(fields (array/T json/LocatedMember)) (locate bool/T) (i i32/T) (roots i32/T) (names i32/T)] Settings
   (if (= i (array/length fields))
     (let/* [
       (blank (token 0 ""))
@@ -399,7 +399,7 @@
         ((Array _) (layout fields locate next (+ roots 2) names))
         (_ (layout fields locate next (+ roots 1) names))))))
 
-(fn/private settings-at [(fields (array/T json/LocatedMember)) (settings Settings)
+(fn settings-at [(fields (array/T json/LocatedMember)) (settings Settings)
   (i i32/T) (out i32/T) (at i32/T)] (result/T Settings Error)
   (if (= i (array/length fields)) (variant _ Ok settings)
     (let/* [
@@ -442,13 +442,13 @@
 
 ; Maps a JSON object to typed accessors without interpreting its text as dX code.
 ; One-shot imports can omit the record field index when they cannot become the query entry.
-(fn settings [(input text/T) (locate bool/T :default true)] (result/T Settings Error)
+(export/fn settings [(input text/T) (locate bool/T :default true)] (result/T Settings Error)
   (let fields (try/result (json/read-object input :locate-rows true :locate-field-arrays true :locate-nested-arrays true)
     :map-error (lambda [at] (new Error at "expected a valid JSON object")))
     (settings-at fields (layout fields locate 0 0 0) 0 0 0)))
 
 ; A short row points at its terminator and a long row at the first unexpected field.
-(fn/private verify [(rows (array/T csv/LocatedRow)) (width i32/T) (i i32/T)] (result/T unit/T Error)
+(fn verify [(rows (array/T csv/LocatedRow)) (width i32/T) (i i32/T)] (result/T unit/T Error)
   (if (= i (array/length rows)) (variant _ Ok ())
     (let/* [
       (row (array/get rows i))
@@ -460,7 +460,7 @@
         (verify rows width (+ i 1))))))
 
 ; Retain the original field ranges and never parse a cell as source code.
-(fn/private column [(rows (array/T csv/LocatedRow)) (index i32/T) (at i32/T) (item reader/Form)] reader/Form
+(fn column [(rows (array/T csv/LocatedRow)) (index i32/T) (at i32/T) (item reader/Form)] reader/Form
   (let values (array/init (+ 1 (array/length rows)) (lambda [i]
     (match i
       (0 (token at "immutable-array/literal"))
@@ -469,7 +469,7 @@
         (new reader/Form (get value start) (get value end) (variant _ Text (get value value))))))))
     (group at values)))
 
-(fn/private declarations [(rows (array/T csv/LocatedRow)) (names (array/T reader/Form))
+(fn declarations [(rows (array/T csv/LocatedRow)) (names (array/T reader/Form))
   (roots (array/T reader/Form)) (i i32/T)] (array/T reader/Form)
   (if (= i (array/length names)) roots
     (let/* [
@@ -482,7 +482,7 @@
         (declarations rows names roots (+ i 1))))))
 
 ; Maps a rectangular CSV table to one shared immutable text array per named column.
-(fn columns [(input text/T)] (result/T reader/Document Error)
+(export/fn columns [(input text/T)] (result/T reader/Document Error)
   (let/* [
     ; Keep the header, the permitted data rows and the first excess record for its start offset.
     (excess 10001)

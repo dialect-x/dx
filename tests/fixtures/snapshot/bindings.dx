@@ -3,7 +3,7 @@
 (import std/cli)
 (import std/text)
 
-(fn/private locals [] text/T
+(fn locals [] text/T
   (text/join (array/literal text/T
     "; 🙂"
     "(struct Point [(x i32/T) (y i32/T)])"
@@ -15,13 +15,13 @@
     "    (k (lambda [(z i32/T)] i32/T (+ x z)))]"
     "    (k b)))") "\r\n"))
 
-(fn/private shorthand [] text/T
+(fn shorthand [] text/T
   (text/join (array/literal text/T
     "(struct Entry [(count i32/T)])"
     "(fn read [(e Entry)] i32/T (let {:count} e count))"
     "(fn make [(count i32/T)] Entry (new Entry {:count}))") "\n"))
 
-(fn/private parse [(source text/T)] binding/T
+(fn parse [(source text/T)] binding/T
   (match (cli/read-stdin-text)
     ((Ok report)
       (match (binding/try-parse source report)
@@ -31,17 +31,17 @@
     (_ (trap))))
 
 ; Compares token positions independently of row order and the compiler's choice of IDs.
-(fn/private edge [(facts binding/T) (at i32/T) (binder i32/T)] unit/T
+(fn edge [(facts binding/T) (at i32/T) (binder i32/T)] unit/T
   (if (array/any (get facts reads) (lambda [use]
     (and (= (get (get use span) start) at)
       (array/any (get facts locals) (lambda [local]
         (and (= (get local id) (get use id)) (= (get (get local span) start) binder)))))))
     () (do (cli/eprintln (text/format "Expected read at " at " to resolve to " binder)) (cli/exit 1))))
 
-(fn/private offset [(source text/T) (fragment text/T)] i32/T
+(fn offset [(source text/T) (fragment text/T)] i32/T
   (match (text/index-of source fragment) ((Some at) at) (_ (trap))))
 
-(fn/private check [] unit/T
+(fn check [] unit/T
   (let/* [
     (source (locals))
     (facts (parse source))
@@ -63,7 +63,7 @@
       (read "b))" "b}"))))
 
 ; Checks both directions of the shorthand between a local and a record field.
-(fn/private fields [] unit/T
+(fn fields [] unit/T
   (let facts (parse (shorthand))
     (do
       (if (and (= (array/length (get facts locals)) 3) (= (array/length (get facts reads)) 3)) () (trap))
@@ -72,7 +72,7 @@
       (edge facts 125 93))))
 
 ; Generates each source or checks its complete binding graph against the corresponding source.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "locals") (cli/print (locals)))
     ((:array "shorthand") (cli/print (shorthand)))

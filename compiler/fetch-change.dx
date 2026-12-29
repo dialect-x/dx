@@ -10,21 +10,21 @@
 (import std/set)
 (import std/text)
 
-(struct/private Source [(kind text/T) (directory text/T)
+(struct Source [(kind text/T) (directory text/T)
   (repository (option/T text/T) :json/optional) (commit (option/T text/T) :json/optional)]
   :derive [equal/Eq json/Encode])
 
-(struct/private Dependency [(nickname text/T) (before (option/T Source)) (after (option/T Source))]
+(struct Dependency [(nickname text/T) (before (option/T Source)) (after (option/T Source))]
   :derive [json/Encode])
 
-(struct/private Grant [(allowGit bool/T) (commits (array/T text/T))] :derive [equal/Eq json/Encode])
-(struct/private Repository [(repository text/T) (before (option/T Grant)) (after (option/T Grant))]
+(struct Grant [(allowGit bool/T) (commits (array/T text/T))] :derive [equal/Eq json/Encode])
+(struct Repository [(repository text/T) (before (option/T Grant)) (after (option/T Grant))]
   :derive [json/Encode])
 
-(struct/private Report [(format text/T) (before text/T) (after text/T)
+(struct Report [(format text/T) (before text/T) (after text/T)
   (dependencies (array/T Dependency)) (repositories (array/T Repository))] :derive [json/Encode])
 
-(fn/private sources [(data manifest/T)] (map/T text/T Source)
+(fn sources [(data manifest/T)] (map/T text/T Source)
   (let entries ((map/create text/T Source))
     (do
       (array/for-each (get data dependencies) (lambda [edge]
@@ -36,7 +36,7 @@
       entries)))
 
 ; An explicit allow-git can outlive the last direct dependency on a repository.
-(fn/private grants [(data manifest/T)] (map/T text/T Grant)
+(fn grants [(data manifest/T)] (map/T text/T Grant)
   (let/* [
     (explicit (set/of-iter (iter/of-array (get data allowed))))
     (permissions (lock/permissions data))
@@ -46,7 +46,7 @@
         (map/put entries repo (new Grant (set/contains explicit repo) (set/values commits)))))
       entries)))
 
-(fn/private (changes (Item equal/Eq) Change) [(left (map/T text/T Item)) (right (map/T text/T Item))
+(fn (changes (Item equal/Eq) Change) [(left (map/T text/T Item)) (right (map/T text/T Item))
   (build (-> text/T (option/T Item) (option/T Item) Change))] (array/T Change)
   (array/filter-map (map/keys (map/union left right)) (lambda [key]
     (let/* [
@@ -57,7 +57,7 @@
 
 ; Compares the two root fetch plans without opening any dependency or lockfile.
 ; Resolves relative declarations as if the baseline occupied the current manifest's location.
-(fn report [(baseline text/T) (current manifest/T) (directory text/T)] (result/T text/T text/T)
+(export/fn report [(baseline text/T) (current manifest/T) (directory text/T)] (result/T text/T text/T)
   (let/* [
     (previous (try/result (manifest/read baseline :directory directory)
       :map-error (lambda [why] (text/format "baseline lib.dx: " why))))

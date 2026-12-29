@@ -11,7 +11,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private check [(input text/T) (previous (option/T symbol/T) :optional)]
+(fn check [(input text/T) (previous (option/T symbol/T) :optional)]
   (result/T declaration/Function signature/Error)
   (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
@@ -24,7 +24,7 @@
             ((Ok item) (function/check index item))))))))
 
 (test "type variable occurrences keep their own tokens and resolve to the same binder"
-  (match (check "(struct A []) (fn (f A) [(x A)] A x)")
+  (match (check "(export/struct A []) (export/fn (f A) [(x A)] A x)")
     ((Ok {variables (:array binder)
       parameters (:array {token param type {token arg head (Substitution {head (Variable first _)})}})
       result {token output head (Substitution {head (Variable last _)})}})
@@ -52,7 +52,7 @@
       (_ false))))
 
 (test "named applications share a definition while each argument keeps its own type"
-  (match (check "(struct (Box X) [(x X)]) (fn f [(x (Box bool/T))] (Box i32/T) (new (Box i32/T) 1))")
+  (match (check "(export/struct (Box X) [(x X)]) (export/fn f [(x (Box bool/T))] (Box i32/T) (new (Box i32/T) 1))")
     ((Ok {parameters (:array {type {head (Named first) args (:array {name "bool/T"})}})
       result {head (Named last) args (:array {name "i32/T"})}})
       (ref/same first last))
@@ -60,7 +60,7 @@
 
 (test "repeated type names retain every occurrence and survive a hash collision"
   (let/* [
-    (file (source/create "input.dx" "(struct Aa []) (struct BB []) (fn f [(x Aa) (y Aa) (z BB)] Aa x)"))
+    (file (source/create "input.dx" "(export/struct Aa []) (export/struct BB []) (export/fn f [(x Aa) (y Aa) (z BB)] Aa x)"))
     (graph (match (source/single file) ((Ok tree) tree) (_ (trap))))
     (index (match (symbol/collect graph trait/resolve-item) ((Ok table) (symbol/recording table file)) (_ (trap))))
     (item (match (symbol/lookup index "" (variant _ Function) "f") ((Ok target) target) (_ (trap))))]
@@ -75,18 +75,18 @@
       (_ false))))
 
 (test "repeated type names cannot survive a changed declaration"
-  (match (check "(struct Aa []) (fn f [] Aa (trap))")
+  (match (check "(export/struct Aa []) (export/fn f [] Aa (trap))")
     ((Ok {body-context ctx})
-      (match (check "(struct BB []) (fn f [] Aa (trap))" :previous (signature/index ctx))
+      (match (check "(export/struct BB []) (export/fn f [] Aa (trap))" :previous (signature/index ctx))
         ((Err {message "unknown type 'Aa'"}) true)
         (_ false)))
     (_ false)))
 
 (test "repeated type names still check visibility, shadowing and arity"
   (match (check (text/format
-    "(struct/private Hidden []) (fn/private f [] Hidden (trap)) "
-    "(fn/private (id Hidden) [(x Hidden)] Hidden x) "
-    "(fn reveal [] Hidden (trap)) (fn/private extra [] (Hidden i32/T) (trap))"))
+    "(struct Hidden []) (fn f [] Hidden (trap)) "
+    "(fn (id Hidden) [(x Hidden)] Hidden x) "
+    "(export/fn reveal [] Hidden (trap)) (fn extra [] (Hidden i32/T) (trap))"))
     ((Ok {body-context ctx})
       (let/* [
         (index (signature/index ctx))
@@ -109,8 +109,8 @@
 
 (test "repeated type names use the declaring and display namespaces independently"
   (match (check (text/format
-    "(namespace a/b :as l (struct Item []) (fn read [] Item (trap))) "
-    "(namespace c/d :as r (struct Item []) (fn read [] Item (trap))) (fn f [] unit/T ())"))
+    "(namespace a/b :as l (export/struct Item []) (export/fn read [] Item (trap))) "
+    "(namespace c/d :as r (export/struct Item []) (export/fn read [] Item (trap))) (export/fn f [] unit/T ())"))
     ((Ok {body-context ctx})
       (let/* [
         (index (signature/index ctx))
@@ -132,8 +132,8 @@
 
 (test "member arity errors use the display namespace and the declared head"
   (match (check (text/format
-    "(namespace data/model :as m (struct (Pair A B) [(left A) (right B)])) "
-    "(fn f [(x (m/Pair i32/T bool/T))] (m/Pair i32/T bool/T) x)"))
+    "(namespace data/model :as m (export/struct (Pair A B) [(left A) (right B)])) "
+    "(export/fn f [(x (m/Pair i32/T bool/T))] (m/Pair i32/T bool/T) x)"))
     ((Ok {body-context ctx result {head (Named item) args args}})
       (match (get (get item form) value)
         ((Group _ (:array _ head :rest))
@@ -156,18 +156,18 @@
 
 (test "type arity checks precede applying substitutions and testing nullability"
   (and
-    (match (check "(fn (f A) [(x (A bool/T))] unit/T ())")
+    (match (check "(export/fn (f A) [(x (A bool/T))] unit/T ())")
       ((Err {token {value (Symbol "A")} message "type 'A' expects 0 type arguments, got 1"}) true)
       (_ false))
-    (match (check "(fn f [(x (Nullable text/T))] (Nullable i32/T) (trap))")
+    (match (check "(export/fn f [(x (Nullable text/T))] (Nullable i32/T) (trap))")
       ((Err {message "expected a GC reference, got i32/T"}) true)
       (_ false))
-    (match (check "(fn f [(x (Nullable i32/T bool/T))] unit/T ())")
+    (match (check "(export/fn f [(x (Nullable i32/T bool/T))] unit/T ())")
       ((Err {token {value (Symbol "Nullable")} message "type 'Nullable' expects 1 type argument, got 2"}) true)
       (_ false))))
 
 (test "type equality reads argument arrays again and distinguishes independent exits"
-  (match (check "(fn f [(x i32/T) (y i32/T) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn f [(x i32/T) (y i32/T) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type y} {type flag})})
       (let/* [
         (empty (array/literal signature/Type))
@@ -202,9 +202,9 @@
     (prefix (text/repeat "(FnRef i32/T [" depth))
     (suffix (text/repeat " bool/T])" depth))
     (written (text/format prefix "i64/T" suffix))
-    (head (text/format "(fn f [] " prefix))]
+    (head (text/format "(export/fn f [] " prefix))]
     (and
-      (match (check (text/format "(fn f [] " written " (trap))"))
+      (match (check (text/format "(export/fn f [] " written " (trap))"))
         ((Ok {result type}) (text/= (signature/render-type type) written))
         (_ false))
       (match (check (text/format head "Missing" suffix " (trap))"))
@@ -217,7 +217,7 @@
 (test "deep annotations follow the bound on the innermost arrow input and resume sibling results"
   (let/* [
     (depth 8192)
-    (head (text/format "(fn f [(x " (text/repeat "(-> " depth)))
+    (head (text/format "(export/fn f [(x " (text/repeat "(-> " depth)))
     (tail (text/format (text/repeat " bool/T)" depth) ")] unit/T ())"))
     (recognizes (lambda [(leaf text/T) (restricted bool/T)]
       (match (check (text/format head leaf tail))
@@ -232,8 +232,8 @@
 (test "deep annotations resolve nested associated types before constructing the outer array"
   (let/* [
     (depth 4096)
-    (head (text/format "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
-      "(fn f [] (array/T " (text/repeat "(type/of Read Item " depth)))
+    (head (text/format "(export/trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
+      "(export/fn f [] (array/T " (text/repeat "(type/of Read Item " depth)))
     (tail (text/format (text/repeat ")" depth) ") (trap))"))]
     (and
       (match (check (text/format head "i32/T" tail))
@@ -243,28 +243,28 @@
         ((Err {message "'Item' requires bool/T to implement Read"}) true)
         (_ false)))))
 
-(fn/private nest-result [(arg signature/Type) (output signature/Type) (depth i32/T)] signature/Type
+(fn nest-result [(arg signature/Type) (output signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) output
     (let next (signature/make (get arg source) (get arg token) "FnRef" (variant _ Builtin)
       (array/literal signature/Type arg output))
       (nest-result arg next (- depth 1)))))
 
 (test "type equality follows deeply nested callback results in tail position"
-  (match (check "(fn f [(x i32/T) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn f [(x i32/T) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type flag})})
       (let left (nest-result x x 20000)
         (and (signature/same left (nest-result x x 20000))
           (! (signature/same left (nest-result x flag 20000))))))
     (_ false)))
 
-(fn/private nest-input [(input signature/Type) (output signature/Type) (depth i32/T)] signature/Type
+(fn nest-input [(input signature/Type) (output signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) input
     (let next (signature/make (get input source) (get input token) "FnRef" (variant _ Builtin)
       (array/literal signature/Type input output))
       (nest-input next output (- depth 1)))))
 
 (test "inference counts only committed bindings and preserves the first evidence"
-  (match (check "(fn (f A B) [(a A) (b B) (n i32/T) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn (f A B) [(a A) (b B) (n i32/T) (flag bool/T)] unit/T ())")
     ((Ok {variables binders parameters (:array {type a} {type b} {type n} {type flag})})
       (let/* [
         (state (inference/of-binders binders))
@@ -286,7 +286,7 @@
     (_ false)))
 
 (test "inference visits deep inputs before their pending results and keeps the written evidence"
-  (match (check "(type/alias Count i32/T) (fn (f A B) [(a A) (b B) (x Count) (flag bool/T)] unit/T ())")
+  (match (check "(export/type Count i32/T) (export/fn (f A B) [(a A) (b B) (x Count) (flag bool/T)] unit/T ())")
     ((Ok {variables binders parameters (:array {type a} {type b} {type x} {type flag})})
       (let/* [
         (state (inference/of-binders binders))
@@ -303,7 +303,7 @@
     (_ false)))
 
 (test "substitution resumes both callback branches and leaves a recursive replacement intact"
-  (match (check "(fn (f A B) [(a A) (b B) (xs (array/T A)) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn (f A B) [(a A) (b B) (xs (array/T A)) (flag bool/T)] unit/T ())")
     ((Ok {variables binders parameters (:array {type a} {type b} {type xs} {type flag})})
       (let/* [
         (depth 20000)
@@ -323,14 +323,14 @@
             (_ false)))))
     (_ false)))
 
-(fn/private nest-member [(member signature/Type) (receiver signature/Type) (depth i32/T)] signature/Type
+(fn nest-member [(member signature/Type) (receiver signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) receiver
     (nest-member member (with member {args (array/literal _ receiver)}) (- depth 1))))
 
 (test "substitution resolves projected receivers inside out before resuming a sibling result"
   (match (check (text/format
-    "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
-    "(fn (f (A Read) B) [(a A) (b B) (n i32/T) (flag bool/T)] (type/of Read Item A) (trap))"))
+    "(export/trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
+    "(export/fn (f (A Read) B) [(a A) (b B) (n i32/T) (flag bool/T)] (type/of Read Item A) (trap))"))
     ((Ok {variables binders parameters (:array {type a} {type b} {type n} {type flag}) result member})
       (let/* [
         (state (inference/of-arguments binders (array/literal _ n flag)))
@@ -341,10 +341,10 @@
 (test "partial type conflicts retain written and fixed slots after a deeply nested alias"
   (let/* [
     (aliases (array/init 14 (lambda [i]
-      (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))"))))
-    (source (text/format "(type/alias (L0 A) (FnRef A i32/T)) " (text/join aliases " ") "\n"
-      "(type/alias (Flip A B) (FnRef B A)) (type/alias (Fixed A) (Flip i32/T A))\n"
-      "(fn f [(a (FnRef (L14 bool/T) i32/T)) (b (Fixed (L14 bool/T))) (c (FnRef (L14 bool/T) bool/T))] unit/T ())"))]
+      (text/format "(export/type (L" (+ i 1) " A) (L" i " (L" i " A)))"))))
+    (source (text/format "(export/type (L0 A) (FnRef A i32/T)) " (text/join aliases " ") "\n"
+      "(export/type (Flip A B) (FnRef B A)) (export/type (Fixed A) (Flip i32/T A))\n"
+      "(export/fn f [(a (FnRef (L14 bool/T) i32/T)) (b (Fixed (L14 bool/T))) (c (FnRef (L14 bool/T) bool/T))] unit/T ())"))]
     (match (check source)
       ((Ok {variables binders parameters (:array {type a} {type b} {type c})})
         (let state (inference/of-binders binders)
@@ -361,7 +361,7 @@
       (_ false))))
 
 (test "shape checks skip known mismatches and resume at the next unresolved constructor"
-  (match (check "(fn (f T) [(a (FnRef bool/T (array/T T))) (b (FnRef i32/T bool/T))] unit/T ())")
+  (match (check "(export/fn (f T) [(a (FnRef bool/T (array/T T))) (b (FnRef i32/T bool/T))] unit/T ())")
     ((Ok {variables binders parameters (:array {type a} {type b})})
       (let state (inference/of-binders binders)
         (and
@@ -372,7 +372,7 @@
     (_ false)))
 
 (test "type equality resumes pending results after deeply nested callback inputs"
-  (match (check "(type/alias Count i32/T) (fn f [(x i32/T) (y Count) (flag bool/T)] unit/T ())")
+  (match (check "(export/type Count i32/T) (export/fn f [(x i32/T) (y Count) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type y} {type flag})})
       (let left (nest-input x x 20000)
         (and
@@ -383,7 +383,7 @@
     (_ false)))
 
 (test "type rendering preserves each argument and closing delimiter in a deep callback"
-  (match (check "(fn f [(x i32/T)] unit/T ())")
+  (match (check "(export/fn f [(x i32/T)] unit/T ())")
     ((Ok {parameters (:array {type x})})
       (let depth 20000
         (text/= (signature/render-type (nest-result x x depth))
@@ -393,8 +393,8 @@
 
 (test "native callbacks preserve declaration identity through aliases and compare anonymous slots"
   (match (check (text/format
-    "(fn/type First (FnRef i32/T)) (fn/type Second (FnRef i32/T)) (type/alias Alias First) "
-    "(fn f [(a First) (b Second) (x (FnRef i32/T)) (y (FnRef i32/T)) (z (FnRef i64/T))] Alias a)"))
+    "(export/fn/type First (FnRef i32/T)) (export/fn/type Second (FnRef i32/T)) (export/type Alias First) "
+    "(export/fn f [(a First) (b Second) (x (FnRef i32/T)) (y (FnRef i32/T)) (z (FnRef i64/T))] Alias a)"))
     ((Ok {parameters (:array {type a} {type b} {type x} {type y} {type z}) result alias})
       (and (signature/same a alias) (= (signature/type-key a) (signature/type-key alias))
         (! (signature/same a b)) (! (signature/same a x)) (! (signature/same x a))
@@ -403,7 +403,7 @@
 
 (test "an empty callback bound is distinct from a missing bound and preserves each annotation"
   (match (check (text/format
-    "(fn f [(plain (-> i32/T)) (first (-> i32/T :effects [])) "
+    "(export/fn f [(plain (-> i32/T)) (first (-> i32/T :effects [])) "
     "(second (-> i32/T :effects [])) (wrapped (Nullable (-> i32/T :effects [])))] unit/T ())"))
     ((Ok {parameters (:array {type plain} {type first} {type second} {type wrapped})})
       (and (! (signature/bounded plain)) (signature/bounded first) (signature/bounded wrapped)
@@ -415,41 +415,41 @@
 
 (test "outer aliases keep ordinary uses distinct while exposing checked parameters"
   (let decl (text/format
-    "(type/alias Count i32/T) (type/alias Work (-> i32/T :effects [])) "
-    "(type/alias Run (-> Work i32/T)) ")
+    "(export/type Count i32/T) (export/type Work (-> i32/T :effects [])) "
+    "(export/type Run (-> Work i32/T)) ")
     (and
-      (match (check (text/format decl "(fn f [(x Count) (y Count) (job Work) (run Run)] Count x)"))
+      (match (check (text/format decl "(export/fn f [(x Count) (y Count) (job Work) (run Run)] Count x)"))
         ((Ok {parameters (:array {type {token a head (Alias first _)}}
           {type {token b head (Alias second _)}} {type job} {type run})})
           (and (ref/same first second) (! (ref/same a b))
             (signature/bounded job) (signature/receiver run)))
         (_ false))
-      (match (check (text/format decl "(fn f [(run Run)] Run run)"))
+      (match (check (text/format decl "(export/fn f [(run Run)] Run run)"))
         ((Err {token {value (Symbol "Run")} message "a receiver with checked inputs requires a checked parameter"}) true)
         (_ false)))))
 
 (test "a checked alias chain cannot grant its bound to a nested type argument"
-  (let decl "(type/alias Task (-> i32/T :effects [])) (type/alias First Task) (type/alias Run First) "
+  (let decl "(export/type Task (-> i32/T :effects [])) (export/type First Task) (export/type Run First) "
     (and
-      (match (check (text/format decl "(fn f [(work Run)] Run work)"))
+      (match (check (text/format decl "(export/fn f [(work Run)] Run work)"))
         ((Ok {parameters (:array {type input}) result output})
           (and (signature/bounded input) (signature/bounded output)))
         (_ false))
-      (match (check (text/format decl "(fn f [(work Run) (more (array/T Run))] unit/T ())"))
+      (match (check (text/format decl "(export/fn f [(work Run) (more (array/T Run))] unit/T ())"))
         ((Err {token {value (Symbol "Task")} message "a callback contract alias requires a checked parameter, result, field or payload"}) true)
         (_ false)))))
 
 (test "aliases substitute in their definition scope without capturing a caller type parameter"
-  (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
+  (match (check "(namespace p/q :as m (export/struct T []) (export/type (F A) (-> T A))) (export/fn (f T) [(x (m/F T))] (m/F T) x)")
     ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))
     (_ false)))
 
 (test "repeated unary aliases preserve each occurrence and every declaration reference"
   (let/* [
     (file (source/create "input.dx" (text/format
-      "(struct Fixed []) (struct (Pair X Y) [(left X) (right Y)]) "
-      "(type/alias (Box A) (Pair A Fixed)) (type/alias (Wrap A) (Box A)) "
-      "(fn f [] (Wrap (Wrap bool/T)) (trap))")))
+      "(export/struct Fixed []) (export/struct (Pair X Y) [(left X) (right Y)]) "
+      "(export/type (Box A) (Pair A Fixed)) (export/type (Wrap A) (Box A)) "
+      "(export/fn f [] (Wrap (Wrap bool/T)) (trap))")))
     (graph (match (source/single file) ((Ok tree) tree) (_ (trap))))
     (index (match (symbol/collect graph trait/resolve-item) ((Ok table) (symbol/recording table file)) (_ (trap))))
     (item (match (symbol/lookup index "" (variant _ Function) "f") ((Ok target) target) (_ (trap))))
@@ -468,25 +468,25 @@
 
 (test "repeated unary aliases resolve fixed names where defined and arguments where written"
   (match (check (text/format
-    "(namespace p/q :as m (struct T []) (type/alias (F A) (FnRef T A))) "
-    "(fn (f T) [(x (array/T (m/F (m/F T))))] unit/T ())"))
+    "(namespace p/q :as m (export/struct T []) (export/type (F A) (FnRef T A))) "
+    "(export/fn (f T) [(x (array/T (m/F (m/F T))))] unit/T ())"))
     ((Ok sig) (text/= (function/render sig) "(-> (array/T (FnRef m/T (FnRef m/T T))) unit/T)"))
     (_ false)))
 
 (test "repeated unary aliases recheck nullable and exact targets and reject cycles"
   (and
-    (match (check "(struct Item []) (type/alias (F A) (Nullable A)) (fn f [(x (array/T (F (F Item))))] unit/T ())")
+    (match (check "(export/struct Item []) (export/type (F A) (Nullable A)) (export/fn f [(x (array/T (F (F Item))))] unit/T ())")
       ((Err {message "expected a GC reference, got (Nullable Item)"}) true)
       (_ false))
-    (match (check "(struct Item []) (type/alias (F A) (:wasm/exact A)) (fn f [(x (array/T (F (F Item))))] unit/T ())")
+    (match (check "(export/struct Item []) (export/type (F A) (:wasm/exact A)) (export/fn f [(x (array/T (F (F Item))))] unit/T ())")
       ((Err {message ":wasm/exact type requires a non-null record, array or FnRef"}) true)
       (_ false))
-    (match (check "(type/alias (F T) (F (F T))) (fn f [(x (array/T (F (F bool/T))))] unit/T ())")
+    (match (check "(export/type (F T) (F (F T))) (export/fn f [(x (array/T (F (F bool/T))))] unit/T ())")
       ((Err {message "cyclic type alias: F -> F"}) true)
       (_ false))))
 
 (test "private functions can use local private types"
-  (match (check "(enum/private E (A)) (fn/private f [(e E)] E e)")
+  (match (check "(enum E (A)) (fn f [(e E)] E e)")
     ((Ok sig) (text/= (function/render sig) "(-> E E)"))
     (_ false)))
 
@@ -497,27 +497,27 @@
       (_ false))))
 
 (test "a destructured parameter preserves one input and projects fields in written order"
-  (match (check "(struct R [(x i32/T) (y bool/T)]) (fn f [({:y x n} R)] i32/T n)")
+  (match (check "(export/struct R [(x i32/T) (y bool/T)]) (export/fn f [({:y x n} R)] i32/T n)")
     ((Ok {parameters (:array {type {name "R"} projection (Some {parameters (:array
       {token {value (Symbol "y")} type {name "bool/T"}}
       {token {value (Symbol "n")} type {name "i32/T"}})})})}) true)
     (_ false)))
 
 (test "projection names share the enclosing parameter list"
-  (match (check "(struct R [(x i32/T)]) (fn f [(n bool/T) ({x n} R)] i32/T n)")
+  (match (check "(export/struct R [(x i32/T)]) (export/fn f [(n bool/T) ({x n} R)] i32/T n)")
     ((Err {message "duplicate binding 'n'"}) true)
     (_ false)))
 
 (test "a public alias cannot forward through a private alias"
-  (match (check "(type/alias/private Hidden i32/T) (type/alias Visible Hidden) (type/alias Outer Visible) (fn f [] Outer 42)")
+  (match (check "(type/alias Hidden i32/T) (export/type Visible Hidden) (export/type Outer Visible) (export/fn f [] Outer 42)")
     ((Err {message "private type in public signature: Hidden"}) true)
     (_ false)))
 
 (test "closed compound aliases share their expansion while retaining written slots"
   (match (check (text/format
-    "(type/alias Inner (FnRef i32/T bool/T)) "
-    "(type/alias Outer (FnRef Inner Inner)) "
-    "(fn f [(x Outer)] unit/T ())"))
+    "(export/type Inner (FnRef i32/T bool/T)) "
+    "(export/type Outer (FnRef Inner Inner)) "
+    "(export/fn f [(x Outer)] unit/T ())"))
     ((Ok {parameters (:array {type outer})})
       (match (signature/underlying outer)
         ({name "FnRef" args (:array input output)}
@@ -529,20 +529,20 @@
     (_ false)))
 
 (test "a cycle that enters a compound alias points to the reference closing the cycle"
-  (match (check "(type/alias A (FnRef B B)) (type/alias B (FnRef A A)) (fn f [(x A)] unit/T ())")
+  (match (check "(export/type A (FnRef B B)) (export/type B (FnRef A A)) (export/fn f [(x A)] unit/T ())")
     ((Err {token {value (Symbol "A")} message "cyclic type alias: A -> B -> A"}) true)
     (_ false)))
 
 (test "resolving a deep alias restores its ancestor path before visiting a sibling"
   (let/* [
     (links (array/init 64 (lambda [i]
-      (text/format "(type/alias A" (+ i 1) " (FnRef i32/T A" i "))\n"))))
+      (text/format "(export/type A" (+ i 1) " (FnRef i32/T A" i "))\n"))))
     (input (lambda [(tail text/T)]
-      (text/format (text/join links "") "(type/alias A0 (FnRef Left Right))\n"
-        "(type/alias Left (FnRef Joint i32/T))\n"
-        "(type/alias Right (FnRef Joint " tail "))\n"
-        "(type/alias Joint (FnRef i64/T))\n"
-        "(fn f [(x A64)] unit/T ())")))]
+      (text/format (text/join links "") "(export/type A0 (FnRef Left Right))\n"
+        "(export/type Left (FnRef Joint i32/T))\n"
+        "(export/type Right (FnRef Joint " tail "))\n"
+        "(export/type Joint (FnRef i64/T))\n"
+        "(export/fn f [(x A64)] unit/T ())")))]
     (and
       (result/is-ok (check (input "i32/T")))
       (match (check (input "A0"))
@@ -554,8 +554,8 @@
     (depth 2048)
     (prefix (text/join (array/init depth (lambda [index]
       (let slot (- depth index)
-        (text/format "(type/alias F" slot " (-> F" (- slot 1) " i32/T :effects [(row 0)]))\n")))) ""))
-    (code (text/format prefix "(type/alias F0 (-> i32/T))\n(fn f [(x F" depth ")] unit/T ())"))]
+        (text/format "(export/type F" slot " (-> F" (- slot 1) " i32/T :effects [(row 0)]))\n")))) ""))
+    (code (text/format prefix "(export/type F0 (-> i32/T))\n(export/fn f [(x F" depth ")] unit/T ())"))]
     (match (check code)
       ((Err {token {value (Symbol "F1")} message "expected a direct callback contract in a helper input"}) true)
       (_ false))))
@@ -566,12 +566,12 @@
     (_ false)))
 
 (test "alias diagnostics omit the part of the chain before the cycle"
-  (match (check "(type/alias X A) (type/alias A B) (type/alias B A) (fn f [(x X)] X x)")
+  (match (check "(export/type X A) (export/type A B) (export/type B A) (export/fn f [(x X)] X x)")
     ((Err {message "cyclic type alias: A -> B -> A"}) true)
     (_ false)))
 
 (test "a diamond shares its ancestor only within the same generic slot"
-  (match (check "(trait Base (b [Self] bool/T)) (trait Left :extends Base (l [Self] bool/T)) (trait Right :extends Base (r [Self] bool/T)) (fn (f (A Left Right) (B Base)) [(x A) (y B)] A x)")
+  (match (check "(export/trait Base (b [Self] bool/T)) (export/trait Left :extends Base (l [Self] bool/T)) (export/trait Right :extends Base (r [Self] bool/T)) (export/fn (f (A Left Right) (B Base)) [(x A) (y B)] A x)")
     ((Ok {variables (:array a b) bounds (:array
       {slot 0 binder left} {slot 0 binder inherited trait base}
       {slot 0 binder right} {slot 1 binder direct trait other})})
@@ -580,12 +580,12 @@
     (_ false)))
 
 (test "a cyclic trait requirement cannot authorize a generic call"
-  (match (check "(trait A :extends B (a [Self] bool/T)) (trait B :extends A (b [Self] bool/T)) (fn (f (X A)) [(x X)] X x)")
+  (match (check "(export/trait A :extends B (a [Self] bool/T)) (export/trait B :extends A (b [Self] bool/T)) (export/fn (f (X A)) [(x X)] X x)")
     ((Err {message message}) (text/contains message "cyclic trait requirement"))
     (_ false)))
 
 (test "host functions have positional parameters, original type tokens and no body"
-  (match (check "(type/alias N i32/T) (import/fn f \"env\" \"f\" [N bool/T] unit/T)")
+  (match (check "(export/type N i32/T) (export/import/fn f \"env\" \"f\" [N bool/T] unit/T)")
     ((Ok (:as {body (None) parameters (:array
       {token (:as {value (Symbol "_")} slot) type {token written} presence (Required)}
       {token {value (Symbol "_")} presence (Required)})} sig))
@@ -596,26 +596,26 @@
 
 (test "host imports accept stable namespaced references and arrays of closures"
   (and
-    (result/is-ok (check "(namespace n (struct S [])) (import/fn f \"env\" \"make\" [] n/S)"))
-    (result/is-ok (check "(import/fn f \"env\" \"fold\" [(array/T (-> i32/T bool/T))] bool/T)"))
-    (match (check "(struct S []) (import/fn f \"env\" \"make\" [] S)")
+    (result/is-ok (check "(namespace n (export/struct S [])) (export/import/fn f \"env\" \"make\" [] n/S)"))
+    (result/is-ok (check "(export/import/fn f \"env\" \"fold\" [(array/T (-> i32/T bool/T))] bool/T)"))
+    (match (check "(export/struct S []) (export/import/fn f \"env\" \"make\" [] S)")
       ((Err {message "invalid host function type"}) true)
       (_ false))))
 
 (test "host signatures reject unit parameters and direct closures after alias expansion"
   (and
-    (match (check "(type/alias U unit/T) (import/fn f \"env\" \"f\" [U] unit/T)")
+    (match (check "(export/type U unit/T) (export/import/fn f \"env\" \"f\" [U] unit/T)")
       ((Err {token {value (Symbol "U")} message "invalid host function type"}) true)
       (_ false))
-    (match (check "(type/alias F (-> i32/T bool/T)) (import/fn f \"env\" \"f\" [] F)")
+    (match (check "(export/type F (-> i32/T bool/T)) (export/import/fn f \"env\" \"f\" [] F)")
       ((Err {token {value (Symbol "F")} message "invalid host function type"}) true)
       (_ false))
-    (match (check "(import/fn f env \"f\" [] unit/T)")
+    (match (check "(export/import/fn f env \"f\" [] unit/T)")
       ((Err {message "invalid host function import"}) true)
       (_ false))))
 
 (test "associated constraints refer to the earlier binder inside a container"
-  (match (check "(trait Read (type Item)) (fn (f E (T (Read (Item (array/T E))))) [(x T)] unit/T ())")
+  (match (check "(export/trait Read (type Item)) (export/fn (f E (T (Read (Item (array/T E))))) [(x T)] unit/T ())")
     ((Ok {variables (:array first second)
       bounds (:array {slot 1 binder receiver items (:array {name "Item" type {name "array/T" args (:array element)}})})})
       (and (ref/same second receiver)
@@ -625,12 +625,12 @@
     (_ false)))
 
 (test "a nested associated constraint cannot refer to a later binder"
-  (match (check "(trait Read (type Item)) (fn (f (T (Read (Item (array/T E)))) E) [(x T)] unit/T ())")
+  (match (check "(export/trait Read (type Item)) (export/fn (f (T (Read (Item (array/T E)))) E) [(x T)] unit/T ())")
     ((Err {message "associated type constraint requires an earlier type parameter"}) true)
     (_ false)))
 
 (test "an inherited projection retains the declaring trait and the receiver binder"
-  (match (check "(trait Read (type Item)) (trait Child :extends Read) (fn (f (T Child)) [(x T)] (type/of Child Item T) (trap))")
+  (match (check "(export/trait Read (type Item)) (export/trait Child :extends Read) (export/fn (f (T Child)) [(x T)] (type/of Child Item T) (trap))")
     ((Ok {variables (:array binder) result {head (Projection _ owner "Item") args (:array {head (Variable receiver _)})}})
       (and (ref/same binder receiver)
         (match (get (get owner token) value)
@@ -639,7 +639,7 @@
     (_ false)))
 
 (test "a fixed associated equality reduces a projection to the earlier parameter"
-  (match (check "(trait Read (type Item)) (fn (f A (T (Read (Item A)))) [(x T)] (type/of Read Item T) (trap))")
+  (match (check "(export/trait Read (type Item)) (export/fn (f A (T (Read (Item A)))) [(x T)] (type/of Read Item T) (trap))")
     ((Ok {variables (:array first _) result result})
       (match (get (signature/underlying result) head)
         ((Variable binder _) (ref/same binder first))
@@ -654,7 +654,7 @@
     (_ false)))
 
 (test "inferred arguments keep one substitution and the alias supplied by the caller"
-  (match (check "(type/alias Count i32/T) (fn (f T) [(x T) (n Count)] T x)")
+  (match (check "(export/type Count i32/T) (export/fn (f T) [(x T) (n Count)] T x)")
     ((Ok {variables binders parameters (:array {type argument} {type alias}) result result})
       (let/* [
         (first (inference/substitute (inference/of-arguments binders (array/literal _ alias)) argument))
@@ -666,7 +666,7 @@
     (_ false)))
 
 (test "closed emission types check pending results after deeply nested inputs"
-  (match (check "(fn (f A) [(x i32/T) (y A)] A y)")
+  (match (check "(export/fn (f A) [(x i32/T) (y A)] A y)")
     ((Ok {parameters (:array {type x} {type y})})
       (let deep (nest-input x x 20000)
         (and (instance/closed deep)
@@ -676,7 +676,7 @@
     (_ false)))
 
 (test "closed emission types share repeated branches and check a late variable"
-  (match (check "(fn (f A) [(x i32/T) (y A)] A y)")
+  (match (check "(export/fn (f A) [(x i32/T) (y A)] A y)")
     ((Ok {parameters (:array {type x} {type y})})
       (let shared (double-input x 28)
         (and (instance/closed shared)
@@ -685,9 +685,9 @@
 
 (test "closed emission types exclude variables and projections in later alias arguments"
   (match (check (text/format
-    "(trait Read (type Item)) (impl Read i32/T (type Item bool/T)) "
-    "(type/alias (Handler A) (-> i32/T (array/T A))) "
-    "(fn (f (T Read)) [(n i32/T) (fixed (Handler bool/T)) (open (Handler T))] "
+    "(export/trait Read (type Item)) (impl Read i32/T (type Item bool/T)) "
+    "(export/type (Handler A) (-> i32/T (array/T A))) "
+    "(export/fn (f (T Read)) [(n i32/T) (fixed (Handler bool/T)) (open (Handler T))] "
     "(Handler (type/of Read Item T)) (trap))"))
     ((Ok {variables binders parameters (:array {type n} {type fixed} {type open}) result projected})
       (let state (inference/of-arguments binders (array/literal _ n))
@@ -702,8 +702,8 @@
 
 (test "reordered alias arguments resolve independently when their offsets collide"
   (match (check (text/format
-    "(type/alias (Flip A B) (FnRef B A)) (type/alias (Forward A B) (Flip A B)) "
-    "(fn (f T) [(n i32/T) (expected (FnRef (array/T bool/T) (array/T i32/T)))] "
+    "(export/type (Flip A B) (FnRef B A)) (export/type (Forward A B) (Flip A B)) "
+    "(export/fn (f T) [(n i32/T) (expected (FnRef (array/T bool/T) (array/T i32/T)))] "
     "(Forward (array/T T) (array/T bool/T)) (trap))"))
     ((Ok {variables binders parameters (:array {type n} {type expected}) result pattern})
       (let state (inference/of-arguments binders (array/literal _ n))
@@ -712,8 +712,8 @@
 
 (test "repeated alias arguments keep distinct occurrences for growth checks"
   (match (check (text/format
-    "(type/alias (Keep A) A) (type/alias (Both A) (FnRef A A)) (type/alias (Forward A) (Both A)) "
-    "(fn (f T) [(n i32/T)] (Forward (Keep (array/T T))) (trap))"))
+    "(export/type (Keep A) A) (export/type (Both A) (FnRef A A)) (export/type (Forward A) (Both A)) "
+    "(export/fn (f T) [(n i32/T)] (Forward (Keep (array/T T))) (trap))"))
     ((Ok {variables binders parameters (:array {type n}) result pattern})
       (let/* [
         (prior (array/literal _ n))
@@ -734,8 +734,8 @@
 
 (test "specialized alias arguments retain the origin of mismatching type arguments"
   (match (check (text/format
-    "(type/alias (Both A) (FnRef A A)) (type/alias (Forward A) (Both A)) "
-    "(fn (f T) [(n i32/T) (actual (FnRef bool/T bool/T))] (Forward T) (trap))"))
+    "(export/type (Both A) (FnRef A A)) (export/type (Forward A) (Both A)) "
+    "(export/fn (f T) [(n i32/T) (actual (FnRef bool/T bool/T))] (Forward T) (trap))"))
     ((Ok {variables binders parameters (:array {type n} {type actual}) result pattern})
       (let/* [
         (state (inference/of-arguments binders (array/literal _ n)))
@@ -746,7 +746,7 @@
     (_ false)))
 
 (test "generic expansion guards distinguish deep occurrences from equal copies and forwarded siblings"
-  (match (check "(fn f [(x i32/T) (copy i32/T) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn f [(x i32/T) (copy i32/T) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type copy} {type flag})})
       (let/* [
         (prior (array/literal _ x))
@@ -767,7 +767,7 @@
     (_ false)))
 
 (test "generic expansion guards count occurrences behind a named native reference only for growth"
-  (match (check "(fn/type F (FnRef i32/T)) (struct (Box A) [(value A)]) (fn f [(a F) (b (Box i32/T))] unit/T ())")
+  (match (check "(export/fn/type F (FnRef i32/T)) (export/struct (Box A) [(value A)]) (export/fn f [(a F) (b (Box i32/T))] unit/T ())")
     ((Ok {parameters (:array {type a} {type (:as {args (:array x)} box)})})
       (let/* [
         (work (signature/type-stack))
@@ -782,11 +782,11 @@
           (! (signature/expanding (specialize x) (specialize bare))))))
     (_ false)))
 
-(fn/private double-input [(item signature/Type) (steps i32/T)] signature/Type
+(fn double-input [(item signature/Type) (steps i32/T)] signature/Type
   (if (= steps 0) item (double-input (nest-input item item 1) (- steps 1))))
 
 (test "generic expansion guards keep exact occurrence checks when a shared tree exceeds the counting budget"
-  (match (check "(fn f [(x i32/T) (flag bool/T)] unit/T ())")
+  (match (check "(export/fn f [(x i32/T) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type flag})})
       (let/* [
         (work (signature/type-stack))
@@ -802,7 +802,7 @@
     (_ false)))
 
 (test "retained constructor counts preserve multiplicity and native visibility at the limit"
-  (match (check "(fn/type F (FnRef i32/T)) (fn f [(callback F) (n i32/T)] unit/T ())")
+  (match (check "(export/fn/type F (FnRef i32/T)) (export/fn f [(callback F) (n i32/T)] unit/T ())")
     ((Ok {parameters (:array {type callback} {type n})})
       (let/* [
         (work (signature/type-stack :retain true))
@@ -820,7 +820,7 @@
     (_ false)))
 
 (test "only the forwarded argument counts as growth after substitution"
-  (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
+  (match (check "(export/fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
     ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})
       (let/* [
         (prior (array/literal _ item))

@@ -2,7 +2,7 @@
 (import std/array)
 
 ; Checks whether concatenation retains the final list as a shared tail.
-(fn probe [(n i32/T)] i32/T
+(export/fn probe [(n i32/T)] i32/T
   (let/* [
     (left (list/prepend 3 (list/prepend n (list/empty))))
     (right (list/prepend 7 (list/empty)))

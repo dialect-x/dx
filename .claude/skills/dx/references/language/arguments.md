@@ -33,7 +33,7 @@ Labels have no runtime representation.
 
 ## Parameter defaults
 
-Declare a trailing parameter as `(name type :default value)` on `fn` or `fn/private`.
+Declare a trailing parameter as `(name type :default value)` on `fn` or `export/fn`.
 All parameters following it must use `:default` or `:optional`.
 
 ```dx
@@ -58,7 +58,7 @@ For example, after `(import std/i64 :as w)`, a parameter can use `(n w/T :defaul
 A caller may bind `w` to a different namespace without changing that value.
 
 ```dx
-(fn/private sample [(value f32/T :default (f32/literal "-0"))] i32/T
+(fn sample [(value f32/T :default (f32/literal "-0"))] i32/T
   (i32/reinterpret-f32 value))
 
 (test "an omitted float preserves the sign of zero"

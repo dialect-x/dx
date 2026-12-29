@@ -1,7 +1,7 @@
 (import plan)
 (import std/text)
 
-(fn/private visitor [(parameters text/T) (body text/T) (column i32/T)] unit/T
+(fn visitor [(parameters text/T) (body text/T) (column i32/T)] unit/T
   (let diagnostic (text/format "visitor.dx:4:" column ": lambda result expects unit/T, got i32/T")
     (do
       (plan/save "visitor.dx" (text/format
@@ -12,7 +12,7 @@
       (plan/reject "use-visitor.dx" diagnostic))))
 
 ; Checks positions in callbacks, imported names and nested applications.
-(fn cases [] unit/T
+(export/fn cases [] unit/T
   (do
     (plan/project)
     (visitor "[n]" "n" 5)
@@ -50,7 +50,7 @@
     (plan/reject "callback.dx" "callback.dx:5:33: argument 1 of 'Ok' expects i32/T, got bool/T")
     (plan/save "one/math.dx" "(fn n [] i32/T\r\n  (let amount 42 (do \"🙂 amout\" amout)))")
     (plan/reject "main.dx" "one/math.dx:2:32: unbound name 'amout'. Did you mean 'amount'?")
-    (plan/save "shape.dx" "(struct (Box A) [(mut count A) (court A)])")
+    (plan/save "shape.dx" "(export/struct (Box A) [(mut count A) (court A)])")
     (plan/save "one/math.dx" "(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))")
     (plan/reject
       "main.dx"
@@ -69,7 +69,7 @@
     (plan/inline
       "(fn n [] i32/T\r\n  (do (let lost 1 lost) \"🙂 lost\" lost))"
       "inline.dx:2:34: unbound name 'lost'")
-    (plan/save "lib/identity.dx" "(fn (id A) [(x A)] A x)")
+    (plan/save "lib/identity.dx" "(export/fn (id A) [(x A)] A x)")
     (plan/save
       "one/math.dx"
       "(import lib/identity :as short)\r\n(fn n [] i32/T\r\n  ((short/id i32/T) ((short/absent i32/T) 42)))")
@@ -88,5 +88,5 @@
       "one/math.dx:3:5: 'short/id' expects 1 type argument, got 2")
     (plan/save
       "one/math.dx"
-      "(import lib/identity :as short)\r\n(fn n [] i32/T\r\n  ((short/id i32/T) ((short/id i32/T) 42)))")
+      "(import lib/identity :as short)\r\n(export/fn n [] i32/T\r\n  ((short/id i32/T) ((short/id i32/T) 42)))")
     (plan/answer "main.dx" 64)))

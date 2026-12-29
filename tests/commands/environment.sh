@@ -6,7 +6,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 cat > environment.dx <<'DX'
 (import std/cli)
-(fn/private show [(key text/T)] unit/T
+(fn show [(key text/T)] unit/T
   (match (cli/env key)
     ((None) (cli/println "missing"))
     ((Some value) (do (cli/print "value:") (cli/println value)))))
@@ -41,10 +41,10 @@ fi
 # The fixture traps if a reader requests data after observing zero entries.
 cat > empty.dx <<'DX'
 (import std/cli)
-(fn/private no-arguments [] bool/T :effects [cli/args-sizes cli/get-args]
+(fn no-arguments [] bool/T :effects [cli/args-sizes cli/get-args]
   (= (array/length (cli/args)) 0))
 
-(fn/private no-sample [] bool/T :effects [cli/env-sizes cli/get-env]
+(fn no-sample [] bool/T :effects [cli/env-sizes cli/get-env]
   (match (cli/env "DX_SAMPLE") ((None) true) (_ false)))
 
 (fn main [] unit/T

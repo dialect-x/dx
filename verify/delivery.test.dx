@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Each input runs once even when the model starts with the true branch.
-(fn/private complete [(runs (array/T delivery/Run)) (width i32/T)] bool/T
+(fn complete [(runs (array/T delivery/Run)) (width i32/T)] bool/T
   (let inputs ((set/create i32/T))
     (and (= (array/length runs) width)
       (array/all runs (lambda [run]
@@ -15,7 +15,7 @@
             (_ false))))))))
 
 ; Every rejected case supplies a concrete input that reaches the host in the unbounded program.
-(fn/private matrix [(cases (array/T delivery/Case)) (width i32/T)
+(fn matrix [(cases (array/T delivery/Case)) (width i32/T)
   (safe i32/T) (direct i32/T) (indirect i32/T)] bool/T
   (let sources ((set/create text/T))
     (and
@@ -25,7 +25,7 @@
       (array/all cases (lambda [item]
         (let/* [
           (runs (get item runs))
-          (helper (text/contains (get item text) "(fn/private helper "))]
+          (helper (text/contains (get item text) "(fn helper "))]
           (and
             (set/insert sources (get item text))
             (complete runs width)
@@ -101,7 +101,7 @@
 (test "returned callbacks cover both flag values and interrupted throws"
   (let/* [
     (cases (delivery/try-results))
-    (flagged (lambda [(item delivery/Case)] (text/contains (get item text) "(fn root [(flag bool/T)]")))]
+    (flagged (lambda [(item delivery/Case)] (text/contains (get item text) "(export/fn root [(flag bool/T)]")))]
     (and
       (matrix (array/filter cases flagged) 2 32 96 0)
       (matrix (array/filter cases (lambda [item] (! (flagged item)))) 1 4 4 4))))
@@ -223,7 +223,7 @@
             (_ false))))))))
 
 ; Setup consumes one read without changing the return value of the selected callback.
-(fn/private valid-run [(run delivery/Run) (setup bool/T) (data bool/T) (nullable bool/T)] bool/T
+(fn valid-run [(run delivery/Run) (setup bool/T) (data bool/T) (nullable bool/T)] bool/T
   (let/* [
     (value (get run result))
     (called (= value (if data 42 7)))]
@@ -231,7 +231,7 @@
       (or called (= value (if data 35 3)) (and nullable (= value 5)))
       (= (get run calls) (+ (if setup 1 0) (if called 1 0))))))
 
-(fn/private sources [(item delivery/Case) (pass bool/T)] bool/T
+(fn sources [(item delivery/Case) (pass bool/T)] bool/T
   (match item
     ({text text unresolved false unbounded (Some unbounded) replay (Some replay)}
       (let/* [
@@ -244,14 +244,14 @@
           (text/= replay (if reject unbounded text)))))
     (_ false)))
 
-(fn/private route [(item delivery/Case) (direct bool/T) (receiver bool/T)] bool/T
+(fn route [(item delivery/Case) (direct bool/T) (receiver bool/T)] bool/T
   (match (get item path)
     ((None) (and (! direct) (! receiver)))
     ((Some (:array "root" "read")) direct)
     ((Some (:array "root" "use" "read")) (and (! direct) receiver))
     (_ false)))
 
-(fn/private permitted [(item delivery/Case)] bool/T
+(fn permitted [(item delivery/Case)] bool/T
   (match item
     ({text text input 1 runs (:array (:as {input 0} left) (:as {input 1} right))}
       (let/* [
@@ -268,7 +268,7 @@
           (route item (and reached (or setup (! helper))) (and reached helper)))))
     (_ false)))
 
-(fn/private grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)
+(fn grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)
   (check (-> delivery/Case bool/T)) (pass bool/T :default false)] bool/T
   (let seen ((set/create text/T))
     (and
@@ -303,14 +303,14 @@
 (test "optional arguments retain setup and route named calls through the helper"
   (grants (delivery/unused-options) 96 36 permitted))
 
-(fn/private silent-rejection [(item delivery/Case)] bool/T
+(fn silent-rejection [(item delivery/Case)] bool/T
   (match item
     ({expected true runs (:array {calls 0})} true)
     ({expected true runs (:array {calls 0} {calls 0})} true)
     (_ false)))
 
 ; An unused callback can still be required by the row on the receiver.
-(fn/private direct [(item delivery/Case)] bool/T
+(fn direct [(item delivery/Case)] bool/T
   (match item
     ({text text input 1 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
       (let/* [
@@ -332,7 +332,7 @@
       (grants cases 96 30 direct)
       (= (array/count-if cases silent-rejection) 12))))
 
-(fn/private chosen [(item delivery/Case) (passing bool/T)] bool/T
+(fn chosen [(item delivery/Case) (passing bool/T)] bool/T
   (match item
     ({input input runs (:array {input 0 calls first} {input 1 calls last})}
       (let reached (> (+ first last) 0)
@@ -362,7 +362,7 @@
           (= (array/length (text/split unbounded " :effects []")) 4))
         (_ false)))))
 
-(fn/private selected [(item delivery/Case)] bool/T
+(fn selected [(item delivery/Case)] bool/T
   (match item
     ({text text input 0 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
       (let/* [
@@ -381,13 +381,13 @@
 (test "condition setup always runs and only select evaluates an unchosen arm"
   (grants (delivery/helper-choices) 72 30 selected))
 
-(fn/private local-application [(item delivery/Case)] bool/T
+(fn local-application [(item delivery/Case)] bool/T
   (match item
     ({text source input 0 runs (:array {input 0 calls calls result result})}
       (let/* [
         (setup (text/contains source "(do (read) "))
         (reading (text/contains source "(k read)"))
-        (first (text/contains source "(k read))\n(fn/private second"))
+        (first (text/contains source "(k read))\n(fn second"))
         (count (if reading (if (text/contains source "(+ (f) (f))") 2 1) 0))]
         (and
           (= calls (+ count (if setup 1 0)))
@@ -403,7 +403,7 @@
 (test "a shared initializer reads once and takes precedence over both receiver paths"
   (grants (delivery/local-rows) 96 40 local-application))
 
-(fn/private relay [(item delivery/Case)] bool/T
+(fn relay [(item delivery/Case)] bool/T
   (match item
     ({text source input 0 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
       (let/* [
@@ -434,7 +434,7 @@
             (text/contains source "(do (read) (lambda"))
           (_ false)))) 4))))
 
-(fn/private captured [(item delivery/Case)] bool/T
+(fn captured [(item delivery/Case)] bool/T
   (match item
     ({text source input 0 runs (:array {input 0 calls calls result result})}
       (let/* [
@@ -458,7 +458,7 @@
 (test "a forwarder counts both receivers but reports the shorter captured path"
   (grants (delivery/inline-relays) 60 21 captured))
 
-(fn/private mixed [(item delivery/Case)] bool/T
+(fn mixed [(item delivery/Case)] bool/T
   (match item
     ({text source input 0 runs (:array {input 0 calls calls result result})}
       (let/* [
@@ -478,11 +478,11 @@
       (grants cases 96 32 mixed)
       (= (array/count-if cases silent-rejection) 8))))
 
-(fn/private plain-fields [(source text/T)] text/T
+(fn plain-fields [(source text/T)] text/T
   (text/replace (text/replace source "(ref/func read)" "read") "(ref/func local)" "local"))
 
 ; Find the selected initializer in source order, independently of the generator's enumeration.
-(fn/private selected-field [(item delivery/Case)] bool/T
+(fn selected-field [(item delivery/Case)] bool/T
   (let/* [
     (source (plain-fields (get item text)))
     (left (text/contains source " left)"))
@@ -506,7 +506,7 @@
   (let cases (delivery/aggregate-inputs)
     (and (matrix cases 1 48 48 32) (array/all cases selected-field))))
 
-(fn/private replacement [(item delivery/Case)] bool/T
+(fn replacement [(item delivery/Case)] bool/T
   (match item
     ({text text input 0 runs (:array {input 0 calls calls result result})}
       (let/* [

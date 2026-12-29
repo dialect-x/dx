@@ -46,6 +46,23 @@ export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"
 [[ $(command -v dx) == "$bundle/dx" ]] || exit 1
 source "$tests/release-loop.sh"
+# Upgrade a module with only the installed tools and consume its public entry.
+check_export_migration() (
+  mkdir "$work/migration"
+  cd "$work/migration"
+  local notes=$tests/../releases/v0.26.0.md
+  release_example "$notes" lisp > answer.dx
+  dx run "$bundle/tools/migrate-exports.dx" < answer.dx > answer-new.dx
+  dx check answer-new.dx
+  release_example "$notes" dx | cmp - answer-new.dx
+  mv answer-new.dx answer.dx
+  printf '%s\n' '(import answer)' '(test "migrated" (= (answer/value) 42))' > consumer.test.dx
+  dx test consumer.test.dx
+  printf '%s\n' '(import answer)' '(fn leak [] i32/T (answer/detail))' > leak.dx
+  expect_status 1 dx check leak.dx > rejected.out 2> rejected.err
+  grep -Fq "unbound name 'answer/detail'" rejected.err
+)
+check_export_migration
 if "$portable"; then
   # Call a function so Bash 3.2 stops the parent script if the subshell fails.
   check_portable_project() (
@@ -118,7 +135,7 @@ bash "$tests/scalar-stdin.sh" "$bundle"
 expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test
 expect 42 dx run main.dx
 expect main.dx dx search -l 'answer/value' main.dx
-expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx
+expect 'answer.dx:2:1: (export/fn value [] i32/T (+ 40 2))' dx select '(form export/fn value)' answer.dx
 dx build main.dx -o main.wasm
 expect 42 wasmtime main.wasm
 if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then [[ -d $bundle/_build ]]; fi

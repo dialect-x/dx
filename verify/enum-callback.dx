@@ -4,56 +4,56 @@
 (import std/text)
 
 ; Counts callback reads and setup ticks separately for one input.
-(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Predicts the type queries and executions of a root that permits only ticks.
 ; A copied task must emit the same Wasm as the preceding direct match.
-(struct Case [(text text/T) (replay text/T) (queries (array/T (array/T text/T)))
+(export/struct Case [(text text/T) (replay text/T) (queries (array/T (array/T text/T)))
   (runs (array/T Run)) (expected bool/T) (input i32/T) (sameAsPrevious bool/T)
   (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T (json/of cases))
+(export/fn encode [(cases (array/T Case))] json/T (json/of cases))
 
-(fn/private bit [(i i32/T) (place i32/T)] bool/T
+(fn bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
 
-(fn/private imports [] text/T
-  "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n")
+(fn imports [] text/T
+  "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/import/fn tick \"env\" \"tick\" [] i32/T)\n")
 
-(fn/private callback [(native bool/T) (host bool/T)] text/T
+(fn callback [(native bool/T) (host bool/T)] text/T
   (let name (if host "read" "local")
     (if native (text/format "(ref/func " name ")") name)))
 
-(fn/private predict [(source text/T) (queries (array/T (array/T text/T))) (runs (array/T Run))
+(fn predict [(source text/T) (queries (array/T (array/T text/T))) (runs (array/T Run))
   (input i32/T) (copied bool/T :default false)] Case
   ; A deferred helper can carry its own tick bound, which must survive replay.
   (let/* [
-    (root "(fn root [(flag bool/T)] i32/T")
+    (root "(export/fn root [(flag bool/T)] i32/T")
     (expected (array/any runs (lambda [run] (> (get run calls) 0))))]
     (new Case source (text/replace source (text/format root " :effects [tick]") root) queries runs
       expected input copied (diagnostic/call expected "tick" "read"))))
 
-(struct/private Failure [(mapped bool/T) (declaration text/T) (extract text/T) (convert text/T)])
+(struct Failure [(mapped bool/T) (declaration text/T) (extract text/T) (convert text/T)])
 
-(fn/private failure [(index i32/T)] Failure
+(fn failure [(index i32/T)] Failure
   (let/* [
     (status "(match e ((Missing) 0) ((Status n) n))")
     (code (text/format "(+ (tick) " status ")"))
-    (tag "(enum Failure (Failed i32/T))")
+    (tag "(export/enum Failure (Failed i32/T))")
     (failed (text/format "(variant _ Failed " code ")"))]
     (match index
       (0 (new Failure false tag status failed))
       (1 (new Failure true tag "(match e ((Failed n) n))" failed))
-      (2 (new Failure true "(struct Failure [(code i32/T)])" "(get e code)" (text/format "(new Failure " code ")")))
-      (_ (new Failure true "(struct Failure [(cause (Error i32/T))])"
+      (2 (new Failure true "(export/struct Failure [(code i32/T)])" "(get e code)" (text/format "(new Failure " code ")")))
+      (_ (new Failure true "(export/struct Failure [(cause (Error i32/T))])"
         "(match (get e cause) ((Missing) 0) ((Status n) n))"
         (text/format "(new Failure (variant _ Status " code "))"))))))
 
-(fn/private signature [(marked text/T) (error text/T) (ticks bool/T)] text/T
+(fn signature [(marked text/T) (error text/T) (ticks bool/T)] text/T
   (text/format "(-> bool/T " marked " (result/T " marked " " error ") :effects [" (if ticks "tick" "") "])"))
 
-(fn/private enum-result [(i i32/T)] Case
+(fn enum-result [(i i32/T)] Case
   (let/* [
     (native (bit i 7))
     (form (failure (i32/% (i32// i 32) 4)))
@@ -72,22 +72,22 @@
       (text/format "(variant _ Status " (if setup "(tick)" "5") ")")))
     (no (text/format "(variant _ Err " payload ")"))
     (source (text/format "(import std/result)\n" (imports)
-      "(enum (Error A) (Missing) (Status A))\n"
+      "(export/enum (Error A) (Missing) (Status A))\n"
       (get form declaration) "\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn make [(flag bool/T) (f " type ")] (result/T " type " (Error i32/T))\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/fn make [(flag bool/T) (f " type ")] (result/T " type " (Error i32/T))\n"
       "  (if flag (variant _ Ok " (if native "f" "(lambda [] (f))") ") " (if early (text/format "(return " no ")") no) "))\n"
-      "(fn relay [(flag bool/T) (f " type ")] (result/T " type " " error ")\n"
+      "(export/fn relay [(flag bool/T) (f " type ")] (result/T " type " " error ")\n"
       "  (let h (try/result (make flag f)" (if mapped " :map-error convert" "") ") (variant _ Ok h)))\n"
-      "(fn convert [(e (Error i32/T))] Failure\n  " (get form convert) ")\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick]\n"
+      "(export/fn convert [(e (Error i32/T))] Failure\n  " (get form convert) ")\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick]\n"
       "  (let/* [\n"
       "    (_ (relay flag " (callback native true) "))\n"
       "    (value (relay flag " (callback native host) "))]\n"
       "    " (if invoke (text/format "(match value ((Ok h) (apply h)) ((Err e) " (get form extract) "))") "0") "))"))
     (queries (array/literal _
-      (array/literal _ "7 5" (signature marked "(Error i32/T)" setup))
-      (array/literal _ "9 5" (signature marked error (or setup mapped)))))
+      (array/literal _ "7 12" (signature marked "(Error i32/T)" setup))
+      (array/literal _ "9 12" (signature marked error (or setup mapped)))))
     ; Both relay calls construct the error, even when the first result is discarded.
     (ticks (* 2 (+ (if setup 1 0) (if mapped 1 0))))
     (code (+ (if missing 0 (if setup 11 5)) (if mapped 11 0)))
@@ -97,12 +97,12 @@
     (predict source queries runs 1)))
 
 ; Checks callback propagation through plain, mapped and nested errors with independent setup.
-(fn enum-results [] (array/T Case) (array/init 256 enum-result))
+(export/fn enum-results [] (array/T Case) (array/init 256 enum-result))
 
-(enum/private Use (Ignore) (Invoke) (Stop) (Discard))
+(enum Use (Ignore) (Invoke) (Stop) (Discard))
 
 ; A dispatcher can call its argument and discard the result without discarding the effects.
-(fn/private run-task [(input i32/T) (use Use) (setup bool/T) (host bool/T) (stopped bool/T)] Run
+(fn run-task [(input i32/T) (use Use) (setup bool/T) (host bool/T) (stopped bool/T)] Run
   (let ticks (if setup 1 0)
     (match use
       ((Ignore) (new Run input 0 ticks 0))
@@ -111,7 +111,7 @@
         (new Run input (if called 1 0) ticks
           (match use ((Discard) 0) (_ (if stopped 5 (if called 7 3))))))))))
 
-(fn/private task [(i i32/T) (dispatch bool/T)] Case
+(fn task [(i i32/T) (dispatch bool/T)] Case
   (let/* [
     (native (bit i 8))
     (generic (bit i 7))
@@ -144,46 +144,46 @@
       "      ((Right _ f) (let task f (apply task)))\n"
       "      ((Stopped code) code))"))
     (source (text/format (imports)
-      "(enum " (if generic "(Task A)" "Task") " (Left " payload " " payload ") (Right " payload " " payload ") (Stopped i32/T))\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn save [(task " task ")] " result "\n"
+      "(export/enum " (if generic "(Task A)" "Task") " (Left " payload " " payload ") (Right " payload " " payload ") (Stopped i32/T))\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/fn save [(task " task ")] " result "\n"
       "  (lambda [" (if dispatch (text/format "(task " task ")") "") "]\n"
       "    " (if copied (text/format "(let/* [(saved task) (task saved)] " choice ")") choice) "))\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick]\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick]\n"
       "  (let run (save " (if setup (text/format "(do (tick) " initial ")") initial) ") " call "))"))
-    (queries (array/literal _ (array/literal _ "5 5" (text/format "(-> " task " " result " :effects [])"))))
+    (queries (array/literal _ (array/literal _ "5 12" (text/format "(-> " task " " result " :effects [])"))))
     (first (run-task 0 use setup (if (= slot 0) a b) (= slot 3)))
     (second (run-task 1 use setup (if (= slot 1) b a) false))]
     (predict source queries (array/literal _ first second) (if (> (get second calls) 0) 1 0) copied)))
 
 ; Checks a closure that matches a captured enum directly or through a pair of copies.
-(fn captured-enums [] (array/T Case) (array/init 512 (lambda [i] (task i false))))
+(export/fn captured-enums [] (array/T Case) (array/init 512 (lambda [i] (task i false))))
 
 ; Checks a dispatcher whose enum argument shadows the captured factory parameter.
-(fn enum-parameters [] (array/T Case) (array/init 512 (lambda [i] (task i true))))
+(export/fn enum-parameters [] (array/T Case) (array/init 512 (lambda [i] (task i true))))
 
-(enum/private Choice (Active) (Inactive) (Conditional) (Reversed))
+(enum Choice (Active) (Inactive) (Conditional) (Reversed))
 
 ; With a fixed inactive payload the chosen callback would be absent from the source.
 ; Use one of the two orders to exercise a host call only on input zero.
-(fn/private choice [(slot i32/T) (host bool/T)] Choice
+(fn choice [(slot i32/T) (host bool/T)] Choice
   (match slot
     (0 (variant _ Active))
     (1 (if host (variant _ Reversed) (variant _ Inactive)))
     (_ (variant _ Conditional))))
 
-(fn/private argument [(mode Choice) (yes text/T) (no text/T)] text/T
+(fn argument [(mode Choice) (yes text/T) (no text/T)] text/T
   (match mode
     ((Active) yes)
     ((Inactive) no)
     ((Conditional) (text/format "(if flag " yes " " no ")"))
     ((Reversed) (text/format "(if flag " no " " yes ")"))))
 
-(fn/private calls [(count i32/T) (data bool/T)] text/T
+(fn calls [(count i32/T) (data bool/T)] text/T
   (let run (if data "(run 8 5)" "(run)")
     (match count (0 "0") (1 run) (_ (text/format "(+ " run " " run ")")))))
 
-(fn/private closure-case [(source text/T) (queries (array/T (array/T text/T))) (mode Choice)
+(fn closure-case [(source text/T) (queries (array/T (array/T text/T))) (mode Choice)
   (host bool/T) (setup bool/T) (count i32/T) (equivalent bool/T :default false)] Case
   (let/* [
     (runs (array/init 2 (lambda [input]
@@ -196,7 +196,7 @@
     (input (match mode ((Reversed) 0) (_ 1)))]
     (predict source queries runs input equivalent)))
 
-(fn/private captured-result [(i i32/T)] Case
+(fn captured-result [(i i32/T)] Case
   (let/* [
     (group (i32// i 9))
     (optional (bit group 4))
@@ -217,20 +217,20 @@
     (yes (text/format "(variant _ " tag " " (callback native host) ")"))
     (no (if optional "(variant _ None)" "(variant _ Err 5)"))
     (source (text/format "(import std/" wrapper ")\n" (imports)
-      "(fn local [] i32/T 3)\n"
-      "(fn save [(task " (wrap "") ")] (-> i32/T) " (if setup (text/format "(do (tick) " value ")") value) ")\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick]\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/fn save [(task " (wrap "") ")] (-> i32/T) " (if setup (text/format "(do (tick) " value ")") value) ")\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick]\n"
       "  (let run (save " (argument mode yes no) ") " (calls count false) "))"))
     (type (text/format "(-> " (wrap " :effects [(row 0)]") " (-> i32/T :effects [(row 0)]) :effects ["
       (if setup "tick" "") "])"))]
-    (closure-case source (array/literal _ (array/literal _ "5 5" type)) mode host setup count)))
+    (closure-case source (array/literal _ (array/literal _ "5 12" type)) mode host setup count)))
 
 ; Checks deferred calls through captured option and result payloads with direct and shadowed names.
-(fn captured-results [] (array/T Case) (array/init 288 captured-result))
+(export/fn captured-results [] (array/T Case) (array/init 288 captured-result))
 
-(struct/private Forward [(invoke text/T) (relay text/T) (call text/T)])
+(struct Forward [(invoke text/T) (relay text/T) (call text/T)])
 
-(fn/private forwarding [(data bool/T) (relay bool/T) (copies bool/T)] Forward
+(fn forwarding [(data bool/T) (relay bool/T) (copies bool/T)] Forward
   (if copies
     (if data
       (new Forward "(let/* [(run f) (a x) (b y)] (apply run a b))"
@@ -241,16 +241,16 @@
         (if relay "(relay :y y :f f :x x)" "(forward f x y)"))
       (new Forward "(apply f)" "(forward f)" (if relay "(relay f)" "(forward f)")))))
 
-(fn/private moved-helpers [(kind text/T) (reverse bool/T) (steps Forward)] text/T
+(fn moved-helpers [(kind text/T) (reverse bool/T) (steps Forward)] text/T
   (let/* [
     (callback (text/format "(f (" kind " A B R))"))
     (middle (text/format "[(x A) " callback " (y B)]"))
     (last (text/format "[(x A) (y B) " callback "]"))]
     (text/format
-      "(fn (forward A B R) " (if reverse middle last) " R " (get steps invoke) ")\n"
-      "(fn (relay A B R) " (if reverse last middle) " R " (get steps relay) ")\n")))
+      "(export/fn (forward A B R) " (if reverse middle last) " R " (get steps invoke) ")\n"
+      "(export/fn (relay A B R) " (if reverse last middle) " R " (get steps relay) ")\n")))
 
-(fn/private deferred-helper [(i i32/T) (move bool/T)] Case
+(fn deferred-helper [(i i32/T) (move bool/T)] Case
   (let/* [
     ; Moving the callback always uses two data arguments and copies at both helpers.
     (copies (or move (>= i 1152)))
@@ -284,23 +284,23 @@
     (task (if named (pair " :effects [(row E)]" " :effects [(row F)]") (pair "" "")))
     (effects (if setup "tick" ""))
     (source (text/format "(import std/result)\n"
-      "(import/fn read \"env\" \"read\" [" (if data "i32/T i32/T" "") "] i32/T)\n"
-      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
-      "(fn local [" params "] i32/T " (if data "(- x y)" "3") ")\n"
+      "(export/import/fn read \"env\" \"read\" [" (if data "i32/T i32/T" "") "] i32/T)\n"
+      "(export/import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(export/fn local [" params "] i32/T " (if data "(- x y)" "3") ")\n"
       (if move (moved-helpers kind (bit group 4) forward)
-        (text/format "(fn forward " inputs " i32/T " (get forward invoke) ")"
-          (if relay (text/format "\n(fn relay " inputs " i32/T " (get forward relay) ")") "") "\n"))
-      "(fn save [(task " task ")]\n"
+        (text/format "(export/fn forward " inputs " i32/T " (get forward invoke) ")"
+          (if relay (text/format "\n(export/fn relay " inputs " i32/T " (get forward relay) ")") "") "\n"))
+      "(export/fn save [(task " task ")]\n"
       "  (-> " types ") :effects [" effects "] " (if setup (text/format "(do (tick) " closure ")") closure) ")\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick] (let run (save " (argument mode yes no) ") " (calls count data) "))"))
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick] (let run (save " (argument mode yes no) ") " (calls count data) "))"))
     (type (text/format "(-> " (pair " :effects [(row 0 Ok)]" " :effects [(row 0 Err)]")
       " (-> " types " :effects [(row 0 " active ")]) :effects [" effects "])"))
-    (queries (array/literal _ (array/literal _ (if relay "7 5" "6 5") type)
-      (array/literal _ (if relay "9 42" "8 42") type)))]
+    (queries (array/literal _ (array/literal _ (if relay "7 12" "6 12") type)
+      (array/literal _ (if relay "9 49" "8 49") type)))]
     (closure-case source queries mode host setup count (or named copied))))
 
 ; Tracks each callback case through direct and relayed helpers with optional integer arguments.
-(fn deferred-helpers [] (array/T Case) (array/init 1536 (lambda [i] (deferred-helper i false))))
+(export/fn deferred-helpers [] (array/T Case) (array/init 1536 (lambda [i] (deferred-helper i false))))
 
 ; Moves the captured callback between the middle and last parameters of two generic helpers.
-(fn forwarding-slots [] (array/T Case) (array/init 384 (lambda [i] (deferred-helper i true))))
+(export/fn forwarding-slots [] (array/T Case) (array/init 384 (lambda [i] (deferred-helper i true))))

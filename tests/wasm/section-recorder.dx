@@ -1,18 +1,18 @@
-(global/private (mut expected) (array/T i32/T) (array/literal i32/T))
-(global/private (mut position) i32/T 0)
+(global (mut expected) (array/T i32/T) (array/literal i32/T))
+(global (mut position) i32/T 0)
 
 ; Starts checking a sequence of callback tags and operands.
-(fn expect [(events (array/T i32/T))] unit/T
+(export/fn expect [(events (array/T i32/T))] unit/T
   (do
     (global/set expected events)
     (global/set position 0)))
 
 ; Checks that the reader emitted exactly the expected sequence.
-(fn complete [] bool/T
+(export/fn complete [] bool/T
   (= (global/get position) (array/length (global/get expected))))
 
 ; A mismatch sticks even if a later callback would otherwise match.
-(fn/private check [(value i32/T)] unit/T
+(fn check [(value i32/T)] unit/T
   (let/* [
     (at (global/get position))
     (values (global/get expected))]
@@ -20,16 +20,16 @@
       (if (and (i32/less-unsigned at (array/length values)) (= value (array/get values at)))
         (+ at 1) -1))))
 
-(fn/private unit [(code i32/T)] unit/T
+(fn unit [(code i32/T)] unit/T
   (do (check 0) (check code)))
 
 ; Checks one code unit of a module or field name.
 (export/values "unit" unit)
 
-(fn/private bound [(n i64/T)] unit/T
+(fn bound [(n i64/T)] unit/T
   (do (check (i64/low-bits n)) (check (i64/low-bits (i64/>>> n (i64/from-i32 32))))))
 
-(fn/private limits [(split i32/T) (element i32/T) (address i32/T) (shared i32/T)
+(fn limits [(split i32/T) (element i32/T) (address i32/T) (shared i32/T)
   (minimum i64/T) (bounded i32/T) (maximum i64/T) (page i32/T)] unit/T
   (do
     (check 1)
@@ -45,39 +45,39 @@
 ; Checks every field of a memory or table import, including both halves of each limit.
 (export/values "limits" limits)
 
-(fn/private item [(split i32/T) (kind i32/T) (value i32/T) (mutable i32/T)] unit/T
+(fn item [(split i32/T) (kind i32/T) (value i32/T) (mutable i32/T)] unit/T
   (do (check 2) (check split) (check kind) (check value) (check mutable)))
 
 ; Checks the other import descriptors in the same stream.
 (export/values "import" item)
 
-(fn/private group [(kind i32/T) (count i32/T) (index i32/T)] unit/T
+(fn group [(kind i32/T) (count i32/T) (index i32/T)] unit/T
   (do (check 3) (check kind) (check count) (check index)))
 
 ; Checks group order, entry count and the shared type index.
 (export/values "group" group)
 
-(fn/private reference [(nullable i32/T) (code i32/T) (index i32/T)] unit/T
+(fn reference [(nullable i32/T) (code i32/T) (index i32/T)] unit/T
   (do (check 4) (check nullable) (check code) (check index)))
 
 ; Checks the reference type before its table or global descriptor.
 (export/values "ref" reference)
 
-(fn/private section [(id i32/T) (header i32/T) (payload i32/T) (size i32/T)] unit/T
+(fn section [(id i32/T) (header i32/T) (payload i32/T) (size i32/T)] unit/T
   (do (check 5) (check id) (check header) (check payload) (check size)))
 
 ; Checks the section identifier and the byte range of its payload.
 (export/values "section" section)
 
-(fn/private entry [(kind i32/T) (index i32/T)] unit/T
+(fn entry [(kind i32/T) (index i32/T)] unit/T
   (do (check 6) (check kind) (check index)))
 
 ; Checks the kind and raw index of the export following its name.
 (export/values "entry" entry)
 
 ; Any unrelated section callback indicates that the reader used the wrong entry point.
-(fn/private reject [] unit/T (trap))
-(fn/private reject-one [(a i32/T)] unit/T (trap))
+(fn reject [] unit/T (trap))
+(fn reject-one [(a i32/T)] unit/T (trap))
 
 ; Rejects an unexpected target feature.
 (export/values "feature" reject-one)

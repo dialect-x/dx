@@ -4,7 +4,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private reports [(c bound/Case) (invoke bool/T) (guard bool/T)] bool/T
+(fn reports [(c bound/Case) (invoke bool/T) (guard bool/T)] bool/T
   (let messages (get c diagnostics)
     (and
       (bool/= (get c expected) (or invoke guard))
@@ -15,7 +15,7 @@
         (text/= m "cannot verify :effects []: root -> enabled -> read -> env.read")))))))
 
 ; Check the declared slot rather than the written label order at the call.
-(fn/private reads [(lines (array/T text/T)) (pattern text/T)] bool/T
+(fn reads [(lines (array/T text/T)) (pattern text/T)] bool/T
   (let body (array/get lines 4)
     (or
       (and (text/contains body "(f)") (text/contains (array/get lines 7) pattern))
@@ -67,11 +67,11 @@
               (2 (and (! (or guard first second)) third))
               (_ false)))))))))
 
-(fn/private includes [(c bound/Case) (path text/T)] bool/T
+(fn includes [(c bound/Case) (path text/T)] bool/T
   (let message (text/format "cannot verify :effects []: root -> " path " -> read -> env.read")
     (array/any (get c diagnostics) (lambda [m] (text/= m message)))))
 
-(fn/private paths [(c bound/Case) (count i32/T)] bool/T
+(fn paths [(c bound/Case) (count i32/T)] bool/T
   (and
     (= (get c input) 0)
     (bool/= (get c expected) (> count 0))
@@ -109,8 +109,8 @@
       (array/all cases (lambda [c]
         (let/* [
           (source (get c text))
-          (first (and (text/contains source "(a A)") (text/contains source "(fn first [] A (do (read)")))
-          (second (and (text/contains source "(b B)") (text/contains source "(fn second [] B (do (read)")))]
+          (first (and (text/contains source "(a A)") (text/contains source "(export/fn first [] A (do (read)")))
+          (second (and (text/contains source "(b B)") (text/contains source "(export/fn second [] B (do (read)")))]
           (and
             (set/insert seen source)
             (paths c (+ (if first 1 0) (if second 1 0)))

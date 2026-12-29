@@ -22,8 +22,8 @@ check selected select "${flags[@]}" --json "$selector" "$entry"
 for mode in type definition; do
   query=("$mode" "${flags[@]}" "$entry")
   check "$mode" "${query[@]}" 3 41
-  check "$mode" "${query[@]}" --offset 95
-  check "$mode-batch" "${query[@]}" --offsets 96 0 95 35 87 121 147
+  check "$mode" "${query[@]}" --offset 87
+  check "$mode-batch" "${query[@]}" --offsets 88 0 87 27 79 113 139
   check "$mode-local" "${query[@]}" --select "$selector"
   if [[ ! $pid ]]; then start_checker; fi
   ask matches "$mode-matches" "$mode" --select '(any (atom value) (atom h/value) (atom value))'
@@ -35,13 +35,13 @@ reject 1 'returns atoms' "${type_query[@]}" --select '(form missing)'
 reject 1 'returns atoms' "${type_query[@]}" --select '(any (atom value) (form missing))'
 reject 2 'Usage: dx definition' definition "${flags[@]}" "$entry" --select
 
-ask definition fn-target definition 2 13
+ask definition fn-target definition 2 5
 ask definition fn-target definition 3 33
 ask definition param-target definition 4 14
 ask definition param-target definition 4 40
 refs=(references "${flags[@]}" "$entry")
-check fn-refs "${refs[@]}" 2 13
-check param-refs "${refs[@]}" --offset 148
+check fn-refs "${refs[@]}" 2 5
+check param-refs "${refs[@]}" --offset 140
 check definition-single "${refs[@]}" --select "$scoped"
 for name in missing value; do
   reject 1 'exactly one' "${refs[@]}" --select "(atom $name)"
@@ -49,31 +49,31 @@ done
 reject 2 'Usage: dx references' "${refs[@]}" --offsets 1 2
 
 rename=(rename "${flags[@]}" "$entry")
-for anchor in '4 14' '--offset 147' '--select (inside (form value ->) (atom value))'; do
+for anchor in '4 14' '--offset 139' '--select (inside (form value ->) (atom value))'; do
   check preview "${rename[@]}" "${anchor%% *}" "${anchor#* }" action
   cmp original calls.dx
 done
 reject 1 'exactly one' "${rename[@]}" --select "$selector" action
-reject 1 'explicit local binding' "${rename[@]}" 2 13 action
+reject 1 'explicit local binding' "${rename[@]}" 2 5 action
 reject 2 'Usage: dx rename' "${rename[@]}" 4 14
 cmp original calls.dx
 
 check hole type "${flags[@]}" --with-definition sample.dx --select '(atom _)'
 both=(type "${flags[@]}" --with-definition "$entry")
-ask types type-offsets type --offsets 95 0 147 95
-ask definitions definition-offsets definition --offsets 95 0 147 95
-check both-offsets "${both[@]}" --offsets 95 0 147 95
-ask matches both-offsets type --with-definition --offsets 95 0 147 95
+ask types type-offsets type --offsets 87 0 139 87
+ask definitions definition-offsets definition --offsets 87 0 139 87
+check both-offsets "${both[@]}" --offsets 87 0 139 87
+ask matches both-offsets type --with-definition --offsets 87 0 139 87
 all='(any (atom value) (atom h/value))'
 ask matches type-matches type --select "$all"
 ask matches definition-matches definition --select "$all"
 check both-matches "${both[@]}" --select "$all"
 ask matches both-matches type --with-definition --select "$all"
-reject 1 'splits a surrogate pair' "${both[@]}" --offsets 0 80
+reject 1 'splits a surrogate pair' "${both[@]}" --offsets 0 72
 reject 2 '--with-definition' "${both[@]}" 1 1
 check empty "${both[@]}" --select '(atom missing)'
-reject 1 'splits a surrogate pair' "${type_query[@]}" --offset 80
-reject 1 'splits a surrogate pair' "${type_query[@]}" --offsets 95 80
+reject 1 'splits a surrogate pair' "${type_query[@]}" --offset 72
+reject 1 'splits a surrogate pair' "${type_query[@]}" --offsets 87 72
 reject 2 'Usage: dx type' "${type_query[@]}" --offsets
 reject 1 'no definition' definition "${flags[@]}" "$entry" --offset 0
 reject 1 'outside source' "${type_query[@]}" --offset 2147483647

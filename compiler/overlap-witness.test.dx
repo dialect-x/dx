@@ -15,15 +15,15 @@
 (import std/vector)
 
 ; The two functions share nominal declarations but bind X and Y independently.
-(fn/private declaration [(index symbol/T) (name text/T)] declaration/Function
+(fn declaration [(index symbol/T) (name text/T)] declaration/Function
   (let item (match (symbol/lookup index "" (variant _ Function) name) ((Ok value) value) (_ (trap)))
     (match (function/check index item) ((Ok value) value) (_ (trap)))))
 
-(fn/private parameters [(sig declaration/Function)] (array/T signature/Type)
+(fn parameters [(sig declaration/Function)] (array/T signature/Type)
   (array/map (get sig parameters) (lambda [param] (get param type))))
 
 ; Check one-way matching separately and reconstruct the written type from the inferred arguments.
-(fn/private matches [(sig declaration/Function) (shape text/T) (pattern signature/Type) (closed text/T)
+(fn matches [(sig declaration/Function) (shape text/T) (pattern signature/Type) (closed text/T)
   (actual signature/Type) (expected bool/T)] bool/T
   (let/* [
     (selected (array/filter (get sig variables) (lambda [token]
@@ -41,7 +41,7 @@
                 (_ (trap))))))))))))
 
 ; Enumerate ground types by textual substitution without consulting inference or unification.
-(fn/private witnesses [(pattern text/T) (values (array/T text/T))] (set/T text/T)
+(fn witnesses [(pattern text/T) (values (array/T text/T))] (set/T text/T)
   (let out ((set/create text/T))
     (do
       (array/for-each values (lambda [x]
@@ -50,7 +50,7 @@
             (do (set/insert out (text/replace first "Y" y)) ()))))))
       out)))
 
-(fn/private agrees [(patterns (array/T text/T)) (values (array/T text/T))] bool/T
+(fn agrees [(patterns (array/T text/T)) (values (array/T text/T))] bool/T
   (let/* [
     (n (array/length patterns))
     (args (text/join (array/init n (lambda [i] (text/format "(v" i " " (array/get patterns i) ")"))) " "))
@@ -72,7 +72,7 @@
             (or (! (array/get closed j))
               (matches sig (array/get patterns i) (array/get left i) (array/get patterns j) (array/get right j) common))))))))))
 
-(fn/private slots [(code i32/T) (length i32/T)] (array/T text/T)
+(fn slots [(code i32/T) (length i32/T)] (array/T text/T)
   (array/init length (lambda [i]
     (match (i32/& (i32/>>> code (* 2 i)) 3)
       (0 "i32/T") (1 "bool/T") (2 "X") (_ "Y")))))
@@ -81,7 +81,7 @@
   (agrees (array/init 256 (lambda [code] (text/format "(Row " (text/join (slots code 4) " ") ")")))
     (array/literal _ "i32/T" "bool/T")))
 
-(fn/private pairs [(names (array/T text/T)) (fields (array/T text/T))] (array/T text/T)
+(fn pairs [(names (array/T text/T)) (fields (array/T text/T))] (array/T text/T)
   (let out ((vector/create text/T))
     (do
       (array/for-each names (lambda [name]
@@ -101,7 +101,7 @@
     (array/literal _ "i32/T" "bool/T" "(array/T i32/T)" "(array/T bool/T)"
       "(array/T (array/T i32/T))" "(array/T (array/T bool/T))")))
 
-(fn/private callbacks [(kind text/T)] (array/T text/T)
+(fn callbacks [(kind text/T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do
       (iter/for-each (iter/range 0 4) (lambda [length]

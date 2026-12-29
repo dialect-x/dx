@@ -130,7 +130,7 @@ Use the import alias for both.
 ```dx
 (import "settings.json" :as cfg)
 
-(fn/private secure [(server cfg/Record-server)] bool/T
+(fn secure [(server cfg/Record-server)] bool/T
   (and (get server tls) (= (get server port) 443)))
 
 (fn ready [] bool/T
@@ -170,7 +170,7 @@ The getter `(cfg/servers)` returns an `(immutable-array/T cfg/Row-servers)` in i
 ```dx
 (import "settings.json" :as cfg)
 
-(fn/private port [(server cfg/Row-servers)] i32/T
+(fn port [(server cfg/Row-servers)] i32/T
   (get server port))
 
 (fn secure-port [] i32/T

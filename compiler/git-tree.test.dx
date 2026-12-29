@@ -6,15 +6,15 @@
 (import std/text)
 (import std/u16-array :as units)
 
-(fn/private row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
+(fn row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
   (text/format mode " blob " id "\t" path "\u0000"))
 
-(fn/private select-blobs [(tree text/T) (width i32/T) (files (array/T text/T))
+(fn select-blobs [(tree text/T) (width i32/T) (files (array/T text/T))
   (wit (option/T (set/T text/T)) :default (variant _ None))
   (directory text/T :default ".")] (result/T (array/T git-tree/Blob) text/T)
   (git-tree/blobs-for (try/result (git-tree/read tree width)) files :wit wit :directory directory))
 
-(fn/private sources [(tree text/T)] (result/T (array/T git-tree/Blob) text/T)
+(fn sources [(tree text/T)] (result/T (array/T git-tree/Blob) text/T)
   (select-blobs tree 40 (array/literal text/T)))
 
 (test "tree selection preserves tabs and Unicode in paths and ignores unused data links"

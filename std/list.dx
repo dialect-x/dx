@@ -8,41 +8,41 @@
 
 ; Shares tails between immutable sequences.
 ; Represents a list as Empty or a Link containing the head and tail.
-(enum (T Item) (Empty) (Link Item (T Item)))
+(export/enum (T Item) (Empty) (Link Item (T Item)))
 
 ; Starts a list with no items.
 ; @returns the `Empty` variant.
-(fn (empty Item) [] (T Item) (variant (T Item) Empty))
+(export/fn (empty Item) [] (T Item) (variant (T Item) Empty))
 
 ; Adds a new head in constant time.
 ; @returns a link that shares the original list as its tail.
-(fn (prepend Item) [(item Item) (items (T Item))] (T Item)
+(export/fn (prepend Item) [(item Item) (items (T Item))] (T Item)
   (variant (T Item) Link item items))
 
 ; Inspects the first element safely.
 ; @returns `None` for an empty list.
-(fn (head Item) [(items (T Item))] (option/T Item)
+(export/fn (head Item) [(items (T Item))] (option/T Item)
   (match items
     ((Empty) (variant (option/T Item) None))
     ((Link first _) (variant (option/T Item) Some first))))
 
 ; Advances past the first element.
 ; @returns the remaining list or the empty list if already empty.
-(fn (tail Item) [(items (T Item))] (T Item)
+(export/fn (tail Item) [(items (T Item))] (T Item)
   (match items ((Empty) items) ((Link _ rest) rest)))
 
-(fn/private (count-links Item) [(items (T Item)) (count i32/T)] i32/T
+(fn (count-links Item) [(items (T Item)) (count i32/T)] i32/T
   (match items
     ((Empty) count)
     ((Link _ rest) (count-links rest (+ count 1)))))
 
 ; Counts all items in one traversal.
-(fn (length Item) [(items (T Item))] i32/T
+(export/fn (length Item) [(items (T Item))] i32/T
   (count-links items 0))
 
 ; Compares the list length with a count, stopping as soon as the order is known.
 ; @returns `Greater` for every negative count, including on an empty list.
-(fn (compare-length Item) [(items (T Item)) (count i32/T)] order/T
+(export/fn (compare-length Item) [(items (T Item)) (count i32/T)] order/T
   (if (< count 0) (variant _ Greater)
     (match items
       ((Empty) (if (= count 0) (variant _ Equal) (variant _ Less)))
@@ -51,14 +51,14 @@
 
 ; Summarizes a list from the head forward.
 ; @returns the initial accumulator for an empty list.
-(fn (fold A B) [(items (T A)) (initial B) (step (-> B A B))] B
+(export/fn (fold A B) [(items (T A)) (initial B) (step (-> B A B))] B
   (match items
     ((Empty) initial)
     ((Link head tail) (fold tail (step initial head) step))))
 
 ; Summarizes a list with a fallible step.
 ; @returns the first error or the final accumulator in `Ok`.
-(fn (try-fold A B E) [(items (T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
+(export/fn (try-fold A B E) [(items (T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
   (match items
     ((Empty) (variant result/T Ok initial))
     ((Link head tail)
@@ -66,30 +66,30 @@
         (try-fold tail next step)))))
 
 ; Visits each item once from head to tail.
-(fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
+(export/fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
   (match items
     ((Empty) ())
     ((Link head tail) (do (visit head) (for-each tail visit)))))
 
 ; Visits items from head to tail and returns the first error without visiting later items.
-(fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+(export/fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
   (match items
     ((Empty) (variant _ Ok ()))
     ((Link head tail) (do (try/result (visit head)) (try-for-each tail visit)))))
 
-(fn/private (reverse-onto Item) [(items (T Item)) (out (T Item))] (T Item)
+(fn (reverse-onto Item) [(items (T Item)) (out (T Item))] (T Item)
   (match items
     ((Empty) out)
     ((Link head tail) (reverse-onto tail (prepend head out)))))
 
 ; Traverses a list in the opposite order.
 ; @returns a new list with the last item first.
-(fn (reverse Item) [(items (T Item))] (T Item)
+(export/fn (reverse Item) [(items (T Item))] (T Item)
   (reverse-onto items (empty)))
 
 ; Joins two lists by sharing the right tail.
 ; Returns the nonempty input unchanged when the other is empty.
-(fn (append Item) [(left (T Item)) (right (T Item))] (T Item)
+(export/fn (append Item) [(left (T Item)) (right (T Item))] (T Item)
   (match left
     ((Empty) right)
     ((Link first rest)
@@ -100,39 +100,39 @@
           (_ (reverse-onto (reverse left) right))))))))
 
 ; Build from the right so each prefix is copied at most once into the final list.
-(fn/private (join-reversed Item) [(groups (T (T Item))) (out (T Item))] (T Item)
+(fn (join-reversed Item) [(groups (T (T Item))) (out (T Item))] (T Item)
   (match groups
     ((Empty) out)
     ((Link group rest) (join-reversed rest (append group out)))))
 
 ; Joins lists in order, sharing the last nonempty list as the result tail.
-(fn (concat Item) [(groups (T (T Item)))] (T Item)
+(export/fn (concat Item) [(groups (T (T Item)))] (T Item)
   (join-reversed (reverse groups) (empty)))
 
 ; Expands each item once from left to right and joins the resulting lists in order.
-(fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
+(export/fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
   (let groups (fold items ((empty (T B))) (lambda [acc item] (prepend (transform item) acc)))
     (join-reversed groups (empty))))
 
 ; Skips a fixed prefix.
 ; @returns the shared remaining tail or `Empty` if the count exceeds the length.
-(fn (drop Item) [(items (T Item)) (count i32/T)] (T Item)
+(export/fn (drop Item) [(items (T Item)) (count i32/T)] (T Item)
   (if (< count 1) items
     (match items ((Empty) items) ((Link _ rest) (drop rest (- count 1))))))
 
-(fn/private (take-into Item) [(items (T Item)) (count i32/T) (acc (T Item))] (T Item)
+(fn (take-into Item) [(items (T Item)) (count i32/T) (acc (T Item))] (T Item)
   (if (< count 1) (reverse acc)
     (match items ((Empty) (reverse acc))
       ((Link first rest) (take-into rest (- count 1) (prepend first acc))))))
 
 ; Keeps an initial segment.
 ; @returns at most count elements in the original order.
-(fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
+(export/fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
   (take-into items count (empty)))
 
 ; Transforms each list item.
 ; @returns the results in source order.
-(fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
+(export/fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
   (reverse
     (fold items (empty)
       (lambda [rest item]
@@ -140,19 +140,19 @@
 
 ; The accumulator shares the tail-call discipline of list/fold.
 ; Reverse once at the end so the result and predicate evaluation both follow source order.
-(fn/private (filter-into Item) [(items (T Item)) (keep (-> Item bool/T)) (acc (T Item))] (T Item)
+(fn (filter-into Item) [(items (T Item)) (keep (-> Item bool/T)) (acc (T Item))] (T Item)
   (match items ((Empty) (reverse acc))
     ((Link first rest)
       (filter-into rest keep (if (keep first) (prepend first acc) acc)))))
 
 ; Keeps items satisfying a condition.
 ; Preserves the relative order of the matches.
-(fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
+(export/fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
   (filter-into items keep (empty)))
 
 ; Selects items while converting them.
 ; Keeps the contents of each Some in source order.
-(fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
+(export/fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
   (reverse
     (fold items (empty)
       (lambda [acc item]
@@ -162,7 +162,7 @@
 
 ; Searches for a successful conversion.
 ; @returns the first `Some` or `None` if every conversion fails.
-(fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
+(export/fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
   (match items
     ((Empty) (variant option/T None))
     ((Link first rest)
@@ -171,7 +171,7 @@
           ((Some _) candidate)
           ((None) (find-map rest transform)))))))
 
-(fn/private (partition-into Item) [(items (T Item)) (keep (-> Item bool/T))
+(fn (partition-into Item) [(items (T Item)) (keep (-> Item bool/T))
   (matched (T Item)) (remaining (T Item))] (pair/T (T Item) (T Item))
   (match items
     ((Empty) (pair/make (reverse matched) (reverse remaining)))
@@ -182,39 +182,39 @@
 
 ; Separates items by a predicate.
 ; @returns matches first and nonmatches second while preserving order within each list.
-(fn (partition Item) [(items (T Item)) (keep (-> Item bool/T))] (pair/T (T Item) (T Item))
+(export/fn (partition Item) [(items (T Item)) (keep (-> Item bool/T))] (pair/T (T Item) (T Item))
   (partition-into items keep (empty) (empty)))
 
 ; Locates an item by a predicate.
 ; @returns the first matching item or `None`.
-(fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
+(export/fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
   (match items ((Empty) (variant (option/T Item) None))
     ((Link first rest)
       (if (keep first) (variant (option/T Item) Some first) (find rest keep)))))
 
 ; Checks for a matching item and stops at the first match.
-(fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match items
     ((Empty) false)
     ((Link value rest) (or (test value) (any rest test)))))
 
 ; Checks every item until the first failure and returns true for an empty list.
-(fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match items
     ((Empty) true)
     ((Link value rest) (and (test value) (all rest test)))))
 
-(fn/private (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
+(fn (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
   (match items
     ((Empty) (variant _ None))
     ((Link first rest)
       (if (test first) (variant _ Some i) (find-index-from rest test (+ i 1))))))
 
 ; Returns the first matching position counted from the head or `None`.
-(fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+(export/fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
   (find-index-from items test 0))
 
-(fn/private (zip-into A B C) [(left (T A)) (right (T B))
+(fn (zip-into A B C) [(left (T A)) (right (T B))
   (combine (-> A B C)) (acc (T C))] (T C)
   (match left
     ((Empty) (reverse acc))
@@ -226,15 +226,15 @@
 
 ; Combines corresponding list items.
 ; Stops when either list runs out.
-(fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
+(export/fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
   (zip-into left right combine (empty)))
 
 ; Associates items by position.
 ; @returns pairs up to the length of the shorter list.
-(fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
+(export/fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
-(fn/private (unzip-into A B) [(items (T (pair/T A B)))
+(fn (unzip-into A B) [(items (T (pair/T A B)))
   (left (T A)) (right (T B))] (pair/T (T A) (T B))
   (match items
     ((Empty) (pair/make (reverse left) (reverse right)))
@@ -244,10 +244,10 @@
 
 ; Splits a list of pairs into two lists.
 ; Preserves the order of both components.
-(fn (unzip A B) [(items (T (pair/T A B)))] (pair/T (T A) (T B))
+(export/fn (unzip A B) [(items (T (pair/T A B)))] (pair/T (T A) (T B))
   (unzip-into items (empty) (empty)))
 
-(fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
+(fn (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
   (match left
     ((Empty) (match right ((Empty) true) ((Link _ _) false)))
     ((Link a rest-a)
@@ -258,7 +258,7 @@
 
 (impl equal/Eq T (equal same))
 
-(fn/private (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
+(fn (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
   (match left
     ((Empty)
       (match right
@@ -275,17 +275,17 @@
 
 (impl order/Ord T (compare compare))
 
-(fn/private (collect Item) [(items (iter/T Item)) (prior (T Item))] (T Item)
+(fn (collect Item) [(items (iter/T Item)) (prior (T Item))] (T Item)
   (match (iter/next items)
     ((None) (reverse prior))
     ((Some item) (collect items (prepend item prior)))))
 
 ; Retains an iterator’s remaining items as a list.
 ; Consumes the iterator and preserves its traversal order.
-(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+(export/fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (collect items (empty)))
 
-(fn/private (try-collect Item E) [(items (iter/T (result/T Item E))) (prior (T Item))] (result/T (T Item) E)
+(fn (try-collect Item E) [(items (iter/T (result/T Item E))) (prior (T Item))] (result/T (T Item) E)
   (match (iter/next items)
     ((None) (variant _ Ok (reverse prior)))
     ((Some item)
@@ -293,25 +293,25 @@
         (try-collect items (prepend value prior))))))
 
 ; Collects successful items in order into a list or stops at the first error.
-(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+(export/fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
   (try-collect items (empty)))
 
-(fn/private (prepend-array-prefix Item) [(items (array/T Item)) (end i32/T) (rest (T Item))] (T Item)
+(fn (prepend-array-prefix Item) [(items (array/T Item)) (end i32/T) (rest (T Item))] (T Item)
   (if (= end 0) rest
     (let i (- end 1)
       (prepend-array-prefix items i (prepend (array/get items i) rest)))))
 
 ; Builds a list from indexed elements.
 ; Copies elements in order with index zero at the head.
-(fn (of-array Item) [(items (array/T Item))] (T Item)
+(export/fn (of-array Item) [(items (array/T Item))] (T Item)
   (prepend-array-prefix items (array/length items) (empty)))
 
-(fn/private (prepend-vector-prefix Item) [(items (vector/T Item)) (end i32/T) (rest (T Item))] (T Item)
+(fn (prepend-vector-prefix Item) [(items (vector/T Item)) (end i32/T) (rest (T Item))] (T Item)
   (if (= end 0) rest
     (let i (- end 1)
       (prepend-vector-prefix items i (prepend (vector/get items i) rest)))))
 
 ; Copies the occupied vector elements in order while preserving their identity.
 ; Later appends leave the list unchanged.
-(fn (of-vector Item) [(items (vector/T Item))] (T Item)
+(export/fn (of-vector Item) [(items (vector/T Item))] (T Item)
   (prepend-vector-prefix items (vector/length items) (empty)))

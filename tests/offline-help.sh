@@ -296,8 +296,8 @@ if $package; then
     select_forms '(child (form member) (form location))' unsaved.out > locations
     select_forms '(child (form member) (form doc))' unsaved.out > docs
     buffer='builtin "helper"/buffer'
-    "$root/dx" select --spans '(form fn)' - < "$buffer" > functions
-    "$root/dx" select --spans '(name (form fn))' - < "$buffer" > names
+    "$root/dx" select --spans '(form export/fn)' - < "$buffer" > functions
+    "$root/dx" select --spans '(name (form export/fn))' - < "$buffer" > names
     offsets=()
     while read -r tag line start end; do
       [[ $tag == '(location' && $end == *')' ]] || exit 1
@@ -368,15 +368,15 @@ ENGINE
     DX_CACHE_DIR="$work/detail" ./dx help --file - < "$work/pages/builtin \"helper\"/partial" | cmp - "$work/pages/partial.out"
     ./dx help std/i64/+ > "$work/integer" &
     first=$!
-    printf '%s\n' '; A local value.' '(fn local [] i32/T 1)' | ./dx help --file - local > "$work/local"
+    printf '%s\n' '; A local value.' '(export/fn local [] i32/T 1)' | ./dx help --file - local > "$work/local"
     wait "$first"
     grep -Fq 'Adds two values.' "$work/integer"
     grep -Fq 'A local value.' "$work/local"
-    printf '%s\n' '(import missing)' '; A local value.' '(fn local [] i32/T 1)' > "$work/source.dx"
+    printf '%s\n' '(import missing)' '; A local value.' '(export/fn local [] i32/T 1)' > "$work/source.dx"
     ./dx help --file "$work/source.dx" --search VALUE > "$work/plain"
     grep -Fxq "$work/source.dx/local  A local value." "$work/plain"
     ./dx help --sexp --file - --search VALUE < "$work/source.dx" > "$work/filtered"
-    grep -Fq '(location 3 34 38)' "$work/filtered"
+    grep -Fq '(location 3 34 45)' "$work/filtered"
     # After the concurrent cold requests only the reader should run.
     cat > "$work/bin/wasmtime" <<'ENGINE'
 #!/bin/bash
@@ -388,10 +388,10 @@ ENGINE
     chmod +x "$work/bin/wasmtime"
     ./dx help --sexp std > "$work/catalog"
     # Standard pages are live inputs even when the compiler did not import them.
-    printf '%s\n' '; Newly added.' '(fn item [] i32/T 1)' > std/sample-doc.dx
+    printf '%s\n' '; Newly added.' '(export/fn item [] i32/T 1)' > std/sample-doc.dx
     ./dx help std/sample-doc/item > "$work/new"
     grep -Fq 'Newly added.' "$work/new"
-    printf '%s\n' '; Now updated.' '(fn item [] i32/T 1)' >| std/sample-doc.dx
+    printf '%s\n' '; Now updated.' '(export/fn item [] i32/T 1)' >| std/sample-doc.dx
     ./dx help std/sample-doc/item > "$work/revised"
     grep -Fq 'Now updated.' "$work/revised"
     ./dx help --search 'Now updated.' > "$work/search"

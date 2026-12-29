@@ -7,12 +7,12 @@
 
 ; This ordered fixture expands the White_Space rows in Unicode 17.0.0 PropList.txt.
 ; The file's SHA-256 digest is 130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd.
-(fn/private whitespace [] text/T
+(fn whitespace [] text/T
   (text/format "\t\n\u000b\u000c\r \u0085\u00a0\u1680"
     "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
     "\u2028\u2029\u202f\u205f\u3000"))
 
-(fn/private matches-whitespace [(expected text/T) (code i32/T) (at i32/T)] bool/T
+(fn matches-whitespace [(expected text/T) (code i32/T) (at i32/T)] bool/T
   (if (= code 1114112) (= at (text/code-unit-length expected))
     (if (character/is-whitespace code)
       (if (and (< at (text/code-unit-length expected)) (= code (text/code-unit-at expected at)))
@@ -71,10 +71,10 @@
     (! (character/is-scalar 1114112))
     (! (character/is-scalar 2147483647))))
 
-(fn/private neither [(code i32/T)] bool/T
+(fn neither [(code i32/T)] bool/T
   (and (! (character/is-letter code)) (! (character/is-digit code))))
 
-(fn/private exact-run [(test (-> i32/T bool/T)) (first i32/T) (last i32/T)] bool/T
+(fn exact-run [(test (-> i32/T bool/T)) (first i32/T) (last i32/T)] bool/T
   (and (! (test (- first 1))) (iter/all (iter/range first (+ last 1)) test) (! (test (+ last 1)))))
 
 (test "Latin-1 letter and digit categories separate ordinal indicators from superscripts"

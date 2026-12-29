@@ -6,21 +6,21 @@
 (import std/text)
 
 ; Describes one original UTF-16 range and the replacement returned by the service.
-(struct Edit [(start i32/T) (end i32/T) (value text/T)])
+(export/struct Edit [(start i32/T) (end i32/T) (value text/T)])
 
-(fn/private (field A) [(row json/T) (key text/T) (decode (json/Decoder A))] A
+(fn (field A) [(row json/T) (key text/T) (decode (json/Decoder A))] A
   (match (json/decode-field row key decode)
     ((Ok item) item)
     (_ (do (cli/eprintln (text/format "Invalid field " key)) (trap)))))
 
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (cli/read-file-text path) ((Ok source) source) (_ (trap))))
 
-(fn/private rows [(path text/T)] (array/T json/T)
+(fn rows [(path text/T)] (array/T json/T)
   (array/map (text/lines (read path)) (lambda [line]
     (match (json/read line) ((Ok row) row) (_ (trap))))))
 
-(fn/private replacements [(reply json/T)] (array/T Edit)
+(fn replacements [(reply json/T)] (array/T Edit)
   (let/* [
     (value (field reply "replacement" json/decode-text))
     (spans (field reply "spans" (json/decode-array (json/decode-array json/decode-i32))))]
@@ -29,7 +29,7 @@
         ((:array start end) (new Edit start end value))
         (_ (trap)))))))
 
-(fn/private edits [(reply json/T)] (array/T Edit)
+(fn edits [(reply json/T)] (array/T Edit)
   (match (json/field reply "edits")
     ((None) (replacements reply))
     ((Some _)
@@ -42,11 +42,11 @@
             (_ (trap)))))))))
 
 ; Replays the last edit first to keep offsets into the original source valid.
-(fn/private apply-edit [(edit Edit) (source text/T)] text/T
+(fn apply-edit [(edit Edit) (source text/T)] text/T
   (text/format (text/slice-code-units source 0 (get edit start)) (get edit value)
     (text/slice-code-units source (get edit end) (text/code-unit-length source))))
 
-(fn/private prepare [(id text/T) (request json/T) (response json/T)] unit/T
+(fn prepare [(id text/T) (request json/T) (response json/T)] unit/T
   (let/* [
     (args (field request "params" (json/decode-array json/decode-text)))
     (source (array/get args 1))
@@ -65,12 +65,12 @@
               (file/save (text/format id ".edited") (array/fold-right items source apply-edit))
               (cli/println (text/format id " " (if (= (array/length items) 0) 1 0))))))))))
 
-(fn/private agrees [(item Edit) (row json/T)] bool/T
+(fn agrees [(item Edit) (row json/T)] bool/T
   (and (= (get item start) (field row "start" json/decode-i32))
     (= (get item end) (field row "end" json/decode-i32))
     (text/= (get item value) (field row "replacement" json/decode-text))))
 
-(fn/private verify [(id text/T) (response json/T)] unit/T
+(fn verify [(id text/T) (response json/T)] unit/T
   (match (json/field response "result")
     ((None) ())
     ((Some result)
@@ -85,7 +85,7 @@
                 (do (cli/eprintln (text/format "Preview differs from " id " at edit " i)) (trap))))))))))
 
 ; Compares the service examples with command previews and writes before the limit tests.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array mode name)
       (let/* [

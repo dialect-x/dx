@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Successful completion must exit before this command reaches its handler.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     ; A candidate containing the protocol delimiter must never produce two suggestions.
     (broken (text/format "very" (text/from-code-units (array/literal i32/T 0) 0 1) "loud"))

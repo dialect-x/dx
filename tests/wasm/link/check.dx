@@ -4,18 +4,18 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private read [(name text/T)] byte-array/T
+(fn read [(name text/T)] byte-array/T
   (match (cli/read-file-bytes name 1048576) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private imports [(bytes byte-array/T)] (array/T wasm/Import)
+(fn imports [(bytes byte-array/T)] (array/T wasm/Import)
   (match (wasm/imports bytes) ((Ok items) (array/of-list items)) (_ (trap))))
 
-(fn/private dependencies [] unit/T
+(fn dependencies [] unit/T
   (match (imports (read "dependencies.wasm"))
     ((:array {name "now"} {name "common"} {name "left"} {name "right"} {name "extra"} {name "entry"}) ())
     (_ (trap))))
 
-(fn/private order [(bytes byte-array/T) (command bool/T) (last text/T)] unit/T
+(fn order [(bytes byte-array/T) (command bool/T) (last text/T)] unit/T
   (let items (imports bytes)
     (do
       (if (iter/all (iter/range 0 (array/length items)) (lambda [i]
@@ -34,14 +34,14 @@
 
 ; A Wasm registry resolves both imports to the same function.
 ; Rename the last occurrence in a copy so two distinct results expose reversed indices.
-(fn/private split [(bytes byte-array/T)] unit/T
+(fn split [(bytes byte-array/T)] unit/T
   (let/* [
     (ranges (match (wasm/import-name-ranges bytes) ((Ok names) names) (_ (trap))))
     (last (array/get ranges (- (array/length ranges) 1)))]
     (byte-array/set bytes (- (get last end) 1) (text/code-unit-at "2" 0))))
 
 ; Checks the original import sequence before separating the two host lookups.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (command (match (cli/args) ((:array "order") true) ((:array "link") false) (_ (trap))))
     (bytes (read "order.wasm"))]

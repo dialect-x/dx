@@ -3,15 +3,15 @@
 (import std/text)
 
 ; Forces a multibyte data index independently of pooled text.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
-    (cli/println "(import/memory heap \"env\" \"bytes\" 1)")
+    (cli/println "(export/import/memory heap \"env\" \"bytes\" 1)")
     (cli/println "(data heap 1 [77])")
-    (cli/println "(fn copy [(dest i32/T) (src i32/T) (n i32/T)] unit/T (memory/init heap seed dest src n))")
-    (cli/println "(fn drop-seed [] unit/T (data/drop seed))")
-    (cli/println "(fn quit [] i32/T (memory/init heap seed 1 (return 42) (trap)))")
-    (cli/println "(fn label [] i32/T (text/code-unit-at \"Ω\" 0))")
+    (cli/println "(export/fn copy [(dest i32/T) (src i32/T) (n i32/T)] unit/T (memory/init heap seed dest src n))")
+    (cli/println "(export/fn drop-seed [] unit/T (data/drop seed))")
+    (cli/println "(export/fn quit [] i32/T (memory/init heap seed 1 (return 42) (trap)))")
+    (cli/println "(export/fn label [] i32/T (text/code-unit-at \"Ω\" 0))")
     (cli/println "(start boot)")
-    (cli/println "(fn boot [] unit/T (do (text/code-unit-length \"Dx\") (memory/init heap seed 2 1 2)))")
+    (cli/println "(export/fn boot [] unit/T (do (text/code-unit-length \"Dx\") (memory/init heap seed 2 1 2)))")
     (iter/for-each (iter/range 0 128) (lambda [i] (cli/println (text/format "(data heap " i " [])"))))
-    (cli/println "(passive-data seed [10 20 30 40])")))
+    (cli/println "(export/passive-data seed [10 20 30 40])")))

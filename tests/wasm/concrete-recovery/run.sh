@@ -15,7 +15,7 @@ for shape in record array; do
   recover_source "$shape-original" "$shape-all"
   recover_source "$shape-original" "$shape-invoke" invoke
   recover_source "$shape-local" "$shape-empty" empty
-  grep -Eq '\((struct|type/alias)/private ' "$work/$shape-empty.dx"
+  grep -Eq '\((struct|type/alias) ' "$work/$shape-empty.dx"
   recover_source "$shape-nested" "$shape-run" run
   for position in first last; do
     for name in "$shape-$position" "$shape-$position-producer"; do

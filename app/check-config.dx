@@ -6,36 +6,36 @@
 (import std/text)
 (import std/validation :as v)
 
-(struct/private Server [(host text/T) (port i32/T)] :derive [json/Decode])
-(struct/private Config [(servers (array/T Server))] :derive [json/Decode])
+(struct Server [(host text/T) (port i32/T)] :derive [json/Decode])
+(struct Config [(servers (array/T Server))] :derive [json/Decode])
 
-(fn/private server [] (v/T Server)
+(fn server [] (v/T Server)
   (v/collect (array/literal _
     (v/field "host" (lambda [s] (get s host))
       (v/rule "expected a nonempty host" (lambda [host] (> (text/code-unit-length host) 0))))
     (v/field "port" (lambda [s] (get s port))
       (v/between 1 65535 "expected a port from 1 through 65535")))))
 
-(fn/private config [] (v/T Config)
+(fn config [] (v/T Config)
   (v/field "servers" (lambda [c] (get c servers))
     (v/all (array/literal _
       (v/rule "expected at least one server" (lambda [items] (> (array/length items) 0)))
       (v/collect-each (server))))))
 
 ; Validates one JSON server configuration and retains typed paths for each issue.
-(fn try-check [(source text/T)] (result/T unit/T v/Error)
+(export/fn try-check [(source text/T)] (result/T unit/T v/Error)
   (match ((json/read-as Config) source)
     ((Err (Syntax at)) (raise (v/root-error (text/format "invalid JSON at offset " at))))
     ((Err (Decode error)) (raise (v/of-json-error error)))
     ((Ok value)
       (do (try/result (v/try-check (config) value)) (variant _ Ok ())))))
 
-(fn/private report [(error v/Error)] text/T
+(fn report [(error v/Error)] text/T
   (match (json/write error)
     ((Ok line) line)
     ((Err _) (trap))))
 
-(fn/private fail [(structured bool/T) (error v/Error)] unit/T
+(fn fail [(structured bool/T) (error v/Error)] unit/T
   (do
     (cli/eprintln (if structured (report error)
       (match error

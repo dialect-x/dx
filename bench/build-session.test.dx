@@ -19,5 +19,5 @@
 
 (test "build dependency revisions change arithmetic operands and printed text"
   (and
-    (text/= (driver/leaf "arithmetic" 0) "(fn go [] unit/T (let _ (i32// 7 1) ()))")
-    (text/= (driver/leaf "cli" 2) "(import std/cli) (fn go [] unit/T (cli/println \"hello 2\"))")))
+    (text/= (driver/leaf "arithmetic" 0) "(export/fn go [] unit/T (let _ (i32// 7 1) ()))")
+    (text/= (driver/leaf "cli" 2) "(import std/cli) (export/fn go [] unit/T (cli/println \"hello 2\"))")))

@@ -99,7 +99,7 @@
           (text/contains source "(alias h)\n    (h local)"))
         (_ false))
       (match (array/get cases 22)
-        ((Saved {path (Some (:array "root" "make" "read")) queries (:array (:array "4 5" query))
+        ((Saved {path (Some (:array "root" "make" "read")) queries (:array (:array "4 12" query))
           runs (:array {calls 1 result 0} {calls 1 result 5})})
           (text/contains query ")) :effects [(row 1)])"))
         (_ false))
@@ -107,14 +107,14 @@
         ((Saved {path (Some (:array "root" "read")) runs (:array {calls 2 result 7} {calls 1 result 5})}) true)
         (_ false)))))
 
-(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) total)
     (= (array/count-if cases (lambda [item]
       (match item ((Missing {expected true}) true) (_ false)))) denied)
     (array/all cases (lambda [item]
       (match item
-        ((Missing {text source replay replay input 0 expected reject queries (:array (:array "5 5" query))
+        ((Missing {text source replay replay input 0 expected reject queries (:array (:array "5 12" query))
           runs (:array {input 0 calls n ticks setup} {input 1 calls 0 ticks 0})})
           (and
             (text/= replay (text/replace source " :effects [tick]" ""))

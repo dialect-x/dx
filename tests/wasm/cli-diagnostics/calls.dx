@@ -3,12 +3,12 @@
 (import std/iter)
 (import std/text)
 
-(fn/private reject-nested [(source text/T) (diagnostic text/T)] unit/T
+(fn reject-nested [(source text/T) (diagnostic text/T)] unit/T
   (do
     (plan/save "nested.dx" source)
     (plan/reject "nested.dx" (text/format "nested.dx:" diagnostic))))
 
-(fn/private nested-cases [] unit/T
+(fn nested-cases [] unit/T
   (let/* [
     (header "(fn (id A) [(x A)] A x) (fn run [] i32/T ")
     (close (text/repeat ")" 4001))
@@ -44,43 +44,43 @@
       (reject-nested "(struct C [(mut n i32/T)]) (fn stop [] bool/T (set (as C (return true)) n false))"
         "1:75: field 'n' expects i32/T, got bool/T"))))
 
-(fn/private key-cases [] unit/T
+(fn key-cases [] unit/T
   (let/* [
-    (choose "(fn (choose T) [(flag bool/T) (fallback T)] T fallback)")
+    (choose "(export/fn (choose T) [(flag bool/T) (fallback T)] T fallback)")
     (key-import "(import lib/key :as k)")]
     (do
       (plan/save "lib/key.dx" choose)
-      (plan/save "labeled.dx" (text/format key-import "\n(fn answer [] i32/T\n  (k/choose :fallback 42 :flag true))"))
+      (plan/save "labeled.dx" (text/format key-import "\n(export/fn answer [] i32/T\n  (k/choose :fallback 42 :flag true))"))
       (plan/answer "labeled.dx" 42)
-      (plan/save "labeled.dx" (text/format key-import "\n(fn answer [] i32/T\n  (k/choose :fallback 42))"))
+      (plan/save "labeled.dx" (text/format key-import "\n(export/fn answer [] i32/T\n  (k/choose :fallback 42))"))
       (plan/reject "labeled.dx" "labeled.dx:3:13: 'k/choose': missing required argument :flag")
-      (plan/save "labeled.dx" (text/format key-import "\n(fn answer [] i32/T\n  ((k/choose i32/T) :flag true :fallback false))"))
+      (plan/save "labeled.dx" (text/format key-import "\n(export/fn answer [] i32/T\n  ((k/choose i32/T) :flag true :fallback false))"))
       (plan/reject "labeled.dx" "labeled.dx:3:42: argument :fallback of 'k/choose' expects i32/T, got bool/T")
-      (plan/save "defaults.dx" (text/format key-import "\n(fn answer [] i32/T (k/count :step 3))"))
-      (plan/save "lib/key.dx" "(fn count [(start i32/T :default 39) (step i32/T :default 1)] i32/T (+ start step))")
+      (plan/save "defaults.dx" (text/format key-import "\n(export/fn answer [] i32/T (k/count :step 3))"))
+      (plan/save "lib/key.dx" "(export/fn count [(start i32/T :default 39) (step i32/T :default 1)] i32/T (+ start step))")
       (plan/answer "defaults.dx" 42)
-      (plan/save "defaults.dx" (text/format key-import "\n(fn answer [] i32/T (k/count 1 2 3))"))
-      (plan/reject "defaults.dx" "defaults.dx:2:22: 'k/count' expects 0 to 2 arguments, got 3")
-      (plan/save "lib/key.dx" "(fn count [(x i32/T :default false)] i32/T x)")
-      (plan/reject "defaults.dx" "lib/key.dx:1:21: default for 'x' expects i32/T, got bool/T")
+      (plan/save "defaults.dx" (text/format key-import "\n(export/fn answer [] i32/T (k/count 1 2 3))"))
+      (plan/reject "defaults.dx" "defaults.dx:2:29: 'k/count' expects 0 to 2 arguments, got 3")
+      (plan/save "lib/key.dx" "(export/fn count [(x i32/T :default false)] i32/T x)")
+      (plan/reject "defaults.dx" "lib/key.dx:1:28: default for 'x' expects i32/T, got bool/T")
       (plan/save "lib/key.dx" choose)
-      (plan/save "one/math.dx" (text/format key-import " (fn n [] i32/T ((k/choose i32/T) true 1))"))
+      (plan/save "one/math.dx" (text/format key-import " (export/fn n [] i32/T ((k/choose i32/T) true 1))"))
       (plan/save "two/math.dx" (text/format key-import
-        "\r\n(fn n [] i32/T ((k/choose i32/T) (do \"🙂 )\" true) ; fallback\r\n  false))"))
+        "\r\n(export/fn n [] i32/T ((k/choose i32/T) (do \"🙂 )\" true) ; fallback\r\n  false))"))
       (plan/reject "main.dx" "two/math.dx:3:3: argument 2 of 'k/choose' expects i32/T, got bool/T")
       (plan/save "bad-key.dx" (text/format key-import "\n(fn run [] i32/T (k/choose 42 42))"))
       (plan/reject "bad-key.dx" "bad-key.dx:2:28: argument 1 of 'k/choose' expects bool/T, got i32/T"))))
 
-(fn/private reject-inline-call [(type text/T) (call text/T) (column i32/T) (label text/T)] unit/T
+(fn reject-inline-call [(type text/T) (call text/T) (column i32/T) (label text/T)] unit/T
   (plan/inline (text/format "(fn invoke [(f " type ")] i32/T\n  " call ")")
     (text/format "inline.dx:2:" column ": argument 2 of '" label "' expects i32/T, got bool/T")))
 
-(fn/private set-case [] unit/T
+(fn set-case [] unit/T
   (do
     (plan/save "labels.dx" (text/format
       "\n"
       "(import std/set :as labels)\n"
-      "(fn collect [] (labels/T text/T)\n"
+      "(export/fn collect [] (labels/T text/T)\n"
       "  (let xs ((labels/create text/T))\n"
       "    (do\n"
       "      (labels/insert xs \"BB\")\n"
@@ -90,7 +90,7 @@
       "\n"
       "(import labels)\n"
       "(import std/set)\n"
-      "(fn answer [] bool/T\n"
+      "(export/fn answer [] bool/T\n"
       "  (let/* [(xs (labels/collect)) (before (set/values xs))]\n"
       "    (and\n"
       "      (= (set/size ((set/create text/T))) 0)\n"
@@ -113,7 +113,7 @@
     (plan/answer "set-client.dx" 1)))
 
 ; Emits checks for nested calls, labeled arguments, defaults and calls across module boundaries.
-(fn cases [] unit/T
+(export/fn cases [] unit/T
   (do
     (plan/project)
     (nested-cases)

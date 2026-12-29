@@ -1,17 +1,17 @@
 (import std/argument)
 (import std/equal)
 
-(fn/private format-option [] argument/Spec
+(fn format-option [] argument/Spec
   (argument/one-of (argument/option "format" "f" "FORMAT")
     (array/literal _ "csv" "compact" "raw data")))
 
-(fn/private area [] argument/Spec
+(fn area [] argument/Spec
   (argument/one-of (argument/rest "area") (array/literal _ "a" "ab" "β" "-literal")))
 
-(fn/private single [(words (array/T text/T))] (array/T text/T)
+(fn single [(words (array/T text/T))] (array/T text/T)
   (argument/complete (array/literal _ (argument/flag "verbose" "v") (format-option) (area)) words))
 
-(fn/private routed [(words (array/T text/T))] (array/T text/T)
+(fn routed [(words (array/T text/T))] (array/T text/T)
   (let commands (array/literal (argument/Command i32/T)
     (argument/command 1 "list" "" (array/literal _ (argument/flag "all" "a") (area)))
     (argument/command 2 "show" "" (array/literal _ (argument/required "name"))))

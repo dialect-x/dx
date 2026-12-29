@@ -12,7 +12,7 @@ entry='value "α".dx'
 cp "$repo/tests/fixtures/compile-values/values.dx" "$entry"
 features=gc=y,function-references=y,tail-call=y,exceptions=y
 "$repo/dx" build --module "$entry" -o expected.wasm
-printf '%s' '(fn answer [] i32/T 6765)' | "$repo/dx" build --module - >literal.wasm
+printf '%s' '(export/fn answer [] i32/T 6765)' | "$repo/dx" build --module - >literal.wasm
 compiler=(--dir . --dir "$repo/std::std" "$DX_COMPILER" --std-preopen --entry "$entry")
 start_timed_session 30 wasmtime run -W "$features" --env DX_SCALAR_HOST=binary "${compiler[@]}" session
 
@@ -48,9 +48,9 @@ cmp ok checked
 ask module 0 second
 cmp first second
 
-printf '%s\n' '(fn answer [] i32/T (compile (i32/div 1 0)))' >|"$entry"
+printf '%s\n' '(export/fn answer [] i32/T (compile (i32/div 1 0)))' >|"$entry"
 ask module 1 trapped
-printf '%s\n' '{"ok":false,"diagnostic":"value \"α\".dx:1:22: compile-time expression trapped"}' | cmp - trapped
+printf '%s\n' '{"ok":false,"diagnostic":"value \"α\".dx:1:29: compile-time expression trapped"}' | cmp - trapped
 ask check 0 again
 cmp ok again
 printf '%s\n' '(test "call 42" (= (answer) 42))' '(test "other" true)' >>"$entry"
@@ -72,8 +72,8 @@ module_reply literal.wasm | cmp - recovered
 # Exercise all 128 UTF-16 units in one reply, including repeated rows in the hex dump.
 printf -v letters 'λ%.0s' {1..124}
 label="a${letters}🦎z"
-printf '(fn answer [] text/T "%s")\n' "$label" | "$repo/dx" build --module - >text.wasm
-printf '(fn answer [] text/T (compile (if true "%s" "")))\n' "$label" >|"$entry"
+printf '(export/fn answer [] text/T "%s")\n' "$label" | "$repo/dx" build --module - >text.wasm
+printf '(export/fn answer [] text/T (compile (if true "%s" "")))\n' "$label" >|"$entry"
 ask module 1 text
 module_reply text.wasm | cmp - text
 ask module 0 repeated

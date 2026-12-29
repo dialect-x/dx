@@ -12,12 +12,12 @@ Use `(call task)` in the enclosing function to allow the effects of that paramet
 (type/alias Handler
   (-> (result/T (-> i32/T :effects [(row E)]) i32/T) i32/T :effects [(row E)]))
 
-(fn/private invoke [(task (result/T (-> i32/T) i32/T))] i32/T
+(fn invoke [(task (result/T (-> i32/T) i32/T))] i32/T
   (match task
     ((Ok run) (run))
     ((Err code) code)))
 
-(fn/private dispatch [(handler Handler) (task (result/T (-> i32/T) i32/T))] i32/T
+(fn dispatch [(handler Handler) (task (result/T (-> i32/T) i32/T))] i32/T
   :effects [(call task)]
   (handler task))
 
@@ -37,7 +37,7 @@ Here only the success callback can contribute host calls because the fallback mu
 ```dx
 (import std/result)
 
-(fn/private resolve [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [])))] i32/T
+(fn resolve [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [])))] i32/T
   :effects [(row E)]
   (match task
     ((Ok run) (run))
@@ -62,7 +62,7 @@ The caller still needs permission for any host calls used to construct the argum
 (import std/option)
 (import std/result)
 
-(fn/private run [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)] i32/T
+(fn run [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)] i32/T
   :effects [(row E)]
   (match task
     ((Some (Ok f)) (f))
@@ -87,7 +87,7 @@ Discarding the closure skips its invocation effects.
 (import std/option)
 (import std/result)
 
-(fn/private later [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)]
+(fn later [(task (option/T (result/T (-> i32/T :effects [(row E)]) i32/T)) :optional)]
   (-> i32/T :effects [(row E)]) :effects []
   (lambda []
     (match task

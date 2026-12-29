@@ -3,7 +3,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes)
       (match (cli/write-file (text/format name ".dx") bytes)
@@ -11,15 +11,15 @@
         (_ (trap))))
     (_ (trap))))
 
-(fn/private small [(name text/T) (imports text/T) (traits text/T) (extra text/T)] unit/T
-  (save name (text/format imports "(enum Mode " extra "(Quick) (Full)" traits ")\n"
-    "(fn choose [(full bool/T)] Mode (if full (variant _ Full) (variant _ Quick)))\n")))
+(fn small [(name text/T) (imports text/T) (traits text/T) (extra text/T)] unit/T
+  (save name (text/format imports "(export/enum Mode " extra "(Quick) (Full)" traits ")\n"
+    "(export/fn choose [(full bool/T)] Mode (if full (variant _ Full) (variant _ Quick)))\n")))
 
-(fn/private tags [(count i32/T)] text/T
+(fn tags [(count i32/T)] text/T
   (text/join (array/init count (lambda [i] (text/format "(Case" i ")"))) " "))
 
 ; Generates live enumerations with unused implementations and two fully exercised providers.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (extra "(A) (B) (C) (D) (E) (F) (G) ")
     (values "(import std/enum)\n")
@@ -35,15 +35,15 @@
       (small "expanded" "" "" extra)
       (small "expanded-values" values " :derive [enum/Values]" extra)
       (save "large" (text/format values equal hash
-        "(enum Mode " (tags 10001) " :derive [enum/Values equal/Eq hash/Hash])\n"
-        "(fn values [] (array/T Mode) (enum/values))\n"
-        "(fn size [(xs (array/T Mode))] i32/T (array/length xs))\n"
-        "(fn at [(xs (array/T Mode)) (i i32/T)] Mode (array/get xs i))\n"
-        "(fn code [(x Mode)] i32/T (hash/of x))\n"))
+        "(export/enum Mode " (tags 10001) " :derive [enum/Values equal/Eq hash/Hash])\n"
+        "(export/fn values [] (array/T Mode) (enum/values))\n"
+        "(export/fn size [(xs (array/T Mode))] i32/T (array/length xs))\n"
+        "(export/fn at [(xs (array/T Mode)) (i i32/T)] Mode (array/get xs i))\n"
+        "(export/fn code [(x Mode)] i32/T (hash/of x))\n"))
       (save "ordered" (text/format equal values hash order
-        "(enum Mode " (tags 128) " :derive [equal/Eq hash/Hash order/Ord enum/Values])\n"
-        "(fn compare [(a Mode) (b Mode)] i32/T\n"
+        "(export/enum Mode " (tags 128) " :derive [equal/Eq hash/Hash order/Ord enum/Values])\n"
+        "(export/fn compare [(a Mode) (b Mode)] i32/T\n"
         "  (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))\n"
-        "(fn code [(value Mode)] i32/T (hash/of value))\n"
-        "(fn make [(i i32/T)] Mode (array/get ((enum/values Mode)) i))\n"
-        "(fn same [(a Mode) (b Mode)] bool/T (equal/same a b))\n")))))
+        "(export/fn code [(value Mode)] i32/T (hash/of value))\n"
+        "(export/fn make [(i i32/T)] Mode (array/get ((enum/values Mode)) i))\n"
+        "(export/fn same [(a Mode) (b Mode)] bool/T (equal/same a b))\n")))))

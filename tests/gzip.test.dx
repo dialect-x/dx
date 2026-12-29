@@ -3,16 +3,16 @@
 (import std/hex)
 (import std/text)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
 
-(fn/private member [] byte-array/T
+(fn member [] byte-array/T
   (bytes "1f8b081f0000000000ff0400414200006e006300f62a4b8900009a65f82502000000"))
 
-(fn/private empty [] byte-array/T
+(fn empty [] byte-array/T
   (bytes "1f8b08000000000002ff03000000000000000000"))
 
-(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+(fn join [(parts (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat parts) ((Some data) data) (_ (trap))))
 
 (test "gzip validates extra data, name, comment and header CRC before decoding"
@@ -41,7 +41,7 @@
       (match (gzip/decode data 3) ((Err (OutputLimit)) true) (_ false))
       (match (gzip/decode data -1) ((Err (InvalidLimit)) true) (_ false)))))
 
-(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+(fn prefixes [(data byte-array/T) (end i32/T)] bool/T
   (if (= end (byte-array/length data)) true
     (match (byte-array/slice data 0 end)
       ((Some prefix)

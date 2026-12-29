@@ -3,14 +3,14 @@
 (import std/result)
 (import std/text)
 
-(struct Sample [(id i32/T)
+(export/struct Sample [(id i32/T)
   (title (option/T text/T) :optional :json/optional)
   (score (option/T i32/T))
   (count (option/T i32/T) :json/optional)
   (mut flag (option/T bool/T) :default (variant _ None) :json/optional)]
   :derive [j/Encode j/Decode])
 
-(fn/private sample [(source text/T)] (result/T Sample j/DecodeError)
+(fn sample [(source text/T)] (result/T Sample j/DecodeError)
   (match (j/read source)
     ((Ok data) (j/decode data))
     (_ (trap))))
@@ -44,12 +44,12 @@
 (namespace patch
   (import std/json :as wire)
   (import std/option :as opt)
-  (type/alias (Change A) (opt/T A))
-  (struct/opaque (T A Tag) [(value (Change A) :json/optional)]
+  (export/type (Change A) (opt/T A))
+  (export/struct/opaque (T A Tag) [(value (Change A) :json/optional)]
     :derive [wire/Decode wire/Encode]))
 
-(struct Unused [])
-(type/alias Patch (patch/T (option/T i32/T) Unused))
+(export/struct Unused [])
+(export/type Patch (patch/T (option/T i32/T) Unused))
 
 (test "a present null round trips separately from an absent property"
   (and
@@ -77,12 +77,12 @@
         (variant _ Err (variant _ MissingField "inner"))))
         ((Err (AtField "keep" (MissingField "inner"))) true) (_ false)))))
 
-(struct Tree [(id i32/T) (next (option/T Tree) :optional :json/optional)] :derive [j/Encode j/Decode])
-(struct Input [(x (option/T i32/T) :json/optional)] :derive [j/Decode])
-(struct Output [(x (option/T i32/T) :json/optional)] :derive [j/Encode])
+(export/struct Tree [(id i32/T) (next (option/T Tree) :optional :json/optional)] :derive [j/Encode j/Decode])
+(export/struct Input [(x (option/T i32/T) :json/optional)] :derive [j/Decode])
+(export/struct Output [(x (option/T i32/T) :json/optional)] :derive [j/Encode])
 
-(fn/private read [(data j/T)] (result/T Input j/DecodeError) :effects [] (j/decode data))
-(fn/private write [(data Output)] j/T :effects [] (j/of data))
+(fn read [(data j/T)] (result/T Input j/DecodeError) :effects [] (j/decode data))
+(fn write [(data Output)] j/T :effects [] (j/of data))
 
 (test "one-way derives retain pure effect bounds"
   (match (read (write (new Output (variant _ Some 0))))

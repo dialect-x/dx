@@ -8,9 +8,9 @@
 (import std/vector)
 
 ; Pairs a caller check or test option with the index of its path in the original arguments.
-(struct Consumer [(flag text/T) (index i32/T)])
+(export/struct Consumer [(flag text/T) (index i32/T)])
 
-(struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
+(struct Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
   (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
   (workspace i32/T :default -1) (library text/T :default "") (consumers (vector/T Consumer))
   (input-options bool/T :default false)])
@@ -19,29 +19,29 @@
 ; An omitted workspace has index -1 and an omitted library flag is empty.
 ; The launcher checks saved callers and runs suites in the order given.
 ; For a buffer the first input is the --stdin-file marker and the following argument names the source.
-(struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (library text/T)
+(export/struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (library text/T)
   (consumers (array/T Consumer)) (write bool/T) (check bool/T) (buffer bool/T)])
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
-(struct Spans [(prefix text/T) (forms (array/T reader/Form))])
+(export/struct Spans [(prefix text/T) (forms (array/T reader/Form))])
 
 ; Stores the selected forms or the edits for a replacement command.
-(enum Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
+(export/enum Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
 
 ; Retains validated matches until a checked edit can safely publish its preview.
-(struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
+(export/struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
-(fn/private usage [] text/T
+(fn usage [] text/T
   "Usage: dx select [--compiler FILE.wasm] {--stdio FILE... | [--json|--forms|--spans|--source] [--check [--workspace DIR] [--find-library | --as-module] [--against ENTRY | --test SUITE.dx | --against-module FILE.dx | --test-module FILE.dx]...] [--write] QUERY (FILE... | --stdin-file FILE)}")
 
 ; Rejects malformed host text before parsing the selector.
-(fn try-query [(expression text/T)] (result/T selector/Request text/T)
+(export/fn try-query [(expression text/T)] (result/T selector/Request text/T)
   (match (utf16/scalar-count (ref/cast u16-array/T expression))
     ((Ok _) (selector/try-parse-request expression))
     ((Err at) (raise (reader/diagnostic "<selector>" expression at "unpaired UTF-16 surrogate")))))
 
 ; Checks the operation before opening input, including direct stream requests.
-(fn try-validate [(request selector/Request) (mode text/T) (write bool/T) (check bool/T)] (result/T unit/T text/T)
+(export/fn try-validate [(request selector/Request) (mode text/T) (write bool/T) (check bool/T)] (result/T unit/T text/T)
   (match (get request action)
     ((:or (Files) (Replace _)) :when (text/= mode "spans") (raise "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (raise "--forms requires a read-only query"))
@@ -51,7 +51,7 @@
     (_ (variant _ Ok ()))))
 
 ; Checks the target kind after parsing options and the query.
-(fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
+(export/fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
   (let {:check :write :mode :library :buffer :consumers} command
     (match kind
       (_ :when buffer
@@ -68,7 +68,7 @@
       (_ (variant _ Ok ())))))
 
 ; Resolve flag conflicts before parsing the query and check its operation before opening any input.
-(fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T) (buffer bool/T)]
+(fn prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T) (buffer bool/T)]
   (result/T Command text/T)
   (let/* [
     ({:json :forms :spans :source :write :check :workspace :library :consumers} flags)
@@ -88,9 +88,9 @@
     (_ (try/result (try-validate request mode write check)))]
     (variant _ Ok (new Command request mode first workspace library (array/of-vector consumers) write check buffer))))
 
-(type/alias/private Argument (-> i32/T text/T))
+(type/alias Argument (-> i32/T text/T))
 
-(fn/private options [(count i32/T) (arg Argument) (i i32/T) (flags Flags)] (result/T Command text/T)
+(fn options [(count i32/T) (arg Argument) (i i32/T) (flags Flags)] (result/T Command text/T)
   (let next (+ i 1)
     (if (>= next count) (raise (usage))
       (let value (apply arg i)
@@ -120,5 +120,5 @@
 
 ; Parses the option prefix and query and optionally checks the first input for --stdin-file.
 ; The comparison reader leaves all path strings with its host.
-(fn try-command [(count i32/T) (arg (-> i32/T text/T)) (input-options bool/T :default false)] (result/T Command text/T)
+(export/fn try-command [(count i32/T) (arg (-> i32/T text/T)) (input-options bool/T :default false)] (result/T Command text/T)
   (options count arg 0 (new Flags {consumers (vector/create) input-options input-options})))

@@ -26,7 +26,7 @@ The inline namespace qualifies the call as `score/points` while the declaration 
 ```dx
 (namespace score
   ; Computes the score for completed rounds.
-  (fn points [(rounds i32/T)] i32/T
+  (export/fn points [(rounds i32/T)] i32/T
     (* rounds 3)))
 
 (test "two rounds score six"
@@ -51,9 +51,9 @@ Run `dx run main.dx` and expect `6`.
 
 ## Edit a module
 
-1. Inspect a declaration regardless of visibility with `dx select --forms '(any (form fn points) (form fn/private points))' score.dx`.
+1. Inspect a declaration regardless of visibility with `dx select --forms '(any (form export/fn points) (form fn points))' score.dx`.
    For repeated queries, send one selector per line to `dx select --stdio score.dx`.
-2. Preview a scoped change with `dx select '(replace (inside (form fn points) (atom 3)) 4)' score.dx` and review the matches.
+2. Preview a scoped change with `dx select '(replace (inside (form export/fn points) (atom 3)) 4)' score.dx` and review the matches.
    For a binding rename, select a single occurrence with `dx rename score.dx --select '(inside (form *) (atom rounds))' completed` and review the returned source.
    Neither preview writes the file.
 3. During a series of edits, keep `dx check --stdio score.dx` open.
@@ -67,6 +67,6 @@ Run `dx run main.dx` and expect `6`.
 
 Indent by two spaces and start the first binding on the line after `(let/* [`.
 Document each export with a direct summary starting with a single `;`.
-Use `fn/private` for helpers and `T` for a module's principal type.
+Use `fn` for helpers and `T` for a module's principal type.
 Put conversions on the destination module, as in `list/of-iter`.
 Keep I/O in thin adapters so pure decisions can be tested directly.

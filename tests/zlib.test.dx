@@ -3,7 +3,7 @@
 (import std/text)
 (import std/zlib)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
 
 (test "zlib checks the big-endian Adler-32 and accepts the exact output limit"
@@ -17,7 +17,7 @@
         (byte-array/set data 9 0)
         (match (zlib/decode data 2) ((Err (ChecksumMismatch)) true) (_ false))))))
 
-(fn/private bad-header [(s text/T)] bool/T
+(fn bad-header [(s text/T)] bool/T
   (match (zlib/decode (bytes s) 0) ((Err (InvalidHeader)) true) (_ false)))
 
 (test "zlib validates the method, maximum window, header check and dictionary identifier"
@@ -26,7 +26,7 @@
     (match (zlib/decode (bytes "782001020304") 0)
       ((Err (DictionaryRequired 16909060)) true) (_ false))))
 
-(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+(fn prefixes [(data byte-array/T) (end i32/T)] bool/T
   (if (= end (byte-array/length data)) true
     (match (byte-array/slice data 0 end)
       ((Some prefix)

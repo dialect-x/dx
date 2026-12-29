@@ -12,16 +12,16 @@
 ; (test "includes the upper bound"
 ;   (within (f64/literal 3) (f64/literal 1) (variant _ Some (f64/literal 3))))
 ; ```
-(fn/private within [(value f64/T) (low f64/T) (high (option/T f64/T))] bool/T
+(fn within [(value f64/T) (low f64/T) (high (option/T f64/T))] bool/T
   (and (f64/>= value low)
     (match high ((None) true) ((Some limit) (f64/<= value limit)))))
 
-(fn/private bounds [(low f64/T) (high (option/T f64/T))] (result/T (-> f64/T bool/T) text/T)
+(fn bounds [(low f64/T) (high (option/T f64/T))] (result/T (-> f64/T bool/T) text/T)
   (match high
     ((Some limit) :when (f64/< limit low) (raise "--max must be at least --min"))
     (_ (variant _ Ok (lambda [value] (within value low high))))))
 
-(fn/private run [(keep (-> f64/T bool/T))] unit/T
+(fn run [(keep (-> f64/T bool/T))] unit/T
   (iter/for-each (cli/stdin-lines)
     (lambda [line]
       (match line

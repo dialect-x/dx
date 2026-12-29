@@ -8,17 +8,17 @@ export const symbolFixture = `(import source)
 (import symbol)
 (import std/result)
 (import std/text)
-(fn collect [(input source/Program)] (result/T symbol/T symbol/Error)
+(export/fn collect [(input source/Program)] (result/T symbol/T symbol/Error)
   ; Collecting declarations must leave associated types to the checker.
   (symbol/collect input (lambda [_ _ _ _ _ _] (trap))))
-(fn lookup [(index symbol/T) (owner text/T) (kind symbol/Kind) (name text/T)] (result/T symbol/Definition symbol/Error)
+(export/fn lookup [(index symbol/T) (owner text/T) (kind symbol/Kind) (name text/T)] (result/T symbol/Definition symbol/Error)
   (symbol/lookup index owner kind name))
-(fn program [(entry text/T) (read source/Loader)] source/Program
+(export/fn program [(entry text/T) (read source/Loader)] source/Program
   (match (source/load entry read) ((Ok p) p) (_ (trap))))
-(fn unwrap [(r (result/T symbol/T symbol/Error))] symbol/T (match r ((Ok t) t) (_ (trap))))
-(fn category-at [(n i32/T)] symbol/Kind
+(export/fn unwrap [(r (result/T symbol/T symbol/Error))] symbol/T (match r ((Ok t) t) (_ (trap))))
+(export/fn category-at [(n i32/T)] symbol/Kind
   (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
-(fn problem [(e symbol/Error)] text/T
+(export/fn problem [(e symbol/Error)] text/T
   (match e
     ((InvalidName s at name) (text/format (source/location s at) " invalid " name))
     ((ReservedName s at name purpose) (text/format (source/location s at) " reserved " name " for " purpose))
@@ -26,8 +26,8 @@ export const symbolFixture = `(import source)
     ((Private name) (text/format "private " name))
     ((Unknown name) (text/format "unknown " name))
     ((MissingScope name) (text/format "missing " name))))
-(fn status [(r (result/T symbol/T symbol/Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
-(fn answer [(r (result/T symbol/Definition symbol/Error))] text/T
+(export/fn status [(r (result/T symbol/T symbol/Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
+(export/fn answer [(r (result/T symbol/Definition symbol/Error))] text/T
   (match r
     ((Ok d) (source/location (get d source) (get (get d token) start)))
     ((Err e) (problem e))))`
@@ -42,22 +42,22 @@ export function symbolCases(compare, sources) {
     ['lookup', 0, 'no-such-function', /^unknown no-such-function$/],
     ['absent', 0, 'check', /^missing absent$/],
   ])
-  compare('main.dx', {'main.dx': '(fn F [] i32/T 1)\n(struct F [])\n(trait F (size [Self] i32/T))\n(global F i32/T 2)'}, [
-    ['main', 0, 'F', /^main\.dx:1:5$/], ['main', 1, 'F', /^main\.dx:2:9$/],
-    ['main', 2, 'F', /^main\.dx:3:8$/], ['main', 3, 'F', /^main\.dx:4:9$/],
+  compare('main.dx', {'main.dx': '(export/fn F [] i32/T 1)\n(export/struct F [])\n(export/trait F (size [Self] i32/T))\n(global F i32/T 2)'}, [
+    ['main', 0, 'F', /^main\.dx:1:12$/], ['main', 1, 'F', /^main\.dx:2:16$/],
+    ['main', 2, 'F', /^main\.dx:3:15$/], ['main', 3, 'F', /^main\.dx:4:9$/],
   ])
   compare('main.dx', {
     'main.dx': '(import helper :as h)',
-    'helper.dx': '; 🙂\r\n(fn hi [] i32/T 7)\n(fn/private secret [] i32/T 0)',
+    'helper.dx': '; 🙂\r\n(export/fn hi [] i32/T 7)\n(fn secret [] i32/T 0)',
   }, [
-    ['main', 0, 'h/hi', /^helper\.dx:2:5$/],
+    ['main', 0, 'h/hi', /^helper\.dx:2:12$/],
     ['main', 0, 'h/secret', /^private secret$/],
-    ['helper', 0, 'secret', /^helper\.dx:3:13$/],
+    ['helper', 0, 'secret', /^helper\.dx:3:5$/],
   ])
-  compare('main.dx', {'main.dx': '(fn data? [] i32/T 1)'}, [], 'main.dx:1:5 invalid data?')
-  compare('main.dx', {'main.dx': '(fn (if A) [(x A)] A x)'}, [], 'main.dx:1:6 reserved if for a built-in form')
-  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn/private get [] i32/T 1)'}, [], 'dep.dx:1:13 reserved get for a built-in form')
-  compare('main.dx', {'main.dx': '(fn f [] i32/T 1)\n(fn f [] i32/T 2)'}, [], 'main.dx:2:5 duplicate f')
+  compare('main.dx', {'main.dx': '(export/fn data? [] i32/T 1)'}, [], 'main.dx:1:12 invalid data?')
+  compare('main.dx', {'main.dx': '(export/fn (if A) [(x A)] A x)'}, [], 'main.dx:1:13 reserved if for a built-in form')
+  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn get [] i32/T 1)'}, [], 'dep.dx:1:5 reserved get for a built-in form')
+  compare('main.dx', {'main.dx': '(export/fn f [] i32/T 1)\n(export/fn f [] i32/T 2)'}, [], 'main.dx:2:12 duplicate f')
 }
 
 function emit(project, path, names) {
@@ -89,13 +89,13 @@ function checkSymbols(compiler, host) {
 function checkReader(compiler) {
   const path = 'error.dx'
   const project = compiler.snapshot({[path]: `(import std/reader)
-(fn failure [(input text/T)] reader/Error
+(export/fn failure [(input text/T)] reader/Error
   (match (reader/read-one input) ((Err e) e) (_ (trap))))
-(fn render [(label text/T) (input text/T) (error reader/Error)] text/T
+(export/fn render [(label text/T) (input text/T) (error reader/Error)] text/T
   (reader/format-error label input error))
-(fn location [(label text/T) (input text/T) (offset i32/T)] text/T
+(export/fn location [(label text/T) (input text/T) (offset i32/T)] text/T
   (reader/location label input offset))
-(fn diagnostic [(label text/T) (input text/T) (offset i32/T) (message text/T)] text/T
+(export/fn diagnostic [(label text/T) (input text/T) (offset i32/T) (message text/T)] text/T
   (reader/diagnostic label input offset message))`})
   const {pack, unpack} = compiler
   const {failure} = emit(project, path, 'failure')
@@ -147,33 +147,33 @@ function checkLambdaInputs(compiler) {
   }
 
   const generic = `(import std/pair)
-(fn (pick A) [(a A)] A
+(export/fn (pick A) [(a A)] A
   (apply (lambda [([ok x] (pair/T _ _)) (y _)] (if ok x y))
     (pair/make true a) a))
-(fn answer [] i32/T (if (pick false) 0 (pick 42)))
+(export/fn answer [] i32/T (if (pick false) 0 (pick 42)))
 (fn main [] unit/T (do (answer) ()))`
   const pick = compare(generic, generic.replace('(pair/T _ _)', '(pair/T bool/T A)').replace('(y _)', '(y A)'),
     [[3, 35, 'bool/T'], [3, 37, 'A'], [3, 44, 'A']])
   assert.equal(pick(), 42)
 
   const binding = `(import std/pair)
-(fn (pick A) [(a A)] A
+(export/fn (pick A) [(a A)] A
   (let (f (-> (pair/T _ _) _))
     (lambda [[ok x]] (if ok x a))
     (f (pair/make true a))))
-(fn answer [] i32/T (if (pick false) 0 (pick 42)))
+(export/fn answer [] i32/T (if (pick false) 0 (pick 42)))
 (fn main [] unit/T (do (answer) ()))`
   const signature = '(-> (pair/T bool/T A) A)'
   const bound = compare(binding, binding.replace('(-> (pair/T _ _) _)', signature),
     [[3, 9, signature], [3, 23, 'bool/T'], [3, 25, 'A'], [3, 28, 'A'], [5, 6, signature]])
   assert.equal(bound(), 42)
 
-  const ascribed = `(fn answer [] i32/T
+  const ascribed = `(export/fn answer [] i32/T
   (apply (as (-> _ i32/T) (lambda [x] 42)) 1))
 (fn main [] unit/T (do (answer) ()))`
   assert.equal(compare(ascribed, ascribed.replace('_', 'i32/T'), [[2, 18, 'i32/T']])(), 42)
 
-  const local = `(fn answer [] i32/T
+  const local = `(export/fn answer [] i32/T
   (let add (lambda [x] (+ x 1))
     (add 41)))
 (fn main [] unit/T (do (answer) ()))`
@@ -181,9 +181,9 @@ function checkLambdaInputs(compiler) {
     [[2, 8, '(-> i32/T i32/T)'], [2, 21, 'i32/T'], [3, 6, '(-> i32/T i32/T)']])
   assert.equal(add(), 42)
 
-  const captured = `(fn (through A B) [(action (-> A B)) (value A)] B (action value))
-(fn run [(action (-> i32/T i32/T)) (value i32/T :default 41)] i32/T (action value))
-(fn answer [] i32/T
+  const captured = `(export/fn (through A B) [(action (-> A B)) (value A)] B (action value))
+(export/fn run [(action (-> i32/T i32/T)) (value i32/T :default 41)] i32/T (action value))
+(export/fn answer [] i32/T
   (let/* [
     (offset 1)
     (step (lambda [x] (+ x offset)))
@@ -200,7 +200,7 @@ function checkLambdaInputs(compiler) {
   assert.equal(runCaptured(), 42)
 
   for (const call of ['use', 'apply use']) {
-    const receiver = `(fn answer [] i32/T
+    const receiver = `(export/fn answer [] i32/T
   (let/* [
     (offset 1)
     (step (lambda [n] (+ n offset)))
@@ -228,8 +228,8 @@ function checkLambdaInputs(compiler) {
       ['(if flag (let x (return 7) false) 41)', 42, 7],
       ['(id (if flag 41 0))', 1, 42],
     ]) {
-      const source = `(fn (id A) [(x A)] A x)
-(fn answer [(flag bool/T)] i32/T
+      const source = `(export/fn (id A) [(x A)] A x)
+(export/fn answer [(flag bool/T)] i32/T
   (let step (lambda [n] (+ n 1))
     (+ 0 (${call} ${input}))))
 (fn main [] unit/T (do (answer true) ()))`

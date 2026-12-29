@@ -44,9 +44,9 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
-(fn/private spelling [(query Query)] text/T
+(fn spelling [(query Query)] text/T
   (match query
     ((Function) "fn")
     ((Signature) "signature")
@@ -98,25 +98,25 @@
     ((Trait) "trait")
     ((Global) "global")))
 
-(fn/private kind [(query Query)] symbol/Kind
+(fn kind [(query Query)] symbol/Kind
   (match query
     ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationOnce) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (MappedModule) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Registry) (RegistryJson) (RegistryPaths) (CompareLock) (CompareLockJson) (Target) (FetchPlan) (Fetch) (FetchBlobs) (FetchLocked) (FetchPrintLock) (FetchOffline) (FetchExport) (CheckLock) (PublishLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
 
-(fn/private read [(separate bool/T) (path text/T)] (result/T text/T text/T)
+(fn read [(separate bool/T) (path text/T)] (result/T text/T text/T)
   (result/map-error (if (and separate (text/starts-with path "std/"))
     (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
     (cli/read-file-text path)) library-input/read-error))
 
 ; Library resolution can inspect files that never become imported namespaces.
-(struct/private InputFile [(path text/T) (content (option/T source/Source))])
+(struct InputFile [(path text/T) (content (option/T source/Source))])
 
-(fn/private manifest-file [(path text/T)] bool/T
+(fn manifest-file [(path text/T)] bool/T
   (or (text/= path "lib.dx") (text/ends-with path "/lib.dx")))
 
-(fn/private libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)
+(fn libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)
   (owner (option/T text/T) :default (variant _ None))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
@@ -141,11 +141,11 @@
       ((None) :when ancestors (library-input/discover (if own-manifest (path/parent dir) dir) record))
       (_ (library-input/load dir "." record)))))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
+(struct Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
   (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T)])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
-(fn/private stream-source [(input Input)] (result/T text/T text/T)
+(fn stream-source [(input Input)] (result/T text/T text/T)
   (result/map-error (compile-host/source (get input host)) (lambda [why]
     (match why
       ((InvalidUtf8 _) :when (option/is-some (get input test-label)) "<stdin>: invalid UTF-8")
@@ -155,7 +155,7 @@
 
 ; A separate check opens a loose entry's directory as its root.
 ; Keep the location of the importing source and show the missing path relative to that directory.
-(fn/private entry-error [(problem source/Error) (entry text/T) (loose bool/T)] text/T
+(fn entry-error [(problem source/Error) (entry text/T) (loose bool/T)] text/T
   (source/format-error (match problem
     ((Import origin at file message) :when loose
       (let prefix (text/format (source/local-path (path/parent entry)) "/")
@@ -164,10 +164,10 @@
           problem)))
     (_ problem))))
 
-(fn/private entry-buffer [(code text/T)] (result/T (option/T text/T) text/T)
+(fn entry-buffer [(code text/T)] (result/T (option/T text/T) text/T)
   (if (text/= code "") (raise "<stdin>: empty source stream") (variant _ Ok (variant _ Some code))))
 
-(fn/private program [(input Input) (files (option/T (vector/T InputFile)))
+(fn program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
   (reuse (option/T source/Cache) :default (variant _ None))
   (overlay (option/T text/T) :default (variant _ None))
@@ -222,10 +222,10 @@
                   (source/single entry :read (lambda [file] (read true file)))
                   (source/single entry)) source/format-error)))))))))
 
-(fn/private label [(query Query)] text/T
+(fn label [(query Query)] text/T
   (match (kind query) ((Function) "function") (_ (spelling query))))
 
-(fn/private resolve [(index symbol/T) (start text/T) (query Query) (name text/T)]
+(fn resolve [(index symbol/T) (start text/T) (query Query) (name text/T)]
   (result/T text/T text/T)
   (let item (try/result (symbol/lookup index start (kind query) name)
     :map-error (lambda [error] (pipeline/explain (label query) name error)))
@@ -239,7 +239,7 @@
             (variant _ Ok (function/render signature)))))
       (_ (variant _ Ok (source/location (get item source) (get (get item token) start)))))))
 
-(fn/private describe [(value body/Function)] text/T
+(fn describe [(value body/Function)] text/T
   (let/* [
     (sig (get value signature))
     (item (get sig definition))
@@ -247,10 +247,10 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format (module/display owner) "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Bytes byte-array/T) (WithProof byte-array/T text/T))
+(enum Output (Lines (array/T text/T)) (Bytes byte-array/T) (WithProof byte-array/T text/T))
 
 ; Collect physical inputs before expanding views and count each inline namespace's file once.
-(fn/private source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
+(fn source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
   (let/* [
     (seen ((set/create text/T)))
     (_ (array/for-each (get graph units) (lambda [item]
@@ -258,10 +258,10 @@
         (vector/push files (new InputFile (get file path) (variant _ Some file)))))))]
     (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path))))))
 
-(fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+(fn source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
   (input-report (source-files graph files)))
 
-(fn/private input-report [(unique (array/T InputFile)) (locate (option/T (-> text/T text/T)) :optional)]
+(fn input-report [(unique (array/T InputFile)) (locate (option/T (-> text/T text/T)) :optional)]
   (result/T text/T text/T)
   (let/* [
     (rows (try/result (array/try-map unique (lambda [(file InputFile)] (result/T text/T text/T)
@@ -276,16 +276,16 @@
       ((None) (text/format "[" (text/join rows ",") "]"))))))
 
 ; Only a native runner can supply literal data separately from the test module.
-(fn/private test-pool [(filter text/T) (flag text/T :default "DX_TEST_POOL")] bool/T
+(fn test-pool [(filter text/T) (flag text/T :default "DX_TEST_POOL")] bool/T
   (and (! (text/= filter "")) (match (cli/env flag) ((Some "1") true) (_ false))))
 
-(fn/private test-module [(bytes byte-array/T) (table suite/Metadata) (files (array/T InputFile))]
+(fn test-module [(bytes byte-array/T) (table suite/Metadata) (files (array/T InputFile))]
   (result/T byte-array/T text/T)
   (let inputs (try/result (utf8/encode (try/result (input-report files)))
     :map-error (lambda [_] "invalid test input metadata"))
     (variant _ Ok (binary/with-custom-pair bytes (get table name) (get table payload) "dx.inputs" inputs))))
 
-(fn/private component-imports [(core build/Component)] text/T
+(fn component-imports [(core build/Component)] text/T
   (let rows (array/map (get core hosts) (lambda [host]
     (let/* [
       (item (get host definition))
@@ -297,11 +297,11 @@
     (text/format "[" (text/join rows ",") "]")))
 
 ; Loose checks, commands and modules bind the compiler and every file read to the cache record.
-(struct/private InputProof [(entry text/T) (root text/T) (repo text/T) (compiler text/T)])
+(struct InputProof [(entry text/T) (root text/T) (repo text/T) (compiler text/T)])
 
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
-(fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
+(fn input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
   (module (option/T byte-array/T) :optional) (filter text/T :default "") (tag text/T :default "")]
   (result/T text/T text/T)
   (let/* [
@@ -351,26 +351,26 @@
       (match module ((Some _) (text/format header first "\n")) ((None) ""))
       (sha256/hex (encoded (text/of-builder sums))) (text/of-builder paths)))))
 
-(fn/private position-answer [(prepared pipeline/Prepared) (row text/T) (col text/T) (definition bool/T)]
+(fn position-answer [(prepared pipeline/Prepared) (row text/T) (col text/T) (definition bool/T)]
   (result/T text/T text/T)
   (if (text/= row "--offset")
     (pipeline/query-offset prepared (option/value-or (text/parse-i32 col) -1) definition)
     (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
       (option/value-or (text/parse-i32 col) 0) definition)))
 
-(fn/private anchor [(row text/T) (col text/T)] pipeline/Anchor
+(fn anchor [(row text/T) (col text/T)] pipeline/Anchor
   (match row
     ("--select" (variant _ Selector col))
     ("--offset" (variant _ Offset (option/value-or (text/parse-i32 col) -1)))
     (_ (variant _ Coordinates (option/value-or (text/parse-i32 row) 0) (option/value-or (text/parse-i32 col) 0)))))
 
-(fn/private offsets [(parts (array/T text/T)) (start i32/T)] (array/T i32/T)
+(fn offsets [(parts (array/T text/T)) (start i32/T)] (array/T i32/T)
   (array/init (- (array/length parts) start) (lambda [i]
     (option/value-or (text/parse-i32 (array/get parts (+ start i))) -1))))
 
 ; These roots affect printed locations only and never select a directory grant.
 ; The launcher supplies canonical roots and the loader normalizes all paths except the local ./std/ prefix.
-(fn/private locations [(root text/T) (standard text/T) (stdin bool/T)] (-> text/T text/T)
+(fn locations [(root text/T) (standard text/T) (stdin bool/T)] (-> text/T text/T)
   (lambda [answer]
     (if (and stdin (text/starts-with answer "<stdin>:")) answer
       (let base (if (text/starts-with answer "std/") standard root)
@@ -378,32 +378,32 @@
           (path/join base answer) (path/resolve base answer))))))
 
 ; A saved test listing carries a checked entry and its complete dependency table.
-(struct/private Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
+(struct Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
 
 ; Resolve the same manifest declaration for target plans and direct command checks.
-(fn/private resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
+(fn resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
   (let data (try/result (read false "lib.dx") :map-error (lambda [why] (text/format "lib.dx: " why)))
     (manifest/target data name root)))
 
-(fn/private standard-hosts [(hosts (vector/T emit/HostFunction))] bool/T
+(fn standard-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host] (text/= (get host module) "wasi_snapshot_preview1"))))
 
-(fn/private clock-host [(host emit/HostFunction)] bool/T
+(fn clock-host [(host emit/HostFunction)] bool/T
   (session-request/clock-import (get host module) (get host name)))
 
-(fn/private process-host [(host emit/HostFunction)] bool/T
+(fn process-host [(host emit/HostFunction)] bool/T
   (session-request/process-import (get host module) (get host name)))
 
-(fn/private tcp-host [(host emit/HostFunction)] bool/T
+(fn tcp-host [(host emit/HostFunction)] bool/T
   (session-request/tcp-import (get host module) (get host name)))
 
-(fn/private script-hosts [(hosts (vector/T emit/HostFunction))] bool/T
+(fn script-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host]
     (or (text/= (get host module) "wasi_snapshot_preview1")
       (or (clock-host host) (or (process-host host) (tcp-host host)))))))
 
 ; Plain WASI commands retain their original untagged checksum sequence.
-(fn/private script-tag [(hosts (vector/T emit/HostFunction)) (mapped bool/T)] text/T
+(fn script-tag [(hosts (vector/T emit/HostFunction)) (mapped bool/T)] text/T
   (let/* [
     (clock (vector/any hosts clock-host))
     (process (vector/any hosts process-host))
@@ -412,15 +412,15 @@
       (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if tcp "tcp-" "") (if mapped "trace-" "") "v1")
       "")))
 
-(enum/private RenameFormat (QuotedSource) (RawSource) (EditList))
+(enum RenameFormat (QuotedSource) (RawSource) (EditList))
 
 ; A marked module contributes its examples and ordinary tests to one suite.
-(fn/private module-examples [(code text/T)] (option/T text/T)
+(fn module-examples [(code text/T)] (option/T text/T)
   (if (text/contains code "@example") (comment/maybe-example-source code) (variant _ None)))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
-(fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
+(fn batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
   (reuse (option/T source/Cache) :optional)
   (example (option/T text/T) :default (variant _ None))
   (locate (option/T (-> text/T text/T)) :optional)
@@ -712,18 +712,18 @@
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
-(struct/private Watched [(directory i32/T) (path text/T) (saved (option/T cli/FileContent)) (follow bool/T)])
+(struct Watched [(directory i32/T) (path text/T) (saved (option/T cli/FileContent)) (follow bool/T)])
 
 ; Strings decoded from files and compiler messages contain only valid scalars.
-(fn/private encoded [(value text/T)] byte-array/T
+(fn encoded [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private advance [(at i32/T) (size i32/T)] i32/T
+(fn advance [(at i32/T) (size i32/T)] i32/T
   (if (> size (- 2147483647 at)) (trap) (+ at size)))
 
 ; Only the surrounding JSON can contain characters outside ASCII.
 ; Fill the Base64 field directly in the completed reply.
-(fn/private wasm-reply [(bytes byte-array/T) (suffix text/T :default "\"}")
+(fn wasm-reply [(bytes byte-array/T) (suffix text/T :default "\"}")
   (prefix text/T :default "{\"ok\":true,\"wasm\":\"")] byte-array/T
   (let/* [
     (before (encoded prefix))
@@ -738,32 +738,32 @@
       out)))
 
 ; Include the final newline in the byte count used by framed batches.
-(fn/private input-reply [(bytes byte-array/T) (inputs text/T) (extra text/T :default "")] Output
+(fn input-reply [(bytes byte-array/T) (inputs text/T) (extra text/T :default "")] Output
   (variant _ Bytes (wasm-reply bytes (text/format "\",\"inputs\":" inputs extra "}\n") "{\"wasm\":\"")))
 
-(fn/private watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
+(fn watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
   (let follow (! (and (get entry find-library) (manifest-file path)))
     (if (and (get entry separate) (text/starts-with path "std/"))
       (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved follow)
       (new Watched 3 path saved follow))))
 
-(enum/private Overlay (Entry text/T) (Import source/Source))
+(enum Overlay (Entry text/T) (Import source/Source))
 
-(struct/private Snapshot [(overlay (option/T Overlay)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
+(struct Snapshot [(overlay (option/T Overlay)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
   (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
 
-(struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
-(struct/private Revision [(anchor (option/T Overlay)) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+(struct CachedFile [(content text/T) (watch Watched) (position i32/T)])
+(struct Revision [(anchor (option/T Overlay)) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
   (sources (map/T text/T CachedFile))])
-(struct/private SessionCache [(input Input) (same-request bool/T) (mut saved Revision) (mut active Revision) (mut undo (option/T Revision))
+(struct SessionCache [(input Input) (same-request bool/T) (mut saved Revision) (mut active Revision) (mut undo (option/T Revision))
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
   (locate (-> text/T text/T)) (test-worker bool/T)])
-(struct/private Edit [(revision Revision) (changed i32/T) (mut added bool/T)
+(struct Edit [(revision Revision) (changed i32/T) (mut added bool/T)
   (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
 ; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
-(fn/private unchanged [(file Watched)] bool/T
+(fn unchanged [(file Watched)] bool/T
   (match (get file saved)
     ((Some saved)
       (match (cli/file-matches-at (get file directory) (get file path) saved :follow (get file follow))
@@ -775,13 +775,13 @@
 
 ; The snapshot scan validated earlier files and stopped at the first change.
 ; Use the previous position because an edit can reorder imports.
-(fn/private reusable [(old CachedFile) (changed i32/T)] bool/T
+(fn reusable [(old CachedFile) (changed i32/T)] bool/T
   (if (< (get old position) changed) true
     (and (!= (get old position) changed) (unchanged (get old watch)))))
 
 ; Capture each source and its bytes from one descriptor.
 ; Resolve manifests and locked snapshots independently on each edit.
-(fn/private read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
+(fn read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
   (let/* [
     (position (vector/length (get edit inputs)))
     (previous (map/get (get (get edit revision) sources) path))
@@ -801,7 +801,7 @@
 
 ; A revision may supply the entire entry or one named dependency.
 ; Only identical revisions of the same file can share replies.
-(fn/private same-overlay [(previous (option/T Overlay)) (overlay (option/T Overlay))] bool/T
+(fn same-overlay [(previous (option/T Overlay)) (overlay (option/T Overlay))] bool/T
   (match previous
     ((None) (option/is-none overlay))
     ((Some (Entry text)) (match overlay ((Some (Entry next)) (text/= text next)) (_ false)))
@@ -809,13 +809,13 @@
       ((Some (Import next)) (and (text/= (get old path) (get next path)) (text/= (get old text) (get next text))))
       (_ false)))))
 
-(fn/private fork-revision [(previous Revision)] Revision
+(fn fork-revision [(previous Revision)] Revision
   (new Revision (variant _ None) (variant _ None) (get previous documents)
     (pipeline/fork-history (get previous history)) (get previous sources)))
 
 ; The first and latest texts of a previous import set are hints, never validation.
 ; Retain at most one alternate and discard both working copies on a disk request.
-(fn/private select-revision [(cache SessionCache) (overlay (option/T Overlay))] Revision
+(fn select-revision [(cache SessionCache) (overlay (option/T Overlay))] Revision
   (let active (get cache active)
     (match overlay
       ; The test host retains a single module, so only its latest revision may request reuse.
@@ -831,7 +831,7 @@
           (do (set cache undo (variant _ Some active)) previous))
         (_ active))))))
 
-(fn/private snapshot [(cache SessionCache) (kind Query) (name text/T)
+(fn snapshot [(cache SessionCache) (kind Query) (name text/T)
   (overlay (option/T Overlay) :default (variant _ None))]
   (result/T Snapshot text/T)
   (let/* [
@@ -885,10 +885,10 @@
       (if (option/is-none overlay) (set cache saved (get cache active)) ())
       (variant _ Ok next))))
 
-(struct/private PreviewReads [(mut covered bool/T)])
+(struct PreviewReads [(mut covered bool/T)])
 
 ; Only the current snapshot's sources have already passed byte validation.
-(fn/private preview-loader [(cache SessionCache) (reads PreviewReads) (overlay (option/T Overlay))] source/Loader
+(fn preview-loader [(cache SessionCache) (reads PreviewReads) (overlay (option/T Overlay))] source/Loader
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match (map/get (get (get cache active) sources) path)
       ((Some file) (variant _ Ok (get file content)))
@@ -898,7 +898,7 @@
       (_ load))))
 
 ; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
-(fn/private inspect-bytes [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
+(fn inspect-bytes [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
   (kind Query) (name text/T) (reads (option/T PreviewReads))
   (run (-> pipeline/Prepared (array/T InputFile) (result/T byte-array/T text/T)))] (result/T byte-array/T text/T)
   (let/* [
@@ -915,7 +915,7 @@
       (map/put (get state answers) line answer)
       (variant _ Ok answer))))
 
-(fn/private inspect [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
+(fn inspect [(cache SessionCache) (overlay (option/T Overlay)) (line text/T)
   (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T InputFile) (result/T text/T text/T)))
   (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
   (inspect-bytes cache overlay line kind name reads
@@ -923,7 +923,7 @@
 
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
-(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T Overlay) :default (variant _ None))
+(fn build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T Overlay) :default (variant _ None))
   (publish bool/T :default false) (once bool/T :default false)]
   (result/T byte-array/T text/T)
   (inspect-bytes cache overlay (if once (if plain "module-once" "build-once") (if plain "module" "build"))
@@ -954,7 +954,7 @@
 
 ; Compare bytes before decoding and keep only files read for this request.
 ; Both paths reject symlinks even if the target has identical contents.
-(fn/private standard-loader [(cache SessionCache)] source/Loader
+(fn standard-loader [(cache SessionCache)] source/Loader
   (let/* [
     (previous (get cache standard))
     (current ((map/create text/T cli/FileSnapshot)))]
@@ -974,19 +974,19 @@
             (map/put current path item)
             (variant _ Ok (get item text))))))))
 
-(fn/private session-failure [(message text/T)] text/T
+(fn session-failure [(message text/T)] text/T
   (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
 
-(fn/private session-type [(type text/T)] text/T
+(fn session-type [(type text/T)] text/T
   (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
 
-(fn/private session-answer [(reply (result/T byte-array/T text/T))] byte-array/T
+(fn session-answer [(reply (result/T byte-array/T text/T))] byte-array/T
   (match reply
     ((Ok bytes) bytes)
     ((Err message) (encoded (session-failure message)))))
 
 ; Preserve the original bytes of every successful query and diagnostic.
-(fn/private inspected [(cache SessionCache) (request session-request/Inspection)] (result/T byte-array/T text/T)
+(fn inspected [(cache SessionCache) (request session-request/Inspection)] (result/T byte-array/T text/T)
   (let/* [
     (overlay (variant (option/T Overlay) Some (variant _ Entry (get request source))))
     (parts ((vector/create byte-array/T)))
@@ -1009,13 +1009,13 @@
         (_ (raise "inspection replies exceed the byte limit"))))))
 
 ; Direct checker and publisher requests identify the draft in the same import namespace.
-(fn/private request-overlay [(request session-request/T)] Overlay
+(fn request-overlay [(request session-request/T)] Overlay
   (match (get request file)
     ((None) (variant _ Entry (get request source)))
     ((Some file) (variant _ Import (source/create file (get request source))))))
 
 ; Check one named buffer under the current grant without retaining its imports or diagnostics.
-(fn/private check-entry [(cache SessionCache) (file text/T) (code text/T)] (result/T byte-array/T text/T)
+(fn check-entry [(cache SessionCache) (file text/T) (code text/T)] (result/T byte-array/T text/T)
   (let/* [
     (input (get cache input))
     (dir (path/parent file))
@@ -1038,7 +1038,7 @@
     (_ (try/result (pipeline/verify prepared)))]
     (variant _ Ok (encoded "{\"ok\":true}"))))
 
-(fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
+(fn reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
   (result/T byte-array/T text/T)
   (let line (if checker (try/result (session-request/try-checker input)) input)
     (match line
@@ -1054,26 +1054,26 @@
 
 ; A worker can restart after an interrupt, so each text reply carries the same reader.
 ; Cache its encoded bytes for the rest of the session.
-(fn/private text-reader [(cache SessionCache)] text/T
+(fn text-reader [(cache SessionCache)] text/T
   (if (! (text/= (get cache text-reader) "")) (get cache text-reader)
     (let field (text/format ",\"textLimit\":" (preview/text-limit) ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
       (do (set cache text-reader field) field))))
 
-(fn/private evaluation-imports [(cache SessionCache) (names (array/T text/T))]
+(fn evaluation-imports [(cache SessionCache) (names (array/T text/T))]
   (result/T (option/T evaluation/Imports) text/T)
   (if (= (array/length names) 0) (variant _ Ok (variant _ None))
     (if (and (get (get cache input) standard) (! (get (get cache input) separate)))
       (variant _ Ok (variant _ Some (new evaluation/Imports names (standard-loader cache) (get cache evaluation))))
       (raise "evaluation imports require the standard library directory"))))
 
-(fn/private preview-reply [(cache SessionCache) (type text/T) (shape preview/Shape)
+(fn preview-reply [(cache SessionCache) (type text/T) (shape preview/Shape)
   (module evaluation/ExpressionModule)] byte-array/T
   (wasm-reply (get module bytes) :prefix (text/format "{\"ok\":true,\"type\":" (json/quote type)
     ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
     (if (get module strings) (text-reader cache) "")
     ",\"wasm\":\"")))
 
-(fn/private query-reply [(cache SessionCache) (line text/T) (overlay (option/T Overlay))]
+(fn query-reply [(cache SessionCache) (line text/T) (overlay (option/T Overlay))]
   (result/T byte-array/T text/T)
   (if (text/starts-with line "eval ")
     (let/* [
@@ -1212,12 +1212,12 @@
       (_ (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps validated replies and checked bodies local to one session.
-(fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (test-worker bool/T :default false)] SessionCache
+(fn fresh-session [(input Input) (locate (-> text/T text/T)) (test-worker bool/T :default false)] SessionCache
   (let saved (new Revision (variant _ None) (variant _ None) (source/cache) (pipeline/history) (map/create))
     (new SessionCache input false saved saved (variant _ None) (evaluation/cache) "" (map/create) locate test-worker)))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
-(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)
+(fn send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)
   (match (get state tests)
     ((Some tests) (do (cli/println "DXTEST1 0") (variant _ Ok tests)))
     (_ (let/* [
@@ -1261,10 +1261,10 @@
           (cli/write-bytes bytes)
           (variant _ Ok tests)))))))
 
-(struct/private TestSession [(host suite/Retained) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)
+(struct TestSession [(host suite/Retained) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)
   (lines (iter/T (result/T text/T cli/TextReadError)))])
 
-(fn/private test-request [(cache SessionCache) (session TestSession) (line text/T) (details bool/T)] (result/T text/T text/T)
+(fn test-request [(cache SessionCache) (session TestSession) (line text/T) (details bool/T)] (result/T text/T text/T)
   (let/* [
     (draft (match line
       ((:or "test" "list" "edit" "save") (variant option/T None))
@@ -1303,7 +1303,7 @@
               (test-output/session file source (get session seed) (get session cases) tests results :details details)))
             (_ (raise "cannot read test outcomes"))))))))
 
-(fn/private test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
+(fn test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
   (let/* [
     (lines (compile-host/lines (get entry host)))
     (session (new TestSession (suite/retained) file filter seed cases lines))
@@ -1322,10 +1322,10 @@
 
 ; A failed edit can replace the prepared graph before the user restores the last good sources.
 ; Retain only the watched inputs and completed frames from that revision.
-(struct/private Published [(inputs (array/T Watched)) (answers (map/T text/T byte-array/T))])
-(struct/private Recovery [(mut previous (option/T Published))])
+(struct Published [(inputs (array/T Watched)) (answers (map/T text/T byte-array/T))])
+(struct Recovery [(mut previous (option/T Published))])
 
-(fn/private publish-reply [(cache SessionCache) (recovery Recovery) (line text/T) (once bool/T)] (result/T byte-array/T text/T)
+(fn publish-reply [(cache SessionCache) (recovery Recovery) (line text/T) (once bool/T)] (result/T byte-array/T text/T)
   (let/* [
     ; A draft has its own snapshot and cannot use or replace the saved build's recovery frame.
     (plain (match line
@@ -1354,7 +1354,7 @@
       answer)))
 
 ; Each switch starts with an empty cache, even when checking and emitting the same file.
-(fn/private session [(entry Input) (names (array/T text/T))] unit/T
+(fn session [(entry Input) (names (array/T text/T))] unit/T
   (let/* [
     (batch (match names ((:array "--batch" :rest files) files) (_ (array/literal text/T))))
     (batched (> (array/length batch) 0))
@@ -1397,18 +1397,18 @@
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
-(fn/private frame [(data byte-array/T) (error bool/T)] unit/T
+(fn frame [(data byte-array/T) (error bool/T)] unit/T
   (let size (byte-array/length data)
     (do (cli/println (if error (- 0 size) size)) (cli/write-bytes data))))
 
-(fn/private test-blocks [(entry Input) (size i32/T)] (result/T (array/T text/T) text/T)
+(fn test-blocks [(entry Input) (size i32/T)] (result/T (array/T text/T) text/T)
   (if (! (get entry block)) (variant _ Ok (array/literal text/T))
     (let input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read documentation blocks"))
       (session-request/try-blocks input size))))
 
 ; Frames each input independently so a diagnostic cannot consume a later module or listing.
 ; The loader rereads every path before sharing syntax with the last complete graph.
-(fn/private framed-batch [(entry Input) (query Query) (names (array/T text/T)) (blocks (array/T text/T))
+(fn framed-batch [(entry Input) (query Query) (names (array/T text/T)) (blocks (array/T text/T))
   (at i32/T) (documents source/Cache)] unit/T
   (if (= at (array/length names)) ()
     (let current (if (= at 0) entry (with entry {entry (variant _ Some (array/get names at))}))
@@ -1422,7 +1422,7 @@
         (framed-batch entry query names blocks (+ at 1) documents)))))
 
 ; Build each selected sibling through the same input report as a one-shot module.
-(fn/private module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]
+(fn module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]
   (result/T byte-array/T text/T)
   (let/* [
     (file (try/result (session-request/try-module-entry first line)))
@@ -1434,7 +1434,7 @@
       (_ (trap)))))
 
 ; A tool can select the next module after reading an earlier result.
-(fn/private stream-modules [(entry Input) (first text/T)] unit/T
+(fn stream-modules [(entry Input) (first text/T)] unit/T
   (let documents (source/cache)
     (match (cli/fold-stdin-lines () (lambda [_ line] (result/T unit/T text/T)
       (do
@@ -1446,7 +1446,7 @@
       ((Err _) (do (cli/eprintln "cannot read module requests") (cli/exit 1))))))
 
 ; Exit 3 carries the final diagnostic and leaves ambiguous labels for the host on exit 1.
-(fn/private show-diagnostic [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))]
+(fn show-diagnostic [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))]
   (result/T Output text/T)
   (do
     (match reply
@@ -1457,11 +1457,11 @@
       (_ ()))
     reply))
 
-(fn/private no-tests [(filter text/T)] text/T
+(fn no-tests [(filter text/T)] text/T
   (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
 
 ; Each fence has an independent namespace and shares only the parsed import cache.
-(fn/private list-blocks [(entry Input) (label text/T) (filter text/T) (partial bool/T)] unit/T
+(fn list-blocks [(entry Input) (label text/T) (filter text/T) (partial bool/T)] unit/T
   (let/* [
     (request (with entry {test-label (variant _ Some label)}))
     (documents (source/cache))
@@ -1482,12 +1482,12 @@
       (if (= status 1) (cli/eprintln (no-tests filter)) ())
       (if (= status 0) () (cli/exit 3)))))
 
-(fn/private binary-test [(entry Input)] bool/T
+(fn binary-test [(entry Input)] bool/T
   (and (get entry table)
     (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false))))
 
 ; A combined target check reports the direct file cache key separately from the library record.
-(fn/private library-check [(entry Input) (root text/T) (repo text/T) (compiler text/T) (named bool/T)] (result/T Output text/T)
+(fn library-check [(entry Input) (root text/T) (repo text/T) (compiler text/T) (named bool/T)] (result/T Output text/T)
   (let reply (show-diagnostic entry (locations root repo false)
     (batch entry (variant _ None) (variant _ CheckInputs) (array/literal text/T)))
     (match reply
@@ -1505,7 +1505,7 @@
 
 ; Resolve and check a command with one compiler instance and the same two directory grants.
 ; Components and unusual entry paths stay with the launcher for their additional checks.
-(fn/private check-target [(entry Input) (name text/T) (root text/T) (repo text/T) (proof bool/T)] (result/T Output text/T)
+(fn check-target [(entry Input) (name text/T) (root text/T) (repo text/T) (proof bool/T)] (result/T Output text/T)
   (let/* [
     (target (try/result (resolve-target name root)))
     (file (get target entry))
@@ -1526,11 +1526,11 @@
       (batch input (variant _ None) (variant _ Check) (array/literal text/T)))))]
     (variant _ Ok (variant _ Lines (array/literal text/T "checked")))))
 
-(fn/private accepts-import [(entry Input) (owner (option/T text/T))] bool/T
+(fn accepts-import [(entry Input) (owner (option/T text/T))] bool/T
   (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
 
 ; Unsaved listings read the suite directly unless stdin carries an imported module instead.
-(fn/private display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
+(fn display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
   (result/T Output text/T)
   (let block (if (or (get request block) (option/is-none (get request entry)))
     (let code (try/result (stream-source request))
@@ -1539,7 +1539,7 @@
     (batch request owner (variant _ TestList) (array/literal text/T)
       :test-filter filter :example block :import-file change)))
 
-(fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
+(fn one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
     ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
@@ -1662,7 +1662,7 @@
         :locate (locations root standard (match (get entry entry) ((None) true) (_ false)))))
     (_ (batch entry owner query names))))
 
-(fn/private run [(input Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
+(fn run [(input Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (let entry (match query
     ; Raw binary frames cannot share stdout with compile-time evaluation requests.
     ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
@@ -1682,7 +1682,7 @@
 
 ; A missing result names the file exactly as the caller wrote it.
 ; Exit 3 keeps the host from expanding the path in this diagnostic.
-(fn/private empty-inspection [(file text/T) (mode text/T) (names (array/T text/T))] unit/T
+(fn empty-inspection [(file text/T) (mode text/T) (names (array/T text/T))] unit/T
   (match names
     ((:or (:array "--sexp" :rest) (:array "--with-definition" "--sexp" :rest)) ())
     (_ (let message (match names
@@ -1694,7 +1694,7 @@
 
 ; Preserve argument boundaries as supplied by the launcher.
 ; The host prints usage on exit 2 and expands any unresolved source paths on exit 1.
-(fn/private inspection [(entry Input) (args (array/T text/T)) (buffer bool/T :default false)] unit/T
+(fn inspection [(entry Input) (args (array/T text/T)) (buffer bool/T :default false)] unit/T
   (match args
     ((:array "--buffer" :rest parts) :when (and (! buffer) (option/is-some (get entry entry)))
       (inspection entry parts :buffer true))
@@ -1725,14 +1725,14 @@
         (_ (trap))))
     (_ (cli/exit 2))))
 
-(fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
+(fn helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
   (text/format separator (preview/limit)
     (if (or (text/= name "formatted") (evaluation/constructor-helper name) (evaluation/snapshot-helper name) (text/= name "vector") (text/= name "tree-array") (text/= name "nested-array") (text/= name "nested-text-array"))
       (text/format separator (preview/text-limit) separator type)
       (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
 
 ; Only the compiler can read standard sources and the runtime receives the checked module.
-(fn/private expression-once [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
+(fn expression-once [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (cache (fresh-session entry (lambda [name] name)))
     (imports (try/result (evaluation-imports cache modules)))
@@ -1759,10 +1759,10 @@
           (cli/println "preview")
           (cli/write-bytes (preview-reply cache type shape module))))))))
 
-(fn/private stream-value [(type text/T) (value text/T)] text/T
+(fn stream-value [(type text/T) (value text/T)] text/T
   (text/format "{\"ok\":true,\"type\":" (json/quote type) ",\"value\":" (json/quote value) "}"))
 
-(fn/private sequence-reply [(type text/T) (tag text/T) (flag text/T) (line text/T)] (result/T text/T text/T)
+(fn sequence-reply [(type text/T) (tag text/T) (flag text/T) (line text/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first size second display})
       (match (text/parse-i32 size)
@@ -1781,7 +1781,7 @@
     (_ (raise "missing display length"))))
 
 ; The host sends one result or trap before submitting another expression.
-(fn/private stream-reply [(type text/T) (tag text/T) (line text/T) (plain bool/T) (terminal bool/T)] (result/T text/T text/T)
+(fn stream-reply [(type text/T) (tag text/T) (line text/T) (plain bool/T) (terminal bool/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
       (variant _ Ok (if terminal (text/format "-" message)
@@ -1811,18 +1811,18 @@
         (_ (raise "invalid scalar value"))))
     (_ (raise "expected an evaluation result or trap"))))
 
-(enum/private ExpressionInput (Ready) (Pending text/T text/T))
+(enum ExpressionInput (Ready) (Pending text/T text/T))
 
 ; ECMAScript trim includes the byte order mark and excludes NEXT LINE.
-(fn/private cancel-expression [(line text/T)] bool/T
+(fn cancel-expression [(line text/T)] bool/T
   (and (text/contains line ":cancel") (! (text/contains line "\u0085"))
     (text/= (text/trim (text/replace line "\ufeff" " ")) ":cancel")))
 
 ; A plain value session still owes the host one acknowledgement for every input line.
-(fn/private skip-expression [(stream EvaluationStream)] unit/T
+(fn skip-expression [(stream EvaluationStream)] unit/T
   (if (get stream types) () (cli/println (if (get stream terminal) "reply" "skip"))))
 
-(fn/private send-execution [(stream EvaluationStream) (execution evaluation/Execution)] (result/T unit/T text/T)
+(fn send-execution [(stream EvaluationStream) (execution evaluation/Execution)] (result/T unit/T text/T)
   (let/* [
     (plain (get stream plain))
     (terminal (get stream terminal))]
@@ -1856,13 +1856,13 @@
           (cli/write-bytes (preview-reply (get stream cache) type shape module))
           (cli/println "")))))))
 
-(struct/private LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
+(struct LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
 
-(struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
+(struct EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
   (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T) (terminal bool/T)
   (mut last (option/T LastExpression))])
 
-(fn/private execution-size [(execution evaluation/Execution)] i32/T
+(fn execution-size [(execution evaluation/Execution)] i32/T
   (match execution
     ((Pooled data run) (+ (byte-array/length data) (execution-size run)))
     ((Scalar _ bytes) (byte-array/length bytes))
@@ -1871,14 +1871,14 @@
 
 ; A stream fixes the compiler, import names and helper list for its lifetime.
 ; Retain one small checked module and always send it back to the host for a fresh instance.
-(fn/private remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)
+(fn remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)
   (pattern (option/T evaluation/LiteralPattern))] unit/T
   (let size (execution-size execution)
     (if (and (evaluation/short-expression source) (<= size 65536))
       (set stream last (variant _ Some (new LastExpression source execution pattern))) ())))
 
 ; Refresh imports on every attempt, including a repeated line.
-(fn/private expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
+(fn expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
   (result/T ExpressionInput text/T)
   (let/* [
     (plain (get stream plain))
@@ -1922,7 +1922,7 @@
                       (cli/println (session-failure message))))))))
           (variant _ Ok (variant _ Ready)))))))
 
-(fn/private expression-stream [(cache SessionCache) (modules (array/T text/T)) (plain bool/T)
+(fn expression-stream [(cache SessionCache) (modules (array/T text/T)) (plain bool/T)
   (types bool/T :default false) (terminal bool/T :default false)] (result/T unit/T text/T)
   (let/* [
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
@@ -1941,11 +1941,11 @@
       ((Pending _ message) (raise message)))))
 
 ; A fresh loader validates each standard file before the expression reuses checked imports.
-(fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
+(fn expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
   (evaluation/type source :imports (try/result (evaluation-imports cache modules))))
 
 ; Match the interactive host’s UTF-8 replacement and CR, LF and CRLF handling.
-(fn/private expression-types [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
+(fn expression-types [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
   (let cache (fresh-session entry (lambda [name] name))
     (match source
       ("--lines" (expression-stream cache modules true :types true))
@@ -1964,7 +1964,7 @@
                 (lambda [_] "cannot write evaluation reply")))))))
       (_ (variant _ Ok (cli/println (try/result (expression-type cache modules source))))))))
 
-(fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache) (siblings suite/Group)]
+(fn discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache) (siblings suite/Group)]
   (result/T Output text/T)
   (let/* [
     (standard (and (! (get entry library)) (! (get entry find-library)) (text/starts-with name "std/")))
@@ -1984,12 +1984,12 @@
           (variant _ Some (with record {slot (cache-record/slot (get record standard) (apply (get record locate) name))})))))))
 
 ; A selected path and a file diagnostic each occupy one position in the execution plan.
-(fn/private plan-item [(tag text/T) (value text/T)] unit/T
+(fn plan-item [(tag text/T) (value text/T)] unit/T
   (if (text/contains value (text/from-code-units (array/literal i32/T 0) 0 1)) (cli/exit 2)
     (do (cli/print (text/format tag value)) (cli/write-bytes (byte-array/literal 0)))))
 
 ; Consecutive siblings share a grant and parsed imports while keeping independent diagnostics.
-(fn/private discover [(mode text/T) (record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
+(fn discover [(mode text/T) (record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
   (documents source/Cache) (siblings suite/Group) (i i32/T) (status i32/T)] unit/T
   (if (= i (array/length labels)) (if (= status 0) () (cli/exit status))
     (let/* [
@@ -2014,7 +2014,7 @@
       (discover mode record entry first filter labels documents siblings (+ i 1) next))))
 
 ; Binds the executable, source labels and position markers to one sequence of framed bytes.
-(fn/private mapped-data [(data byte-array/T) (mapping line-map/T)] (result/T byte-array/T text/T)
+(fn mapped-data [(data byte-array/T) (mapping line-map/T)] (result/T byte-array/T text/T)
   (let/* [
     (out ((vector/create i32/T)))
     (paths (encoded (line-map/stream mapping (lambda [word] (binary/unsigned out word)))))
@@ -2025,7 +2025,7 @@
       (header data) data (header paths) paths (header markers) markers))
       "mapped build exceeds the byte array limit")))
 
-(fn/private binary-reply [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))
+(fn binary-reply [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))
   (tag text/T :default "DXWASM1 ")] unit/T
   (match reply
     ((Ok (Bytes data))
@@ -2042,7 +2042,7 @@
     (_ (cli/exit 2))))
 
 ; A native packager also needs the retained host imports for commands without cache proofs.
-(fn/private target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)
+(fn target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)
   (buffer bool/T :default false) (import-file (option/T text/T) :default (variant _ None))] unit/T
   (let/* [
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
@@ -2069,7 +2069,7 @@
 
 ; Publish the captured source last so the launcher sees only complete tables.
 ; The focused compiler handles failed slots, module examples and compile-time host calls.
-(fn/private prepare-table [(entry Input) (documents source/Cache) (root text/T) (repo text/T)
+(fn prepare-table [(entry Input) (documents source/Cache) (root text/T) (repo text/T)
   (compiler text/T) (label text/T) (slot i32/T) (filter text/T :default "")] (option/T unit/T)
   (let/* [
     (block (get entry block))
@@ -2092,7 +2092,7 @@
           (save ".source" (encoded code))))
       (_ (variant _ None)))))
 
-(fn/private prepare-tables [(entry Input) (root text/T) (repo text/T) (compiler text/T) (labels (array/T text/T))] unit/T
+(fn prepare-tables [(entry Input) (root text/T) (repo text/T) (compiler text/T) (labels (array/T text/T))] unit/T
   (let documents (source/cache)
     (do
       (array/fold labels 0 (lambda [i label]
@@ -2100,7 +2100,7 @@
       ())))
 
 ; Each padded fence is an independent entry under the same Markdown filename.
-(fn/private prepare-fences [(entry Input) (root text/T) (repo text/T) (compiler text/T)
+(fn prepare-fences [(entry Input) (root text/T) (repo text/T) (compiler text/T)
   (label text/T) (filter text/T) (slots (array/T text/T))] unit/T
   (let documents (source/cache)
     (array/for-each slots (lambda [item]
@@ -2110,12 +2110,12 @@
         (_ (cli/exit 2)))))))
 
 ; The binary relay keeps the two display roots in place and appends the proposed import path.
-(fn/private build-import [(names (array/T text/T))] (option/T text/T)
+(fn build-import [(names (array/T text/T))] (option/T text/T)
   (match names
     ((:array _ _ _ "--import-buffer" file) (variant _ Some file))
     (_ (variant _ None))))
 
-(fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
+(fn dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     (_ :when (and (get entry as-module)
       (or (option/is-none (get entry entry)) (option/is-some (get entry library-root))
@@ -2312,7 +2312,7 @@
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
 ; Runs the installed native check or build worker on its framed session protocol.
-(fn resident-main [] unit/T
+(export/fn resident-main [] unit/T
   (match (cli/args)
     ((:array "--std-preopen" "--entry" entry :rest args)
       (let/* [

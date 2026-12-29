@@ -3,10 +3,10 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private expect [(call text/T)] unit/T
+(fn expect [(call text/T)] unit/T
   (cli/println (text/format "(assert_return (invoke " call ") (i32.const 1))")))
 
-(fn/private check [(source text/T) (target text/T)] unit/T
+(fn check [(source text/T) (target text/T)] unit/T
   (let/* [
     (tree (text/format source "pattern-tree"))
     (other (text/format source "pattern-other"))
@@ -34,7 +34,7 @@
       (fixture/reject pass "tree::pass"))))
 
 ; Tests guarded patterns and recursive records across independent optimization levels.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (array/for-each variants (lambda [source]
     (do
       (array/for-each (array/literal text/T "pattern-values" "pattern-tree" "pattern-other") (lambda [name]

@@ -65,9 +65,9 @@ with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
     entry = root / 'app.dx'
     valid = ('(import std/text :as t) (import std/text :as t) '
              '(namespace view :as v (import model) (import std/json :as t)) (namespace model)')
-    module(valid + ' (fn ok [] i32/T 1)')
+    module(valid + ' (export/fn ok [] i32/T 1)')
     entry.write_text(valid)
-    (root / 'alone.dx').write_text('(fn f [] unit/T (import ignored))')
+    (root / 'alone.dx').write_text('(export/fn f [] unit/T (import ignored))')
     (root / '.hidden.dx').write_text('(')
     (work / 'bad.dx').write_text('(')
     (root / 'link.dx').symlink_to(work / 'bad.dx')
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
     consumer = resources / 'main.dx'
     consumer.write_text('(import "site.json" :as a) (import site.json :as b) (import "site.json" :as c) '
                         '(fn main [] unit/T (if (= (a/port) (b/port)) () (trap)))')
-    (resources / 'site.json.dx').write_text('(fn port [] i32/T 42)')
+    (resources / 'site.json.dx').write_text('(export/fn port [] i32/T 42)')
     report('-d main', '"site.json" site.json', resources)
     report('-r "site.json"', '"site.json" main', resources)
     report('-r site.json', 'site.json main', resources)
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
     assert b'"site.json"/port' in labels and b'site.json/port' in labels
 
     named = ('(module/name "entry") (namespace n (module/name "inner") '
-             '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)')
+             '(module/exports explicit) (import std/text)) (export/fn ok [] i32/T 1)')
     data = module(named)
     assert names(data, 'ok').startswith(b'\x00\x06\x05entry')
     entry.write_text(named)
@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory(prefix='dx trees ') as directory:
         ('(namespace a (namespace b))', '1:14: invalid import'),
         ('(import std/text :as t)\n(import std/json :as t)', '2:1: duplicate name t'),
     ]:
-        fixture.write_text(source + ' (fn ok [] i32/T 1)')
+        fixture.write_text(source + ' (export/fn ok [] i32/T 1)')
         run('./dx', 'build', '--module', fixture, '-o', '-', status=1,
             error=f'{fixture}:{diagnostic}\n'.encode())
         entry.write_text(source)

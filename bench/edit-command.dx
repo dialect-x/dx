@@ -11,35 +11,35 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Job [(dx text/T) (remove text/T) (work text/T) (record text/T)])
-(struct/private Timing [(bytes byte-array/T) (ns i64/T)])
+(struct Job [(dx text/T) (remove text/T) (work text/T) (record text/T)])
+(struct Timing [(bytes byte-array/T) (ns i64/T)])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file name bytes)
       ((Ok _) ())
       (_ (fail (text/format "Cannot write " name)))))
     (_ (trap))))
 
-(fn/private fixture [] unit/T
+(fn fixture [] unit/T
   (do
     (save "main.dx" "(import step63) (import std/cli) (import std/text) (fn main [] unit/T (cli/println (text/of-i32 (step63/value))))")
     (import-chain/create save)))
 
-(fn/private invoke [(program text/T) (args (array/T text/T))] unit/T
+(fn invoke [(program text/T) (args (array/T text/T))] unit/T
   (match (process/run program args)
     ((Ok (Exited 0)) ())
     (_ (fail (text/format "Failed to run " program)))))
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (match (cli/read-file-bytes path 16777216)
     ((Ok bytes) bytes)
     (_ (do (fail (text/format "Missing build artifact " path)) (trap)))))
 
-(fn/private build [(job Job)] Timing
+(fn build [(job Job)] Timing
   (let/* [
     (work (get job work))
     (args (array/literal _ "build" (text/format work "/main.dx") "-o" (text/format work "/command.wasm")))
@@ -53,11 +53,11 @@
       (new Timing bytes ns)
       (do (fail "Launcher cache disagrees with command output") (trap)))))
 
-(fn/private measure [(job Job) (i i32/T) (fresh bool/T) (times (array/T i64/T))] byte-array/T
+(fn measure [(job Job) (i i32/T) (fresh bool/T) (times (array/T i64/T))] byte-array/T
   (let/* [
-    (_ (save "step0.dx" (text/format "(fn value [] i32/T " (+ i 100) ")")))
+    (_ (save "step0.dx" (text/format "(export/fn value [] i32/T " (+ i 100) ")")))
     (before (build job))
-    (_ (save "step0.dx" (text/format "(fn value [] i32/T " i ")")))
+    (_ (save "step0.dx" (text/format "(export/fn value [] i32/T " i ")")))
     (base (text/format (get job work) "/" (get job record)))
     (_ (if fresh (invoke (get job remove) (array/literal _ "--" (text/format base ".inputs") (text/format base ".wasm"))) ()))
     (after (build job))]
@@ -67,7 +67,7 @@
       (get after bytes))))
 
 ; Reports ten timings in measurement order with the midpoint of the two central samples.
-(fn summary [(times (array/T i64/T))] text/T
+(export/fn summary [(times (array/T i64/T))] text/T
   (text/format "{\"median_ms\":" (sample/middle-ms times) ",\"samples_ms\":["
     (text/join (array/map times sample/milliseconds) ",") "]}"))
 

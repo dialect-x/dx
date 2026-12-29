@@ -1,12 +1,12 @@
 ; Describes an interval that includes its lower bound and excludes its upper bound.
-(struct Range [(lower i32/T) (upper i32/T)])
+(export/struct Range [(lower i32/T) (upper i32/T)])
 
 ; Tests whether a value is inside the interval.
-(fn contains [(span Range) (x i32/T)] bool/T
+(export/fn contains [(span Range) (x i32/T)] bool/T
   (and (<= (get span lower) x) (< x (get span upper))))
 
 ; Tests whether the two intervals have a common member.
-(fn overlaps [(left Range) (right Range)] bool/T
+(export/fn overlaps [(left Range) (right Range)] bool/T
   (and
     (< (get left lower) (get left upper))
     (< (get right lower) (get right upper))

@@ -1,2 +1,2 @@
 ; Defines a tag-only setting.
-(enum Speed (Low) (High))
+(export/enum Speed (Low) (High))

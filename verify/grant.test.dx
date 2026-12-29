@@ -5,7 +5,7 @@
 (import std/text)
 
 ; Reconstruct the root permission from the declaration without inspecting the broader callers.
-(fn/private agrees [(c grant/Case) (root text/T) (calls (array/T text/T))] bool/T
+(fn agrees [(c grant/Case) (root text/T) (calls (array/T text/T))] bool/T
   (let/* [
     (suffix (array/get (text/split root " :effects [") 1))
     (allowed (array/get (text/split suffix "]") 0))
@@ -22,7 +22,7 @@
             (array/any messages (lambda [m] (text/= m body)))))))
       (= (set/size seen) (array/length messages)))))
 
-(fn/private selection [(cases (array/T grant/Case)) (total i32/T) (rejected i32/T) (ties i32/T)] bool/T
+(fn selection [(cases (array/T grant/Case)) (total i32/T) (rejected i32/T) (ties i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)

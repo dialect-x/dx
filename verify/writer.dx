@@ -4,19 +4,19 @@
 (import std/text)
 (import std/vector)
 
-(fn/private encode [(value json/T)] text/T
+(fn encode [(value json/T)] text/T
   (match (json/write value)
     ((Ok line) line)
     (_ (trap))))
 
-(fn/private report [(names (array/T text/T)) (indirect bool/T)] text/T
+(fn report [(names (array/T text/T)) (indirect bool/T)] text/T
   (if (= (array/length names) 0) "(effects)"
     (text/format "(effects\n  (" (if indirect "unresolved \"indirect call\"" "import/fn \"env\" \"read\"")
       " (path " (text/join (array/map names json/quote) " ") ")))")))
 
 ; Renders the root query and diagnostic from the same predicted path.
 ; A null path requests an empty report and a missing path leaves explicit predictions alone.
-(fn complete [(item json/T)] json/T
+(export/fn complete [(item json/T)] json/T
   (match (json/field item "path")
     ((None) item)
     ((Some path)
@@ -51,7 +51,7 @@
           (variant _ Object (array/of-vector fields)))))))
 
 ; Writes generated cases with complete predictions and traps on malformed model values.
-(fn write [(cases json/T)] text/T
+(export/fn write [(cases json/T)] text/T
   (match cases
     ((Array items) (encode (variant _ Array (array/map items complete))))
     (_ (trap))))

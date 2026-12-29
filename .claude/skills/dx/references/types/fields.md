@@ -53,8 +53,8 @@ A private record uses the same field syntax as a public record.
 For example, the helper below accepts a private record.
 
 ```lisp
-(struct/private State [(value i32/T)])
-(fn/private read [(state State)] i32/T (get state value))
+(struct State [(value i32/T)])
+(fn read [(state State)] i32/T (get state value))
 (fn answer [] i32/T (read (new State 42)))
 ```
 
@@ -73,12 +73,12 @@ A generic function taking `(Box T)` can infer `T` from its argument.
 Each specialization has a concrete WasmGC field layout.
 Recursive applications must pass the growth check shared with enums.
 
-Use `(struct/opaque Counter [(mut value i32/T)])` for a public type with a module-private representation.
+Use `(export/struct/opaque Counter [(mut value i32/T)])` for a public type with a module-private representation.
 The defining module can expose a factory, readers and updates.
 If the module path is `devices/counter`, clients use `counter/Counter` in function signatures, collections and fields.
 Construction and field access check the module where the calling function or closure was defined.
 This also applies to specialized generic bodies.
-Opaque fields may contain a `struct/private` or `enum/private`.
+Opaque fields may contain a `struct` or `enum`.
 
 ## Field shorthand
 

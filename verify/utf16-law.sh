@@ -66,7 +66,7 @@ mutate() {
   if [[ $guard == pair ]]; then width=2; else width=1; fi
   mkdir "$work/$name"
   ./dx select --check --source \
-    "(replace (inside (form fn/private scan) (atom $value)) $((value + 1)) :expect $occurrences)" \
+    "(replace (inside (form fn scan) (atom $value)) $((value + 1)) :expect $occurrences)" \
     std/utf16.dx > "$work/$name/utf16.dx"
   ./dx select --source '(replace (atom std/utf16) utf16 :expect 1)' "$client" > "$work/$name/client.dx"
   compile_query "$work/$name/client.dx" "$name"

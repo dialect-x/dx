@@ -5,18 +5,18 @@
 (import std/text)
 
 ; Checks the same source coordinates and messages as a standalone module.
-(fn/private reports [(input text/T) (expected text/T) (dependency text/T :default "")] bool/T
+(fn reports [(input text/T) (expected text/T) (dependency text/T :default "")] bool/T
   (let loaded (source/load "main.dx" (lambda [path]
     (match path
       ("main.dx" (variant _ Ok input))
       ("dep.dx" :when (! (text/= dependency "")) (variant _ Ok dependency))
       ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
-      ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1)) (memory heap 1) (passive-data seed [42])"))
-      ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
+      ("hidden/source.dx" (variant _ Ok "(export/fn inc [(n i32/T)] i32/T (+ n 1)) (export/memory heap 1) (export/passive-data seed [42])"))
+      ("other.dx" (variant _ Ok "(fn boot [] unit/T ())"))
       ((:or "std/array.dx" "std/immutable-array.dx" "std/text.dx" "std/byte-array.dx") (variant _ Ok ""))
-      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-      ("std/result.dx" (variant _ Ok "(enum (T Item E) (Ok Item) (Err E))"))
-      ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+      ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
+      ("std/result.dx" (variant _ Ok "(export/enum (T Item E) (Ok Item) (Err E))"))
+      ("std/pair.dx" (variant _ Ok "(export/struct (T A B) [(first A) (second B)])"))
       (_ (variant _ Err "not found")))) :standard true)
     (match loaded
       ((Err problem) (text/= (source/format-error problem) expected))
@@ -28,11 +28,11 @@
               ((Err problem) (text/= problem expected))
               (_ false))))))))
 
-(fn/private rejects [(input text/T) (column i32/T) (message text/T)] bool/T
+(fn rejects [(input text/T) (column i32/T) (message text/T)] bool/T
   (reports input (text/format "main.dx:1:" column ": " message)))
 
 ; Marks the first character of the expected diagnostic with a vertical bar.
-(fn/private marked [(prefix text/T) (example text/T) (message text/T)] bool/T
+(fn marked [(prefix text/T) (example text/T) (message text/T)] bool/T
   (match (text/split example "|")
     ((:array before after)
       (let start (text/format prefix before)
@@ -86,12 +86,12 @@
     (marked "" "(enum Choice (A i32/T) (B bool/T) (|A Missing))" "duplicate case 'A'")))
 
 (test "record pipeline stages check visibility and field types at their written labels"
-  (let prefix "(struct Row [(n i32/T)]) (fn f [(r Row)] i32/T (|> r "
+  (let prefix "(export/struct Row [(n i32/T)]) (export/fn f [(r Row)] i32/T (|> r "
     (and
       (marked prefix "(get |missing)))" "record 'Row' has no field 'missing'")
       (marked prefix "(with {|n true}) (get n)))" "field 'n' of record 'Row' expects i32/T, got bool/T")
-      (reports "(import dep :as d) (fn f [(p d/T)] i32/T (|> p (get x)))"
-        "main.dx:1:53: opaque record 'd/T'" "(struct/opaque T [(x i32/T)])"))))
+      (reports "(import dep :as d) (export/fn f [(p d/T)] i32/T (|> p (get x)))"
+        "main.dx:1:60: opaque record 'd/T'" "(export/struct/opaque T [(x i32/T)])"))))
 
 (test "explicit pipeline stages locate errors on the written input, function and type"
   (let check (lambda [(expr text/T) (at i32/T) (message text/T)]
@@ -105,33 +105,33 @@
       (apply check "(|> 1 ((id i32/T) 2))" 24 "'id' expects 1 argument, got 2"))))
 
 (test "private traits and aliases stay hidden across namespace boundaries"
-  (let dep (text/format "(namespace dep :as d (trait/private Read (read [Self] i32/T)) "
-    "(type/alias/private Count i32/T)) ")
+  (let dep (text/format "(namespace dep :as d (trait Read (read [Self] i32/T)) "
+    "(type/alias Count i32/T)) ")
     (and
-      (marked dep "(fn/private (f (A |d/Read)) [(x A)] i32/T 0)" "unknown trait 'd/Read'")
-      (marked dep "(trait Child :extends |d/Read)" "unknown trait 'd/Read'")
+      (marked dep "(fn (f (A |d/Read)) [(x A)] i32/T 0)" "unknown trait 'd/Read'")
+      (marked dep "(export/trait Child :extends |d/Read)" "unknown trait 'd/Read'")
       (marked dep "(impl |d/Read i32/T)" "unknown trait 'd/Read'")
-      (marked dep "(fn f [] i32/T (method |d/Read read 1))" "unknown trait 'd/Read'")
-      (marked dep "(fn expose [(x |d/Count)] i32/T x)" "unknown type 'd/Count'"))))
+      (marked dep "(export/fn f [] i32/T (method |d/Read read 1))" "unknown trait 'd/Read'")
+      (marked dep "(export/fn expose [(x |d/Count)] i32/T x)" "unknown type 'd/Count'"))))
 
 (test "public interfaces cannot require a private trait through a private method helper"
   (let/* [
-    (hidden "(trait/private Read (read [Self] i32/T)) ")
-    (alias "(type/alias/private Count i32/T) ")
+    (hidden "(trait Read (read [Self] i32/T)) ")
+    (alias "(type/alias Count i32/T) ")
     (message "private trait in public signature: Read")]
     (and
-      (marked hidden "(fn (f (A |Read)) [(x A)] i32/T 0)" message)
-      (marked hidden "(trait Public :extends |Read)" message)
-      (marked hidden (text/format "(trait Public (score [Self] i32/T)) (struct (Box A) [(v A)]) "
-        "(fn/private (score (A |Read)) [(x (Box A))] i32/T 1) (impl Public Box (score score))") message)
-      (marked alias "(fn expose [] |Count 0)" "private type in public signature: Count")
-      (marked alias "(type/alias Public |Count)" "private type in public signature: Count"))))
+      (marked hidden "(export/fn (f (A |Read)) [(x A)] i32/T 0)" message)
+      (marked hidden "(export/trait Public :extends |Read)" message)
+      (marked hidden (text/format "(export/trait Public (score [Self] i32/T)) (export/struct (Box A) [(v A)]) "
+        "(fn (score (A |Read)) [(x (Box A))] i32/T 1) (impl Public Box (score score))") message)
+      (marked alias "(export/fn expose [] |Count 0)" "private type in public signature: Count")
+      (marked alias "(export/type Public |Count)" "private type in public signature: Count"))))
 
-(fn/private nested [(code text/T) (column i32/T) (message text/T)] bool/T
+(fn nested [(code text/T) (column i32/T) (message text/T)] bool/T
   (let prefix (text/format
-    "(enum (Outcome T) (Ok T) (Err i32/T)) (enum (Maybe T) (None) (Some T)) "
-    "(enum Bit (Zero) (One)) (enum Grid (Cell Bit Bit) (Void)) "
-    "(fn/private bit [(n i32/T)] Bit (if (= n 0) (variant Bit Zero) (variant Bit One))) ")
+    "(export/enum (Outcome T) (Ok T) (Err i32/T)) (export/enum (Maybe T) (None) (Some T)) "
+    "(export/enum Bit (Zero) (One)) (export/enum Grid (Cell Bit Bit) (Void)) "
+    "(fn bit [(n i32/T)] Bit (if (= n 0) (variant Bit Zero) (variant Bit One))) ")
     (rejects (text/format prefix code) (+ (text/code-unit-length prefix) column) message)))
 
 (test "record updates check every supplied field even after an early exit"
@@ -156,12 +156,12 @@
 (test "optional fields require option storage and named arguments supply the payload"
   (let/* [
     (invalid "optional field 'x' expects (option/T Item)")
-    (row "(import std/option) (struct R [(x (option/T i32/T) :optional)]) (fn f [] R ")]
+    (row "(import std/option) (export/struct R [(x (option/T i32/T) :optional)]) (export/fn f [] R ")]
     (and
-      (marked "" "(struct R [(x i32/T |:optional)])" invalid)
-      (marked "" "(struct (R A) [(mut x A |:optional)])" invalid)
-      (marked "(type/alias (Same A) A) " "(struct (R A) [(x (Same A) |:optional)])" invalid)
-      (marked "(import std/option) " "(struct R [(x (option/T i32/T) |:optional :default 1)])" "unsupported field modifier")
+      (marked "" "(export/struct R [(x i32/T |:optional)])" invalid)
+      (marked "" "(export/struct (R A) [(mut x A |:optional)])" invalid)
+      (marked "(export/type (Same A) A) " "(export/struct (R A) [(x (Same A) |:optional)])" invalid)
+      (marked "(import std/option) " "(export/struct R [(x (option/T i32/T) |:optional :default 1)])" "unsupported field modifier")
       (marked row "(new R {|x false}))" "field 'x' of record 'R' expects i32/T, got bool/T")
       (marked row "(new |R))" "record 'R' expects 1 field, got 0")
       (marked row "(new R {x 1 |x 2}))" "field 'x' supplied twice for record 'R'"))))
@@ -180,12 +180,12 @@
 
 (test "anonymous records require an accessible owner on a reachable branch"
   (let/* [
-    (model "(namespace dep (struct/opaque T [(x i32/T)]) (fn make [] T (new {x 1}))) ")
-    (start (text/format model "(struct P [(x i32/T)]) (fn trial [(flag bool/T) (p P)] i32/T (let value "))
+    (model "(namespace dep (export/struct/opaque T [(x i32/T)]) (export/fn make [] T (new {x 1}))) ")
+    (start (text/format model "(export/struct P [(x i32/T)]) (export/fn trial [(flag bool/T) (p P)] i32/T (let value "))
     (hidden "opaque record 'dep/T'")]
     (and
-      (marked model "(fn f [] dep/T (new |{x 1}))" hidden)
-      (marked model "(fn f [] dep/T (with |(dep/make) {}))" hidden)
+      (marked model "(export/fn f [] dep/T (new |{x 1}))" hidden)
+      (marked model "(export/fn f [] dep/T (with |(dep/make) {}))" hidden)
       (marked start "(new |{x 1}) 7))" "cannot infer record type")
       (marked start "(if flag (new |{x 1}) (new {x 2})) 7))" "cannot infer record type")
       (marked start "(if flag (new {|x false}) p) 7))" "field 'x' of record 'P' expects i32/T, got bool/T")
@@ -195,21 +195,21 @@
 
 (test "partially known record arguments preserve opacity and require consistent type evidence"
   (let/* [
-    (types (text/format "(namespace dep (struct/opaque (T X) [(value X)]) (fn (accept A) [(v (T A))] i32/T 0)) "
-      "(struct (R Item Tag) [(value Item) (tag Tag)]) (struct (Token Item Phantom) [(value Item)]) "))
-    (caller "(fn bad [(flag bool/T)] i32/T ")
-    (open (text/format types "(fn (f A B) [(r (Token A B))] i32/T 0) " caller))
+    (types (text/format "(namespace dep (export/struct/opaque (T X) [(value X)]) (export/fn (accept A) [(v (T A))] i32/T 0)) "
+      "(export/struct (R Item Tag) [(value Item) (tag Tag)]) (export/struct (Token Item Phantom) [(value Item)]) "))
+    (caller "(export/fn bad [(flag bool/T)] i32/T ")
+    (open (text/format types "(export/fn (f A B) [(r (Token A B))] i32/T 0) " caller))
     (hidden "opaque record 'dep/T'")
     (missing "cannot infer type argument 'B' for 'Token'")]
     (and
-      (marked types "(fn (f A) [(r (R A A))] i32/T 0) (fn bad [] i32/T (f (new {value 1 |tag false})))"
+      (marked types "(export/fn (f A) [(r (R A A))] i32/T 0) (export/fn bad [] i32/T (f (new {value 1 |tag false})))"
         "field 'tag' of record 'R' expects i32/T, got bool/T")
       (marked open "(f (new |{value 1})))" missing)
       (marked open "(f (if flag (new |{value 1}) (new {value 2}))))" missing)
       (marked (text/format types caller) "(dep/accept (if flag (new |{value 1}) (new {value 2}))))" hidden)
-      (marked (text/format types "(fn (f A) [(r (Token (dep/T A) bool/T))] i32/T 0) " caller)
+      (marked (text/format types "(export/fn (f A) [(r (Token (dep/T A) bool/T))] i32/T 0) " caller)
         "(f (new {value (new |{value 1})})))" hidden)
-      (marked (text/format types "(fn (f A B) [(r (Token A B)) (tag B)] i32/T 0) " caller)
+      (marked (text/format types "(export/fn (f A B) [(r (Token A B)) (tag B)] i32/T 0) " caller)
         "(f (if flag (new {value true}) |(new {value 2})) 1))"
         "argument 3 of 'if' expects (Token bool/T i32/T), got (Token i32/T i32/T)"))))
 
@@ -218,27 +218,27 @@
     (and
       (reports entry "dep.dx:2:3: function result expects bool/T, got i32/T" "(fn run [] bool/T\n  17)")
       (reports entry "dep.dx:2:11: argument 1 of 'return' expects bool/T, got i32/T"
-        "(fn/private bad [] bool/T\n  (return 17)) (fn run [] bool/T (bad))")
+        "(fn bad [] bool/T\n  (return 17)) (fn run [] bool/T (bad))")
       (reports entry "dep.dx:2:3: function result expects bool/T, got i32/T"
         "(fn (bad T) [(x T)] bool/T\n  17) (fn run [] bool/T (bad 1))")
       (reports entry "dep.dx:2:3: unbound name 'missing'" "(fn run [] bool/T\n  missing)"))))
 
 (test "nominal result errors use aliases visible in the failing file"
   (and
-    (reports "(import dep :as z) (import dep :as a)\n(fn bad [(x z/T)] bool/T\n  x)"
-      "main.dx:3:3: function result expects bool/T, got a/T" "(struct T [])")
-    (reports "(import dep :as outer) (import std/option :as other) (fn run [] (other/T i32/T) (outer/bad))"
+    (reports "(import dep :as z) (import dep :as a)\n(export/fn bad [(x z/T)] bool/T\n  x)"
+      "main.dx:3:3: function result expects bool/T, got a/T" "(export/struct T [])")
+    (reports "(import dep :as outer) (import std/option :as other) (export/fn run [] (other/T i32/T) (outer/bad))"
       "dep.dx:3:3: function result expects (inner/T i32/T), got Local"
-      "(import std/option :as inner) (struct Local [])\n(fn bad [] (inner/T i32/T)\n  (new Local))")
-    (marked "(struct/private Secret []) " "(fn/private bad [] bool/T |(new Secret))"
+      "(import std/option :as inner) (export/struct Local [])\n(export/fn bad [] (inner/T i32/T)\n  (new Local))")
+    (marked "(struct Secret []) " "(fn bad [] bool/T |(new Secret))"
       "function result expects bool/T, got Secret")
-    (marked "(import std/option :as a) (namespace dep :as b (struct T [])) "
-      "(fn bad [(x (array/T (a/T i32/T)))] (array/T b/T) (return |x))"
+    (marked "(import std/option :as a) (namespace dep :as b (export/struct T [])) "
+      "(export/fn bad [(x (array/T (a/T i32/T)))] (array/T b/T) (return |x))"
       "argument 1 of 'return' expects (array/T b/T), got (array/T (a/T i32/T))")))
 
 (test "match diagnostics qualify both the scrutinee and alternative payloads"
   (let/* [
-    (model "(struct A []) (struct B []) (enum T (Left A) (Right B))")
+    (model "(export/struct A []) (export/struct B []) (export/enum T (Left A) (Right B))")
     (start "(import dep :as m)\n(fn run [(v m/T)] i32/T\n  ")]
     (and
       (reports (text/format start "(match v ((Left _) 1)))")
@@ -504,8 +504,8 @@
       7 "'text/T' is reserved for a built-in type")))
 
 (test "sequential expansion and explicit type arguments retain the failing name"
-  (let prefix (text/format "(namespace tools :as t (fn (id A) [(x A)] A x) "
-    "(fn pick [(x bool/T) (y i32/T)] i32/T y)) (fn f [(flag bool/T)] i32/T ")
+  (let prefix (text/format "(namespace tools :as t (export/fn (id A) [(x A)] A x) "
+    "(export/fn pick [(x bool/T) (y i32/T)] i32/T y)) (export/fn f [(flag bool/T)] i32/T ")
     (and
       (marked prefix "(let/* [(kept (let x 1 x)) (bad |x)] kept))" "unbound name 'x'")
       (marked prefix "(t/id (|t/missing 1)))" "unbound name 't/missing'")
@@ -526,9 +526,9 @@
 
 (test "missing parent bounds point to the child and retain the instantiated receiver"
   (let/* [
-    (prefix (text/format "(namespace traits :as t (trait Base (score [Self] i32/T)) (trait Child :extends Base)) "
-      "(struct (Box A) [(item A)]) (impl ; child\r\n  "))
-    (base " (fn (score (V t/Base)) [(x (Box V))] i32/T 0) (impl t/Base Box (score score))")]
+    (prefix (text/format "(namespace traits :as t (export/trait Base (score [Self] i32/T)) (export/trait Child :extends Base)) "
+      "(export/struct (Box A) [(item A)]) (impl ; child\r\n  "))
+    (base " (export/fn (score (V t/Base)) [(x (Box V))] i32/T 0) (impl t/Base Box (score score))")]
     (and
       (marked prefix "|t/Child i32/T)" "'t/Child' requires i32/T to implement t/Base")
       (marked prefix "|t/Child Box)" "'t/Child' requires (Box A) to implement t/Base")
@@ -539,10 +539,10 @@
 
 (test "nested requirements preserve the caller's alias for both traits"
   (marked (text/format
-    "(namespace metrics :as m (trait Score (score [Self] i32/T)) (trait Key (key [Self] i32/T)) "
-    "(struct (Box A) [(item A)]) (fn (score-box (A Key)) [(x (Box A))] i32/T (method Key key (get x item))) "
-    "(impl Score Box (score score-box)) (fn (measure (A Score)) [(x A)] i32/T (method Score score x))) "
-    "(struct Item []) (fn run [(x (m/Box Item))] i32/T ")
+    "(namespace metrics :as m (export/trait Score (score [Self] i32/T)) (export/trait Key (key [Self] i32/T)) "
+    "(export/struct (Box A) [(item A)]) (export/fn (score-box (A Key)) [(x (Box A))] i32/T (method Key key (get x item))) "
+    "(impl Score Box (score score-box)) (export/fn (measure (A Score)) [(x A)] i32/T (method Score score x))) "
+    "(export/struct Item []) (export/fn run [(x (m/Box Item))] i32/T ")
     "(|m/measure x))" "'m/measure' requires Item to implement m/Key\n  required by m/Score for (m/Box Item)"))
 
 (test "nested conditional diagnostics preserve the written branch name"
@@ -675,7 +675,7 @@
 (test "an implementation cannot see a trait imported only by its caller"
   (and
     (marked "" "(impl |Missing i32/T)" "unknown trait 'Missing'")
-    (reports "(trait Missing (read [Self] i32/T)) (import dep)"
+    (reports "(export/trait Missing (read [Self] i32/T)) (import dep)"
       "dep.dx:1:7: unknown trait 'Missing'" "(impl Missing i32/T)")
     (reports "(import dep)" "dep.dx:3:3: unknown trait 'e/Typo'"
       "(import other :as e)\r\n(impl ; e/Typo\r\n  e/Typo i32/T)")))
@@ -760,25 +760,25 @@
 
 (test "reserved declarations explain their role at the written name"
   (and
-    (rejects "(fn/private start [] i32/T 0)" 13 "'start' is reserved for a module declaration")
-    (rejects "(fn data [] i32/T 0)" 5 "'data' is reserved for a module declaration")
-    (rejects "(global (mut data) i32/T 0)" 14 "'data' is reserved for a module declaration")
-    (reports "(import dep)" "dep.dx:1:14: 'start' is reserved for a module declaration"
-      "(fn/private (start A) [(x A)] A x)")
-    (marked "(fn ok [] text/T \"🙂\") " "(namespace memory (fn |size [] i32/T 0))"
+    (rejects "(fn start [] i32/T 0)" 5 "'start' is reserved for a module declaration")
+    (rejects "(export/fn data [] i32/T 0)" 12 "'data' is reserved for a module declaration")
+    (rejects "(export/global (mut data) i32/T 0)" 21 "'data' is reserved for a module declaration")
+    (reports "(import dep)" "dep.dx:1:6: 'start' is reserved for a module declaration"
+      "(fn (start A) [(x A)] A x)")
+    (marked "(export/fn ok [] text/T \"🙂\") " "(namespace memory (export/fn |size [] i32/T 0))"
       "'memory/size' is reserved for a built-in operation")
-    (marked "" "(namespace app (fn |try/result [] i32/T 0))" "invalid declaration name 'try/result'")
-    (rejects "(fn data? [] i32/T 0)" 5 "invalid declaration name 'data?'")))
+    (marked "" "(namespace app (export/fn |try/result [] i32/T 0))" "invalid declaration name 'try/result'")
+    (rejects "(export/fn data? [] i32/T 0)" 12 "invalid declaration name 'data?'")))
 
 (test "operator names remain local to a namespace and obey ordinary call rules"
-  (let base "(namespace ops (fn (+ A) [(a A) (b A)] A a) (fn/private * [(a i32/T) (b i32/T)] i32/T a)) "
+  (let base "(namespace ops (export/fn (+ A) [(a A) (b A)] A a) (fn * [(a i32/T) (b i32/T)] i32/T a)) "
     (and
-      (marked base "(fn wrong [] i32/T (|ops/+ 1))" "'ops/+' expects 2 arguments, got 1")
-      (marked base "(fn wrong [] i32/T (|ops/* 1 2))" "unbound name 'ops/*'")
-      (marked "" "(fn |+ [(a i32/T)] i32/T a)" "'+' is reserved for a built-in operation")
-      (marked base "\n(fn wrong [] i32/T (do \"🙂\" (|ops/+ 1)))" "'ops/+' expects 2 arguments, got 1")
-      (marked "(namespace ops (fn (+ A) [(a A) (b A)] A a) "
-        "(global bad i32/T (i32/* 2 |(+ 1 2))))" "expected a constant global initializer"))))
+      (marked base "(export/fn wrong [] i32/T (|ops/+ 1))" "'ops/+' expects 2 arguments, got 1")
+      (marked base "(export/fn wrong [] i32/T (|ops/* 1 2))" "unbound name 'ops/*'")
+      (marked "" "(export/fn |+ [(a i32/T)] i32/T a)" "'+' is reserved for a built-in operation")
+      (marked base "\n(export/fn wrong [] i32/T (do \"🙂\" (|ops/+ 1)))" "'ops/+' expects 2 arguments, got 1")
+      (marked "(namespace ops (export/fn (+ A) [(a A) (b A)] A a) "
+        "(export/global bad i32/T (i32/* 2 |(+ 1 2))))" "expected a constant global initializer"))))
 
 (test "text global initializers require matching immutable sources"
   (and
@@ -814,23 +814,23 @@
 
 (test "imported trait mismatches point at the implementation target after a comment"
   (let/* [
-    (model (text/format "(struct Key []) (trait Read (read [Self Key] Key)) "
-      "(fn wrong [(x i32/T) (k Key)] bool/T true)"))
+    (model (text/format "(export/struct Key []) (export/trait Read (read [Self Key] Key)) "
+      "(export/fn wrong [(x i32/T) (k Key)] bool/T true)"))
     (fails (lambda [(decl text/T) (receiver text/T) (name text/T) (detail text/T)]
       (reports (text/format "(import dep :as e)\n" decl "\n(impl e/Read " receiver " (read ; target\r\n  " name "))")
         (text/format "main.dx:4:3: '" name "' cannot implement 'read' of trait 'e/Read': " detail) model)))]
     (and
-      (fails "(fn f [] bool/T true)" "i32/T" "f" "expected 2 parameters, got 0")
-      (fails "(fn/private f [(x bool/T) (k e/Key)] e/Key k)" "i32/T" "f" "expected receiver i32/T, got bool/T")
-      (fails "(fn f [(x i32/T) (k bool/T)] bool/T k)" "i32/T" "f" "expected parameter 2 of type e/Key, got bool/T")
+      (fails "(export/fn f [] bool/T true)" "i32/T" "f" "expected 2 parameters, got 0")
+      (fails "(export/fn f [(x bool/T) (k e/Key)] e/Key k)" "i32/T" "f" "expected receiver i32/T, got bool/T")
+      (fails "(export/fn f [(x i32/T) (k bool/T)] bool/T k)" "i32/T" "f" "expected parameter 2 of type e/Key, got bool/T")
       (fails "" "i32/T" "e/wrong" "expected result e/Key, got bool/T")
-      (fails "(struct (Box A) [(v A)]) (fn (f X) [(x X) (k e/Key)] e/Key k)"
+      (fails "(export/struct (Box A) [(v A)]) (export/fn (f X) [(x X) (k e/Key)] e/Key k)"
         "Box" "f" "expected receiver (Box A), got A"))))
 
 (test "an override cannot hide a broken default method or its extra bounds"
   (let/* [
-    (model (text/format "(struct Key []) (trait Bound (bound [Self] bool/T)) "
-      "(fn (wrong T) [(x T)] bool/T true) (fn (restricted (T Bound)) [(x T)] Key (new Key))"))
+    (model (text/format "(export/struct Key []) (export/trait Bound (bound [Self] bool/T)) "
+      "(export/fn (wrong T) [(x T)] bool/T true) (export/fn (restricted (T Bound)) [(x T)] Key (new Key))"))
     (fails (lambda [(name text/T) (decl text/T) (detail text/T)]
       (let/* [
         (input (text/format "(import dep :as m)\n(trait Read (read [Self] m/Key :default ; fallback\r\n  " name ")) " decl))
@@ -839,8 +839,8 @@
         (and (reports input message model) (reports (text/format input override) message model)))))]
     (and
       (fails "missing" "" "unknown function")
-      (fails "mono" "(fn mono [] i32/T 0)" "expected 1 type parameter, got 0")
-      (fails "bad" "(fn/private (bad T) [] i32/T 0)" "expected 1 parameter, got 0")
+      (fails "mono" "(export/fn mono [] i32/T 0)" "expected 1 type parameter, got 0")
+      (fails "bad" "(export/fn (bad T) [] i32/T 0)" "expected 1 parameter, got 0")
       (fails "m/wrong" "" "expected result m/Key, got bool/T")
       (fails "m/restricted" "" "trait 'Read' does not imply required bound 'm/Bound'"))))
 
@@ -936,14 +936,14 @@
 
 (test "alias names share the type namespace and respect visibility"
   (and
-    (rejects "(type/alias A Missing)" 15 "unknown type 'Missing'")
-    (rejects "(type/alias A i32/T) (type/alias A bool/T)" 34 "duplicate name A")
-    (rejects "(type/alias bool/T i32/T)" 13 "'bool/T' is reserved for a built-in type")
-    (rejects "(type/alias A i32/T) (struct A [])" 30 "duplicate name A")
-    (rejects "(enum A (Unit)) (type/alias A i32/T)" 29 "duplicate name A")
-    (rejects "(struct/private S []) (type/alias A (array/T S))" 46 "private type in public signature: S")
-    (rejects "(type/alias A i32/T) (type/alias X (A bool/T))"
-      37 "type alias 'A' expects 0 type arguments, got 1")))
+    (rejects "(export/type A Missing)" 16 "unknown type 'Missing'")
+    (rejects "(export/type A i32/T) (export/type A bool/T)" 36 "duplicate name A")
+    (rejects "(export/type bool/T i32/T)" 14 "'bool/T' is reserved for a built-in type")
+    (rejects "(export/type A i32/T) (export/struct A [])" 38 "duplicate name A")
+    (rejects "(export/enum A (Unit)) (export/type A i32/T)" 37 "duplicate name A")
+    (rejects "(struct S []) (export/type A (array/T S))" 39 "private type in public signature: S")
+    (rejects "(export/type A i32/T) (export/type X (A bool/T))"
+      39 "type alias 'A' expects 0 type arguments, got 1")))
 
 (test "atomic operations enforce operand widths and valid opcode families"
   (and
@@ -992,14 +992,14 @@
 
 (test "function references preserve visibility and callable signatures"
   (and
-    (rejects "(import std/pair) (import/values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))"
-      115 "function result expects (FnRef (pair/T i32/T i32/T)), got non-null-funcref")
-    (rejects "(struct/private Hidden []) (fn/private read [(x Hidden)] i32/T 0) (table callbacks (FnRef Hidden i32/T) 1 :init (ref/func read))"
-      91 "private type in public signature: Hidden")
-    (rejects "(fn f [] i32/T 1) (fn bad [(f i32/T)] i32/T (f))" 46 "expected a function, got i32/T")
-    (rejects "(fn bad [(step (-> bool/T i32/T))] i32/T (step 9))"
-      48 "argument 1 of 'step' expects bool/T, got i32/T")
-    (rejects "(fn bad [(step (-> bool/T i32/T))] i32/T (step))" 43 "'step' expects 1 argument, got 0")))
+    (rejects "(import std/pair) (export/import/values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (export/fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))"
+      129 "function result expects (FnRef (pair/T i32/T i32/T)), got non-null-funcref")
+    (rejects "(struct Hidden []) (fn read [(x Hidden)] i32/T 0) (export/table callbacks (FnRef Hidden i32/T) 1 :init (ref/func read))"
+      82 "private type in public signature: Hidden")
+    (rejects "(export/fn f [] i32/T 1) (export/fn bad [(f i32/T)] i32/T (f))" 60 "expected a function, got i32/T")
+    (rejects "(export/fn bad [(step (-> bool/T i32/T))] i32/T (step 9))"
+      55 "argument 1 of 'step' expects bool/T, got i32/T")
+    (rejects "(export/fn bad [(step (-> bool/T i32/T))] i32/T (step))" 50 "'step' expects 1 argument, got 0")))
 
 (test "higher-order arguments require inferable types and accessible definitions"
   (and
@@ -1143,7 +1143,7 @@
         26 "match on i32/T is missing case _"))))
 
 (test "guarded wildcards leave opaque enums uncovered without exposing their cases"
-  (let base "(namespace ticket (enum/opaque T (Secret))) (fn reveal [(x ticket/T)] bool/T "
+  (let base "(namespace ticket (export/enum/opaque T (Secret))) (export/fn reveal [(x ticket/T)] bool/T "
     (and
       (marked base "(|match x (_ :when true true)))" "match on ticket/T is missing case _")
       (marked base "(|match x ((:as _ y) :when false true)))" "match on ticket/T is missing case _")
@@ -1151,36 +1151,36 @@
 
 (test "opaque generic enums reject construction and nested patterns across namespaces"
   (let/* [
-    (base (text/format "(namespace vault (struct/private (Cell A) [(value A)]) "
-      "(enum/opaque (T A) (Empty) (Stored (Cell A))) (type/alias Number (T i32/T)) "
-      "(fn (make A) [(x A)] (T A) (variant T Stored (new (Cell A) x)))) "))
+    (base (text/format "(namespace vault (struct (Cell A) [(value A)]) "
+      "(export/enum/opaque (T A) (Empty) (Stored (Cell A))) (export/type Number (T i32/T)) "
+      "(export/fn (make A) [(x A)] (T A) (variant T Stored (new (Cell A) x)))) "))
     (hidden "opaque enum '(vault/T i32/T)'")]
     (and
-      (marked base "(fn forge [] vault/Number (variant |vault/Number Empty))"
+      (marked base "(export/fn forge [] vault/Number (variant |vault/Number Empty))"
         hidden)
-      (marked base "(fn forge [] (vault/T i32/T) (variant |vault/T Empty))"
+      (marked base "(export/fn forge [] (vault/T i32/T) (variant |vault/T Empty))"
         hidden)
-      (marked base "(fn forge [] i32/T (let x (variant |vault/T Missing 42) 0))"
+      (marked base "(export/fn forge [] i32/T (let x (variant |vault/T Missing 42) 0))"
         "opaque enum 'vault/T'")
-      (marked base "(fn forge [] (vault/T i32/T) (variant |(vault/T i32/T) Empty))"
+      (marked base "(export/fn forge [] (vault/T i32/T) (variant |(vault/T i32/T) Empty))"
         hidden)
-      (marked base "(fn read [(x vault/Number)] i32/T (match x ((|Stored c) 1) (_ 0)))"
+      (marked base "(export/fn read [(x vault/Number)] i32/T (match x ((|Stored c) 1) (_ 0)))"
         hidden)
-      (marked base "(fn read [(x vault/Number)] i32/T (match x ((:or (|Empty) (Other)) 1) (_ 0)))"
+      (marked base "(export/fn read [(x vault/Number)] i32/T (match x ((:or (|Empty) (Other)) 1) (_ 0)))"
         hidden)
-      (marked base "(enum Box (Wrap vault/Number)) (fn read [(x Box)] bool/T (match x ((Wrap (|Empty)) true) (_ false)))"
+      (marked base "(export/enum Box (Wrap vault/Number)) (export/fn read [(x Box)] bool/T (match x ((Wrap (|Empty)) true) (_ false)))"
         hidden)
-      (marked base "(fn (peek A) [(x (vault/T A))] bool/T (match x ((|Empty) true) (_ false))) (fn read [] bool/T (peek (vault/make 1)))"
+      (marked base "(export/fn (peek A) [(x (vault/T A))] bool/T (match x ((|Empty) true) (_ false))) (export/fn read [] bool/T (peek (vault/make 1)))"
         "opaque enum '(vault/T A)'"))))
 
-(fn/private copies [(token text/T) (n i32/T)] text/T
+(fn copies [(token text/T) (n i32/T)] text/T
   (text/repeat token n))
 
 (test "deep literal substitution preserves the complete element type and the next source location"
   (let/* [
     (depth 8192)
     (item (text/format (copies "(pair/T i32/T " depth) "(-> i32/T)" (copies ")" depth)))
-    (prefix (text/format "(import std/pair) (fn bad [] unit/T (let xs (array/literal " item))]
+    (prefix (text/format "(import std/pair) (export/fn bad [] unit/T (let xs (array/literal " item))]
     (and
       (marked prefix " |42) ()))" (text/format "in array element 1, expected " item ", got i32/T"))
       (marked prefix ") |absent))" "unbound name 'absent'"))))
@@ -1211,8 +1211,8 @@
         "field 'n' expects i32/T, got bool/T"))))
 
 (test "a whole alias cannot reveal an opaque constructor"
-  (rejects "(namespace ticket (enum/opaque T (Secret))) (fn reveal [(x ticket/T)] ticket/T (match x ((:as (Secret) original) original)))"
-    96 "opaque enum 'ticket/T'"))
+  (rejects "(namespace ticket (export/enum/opaque T (Secret))) (fn reveal [(x ticket/T)] ticket/T (match x ((:as (Secret) original) original)))"
+    103 "opaque enum 'ticket/T'"))
 
 (test "guarded alternatives preserve coverage and detect redundant branches"
   (and
@@ -1705,9 +1705,9 @@
 
 (test "pipeline propagation identifies the same error slots and return scopes as ordinary calls"
   (let/* [
-    (result "(import std/result) (fn f [(r (result/T i32/T bool/T))] (result/T i32/T i32/T) (variant _ Ok ")
+    (result "(import std/result) (export/fn f [(r (result/T i32/T bool/T))] (result/T i32/T i32/T) (variant _ Ok ")
     (mismatch "'try/result' cannot propagate bool/T because this function returns errors of type i32/T")
-    (option "(import std/option) (fn f [(v (option/T i32/T))] (option/T i32/T) (variant _ Some (apply (lambda [] i32/T ")
+    (option "(import std/option) (export/fn f [(v (option/T i32/T))] (option/T i32/T) (variant _ Some (apply (lambda [] i32/T ")
     (scope "'try/option' requires a function or lambda returning option/T, got i32/T")]
     (and
       (marked result "(try/result |r)))" mismatch)
@@ -1752,27 +1752,27 @@
 
 (test "private types stay out of nested public signatures and opaque fields stay hidden"
   (and
-    (rejects "(struct/private S []) (fn f [(a (-> S i32/T))] unit/T ())"
-      37 "private type in public signature: S")
-    (rejects "(enum/private (Tree T) (Empty) (Link T (Tree T))) (struct Public [(f (-> (Tree bool/T) i32/T))])"
-      75 "private type in public signature: Tree")
-    (rejects "(namespace dep (struct/private S [])) (fn f [] unit/T (do (new dep/S) ()))"
-      64 "unknown type 'dep/S'")
-    (rejects "(namespace lib (struct/private (Cell T) [(v T)]) (struct/opaque (Container T) [(cell (Cell T))]) (fn (make T) [(x T)] (Container T) (new (Container T) (new (Cell T) x)))) (fn bad [] i32/T (get (lib/make 1) cell))"
-      207 "opaque record '(lib/Container i32/T)'")
-    (rejects "(namespace dep (struct/private Cell [(v i32/T)]) (struct/opaque Counter [(cell Cell)]) (fn make [] Counter (new Counter (new Cell 42)))) (fn bad [] unit/T (do (get (dep/make) cell) ()))"
-      176 "opaque record 'dep/Counter'")))
+    (rejects "(struct S []) (export/fn f [(a (-> S i32/T))] unit/T ())"
+      36 "private type in public signature: S")
+    (rejects "(enum (Tree T) (Empty) (Link T (Tree T))) (export/struct Public [(f (-> (Tree bool/T) i32/T))])"
+      74 "private type in public signature: Tree")
+    (rejects "(namespace dep (struct S [])) (export/fn f [] unit/T (do (new dep/S) ()))"
+      63 "unknown type 'dep/S'")
+    (rejects "(namespace lib (struct (Cell T) [(v T)]) (export/struct/opaque (Container T) [(cell (Cell T))]) (export/fn (make T) [(x T)] (Container T) (new (Container T) (new (Cell T) x)))) (export/fn bad [] i32/T (get (lib/make 1) cell))"
+      220 "opaque record '(lib/Container i32/T)'")
+    (rejects "(namespace dep (struct Cell [(v i32/T)]) (export/struct/opaque Counter [(cell Cell)]) (export/fn make [] Counter (new Counter (new Cell 42)))) (export/fn bad [] unit/T (do (get (dep/make) cell) ()))"
+      189 "opaque record 'dep/Counter'")))
 
 (test "startup and explicit exports respect the declaring namespace"
   (and
-    (rejects "(namespace dep (fn/private hidden [] i32/T 42)) (export \"outside\" dep/hidden)"
+    (rejects "(namespace dep (fn hidden [] i32/T 42)) (export \"outside\" dep/hidden)"
+      59 "private function dep/hidden")
+    (rejects "(namespace dep (fn hidden [] unit/T ())) (start dep/hidden)"
+      49 "unknown start function dep/hidden")
+    (rejects "(namespace dep (fn hidden [] unit/T ())) (export/values \"outside\" dep/hidden)"
       67 "private function dep/hidden")
-    (rejects "(namespace dep (fn/private hidden [] unit/T ())) (start dep/hidden)"
-      57 "unknown start function dep/hidden")
-    (rejects "(namespace dep (fn/private hidden [] unit/T ())) (export/values \"outside\" dep/hidden)"
-      75 "private function dep/hidden")
-    (rejects "(namespace dep (fn/private hidden [] i32/T 42) (export \"ok\" hidden) (export \"ok\" hidden))"
-      77 "duplicate export ok")))
+    (rejects "(namespace dep (fn hidden [] i32/T 42) (export \"ok\" hidden) (export \"ok\" hidden))"
+      69 "duplicate export ok")))
 
 (test "packed bytes and imported boolean results retain their static types"
   (and
@@ -1786,7 +1786,7 @@
       122 "argument 1 of 'split' expects bool/T, got i32/T")))
 
 (test "contextual pair parameters share names with adjacent parameters and check nested shapes"
-  (let prefix "(import std/pair) (type/alias P (pair/T i32/T bool/T)) (fn f [] unit/T (do "
+  (let prefix "(import std/pair) (export/type P (pair/T i32/T bool/T)) (export/fn f [] unit/T (do "
     (and
       (marked prefix "(as (-> P i32/T) (lambda [[a |a]] a)) ()))" "duplicate binding 'a'")
       (marked prefix "(as (-> P i32/T i32/T) (lambda [[a _] |a] a)) ()))" "duplicate binding 'a'")
@@ -1803,15 +1803,15 @@
 (test "named pair parameters report the duplicate token or the first impossible projection"
   (let prefix "(import std/pair) "
     (and
-      (marked prefix "(fn sum [([x |x] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'x'")
-      (marked prefix "(fn sum [(y bool/T) ([x |y] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'y'")
-      (marked prefix "(fn (read T) [(|[a b] T)] T a)" "pattern expects pair/T, got T")
-      (marked prefix "(fn read [([a |[b _]] (pair/T i32/T bool/T))] i32/T a)" "pattern expects pair/T, got bool/T"))))
+      (marked prefix "(export/fn sum [([x |x] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'x'")
+      (marked prefix "(export/fn sum [(y bool/T) ([x |y] (pair/T i32/T i32/T))] i32/T x)" "duplicate binding 'y'")
+      (marked prefix "(export/fn (read T) [(|[a b] T)] T a)" "pattern expects pair/T, got T")
+      (marked prefix "(export/fn read [([a |[b _]] (pair/T i32/T bool/T))] i32/T a)" "pattern expects pair/T, got bool/T"))))
 
 ; Places the offending item on a fresh line of a dependency.
-(fn/private imported-pattern [(before text/T) (after text/T) (message text/T)] bool/T
+(fn imported-pattern [(before text/T) (after text/T) (message text/T)] bool/T
   (reports "(import dep)" (text/format "dep.dx:3:3: " message)
-    (text/format "(struct R [(n i32/T) (x i32/T) (y i32/T)]) (enum E (A R))\r\n" before "\r\n  " after)))
+    (text/format "(export/struct R [(n i32/T) (x i32/T) (y i32/T)]) (export/enum E (A R))\r\n" before "\r\n  " after)))
 
 (test "pattern syntax reports the offending child before checking the initializer"
   (let/* [
@@ -1886,8 +1886,8 @@
 
 (test "imported functions share names with local functions and preserve numeric widths"
   (and
-    (rejects "(import/fn f \"env\" \"f\" [] i32/T) (fn f [] i32/T 0)" 38 "duplicate name f")
-    (rejects "(fn/private f [] i32/T 0) (import/fn f \"\" \"\" [] i32/T)" 38 "duplicate name f")
+    (marked "" "(import/fn f \"env\" \"f\" [] i32/T) (fn |f [] i32/T 0)" "duplicate name f")
+    (marked "" "(fn f [] i32/T 0) (import/fn |f \"\" \"\" [] i32/T)" "duplicate name f")
     (rejects "(import/fn f \"m\" \"f\" [i64/T] f32/T) (fn run [] f32/T (f 7))"
       57 "argument 1 of 'f' expects i64/T, got i32/T")
     (rejects "(import/fn f \"m\" \"f\" [] f32/T) (fn run [] f64/T (f))"
@@ -1898,22 +1898,22 @@
 
 (test "generic records reject invalid fields and expanding layouts"
   (and
-    (rejects "(struct (Box T) [(v T)]) (fn run [] (Box bool/T) (new (Box bool/T) 1))"
-      68 "field 'v' of record '(Box bool/T)' expects bool/T, got i32/T")
-    (rejects "(struct (Box T) [(v T)]) (fn run [] i32/T (get (new (Box i32/T bool/T) 1) v))"
-      54 "type 'Box' expects 1 type argument, got 2")
-    (rejects "(struct (Box T) [(v T)]) (fn run [] i32/T (get (new (Box _ _) 1) v))"
-      54 "type 'Box' expects 1 type argument, got 2")
-    (rejects "(struct (Box T) [(v T)]) (fn run [] unit/T (set (new (Box i32/T) 1) v 2))"
-      69 "field 'v' of record '(Box i32/T)' is immutable")
-    (rejects "(struct (Bad T) [(mut value (Bad (array/T T)))])" 30 "expanding generic layout for 'Bad'")
-    (rejects "(struct (Leaky T) [(hidden Secret)]) (struct/private Secret [])"
-      28 "private type in public signature: Secret")
-    (rejects "(struct (Box T) [(v T)]) (fn (grow T) [(v T)] unit/T (grow (new (Box T) v)))"
-      54 "expanding generic call is unsupported")
-    (rejects "(struct (Box T) [(v T)]) (fn run [] (Box i32/T) (new (Box bool/T) true))"
-      49 "function result expects (Box i32/T), got (Box bool/T)")
-    (rejects "(struct (Box T) [(v T) (mut v i32/T)])" 29 "duplicate field 'v'")))
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn run [] (Box bool/T) (new (Box bool/T) 1))"
+      82 "field 'v' of record '(Box bool/T)' expects bool/T, got i32/T")
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn run [] i32/T (get (new (Box i32/T bool/T) 1) v))"
+      68 "type 'Box' expects 1 type argument, got 2")
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn run [] i32/T (get (new (Box _ _) 1) v))"
+      68 "type 'Box' expects 1 type argument, got 2")
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn run [] unit/T (set (new (Box i32/T) 1) v 2))"
+      83 "field 'v' of record '(Box i32/T)' is immutable")
+    (rejects "(export/struct (Bad T) [(mut value (Bad (array/T T)))])" 37 "expanding generic layout for 'Bad'")
+    (rejects "(export/struct (Leaky T) [(hidden Secret)]) (struct Secret [])"
+      35 "private type in public signature: Secret")
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn (grow T) [(v T)] unit/T (grow (new (Box T) v)))"
+      68 "expanding generic call is unsupported")
+    (rejects "(export/struct (Box T) [(v T)]) (export/fn run [] (Box i32/T) (new (Box bool/T) true))"
+      63 "function result expects (Box i32/T), got (Box bool/T)")
+    (rejects "(export/struct (Box T) [(v T) (mut v i32/T)])" 36 "duplicate field 'v'")))
 
 (test "imported globals validate mutability and share names with local globals"
   (and
@@ -2010,15 +2010,15 @@
         214 "global initializer expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)"))))
 
 (test "imported callbacks preserve signatures and reject private parameter types"
-  (let base (text/format "(type/alias F (FnRef i32/T i32/T)) (import/fn forward \"env\" \"forward\" [F] F) "
-    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+  (let base (text/format "(export/type F (FnRef i32/T i32/T)) (export/import/fn forward \"env\" \"forward\" [F] F) "
+    "(export/fn flag [(x bool/T)] i32/T (if x 1 0)) ")
     (and
-      (rejects (text/format base "(fn bad [] F (forward (ref/func flag)))")
-        140 "argument 1 of 'forward' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
-      (rejects (text/format base "(fn bad [(f F)] (FnRef i32/T bool/T) (forward f))")
-        155 "function result expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)")
-      (rejects (text/format base "(struct/private State [(n i32/T)]) (import/fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)")
-        190 "private type in public signature: State"))))
+      (rejects (text/format base "(export/fn bad [] F (forward (ref/func flag)))")
+        162 "argument 1 of 'forward' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (rejects (text/format base "(export/fn bad [(f F)] (FnRef i32/T bool/T) (forward f))")
+        177 "function result expects (FnRef i32/T bool/T), got (FnRef i32/T i32/T)")
+      (rejects (text/format base "(struct State [(n i32/T)]) (export/import/fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)")
+        204 "private type in public signature: State"))))
 
 (test "default table bounds are ordered unsigned 32-bit integers"
   (and
@@ -2059,7 +2059,7 @@
     (rejects "(export \"t\" (table missing))" 20 "unknown table missing")
     (rejects "(table t funcref 0) (export/values \"wrong\" (table t))" 44 "invalid export")
     (rejects "(export \"bad\" (table t 1))" 15 "invalid export")
-    (rejects "(table t funcref 0) (fn e [] i32/T 0) (export \"e\" (table t))" 47 "duplicate export e")
+    (rejects "(table t funcref 0) (export/fn e [] i32/T 0) (export \"e\" (table t))" 54 "duplicate export e")
     (rejects "(table t funcref 0) (export \"e\" (table t)) (export \"e\" (table t))" 52 "duplicate export e")))
 
 (test "native table results and function references respect host signatures"
@@ -2112,7 +2112,7 @@
   (and
     (rejects "(global g funcref (ref/null-func 0))" 20 "'ref/null-func' expects 0 arguments, got 1")
     (rejects "(global g funcref (ref/func missing))" 29 "unbound name 'missing'")
-    (rejects "(global g funcref (ref/func id)) (fn/private (id T) [(x T)] T x)"
+    (rejects "(global g funcref (ref/func id)) (fn (id T) [(x T)] T x)"
       29 "cannot infer type argument 'T' for 'id'")
     (rejects "(global g funcref (ref/null-func)) (fn f [] unit/T (global/set g (ref/null-func)))"
       64 "cannot write an immutable global")
@@ -2125,8 +2125,8 @@
     (rejects "(ref/func 1)" 11 "expected a function name")
     (rejects "(ref/values f g)" 2 "'ref/values' expects 1 argument, got 2")
     (rejects "(ref/func missing)" 11 "unbound name 'missing'")
-    (rejects "(fn/private (id T) [(x T)] T x) (fn take [] funcref (ref/func id))"
-      63 "cannot infer type argument 'T' for 'id'")
+    (rejects "(fn (id T) [(x T)] T x) (fn take [] funcref (ref/func id))"
+      55 "cannot infer type argument 'T' for 'id'")
     (rejects "(fn (unused T) [(x T)] funcref (ref/func missing))" 42 "unbound name 'missing'")
     (rejects "(ref/null-func 1)" 2 "'ref/null-func' expects 0 arguments, got 1")))
 
@@ -2260,22 +2260,22 @@
     (rejects "(table/init t s 0 0)" 2 "'table/init' expects 5 arguments, got 4")))
 
 (test "private element segments reject outside copies and drops"
-  (let scope "(namespace store (passive-elements/private seed funcref [])) "
+  (let scope "(namespace store (passive-elements seed funcref [])) "
     (array/all (array/literal _
-      "(fn f [] unit/T (elements/drop |store/seed))"
-      "(table t funcref 0) (fn f [] unit/T (table/init t |store/seed 0 0 0))"
-      "(fn f [] (array/T funcref) (array/from-elements |store/seed 0 0))"
-      "(fn f [] (immutable-array/T funcref) (immutable-array/from-elements funcref |store/seed 0 0))"
-      "(fn f [(xs (array/T funcref))] unit/T (array/init-elements |store/seed xs 0 0 0))")
+      "(export/fn f [] unit/T (elements/drop |store/seed))"
+      "(table t funcref 0) (export/fn f [] unit/T (table/init t |store/seed 0 0 0))"
+      "(export/fn f [] (array/T funcref) (array/from-elements |store/seed 0 0))"
+      "(export/fn f [] (immutable-array/T funcref) (immutable-array/from-elements funcref |store/seed 0 0))"
+      "(export/fn f [(xs (array/T funcref))] unit/T (array/init-elements |store/seed xs 0 0 0))")
       (lambda [source] (marked scope source "unknown element segment store/seed")))))
 
 (test "private element segments check names and entries even when unused"
   (and
-    (marked "" "|(passive-elements/private)" "expected an element segment name")
-    (marked "" "(passive-elements/private seed [|missing])" "unbound name 'missing'")
-    (marked "" "(passive-elements/private seed |i32/T [])" "expected a reference table element type")
-    (marked "" "(passive-elements/private seed []) (passive-elements |seed [])" "duplicate name seed")
-    (marked "" "(fn |passive-elements/private [] unit/T ())" "'passive-elements/private' is reserved for a module declaration")))
+    (marked "" "|(passive-elements)" "expected an element segment name")
+    (marked "" "(passive-elements seed [|missing])" "unbound name 'missing'")
+    (marked "" "(passive-elements seed |i32/T [])" "expected a reference table element type")
+    (marked "" "(passive-elements seed []) (export/passive-elements |seed [])" "duplicate name seed")
+    (marked "" "(export/fn |passive-elements [] unit/T ())" "'passive-elements' is reserved for a module declaration")))
 
 (test "active elements check the table, offset and every entry"
   (and
@@ -2284,8 +2284,8 @@
     (rejects "(table t funcref 0) (elements t 4294967296 [])" 33 "invalid Wasm32 offset")
     (rejects "(table t funcref 0) (elements t 0 [1])" 36 "expected a constant table initializer")
     (rejects "(table t funcref 0) (elements t 0 [nope])" 36 "unbound name 'nope'")
-    (rejects "(table t funcref 1) (fn/private (id T) [(x T)] T x) (elements t 0 [id])"
-      68 "cannot infer type argument 'T' for 'id'")))
+    (rejects "(table t funcref 1) (fn (id T) [(x T)] T x) (elements t 0 [id])"
+      60 "cannot infer type argument 'T' for 'id'")))
 
 (test "table copies resolve both tables and check the final length after an exit"
   (and
@@ -2662,7 +2662,7 @@
 
 (test "memory exports share their external name with functions and globals"
   (and
-    (rejects "(export \"f\" (memory heap)) (memory heap 1) (fn f [] i32/T 0)" 9 "duplicate export f")
+    (rejects "(export \"f\" (memory heap)) (memory heap 1) (export/fn f [] i32/T 0)" 9 "duplicate export f")
     (rejects "(memory heap 1) (global x i32/T 0) (export \"x\" (global x)) (export \"x\" (memory heap))"
       68 "duplicate export x")
     (rejects "(memory heap 1) (export \"x\" (memory heap)) (export \"x\" (memory heap))"
@@ -2672,8 +2672,8 @@
   (and
     (rejects "(export \"cell\" (global missing))" 24 "unknown global missing")
     (rejects "(export \"cell\" (global))" 16 "invalid export")
-    (rejects "(export \"read\" (global v)) (global v i32/T 1) (fn read [] i32/T 0)" 9 "duplicate export read")
-    (rejects "(export \"same\" (global v)) (export \"same\" f) (global v i32/T 1) (fn/private f [] i32/T 2)"
+    (rejects "(export \"read\" (global v)) (global v i32/T 1) (export/fn read [] i32/T 0)" 9 "duplicate export read")
+    (rejects "(export \"same\" (global v)) (export \"same\" f) (global v i32/T 1) (fn f [] i32/T 2)"
       36 "duplicate export same")))
 
 (test "a boolean match must cover both alternatives before lowering"
@@ -2695,31 +2695,31 @@
 
 (test "private globals reject outside reads, writes, exports and initializer operands"
   (let/* [
-    (dep "(namespace cells (global/private base i32/T 1) (global/private (mut total) i32/T 2)) ")
+    (dep "(namespace cells (global base i32/T 1) (global (mut total) i32/T 2)) ")
     (closed (lambda [(source text/T) (name text/T)]
       (marked dep source (text/format "unknown global cells/" name))))]
     (and
-      (closed "(fn read [] i32/T (global/get |cells/base))" "base")
-      (closed "(fn write [] unit/T (global/set |cells/total 7))" "total")
+      (closed "(export/fn read [] i32/T (global/get |cells/base))" "base")
+      (closed "(export/fn write [] unit/T (global/set |cells/total 7))" "total")
       (closed "(export \"view\" (global |cells/total))" "total")
-      (closed "(global other i32/T (global/get |cells/base))" "base")
+      (closed "(export/global other i32/T (global/get |cells/base))" "base")
       (closed "(memory heap 1) (data heap (global/get |cells/base) [0])" "base"))))
 
 (test "private globals enforce ordinary initializer, exactness and duplicate name checks"
   (and
-    (marked "" "(global/private broken i32/T |false)" "global initializer expects i32/T, got bool/T")
-    (marked "" "(global/private item i32/T (let y (as |_ 1) y))" "expected a complete type in a global initializer")
-    (marked "" "(global/private cell |i32/T 4 :wasm/exact)" ":wasm/exact requires an immutable non-null FnRef global")
-    (marked "" "(global/private cell i32/T 2) (global |cell i32/T 3)" "duplicate name cell")))
+    (marked "" "(global broken i32/T |false)" "global initializer expects i32/T, got bool/T")
+    (marked "" "(global item i32/T (let y (as |_ 1) y))" "expected a complete type in a global initializer")
+    (marked "" "(global cell |i32/T 4 :wasm/exact)" ":wasm/exact requires an immutable non-null FnRef global")
+    (marked "" "(global cell i32/T 2) (export/global |cell i32/T 3)" "duplicate name cell")))
 
 (test "global dependencies respect scope, mutability and initialization order"
   (and
     (rejects "(namespace dep (fn read [] i32/T (global/get seed))) (global seed i32/T 42)"
       46 "unknown global seed")
-    (rejects "(namespace dep (global (mut n) i32/T 42)) (global n i32/T (global/get dep/n))"
-      59 "global initializer reads a mutable global")
-    (rejects "(namespace a (import b) (global x i32/T (global/get b/y))) (namespace b (import a) (global y i32/T (global/get a/x)))"
-      41 "cyclic global initializer")))
+    (rejects "(namespace dep (export/global (mut n) i32/T 42)) (global n i32/T (global/get dep/n))"
+      66 "global initializer reads a mutable global")
+    (rejects "(namespace a (import b) (export/global x i32/T (global/get b/y))) (namespace b (import a) (export/global y i32/T (global/get a/x)))"
+      48 "cyclic global initializer")))
 
 (test "result context preserves constructor identity, visibility and call constraints"
   (and
@@ -2729,8 +2729,8 @@
       67 "argument 2 of 'Pair' expects i32/T, got bool/T")
     (rejects "(struct (T A B) [(x A)]) (fn run [] i32/T (let v (new T 1) 0))"
       55 "cannot infer type argument 'B' for 'T'")
-    (rejects "(namespace pkg (struct/opaque (T A) [(item A)])) (fn run [] i32/T (let v (new pkg/T 1) 0))"
-      79 "opaque record 'pkg/T'")
+    (rejects "(namespace pkg (export/struct/opaque (T A) [(item A)])) (fn run [] i32/T (let v (new pkg/T 1) 0))"
+      86 "opaque record 'pkg/T'")
     (rejects "(fn (same A) [(x A)] A x) (fn failed [] bool/T (same 1))"
       48 "function result expects bool/T, got i32/T")
     (rejects (text/format
@@ -2750,11 +2750,11 @@
 
 (test "constant ascriptions check the annotation and preserve operand restrictions"
   (and
-    (rejects "(type/alias/private Index i32/T) (global n Index 1)" 44 "private type in public signature: Index")
-    (rejects "(global n i32/T (as _ 1))" 21 "expected a complete type in a global initializer")
-    (rejects "(global n i32/T (+ (as i32/T (i32/div 4 2)) 1))" 30 "expected a constant global initializer")
-    (rejects "(global n f32/T (as f32/T (f32/from-bits (as i32/T (+ 1 2)))))" 52 "expected a signed i32/T word")
-    (rejects "(global n f32/T (as f64/T (f32/from-bits 1)))" 27 "ascription expects f64/T, got f32/T")
+    (rejects "(type/alias Index i32/T) (export/global n Index 1)" 43 "private type in public signature: Index")
+    (rejects "(export/global n i32/T (as _ 1))" 28 "expected a complete type in a global initializer")
+    (rejects "(export/global n i32/T (+ (as i32/T (i32/div 4 2)) 1))" 37 "expected a constant global initializer")
+    (rejects "(export/global n f32/T (as f32/T (f32/from-bits (as i32/T (+ 1 2)))))" 59 "expected a signed i32/T word")
+    (rejects "(export/global n f32/T (as f64/T (f32/from-bits 1)))" 34 "ascription expects f64/T, got f32/T")
     (rejects "(memory heap 1) (data heap (as i64/T 1) [42])" 32 "offset expects i32/T, got i64/T")
     (rejects "(memory heap 1) (data heap (as Unknown 1) [42])" 32 "unknown type 'Unknown'")
     (rejects "(memory heap 1) (data heap (as i32/T -1) [42])" 38 "invalid Wasm32 offset")
@@ -2763,7 +2763,7 @@
 (test "imported argument labels distinguish missing values and duplicate slots from argument type errors"
   (let fails (lambda [(call text/T) (detail text/T)]
     (reports (text/format "(import dep :as k)\n(fn run [] i32/T\n  " call ")")
-      (text/format "main.dx:" detail) "(fn (choose A) [(flag bool/T) (value A)] A value)"))
+      (text/format "main.dx:" detail) "(export/fn (choose A) [(flag bool/T) (value A)] A value)"))
     (and
       (fails "(k/choose true :flag false)" "3:18: 'k/choose': argument :flag supplied twice")
       (fails "(k/choose :flag :value 1)" "3:13: 'k/choose': missing value for :flag")
@@ -2774,21 +2774,21 @@
 
 (test "defaults allow skipped slots only when calling the declaration directly"
   (let fails (lambda [(call text/T) (detail text/T)]
-    (reports (text/format "(import dep :as l)\n(fn run [] i32/T\n  " call ")")
+    (reports (text/format "(import dep :as l)\n(export/fn run [] i32/T\n  " call ")")
       (text/format "main.dx:" detail)
-      "(fn sample [(a i32/T) (b bool/T :default true) (c i32/T :default 3) (d text/T :default \"\")] i32/T a)"))
+      "(export/fn sample [(a i32/T) (b bool/T :default true) (c i32/T :default 3) (d text/T :default \"\")] i32/T a)"))
     (and
       (fails "(l/sample)" "3:4: 'l/sample' expects 1 to 4 arguments, got 0")
       (fails "(l/sample 1 true 2 \"\" 3)" "3:4: 'l/sample' expects 1 to 4 arguments, got 5")
       (fails "(l/sample 1 :d\n    false)" "4:5: argument :d of 'l/sample' expects text/T, got bool/T")
       (fails "(l/sample :c 3)" "3:13: 'l/sample': missing required argument :a")
-      (marked "(fn f [(a i32/T :default 1)] i32/T a) " "(fn bad [] i32/T (let g f (|g)))" "'g' expects 1 argument, got 0")
-      (marked "" "(fn unused [(n i32/T |:default 1.5)] i32/T n)" "invalid literal default for 'n'"))))
+      (marked "(export/fn f [(a i32/T :default 1)] i32/T a) " "(export/fn bad [] i32/T (let g f (|g)))" "'g' expects 1 argument, got 0")
+      (marked "" "(export/fn unused [(n i32/T |:default 1.5)] i32/T n)" "invalid literal default for 'n'"))))
 
 (test "optional parameters reject malformed option aliases and shadowed concrete aliases"
   (let/* [
-    (prefix (text/format "(import std/option) (type/alias (Maybe A) (option/T A)) "
-      "(type/alias Count (Maybe i32/T)) (type/alias (Identity A) A) (fn (unused Count A) [(n "))
+    (prefix (text/format "(import std/option) (export/type (Maybe A) (option/T A)) "
+      "(export/type Count (Maybe i32/T)) (export/type (Identity A) A) (export/fn (unused Count A) [(n "))
     (missing "optional parameter 'n' expects (option/T Item)")
     (arity "type alias 'Maybe' expects 1 type argument, got 2")]
     (and
@@ -2842,7 +2842,7 @@
 (test "imported partial applications identify the unresolved or conflicting type argument"
   (let fails (lambda [(expr text/T) (reason text/T)]
     (reports (text/format "(import dep :as l)\n(fn run [] i32/T\n  " expr ")") (text/format "main.dx:" reason)
-      "(fn (f A B) [(x A)] A x) (fn (g A B) [(x A) (y B)] A x)"))
+      "(export/fn (f A B) [(x A)] A x) (export/fn (g A B) [(x A) (y B)] A x)"))
     (and
       (fails "((l/f i32/T\n    _) 42)" "4:5: cannot infer type argument 'B' for 'l/f'")
       (fails "((l/g _ bool/T) :y\n    0 :x 42)" "3:11: expected bool/T in type argument, got i32/T")
@@ -2851,8 +2851,8 @@
 (test "partial and bare aliases preserve representation privacy"
   (let fails (lambda [(expr text/T) (reason text/T)]
     (reports (text/format "(import dep :as l)\n(fn f [] i32/T (let x " expr " 0))") (text/format "main.dx:2:" reason)
-      (text/format "(struct/opaque (Secret A) [(item A)]) (enum/opaque (Hidden A) (Hide A)) "
-        "(type/alias (Box A) (Secret A)) (type/alias (Token A) (Hidden A))")))
+      (text/format "(export/struct/opaque (Secret A) [(item A)]) (export/enum/opaque (Hidden A) (Hide A)) "
+        "(export/type (Box A) (Secret A)) (export/type (Token A) (Hidden A))")))
     (and
       (fails "(new l/Box 1)" "28: opaque record 'l/Secret'")
       (fails "(new (l/Box _) 1)" "28: opaque record 'l/Secret'")
@@ -2863,23 +2863,23 @@
   (and
     (reports "(import dep :as l)\n(fn f [] i32/T\n  (let x (variant (l/Reverse\n    _ i32/T) Left 42) 0))"
       "main.dx:4:5: cannot infer type argument 'R' for 'l/Reverse'"
-      "(enum (Either A B) (Left A) (Right B)) (type/alias (Reverse R L) (Either L R))")
+      "(export/enum (Either A B) (Left A) (Right B)) (export/type (Reverse R L) (Either L R))")
     (reports "(import dep :as model)\n(fn main [] i32/T\n  (let row (new\n    model/Entry 42) 0))"
       "main.dx:4:5: cannot infer type argument 'Kind' for 'model/Entry'"
-      "(struct (Tagged A Tag) [(item A)]) (type/alias (Entry Kind) (Tagged i32/T Kind))")
+      "(export/struct (Tagged A Tag) [(item A)]) (export/type (Entry Kind) (Tagged i32/T Kind))")
     (reports "(import dep :as l)\n(fn f [] i32/T\n  (let x ((l/keep (l/First _\n    _)) 42) 0))"
       "main.dx:4:5: cannot infer type argument 'A' for 'l/keep'"
-      "(type/alias (First X Y) X) (fn (keep A) [(x A)] A x)")
+      "(export/type (First X Y) X) (export/fn (keep A) [(x A)] A x)")
     (reports "(import dep) (fn run [] i32/T (dep/run))" "dep.dx:4:5: cannot infer type argument 'T' for 'empty'"
-      "(fn (empty T) [] i32/T 0)\n(fn run [] i32/T\n  ((empty (array/T\n    _))))")))
+      "(export/fn (empty T) [] i32/T 0)\n(export/fn run [] i32/T\n  ((empty (array/T\n    _))))")))
 
 (test "fixed components inside a reversed alias keep the written type name and position"
   (let fails (lambda [(expr text/T)]
     (reports (text/format "(import dep :as d)\n(fn run [] i32/T\n  (let item " expr " 0))")
       "main.dx:4:5: type argument 'd/Flag' expects bool/T, got i32/T"
-      (text/format "(struct (Entry A B) [(a A) (b B)]) (type/alias Flag bool/T) "
-        "(type/alias (Reverse A B) (Entry B A)) (fn (keep T) [(x T)] T x) "
-        "(fn (make A B) [(x A) (y B)] (Entry A B) (new Entry x y))")))
+      (text/format "(export/struct (Entry A B) [(a A) (b B)]) (export/type Flag bool/T) "
+        "(export/type (Reverse A B) (Entry B A)) (export/fn (keep T) [(x T)] T x) "
+        "(export/fn (make A B) [(x A) (y B)] (Entry A B) (new Entry x y))")))
     (and
       (fails "((d/keep (d/Reverse\n    d/Flag _)) (d/make 1 2))")
       (fails "((d/keep (d/Reverse\n    d/Flag _)) (new d/Entry 1 2))")
@@ -2887,19 +2887,19 @@
 
 (test "host signatures reject local array components and preserve exception nullability"
   (let invalid (lambda [(element text/T)]
-    (marked "(import std/pair) (struct Local [(x i32/T)]) "
-      (text/format "(type/alias Slots (array/T " element ")) (type/alias Reply (pair/T Slots (Nullable (array/T bool/T)))) "
-        "(import/values fetch \"p\" \"fetch\" [Slots] |Reply)") "import/values requires a pair of host values"))
+    (marked "(import std/pair) (export/struct Local [(x i32/T)]) "
+      (text/format "(export/type Slots (array/T " element ")) (export/type Reply (pair/T Slots (Nullable (array/T bool/T)))) "
+        "(export/import/values fetch \"p\" \"fetch\" [Slots] |Reply)") "import/values requires a pair of host values"))
     (and (invalid "Local") (invalid "(-> i32/T Local)") (invalid "(array/T Local)")
-      (marked "(global (mut last) (Nullable exception) (ref/null exception)) (import/fn echo \"p\" \"echo\" [exception] exception) "
-        "(fn relay [] exception (echo |(global/get last)))" "argument 1 of 'echo' expects exception, got (Nullable exception)"))))
+      (marked "(export/global (mut last) (Nullable exception) (ref/null exception)) (export/import/fn echo \"p\" \"echo\" [exception] exception) "
+        "(export/fn relay [] exception (echo |(global/get last)))" "argument 1 of 'echo' expects exception, got (Nullable exception)"))))
 
 (test "empty array defaults distinguish a missing owner argument from a missing element"
   (let/* [
     (fails (lambda [(expr text/T) (reason text/T)]
       (reports (text/format "(import dep :as l)\n(fn main [] i32/T (let x\n   " expr " 42))") (text/format "main.dx:3:" reason)
-        (text/format "(struct (Bag A) [(items (array/T A) :default (array/literal _))]) "
-          "(fn (fresh A) [(items (array/T A) :default (array/literal _))] (array/T A) items)"))))
+        (text/format "(export/struct (Bag A) [(items (array/T A) :default (array/literal _))]) "
+          "(export/fn (fresh A) [(items (array/T A) :default (array/literal _))] (array/T A) items)"))))
     (missing "cannot infer array element type, replace '_' with an element type")]
     (and
       (fails "(l/fresh)" "5: cannot infer type argument 'A' for 'l/fresh'")
@@ -2984,29 +2984,29 @@
 (test "multiple results preserve distinct callback signatures and reject unit slots"
   (let base (text/format
     "(import std/pair) "
-    "(type/alias Step (FnRef i32/T i32/T)) "
-    "(import/values choose \"env\" \"choose\" [Step] (pair/T Step (FnRef bool/T i32/T))) "
-    "(fn flag [(b bool/T)] i32/T (if b 1 0)) ")
+    "(export/type Step (FnRef i32/T i32/T)) "
+    "(export/import/values choose \"env\" \"choose\" [Step] (pair/T Step (FnRef bool/T i32/T))) "
+    "(export/fn flag [(b bool/T)] i32/T (if b 1 0)) ")
     (and
-      (marked base "(fn bad [] unit/T (do (choose |(ref/func flag)) ()))"
+      (marked base "(export/fn bad [] unit/T (do (choose |(ref/func flag)) ()))"
         "argument 1 of 'choose' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
-      (marked base "(fn bad [(s Step)] i32/T (let [_ flag] (choose s) (flag |1)))"
+      (marked base "(export/fn bad [(s Step)] i32/T (let [_ flag] (choose s) (flag |1)))"
         "argument 1 of 'flag' expects bool/T, got i32/T")
-      (marked base "(fn bad [(s Step)] (pair/T Step |unit/T) (new (pair/T Step unit/T) s ())) (export/values \"bad-out\" bad)"
+      (marked base "(export/fn bad [(s Step)] (pair/T Step |unit/T) (new (pair/T Step unit/T) s ())) (export/values \"bad-out\" bad)"
         "invalid native result slot"))))
 
 (test "generic handlers preserve native callback payload types"
   (let base (text/format
     "(tag callback [(FnRef i32/T i32/T)]) "
-    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+    "(export/fn flag [(x bool/T)] i32/T (if x 1 0)) ")
     (and
-      (marked base "(fn (bad A) [(x A)] i32/T (throw callback |(ref/func flag)))"
+      (marked base "(export/fn (bad A) [(x A)] i32/T (throw callback |(ref/func flag)))"
         "argument 1 of 'throw' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
-      (marked base "(fn (bad A) [(x A)] i32/T (try 0 (catch callback [f] (f |false))))"
+      (marked base "(export/fn (bad A) [(x A)] i32/T (try 0 (catch callback [f] (f |false))))"
         "argument 1 of 'f' expects i32/T, got bool/T")
-      (marked base "(fn bad [] i32/T (throw callback |(ref/null-func)))"
+      (marked base "(export/fn bad [] i32/T (throw callback |(ref/null-func)))"
         "argument 1 of 'throw' expects (FnRef i32/T i32/T), got funcref")
-      (marked base "(struct/private Inner []) (tag leak [(FnRef |Inner i32/T)])"
+      (marked base "(struct Inner []) (export/tag leak [(FnRef |Inner i32/T)])"
         "private type in public signature: Inner"))))
 
 (test "nullable native callbacks require refinement and never support GC equality"
@@ -3026,11 +3026,11 @@
 
 (test "nullable callback tables check the source signature and transfer direction"
   (let base (text/format
-    "(type/alias F (FnRef i32/T i32/T)) "
-    "(type/alias G (FnRef bool/T i32/T)) "
-    "(type/alias Slot (Nullable F)) "
-    "(fn id [(n i32/T)] i32/T n) "
-    "(fn flag [(b bool/T)] i32/T (if b 1 0)) "
+    "(export/type F (FnRef i32/T i32/T)) "
+    "(export/type G (FnRef bool/T i32/T)) "
+    "(export/type Slot (Nullable F)) "
+    "(export/fn id [(n i32/T)] i32/T n) "
+    "(export/fn flag [(b bool/T)] i32/T (if b 1 0)) "
     "(table slots Slot 1) "
     "(table full F 1 :init (ref/func id)) ")
     (and
@@ -3040,13 +3040,13 @@
         "table initializer expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))")
       (marked base "(elements slots 0 [|(ref/null-func)])"
         "table initializer expects (Nullable (FnRef i32/T i32/T)), got funcref")
-      (marked base "(fn bad [] unit/T (table/set slots 0 |(ref/func flag)))"
+      (marked base "(export/fn bad [] unit/T (table/set slots 0 |(ref/func flag)))"
         "argument 2 of 'table/set' expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
-      (marked base "(fn bad [] unit/T (table/copy full |slots 0 0 0))"
+      (marked base "(export/fn bad [] unit/T (table/copy full |slots 0 0 0))"
         "destination of 'table/copy' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
-      (marked base "(passive-elements patch Slot [id]) (fn bad [] unit/T (table/init full |patch 0 0 0))"
+      (marked base "(export/passive-elements patch Slot [id]) (export/fn bad [] unit/T (table/init full |patch 0 0 0))"
         "destination of 'table/init' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
-      (marked base "(fn bad [] i32/T (table/call slots 0 [|bool/T] i32/T true))"
+      (marked base "(export/fn bad [] i32/T (table/call slots 0 [|bool/T] i32/T true))"
         "table parameter 1 expects i32/T, got bool/T"))))
 
 (test "nullable callback globals and imported functions preserve both signature and nullability"
@@ -3290,7 +3290,7 @@
     (rejects "(tag x [i32/T]) (fn f [] bool/T (throw x))"
       34 "'throw' expects 1 argument, got 0")))
 
-(fn/private vector-error [(expression text/T) (column i32/T) (message text/T)] bool/T
+(fn vector-error [(expression text/T) (column i32/T) (message text/T)] bool/T
   (rejects (text/format "(fn f [(v v128/T) (n i32/T)] i32/T " expression ")") column message))
 
 (test "each SIMD shape rejects the first lane beyond its width for extraction and replacement"
@@ -3344,36 +3344,36 @@
         "(fn bad [(x T)] i32/T (method C |value x))" "method 'value' is ambiguous in trait 'C'"))))
 
 (test "packed views retain nominal identity and respect trait visibility"
-  (let read "(trait Read (n [Self] i32/T)) "
+  (let read "(export/trait Read (n [Self] i32/T)) "
     (and
-      (marked read "(trait/view |Read :of Read :pack of)" "the trait and packed type need distinct names")
-      (marked "" "(trait/view T :of |Missing :pack of)" "unknown trait 'Missing'")
-      (marked "(trait/private Read (n [Self] i32/T)) " "(trait/view T :of |Read :pack of)"
+      (marked read "(export/trait/view |Read :of Read :pack of)" "the trait and packed type need distinct names")
+      (marked "" "(export/trait/view T :of |Missing :pack of)" "unknown trait 'Missing'")
+      (marked "(trait Read (n [Self] i32/T)) " "(export/trait/view T :of |Read :pack of)"
         "private trait in public signature: Read")
-      (marked (text/format read "(trait/view X :of Read :pack first) (trait/view Y :of Read :pack second) ")
-        "(fn bad [(x X)] Y |x)" "function result expects Y, got X"))))
+      (marked (text/format read "(export/trait/view X :of Read :pack first) (export/trait/view Y :of Read :pack second) ")
+        "(export/fn bad [(x X)] Y |x)" "function result expects Y, got X"))))
 
-(test "private object modifiers hide the generated type, trait and packer in either order"
-  (array/all (array/literal text/T "private&object" "object&private") (lambda [modifiers]
-    (let/* [
-      (dep (text/format "(trait/" modifiers " Read :type T :pack pack (n [Self] i32/T))"))
-      (bad (lambda [(body text/T) (message text/T)]
-        (reports (text/format "(import dep :as c) " body) (text/format "main.dx:1:" message) dep)))]
-      (and (bad "(fn bad [(x c/T)] i32/T 0)" "32: unknown type 'c/T'")
-        (bad "(fn (bad (A c/Read)) [(x A)] i32/T 0)" "32: unknown trait 'c/Read'")
-        (bad "(fn bad [] unit/T (do (c/pack 1) ()))" "43: unbound name 'c/pack'"))))))
+(test "a private object hides its generated type, trait and packer"
+  (let/* [
+    (dep "(trait/object Read :type T :pack pack (n [Self] i32/T))")
+    (bad (lambda [(body text/T) (message text/T)]
+      (reports (text/format "(import dep :as c) " body) (text/format "main.dx:1:" message) dep)))]
+    (and
+      (bad "(fn bad [(x c/T)] i32/T 0)" "32: unknown type 'c/T'")
+      (bad "(fn (bad (A c/Read)) [(x A)] i32/T 0)" "32: unknown trait 'c/Read'")
+      (bad "(fn bad [] unit/T (do (c/pack 1) ()))" "43: unbound name 'c/pack'"))))
 
 (test "imported object packers require evidence and keep the method table opaque"
-  (let api "(trait/object Score :type T :pack pack (score [Self] i32/T))"
+  (let api "(export/trait/object Score :type T :pack pack (score [Self] i32/T))"
     (and (reports "(import dep :as c) (fn bad [] c/T (c/pack true))"
       "main.dx:1:36: 'c/pack' requires bool/T to implement c/Score" api)
       (reports "(import dep :as c) (fn bad [(x c/T)] (-> i32/T) (get x score))"
         "main.dx:1:56: opaque record 'c/T'" api))))
 
 (test "identical object declarations in different namespaces produce distinct types"
-  (let api "(trait/object Read :type T :pack pack (read [Self] i32/T))"
+  (let api "(export/trait/object Read :type T :pack pack (read [Self] i32/T))"
     (marked (text/format "(namespace left " api ") (namespace right " api ") ")
-      "(fn convert [(x left/T)] right/T |x)" "function result expects right/T, got left/T")))
+      "(export/fn convert [(x left/T)] right/T |x)" "function result expects right/T, got left/T")))
 
 (test "immediate application checks annotated slots, later operands and the body after a trap"
   (let start "(fn run [] i32/T "
@@ -3407,4 +3407,4 @@
 (test "immediate application cannot expose an opaque variant through owner inference"
   (array/all (array/literal text/T "d/T" "(d/T _)" "_") (lambda [owner]
     (reports (text/format "(import dep :as d) (fn attempt [] (d/T i32/T) (apply (variant/fn " owner " Secret) 42))")
-      "main.dx:1:66: opaque enum '(d/T i32/T)'" "(enum/opaque (T A) (Secret A))"))))
+      "main.dx:1:66: opaque enum '(d/T i32/T)'" "(export/enum/opaque (T A) (Secret A))"))))

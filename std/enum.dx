@@ -3,14 +3,14 @@
 
 ; Exposes a finite collection of values for a type.
 ; Implements the static values method to supply the enumeration.
-(trait Values (values [] (array/T Self) :static))
+(export/trait Values (values [] (array/T Self) :static))
 
 ; Obtains the choices defined by a Values implementation.
 ; @returns the array in the order supplied by the type.
-(fn (values (Item Values)) [] (array/T Item)
+(export/fn (values (Item Values)) [] (array/T Item)
   (method/static Values values Item))
 
 ; Lists choices other than a fallback.
 ; Filters out every value equal to the fallback.
-(fn (alternatives (Item Values equal/Eq)) [(fallback Item)] (array/T Item)
+(export/fn (alternatives (Item Values equal/Eq)) [(fallback Item)] (array/T Item)
   (array/filter ((values Item)) (lambda [value] (! (equal/same value fallback)))))

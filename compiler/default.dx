@@ -9,7 +9,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private option-item [(type signature/Type)] (Nullable signature/Type)
+(fn option-item [(type signature/Type)] (Nullable signature/Type)
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (ref/nullable item))
@@ -17,35 +17,35 @@
 
 ; Recognizes an optional input.
 ; @returns the type inside a standard option after alias expansion or null for other types.
-(fn payload [(type signature/Type)] (Nullable signature/Type)
+(export/fn payload [(type signature/Type)] (Nullable signature/Type)
   (option-item (signature/underlying type)))
 
 ; Finds the next option payload or a directly callable non-null reference.
 ; Other nullable types do not expose their fields as callback dependencies.
-(fn row-payload [(type signature/Type)] (Nullable signature/Type)
+(export/fn row-payload [(type signature/Type)] (Nullable signature/Type)
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)}
       (if (signature/callable inner) (ref/nullable inner) (ref/null signature/Type)))
     ((:as _ base) (option-item base))))
 
 ; Finds the callback candidate beneath options and an optional nullable reference.
-(fn row-leaf [(type signature/Type)] signature/Type
+(export/fn row-leaf [(type signature/Type)] signature/Type
   (match (row-payload type)
     ((non-null inner) (row-leaf inner))
     (_ type)))
 
 ; Rebuilds the wrappers around the callback carrying its row annotation.
-(fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
+(export/fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
   (replace-leaf type leaf (list/empty)))
 
-(fn/private replace-leaf [(type signature/Type) (leaf signature/Type) (outer (list/T signature/Type))] signature/Type
+(fn replace-leaf [(type signature/Type) (leaf signature/Type) (outer (list/T signature/Type))] signature/Type
   (match (row-payload type)
     ((non-null inner) (replace-leaf inner leaf (list/prepend (signature/underlying type) outer)))
     (_ (list/fold outer leaf (lambda [child wrapper] (with wrapper {args (array/literal _ child)}))))))
 
 ; Validates a default at its declaration.
 ; Checks the marker and any literal or case against the declared type.
-(fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
+(export/fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
   (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T declaration/Presence signature/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
     (let/* [
@@ -67,13 +67,13 @@
         (_ (raise (signature/problem source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
 
 ; Validate before specializing a call or a constructor.
-(fn/private concrete [(type signature/Type)] bool/T
+(fn concrete [(type signature/Type)] bool/T
   (match (get type head)
     ((Variable _ _) false)
     ((Substitution bound) (concrete bound))
     (_ (array/all (get type args) concrete))))
 
-(fn/private check-case [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
+(fn check-case [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
   (marker reader/Form) (label text/T)] (result/T declaration/Case signature/Error)
   (if (! (variant/is-enum type))
     (raise (signature/problem source marker (text/format "variant default for '" name "' needs an enum type")))
@@ -84,7 +84,7 @@
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
         (raise (signature/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 
-(fn/private check [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
+(fn check [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
   (marker reader/Form) (value reader/Form)] (result/T declaration/Presence signature/Error)
   (let/* [
     (expected (signature/underlying type))

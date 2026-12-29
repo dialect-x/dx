@@ -6,15 +6,15 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Point [(path text/T) (line i32/T) (column i32/T)])
+(struct Point [(path text/T) (line i32/T) (column i32/T)])
 
-(struct/private Row [(ordinal i32/T) (offset i32/T) (point (Nullable Point))])
+(struct Row [(ordinal i32/T) (offset i32/T) (point (Nullable Point))])
 
 ; Carries source positions through instruction layout for a single module.
-(struct/opaque T [(points (vector/T Point)) (rows (vector/T Row))])
+(export/struct/opaque T [(points (vector/T Point)) (rows (vector/T Row))])
 
 ; Starts an empty mapping for an opt-in build.
-(fn create [] T
+(export/fn create [] T
   (new T (vector/create) (vector/create)))
 
 ; Returns an instruction marker above the byte range.
@@ -25,7 +25,7 @@
 ; Words from 536870912 through 1073741823 select deferred literal loads.
 ; Words from 1073741824 onward identify deferred call target lists.
 ; Negative words remain reserved for function indices.
-(fn marker [(table T) (file source/Source) (at i32/T)] i32/T
+(export/fn marker [(table T) (file source/Source) (at i32/T)] i32/T
   (let/* [
     (point (line-index/utf16-position (source/lines file) at))
     (points (get table points))
@@ -33,13 +33,13 @@
     (do (vector/push points (new Point (get file path) (get point line) (get point column))) id)))
 
 ; Records a marker after function index expansion and before body size encoding.
-(fn resolve [(table T) (word i32/T) (ordinal i32/T) (offset i32/T)] unit/T
+(export/fn resolve [(table T) (word i32/T) (ordinal i32/T) (offset i32/T)] unit/T
   (let point (if (= word 256) (ref/null Point) (ref/nullable (vector/get (get table points) (- word 517))))
     (vector/push (get table rows) (new Row ordinal offset point))))
 
 ; Writes the marker count and integer fields in emission order and returns the distinct paths as JSON.
 ; Source zero restores the default and positive source numbers start at one.
-(fn stream [(table T) (write (-> i32/T unit/T))] text/T
+(export/fn stream [(table T) (write (-> i32/T unit/T))] text/T
   (let/* [
     (paths ((vector/create text/T)))
     (indices ((map/create text/T i32/T)))

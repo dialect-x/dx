@@ -6,7 +6,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private preview [(code text/T) (column i32/T) (name text/T)] (result/T text/T text/T)
+(fn preview [(code text/T) (column i32/T) (name text/T)] (result/T text/T text/T)
   (rename/preview "sample.dx" (lambda [_] (variant _ Ok code)) false (variant _ None)
     (variant _ Coordinates 1 column) name))
 
@@ -15,7 +15,7 @@
     (entry "sample.dx")
     (code "(import dep)\n(fn f [(y i32/T)] i32/T (let x 2 (+ x (dep/id y))))")
     (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (text/= file entry) (variant _ Ok code) (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))))
+      (if (text/= file entry) (variant _ Ok code) (variant _ Ok "(export/fn id [(n i32/T)] i32/T n)"))))
     (cache (source/cache))
     (open (lambda [(cache source/Cache) (text text/T)]
       (match (source/load-entry entry load false (variant _ None) (variant _ None)
@@ -49,7 +49,7 @@
       (= (source/parse-count saved) 0)
       (= (source/parse-count cache) 1))))
 
-(struct/private Edits [(spans (array/T (array/T i32/T))) (replacement text/T)] :derive [json/Decode])
+(struct Edits [(spans (array/T (array/T i32/T))) (replacement text/T)] :derive [json/Decode])
 
 (test "applying checked edits backwards reproduces the preview across shadowing and Unicode"
   (let/* [
@@ -75,7 +75,7 @@
   (let/* [
     (code "(import base) (fn f [(x i32/T)] i32/T (base/id x))")
     (input (source/single (source/create "<stdin>" code)
-      :read (lambda [_] (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))))]
+      :read (lambda [_] (variant _ Ok "(export/fn id [(n i32/T)] i32/T n)"))))]
     (match input
       ((Ok graph)
         (match (pipeline/prepare graph "function" "")
@@ -94,7 +94,7 @@
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("./std/answer.dx" (variant _ Ok code))
-        ("./std/width.dx" (variant _ Ok "(fn count [] i32/T 40)"))
+        ("./std/width.dx" (variant _ Ok "(export/fn count [] i32/T 40)"))
         (_ (variant _ Err file)))))
     (documents (source/cache))
     (input (match (source/load-entry entry load true (variant _ None) (variant _ None)

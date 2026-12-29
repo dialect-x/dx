@@ -7,15 +7,15 @@
 (import select-table :as table)
 
 ; Describes a single preview and write on the same file.
-(struct Case [(input text/T) (query text/T) (expected text/T) (diagnostic text/T) (status i32/T)])
+(export/struct Case [(input text/T) (query text/T) (expected text/T) (diagnostic text/T) (status i32/T)])
 
-(fn/private accept [(input text/T) (query text/T) (expected text/T)] Case
+(fn accept [(input text/T) (query text/T) (expected text/T)] Case
   (new Case input query expected "" 0))
 
-(fn/private reject [(input text/T) (query text/T) (message text/T)] Case
+(fn reject [(input text/T) (query text/T) (message text/T)] Case
   (new Case input query input message 2))
 
-(fn/private cases [(path text/T)] (array/T Case)
+(fn cases [(path text/T)] (array/T Case)
   (let/* [
     (rows (table/source "3"))
     (edit "(replace (column (where (where (rows Log) state (variant Status Ready)) topic \"alpha\") count) 4)")
@@ -73,7 +73,7 @@
       ; A replacement can match without changing the source.
       (accept "abc" "(replace (atom abc) abc)" "abc"))))
 
-(fn/private prepare [(id i32/T) (item Case)] unit/T
+(fn prepare [(id i32/T) (item Case)] unit/T
   (let/* [
     (message (get item diagnostic))
     (status (get item status))]
@@ -84,11 +84,11 @@
       (file/save (text/format id ".error") (if (= status 2) (text/format message "\n") ""))
       (cli/println (text/format id " " status)))))
 
-(fn/private field [(row json/T) (key text/T)] text/T
+(fn field [(row json/T) (key text/T)] text/T
   (match (json/decode-field row key json/decode-text) ((Ok value) value) (_ (trap))))
 
 ; Applies the rightmost edit first so earlier offsets remain valid.
-(fn/private apply-row [(line text/T) (source text/T)] text/T
+(fn apply-row [(line text/T) (source text/T)] text/T
   (let/* [
     (row (match (json/read line) ((Ok value) value) (_ (trap))))
     (start (match (json/decode-field row "start" json/decode-i32) ((Ok n) n) (_ (trap))))
@@ -100,7 +100,7 @@
         (text/slice-code-units source end size))
       (trap))))
 
-(fn/private replay [(id i32/T) (item Case)] unit/T
+(fn replay [(id i32/T) (item Case)] unit/T
   (match (cli/read-file-text (text/format id ".preview"))
     ((Ok lines)
       (let updated (array/fold-right (text/lines lines) (get item input) apply-row)
@@ -109,7 +109,7 @@
     (_ (trap))))
 
 ; Prepares the patch files or replays their JSON previews independently of the selector.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array mode path)
       (let items (cases path)

@@ -2,18 +2,18 @@
 (import std/array)
 (import std/equal)
 
-(fn/private row [(minute i32/T) (open i32/T) (high i32/T) (low i32/T) (close i32/T) (volume i32/T)] bar/T
+(fn row [(minute i32/T) (open i32/T) (high i32/T) (low i32/T) (close i32/T) (volume i32/T)] bar/T
   (new bar/T (i64/from-i32 minute) (i64/from-i32 open) (i64/from-i32 high)
     (i64/from-i32 low) (i64/from-i32 close) (i64/from-i32 volume)))
 
-(fn/private bucket [(start i32/T) (open i32/T) (high i32/T) (low i32/T)
+(fn bucket [(start i32/T) (open i32/T) (high i32/T) (low i32/T)
   (close i32/T) (volume i32/T) (samples i32/T)] bar/Bucket
   (new bar/Bucket (i64/from-i32 start) (i64/from-i32 open) (i64/from-i32 high)
     (i64/from-i32 low) (i64/from-i32 close) (i64/from-i32 volume) samples))
 
-(fn/private flat [(i i32/T)] bar/T (row i i i i i 1))
+(fn flat [(i i32/T)] bar/T (row i i i i i 1))
 
-(fn/private rejects [(input (array/T bar/T)) (width i32/T) (expected bar/Error)] bool/T
+(fn rejects [(input (array/T bar/T)) (width i32/T) (expected bar/Error)] bool/T
   (match (bar/resample input width)
     ((Err error) (equal/same error expected))
     (_ false)))

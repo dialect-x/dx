@@ -3,7 +3,7 @@
 
 (test "the generated call starts at column four on the fourth line"
   (text/= (check/program 1)
-    "(fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n    (divide 1)\n    ()))"))
+    "(export/fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n    (divide 1)\n    ()))"))
 
 (test "call mappings must cover exactly the written lines in the same source"
   (and

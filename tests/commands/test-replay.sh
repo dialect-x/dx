@@ -85,10 +85,10 @@ printf '%s' '(import std/array)
 (import std/shrink)
 (import std/text)
 
-(fn/private round-trip [(items (array/T i32/T))] (array/T i32/T)
+(fn round-trip [(items (array/T i32/T))] (array/T i32/T)
   (array/of-iter (iter/of-byte-array (byte-array/of-array items))))
 
-(fn/private lossless [(items (array/T i32/T))] bool/T
+(fn lossless [(items (array/T i32/T))] bool/T
   (equal/same (round-trip items) items))
 
 (test "byte round trip" [seed]
@@ -106,8 +106,8 @@ printf '%s' '(import std/array)
 (import std/shrink)
 (import std/text)
 
-(fn/private empty [] i32/T -1)
-(fn/private step [(stored i32/T) (op i32/T)] (shrink/Step i32/T text/T)
+(fn empty [] i32/T -1)
+(fn step [(stored i32/T) (op i32/T)] (shrink/Step i32/T text/T)
   (if (>= op 0) (variant _ Next op)
     (if (< stored 0) (variant _ Invalid)
       (if (= stored (i32/& stored 255)) (variant _ Next stored)

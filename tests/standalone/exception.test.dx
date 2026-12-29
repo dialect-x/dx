@@ -2,21 +2,21 @@
 (import std/result)
 
 ; Carries the failure code and retry decision across handlers.
-(struct Detail [(code i32/T) (retry bool/T)])
+(export/struct Detail [(code i32/T) (retry bool/T)])
 
-(tag issue [Detail i64/T])
-(tag other [Detail i64/T])
-(tag stop [])
+(export/tag issue [Detail i64/T])
+(export/tag other [Detail i64/T])
+(export/tag stop [])
 
-(tag resume [(FnRef i32/T i32/T)])
+(export/tag resume [(FnRef i32/T i32/T)])
 
-(fn/private advance [(n i32/T)] i32/T (+ n 1))
+(fn advance [(n i32/T)] i32/T (+ n 1))
 
-(fn/private (recover-step A) [(x A) (read (FnRef A i32/T))] i32/T
+(fn (recover-step A) [(x A) (read (FnRef A i32/T))] i32/T
   (try (throw resume (ref/func advance))
     (catch resume [next] (next (read x)))))
 
-(fn/private score [(b bool/T)] i32/T (if b 41 0))
+(fn score [(b bool/T)] i32/T (if b 41 0))
 
 (test "generic handlers invoke callback payloads with the signature declared by the tag"
   (and
@@ -24,12 +24,12 @@
     (= (recover-step 40 (ref/func advance)) 42)))
 
 ; Carries a pending callback or skips the step.
-(enum Task (Run (FnRef i32/T i32/T)) (Skip))
+(export/enum Task (Run (FnRef i32/T i32/T)) (Skip))
 
 ; Transfers the pending work to the handler.
-(tag schedule [Task])
+(export/tag schedule [Task])
 
-(fn/private evaluate [(n i32/T)] i32/T :effects []
+(fn evaluate [(n i32/T)] i32/T :effects []
   (let task (try (throw schedule (variant Task Run (ref/func advance)))
     (catch/ref schedule [next err] next))
     (match task
@@ -39,7 +39,7 @@
 (test "a handler can return a callback inside the caught case"
   (= (evaluate 41) 42))
 
-(fn/private forward [(n i32/T)] i32/T
+(fn forward [(n i32/T)] i32/T
   (try
     (throw issue (new Detail n true) (i64/literal "2"))
     (catch/ref issue [{:retry} _ caught]
@@ -51,7 +51,7 @@
     (catch other [_ _] 0)
     (catch issue [{:code} offset] (+ code (i64/low-bits offset)))) 42))
 
-(fn/private classify [(fail bool/T)] i32/T
+(fn classify [(fail bool/T)] i32/T
   (let outcome (try
     (if fail (throw stop) (variant result/T Ok 42))
     (catch stop [] (variant result/T Err false)))
@@ -62,13 +62,13 @@
 (test "the protected body and handler can infer complementary result types"
   (and (= (classify false) 42) (= (classify true) 0)))
 
-(fn/private early [] i32/T
+(fn early [] i32/T
   (try (rethrow (return 42)) (catch/all 0)))
 
 (test "an early return bypasses rethrow and the enclosing handler"
   (= (early) 42))
 
-(fn/private from-payload [] i32/T
+(fn from-payload [] i32/T
   (try
     (throw issue (return 42) (trap))
     (catch issue [_ _] 0)))
@@ -76,7 +76,7 @@
 (test "an exit in a payload skips later arguments and the throw"
   (= (from-payload) 42))
 
-(fn/private recover [] i32/T
+(fn recover [] i32/T
   (try
     (try (throw stop)
       (catch/all [e] (rethrow (ref/nullable e))))
@@ -85,13 +85,13 @@
 (test "a nullable exception reference can reach a tagged handler"
   (= (recover) 42))
 
-(tag signal [i32/T])
-(tag fields [i32/T i32/T])
+(export/tag signal [i32/T])
+(export/tag fields [i32/T i32/T])
 
-(fn/private send [(n i32/T)] i32/T
+(fn send [(n i32/T)] i32/T
   (if (= n 0) 7 (throw signal n)))
 
-(fn/private dispatch [(n i32/T)] i32/T
+(fn dispatch [(n i32/T)] i32/T
   (block :done i32/T
     (if (< n 0) (leave :done 9)
       (+ 1 (block :done i32/T
@@ -100,7 +100,7 @@
 (test "a forwarded catch targets the inner label and bypasses the pending addition"
   (and (= (dispatch -1) 9) (= (dispatch 0) 10) (= (dispatch 41) 42)))
 
-(fn/private unpack [(swap bool/T)] i32/T
+(fn unpack [(swap bool/T)] i32/T
   (let [x y] (block :done (pair/T i32/T i32/T)
     (if swap
       (try (throw fields 20 22) (catch fields [a b] (leave :done (new pair/T b a))))
@@ -110,9 +110,9 @@
 (test "a two-slot handler preserves the written order of its fields"
   (and (= (unpack false) 2) (= (unpack true) -2)))
 
-(global (mut visits) i32/T 0)
+(export/global (mut visits) i32/T 0)
 
-(fn/private count [(mode i32/T)] i32/T
+(fn count [(mode i32/T)] i32/T
   (do
     (global/set visits 0)
     (block :finish unit/T

@@ -5,16 +5,16 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private names [] (array/T text/T)
+(fn names [] (array/T text/T)
   (array/literal text/T "fold-case" "uppercase" "lowercase" "nfd" "nfc" "nfkd" "nfkc"
     "is-nfd" "is-nfc" "is-nfkd" "is-nfkc" "boundaries"))
 
-(fn/private ensure [(condition bool/T) (message text/T)] unit/T
+(fn ensure [(condition bool/T) (message text/T)] unit/T
   (if condition () (do (cli/eprintln message) (cli/exit 1))))
 
-(fn/private size [(name text/T)] i32/T (byte-array/length (fixture/read name)))
+(fn size [(name text/T)] i32/T (byte-array/length (fixture/read name)))
 
-(fn/private character [] unit/T
+(fn character [] unit/T
   (let/* [
     (original (fixture/read "base"))
     (basic (size "basic"))
@@ -29,7 +29,7 @@
       (cli/println (text/format "Character probe sizes in bytes: { basic: " basic ", digits: " digits
         ", letters: " letters ", both: " both " }")))))
 
-(fn/private conversion [] unit/T
+(fn conversion [] unit/T
   (let all (size "all")
     (do
       (array/for-each (names) (lambda [name]

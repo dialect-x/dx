@@ -1,7 +1,7 @@
 (import std/option)
 
 ; Tests whether the emitter can discard a primitive after evaluating its operands.
-(fn discardable [(name text/T)] bool/T
+(export/fn discardable [(name text/T)] bool/T
   (match name
     ((:or "array/literal" "packed-array/literal" "array/length" "packed-array/length" "text/code-unit-length") true)
     (_ (match (opcode name)
@@ -9,7 +9,7 @@
       (_ false)))))
 
 ; Returns the single-byte Wasm opcode of a checked scalar or reference primitive.
-(fn opcode [(name text/T)] (option/T i32/T)
+(export/fn opcode [(name text/T)] (option/T i32/T)
   (match name
     ((:or "+" "i32/+") (variant _ Some 106))
     ((:or "-" "i32/-") (variant _ Some 107))
@@ -144,7 +144,7 @@
     (_ (variant _ None))))
 
 ; Returns the opcode of a saturating conversion after the Wasm 0xfc prefix.
-(fn saturating [(name text/T)] (option/T i32/T)
+(export/fn saturating [(name text/T)] (option/T i32/T)
   (match name
     ("i32/truncate-saturating-f32" (variant _ Some 0))
     ("i32/truncate-saturating-f32-unsigned" (variant _ Some 1))
@@ -157,13 +157,13 @@
     (_ (variant _ None))))
 
 ; Recognizes single-byte instructions whose operand values can cause a trap.
-(fn can-trap [(code i32/T)] bool/T
+(export/fn can-trap [(code i32/T)] bool/T
   (match code
     ((:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177) 212) true)
     (_ false)))
 
 ; Identifies primitives that lower directly to a single Wasm instruction.
-(fn has-opcode [(name text/T)] bool/T
+(export/fn has-opcode [(name text/T)] bool/T
   (match (opcode name)
     ((Some _) true)
     (_ (match (saturating name) ((Some _) true) (_ false)))))

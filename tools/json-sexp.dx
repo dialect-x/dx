@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/sexp)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Converts JSON from a shell pipeline.

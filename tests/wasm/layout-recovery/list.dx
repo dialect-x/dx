@@ -1,7 +1,7 @@
 (import std/list)
 
 ; Checks tail identity and distinguishes boolean lists from integer lists.
-(fn probe [(n i32/T)] i32/T
+(export/fn probe [(n i32/T)] i32/T
   (let/* [
     (tail (list/prepend n (list/empty)))
     (items (list/prepend 4 tail))

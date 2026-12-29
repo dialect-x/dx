@@ -124,7 +124,7 @@ Choose a new path for the offline page and run these commands from the checkout 
 
 The large number is the selected close in currency units.
 The second row shows the open, high, low, volume, five-bucket simple moving average and seven-change relative strength index.
-The [indicators](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/finance/technical-analysis/README.md#indicators-aligned-to-buckets) restart after missing or incomplete intervals.
+The [indicators](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/finance/technical-analysis/README.md#indicators-aligned-to-buckets) restart after missing or incomplete intervals.
 A double dash marks an unavailable value.
 
 Tick 17 selects the missing 10:55 interval.

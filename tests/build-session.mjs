@@ -56,18 +56,18 @@ async function toolchainChecks(launcher, root, blocked, regular) {
   const check = (args, input) => spawnSync(launcher, ['check', ...args],
     {cwd: root, env: blocked, input, encoding: 'utf8'})
   for (const [file, code, type] of [
-    [source, '(enum (T A E) (Ok A) (Err E)) (fn echo [(x (T i32/T bool/T))] (T i32/T bool/T) (variant T Ok (try/result x)))',
+    [source, '(export/enum (T A E) (Ok A) (Err E)) (export/fn echo [(x (T i32/T bool/T))] (T i32/T bool/T) (variant T Ok (try/result x)))',
       '(-> (T i32/T bool/T) (T i32/T bool/T))'],
-    [dependency, '(enum (T A) (None) (Some A)) (fn echo [(x (T i32/T))] (T i32/T) (variant T Some (try/option x)))',
+    [dependency, '(export/enum (T A) (None) (Some A)) (export/fn echo [(x (T i32/T))] (T i32/T) (variant T Some (try/option x)))',
       '(-> (T i32/T) (T i32/T))'],
   ]) {
     const overlay = 'check-source ' + JSON.stringify(code)
     const input = ['check', overlay, overlay + ' type 1 ' + (code.indexOf('echo') + 1),
-      'check-source "(fn bad [] i32/T true)"', 'check'].join('\n')
+      'check-source "(export/fn bad [] i32/T true)"', 'check'].join('\n')
     const expected = reference(file, input)
     assert.deepEqual(expected.trimEnd().split('\n').map(line => JSON.parse(line)), [
       {ok: true}, {ok: true}, {ok: true, type},
-      {ok: false, diagnostic: file + ':1:18: function result expects i32/T, got bool/T'}, {ok: true}])
+      {ok: false, diagnostic: file + ':1:25: function result expects i32/T, got bool/T'}, {ok: true}])
     const got = check(['--stdio', file], input)
     assert.equal(got.status, 0, got.stderr)
     assert.equal(got.stdout, expected)
@@ -93,7 +93,7 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     const query = 'definition --offset ' + offset
     const original = (await compare(query, true)).definition
     assert.ok(original.startsWith(dependency + ':'))
-    const detached = 'check-source "(fn f [] i32/T true)"'
+    const detached = 'check-source "(export/fn f [] i32/T true)"'
     await compare(detached, false)
     assert.equal((await compare(query, true)).definition, original)
     // This dependency is absent from the overlay and must still invalidate the saved definition.
@@ -101,7 +101,7 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     edit(dependency, '\n' + initial)
     const moved = (await compare(query, true)).definition
     assert.equal(moved, original.replace(/:(\d+):/, (_, line) => ':' + (Number(line) + 1) + ':'))
-    await compare('check-source "(fn f [] i32/T 42)"', true)
+    await compare('check-source "(export/fn f [] i32/T 42)"', true)
     edit(dependency, '(')
     assert.ok((await compare('check', false)).diagnostic.startsWith(dependency + ':'))
     edit(dependency, initial)
@@ -129,10 +129,10 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     }
     try {
       await verify('check', {ok: true})
-      edit(entry, '(fn f [] i32/T true)')
-      const error = {ok: false, diagnostic: entry + ':1:16: function result expects i32/T, got bool/T'}
+      edit(entry, '(export/fn f [] i32/T true)')
+      const error = {ok: false, diagnostic: entry + ':1:23: function result expects i32/T, got bool/T'}
       await verify('check', error)
-      await verify('check-source "(fn f [] i32/T 42)" type 1 5', {ok: true, type: '(-> i32/T)'})
+      await verify('check-source "(export/fn f [] i32/T 42)" type 1 12', {ok: true, type: '(-> i32/T)'})
       await verify('check', error)
       edit(entry, saved)
       await verify('check', {ok: true})
@@ -163,8 +163,8 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     }
     try {
       await build({ok: true})
-      edit(file, '(fn f [] i32/T true)')
-      await build({ok: false, diagnostic: file + ':1:16: function result expects i32/T, got bool/T'})
+      edit(file, '(export/fn f [] i32/T true)')
+      await build({ok: false, diagnostic: file + ':1:23: function result expects i32/T, got bool/T'})
       edit(file, original)
       await build({ok: true})
     } finally {
@@ -246,7 +246,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
   const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
   const overlay = 'check-source ' + JSON.stringify(code.replace('i32/T', 'bool/T'))
   const {project, root, workspace, dependency, source, manifest, lock} =
-    localLibrary(app, code, '(fn value [] i32/T 42)', '(fn value [] bool/T true)', explicit)
+    localLibrary(app, code, '(export/fn value [] i32/T 42)', '(export/fn value [] bool/T true)', explicit)
   const args = ['check', ...(explicit ? ['--workspace', '..'] : []), '--stdio', 'main.dx']
   const proc = spawn(launcher, args, {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
@@ -266,7 +266,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(true, 'definition 2 21')
     // Undo between unsaved texts must revalidate files absent from the active graph.
     const imported = 'check-source ' + JSON.stringify(code)
-    const detached = 'check-source "(fn other [] i32/T 42)"'
+    const detached = 'check-source "(export/fn other [] i32/T 42)"'
     const left = join(root, 'left/api.dx')
     const definition = imported + ' definition 2 21'
     const initial = (await compare(true, definition)).definition
@@ -274,12 +274,12 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(true, detached)
     assert.equal((await compare(true, definition)).definition, initial)
     await compare(true, detached)
-    edit(left, '\n(fn value [] i32/T 42)')
+    edit(left, '\n(export/fn value [] i32/T 42)')
     assert.notEqual((await compare(true, definition)).definition, initial)
     await compare(true, detached)
-    edit(left, '(fn value [] i32/T true)')
+    edit(left, '(export/fn value [] i32/T true)')
     assert.ok((await compare(false, imported)).diagnostic.startsWith(left + ':'))
-    edit(left, '(fn value [] i32/T 42)')
+    edit(left, '(export/fn value [] i32/T 42)')
     await compare(true, detached)
     assert.equal((await compare(true, definition)).definition, initial)
     await compare(false, overlay)
@@ -287,9 +287,9 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(false)
     assert.equal((await compare(true, overlay + ' type 2 5')).type, '(-> bool/T)')
     const api = join(root, 'right/api.dx')
-    edit(api, '(fn value [] bool/T 42)')
+    edit(api, '(export/fn value [] bool/T 42)')
     assert.ok((await compare(false, overlay)).diagnostic.startsWith(api + ':'))
-    edit(api, '(fn value [] i32/T 42)')
+    edit(api, '(export/fn value [] i32/T 42)')
     await compare(true)
     edit(manifest, '(')
     await compare(false)
@@ -297,7 +297,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(false, overlay)
     edit(manifest, dependency('left'))
     await compare(true)
-    await compare(true, 'check-source "(fn f [] i32/T 42)"')
+    await compare(true, 'check-source "(export/fn f [] i32/T 42)"')
     writeFileSync(lock, 'stale', {flag: 'wx'})
     assert.match((await compare(false)).diagnostic, /dx\.lock/)
     unlinkSync(lock)
@@ -346,7 +346,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     assert.deepEqual(JSON.parse((await responses.next()).value), {ok: true})
     renameSync(workspace, workspace + '.old')
     cpSync(workspace + '.old', workspace, {recursive: true, force: false, errorOnExist: true})
-    edit(join(workspace, 'right/api.dx'), '(fn value [] bool/T true)')
+    edit(join(workspace, 'right/api.dx'), '(export/fn value [] bool/T true)')
     moving.stdin.write('check\n' + overlay + '\n')
     assert.equal(JSON.parse((await responses.next()).value).ok, false)
     assert.deepEqual(JSON.parse((await responses.next()).value), {ok: true})
@@ -358,8 +358,8 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
 
 // Keep the publisher on its original grants and compare every successful revision with a fresh compiler.
 async function libraryBuilds(launcher, app, blocked, module, explicit) {
-  const value = number => '(fn value [] i32/T ' + number + ')'
-  const body = '(import dep/api)\n(fn answer [] i32/T (compile (api/value)))'
+  const value = number => '(export/fn value [] i32/T ' + number + ')'
+  const body = '(import dep/api)\n(export/fn answer [] i32/T (compile (api/value)))'
   const code = module ? body : '(import std/cli)\n' + body + '\n(fn main [] unit/T (cli/println (answer)))'
   const {project, root, workspace, dependency, source, manifest, lock} =
     localLibrary(app, code, value(41), value(42), explicit)
@@ -452,7 +452,7 @@ function libraryRuns(launcher, app, blocked, regular) {
   (do
     (cli/println (api/value))
     (cli/println (match (cli/read-file-text "message") ((Ok data) data) (_ "denied")))))`,
-    '(fn value [] i32/T 42)', '(fn value [] i32/T 43)', true)
+    '(export/fn value [] i32/T 42)', '(export/fn value [] i32/T 43)', true)
   writeFileSync(join(project, 'message'), 'granted', {flag: 'wx'})
   const flags = ['--compiler', standalone, '--workspace', workspace]
   const run = (env, status, ...options) => {
@@ -464,10 +464,10 @@ function libraryRuns(launcher, app, blocked, regular) {
   assert.equal(run(blocked, 0).stdout, '42\ndenied\n')
   assert.equal(run(blocked, 0, '--read-dir', '.').stdout, '42\ngranted\n')
   assert.equal(run(blocked, 0).stdout, '42\ndenied\n')
-  edit(join(root, 'left/api.dx'), '(fn value [] i32/T true)')
+  edit(join(root, 'left/api.dx'), '(export/fn value [] i32/T true)')
   assert.match(run(blocked, 1).stderr, /left\/api\.dx/)
   edit(source, `(import std/cli)
-(import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+(export/import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
 (fn main [] unit/T (do (cli/println "ran") (now) ()))`)
   for (const cached of [false, true]) {
     if (cached) execFileSync(launcher, ['build', ...flags, source, '-o', 'clock.wasm'], {cwd: project, env: blocked})
@@ -477,7 +477,7 @@ function libraryRuns(launcher, app, blocked, regular) {
     assert.equal(run(blocked, 0, '--allow-clock').stdout, 'ran\n')
     assert.equal(run(regular, 1).stderr, rejected.stderr)
   }
-  edit(source, `(import/fn tick "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)
+  edit(source, `(export/import/fn tick "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)
 (fn main [] unit/T (do (tick) ()))`)
   assert.equal(run(blocked, 45).stdout, '')
   execFileSync(launcher, ['build', ...flags, source, '-o', 'other.wasm'], {cwd: project, env: blocked})
@@ -509,7 +509,7 @@ async function checkoutSessions(checker, jobs = 1) {
     cpSync(new URL('../' + name, import.meta.url), join(root, name), {recursive: true, force: false, errorOnExist: true})
   }
   writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
-  writeFileSync(join(app, 'value.dx'), '(fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
+  writeFileSync(join(app, 'value.dx'), '(export/fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
   cpSync(standalone, compiler, {force: false, errorOnExist: true})
   execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
   // Each group boots its own checkout from an empty cache with Node blocked.
@@ -642,7 +642,7 @@ async function replacedDirectory() {
   const path = join(root, 'main.dx')
   const save = n => {
     mkdirSync(root)
-    writeFileSync(path, '(fn value [] i32/T ' + n + ')', {flag: 'wx'})
+    writeFileSync(path, '(export/fn value [] i32/T ' + n + ')', {flag: 'wx'})
   }
   save(41)
   const proc = spawn(dx, ['build', '--module', '--stdio', path, '-o', output], {cwd})
@@ -713,7 +713,7 @@ esac
   for (const size of ['9', '7', '08']) {
     writeFileSync(join(cwd, 'frame'), Buffer.concat([Buffer.from('DXWASM1 ' + size + '\n'), wasm]))
     const bytes = execFileSync(dx, ['build', '--module', '-'],
-      {cwd, input: '(import std/text)\n(fn answer [] i32/T 42)', env: environment, timeout: 30000})
+      {cwd, input: '(import std/text)\n(export/fn answer [] i32/T 42)', env: environment, timeout: 30000})
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.answer(), 42)
   }
   assert.equal(readFileSync(join(cwd, 'calls'), 'utf8'), 'stream\n'.repeat(3))
@@ -722,9 +722,9 @@ esac
 // Only declared files may start a new session and every switch must pick up current inputs.
 async function batchBuilds() {
   const other = join(cwd, 'second entry.dx')
-  writeFileSync(entry, '(fn answer [] i32/T 21)')
-  writeFileSync(other, '(import leaf) (fn answer [] i32/T (leaf/value))', {flag: 'wx'})
-  writeFileSync(leaf, '(fn value [] i32/T 42)')
+  writeFileSync(entry, '(export/fn answer [] i32/T 21)')
+  writeFileSync(other, '(import leaf) (export/fn answer [] i32/T (leaf/value))', {flag: 'wx'})
+  writeFileSync(leaf, '(export/fn value [] i32/T 42)')
   const names = ['--', '--batch', 'main.dx', 'second entry.dx', 'unsaved.dx']
   const session = compilerSession(compilerArgs(standalone, sourceLayout(entry), 'session', names))
   async function verify(file) {
@@ -733,7 +733,7 @@ async function batchBuilds() {
     assert.deepEqual(await session.request('module'), {ok: true, wasm, sources})
   }
   try {
-    const text = '(import leaf) (fn answer [] i32/T (leaf/value))'
+    const text = '(import leaf) (export/fn answer [] i32/T (leaf/value))'
     const inspect = (...queries) => 'inspect-source ' + JSON.stringify(text) + '\t' + queries.join('\t')
     const overlay = inspect('module')
     // A grouped reply preserves each checker's raw bytes, including diagnostic text.
@@ -764,7 +764,7 @@ async function batchBuilds() {
     }
     assert.equal((await session.request('check-source ' + JSON.stringify(text) + ' module')).ok, false)
     // Consecutive revisions can be in flight together while each reply stays with its request.
-    const broken = 'inspect-source ' + JSON.stringify('(fn answer [] i32/T missing)') + '\tcheck'
+    const broken = 'inspect-source ' + JSON.stringify('(export/fn answer [] i32/T missing)') + '\tcheck'
     const wave = [inspect('check', 'module'), broken, inspect('effects answer', 'module', 'check')]
     const ordered = []
     for (const request of wave) ordered.push(await session.exchange(request))
@@ -779,18 +779,18 @@ async function batchBuilds() {
     assert.deepEqual(await session.request('entry main.dx'), {ok: true})
     await verify(entry)
     assert.deepEqual(await inspectReplies(), first)
-    writeFileSync(leaf, '(fn value [] i32/T 43)')
+    writeFileSync(leaf, '(export/fn value [] i32/T 43)')
     const next = await inspectReplies()
     assert.equal(next.ok, true)
     assert.notEqual(next.wasm, first.wasm)
     writeFileSync(entry, text)
-    writeFileSync(leaf, '(fn value [] i32/T false)')
+    writeFileSync(leaf, '(export/fn value [] i32/T false)')
     assert.match((await session.request('module')).diagnostic, /leaf\.dx/)
     assert.match((await inspectReplies()).diagnostic, /leaf\.dx/)
-    writeFileSync(leaf, '(fn value [] i32/T 42)')
+    writeFileSync(leaf, '(export/fn value [] i32/T 42)')
     assert.deepEqual(await session.request('module'), first)
     await verify(entry)
-    writeFileSync(entry, '(fn answer [] i32/T 21)')
+    writeFileSync(entry, '(export/fn answer [] i32/T 21)')
     assert.deepEqual(await session.request(overlay), first)
     await verify(entry)
     assert.equal((await session.request('entry leaf.dx')).ok, false)
@@ -798,9 +798,9 @@ async function batchBuilds() {
     assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
     await verify(other)
     // A dependency's predictions can come from the baseline that supplied a checked body.
-    writeFileSync(leaf, '(fn/private inc [(x i32/T)] i32/T (+ x 1))\n' +
-      '(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))')
-    const caller = value => writeFileSync(other, `(import leaf) (fn run [(f (FnRef i32/T i32/T))] i32/T (+ (leaf/use f) ${value}))`)
+    writeFileSync(leaf, '(fn inc [(x i32/T)] i32/T (+ x 1))\n' +
+      '(export/fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))')
+    const caller = value => writeFileSync(other, `(import leaf) (export/fn run [(f (FnRef i32/T i32/T))] i32/T (+ (leaf/use f) ${value}))`)
     // Build twice before any inspection can supply the predictions.
     for (const value of [11, 12]) {
       caller(value)
@@ -817,8 +817,8 @@ async function batchBuilds() {
         await verify(other)
       }
     }
-    writeFileSync(other, '(import leaf) (fn answer [] i32/T (leaf/value))')
-    writeFileSync(leaf, '(fn value [] i32/T true)')
+    writeFileSync(other, '(import leaf) (export/fn answer [] i32/T (leaf/value))')
+    writeFileSync(leaf, '(export/fn value [] i32/T true)')
     assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
     assert.match((await session.request('check')).diagnostic, /leaf\.dx/)
     assert.deepEqual(await session.request('entry main.dx'), {ok: true})
@@ -841,8 +841,8 @@ async function mixedBuilds() {
   }
   try {
     writeFileSync(manifest, '(library "example")', {flag: 'wx'})
-    writeFileSync(entry, '(import leaf) (namespace local (fn value [] i32/T 1)) (fn main [] unit/T (leaf/go))')
-    writeFileSync(leaf, '(fn go [] unit/T ())')
+    writeFileSync(entry, '(import leaf) (namespace local (export/fn value [] i32/T 1)) (fn main [] unit/T (leaf/go))')
+    writeFileSync(leaf, '(export/fn go [] unit/T ())')
     assert.deepEqual(await session.check(), {ok: true})
     await verify(false)
     await verify(true)
@@ -855,25 +855,25 @@ async function mixedBuilds() {
     unlinkSync(lock)
     await verify(true)
     await verify(false)
-    writeFileSync(leaf, '(fn go [] unit/T false)')
+    writeFileSync(leaf, '(export/fn go [] unit/T false)')
     assert.equal((await session.build(false)).ok, false)
-    writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "fixed"))')
+    writeFileSync(leaf, '(import std/cli) (export/fn go [] unit/T (cli/println "fixed"))')
     await verify(true)
     await verify(false)
     // Moving a dependency later must also move its position in the next validation pass.
     const extra = join(cwd, 'extra.dx')
-    writeFileSync(extra, '(fn value [] i32/T 1)', {flag: 'wx'})
-    const body = '(fn answer [] i32/T (extra/value)) (fn main [] unit/T (leaf/go))'
+    writeFileSync(extra, '(export/fn value [] i32/T 1)', {flag: 'wx'})
+    const body = '(export/fn answer [] i32/T (extra/value)) (fn main [] unit/T (leaf/go))'
     writeFileSync(entry, '(import extra) (import leaf) ' + body)
     await verify(true)
     writeFileSync(entry, '(import leaf) (import extra) ' + body)
     await verify(true)
-    writeFileSync(extra, '(fn value [] i32/T 2)')
+    writeFileSync(extra, '(export/fn value [] i32/T 2)')
     await verify(true)
-    writeFileSync(leaf, '(fn go [] unit/T ())')
-    writeFileSync(extra, '(fn value [] i32/T 3)')
+    writeFileSync(leaf, '(export/fn go [] unit/T ())')
+    writeFileSync(extra, '(export/fn value [] i32/T 3)')
     await verify(true)
-    writeFileSync(entry, '(fn answer [] i32/T 42)')
+    writeFileSync(entry, '(export/fn answer [] i32/T 42)')
     assert.equal((await session.build(false)).ok, false)
     await verify(true)
     writeFileSync(entry, '(fn main [] unit/T ())')
@@ -894,8 +894,8 @@ async function mixedBuilds() {
 async function restoredBuild() {
   const manifest = join(cwd, 'lib.dx')
   const lock = join(cwd, 'dx.lock')
-  const dep = '(fn value [] i32/T 7)'
-  const main = '(import leaf) (fn answer [] i32/T (+ (compile (+ 20 15)) (leaf/value)))'
+  const dep = '(export/fn value [] i32/T 7)'
+  const main = '(import leaf) (export/fn answer [] i32/T (+ (compile (+ 20 15)) (leaf/value)))'
   writeFileSync(manifest, '(library "undo")', {flag: 'wx'})
   edit(entry, main)
   edit(leaf, dep)
@@ -920,7 +920,7 @@ async function restoredBuild() {
     const first = await compile(true)
     assert.equal(first.ok, true)
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(first.bytes)).exports.answer(), 42)
-    edit(leaf, '(fn value [] i32/T false)')
+    edit(leaf, '(export/fn value [] i32/T false)')
     await failure(/leaf.dx.*expects i32\/T, got bool\/T/)
     unlinkSync(leaf)
     await failure(/leaf/)
@@ -930,7 +930,7 @@ async function restoredBuild() {
     unlinkSync(lock)
     assert.deepEqual(await compile(false), first)
     assert.deepEqual(await compile(false), first)
-    edit(leaf, '(fn value [] i32/T true)')
+    edit(leaf, '(export/fn value [] i32/T true)')
     await failure(/leaf.dx.*expects i32\/T, got bool\/T/)
     edit(leaf, dep)
     edit(entry, main.replace('15', '16'))
@@ -944,7 +944,7 @@ async function restoredBuild() {
 
 async function buildSessions() {
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
-  const simple = '(fn go [] unit/T ())'
+  const simple = '(export/fn go [] unit/T ())'
   writeFileSync(leaf, simple)
   const proc = spawn(dx, ['build', '--stdio', 'main.dx', '-o', 'session.wasm'],
     {cwd, env, stdio: ['pipe', 'pipe', 'inherit']})
@@ -967,7 +967,7 @@ async function buildSessions() {
     writeFileSync(output, 'replace me')
     assert.deepEqual(await request(), {ok: true})
     assert.deepEqual(readFileSync(output), first)
-    writeFileSync(leaf, '(fn go [] unit/T 1)')
+    writeFileSync(leaf, '(export/fn go [] unit/T 1)')
     const invalid = spawnSync(dx, ['build', entry], {cwd, encoding: 'utf8'})
     const reply = await request()
     assert.equal(invalid.status, 1)
@@ -982,7 +982,7 @@ async function buildSessions() {
     unlinkSync(leaf)
     assert.match((await request()).diagnostic, /leaf\.dx/)
     assert.deepEqual(readFileSync(output), first)
-    writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
+    writeFileSync(leaf, '(import std/cli) (export/fn go [] unit/T (cli/println "hello"))')
 
     assert.deepEqual(await request(), {ok: true})
     const second = fresh('wasm')
@@ -1010,7 +1010,7 @@ async function buildSessions() {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
   }
-  writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
+  writeFileSync(leaf, '(import std/cli) (export/fn go [] unit/T (cli/println "hello"))')
   const wat = join(cwd, 'main.wat')
   const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(reply), {ok: true})
@@ -1034,17 +1034,17 @@ async function buildSessions() {
     assert.equal(spawnSync(dx, ['build', '--module', entry, ...args], {cwd}).status, 2)
     assert.equal(spawnSync(dx, ['build', '--module', '--stdio', entry, ...args], {cwd}).status, 2)
   }
-  writeFileSync(entry, '(import leaf) (fn answer [] i32/T (leaf/value))')
-  writeFileSync(leaf, '(fn value [] i32/T 42)')
+  writeFileSync(entry, '(import leaf) (export/fn answer [] i32/T (leaf/value))')
+  writeFileSync(leaf, '(export/fn value [] i32/T 42)')
   const build = ['build', '--module', entry]
   execFileSync(dx, [...build, '--format', 'wat'], {cwd})
   execFileSync('wasm-tools', ['parse', wat, '-o', output])
   const answer = () => new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.answer()
   assert.equal(answer(), 42)
-  writeFileSync(leaf, '(fn value [] i32/T 43)')
+  writeFileSync(leaf, '(export/fn value [] i32/T 43)')
   execFileSync(dx, [...build, '-o', output], {cwd})
   assert.equal(answer(), 43)
-  writeFileSync(leaf, '(fn value [] i32/T false)')
+  writeFileSync(leaf, '(export/fn value [] i32/T false)')
   assert.equal(spawnSync(dx, [...build, '-o', output], {cwd}).status, 1)
   assert.equal(answer(), 43)
 
@@ -1073,70 +1073,70 @@ async function buildSessions() {
     assert.equal((await rebuild()).ok, false)
     assert.equal(answer(), 43)
     // Exercise dependency edits above the ordinary one-million-unit retention limit.
-    edit(entry, ';' + 'x'.repeat(1048576) + '\n(import leaf) (fn answer [] i32/T (leaf/value))')
-    edit(leaf, '(fn value [] i32/T 42)')
+    edit(entry, ';' + 'x'.repeat(1048576) + '\n(import leaf) (export/fn answer [] i32/T (leaf/value))')
+    edit(leaf, '(export/fn value [] i32/T 42)')
     await verify(42)
-    edit(leaf, '(fn value [] i32/T 43)')
+    edit(leaf, '(export/fn value [] i32/T 43)')
     await verify(43)
-    edit(leaf, '(fn value [] i32/T true)')
-    assert.match((await rebuild()).diagnostic, /leaf\.dx:1:20: function result expects i32\/T, got bool\/T/)
+    edit(leaf, '(export/fn value [] i32/T true)')
+    assert.match((await rebuild()).diagnostic, /leaf\.dx:1:27: function result expects i32\/T, got bool\/T/)
     assert.equal(answer(), 43)
-    edit(leaf, '(fn value [] i32/T 44)')
+    edit(leaf, '(export/fn value [] i32/T 44)')
     await verify(44)
     const stable = join(cwd, 'stable.dx')
     const extra = join(cwd, 'added.dx')
-    writeFileSync(stable, '(fn value [] i32/T 1)', {flag: 'wx'})
-    writeFileSync(extra, '(fn value [] i32/T 43)', {flag: 'wx'})
-    edit(entry, '(import leaf) (import stable) (fn answer [] i32/T (+ (leaf/value) (stable/value)))')
-    edit(leaf, '(import added) (fn value [] i32/T (added/value))')
+    writeFileSync(stable, '(export/fn value [] i32/T 1)', {flag: 'wx'})
+    writeFileSync(extra, '(export/fn value [] i32/T 43)', {flag: 'wx'})
+    edit(entry, '(import leaf) (import stable) (export/fn answer [] i32/T (+ (leaf/value) (stable/value)))')
+    edit(leaf, '(import added) (export/fn value [] i32/T (added/value))')
     await verify(44)
-    edit(leaf, '(fn value [] i32/T true)')
-    assert.match((await rebuild()).diagnostic, /leaf\.dx:1:20: function result expects i32\/T, got bool\/T/)
+    edit(leaf, '(export/fn value [] i32/T true)')
+    assert.match((await rebuild()).diagnostic, /leaf\.dx:1:27: function result expects i32\/T, got bool\/T/)
     assert.equal(answer(), 44)
-    edit(leaf, '(fn value [] i32/T 44)')
+    edit(leaf, '(export/fn value [] i32/T 44)')
     await verify(45)
-    edit(extra, '(fn value [] i32/T 45)')
-    edit(leaf, '(import added) (fn value [] i32/T (added/value))')
+    edit(extra, '(export/fn value [] i32/T 45)')
+    edit(leaf, '(import added) (export/fn value [] i32/T (added/value))')
     await verify(46)
-    edit(leaf, '(fn value [] i32/T 44)')
-    writeFileSync(entry, '(import leaf) (fn answer [] i32/T (+ 1 (leaf/value)))')
+    edit(leaf, '(export/fn value [] i32/T 44)')
+    writeFileSync(entry, '(import leaf) (export/fn answer [] i32/T (+ 1 (leaf/value)))')
     await verify(45)
     const good = readFileSync(output)
     unlinkSync(leaf)
     assert.equal((await rebuild()).ok, false)
     assert.deepEqual(readFileSync(output), good)
-    writeFileSync(leaf, '(fn value [] i32/T 45)')
+    writeFileSync(leaf, '(export/fn value [] i32/T 45)')
     await verify(46)
     unlinkSync(output)
     linkSync(leaf, output)
     assert.match((await rebuild()).diagnostic, /Invalid output path/)
-    assert.equal(readFileSync(output, 'utf8'), '(fn value [] i32/T 45)')
+    assert.equal(readFileSync(output, 'utf8'), '(export/fn value [] i32/T 45)')
     unlinkSync(output)
     await verify(46)
     // A fixed declaration offset must never authorize a changed callback field.
-    const job = bound => '(import leaf) (fn answer [] i32/T (leaf/value)) ' +
-      '(fn inspect [(value Job)] i32/T 1) (struct Job [(work (-> i32/T' + bound + '))])'
+    const job = bound => '(import leaf) (export/fn answer [] i32/T (leaf/value)) ' +
+      '(export/fn inspect [(value Job)] i32/T 1) (export/struct Job [(work (-> i32/T' + bound + '))])'
     edit(entry, job(''))
     await verify(45)
     edit(entry, job(' :effects []'))
     assert.match((await rebuild()).diagnostic, /cannot export a function with checked callback fields or payloads/)
     assert.equal(answer(), 45)
     edit(entry, job(''))
-    edit(leaf, '(fn value [] i32/T 46)')
+    edit(leaf, '(export/fn value [] i32/T 46)')
     await verify(46)
     // Exercise scalar exchanges before a frame that spans multiple pipe buffers.
     const large = '雪\\n'.repeat(40000)
-    writeFileSync(entry, '(fn answer [] i32/T (compile (+ 40 7))) (fn label [] text/T "' + large + '")')
+    writeFileSync(entry, '(export/fn answer [] i32/T (compile (+ 40 7))) (export/fn label [] text/T "' + large + '")')
     await verify(47)
     assert.ok(readFileSync(output).length > 131072)
     await verify(47)
 
     // Queued public requests must stay separate from the private evaluator replies.
-    const scalars = operand => '(fn answer [] i32/T (compile (i32/div 96 ' + operand + ')))\n' +
-      '(fn wide [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
-      '(fn flag [] bool/T (compile (> 21 5)))\n' +
-      '(fn label [] text/T (compile "雪🌍"))\n' +
-      '(fn length [] i32/T (text/code-unit-length (label)))'
+    const scalars = operand => '(export/fn answer [] i32/T (compile (i32/div 96 ' + operand + ')))\n' +
+      '(export/fn wide [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
+      '(export/fn flag [] bool/T (compile (> 21 5)))\n' +
+      '(export/fn label [] text/T (compile "雪🌍"))\n' +
+      '(export/fn length [] i32/T (text/code-unit-length (label)))'
     const beforeTrap = readFileSync(output)
     writeFileSync(entry, scalars(0))
     worker.stdin.write('build\ncheck\nbuild\n')
@@ -1148,9 +1148,9 @@ async function buildSessions() {
     assert.deepEqual(await next(), trap)
     assert.deepEqual(readFileSync(output), beforeTrap)
     for (const [source, reason] of [
-      ['(fn/private spin [] i32/T (spin)) (fn answer [] i32/T (compile (spin)))', /compile-time fuel exhausted/],
-      ['(fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 129))))', /at most 128 compile-time UTF-16/],
-      ['(fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 5000000))))', /compile-time memory limit exceeded/],
+      ['(fn spin [] i32/T (spin)) (export/fn answer [] i32/T (compile (spin)))', /compile-time fuel exhausted/],
+      ['(export/fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 129))))', /at most 128 compile-time UTF-16/],
+      ['(export/fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 5000000))))', /compile-time memory limit exceeded/],
     ]) {
       writeFileSync(entry, source)
       const failed = await rebuild()

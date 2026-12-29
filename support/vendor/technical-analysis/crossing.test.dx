@@ -7,12 +7,12 @@
 (import std/iter)
 (import std/option)
 
-(type/alias/private Values (array/T (option/T f64/T)))
+(type/alias Values (array/T (option/T f64/T)))
 
-(fn/private value [(x f64/T)] (option/T f64/T)
+(fn value [(x f64/T)] (option/T f64/T)
   (variant _ Some x))
 
-(fn/private numbers [(items (array/T i32/T))] Values
+(fn numbers [(items (array/T i32/T))] Values
   (array/map items (lambda [x] (value (f64/from-i32 x)))))
 
 (test "a level marks departures from equality and direct changes of side"
@@ -50,7 +50,7 @@
       (match (crossing/pair empty one) ((Err (LengthMismatch 0 1)) true) (_ false))
       (match (crossing/pair two one) ((Err (LengthMismatch 2 1)) true) (_ false)))))
 
-(fn/private breaks-history [(gap (option/T f64/T))] bool/T
+(fn breaks-history [(gap (option/T f64/T))] bool/T
   (let/* [
     (low (value (f64/literal -1)))
     (high (value (f64/literal 1)))
@@ -104,7 +104,7 @@
       ((Ok (:array (Quiet) (Down) (Quiet) (Up))) true)
       (_ false))))
 
-(fn/private bucket [(start i32/T) (price i32/T) (samples i32/T)] bar/Bucket
+(fn bucket [(start i32/T) (price i32/T) (samples i32/T)] bar/Bucket
   (let tick (i64/from-i32 price)
     (new bar/Bucket (i64/from-i32 start) tick tick tick tick (i64/from-i32 0) samples)))
 
@@ -129,7 +129,7 @@
             (_ false))))
       (_ false))))
 
-(fn/private unchanged [(items Values) (original Values)] bool/T
+(fn unchanged [(items Values) (original Values)] bool/T
   (iter/all (iter/range 0 (array/length items))
     (lambda [i] (ref/same (array/get items i) (array/get original i)))))
 
@@ -150,12 +150,12 @@
       (_ false))))
 
 ; Generated prices range from -3 to 3 and the code 4 represents a gap.
-(fn/private observations [(codes (array/T i32/T))] Values
+(fn observations [(codes (array/T i32/T))] Values
   (array/map codes (lambda [x]
     (if (= x 4) (variant (option/T f64/T) None) (value (f64/from-i32 x))))))
 
 ; Recompute each transition independently from two small integer differences.
-(fn/private expected [(left (array/T i32/T)) (right (array/T i32/T)) (i i32/T)] crossing/T
+(fn expected [(left (array/T i32/T)) (right (array/T i32/T)) (i i32/T)] crossing/T
   (if (= i 0) (variant _ Quiet)
     (let/* [
       (a (array/get left (- i 1)))

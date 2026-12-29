@@ -3,47 +3,47 @@
 (import std/text)
 
 ; Combines three optional digits.
-(fn digits [(a i32/T :default 1) (b i32/T :default 2) (c i32/T :default 3)] i32/T
+(export/fn digits [(a i32/T :default 1) (b i32/T :default 2) (c i32/T :default 3)] i32/T
   (+ (* 100 a) (+ (* 10 b) c)))
 
 ; Uses all three defaults.
-(fn defaults [] i32/T (digits))
+(export/fn defaults [] i32/T (digits))
 
 ; Skips the middle argument.
-(fn supplied [] i32/T (digits 4 :c 7))
+(export/fn supplied [] i32/T (digits 4 :c 7))
 
 ; Calls the function through a local binding.
-(fn passed [] i32/T (let f digits (f 5 6 7)))
+(export/fn passed [] i32/T (let f digits (f 5 6 7)))
 
-(fn/private (pick A) [(value A) (active bool/T :default true) (fallback i32/T :default 7)] i32/T
+(fn (pick A) [(value A) (active bool/T :default true) (fallback i32/T :default 7)] i32/T
   (if active fallback 0))
 
 ; Combines inferred and explicit type arguments.
-(fn generic [] i32/T (+ (pick false) ((pick i32/T) 2 :fallback 35)))
+(export/fn generic [] i32/T (+ (pick false) ((pick i32/T) 2 :fallback 35)))
 
-(fn/private wide [(x i64/T :default (i64/literal "9007199254740993"))] i64/T x)
+(fn wide [(x i64/T :default (i64/literal "9007199254740993"))] i64/T x)
 
 ; Returns an exact wide default.
-(fn large [] i64/T (wide))
+(export/fn large [] i64/T (wide))
 
-(fn/private fraction [(x f64/T :default (f64/literal 0.25))] f64/T x)
+(fn fraction [(x f64/T :default (f64/literal 0.25))] f64/T x)
 
 ; Returns a fractional default.
-(fn decimal [] f64/T (fraction))
+(export/fn decimal [] f64/T (fraction))
 
-(fn/private count [(name text/T :default "λ") (unused unit/T :default ())] i32/T
+(fn count [(name text/T :default "λ") (unused unit/T :default ())] i32/T
   (text/code-unit-length name))
 
 ; Counts code units in a default string.
-(fn characters [] i32/T (count))
+(export/fn characters [] i32/T (count))
 
 ; Allocates a command line.
-(fn make [(n i32/T)] (array/T text/T) (array/repeat "" n))
+(export/fn make [(n i32/T)] (array/T text/T) (array/repeat "" n))
 
 ; Installs one foreign argument.
-(fn put [(a (array/T text/T)) (i i32/T) (v text/T)] unit/T (array/set a i v))
+(export/fn put [(a (array/T text/T)) (i i32/T) (v text/T)] unit/T (array/set a i v))
 
-(fn/private specs [(mode i32/T)] (array/T argument/Spec)
+(fn specs [(mode i32/T)] (array/T argument/Spec)
   (let flag (argument/flag "verbose" "v" "Trace work.")
     (match mode
       (1 (array/literal argument/Spec flag flag))
@@ -65,7 +65,7 @@
         (argument/rest "other" "Remaining inputs."))))))
 
 ; Parses a command line against the selected declaration.
-(fn parse [(mode i32/T) (argv (array/T text/T))] text/T
+(export/fn parse [(mode i32/T) (argv (array/T text/T))] text/T
   (match (argument/parse "demo" "A sample command." (specs mode) argv)
     ((Err error) (argument/diagnostic "demo" error))
     ((Ok (:or (Help value) (Version value))) value)
@@ -77,7 +77,7 @@
         (option/value-or (argument/value opts "file") "?") "|" (text/join (argument/values opts "other") ",")))))
 
 ; Dispatches commands with shared and local options.
-(fn route [(mode i32/T) (argv (array/T text/T))] text/T
+(export/fn route [(mode i32/T) (argv (array/T text/T))] text/T
   (let/* [
     (run (argument/command 1 "run" "Run a file." (specs 0)))
     (other (argument/command 2 (if (= mode 14) "bad key" "build") "Build." (specs (match mode (15 1) (23 10) (_ 9)))))
@@ -109,20 +109,20 @@
         (text/format tag "|" (text/join (argument/values opts "other") ","))))))
 
 ; Completes a color option on a command or subcommand.
-(fn complete [(multiple bool/T) (words (array/T text/T))] (array/T text/T)
+(export/fn complete [(multiple bool/T) (words (array/T text/T))] (array/T text/T)
   (if multiple
     (argument/complete-commands (array/literal _)
       (array/literal _ (argument/command 1 "run" "" (specs 0))) words)
     (argument/complete (specs 0) words)))
 
 ; Counts returned suggestions.
-(fn size [(words (array/T text/T))] i32/T (array/length words))
+(export/fn size [(words (array/T text/T))] i32/T (array/length words))
 
 ; Reads a suggestion by position.
-(fn word [(words (array/T text/T)) (i i32/T)] text/T (array/get words i))
+(export/fn word [(words (array/T text/T)) (i i32/T)] text/T (array/get words i))
 
 ; Counts UTF-16 code units.
-(fn units [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn units [(s text/T)] i32/T (text/code-unit-length s))
 
 ; Reads one code unit from a result.
-(fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+(export/fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))

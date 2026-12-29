@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/text)
 
-(fn/private call [(op text/T) (types text/T) (body text/T) (result text/T)] unit/T
+(fn call [(op text/T) (types text/T) (body text/T) (result text/T)] unit/T
   (cli/println (text/format
     "(module\n"
     types "\n"
@@ -10,7 +10,7 @@
     "  (func (export \"run\") (result " result ") ref.func $provide " op " $base))")))
 
 ; Emits a callback subtype fixture that calls through the parent's result signature.
-(fn generate [(op text/T) (kind text/T)] unit/T
+(export/fn generate [(op text/T) (kind text/T)] unit/T
   (let/* [
     (base "  (type $base (sub (func (result anyref))))\n")
     (child "  (type $child (sub final $base (func (result eqref))))")

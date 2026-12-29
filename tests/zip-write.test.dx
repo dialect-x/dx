@@ -8,10 +8,10 @@
 (import std/u16-array)
 (import std/zip)
 
-(fn/private short [(bytes byte-array/T) (at i32/T)] i32/T
+(fn short [(bytes byte-array/T) (at i32/T)] i32/T
   (option/value-or (byte-array/read-u16-le bytes at) -1))
 
-(fn/private empty-entry [(name text/T)] zip/Entry
+(fn empty-entry [(name text/T)] zip/Entry
   (new zip/Entry name (byte-array/literal)))
 
 (test "an empty ZIP consists only of the 22-byte end record"

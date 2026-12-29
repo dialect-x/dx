@@ -2,27 +2,27 @@
 (import std/cli)
 (import std/text)
 
-(fn/private address [(width text/T) (offset i32/T)] text/T
+(fn address [(width text/T) (offset i32/T)] text/T
   (text/format "(" width ".const " offset ")"))
 
-(fn/private constant [(bits i32/T) (value i64/T)] text/T
+(fn constant [(bits i32/T) (value i64/T)] text/T
   (text/format "(i" bits ".const " (text/of-i64 value) ")"))
 
-(fn/private invoke [(instance text/T) (op text/T) (bits i32/T) (pointer text/T) (args text/T)] text/T
+(fn invoke [(instance text/T) (op text/T) (bits i32/T) (pointer text/T) (args text/T)] text/T
   (text/format "(invoke " instance " \"" op bits "\" " pointer
     (if (text/= args "") "" (text/format " " args)) ")"))
 
-(fn/private returns [(call text/T) (bits i32/T) (value i64/T)] unit/T
+(fn returns [(call text/T) (bits i32/T) (value i64/T)] unit/T
   (cli/println (text/format "(assert_return " call " " (constant bits value) ")")))
 
-(fn/private read-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T)] unit/T
+(fn read-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T)] unit/T
   (returns (invoke instance "read" bits pointer "") bits expected))
 
-(fn/private write-cell [(instance text/T) (bits i32/T) (pointer text/T) (value i64/T)] unit/T
+(fn write-cell [(instance text/T) (bits i32/T) (pointer text/T) (value i64/T)] unit/T
   (cli/println (invoke instance "write" bits pointer (constant bits value))))
 
 ; Computes the expected value with ordinary integer operations at the cell width.
-(fn/private update-result [(op text/T) (bits i32/T) (before i64/T) (operand i64/T)] i64/T
+(fn update-result [(op text/T) (bits i32/T) (before i64/T) (operand i64/T)] i64/T
   (let value
     (match op
       ("sub" (i64/- before operand))
@@ -33,18 +33,18 @@
       (_ (trap)))
     (if (= bits 32) (i64/from-i32 (i64/low-bits value)) value)))
 
-(fn/private update-case [(op text/T) (bits i32/T) (pointer text/T) (before i64/T) (operand i64/T)] unit/T
+(fn update-case [(op text/T) (bits i32/T) (pointer text/T) (before i64/T) (operand i64/T)] unit/T
   (do
     (write-cell "$writer" bits pointer before)
     (returns (invoke "$reader" op bits pointer (constant bits operand)) bits before)
     (read-cell "$writer" bits pointer (update-result op bits before operand))))
 
-(fn/private compare-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T) (replacement i64/T) (before i64/T)] unit/T
+(fn compare-cell [(instance text/T) (bits i32/T) (pointer text/T) (expected i64/T) (replacement i64/T) (before i64/T)] unit/T
   (returns
     (invoke instance "compare" bits pointer (text/format (constant bits expected) " " (constant bits replacement)))
     bits before))
 
-(fn/private trapped-accesses [(bits i32/T) (pointer text/T) (value i64/T) (replacement i64/T) (reason text/T)] unit/T
+(fn trapped-accesses [(bits i32/T) (pointer text/T) (value i64/T) (replacement i64/T) (reason text/T)] unit/T
   (let/* [
     (one (constant bits (i64/from-i32 1)))
     (old (constant bits value))
@@ -57,7 +57,7 @@
         (invoke "$reader" "read" bits pointer ""))
       (lambda [call] (cli/println (text/format "(assert_trap " call " \"" reason "\")"))))))
 
-(fn/private full-width [(width text/T) (bits i32/T) (value i64/T) (replacement i64/T) (maximum i64/T)] unit/T
+(fn full-width [(width text/T) (bits i32/T) (value i64/T) (replacement i64/T) (maximum i64/T)] unit/T
   (let/* [
     (page-size 65536)
     (offset (- page-size (i32// bits 8)))
@@ -87,7 +87,7 @@
       (read-cell "$full" bits pointer replacement))))
 
 ; Emits ordinary memory accessors as an independent check of the client instructions.
-(fn/private host-access [(width text/T) (bits i32/T)] unit/T
+(fn host-access [(width text/T) (bits i32/T)] unit/T
   (cli/println
     (text/format
       "  (func (export \"read" bits "\") (param " width ") (result i" bits ")"
@@ -96,7 +96,7 @@
       " (i" bits ".store (local.get 0) (local.get 1)))")))
 
 ; Emits full-width atomic memory assertions for the requested address type.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (args (cli/args))
     (width (match (array/maybe-get args 0)

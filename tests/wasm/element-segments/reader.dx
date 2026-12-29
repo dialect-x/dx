@@ -2,16 +2,16 @@
 (import std/wasm)
 
 ; Reports a reader event and its operand or byte offset.
-(import/fn emit "test" "emit" [i32/T i32/T] unit/T)
+(export/import/fn emit "test" "emit" [i32/T i32/T] unit/T)
 
 ; Creates the caller's module buffer.
-(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
+(export/fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
 
 ; Stores one byte received across the module boundary.
-(fn put [(bytes byte-array/T) (at i32/T) (value i32/T)] unit/T
+(export/fn put [(bytes byte-array/T) (at i32/T) (value i32/T)] unit/T
   (byte-array/set bytes at value))
 
-(fn/private instructions [(items (list/T wasm/Instruction))] unit/T
+(fn instructions [(items (list/T wasm/Instruction))] unit/T
   (list/fold items () (lambda [_ item]
     (match item
       ((RefFunc index) (emit 210 index))
@@ -22,7 +22,7 @@
       ((End) (emit 11 0))
       (_ (trap))))))
 
-(fn/private segment [(item wasm/ElementSegment)] unit/T
+(fn segment [(item wasm/ElementSegment)] unit/T
   (do
     (match (get item mode)
       ((Active table offset) (do (emit 0 table) (instructions offset)))
@@ -36,7 +36,7 @@
       ((Expressions items) (list/fold items () (lambda [_ expression] (instructions expression)))))))
 
 ; Emits each segment in order or one diagnostic at the offending byte.
-(fn read [(bytes byte-array/T)] unit/T
+(export/fn read [(bytes byte-array/T)] unit/T
   (match (wasm/element-segments bytes)
     ((Ok segments) (list/fold segments () (lambda [_ item] (segment item))))
     ((Err error)

@@ -316,7 +316,7 @@ An exported function such as `read: func(value: option<u32>) -> u32` in the `sto
 (import std/option)
 
 ; Implements the WIT export `example:bridge/store@1.0.0#read`.
-(fn store--read [(value (option/T i32/T))] i32/T
+(export/fn store--read [(value (option/T i32/T))] i32/T
   (trap))
 ```
 
@@ -479,7 +479,7 @@ The state module can import `wit-type` to hold other resources, since dX imports
 
 ```lisp
 ; wit-state.dx
-(struct file [(mut name text/T)])
+(export/struct file [(mut name text/T)])
 ```
 
 Create a resource with `wit-type/new--file` and read its state with `wit-type/state--file`.
@@ -490,13 +490,13 @@ It also provides a destructor that receives the state once, when the last owner 
 (import wit-state)
 (import wit-type)
 
-(fn files--file--constructor [(name text/T)] wit-type/resource--file
+(export/fn files--file--constructor [(name text/T)] wit-type/resource--file
   (wit-type/new--file (new wit-state/file name)))
 
-(fn files--file--name [(self wit-type/resource--file)] text/T
+(export/fn files--file--name [(self wit-type/resource--file)] text/T
   (get (wit-type/state--file self) name))
 
-(fn files--file--destructor [(state wit-state/file)] unit/T
+(export/fn files--file--destructor [(state wit-state/file)] unit/T
   ())
 ```
 
@@ -522,7 +522,7 @@ Functions exported directly by the world use the imported type.
 Declare the state as `export--file` in `wit-state.dx` and keep the imported resource in it.
 
 ```lisp
-(struct export--file [(mut inner (option/T wit-type/resource--file))])
+(export/struct export--file [(mut inner (option/T wit-type/resource--file))])
 ```
 
 To give an imported resource back to its owner, move it out of the state before dropping the exported resource.
@@ -555,7 +555,7 @@ Pass an action to `wit-type/after-return` to run it once the caller has the resu
 This export returns a stream and then fills it.
 
 ```lisp
-(fn wire--produce [(bytes byte-array/T)] wit-type/stream--u8
+(export/fn wire--produce [(bytes byte-array/T)] wit-type/stream--u8
   (let [writer reader] (wit-type/create--stream--u8)
     (do
       (wit-type/after-return (lambda []
@@ -577,7 +577,7 @@ Add `--start` to the name of an asynchronous import to start it and continue.
 It returns a `wit-type/call` with the type of the result, which `wit-type/await-call` waits for.
 
 ```lisp
-(fn/private measured [(bytes byte-array/T)] i32/T
+(fn measured [(bytes byte-array/T)] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (call (incoming/wire--measure--start reader))
@@ -604,7 +604,7 @@ Use `wit-type/waitable` to put calls with different result types in the same arr
 It leaves the results available for `wit-type/await-call`.
 
 ```lisp
-(fn/private first [(labels (wit-type/call (array/T text/T))) (count (wit-type/call i32/T))] i32/T
+(fn first [(labels (wit-type/call (array/T text/T))) (count (wit-type/call i32/T))] i32/T
   (wit-type/wait-any (array/literal _ (wit-type/waitable labels) (wit-type/waitable count))))
 ```
 
@@ -637,7 +637,7 @@ It arrives as a parameter of an export or as the result of an import, and it can
 | `(drop--stream--u8 stream)` | Releases the stream and tells the writer to stop |
 
 ```lisp
-(fn/private total [(stream wit-type/stream--u8) (sum i32/T)] i32/T
+(fn total [(stream wit-type/stream--u8) (sum i32/T)] i32/T
   (match (wit-type/read--stream--u8 stream 65536)
     ((Some bytes) (total stream (+ sum (byte-array/length bytes))))
     (_ (do (wit-type/drop--stream--u8 stream) sum))))
@@ -663,7 +663,7 @@ This program writes a line to standard output through WASI 0.3.
 It passes the stream on before writing because each write waits for a reader.
 
 ```lisp
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let/* [
     ([writer reader] (wit-type/create--stream--u8))
     (finished (incoming/stdout--write-via-stream reader))
@@ -684,7 +684,7 @@ A byte stream uses `byte-array/T` and all other supported streams use `array/T` 
 For example, `stream<s16>` uses `array/T i32/T` and `stream<label>` for a record named `label` uses `array/T wit-type/record--label`.
 
 ```lisp
-(fn/private sum [(data wit-type/stream--s16) (total i32/T)] i32/T
+(fn sum [(data wit-type/stream--s16) (total i32/T)] i32/T
   (match (wit-type/read--stream--s16 data 64)
     ((Some items) (sum data (array/fold items total (lambda [n item] (+ n item)))))
     (_ (do (wit-type/drop--stream--s16 data) total))))
@@ -751,7 +751,7 @@ WASI 0.3 pairs a stream with a future that reports whether the transfer succeede
 This program copies standard input to standard output and fails if either side does.
 
 ```lisp
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let/* [
     ([stream finished] (incoming/stdin--read-via-stream))
     (written (incoming/stdout--write-via-stream stream))]

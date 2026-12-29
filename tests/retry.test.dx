@@ -2,9 +2,9 @@
 (import std/iter)
 (import std/retry :as r)
 
-(fn/private ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
+(fn ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
 
-(fn/private policy [(limit i32/T) (initial d/T) (cap d/T)] r/T
+(fn policy [(limit i32/T) (initial d/T) (cap d/T)] r/T
   (match (r/create limit initial cap) ((Some state) state) (_ (trap))))
 
 (test "invalid schedules are rejected and the initial call counts toward the limit"
@@ -18,7 +18,7 @@
       (match (r/after-failure first false) ((Stop (Permanent)) true) (_ false))
       (match (r/after-failure first false :cancelled true) ((Stop (Cancelled)) true) (_ false)))))
 
-(fn/private verify [(state r/T) (index i32/T) (initial i32/T) (cap i32/T)] bool/T
+(fn verify [(state r/T) (index i32/T) (initial i32/T) (cap i32/T)] bool/T
   (let/* [
     (power (i32/<< initial (- index 1)))
     (delay (if (> power cap) cap power))]

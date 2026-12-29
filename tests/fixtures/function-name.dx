@@ -4,14 +4,14 @@
 (import std/vector)
 
 ; Lists the top-level functions and host imports checked by a compiler entry graph.
-(fn collect [(source text/T)] (array/T text/T)
+(export/fn collect [(source text/T)] (array/T text/T)
   (let names ((vector/create text/T))
     (do
       (array/for-each (comment/declarations source) (lambda [form]
         (match (comment/fields source (get form start) :limit 2)
           ((:array head name)
             (match (text/slice source (get head start) (get head end))
-              ((:or "fn" "fn/private" "import/fn" "import/values")
+              ((:or "fn" "export/fn" "import/fn" "import/values" "export/import/fn" "export/import/values")
                 (let field (match (comment/fields source (get name start) :limit 1)
                   ((:array first) first)
                   (_ name))

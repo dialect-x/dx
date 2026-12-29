@@ -12,7 +12,7 @@
     (! (order/min true false))
     (order/max false true)))
 
-(struct Event [(done bool/T) (offset i64/T)] :derive [equal/Eq order/Ord])
+(export/struct Event [(done bool/T) (offset i64/T)] :derive [equal/Eq order/Ord])
 
 (test "derived ordering uses the boolean first and signed offsets to break ties"
   (let/* [

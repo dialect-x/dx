@@ -2,17 +2,17 @@
 (import std/result)
 
 (namespace model
-  (struct (Box A) [(item A)])
+  (export/struct (Box A) [(item A)])
 
-  (fn (empty A) [] (Nullable (Box A))
+  (export/fn (empty A) [] (Nullable (Box A))
     (ref/null (Box A))))
 
-(fn/private (read A) [(box (Nullable (model/Box A)))] (option/T A)
+(fn (read A) [(box (Nullable (model/Box A)))] (option/T A)
   (match box
     ((non-null row) (variant option/T Some (get row item)))
     (null (variant option/T None))))
 
-(fn/private missing [] (Nullable (model/Box i32/T))
+(fn missing [] (Nullable (model/Box i32/T))
   (model/empty))
 
 (test "a nullable generic record keeps its identity and payload through widening"
@@ -30,7 +30,7 @@
       (! (ref/test structref absent))
       (ref/test (Nullable structref) absent))))
 
-(fn/private (none A) [] (option/T A)
+(fn (none A) [] (option/T A)
   (variant option/T None))
 
 (test "either reference operand can specialize a generic constructor or factory"
@@ -42,9 +42,9 @@
       (! (ref/same item (none)))
       (! (ref/same (ref/nullable (none)) (ref/nullable item))))))
 
-(struct/private Log [(mut digits i32/T)])
+(struct Log [(mut digits i32/T)])
 
-(fn/private record [(log Log) (digit i32/T)] i32/T
+(fn record [(log Log) (digit i32/T)] i32/T
   (do (set log digits (+ (* 10 (get log digits)) digit)) digit))
 
 (test "complementary reference payloads run once in source order"
@@ -54,16 +54,16 @@
       (! (ref/same (variant result/T Err (record log 3)) (variant result/T Ok (record log 4))))
       (= (get log digits) 1234))))
 
-(fn/private interrupt [(log Log)] bool/T
+(fn interrupt [(log Log)] bool/T
   (ref/same (return true) (new model/Box (record log 1))))
 
 (test "an exiting operand skips the remaining allocation"
   (let log (new Log 0)
     (and (interrupt log) (= (get log digits) 0))))
 
-(enum/private Sample (Pair (Nullable eq/T) eq/T))
+(enum Sample (Pair (Nullable eq/T) eq/T))
 
-(fn/private classify [(sample Sample)] i32/T
+(fn classify [(sample Sample)] i32/T
   (match sample
     ((Pair null _) 0)
     ((Pair (i31 n) _) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))
@@ -83,7 +83,7 @@
       (= (classify (variant Sample Pair (ref/nullable items) row)) -1)
       (= (classify (variant Sample Pair (ref/nullable row) number)) -2))))
 
-(fn/private escape [(value (Nullable i31/T))] i32/T
+(fn escape [(value (Nullable i31/T))] i32/T
   (block :done
     (+ 1 (match value
       ((non-null n) (leave :done (i32/from-i31 n)))
@@ -93,7 +93,7 @@
   (and (= (escape (ref/null i31/T)) 1)
     (= (escape (ref/nullable (i31/from-i32 42))) 42)))
 
-(fn/private guarded [(value (Nullable i31/T))] i32/T
+(fn guarded [(value (Nullable i31/T))] i32/T
   (match value
     ((non-null n) :when (< (i32/from-i31 n) 0) 0)
     ((non-null n) (i32/from-i31 n))
@@ -111,14 +111,14 @@
       (= (i32/from-i31 bits) -1)
       (= (i32/from-i31-unsigned bits) 2147483647))))
 
-(type/alias/private Flag (option/T bool/T))
-(type/alias/private Row (array/T (Nullable (model/Box i32/T))))
-(type/alias/private Step (FnRef i32/T i32/T))
-(type/alias/private Slots (array/T (Nullable Step)))
+(type/alias Flag (option/T bool/T))
+(type/alias Row (array/T (Nullable (model/Box i32/T))))
+(type/alias Step (FnRef i32/T i32/T))
+(type/alias Slots (array/T (Nullable Step)))
 
-(fn/private next [(x i32/T)] i32/T (+ x 1))
+(fn next [(x i32/T)] i32/T (+ x 1))
 
-(fn/private inspect [(x eq/T)] i32/T
+(fn inspect [(x eq/T)] i32/T
   (match x
     ((:is Flag (Some b)) (if b 1 0))
     ((:is (option/T i32/T) (Some n)) n)
@@ -147,7 +147,7 @@
     (= (inspect (eq/of-ref (array/literal (Nullable Step) (ref/nullable (ref/func next))))) 42)
     (= (inspect (eq/of-ref (array/literal funcref (ref/func next)))) 7)))
 
-(fn/private scalar-kind [(x eq/T)] i32/T
+(fn scalar-kind [(x eq/T)] i32/T
   (match x
     ((:is (array/T bool/T) _) 1)
     ((:is (array/T i32/T) _) 2)

@@ -29,31 +29,31 @@
 (import std/text)
 (import std/vector)
 
-(type/alias/private Key (pair/T text/T text/T))
-(enum/private Exit
+(type/alias Key (pair/T text/T text/T))
+(enum Exit
   (Propagate body/Expr body/Expr (option/T body/Expr))
   (Fallback body/Expr body/Expr)
   (Absence body/Expr (option/T body/Expr)))
-(struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
-(enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
+(struct Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
+(enum InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 ; Invokes records the callback slot and whether every step preserves data order.
 ; Composes marks each invoked parameter in a tree of nested callback calls.
-(enum/private Forwarding (Unchecked) (Unsupported) (Invokes i32/T bool/T) (Composes (array/T bool/T)))
-(type/alias/private Forwarder (-> symbol/Definition Forwarding))
-(enum/private Passing (Same) (Data) (Indexed) (Full))
-(struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
+(enum Forwarding (Unchecked) (Unsupported) (Invokes i32/T bool/T) (Composes (array/T bool/T)))
+(type/alias Forwarder (-> symbol/Definition Forwarding))
+(enum Passing (Same) (Data) (Indexed) (Full))
+(struct View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse)) (mut shared (Nullable (-> i32/T InputUse)))
   (mut unread-result (Nullable (-> i32/T bool/T)))
   (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
   (mut stored demand/Returned) (thrown (Nullable body/Expr))])
-(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards Forwarding)])
-(type/alias/private Bodies (map/T Key Body))
-(type/alias/private Step signature/Step)
-(struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
-(struct/private ArmResult [(pattern declaration/Pattern) (result Target)])
-(struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
-(enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T text/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+(struct Body [(original body/Function) (mut views (list/T View)) (mut forwards Forwarding)])
+(type/alias Bodies (map/T Key Body))
+(type/alias Step signature/Step)
+(struct InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
+(struct ArmResult [(pattern declaration/Pattern) (result Target)])
+(struct Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
+(enum Target (CaseInput signature/RowBinding) (RowInput i32/T text/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Predicate bool/T)
   (Dependency Target)
   (CheckedHelper Targets Targets)
@@ -62,101 +62,101 @@
   (Produced Targets) (FromFactory reader/Form i32/T) (FromInput InputPath)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step) text/T) (Unknown))
-(type/alias/private Targets (list/T Target))
-(struct/private Callback [(slot i32/T) (value Known)])
-(type/alias/private Callbacks (list/T Callback))
-(struct/private Field [(field declaration/Field) (value Known)])
-(struct/private Payload [(tag declaration/Case) (slots Callbacks)])
-(type/alias/private Cases (list/T Payload))
+(type/alias Targets (list/T Target))
+(struct Callback [(slot i32/T) (value Known)])
+(type/alias Callbacks (list/T Callback))
+(struct Field [(field declaration/Field) (value Known)])
+(struct Payload [(tag declaration/Case) (slots Callbacks)])
+(type/alias Cases (list/T Payload))
 ; Each run ends at an inclusive index.
 ; The largest signed index also represents all larger unsigned indices for unknown lengths.
-(struct/private Run [(last i32/T) (targets Targets)])
-(enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
+(struct Run [(last i32/T) (targets Targets)])
+(enum Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
   (Reference bool/T Targets)
   (Argument InputPath)
   (Inputs declaration/Function text/T Targets (option/T Known)))
-(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
+(struct Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
   (partial bool/T) (case-depth i32/T) (case-key i32/T) (tags-only bool/T)])
 ; Excluded means the pattern cannot match any known case.
 ; A missing binding instead means the value is possible but unknown.
-(enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
+(enum Known (Direct Targets) (Aggregate Shape) (Excluded))
 ; A factory may need the lexical capture even when ordinary calls use an eager summary.
-(struct/private Alias [(token reader/Form) (value Known) (saved (option/T Known))])
-(type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+(struct Alias [(token reader/Form) (value Known) (saved (option/T Known))])
+(type/alias Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 ; Calls use parameter slots until the callee supplies its lexical binders.
 ; The same table stores known indices and boolean flags encoded as zero or one.
-(struct/private Index [(slot i32/T) (value i32/T)])
-(struct/private BoundIndex [(token reader/Form) (value i32/T)])
-(type/alias/private Indices (list/T Index))
+(struct Index [(slot i32/T) (value i32/T)])
+(struct BoundIndex [(token reader/Form) (value i32/T)])
+(type/alias Indices (list/T Index))
 ; The declaration controls recursion and the callback key narrows the search among completed calls.
-(type/alias/private SummaryKey (pair/T Key i32/T))
-(struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
+(type/alias SummaryKey (pair/T Key i32/T))
+(struct Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
-(type/alias/private Summaries (map/T SummaryKey (list/T Summary)))
-(struct/private Factories [(bodies Bodies) (lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
+(type/alias Summaries (map/T SummaryKey (list/T Summary)))
+(struct Factories [(bodies Bodies) (lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (map/T Key (list/T (option/T Shape)))) (results Summaries) (closures Summaries) (capture bool/T) (recursive bool/T) (eager bool/T)])
-(struct/private Returned [(site body/Expr) (value (option/T Known))])
-(struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
+(struct Returned [(site body/Expr) (value (option/T Known))])
+(struct Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr))) (key i32/T) (stored demand/Returned)])
-(struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
+(struct Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
   (closures (list/T body/Expr))])
-(type/alias/private Visits (map/T i32/T (list/T Work)))
-(struct/private MethodRow [
+(type/alias Visits (map/T i32/T (list/T Work)))
+(struct MethodRow [
   (decl symbol/Definition) (name text/T) (binder reader/Form) (types (array/T signature/Type))])
-(struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
+(struct Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding)) (mut methods (list/T MethodRow))])
-(type/alias/private Imports (array/T symbol/Definition))
-(struct/private Allowance [(imports Imports) (callbacks Callbacks)])
-(struct/private Proof [(imports Imports) (mut seen Visits)])
+(type/alias Imports (array/T symbol/Definition))
+(struct Allowance [(imports Imports) (callbacks Callbacks)])
+(struct Proof [(imports Imports) (mut seen Visits)])
 ; Remembers closed calls proved under an empty allowance in one unchanged evaluator library.
-(struct/opaque Closed [(known (map/T Key symbol/Definition))])
+(export/struct/opaque Closed [(known (map/T Key symbol/Definition))])
 
 ; Starts a fresh set of proofs for a newly prepared library graph.
-(fn closed [] Closed (new Closed (map/create)))
+(export/fn closed [] Closed (new Closed (map/create)))
 
-(struct/private Trial [(keep (set/T Key)) (counts (map/T Key i32/T)) (mut widened bool/T)
+(struct Trial [(keep (set/T Key)) (counts (map/T Key i32/T)) (mut widened bool/T)
   (closed (option/T Closed)) (mut pending (list/T symbol/Definition))])
-(enum/private CycleResult (EmptyCycle) (Unproven) (Retry i32/T))
-(enum/private CycleCheck (Cycles (map/T Key CycleResult)) (Probing instance/T i32/T))
-(struct/private Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
+(enum CycleResult (EmptyCycle) (Unproven) (Retry i32/T))
+(enum CycleCheck (Cycles (map/T Key CycleResult)) (Probing instance/T i32/T))
+(struct Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
   (found (set/T text/T)) (rows (set/T text/T)) (cycles CycleCheck) (project bool/T)])
 ; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
 ; Slots are zero-based positions in this signature and have no identity outside it.
-(struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
-(struct/private Inference [(params (array/T declaration/Parameter)) (imports (vector/T symbol/Definition))
+(export/struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
+(struct Inference [(params (array/T declaration/Parameter)) (imports (vector/T symbol/Definition))
   (slots (set/T i32/T)) (projections (vector/T signature/RowBinding))
   (fields (option/T (vector/T signature/Dependency))) (compose bool/T) (methods (Nullable (vector/T MethodRow))) (mut complete bool/T)])
-(enum/private Mode (Enforce Annotation Imports (Nullable Trial)) (Collect Report) (Infer Inference))
-(enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
-(struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
-(type/alias/private Schemes (map/T Key (list/T Scheme)))
-(struct/private Capture [(target Target) (args Callbacks) (indices Indices)])
-(struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (mut local (queue/T Job)) (seen Visits)
+(enum Mode (Enforce Annotation Imports (Nullable Trial)) (Collect Report) (Infer Inference))
+(enum Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
+(struct Scheme [(types (array/T signature/Type)) (row (option/T Row))])
+(type/alias Schemes (map/T Key (list/T Scheme)))
+(struct Capture [(target Target) (args Callbacks) (indices Indices)])
+(struct Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (mut local (queue/T Job)) (seen Visits)
   (captures (map/T i32/T (list/T Capture)))
   (mut unknown (option/T Work)) (mut reason text/T)])
 
-(fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
+(fn specialize [(bindings inference/T) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute bindings type)))
 
-(fn/private same-step [(a Step) (b Step)] bool/T
+(fn same-step [(a Step) (b Step)] bool/T
   (match a
     ((Field field _) (match b ((Field other _) (same-field field other)) (_ false)))
     ((Index i) (match b ((Index j) (= i j)) (_ false)))))
 
 ; Paths grow at the head and reverse only for display.
-(fn/private same-path [(left (list/T Step)) (right (list/T Step))] bool/T
+(fn same-path [(left (list/T Step)) (right (list/T Step))] bool/T
   (match left
     ((Empty) (match right ((Empty) true) (_ false)))
     ((Link a rest) (match right
       ((Link b more) :when (same-step a b) (same-path rest more))
       (_ false)))))
 
-(fn/private same-input [(a InputPath) (b InputPath)] bool/T
+(fn same-input [(a InputPath) (b InputPath)] bool/T
   (and (= (get a slot) (get b slot)) (ref/same (get a token) (get b token)) (same-path (get a steps) (get b steps))))
 
 ; Lambda bodies are inspected in their defining environment, including captured callbacks.
-(fn/private same-target [(a Target) (b Target)] bool/T
+(fn same-target [(a Target) (b Target)] bool/T
   (match a
     ((Named item types)
       (match b
@@ -197,7 +197,7 @@
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
 
-(fn/private same-arms [(left (list/T ArmResult)) (right (list/T ArmResult))] bool/T
+(fn same-arms [(left (list/T ArmResult)) (right (list/T ArmResult))] bool/T
   (match left
     ((Empty) (match right ((Empty) true) (_ false)))
     ((Link a rest) (match right
@@ -205,29 +205,29 @@
         (same-target (get a result) (get b result)) (same-arms rest more)))
       (_ false)))))
 
-(fn/private contains [(items Targets) (target Target)] bool/T
+(fn contains [(items Targets) (target Target)] bool/T
   (list/any items (lambda [item] (same-target item target))))
 
 ; A repeated choice in a recursive helper must converge to the same finite set.
-(fn/private union [(left Targets) (right Targets)] Targets
+(fn union [(left Targets) (right Targets)] Targets
   (list/fold right left (lambda [items item]
     (if (contains items item) items (list/prepend item items)))))
 
-(fn/private single [(target Target)] Targets
+(fn single [(target Target)] Targets
   (list/prepend target (list/empty)))
 
 ; Generated binders can share a source position, so resolve names by token identity.
-(fn/private bind [(scope Scope) (token reader/Form) (items Known)
+(fn bind [(scope Scope) (token reader/Form) (items Known)
   (saved (option/T Known) :default (variant _ None))] unit/T
   (let start (get token start)
     (map/put (get scope aliases) start (list/prepend (new Alias token items saved)
       (map/get-or (get scope aliases) start (list/empty))))))
 
-(fn/private local-alias [(scope Scope) (token reader/Form)] (option/T Alias)
+(fn local-alias [(scope Scope) (token reader/Form)] (option/T Alias)
   (let entries (map/get-or (get scope aliases) (get token start) (list/empty))
     (list/find entries (lambda [entry] (ref/same (get entry token) token)))))
 
-(fn/private lookup [(scope Scope) (token reader/Form)] (option/T Alias)
+(fn lookup [(scope Scope) (token reader/Form)] (option/T Alias)
   (match (local-alias scope token)
     ((None) (match (get scope outer)
       ((Some parent) (lookup parent token))
@@ -235,40 +235,40 @@
     ((Some entry) (variant _ Some entry))))
 
 ; Avoid walking non-function control flow again just to collect callback targets.
-(fn/private callable [(type signature/Type)] bool/T
+(fn callable [(type signature/Type)] bool/T
   (match (signature/ordinary-reference type)
     ({head (Builtin) name (:or "->" "FnRef")} true)
     ({head (:or (Variable _ _) (Projection _ _ _))} true)
     (_ false)))
 
-(fn/private optional-callback [(type signature/Type)] bool/T
+(fn optional-callback [(type signature/Type)] bool/T
   (match (default/row-payload type)
     ((non-null inner) (callable (default/row-leaf inner)))
     (_ false)))
 
 ; Keep the constructor separate from the targets that a call can reach.
 ; A present null and an absent option have the same targets but take different match arms.
-(fn/private wrapped-callback [(type signature/Type)] bool/T
+(fn wrapped-callback [(type signature/Type)] bool/T
   (match (default/row-payload type)
     ((non-null inner)
       (or (signature/callable inner) (function/callback-arms inner) (wrapped-callback inner)))
     (_ false)))
 
-(fn/private tracked [(expr body/Expr)] bool/T
+(fn tracked [(expr body/Expr)] bool/T
   (or (callable (get expr type)) (optional-callback (get expr type))))
 
-(fn/private same-case [(a declaration/Case) (b declaration/Case)] bool/T
+(fn same-case [(a declaration/Case) (b declaration/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
 
 ; Recompute patterns for each invocation even if the enclosing contract walk visited this body.
-(fn/private bind-pattern [(scope Scope) (token reader/Form) (source Known)] unit/T
+(fn bind-pattern [(scope Scope) (token reader/Form) (source Known)] unit/T
   (match (local-alias scope token)
     ((Some _) ())
     (_ (bind scope token source))))
 
 ; An unknown alternative can supply any field or case.
 ; Propagate uncertainty only as each child is selected to preserve sharing.
-(fn/private with-unknown [(value Known) (partial bool/T)] Known
+(fn with-unknown [(value Known) (partial bool/T)] Known
   (if (! partial) value
     (match value
       ((Excluded) (variant _ Direct (single (variant _ Unknown))))
@@ -279,7 +279,7 @@
 
 ; A definite match covers the arm even when an earlier alternative could supply the bindings.
 ; Collect every possible first match up to and including the first definite match.
-(fn/private match-choices [(source Known) (choices (array/T declaration/Alternative)) (i i32/T)
+(fn match-choices [(source Known) (choices (array/T declaration/Alternative)) (i i32/T)
   (uncertain bool/T) (kept (option/T (vector/T declaration/Alternative)))] (option/T bool/T)
   (match (array/maybe-get choices i)
     ((None) (if uncertain (variant _ None) (variant _ Some false)))
@@ -298,7 +298,7 @@
 
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
-(fn/private project-choices [(scope Scope) (choices (array/T declaration/Alternative)) (source Known)] unit/T
+(fn project-choices [(scope Scope) (choices (array/T declaration/Alternative)) (source Known)] unit/T
   (let/* [
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
@@ -325,23 +325,23 @@
           ((Some value) (bind-pattern scope (get param token) (with-unknown value partial)))
           (_ ())))))))
 
-(fn/private find-case [(cases Cases) (tag declaration/Case)] (option/T Payload)
+(fn find-case [(cases Cases) (tag declaration/Case)] (option/T Payload)
   (list/find cases (lambda [entry] (same-case (get entry tag) tag))))
 
 ; Nested records keep their declared guarantees even without a summary of their container.
-(fn/private project-unknown [(scope Scope) (part declaration/Pattern)] unit/T
+(fn project-unknown [(scope Scope) (part declaration/Pattern)] unit/T
   (match (get part op)
     ((Bind) ())
     (_ (project scope part (variant _ Direct (single (variant _ Unknown)))))))
 
 ; Every checked write enforces this declaration, including writes through mutable aliases.
-(fn/private stored-permission [(scope Scope) (type signature/Type)] Known
+(fn stored-permission [(scope Scope) (type signature/Type)] Known
   (match (signature/permissions type)
     ((non-null allowed) (permitted-value (get scope context) type allowed (list/empty)))
     (_ (trap))))
 
 ; A case declaration supplies the bound even when the enclosing enum came from a parameter.
-(fn/private project-slots [(scope Scope) (item declaration/Case) (parts (array/T declaration/Pattern))
+(fn project-slots [(scope Scope) (item declaration/Case) (parts (array/T declaration/Pattern))
   (slots Callbacks) (partial bool/T)] unit/T
   (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
     (let child (array/get parts i)
@@ -353,7 +353,7 @@
 
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
-(fn/private project [(scope Scope) (part declaration/Pattern) (source Known)] unit/T
+(fn project [(scope Scope) (part declaration/Pattern) (source Known)] unit/T
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
@@ -397,10 +397,10 @@
     (_ ())))
 
 ; Complete enum summaries can restrict the subject separately for each source arm.
-(enum/private MatchInput (Whole (Nullable Scope) (option/T Known)) (ByArm Scope signature/Type Cases (array/T Cases)))
+(enum MatchInput (Whole (Nullable Scope) (option/T Known)) (ByArm Scope signature/Type Cases (array/T Cases)))
 
 ; A shared continuation has no payload and a statically excluded arm still gets checked.
-(fn/private pattern-input [(input MatchInput) (arm body/Arm) (i i32/T) (fallback Known)] Known
+(fn pattern-input [(input MatchInput) (arm body/Arm) (i i32/T) (fallback Known)] Known
   (match input
     ((ByArm _ type all possible)
       (let slot (match (get arm order) ((Projected _ index) index) (_ i))
@@ -411,11 +411,11 @@
     (_ fallback)))
 
 ; Learn bindings before inspecting guards or collecting callbacks returned by the match.
-(fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
+(fn unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
   (do (unpack-value bindings scope subject arms) ()))
 
 ; Use one subject summary for both payload projection and arm selection.
-(fn/private unpack-value [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))]
+(fn unpack-value [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))]
   MatchInput
   (match (signature/underlying (get subject type))
     ((:as _ type) :when (or (match type ({head (Named _)} true) (_ false)) (optional-callback type))
@@ -433,12 +433,12 @@
     (_ (variant _ Whole (ref/nullable scope) (variant _ None)))))
 
 ; Keep local callback positions open until this helper is invoked.
-(fn/private helper-inputs [(bound signature/Effects)] Targets
+(fn helper-inputs [(bound signature/Effects)] Targets
   (array/fold-right (get bound slots) ((list/empty Target)) (lambda [slot rest]
     (list/prepend (variant Target RowInput slot (signature/row-case bound slot)) rest))))
 
 ; A declared bound supplies a conservative set of targets even when the body has multiple exits.
-(fn/private permitted-targets [(bound signature/Effects)] Known
+(fn permitted-targets [(bound signature/Effects)] Known
   (match bound
     ({calls (:array _ :rest)} (variant _ Direct (single (variant _ Unknown))))
     ({imports (:array) slots (:array)} (variant _ Direct (single (variant _ Closure))))
@@ -448,10 +448,10 @@
 
 ; Pairs each bound with its own payload so local positions select inputs of that callback.
 ; An empty tag denotes a direct or optional callback.
-(struct Contract [(tag text/T) (payload signature/Type) (permissions signature/Effects)])
+(export/struct Contract [(tag text/T) (payload signature/Type) (permissions signature/Effects)])
 
 ; Lists the separate obligations on a checked boundary in success and error order.
-(fn contracts-of [(type signature/Type)] (array/T Contract)
+(export/fn contracts-of [(type signature/Type)] (array/T Contract)
   (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
       (let error (signature/payload-permissions failure)
@@ -467,7 +467,7 @@
       (_ (array/literal Contract))))))
 
 ; Preserve the tag when a bounded result flows into a match or another early return.
-(fn/private permitted-value [(ctx signature/Context) (type signature/Type) (bound signature/Effects)
+(fn permitted-value [(ctx signature/Context) (type signature/Type) (bound signature/Effects)
   (args Callbacks)] Known
   (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
@@ -482,7 +482,7 @@
       ((:array) (permitted-targets bound))
       (_ (result-targets bound args))))))
 
-(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T declaration/Parameter)) (args Callbacks)
+(fn environment [(ctx signature/Context) (factory Factories) (parameters (array/T declaration/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (indices Indices :default (variant _ Empty)) (key i32/T :default 0) (stored demand/Returned :default (variant _ Empty))] Scope
   (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project key stored)
@@ -503,16 +503,16 @@
             (_ ())))))
       scope)))
 
-(fn/private substitutions [(sig declaration/Function) (types (array/T signature/Type))] inference/T
+(fn substitutions [(sig declaration/Function) (types (array/T signature/Type))] inference/T
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(struct/private Invocation [(sig declaration/Function) (expr body/Expr) (view View)
+(struct Invocation [(sig declaration/Function) (expr body/Expr) (view View)
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
 ; Consider one constructor choice per call to bound the number of return summaries.
 ; Only the same immutable binder can supply the guard as another argument.
-(fn/private shared-condition [(args (array/T body/Argument)) (i i32/T)] (Nullable body/Expr)
+(fn shared-condition [(args (array/T body/Argument)) (i i32/T)] (Nullable body/Expr)
   (if (= i (array/length args)) (ref/null body/Expr)
     (match (get (get (array/get args i) value) op)
       ((If (:as {op (Local token)} test) {op (Variant _ _ _)} {op (Variant _ _ _)})
@@ -526,7 +526,7 @@
 
 ; Specialize only the return summary.
 ; The ordinary walk still inspects every evaluated argument in source order.
-(fn/private selected-arguments [(args (array/T body/Argument)) (token reader/Form) (flag bool/T)] (array/T body/Argument)
+(fn selected-arguments [(args (array/T body/Argument)) (token reader/Form) (flag bool/T)] (array/T body/Argument)
   (array/map args (lambda [arg]
     (let value (get arg value)
       (match (get value op)
@@ -540,7 +540,7 @@
 
 ; Finish one branch before trying its alternative so both use the same recursion guard.
 ; An unknown return in either branch makes the combined summary unknown.
-(fn/private call-results [(bindings inference/T) (scope Scope) (items Targets)
+(fn call-results [(bindings inference/T) (scope Scope) (items Targets)
   (args (array/T body/Argument)) (stack (Nullable Parent))] (option/T Known)
   (match (if (< (array/length args) 2) (ref/null body/Expr) (shared-condition args 0))
     ((non-null (:as {op (Local token)} test))
@@ -553,7 +553,7 @@
 
 ; A checked expression can be visited first as an argument and again as a call.
 ; Share its result only within one specialization and set of parameter bindings.
-(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr) (target body/Expr)
+(fn returned [(bindings inference/T) (scope Scope) (value body/Expr) (target body/Expr)
   (args (array/T body/Argument)) (stack (Nullable Parent))] (option/T Known)
   (let/* [
     (at (get (get value form) start))
@@ -565,7 +565,7 @@
           ((Call _ _) (descend bindings scope target (ref/nullable (variant Parent ApplyResult args next))))
           (_ (call-results bindings scope (targets bindings scope target) args next))))))))
 
-(fn/private producer-stack [(rest Targets) (args (array/T body/Argument)) (prior (option/T Known))
+(fn producer-stack [(rest Targets) (args (array/T body/Argument)) (prior (option/T Known))
   (stack (Nullable Parent))] (Nullable Parent)
   (match rest
     ((Empty) :when (match prior ((None) true) (_ false)) stack)
@@ -573,7 +573,7 @@
 
 ; Resolve symbolic results against the actual zero-argument factories at this call.
 ; A fixed callback already is a result, so do not invoke it during substitution.
-(fn/private result-producers [(bindings inference/T) (scope Scope) (items Targets)
+(fn result-producers [(bindings inference/T) (scope Scope) (items Targets)
   (args (array/T body/Argument))] Targets
   (list/flat-map items (lambda [item]
     (match item
@@ -593,7 +593,7 @@
 
 ; Keep field identities and payload positions when selecting or specializing callbacks.
 ; Omit unsupported children without losing independent siblings or possible cases.
-(fn/private map-children [(shape Shape) (transform (-> Known (option/T Known)))] (option/T Known)
+(fn map-children [(shape Shape) (transform (-> Known (option/T Known)))] (option/T Known)
   (let type (get shape type)
     (match (get shape content)
       ((Record entries)
@@ -624,26 +624,26 @@
 
 ; One entry per source object in this transformation, including unsupported children.
 ; Until a child is complete its value is unknown, which also cuts a recursive edge.
-(struct/private MappedShape [(source Shape) (mut value (option/T Known))])
-(enum/private ShapeStep (Enter Shape) (Finish MappedShape))
+(struct MappedShape [(source Shape) (mut value (option/T Known))])
+(enum ShapeStep (Enter Shape) (Finish MappedShape))
 
-(fn/private queue-child [(steps (list/T ShapeStep)) (child Known)] (list/T ShapeStep)
+(fn queue-child [(steps (list/T ShapeStep)) (child Known)] (list/T ShapeStep)
   (match child
     ((Aggregate shape) (list/prepend (variant _ Enter shape) steps))
     (_ steps)))
 
-(fn/private queue-children [(shape Shape) (rest (list/T ShapeStep))] (list/T ShapeStep)
+(fn queue-children [(shape Shape) (rest (list/T ShapeStep))] (list/T ShapeStep)
   (match (get shape content)
     ((Record fields) (list/fold fields rest (lambda [steps field] (queue-child steps (get field value)))))
     ((Choices cases) (list/fold cases rest (lambda [steps entry]
       (list/fold (get entry slots) steps (lambda [pending slot] (queue-child pending (get slot value)))))))
     ((:or (Argument _) (Elements _) (Reference _ _) (Inputs _ _ _ _)) rest)))
 
-(fn/private mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
+(fn mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
   (vector/find seen (lambda [entry] (ref/same (get entry source) shape))))
 
 ; Visit children before their parents without using the Wasm call stack for record depth.
-(fn/private map-steps [(steps (list/T ShapeStep)) (seen (vector/T MappedShape))
+(fn map-steps [(steps (list/T ShapeStep)) (seen (vector/T MappedShape))
   (transform (-> Known (option/T Known))) (share bool/T)] unit/T
   (match steps
     ((Empty) ())
@@ -675,7 +675,7 @@
           (set entry value (option/map result (lambda [value] (with-unknown value (get shape partial)))))
           (map-steps rest seen transform share))))))
 
-(fn/private map-shape [(shape Shape) (transform (-> Known (option/T Known))) (share bool/T :default false)]
+(fn map-shape [(shape Shape) (transform (-> Known (option/T Known))) (share bool/T :default false)]
   (option/T Known)
   (match (get shape nested)
     ((Empty) (map-children shape transform))
@@ -689,7 +689,7 @@
           (map-steps steps seen transform share)
           (get root value))))))
 
-(fn/private produced-shape [(shape Shape) (actual Callbacks) (share bool/T :default false)] (option/T Known)
+(fn produced-shape [(shape Shape) (actual Callbacks) (share bool/T :default false)] (option/T Known)
   (map-shape shape (lambda [child]
     (match child
       ((Aggregate {content (Argument input) type type})
@@ -702,14 +702,14 @@
 
 ; Each index pairs the helper’s destination slot with the lambda’s input position.
 ; Unknown arguments stay absent even when several slots use the same input.
-(fn/private remap-inputs [(slots Indices) (actual Callbacks)] Callbacks
+(fn remap-inputs [(slots Indices) (actual Callbacks)] Callbacks
   (list/filter-map slots (lambda [slot]
     (option/map (list/find actual (lambda [arg] (= (get arg slot) (get slot value))))
       (lambda [arg] (with arg {slot (get slot slot)}))))))
 
 ; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
-(fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
+(fn factory-results [(bindings inference/T) (scope Scope) (choices Targets)
   (args (array/T body/Argument)) (prior (option/T Known)) (stack (Nullable Parent))] (option/T Known)
   (match choices
     ((Link (:as (Captured _ _ _) item) rest)
@@ -737,10 +737,10 @@
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
-(type/alias/private ArgumentLookup (-> reader/Form (option/T body/Argument)))
+(type/alias ArgumentLookup (-> reader/Form (option/T body/Argument)))
 
 ; The producer's declared targets apply at the leaf, even when an inner tag is unknown.
-(fn/private granted-wrapper [(scope Scope) (type signature/Type) (expr body/Expr)
+(fn granted-wrapper [(scope Scope) (type signature/Type) (expr body/Expr)
   (resolve ArgumentLookup) (allowed Known)] Known
   (match (default/row-payload type)
     (null :when (! (function/callback-arms type)) allowed)
@@ -778,11 +778,11 @@
 
 ; A known guard can skip an early return or select it before the ordinary result.
 ; Keep checking the original producer for effects, including setup in the test.
-(enum/private Completion (Fallthrough) (Stops) (Uncertain))
-(struct/private HelperExits [(values (vector/T body/Expr)) (mut failed bool/T)])
+(enum Completion (Fallthrough) (Stops) (Uncertain))
+(struct HelperExits [(values (vector/T body/Expr)) (mut failed bool/T)])
 
 ; Look up caller values only after resolving a parameter of this producer.
-(fn/private propagation-completion [(scope Scope) (operand body/Expr) (resolve ArgumentLookup)
+(fn propagation-completion [(scope Scope) (operand body/Expr) (resolve ArgumentLookup)
   (out HelperExits) (success text/T) (failure text/T) (fallback (option/T body/Expr))] Completion
   (let/* [
     (tail (selected-helper scope (helper-tail operand (list/empty)) resolve))
@@ -797,14 +797,14 @@
       (_ (do (set out failed true) (variant _ Fallthrough))))))
 
 ; Process bindings and discarded expressions in order, stopping at the first definite exit.
-(fn/private helper-sequence [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
+(fn helper-sequence [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
   (out HelperExits) (count i32/T) (i i32/T :default 0)] Completion
   (if (= i count) (variant _ Fallthrough)
     (match (helper-completion scope (sequence-step expr i) resolve out)
       ((Fallthrough) (helper-sequence scope expr resolve out count (+ i 1)))
       ((:as _ outcome) outcome))))
 
-(fn/private helper-completion [(scope Scope) (expr body/Expr) (resolve ArgumentLookup) (out HelperExits)] Completion
+(fn helper-completion [(scope Scope) (expr body/Expr) (resolve ArgumentLookup) (out HelperExits)] Completion
   (let step (selected-helper scope expr resolve)
     (match (get step op)
       ((Return value) :when (no-early-exit value)
@@ -829,7 +829,7 @@
       (_ (if (no-early-exit step) (variant _ Fallthrough) (variant _ Uncertain))))))
 
 ; Keep every possible return, adding the ordinary result only if execution can reach it.
-(fn/private granted-exits [(scope Scope) (type signature/Type) (expr body/Expr) (resolve ArgumentLookup)
+(fn granted-exits [(scope Scope) (type signature/Type) (expr body/Expr) (resolve ArgumentLookup)
   (allowed Known)] Known
   (if (no-early-exit expr) (granted-wrapper scope type expr resolve allowed)
     (let/* [
@@ -853,7 +853,7 @@
         normal))))
 
 ; The declared row still applies at each reachable helper.
-(fn/private granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))
+(fn granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))
   (bound signature/Effects) (slots Callbacks)] (option/T Known)
   (let/* [
     (checked (get view checked))
@@ -867,7 +867,7 @@
 
 ; A mapper receives the already evaluated error in slot zero.
 ; Share the same bounds, specialization and cycle checks as an ordinary call.
-(fn/private named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
+(fn named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
   (types (array/T signature/Type)) (args (array/T body/Argument)) (supplied Callbacks)
   (stack (Nullable Parent))] (option/T Known)
   (match (apply (get (get scope factory) lookup) item types)
@@ -886,14 +886,14 @@
 
 ; An effect dependency carries neither the consumer’s arguments nor the producer’s return value.
 ; Repeated forwarding must stay finite.
-(fn/private dependency [(target Target)] Target
+(fn dependency [(target Target)] Target
   (match target
     ((Dependency _) target)
     (_ (variant _ Dependency target))))
 
 ; Only a complete summary without the success case proves that its payload is unreachable.
 ; An unknown payload must keep the invocation unresolved.
-(fn/private success-payload [(shape Shape) (name text/T)] (option/T Known)
+(fn success-payload [(shape Shape) (name text/T)] (option/T Known)
   (match shape
     ({:partial content (Choices cases)}
       (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) name)))
@@ -902,7 +902,7 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
+(fn optional-result-targets [(shape Shape) (tag text/T)] Targets
   (match (get shape content)
     ((Reference _ items)
       (if (get shape partial) (union items (single (variant _ Unknown))) items))
@@ -916,7 +916,7 @@
       (_ (single (variant _ Unknown)))))))
 
 ; Resolve a returned callback’s upper bound at this call, even if the body ignores an input.
-(fn/private result-targets [(bound signature/Effects) (args Callbacks)] Known
+(fn result-targets [(bound signature/Effects) (args Callbacks)] Known
   (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
     (variant Target Named item (array/literal signature/Type)))))
     (variant _ Direct (array/fold (get bound calls) (list/append fixed (helper-inputs bound)) (lambda [items dep]
@@ -931,7 +931,7 @@
 
 ; Only a written or synthesized None proves that a callback is absent.
 ; A present function can also have an empty host row.
-(fn/private factory-expression [(call Invocation)] body/Expr
+(fn factory-expression [(call Invocation)] body/Expr
   (let expr (get call expr)
     (match (get expr op)
       ((Match (:as {op (Local token)} subject) arms)
@@ -954,7 +954,7 @@
       (_ expr))))
 
 ; Repeated visits to the same immutable initializer reuse its binding.
-(fn/private bind-index [(scope Scope) (token reader/Form) (value i32/T)] unit/T
+(fn bind-index [(scope Scope) (token reader/Form) (value i32/T)] unit/T
   (let/* [
     (indices (get scope indices))
     (key (get token start))
@@ -963,7 +963,7 @@
       (map/put indices key (list/prepend (new BoundIndex token value) prior)))))
 
 ; Only literals, unchanged parameters and their immutable aliases select a slot or decide a guard.
-(fn/private known-index [(scope Scope) (expr body/Expr)] (option/T i32/T)
+(fn known-index [(scope Scope) (expr body/Expr)] (option/T i32/T)
   (match (get expr op)
     ((Int i) (variant _ Some i))
     ((Bool flag) (variant _ Some (if flag 1 0)))
@@ -978,7 +978,7 @@
 
 ; Only return summaries can follow a countdown.
 ; Their recursion guard still requires a shrinking aggregate independently of the count.
-(fn/private summary-index [(scope Scope) (value body/Expr) (indexed bool/T) (countdown bool/T)] (option/T i32/T)
+(fn summary-index [(scope Scope) (value body/Expr) (indexed bool/T) (countdown bool/T)] (option/T i32/T)
   (match (get value op)
     ((Bool _) (known-index scope value))
     ((Primitive (:or "-" "i32/-") (:array count {op (Int 1)})) :when countdown
@@ -993,13 +993,13 @@
     (_ (if indexed (known-index scope value) (variant _ None)))))
 
 ; A forwarding helper passes the same literal arguments on to its captured callbacks.
-(fn/private invokes-capture [(target Target)] bool/T
+(fn invokes-capture [(target Target)] bool/T
   (match target
     ((Captured _ _ _) true)
     ((CheckedHelper calls _) (list/any calls invokes-capture))
     (_ false)))
 
-(fn/private collect-indices [(scope Scope) (args (array/T body/Argument)) (summary bool/T) (indexed bool/T)
+(fn collect-indices [(scope Scope) (args (array/T body/Argument)) (summary bool/T) (indexed bool/T)
   (countdown bool/T) (i i32/T) (out Indices)] Indices
   (if (= i (array/length args)) out
     (let/* [
@@ -1013,7 +1013,7 @@
 ; A captured lambda can read a callback array even when every argument is scalar.
 ; The work queue only forwards existing literals so recursion cannot manufacture new index values.
 ; A factory summary also remembers resolved flags for the closures it returns.
-(fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
+(fn index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
   (items Targets :default (variant _ Empty)) (summary bool/T :default false)] Indices
   (let/* [
     (_ (if (= (array/length args) 0) (return (list/empty)) ()))
@@ -1030,7 +1030,7 @@
       (collect-indices scope args summary indexed countdown 0 (list/empty))
       (list/empty))))
 
-(fn/private same-indices [(a Indices) (b Indices)] bool/T
+(fn same-indices [(a Indices) (b Indices)] bool/T
   (match a
     ((Empty) (match b ((Empty) true) (_ false)))
     ((Link x xs) (match b
@@ -1039,7 +1039,7 @@
       (_ false)))))
 
 ; A complete match supplies the decreasing input even when a fold grows another argument.
-(fn/private search-input [(sig declaration/Function) (expr body/Expr) (args Callbacks)] (option/T Shape)
+(fn search-input [(sig declaration/Function) (expr body/Expr) (args Callbacks)] (option/T Shape)
   ; A count guard can stop before the structural match, including on the last call.
   (match (get expr op)
     ((:or (Match {op (Local token)} arms)
@@ -1052,7 +1052,7 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-(fn/private enter-summary [(factory Factories) (key Key) (sig declaration/Function) (expr body/Expr) (args Callbacks)] bool/T
+(fn enter-summary [(factory Factories) (key Key) (sig declaration/Function) (expr body/Expr) (args Callbacks)] bool/T
   (let/* [
     (active (get factory active))
     (prior (map/get-or active key (list/empty)))
@@ -1075,7 +1075,7 @@
       (do (map/put active key (list/prepend current prior)) true)
       false)))
 
-(fn/private leave-summary [(factory Factories) (key Key)] unit/T
+(fn leave-summary [(factory Factories) (key Key)] unit/T
   (let active (get factory active)
     (match (map/get active key)
       ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
@@ -1083,7 +1083,7 @@
 
 ; Learn each prefix in lexical order and retain it when replacing the final match.
 ; Any initializer or discarded expression can propagate its own error.
-(fn/private reachable-return [(bindings inference/T) (scope Scope) (expr body/Expr)
+(fn reachable-return [(bindings inference/T) (scope Scope) (expr body/Expr)
   (parents (list/T body/Expr))] body/Expr
   (match (get expr op)
     ((Let entries tail)
@@ -1095,7 +1095,7 @@
 
 ; The cached view describes every branch.
 ; Recompute only the exits of a narrower match without changing later calls to the same factory.
-(fn/private reachable-exits [(bindings inference/T) (scope Scope) (call Invocation)] (list/T Exit)
+(fn reachable-exits [(bindings inference/T) (scope Scope) (call Invocation)] (list/T Exit)
   (let/* [
     (view (get call view))
     (all (get view propagated))
@@ -1110,7 +1110,7 @@
 
 ; Wrapping a getter in another one of the same type can retain the previous environment.
 ; Check arguments eagerly when the getter escapes directly or supplies a saved intermediate result.
-(fn/private wraps-getter [(checked body/Function)] bool/T
+(fn wraps-getter [(checked body/Function)] bool/T
   (let/* [
     (sig (get checked signature))
     (result (get sig result))]
@@ -1128,7 +1128,7 @@
               (array/get found 0))))
         (_ false)))))
 
-(fn/private finite-callbacks [(arg Callback)] bool/T
+(fn finite-callbacks [(arg Callback)] bool/T
   (match (get arg value)
     ((Direct items) (list/all items (lambda [item]
       (match item ((:or (Named _ _) (Closure) (Predicate _)) true) (_ false)))))
@@ -1136,7 +1136,7 @@
 
 ; An immutable bundle of lambdas without callback inputs cannot capture a prior comparison.
 ; A local initializer before the constructor is safe when none of the parameters can carry callbacks.
-(fn/private fixed-fields [(expr body/Expr) (args Callbacks) (sig declaration/Function)] bool/T
+(fn fixed-fields [(expr body/Expr) (args Callbacks) (sig declaration/Function)] bool/T
   (match (body/result-tail expr)
     ((:as {op (New fields)} tail)
       :when (and (> (array/length fields) 0) (match args ((Empty) true) (_ false))
@@ -1150,7 +1150,7 @@
 
 ; A relay takes the union of possible calls without changing their arguments.
 ; Only a choice of results and exact relays can lie between the producer and its recursive call.
-(fn/private relay-parent [(stack (Nullable Parent)) (forward bool/T :default false)
+(fn relay-parent [(stack (Nullable Parent)) (forward bool/T :default false)
   (choice bool/T :default false)] (option/T Summary)
   (match stack
     ((non-null (Remember _ rest)) (relay-parent rest forward choice))
@@ -1159,14 +1159,14 @@
     ((non-null (Restore _ _ _ prior _ _)) :when (and forward choice) (variant _ Some prior))
     (_ (variant _ None))))
 
-(fn/private same-summary [(entry Summary) (expr body/Expr) (types (array/T signature/Type))
+(fn same-summary [(entry Summary) (expr body/Expr) (types (array/T signature/Type))
   (args Callbacks) (indices Indices)] bool/T
   (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
     (same-indices (get entry indices) indices) (same-callbacks (get entry args) args)))
 
 ; The first recursive step can replace a callback with the set of functions that it calls.
 ; Allow one such step and require an exact fixed point on the next visit.
-(fn/private enter-relay [(factory Factories) (key Key) (expr body/Expr) (args Callbacks)
+(fn enter-relay [(factory Factories) (key Key) (expr body/Expr) (args Callbacks)
   (types (array/T signature/Type)) (indices Indices) (stack (Nullable Parent))] bool/T
   (match (map/get (get factory active) key)
     ((Some (:as (Link (None) (Empty)) visits))
@@ -1178,7 +1178,7 @@
     (_ false)))
 
 ; Stop cycles by declaration unless the matched type or the known value decreases.
-(fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
+(fn arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (Nullable Parent))] (option/T Known)
   (if (< i (array/length (get call args)))
     (descend bindings scope (get (array/get (get call args) i) value)
@@ -1245,14 +1245,14 @@
           (resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty)))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
-(fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
+(fn has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
   (list/any types (lambda [item] (signature/same item type))))
 
-(fn/private include-type [(types (list/T signature/Type)) (type signature/Type)] (list/T signature/Type)
+(fn include-type [(types (list/T signature/Type)) (type signature/Type)] (list/T signature/Type)
   (if (has-type types type) types (list/prepend type types)))
 
 ; A shared child may be reachable by many paths, so keep its distinct types once.
-(fn/private include-child [(types (list/T signature/Type)) (child Known)] (list/T signature/Type)
+(fn include-child [(types (list/T signature/Type)) (child Known)] (list/T signature/Type)
   (match child
     ((Aggregate shape)
       (list/fold (get shape nested) (include-type types (get shape type)) include-type))
@@ -1260,7 +1260,7 @@
 
 ; A symbolic enum parameter is a leaf until the caller supplies a value.
 ; Only share concrete cases across substitution when the current invocation permits it.
-(fn/private share-case [(child Known) (type signature/Type) (concrete bool/T)] bool/T
+(fn share-case [(child Known) (type signature/Type) (concrete bool/T)] bool/T
   (match child
     ((Aggregate {type prior content (Choices _)}) (and concrete (signature/same prior type)))
     ((Aggregate {type prior content (Argument _)}) (and (variant/is-enum type) (signature/same prior type)))
@@ -1269,7 +1269,7 @@
 ; On recursive paths retain one recursive case with direct callbacks.
 ; The parent then records its own type in nested so the next repetition is cut.
 ; Compare specialized types so Box (Box Hooks) can still contain Box Hooks.
-(fn/private repeats [(child Known) (type signature/Type)] bool/T
+(fn repeats [(child Known) (type signature/Type)] bool/T
   (match child
     ((Aggregate shape)
       (or (has-type (get shape nested) type)
@@ -1283,13 +1283,13 @@
     (_ false)))
 
 ; Named arguments may arrive in any order, so combine slot depths with a maximum.
-(fn/private callback-depth [(args Callbacks) (depth i32/T :default 0)] i32/T
+(fn callback-depth [(args Callbacks) (depth i32/T :default 0)] i32/T
   (list/fold args depth (lambda [prior slot]
     (match (get slot value)
       ((Aggregate {case-depth n}) :when (> n prior) n)
       (_ prior)))))
 
-(fn/private case-depth [(content Content)] i32/T
+(fn case-depth [(content Content)] i32/T
   (match content
     ((Choices cases)
       (+ 1 (list/fold cases 0 (lambda [depth entry]
@@ -1298,7 +1298,7 @@
 
 ; Cache this fact bottom up because several payloads can share a single child.
 ; Even a single callback, projection or delegated input keeps the whole argument precise.
-(fn/private tags-only [(content Content)] bool/T
+(fn tags-only [(content Content)] bool/T
   (let plain (lambda [(value Known)] (match value ((Aggregate {tags-only true}) true) (_ false)))
     (match content
       ((Choices cases)
@@ -1309,13 +1309,13 @@
 
 ; Mix each position with its child before summing so argument, field and case order does not matter.
 ; An odd multiplier keeps all bits of a recursive child while the shift folds high bits into map buckets.
-(fn/private part-key [(index i32/T) (code i32/T)] i32/T
+(fn part-key [(index i32/T) (code i32/T)] i32/T
   (let mixed (* -1640531527 (i32/^ (* 31 index) code))
     (i32/^ mixed (i32/>>> mixed 16))))
 
 ; Mix the lambda site with the already computed key of its factory arguments.
 ; The maximum ignores both alternative order and repeated targets.
-(fn/private capture-code [(items Targets) (latest i32/T)] i32/T
+(fn capture-code [(items Targets) (latest i32/T)] i32/T
   (match items
     ((Empty) latest)
     ((Link item rest)
@@ -1328,17 +1328,17 @@
 
 ; Read cached child keys once, including when several fields share a subtree.
 ; Exact comparisons still distinguish targets and resolve collisions.
-(fn/private slot-key [(index i32/T) (value Known)] i32/T
+(fn slot-key [(index i32/T) (value Known)] i32/T
   (part-key index (match value
     ((Aggregate shape) (+ (* 31 (get shape case-key)) (if (get shape partial) 2 1)))
     ((Direct items) (capture-code items 3))
     ((Excluded) 4))))
 
-(fn/private callback-key [(args Callbacks)] i32/T
+(fn callback-key [(args Callbacks)] i32/T
   (list/fold args 0 (lambda [key slot]
     (+ key (slot-key (get slot slot) (get slot value))))))
 
-(fn/private case-key [(content Content)] i32/T
+(fn case-key [(content Content)] i32/T
   (match content
     ((Reference present items) (if present (capture-code items 1) 2))
     ((Choices cases)
@@ -1349,7 +1349,7 @@
         (+ key (slot-key (get (get entry field) index) (get entry value))))))
     (_ 0)))
 
-(fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
+(fn aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
     ((:or (Argument _) (Elements _) (Reference _ _)) (list/empty))
     ((Inputs _ _ _ concrete)
@@ -1364,7 +1364,7 @@
     (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content) (case-key content) (tags-only content))))))
 
 ; Project only wrapped callbacks, leaving other aggregates to their own payload rules.
-(fn/private optional-targets [(shape Shape)] (option/T Targets)
+(fn optional-targets [(shape Shape)] (option/T Targets)
   (let type (get shape type)
     (if (and (wrapped-callback type) (optional-callback type))
       (variant _ Some (optional-result-targets shape ""))
@@ -1372,9 +1372,9 @@
 
 ; A shared record may occur through many paths in each branch.
 ; Cache every pair, including pairs without a common summary.
-(struct/private Merge [(left Shape) (right Shape) (value (option/T Known))])
+(struct Merge [(left Shape) (right Shape) (value (option/T Known))])
 
-(fn/private merge-known [(left Known) (right Known) (seen (vector/T Merge))] (option/T Known)
+(fn merge-known [(left Known) (right Known) (seen (vector/T Merge))] (option/T Known)
   (match left
     ((Excluded) (variant _ Some right))
     (_ :when (match right ((Excluded) true) (_ false)) (variant _ Some left))
@@ -1400,7 +1400,7 @@
         (_ (variant _ None))))))
 
 ; Each step consumes at least one boundary, independent of the lengths being modeled.
-(fn/private merge-runs [(a (array/T Run)) (i i32/T) (b (array/T Run)) (j i32/T) (out (vector/T Run))]
+(fn merge-runs [(a (array/T Run)) (i i32/T) (b (array/T Run)) (j i32/T) (out (vector/T Run))]
   (array/T Run)
   (match (array/maybe-get a i)
     ((Some left)
@@ -1419,7 +1419,7 @@
       (_ (array/of-vector out))))))
 
 ; Retain only paths known in both branches and join the targets at each leaf.
-(fn/private merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
+(fn merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
   (option/T Known)
   (match left
     ((Argument input)
@@ -1475,7 +1475,7 @@
 
 ; A case stays possible even when none of its callback slots are known.
 ; Only branches producing the same case constrain one another's payloads.
-(fn/private merge-cases [(left Cases) (right Cases) (seen (vector/T Merge))] Cases
+(fn merge-cases [(left Cases) (right Cases) (seen (vector/T Merge))] Cases
   (let/* [
     (shared (list/map left (lambda [entry]
       (let tag (get entry tag)
@@ -1486,7 +1486,7 @@
       (match (find-case left (get entry tag)) ((None) true) (_ false)))))]
     (list/append shared extras)))
 
-(fn/private merge-slots [(slots Callbacks) (args Callbacks) (seen (vector/T Merge))] Callbacks
+(fn merge-slots [(slots Callbacks) (args Callbacks) (seen (vector/T Merge))] Callbacks
   (list/filter-map slots (lambda [slot]
     (let index (get slot slot)
       (option/and-then (list/find args (lambda [entry] (= index (get entry slot))))
@@ -1495,7 +1495,7 @@
             (lambda [value] (new Callback index value)))))))))
 
 ; Each frame holds the rest of the stack directly, with null marking the end.
-(enum/private Parent
+(enum Parent
   (Argument Invocation i32/T Callbacks (Nullable Parent))
   (Remember body/Expr (Nullable Parent))
   (Success (Nullable Parent))
@@ -1513,20 +1513,20 @@
   (CaseSlot signature/Type declaration/Case (array/T body/Expr) i32/T Callbacks (Nullable Parent))
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field) bool/T (Nullable Parent)))
 
-(fn/private merge-result [(prior (option/T Known)) (value (option/T Known))] (option/T Known)
+(fn merge-result [(prior (option/T Known)) (value (option/T Known))] (option/T Known)
   (match prior
     ((None) value)
     ((Some left) (option/and-then value (lambda [right] (merge-known left right (vector/create)))))))
 
-(fn/private error-case [(cases Cases)] (option/T Payload)
+(fn error-case [(cases Cases)] (option/T Payload)
   (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err"))))
 
-(fn/private case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T declaration/Case)
+(fn case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T declaration/Case)
   (match (variant/cases (get scope context) type (get type source) (get type token))
     ((Ok cases) (variant/find cases name))
     (_ (variant _ None))))
 
-(fn/private merge-exit [(type signature/Type) (normal Known) (tag declaration/Case) (args Callbacks)] (option/T Known)
+(fn merge-exit [(type signature/Type) (normal Known) (tag declaration/Case) (args Callbacks)] (option/T Known)
   (let/* [
     (slots (list/filter args (lambda [slot] (! (repeats (get slot value) type)))))
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
@@ -1534,7 +1534,7 @@
 
 ; Only literal positions have a stable identity on an unknown array.
 ; Concrete elements still contribute all possible targets for a computed position.
-(fn/private element [(shape Shape) (index (option/T i32/T))] Known
+(fn element [(shape Shape) (index (option/T i32/T))] Known
   (let choices (match (get shape content)
     ((Elements items)
       (match index
@@ -1570,7 +1570,7 @@
 
 ; A lambda stores projections in reverse order, just like a delegated effect path.
 ; Replay them against this invocation only, using the same field identities as ordinary reads.
-(fn/private read-input [(value (option/T Known)) (steps (list/T Step))] (option/T Known)
+(fn read-input [(value (option/T Known)) (steps (list/T Step))] (option/T Known)
   (list/fold (list/reverse steps) value (lambda [current step]
     (match current
       ((Some (Aggregate shape))
@@ -1579,23 +1579,23 @@
           ((Index i) (variant _ Some (element shape (variant _ Some i))))))
       (_ (variant _ None))))))
 
-(fn/private input-targets [(value (option/T Known)) (steps (list/T Step))] Targets
+(fn input-targets [(value (option/T Known)) (steps (list/T Step))] Targets
   (match (read-input value steps)
     ((Some (Direct targets)) targets)
     (_ (single (variant _ Unknown)))))
 
-(fn/private input-value-at [(actual Callbacks) (input InputPath)] (option/T Known)
+(fn input-value-at [(actual Callbacks) (input InputPath)] (option/T Known)
   (let arg (list/find actual (lambda [arg] (= (get arg slot) (get input slot))))
     (read-input (option/map arg (lambda [item] (get item value))) (get input steps))))
 
-(fn/private instantiate-result [(result Target) (args Callbacks)] (option/T Known)
+(fn instantiate-result [(result Target) (args Callbacks)] (option/T Known)
   (match result
     ((Produced items) (variant _ Some (variant _ Direct (mapped-targets items args))))
     ((ProducedShape shape) (produced-shape shape args))
     (_ (variant _ None))))
 
 ; Payload slots follow the lambda parameters so the two sets of inputs stay distinct.
-(fn/private selected-result [(choice Selection) (actual Callbacks) (entry Payload)] (option/T Known)
+(fn selected-result [(choice Selection) (actual Callbacks) (entry Payload)] (option/T Known)
   (let/* [
     (args (list/fold (get entry slots) actual (lambda [out slot]
       (list/prepend (new Callback (+ (get choice base) (get slot slot)) (get slot value)) out))))
@@ -1607,7 +1607,7 @@
     (option/and-then selected (lambda [arm] (instantiate-result (get arm result) args)))))
 
 ; A missing result for any possible case invalidates the join.
-(fn/private matched-result [(choice Selection) (actual Callbacks)] (option/T Known)
+(fn matched-result [(choice Selection) (actual Callbacks)] (option/T Known)
   (match (input-value-at actual (get choice input))
     ((Some (Aggregate {partial false content (Choices cases)}))
       (list/fold cases (variant (option/T Known) Some (variant _ Excluded)) (lambda [prior entry]
@@ -1618,7 +1618,7 @@
 
 ; A saved mapper can return its argument without invoking it.
 ; The error has already been evaluated, so substitute the slot directly.
-(fn/private mapped-targets [(items Targets) (slots Callbacks)] Targets
+(fn mapped-targets [(items Targets) (slots Callbacks)] Targets
   (list/flat-map items (lambda [item]
     (match item
       ((FromInput input)
@@ -1630,7 +1630,7 @@
 
 ; The mapper parameter shadows outer names only for this invocation.
 ; The Mapped frame restores the caller before visiting the next exit.
-(fn/private mapped-result [(bindings inference/T) (scope Scope) (target body/Expr)
+(fn mapped-result [(bindings inference/T) (scope Scope) (target body/Expr)
   (slots Callbacks) (stack (Nullable Parent))] (option/T Known)
   (match (get target op)
     ((Lambda params body) :when (single-exit body)
@@ -1648,14 +1648,14 @@
       (_ (resume-value bindings scope stack (variant _ None)))))))
 
 ; Carry the fallback's value as the payload of the enclosing Err.
-(fn/private fallback-result [(bindings inference/T) (scope Scope) (type signature/Type) (normal Known)
+(fn fallback-result [(bindings inference/T) (scope Scope) (type signature/Type) (normal Known)
   (reason body/Expr) (stack (Nullable Parent))] (option/T Known)
   (match (case-named scope type "Err")
     ((Some tag) (descend bindings scope reason (ref/nullable (variant Parent Mapped scope type tag normal stack))))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
 ; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
-(fn/private resume-value [(bindings inference/T) (scope Scope) (stack (Nullable Parent)) (value (option/T Known))]
+(fn resume-value [(bindings inference/T) (scope Scope) (stack (Nullable Parent)) (value (option/T Known))]
   (option/T Known)
   (match stack
     (null value)
@@ -1793,7 +1793,7 @@
         (_ entries))
         (fields bindings scope type items (+ i 1) next stored rest)))))
 
-(fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item declaration/Case)
+(fn payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item declaration/Case)
   (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (Nullable Parent))] (option/T Known)
   (if (= i (array/length args))
     (resume-value bindings scope stack (aggregate type (variant _ Choices (list/prepend (new Payload item slots) (list/empty)))))
@@ -1808,24 +1808,24 @@
         (_ (descend bindings scope value next))))))
 
 ; Option callbacks and results have separate rules for forwarding their payloads.
-(fn/private ordinary-case [(expr body/Expr)] bool/T
+(fn ordinary-case [(expr body/Expr)] bool/T
   (and (! (optional-callback (get expr type))) (! (propagation/is-result (get expr type)))))
 
-(fn/private stored-payload [(expr body/Expr) (item declaration/Case) (i i32/T) (value body/Expr)] bool/T
+(fn stored-payload [(expr body/Expr) (item declaration/Case) (i i32/T) (value body/Expr)] bool/T
   (and (ordinary-case expr) (! (variant/bounded item i))
     (match (get value op) ((Lambda _ _) true) (_ false))))
 
 ; Widen on recursive paths before a new capture can enclose the previous one.
-(fn/private stored-lambda [(scope Scope) (bindings inference/T) (expr body/Expr)] Targets
+(fn stored-lambda [(scope Scope) (bindings inference/T) (expr body/Expr)] Targets
   (single (if (get (get scope factory) recursive) (variant _ Unknown)
     (variant _ Captured expr bindings scope))))
 
-(fn/private stored-target [(scope Scope) (bindings inference/T) (expr body/Expr)] (option/T Known)
+(fn stored-target [(scope Scope) (bindings inference/T) (expr body/Expr)] (option/T Known)
   (variant _ Some (variant _ Direct (stored-lambda scope bindings expr))))
 
 ; Follow immutable copies by binder identity, including through shadowing.
 ; Only the final expression of a sequence supplies the callback.
-(fn/private stored-value [(scope Scope) (bindings inference/T) (value body/Expr) (fallback (option/T Known))]
+(fn stored-value [(scope Scope) (bindings inference/T) (value body/Expr) (fallback (option/T Known))]
   (option/T Known)
   (match (get value op)
     ((Lambda params {op (Call (:as {op (Function _ _)} target) args)})
@@ -1842,7 +1842,7 @@
     (_ fallback)))
 
 ; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
-(fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
+(fn fields [(bindings inference/T) (scope Scope) (type signature/Type)
   (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stored bool/T) (stack (Nullable Parent))] (option/T Known)
   (if (= i (array/length items))
     (resume-value bindings scope stack (match entries
@@ -1859,23 +1859,23 @@
 
 ; Route optional callback matches through the same reachable arms as other enums.
 ; Their payloads still merge as direct targets.
-(fn/private aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
+(fn aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
   (let type (specialize bindings (get value type))
     (or (demand/callback-array type)
       (match type ({head (Named _)} true) (_ false)))))
 
-(fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (Nullable Parent))
+(fn branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (Nullable Parent))
   (inside-try bool/T :default false)] (option/T Known)
   (descend bindings scope (array/get choices 0)
     (ref/nullable (variant Parent Branches choices 1 (variant _ None) stack)) :inside-try inside-try))
 
-(fn/private element-targets [(bindings inference/T) (scope Scope) (item body/Expr)] Targets
+(fn element-targets [(bindings inference/T) (scope Scope) (item body/Expr)] Targets
   (match (get item op)
     ((Lambda _ _) (stored-lambda scope bindings item))
     (_ (targets bindings scope item))))
 
 ; An early return in a binding or sequence can bypass the final literal.
-(fn/private constant-boolean [(body body/Expr)] (option/T bool/T)
+(fn constant-boolean [(body body/Expr)] (option/T bool/T)
   (match (body/boolean-tail body)
     ((Immediate value) (variant _ Some value))
     ((AfterSetup value) :when (no-early-exit body) (variant _ Some value))
@@ -1883,14 +1883,14 @@
 
 ; Only a completed condition can deliver one of the two callback values.
 ; Earlier exits bypass the choice and the ordinary walk checks their effects separately.
-(fn/private completed-condition [(scope Scope) (test body/Expr)] (option/T bool/T)
+(fn completed-condition [(scope Scope) (test body/Expr)] (option/T bool/T)
   (match (guard-tail (ref/nullable scope) test)
     ((:or (Immediate flag) (AfterSetup flag)) (variant _ Some flag))
     ((Dynamic) (variant _ None))))
 
 ; Only the return value controls the branch.
 ; The ordinary call walk still inspects the predicate and its arguments.
-(fn/private predicate-result [(scope Scope) (items Targets)] (option/T bool/T)
+(fn predicate-result [(scope Scope) (items Targets)] (option/T bool/T)
   (match items
     ((Empty) (variant _ None))
     ((Link first rest)
@@ -1902,7 +1902,7 @@
           (variant _ Some value)
           (variant _ None))))))
 
-(fn/private predicate-value [(scope Scope) (item Target)] (option/T bool/T)
+(fn predicate-value [(scope Scope) (item Target)] (option/T bool/T)
   (match item
     ((Predicate value) (variant _ Some value))
     ((CheckedHelper _ results) (predicate-result scope results))
@@ -1914,7 +1914,7 @@
     (_ (variant _ None))))
 
 ; Preserve the same case and payload summaries as an explicit option constructor.
-(fn/private supplied-option [(bindings inference/T) (scope Scope) (value body/Expr) (name text/T)
+(fn supplied-option [(bindings inference/T) (scope Scope) (value body/Expr) (name text/T)
   (args (array/T body/Expr)) (stack (Nullable Parent))] (option/T Known)
   (let/* [
     (type (signature/underlying (specialize bindings (get value type))))
@@ -1924,7 +1924,7 @@
       (_ (resume-value bindings scope stack (variant _ None))))))
 
 ; Require a constructor or a complete summary with a single possible case.
-(fn/private known-case [(scope Scope) (operand body/Expr) (name text/T)] bool/T
+(fn known-case [(scope Scope) (operand body/Expr) (name text/T)] bool/T
   (match (get operand op)
     ((Variant _ tag _) (text/= (get tag name) name))
     ((Local token)
@@ -1935,13 +1935,13 @@
     (_ false)))
 
 ; Count the bindings or discarded expressions before the final value.
-(fn/private sequence-end [(expr body/Expr)] i32/T
+(fn sequence-end [(expr body/Expr)] i32/T
   (match (get expr op)
     ((Let entries _) (array/length entries))
     ((Do steps) (- (array/length steps) 1))
     (_ (trap))))
 
-(fn/private sequence-step [(parent body/Expr) (i i32/T)] body/Expr
+(fn sequence-step [(parent body/Expr) (i i32/T)] body/Expr
   (match (get parent op)
     ((Let entries _) (get (array/get entries i) value))
     ((Do steps) (array/get steps i))
@@ -1949,7 +1949,7 @@
 
 ; Every path to the final value passes through each direct step.
 ; Propagation inside a branch or a nested lambda may never run.
-(fn/private must-propagate [(scope Scope) (expr body/Expr) (i i32/T)] bool/T
+(fn must-propagate [(scope Scope) (expr body/Expr) (i i32/T)] bool/T
   (if (< i 0) false
     (match (get (sequence-step expr i) op)
       ((TryResult _ operand _) :when (known-case scope operand "Err") true)
@@ -1957,7 +1957,7 @@
       (_ (must-propagate scope expr (- i 1))))))
 
 ; Exclude only the final value and keep every early failure on the factory stack.
-(fn/private sequence-tail [(bindings inference/T) (scope Scope) (expr body/Expr)
+(fn sequence-tail [(bindings inference/T) (scope Scope) (expr body/Expr)
   (tail body/Expr) (stack (Nullable Parent))] (option/T Known)
   (match stack
     ((non-null (:or (Exits _ _ _) (Branches _ _ _ (non-null (Exits _ _ _)))))
@@ -1966,23 +1966,23 @@
     (_ (descend bindings scope tail stack))))
 
 ; Preserve the successful value so a later match can inspect its fields and tags.
-(fn/private unwrap-data [(bindings inference/T) (scope Scope) (value body/Expr) (operand body/Expr)
+(fn unwrap-data [(bindings inference/T) (scope Scope) (value body/Expr) (operand body/Expr)
   (name text/T) (stack (Nullable Parent))] (option/T Known)
   (if (aggregate-result bindings value)
     (descend bindings scope operand (ref/nullable (variant Parent Unwrap name stack)))
     (resume-value bindings scope stack (variant _ None))))
 
-(fn/private producer-type [(output signature/Type)] bool/T
+(fn producer-type [(output signature/Type)] bool/T
   (match (signature/ordinary-reference output)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
     ((:as _ type) (or (demand/callback-array type) (optional-callback type)))))
 
 ; Method parameters are all required and the checked operands are already in declaration order.
-(fn/private method-arguments [(args (array/T body/Expr))] (array/T body/Argument)
+(fn method-arguments [(args (array/T body/Expr))] (array/T body/Argument)
   (array/init (array/length args)
     (lambda [i] (new body/Argument i false (ref/null reader/Form) (array/get args i) (ref/null declaration/Parameter)))))
 
-(fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))
+(fn descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))
   (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
     ((Local token) (resume-value bindings scope stack (option/map (lookup scope token) (lambda [entry] (get entry value)))))
@@ -2102,11 +2102,11 @@
       (_ (variant _ None)))))))
 
 ; Preserve field bindings even when a generic helper only sees an abstract parameter.
-(fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
+(fn known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
   (descend bindings scope value (ref/null Parent)))
 
 ; A computed operand could throw the same tag with different arguments before the outer throw runs.
-(fn/private direct-payloads [(pending (list/T body/Expr))] bool/T
+(fn direct-payloads [(pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link arg rest)
@@ -2138,29 +2138,29 @@
 
 ; Only an unconditional throw with direct payloads can describe a complete delivery.
 ; Test the original checked body before normalizing returns or simplifying its final value.
-(fn/private direct-throw [(checked body/Function)] (Nullable body/Expr)
+(fn direct-throw [(checked body/Function)] (Nullable body/Expr)
   (match checked
     ({signature {definition {private true} variables (:array)}
       body (Some (:as {op (Throw _ payloads)} expr))}
       :when (direct-payloads (list/of-array payloads)) (ref/nullable expr))
     (_ (ref/null body/Expr))))
 
-(struct/private Delivery [(item symbol/Definition) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)])
-(type/alias/private Deliveries (map/T (option/T Key) (vector/T Delivery)))
+(struct Delivery [(item symbol/Definition) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)])
+(type/alias Deliveries (map/T (option/T Key) (vector/T Delivery)))
 
 ; Each local declaration creates a fresh tag.
 ; Imported tags share one group because their names need not identify distinct runtime tags.
-(fn/private delivery-key [(item symbol/Definition)] (option/T Key)
+(fn delivery-key [(item symbol/Definition)] (option/T Key)
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol "tag")} :rest)) (variant _ Some (symbol/result-key item)))
     (_ (variant _ None))))
 
-(fn/private deliver [(sent Deliveries) (tag body/Tag) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)] unit/T
+(fn deliver [(sent Deliveries) (tag body/Tag) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)] unit/T
   (let item (get tag item)
     (map/push sent (delivery-key item) (new Delivery item args bindings scope))))
 
 ; A scrutinee, guard or completing branch can throw before any visible delivery.
-(fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent Deliveries)] bool/T
+(fn deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent Deliveries)] bool/T
   (match pending
     ((Empty) true)
     ((Link value rest)
@@ -2206,7 +2206,7 @@
         (_ false)))))
 
 ; Merge each position in source order and stop if a possible delivery cannot be resolved.
-(fn/private delivered-value [(sent (vector/T Delivery)) (count i32/T) (i i32/T) (j i32/T) (prior (option/T Known))]
+(fn delivered-value [(sent (vector/T Delivery)) (count i32/T) (i i32/T) (j i32/T) (prior (option/T Known))]
   (option/T Known)
   (if (= j count) prior
     (let/* [
@@ -2216,7 +2216,7 @@
       (delivered-value sent count i (+ j 1) (variant _ Some combined)))))
 
 ; Bind the tag arguments and leave the captured exception alone.
-(fn/private bind-deliveries [(scope Scope) (binders (array/T reader/Form)) (sent (vector/T Delivery))] unit/T
+(fn bind-deliveries [(scope Scope) (binders (array/T reader/Form)) (sent (vector/T Delivery))] unit/T
   (let first (get (vector/get sent 0) args)
     (iter/for-each (iter/range 0 (array/length first)) (lambda [i]
       (match (delivered-value sent (vector/length sent) i 0 (variant _ None))
@@ -2224,7 +2224,7 @@
         (_ ()))))))
 
 ; Only trust an imported payload if every possible import uses this declaration.
-(fn/private caught-deliveries [(sent Deliveries) (tag (option/T body/Tag))] (option/T (vector/T Delivery))
+(fn caught-deliveries [(sent Deliveries) (tag (option/T body/Tag))] (option/T (vector/T Delivery))
   (let/* [
     (item (get (try/option tag) item))
     (group (try/option (map/get sent (delivery-key item))))]
@@ -2233,14 +2233,14 @@
       (variant _ None))))
 
 ; Destructured catch binders lower to one irrefutable arm over a local slot.
-(fn/private direct-handler [(value body/Expr)] bool/T
+(fn direct-handler [(value body/Expr)] bool/T
   (match (get value op)
     ((Match {op (Local _)} (:array {guard (None) body result})) (direct-handler result))
     (_ (direct-payloads (list/prepend value (list/empty))))))
 
 ; If every possible throw uses one local tag and its handler cannot throw, no exception escapes.
 ; Only narrow the result choices so the ordinary walk still checks all effects and contracts.
-(fn/private handled-locally [(bindings inference/T) (scope Scope) (value body/Expr)] bool/T
+(fn handled-locally [(bindings inference/T) (scope Scope) (value body/Expr)] bool/T
   (match (get value op)
     ((Try input handlers)
       (let sent ((map/create (option/T Key) (vector/T Delivery)))
@@ -2258,13 +2258,13 @@
 
 ; Check a chain of protected expressions once, including when its innermost handler can throw.
 ; A failed check keeps every enclosing result and skips repeated probes of the same nested input.
-(fn/private handled-result [(bindings inference/T) (scope Scope) (value body/Expr) (inside-try bool/T)] (option/T body/Expr)
+(fn handled-result [(bindings inference/T) (scope Scope) (value body/Expr) (inside-try bool/T)] (option/T body/Expr)
   (if inside-try (variant _ None)
     (match (get value op)
       ((Try (:as {op (Try _ _)} input) _) (handled-result bindings scope input false))
       (_ (if (handled-locally bindings scope value) (variant _ Some value) (variant _ None))))))
 
-(fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
+(fn catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
     ((:or (Throw _ _) (Return _) (Primitive "select" _) (If _ _ _) (Match _ _) (Let _ _) (Do _)
@@ -2279,7 +2279,7 @@
     (_ ())))
 
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
-(fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
+(fn learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
     (let token (get entry token)
       (match (local-alias scope token)
@@ -2292,11 +2292,11 @@
               (_ (variant _ None)))))
             (_ ()))))))))))
 
-(fn/private same-field [(a declaration/Field) (b declaration/Field)] bool/T
+(fn same-field [(a declaration/Field) (b declaration/Field)] bool/T
   (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
 
 ; A getter can supply another getter when the innermost result contains no environments.
-(fn/private closed-call [(item Target)] bool/T
+(fn closed-call [(item Target)] bool/T
   (match item
     ((:or (Named _ _) (Closure) (Predicate _)) true)
     ((Dependency target) (closed-call target))
@@ -2305,7 +2305,7 @@
 
 ; Keep symbolic inputs local to the lambda that binds them.
 ; Nested summaries could grow without bound on a recursive edge.
-(fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
+(fn stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
       ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _ _) (Closure) (Predicate _) (Unknown)) true)
@@ -2317,11 +2317,11 @@
         (_ false)))
       (_ false)))))
 
-(fn/private callback-output [(type signature/Type)] bool/T
+(fn callback-output [(type signature/Type)] bool/T
   (or (callback-parameter type) (variant/is-enum type) (record/is-record (signature/underlying type))
     (demand/callback-array type)))
 
-(fn/private stable-result [(params (array/T reader/Form)) (value (option/T Known))] Target
+(fn stable-result [(params (array/T reader/Form)) (value (option/T Known))] Target
   (match value
     ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
     ((Some (Aggregate (:as {partial false} shape)))
@@ -2339,7 +2339,7 @@
 
 ; A summary can select a single arm by tag only when the payload always matches.
 ; Guards and refutable subpatterns still use the ordinary union of possible results.
-(fn/private by-tag [(arm body/Arm)] bool/T
+(fn by-tag [(arm body/Arm)] bool/T
   (match arm
     ({order (Source) guard (None)}
       (match (get (get arm pattern) op)
@@ -2348,7 +2348,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
+(fn summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
     (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project) (get outer key) (variant _ Empty)))
@@ -2369,7 +2369,7 @@
       (_ tokens)))]
     (new ArmResult pattern (stable-result extended (known-value bindings scope (get arm body))))))
 
-(fn/private symbolic-input [(input InputPath) (type signature/Type)] (option/T Known)
+(fn symbolic-input [(input InputPath) (type signature/Type)] (option/T Known)
   (match type
     (_ :when (callback-parameter type) (variant _ Some (variant _ Direct (single (variant _ FromInput input)))))
     (_ :when (or (record/is-record type) (variant/is-enum type) (demand/callback-array type)) (aggregate type (variant _ Argument input)))
@@ -2377,7 +2377,7 @@
 
 ; A named helper can match a parameter that is still symbolic here.
 ; Record its argument slots and compute the result when the caller supplies concrete cases.
-(fn/private forwarded-call [(bindings inference/T) (tokens (array/T reader/Form)) (body body/Expr)] (option/T Target)
+(fn forwarded-call [(bindings inference/T) (tokens (array/T reader/Form)) (body body/Expr)] (option/T Target)
   (match (get body op)
     ((Call {op (Function item types)} args)
       :when (and (> (array/length args) 0) (variant/is-enum (specialize bindings (get body type))))
@@ -2394,7 +2394,7 @@
     (_ (variant _ None))))
 
 ; Learn aliases on the way to the final expression without losing setup effects from the ordinary walk.
-(fn/private lambda-result [(bindings inference/T) (scope Scope) (tokens (array/T reader/Form))
+(fn lambda-result [(bindings inference/T) (scope Scope) (tokens (array/T reader/Form))
   (body body/Expr)] Target
   (match (get body op)
     ((Let entries value) (do (learn bindings scope entries) (lambda-result bindings scope tokens value)))
@@ -2418,7 +2418,7 @@
       (_ (stable-result tokens (known-value bindings scope body)))))))
 
 ; Keeps parameter slots only when the caller may need to substitute a callback.
-(fn/private result-parameters [(bindings inference/T) (ctx signature/Context) (params (array/T declaration/Parameter))
+(fn result-parameters [(bindings inference/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (body body/Expr)] (array/T reader/Form)
   (match (get body op)
     ; The method can capture an argument in an immutable field without receiving a callback.
@@ -2433,7 +2433,7 @@
 
 ; Eager inspection accounts for the body’s own calls.
 ; Keep only its returned callbacks so repeated captures compare by value.
-(fn/private eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
+(fn eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
   (match (get expr op)
     ((Lambda params body)
       (let/* [
@@ -2476,9 +2476,9 @@
     (_ (variant _ Closure))))
 
 ; Keep both sides of a choice off the call stack and preserve the grouping of each union.
-(enum/private TargetChoice (Right body/Expr (Nullable TargetChoice)) (Merge Targets (Nullable TargetChoice)))
+(enum TargetChoice (Right body/Expr (Nullable TargetChoice)) (Merge Targets (Nullable TargetChoice)))
 
-(fn/private finish-targets [(bindings inference/T) (scope Scope) (pending (Nullable TargetChoice)) (items Targets)] Targets
+(fn finish-targets [(bindings inference/T) (scope Scope) (pending (Nullable TargetChoice)) (items Targets)] Targets
   (match pending
     (null items)
     ((non-null (Right no rest))
@@ -2487,7 +2487,7 @@
       (finish-targets bindings scope rest (union left items)))))
 
 ; Project a wrapped callback only where the caller needs targets alone.
-(fn/private callable-targets [(value (option/T Known))] Targets
+(fn callable-targets [(value (option/T Known))] Targets
   (match value
     ((Some (Excluded)) (list/empty))
     ((Some (Direct items)) items)
@@ -2496,10 +2496,10 @@
     (_ (single (variant _ Unknown)))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
-(fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
+(fn targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
   (collect-targets bindings scope expr (ref/null TargetChoice)))
 
-(fn/private collect-targets [(bindings inference/T) (scope Scope) (expr body/Expr)
+(fn collect-targets [(bindings inference/T) (scope Scope) (expr body/Expr)
   (pending (Nullable TargetChoice)) (inside-try bool/T :default false)] Targets
   (let items (match (get expr op)
     ; Explicit returns are checked separately.
@@ -2553,25 +2553,25 @@
     (finish-targets bindings scope pending items)))
 
 ; An absent binding already denotes an unknown target.
-(fn/private add-callback [(out Callbacks) (slot i32/T) (known (option/T Known))] Callbacks
+(fn add-callback [(out Callbacks) (slot i32/T) (known (option/T Known))] Callbacks
   (match known
     ((Some (Direct (Link (Unknown) (Empty)))) out)
     ((Some value) (list/prepend (new Callback slot value) out))
     (_ out)))
 
-(fn/private delayed-helper [(item Target)] bool/T
+(fn delayed-helper [(item Target)] bool/T
   (match item
     ((:or (Closure) (Predicate _) (Produced _) (Matched _) (ProducedShape _) (ForwardCall _ _ _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Keep a saved lambda's capture for invocation and use its result summary for propagation.
-(fn/private returned-target [(item Target)] Target
+(fn returned-target [(item Target)] Target
   (match item
     ((Captured expr bindings outer) (eager-lambda bindings outer expr))
     (_ item)))
 
 ; Factory summaries need the helper’s result even when invocation uses a checked row.
-(fn/private factory-argument [(view View) (out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
+(fn factory-argument [(view View) (out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
   (match value
     ; Invocation keeps the capture, but the result depends on the supplied callback slot.
     ((Some (Direct (Link (Captured expr bindings outer) (Empty))))
@@ -2594,7 +2594,7 @@
 
 ; Use the checked call-site row because an alias can narrow the receiver’s allowance.
 ; Keep concrete named targets when they give a more precise answer.
-(fn/private add-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
+(fn add-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
   (if (and (demand/row-argument arg)
     (match (get (get arg value) op)
       ((Lambda _ _) true)
@@ -2607,23 +2607,23 @@
       (_ (trap)))
     (add-callback out (get arg slot) value)))
 
-(fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
+(fn callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
     (add-argument out arg (known-value bindings scope (get arg value))))))
 
 ; Substitution can map several inputs to the same callback.
 ; For example, [f f] must stay distinct from [f g] in either visit order.
-(fn/private same-targets [(a Targets) (b Targets)] bool/T
+(fn same-targets [(a Targets) (b Targets)] bool/T
   (or (ref/same a b)
     (let count (list/length a)
       (and (= count (list/length b))
         (list/all a (lambda [item] (contains b item)))
         (or (< count 2) (list/all b (lambda [item] (contains a item))))))))
 
-(type/alias/private Comparisons (vector/T (pair/T Shape Shape)))
+(type/alias Comparisons (vector/T (pair/T Shape Shape)))
 
 ; Compare only at a visit or cache lookup and reuse successful comparisons for shared children.
-(fn/private same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
+(fn same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
   (or (ref/same left right)
     (and (= (get left case-depth) (get right case-depth))
       (= (get left case-key) (get right case-key))
@@ -2634,13 +2634,13 @@
         (and (same-content (get left content) (get right content) seen)
           (do (vector/push seen (pair/make left right)) true))))))
 
-(fn/private same-known [(a Known) (b Known) (seen Comparisons)] bool/T
+(fn same-known [(a Known) (b Known) (seen Comparisons)] bool/T
   (match a
     ((Excluded) (match b ((Excluded) true) (_ false)))
     ((Direct left) (match b ((Direct right) (same-targets left right)) (_ false)))
     ((Aggregate left) (match b ((Aggregate right) (same-shape left right seen)) (_ false)))))
 
-(fn/private same-content [(left Content) (right Content) (seen Comparisons)] bool/T
+(fn same-content [(left Content) (right Content) (seen Comparisons)] bool/T
   (match left
     ((Argument input) (match right
       ((Argument other) (same-input input other))
@@ -2678,7 +2678,7 @@
       (_ false)))))
 
 ; Swapping two fields changes the reachable calls even if the set of targets is unchanged.
-(fn/private same-fields [(left (list/T Field)) (right (list/T Field)) (seen Comparisons)] bool/T
+(fn same-fields [(left (list/T Field)) (right (list/T Field)) (seen Comparisons)] bool/T
   (and (= (list/length left) (list/length right))
     (list/all left (lambda [x]
       (list/any right (lambda [y]
@@ -2686,17 +2686,17 @@
           (same-known (get x value) (get y value) seen))))))))
 
 ; Named arguments and the alternatives in each slot can arrive in different orders.
-(fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
+(fn same-callbacks [(a Callbacks) (b Callbacks)] bool/T
   (same-slots a b (vector/create)))
 
-(fn/private same-slots [(a Callbacks) (b Callbacks) (seen Comparisons)] bool/T
+(fn same-slots [(a Callbacks) (b Callbacks) (seen Comparisons)] bool/T
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [x]
       (list/any b (lambda [y]
         (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))))))))
 
 ; Widen only plain enum arguments, leaving callbacks, projections and input paths intact.
-(fn/private plain-case [(arg Callback)] bool/T
+(fn plain-case [(arg Callback)] bool/T
   (match (get arg value)
     ((Aggregate {tags-only true case-depth depth}) (> depth 0))
     (_ false)))
@@ -2704,7 +2704,7 @@
 ; A recursive call can accumulate exponentially many combinations of enum tags.
 ; Keep calls on failing paths precise and use the number of those declarations as a budget elsewhere.
 ; Independent functions that each need a few exact visits can then pass in the same retry.
-(fn/private precise [(trial Trial) (target symbol/Definition)] bool/T
+(fn precise [(trial Trial) (target symbol/Definition)] bool/T
   (let limit (set/size (get trial keep))
     (if (= limit 0) false
       (let key (symbol/result-key target)
@@ -2715,7 +2715,7 @@
 
 ; Group visits by specialization, callback depth and case shape.
 ; The exact method, specialization and callback comparison still decides whether to enqueue a visit.
-(fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
+(fn enqueue [(search Search) (origin instance/T) (args Callbacks)
   (indices Indices :default (variant _ Empty)) (derived (option/T derivation/T) :default (variant _ None))] unit/T
   (let/* [
     (types (instance/key (get origin target) (get origin types)))
@@ -2740,13 +2740,13 @@
             (map/put seen key (list/prepend next prior))
             (vector/push (get search queue) (variant _ Visit next)))))))))
 
-(fn/private names [(index symbol/T) (owner text/T) (work Work)] (array/T text/T)
+(fn names [(index symbol/T) (owner text/T) (work Work)] (array/T text/T)
   (array/map (array/of-list (path (get work origin) (list/empty)))
     (lambda [item] (symbol/display-name index owner item))))
 
 ; The breadth-first queue supplies a shortest path for each external operation.
 ; Keep distinct unresolved paths even when the reasons coincide.
-(fn/private record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))
+(fn record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))
   (result-case text/T :default "") (suffix text/T :default "")] unit/T
   (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " ") suffix
     (if (text/= result-case "") "" (text/format " (case " (json/quote result-case) ")")))
@@ -2757,7 +2757,7 @@
       ())))
 
 ; Prefer a concrete host import over an uncertain callback in a bound diagnostic.
-(fn/private unknown [(search Search) (work Work) (why text/T)] unit/T
+(fn unknown [(search Search) (work Work) (why text/T)] unit/T
   (match (get search mode)
     ((Infer out) (set out complete false))
     ((Collect report) (record-finding report work "unresolved" (array/literal _ why)))
@@ -2767,11 +2767,11 @@
         ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))))
 
 ; Reading a parameter or constructing a tag with no payload cannot invoke a callback.
-(fn/private leaf-input [(expr body/Expr)] bool/T
+(fn leaf-input [(expr body/Expr)] bool/T
   (match (get expr op) ((:or (Local _) (Variant _ _ (:array))) true) (_ false)))
 
 ; Only skip already checked declarations whose original body is independent of specialization.
-(fn/private data-leaf [(factory Factories) (item symbol/Definition)] bool/T
+(fn data-leaf [(factory Factories) (item symbol/Definition)] bool/T
   (match (map/get (get factory bodies) (symbol/result-key item))
     ((Some {original {signature {definition target} body (Some expr)}}) :when (ref/same item target)
       (match (get expr op)
@@ -2781,7 +2781,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private follow [(search Search) (work Work) (item symbol/Definition)
+(fn follow [(search Search) (work Work) (item symbol/Definition)
   (types (array/T signature/Type)) (args Callbacks) (derived (option/T derivation/T) :default (variant _ None))
   (indices Indices :default (variant _ Empty))] unit/T
   (let origin (get work origin)
@@ -2791,14 +2791,14 @@
 
 ; A recursive invocation can generate fresh record captures with every step.
 ; Keep widened summaries out of the cache shared by independent calls.
-(fn/private invocation-factory [(factory Factories) (work Work) (again bool/T)] Factories
+(fn invocation-factory [(factory Factories) (work Work) (again bool/T)] Factories
   (if (or again (reentered (get work origin) (get (get work origin) target)))
     (with factory {recursive true results (map/create)})
     factory))
 
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
-(fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
+(fn capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
   (scope Scope) (actual Callbacks) (producer bool/T :default false) (indices Indices :default (variant _ Empty))] unit/T
   (let/* [
     ; Group by closure site and captured arguments, then compare full identities on collision.
@@ -2828,7 +2828,7 @@
         (_ (trap))))))
 
 ; Deduplicate by binder and projection path independently of the read site.
-(fn/private infer-field [(out Inference) (token reader/Form) (path (list/T Step)) (tag text/T)] unit/T
+(fn infer-field [(out Inference) (token reader/Form) (path (list/T Step)) (tag text/T)] unit/T
   (match (get out fields)
     ((Some fields)
       (match (array/find-index (get out params) (lambda [param] (ref/same token (get param token))))
@@ -2840,7 +2840,7 @@
         (_ (set out complete false))))
     (_ (set out complete false))))
 
-(fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)
+(fn invoke [(search Search) (work Work) (items Targets) (actual Callbacks)
   (indices Indices :default (variant _ Empty))] unit/T
   (list/for-each items (lambda [item]
     (match item
@@ -2894,11 +2894,11 @@
           (_ ())))
       ((:or (Unknown) (FromFactory _ _) (FromInput _)) (unknown search work "indirect call"))))))
 
-(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T) (mut skipped i32/T)
+(struct Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T) (mut skipped i32/T)
   (mut relays (list/T Relay))])
 
 ; Discount copies here as well as in the total so an inner copy cannot mask an outer call.
-(fn/private closure-reads [(closure body/Expr) (ours (-> body/Expr bool/T))] i32/T
+(fn closure-reads [(closure body/Expr) (ours (-> body/Expr bool/T))] i32/T
   (let count (array/literal i32/T 0)
     (do
       (demand/inspect closure (lambda [node]
@@ -2912,7 +2912,7 @@
 
 ; Account for every non-copy read in a returned record, case or closure passed to a factory.
 ; Check storage or traversal separately in the receiving specialization.
-(fn/private nested-use [(tail body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] InputUse
+(fn nested-use [(tail body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] InputUse
   (match (get tail op)
     ((New items)
       (let stored (array/fold items 0 (lambda [n item]
@@ -2940,7 +2940,7 @@
 
 ; All non-copy reads must belong to one argument lambda.
 ; Only calls in its own body can establish traversal use.
-(fn/private capture-use [(expr body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] (option/T InputUse)
+(fn capture-use [(expr body/Expr) (reads i32/T) (ours (-> body/Expr bool/T))] (option/T InputUse)
   (match (get expr op)
     ((Call {op (Function item types)} args)
       (array/find-map args (lambda [arg]
@@ -2959,13 +2959,13 @@
     (_ (variant _ None))))
 
 ; Each binding has its own counts, while all inputs share the same alias and nesting information.
-(struct/private UseScope [(copies Copies) (mut nested bool/T)])
+(struct UseScope [(copies Copies) (mut nested bool/T)])
 
-(fn/private fresh-uses [] Uses
+(fn fresh-uses [] Uses
   (new Uses 0 0 0 0 (list/empty)))
 
 ; Follow each copy once and charge the use to the original parameter.
-(fn/private scan-inputs [(expr body/Expr) (resolve (-> reader/Form (Nullable Uses)))] UseScope
+(fn scan-inputs [(expr body/Expr) (resolve (-> reader/Form (Nullable Uses)))] UseScope
   (let/* [
     (copies ((map/create i32/T (list/T body/Binding))))
     (scope (new UseScope copies false))
@@ -3012,7 +3012,7 @@
       scope)))
 
 ; Unproved stores and captures must keep the eager walk.
-(fn/private classify-reads [(expr body/Expr) (scope UseScope) (token reader/Form) (uses Uses)] InputUse
+(fn classify-reads [(expr body/Expr) (scope UseScope) (token reader/Form) (uses Uses)] InputUse
   (let flat (! (get scope nested))
     (match uses
       ({reads 0} (variant _ Unread))
@@ -3034,7 +3034,7 @@
                 (_ false))))))))
       (_ (variant _ OtherUse)))))
 
-(fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
+(fn parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
   (let/* [
     (uses (fresh-uses))
     (scope (scan-inputs expr (lambda [name] (if (ref/same token name) (ref/nullable uses) (ref/null Uses)))))]
@@ -3042,7 +3042,7 @@
 
 ; A relay preserves the operands or computes new data from them.
 ; Passing callbacks inside projected keys requires a full invocation environment.
-(fn/private relay-kind [(checked body/Function) (types (array/T signature/Type))] Passing
+(fn relay-kind [(checked body/Function) (types (array/T signature/Type))] Passing
   (match (get checked body)
     ((Some {op (Lambda params body)})
       (let/* [
@@ -3078,7 +3078,7 @@
     (_ (variant _ Full))))
 
 ; Flatten repeated forwarding before the call reaches a recursive consumer.
-(fn/private relay-value [(sig declaration/Function) (args Callbacks) (kind Passing)] Known
+(fn relay-value [(sig declaration/Function) (args Callbacks) (kind Passing)] Known
   (let/* [
     (start (if (= (array/length (get sig parameters)) (list/length args)) ((list/empty Target)) (single (variant _ Unknown))))
     (calls (list/fold args start (lambda [all arg]
@@ -3096,7 +3096,7 @@
 
 ; An ordered chain can reuse the existing proof, including for higher-order inputs.
 ; A permutation requires data in every argument and result position of the callback.
-(fn/private forwards-capture [(data (-> signature/Type bool/T)) (type signature/Type) (edge Relay) (forwards Forwarder)] bool/T
+(fn forwards-capture [(data (-> signature/Type bool/T)) (type signature/Type) (edge Relay) (forwards Forwarder)] bool/T
   (match (apply forwards (get edge item))
     ((Invokes slot ordered)
       (and (= slot (get edge slot))
@@ -3117,7 +3117,7 @@
 
 ; Only the result may introduce a lambda or return early in this proof.
 ; A callback read during setup could make a supposedly unused parameter observable.
-(fn/private data-setup [(data (-> signature/Type bool/T)) (expr body/Expr)] bool/T
+(fn data-setup [(data (-> signature/Type bool/T)) (expr body/Expr)] bool/T
   (and (apply data (get expr type))
     (or (match (get expr op) ((:or (Local _) (Bool _)) true) (_ false))
       (let valid (array/literal bool/T true)
@@ -3131,7 +3131,7 @@
 
 ; Inspect the original result so a rewrite that moves a captured condition cannot hide setup.
 ; Every checked choice still evaluates its test when constructing the callback.
-(fn/private composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
+(fn composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
   (data (-> signature/Type bool/T)) (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
   (match (get expr op)
     ((Return value) (composed-result sig value forwards data unused first))
@@ -3168,7 +3168,7 @@
     (_ false)))
 
 ; A helper can permute data if invocation checks the actual arguments in its body.
-(fn/private composes [(checked body/Function) (types (array/T signature/Type)) (forwards Forwarder)
+(fn composes [(checked body/Function) (types (array/T signature/Type)) (forwards Forwarder)
   (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
     ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Primitive "select" _) (Return _) (Do _) (Let _ _))} expr))
@@ -3186,7 +3186,7 @@
           (_ false))))
     (_ false)))
 
-(fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
+(fn classify-input [(checked body/Function) (slot i32/T)] InputUse
   (let sig (get checked signature)
     (match (get checked body)
       ((Some expr) :when (! (signature/bounded (get sig result)))
@@ -3207,17 +3207,17 @@
       (_ (variant _ OtherUse)))))
 
 ; Source positions narrow the search and binder identity distinguishes shadowed names.
-(fn/private parameter-slot [(params (array/T declaration/Parameter)) (token reader/Form)] i32/T
+(fn parameter-slot [(params (array/T declaration/Parameter)) (token reader/Form)] i32/T
   (let slot (array/lower-bound-by params (get token start) (lambda [param] (get (get param token) start)))
     (if (and (< slot (array/length params)) (ref/same token (get (array/get params slot) token))) slot -1)))
 
 ; Generated binders can share a position, so require strict source order for binary search.
-(fn/private ordered-inputs [(params (array/T declaration/Parameter))] bool/T
+(fn ordered-inputs [(params (array/T declaration/Parameter))] bool/T
   (iter/all (iter/range 1 (array/length params)) (lambda [i]
     (< (get (get (array/get params (- i 1)) token) start) (get (get (array/get params i) token) start)))))
 
 ; Count all inputs in one walk, then inspect captures only for the requested slots.
-(fn/private shared-inputs [(expr body/Expr) (params (array/T declaration/Parameter))] (-> i32/T InputUse)
+(fn shared-inputs [(expr body/Expr) (params (array/T declaration/Parameter))] (-> i32/T InputUse)
   (let/* [
     (all (array/map params (lambda [_] (fresh-uses))))
     (scope (scan-inputs expr (lambda [token]
@@ -3230,7 +3230,7 @@
         (_ (variant _ OtherUse))))))
 
 ; Build the index on the second distinct request when another parameter could reuse it.
-(fn/private new-input [(view View) (slot i32/T)] InputUse
+(fn new-input [(view View) (slot i32/T)] InputUse
   (match (get view shared)
     ((non-null read) (apply read slot))
     (_
@@ -3242,7 +3242,7 @@
             (do (set view shared (ref/nullable read)) (read slot))))
         (_ (classify-input (get view checked) slot))))))
 
-(fn/private input-use [(view View) (slot i32/T)] InputUse
+(fn input-use [(view View) (slot i32/T)] InputUse
   (let cache (get view inputs)
     (match (map/get cache slot)
       ((Some answer) answer)
@@ -3252,7 +3252,7 @@
 
 ; Follow a single forwarded slot only when its call supplies the enclosing result.
 ; Repeating a declaration cannot establish a stored capture.
-(fn/private stores-input [(factory Factories) (view View) (types (array/T signature/Type))
+(fn stores-input [(factory Factories) (view View) (types (array/T signature/Type))
   (slot i32/T) (seen (list/T symbol/Definition))] bool/T
   (match (input-use view slot)
     ((Stored) true)
@@ -3271,7 +3271,7 @@
           (_ false))))
     (_ false)))
 
-(fn/private stored-argument [(factory Factories) (view View) (types (array/T signature/Type)) (arg body/Argument)] bool/T
+(fn stored-argument [(factory Factories) (view View) (types (array/T signature/Type)) (arg body/Argument)] bool/T
   (match arg
     ; A recursive caller walks its own arguments eagerly.
     ; A nested factory can still defer a lambda that it passes to the same helper.
@@ -3280,12 +3280,12 @@
       (stores-input factory view types slot (list/empty)))
     (_ false)))
 
-(fn/private direct-only [(view View) (slot i32/T)] bool/T
+(fn direct-only [(view View) (slot i32/T)] bool/T
   (match (input-use view slot) ((DirectCalls) true) (_ false)))
 
 ; Visit immutable bindings from last to first, following only the one supplying the result.
 ; Other initializers and sequence prefixes still run in their original order.
-(fn/private helper-tail [(expr body/Expr) (pending (list/T body/Binding))] body/Expr
+(fn helper-tail [(expr body/Expr) (pending (list/T body/Binding))] body/Expr
   (match (get expr op)
     ((Let entries result)
       (helper-tail result (array/fold entries pending (lambda [rest entry] (list/prepend entry rest)))))
@@ -3299,7 +3299,7 @@
     (_ expr)))
 
 ; Match a returned parameter by binder identity and use its slot in the caller's evaluation order.
-(fn/private returned-argument [(checked body/Function) (token reader/Form) (args (array/T body/Argument))]
+(fn returned-argument [(checked body/Function) (token reader/Form) (args (array/T body/Argument))]
   (option/T body/Argument)
   (let params (get (get checked signature) parameters)
     (array/find args (lambda [arg]
@@ -3308,7 +3308,7 @@
         (_ false))))))
 
 ; Inspect the chosen branch separately because its lambda can share parameter tokens with the other branch.
-(fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)] body/Expr
+(fn selected-helper [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)] body/Expr
   (match (get expr op)
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
       (let guard (body/result-tail test)
@@ -3325,7 +3325,7 @@
     (_ expr)))
 
 ; A return inside setup, a condition or a guard can bypass the ordinary result.
-(fn/private helper-input [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument)) (slot i32/T)
+(fn helper-input [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument)) (slot i32/T)
   (relay bool/T) (follow bool/T)] demand/InputCheck
   (let tail (helper-tail expr (list/empty))
     (match (get tail op)
@@ -3359,7 +3359,7 @@
       (_ (variant _ Decided false)))))
 
 ; A read outside a copy or a call to another ignored slot prevents the proof.
-(fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] demand/InputCheck
+(fn unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] demand/InputCheck
   (match (get target op)
     ((Call {op (Function item types)} args)
       (let/* [
@@ -3386,7 +3386,7 @@
           (_ false)))))
     (_ (variant _ Decided false))))
 
-(fn/private mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
+(fn mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
   (match arg
     ({contract null value {op (:or (Local _) (Lambda _ _)) type type}}
       (match (signature/underlying (specialize bindings type))
@@ -3394,7 +3394,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private data-mapper [(view View) (actual (array/T signature/Type))] bool/T
+(fn data-mapper [(view View) (actual (array/T signature/Type))] bool/T
   (let checked (get view checked)
     (match (get checked body)
       ((Some {op (Match {op (Local _)} arms)})
@@ -3403,7 +3403,7 @@
 
 ; A traversal can invoke a step and pass it unchanged to the same specialized slot.
 ; Its result may contain input elements because the step itself cannot escape and returns data.
-(fn/private recursive-step [(view View) (actual (array/T signature/Type)) (slot i32/T) (edges (list/T Relay))] bool/T
+(fn recursive-step [(view View) (actual (array/T signature/Type)) (slot i32/T) (edges (list/T Relay))] bool/T
   (let/* [
     (checked (get view checked))
     (sig (get checked signature))
@@ -3421,7 +3421,7 @@
           (signature/same-types actual (array/map (get edge types) (lambda [t] (specialize bindings t))))))))))
 
 ; A step may be consumed before the outer helper returns, as in a fold followed by reversal.
-(fn/private step-capture [(factory Factories) (view View) (actual (array/T signature/Type)) (edge Relay)] bool/T
+(fn step-capture [(factory Factories) (view View) (actual (array/T signature/Type)) (edge Relay)] bool/T
   (let sig (get (get view checked) signature)
     (and (function/row-data (get sig body-context) (specialize (substitutions sig actual) (get sig result)))
       (relay-paths factory (specialized-relays sig actual (list/prepend edge (list/empty)) (list/empty))
@@ -3430,7 +3430,7 @@
 ; Follow every forwarded slot to prove either an unused input or a delayed mapper.
 ; An unread parameter needs no result-shape proof since its body never observes the value.
 ; A recursive edge can revisit a slot but cannot certify a chain without a matching callee.
-(fn/private relay-paths [(factory Factories) (pending (list/T Relay))
+(fn relay-paths [(factory Factories) (pending (list/T Relay))
   (seen (map/T (pair/T Key i32/T) (array/T signature/Type))) (matched bool/T) (unread bool/T :default false)] bool/T
   (match pending
     ((Empty) matched)
@@ -3457,14 +3457,14 @@
                       (_ false)))))
               (_ false))))))))
 
-(fn/private specialized-relays [(sig declaration/Function) (types (array/T signature/Type)) (edges (list/T Relay))
+(fn specialized-relays [(sig declaration/Function) (types (array/T signature/Type)) (edges (list/T Relay))
   (rest (list/T Relay))] (list/T Relay)
   (let bindings (substitutions sig types)
     (list/fold edges rest (lambda [pending edge]
       (list/prepend (with edge {types (array/map (get edge types) (lambda [t] (specialize bindings t)))}) pending)))))
 
 ; Keep captured inputs in their defining scope until the invocation supplies the data case.
-(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
+(fn delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
   (match arg
     ({contract null value {op (:or (Local _) (Lambda _ _)) type type}}
       :when (callable type)
@@ -3490,7 +3490,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
+(fn call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument)) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (let actual (array/fold args ((list/empty Callback)) (lambda [out arg]
     (let mapper (get arg value)
@@ -3500,7 +3500,7 @@
     (let items (targets bindings scope target)
       (invoke search work items actual (index-arguments scope args actual items)))))
 
-(fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
+(fn resource [(search Search) (work Work) (item symbol/Definition)] unit/T
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol (:or "import/memory" "import/global" "import/table" "import/tag"))} :rest))
       (follow search work item (array/literal signature/Type) (list/empty)))
@@ -3508,28 +3508,28 @@
 
 ; A method row belongs to the declaring trait, its exact receiver binder and one specialization.
 ; Static dispatch through another generic helper substitutes the caller's binder first.
-(fn/private same-method [(row MethodRow) (other MethodRow)] bool/T
+(fn same-method [(row MethodRow) (other MethodRow)] bool/T
   (and (ref/same (get row decl) (get other decl)) (text/= (get row name) (get other name))
     (ref/same (get row binder) (get other binder)) (signature/same-types (get row types) (get other types))))
 
-(fn/private method-fields [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
+(fn method-fields [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
   (array/literal _ (symbol/spelling index owner (get row decl)) (get row name)
     (match (get (get row binder) value) ((Symbol label) label) (_ (trap)))))
 
-(fn/private method-types [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
+(fn method-types [(index symbol/T) (owner text/T) (row MethodRow)] (array/T text/T)
   (array/map (get row types) (lambda [type] (signature/render-in index owner type))))
 
-(fn/private method-head [(index symbol/T) (owner text/T) (row MethodRow)] text/T
+(fn method-head [(index symbol/T) (owner text/T) (row MethodRow)] text/T
   (if (= (array/length (get row types)) 0) (get row name)
     (text/format "(" (get row name) " " (text/join (method-types index owner row) " ") ")")))
 
-(fn/private method-permission [(index symbol/T) (owner text/T) (row MethodRow)] text/T
+(fn method-permission [(index symbol/T) (owner text/T) (row MethodRow)] text/T
   (let/* [
     (fields (method-fields index owner row))
     (head (method-head index owner row))]
     (text/format "(call (method/ref " (array/get fields 0) " " head " " (array/get fields 2) "))")))
 
-(fn/private project-method [(index symbol/T) (search Search) (work Work) (item MethodRow)] bool/T
+(fn project-method [(index symbol/T) (search Search) (work Work) (item MethodRow)] bool/T
   (let matches (lambda [(row MethodRow)] (same-method row item))
     (match (get search mode)
       ((Enforce bound _ _) (list/any (get bound methods) matches))
@@ -3548,13 +3548,13 @@
 
 ; A method grant cannot authorize callbacks supplied by the caller.
 ; An instance method also has the unresolved receiver itself as its first input.
-(fn/private method-data [(index symbol/T) (decl symbol/Definition) (inputs (array/T signature/Type))] bool/T
+(fn method-data [(index symbol/T) (decl symbol/Definition) (inputs (array/T signature/Type))] bool/T
   (or (= 0 (array/length inputs))
     (let ctx (signature/context index decl (get decl owner))
       (array/all inputs (lambda [input] (function/row-data ctx input))))))
 
 ; Distinguishes unresolved specializations that share a call path.
-(fn/private method-reason [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+(fn method-reason [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (extra (array/T signature/Type))] text/T
   (match (get receiver head)
     ((Variable token _)
@@ -3570,7 +3570,7 @@
           (_ (text/format "trait method " name)))))
     (_ (text/format "trait method " name))))
 
-(fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+(fn method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
   (let unresolved (lambda [] (unknown search work (method-reason index search work decl name receiver extra)))
@@ -3593,7 +3593,7 @@
         (_ (unresolved))))))
 
 ; Generated values introduce no callback bindings of their own.
-(fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item derivation/T)]
+(fn inspect-derived [(index symbol/T) (search Search) (work Work) (item derivation/T)]
   (result/T unit/T signature/Error)
   (match (try/result (derivation/work index (get (get work origin) target) item))
     ((Expression ctx expr)
@@ -3607,7 +3607,7 @@
 
 ; A later mismatch can rule out the whole pattern even when an earlier part is unknown.
 ; Missing payload slots never establish a positive match.
-(fn/private nested-parts [(parts (array/T declaration/Pattern)) (slots Callbacks) (i i32/T) (certain bool/T :default true)] (option/T bool/T)
+(fn nested-parts [(parts (array/T declaration/Pattern)) (slots Callbacks) (i i32/T) (certain bool/T :default true)] (option/T bool/T)
   (if (= i (array/length parts)) (if certain (variant _ Some true) (variant _ None))
     (let/* [
       (part (array/get parts i))
@@ -3622,7 +3622,7 @@
       (nested-parts parts slots (+ i 1) known))))
 
 ; A mutable field supplies no evidence about its current constructor.
-(fn/private nested-fields [(members (array/T declaration/Projection)) (entries (list/T Field)) (i i32/T)
+(fn nested-fields [(members (array/T declaration/Projection)) (entries (list/T Field)) (i i32/T)
   (certain bool/T :default true)] (option/T bool/T)
   (match (array/maybe-get members i)
     ((None) (if certain (variant _ Some true) (variant _ None)))
@@ -3639,7 +3639,7 @@
         (nested-fields members entries (+ i 1) known)))))
 
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
-(fn/private nested-case [(value Known) (part declaration/Pattern)] (option/T bool/T)
+(fn nested-case [(value Known) (part declaration/Pattern)] (option/T bool/T)
   (if (pattern/accepts-all part) (variant _ Some true)
     (match (get part op)
       ((Alias child _) (nested-case value child))
@@ -3671,7 +3671,7 @@
       (_ (variant _ None)))))
 
 ; Resolve only immutable locals known in the current call.
-(fn/private guard-tail [(scope (Nullable Scope)) (condition body/Expr)] body/BooleanTail
+(fn guard-tail [(scope (Nullable Scope)) (condition body/Expr)] body/BooleanTail
   (match scope
     ((non-null local) (body/resolved-boolean-tail condition (lambda [expr]
       (option/map (known-index local expr) (lambda [i] (!= i 0))))))
@@ -3679,7 +3679,7 @@
 
 ; An arm is impossible, certain to run if reached or still undecided.
 ; Only a guard without setup can discard the entire arm.
-(fn/private arm-outcome [(scope (Nullable Scope)) (value (option/T Known)) (arm body/Arm)] (option/T bool/T)
+(fn arm-outcome [(scope (Nullable Scope)) (value (option/T Known)) (arm body/Arm)] (option/T bool/T)
   (let/* [
     (part (get arm pattern))
     (outcome (match value
@@ -3697,7 +3697,7 @@
             (_ (variant _ None)))))))))
 
 ; Keep every possible arm up to and including the first certain one.
-(fn/private visit-prefix [(scope (Nullable Scope)) (value (option/T Known)) (arms (array/T body/Arm)) (i i32/T)
+(fn visit-prefix [(scope (Nullable Scope)) (value (option/T Known)) (arms (array/T body/Arm)) (i i32/T)
   (visit (-> i32/T body/Arm unit/T))] unit/T
   (if (= i (array/length arms)) ()
     (let arm (array/get arms i)
@@ -3710,7 +3710,7 @@
 
 ; Each possible constructor can reach a different prefix of the same match.
 ; Preserve case order for payload projection and share the result with arm selection.
-(fn/private match-input [(scope Scope) (value (option/T Known)) (arms (array/T body/Arm))] MatchInput
+(fn match-input [(scope Scope) (value (option/T Known)) (arms (array/T body/Arm))] MatchInput
   (match value
     ((Some (Aggregate {partial false type type content (Choices (:as (Link _ (Link _ _)) cases))}))
       (let/* [
@@ -3729,7 +3729,7 @@
         (variant _ ByArm scope type all possible)))
     (_ (variant _ Whole (ref/nullable scope) value))))
 
-(fn/private each-reachable [(input MatchInput) (arms (array/T body/Arm))
+(fn each-reachable [(input MatchInput) (arms (array/T body/Arm))
   (visit (-> i32/T body/Arm unit/T))] unit/T
   (match input
     ((ByArm _ _ _ possible)
@@ -3741,7 +3741,7 @@
 
 ; Decide reachability in source order even after the effect view separates the exits.
 ; A possible continuing arm keeps the suffix live even when a later return is certain.
-(fn/private projected-arms [(input MatchInput) (source (array/T body/Arm)) (arms (array/T body/Arm))
+(fn projected-arms [(input MatchInput) (source (array/T body/Arm)) (arms (array/T body/Arm))
   (kept (vector/T body/Arm))] unit/T
   (let/* [
     (resume (array/length source))
@@ -3757,7 +3757,7 @@
 
 ; A guard that computes false still runs after its pattern matches.
 ; A trap in the effect view supplies no callback, aggregate value or continuation.
-(fn/private guard-bodies [(scope (Nullable Scope)) (source (array/T body/Arm)) (arms (array/T body/Arm))
+(fn guard-bodies [(scope (Nullable Scope)) (source (array/T body/Arm)) (arms (array/T body/Arm))
   (i i32/T)] (array/T body/Arm)
   (if (= i (array/length arms)) arms
     (let arm (array/get arms i)
@@ -3773,7 +3773,7 @@
 
 ; Calls within a sequence all run and cannot rule one another out.
 ; Preserve the original match when no branch is known to remain.
-(fn/private reachable-arms [(input MatchInput) (arms (array/T body/Arm))] (array/T body/Arm)
+(fn reachable-arms [(input MatchInput) (arms (array/T body/Arm))] (array/T body/Arm)
   (match arms
     ((:or (:array) (:array _) (:array {order (Sequence)} :rest)) arms)
     (_ (let/* [
@@ -3788,7 +3788,7 @@
 
 ; A complete singleton tag selects the first matching arm only when no guard or payload can reject it.
 ; Retain the subject so its setup and the selected payload bindings are still inspected.
-(fn/private reachable-match [(bindings inference/T) (scope Scope) (expr body/Expr)] body/Expr
+(fn reachable-match [(bindings inference/T) (scope Scope) (expr body/Expr)] body/Expr
   (match (get expr op)
     ((Match subject arms)
       (match (unpack-value bindings scope subject arms)
@@ -3807,7 +3807,7 @@
     (_ expr)))
 
 ; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
-(fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
+(fn inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
   (view (option/T View) :default (variant _ None))
   (returned demand/Returned :default (variant _ Empty))
@@ -3836,7 +3836,7 @@
             (_ (variant _ None)))))
         (variant _ None)))))
 
-(fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
+(fn inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
   (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false) (eager bool/T :default false)
   (helpers (option/T View) :default (variant _ None))
   (returned demand/Returned :default (variant _ Empty))
@@ -3850,7 +3850,7 @@
     (inspect-local index search work bindings scope expr (match helpers ((Some _) true) (_ false)) (! producer)
       :view helpers :returned returned :fallback fallback)))
 
-(fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
+(fn observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
@@ -3898,15 +3898,15 @@
       (do (resource search work a) (resource search work b)))
     (_ ())))
 
-(fn/private path [(origin instance/T) (tail (list/T symbol/Definition))] (list/T symbol/Definition)
+(fn path [(origin instance/T) (tail (list/T symbol/Definition))] (list/T symbol/Definition)
   (let items (list/prepend (get origin target) tail)
     (match (get origin parent)
       ((Some parent) (path parent items))
       ((None) items))))
 
-(fn/private annotation [(item symbol/Definition)] (option/T Annotation)
+(fn annotation [(item symbol/Definition)] (option/T Annotation)
   (match (get (get item form) value)
-    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _
+    ((Group 40 (:array {value (Symbol "fn")} _ _ _
       (:as {value (Keyword "effects")} site) {value (Group 91 entries)} :rest))
       ; Drop the synthetic list head before interpreting the written effects.
       (variant _ Some (new Annotation site (array/init (- (array/length entries) 1)
@@ -3914,11 +3914,11 @@
     (_ (variant _ None))))
 
 ; Optional wrappers share the invocation bound of their innermost callback.
-(fn/private callback-type [(type signature/Type)] signature/Type
+(fn callback-type [(type signature/Type)] signature/Type
   (signature/underlying (default/row-leaf type)))
 
 ; Project a single callback only when the opposite payload is data in this specialization.
-(fn/private output-type [(sig declaration/Function) (types (array/T signature/Type))] signature/Type
+(fn output-type [(sig declaration/Function) (types (array/T signature/Type))] signature/Type
   (let type (get sig result)
     (match (propagation/parts type)
       ((Some {success success failure failure})
@@ -3933,16 +3933,16 @@
       (_ (callback-type type)))))
 
 ; Abstract result arguments carry the delegated targets of the callback case directly.
-(fn/private row-parameter [(sig declaration/Function) (type signature/Type)] bool/T
+(fn row-parameter [(sig declaration/Function) (type signature/Type)] bool/T
   (signature/callable (function/row-input (get sig body-context) type)))
 
 ; Only a declared function type can promise a callback dependency.
 ; A generic value may carry a target during specialization without making that promise.
-(fn/private callback-parameter [(type signature/Type)] bool/T
+(fn callback-parameter [(type signature/Type)] bool/T
   (signature/callable (callback-type type)))
 
 ; Classify the innermost result but retain each option when joining concrete and projected fields.
-(fn/private result-field [(ctx signature/Context) (type signature/Type) (paths Targets)] (option/T Known)
+(fn result-field [(ctx signature/Context) (type signature/Type) (paths Targets)] (option/T Known)
   (let/* [
     (leaf (default/row-leaf type))
     (paired (propagation/callback-pair leaf))]
@@ -3957,7 +3957,7 @@
       (_ (variant _ None)))))
 
 ; Reports and explicit field grants must agree on which payloads can be invoked.
-(fn/private field-callback [(sig declaration/Function) (type signature/Type) (paths Targets)] (option/T Known)
+(fn field-callback [(sig declaration/Function) (type signature/Type) (paths Targets)] (option/T Known)
   (if (callback-parameter type) (variant _ Some (variant _ Direct paths))
     (if (and (propagation/is-result (default/row-leaf type)) (row-parameter sig type))
       (result-field (get sig body-context) type paths)
@@ -3965,7 +3965,7 @@
 
 ; Avoid a distinct recursive visit for an input whose fields cannot supply callbacks.
 ; Nested records, unavailable layouts and unknown field types keep their projections.
-(fn/private projects-input [(sig declaration/Function) (owner text/T) (type signature/Type)] bool/T
+(fn projects-input [(sig declaration/Function) (owner text/T) (type signature/Type)] bool/T
   (or (demand/callback-array type)
     (and (record/is-record type)
       (match (record/fields (get sig body-context) owner type (get type source) (get type token) :data-only true)
@@ -3974,7 +3974,7 @@
 
 ; Expand only the selected path, even when a branch also contributes a concrete record.
 ; Re-entering the same selection site at the same type can create unbounded paths.
-(fn/private input-field [(sig declaration/Function) (owner text/T) (roots Targets) (type signature/Type)
+(fn input-field [(sig declaration/Function) (owner text/T) (roots Targets) (type signature/Type)
   (key declaration/Field) (site reader/Form)] (option/T Known)
   (let item (get sig definition)
     (match (record/lookup (get sig body-context) owner type (get item source) site (get key name) false)
@@ -3996,7 +3996,7 @@
             (field-callback sig child paths))))
       (_ (variant _ None)))))
 
-(fn/private select-field [(shape Shape) (key declaration/Field) (site reader/Form) (matches (-> Field bool/T))]
+(fn select-field [(shape Shape) (key declaration/Field) (site reader/Form) (matches (-> Field bool/T))]
   (option/T Known)
   (let value (match (get shape content)
     ((Argument input) :when (! (get key mutable))
@@ -4022,16 +4022,16 @@
     (_ (variant _ None)))
     (option/map value (lambda [child] (with-unknown child (get shape partial))))))
 
-(struct/private Grant [(type signature/Type) (field declaration/Field) (siblings (list/T Field))])
+(struct Grant [(type signature/Type) (field declaration/Field) (siblings (list/T Field))])
 
-(fn/private rebuild-grant [(value Known) (parent Grant)] Known
+(fn rebuild-grant [(value Known) (parent Grant)] Known
   (let fields (list/prepend (new Field (get parent field) value) (get parent siblings))
     (match (aggregate (get parent type) (variant _ Record fields))
       ((Some result) result)
       (_ (trap)))))
 
 ; Keep the written method reference or field path and its optional case together in diagnostics.
-(fn/private field-label [(source text/T) (entry reader/Form)] text/T
+(fn field-label [(source text/T) (entry reader/Form)] text/T
   (match (get entry value)
     ((Group 40 (:as (:array _ arg :rest) parts))
       (let path (text/slice source (get arg start) (get arg end))
@@ -4041,7 +4041,7 @@
     (_ (trap))))
 
 ; An omitted case stays reachable with an unknown target until a complementary grant covers it.
-(fn/private field-grant [(sig declaration/Function) (entry reader/Form) (label reader/Form) (field declaration/Field) (tag text/T)
+(fn field-grant [(sig declaration/Function) (entry reader/Form) (label reader/Form) (field declaration/Field) (tag text/T)
   (binder reader/Form) (path (list/T Step)) (prior (option/T Known))] (result/T Known signature/Error)
   (let/* [
     (ctx (get sig body-context))
@@ -4061,7 +4061,7 @@
 
 ; Split one unknown interval around the granted index without allocating intervening elements.
 ; The final unknown interval keeps computed reads conservative even after several grants.
-(fn/private grant-index [(ctx signature/Context) (entry reader/Form) (type signature/Type)
+(fn grant-index [(ctx signature/Context) (entry reader/Form) (type signature/Type)
   (prior (option/T Known)) (i i32/T) (target Target)] (result/T Known signature/Error)
   (let/* [
     (unknown (single (variant Target Unknown)))
@@ -4088,7 +4088,7 @@
       (_ (trap)))))
 
 ; Insert exactly one path into the argument summary, preserving previously authorized siblings.
-(fn/private authorize [(sig declaration/Function) (binder reader/Form) (type signature/Type)
+(fn authorize [(sig declaration/Function) (binder reader/Form) (type signature/Type)
   (steps (list/T Step)) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
   (tag text/T) (stack (list/T Grant))]
   (result/T Known signature/Error)
@@ -4116,7 +4116,7 @@
           (_ (authorize sig binder (get field type) rest next previous written tag pending)))))))
 
 ; Share the same projection proof between immediate and returned permissions.
-(fn/private grant-dependency [(sig declaration/Function) (dep signature/Dependency) (calls Callbacks)] (result/T Callbacks signature/Error)
+(fn grant-dependency [(sig declaration/Function) (dep signature/Dependency) (calls Callbacks)] (result/T Callbacks signature/Error)
   (let binding (get dep binding)
     (match (get dep steps)
       ((Empty) (grant-binding sig binding calls (get dep entry)))
@@ -4132,7 +4132,7 @@
           (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
 ; Keep both cases reachable and associate each payload with its own abstract target.
-(fn/private result-input [(ctx signature/Context) (type signature/Type) (select (-> text/T Known))]
+(fn result-input [(ctx signature/Context) (type signature/Type) (select (-> text/T Known))]
   (result/T Known signature/Error)
   (let/* [
     (cases (try/result (variant/cases ctx type (get type source) (get type token))))
@@ -4148,7 +4148,7 @@
     (let content (variant Content Choices (list/of-array entries))
       (variant _ Ok (variant _ Aggregate (new Shape type (list/empty) content false (case-depth content) (case-key content) (tags-only content)))))))
 
-(fn/private case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
+(fn case-grant [(ctx signature/Context) (type signature/Type) (tag text/T) (allowed Known)]
   (result/T Known signature/Error)
   (result-input ctx type (lambda [name]
     (if (text/= name tag) allowed
@@ -4157,7 +4157,7 @@
         (_ (variant Known Direct (single (variant _ Unknown)))))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
-(fn/private authorize-row [(sig declaration/Function) (site reader/Form) (name text/T) (calls Callbacks)]
+(fn authorize-row [(sig declaration/Function) (site reader/Form) (name text/T) (calls Callbacks)]
   (result/T Callbacks signature/Error)
   (let/* [
     (params (get sig parameters))
@@ -4165,7 +4165,7 @@
     (array/try-fold matching calls (lambda [acc binding]
       (grant-binding sig binding acc site)))))
 
-(fn/private grant-binding [(sig declaration/Function) (binding signature/RowBinding) (acc Callbacks)
+(fn grant-binding [(sig declaration/Function) (binding signature/RowBinding) (acc Callbacks)
   (site reader/Form)] (result/T Callbacks signature/Error)
   (let/* [
     (file (get (get sig definition) source))
@@ -4195,9 +4195,9 @@
       (_ (raise (duplicate))))))
 
 ; Identifies functions that request a static method dependency in their own host bound.
-(fn method-rows [(item symbol/Definition)] bool/T
+(export/fn method-rows [(item symbol/Definition)] bool/T
   (match (get (get item form) value)
-    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")}
+    ((Group 40 (:array {value (Symbol "fn")} _ _ _ {value (Keyword "effects")}
       {value (Group 91 entries)} :rest))
       (array/any entries (lambda [entry]
         (match (get entry value)
@@ -4205,7 +4205,7 @@
           (_ false)))))
     (_ false)))
 
-(fn/private method-grant [(index symbol/T) (sig declaration/Function) (bound Annotation) (entry reader/Form)
+(fn method-grant [(index symbol/T) (sig declaration/Function) (bound Annotation) (entry reader/Form)
   (reference reader/Form)] (result/T unit/T signature/Error)
   (let ctx (get sig body-context)
     (match (get reference value)
@@ -4251,7 +4251,7 @@
             (variant _ Ok ()))))
       (_ (raise (signature/error ctx reference "expected (method/ref Trait method TypeParameter)"))))))
 
-(fn/private resolve-bound [(index symbol/T) (sig declaration/Function) (bound Annotation)]
+(fn resolve-bound [(index symbol/T) (sig declaration/Function) (bound Annotation)]
   (result/T Allowance signature/Error)
   (let/* [
     (root (get sig definition))
@@ -4277,11 +4277,11 @@
           (_ (raise (signature/problem file entry "expected a host function name, (call parameter), (call (get parameter field)) or (call (immutable-array/get parameter index))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
-(fn/private permits [(imports Imports) (item symbol/Definition)] bool/T
+(fn permits [(imports Imports) (item symbol/Definition)] bool/T
   (array/any imports (lambda [allowed] (ref/same allowed item))))
 
 ; A proof under a wider allowance cannot discharge a stricter caller's obligation.
-(fn/private proof-for [(proofs (vector/T Proof)) (imports Imports)] Proof
+(fn proof-for [(proofs (vector/T Proof)) (imports Imports)] Proof
   (match (vector/find proofs (lambda [prior]
     (and (= (array/length imports) (array/length (get prior imports)))
       (array/all imports (lambda [item] (permits (get prior imports) item))))))
@@ -4290,7 +4290,7 @@
       (let fresh (new Proof imports (map/create))
         (do (vector/push proofs fresh) fresh)))))
 
-(fn/private problem [(index symbol/T) (root symbol/Definition) (bound Annotation) (work Work) (reason text/T)
+(fn problem [(index symbol/T) (root symbol/Definition) (bound Annotation) (work Work) (reason text/T)
   (trial (Nullable Trial))] signature/Error
   (let/* [
     (_ (match trial
@@ -4309,9 +4309,9 @@
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots) (get bound projections)) "]: " (text/join chain " -> ") " -> " reason))))
 
-(struct/private ResultUses [(live demand/T) (forwards Forwarder)])
+(struct ResultUses [(live demand/T) (forwards Forwarder)])
 
-(enum/private ResultFrame
+(enum ResultFrame
   (Setup body/Expr body/Expr)
   (First body/Expr body/Expr bool/T)
   (Second body/Expr body/Expr)
@@ -4319,11 +4319,11 @@
 
 ; Removing a return gives its enclosing sequence or choice a value again.
 ; Preserve declared types on paths that already produced a value.
-(fn/private restored [(parent body/Expr) (value body/Expr) (op body/Op)] body/Expr
+(fn restored [(parent body/Expr) (value body/Expr) (op body/Op)] body/Expr
   (with parent {op op type (if (signature/exits (get parent type)) (get value type) (get parent type))}))
 
 ; Reuse binding tokens and earlier steps when only the last expression changes.
-(fn/private restore-tail [(value body/Expr) (parent body/Expr)] body/Expr
+(fn restore-tail [(value body/Expr) (parent body/Expr)] body/Expr
   (match (get parent op)
     ((Let entries old) (if (ref/same old value) parent
       (restored parent value (variant _ Let entries value))))
@@ -4336,7 +4336,7 @@
     (_ (trap))))
 
 ; Only rebuild changed result paths, keeping conditions, guards and setup intact.
-(fn/private restore-result [(uses ResultUses) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
+(fn restore-result [(uses ResultUses) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match parents
     ((Empty) value)
     ((Link (Setup parent old) rest)
@@ -4374,12 +4374,12 @@
     (_ (trap))))
 
 ; Neither a return nor a trap can reach the remaining steps of a sequence.
-(fn/private ends-branch [(expr body/Expr)] bool/T
+(fn ends-branch [(expr body/Expr)] bool/T
   (match (get (body/result-tail expr) op)
     ((:or (Return _) (Trap)) true)
     (_ false)))
 
-(fn/private sequence-result [(parent body/Expr) (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
+(fn sequence-result [(parent body/Expr) (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (= start end) tail
     (match (get parent op)
       ((Let entries _)
@@ -4393,7 +4393,7 @@
 
 ; Only the continuing arm binds the local and executes the suffix.
 ; Reuse the binder token so later shadowing cannot redirect a captured read.
-(fn/private continue-arm [(parent body/Expr) (i i32/T) (arm body/Expr) (rest body/Expr)] body/Expr
+(fn continue-arm [(parent body/Expr) (i i32/T) (arm body/Expr) (rest body/Expr)] body/Expr
   (match (get parent op)
     ((Let entries _)
       (let entry (with (array/get entries i) {value arm})
@@ -4404,7 +4404,7 @@
 ; Split the effect view at the return boundary, keeping each pattern and guard with its body.
 ; Bind the subject once so both groups project the same payloads.
 ; Join continuing values before the suffix to avoid duplicating every later choice.
-(fn/private guarded-match [(parent body/Expr) (i i32/T) (step body/Expr) (subject body/Expr)
+(fn guarded-match [(parent body/Expr) (i i32/T) (step body/Expr) (subject body/Expr)
   (arms (array/T body/Arm)) (rest body/Expr)] body/Expr
   (let/* [
     (token (with (get step form) {value (variant _ Symbol "_")}))
@@ -4425,7 +4425,7 @@
     (choice (with parent {op (variant _ Match read (array/of-vector early))}))]
     (with parent {op (variant _ Let (array/literal body/Binding saved) choice)})))
 
-(fn/private guarded-result [(parent body/Expr) (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
+(fn guarded-result [(parent body/Expr) (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (< i 0)
     (if (= end (sequence-end parent)) parent (sequence-result parent 0 end tail))
     (let step (sequence-step parent i)
@@ -4447,7 +4447,7 @@
             (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))
 
-(fn/private forwarding-sequence [(uses ResultUses) (expr body/Expr) (last body/Expr)
+(fn forwarding-sequence [(uses ResultUses) (expr body/Expr) (last body/Expr)
   (parents (list/T ResultFrame)) (tail bool/T)] body/Expr
   (let/* [
     (end (sequence-end expr))
@@ -4457,14 +4457,14 @@
       (forwarding-result uses guarded parents :tail tail))))
 
 ; A closure adds a captured callback and the final invocation drops it.
-(fn/private matching-arity [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+(fn matching-arity [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
   (source i32/T) (destination i32/T)] bool/T
   (= (- (array/length params) (if (< source 0) 0 1))
     (- (array/length args) (if (< destination 0) 0 1))))
 
 ; The call planner assigns each slot once, even when labels change evaluation order.
 ; Compare the remaining parameters in order after removing the callback on each side.
-(fn/private forwards-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+(fn forwards-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
   (source i32/T :default -1) (destination i32/T :default -1)] bool/T
   (and (matching-arity params args source destination)
     (array/all args (lambda [arg]
@@ -4480,7 +4480,7 @@
 ; Equal arity and one occurrence of every other binder exclude drops and duplicates.
 ; Parameters are in source order, so look up each binder by offset and confirm its identity.
 ; Record each destination so the caller can follow multiple callback slots across a permutation.
-(fn/private input-permutation [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+(fn input-permutation [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
   (source i32/T :default -1) (destination i32/T :default -1)] (option/T (array/T i32/T))
   (if (! (matching-arity params args source destination)) (variant _ None)
     (let slots (array/repeat -1 (array/length params))
@@ -4494,9 +4494,9 @@
           (_ false))))
         (variant _ Some slots) (variant _ None)))))
 
-(type/alias/private Copies (map/T i32/T (list/T body/Binding)))
+(type/alias Copies (map/T i32/T (list/T body/Binding)))
 
-(fn/private original-input [(copies Copies) (value body/Expr)] body/Expr
+(fn original-input [(copies Copies) (value body/Expr)] body/Expr
   (match (get value op)
     ((Local token)
       (let entries (map/get-or copies (get token start) (list/empty))
@@ -4505,7 +4505,7 @@
           (_ value))))
     (_ value)))
 
-(fn/private remember-copy [(copies Copies) (entry body/Binding)] unit/T
+(fn remember-copy [(copies Copies) (entry body/Binding)] unit/T
   (let/* [
     (start (get (get entry token) start))
     (prior (map/get-or copies start (list/empty)))
@@ -4513,7 +4513,7 @@
     (map/put copies start (list/prepend copy prior))))
 
 ; Flatten copies in binding order and stop at any setup, even in an unread binding.
-(fn/private copied-op [(copies Copies) (expr body/Expr)] body/Op
+(fn copied-op [(copies Copies) (expr body/Expr)] body/Op
   (match (get expr op)
     ((Let entries rest)
       :when (array/all entries (lambda [entry]
@@ -4529,16 +4529,16 @@
         (array/map args (lambda [arg] (with arg {value (original-input copies (get arg value))})))))
     (_ (get expr op))))
 
-(fn/private forwarding-op [(expr body/Expr)] body/Op
+(fn forwarding-op [(expr body/Expr)] body/Op
   (match (get expr op)
     ((Let _ _) (copied-op (map/create) expr))
     (_ (get expr op))))
 
-(struct/private ForwardStep [(entry Body) (args (array/T body/Argument))])
+(struct ForwardStep [(entry Body) (args (array/T body/Argument))])
 
 ; Each parameter must be the target of one call or one data leaf.
 ; Keep the order of invocation in the original body for the effect walk.
-(fn/private composition [(params (array/T declaration/Parameter)) (seen (array/T bool/T))
+(fn composition [(params (array/T declaration/Parameter)) (seen (array/T bool/T))
   (calls (array/T bool/T)) (copies Copies) (pending (list/T body/Expr))] Forwarding
   (match pending
     ((Empty) (if (array/all seen (lambda [used] used)) (variant _ Composes calls) (variant _ Unsupported)))
@@ -4561,7 +4561,7 @@
         (composition params seen calls copies next)))))
 
 ; Mark each pending helper before following its only call so a cycle cannot certify itself.
-(fn/private forwarding-chain [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
+(fn forwarding-chain [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
   (pending (list/T ForwardStep))] Forwarding
   (match (body-entry index cache item resolve)
     ((Ok entry)
@@ -4590,7 +4590,7 @@
     (_ (variant _ Unsupported))))
 
 ; Only an entirely ordered chain can stand in for the original callback.
-(fn/private forwarded-parameter [(entry Body) (args (array/T body/Argument)) (token reader/Form)
+(fn forwarded-parameter [(entry Body) (args (array/T body/Argument)) (token reader/Form)
   (destination i32/T) (ordered bool/T) (pending (list/T ForwardStep))] Forwarding
   (let params (get (get (get entry original) signature) parameters)
     (match (array/find-index params (lambda [param] (ref/same token (get param token))))
@@ -4602,7 +4602,7 @@
             (variant _ Unsupported))))
       (_ (variant _ Unsupported)))))
 
-(fn/private finish-forwarding [(path (list/T ForwardStep)) (result Forwarding)] Forwarding
+(fn finish-forwarding [(path (list/T ForwardStep)) (result Forwarding)] Forwarding
   (match path
     ((Link {entry entry args args} rest)
       (match result
@@ -4622,7 +4622,7 @@
 ; A chain of field reads from a capture has no setup calls.
 ; Constructing an immutable record also keeps that property when every initializer does.
 ; Only callback lookup can tolerate mutation because it discards mutable identities and retains checked bounds.
-(fn/private captured-path [(params (array/T declaration/Parameter)) (expr body/Expr)
+(fn captured-path [(params (array/T declaration/Parameter)) (expr body/Expr)
   (callback bool/T :default false)] bool/T
   (match (get expr op)
     ((Get parent _ field) (and (or callback (! (get field mutable))) (captured-path params parent callback)))
@@ -4631,7 +4631,7 @@
     (_ (captured-local params expr))))
 
 ; Keep effectful receivers and invocation parameters inside the lambda.
-(fn/private forwarding-target [(uses ResultUses) (params (array/T declaration/Parameter)) (expr body/Expr)]
+(fn forwarding-target [(uses ResultUses) (params (array/T declaration/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
   (match (forwarding-op expr)
     ((Call {op (Function item _)} args)
@@ -4654,21 +4654,21 @@
       (variant _ Some target))
     (_ (variant _ None))))
 
-(struct/private RowAlias [(binding body/Binding) (mut used bool/T) (reads (option/T (set/T i32/T)))])
-(type/alias/private RowAliases (map/T i32/T (list/T RowAlias)))
+(struct RowAlias [(binding body/Binding) (mut used bool/T) (reads (option/T (set/T i32/T)))])
+(type/alias RowAliases (map/T i32/T (list/T RowAlias)))
 
-(fn/private add-row-alias [(aliases RowAliases) (entry body/Binding) (reads (option/T (set/T i32/T)))] unit/T
+(fn add-row-alias [(aliases RowAliases) (entry body/Binding) (reads (option/T (set/T i32/T)))] unit/T
   (let/* [
     (start (get (get entry token) start))
     (prior (map/get-or aliases start (list/empty)))]
     (map/put aliases start (list/prepend (new RowAlias entry false reads) prior))))
 
-(fn/private row-alias [(aliases RowAliases) (token reader/Form)] (option/T RowAlias)
+(fn row-alias [(aliases RowAliases) (token reader/Form)] (option/T RowAlias)
   (let entries (map/get-or aliases (get token start) (list/empty))
     (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))))
 
 ; Keep only a literal reached through immutable copies inside the returned lambda.
-(fn/private row-index [(aliases RowAliases) (index body/Expr)] body/Expr
+(fn row-index [(aliases RowAliases) (index body/Expr)] body/Expr
   (match (get index op)
     ((Local token)
       (match (row-alias aliases token)
@@ -4678,7 +4678,7 @@
 
 ; Collect selected expressions in the lambda's scope before resolving their callback aliases.
 ; A captured array stays in the factory scope and only its effect-free projection crosses the lambda.
-(fn/private row-elements [(aliases RowAliases) (read body/Expr) (index body/Expr)
+(fn row-elements [(aliases RowAliases) (read body/Expr) (index body/Expr)
   (sources (list/T body/Expr)) (pending (list/T body/Expr)) (out (vector/T body/Expr))] (list/T body/Expr)
   (match sources
     ((Empty) pending)
@@ -4725,7 +4725,7 @@
 
 ; Receiver calls were collected by row-calls and must stay on invocation.
 ; Rebuild only the field path rooted in a capture, following local copies by binder identity.
-(fn/private row-field [(aliases RowAliases) (expr body/Expr)] (option/T body/Expr)
+(fn row-field [(aliases RowAliases) (expr body/Expr)] (option/T body/Expr)
   (let tail (body/result-tail expr)
     (match (get tail op)
       ((Local token)
@@ -4739,7 +4739,7 @@
 
 ; Resolve only called aliases after collecting all bindings, independent of traversal order.
 ; One visit per binder keeps repeated choices from expanding the same suffix again.
-(fn/private row-targets [(aliases RowAliases) (pending (list/T body/Expr))
+(fn row-targets [(aliases RowAliases) (pending (list/T body/Expr))
   (out (vector/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
@@ -4783,7 +4783,7 @@
 
 ; These arguments cannot carry callback identities between calls.
 ; Accept only operations whose host effects come entirely from their children or a recorded call.
-(fn/private row-calls [(value body/Expr) (targets (vector/T body/Expr)) (aliases RowAliases)] bool/T
+(fn row-calls [(value body/Expr) (targets (vector/T body/Expr)) (aliases RowAliases)] bool/T
   (let/* [
     (complete (array/literal bool/T true))
     (calls ((vector/create body/Expr)))]
@@ -4811,7 +4811,7 @@
 
 ; A sequence has the union of its invocation effects.
 ; Each synthetic wildcard arm contributes a target without excluding the following calls.
-(fn/private forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
+(fn forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
   (match (forwarding-target uses params value)
     ((Some target) target)
     (_ :when (signature/row-value (get value type))
@@ -4837,22 +4837,22 @@
     (_ expr)))
 
 ; An invocation argument can change between calls even when its name matches a capture.
-(fn/private captured-local [(params (array/T declaration/Parameter)) (value body/Expr)] bool/T
+(fn captured-local [(params (array/T declaration/Parameter)) (value body/Expr)] bool/T
   (match (get value op)
     ((Local token) (! (array/any params (lambda [param] (ref/same (get param token) token)))))
     (_ false)))
 
-(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
+(fn forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
   (deferred-match uses expr params value value (list/empty)))
 
-(fn/private matchable [(type signature/Type)] bool/T
+(fn matchable [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)} (signature/callable inner))
     ((:as _ other) (or (variant/is-enum type) (record/is-record other)))))
 
 ; Moving an immutable match into the effect view keeps every arm.
 ; Selecting one arm by the outer tag alone still requires by-tag.
-(fn/private deferred-pattern [(part declaration/Pattern)] bool/T
+(fn deferred-pattern [(part declaration/Pattern)] bool/T
   (match (get part op)
     ((Null) true)
     ((:or (Present child) (Alias child _)) (deferred-pattern child))
@@ -4862,14 +4862,14 @@
     ((Case _ _ _ parts) (array/all parts deferred-pattern))
     (_ (pattern/accepts-all part))))
 
-(fn/private deferred-arm [(arm body/Arm)] bool/T
+(fn deferred-arm [(arm body/Arm)] bool/T
   (match (get arm guard)
     ((:or (None) (Some {op (Bool _)})) (deferred-pattern (get arm pattern)))
     (_ false)))
 
 ; Only move copies of captured locals across the lambda in the effect view.
 ; Preserve their scope around the match because an arm can read the same bindings.
-(fn/private deferred-match [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter))
+(fn deferred-match [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter))
   (original body/Expr) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get value op)
     ((Let entries rest)
@@ -4909,7 +4909,7 @@
 
 ; Substitute only a callback forwarded unchanged from a returned immutable field.
 ; The argument and result types on the emitted constructor remain untouched.
-(fn/private forwarded-field [(uses ResultUses) (item body/Initializer)] body/Initializer
+(fn forwarded-field [(uses ResultUses) (item body/Initializer)] body/Initializer
   (match item
     ({field {mutable false checked false} :value}
       (let tail (body/result-tail value)
@@ -4925,7 +4925,7 @@
 
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
 ; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
-(fn/private saved-target [(uses ResultUses) (value body/Expr) (out (vector/T body/Binding))] body/Expr
+(fn saved-target [(uses ResultUses) (value body/Expr) (out (vector/T body/Binding))] body/Expr
   (match (get value op)
     ((Lambda params body) (forwarding-lambda uses value params body))
     ((Let entries body)
@@ -4949,7 +4949,7 @@
     (_ value)))
 
 ; Preserve the original checked bindings for code generation.
-(fn/private saved-results [(uses ResultUses) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
+(fn saved-results [(uses ResultUses) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
   (if (! (array/any entries (lambda [entry] (demand/returned (get uses live) (get entry token))))) expr
     (let out ((vector/create body/Binding))
       (do
@@ -4963,7 +4963,7 @@
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 ; A return in a constructor payload or eager selection bypasses the enclosing operation.
 ; Only a branch or sequence in tail position can use the returned value as its own.
-(fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))
+(fn forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))
   (tail bool/T :default false)] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)) (Primitive "ref/nullable" (:array value)))
@@ -5003,7 +5003,7 @@
 
 ; Check the normalized exits so a guard and its continuation each expose their own target.
 ; Keep the eager walk if any branch still hides its callback or can bypass these exits.
-(fn/private direct-result [(aliases RowAliases) (pending (list/T body/Expr))] bool/T
+(fn direct-result [(aliases RowAliases) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
@@ -5047,7 +5047,7 @@
           (direct-result aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest)))
         (_ false)))))
 
-(fn/private split-candidate [(type signature/Type)] bool/T
+(fn split-candidate [(type signature/Type)] bool/T
   (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
@@ -5059,7 +5059,7 @@
 
 ; Retain forwarding targets inside an unbounded option in either result arm.
 ; The option and result constructors still carry their tags through the effect pass.
-(fn/private optional-arm [(type signature/Type)] bool/T
+(fn optional-arm [(type signature/Type)] bool/T
   (match (propagation/parts type)
     ((Some {success success failure failure}) :when (! (signature/bounded type))
       (let wrapped (lambda [(item signature/Type)] bool/T
@@ -5071,7 +5071,7 @@
 
 ; Keep a straight-line constructor intact so stored lambdas still account for their captured inputs.
 ; Only an explicit return needs the alternatives joined here.
-(fn/private record-choices [(output signature/Type) (expr body/Expr)] bool/T
+(fn record-choices [(output signature/Type) (expr body/Expr)] bool/T
   (match (get expr op)
     ((:or (Let _ _) (Do _) (If _ _ _) (Match _ _) (Return _))
       (and (record/is-record (signature/underlying output)) (! (no-early-exit expr :allow-error true))))
@@ -5079,7 +5079,7 @@
 
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
-(fn/private effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
+(fn effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
   (match (get checked body)
     ((Some expr) :when (or split (optional-arm output) (record-choices output expr)
       (match (signature/ordinary-reference output)
@@ -5099,7 +5099,7 @@
 
 ; Resolve a closed dispatcher against each invocation’s arguments.
 ; Exclude outer reads so recursion cannot wrap a previous argument in a fresh closure.
-(fn/private dispatcher [(checked body/Function) (output signature/Type)] bool/T
+(fn dispatcher [(checked body/Function) (output signature/Type)] bool/T
   (match output
     ({head (Builtin) name "->" permissions null}
       (match (get checked body)
@@ -5116,7 +5116,7 @@
 
 ; The opposite payload and the data passed between two callbacks can depend on specialization.
 ; Keep the original body available when a later call needs conservative traversal.
-(fn/private body-view [(entry Body) (actual (array/T signature/Type)) (index symbol/T) (cache Bodies) (resolve Resolver)] View
+(fn body-view [(entry Body) (actual (array/T signature/Type)) (index symbol/T) (cache Bodies) (resolve Resolver)] View
   (let/* [
     (original (get entry original))
     (sig (get original signature))
@@ -5161,7 +5161,7 @@
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 ; Read the original body without recursively normalizing the helper being inspected.
-(fn/private body-entry [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
+(fn body-entry [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
   (result/T Body signature/Error)
   (let key (symbol/result-key item)
     (match (map/get cache key)
@@ -5169,12 +5169,12 @@
       (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty) (variant _ Unchecked))
         (do (map/put cache key fresh) (variant _ Ok fresh)))))))
 
-(fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
+(fn checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
   (types (array/T signature/Type))] (result/T View signature/Error)
   (let entry (try/result (body-entry index cache item resolve))
     (variant _ Ok (body-view entry types index cache resolve))))
 
-(fn/private factory-tail [(expr body/Expr)] bool/T
+(fn factory-tail [(expr body/Expr)] bool/T
   (match (get (body/result-tail expr) op)
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (body/result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
@@ -5194,7 +5194,7 @@
 ; Only the error leaves through this exit.
 ; A successful callback could be invoked immediately by the enclosing body.
 ; The factory collects nested propagation sites separately and still checks for explicit returns.
-(fn/private forwarded-error [(view View) (operand body/Expr)] body/Expr
+(fn forwarded-error [(view View) (operand body/Expr)] body/Expr
   (let/* [
     (sig (get (get view checked) signature))
     (types (get view types))]
@@ -5210,20 +5210,20 @@
         (forwarding-result (new ResultUses (demand/result-uses operand) (get view forwards)) operand (list/empty)))
       (_ operand))))
 
-(fn/private deferred-error [(view View)] bool/T
+(fn deferred-error [(view View)] bool/T
   (or (get view split) (callable (get view output))))
 
 ; An abstract result can carry a callback when the caller supplies its type.
-(fn/private joins-returns [(type signature/Type)] bool/T
+(fn joins-returns [(type signature/Type)] bool/T
   (or (callable type) (record/is-record (signature/underlying type))))
 
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.
-(fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
+(fn single-exit [(expr body/Expr) (allow-error bool/T :default false)
   (collect (option/T View) :default (variant _ None))] bool/T
   (and (factory-tail expr) (no-early-exit expr :allow-error allow-error :collect collect)))
 
-(fn/private no-early-exit [(expr body/Expr) (allow-error bool/T :default false)
+(fn no-early-exit [(expr body/Expr) (allow-error bool/T :default false)
   (collect (option/T View) :default (variant _ None))] bool/T
   (let early (array/literal bool/T false)
     (do
@@ -5265,7 +5265,7 @@
           (_ ()))) :nested false)
       (! (array/get early 0)))))
 
-(fn/private collect-exits [(view View) (expr body/Expr)] bool/T
+(fn collect-exits [(view View) (expr body/Expr)] bool/T
   (let result (get (get (get view checked) signature) result)
     (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
       ; A generic payload can specialize to data whose caller still observes a propagated None.
@@ -5274,7 +5274,7 @@
         (variant _ Some view) (variant _ None)))))
 
 ; Walk back only through consecutive copies returned without any intervening use.
-(fn/private copied-tail [(entries (array/T body/Binding)) (i i32/T) (result body/Expr)] body/Expr
+(fn copied-tail [(entries (array/T body/Binding)) (i i32/T) (result body/Expr)] body/Expr
   (match (get result op)
     ((Local token) :when (>= i 0)
       (let entry (array/get entries i)
@@ -5285,7 +5285,7 @@
 
 ; Follow the result only through immutable fields of fresh records.
 ; The ordinary walk still accounts for tests, prefixes and every other initializer.
-(fn/private stored-sites [(pending (list/T body/Expr)) (out demand/Returned)] demand/Returned
+(fn stored-sites [(pending (list/T body/Expr)) (out demand/Returned)] demand/Returned
   (match pending
     ((Empty) out)
     ((Link tail rest)
@@ -5314,7 +5314,7 @@
         (_ (stored-sites rest out))))))
 
 ; Cache the early-exit check alongside the body it inspected.
-(fn/private factory-body [(view View)] (option/T View)
+(fn factory-body [(view View)] (option/T View)
   (let/* [
     (item (get view checked))
     (eligible (option/value-or-else (get view eligible) (lambda []
@@ -5332,13 +5332,13 @@
           ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
 
-(fn/private projects-errors [(view View)] bool/T
+(fn projects-errors [(view View)] bool/T
   (and (propagation/error-callback (get (get (get view checked) signature) result))
     (deferred-error view) (match (factory-body view) ((Some _) true) (_ false))))
 
 ; Only replace operands whose targets the same factory summary can deliver to a caller.
 ; A nested lambda has a different return destination even when its signature matches.
-(fn/private fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
+(fn fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
   (if (projects-errors view)
     (variant _ Some (lambda [reason]
       (match (list/find (get view propagated) (lambda [exit]
@@ -5349,7 +5349,7 @@
 
 ; The first table also interns composed closures across recursive visits.
 ; Widened results use a separate table on the recursive edge.
-(fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
+(fn factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
   (let results ((map/create SummaryKey (list/T Summary)))
     (new Factories cache (lambda [item types]
       (match (checked-body index cache item resolve types)
@@ -5360,13 +5360,13 @@
 
 ; Re-entering a producer can wrap its previous callback in a fresh closure forever.
 ; Use the conservative eager walk on the recursive edge to bound the captured environments.
-(fn/private reentered [(origin instance/T) (item symbol/Definition)] bool/T
+(fn reentered [(origin instance/T) (item symbol/Definition)] bool/T
   (match (get origin parent)
     ((Some parent) (or (ref/same item (get parent target)) (reentered parent item)))
     (_ false)))
 
 ; Defer a stored lambda only when the target walk can account for the same return.
-(fn/private returned-values [(view View) (expr body/Expr) (origin instance/T)] demand/Returned
+(fn returned-values [(view View) (expr body/Expr) (origin instance/T)] demand/Returned
   (match (body/result-tail expr)
     ((:as {op (Variant _ _ _)} tail)
       :when (and (ordinary-case tail) (! (reentered origin (get origin target)))
@@ -5376,14 +5376,14 @@
     (_ (variant _ Empty))))
 
 ; A tree of direct closures and local tests has no setup to inspect.
-(fn/private direct-closures [(expr body/Expr)] bool/T
+(fn direct-closures [(expr body/Expr)] bool/T
   (match (get expr op)
     ((Lambda _ _) true)
     ((:or (If {op (Local _)} yes no) (Primitive "select" (:array yes no {op (Local _)})))
       (and (direct-closures yes) (direct-closures no)))
     (_ false)))
 
-(fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
+(fn inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
   (resolve Resolver)]
   (result/T unit/T signature/Error)
@@ -5419,7 +5419,7 @@
                   (and (signature/bounded (get sig result)) (! (reentered (get work origin) item)))))))))))))
 
 ; Standard library bodies are normally checked on demand.
-(fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
+(fn walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
   (mode Mode) (calls Callbacks)
   (resolve Resolver) (types (array/T signature/Type) :default (array/literal _))]
   (result/T unit/T signature/Error)
@@ -5431,7 +5431,7 @@
 ; A cycle through a monomorphic function on data cannot introduce a callback through its arguments.
 ; Check every exit with unknown inputs, treating further edges to the same function as back edges.
 ; Keep the original ancestry so re-entry still visits nested closures conservatively.
-(fn/private prove-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (origin instance/T) (limit i32/T)] CycleResult
+(fn prove-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (origin instance/T) (limit i32/T)] CycleResult
   (let/* [
     (item (get origin target))
     (sig (match (map/get cache (symbol/result-key item))
@@ -5452,7 +5452,7 @@
       (_ (variant _ Unproven)))))
 
 ; Cache a successful proof only after the separate walk has checked every branch.
-(fn/private empty-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (work Work) (report Report) (search Search)] bool/T
+(fn empty-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (work Work) (report Report) (search Search)] bool/T
   (let/* [
     (origin (get work origin))
     (item (get origin target))]
@@ -5471,7 +5471,7 @@
               (_ (let answer (prove-cycle index cache resolve origin limit)
                 (do (map/put checks key answer) (match answer ((EmptyCycle) true) (_ false))))))))))))
 
-(fn/private finish [(index symbol/T) (cache Bodies) (root symbol/Definition) (search Search) (resolve Resolver)]
+(fn finish [(index symbol/T) (cache Bodies) (root symbol/Definition) (search Search) (resolve Resolver)]
   (result/T unit/T signature/Error)
   (let/* [
     (mode (get search mode))
@@ -5507,7 +5507,7 @@
             (_ (variant _ Ok ()))))
         (_ (variant _ Ok ()))))))
 
-(fn/private bodies [(items (array/T body/Function))] Bodies
+(fn bodies [(items (array/T body/Function))] Bodies
   (let cache ((map/create Key Body))
     (do
       (array/for-each items (lambda [item]
@@ -5515,11 +5515,11 @@
       cache)))
 
 ; Reports trace individual cases even when a type names a shared row.
-(enum/private InputMode (TraceCases) (DisplayRows) (WholeSlots))
+(enum InputMode (TraceCases) (DisplayRows) (WholeSlots))
 
 ; Inspect only fields visible from the query site.
 ; An opaque parameter must not expose its representation through a helper.
-(fn/private input-value [(sig declaration/Function) (owner text/T) (param declaration/Parameter) (slot i32/T) (mode InputMode)]
+(fn input-value [(sig declaration/Function) (owner text/T) (param declaration/Parameter) (slot i32/T) (mode InputMode)]
   (option/T Known)
   (let/* [
     (token (get param token))
@@ -5554,7 +5554,7 @@
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.
-(fn/private inputs [(sig declaration/Function) (owner text/T) (mode InputMode)] Callbacks
+(fn inputs [(sig declaration/Function) (owner text/T) (mode InputMode)] Callbacks
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
@@ -5566,7 +5566,7 @@
           (_ calls)))))))
 
 ; Collect explicit exits and the final value without crossing a lambda boundary.
-(fn/private exits [(bindings inference/T) (scope Scope) (expr body/Expr)
+(fn exits [(bindings inference/T) (scope Scope) (expr body/Expr)
   (errors (option/T (vector/T Exit)) :default (variant _ None)) (reachable bool/T :default false)] (array/T body/Expr)
   (let values ((vector/create body/Expr))
     (do
@@ -5589,15 +5589,15 @@
       (array/of-vector values))))
 
 ; Describes the independent invocation requirements of Ok and Err callbacks.
-(struct CaseRows [(success signature/Effects) (failure signature/Effects)])
+(export/struct CaseRows [(success signature/Effects) (failure signature/Effects)])
 
 ; Separates construction from invocation of a single callback or two case-specific callbacks.
 ; Method dependencies belong to the immediate call and use the querying namespace.
-(struct Rows [(call (option/T signature/Effects)) (result (option/T signature/Effects)) (cases (option/T CaseRows))
+(export/struct Rows [(call (option/T signature/Effects)) (result (option/T signature/Effects)) (cases (option/T CaseRows))
   (methods (array/T text/T))])
 
 ; Infers display rows without changing checked types or the concrete call graph.
-(fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
+(export/fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error))) (types (array/T signature/Type))] (result/T Rows signature/Error)
   (let/* [
     (cache (bodies items))
@@ -5627,10 +5627,10 @@
         ((non-null rows) (array/map-vector rows (lambda [row] (method-permission index owner row))))
         (_ (array/literal _)))))))
 
-(fn/private result-callback-case [(type signature/Type)] text/T
+(fn result-callback-case [(type signature/Type)] text/T
   (if (propagation/error-callback type) "Err" "Ok"))
 
-(fn/private result-input-targets [(shape Shape) (tag text/T)] Targets
+(fn result-input-targets [(shape Shape) (tag text/T)] Targets
   (let/* [
     (type (get shape type))
     (value (variant (option/T Known) Some (variant _ Aggregate shape)))]
@@ -5641,11 +5641,11 @@
       (_ (case-targets value tag)))))
 
 ; Propagation always unwraps Ok, independently of which input delegates a row.
-(fn/private success-targets [(value (option/T Known))] Targets
+(fn success-targets [(value (option/T Known))] Targets
   (case-targets value "Ok"))
 
 ; A known opposite case contributes no invocation and a missing summary stays unknown.
-(fn/private case-targets [(value (option/T Known)) (name text/T)] Targets
+(fn case-targets [(value (option/T Known)) (name text/T)] Targets
   (match value
     ((Some (Aggregate shape)) :when (wrapped-callback (get shape type)) (optional-result-targets shape name))
     ((Some (Excluded)) (list/empty))
@@ -5658,7 +5658,7 @@
     (_ (single (variant _ Unknown)))))
 
 ; Give each possible result the same abstract inputs and accumulate all its reachable imports.
-(fn/private infer-invocation [(index symbol/T) (cache Bodies) (view View) (resolve Resolver)
+(fn infer-invocation [(index symbol/T) (cache Bodies) (view View) (resolve Resolver)
   (out Inference) (calls Callbacks) (types (array/T signature/Type)) (tag text/T)] (result/T unit/T signature/Error)
   (match (get view checked)
     ({signature sig body (Some expr)}
@@ -5693,7 +5693,7 @@
     (_ (do (set out complete false) (variant _ Ok ())))))
 
 ; A shared result slot must support substitution for both possible callbacks.
-(fn/private wrapped-row-input [(sig declaration/Function) (param declaration/Parameter) (bindings inference/T)] bool/T
+(fn wrapped-row-input [(sig declaration/Function) (param declaration/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (NullDefault _) (CaseDefault _ _ {name "None"})) :type}
       (let ctx (get sig body-context)
@@ -5702,7 +5702,7 @@
     (_ false)))
 
 ; A closed row with no imports is positive evidence of host independence.
-(fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
+(fn infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
   (compose bool/T) (types (array/T signature/Type)) (methods (Nullable (vector/T MethodRow)))
   (invocation (option/T text/T) :optional)]
   (result/T (option/T signature/Effects) signature/Error)
@@ -5738,10 +5738,10 @@
         (variant _ None)))))
 
 ; Resolve data arguments with the visibility of the function being specialized.
-(fn/private row-arguments [(sig declaration/Function) (types (array/T signature/Type))] bool/T
+(fn row-arguments [(sig declaration/Function) (types (array/T signature/Type))] bool/T
   (array/all types (lambda [type] (function/row-data (get sig body-context) type))))
 
-(fn/private simple [(sig declaration/Function) (types (array/T signature/Type))] bool/T
+(fn simple [(sig declaration/Function) (types (array/T signature/Type))] bool/T
   (if (!= (array/length (get sig variables)) (array/length types)) false
     (let bindings (substitutions sig types)
       (and (row-arguments sig types) (function/row-data (get sig body-context) (specialize bindings (get sig result)))
@@ -5759,7 +5759,7 @@
 
 ; Trait dispatch can change the imports even when two instances have identical arrows.
 ; Cache both complete and unresolved summaries by declaration and ordered type arguments.
-(fn/private scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition)
+(fn scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition)
   (types (array/T signature/Type)) (resolve Resolver)] (option/T Row)
   (let/* [
     (key (symbol/result-key item))
@@ -5775,25 +5775,25 @@
           (_ (variant _ None)))
           (do (map/put schemes key (list/prepend (new Scheme types value) prior)) value))))))
 
-(struct/private Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
+(struct Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
 
 ; Direct calls and independent helper summaries can reach the same import.
-(fn/private include-import [(imports (vector/T symbol/Definition)) (item symbol/Definition)] unit/T
+(fn include-import [(imports (vector/T symbol/Definition)) (item symbol/Definition)] unit/T
   (if (vector/any imports (lambda [known] (ref/same known item))) ()
     (vector/push imports item)))
 
-(fn/private join [(out Join) (row Row)] unit/T
+(fn join [(out Join) (row Row)] unit/T
   (do
     (array/for-each (get row imports) (lambda [item] (include-import (get out imports) item)))
     (array/for-each (get row slots) (lambda [i] (do (set/insert (get out slots) i) ())))))
 
-(fn/private joined [(out Join)] Row
+(fn joined [(out Join)] Row
   (new Row (array/of-vector (get out imports)) (set/values (get out slots))))
 
 ; Substitutes callback rows by parameter position and preserves declaration identity.
 ; Argument slots already belong to the caller and must not be substituted a second time.
 ; An unknown argument prevents a proof even when another argument has no host effects.
-(fn instantiate [(row Row) (argument (-> i32/T (option/T Row)))] (option/T Row)
+(export/fn instantiate [(row Row) (argument (-> i32/T (option/T Row)))] (option/T Row)
   (let out (new Join (vector/create) (set/create))
     (do
       (join out (new Row (get row imports) (array/literal i32/T)))
@@ -5805,7 +5805,7 @@
         (variant _ None)))))
 
 ; Resolve only binders supplied by the root query or its explicit call permissions.
-(fn/private forwarded [(inputs Callbacks) (token reader/Form)] (option/T Row)
+(fn forwarded [(inputs Callbacks) (token reader/Form)] (option/T Row)
   (list/find-map inputs (lambda [arg]
     (match (get arg value)
       ((Direct (Link (Delegated binder) (Empty))) :when (ref/same token binder)
@@ -5813,7 +5813,7 @@
       (_ (variant _ None))))))
 
 ; A named argument supplies its own imports and cannot introduce free slots from another signature.
-(fn/private target-row [(index symbol/T) (cache Bodies) (search Search) (resolve Resolver) (target Target)]
+(fn target-row [(index symbol/T) (cache Bodies) (search Search) (resolve Resolver) (target Target)]
   (option/T Row)
   (match target
     ((Delegated token) (forwarded (get search inputs) token))
@@ -5825,7 +5825,7 @@
 
 ; The ordinary walk accounts for evaluating the choice even when the callee ignores it.
 ; Every possible target must supply a row before the invocation can use their union.
-(fn/private argument-row [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)
+(fn argument-row [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)
   (slot i32/T)] (option/T Row)
   (match (list/find (get work callbacks) (lambda [arg] (= slot (get arg slot))))
     ; A known absent argument contributes no calls.
@@ -5844,7 +5844,7 @@
 
 ; Only direct, unspecialized standard calls without argument facts have a context-free visit.
 ; Keep tentative entries private until every queued obligation has succeeded.
-(fn/private proved [(trial Trial) (work Work)] bool/T
+(fn proved [(trial Trial) (work Work)] bool/T
   (match (get trial closed)
     ((Some saved)
       (match work
@@ -5859,7 +5859,7 @@
 
 ; Build callee schemes by traversal so recursive calls do not start nested inference.
 ; Leave unresolved calls and shortest diagnostic paths to the same traversal.
-(fn/private discharged [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)] bool/T
+(fn discharged [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)] bool/T
   (let/* [
     (mode (get search mode))
     (_ (match mode
@@ -5896,13 +5896,13 @@
       (_ false))))
 
 ; Shares resolved bodies across the batch while each root gets its own shortest paths.
-(fn reports [(index symbol/T) (items (array/T body/Function)) (owner text/T) (roots (array/T symbol/Definition))
+(export/fn reports [(index symbol/T) (items (array/T body/Function)) (owner text/T) (roots (array/T symbol/Definition))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T (array/T text/T) signature/Error)
   (let cache (bodies items)
     (array/try-map roots (lambda [root] (report index cache owner root resolve)))))
 
-(fn/private report [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)]
+(fn report [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)]
   (result/T text/T signature/Error)
   (let/* [
     (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
@@ -5914,20 +5914,20 @@
     (variant _ Ok (if (= (array/length rows) 0) "(effects)"
       (text/format "(effects\n  " (text/join rows "\n  ") ")")))))
 
-(struct/private Obligation [(argument body/Expr) (type signature/Type) (label text/T)])
+(struct Obligation [(argument body/Expr) (type signature/Type) (label text/T)])
 
-(fn/private argument-proof [(value body/Expr) (param declaration/Parameter)] Obligation
+(fn argument-proof [(value body/Expr) (param declaration/Parameter)] Obligation
   (let name (match (get (get param token) value) ((Symbol name) name) (_ "_"))
     (new Obligation value (get param type) (text/format "callback argument '" name "'"))))
 
 ; Every write must preserve the declared bound regardless of the receiver alias.
-(fn/private field-proof [(pending (vector/T Obligation)) (field declaration/Field) (value body/Expr)] unit/T
+(fn field-proof [(pending (vector/T Obligation)) (field declaration/Field) (value body/Expr)] unit/T
   (if (get field checked)
     (vector/push pending (new Obligation value (get field type)
       (text/format "callback field '" (get field name) "'"))) ()))
 
 ; Only delegated cases are free and a fixed sibling keeps its bound even without a grant.
-(fn/private proof-inputs [(ctx signature/Context) (contract signature/Type) (permissions signature/Effects)]
+(fn proof-inputs [(ctx signature/Context) (contract signature/Type) (permissions signature/Effects)]
   (result/T Callbacks signature/Error)
   (let/* [
     (args (get (signature/ordinary-reference (callback-type contract)) args))
@@ -5952,7 +5952,7 @@
     (variant _ Ok (list/of-vector inputs))))
 
 ; Prove only the selected payload so one case cannot authorize its sibling.
-(fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
+(fn prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
   (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (obligation Contract) (label text/T)
   (failure (option/T Exit))]
   (result/T unit/T signature/Error)
@@ -5992,11 +5992,11 @@
             (if (and (= (array/length slots) 0) (= (array/length entries) 0)) " must be host-independent: " " exceeds its permitted effects: ")
             (get issue message))))))))
 
-(fn/private callback-proof [(sig declaration/Function)] bool/T
+(fn callback-proof [(sig declaration/Function)] bool/T
   (or (get sig contracts) (signature/bounded (get sig result))))
 
 ; Validate every supplied callback even if the callee never invokes it.
-(fn contracts [(index symbol/T) (item body/Function)
+(export/fn contracts [(index symbol/T) (item body/Function)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (match item
@@ -6062,19 +6062,19 @@
     (_ (variant _ Ok ()))))
 
 ; Identifies a body whose validity can depend on the effects of other bodies.
-(fn requires-proof [(item body/Function)] bool/T
+(export/fn requires-proof [(item body/Function)] bool/T
   (let sig (get item signature)
     (or (get sig staged) (callback-proof sig) (match (annotation (get sig definition)) ((Some _) true) (_ false)))))
 
 ; An inserted or removed helper can shift independent effect roots.
 ; Match checked bodies in order and scan each earlier function at most once.
-(fn/private next-body [(previous (array/T body/Function)) (item body/Function) (start i32/T)] i32/T
+(fn next-body [(previous (array/T body/Function)) (item body/Function) (start i32/T)] i32/T
   (if (or (= start (array/length previous)) (ref/same item (array/get previous start))) start
     (next-body previous item (+ start 1))))
 
 ; Roots with the same permitted imports share visits in declaration order.
 ; Reuse the completed walk only if every root retains its checked body.
-(fn/private needs-proof [(items (array/T body/Function)) (previous (array/T body/Function))
+(fn needs-proof [(items (array/T body/Function)) (previous (array/T body/Function))
   (i i32/T) (start i32/T)] bool/T
   (if (= i (array/length items)) false
     (let item (array/get items i)
@@ -6086,7 +6086,7 @@
 
 ; Discard every tentative visit before retrying a rejected bound with exact cases.
 ; Only successful walks may contribute shared visits to another root.
-(fn/private enforce [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition) (bound Annotation)
+(fn enforce [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition) (bound Annotation)
   (calls Callbacks) (resolve Resolver) (keep (set/T Key)) (saved (option/T Closed))] (result/T unit/T signature/Error)
   (let/* [
     (imports (get proof imports))
@@ -6110,7 +6110,7 @@
 ; Checks explicit host-access bounds against resolved calls before emission.
 ; @param previous Supplies the successful check selected by the revision planner or an empty array.
 ; @param saved Requires the same validated standard library graph across evaluator queries.
-(fn check [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
+(export/fn check [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
   (saved (option/T Closed) :default (variant _ None))]
   (result/T unit/T signature/Error)

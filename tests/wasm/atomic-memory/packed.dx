@@ -2,21 +2,21 @@
 (import std/cli)
 (import std/text)
 
-(fn/private constant [(kind text/T) (value i64/T)] text/T
+(fn constant [(kind text/T) (value i64/T)] text/T
   (text/format "(" kind ".const "
     (if (text/= kind "i32")
       (text/format (i64/low-bits value))
       (text/format value))
     ")"))
 
-(fn/private returned [(call text/T) (expected text/T)] unit/T
+(fn returned [(call text/T) (expected text/T)] unit/T
   (cli/println (text/format "(assert_return " call " " expected ")")))
 
-(fn/private trapped [(call text/T) (reason text/T)] unit/T
+(fn trapped [(call text/T) (reason text/T)] unit/T
   (cli/println (text/format "(assert_trap " call " \"" reason "\")")))
 
 ; Compares all 32 bytes as four little-endian words with the packed cell contained in one word.
-(fn/private snapshot [(offset i32/T) (mask i64/T) (expected i64/T)] unit/T
+(fn snapshot [(offset i32/T) (mask i64/T) (expected i64/T)] unit/T
   (let/* [
     (sentinel (i64/literal "0xa5a5a5a5a5a5a5a5"))
     (words (array/map (array/literal i32/T 0 8 16 24)
@@ -28,7 +28,7 @@
             sentinel)))))]
     (returned "(invoke $packed \"snapshot\")" (text/join words " "))))
 
-(fn/private updated [(op text/T) (old i64/T) (operand i64/T) (comparison i64/T) (mask i64/T)] i64/T
+(fn updated [(op text/T) (old i64/T) (operand i64/T) (comparison i64/T) (mask i64/T)] i64/T
   (i64/& (match op
     ("add" (i64/+ old operand))
     ("sub" (i64/- old operand))
@@ -39,7 +39,7 @@
     ("compare" (if (i64/= old (i64/& comparison mask)) operand old))
     (_ (trap))) mask))
 
-(fn/private packed-cell [(address text/T) (bits i32/T) (storage i32/T)] unit/T
+(fn packed-cell [(address text/T) (bits i32/T) (storage i32/T)] unit/T
   (let/* [
     (kind (text/format "i" bits))
     (suffix (text/format bits "x" storage))
@@ -94,7 +94,7 @@
           (snapshot offset mask value))
         ()))))
 
-(fn/private checks [(address text/T)] unit/T
+(fn checks [(address text/T)] unit/T
   (do
     (cli/println
       (text/format "(module $packed\n"
@@ -110,7 +110,7 @@
     (packed-cell address 64 32)))
 
 ; Emits packed atomic memory checks for the requested address type.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "i32" :rest) (checks "i32"))
     ((:array "i64" :rest) (checks "i64"))

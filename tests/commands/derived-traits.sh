@@ -55,13 +55,13 @@ bounded=$(cat <<'DX'
 (import std/equal)
 (import std/hash)
 (import std/order)
-(struct (Point A) [(x A) (y A)] :derive [equal/Eq hash/Hash order/Ord])
-(enum (Tree A) (End) (Node (Point A) (Tree A)) :derive [equal/Eq hash/Hash order/Ord])
-(fn (via (A equal/Eq)) [(a A) (b A)] bool/T (equal/same a b))
-(fn compare [(a (Tree i32/T)) (b (Tree i32/T))] bool/T :effects []
+(export/struct (Point A) [(x A) (y A)] :derive [equal/Eq hash/Hash order/Ord])
+(export/enum (Tree A) (End) (Node (Point A) (Tree A)) :derive [equal/Eq hash/Hash order/Ord])
+(export/fn (via (A equal/Eq)) [(a A) (b A)] bool/T (equal/same a b))
+(export/fn compare [(a (Tree i32/T)) (b (Tree i32/T))] bool/T :effects []
   (and (via a b) (= (hash/of a) (hash/of b))
     (match (order/compare a b) ((Equal) true) (_ false))))
-(fn point [(x (Point i32/T))] bool/T :effects [] (method equal/Eq equal x x))
+(export/fn point [(x (Point i32/T))] bool/T :effects [] (method equal/Eq equal x x))
 (fn main [] unit/T
   (let/* [
     (p (new (Point i32/T) 1 2))
@@ -77,27 +77,27 @@ key_source() {
 (import std/equal)
 (import std/hash)
 (import std/order)
-(struct Key [(n i32/T)])
-(fn same [(a Key) (b Key)] bool/T
+(export/struct Key [(n i32/T)])
+(export/fn same [(a Key) (b Key)] bool/T
   (do $1 (= (get a n) (get b n))))
 (impl equal/Eq Key (equal same))
 (import/fn signal "env" "signal" [] unit/T)
-(fn code [(a Key)] i32/T (do (signal) (get a n)))
-(fn compare [(a Key) (b Key)] order/T (do (signal) (order/compare (get a n) (get b n))))
+(export/fn code [(a Key)] i32/T (do (signal) (get a n)))
+(export/fn compare [(a Key) (b Key)] order/T (do (signal) (order/compare (get a n) (get b n))))
 (impl hash/Hash Key (hash code))
 (impl order/Ord Key (compare compare))
-(struct Box [(x Key)] :derive [equal/Eq hash/Hash order/Ord])
+(export/struct Box [(x Key)] :derive [equal/Eq hash/Hash order/Ord])
 (fn main [] unit/T ())
 $2
 DX
 }
 equal_key=$(key_source '(signal)' '')
-safe_key=$(key_source '()' '(fn safe [(a Box)] bool/T :effects [] (equal/same a a))')
-check_denied equal "$equal_key"$'\n\n''(fn bad [(a Box)] bool/T :effects [] (equal/same a a))' \
+safe_key=$(key_source '()' '(export/fn safe [(a Box)] bool/T :effects [] (equal/same a a))')
+check_denied equal "$equal_key"$'\n\n''(export/fn bad [(a Box)] bool/T :effects [] (equal/same a a))' \
   'equal/same -> Box -> same'
-check_denied hash "$safe_key"$'\n''(fn bad [(a Box)] i32/T :effects [] (hash/of a))' \
+check_denied hash "$safe_key"$'\n''(export/fn bad [(a Box)] i32/T :effects [] (hash/of a))' \
   'hash/of -> Box -> code'
-check_denied order "$safe_key"$'\n''(fn bad [(a Box)] order/T :effects [] (order/compare a a))' \
+check_denied order "$safe_key"$'\n''(export/fn bad [(a Box)] order/T :effects [] (order/compare a a))' \
   'order/compare -> Box -> compare'
 
 generated=$(cat <<'DX'
@@ -109,19 +109,19 @@ generated=$(cat <<'DX'
 (import std/result)
 (import std/text)
 (import std/option)
-(enum Choice (Off) (On) :derive [enum/Values])
-(enum Mode (Off) (More Mode) :derive [text/Display json/Encode json/Decode])
-(struct (Box A) [(item A)] :derive [d/T text/Display json/Encode json/Decode])
-(struct Settings [
+(export/enum Choice (Off) (On) :derive [enum/Values])
+(export/enum Mode (Off) (More Mode) :derive [text/Display json/Encode json/Decode])
+(export/struct (Box A) [(item A)] :derive [d/T text/Display json/Encode json/Decode])
+(export/struct Settings [
   (mode Mode :default (variant _ Off))
   (port i32/T :default 42)
   (items (array/T Mode))
   (next (option/T Settings) :optional)] :derive [d/T])
-(fn config [] (Box Settings) :effects [] (d/value))
-(fn modes [] (array/T Choice) :effects [] (enum/values))
-(fn render [(x (Box Mode))] text/T :effects [] (text/of x))
-(fn encode [(x (Box Mode))] json/T :effects [] (json/of x))
-(fn decode [(x json/T)] (result/T (Box Mode) json/DecodeError) :effects [] (json/decode x))
+(export/fn config [] (Box Settings) :effects [] (d/value))
+(export/fn modes [] (array/T Choice) :effects [] (enum/values))
+(export/fn render [(x (Box Mode))] text/T :effects [] (text/of x))
+(export/fn encode [(x (Box Mode))] json/T :effects [] (json/of x))
+(export/fn decode [(x json/T)] (result/T (Box Mode) json/DecodeError) :effects [] (json/decode x))
 (fn main [] unit/T
   (let/* [
     (s (get (config) item))
@@ -142,46 +142,46 @@ factories=$(cat <<'DX'
 (import std/result)
 (import std/option)
 (import/fn signal "env" "signal" [] unit/T)
-(enum Key (Off))
-(fn factory [] Key (do (signal) (variant _ Off)))
-(fn show [(x Key)] text/T (do (signal) "key"))
-(fn encode [(x Key)] json/T (do (signal) (json/of 1)))
-(fn decode [(x json/T)] (result/T Key json/DecodeError) (do (signal) (variant _ Ok (variant _ Off))))
+(export/enum Key (Off))
+(export/fn factory [] Key (do (signal) (variant _ Off)))
+(export/fn show [(x Key)] text/T (do (signal) "key"))
+(export/fn encode [(x Key)] json/T (do (signal) (json/of 1)))
+(export/fn decode [(x json/T)] (result/T Key json/DecodeError) (do (signal) (variant _ Ok (variant _ Off))))
 (impl d/T Key (value factory))
 (impl text/Display Key (display show))
 (impl json/Encode Key (encode encode))
 (impl json/Decode Key (decode decode))
-(struct (Box A) [(key A)] :derive [d/T text/Display json/Encode json/Decode])
-(struct Settings [(mode Key :default (variant _ Off)) (key (option/T Key) :optional)] :derive [d/T])
-(fn safe [] Settings :effects [] (d/value))
+(export/struct (Box A) [(key A)] :derive [d/T text/Display json/Encode json/Decode])
+(export/struct Settings [(mode Key :default (variant _ Off)) (key (option/T Key) :optional)] :derive [d/T])
+(export/fn safe [] Settings :effects [] (d/value))
 (fn main [] unit/T ())
 DX
 )
 write omitted.dx "$factories"
 invoke check omitted.dx 0
-check_denied default "$factories"$'\n''(fn bad [] (Box Key) :effects [] (d/value))' \
+check_denied default "$factories"$'\n''(export/fn bad [] (Box Key) :effects [] (d/value))' \
   'd/value -> Box -> factory'
-check_denied display "$factories"$'\n''(fn bad [(x (Box Key))] text/T :effects [] (text/of x))' \
+check_denied display "$factories"$'\n''(export/fn bad [(x (Box Key))] text/T :effects [] (text/of x))' \
   'text/of -> Box -> show'
-check_denied encode "$factories"$'\n''(fn bad [(x (Box Key))] json/T :effects [] (json/of x))' \
+check_denied encode "$factories"$'\n''(export/fn bad [(x (Box Key))] json/T :effects [] (json/of x))' \
   'json/of -> Box -> json/of -> encode'
-check_denied decode "$factories"$'\n''(fn bad [(x json/T)] (result/T (Box Key) json/DecodeError) :effects [] (json/decode x))' \
+check_denied decode "$factories"$'\n''(export/fn bad [(x json/T)] (result/T (Box Key) json/DecodeError) :effects [] (json/decode x))' \
   'json/decode -> Box -> json/decode-field -> json/decode -> decode'
 
-patch="$factories"$'\n''(struct (Patch A) [(key (option/T A) :json/optional)] :derive [json/Encode json/Decode])'
-check_denied patch-encode "$patch"$'\n''(fn bad [(x (Patch Key))] json/T :effects [] (json/of x))' \
+patch="$factories"$'\n''(export/struct (Patch A) [(key (option/T A) :json/optional)] :derive [json/Encode json/Decode])'
+check_denied patch-encode "$patch"$'\n''(export/fn bad [(x (Patch Key))] json/T :effects [] (json/of x))' \
   'json/of -> Patch -> json/optional-member -> json/of -> encode'
-check_denied patch-decode "$patch"$'\n''(fn bad [(x json/T)] (result/T (Patch Key) json/DecodeError) :effects [] (json/decode x))' \
+check_denied patch-decode "$patch"$'\n''(export/fn bad [(x json/T)] (result/T (Patch Key) json/DecodeError) :effects [] (json/decode x))' \
   'json/decode -> Patch -> json/decode-optional-field -> json/decode-field -> json/decode -> decode'
 
 effectful_values=$(cat <<'DX'
 (import std/enum)
 (import std/array)
 (import/fn signal "env" "signal" [] unit/T)
-(enum Mode (Off))
-(fn custom [] (array/T Mode) (do (signal) (array/literal Mode (variant Mode Off))))
+(export/enum Mode (Off))
+(export/fn custom [] (array/T Mode) (do (signal) (array/literal Mode (variant Mode Off))))
 (impl enum/Values Mode (values custom))
-(fn bad [] (array/T Mode) :effects [] (enum/values))
+(export/fn bad [] (array/T Mode) :effects [] (enum/values))
 (fn main [] unit/T ())
 DX
 )
@@ -196,27 +196,27 @@ invalid() {
   invoke check "$file" 1
 }
 
-selected='(struct (Selected A) [(item A) (seen (set/T A))] :derive [d/T]) (fn bad [] (Selected Key) (d/value))'
+selected='(export/struct (Selected A) [(item A) (seen (set/T A))] :derive [d/T]) (export/fn bad [] (Selected Key) (d/value))'
 traits='(import std/set) (import std/equal) (import std/hash)'
-invalid 0 "$traits (struct Key [] :derive [equal/Eq d/T]) $selected"
+invalid 0 "$traits (export/struct Key [] :derive [equal/Eq d/T]) $selected"
 expect_text "$stderr" "'d/value' requires Key to implement hash/Hash
   required by d/T for (set/T Key)
   required by d/T for (Selected Key) (field seen)"
-invalid 1 "$traits (struct Key [] :derive [equal/Eq hash/Hash]) $selected"
+invalid 1 "$traits (export/struct Key [] :derive [equal/Eq hash/Hash]) $selected"
 expect_text "$stderr" "'d/value' requires Key to implement d/T
   required by d/T for (Selected Key) (field item)"
-invalid 2 '(enum Mode (Open) :derive [d/T])'
+invalid 2 '(export/enum Mode (Open) :derive [d/T])'
 expect_text "$stderr" "cannot derive 'd/T' on an enum"
-invalid 3 '(struct Bad [(callback (-> i32/T i32/T))] :derive [d/T])'
+invalid 3 '(export/struct Bad [(callback (-> i32/T i32/T))] :derive [d/T])'
 if ! grep -Eq 'field callback requires .* to implement d/T' "$stderr"; then
   cat "$stderr" >&2
   exit 1
 fi
-invalid 4 '(struct Link [(next Link)] :derive [d/T])'
+invalid 4 '(export/struct Link [(next Link)] :derive [d/T])'
 expect_text "$stderr" 'recursive default construction'
-invalid 5 '(struct X [(y Y)] :derive [d/T]) (struct Y [(x X)] :derive [d/T])'
+invalid 5 '(export/struct X [(y Y)] :derive [d/T]) (export/struct Y [(x X)] :derive [d/T])'
 expect_text "$stderr" 'recursive default construction'
-invalid 6 '(struct (Box A) [(item A)] :derive [d/T]) (struct Loop [(box (Box Loop))] :derive [d/T])'
+invalid 6 '(export/struct (Box A) [(item A)] :derive [d/T]) (export/struct Loop [(box (Box Loop))] :derive [d/T])'
 expect_text "$stderr" 'recursive default construction'
 
 reject() {
@@ -232,19 +232,19 @@ reject_import() {
   local name=$1 owner=$2 trait=$3 body=$4 column=$5 field=$6
   local model=$work/$name-model.dx client=$work/$name-client.dx
   write "$model" "$(printf '%s\n' "(import std/$owner :as wire)" '(import std/option :as opt)' \
-    '(struct Token [])' "$body :derive [wire/$trait])")"
+    '(export/struct Token [])' "$body :derive [wire/$trait])")"
   write "$client" "(import $name-model)"
   invoke check "$client" 1
   printf '%s\n' \
     "$model:4:$column: cannot derive implementation for Row: field $field requires Token to implement wire/$trait" \
     "  required by wire/$trait for (opt/T Token)" | diff -u - "$stderr"
 }
-reject_import display text Display '(enum Row (Add i32/T) (Delete (opt/T Token))' 32 'Delete[1]'
-reject_import encode json Encode '(struct Row [(key (opt/T Token))]' 20 key
-reject_import decode json Decode '(struct Row [(key (opt/T Token))]' 20 key
+reject_import display text Display '(export/enum Row (Add i32/T) (Delete (opt/T Token))' 39 'Delete[1]'
+reject_import encode json Encode '(export/struct Row [(key (opt/T Token))]' 27 key
+reject_import decode json Decode '(export/struct Row [(key (opt/T Token))]' 27 key
 
-reject_import optional-encode json Encode '(struct Row [(key (opt/T Token) :json/optional)]' 20 key
-reject_import optional-decode json Decode '(struct Row [(key (opt/T Token) :json/optional)]' 20 key
+reject_import optional-encode json Encode '(export/struct Row [(key (opt/T Token) :json/optional)]' 27 key
+reject_import optional-decode json Decode '(export/struct Row [(key (opt/T Token) :json/optional)]' 27 key
 reject json-field $'(import std/json)\n(struct Patch [(key i32/T :json/optional)] :derive [json/Encode])' \
   "2:27: :json/optional field 'key' expects (option/T Item)"
 reject json-required $'(import std/option)\n(struct Patch [(key (option/T i32/T) :json/optional)])\n(fn bad [] Patch (new Patch {}))' \
@@ -270,9 +270,9 @@ reject payload-values "$(printf '%s\n' "$values" '(enum Mode (A) (B) (C) (D) (E)
 write dep.dx "$(cat <<'DX'
 (import std/default :as init)
 (import std/map :as table)
-(type/alias (Entries V K) (table/T K V))
-(struct (Index K V) [(entries (Entries V K)) (other (Entries V K))] :derive [init/T])
-(struct (Catalog V K) [(index (Index K V))] :derive [init/T])
+(export/type (Entries V K) (table/T K V))
+(export/struct (Index K V) [(entries (Entries V K)) (other (Entries V K))] :derive [init/T])
+(export/struct (Catalog V K) [(index (Index K V))] :derive [init/T])
 DX
 )"
 imports=(

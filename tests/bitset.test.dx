@@ -5,7 +5,7 @@
 (import std/iter)
 (import std/option)
 
-(fn/private empty [(capacity i32/T)] bitset/T
+(fn empty [(capacity i32/T)] bitset/T
   (match (bitset/create capacity)
     ((Some bits) bits)
     ((None) (trap))))
@@ -203,17 +203,17 @@
       (bitset/remove (bitset/intersection wide wide) 32)
       (bitset/contains wide 32))))
 
-(fn/private has [(values (array/T i32/T)) (i i32/T)] bool/T
+(fn has [(values (array/T i32/T)) (i i32/T)] bool/T
   (and (< i (array/length values)) (= 1 (array/get values i))))
 
-(fn/private build [(values (array/T i32/T))] bitset/T
+(fn build [(values (array/T i32/T))] bitset/T
   (let set (empty (array/length values))
     (do
       (iter/for-each (iter/range 0 (array/length values)) (lambda [i]
         (if (has values i) (do (bitset/insert set i) ()) ())))
       set)))
 
-(fn/private agrees [(bits bitset/T) (size i32/T) (expected (-> i32/T bool/T))] bool/T
+(fn agrees [(bits bitset/T) (size i32/T) (expected (-> i32/T bool/T))] bool/T
   (and
     (= (bitset/capacity bits) size)
     (iter/all (iter/range 0 size) (lambda [i] (bool/= (bitset/contains bits i) (expected i))))

@@ -10,27 +10,27 @@
 (import std/utf8)
 
 ; Hashes the UTF-8 bytes of a cache key or input report.
-(fn text-digest [(s text/T)] text/T
+(export/fn text-digest [(s text/T)] text/T
   (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
 
 ; Hashes the compiled bytes for a build or the standard directory line for a check.
-(fn input-digest [(standard text/T) (module (option/T byte-array/T))] text/T
+(export/fn input-digest [(standard text/T) (module (option/T byte-array/T))] text/T
   (match module
     ((Some bytes) (sha256/hex bytes))
     ((None) (text-digest (text/format standard "\n")))))
 
 ; Shares a single fence with focused execution and gives each sibling its own slot.
-(fn fence-slot [(entry text/T) (filter text/T) (index i32/T) (single bool/T :default false)] text/T
+(export/fn fence-slot [(entry text/T) (filter text/T) (index i32/T) (single bool/T :default false)] text/T
   (text-digest (text/format entry "\u0000" (if (text/= filter "") "" "selected")
     (if single "" (text/format "." index)))))
 
 ; Selects the v4 record for one installation and physical entry.
-(fn slot [(standard text/T) (entry text/T)] text/T
+(export/fn slot [(standard text/T) (entry text/T)] text/T
   (text/format (text-digest (text/format "standalone\u0000" standard "\u0000" entry)) ".bin"))
 
 ; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
 ; The optional module payload participates in the digest even when only names are requested.
-(fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
+(export/fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
   (option/T (array/T text/T))
   (let/* [
     (digest (try/option (byte-array/slice record 0 32)))
@@ -64,20 +64,20 @@
 
 ; Finds the first recorded dependency edited since the base, including an absent manifest.
 ; A missing match still requires full input validation.
-(fn first-change [(changes (map/T text/T unit/T)) (inputs json/T)] (option/T text/T)
+(export/fn first-change [(changes (map/T text/T unit/T)) (inputs json/T)] (option/T text/T)
   (match inputs
     ((Object rows)
       (option/map (array/find rows (lambda [row] (map/contains changes (get row key)))) (lambda [row] (get row key))))
     (_ (variant _ None))))
 
 ; Binds a successful library check to the same compiler, entry and directory grants.
-(fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
+(export/fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
   (text-digest (text/format entry "\u0000" dir "\u0000" standard "\u0000" compiler "\u0000" report)))
 
 ; Binds a publication frame or portable command and its input report to a compiler, layout and mode.
-(fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
+(export/fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
   (text-digest (text/format key "\u0000" report "\u0000" (sha256/hex frame))))
 
 ; Binds the import grant, relative entry, selection and compiler to a test module.
-(fn suite-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
+(export/fn suite-proof [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
   (text-digest (text/format workspace "\u0000" entry "\u0000" standard "\u0000" compiler "\u0000" filter "\u0000" (sha256/hex module))))

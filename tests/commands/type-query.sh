@@ -96,7 +96,7 @@ cp cycle project/src/leaf.dx
 position branch 25 b/go
 cp namespace "$branch"
 lookup project 0 --from pkg/branch fn n/inside
-printf 'src/pkg/branch.dx:2:18\n' | cmp - out
+printf 'src/pkg/branch.dx:2:25\n' | cmp - out
 cp missing "$branch"
 reject 1 'absent.dx' definition --compiler "$compiler" "$app" 2 20
 lookup project 1 fn x/id

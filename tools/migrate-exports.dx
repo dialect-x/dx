@@ -1,0 +1,95 @@
+; @module
+; Moves a v0.25.0 module to explicit exports.
+; Run once on the original source because a plain declaration changes meaning.
+
+(import std/array)
+(import std/cli)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(struct Change [(start i32/T) (end i32/T) (next text/T)])
+
+(fn replacement [(tag text/T)] text/T
+  (match tag
+    ("type/alias" "export/type")
+    ((:or "trait/view&private" "trait/private&view") "trait/view")
+    ((:or "trait/object&private" "trait/private&object") "trait/object")
+    ((:or "fn/private" "struct/private" "enum/private" "type/alias/private" "global/private"
+      "array/type/private" "fn/type/private" "cont/type/private" "trait/private" "passive-elements/private")
+      (text/slice-code-units tag 0 (- (text/code-unit-length tag) 8)))
+    ((:or "fn" "struct" "enum" "struct/opaque" "enum/opaque" "trait/view" "trait/object" "global" "trait"
+      "fn/type" "array/type" "cont/type" "passive-elements" "import/fn" "import/values"
+      "import/global" "import/tag" "import/memory" "import/table" "memory" "table" "tag" "passive-data" "data")
+      (text/format "export/" tag))
+    (_ tag)))
+
+(fn declarations [(changes (vector/T Change)) (forms (array/T reader/Form))] (result/T unit/T text/T)
+  (array/try-for-each forms (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "namespace")} _ {value (Keyword "as")} _ :rest body))
+        (declarations changes body))
+      ((Group 40 (:array {value (Symbol "namespace")} _ :rest body))
+        (declarations changes body))
+      ; Anonymous active segments start with the memory they initialize.
+      ((Group 40 (:array {value (Symbol "data")} _ _ _)) (variant _ Ok ()))
+      ((Group 40 (:array {value (Symbol "export")} {value (Text _)} :rest)) (variant _ Ok ()))
+      ((Group 40 (:array {value (Symbol "export/values")} :rest)) (variant _ Ok ()))
+      ((Group 40 (:array (:as {value (Symbol tag)} token) :rest))
+        (if (or (text/= tag "export") (text/starts-with tag "export/"))
+          (raise "Already contains source exports. Use the original v0.25.0 file.")
+          (let next (replacement tag)
+            (variant _ Ok (if (text/= next tag) ()
+              (vector/push changes (new Change (get token start) (get token end) next)))))))
+      (_ (variant _ Ok ()))))))
+
+(fn convert [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (roots (try/result (reader/read-roots source)
+      :map-error (lambda [error] (reader/format-error "input" source error))))
+    (changes ((vector/create Change)))
+    (_ (try/result (declarations changes roots)))
+    (out (text/builder))
+    (last (array/fold (array/of-vector changes) 0 (lambda [at change]
+      (do
+        (text/append out (text/slice-code-units source at (get change start)))
+        (text/append out (get change next))
+        (get change end)))))]
+    (do
+      (text/append out (text/slice-code-units source last (text/code-unit-length source)))
+      (variant _ Ok (text/of-builder out)))))
+
+(fn fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+; Reads one source or a NUL-separated batch and writes only after the whole batch parses.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok input)
+      (match (array/try-map (text/split input "\u0000") convert)
+        ((Ok sources) (cli/print (text/join sources "\u0000")))
+        ((Err why) (fail why))))
+    (_ (fail "Cannot read sources"))))
+
+(fn becomes [(before text/T) (after text/T)] bool/T
+  (match (convert before)
+    ((Ok value) (text/= value after))
+    (_ false)))
+
+(test "a migration preserves the shebang, comments and quoted examples"
+  (becomes "#!/usr/bin/env dx\n; ✨🚗 (fn old)\n(fn/private f [] text/T \"(fn x)\")"
+    "#!/usr/bin/env dx\n; ✨🚗 (fn old)\n(fn f [] text/T \"(fn x)\")"))
+
+(test "a migration visits namespace declarations and preserves target exports"
+  (becomes "(namespace scores :as s\n  (fn one [] i32/T 1))\n(export \"x\" local)\n(test \"x\" (fn y))"
+    "(namespace scores :as s\n  (export/fn one [] i32/T 1))\n(export \"x\" local)\n(test \"x\" (fn y))"))
+
+(test "a migration distinguishes aliases, opaque types and anonymous segments"
+  (becomes "(type/alias X i32/T) (struct/opaque T []) (data mem 0 []) (data page mem 0 [])"
+    "(export/type X i32/T) (export/struct/opaque T []) (data mem 0 []) (export/data page mem 0 [])"))
+
+(test "a migration rejects malformed sources and existing source exports"
+  (and
+    (match (convert "(fn f []") ((Err _) true) (_ false))
+    (match (convert "(export/fn x [] unit/T ())") ((Err _) true) (_ false))))

@@ -4,7 +4,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private source [(name text/T)] text/T
+(fn source [(name text/T)] text/T
   (match name
     ("home.md" "[long](a.md) [short](b.md) [again](./b.md#here) [self](#home)")
     ("a.md" "[more](c.md) [back](home.md)")

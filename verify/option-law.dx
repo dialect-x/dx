@@ -4,7 +4,7 @@
 (import variant-law :as law)
 
 ; Checks the option laws for an already type-checked module with arbitrary items and callback replies.
-(fn prove [(source text/T)] (result/T unit/T text/T)
+(export/fn prove [(source text/T)] (result/T unit/T text/T)
   (let/* [
     (forms (try/result (reader/read-roots source) :map-error (lambda [e] (reader/format-error "option.dx" source e))))
     (_ (if (law/representation forms "(T Item) (None) (Some Item)") ()

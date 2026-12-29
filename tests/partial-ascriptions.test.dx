@@ -9,9 +9,9 @@
   (let pair (as (p/T _ _) (new {first 42 second true}))
     (and (= (get pair first) 42) (get pair second))))
 
-(type/alias (Outcome E A) (r/T A E))
+(export/type (Outcome E A) (r/T A E))
 
-(fn/private choose [(b bool/T)] i32/T
+(fn choose [(b bool/T)] i32/T
   (r/value-or
     (as (Outcome text/T _) (if b (variant r/T Ok 42) (variant r/T Ok 7)))
     0))
@@ -19,7 +19,7 @@
 (test "ascription supplies the missing error type across branches"
   (and (= (choose true) 42) (= (choose false) 7)))
 
-(fn/private (wrap A) [(x A)] (p/T A bool/T)
+(fn (wrap A) [(x A)] (p/T A bool/T)
   (as (p/T A _) (p/make x true)))
 
 (test "partial ascriptions preserve enclosing type parameters"
@@ -36,7 +36,7 @@
   (let offset 2
     (= (apply (as (-> _ i32/T) (lambda [x] (+ offset x))) 40) 42)))
 
-(type/alias (Mapper Out In) (-> In Out))
+(export/type (Mapper Out In) (-> In Out))
 
 (test "a partially ascribed callback can infer a pair through a reversed alias"
   (let value (apply

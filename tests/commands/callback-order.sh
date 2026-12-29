@@ -4,13 +4,13 @@ set -euCo pipefail
 source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/binary.sh"
 printf '%s' '(import/fn mark "env" "mark" [i32/T] i32/T)
-(fn/private left [] i32/T (mark 4))
-(fn/private right [] i32/T (mark 5))
-(fn eager [(flag bool/T)] i32/T :effects [mark]
+(fn left [] i32/T (mark 4))
+(fn right [] i32/T (mark 5))
+(export/fn eager [(flag bool/T)] i32/T :effects [mark]
   (apply (select (do (mark 1) left) (do (mark 2) right) (do (mark 3) flag))))
-(fn lazy [(flag bool/T)] i32/T :effects [mark]
+(export/fn lazy [(flag bool/T)] i32/T :effects [mark]
   (apply (if (do (mark 3) flag) (do (mark 1) left) (do (mark 2) right))))
-(fn discard [(flag bool/T)] i32/T :effects [mark]
+(export/fn discard [(flag bool/T)] i32/T :effects [mark]
   (do (select (do (mark 1) left) (do (mark 2) right) (do (mark 3) flag)) 0))' >eager.dx
 printf stream | "$repo/dx" build --compiler "$compiler" --module eager.dx -o eager.wasm 2>&1 | cmp - /dev/null
 

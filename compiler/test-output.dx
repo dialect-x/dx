@@ -10,11 +10,11 @@
 (import std/utf8)
 (import test-import)
 
-(fn/private integer [(s text/T)] i32/T
+(fn integer [(s text/T)] i32/T
   (match (text/parse-i32 s) ((Some n) n) (_ (trap))))
 
 ; Display f32 values after exact promotion to match the JavaScript host.
-(fn/private number [(kind text/T) (value text/T)] text/T
+(fn number [(kind text/T) (value text/T)] text/T
   (match kind
     ("f32" (text/of-f64 (f64/from-f32 (f32/from-bits (integer value)))))
     ("f64" (match (text/parse-i64 value)
@@ -22,18 +22,18 @@
       (_ (trap))))
     (_ value)))
 
-(fn/private prefix [(a text/T) (b text/T) (i i32/T)] i32/T
+(fn prefix [(a text/T) (b text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length a)) (< i (text/code-unit-length b))
     (= (text/code-unit-at a i) (text/code-unit-at b i)))
     (prefix a b (+ i 1))
     i))
 
-(fn/private split [(s text/T) (i i32/T)] bool/T
+(fn split [(s text/T) (i i32/T)] bool/T
   (and (> i 0) (< i (text/code-unit-length s))
     (= (i32/& (text/code-unit-at s (- i 1)) 64512) 55296)
     (= (i32/& (text/code-unit-at s i) 64512) 56320)))
 
-(fn/private excerpt [(s text/T) (at i32/T)] text/T
+(fn excerpt [(s text/T) (at i32/T)] text/T
   (let/* [
     (length (text/code-unit-length s))
     (left (if (> at 80) (- at 80) 0))
@@ -42,20 +42,20 @@
     (end (if (split s right) (+ right 1) right))]
     (text/format (if (> start 0) "…" "") (json/quote (text/slice-code-units s start end)) (if (< end length) "…" ""))))
 
-(fn/private unpack [(bytes byte-array/T) (out u16-array/T) (i i32/T)] text/T
+(fn unpack [(bytes byte-array/T) (out u16-array/T) (i i32/T)] text/T
   (if (= i (u16-array/length out)) (ref/cast text/T out)
     (match (byte-array/read-u16-be bytes (* 2 i))
       ((Some unit) (do (u16-array/set out i unit) (unpack bytes out (+ i 1))))
       (_ (trap)))))
 
 ; The JSON reader rejects lone surrogates, so text operands travel as hexadecimal UTF-16 units.
-(fn/private units [(encoded text/T)] text/T
+(fn units [(encoded text/T)] text/T
   (match (hex/decode encoded)
     ((Ok bytes) (unpack bytes (u16-array/repeat 0 (i32/>>> (byte-array/length bytes) 1)) 0))
     (_ (trap))))
 
 ; Formats a failed comparison from the test host, keeping surrogate pairs intact.
-(fn comparison [(kind text/T) (actual text/T) (expected text/T)] text/T
+(export/fn comparison [(kind text/T) (actual text/T) (expected text/T)] text/T
   (match kind
     ("" "")
     ("validation" (text/format "\n  validation: " (units actual)))
@@ -71,19 +71,19 @@
             "\n  first difference at UTF-16 offset " at))))
     (_ (text/format "\n  expected: " (number kind expected) "\n    actual: " (number kind actual)))))
 
-(fn/private (require A E) [(input (result/T A E))] A
+(fn (require A E) [(input (result/T A E))] A
   (match input ((Ok value) value) (_ (do (cli/eprintln "Cannot read test report") (cli/exit 1) (trap)))))
 
-(struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)
+(struct Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)
   (out (-> text/T unit/T)) (err (-> text/T unit/T)) (rows (option/T text/Builder))])
 
-(fn/private guest-text [(encoded text/T)] text/T
+(fn guest-text [(encoded text/T)] text/T
   (match (hex/decode encoded)
     ((Ok bytes) (utf8/decode-lossy bytes))
     (_ (trap))))
 
 ; The native linker rejects mismatched signatures even when all names are available.
-(fn/private rejected [(imports (array/T json/T)) (i i32/T)] text/T
+(fn rejected [(imports (array/T json/T)) (i i32/T)] text/T
   (if (= i (array/length imports)) "Incompatible WASI test import"
     (match (array/get imports i)
       ((Array (:array (String kind) (String owner) (String field)))
@@ -92,13 +92,13 @@
           (_ (rejected imports (+ i 1)))))
       (_ (trap)))))
 
-(fn/private result-row [(row json/T)] json/T
+(fn result-row [(row json/T)] json/T
   (match row
     ((Object (:array {key "imports" value (Array items)})) (variant _ String (rejected items 0)))
     (_ row)))
 
 ; Guest writes can end mid-line and must stay inside the current session reply.
-(fn/private guest [(suite Suite) (result json/T)] unit/T
+(fn guest [(suite Suite) (result json/T)] unit/T
   (match result
     ((Array (:array _ _ _ _ _ _ (String out) (String err)))
       (do
@@ -108,7 +108,7 @@
     (_ (trap))))
 
 ; The host supplies the reason separately from the guest streams and diagnostics.
-(fn/private outcome [(reason text/T)] text/T
+(fn outcome [(reason text/T)] text/T
   (match reason
     ("" "pass")
     ("returned false" "false")
@@ -116,7 +116,7 @@
     (_ (if (text/starts-with reason "exit ") "exit" "trap"))))
 
 ; A property produces one row with the number of attempts and the first failing seed.
-(fn/private record [(out text/Builder) (suite Suite) (label text/T) (line text/T) (column text/T)
+(fn record [(out text/Builder) (suite Suite) (label text/T) (line text/T) (column text/T)
   (property bool/T) (index text/T) (reason text/T)] unit/T
   (let details (if (! property) ""
     (if (text/= reason "") (text/format ",\"cases\":" (get suite cases))
@@ -126,7 +126,7 @@
       "{\"label\":" (json/quote label) ",\"line\":" line ",\"column\":" column
       ",\"outcome\":" (json/quote (outcome reason)) details "}"))))
 
-(fn/private report [(suite Suite) (location json/T) (result json/T)] i32/T
+(fn report [(suite Suite) (location json/T) (result json/T)] i32/T
   (match location
     ((Array (:array (String name) (Number start) (Number end) (Number line) (Number column)))
       (let/* [
@@ -155,9 +155,9 @@
           (_ (trap)))))
     (_ (trap))))
 
-(struct/private Counts [(selected i32/T) (failed i32/T) (errors i32/T)])
+(struct Counts [(selected i32/T) (failed i32/T) (errors i32/T)])
 
-(fn/private summary [(out (-> text/T unit/T)) (counts Counts)] i32/T
+(fn summary [(out (-> text/T unit/T)) (counts Counts)] i32/T
   (let/* [
     (failed (get counts failed))
     (errors (get counts errors))]
@@ -166,23 +166,23 @@
         errors (if (= errors 1) " file error" " file errors") "\n"))
       (if (or (> failed 0) (> errors 0)) 1 0))))
 
-(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
+(fn emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
   (if (= i (array/length tests)) failed
     (emit suite tests results (+ i 1) (+ failed (report suite (array/get tests i) (array/get results i))))))
 
-(fn/private capture [(buffer text/Builder)] (-> text/T unit/T)
+(fn capture [(buffer text/Builder)] (-> text/T unit/T)
   (lambda [chunk] (text/append buffer chunk)))
 
-(fn/private reply [(status i32/T) (out text/T) (err text/T) (outcome text/T) (rows text/T :default "")] text/T
+(fn reply [(status i32/T) (out text/T) (err text/T) (outcome text/T) (rows text/T :default "")] text/T
   (text/format "{\"status\":" status ",\"stdout\":" (json/quote out) ",\"stderr\":" (json/quote err)
     (if (text/= outcome "") "" (text/format ",\"outcome\":" (json/quote outcome) ",\"results\":[" rows "]")) "}"))
 
 ; Reports a compilation failure or an empty selection without creating any test rows.
-(fn session-error [(message text/T) (details bool/T) (empty bool/T :default false)] text/T
+(export/fn session-error [(message text/T) (details bool/T) (empty bool/T :default false)] text/T
   (reply 1 "" (text/format message "\n") (if details (if empty "empty" "compile-error") "")))
 
 ; Serializes the two command streams and optional outcomes from the same execution.
-(fn session [(file text/T) (source text/T) (seed i32/T) (cases i32/T) (tests (array/T json/T))
+(export/fn session [(file text/T) (source text/T) (seed i32/T) (cases i32/T) (tests (array/T json/T))
   (results text/T) (details bool/T :default false)] text/T
   (match (result/map (json/read results) result-row)
     ((Ok (Array items)) :when (= (array/length tests) (array/length items))
@@ -199,14 +199,14 @@
     (_ (reply 1 "" "Test result count mismatch\n" (if details "host-error" "")))))
 
 ; Consumes the test list and results for each compiled suite, skipping diagnostic slots.
-(struct/private Run [(seed i32/T) (cases i32/T) (lines (iter/T (result/T text/T cli/TextReadError)))])
+(struct Run [(seed i32/T) (cases i32/T) (lines (iter/T (result/T text/T cli/TextReadError)))])
 
-(fn/private next-row [(run Run)] json/T
+(fn next-row [(run Run)] json/T
   (match (iter/next (get run lines))
     ((Some line) (require (json/read (require line))))
     (_ (trap))))
 
-(fn/private saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
+(fn saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
   (block text/T :default "")] Counts
   (let tests (match (next-row run) ((Array items) items) (_ (trap)))
     (match (result-row (next-row run))
@@ -228,7 +228,7 @@
       (_ (trap)))))
 
 ; Each diagnostic occupies a slot in the plan but has no suite directory.
-(fn/private batch [(fields (array/T text/T)) (i i32/T) (run Run) (counts Counts)] Counts
+(fn batch [(fields (array/T text/T)) (i i32/T) (run Run) (counts Counts)] Counts
   (if (= i (array/length fields)) counts
     (let field (array/get fields i)
       (if (text/= field "") counts
@@ -241,7 +241,7 @@
           (batch fields (+ i 1) run next))))))
 
 ; Emit diagnostics in fence order and count the page once if several blocks failed.
-(fn/private page [(dir text/T) (file text/T) (run Run) (size i32/T) (i i32/T) (counts Counts)] Counts
+(fn page [(dir text/T) (file text/T) (run Run) (size i32/T) (i i32/T) (counts Counts)] Counts
   (if (>= i size) counts
     (let/* [
       (prefix (text/format dir i "/"))
@@ -252,7 +252,7 @@
       (page dir file run size (+ i 1) next))))
 
 ; Count file errors independently even when several fences in a page fail.
-(fn/private pages [(files (array/T text/T)) (run Run) (i i32/T) (counts Counts)] Counts
+(fn pages [(files (array/T text/T)) (run Run) (i i32/T) (counts Counts)] Counts
   (if (= i (array/length files)) counts
     (let/* [
       (dir (text/format (+ i 1) "/"))
@@ -263,14 +263,14 @@
           (+ (get counts failed) (get result failed))
           (+ (get counts errors) (get result errors)))))))
 
-(fn/private selection [(result Counts) (filter text/T)] Counts
+(fn selection [(result Counts) (filter text/T)] Counts
   (do
     (if (and (= (get result selected) 0) (= (get result errors) 0))
       (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter)))) ())
     result))
 
 ; Relays one compiler session reply after the host has finished executing the suite.
-(fn/private relay [] unit/T
+(fn relay [] unit/T
   (let/* [
     (reply (require (json/read (require (cli/read-stdin-text)))))
     (status (require (json/decode-field reply "status" json/decode-i32)))

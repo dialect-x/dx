@@ -1,5 +1,5 @@
 ; Copies a range after exercising an empty boolean copy at the end.
-(fn move [(i i32/T) (j i32/T) (n i32/T)] i32/T
+(export/fn move [(i i32/T) (j i32/T) (n i32/T)] i32/T
   (let/* [
     (copy (lambda [count src from (dst (array/T _)) to]
       (array/copy dst to src from count)))

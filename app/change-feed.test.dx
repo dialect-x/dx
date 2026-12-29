@@ -4,10 +4,10 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private bytes [(label text/T)] byte-array/T
+(fn bytes [(label text/T)] byte-array/T
   (match (utf8/encode label) ((Ok body) body) (_ (trap))))
 
-(fn/private expect [(feed change-feed/T) (method text/T) (path text/T) (status i32/T)
+(fn expect [(feed change-feed/T) (method text/T) (path text/T) (status i32/T)
   (input (option/T byte-array/T) :optional) (output text/T :default "")
   (headers (array/T http/Header) :default (array/literal _)) (id text/T :default "")
   (blocked text/T :default "")] bool/T
@@ -40,7 +40,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private confirm [(feed change-feed/T) (path text/T) (id text/T) (status i32/T)
+(fn confirm [(feed change-feed/T) (path text/T) (id text/T) (status i32/T)
   (method text/T :default "POST")] bool/T
   (expect feed method path status :headers (array/literal _ (new http/Header "change-id" id))))
 

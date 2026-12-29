@@ -5,9 +5,9 @@
 (import std/json)
 (import std/text)
 
-(struct/private State [(mut started bool/T)])
+(struct State [(mut started bool/T)])
 
-(fn/private line [(request driver/Request)] text/T
+(fn line [(request driver/Request)] text/T
   (match request
     ((Check) "check")
     ((Point hit) (text/format "type " (get hit line) " " (get hit column)))
@@ -15,7 +15,7 @@
     ((Batch hits) (text/format "type --offsets " (text/join
       (array/map hits (lambda [hit] (text/of-i32 (get hit offset)))) " ")))))
 
-(fn/private payload [(reply json/T) (request driver/Request)] json/T
+(fn payload [(reply json/T) (request driver/Request)] json/T
   (match (json/field reply "ok")
     ((Some (Bool true)) :when (match reply
       ((Object fields) (= (array/length fields) (match request ((Check) 1) (_ 2))))

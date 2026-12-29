@@ -10,30 +10,30 @@
 (module/exports explicit)
 
 ; Records evaluation order in the shared host.
-(import/fn mark "host" "mark" [i32/T] i32/T)
+(export/import/fn mark "host" "mark" [i32/T] i32/T)
 
 ; Updates the element in the index argument before the bounds check and read.
-(fn ordered [(i i32/T)] i32/T
+(export/fn ordered [(i i32/T)] i32/T
   (let xs (array/literal _ 0)
     (match (array/maybe-get (do (mark 1) xs) (do (array/set xs 0 (mark 42)) (mark i)))
       ((None) (mark 2))
       ((Some n) n))))
 
 ; Preserves the written order of named arguments.
-(fn reversed [] i32/T
+(export/fn reversed [] i32/T
   (match (array/maybe-get :index (mark 0) :items (array/literal _ (mark 3)))
     ((Some n) n)
     (_ (trap))))
 
 ; Leaves before the index is evaluated or traps while computing it.
-(fn early [(n i32/T)] i32/T
+(export/fn early [(n i32/T)] i32/T
   (match (array/maybe-get (if (= n 0) (return (mark 4)) (array/literal _ (mark 5)))
     (i32// (mark 6) (- n 1)))
     ((Some x) x)
     (_ 42)))
 
 ; Reads unsigned packed values and forwards two native results.
-(fn packed [(i i32/T)] (pair/T i32/T i32/T)
+(export/fn packed [(i i32/T)] (pair/T i32/T i32/T)
   (match (byte-array/maybe-get (byte-array/literal 255) i)
     ((Some n) (match (u16-array/maybe-get (u16-array/literal 65535) i)
       ((Some m) (pair/make n m))
@@ -41,7 +41,7 @@
     (_ (pair/make -1 -1))))
 
 ; Captures the original reference even when the containing slot changes.
-(fn captured [] i32/T
+(export/fn captured [] i32/T
   (let/* [
     (row (array/literal _ 0))
     (xs (array/literal _ row))
@@ -53,57 +53,57 @@
     (read)))
 
 ; Preserves the distinction between a stored null and no payload.
-(fn nullable [(i i32/T)] i32/T
+(export/fn nullable [(i i32/T)] i32/T
   (let xs (immutable-array/literal _ (ref/null (array/T i32/T)))
     (match (immutable-array/maybe-get xs i)
       ((Some value) (if (ref/is-null value) 42 (trap)))
       (_ -1))))
 
 ; Keeps a nested pattern and its guard on the ordinary match path.
-(fn guarded [(i i32/T)] i32/T
+(export/fn guarded [(i i32/T)] i32/T
   (match (array/maybe-get (array/literal _ 7 8) i)
     ((Some 7) :when (= (mark 7) 7) 7)
     (_ -1)))
 
 ; Leaves through either arm while an addition is pending.
-(fn exits [(i i32/T)] i32/T
+(export/fn exits [(i i32/T)] i32/T
   (+ 100 (match (array/maybe-get (array/literal _ 42) i)
     ((None) (return -1))
     ((Some n) (return n)))))
 
 ; Grows and replaces the backing array during evaluation of the index.
-(fn grow [] i32/T
+(export/fn grow [] i32/T
   (let xs (vector/single 17)
     (match (vector/maybe-get (do (mark 8) xs) (do (vector/push xs (mark 9)) (mark 1)))
       ((Some item) item)
       (_ (trap)))))
 
-(fn/private scan [(xs (vector/T i32/T)) (n i32/T) (sum i32/T)] i32/T
+(fn scan [(xs (vector/T i32/T)) (n i32/T) (sum i32/T)] i32/T
   (if (= n 0) sum
     (match (vector/maybe-get xs (- (i32/& n 3) 1))
       ((None) (scan xs (- n 1) (- sum 1)))
       ((Some x) (scan xs (- n 1) (+ sum x))))))
 
 ; Leaves spare slots that must never count as present elements.
-(fn spare [(n i32/T)] i32/T
+(export/fn spare [(n i32/T)] i32/T
   (let xs (vector/with-capacity 4 800)
     (do (vector/push xs 20) (vector/push xs 24) (scan xs n 0))))
 
-(struct/private Buffer [(unused bool/T) (size i32/T :packed 8) (data byte-array/T)])
+(struct Buffer [(unused bool/T) (size i32/T :packed 8) (data byte-array/T)])
 
-(fn/private read-at [(xs Buffer) (i i32/T)] (option/T i32/T)
+(fn read-at [(xs Buffer) (i i32/T)] (option/T i32/T)
   (if (i32/less-unsigned i (get xs size))
     (variant _ Some (byte-array/get (get xs data) i))
     (variant _ None)))
 
 ; Discards the value while preserving a trap when the reported size exceeds the array length.
-(fn reported [(size i32/T) (i i32/T)] i32/T
+(export/fn reported [(size i32/T) (i i32/T)] i32/T
   (match (read-at (new Buffer false size (byte-array/literal 255)) i)
     ((Some _) 1)
     (_ 0)))
 
 ; Reads both packed fields as unsigned values.
-(fn unpacked [] i32/T
+(export/fn unpacked [] i32/T
   (match (read-at (new Buffer true 128 (byte-array/literal 255)) 0)
     ((Some value) value)
     (_ (trap))))
@@ -134,4 +134,4 @@
 (export "unpacked" unpacked)
 
 ; Starts the command.
-(fn main [] unit/T ())
+(export/fn main [] unit/T ())

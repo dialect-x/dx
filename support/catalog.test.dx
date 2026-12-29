@@ -3,9 +3,9 @@
 
 (test "local search matches public names and Markdown independently of the path"
   (let/* [
-    (source (text/format "(import unavailable)\n(fn/private hidden [] unit/T ())\n"
-      "; Returns a value.\n; Supports ΟΣ.\n(fn visible [] unit/T (hidden))\n"
-      "(fn other [] unit/T ()) ; Keeps ΟΣ."))
+    (source (text/format "(import unavailable)\n(fn hidden [] unit/T ())\n"
+      "; Returns a value.\n; Supports ΟΣ.\n(export/fn visible [] unit/T (hidden))\n"
+      "(export/fn other [] unit/T ()) ; Keeps ΟΣ."))
     (find (lambda [(term text/T)] (catalog/render (catalog/catalog source "hidden.dx" "" term false true))))]
     (and
       (text/= (find "hidden") "")
@@ -14,16 +14,16 @@
 
 (test "structured local help quotes Markdown and preserves UTF-16 locations"
   (let/* [
-    (source "; 🦊 \"(fn sample)\"\r\n  (fn (keep T) [(x T)] T x)")
+    (source "; 🦊 \"(fn sample)\"\r\n  (export/fn (keep T) [(x T)] T x)")
     (page (catalog/catalog source "local" "keep" "" true true))]
     (text/= (catalog/render page)
       (text/format "(module \"local\"\n  (member \"local/keep\"\n    (fn (keep T) [(x T)] T)\n"
-        "    (location 2 22 27)\n    (doc \"🦊 \\\"(fn sample)\\\"\")))"))))
+        "    (location 2 22 34)\n    (doc \"🦊 \\\"(fn sample)\\\"\")))"))))
 
 (test "filtered signatures compact nested fields and keep original locations across skipped declarations"
   (let/* [
-    (prefix "; 🦊\r\n(fn skip [] i32/T 0)\r(fn/private hidden [] unit/T ())\n")
-    (head "(fn ( ; name follows\r\n  ")
+    (prefix "; 🦊\r\n(export/fn skip [] i32/T 0)\r(fn hidden [] unit/T ())\n")
+    (head "(export/fn ( ; name follows\r\n  ")
     (source (text/format prefix head "keep T) [(x, T) (s text/T :default \"a;  b\")] T :effects [ ] (helper x)) ; Retains ΟΣ."))
     (page (catalog/catalog source "local" "" "ος" true true))]
     (text/= (catalog/render page)
@@ -38,7 +38,7 @@
     (overview (catalog/catalog "" "std/text" "" "" false false))
     (example "(text/format \"score \" 1)  text/T")
     (doc "Requires (import std/text).")
-    (source (text/format "(import std/text)\n; " doc "\n(fn message [] text/T (text/format \"score \" 1))"))]
+    (source (text/format "(import std/text)\n; " doc "\n(export/fn message [] text/T (text/format \"score \" 1))"))]
     (do
       (catalog/operations detail source)
       (catalog/operations overview source)
@@ -48,22 +48,22 @@
 
 (test "help searches the full documentation and prints the first line"
   (let/* [
-    (source "; Summary.\n; More about ΟΣ.\n(fn first [] i32/T 1)\n(fn second [] i32/T 2)")
+    (source "; Summary.\n; More about ΟΣ.\n(export/fn first [] i32/T 1)\n(export/fn second [] i32/T 2)")
     (page (catalog/catalog source "std/demo" "" "ος" false false))]
     (do
-      (catalog/operations page "; Uses ΟΣ.\n(fn sample [(x i32/T)] i32/T (demo/third x))")
+      (catalog/operations page "; Uses ΟΣ.\n(export/fn sample [(x i32/T)] i32/T (demo/third x))")
       (and
         (text/= (catalog/render page) "std/demo/first  Summary.\nstd/demo/third  Uses ΟΣ.")
         (text/= (catalog/render (catalog/catalog source "std/demo" "" "οσ" true false)) "")))))
 
 (test "symbol lookup keeps duplicate declarations in source order before built-in operations"
   (let/* [
-    (source "(fn f [] i32/T 1) ; First.\n(fn f [] bool/T true) ; Second.")
+    (source "(export/fn f [] i32/T 1) ; First.\n(export/fn f [] bool/T true) ; Second.")
     (page (catalog/catalog source "std/example" "f" "" false false))]
     (do
       (catalog/operations page (text/format
-        "; Hidden.\n(fn skip [] i32/T (example/other))\n"
-        "; Third.\n(fn emit [] i32/T (example/f))"))
+        "; Hidden.\n(export/fn skip [] i32/T (example/other))\n"
+        "; Third.\n(export/fn emit [] i32/T (example/f))"))
       (text/= (catalog/render page)
         (text/format "(fn f [] i32/T)\n\nFirst.\n(fn f [] bool/T)\n\nSecond.\n"
           "Built-in operation (no import required)\n\n(example/f)  i32/T\n\nThird.")))))
@@ -72,17 +72,17 @@
   (let page (catalog/catalog "" "std/array" "from-elements" "" false false)
     (do
       (catalog/operations page (text/format
-        "(fn/private hidden [] i32/T (array/from-elements bogus))\n"
-        "; Reads callbacks.\n(fn load [(offset i32/T) (n i32/T)] (array/T (FnRef i32/T i32/T))\n"
+        "(fn hidden [] i32/T (array/from-elements bogus))\n"
+        "; Reads callbacks.\n(export/fn load [(offset i32/T) (n i32/T)] (array/T (FnRef i32/T i32/T))\n"
         "  (array/from-elements steps offset n))"))
       (text/= (catalog/render page) (text/format "Built-in operation (no import required)\n\n"
         "(array/from-elements steps offset n)  (-> i32/T i32/T (array/T (FnRef i32/T i32/T)))\n\nReads callbacks.")))))
 
-(fn/private pages [] text/T
+(fn pages [] text/T
   (text/format "{\"library\":\"tiles\",\"modules\":["
-    "{\"name\":\"paint\",\"source\":\"(fn draw [] unit/T (hidden)) ; Draws a shape.\"},"
-    "{\"name\":\"shape/rect\",\"source\":\"(import absent)\\n(fn/private hidden [] unit/T ())\\n"
-    "; A rectangle.\\n(struct/opaque T [(secret i32/T)])\"}]}"))
+    "{\"name\":\"paint\",\"source\":\"(export/fn draw [] unit/T (hidden)) ; Draws a shape.\"},"
+    "{\"name\":\"shape/rect\",\"source\":\"(import absent)\\n(fn hidden [] unit/T ())\\n"
+    "; A rectangle.\\n(export/struct/opaque T [(secret i32/T)])\"}]}"))
 
 (test "library pages show exposed paths without layouts or bodies"
   (match (catalog/exposed (pages) "" false)

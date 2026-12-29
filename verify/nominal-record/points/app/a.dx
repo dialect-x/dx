@@ -1,2 +1,2 @@
 ; Declares a point with a single i32 coordinate.
-(struct Point [(x i32/T)])
+(export/struct Point [(x i32/T)])

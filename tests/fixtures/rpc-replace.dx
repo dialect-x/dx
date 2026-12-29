@@ -2,14 +2,14 @@
 (import std/json)
 (import std/text)
 
-(fn/private args [(selector text/T) (source text/T) (value text/T)] text/T
+(fn args [(selector text/T) (source text/T) (value text/T)] text/T
   (text/format "[" (json/quote selector) "," (json/quote source) "," (json/quote value) "]"))
 
-(fn/private answer [(spans text/T) (value text/T)] text/T
+(fn answer [(spans text/T) (value text/T)] text/T
   (text/format "{\"spans\":" spans ",\"replacement\":" (json/quote value) "}"))
 
 ; Checks literal replacements and normalization of a single form surrounded by comments.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (batch (rpc/start "dx/replace"))
     (record "(struct R [(a T)]) (new R 3)")

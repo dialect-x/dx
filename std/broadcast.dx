@@ -8,38 +8,38 @@
 (import std/option)
 
 ; Identifies one subscription by reference across snapshots that retain it.
-(struct/opaque (Subscription Item) [(capacity i32/T)])
+(export/struct/opaque (Subscription Item) [(capacity i32/T)])
 
-(struct/private (Entry Item) [(key (Subscription Item)) (buffer (channel/T Item))])
+(struct (Entry Item) [(key (Subscription Item)) (buffer (channel/T Item))])
 
 ; Holds the subscriptions in creation order and the publication state.
-(struct/opaque (T Item) [(entries (array/T (Entry Item))) (closed bool/T)])
+(export/struct/opaque (T Item) [(entries (array/T (Entry Item))) (closed bool/T)])
 
 ; Returns a fresh handle and the next snapshot or explains why a queue could not be added.
-(enum (Subscribe Item) (Subscribed (Subscription Item) (T Item)) (InvalidCapacity) (Closed))
+(export/enum (Subscribe Item) (Subscribed (Subscription Item) (T Item)) (InvalidCapacity) (Closed))
 
 ; Returns the next snapshot on success or the undelivered event on failure.
 ; Full identifies the earliest subscription that needs space.
-(enum (Publish Item) (Published (T Item)) (Full Item (Subscription Item)) (NoSubscribers Item) (Closed Item))
+(export/enum (Publish Item) (Published (T Item)) (Full Item (Subscription Item)) (NoSubscribers Item) (Closed Item))
 
 ; Distinguishes a temporary gap, a closed empty queue and an absent subscription.
-(enum (Receive Item) (Received Item (T Item)) (Empty) (Drained) (Missing))
+(export/enum (Receive Item) (Received Item (T Item)) (Empty) (Drained) (Missing))
 
 ; Creates an open broadcaster with no subscribers or retained events.
-(fn (create Item) [] (T Item)
+(export/fn (create Item) [] (T Item)
   (new T (array/literal (Entry Item)) false))
 
 ; Counts subscriptions including drained queues until they are canceled.
-(fn (size Item) [(state (T Item))] i32/T
+(export/fn (size Item) [(state (T Item))] i32/T
   (array/length (get state entries)))
 
 ; Reports whether new subscriptions and publications have stopped.
-(fn (is-closed Item) [(state (T Item))] bool/T
+(export/fn (is-closed Item) [(state (T Item))] bool/T
   (get state closed))
 
 ; Adds a queue for future events with a positive capacity.
 ; Closing takes precedence over capacity validation.
-(fn (subscribe Item) [(state (T Item)) (capacity i32/T)] (Subscribe Item)
+(export/fn (subscribe Item) [(state (T Item)) (capacity i32/T)] (Subscribe Item)
   (if (is-closed state) (variant _ Closed)
     (match ((channel/create Item) capacity)
       ((None) (variant _ InvalidCapacity))
@@ -51,17 +51,17 @@
             (if (= i n) (new Entry key buffer) (array/get (get state entries) i)))))]
           (variant _ Subscribed key (new T entries false)))))))
 
-(fn/private (index Item) [(state (T Item)) (key (Subscription Item))] (option/T i32/T)
+(fn (index Item) [(state (T Item)) (key (Subscription Item))] (option/T i32/T)
   (array/find-index (get state entries) (lambda [entry] (ref/same (get entry key) key))))
 
 ; Counts queued events or returns None for an absent handle.
-(fn (pending Item) [(state (T Item)) (key (Subscription Item))] (option/T i32/T)
+(export/fn (pending Item) [(state (T Item)) (key (Subscription Item))] (option/T i32/T)
   (option/map (index state key) (lambda [i]
     (channel/size (get (array/get (get state entries) i) buffer)))))
 
 ; Reports whether this subscription's full queue prevents publication on an open snapshot.
 ; Returns false for a closed broadcaster or an absent subscription.
-(fn (blocks-publication Item) [(state (T Item)) (key (Subscription Item))] bool/T
+(export/fn (blocks-publication Item) [(state (T Item)) (key (Subscription Item))] bool/T
   (and (! (is-closed state))
     (match (index state key)
       ((Some i)
@@ -71,7 +71,7 @@
 
 ; Removes one queue and its backlog without affecting any other subscription.
 ; Canceling an absent handle preserves the snapshot.
-(fn (cancel Item) [(state (T Item)) (key (Subscription Item))] (T Item)
+(export/fn (cancel Item) [(state (T Item)) (key (Subscription Item))] (T Item)
   (match (index state key)
     ((None) state)
     ((Some at)
@@ -79,7 +79,7 @@
 
 ; Enqueues the same event for every subscription or rejects it for all of them.
 ; Retry a Full result after making room or canceling the blocking subscription.
-(fn (publish Item) [(state (T Item)) (item Item)] (Publish Item)
+(export/fn (publish Item) [(state (T Item)) (item Item)] (Publish Item)
   (if (is-closed state) (variant _ Closed item)
     (if (= (size state) 0) (variant _ NoSubscribers item)
       (let entries (get state entries)
@@ -95,12 +95,12 @@
 
 ; Returns the oldest event without freeing a slot or None for an empty or absent queue.
 ; Use pending to distinguish an absent subscription from an empty one.
-(fn (peek Item) [(state (T Item)) (key (Subscription Item))] (option/T Item)
+(export/fn (peek Item) [(state (T Item)) (key (Subscription Item))] (option/T Item)
   (option/and-then (index state key) (lambda [i]
     (channel/peek (get (array/get (get state entries) i) buffer)))))
 
 ; Takes the oldest pending event from one queue and preserves the others.
-(fn (receive Item) [(state (T Item)) (key (Subscription Item))] (Receive Item)
+(export/fn (receive Item) [(state (T Item)) (key (Subscription Item))] (Receive Item)
   (match (index state key)
     ((None) (variant _ Missing))
     ((Some at)
@@ -115,7 +115,7 @@
                 (variant _ Received item (with state {entries entries}))))))))))
 
 ; Stops new subscriptions and publications while preserving each pending queue for draining.
-(fn (close Item) [(state (T Item))] (T Item)
+(export/fn (close Item) [(state (T Item))] (T Item)
   (if (is-closed state) state
     (new T (array/map (get state entries) (lambda [entry]
       (with entry {buffer (channel/close (get entry buffer))}))) true)))

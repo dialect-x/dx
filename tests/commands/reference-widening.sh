@@ -3,12 +3,12 @@
 set -euCo pipefail
 source "$(dirname -- "$0")/project-fixture.sh"
 source "$repo/tests/commands/binary.sh"
-printf '%s' '(fn/private value [] i32/T 42)
+printf '%s' '(fn value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))
 (table callbacks non-null-funcref 1 :init (as non-null-funcref (ref/func value)))
-(fn check [] bool/T (ref/is-null (global/get callback)))
-(fn local [] bool/T (let (f funcref) (ref/func value) (ref/is-null f)))
-(fn erased [] non-null-funcref (as non-null-funcref (ref/func value)))' >widen.dx
+(export/fn check [] bool/T (ref/is-null (global/get callback)))
+(export/fn local [] bool/T (let (f funcref) (ref/func value) (ref/is-null f)))
+(export/fn erased [] non-null-funcref (as non-null-funcref (ref/func value)))' >widen.dx
 printf stream | "$repo/dx" build --compiler "$compiler" --module widen.dx -o widen.wasm 2>&1 | cmp - /dev/null
 
 {

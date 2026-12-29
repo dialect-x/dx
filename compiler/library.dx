@@ -16,39 +16,39 @@
 (import std/vector)
 
 ; Associates a validated manifest with its directory inside the workspace.
-(struct T [(directory text/T) (file text/T) (manifest manifest/T) (chain (list/T text/T))])
+(export/struct T [(directory text/T) (file text/T) (manifest manifest/T) (chain (list/T text/T))])
 
 ; Shares a single library for every normalized path reached from the root.
-(struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))
+(export/struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))
   (plan lock/Plan) (workspace text/T)])
 
 ; Associates each resolved library with its bound manifest and verified snapshot when it is pinned.
-(struct Package [(name text/T) (directory text/T) (manifest manifest/T) (snapshot (option/T lock/Snapshot))])
+(export/struct Package [(name text/T) (directory text/T) (manifest manifest/T) (snapshot (option/T lock/Snapshot))])
 
 ; Returns each package in library name order.
-(fn packages [(graph Graph)] (array/T Package)
+(export/fn packages [(graph Graph)] (array/T Package)
   (array/map (map/keys (get graph names)) (lambda [name]
     (let owner (lookup (get graph names) name)
       (let directory (get owner directory)
         (new Package name directory (get owner manifest) (snapshot graph directory)))))))
 
 ; Returns the root manifest with resolved Git dependency directories.
-(fn root-manifest [(graph Graph)] manifest/T
+(export/fn root-manifest [(graph Graph)] manifest/T
   (get (get graph root) manifest))
 
 ; Finds the verified snapshot of a library at its workspace-relative directory.
-(fn snapshot [(graph Graph) (directory text/T)] (option/T lock/Snapshot)
+(export/fn snapshot [(graph Graph) (directory text/T)] (option/T lock/Snapshot)
   (map/get (get (get graph plan) snapshots) directory))
 
 ; Finds the verified snapshot that contains a workspace-relative path.
-(fn snapshot-owner [(graph Graph) (directory text/T)] (option/T (pair/T text/T lock/Snapshot))
+(export/fn snapshot-owner [(graph Graph) (directory text/T)] (option/T (pair/T text/T lock/Snapshot))
   (match (snapshot graph directory)
     ((Some verified) (variant _ Some (pair/make directory verified)))
     (_
       (let parent (path/parent directory)
         (if (text/= parent directory) (variant _ None) (snapshot-owner graph parent))))))
 
-(fn/private add-wit [(graph Graph) (dir text/T) (seen (set/T text/T)) (paths (vector/T text/T))] unit/T
+(fn add-wit [(graph Graph) (dir text/T) (seen (set/T text/T)) (paths (vector/T text/T))] unit/T
   (if (set/insert seen dir)
     (do
       (vector/push paths dir)
@@ -64,7 +64,7 @@
     ()))
 
 ; Lists selected WIT paths and their declared transitive dependencies with each directory appearing once.
-(fn wit-paths [(graph Graph) (roots (array/T text/T))] (array/T text/T)
+(export/fn wit-paths [(graph Graph) (roots (array/T text/T))] (array/T text/T)
   (let/* [
     (seen ((set/create text/T)))
     (paths ((vector/create text/T)))]
@@ -72,11 +72,11 @@
       (array/for-each roots (lambda [dir] (add-wit graph dir seen paths)))
       (array/of-vector paths))))
 
-(struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
+(struct Frame [(owner T) (index i32/T) (seen (set/T text/T))])
 
-(struct/private Candidate [(directory text/T) (file text/T) (input text/T) (doc reader/Document)])
+(struct Candidate [(directory text/T) (file text/T) (input text/T) (doc reader/Document)])
 
-(fn/private candidate [(load source/Loader) (dir text/T)] (result/T Candidate text/T)
+(fn candidate [(load source/Loader) (dir text/T)] (result/T Candidate text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
     (why (lambda [(message text/T)] text/T (manifest/diagnostic file message)))
@@ -86,7 +86,7 @@
     (doc (try/result (reader/read input) :map-error (lambda [error] (why (reader/format-error "manifest" input error)))))]
     (variant _ Ok (new Candidate dir file input doc))))
 
-(fn/private read [(item Candidate) (parents (list/T text/T)) (workspace text/T)] (result/T T text/T)
+(fn read [(item Candidate) (parents (list/T text/T)) (workspace text/T)] (result/T T text/T)
   (let/* [
     (dir (get item directory))
     (file (get item file))
@@ -94,7 +94,7 @@
       :map-error (lambda [message] (manifest/diagnostic file message))))]
     (variant _ Ok (new T dir file data (list/prepend (get data name) parents)))))
 
-(fn/private provider [(graph Graph) (load source/Loader) (dir text/T) (owner T)] (result/T T text/T)
+(fn provider [(graph Graph) (load source/Loader) (dir text/T) (owner T)] (result/T T text/T)
   (match (snapshot graph dir)
     ((Some snapshot)
       (let data (get snapshot manifest)
@@ -104,13 +104,13 @@
       (data (try/result (lock/bind-editable (get graph plan) (get child file) (get child manifest) (get graph workspace))))]
       (variant _ Ok (with child {manifest data}))))))
 
-(fn/private frame [(owner T)] Frame
+(fn frame [(owner T)] Frame
   (new Frame owner 0 (set/create)))
 
-(fn/private chain [(lib T)] text/T
+(fn chain [(lib T)] text/T
   (text/join (array/of-list (list/reverse (get lib chain))) " -> "))
 
-(fn/private register [(graph Graph) (active (set/T text/T)) (child T)] (result/T Frame text/T)
+(fn register [(graph Graph) (active (set/T text/T)) (child T)] (result/T Frame text/T)
   (let/* [
     (name (get (get child manifest) name))
     (dir (get child directory))]
@@ -126,7 +126,7 @@
 
 ; A completed directory can be shared by several parents.
 ; A repeated directory on the active path closes a cycle.
-(fn/private visit [(graph Graph) (load source/Loader) (active (set/T text/T)) (stack (list/T Frame))]
+(fn visit [(graph Graph) (load source/Loader) (active (set/T text/T)) (stack (list/T Frame))]
   (result/T Graph text/T)
   (match stack
     ((Empty) (variant _ Ok graph))
@@ -154,7 +154,7 @@
                   (start (try/result (register graph active child)))]
                   (visit graph load active (list/prepend start next)))))))))))
 
-(fn/private graph-of [(root T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)
+(fn graph-of [(root T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)
   (pinned source/Loader)] (result/T Graph text/T)
   (let/* [
     (dir (get root directory))
@@ -169,13 +169,13 @@
 ; @param directory Root library directory relative to the granted workspace.
 ; @param workspace Base for comparing WIT path spellings without changing any loader paths.
 ; @param pinned Reads only files in validated lock inventories at their project-relative cache paths.
-(fn resolve [(directory text/T) (load source/Loader) (locked (option/T text/T) :default (variant _ None))
+(export/fn resolve [(directory text/T) (load source/Loader) (locked (option/T text/T) :default (variant _ None))
   (workspace text/T :default ".") (pinned (option/T source/Loader) :optional)] (result/T Graph text/T)
   (let root (try/result (read (try/result (candidate load (path/normalize directory))) (list/empty) workspace))
     (graph-of root load locked workspace (option/value-or pinned load))))
 
 ; Resolves a sibling library or leaves an ordinary lib.dx module to the source loader.
-(fn discover-root [(directory text/T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)]
+(export/fn discover-root [(directory text/T) (load source/Loader) (locked (option/T text/T)) (workspace text/T)]
   (result/T (option/T Graph) text/T)
   (let item (try/result (candidate load (path/normalize directory)))
     (if (source/declaration (get item file) (get item doc))
@@ -183,20 +183,20 @@
         (variant _ Ok (variant _ Some (try/result (graph-of root load locked workspace load)))))
       (variant _ Ok (variant _ None)))))
 
-(fn/private lookup [(items (map/T text/T T)) (key text/T)] T
+(fn lookup [(items (map/T text/T T)) (key text/T)] T
   (match (map/get items key) ((Some item) item) (_ (trap))))
 
-(fn/private first [(path text/T)] text/T
+(fn first [(path text/T)] text/T
   (match (text/split-once path "/")
     ((Some parts) (get parts first))
     (_ path)))
 
 ; Several exposed namespaces can reach the same staged file.
 ; Share its syntax but resolve inline names independently for each entry.
-(struct/private Scan [(data manifest/T) (load source/Loader) (cache (map/T text/T module/File)) (files (set/T text/T))])
+(struct Scan [(data manifest/T) (load source/Loader) (cache (map/T text/T module/File)) (files (set/T text/T))])
 
 ; Keep ordinary source errors at compilation, as for providers without data imports.
-(fn/private staged [(scan Scan) (name text/T) (inline (map/T text/T module/T))] (option/T module/T)
+(fn staged [(scan Scan) (name text/T) (inline (map/T text/T module/T))] (option/T module/T)
   (let/* [
     (data (get scan data))
     (external (get data git))
@@ -224,7 +224,7 @@
       (array/for-each (get unit namespaces) (lambda [body] (map/put inline (get body owner) body)))
       (variant _ Some (get unit entry)))))
 
-(fn/private discover [(scan Scan) (pending (list/T text/T))
+(fn discover [(scan Scan) (pending (list/T text/T))
   (seen (set/T text/T)) (inline (map/T text/T module/T))] unit/T
   (match pending
     ((Empty) ())
@@ -238,7 +238,7 @@
         (discover scan next seen inline)))))
 
 ; Lists data files imported by the exposed namespaces of one staged Git library.
-(fn data-files [(data manifest/T) (load source/Loader)] (array/T text/T)
+(export/fn data-files [(data manifest/T) (load source/Loader)] (array/T text/T)
   (let scan (new Scan data load (map/create) (set/create))
     (do
       (array/for-each (get data exposed) (lambda [name]
@@ -246,7 +246,7 @@
       (set/values (get scan files)))))
 
 ; Check visibility on the written edge before sharing the canonical namespace.
-(fn/private target [(graph Graph) (owner text/T) (path text/T) (inline bool/T)] (result/T text/T text/T)
+(fn target [(graph Graph) (owner text/T) (path text/T) (inline bool/T)] (result/T text/T text/T)
   (if (text/starts-with path "std/") (variant _ Ok path)
     (if (or (text/= path "std") (text/starts-with owner "std/")) (raise "invalid import")
       (let/* [
@@ -268,7 +268,7 @@
                   (variant _ Ok (text/format name "/" (get parts second))))
                 (_ (raise (text/format "namespace '" path "' is not exposed by library '" name "'")))))))))))
 
-(fn/private file [(graph Graph) (name text/T)] text/T
+(fn file [(graph Graph) (name text/T)] text/T
   (match (text/split-once name "/")
     ((Some parts)
       (let lib (lookup (get graph names) (get parts first))
@@ -277,7 +277,7 @@
 
 ; Returns the namespace a local import assigns to a module in the root library.
 ; Rejects paths outside the source directory and prefixes that refer to other libraries.
-(fn module-name [(graph Graph) (entry text/T)] (result/T text/T text/T)
+(export/fn module-name [(graph Graph) (entry text/T)] (result/T text/T text/T)
   (let/* [
     (root (get graph root))
     (data (get root manifest))
@@ -292,7 +292,7 @@
       (raise (text/format entry ": expected a local .dx module under " base)))))
 
 ; Resolves aliases and source paths using the library that owns each import.
-(fn resolver [(graph Graph)] source/Resolver
+(export/fn resolver [(graph Graph)] source/Resolver
   (new source/Resolver
     (lambda [owner path inline] (target graph owner path inline))
     (lambda [name] (file graph name))
@@ -306,7 +306,7 @@
               (_ (raise "namespace is missing from dx.lock"))))
           (_ (apply load path)))))))
 
-(fn/private pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
+(fn pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
   (match (snapshot graph dir)
     ((None) "")
     ((Some snapshot)
@@ -321,7 +321,7 @@
           (text/format "\n    (git " repo " " commit " " digest
             (match directory ((Some path) (text/format " " (json/quote path))) (_ "")) ")"))))))
 
-(fn/private target-info [(lib T) (quote-path (-> text/T text/T)) (json bool/T)] text/T
+(fn target-info [(lib T) (quote-path (-> text/T text/T)) (json bool/T)] text/T
   (let/* [
     (targets (array/sorted-by (get (get lib manifest) targets) (lambda [item] (get item name))))
     (rows (array/map targets (lambda [item]
@@ -350,7 +350,7 @@
     (if (= (array/length rows) 0) ""
       (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
 
-(fn/private entry [(graph Graph) (quote-path (-> text/T text/T)) (name text/T) (json bool/T)] text/T
+(fn entry [(graph Graph) (quote-path (-> text/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [
     (lib (lookup (get graph names) name))
     (data (get lib manifest))
@@ -378,7 +378,7 @@
         wit-info targets (text/join dependencies "") ")"))))
 
 ; Prints the complete graph with paths relative to the root library.
-(fn report [(graph Graph) (json bool/T)] text/T
+(export/fn report [(graph Graph) (json bool/T)] text/T
   (let/* [
     (root (get graph root))
     (name (json/quote (get (get root manifest) name)))

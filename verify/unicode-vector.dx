@@ -7,10 +7,10 @@
 (import std/vector)
 (import unicode-data :as data)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private grapheme-row [(row text/T)] unit/T
+(fn grapheme-row [(row text/T)] unit/T
   (let/* [
     (source (text/builder))
     (expected ((vector/create i32/T)))]
@@ -24,13 +24,13 @@
         (if (equal/same offsets (array/of-vector expected)) ()
           (fail (text/format "Unexpected grapheme boundaries for " row)))))))
 
-(fn/private check [(form text/T) (row text/T) (i i32/T) (source text/T) (expected text/T)
+(fn check [(form text/T) (row text/T) (i i32/T) (source text/T) (expected text/T)
   (actual text/T) (normalized bool/T)] unit/T
   (if (and (text/= actual expected) (bool/= normalized (text/= source expected))) ()
     (fail (text/format (if (text/= actual expected) "is-" "") form " failed in column " (+ i 1) " of " row))))
 
 ; Canonical forms preserve compatibility distinctions in the first three columns.
-(fn/private column [(row text/T) (cols (array/T text/T)) (i i32/T)] unit/T
+(fn column [(row text/T) (cols (array/T text/T)) (i i32/T)] unit/T
   (if (= i 5) ()
     (let s (array/get cols i)
       (do
@@ -40,11 +40,11 @@
         (check "nfkc" row i s (array/get cols 3) (unicode/nfkc s) (unicode/is-nfkc s))
         (column row cols (+ i 1))))))
 
-(fn/private normalization-row [(row text/T)] unit/T
+(fn normalization-row [(row text/T)] unit/T
   (let fields (text/split row ";")
     (column row (array/init 5 (lambda [i] (data/sequence (array/get fields i)))) 0)))
 
-(fn/private verify [(file text/T) (expected i32/T) (visit (-> text/T unit/T))] unit/T
+(fn verify [(file text/T) (expected i32/T) (visit (-> text/T unit/T))] unit/T
   (let count (array/fold (data/lines file) 0 (lambda [n line]
     (let row (text/trim (match (text/split-once line "#") ((Some [body _]) body) (_ line)))
       (if (or (text/= row "") (text/starts-with row "@")) n

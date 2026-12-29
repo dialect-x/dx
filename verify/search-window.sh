@@ -67,7 +67,7 @@ prove() {
 mutate() {
   local name=$1 answer unit before after prior=#x0000040000000000
   mkdir "$work/$name"
-  ./dx select --check --source "(replace (inside (form fn/private $2) (exact $3)) $4 :expect 1)" \
+  ./dx select --check --source "(replace (inside (form fn $2) (exact $3)) $4 :expect 1)" \
     std/text.dx > "$work/$name/literal.dx"
   ./dx select --source '(replace (exact (import std/text)) (import literal :as text) :expect 1)' \
     "$client" > "$work/$name/client.dx"

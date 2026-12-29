@@ -1,5 +1,5 @@
 mkdir -p "$work/pkg"
-echo '(passive-data seed [11 22 255])' >"$work/pkg/blobs.dx"
+echo '(export/passive-data seed [11 22 255])' >"$work/pkg/blobs.dx"
 cp tests/wasm/array-data/{packed,packed-check}.dx "$work/"
 export_provider packed make patch local drop byte size early
 compile_provider packed pkg/blobs.dx

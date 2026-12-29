@@ -94,7 +94,7 @@ A missing field still has a path even though resolving that path in the original
 (import std/text)
 (import std/validation :as v)
 
-(struct/private Server [(port i32/T)] :derive [json/Decode])
+(struct Server [(port i32/T)] :derive [json/Decode])
 
 (test "name the missing port of the first server"
   (match ((json/read-as (array/T Server)) "[{}]")

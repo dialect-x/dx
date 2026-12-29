@@ -25,13 +25,13 @@ type_sample() (
 
   # Checks that an inspection on a valid type still reports a later source error.
   cp sample.dx cli-sample.dx
-  printf '(struct T [])\n(fn bad [(x T)] bool/T 42)' >|sample.dx
+  printf '(export/struct T [])\n(export/fn bad [(x T)] bool/T 42)' >|sample.dx
   invoke 1 definition sample.dx 2 13
   cp error cli-diagnostic
   invoke 1 check sample.dx
   diff -u cli-diagnostic error
   cp cli-sample.dx sample.dx
-  printf '\n(fn broken [] bool/T 1)' >>sample.dx
+  printf '\n(export/fn broken [] bool/T 1)' >>sample.dx
   invoke 1 check sample.dx
   cp error cli-diagnostic
   invoke 1 type sample.dx 2 14
@@ -45,20 +45,20 @@ type_sample() (
 type_map() (
   mkdir std
   map_file=$work/std/map.dx
-  printf '%s' '(fn get [] i32/T missing)' >"$map_file"
-  reject 1 "'get' is reserved for a built-in form" type --compiler "$compiler" "$map_file" 1 5
+  printf '%s' '(export/fn get [] i32/T missing)' >"$map_file"
+  reject 1 "'get' is reserved for a built-in form" type --compiler "$compiler" "$map_file" 1 12
   [[ ! -e dx && ! -e tools ]]
   cp "$query_dx" dx
   cp -R "$repo/tools" tools
   query_dx=$work/dx
-  reject 1 "$map_file:1:18: unbound name 'missing'" check --compiler "$compiler" "$map_file"
+  reject 1 "$map_file:1:25: unbound name 'missing'" check --compiler "$compiler" "$map_file"
   cp error cli-map-diagnostic
-  invoke 1 type --compiler "$compiler" "$map_file" 1 5
+  invoke 1 type --compiler "$compiler" "$map_file" 1 12
   diff -u cli-map-diagnostic error
-  invoke 1 definition --compiler "$compiler" "$map_file" 1 5
+  invoke 1 definition --compiler "$compiler" "$map_file" 1 12
   diff -u cli-map-diagnostic error
-  printf '%s' '(fn get [] i32/T 1)' >|"$map_file"
+  printf '%s' '(export/fn get [] i32/T 1)' >|"$map_file"
   invoke 0 check --compiler "$compiler" "$map_file"
   printf '%s\n' '(-> i32/T)' >cli-map-type
-  check cli-map-type type --compiler "$compiler" "$map_file" 1 5
+  check cli-map-type type --compiler "$compiler" "$map_file" 1 12
 )

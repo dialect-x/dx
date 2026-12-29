@@ -3,7 +3,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private batch [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
+(fn batch [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
   (let input (array/repeat s count)
     (do
       (sample/measure (text/format name "-encode")
@@ -26,7 +26,7 @@
             ((Ok length) (i64/low-bits length))
             (_ (trap))))))))
 
-(fn/private copy [(s text/T) (out byte-array/T) (at i32/T)] i32/T
+(fn copy [(s text/T) (out byte-array/T) (at i32/T)] i32/T
   (match (utf8/encode s)
     ((Ok bytes)
       (let n (byte-array/length bytes)
@@ -35,10 +35,10 @@
           (+ at n))))
     (_ (trap))))
 
-(fn/private direct [(s text/T) (out byte-array/T) (at i32/T)] i32/T
+(fn direct [(s text/T) (out byte-array/T) (at i32/T)] i32/T
   (match (utf8/encode-into s out at) ((Ok end) end) (_ (trap))))
 
-(fn/private append-case [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
+(fn append-case [(name text/T) (s text/T) (n i32/T) (count i32/T)] unit/T
   (let/* [
     (input (array/repeat s count))
     (expected (text/repeat s count))

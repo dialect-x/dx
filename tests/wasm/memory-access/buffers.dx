@@ -1,2 +1,2 @@
 ; Provides two memory pages through a library.
-(memory storage 2)
+(export/memory storage 2)

@@ -19,7 +19,7 @@
     (i64/= (d/microseconds (d/of-nanoseconds (i64/from-i32 -1999))) (i64/from-i32 -1))
     (i64/= (d/seconds (d/of-milliseconds -1)) (i64/from-i32 0))))
 
-(fn/private shows [(n i64/T) (expected text/T)] bool/T
+(fn shows [(n i64/T) (expected text/T)] bool/T
   (and (text/= (text/of (d/of-nanoseconds n)) expected)
     (parsed expected n)))
 
@@ -45,12 +45,12 @@
   (and (shows (i64/literal "9223372036854775807") "9223372036.854775807 s")
     (shows (i64/literal "-9223372036854775808") "-9223372036.854775808 s")))
 
-(fn/private parsed [(source text/T) (expected i64/T)] bool/T
+(fn parsed [(source text/T) (expected i64/T)] bool/T
   (match (d/parse source)
     ((Some value) (i64/= (d/nanoseconds value) expected))
     ((None) false)))
 
-(fn/private invalid [(source text/T)] bool/T
+(fn invalid [(source text/T)] bool/T
   (match (d/parse source) ((None) true) (_ false)))
 
 (test "elapsed time parses with or without a unit separator"
@@ -77,7 +77,7 @@
       (round-trip (i64/% n (i64/from-i32 1000000)))
       (round-trip (i64/% n (i64/from-i32 1000))))))
 
-(fn/private round-trip [(ticks i64/T)] bool/T
+(fn round-trip [(ticks i64/T)] bool/T
   (parsed (text/of (d/of-nanoseconds ticks)) ticks))
 
 (test "remaining clamps both operands without wrapping at signed limits"

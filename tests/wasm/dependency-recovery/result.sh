@@ -12,7 +12,7 @@ prepare_results() {
   recover_source nullable-out nullable-distinct distinct
   for name in arity nullable; do
     recover_source "$name" "$name-all"
-    count_forms "$name-all" '(struct ' 4
+    count_forms "$name-all" '(export/struct ' 4
   done
 }
 

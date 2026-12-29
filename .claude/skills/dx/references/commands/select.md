@@ -87,13 +87,17 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(text)` | All quoted strings |
 | `(text "name")` | Strings whose decoded value equals `name` |
 | `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
-| `(any (form fn) (form fn/private))` | Public and private function declarations |
-| `(name (form fn))` | Public function name atoms, including generic names |
-| `(nth (form fn) 2)` | Parameter lists of public functions |
-| `(nth (form fn main) -1)` | Last child of each public `main` declaration |
+| `(any (form export/fn) (form fn))` | Functions written with either declaration head |
+| `(name (form export/fn))` | Names declared by `export/fn`, including generic names |
+| `(nth (form export/fn) 2)` | Parameter lists of `export/fn` declarations |
+| `(nth (form fn main) -1)` | Last child of each plain `fn main` declaration |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
-| `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
+| `(enclosing (form fn) (atom cli/println))` | Nearest surrounding `fn` form for each occurrence of `cli/println` |
+
+Structural selectors match the written head of each declaration.
+For instance, `(form fn)` also matches the declaration in `(export (fn ...))`.
+Use [library help](../../../../../docs/spec/documentation.md#library-help) to inspect the resulting public interface.
 
 The query `(text "a")` matches both `"a"` and `"\u0061"`.
 With `--forms`, each match keeps its original quotes and escape spelling.
@@ -122,8 +126,8 @@ The query visits each matching occurrence once in source order.
 Use `inside` or `child` around the alternatives to constrain the relationship.
 
 ```sh
-./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx
-./dx select --forms '(enclosing (any (form fn) (form fn/private)) (atom closure-reads))' compiler/effect.dx
+./dx select --forms '(any (form fn nested-use) (form fn stores-input))' compiler/effect.dx
+./dx select --forms '(enclosing (any (form export/fn) (form fn)) (atom closure-reads))' compiler/effect.dx
 ./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
 ```
 
@@ -156,7 +160,7 @@ This is a structural operation, so restrict the inner query to the declaration k
 A replacement changes the selected names only and leaves references untouched.
 
 ```sh
-./dx type --with-definition std/option.dx --select '(name (form fn))'
+./dx type --with-definition std/option.dx --select '(name (form export/fn))'
 ./dx select --forms '(name (enclosing (form fn) (atom text/format)))' support/catalog.dx
 ```
 
@@ -175,8 +179,8 @@ The next command reads the second parameter's name from the bracketed list in `a
 The second command reads the last expression in the same function.
 
 ```sh
-./dx select --forms '(nth (form fn filter-map) 2 1 0)' std/array.dx
-./dx select --forms '(nth (form fn filter-map) -1)' std/array.dx
+./dx select --forms '(nth (form export/fn filter-map) 2 1 0)' std/array.dx
+./dx select --forms '(nth (form export/fn filter-map) -1)' std/array.dx
 ```
 
 Chain two or more selectors in `child` or `inside`.

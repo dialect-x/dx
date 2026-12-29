@@ -5,7 +5,7 @@
 (import std/list)
 (import std/wasm)
 
-(fn/private linked [(item wasm/Export) (imports (array/T wasm/Import))] bool/T
+(fn linked [(item wasm/Export) (imports (array/T wasm/Import))] bool/T
   (let/* [
     (index (get item index))
     (name (get item name))
@@ -16,14 +16,14 @@
         (text/= (get (array/get imports index) name) expected))
       true)))
 
-(fn/private read [(file text/T)] byte-array/T
+(fn read [(file text/T)] byte-array/T
   (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
 
-(fn/private imports [(bytes byte-array/T)] (list/T wasm/Import)
+(fn imports [(bytes byte-array/T)] (list/T wasm/Import)
   (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
 
 ; Reads the function index from either encoding of an active segment.
-(fn/private first [(segment wasm/ElementSegment) (offset i32/T)] i32/T
+(fn first [(segment wasm/ElementSegment) (offset i32/T)] i32/T
   (match (get segment mode)
     ((Active 0 (Link (I32Const n) (Link (End) (Empty)))) :when (= n offset)
       (match (get segment items)
@@ -33,7 +33,7 @@
     (_ (trap))))
 
 ; Gives repeated ASCII fields distinct final digits for Wasmtime's name-based linker.
-(fn/private position [(bytes byte-array/T) (count i32/T)] unit/T
+(fn position [(bytes byte-array/T) (count i32/T)] unit/T
   (let names (match (wasm/import-name-ranges bytes) ((Ok ranges) ranges) (_ (trap)))
     (do
       (iter/for-each (iter/range 0 count) (lambda [index]
@@ -41,7 +41,7 @@
       (cli/write-bytes bytes))))
 
 ; Checks ordered imports and exports, imported globals and overlapping table initializers.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array file "--position" "2") (position (read file) 2))
     ((:array file "--position" "3") (position (read file) 3))

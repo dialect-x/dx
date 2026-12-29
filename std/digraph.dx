@@ -7,32 +7,32 @@
 (import std/set)
 (import std/vector)
 
-(struct/private (Links Key) [(edges (set/T Key)) (out (vector/T Key)) (in (vector/T Key))])
+(struct (Links Key) [(edges (set/T Key)) (out (vector/T Key)) (in (vector/T Key))])
 ; Models one-way relationships between keyed nodes.
 ; Tracks incoming and outgoing edges without duplicates.
-(struct/opaque (T Key) [(nodes (map/T Key (Links Key)))])
+(export/struct/opaque (T Key) [(nodes (map/T Key (Links Key)))])
 
 ; Starts building a directed graph.
 ; Allocates an empty graph keyed by hashable values.
-(fn (create (Key hash/Hash)) [] (T Key)
+(export/fn (create (Key hash/Hash)) [] (T Key)
   (new T ((map/create Key (Links Key)))))
 
 ; Counts the nodes in a graph.
 ; Includes isolated nodes in the total.
-(fn (size Key) [(graph (T Key))] i32/T (map/size (get graph nodes)))
+(export/fn (size Key) [(graph (T Key))] i32/T (map/size (get graph nodes)))
 
 ; Returns a snapshot of at most `limit` distinct node keys in unspecified order, including isolated nodes.
 ; Reads at most `max(64, limit)` buckets without visiting edges, hashing or comparing keys.
 ; A sparse table may yield fewer keys or none and a nonpositive limit gives an empty array.
-(fn (preview Key) [(graph (T Key)) (limit i32/T)] (array/T Key)
+(export/fn (preview Key) [(graph (T Key)) (limit i32/T)] (array/T Key)
   (map/preview-keys (get graph nodes) limit))
 
 ; Checks whether a node exists.
 ; Looks up the key without inserting it.
-(fn (contains (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
+(export/fn (contains (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
   (map/contains (get graph nodes) key))
 
-(fn/private (ensure (Key hash/Hash)) [(graph (T Key)) (key Key)] (Links Key)
+(fn (ensure (Key hash/Hash)) [(graph (T Key)) (key Key)] (Links Key)
   (let nodes (get graph nodes)
     (match (map/get nodes key)
       ((Some links) links)
@@ -42,13 +42,13 @@
 
 ; Registers a node before adding edges.
 ; @returns `true` only if the key was absent.
-(fn (add-node (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
+(export/fn (add-node (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
   (let before (size graph)
     (do (ensure graph key) (!= before (size graph)))))
 
 ; Adds a directed edge from one node to another.
 ; Creates missing endpoints and returns false for a duplicate edge.
-(fn (connect (Key hash/Hash)) [(graph (T Key)) (from Key) (to Key)] bool/T
+(export/fn (connect (Key hash/Hash)) [(graph (T Key)) (from Key) (to Key)] bool/T
   (let links (ensure graph from)
     (if (set/insert (get links edges) to)
       (do (vector/push (get links out) to)
@@ -58,40 +58,40 @@
 
 ; Counts distinct outgoing edges without copying the neighbors.
 ; @returns Zero for a missing key or a node with no successors.
-(fn (out-degree (Key hash/Hash)) [(graph (T Key)) (key Key)] i32/T
+(export/fn (out-degree (Key hash/Hash)) [(graph (T Key)) (key Key)] i32/T
   (match (map/get (get graph nodes) key)
     ((None) 0)
     ((Some links) (vector/length (get links out)))))
 
 ; Inspects outgoing edges.
 ; @returns destination keys in insertion order or an empty array for a missing node.
-(fn (neighbors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
+(export/fn (neighbors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
   (match (map/get (get graph nodes) key)
     ((None) (array/literal Key))
     ((Some links) (array/of-vector (get links out)))))
 
 ; Inspects incoming edges.
 ; @returns source keys in insertion order or an empty array for a missing node.
-(fn (predecessors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
+(export/fn (predecessors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
   (match (map/get (get graph nodes) key)
     ((None) (array/literal Key))
     ((Some links) (array/of-vector (get links in)))))
 
 ; Each discovered key enters the vector once in breadth-first order.
 ; The index separates visited keys from the pending ones.
-(struct/private (Walk Key) [(nodes (map/T Key (Links Key))) (backward bool/T)
+(struct (Walk Key) [(nodes (map/T Key (Links Key))) (backward bool/T)
   (seen (set/T Key)) (pending (vector/T Key)) (mut index i32/T)])
 
-(fn/private (enqueue (Key hash/Hash)) [(visit (Walk Key)) (key Key)] unit/T
+(fn (enqueue (Key hash/Hash)) [(visit (Walk Key)) (key Key)] unit/T
   (if (set/insert (get visit seen) key) (vector/push (get visit pending) key) ()))
 
 ; A hash or equality callback can append edges while we scan this node.
 ; Capture the length before visiting the first neighbor.
-(fn/private (extend (Key hash/Hash)) [(visit (Walk Key)) (edges (vector/T Key)) (i i32/T) (end i32/T)] unit/T
+(fn (extend (Key hash/Hash)) [(visit (Walk Key)) (edges (vector/T Key)) (i i32/T) (end i32/T)] unit/T
   (if (= i end) ()
     (do (enqueue visit (vector/get edges i)) (extend visit edges (+ i 1) end))))
 
-(fn/private (advance (Key hash/Hash)) [(visit (Walk Key))] (option/T Key)
+(fn (advance (Key hash/Hash)) [(visit (Walk Key))] (option/T Key)
   (let i (get visit index)
     (match (vector/maybe-get (get visit pending) i)
       ((None) (variant _ None))
@@ -107,7 +107,7 @@
 
 (impl iter/Cursor Walk :params [Key] (type Item Key) (next advance))
 
-(fn/private (walk (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key)) (backward bool/T)] (iter/T Key)
+(fn (walk (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key)) (backward bool/T)] (iter/T Key)
   (let visit (new (Walk Key) (get graph nodes) backward (set/create) (vector/create) 0)
     (do
       (array/for-each starts (lambda [key] (if (contains graph key) (enqueue visit key) ())))
@@ -115,27 +115,27 @@
 
 ; Visits nodes by minimum outgoing distance from the supplied starting keys.
 ; Enqueues existing keys once in input order before following any edges.
-(fn (breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
+(export/fn (breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
   (walk graph starts false))
 
 ; Visits nodes by minimum incoming distance from the supplied starting keys.
 ; Ignores missing keys and visits overlapping paths only once.
-(fn (reverse-breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
+(export/fn (reverse-breadth-first-many (Key hash/Hash)) [(graph (T Key)) (starts (array/T Key))] (iter/T Key)
   (walk graph starts true))
 
 ; Visits reachable nodes by increasing distance.
 ; Follows outgoing edges and yields each node once starting with the given key if present.
-(fn (breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
+(export/fn (breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
   (breadth-first-many graph (array/literal Key start)))
 
 ; Finds nodes that can reach a given key.
 ; Follows incoming edges in breadth-first order and visits each node at most once.
-(fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
+(export/fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
   (reverse-breadth-first-many graph (array/literal Key start)))
 
 ; Checks whether every node can reach every other node.
 ; @returns `false` for an empty graph and `true` for a single node.
-(fn (is-strongly-connected (Key hash/Hash)) [(graph (T Key))] bool/T
+(export/fn (is-strongly-connected (Key hash/Hash)) [(graph (T Key))] bool/T
   (let count (size graph)
     (if (<= count 1) (= count 1)
       (let start (array/get (map/keys-unsorted (get graph nodes)) 0)
@@ -143,12 +143,12 @@
           (= count (iter/fold (reverse-breadth-first graph start) 0 (lambda [n _] (+ n 1)))))))))
 
 ; Records mutually reachable groups at the time of the traversal.
-(struct/opaque (Components Key) [(ids (map/T Key i32/T)) (count i32/T)])
+(export/struct/opaque (Components Key) [(ids (map/T Key i32/T)) (count i32/T)])
 
-(struct/private (Frame Key) [(key Key) (out (vector/T Key)) (mut next i32/T)])
+(struct (Frame Key) [(key Key) (out (vector/T Key)) (mut next i32/T)])
 
 ; Suspends each parent until its child finishes so cross edges preserve DFS order.
-(fn/private (finish (Key hash/Hash)) [(graph (T Key)) (seen (set/T Key))
+(fn (finish (Key hash/Hash)) [(graph (T Key)) (seen (set/T Key))
   (stack (list/T (Frame Key))) (order (list/T Key))] (list/T Key)
   (match stack
     ((Empty) order)
@@ -163,7 +163,7 @@
               stack)
               (finish graph seen pending order))))))))
 
-(fn/private (assign (Key hash/Hash)) [(graph (T Key)) (ids (map/T Key i32/T))
+(fn (assign (Key hash/Hash)) [(graph (T Key)) (ids (map/T Key i32/T))
   (id i32/T) (stack (list/T Key))] unit/T
   (match stack
     ((Empty) ())
@@ -175,7 +175,7 @@
 
 ; Finds strongly connected components in two linear passes with explicit stacks.
 ; Later graph edits leave the snapshot unchanged.
-(fn (strongly-connected-components (Key hash/Hash)) [(graph (T Key))] (Components Key)
+(export/fn (strongly-connected-components (Key hash/Hash)) [(graph (T Key))] (Components Key)
   (let/* [
     (seen ((set/create Key)))
     (ids ((map/create Key i32/T)))
@@ -194,12 +194,12 @@
     (new (Components Key) ids count)))
 
 ; Counts strongly connected components, including isolated nodes.
-(fn (component-count Key) [(groups (Components Key))] i32/T
+(export/fn (component-count Key) [(groups (Components Key))] i32/T
   (get groups count))
 
 ; Builds a predicate that accepts keys mutually reachable with any starting key.
 ; Ignores missing starts and keeps the selection stable after changes to the graph or starts.
-(fn (component-filter (Key hash/Hash)) [(groups (Components Key)) (starts (array/T Key))] (-> Key bool/T)
+(export/fn (component-filter (Key hash/Hash)) [(groups (Components Key)) (starts (array/T Key))] (-> Key bool/T)
   (let/* [
     (ids (get groups ids))
     (selected (array/repeat false (get groups count)))]
@@ -214,7 +214,7 @@
           (_ false))))))
 
 ; Checks whether both keys were present and reachable from each other.
-(fn (same-component (Key hash/Hash)) [(groups (Components Key)) (a Key) (b Key)] bool/T
+(export/fn (same-component (Key hash/Hash)) [(groups (Components Key)) (a Key) (b Key)] bool/T
   (match (map/get (get groups ids) a)
     ((None) false)
     ((Some id)

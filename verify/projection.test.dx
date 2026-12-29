@@ -4,10 +4,10 @@
 (import std/set)
 (import std/text)
 
-(fn/private metadata [(c projection/Case)] bool/T
+(fn metadata [(c projection/Case)] bool/T
   (let/* [
     (source (get c text))
-    (helper (text/contains source "(fn helper "))
+    (helper (text/contains source "(export/fn helper "))
     (indexed (text/contains source "(immutable-array/get "))
     (declared (text/contains source ":effects [(call (immutable-array/get "))
     (via (and helper (! (text/contains source "(apply (helper "))))]
@@ -20,22 +20,22 @@
         ((Some path) (and (get c expected) (> (get c calls) 0)
           (text/= (text/join path " ") (if via "root helper read" "root read"))))))))
 
-(fn/private selection [(cases (array/T projection/Case)) (total i32/T) (denied i32/T)] bool/T
+(fn selection [(cases (array/T projection/Case)) (total i32/T) (denied i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
       (= (array/count-if cases (lambda [c] (get c expected))) denied)
       (array/all cases (lambda [c] (and (set/insert seen (get c text)) (metadata c)))))))
 
-(fn/private result [(c projection/Case) (calls i32/T) (value i32/T)] bool/T
+(fn result [(c projection/Case) (calls i32/T) (value i32/T)] bool/T
   (and (= (get c calls) calls) (= (get c result) value)))
 
-(fn/private reported [(c projection/Case) (expected text/T)] bool/T
+(fn reported [(c projection/Case) (expected text/T)] bool/T
   (match (get c reports)
     ((Some reports) (text/= (get reports helper) expected))
     ((None) false)))
 
-(fn/private witness [(c projection/Case) (field text/T) (calls i32/T) (value i32/T)] bool/T
+(fn witness [(c projection/Case) (field text/T) (calls i32/T) (value i32/T)] bool/T
   (and (result c calls value)
     (reported c (text/format "(effects\n  (callback \"h\" " field " (path \"helper\")))"))))
 

@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/text)
 
-(fn/private invalid [(parent text/T) (child text/T)] unit/T
+(fn invalid [(parent text/T) (child text/T)] unit/T
   (cli/println (text/format
     "(module\n"
     "  (type $base (sub (func (param " parent "))))\n"
@@ -11,7 +11,7 @@
     "  (func (export \"run\") i32.const 1 ref.i31 ref.func $child call_ref $base))")))
 
 ; Emits calls whose declared parent requires narrower arguments than the child.
-(fn generate [(op text/T) (kind text/T)] unit/T
+(export/fn generate [(op text/T) (kind text/T)] unit/T
   (match kind
     ("narrow-eq" (invalid "anyref" "eqref"))
     ("narrow-null" (invalid "eqref" "(ref eq)"))

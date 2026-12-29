@@ -143,8 +143,8 @@ try {
     const bounded = `(import std/tcp)
 (import std/result)
 (import/fn log "host" "log" [] unit/T)
-(fn echo [(data byte-array/T)] (result/T byte-array/T i32/T) (variant _ Ok data))
-(fn listen [] (result/T unit/T (tcp/ServeError i32/T))
+(export/fn echo [(data byte-array/T)] (result/T byte-array/T i32/T) (variant _ Ok data))
+(export/fn listen [] (result/T unit/T (tcp/ServeError i32/T))
   :effects [tcp/listen tcp/accept tcp/read-chunk tcp/reply tcp/close]
   (tcp/serve-loopback 9000 echo :count 2 :on-peer-error (lambda [_ _] (log))))`
     writeFileSync(effects, bounded, {flag: 'wx'})
@@ -166,8 +166,8 @@ try {
   const note = '{"jsonrpc":"2.0","method":"echo","params":["notification"]}'
   assert.equal((await exchange(port, note)).length, 0)
   const select = params => ({jsonrpc: '2.0', id: 7, method: 'dx/select', params})
-  const query = JSON.stringify(select(['(inside (form fn f) (atom x))', '; 🙂\n(fn f x "x" x) (fn g x)']))
-  const spans = {jsonrpc: '2.0', id: 7, result: [[11, 12], [17, 18]]}
+  const query = JSON.stringify(select(['(inside (form export/fn f) (atom x))', '; 🙂\n(export/fn f x "x" x) (export/fn g x)']))
+  const spans = {jsonrpc: '2.0', id: 7, result: [[18, 19], [24, 25]]}
   assert.deepEqual(JSON.parse(await exchange(port, query)), spans)
   await script.finish()
   await check('./dx', ['run', server, port], 1, '', denied(port))
@@ -328,10 +328,10 @@ try {
 (import std/tcp)
 (import std/result)
 (import std/option)
-(fn step [(size i32/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
+(export/fn step [(size i32/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
   (if (or (= size 0) (> (byte-array/length chunk) 0)) (variant _ Ok (variant _ None))
     (variant _ Ok (variant _ Some (byte-array/repeat 42 size)))))
-(fn stream [(size i32/T)] i32/T
+(export/fn stream [(size i32/T)] i32/T
   (match (tcp/serve-chunks-loopback ${port} (lambda [] size) step
     :timeout-ms 5000 :ready (lambda [] (cli/println "stream")))
     ((Ok _) 0)
@@ -339,12 +339,12 @@ try {
     ((Err (Transport (ReplyLimit))) 2)
     ((Err (Transport (RequestLimit))) 3)
     (_ (trap))))
-(fn handle [(data byte-array/T)] (result/T byte-array/T i32/T)
+(export/fn handle [(data byte-array/T)] (result/T byte-array/T i32/T)
   (match (byte-array/length data)
     (1 (raise 7))
     (2 (variant _ Ok (byte-array/repeat 0 65537)))
     (_ (variant _ Ok data))))
-(fn delayed [(data byte-array/T)] (result/T byte-array/T i32/T)
+(export/fn delayed [(data byte-array/T)] (result/T byte-array/T i32/T)
   (do
     (if (= (byte-array/length data) 1)
       (do
@@ -352,7 +352,7 @@ try {
         (try/result (cli/read-bytes))
         ()) ())
     (variant _ Ok data)))
-(fn recover [(budget i32/T)] i32/T
+(export/fn recover [(budget i32/T)] i32/T
   (match (tcp/serve-loopback ${port} delayed :count 3 :timeout-ms budget
     :ready (lambda [] (cli/println "recover"))
     :on-peer-error (lambda [error remaining]
@@ -360,23 +360,23 @@ try {
     ((Ok _) 0)
     ((Err (Transport (Timeout))) 4)
     (_ (trap))))
-(fn handler-error [] bool/T
+(export/fn handler-error [] bool/T
   (match (tcp/serve-loopback ${port}
     (lambda [_] (raise (variant tcp/Error Timeout))) :count 2 :timeout-ms 2000
     :ready (lambda [] (cli/println "handler-error"))
     :on-peer-error (lambda [_ _] (trap)))
     ((Err (Handler (Timeout))) true) (_ false)))
-(fn reset-step [(_ unit/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
+(export/fn reset-step [(_ unit/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
   (if (= (byte-array/length chunk) 0)
     (variant _ Ok (variant _ Some (byte-array/literal 42)))
     (do (cli/println "chunk") (variant _ Ok (variant _ None)))))
-(fn reset-peer [] bool/T
+(export/fn reset-peer [] bool/T
   (match (tcp/serve-chunks-loopback ${port} (lambda [] ()) reset-step :count 2 :timeout-ms 2000
     :ready (lambda [] (cli/println "reset"))
     :on-peer-error (lambda [error remaining]
       (match error ((Disconnected) (cli/println remaining)) (_ (trap)))))
     ((Ok _) true) (_ false)))
-(fn run [(budget i32/T) (count i32/T :default 1)] i32/T
+(export/fn run [(budget i32/T) (count i32/T :default 1)] i32/T
   (match (tcp/serve-loopback ${port} handle :count count :timeout-ms budget :ready (lambda [] (cli/println "ready")))
     ((Ok _) 0)
     ((Err (Handler 7)) 1)

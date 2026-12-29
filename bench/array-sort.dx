@@ -5,12 +5,12 @@
 (import std/random)
 (import std/text)
 
-(fn/private sort-copy [(items (array/T i32/T))] (array/T i32/T)
+(fn sort-copy [(items (array/T i32/T))] (array/T i32/T)
   (let out (array/clone items)
     (do (array/sort out) out)))
 
 ; Prepares the batch before timing and checks each sorted copy afterward.
-(fn/private measure [(label text/T) (items (array/T i32/T)) (expected (array/T i32/T))
+(fn measure [(label text/T) (items (array/T i32/T)) (expected (array/T i32/T))
   (shuffle bool/T) (in-place bool/T :default false)] unit/T
   (let/* [
     (size (array/length items))
@@ -26,7 +26,7 @@
           (let result (array/get results i)
             (and (! (ref/same (array/get batch i) result)) (equal/same result expected)))))))))
 
-(fn/private compare-inputs [(size i32/T)] unit/T
+(fn compare-inputs [(size i32/T)] unit/T
   (let/* [
     (ordered (array/init size (lambda [i] i)))
     (last (- size 1))

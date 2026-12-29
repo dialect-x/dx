@@ -1,14 +1,14 @@
 (import std/nofunc :as empty)
 
-(type/alias Missing (Nullable empty/T))
-(type/alias Handler (FnRef i32/T i32/T))
-(global missing Missing (ref/null empty/T))
-(global typed (Nullable Handler) (global/get missing))
-(global erased funcref (global/get missing))
+(export/type Missing (Nullable empty/T))
+(export/type Handler (FnRef i32/T i32/T))
+(export/global missing Missing (ref/null empty/T))
+(export/global typed (Nullable Handler) (global/get missing))
+(export/global erased funcref (global/get missing))
 
-(fn/private identity [(x i32/T)] i32/T x)
+(fn identity [(x i32/T)] i32/T x)
 
-(fn/private absent [(x Missing)] bool/T
+(fn absent [(x Missing)] bool/T
   (match x (null true)))
 
 (test "null-only callbacks widen to both typed and erased function references"

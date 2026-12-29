@@ -99,7 +99,7 @@ grep -Fx 'ok imports.md · after' out
 grep -Fx '1 passed, 0 failed, 1 file error' out
 
 # An anonymous input cannot import a sibling until the caller supplies a workspace.
-printf '%s\n' '(fn value [] i32/T 42)' > neighbor.dx
+printf '%s\n' '(export/fn value [] i32/T 42)' > neighbor.dx
 source='(import neighbor) (test "import" (= 42 (compile (neighbor/value))))
 ; Returns the neighboring value.
 ; @example
@@ -128,7 +128,7 @@ grep -Fx '<stdin>:1:18: compile-time expression trapped' err
 mkdir consumer provider
 echo '(library "app" (depend dep (path "../provider")))' > consumer/lib.dx
 echo '(library "numbers" (expose api))' > provider/lib.dx
-echo '(fn answer [] i32/T 42)' > provider/api.dx
+echo '(export/fn answer [] i32/T 42)' > provider/api.dx
 echo '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' > consumer/use.test.dx
 "$dx" test --workspace . consumer/use.test.dx >| out
 grep -Fx 'ok consumer/use.test.dx · dependency' out

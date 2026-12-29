@@ -19,7 +19,7 @@
 (export/values "checked" documentation-input/checked)
 
 ; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
-(fn examples [(source text/T) (term text/T)] text/T
+(export/fn examples [(source text/T) (term text/T)] text/T
   (let out ((vector/create text/T))
     (do
       (markdown/for-each-code-block source "dx" (lambda [index block]
@@ -27,5 +27,5 @@
       (text/format "[" (text/join (array/of-vector out) ",") "]"))))
 
 ; Returns the test module with its examples exposed or empty text if there are none.
-(fn example-source [(source text/T)] text/T
+(export/fn example-source [(source text/T)] text/T
   (match (comment/maybe-example-source source) ((Some source) source) (_ "")))

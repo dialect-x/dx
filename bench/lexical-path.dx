@@ -6,7 +6,7 @@
 (import std/text)
 
 ; Varies the leaf name and builds the inputs and expected results outside the timed region.
-(fn/private batch [(name text/T) (count i32/T) (prefix text/T) (want text/T)
+(fn batch [(name text/T) (count i32/T) (prefix text/T) (want text/T)
   (run (-> text/T text/T))] sample/Workload
   (new sample/Workload name (lambda [label]
     (let/* [

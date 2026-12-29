@@ -5,16 +5,16 @@
 
 ; Distinguishes wrapper failures from invalid DEFLATE data.
 ; DictionaryRequired carries the 32-bit dictionary identifier.
-(enum Error (InvalidLimit) (Incomplete) (InvalidHeader) (DictionaryRequired i32/T)
+(export/enum Error (InvalidLimit) (Incomplete) (InvalidHeader) (DictionaryRequired i32/T)
   (OutputLimit) (Deflate deflate/Error) (ChecksumMismatch) (TrailingData))
 
-(fn/private translate [(error deflate/Error)] Error
+(fn translate [(error deflate/Error)] Error
   (match error
     ((Incomplete) (variant _ Incomplete))
     ((OutputLimit) (variant _ OutputLimit))
     (_ (variant _ Deflate error))))
 
-(fn/private header [(data byte-array/T)] (result/T i32/T Error)
+(fn header [(data byte-array/T)] (result/T i32/T Error)
   (match data
     ((:bytes cmf flags :rest)
       (do
@@ -30,7 +30,7 @@
 
 ; Decodes one complete zlib stream with a required output byte limit.
 ; Checks the declared window and Adler-32 and rejects trailing bytes and preset dictionaries.
-(fn decode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+(export/fn decode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
   (do
     (if (< limit 0) (raise (variant Error InvalidLimit)) ())
     (let/* [
@@ -49,7 +49,7 @@
 
 ; Encodes a zlib stream with a 32 KiB window and no preset dictionary.
 ; @param limit Maximum bytes including the two-byte header and four-byte Adler-32.
-(fn encode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+(export/fn encode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
   (do
     (if (< limit 0) (raise (variant Error InvalidLimit)) ())
     (if (< limit 6) (raise (variant Error OutputLimit)) ())

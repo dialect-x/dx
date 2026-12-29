@@ -11,7 +11,7 @@
 (test "all queue histories through six operations preserve identity and earlier versions"
   (text/= (queue-model/failure) ""))
 
-(fn/private (collect A) [(stream (iter/T A))] (queue/T A)
+(fn (collect A) [(stream (iter/T A))] (queue/T A)
   (queue/of-iter stream))
 
 (test "a queue retains its front while later versions advance and append"
@@ -62,7 +62,7 @@
       ((Some [true rest]) (match (queue/peek rest) ((None) true) (_ false)))
       (_ false))))
 
-(struct/private Token [(space bool/T)])
+(struct Token [(space bool/T)])
 
 (test "prefix filters and selections infer the record type through queue collection"
   (let/* [

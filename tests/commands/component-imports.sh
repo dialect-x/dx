@@ -57,18 +57,18 @@ def requirements():
     (depend layout (path "../layout"))
     (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (path ".")))
     (target tool (command "main.dx")))''')
-    (app / 'widget.dx').write_text('(import layout/place) (fn center [(size i32/T)] i32/T (place/center size))')
+    (app / 'widget.dx').write_text('(import layout/place) (export/fn center [(size i32/T)] i32/T (place/center size))')
     (app / 'main.dx').write_text('(fn main [] unit/T ())')
     for contract in Path('app/viewport/wit').glob('*.wit'):
         with (app / contract.name).open('xb') as target:
             target.write(contract.read_bytes())
     (layout / 'lib.dx').write_text('(library "layout" (expose place) (depend metrics (path "../metrics")))')
-    (layout / 'place.dx').write_text('(import metrics/screen) (fn center [(size i32/T)] i32/T (- (screen/width) size))')
+    (layout / 'place.dx').write_text('(import metrics/screen) (export/fn center [(size i32/T)] i32/T (- (screen/width) size))')
     (metrics / 'lib.dx').write_text('(library "metrics" (expose screen))')
     module = 'dx:viewport/metrics@0.1.0'
     source = f'''(import/fn left "{module}" "width" [] i32/T)
 (import/fn right "{module}" "width" [] i32/T)
-(fn width [] i32/T (right))'''
+(export/fn width [] i32/T (right))'''
     file = metrics / 'screen.dx'
     file.write_text(source)
     deps = [dx, 'deps', '--workspace', root]
@@ -119,7 +119,7 @@ def exact_versions():
     component = folder / 'screen.component.wasm'
     flags = ['--target', 'sum']
     for body, expected in [('(left)', [left]), ('(+ (left) (right))', [left, right]), ('(right)', [right])]:
-        (folder / 'screen.dx').write_text(f'{source}\n(fn sum [] i32/T {body})')
+        (folder / 'screen.dx').write_text(f'{source}\n(export/fn sum [] i32/T {body})')
         run(dx, 'build', *flags, cwd=folder)
         actual = interface_names(component)
         assert actual == expected, (body, actual, expected)

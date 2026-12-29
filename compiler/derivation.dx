@@ -12,11 +12,11 @@
 (import std/text)
 
 ; Describes a specialized method synthesized by the compiler.
-(struct T [(decl symbol/Definition) (name text/T) (receiver signature/Type)
+(export/struct T [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 
 ; Distinguishes equality, ordering and other generated methods of the same concrete type.
-(fn same-method [(a (option/T T)) (b (option/T T))] bool/T
+(export/fn same-method [(a (option/T T)) (b (option/T T))] bool/T
   (match a
     ((None) (match b ((None) true) (_ false)))
     ((Some x) (match b
@@ -24,10 +24,10 @@
       (_ false)))))
 
 ; Distinguishes field dispatch from generated code with its own checking context.
-(enum Work (Fields (array/T signature/Type)) (Expression signature/Context body/Expr))
+(export/enum Work (Fields (array/T signature/Type)) (Expression signature/Context body/Expr))
 
 ; Follows every possible enum payload and the same specialized expressions as emission.
-(fn work [(index symbol/T) (target symbol/Definition) (item T)] (result/T Work signature/Error)
+(export/fn work [(index symbol/T) (target symbol/Definition) (item T)] (result/T Work signature/Error)
   (let/* [
     (receiver (get item receiver))
     (_ (match (get item dispatch)

@@ -4,38 +4,38 @@
 (import std/wasm)
 
 ; Reinterprets the raw bits through f64 without changing the payload.
-(import/fn roundtrip "deep" "roundtrip" [i64/T] i64/T)
+(export/import/fn roundtrip "deep" "roundtrip" [i64/T] i64/T)
 
-(fn/private bits [(value i64/T)] unit/T
+(fn bits [(value i64/T)] unit/T
   (if (i64/= (roundtrip value) value) ()
     (do (cli/eprintln (text/format "Changed f64 payload " value)) (cli/exit 1))))
 
 ; Evaluates a left-nested subtraction and addition chain.
-(import/fn left "deep" "left" [i32/T] i32/T)
+(export/import/fn left "deep" "left" [i32/T] i32/T)
 ; Evaluates a right-nested subtraction chain.
-(import/fn right "deep" "right" [i32/T] i32/T)
+(export/import/fn right "deep" "right" [i32/T] i32/T)
 ; Returns from the leftmost operand.
-(import/fn early "deep" "early" [] i32/T)
+(export/import/fn early "deep" "early" [] i32/T)
 ; Returns from the rightmost operand.
-(import/fn late "deep" "late" [] i32/T)
+(export/import/fn late "deep" "late" [] i32/T)
 ; Evaluates four marked operands.
-(import/fn ordered "deep" "ordered" [] i32/T)
+(export/import/fn ordered "deep" "ordered" [] i32/T)
 ; Returns between two marked operands.
-(import/fn interrupted "deep" "interrupted" [] i32/T)
+(export/import/fn interrupted "deep" "interrupted" [] i32/T)
 ; Checks all observed operands and clears the trace.
-(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+(export/import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Calls an imported operator that shadows addition.
-(import/fn nested "shadow" "nested" [] i32/T)
+(export/import/fn nested "shadow" "nested" [] i32/T)
 ; Calls two imported operators under a primitive alias.
-(import/fn combined "operator" "run" [] i32/T)
+(export/import/fn combined "operator" "run" [] i32/T)
 ; Calls a function parameter that shadows an operator.
-(import/fn shadowed "operator" "shadowed" [] i32/T)
+(export/import/fn shadowed "operator" "shadowed" [] i32/T)
 ; Calls operators declared later in the same module.
-(import/fn forward "operator" "demo/ops/forward" [i32/T i32/T] i32/T)
+(export/import/fn forward "operator" "demo/ops/forward" [i32/T i32/T] i32/T)
 ; Uses a reference to an operator function.
-(import/fn through "operator" "demo/ops/through" [i32/T] i32/T)
+(export/import/fn through "operator" "demo/ops/through" [i32/T] i32/T)
 
-(fn/private check-exports [] unit/T
+(fn check-exports [] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes "operator.wasm" 1048576) ((Ok b) b) (_ (trap))))
     (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))]
@@ -43,12 +43,12 @@
       (do (cli/eprintln "Exported a private operator") (cli/exit 1))
       ())))
 
-(fn/private expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
+(fn expect [(label text/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
     (do (cli/eprintln (text/format label " expected " expected ", got " actual)) (cli/exit 1))))
 
 ; Checks deep evaluation, return propagation and the exact sequence of observable calls.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     ; Covers zero, a subnormal, negative zero and two distinct NaN payloads.
     (bits (i64/from-i32 0))

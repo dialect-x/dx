@@ -374,21 +374,21 @@ async function checkArrayPreviews() {
   // A second evaluation or a read beyond the preview would trap.
   const path = join(work, 'preview.dx')
   writeFileSync(path, `(global (mut evaluated) bool/T false)
-(fn value [] (array/T i32/T)
+(export/fn value [] (array/T i32/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (array/repeat 7 16))))
-(fn size0 [(a (array/T i32/T))] i32/T 123456)
-(fn item0 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
+(export/fn size0 [(a (array/T i32/T))] i32/T 123456)
+(export/fn item0 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   assert.deepEqual(execute({wasm, type: '(array/T i32/T)', shape: ['array', 0, 'i32/T'], limit: 16}), results.at(-1))
 
   // Both lengths exceed the backing arrays so an overread at either level traps.
   const nested = join(work, 'nested.dx')
-  writeFileSync(nested, `(fn value [] (array/T (array/T i32/T)) (array/repeat (array/repeat 7 15) 1))
-(fn size0 [(a (array/T (array/T i32/T)))] i32/T 4)
-(fn item0 [(a (array/T (array/T i32/T))) (i i32/T)] (array/T i32/T) (array/get a i))
-(fn size1 [(a (array/T i32/T))] i32/T 18)
-(fn item1 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
+  writeFileSync(nested, `(export/fn value [] (array/T (array/T i32/T)) (array/repeat (array/repeat 7 15) 1))
+(export/fn size0 [(a (array/T (array/T i32/T)))] i32/T 4)
+(export/fn item0 [(a (array/T (array/T i32/T))) (i i32/T)] (array/T i32/T) (array/get a i))
+(export/fn size1 [(a (array/T i32/T))] i32/T 18)
+(export/fn item1 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const bytes = compileStandalone(compiler, nested, 'module').toString('base64')
   assert.deepEqual(execute({wasm: bytes, type: arrays(2), shape: ['array', 0, ['array', 1, 'i32/T']], limit: 16}),
     {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
@@ -435,11 +435,11 @@ function checkOptionPreviews() {
   const path = join(work, 'optional.dx')
   writeFileSync(path, `(import std/option)
 (global (mut evaluated) bool/T false)
-(fn value [] (option/T i32/T)
+(export/fn value [] (option/T i32/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (variant _ Some 42))))
-(fn tag0 [(a (option/T i32/T))] i32/T (match a ((None) 0) ((Some _) 1)))
-(fn payload0-1-0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
+(export/fn tag0 [(a (option/T i32/T))] i32/T (match a ((None) 0) ((Some _) 1)))
+(export/fn payload0-1-0 [(a (option/T i32/T))] i32/T (match a ((Some v) v) ((None) (trap))))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   const shape = ['enum', 0, [['None', []], ['Some', ['i32/T']]]]
   assert.deepEqual(execute({wasm, type: option, shape, limit: 16}),
@@ -506,7 +506,7 @@ function checkRecordPreviews() {
   const args = ['eval', '--import', 'std/diagnostic', '--import', 'std/comment', '--import', 'std/digraph', '--stdio']
   const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
   const input = [counts, wrap(15, counts), wrap(16, counts),
-    '(comment/declarations "; greeting\\n(fn f [] bool/T true)")',
+    '(comment/declarations "; greeting\\n(export/fn f [] bool/T true)")',
     '(digraph/strongly-connected-components ((digraph/create i32/T)))', counts].join('\n')
   const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies[0], {ok: true, type: 'diagnostic/Counts', value, truncated: false})
@@ -515,7 +515,7 @@ function checkRecordPreviews() {
     assert.equal(replies[i].truncated, true)
   }
   assert.deepEqual(replies[3], {ok: true, type: '(array/T comment/Declaration)', truncated: false, length: 1,
-    value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
+    value: '[{:start 11 :end 39 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
   assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (digraph/Components i32/T)'})
   assert.deepEqual(replies[5], replies[0])
 }
@@ -885,12 +885,12 @@ async function checkResultPreviews() {
   const path = join(work, 'outcome.dx')
   writeFileSync(path, `(import std/result)
 (global (mut evaluated) bool/T false)
-(fn value [] (result/T i32/T bool/T)
+(export/fn value [] (result/T i32/T bool/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (variant _ Err true))))
-(fn tag0 [(a (result/T i32/T bool/T))] i32/T (match a ((Ok _) 0) ((Err _) 1)))
-(fn payload0-0-0 [(a (result/T i32/T bool/T))] i32/T (trap))
-(fn payload0-1-0 [(a (result/T i32/T bool/T))] bool/T (match a ((Err v) v) (_ (trap))))`, {flag: 'wx'})
+(export/fn tag0 [(a (result/T i32/T bool/T))] i32/T (match a ((Ok _) 0) ((Err _) 1)))
+(export/fn payload0-0-0 [(a (result/T i32/T bool/T))] i32/T (trap))
+(export/fn payload0-1-0 [(a (result/T i32/T bool/T))] bool/T (match a ((Err v) v) (_ (trap))))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
   const shape = ['enum', 0, [['Ok', ['i32/T']], ['Err', ['bool/T']]]]
   assert.deepEqual(execute({wasm, type: '(result/T i32/T bool/T)', shape, limit: 16}),
@@ -902,8 +902,8 @@ async function checkEvaluationEdits() {
   const entry = join(checkout, 'std/sample.dx')
   const file = join(checkout, 'std/leaf.dx')
   const twin = join(checkout, 'std/twin.dx')
-  const text = n => `(fn number [] i32/T ${n})`
-  writeFileSync(entry, '(import std/leaf) (fn read [] i32/T (leaf/number))', {flag: 'wx'})
+  const text = n => `(export/fn number [] i32/T ${n})`
+  writeFileSync(entry, '(import std/leaf) (export/fn read [] i32/T (leaf/number))', {flag: 'wx'})
   writeFileSync(file, text(41), {flag: 'wx'})
   writeFileSync(twin, text(42), {flag: 'wx'})
   const session = evaluationSession(compiler, ['std/sample'])
@@ -919,7 +919,7 @@ async function checkEvaluationEdits() {
     assert.deepEqual(await session.type(expression), {ok: true, type: 'i32/T'})
     // A library location can be further into its source than the complete expression.
     writeFileSync(file, '; ' + 'x'.repeat(128) + '\n' + text(false))
-    const failure = {ok: false, diagnostic: 'std/leaf.dx:2:21: function result expects i32/T, got bool/T'}
+    const failure = {ok: false, diagnostic: 'std/leaf.dx:2:28: function result expects i32/T, got bool/T'}
     assert.deepEqual(await session.type(expression), failure)
     assert.deepEqual(await session.compile(expression), failure)
     // A multibyte character straddles the first comparison block.
@@ -999,7 +999,7 @@ function checkPublication() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const dir = mkdtempSync(join(app, 'publish '))
   const blocked = mkdtempSync(join(work, 'failed copy '))
-  const input = '(fn value [] i32/T 42)'
+  const input = '(export/fn value [] i32/T 42)'
   const prior = Buffer.from('previous artifact')
   try {
     // Stop a copy after its first bytes, before the destination can be renamed.
@@ -1098,7 +1098,7 @@ function checkMappedLibrary(workspace) {
     const path = workspace ? '../provider' : 'provider'
     writeFileSync(join(consumer, 'lib.dx'), `(library "sample" (depend dep (path "${path}")))`, {flag: 'wx'})
     writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
-    writeFileSync(source, '(fn fail [] unit/T (trap))', {flag: 'wx'})
+    writeFileSync(source, '(export/fn fail [] unit/T (trap))', {flag: 'wx'})
     writeFileSync(entry, '(import dep/api) (fn main [] unit/T (api/fail))', {flag: 'wx'})
     for (const output of [join(root, 'main.wasm'), join(root, 'out', 'λ #.wasm')]) {
       const args = ['build', ...flags, '--source-map', entry, '-o', output]
@@ -1109,7 +1109,7 @@ function checkMappedLibrary(workspace) {
       assert.equal(invoke(args, {selected: ''}), '')
       assert.deepEqual(pair.map(file => readFileSync(file)), reference)
     }
-    writeFileSync(source, '(import std/clock) (fn fail [] unit/T (do (clock/now) ()))')
+    writeFileSync(source, '(import std/clock) (export/fn fail [] unit/T (do (clock/now) ()))')
     const clock = invoke(['run', ...flags, '--source-map', entry], {selected: '', status: 1})
     assert.equal(clock, 'Monotonic clock access requires --allow-clock\n')
   } finally {
@@ -1126,7 +1126,7 @@ function checkStreamValidation() {
     invoke(args, {input: '(fn main [] unit/T (trap))'})
     const saved = readFileSync(output)
     assert.ok(WebAssembly.validate(saved))
-    const module = execFileSync(dx, ['build', '--module', '-'], {cwd: app, env, input: '(fn answer [] i32/T 42)'})
+    const module = execFileSync(dx, ['build', '--module', '-'], {cwd: app, env, input: '(export/fn answer [] i32/T 42)'})
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(module)).exports.answer(), 42)
     // An older validator can reject the feature flags before inspecting the module.
     writeFileSync(join(temp, 'wasm-tools'), '#!/bin/bash\nexit 2\n', {flag: 'wx', mode: 0o755})
@@ -1158,7 +1158,7 @@ function checkStreamValidation() {
 function checkStandaloneProcessRouting() {
   const dir = mkdtempSync(join(work, 'process routing '))
   const output = join(dir, 'command.wasm')
-  const input = '(import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
+  const input = '(export/import/fn child "dx_process_v1" "child" [i32/T i32/T i32/T i32/T] i32/T)\n' +
     '(fn main [] unit/T (do (child 0 0 0 0) ()))'
   try {
     const flags = execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'),
@@ -1180,7 +1180,7 @@ function checkDirectBuilds() {
   const helper = join(app, 'constant.dx')
   const output = join(app, 'stream output.wasm')
   symlinkSync(resolve(validator.stdout.trim()), tool)
-  writeFileSync(helper, '(fn get [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(helper, '(export/fn get [] i32/T 42)', {flag: 'wx'})
   try {
     checkPublication()
     if (process.platform === 'linux' && process.arch === 'x64') {
@@ -1193,7 +1193,7 @@ function checkDirectBuilds() {
       try {
         checkMappedLibrary(false)
         checkMappedLibrary(true)
-        const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
+        const program = '(import constant) (export/fn main [] unit/T (do "🙂" (constant/get) (trap)))'
         writeFileSync(path, program, {flag: 'wx'})
         // Exercise the portable launcher at the same physical output path.
         const pair = [output, output + '.map']
@@ -1269,7 +1269,7 @@ function checkDirectBuilds() {
           rmSync(script)
         }
         // A backdated dependency can make a clock import reachable in a cached command.
-        writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
+        writeFileSync(helper, '(import std/clock) (export/fn get [] i32/T (do (clock/now) 42))')
         utimesSync(helper, 1, 1)
         // A mapped build can seed only the grant-checked clock cache.
         assert.equal(invoke(args, {selected: ''}), '')
@@ -1287,7 +1287,7 @@ function checkDirectBuilds() {
     const input = '(import std/cli) (fn main [] unit/T ())'
     const command = execFileSync(dx, ['build', '-'], {cwd: app, env: {...env, DX_COMPILER: ''}, input})
     new WebAssembly.Instance(new WebAssembly.Module(command)).exports._start()
-    const local = '(import constant) (fn read [] i32/T (constant/get))'
+    const local = '(import constant) (export/fn read [] i32/T (constant/get))'
     const args = ['build', '--module', '-', '-o', output]
     assert.equal(invoke(args, {input: local, status: 1}), '<stdin>:1:1: constant.dx: not found\n')
     assert.equal(invoke(['build', '--compiler', compiler, '--workspace', '.', ...args.slice(1)],
@@ -1383,7 +1383,7 @@ async function checkDirectTypes() {
   assert.equal(invoke([...args, '\n('], {status: 1}), '<eval>:2:1: unclosed delimiter, expected )\n')
   assert.equal(invoke([...args, '%s'], {status: 1}), "<eval>:1:1: unbound name '%s'\n")
   const file = join(checkout, 'std/format-name.dx')
-  const source = name => `(struct ${name} [(n i32/T)]) (fn make [] ${name} (new ${name} 1))`
+  const source = name => `(export/struct ${name} [(n i32/T)]) (export/fn make [] ${name} (new ${name} 1))`
   writeFileSync(file, source('%s'), {flag: 'wx'})
   try {
     utimesSync(file, 123456789, 123456789)
@@ -1395,8 +1395,8 @@ async function checkDirectTypes() {
     try {
       child.stdin.write('(format-name/make)\r')
       assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true, type: 'format-name/%s'})
-      const choose = name => '(import/fn poll "host" "poll" [] i32/T) (fn safe [] i32/T 42) ' +
-        '(fn make [] i32/T (' + name + '))'
+      const choose = name => '(export/import/fn poll "host" "poll" [] i32/T) (export/fn safe [] i32/T 42) ' +
+        '(export/fn make [] i32/T (' + name + '))'
       const ask = async () => {
         child.stdin.write('\n(format-name/make)\r')
         return JSON.parse((await replies.next()).value)
@@ -1898,12 +1898,12 @@ async function checkOneShotEvaluation() {
       const recordSource = join(checkout, 'std/preview-record.dx')
       const fields = Array.from({length: 17}, (_, i) => `(f${i} i32/T)`)
       writeFileSync(recordSource, `
-(struct Empty [])
-(struct Full [${fields.slice(0, 16).join(' ')}])
-(struct Extra [${fields.join(' ')}])
-(struct Mixed [(mut name text/T) (n i64/T) (a f32/T) (b f64/T) (u unit/T) (v i31/T)])
+(export/struct Empty [])
+(export/struct Full [${fields.slice(0, 16).join(' ')}])
+(export/struct Extra [${fields.join(' ')}])
+(export/struct Mixed [(mut name text/T) (n i64/T) (a f32/T) (b f64/T) (u unit/T) (v i31/T)])
 (global (mut calls) i32/T 0)
-(fn counted [] Mixed
+(export/fn counted [] Mixed
   (do (global/set calls (+ (global/get calls) 1))
     (if (= (global/get calls) 1)
       (new Mixed "π" (i64/literal "-9223372036854775808") (f32/from-bits 1) (f64/literal -0.0) () (i31/from-i32 -1))
@@ -1924,9 +1924,9 @@ async function checkOneShotEvaluation() {
       const enumSource = join(checkout, 'std/preview-enum.dx')
       const slots = Array(16).fill('i32/T').join(' ')
       writeFileSync(enumSource, `
-(enum (Event A) (Empty) (Data A (Nullable i31/T) bool/T unit/T) (Full ${slots}) (Extra ${slots} text/T))
+(export/enum (Event A) (Empty) (Data A (Nullable i31/T) bool/T unit/T) (Full ${slots}) (Extra ${slots} text/T))
 (global (mut calls) i32/T 0)
-(fn counted [] (Event (Nullable text/T))
+(export/fn counted [] (Event (Nullable text/T))
   (do (global/set calls (+ (global/get calls) 1))
     (if (= (global/get calls) 1)
       (variant _ Data (ref/nullable "null") (ref/null i31/T) false ())
@@ -1956,7 +1956,7 @@ async function checkOneShotEvaluation() {
       try {
         writeFileSync(pairSource, originalPair + `
 (global (mut calls) i32/T 0)
-(fn counted [] (T (Nullable i31/T) (Nullable text/T))
+(export/fn counted [] (T (Nullable i31/T) (Nullable text/T))
   (do (global/set calls (+ (global/get calls) 1))
     (if (= (global/get calls) 1) (make (ref/nullable (i31/from-i32 7)) (ref/null text/T)) (trap))))
 `)
@@ -2169,7 +2169,7 @@ for arg in "$@"; do
     fi
     if [[ -n $EDIT_AFTER_BUILD ]]; then
       "$REAL_ENGINE" "$@" || exit 1
-      echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
+      echo '(export/fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
       exit
     fi
     echo "compiler invoked" >&2
@@ -2244,15 +2244,15 @@ function checkWarmInputs(mode) {
         // A script and its same-stem import must invalidate the check independently.
         const folder = mkdtempSync(join(cache, 'loose script '))
         const script = join(folder, 'probe')
-        const source = '#!/usr/bin/env dx\n(import probe)\n(fn main [] i32/T (probe/value))'
+        const source = '#!/usr/bin/env dx\n(import probe)\n(export/fn main [] i32/T (probe/value))'
         const verify = (status = 0) => invoke(['check', '--workspace', cache, script], {selected: '', status})
         writeFileSync(script, source, {flag: 'wx'})
-        writeFileSync(script + '.dx', '(fn value [] i32/T 42)', {flag: 'wx'})
+        writeFileSync(script + '.dx', '(export/fn value [] i32/T 42)', {flag: 'wx'})
         assert.equal(verify(), '')
-        writeFileSync(script + '.dx', '(fn value [] i32/T 4x)')
+        writeFileSync(script + '.dx', '(export/fn value [] i32/T 4x)')
         utimesSync(script + '.dx', 1, 1)
-        assert.equal(verify(1), script + ".dx:1:20: unbound name '4x'\n")
-        writeFileSync(script + '.dx', '(fn value [] i32/T 43)')
+        assert.equal(verify(1), script + ".dx:1:27: unbound name '4x'\n")
+        writeFileSync(script + '.dx', '(export/fn value [] i32/T 43)')
         assert.equal(verify(), '')
         writeFileSync(script, source.replace('#!', ';!'))
         utimesSync(script, 1, 1)
@@ -2286,7 +2286,7 @@ function checkWarmInputs(mode) {
       assert.equal(invoke(['check', '--workspace', checkout, 'main.dx'], {status: 91}), 'node fallback\n')
       assert.equal(invoke(['type', '--workspace', '.', '-', '1', '36'], {input: localInput}), '(-> i32/T)\n')
       // Inspect the installed standard namespace and a manifest dependency without a layout subprocess.
-      const equality = invoke(['type', join(checkout, 'std/bool.dx'), '--select', '(inside (form fn =) (atom =))'])
+      const equality = invoke(['type', join(checkout, 'std/bool.dx'), '--select', '(inside (form export/fn =) (atom =))'])
       assert.deepEqual(JSON.parse(equality).map(hit => hit.type), ['(-> bool/T bool/T bool/T)'])
       const project = mkdtempSync(join(cache, 'library '))
       const dependency = join(project, 'provider')
@@ -2296,18 +2296,18 @@ function checkWarmInputs(mode) {
       mkdirSync(dependency)
       writeFileSync(library, '(library "application" (depend dep (path "provider")))', {flag: 'wx'})
       writeFileSync(join(dependency, 'lib.dx'), '(library "provider" (expose sample))', {flag: 'wx'})
-      writeFileSync(target, '(fn answer [] i32/T 42)', {flag: 'wx'})
-      const call = '(fn main [] i32/T (sample/answer))'
+      writeFileSync(target, '(export/fn answer [] i32/T 42)', {flag: 'wx'})
+      const call = '(export/fn main [] i32/T (sample/answer))'
       writeFileSync(client, '(import dep/sample :as sample)\n' + call, {flag: 'wx'})
       const locate = ['definition', client, '2', String(call.indexOf('sample/answer') + 1)]
-      assert.equal(invoke(locate), target + ':1:5\n')
+      assert.equal(invoke(locate), target + ':1:12\n')
       const manifest = join(project, 'linked')
       renameSync(library, manifest)
       symlinkSync(manifest, library)
       assert.match(invoke(locate, {status: 1}), /lib\.dx: cannot read file/)
       rmSync(library)
       symlinkSync(basename(manifest), library)
-      assert.equal(invoke(locate), target + ':1:5\n')
+      assert.equal(invoke(locate), target + ':1:12\n')
     }
     // An unfinished last path must not disappear when the saved list is read.
     const index = records.find(path => path.endsWith('.inputs'))
@@ -2372,10 +2372,10 @@ function checkScriptEdits() {
     (cli/println (match (cli/args)
       ((:array a b) (text/format a " " b))
       (_ (trap))))))`
-      const read = header + '(fn read [] i32/T (+ (answer/get) 0))'
+      const read = header + '(export/fn read [] i32/T (+ (answer/get) 0))'
       writeFileSync(script, source, {flag: 'wx'})
       writeFileSync(library, read, {flag: 'wx'})
-      writeFileSync(script + '.dx', '(fn get [] i32/T 42)', {flag: 'wx'})
+      writeFileSync(script + '.dx', '(export/fn get [] i32/T 42)', {flag: 'wx'})
       const execute = () => invoke(['run', script, 'a b', '--help'], {selected: ''})
       const build = (file, ...flags) => invoke(['build', ...flags, file, '-o', output], {selected: ''})
       const checkWat = (file, ...flags) => {
@@ -2388,7 +2388,7 @@ function checkScriptEdits() {
       }
       // A previous host build can have a module record without a direct proof.
       const previous = join(cache, 'previous.dx')
-      writeFileSync(previous, '(fn value [] i32/T 42)', {flag: 'wx'})
+      writeFileSync(previous, '(export/fn value [] i32/T 42)', {flag: 'wx'})
       const recorded = ['build', '--module', previous, '-o', output]
       const installed = join(checkout, 'lib/dx.wasm')
       const checksum = join(bin, 'sha256sum')
@@ -2410,7 +2410,7 @@ function checkScriptEdits() {
       assert.equal(invoke(['run', command], {selected: ''}), '')
       assert.equal(invoke(wat, {selected: ''}), expected)
       // An older module record must not send a new direct build through Node.
-      writeFileSync(previous, '(fn value [] i32/T 43)')
+      writeFileSync(previous, '(export/fn value [] i32/T 43)')
       utimesSync(previous, 1, 1)
       const verifyRecorded = selected => {
         assert.equal(invoke(recorded, {selected}), '')
@@ -2430,11 +2430,11 @@ function checkScriptEdits() {
       const saved = readFileSync(output)
       assert.ok(WebAssembly.validate(saved))
       const broken = join(cache, 'broken.dx')
-      writeFileSync(broken, '(fn bad [] i32/T unknown)', {flag: 'wx'})
+      writeFileSync(broken, '(export/fn bad [] i32/T unknown)', {flag: 'wx'})
       assert.equal(invoke(['build', '--module', broken, '-o', output], {selected: '', status: 1}),
-        broken + ":1:18: unbound name 'unknown'\n")
+        broken + ":1:25: unbound name 'unknown'\n")
       assert.deepEqual(readFileSync(output), saved)
-      writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
+      writeFileSync(script + '.dx', '(export/fn get [] i32/T 43)')
       utimesSync(script + '.dx', 1, 1)
       assert.equal(execute(), '43\na b --help\n')
       assert.equal(moduleValue(), 43)
@@ -2451,15 +2451,15 @@ function checkScriptEdits() {
       // The compiler must detect a host requirement even when the entry does not mention it.
       const indirect = join(cache, 'indirect.dx')
       writeFileSync(indirect, source, {flag: 'wx'})
-      writeFileSync(script + '.dx', '(import std/clock) (fn get [] i32/T (do (clock/now) 43))')
+      writeFileSync(script + '.dx', '(import std/clock) (export/fn get [] i32/T (do (clock/now) 43))')
       assert.equal(invoke(['run', indirect], {selected: '', status: 1}), 'Monotonic clock access requires --allow-clock\n')
-      writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
+      writeFileSync(script + '.dx', '(export/fn get [] i32/T 43)')
       // A newly reachable clock import requires the host to check the grant.
       const timed = source.replace('(import std/text)', '(import std/text) (import std/clock)')
       writeFileSync(script, timed.replace('(do', '(do (clock/now)'))
       assert.equal(invoke(['run', script], {selected: '', status: 1}), 'Monotonic clock access requires --allow-clock\n')
       // The module alone cannot identify the supported clock operation.
-      writeFileSync(script, '#!/usr/bin/env dx\n(import/fn read "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)\n' +
+      writeFileSync(script, '#!/usr/bin/env dx\n(export/import/fn read "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)\n' +
         '(fn main [] unit/T (do (read) ()))')
       assert.equal(invoke(['run', script], {selected: '', status: 91}), 'node fallback\n')
     } finally {
@@ -2623,7 +2623,7 @@ function checkCommandCache() {
   const module = readFileSync(join(app, 'plain.wasm'))
   assert.deepEqual(module, compileStandalone(compiler, main, 'module'))
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(module))
-  assert.deepEqual(exports.filter(e => e.kind === 'function').map(e => e.name), ['main'])
+  assert.deepEqual(exports.filter(e => e.kind === 'function').map(e => e.name), [])
   const records = readdirSync(cache)
   assert.equal(records.length, 1)
   const record = join(cache, records[0])
@@ -2747,13 +2747,13 @@ async function checkTransitiveCache() {
         (do
           (cli/println (option/value-or (cli/env "DX_RUN_SAMPLE") (option/value-or (cli/env "check_compiler") "hidden")))
           (cli/println (array/get args 0)))))))`, {flag: 'wx'})
-  writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (fn value [] i32/T (leaf/number))', {flag: 'wx'})
-  const valid = '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x))'
+  writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (export/fn value [] i32/T (leaf/number))', {flag: 'wx'})
+  const valid = '(export/fn (id A) [(x A)] A x) (export/fn (wrap B) [(x B)] B (id x))'
   const timestamp = Math.floor(Date.now() / 1000)
   utimesSync(entry, timestamp, timestamp)
   function update(value, generic = valid, flag = 'w') {
-    const source = `(enum (Box T) (Wrap T)) (trait Show (show [Self] i32/T))
-(fn number [(n i32/T :default ${value})] i32/T n)
+    const source = `(export/enum (Box T) (Wrap T)) (export/trait Show (show [Self] i32/T))
+(export/fn number [(n i32/T :default ${value})] i32/T n)
 ${generic}`
     writeFileSync(leaf, source, {flag})
     utimesSync(leaf, timestamp, timestamp)
@@ -2781,9 +2781,9 @@ ${generic}`
   }
   // An invalid unused declaration must invalidate a warm build without replacing its output.
   for (const [generic, message] of [
-    [valid.replace('A x)', 'A 42)'), '3:22: function result expects A, got i32/T'],
-    [valid.replace('(id A)', '(id (A Show))'), "3:56: 'id' requires B to implement Show"],
-    ['(fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', '3:29: expanding generic call is unsupported'],
+    [valid.replace('A x)', 'A 42)'), '3:29: function result expects A, got i32/T'],
+    [valid.replace('(id A)', '(id (A Show))'), "3:70: 'id' requires B to implement Show"],
+    ['(export/fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))', '3:36: expanding generic call is unsupported'],
   ]) {
     update(42, generic)
     const diagnostic = leaf + ':' + message + '\n'
@@ -2881,14 +2881,14 @@ async function checkSession() {
   try {
     await compare(true)
     assert.deepEqual(await request('type 3 34'), {ok: true, type: '(-> i32/T)'})
-    assert.deepEqual(await request('definition 3 34'), {ok: true, definition: dep + ':1:5'})
+    assert.deepEqual(await request('definition 3 34'), {ok: true, definition: dep + ':1:12'})
     assert.deepEqual(await request('type 99 1'), {ok: true, type: null})
     assert.equal((await request('type 0 1')).ok, false)
-    writeFileSync(dep, '(fn get [] i32/T true)')
+    writeFileSync(dep, '(export/fn get [] i32/T true)')
     assert.ok((await compare(false)).startsWith(dep + ':1:'))
     rmSync(dep)
     await compare(false)
-    writeFileSync(dep, '(fn get [] text/T "hello")', {flag: 'wx'})
+    writeFileSync(dep, '(export/fn get [] text/T "hello")', {flag: 'wx'})
     assert.deepEqual(await request('type 3 34'), {ok: true, type: '(-> text/T)'})
     writeFileSync(dep, original)
     const manifest = join(app, 'lib.dx')
@@ -2950,7 +2950,7 @@ function checkShebang() {
 // Exercise installed module help before Node joins the path.
 function checkModuleHelp() {
   const file = 'array.dx'
-  const input = '; 🦊 Keeps the value.\r\n(fn keep [] i32/T 42)\n'
+  const input = '; 🦊 Keeps the value.\r\n(export/fn keep [] i32/T 42)\n'
   const options = {selected: join(work, 'missing.wasm'), input}
   const library = join(checkout, 'std')
   const names = readdirSync(library).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
@@ -2961,7 +2961,7 @@ function checkModuleHelp() {
   try {
     for (const source of ['sample-entry.dx', 'sample.dx', 'sample.test.dx']) {
       const path = join(library, source)
-      writeFileSync(path, '; Sample.\n; More about 🌿ΟΣ.\n(fn mark [] unit/T ())\n', {flag: 'wx'})
+      writeFileSync(path, '; Sample.\n; More about 🌿ΟΣ.\n(export/fn mark [] unit/T ())\n', {flag: 'wx'})
       added.push(path)
     }
     const all = [...names, 'sample', 'sample-entry'].sort()
@@ -2980,7 +2980,7 @@ function checkModuleHelp() {
   write(file, input)
   try {
     assert.equal(invoke(['help', '--file', file, 'keep'], options), '(fn keep [] i32/T)\n\n🦊 Keeps the value.\n')
-    assert.match(invoke(['help', '--sexp', '--file', '-'], options), /\(location 2 23 27\)/)
+    assert.match(invoke(['help', '--sexp', '--file', '-'], options), /\(location 2 23 34\)/)
     assert.equal(invoke(['help', '--file', file, '--search', 'VALUE'], options),
       'array.dx/keep  🦊 Keeps the value.\n')
     assert.equal(invoke(['help', '--sexp', '--file', '-', '--search', '🦊'], options),
@@ -3009,7 +3009,7 @@ function checkCatalog() {
   const search = ['help', '--search', 'std/array/get']
   const earlier = invoke(search, {selected: missing})
   const late = join(checkout, 'std/zzz.dx')
-  const source = Buffer.concat([Buffer.from('; std/array/get '), Buffer.from([0xff]), Buffer.from('\n(fn hit [] unit/T ())')])
+  const source = Buffer.concat([Buffer.from('; std/array/get '), Buffer.from([0xff]), Buffer.from('\n(export/fn hit [] unit/T ())')])
   writeFileSync(late, source, {flag: 'wx'})
   try {
     assert.match(invoke(['help', 'std/zzz'], {selected: missing}), /std\/array\/get \ufffd/)
@@ -3023,7 +3023,7 @@ function checkCatalog() {
 function checkStreamLoading() {
   const path = join(checkout, 'tools/stream.sh')
   const saved = path + '.saved'
-  const input = '(fn one [] i32/T 1)'
+  const input = '(export/fn one [] i32/T 1)'
   const options = {selected: '', input}
   renameSync(path, saved)
   try {
@@ -3048,24 +3048,24 @@ function canBatchFormat() {
 async function checkSourcePreviews() {
   const auto = {selected: ''}
   const name = 'source 🙂.dx'
-  const input = '\ufeff(fn f [] i32/T 1\r\n'
-  const fixed = '\ufeff(fn f [] i32/T 1)\r\n'
+  const input = '\ufeff(export/fn f [] i32/T 1\r\n'
+  const fixed = '\ufeff(export/fn f [] i32/T 1)\r\n'
   write(name, input)
   // Single-file and stdin searches have no directory grant or Node fallback here.
-  assert.equal(invoke(['search', 'i32', './' + name], auto), './' + name + ':1:\ufeff(fn f [] i32/T 1\n')
+  assert.equal(invoke(['search', 'i32', './' + name], auto), './' + name + ':1:\ufeff(export/fn f [] i32/T 1\n')
   assert.equal(invoke(['search', '-l', '--ignore-case', 'STRASSE', '-'], {...auto, input: 'Straße'}), '-\n')
   assert.equal(invoke(['search', '--', '-i', '-'], {...auto, input: '-I\r\n-i'}), '-:2:-i\n')
   assert.equal(invoke(['search', '-i', '�', '-'], {...auto, input: Buffer.from([0xf0, 0x90])}), '-:1:�\n')
   assert.equal(invoke(['search', '-l', 'x', '-'], {...auto, input: 'x\n\0', status: 1}), '')
   assert.equal(invoke(['fix', name], auto), fixed)
-  assert.equal(invoke(['fix', '--edits', name], auto), name + ":1:18: insert ')'\n")
-  assert.equal(invoke(['fix', '--edits', '-'], {...auto, input}), "<stdin>:1:18: insert ')'\n")
+  assert.equal(invoke(['fix', '--edits', name], auto), name + ":1:25: insert ')'\n")
+  assert.equal(invoke(['fix', '--edits', '-'], {...auto, input}), "<stdin>:1:25: insert ')'\n")
   assert.equal(invoke(['fix', '--edits', '-'], {...auto, input: fixed}), '')
   assert.equal(readFileSync(join(app, name), 'utf8'), input)
   assert.equal(invoke(['fix', '-'], {...auto, input}), fixed)
-  assert.equal(invoke(['fmt', '-'], {...auto, input: '\ufeff(fn f [] i32/T\n1)\r\n'}), '\ufeff(fn f [] i32/T\n  1)\r\n')
+  assert.equal(invoke(['fmt', '-'], {...auto, input: '\ufeff(export/fn f [] i32/T\n1)\r\n'}), '\ufeff(export/fn f [] i32/T\n  1)\r\n')
   const invalid = {...auto, status: 1}
-  const unformatted = '(fn f [] i32/T\n1)\n'
+  const unformatted = '(export/fn f [] i32/T\n1)\n'
   assert.equal(invoke(['fmt', '--check', '-'], {...auto, input: fixed}), '')
   assert.equal(invoke(['fmt', '--check', '-'], {...invalid, input: unformatted}), '<stdin>\n')
   writeFileSync(join(app, name), unformatted)
@@ -3095,7 +3095,7 @@ async function checkSourcePreviews() {
         assert.equal(readFileSync(join(app, manifest), 'utf8'), library.replace('(target', '  (target'))
         if (canBatchFormat()) {
           assert.equal(invoke(['fmt', script, form], auto), '')
-          assert.equal(readFileSync(join(app, script), 'utf8'), header + '(fn f [] i32/T\n  1)\n')
+          assert.equal(readFileSync(join(app, script), 'utf8'), header + '(export/fn f [] i32/T\n  1)\n')
           assert.equal(readFileSync(join(app, form), 'utf8'), '(task\n  start)')
         }
       }
@@ -3131,7 +3131,7 @@ async function checkSourcePreviews() {
         const file = join(app, 'batch.dx')
         const backup = join(app, 'batch.dx~')
         const keep = join(app, 'clean.md')
-        const original = '\ufeff(fn f [] text/T\r\n       "🙂")\r\n\n'
+        const original = '\ufeff(export/fn f [] text/T\r\n       "🙂")\r\n\n'
         write('batch.dx', original)
         write('broken.dx', ']')
         writeFileSync(path, prose)
@@ -3184,12 +3184,12 @@ async function checkSourcePreviews() {
     }
     if (process.platform === 'linux') {
       // Reach both read-only limits with repeated empty files and an input larger than 64 KiB.
-      const suffix = '\n(fn wide [] i32/T 2)\n'
+      const suffix = '\n(export/fn wide [] i32/T 2)\n'
       const padding = 524288 - Buffer.byteLength(unformatted + unformatted + suffix) - 1
       write('wide.dx', ';' + 'x'.repeat(padding) + suffix)
       const paths = [name, ...Array(61).fill('empty.dx'), 'wide.dx', './' + name]
       assert.equal(invoke(['search', '-l', 'i32/T', ...paths], auto), name + '\nwide.dx\n./' + name + '\n')
-      assert.equal(invoke(['select', '--forms', '(nth (form fn) 1)', ...paths], auto), 'f\nwide\nf\n')
+      assert.equal(invoke(['select', '--forms', '(nth (form export/fn) 1)', ...paths], auto), 'f\nwide\nf\n')
       assert.equal(invoke(['fmt', '--check', ...paths], invalid), name + '\n./' + name + '\n')
       // Cross both group boundaries and include an oversized source between repeated paths.
       const more = [...paths, 'first.dx', 'last.dx', name, 'wide.dx', 'broken.dx', './' + name]
@@ -3229,7 +3229,7 @@ async function checkSourcePreviews() {
     checkTypedPatch()
     checkRepairWrite(name, input, fixed)
     // Shorten the original inode, including the last bytes after an embedded NUL.
-    const source = '\ufeff(fn f [] text/T\r\n        "🙂\0")\r\n'
+    const source = '\ufeff(export/fn f [] text/T\r\n        "🙂\0")\r\n'
     writeFileSync(path, source)
     const {ino} = lstatSync(path)
     assert.equal(invoke(['fmt', name], auto), '')
@@ -3271,7 +3271,7 @@ async function checkSourcePreviews() {
   const error = {...auto, status: 2}
   assert.match(invoke(['select', '(atom absent)', '-'], {...error, input: '(x'}), /^-:1:1: unclosed/)
   // Missing literals still require a valid stream and a check of any positive edit count.
-  assert.equal(invoke(['select', '(form fn missing)', '-'], {...error, input: '; 🙂\r\n(new T {:true})'}),
+  assert.equal(invoke(['select', '(form export/fn missing)', '-'], {...error, input: '; 🙂\r\n(new T {:true})'}),
     "-:2:9: expected a name after ':'\n")
   assert.equal(invoke(['select', '(remove (atom absent) :expect 1)', '-'], {...error, input: '(f x)'}),
     '-: edit 1 expected 1 match, found 0\n')
@@ -3619,7 +3619,7 @@ function checkTypedPatch() {
     invoke(['select', '--check', ...flags, patch, name], {selected: '', status})
   const rows = name + ':2:5: answer => changed\n'
   write(name, input)
-  write('checked-dep.dx', '(fn n [] i32/T 1)')
+  write('checked-dep.dx', '(export/fn n [] i32/T 1)')
   const inode = lstatSync(path).ino
   const usage = /^Usage: dx select /
   for (const [args, expected] of [
@@ -3724,7 +3724,7 @@ function checkTypedPatch() {
   assert.match(invoke([...selected, '--workspace', app, '--source', invalid, '-'], {input, status: 2}),
     /<stdin>:2:.*function result expects bool\/T, got i32\/T/)
   assert.equal(readFileSync(path, 'utf8'), input)
-  writeFileSync(dep, '(fn n [] bool/T true)')
+  writeFileSync(dep, '(export/fn n [] bool/T true)')
   utimesSync(dep, 1, 1)
   for (const patch of [query, '(replace (atom answer) answer)']) {
     const error = apply(['--write'], patch, 2)
@@ -3732,7 +3732,7 @@ function checkTypedPatch() {
     assert.match(error, /function result expects i32\/T, got bool\/T/)
   }
   assert.equal(readFileSync(path, 'utf8'), input)
-  writeFileSync(dep, '(fn n [] i32/T 2)')
+  writeFileSync(dep, '(export/fn n [] i32/T 2)')
   assert.equal(apply(['--write']), rows)
   assert.equal(readFileSync(path, 'utf8'), edited)
   rmSync(path)
@@ -3743,7 +3743,7 @@ function checkTypedPatch() {
   const header = '#!/usr/bin/env dx\r\n'
   write(script, header + input)
   chmodSync(file, 0o751)
-  assert.equal(invoke(['definition', script, '3', '22'], {selected: ''}), dep + ':1:5\n')
+  assert.equal(invoke(['definition', script, '3', '22'], {selected: ''}), dep + ':1:12\n')
   const change = ['select', '--check', '--write']
   assert.equal(invoke([...change, invalid, script], {selected: '', status: 2}),
     file + ':3:22: function result expects bool/T, got i32/T\n')
@@ -3764,18 +3764,18 @@ function checkTypedPatch() {
   save(join(client, 'lib.dx'), '(library "client" (depend dep (path "../api")))')
   save(join(api, 'lib.dx'), '(library "api" (expose data))')
   const data = join(api, 'data.dx')
-  save(data, '(fn n [] i32/T 42)')
+  save(data, '(export/fn n [] i32/T 42)')
   const entry = join(client, 'main.dx')
   const original = '(import dep/data)\n(fn answer [] i32/T (data/n))'
   save(entry, original)
   const workspace = ['--workspace', root]
-  assert.equal(invoke(['definition', ...workspace, entry, '2', '22'], {selected: ''}), data + ':1:5\n')
+  assert.equal(invoke(['definition', ...workspace, entry, '2', '22'], {selected: ''}), data + ':1:12\n')
   const edit = ['select', '--check', ...workspace, '--write']
-  writeFileSync(data, '(fn n [] i32/T true)')
+  writeFileSync(data, '(export/fn n [] i32/T true)')
   assert.equal(invoke([...edit, query, entry], {selected: '', status: 2}),
-    data + ':1:16: function result expects i32/T, got bool/T\n')
+    data + ':1:23: function result expects i32/T, got bool/T\n')
   assert.equal(readFileSync(entry, 'utf8'), original)
-  writeFileSync(data, '(fn n [] i32/T 42)')
+  writeFileSync(data, '(export/fn n [] i32/T 42)')
   assert.match(invoke([...edit, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
   const details = ['select', '--json', '--check', ...workspace, '--write']
   assert.match(invoke([...details, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
@@ -4237,9 +4237,9 @@ function checkTestListings() {
   try {
     for (const name of ['app', 'provider']) mkdirSync(join(root, name))
     write('.list/provider/lib.dx', '(library "numbers" (expose math))')
-    write('.list/provider/math.dx', '(fn two [] i32/T 2)')
+    write('.list/provider/math.dx', '(export/fn two [] i32/T 2)')
     write('.list/app/lib.dx', '(library "app" (depend n (path "../provider")))')
-    write('.list/app/local.dx', '(fn three [] i32/T 3)')
+    write('.list/app/local.dx', '(export/fn three [] i32/T 3)')
     const file = './.list/app/calculation.test.dx'
     const args = ['test', '--workspace', '.list', '--filter', 'sum', '--list', '--stdin-file', file]
     const named = (input, status = 0) => invoke(args, {selected: '', input, status})
@@ -4289,7 +4289,7 @@ function checkSavedListings() {
       edit(source.replace('hidden" true', 'hidden" 0'))
       assert.equal(invoke(list, {selected: '', status: 1}),
         file + ': .saved list.test.dx:2:16: test expects bool/T, got i32/T\n')
-      edit('(fn value [] i32/T true)')
+      edit('(export/fn value [] i32/T true)')
       assert.match(invoke(list, {selected: '', status: 1}), /function result expects i32\/T, got bool\/T/)
       assert.deepEqual(readFileSync(record), listing)
     } finally {
@@ -4354,7 +4354,7 @@ async function checkDirect() {
 
 function prepareApplication() {
   write('dx.wasm', 'a project file is not a compiler')
-  write('answer.dx', '(fn get [] i32/T 42)\n')
+  write('answer.dx', '(export/fn get [] i32/T 42)\n')
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
   write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
   // A source project cannot choose the compiler used by a separate launcher.
@@ -4468,18 +4468,18 @@ function checkDataImports() {
   const root = mkdtempSync(join(work, 'settings '))
   const entry = join(root, 'client.dx')
   const file = join(root, 'site 🌱.json')
-  writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(fn port [] i32/T (cfg/port))', {flag: 'wx'})
+  writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(export/fn port [] i32/T (cfg/port))', {flag: 'wx'})
   writeFileSync(file, '{\r\n  "port": null\r\n}', {flag: 'wx'})
   const diagnostic = file + ':2:11: expected a string, boolean, signed 32-bit integer, finite f64/T number, nonempty object or nonempty array'
   assert.equal(invoke(['check', file], {status: 1}), diagnostic + '\n')
-  assert.equal(invoke(['type', entry, '2', '20'], {status: 1}), diagnostic + '\n')
+  assert.equal(invoke(['type', entry, '2', '27'], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['check', entry], {status: 1}), diagnostic + '\n')
   const reply = invoke(['check', '--stdio', entry], {input: 'check\n'})
   assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic})
 
   const data = '{"label":"🌱", "p\\u006frt": 4242}'
   writeFileSync(file, data)
-  assert.equal(invoke(['definition', entry, '2', '20']), file + ':1:15\n')
+  assert.equal(invoke(['definition', entry, '2', '27']), file + ':1:15\n')
   assert.equal(invoke(['definition', file, '1', '18']), file + ':1:15\n')
   assert.equal(invoke(['type', file, '1', '18']), '(-> i32/T)\n')
   const input = [
@@ -4571,8 +4571,8 @@ function checkDataImports() {
   const consumer = join(root, 'read.dx')
   writeFileSync(consumer, [
     '(import "site 🌱.json" :as cfg)',
-    '(fn read [(s cfg/Record-server)] i32/T (get s port))',
-    '(fn last [(rows (immutable-array/T cfg/Row-sites))] i32/T (get (immutable-array/get rows 1) port))',
+    '(export/fn read [(s cfg/Record-server)] i32/T (get s port))',
+    '(export/fn last [(rows (immutable-array/T cfg/Row-sites))] i32/T (get (immutable-array/get rows 1) port))',
   ].join('\n'), {flag: 'wx'})
   const client = new WebAssembly.Instance(build(consumer)).exports
   assert.equal(client.read(first.server()), 443)
@@ -4629,9 +4629,9 @@ function checkDataImports() {
   assert.notEqual(fruit.code(), fruit.note())
   assert.match(invoke(['build', csv, '-o', direct], {status: 2}), /Expected a \.dx file/)
   writeFileSync(entry, '(import "labels.csv" :as data) (import std/text)\n' +
-    '(fn first [] bool/T (text/= (immutable-array/get (data/code) 0) "0012"))\n' +
+    '(export/fn first [] bool/T (text/= (immutable-array/get (data/code) 0) "0012"))\n' +
     '(fn main [] unit/T (if (first) () (trap)))')
-  assert.equal(invoke(['definition', entry, '2', '51']), header + '\n')
+  assert.equal(invoke(['definition', entry, '2', '58']), header + '\n')
   assert.equal(new WebAssembly.Instance(build(entry)).exports.first(), 1)
   const kept = readFileSync(direct)
   invoke(['build', '--source-map', entry, '-o', binary])
@@ -4671,7 +4671,7 @@ async function checkCommands(split = false) {
 }
 
 function checkRecovery() {
-  const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
+  const originalSource = '(export/fn answer [] i32/T 42)\n(export/fn other [] i32/T 7)\n'
   write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
   write('unused.dx', '(import std/map)\n(import std/path)\n' + originalSource)
@@ -4705,15 +4705,15 @@ function checkRecovery() {
   assert.deepEqual(bytes, readFileSync(join(app, 'answer.wasm')))
   {
     const stdin = ['build', '--module', '-']
-    const local = '(import original) (fn answer [] i32/T (original/answer))'
+    const local = '(import original) (export/fn answer [] i32/T (original/answer))'
     assert.match(invoke(stdin, {input: local, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
     const granted = execFileSync(dx, ['build', '--workspace', '.', '--module', '-'], {cwd: app, env, input: local})
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(granted)).exports.answer(), 42)
-    const streamedSource = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1 2)))'
+    const streamedSource = '(import std/array) (export/fn size [] i32/T (array/length (array/literal i32/T 1 2)))'
     invoke(['build', '--compiler', compiler, '--module', '-', '-o', 'stream.wasm'], {input: streamedSource, selected: 'invalid'})
     const streamed = readFileSync(join(app, 'stream.wasm'))
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(streamed)).exports.size(), 2)
-    assert.match(invoke([...stdin, '-o', 'stream.wasm'], {input: '\n(fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
+    assert.match(invoke([...stdin, '-o', 'stream.wasm'], {input: '\n(export/fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
     assert.deepEqual(readFileSync(join(app, 'stream.wasm')), streamed)
     assert.match(invoke(stdin, {input: Buffer.from([255]), status: 1}), /^<stdin>: invalid UTF-8 at byte 0/)
     assert.match(invoke(['build', '--module', '--stdio', '-'], {status: 2}), /cannot share stdin/)
@@ -4744,7 +4744,7 @@ function checkRecovery() {
     assert.match(invoke(['check', '--stdio', '-'], {status: 2}), /cannot share stdin/)
     assert.match(invoke(check, {input: '', status: 1}), /<stdin>: empty source stream/)
     assert.match(invoke(check, {input: Buffer.from([255]), status: 1}), /<stdin>: invalid UTF-8 at byte 0/)
-    assert.match(invoke(check, {input: '\n(fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
+    assert.match(invoke(check, {input: '\n(export/fn bad [] i32/T true)', status: 1}), /^<stdin>:2:\d+:/)
 
     const broken = join(checkout, 'std/stream-error.dx')
     writeFileSync(broken, '(', {flag: 'wx'})
@@ -4806,7 +4806,7 @@ function checkHostPrograms() {
   const noHost = new WebAssembly.Module(readFileSync(join(app, 'no-host.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(noHost), [])
   assert.deepEqual(WebAssembly.Module.exports(noHost), [{name: '_start', kind: 'function'}])
-  write('continuation.dx', `(fn/private add [(x i32/T) (y i32/T)] i32/T (+ x y))
+  write('continuation.dx', `(fn add [(x i32/T) (y i32/T)] i32/T (+ x y))
 (fn main [] unit/T
   (let job (cont/bind (cont/new (ref/func add)) 40)
     (if (= (cont/resume job 2) 42) () (trap))))`)
@@ -4831,7 +4831,7 @@ function checkHostPrograms() {
   checkSessionBuild('wide')
   write('wide-clock.dx', '(import std/clock)\n' + wide.replace('() (trap)', '(do (clock/now) ()) (trap)'))
   assert.match(invoke(['run', 'wide-clock.dx'], {status: 1}), /requires --allow-clock/)
-  write('pages.dx', `(memory heap i32/T 1 2 :page-size 1)
+  write('pages.dx', `(export/memory heap i32/T 1 2 :page-size 1)
 (fn main [] unit/T
   (do
     (if (= 1 (memory/grow heap 1)) () (trap))
@@ -4839,7 +4839,7 @@ function checkHostPrograms() {
     (if (= 42 (memory/load-byte heap 1)) () (trap))))`)
   assert.equal(invoke(['run', 'pages.dx']), '')
   write('large.dx', `(import std/i64 :as word)
-(memory heap word/T 1 2 :shared)
+(export/memory heap word/T 1 2 :shared)
 (fn main [] unit/T
   (let address (word/literal "0")
     (do
@@ -4847,11 +4847,11 @@ function checkHostPrograms() {
       (if (= 42 (memory/atomic-load-i32 heap address)) () (trap)))))`)
   assert.equal(invoke(['run', 'large.dx']), '')
   // The fallback must see the clock after a ten-byte memory64 limit and a custom page size.
-  write('page-clock.dx', `(import/memory heap "env" "bytes" i64/T 0 (i64/literal "-1") :page-size 1)
-(import/table slots "env" "slots" funcref 0 2)
-(import/global seed "env" "seed" i32/T)
-(import/tag signal "env" "signal" [])
-(import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+  write('page-clock.dx', `(export/import/memory heap "env" "bytes" i64/T 0 (i64/literal "-1") :page-size 1)
+(export/import/table slots "env" "slots" funcref 0 2)
+(export/import/global seed "env" "seed" i32/T)
+(export/import/tag signal "env" "signal" [])
+(export/import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
 (fn main [] unit/T (do (now) ()))`)
   invoke(['build', 'page-clock.dx'])
   assert.match(invoke(['run', 'page-clock.dx'], {status: 1}), /requires --allow-clock/)
@@ -4890,11 +4890,11 @@ function checkInstalledCommands() {
   rmSync(dependency)
   cpSync(outside, dependency, {errorOnExist: true, force: false})
   assert.equal(invoke(['type', 'main.dx', '3', '34']), '(-> i32/T)\n')
-  assert.equal(invoke(['definition', 'main.dx', '3', '34']), join(app, 'answer.dx') + ':1:5\n')
+  assert.equal(invoke(['definition', 'main.dx', '3', '34']), join(app, 'answer.dx') + ':1:12\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx']), 'main.dx\n')
-  assert.match(invoke(['select', '(form fn get)', 'answer.dx']), /answer.dx:1:1: \(fn get/)
-  write('broken.dx', '(fn value [] i32/T 1\n')
-  assert.equal(invoke(['fix', 'broken.dx']), '(fn value [] i32/T 1)\n')
+  assert.match(invoke(['select', '(form export/fn get)', 'answer.dx']), /answer.dx:1:1: \(export\/fn get/)
+  write('broken.dx', '(export/fn value [] i32/T 1\n')
+  assert.equal(invoke(['fix', 'broken.dx']), '(export/fn value [] i32/T 1)\n')
   assert.equal(invoke(['locate', '0'], {input: '{"version":3,"sources":["answer.dx"],"mappings":"AAAA"}'}), 'answer.dx:1:1\n')
 
   const local = join(checkout, 'lib/dx.wasm')
@@ -4903,7 +4903,7 @@ function checkInstalledCommands() {
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')
   assert.equal(invoke(['type', 'main.dx', '3', '34'], auto), '(-> i32/T)\n')
-  assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
+  assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:12\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
   // Preserve the host's replacement of a malformed argument before Wasmtime sees it.
   if (process.platform === 'linux' || process.platform === 'darwin') {
@@ -4913,7 +4913,7 @@ function checkInstalledCommands() {
     assert.equal(raw.stderr, '')
     assert.equal(raw.stdout, '-:1:�\n')
   }
-  assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
+  assert.match(invoke(['select', '(form export/fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(export\/fn get/)
   // Supplying a compiler rebuilds the selector from the installed sources.
   const resident = ['select', '--stdio', '.', '--', 'answer.dx']
   const queries = '(atom 42)\n(remove (atom 42) :expect 1)\n'
@@ -4938,13 +4938,13 @@ function checkInstalledCommands() {
   assert.equal(invoke(repeated, {selected: compiler, input: inputRows, cold: true}), listed)
   assert.deepEqual(JSON.parse(listed).matches.map(hit => hit.path), ['answer.dx', 'answer.dx'])
   assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),
-    '(fn get [] i32/T (+ 1  41))\n')
+    '(export/fn get [] i32/T (+ 1  41))\n')
   // Comments and file scopes share the regular dX request parser.
   const stream = {...auto, input: '(x)'}
   assert.equal(invoke(['select', '; edit\n  (replace (atom x) y)', '-'], stream), '-:1:2: x => y\n')
   assert.equal(invoke(['select', '--forms', '(inside (file "-") (atom x))', '-'], stream), 'x\n')
   assert.equal(invoke(['select', '--check', '--source', '(replace (atom 1) 2)', '-'],
-    {...auto, input: '(fn main [] i32/T 1)'}), '(fn main [] i32/T 2)')
+    {...auto, input: '(export/fn main [] i32/T 1)'}), '(export/fn main [] i32/T 2)')
   const missing = join(work, 'missing.wasm')
   assert.match(invoke(['select', '--compiler', missing, '(atom x)', '-'], {...stream, status: 2}), /missing\.wasm/)
   invoke(['check', '--compiler', compiler, 'main.dx'], {selected: missing})
@@ -4970,7 +4970,7 @@ function checkInstalledCommands() {
   }
   assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 1}), /requires wasm-tools/)
   const body = '    (do flag "🙂" (trap)))'
-  write('fail.dx', ['(fn make [(flag bool/T)] (-> unit/T)', '  (lambda []', body + ')'].join('\r\n'))
+  write('fail.dx', ['(export/fn make [(flag bool/T)] (-> unit/T)', '  (lambda []', body + ')'].join('\r\n'))
   write('trap.dx', '(module/name "demo") (import fail) (fn main [] unit/T (let f (fail/make true) (f)))')
   invoke(['build', '--source-map', 'trap.dx', '-o', 'out #.wasm'])
   const mapped = readFileSync(join(app, 'out #.wasm'))
@@ -4991,12 +4991,12 @@ function checkInstalledCommands() {
     [offset, 'fail.dx', 2, column])
   assert.equal(map.findEntry(0, offset + 1).originalColumn, body.indexOf('(do'))
   assert.ok(trace.includes('dX source locations\n  0: fail.dx:3:' + (column + 1) + '\n'), trace)
-  write('another file.dx', '(fn other [] i32/T\n1)')
+  write('another file.dx', '(export/fn other [] i32/T\n1)')
   const formatPaths = ['main.dx', 'another file.dx']
   assert.match(invoke(['fmt', '--compiler', missing, '--check', ...formatPaths], {status: 1}), /missing\.wasm/)
   assert.equal(invoke(['fmt', '--check', ...formatPaths], {status: 1, selected: missing}), 'another file.dx\n')
   invoke(['fmt', ...formatPaths], {selected: missing})
-  assert.equal(readFileSync(join(app, 'another file.dx'), 'utf8'), '(fn other [] i32/T\n  1)')
+  assert.equal(readFileSync(join(app, 'another file.dx'), 'utf8'), '(export/fn other [] i32/T\n  1)')
   invoke(['fmt', '--check', ...formatPaths], {selected: missing})
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
@@ -5032,7 +5032,7 @@ function checkInstalledCommands() {
   assert.equal(mixed.stderr, 'guide.md\n')
   invoke(['fmt', 'guide.md'], {selected: missing})
   assert.equal(readFileSync(join(app, 'guide.md'), 'utf8'), guide.replace('true)', '  true)'))
-  write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')
+  write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(export/fn valid [] bool/T true)')
   assert.equal(invoke(['test', '--list', 'guide.md', 'guide.dx']), 'guide.md:4:3 bundle\nguide.dx:3:15 doc\n')
 
   assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v2', 'dx-standalone-v2', 'dx-tests-v4'])
@@ -5048,7 +5048,7 @@ function checkDependencies() {
     '-c', 'core.hooksPath=/dev/null', ...args], {cwd: provider, env, encoding: 'utf8'}).trim()
   git('init', '-q')
   write('../provider/lib.dx', '(library "numbers" (expose math))')
-  write('../provider/math.dx', '(fn get [] i32/T 7)')
+  write('../provider/math.dx', '(export/fn get [] i32/T 7)')
   git('add', '.')
   git('commit', '-qm', 'Library')
   const commit = git('rev-parse', 'HEAD')

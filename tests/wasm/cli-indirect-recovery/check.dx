@@ -4,7 +4,7 @@
 (import std/wasm)
 
 ; The fixture defines all its functions, so a function index directly selects its body.
-(fn/private dispatch [(bytes byte-array/T) (bodies (array/T wasm/CodeBody)) (index i32/T) (tail bool/T)] bool/T
+(fn dispatch [(bytes byte-array/T) (bodies (array/T wasm/CodeBody)) (index i32/T) (tail bool/T)] bool/T
   (match (wasm/body-instructions bytes (array/get bodies index))
     ((Ok ops)
       (list/any ops (lambda [op]
@@ -14,7 +14,7 @@
           (_ false)))))
     (_ false)))
 
-(fn/private check [(path text/T) (named bool/T) (ordinary bool/T)] unit/T
+(fn check [(path text/T) (named bool/T) (ordinary bool/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes path 1048576) ((Ok data) data) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
@@ -32,7 +32,7 @@
       () (do (cli/eprintln path) (trap)))))
 
 ; Checks export order and dispatch instructions after full and selective recovery.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (check "original.wasm" true true)
     (check "all.wasm" true true)

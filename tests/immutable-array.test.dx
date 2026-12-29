@@ -5,7 +5,7 @@
 (import std/option)
 (import std/result)
 
-(fn/private digits [(acc i32/T) (digit i32/T)] i32/T
+(fn digits [(acc i32/T) (digit i32/T)] i32/T
   (+ (* 10 acc) digit))
 
 (test "immutable lookup accepts both endpoints and rejects invalid indices"

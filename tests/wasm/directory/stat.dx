@@ -1,25 +1,25 @@
 (import std/iter)
 
 ; Exposes the table used by the WASI adapter.
-(import/table callbacks "wasi_snapshot_preview1" "calls" funcref 7)
+(export/import/table callbacks "wasi_snapshot_preview1" "calls" funcref 7)
 ; Contains the path bytes and host result record.
-(import/memory scratch "provider" "memory" 1)
+(export/import/memory scratch "provider" "memory" 1)
 ; Requests a path lookup from the provider.
-(import/fn lookup "provider" "run" [i32/T] i32/T)
+(export/import/fn lookup "provider" "run" [i32/T] i32/T)
 
 ; Reads the entire record through the public inspection API.
-(import/fn details "provider" "details" [] bool/T)
+(export/import/fn details "provider" "details" [] bool/T)
 
 ; Selects the expected descriptor and path.
-(global (mut mode) i32/T 0)
+(export/global (mut mode) i32/T 0)
 ; Selects the file type returned by the host.
-(global (mut kind) i32/T 0)
+(export/global (mut kind) i32/T 0)
 ; Counts host calls to detect invalid paths reaching the host.
-(global (mut calls) i32/T 0)
+(export/global (mut calls) i32/T 0)
 
-(fn/private expect [(ok bool/T)] unit/T (if ok () (trap)))
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
 
-(fn/private stat [(dir i32/T) (follow i32/T) (ptr i32/T) (length i32/T) (out i32/T)] i32/T
+(fn stat [(dir i32/T) (follow i32/T) (ptr i32/T) (length i32/T) (out i32/T)] i32/T
   (let/* [
     (test (global/get mode))
     (short (byte-array/literal 115 117 98 47 240 159 153 130))]
@@ -46,7 +46,7 @@
 (elements callbacks 5 [stat])
 
 ; Exercises every file type, a long path, a host error and an unpaired surrogate.
-(fn verify [] bool/T
+(export/fn verify [] bool/T
   (do
     (iter/for-each (iter/range 0 256) (lambda [i]
       (do

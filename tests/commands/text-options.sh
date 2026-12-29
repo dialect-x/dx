@@ -10,7 +10,7 @@ cat > render.dx <<'DX'
 (import std/command)
 (import std/text)
 
-(fn/private render [(path text/T) (format text/T)] unit/T
+(fn render [(path text/T) (format text/T)] unit/T
   (cli/println (text/format path ":" format)))
 
 (fn main [] unit/T

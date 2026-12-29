@@ -12,16 +12,16 @@
 (import std/text)
 (import std/vector)
 
-(fn/private files [(client text/T) (settings text/T) (cache (option/T source/Cache) :default (variant _ None))]
+(fn files [(client text/T) (settings text/T) (cache (option/T source/Cache) :default (variant _ None))]
   (result/T source/Program source/Error)
   (source/load-entry "main.dx" (lambda [path]
     (match path
       ("main.dx" (variant _ Ok client))
       ("settings.json" (variant _ Ok settings))
-      ("settings.json.dx" (variant _ Ok "(fn port [] i32/T 39)"))
+      ("settings.json.dx" (variant _ Ok "(export/fn port [] i32/T 39)"))
       (_ (raise path)))) false (variant _ None) (variant _ None) :reuse cache))
 
-(fn/private prepare [(client text/T) (data text/T)] (result/T pipeline/Prepared text/T)
+(fn prepare [(client text/T) (data text/T)] (result/T pipeline/Prepared text/T)
   (let graph (try/result (files client data) :map-error source/format-error)
     (pipeline/prepare graph "check" "" :editor true)))
 
@@ -62,7 +62,7 @@
 
 (test "one JSON file can have two aliases beside a dX module named with the same suffix"
   (let entry (text/format "(import settings.json :as m) (import \"settings.json\" :as data) "
-    "(import \"settings.json\" :as more) (fn answer [] i32/T (+ (m/port) (if (more/ok) (data/port) 0)))")
+    "(import \"settings.json\" :as more) (export/fn answer [] i32/T (+ (m/port) (if (more/ok) (data/port) 0)))")
     (match (prepare entry "{\"port\":3,\"ok\":true}")
       ((Ok pass) (and (= (array/length (get (get pass graph) units)) 3) (result/is-ok (build/prepared pass true))))
       (_ false))))
@@ -130,7 +130,7 @@
     (entry (lambda [(data text/T)]
       (source/load-entry "settings.json" (lambda [_] (trap)) false (variant _ None) (variant _ None)
         :reuse (variant _ Some cache) :overlay (variant _ Some data))))
-    (client "(import \"settings.json\" :as cfg) (fn port [] i32/T (cfg/port))")]
+    (client "(import \"settings.json\" :as cfg) (export/fn port [] i32/T (cfg/port))")]
     (and
       (result/is-ok (files client json (variant _ Some cache)))
       (match (entry json)
@@ -149,11 +149,11 @@
       (result/is-ok (entry json))
       (= (source/parse-count cache) 0))))
 
-(fn/private inspect [(data text/T) (file text/T :default "settings.json")] (result/T pipeline/Prepared text/T)
+(fn inspect [(data text/T) (file text/T :default "settings.json")] (result/T pipeline/Prepared text/T)
   (let graph (try/result (source/load file (lambda [_] (variant _ Ok data))) :map-error source/format-error)
     (pipeline/prepare graph "check" "" :editor true)))
 
-(fn/private reject-json [(input text/T) (expected text/T)] bool/T
+(fn reject-json [(input text/T) (expected text/T)] bool/T
   (match (files "(import \"settings.json\" :as cfg)" input)
     ((Err error) (text/contains (source/format-error error) (text/format "settings.json:" expected)))
     (_ false)))
@@ -238,7 +238,7 @@
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (get (cfg/web) port))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn read [] i32/T (get (cfg/web) port))")
     (edit (lambda [(json text/T)]
       (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
         (pipeline/prepare-edit history graph "check" ""))))
@@ -257,14 +257,14 @@
       (result/is-ok updated)
       (! (equal/same bytes updated))
       (equal/same updated (build/prepared unused true))
-      (match (pipeline/query fixed 2 34 true) ((Ok "settings.json:2:13") true) (_ false))
+      (match (pipeline/query fixed 2 41 true) ((Ok "settings.json:2:13") true) (_ false))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query first 2 34 true) ((Ok "settings.json:1:9") true) (_ false)))))
+      (match (pipeline/query first 2 41 true) ((Ok "settings.json:1:9") true) (_ false)))))
 
 (test "nested JSON rows have separate segment entries and one shared backing array"
   (match (prepare "(import \"settings.json\" :as cfg)" "{\"n\":[[],[1,2],[3]]}")
     ((Ok {graph {units (:array _ {body {declarations (:array _ _
-      {value (Group 40 (:array {value (Symbol "passive-elements/private")} _ _
+      {value (Group 40 (:array {value (Symbol "passive-elements")} _ _
         {value (Group 91 (:array _ _ _ _))}))})}})}}) true)
     (_ false)))
 
@@ -368,19 +368,19 @@
           (match (pipeline/selector-details pass "(atom port)")
             ((Ok "[{\"start\":28,\"end\":39,\"type\":\"(-> (immutable-array/T i32/T))\",\"definition\":\"settings.json:1:28\"}]") true)
             (_ false))
-          (match (pipeline/query-selector pass "(any (atom array-2) (atom global/private) (atom 1) (atom a))" false)
+          (match (pipeline/query-selector pass "(any (atom array-2) (atom global) (atom 1) (atom a))" false)
             ((Ok "[]") true) (_ false))
           (result/is-err (pipeline/references pass (variant _ Offset 12)))
           (result/is-ok (build/prepared pass true))
           (result/is-err (result/and-then
-            (prepare "(import \"settings.json\" :as cfg) (fn f [] (immutable-array/T text/T) (global/get cfg/array-0))" data)
+            (prepare "(import \"settings.json\" :as cfg) (export/fn f [] (immutable-array/T text/T) (global/get cfg/array-0))" data)
             pipeline/verify))))
       (_ false))))
 
 (test "JSON object arrays give each key its own public row type and retain the first written field"
   (let/* [
     (data "{\"port\":1,\"servers\":[{\"p\\u006frt\":80,\"tls\":false},{\"tls\":true,\"port\":443}],\"copy\":[{\"port\":\"0\"}]}")
-    (entry "(import \"settings.json\" :as cfg)\n(fn read [(s cfg/Row-servers)] i32/T (get s port))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn read [(s cfg/Row-servers)] i32/T (get s port))")
     (invalid (lambda [body] (result/is-err (result/and-then
       (prepare (text/format "(import \"settings.json\" :as cfg) " body) data)
       pipeline/verify))))]
@@ -388,8 +388,8 @@
       (match (prepare entry data)
         ((Ok pass)
           (and
-            (match (pipeline/query pass 2 45 true) ((Ok "settings.json:1:23") true) (_ false))
-            (match (pipeline/query pass 2 45 false) ((Ok "i32/T") true) (_ false))))
+            (match (pipeline/query pass 2 52 true) ((Ok "settings.json:1:23") true) (_ false))
+            (match (pipeline/query pass 2 52 false) ((Ok "i32/T") true) (_ false))))
         (_ false))
       (match (inspect data)
         ((Ok pass)
@@ -405,10 +405,10 @@
               ((Ok "[]") true) (_ false))
             (result/is-ok (build/prepared pass true))))
         (_ false))
-      (invalid "(fn change [(s cfg/Row-servers)] unit/T (set s port 0))")
-      (invalid "(fn wrong [] cfg/Row-copy (immutable-array/get (cfg/servers) 0))")
-      (invalid "(fn drop [] unit/T (elements/drop cfg/rows-1))")
-      (invalid "(fn read [] (Nullable (immutable-array/T cfg/Row-servers)) (global/get cfg/array-1))"))))
+      (invalid "(export/fn change [(s cfg/Row-servers)] unit/T (set s port 0))")
+      (invalid "(export/fn wrong [] cfg/Row-copy (immutable-array/get (cfg/servers) 0))")
+      (invalid "(export/fn drop [] unit/T (elements/drop cfg/rows-1))")
+      (invalid "(export/fn read [] (Nullable (immutable-array/T cfg/Row-servers)) (global/get cfg/array-1))"))))
 
 (test "JSON row references follow decoded names within a single table after a cached import"
   (let/* [
@@ -444,7 +444,7 @@
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (get (immutable-array/get (cfg/sites) 0) port))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn read [] i32/T (get (immutable-array/get (cfg/sites) 0) port))")
     (edit (lambda [(json text/T)]
       (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
         (pipeline/prepare-edit history graph "check" ""))))
@@ -463,15 +463,15 @@
       (result/is-ok updated)
       (! (equal/same bytes updated))
       (equal/same updated (build/prepared unused true))
-      (match (pipeline/query fixed 2 60 true) ((Ok "settings.json:2:3") true) (_ false))
+      (match (pipeline/query fixed 2 67 true) ((Ok "settings.json:2:3") true) (_ false))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query first 2 60 true) ((Ok "settings.json:1:12") true) (_ false)))))
+      (match (pipeline/query first 2 67 true) ((Ok "settings.json:1:12") true) (_ false)))))
 
 (test "nested JSON array edits update types and remove unused storage"
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (immutable-array/get (immutable-array/get (cfg/n) 1) 0))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn read [] i32/T (immutable-array/get (immutable-array/get (cfg/n) 1) 0))")
     (edit (lambda [(json text/T)]
       (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
         (pipeline/prepare-edit history graph "check" ""))))
@@ -491,13 +491,13 @@
       (! (equal/same bytes updated))
       (equal/same updated (build/prepared unused true))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query fixed 2 65 true) ((Ok "settings.json:2:2") true) (_ false)))))
+      (match (pipeline/query fixed 2 72 true) ((Ok "settings.json:2:2") true) (_ false)))))
 
 (test "JSON array edits check the item type and retain old builds and definitions"
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (entry "(import \"settings.json\" :as cfg)\n(fn read [] (immutable-array/T i32/T) (cfg/port))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn read [] (immutable-array/T i32/T) (cfg/port))")
     (edit (lambda [(json text/T)]
       (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
         (pipeline/prepare-edit history graph "check" ""))))
@@ -516,9 +516,9 @@
       (result/is-ok updated)
       (! (equal/same bytes updated))
       (equal/same updated (build/prepared unused true))
-      (match (pipeline/query fixed 2 42 true) ((Ok "settings.json:2:2") true) (_ false))
+      (match (pipeline/query fixed 2 49 true) ((Ok "settings.json:2:2") true) (_ false))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query first 2 42 true) ((Ok "settings.json:1:2") true) (_ false)))))
+      (match (pipeline/query first 2 49 true) ((Ok "settings.json:1:2") true) (_ false)))))
 
 (test "settings selectors report the original quoted key on the first and later queries"
   (let/* [
@@ -558,7 +558,7 @@
         (result/and-then (pipeline/prepare graph "check" "") pipeline/verify))))
     (valid "{\"if\":2,\"+\":5,\"1\":7}")
     (invalid "{\"a/b\":7}")
-    (client "(import \"settings.json\" :as cfg) (fn f [] i32/T (+ (cfg/if) (+ (cfg/+) (cfg/1))))")]
+    (client "(import \"settings.json\" :as cfg) (export/fn f [] i32/T (+ (cfg/if) (+ (cfg/+) (cfg/1))))")]
     (and
       (result/is-ok (check valid))
       (result/is-ok (result/and-then (prepare client valid) pipeline/verify))
@@ -576,7 +576,7 @@
       ((Err (InvalidEntry path)) (text/= path name))
       (_ false)))
     (and (reject "x.CSV") (reject "x.JSON") (reject "../x.json") (reject "line\nx.json") (reject "x.json:file")
-      (match (source/load "invalid.json" (lambda [_] (variant _ Ok "(fn port [] i32/T 42)")))
+      (match (source/load "invalid.json" (lambda [_] (variant _ Ok "(export/fn port [] i32/T 42)")))
         ((Err (Content _ _)) true)
         (_ false))
       (match (source/load-block "x.json" (lambda [_] (trap)) false "(test \"yes\" true)")
@@ -587,7 +587,7 @@
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (entry "(import \"settings.json\" :as cfg)\n(fn answer [] i32/T (cfg/port))")
+    (entry "(import \"settings.json\" :as cfg)\n(export/fn answer [] i32/T (cfg/port))")
     (next (lambda [(json text/T)]
       (match (files entry json (variant _ Some cache))
         ((Ok graph) (match (pipeline/prepare-edit history graph "check" "") ((Ok pass) pass) (_ (trap))))
@@ -601,11 +601,11 @@
       (result/is-ok bytes)
       (result/is-ok changed)
       (! (equal/same bytes changed))
-      (match (pipeline/query moved 2 23 true) ((Ok "settings.json:2:2") true) (_ false))
+      (match (pipeline/query moved 2 30 true) ((Ok "settings.json:2:2") true) (_ false))
       (result/is-err (pipeline/verify broken))
       (equal/same changed (build/prepared (next "{\"note\":\"unused\",\"port\":42}") true))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query first 2 23 true) ((Ok "settings.json:1:2") true) (_ false)))))
+      (match (pipeline/query first 2 30 true) ((Ok "settings.json:1:2") true) (_ false)))))
 
 (test "a CSV header selects a getter and hides generated storage and literal cells"
   (let/* [
@@ -623,7 +623,7 @@
           (equal/same (pipeline/references pass (variant _ Selector selector)) (variant _ Ok refs))
           (result/is-err (pipeline/references pass (variant _ Offset 6)))
           (result/is-err (pipeline/references pass (variant _ Coordinates 2 1)))
-          (match (pipeline/query-selector pass "(any (atom column-0) (atom 0012) (atom global/private) (atom fn))" false)
+          (match (pipeline/query-selector pass "(any (atom column-0) (atom 0012) (atom global) (atom fn))" false)
             ((Ok "[]") true) (_ false))
           (match (pipeline/preview-patch pass "(replace (atom code) id)" "labels.csv" (lambda [_] (trap)) false (source/cache))
             ((Err "structural patches require a dX source file") true) (_ false))))
@@ -663,12 +663,12 @@
         ((Err (Content _ {at 20005 message "CSV table exceeds 10000 data rows"})) true)
         (_ false)))))
 
-(fn/private load-table [(client text/T) (input text/T) (cache source/Cache)] (result/T source/Program text/T)
+(fn load-table [(client text/T) (input text/T) (cache source/Cache)] (result/T source/Program text/T)
   (result/map-error (source/load-entry "main.dx" (lambda [file]
     (match file
       ("main.dx" (variant _ Ok (text/format "(import \"labels.csv\" :as data)\n" client)))
       ("labels.csv" (variant _ Ok input))
-      ("labels.csv.dx" (variant _ Ok "(fn read [] i32/T 42)"))
+      ("labels.csv.dx" (variant _ Ok "(export/fn read [] i32/T 42)"))
       (_ (raise file)))) false (variant _ None) (variant _ None) :reuse (variant _ Some cache)) source/format-error))
 
 (test "a CSV header can use member names and cannot expose the backing globals"
@@ -677,18 +677,18 @@
     (read (lambda [(code text/T)]
       (let graph (try/result (load-table code header (source/cache)))
         (result/and-then (pipeline/prepare graph "check" "") (lambda [pass] (build/prepared pass true))))))
-    (client (text/format "(import labels.csv :as code) (fn read [] i32/T (do (data/if) (data/+) (data/1) "
+    (client (text/format "(import labels.csv :as code) (export/fn read [] i32/T (do (data/if) (data/+) (data/1) "
       "(data/column-0) (code/read)))"))]
     (and
       (result/is-ok (read client))
-      (result/is-err (read "(fn f [] i32/T (data/1))"))
-      (result/is-err (read "(fn f [] (immutable-array/T text/T) (global/get data/column-0))")))))
+      (result/is-err (read "(export/fn f [] i32/T (data/1))"))
+      (result/is-err (read "(export/fn f [] (immutable-array/T text/T) (global/get data/column-0))")))))
 
 (test "CSV edits refresh live columns and positions without changing previous builds"
   (let/* [
     (cache (source/cache))
     (history (pipeline/history))
-    (client "(fn read [] (immutable-array/T text/T) (data/id))")
+    (client "(export/fn read [] (immutable-array/T text/T) (data/id))")
     (prepare (lambda [(input text/T)]
       (let graph (try/result (load-table client input cache))
         (pipeline/prepare-edit history graph "check" ""))))
@@ -704,6 +704,6 @@
       (! (equal/same bytes changed))
       (result/is-err broken)
       (equal/same changed (build/prepared moved true))
-      (match (pipeline/query moved 2 43 true) ((Ok "labels.csv:1:5") true) (_ false))
+      (match (pipeline/query moved 2 50 true) ((Ok "labels.csv:1:5") true) (_ false))
       (equal/same bytes (build/prepared first true))
-      (match (pipeline/query first 2 43 true) ((Ok "labels.csv:1:1") true) (_ false)))))
+      (match (pipeline/query first 2 50 true) ((Ok "labels.csv:1:1") true) (_ false)))))

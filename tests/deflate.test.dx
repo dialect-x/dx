@@ -3,10 +3,10 @@
 (import std/deflate :as raw)
 (import std/hex)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
 
-(fn/private repeated [(data byte-array/T) (value i32/T) (i i32/T)] bool/T
+(fn repeated [(data byte-array/T) (value i32/T) (i i32/T)] bool/T
   (if (= i (byte-array/length data)) true
     (if (= value (byte-array/get data i)) (repeated data value (+ i 1)) false)))
 
@@ -108,7 +108,7 @@
     (match (raw/decode (bytes "033e00") 10) ((Err (InvalidSymbol)) true) (_ false))
     (match (raw/decode (bytes "030200") 10) ((Err (InvalidDistance)) true) (_ false))))
 
-(fn/private bad-tree [(s text/T)] bool/T
+(fn bad-tree [(s text/T)] bool/T
   (match (raw/decode (bytes s) 0) ((Err (InvalidTree)) true) (_ false)))
 
 (test "DEFLATE rejects dynamic counts covering reserved literal or distance symbols"
@@ -126,7 +126,7 @@
   (match (raw/decode (bytes "05c0810800000000207feb03") 0)
     ((Ok data) (= (byte-array/length data) 0)) (_ false)))
 
-(fn/private truncated [(data byte-array/T) (end i32/T)] bool/T
+(fn truncated [(data byte-array/T) (end i32/T)] bool/T
   (if (= end (byte-array/length data)) true
     (match (raw/decode-range data 0 end 4096)
       ((Err (Incomplete)) (truncated data (+ end 1)))
@@ -146,18 +146,18 @@
     (truncated (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901") 0)))
 
 ; A marker and two base-255 digits make every three-byte window unique in these inputs.
-(fn/private distinct-byte [(i i32/T)] i32/T
+(fn distinct-byte [(i i32/T)] i32/T
   (let pair (i32// i 3)
     (match (i32/% i 3)
       (0 255)
       (1 (i32// pair 255))
       (_ (i32/% pair 255)))))
 
-(fn/private distinct-output [(data byte-array/T) (i i32/T)] bool/T
+(fn distinct-output [(data byte-array/T) (i i32/T)] bool/T
   (if (= i (byte-array/length data)) true
     (if (= (byte-array/get data i) (distinct-byte i)) (distinct-output data (+ i 1)) false)))
 
-(fn/private stored-size [(size i32/T) (overhead i32/T)] bool/T
+(fn stored-size [(size i32/T) (overhead i32/T)] bool/T
   (let/* [
     (input (byte-array/of-array (array/init size distinct-byte)))
     (limit (+ size overhead))]

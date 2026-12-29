@@ -8,7 +8,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private names [(file text/T) (input text/T) (multiple bool/T)] (result/T (array/T text/T) text/T)
+(fn names [(file text/T) (input text/T) (multiple bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
     (report (try/result (lint/try-parse source input)))
@@ -19,7 +19,7 @@
         (name (text/slice-code-units source (get span start) (get span end)))]
         (if multiple (text/format file ": " name) name)))))))
 
-(fn/private run [(files (array/T text/T))] (result/T unit/T text/T)
+(fn run [(files (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read lint report")))
     (multiple (> (array/length files) 1))

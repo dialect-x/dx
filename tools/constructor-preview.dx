@@ -6,10 +6,10 @@
 (import std/vector)
 
 ; Tracks the item and text limits and any truncation while rendering a value.
-(struct/opaque Preview [(slots i32/T) (limit i32/T) (mut truncated bool/T)])
+(export/struct/opaque Preview [(slots i32/T) (limit i32/T) (mut truncated bool/T)])
 
 ; Quotes one field and remembers whether it exceeded the nested text limit.
-(fn quote [(preview Preview) (value text/T)] text/T
+(export/fn quote [(preview Preview) (value text/T)] text/T
   (let limit (get preview limit)
     (do
       (if (> (text/code-unit-length value) limit) (set preview truncated true) ())
@@ -17,7 +17,7 @@
 
 ; Formats one widened scalar field without rounding integers through floating point.
 ; Kinds 4 and 5 carry nullable text and signed 31-bit references respectively.
-(fn field [(preview Preview) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] text/T
+(export/fn field [(preview Preview) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] text/T
   (match reference
     ((non-null s) :when (= kind 5) (text/of-i32 (i32/from-i31 (ref/cast i31/T s))))
     ((non-null s) (quote preview (ref/cast text/T s)))
@@ -30,14 +30,14 @@
       (_ (trap))))))
 
 ; Reserves one slot for the constructor field before rendering its bytes.
-(fn bytes [(preview Preview) (length i32/T) (read (-> i32/T i32/T))] text/T
+(export/fn bytes [(preview Preview) (length i32/T) (read (-> i32/T i32/T))] text/T
   (let limit (- (get preview slots) 1)
     (do
       (if (> length limit) (set preview truncated true) ())
       (array-preview/elements length (lambda [i] (array-preview/hexadecimal (read i) 2)) limit))))
 
 ; Renders a bounded record or constructor and marks omitted fields without reading them.
-(fn aggregate [(preview Preview) (length i32/T) (render (-> i32/T text/T))
+(export/fn aggregate [(preview Preview) (length i32/T) (render (-> i32/T text/T))
   (constructor text/T :default "")] text/T
   (let/* [
     (clipped (> length (get preview slots)))
@@ -50,20 +50,20 @@
           (text/format "(" constructor (if (= length 0) "" " ") body ")"))))))
 
 ; Matches the two widened fields returned by the checked pair wrapper.
-(struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))
+(export/struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))
   (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)
 
 ; Renders a pair or a hash map entry with independent text limits.
-(fn pair [(preview Preview) (item PairFields) (entry bool/T :default false)] text/T
+(export/fn pair [(preview Preview) (item PairFields) (entry bool/T :default false)] text/T
   (text/format (if entry "[" "(Pair ")
     (field preview (get item kind) (get item integer) (get item real) (get item reference)) " "
     (field preview (get item kind2) (get item integer2) (get item real2) (get item reference2)) (if entry "]" ")")))
 
 ; Quotes both sides of a pair with the same per-field limit.
-(fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
+(export/fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
   (text/format "(Pair " (quote preview first) " " (quote preview second) ")"))
 
-(fn/private (prefix T) [(preview Preview) (items (list/T T)) (render (-> T text/T))
+(fn (prefix T) [(preview Preview) (items (list/T T)) (render (-> T text/T))
   (parts (vector/T text/T)) (remaining i32/T)] unit/T
   (match items
     ((Empty) ())
@@ -74,16 +74,16 @@
         (prefix preview tail render parts (- remaining 1))))))
 
 ; Shows a list prefix without counting the omitted tail.
-(fn (linked T) [(preview Preview) (items (list/T T)) (render (-> T text/T))] text/T
+(export/fn (linked T) [(preview Preview) (items (list/T T)) (render (-> T text/T))] text/T
   (let parts (vector/single "list")
     (do (prefix preview items render parts (get preview slots))
       (text/format "(" (text/join (array/of-vector parts) " ") ")"))))
 
-(fn/private positive [(arg text/T)] i32/T
+(fn positive [(arg text/T)] i32/T
   (match (text/parse-i32 arg) ((Some n) :when (> n 0) n) (_ (trap))))
 
 ; Formats a constructor or bounded snapshot with optional stream metadata.
-(fn format [(render (-> Preview text/T)) (slots i32/T) (units i32/T) (type text/T) (stream bool/T)
+(export/fn format [(render (-> Preview text/T)) (slots i32/T) (units i32/T) (type text/T) (stream bool/T)
   (length i32/T :default -1)] text/T
   (let/* [
     (preview (new Preview slots units false))
@@ -93,34 +93,34 @@
       (if (and stream (>= length 0)) (text/format length " ") "") value " : " type)))
 
 ; Prints an absent root without length or truncation metadata.
-(fn display-null [] unit/T
+(export/fn display-null [] unit/T
   (cli/println (match (cli/args)
     ((:array _ _ type) (text/format "null : " type))
     ((:array "--stream" _ _ type) (text/format "null : " type))
     (_ (trap)))))
 
 ; Displays one value and reports whether the item or text limit clipped it.
-(fn display [(render (-> Preview text/T)) (length i32/T :default -1)] unit/T
+(export/fn display [(render (-> Preview text/T)) (length i32/T :default -1)] unit/T
   (cli/println (match (cli/args)
     ((:array slots units type) (format render (positive slots) (positive units) type false length))
     ((:array "--stream" slots units type) (format render (positive slots) (positive units) type true length))
     (_ (trap)))))
 
 ; Carries the original size alongside the bounded snapshot supplied by the expression.
-(struct Snapshot [(length i32/T) (items eq/T)] :wasm/structural)
+(export/struct Snapshot [(length i32/T) (items eq/T)] :wasm/structural)
 
 ; Carries a single widened member of a checked collection snapshot.
-(struct Member [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
+(export/struct Member [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
 
 ; Displays one widened scalar from an array or collection.
-(fn/private member [(preview Preview) (item eq/T)] text/T
+(fn member [(preview Preview) (item eq/T)] text/T
   (let m (ref/cast Member item)
     (match (get m kind)
       (8 (array-preview/hexadecimal (i64/low-bits (get m integer)) 2))
       (9 (array-preview/hexadecimal (i64/low-bits (get m integer)) 4))
       (_ (field preview (get m kind) (get m integer) (get m real) (get m reference))))))
 
-(fn/private ordered [(preview Preview) (item eq/T) (tree bool/T)] text/T
+(fn ordered [(preview Preview) (item eq/T) (tree bool/T)] text/T
   (let/* [
     (parts (array/map (ref/cast (array/T (Nullable eq/T)) item) (lambda [slot]
       (match slot
@@ -130,7 +130,7 @@
     (if tree (text/format "[" body "]") (text/format "(range " body ")"))))
 
 ; Shows the visible entries and counts omissions from the original table size.
-(fn entries [(preview Preview) (length i32/T) (items (array/T eq/T)) (label text/T :default "map")] text/T
+(export/fn entries [(preview Preview) (length i32/T) (items (array/T eq/T)) (label text/T :default "map")] text/T
   (let/* [
     (count (array/length items))
     (parts (array/map items (lambda [item]
@@ -145,20 +145,20 @@
         (if (< count length) (text/format " … " (- length count) " more") "") ")"))))
 
 ; Holds a bounded prefix, the logical length and a collection label that is empty for arrays.
-(struct Row [(length i32/T) (count i32/T) (items eq/T) (label eq/T)] :wasm/structural)
+(export/struct Row [(length i32/T) (count i32/T) (items eq/T) (label eq/T)] :wasm/structural)
 
 ; Attaches a public record label to a visible field.
-(struct Named [(label eq/T) (item eq/T)] :wasm/structural)
+(export/struct Named [(label eq/T) (item eq/T)] :wasm/structural)
 
 ; Preserves the constructor name or an empty name for a record.
-(struct Node [(name eq/T) (length i32/T) (items eq/T) (pair i32/T)] :wasm/structural)
+(export/struct Node [(name eq/T) (length i32/T) (items eq/T) (pair i32/T)] :wasm/structural)
 
-(fn/private visible [(items (array/T (Nullable eq/T))) (i i32/T)] i32/T
+(fn visible [(items (array/T (Nullable eq/T))) (i i32/T)] i32/T
   (if (= i (array/length items)) i
     (match (array/get items i) (null i) (_ (visible items (+ i 1))))))
 
 ; Displays a record or active constructor in the bounded tree.
-(fn node [(preview Preview) (value Node)] text/T
+(export/fn node [(preview Preview) (value Node)] text/T
   (let/* [
     (name (ref/cast text/T (get value name)))
     (items (ref/cast (array/T (Nullable eq/T)) (get value items)))
@@ -175,7 +175,7 @@
       (if (text/= name "") (text/format "{" body "}")
         (text/format "(" name (if (= (get value length) 0) "" " ") body ")")))))
 
-(fn/private tree-item [(preview Preview) (item eq/T)] text/T
+(fn tree-item [(preview Preview) (item eq/T)] text/T
   (if (ref/test Row item) (tree preview (ref/cast Row item))
     (if (ref/test Node item) (node preview (ref/cast Node item))
       (if (ref/test Named item)
@@ -184,7 +184,7 @@
         (member preview item)))))
 
 ; Displays nested rows and marks every omitted suffix.
-(fn tree [(preview Preview) (row Row)] text/T
+(export/fn tree [(preview Preview) (row Row)] text/T
   (let/* [
     (label (ref/cast text/T (get row label)))
     (items (ref/cast (array/T (Nullable eq/T)) (get row items)))

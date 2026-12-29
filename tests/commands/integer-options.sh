@@ -12,7 +12,7 @@ cat > typed.dx <<'DX'
 (import std/option)
 (import std/text)
 
-(fn/private show [(prefix (option/T text/T)) (copies i32/T)
+(fn show [(prefix (option/T text/T)) (copies i32/T)
   (first (option/T text/T)) (others (array/T text/T))] unit/T
   (cli/println (text/format (option/value-or prefix "none") ":" copies ":"
     (option/value-or first "empty") ":" (text/join others ","))))
@@ -83,7 +83,7 @@ cat > offsets.dx <<'DX'
 (import std/cli)
 (import std/command)
 
-(fn/private show [(base i32/T) (offsets (array/T i32/T))] unit/T
+(fn show [(base i32/T) (offsets (array/T i32/T))] unit/T
   (cli/println (array/fold offsets base (lambda [sum offset] (+ sum offset)))))
 
 (fn main [] unit/T

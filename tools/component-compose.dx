@@ -12,37 +12,37 @@
 (import std/wasm)
 
 ; Offers a selected interface from a deployment or all named functions and interfaces of a file.
-(struct Provider [(module (option/T text/T)) (bytes byte-array/T) (aliases (array/T wit/TypeAlias))])
+(export/struct Provider [(module (option/T text/T)) (bytes byte-array/T) (aliases (array/T wit/TypeAlias))])
 
 ; Records a binding from a consuming component to the exact name it imports.
-(struct Edge [(consumer i32/T) (module text/T)])
+(export/struct Edge [(consumer i32/T) (module text/T)])
 
 ; Records a type import bound to an exported type of the selected instance.
-(struct TypeEdge [(consumer i32/T) (alias wit/TypeAlias)])
+(export/struct TypeEdge [(consumer i32/T) (alias wit/TypeAlias)])
 
 ; Keeps the emitted binary, its bindings and the provider indices in instantiation order.
-(struct Composition [(bytes byte-array/T) (edges (array/T Edge)) (typeEdges (array/T TypeEdge)) (order (array/T i32/T))])
+(export/struct Composition [(bytes byte-array/T) (edges (array/T Edge)) (typeEdges (array/T TypeEdge)) (order (array/T i32/T))])
 
-(fn/private bytes [(chunks (vector/T byte-array/T))] (result/T byte-array/T text/T)
+(fn bytes [(chunks (vector/T byte-array/T))] (result/T byte-array/T text/T)
   (result/of-option (byte-array/concat (array/of-vector chunks)) "Composed component is too large"))
 
-(fn/private section [(out (vector/T byte-array/T)) (id i32/T) (payload byte-array/T)] unit/T
+(fn section [(out (vector/T byte-array/T)) (id i32/T) (payload byte-array/T)] unit/T
   (do
     (vector/push out (byte-array/repeat id 1))
     (vector/push out (leb128/encode-u32 (byte-array/length payload)))
     (vector/push out payload)))
 
-(fn/private name [(out (vector/T byte-array/T)) (label text/T)] (result/T unit/T text/T)
+(fn name [(out (vector/T byte-array/T)) (label text/T)] (result/T unit/T text/T)
   (let encoded (try/result (wasm/encode-name label) :map-error (lambda [_] "Cannot encode component name"))
     (variant _ Ok (vector/push out encoded))))
 
-(fn/private kind-code [(kind wasm/ComponentExternalKind)] i32/T
+(fn kind-code [(kind wasm/ComponentExternalKind)] i32/T
   (match kind ((Module) 0) ((Function) 1) ((Value) 2) ((Type) 3) ((Component) 4) ((Instance) 5)))
 
-(fn/private emit-kind [(out (vector/T byte-array/T)) (code i32/T)] unit/T
+(fn emit-kind [(out (vector/T byte-array/T)) (code i32/T)] unit/T
   (vector/push out (if (= code 0) (byte-array/literal 0 17) (byte-array/repeat code 1))))
 
-(fn/private alias [(out (vector/T byte-array/T)) (code i32/T) (instance i32/T) (label text/T)]
+(fn alias [(out (vector/T byte-array/T)) (code i32/T) (instance i32/T) (label text/T)]
   (result/T unit/T text/T)
   (do
     (emit-kind out code)
@@ -50,9 +50,9 @@
     (vector/push out (leb128/encode-u32 instance))
     (name out label)))
 
-(enum/private Import (External text/T i32/T) (Alias wit/TypeAlias))
+(enum Import (External text/T i32/T) (Alias wit/TypeAlias))
 
-(fn/private imports [(component byte-array/T) (aliases (array/T wit/TypeAlias))] (result/T (array/T Import) text/T)
+(fn imports [(component byte-array/T) (aliases (array/T wit/TypeAlias))] (result/T (array/T Import) text/T)
   (let/* [
     (entries (array/of-list (try/result (wasm/component-imports component)
       :map-error (lambda [_] "Cannot read component imports"))))
@@ -69,18 +69,18 @@
                 (_ (raise (text/format "Cannot compose type import " module " without a provider alias")))))
             (_ (raise (text/format "Cannot compose import " module))))))))))
 
-(enum/private Status (Fresh) (Linking) (Ready i32/T))
+(enum Status (Fresh) (Linking) (Ready i32/T))
 
 ; A component can supply several names while sharing a single instance.
-(struct/private Source [(component i32/T) (imports (array/T Import)) (mut status Status)])
-(struct/private Link [(source Source) (code i32/T) (mut ambiguous bool/T)])
+(struct Source [(component i32/T) (imports (array/T Import)) (mut status Status)])
+(struct Link [(source Source) (code i32/T) (mut ambiguous bool/T)])
 
-(fn/private offer [(index (map/T text/T Link)) (source Source) (module text/T) (code i32/T)] unit/T
+(fn offer [(index (map/T text/T Link)) (source Source) (module text/T) (code i32/T)] unit/T
   (match (map/get index module)
     ((Some previous) (set previous ambiguous true))
     (_ (map/put index module (new Link source code false)))))
 
-(fn/private add-provider [(index (map/T text/T Link)) (i i32/T) (provider Provider)] (result/T unit/T text/T)
+(fn add-provider [(index (map/T text/T Link)) (i i32/T) (provider Provider)] (result/T unit/T text/T)
   (let/* [
     (bytes (get provider bytes))
     (exports (try/result (wasm/component-exports bytes) :map-error (lambda [_] "Cannot read provider exports")))
@@ -98,28 +98,28 @@
             ((:or (Function) (Instance)) (offer index source (get item name) (kind-code (get item kind))))
             (_ ())))))))))
 
-(fn/private provider-index [(providers (array/T Provider))] (result/T (map/T text/T Link) text/T)
+(fn provider-index [(providers (array/T Provider))] (result/T (map/T text/T Link) text/T)
   (let/* [
     (index ((map/create text/T Link)))
     (ids (array/init (array/length providers) (lambda [i] i)))
     (_ (try/result (array/try-for-each ids (lambda [i] (add-provider index i (array/get providers i))))))]
     (variant _ Ok index)))
 
-(struct/private Assembly [(out (vector/T byte-array/T)) (links (map/T text/T Link))
+(struct Assembly [(out (vector/T byte-array/T)) (links (map/T text/T Link))
   (bound (map/T text/T i32/T)) (edges (vector/T Edge)) (typeEdges (vector/T TypeEdge))
   (order (vector/T i32/T)) (types (map/T text/T i32/T)) (next (array/T i32/T))])
 
 ; Every external kind has its own index space in the enclosing component.
-(fn/private advance [(state Assembly) (code i32/T)] i32/T
+(fn advance [(state Assembly) (code i32/T)] i32/T
   (let/* [
     (next (get state next))
     (index (array/get next code))]
     (do (array/set next code (+ index 1)) index)))
 
-(fn/private type-key [(item wit/TypeAlias)] text/T
+(fn type-key [(item wit/TypeAlias)] text/T
   (text/format (get item module) "\u0000" (get item field)))
 
-(fn/private bind-type [(state Assembly) (item wit/TypeAlias)] (result/T i32/T text/T)
+(fn bind-type [(state Assembly) (item wit/TypeAlias)] (result/T i32/T text/T)
   (let/* [
     (module (get item module))
     (key (type-key item))]
@@ -134,7 +134,7 @@
         (index (advance state 3))]
         (do (map/put (get state types) key index) (variant _ Ok index)))))))
 
-(fn/private append-import [(state Assembly) (args (vector/T byte-array/T)) (component i32/T) (item Import)]
+(fn append-import [(state Assembly) (args (vector/T byte-array/T)) (component i32/T) (item Import)]
   (result/T unit/T text/T)
   (match item
     ((External module code)
@@ -152,7 +152,7 @@
           (emit-kind args 3)
           (variant _ Ok (vector/push args (leb128/encode-u32 index))))))))
 
-(fn/private instantiate [(state Assembly) (component i32/T) (imports (array/T Import))]
+(fn instantiate [(state Assembly) (component i32/T) (imports (array/T Import))]
   (result/T unit/T text/T)
   (let/* [
     (args ((vector/create byte-array/T)))
@@ -162,7 +162,7 @@
     (_ (try/result (array/try-for-each imports (lambda [item] (append-import state args component item)))))]
     (variant _ Ok (section (get state out) 5 (try/result (bytes args))))))
 
-(fn/private provider-instance [(state Assembly) (source Source) (module text/T)] (result/T i32/T text/T)
+(fn provider-instance [(state Assembly) (source Source) (module text/T)] (result/T i32/T text/T)
   (match (get source status)
     ((Ready index) (variant _ Ok index))
     ((Linking) (raise (text/format "Component provider cycle at " module)))
@@ -176,7 +176,7 @@
             (vector/push (get state order) (get source component))
             (variant _ Ok instance)))))))
 
-(fn/private link [(state Assembly) (module text/T) (code i32/T)] (result/T i32/T text/T)
+(fn link [(state Assembly) (module text/T) (code i32/T)] (result/T i32/T text/T)
   (let/* [
     (item (try/result (result/of-option (map/get (get state links) module)
       (text/format "Missing component provider " module))))
@@ -194,7 +194,7 @@
           (index (advance state code))]
           (do (map/put (get state bound) module index) (variant _ Ok index)))))))
 
-(fn/private public-types [(state Assembly) (types (array/T wit/PublicType))
+(fn public-types [(state Assembly) (types (array/T wit/PublicType))
   (exports (list/T wasm/ComponentExport))] (result/T (map/T text/T i32/T) text/T)
   (let/* [
     (public ((map/create text/T i32/T)))
@@ -223,7 +223,7 @@
         (variant _ Ok (map/put public label (advance state 3))))))))]
     (variant _ Ok public)))
 
-(fn/private type-index [(state Assembly) (public (map/T text/T i32/T)) (value wit/ExportValue)] (result/T i32/T text/T)
+(fn type-index [(state Assembly) (public (map/T text/T i32/T)) (value wit/ExportValue)] (result/T i32/T text/T)
   (match value
     ((Named label) (result/of-option (map/get public label) (text/format "Missing public component type " label)))
     ((Defined tag operands)
@@ -243,13 +243,13 @@
         (do (section (get state out) 7 payload) (variant _ Ok (advance state 3)))))
     (_ (raise "Expected a component type index"))))
 
-(fn/private append-type [(state Assembly) (public (map/T text/T i32/T)) (out (vector/T byte-array/T))
+(fn append-type [(state Assembly) (public (map/T text/T i32/T)) (out (vector/T byte-array/T))
   (value wit/ExportValue)] (result/T unit/T text/T)
   (match value
     ((Primitive code) (variant _ Ok (vector/push out (byte-array/repeat code 1))))
     (_ (variant _ Ok (vector/push out (leb128/encode-s64 (i64/from-i32 (try/result (type-index state public value)))))))))
 
-(fn/private function-ascriptions [(state Assembly) (public (map/T text/T i32/T)) (signatures (array/T wit/ExportSignature))]
+(fn function-ascriptions [(state Assembly) (public (map/T text/T i32/T)) (signatures (array/T wit/ExportSignature))]
   (result/T (map/T text/T i32/T) text/T)
   (let/* [
     (indices ((map/create text/T i32/T)))
@@ -269,7 +269,7 @@
         (variant _ Ok (map/put indices (get item name) (advance state 3))))))))]
     (variant _ Ok indices)))
 
-(fn/private re-export [(state Assembly) (guest byte-array/T) (guest-instance i32/T)
+(fn re-export [(state Assembly) (guest byte-array/T) (guest-instance i32/T)
   (types (array/T wit/PublicType)) (signatures (array/T wit/ExportSignature))] (result/T unit/T text/T)
   (let/* [
     (out (get state out))
@@ -304,7 +304,7 @@
 
 ; Wraps a guest and its chosen providers in a Component Model binary.
 ; The caller validates the component types and the resulting binary.
-(fn compose [(guest byte-array/T) (providers (array/T Provider))
+(export/fn compose [(guest byte-array/T) (providers (array/T Provider))
   (type-imports (array/T wit/TypeAlias) :default (array/literal _))
   (types (array/T wit/PublicType) :default (array/literal _))
   (signatures (array/T wit/ExportSignature) :default (array/literal _))] (result/T Composition text/T)

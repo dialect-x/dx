@@ -2,35 +2,35 @@
 
 ; Defines equality for a type.
 ; Implements equal to compare two values of that type.
-(trait Eq (equal [Self Self] bool/T))
+(export/trait Eq (equal [Self Self] bool/T))
 
 ; Compares values through their shared Eq implementation.
 ; @returns the result of the type’s equality method.
-(fn (same (T Eq)) [(left T) (right T)] bool/T
+(export/fn (same (T Eq)) [(left T) (right T)] bool/T
   (method Eq equal left right))
 
-(fn/private same-i31 [(left i31/T) (right i31/T)] bool/T (ref/same left right))
+(fn same-i31 [(left i31/T) (right i31/T)] bool/T (ref/same left right))
 
 ; Passes a 32-bit integer comparison as a callback.
 ; @returns `true` when both integers are equal.
-(fn i32 [(left i32/T) (right i32/T)] bool/T (= left right))
+(export/fn i32 [(left i32/T) (right i32/T)] bool/T (= left right))
 ; Passes a 64-bit integer comparison as a callback.
 ; Compares both integers at full width.
-(fn i64 [(left i64/T) (right i64/T)] bool/T (i64/= left right))
+(export/fn i64 [(left i64/T) (right i64/T)] bool/T (i64/= left right))
 ; Supplies a boolean equality predicate.
 ; @returns `true` when the inputs agree.
-(fn bool [(left bool/T) (right bool/T)] bool/T (bool/= left right))
+(export/fn bool [(left bool/T) (right bool/T)] bool/T (bool/= left right))
 
 ; Compares text by content.
 ; @returns `true` when both sequences of code units match.
-(fn text [(left text/T) (right text/T)] bool/T
+(export/fn text [(left text/T) (right text/T)] bool/T
   (text/= left right))
 
 ; Compare UTF-16 suffixes beginning at the same code-unit index.
 
 ; Skips a known prefix when comparing text.
 ; Compares both suffixes from the same valid UTF-16 code unit offset.
-(fn text-suffix [(left text/T) (right text/T) (start i32/T)] bool/T
+(export/fn text-suffix [(left text/T) (right text/T) (start i32/T)] bool/T
   (and (= (text/code-unit-length left) (text/code-unit-length right))
     (or (= start (text/code-unit-length left))
       (and (= (text/code-unit-at left start) (text/code-unit-at right start))
@@ -42,23 +42,23 @@
 (impl Eq bool/T (equal bool))
 (impl Eq text/T (equal text))
 
-(fn/private (same-array-items (Item Eq)) [(left (array/T Item)) (right (array/T Item)) (index i32/T)] bool/T
+(fn (same-array-items (Item Eq)) [(left (array/T Item)) (right (array/T Item)) (index i32/T)] bool/T
   (if (= index (array/length left)) true
     (if (same (array/get left index) (array/get right index))
       (same-array-items left right (+ index 1)) false)))
 
-(fn/private (same-array (Item Eq)) [(left (array/T Item)) (right (array/T Item))] bool/T
+(fn (same-array (Item Eq)) [(left (array/T Item)) (right (array/T Item))] bool/T
   (and (= (array/length left) (array/length right))
     (same-array-items left right 0)))
 
 (impl Eq array/T (equal same-array))
 
-(fn/private same-octets [(left byte-array/T) (right byte-array/T) (index i32/T)] bool/T
+(fn same-octets [(left byte-array/T) (right byte-array/T) (index i32/T)] bool/T
   (if (= index (byte-array/length left)) true
     (if (= (byte-array/get left index) (byte-array/get right index))
       (same-octets left right (+ index 1)) false)))
 
-(fn/private same-bytes [(left byte-array/T) (right byte-array/T)] bool/T
+(fn same-bytes [(left byte-array/T) (right byte-array/T)] bool/T
   (or (ref/same left right)
     (and (= (byte-array/length left) (byte-array/length right))
       (same-octets left right 0))))

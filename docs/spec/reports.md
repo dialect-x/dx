@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Typed effects](index.md#typed-effects) · [Glossary](../glossary.md)
 
 Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
-Use `dx effects FILE --select '(form fn)'` to inspect public functions in source order without naming them individually.
+Use `dx effects FILE --select '(form export/fn)'` to inspect public functions in source order without naming them individually.
 Both `argument/parse` and `argument/help` now have checked host-independent bounds, including their stored conversion and formatting callbacks.
 The [command guide](../../.claude/skills/dx/references/commands/grants.md#querying-host-access) shows how to filter the named reports with `dx select`.
 

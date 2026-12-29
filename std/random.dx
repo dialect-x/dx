@@ -9,22 +9,22 @@
 ; Reproduces a pseudorandom sequence.
 ; Carries the immutable state of a SplitMix64 generator.
 ; `text/Display` writes the signed decimal state for replay without drawing a word.
-(struct/opaque T [(state i64/T)])
+(export/struct/opaque T [(state i64/T)])
 
-(fn/private display [(source T)] text/T
+(fn display [(source T)] text/T
   (text/of-i64 (get source state)))
 
 (impl text/Display T (display display))
 
 ; Initializes a sequence from a 64-bit state.
 ; Preserves all bits of the supplied state.
-(fn of-i64 [(state i64/T)] T (new T state))
+(export/fn of-i64 [(state i64/T)] T (new T state))
 
 ; Starts a reproducible sequence from a 32-bit seed.
 ; Extends the seed to a signed 64-bit state.
-(fn seed [(value i32/T)] T (of-i64 (i64/from-i32 value)))
+(export/fn seed [(value i32/T)] T (of-i64 (i64/from-i32 value)))
 
-(fn/private mix [(word i64/T)] i64/T
+(fn mix [(word i64/T)] i64/T
   (let/* [
     (a (i64/* (i64/^ word (i64/>>> word (i64/from-i32 30)))
       (i64/literal "-4658895280553007687")))
@@ -34,11 +34,11 @@
 
 ; Draws a full 64-bit word.
 ; @returns the word paired with the next generator state.
-(fn next [(source T)] (pair/T i64/T T)
+(export/fn next [(source T)] (pair/T i64/T T)
   (let state (i64/+ (get source state) (i64/literal "-7046029254386353131"))
     (pair/make (mix state) (of-i64 state))))
 
-(fn/private draw [(source T) (min i32/T) (width i32/T) (threshold i32/T)] (pair/T i32/T T)
+(fn draw [(source T) (min i32/T) (width i32/T) (threshold i32/T)] (pair/T i32/T T)
   (let/* [
     ([word rest] (next source))
     (bits (i64/low-bits word))]
@@ -53,7 +53,7 @@
 
 ; Samples an inclusive integer range.
 ; @returns the draw and next state or `None` for reversed bounds.
-(fn integer [(source T) (min i32/T :default -2147483648) (max i32/T :default 2147483647)]
+(export/fn integer [(source T) (min i32/T :default -2147483648) (max i32/T :default 2147483647)]
   (option/T (pair/T i32/T T))
   (if (> min max) (variant option/T None)
     (let/* [
@@ -63,12 +63,12 @@
 
 ; Draws a zero-based index.
 ; @returns a value below the bound and the next state or `None` for a nonpositive bound.
-(fn below [(source T) (bound i32/T)] (option/T (pair/T i32/T T))
+(export/fn below [(source T) (bound i32/T)] (option/T (pair/T i32/T T))
   (if (<= bound 0) (variant option/T None)
     (integer source 0 (- bound 1))))
 
 ; A forced choice consumes no words, including the last step of a full shuffle.
-(fn/private pick [(source T) (at i32/T) (length i32/T)] (pair/T i32/T T)
+(fn pick [(source T) (at i32/T) (length i32/T)] (pair/T i32/T T)
   (if (= at (- length 1)) (pair/make at source)
     (match (integer source at (- length 1))
       ((Some choice) choice)
@@ -76,12 +76,12 @@
 
 ; Selects one array position uniformly and returns its value and the next state.
 ; Returns None for empty input and preserves the state for a singleton.
-(fn (maybe-choose A) [(source T) (items (array/T A))] (option/T (pair/T A T))
+(export/fn (maybe-choose A) [(source T) (items (array/T A))] (option/T (pair/T A T))
   (if (= (array/length items) 0) (variant _ None)
     (let [at rest] (pick source 0 (array/length items))
       (variant _ Some (pair/make (array/get items at) rest)))))
 
-(fn/private (permute A) [(source T) (items (array/T A)) (at i32/T) (count i32/T)] T
+(fn (permute A) [(source T) (items (array/T A)) (at i32/T) (count i32/T)] T
   (if (or (= at count) (>= (+ at 1) (array/length items))) source
     (let/* [
       ([other rest] (pick source at (array/length items)))
@@ -93,20 +93,20 @@
 
 ; Shuffles an array in place from left to right and returns the next state.
 ; Empty and singleton arrays consume no words.
-(fn (shuffle A) [(source T) (items (array/T A))] T
+(export/fn (shuffle A) [(source T) (items (array/T A))] T
   (permute source items 0 (array/length items)))
 
 ; Returns a shuffled shallow copy paired with the next state.
-(fn (shuffled A) [(source T) (items (array/T A))] (pair/T (array/T A) T)
+(export/fn (shuffled A) [(source T) (items (array/T A))] (pair/T (array/T A) T)
   (let copy (array/clone items)
     (let rest (shuffle source copy)
       (pair/make copy rest))))
 
 ; Each untouched position still refers to the element at its original index.
-(fn/private position [(moved (map/T i32/T i32/T)) (index i32/T)] i32/T
+(fn position [(moved (map/T i32/T i32/T)) (index i32/T)] i32/T
   (map/get-or moved index index))
 
-(fn/private (sparse A) [(source T) (items (array/T A)) (out (array/T A))
+(fn (sparse A) [(source T) (items (array/T A)) (out (array/T A))
   (moved (map/T i32/T i32/T)) (at i32/T)] T
   (if (= at (array/length out)) source
     (let/* [
@@ -120,7 +120,7 @@
 ; Samples positions without replacement and leaves the input unchanged.
 ; Returns the corresponding shuffle prefix and the state after selecting only that prefix.
 ; Returns None when count is negative or exceeds the array length.
-(fn (maybe-sample A) [(source T) (items (array/T A)) (count i32/T)] (option/T (pair/T (array/T A) T))
+(export/fn (maybe-sample A) [(source T) (items (array/T A)) (count i32/T)] (option/T (pair/T (array/T A) T))
   (let n (array/length items)
     (if (or (< count 0) (> count n)) (variant _ None)
       (if (= count 0) (variant _ Some (pair/make (array/literal A) source))

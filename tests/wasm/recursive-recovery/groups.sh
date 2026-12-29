@@ -8,28 +8,28 @@ prepare_groups() {
   done
   recover_queued
   for name in strict optional; do
-    count_forms "$name-cycle" '(struct/private ' 1
-    count_forms "$name-cycle" '(type/alias/private ' 1
-    count_forms "$name-all" '(struct ' 1
-    count_forms "$name-all" '(type/alias ' 1
+    count_forms "$name-cycle" '(struct ' 1
+    count_forms "$name-cycle" '(type/alias ' 1
+    count_forms "$name-all" '(export/struct ' 1
+    count_forms "$name-all" '(export/type ' 1
     if grep -E '@[0-9]' "$work/$name-all.dx"; then exit 1; fi
   done
   recover_source self self-loop loop
-  count_forms self-loop '(struct/private ' 1
-  count_forms self-all '(struct ' 2
+  count_forms self-loop '(struct ' 1
+  count_forms self-all '(export/struct ' 2
   if grep -F '@self' "$work/self-all.dx"; then exit 1; fi
-  count_forms required-links-all '(struct ' 2
+  count_forms required-links-all '(export/struct ' 2
   recover_source larger larger-empty empty
-  count_forms larger-empty '(struct ' 2
+  count_forms larger-empty '(export/struct ' 2
   recover_source masks masks-wrap wrap2
-  count_forms masks-all '(struct ' 8
+  count_forms masks-all '(export/struct ' 8
   count_forms masks-all ':wasm/open' 4
   recover_source pair pair-left left
-  count_forms pair-cycle '(struct/private ' 2
-  count_forms pair-left '(struct ' 2
-  count_forms pair-all '(struct ' 2
-  count_forms different-all '(struct ' 4
-  count_forms ring-all '(struct ' 3
+  count_forms pair-cycle '(struct ' 2
+  count_forms pair-left '(export/struct ' 2
+  count_forms pair-all '(export/struct ' 2
+  count_forms different-all '(export/struct ' 4
+  count_forms ring-all '(export/struct ' 3
   for name in test cast; do
     expect_failure "$name" 'unsupported operand type at instruction 1' run
   done

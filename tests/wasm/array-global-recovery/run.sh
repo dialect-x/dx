@@ -4,7 +4,7 @@ cp "$fixtures/row.dx" "$work/"
 # A nonuniform literal in an initializer must remain a constant expression.
 cat >"$work/fixed.dx" <<'DX'
 (global items byte-array/T (byte-array/literal 64 65 66 67 68 69 70))
-(fn last [] i32/T (byte-array/get (global/get items) 6))
+(export/fn last [] i32/T (byte-array/get (global/get items) 6))
 DX
 for family in words bytes; do
   for size in full over; do

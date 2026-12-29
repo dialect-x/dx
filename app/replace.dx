@@ -3,10 +3,10 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln (text/format "replace: " message)) (cli/exit 1)))
 
-(fn/private save [(path text/T) (output text/T)] unit/T
+(fn save [(path text/T) (output text/T)] unit/T
   (match (utf8/encode output)
     ((Err _) (fail "cannot encode output"))
     ((Ok bytes)
@@ -14,7 +14,7 @@
         ((Ok _) ())
         ((Err problem) (fail (text/of problem)))))))
 
-(fn/private run [(write bool/T) (path text/T) (search text/T) (replacement text/T)] unit/T
+(fn run [(write bool/T) (path text/T) (search text/T) (replacement text/T)] unit/T
   (if (text/= search "") (fail "search must be nonempty")
     (match (cli/read-file-text path :follow false)
       ((Err (Io code)) (fail (text/format "cannot read file (errno " code ")")))

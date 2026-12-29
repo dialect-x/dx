@@ -7,15 +7,15 @@
 (import std/option)
 (import std/pair)
 
-(fn/private (step A) [(trace (array/T i32/T)) (digit i32/T) (value A)] A
+(fn (step A) [(trace (array/T i32/T)) (digit i32/T) (value A)] A
   (do
     (array/set trace 0 (+ (* 10 (array/get trace 0)) digit))
     value))
 
-(fn/private (watch A) [(trace (array/T i32/T)) (digit i32/T) (parser (command/Parser A))] (command/Parser A)
+(fn (watch A) [(trace (array/T i32/T)) (digit i32/T) (parser (command/Parser A))] (command/Parser A)
   (command/combine (command/empty) parser (lambda [ignored item] (step trace digit item))))
 
-(fn/private checked [(trace (array/T i32/T)) (digit i32/T) (name text/T)] (command/Parser i32/T)
+(fn checked [(trace (array/T i32/T)) (digit i32/T) (name text/T)] (command/Parser i32/T)
   (command/try-map (command/flag name)
     (lambda [bad] (result/T i32/T text/T)
       (if (step trace digit bad) (raise name) (variant _ Ok digit)))))
@@ -129,7 +129,7 @@
         ((Ok (Run 3)) true) (_ false))
       (= (array/get trace 0) 112123))))
 
-(fn/private inputs [(trace (array/T i32/T))] (command/Parser text/T)
+(fn inputs [(trace (array/T i32/T))] (command/Parser text/T)
   (command/combine4
     (watch trace 1 (command/integer-or "jobs" 4 "j" :min 1 :max 8))
     (watch trace 2 (command/counted-flag "verbose" "v"))
@@ -302,7 +302,7 @@
         ((Ok (Run [(Some 4) (Some "")])) true)
         (_ false)))))
 
-(fn/private routes [(trace (array/T i32/T))] (array/T (command/Route i32/T i32/T))
+(fn routes [(trace (array/T i32/T))] (array/T (command/Route i32/T i32/T))
   (array/literal _
     (command/subcommand "skip" "Other." (watch trace 9 (command/empty)) (lambda [n unused] (trap)))
     (command/subcommand "go" "Run." (watch trace 2 (command/required-integer-option "count" "c"))
@@ -320,7 +320,7 @@
       (= (array/get trace 0) 123))))
 
 ; Keeps completion independent of process I/O even with user-supplied handlers.
-(fn/private suggestions [(parser (command/Parser i32/T)) (commands (array/T (command/Route i32/T i32/T)))]
+(fn suggestions [(parser (command/Parser i32/T)) (commands (array/T (command/Route i32/T i32/T)))]
   bool/T :effects []
   (and
     (equal/same (command/complete parser (array/literal _ "--off")) (array/literal _ "--offset"))

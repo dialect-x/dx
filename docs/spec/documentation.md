@@ -17,7 +17,7 @@ It checks the expected filenames and directory count so missing and unexpected f
 The [release checks](../../tests/help-examples.sh) also compile the examples and exercise the generic array calls with concrete types.
 They check the expected count for each module so a missing final example fails just like a gap in the sequence.
 
-The formatter and test runner share the [dX documentation reader](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md) for closed Markdown fences and marked source examples.
+The formatter and test runner share the [dX documentation reader](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/tooling/documentation/README.md) for closed Markdown fences and marked source examples.
 The portable distribution includes a [host adapter](../../support/documentation-reader.dx) in `lib/documentation-reader.wasm` for the Node test runner.
 Native installation removes it with the fallback runner.
 Run `./dx test support/documentation-reader.test.dx` to [check UTF-16 ranges, split surrogate pairs and invalid input offsets](../../support/documentation-reader.test.dx).
@@ -78,9 +78,11 @@ Use `(comment/fields source start :limit 3)` to read a function's head, name and
 The [documentation checker](../../support/vendor/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
 The [signature reader](../../support/vendor/documentation/declaration.dx) and [help catalog](../../support/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.
 The visitor receives the complete declaration, bare name token and visible signature fields in source order.
+The [declaration reader](../../std/declaration.dx) resolves inline, grouped and named exports within one namespace.
+Help presents public signatures with their ordinary declaration heads, so select `(form fn)` in help output and `(form export/fn)` for that spelling in source.
 The [compiler’s named types](../../compiler/symbol.dx) include `array/type`, `fn/type` and `cont/type`.
 The reader also shows globals, tags, tables, memories, host imports and named segments.
-For `(global (mut count) i32/T 0)`, look up `count` to see `(global (mut count) i32/T)`.
+For `(export/global (mut count) i32/T 0)`, look up `count` to see `(global (mut count) i32/T)`.
 Global and table initializers stay out of signatures.
 For a named segment, the signature keeps its name and any declared element type and omits the payload and placement.
 An anonymous active segment adds no name.

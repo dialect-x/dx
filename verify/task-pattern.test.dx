@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Count reads separately from rejection because a guard may call a permitted callback.
-(fn/private matrix [(cases (array/T sample/Case)) (size i32/T) (rejected i32/T) (reads i32/T) (ticks i32/T)] bool/T
+(fn matrix [(cases (array/T sample/Case)) (size i32/T) (rejected i32/T) (reads i32/T) (ticks i32/T)] bool/T
   (and
     (= (array/length cases) size)
     (= (array/count-if cases (lambda [item] (get item expected))) rejected)

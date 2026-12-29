@@ -202,7 +202,7 @@
     (match (reader/read-headed-roots "|> (take) (with {:true}) [)" (array/literal _ "take"))
       ((Err (InvalidKeyword 17)) true)
       (_ false))))
-(fn/private found [(source text/T) (name text/T)] bool/T
+(fn found [(source text/T) (name text/T)] bool/T
   (match (reader/read-for-symbol source name)
     ((Ok {found value}) value)
     (_ (trap))))
@@ -652,7 +652,7 @@
       (_ false))
     (match (reader/read "(new T {:9})") ((Err (InvalidKeyword 8)) true) (_ false))))
 
-(fn/private foreign-unit [(before text/T) (unit i32/T) (after text/T)] text/T
+(fn foreign-unit [(before text/T) (unit i32/T) (after text/T)] text/T
   (text/join (array/literal text/T before after) (ref/cast text/T (u16-array/literal unit))))
 
 (test "malformed atoms fail at the unpaired unit while boundary scans keep their raw offsets"
@@ -716,7 +716,7 @@
     (reader/has-test (foreign-unit "(tes" 55296 ") (test"))
     (! (reader/has-test (foreign-unit "\"" 55296 "\" (test")))))
 
-(fn/private revision [(old reader/Snapshot) (source text/T)] reader/Document
+(fn revision [(old reader/Snapshot) (source text/T)] reader/Document
   (match (reader/snapshot source :previous (variant _ Some old))
     ((Ok next) (reader/document next))
     (_ (trap))))
@@ -792,7 +792,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private snapshot-of [(input text/T) (previous (option/T reader/Snapshot) :optional)] reader/Snapshot
+(fn snapshot-of [(input text/T) (previous (option/T reader/Snapshot) :optional)] reader/Snapshot
   (match (reader/snapshot input :previous previous)
     ((Ok next) next)
     (_ (trap))))

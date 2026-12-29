@@ -1,7 +1,7 @@
 (import fixture)
 (import std/text)
 
-(fn/private mismatch [(result text/T)] text/T
+(fn mismatch [(result text/T)] text/T
   (text/format
     "(module\n"
     "  (type $slot (func (result i32)))\n"
@@ -10,7 +10,7 @@
     "  (func (export \"run\") (result " result ")\n"
     "    i32.const 0 return_call_indirect (type $call)))"))
 
-(fn/private source [(actual text/T) (result text/T) (body text/T) (instruction text/T)] text/T
+(fn source [(actual text/T) (result text/T) (body text/T) (instruction text/T)] text/T
   (text/format
     "(module\n"
     "  (type $get (func (result " actual ")))\n"
@@ -19,7 +19,7 @@
     "  (elem (i32.const 0) func $get)\n"
     "  (func (export \"run\") (param (ref null $get)) (result " result ") " instruction "))"))
 
-(fn/private observer [(actual text/T) (result text/T) (triple bool/T) (dynamic bool/T)] text/T
+(fn observer [(actual text/T) (result text/T) (triple bool/T) (dynamic bool/T)] text/T
   (let/* [
     (other (if triple "i32.const 5 ref.i31 i32.const 6 ref.i31 i64.const 10" "i32.const 5 i32.const 37 ref.i31"))
     (alternate (if triple "(i32.const 5) (i32.const 0) (i64.const 10)" "(i32.const 5) (i32.const 37)"))
@@ -48,7 +48,7 @@
       "(assert_return (invoke \"other\") " (if dynamic alternate values) ")\n"
       (if dynamic "(assert_trap (invoke \"null\") \"null function reference\")\n" ""))))
 
-(fn/private invalid-results [(name text/T) (actual text/T) (result text/T) (body text/T)] unit/T
+(fn invalid-results [(name text/T) (actual text/T) (result text/T) (body text/T)] unit/T
   (let/* [
     (emit (lambda [(kind text/T) (instruction text/T)]
       (fixture/emit (text/format name kind) (source actual result body instruction) "invalid" "" "")))]
@@ -58,7 +58,7 @@
       (emit "null" "ref.null $get return_call_ref $get")
       (emit "indirect" "i32.const 0 return_call_indirect (type $get)"))))
 
-(fn/private calls [(name text/T) (actual text/T) (result text/T) (narrowed text/T) (body text/T) (triple bool/T)] unit/T
+(fn calls [(name text/T) (actual text/T) (result text/T) (narrowed text/T) (body text/T) (triple bool/T)] unit/T
   (let/* [
     (emit (lambda [(kind text/T) (instruction text/T) (op text/T)]
       (fixture/emit (text/format name kind) (source actual result body instruction) op "struct"
@@ -73,7 +73,7 @@
       (invalid-results (text/format name "narrow-") actual narrowed body))))
 
 ; Emits multiple-result tail call fixtures and their independent Wasm observers.
-(fn generate [] unit/T
+(export/fn generate [] unit/T
   (do
     (fixture/emit "multi-table-extern" (mismatch "i32 externref") "invalid" "" "")
     (fixture/emit "multi-table-arity" (mismatch "i32") "invalid" "" "")

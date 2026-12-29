@@ -243,7 +243,7 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
-(fn/private saved-callback [(kind i32/T)] byte-array/T
+(fn saved-callback [(kind i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 6 1 96 1 127 1 127
     2 9 1 3 101 110 118 1 102 kind 0
@@ -263,7 +263,7 @@
 ; Type zero returns a nullable reference to itself.
 ; Type one returns the same reference from outside that recursion group.
 ; The exported function invokes its type zero parameter through the given type index.
-(fn/private recursive-call [(target i32/T)] byte-array/T
+(fn recursive-call [(target i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 18 3 96 0 1 99 0 96 0 1 99 0 96 1 100 0 1 99 0
     3 2 1 2
@@ -272,7 +272,7 @@
 
 (test "a recursive callback result refers to its named declaration"
   (match (wasm/declaration (recursive-call 0) "get")
-    ((Ok source) (and (text/contains source "(fn/type ") (text/contains source "(apply ")))
+    ((Ok source) (and (text/contains source "(export/fn/type ") (text/contains source "(apply ")))
     (_ false)))
 
 (test "a matching result outside the recursion group does not make a callable alias"
@@ -289,7 +289,7 @@
     10 4 1 2 0 11)
     (match (wasm/declaration bytes "go")
       ((Ok source)
-        (and (text/contains source "(struct ")
+        (and (text/contains source "(export/struct ")
           (text/contains source "(FnRef []) :wasm/open")
           (text/contains source "(wasm/rec [")))
       (_ false))))

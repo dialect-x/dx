@@ -9,19 +9,19 @@
 (import std/utf8)
 
 ; Binds one isolated computation to its source snapshot, location and Wasm module.
-(struct Request [(id text/T) (snapshot text/T) (path text/T) (line i32/T) (column i32/T) (kind text/T) (wasm byte-array/T)])
+(export/struct Request [(id text/T) (snapshot text/T) (path text/T) (line i32/T) (column i32/T) (kind text/T) (wasm byte-array/T)])
 
 ; Distinguishes an available constant from a request awaiting a host response.
-(enum Reply (Ready text/T) (Queued))
+(export/enum Reply (Ready text/T) (Queued))
 
 ; Answers immediately or queues a request for the next build pass.
-(type/alias Evaluator (-> Request (result/T Reply text/T)))
+(export/type Evaluator (-> Request (result/T Reply text/T)))
 
-(fn/private hash [(value text/T)] (result/T text/T text/T)
+(fn hash [(value text/T)] (result/T text/T text/T)
   (variant _ Ok (sha256/hex (try/result (utf8/encode value) :map-error (lambda [_] "invalid compile request")))))
 
 ; Includes every loaded namespace and its exact file contents in the identity for a retry.
-(fn snapshot [(input source/Program)] (result/T text/T text/T)
+(export/fn snapshot [(input source/Program)] (result/T text/T text/T)
   (let parts (try/result (array/try-map (get input units) (lambda [(unit source/Unit)] (result/T text/T text/T)
     (let file (get unit source)
       (variant _ Ok (text/format (json/quote (get (get unit body) owner)) "," (json/quote (get file path))
@@ -29,7 +29,7 @@
     (hash (text/format (json/quote (get input entry)) "\n" (text/join parts "\n")))))
 
 ; Identifies the typed module as well as the place that requested it.
-(fn create [(snapshot text/T) (file source/Source) (at i32/T) (kind text/T) (wasm byte-array/T)]
+(export/fn create [(snapshot text/T) (file source/Source) (at i32/T) (kind text/T) (wasm byte-array/T)]
   (result/T Request text/T)
   (let/* [
     (_ (if (> (byte-array/length wasm) 1048576) (raise "expected at most 1 MiB of compile-time Wasm") ()))
@@ -38,17 +38,17 @@
     (variant _ Ok (new Request id snapshot (get file path) (get pos line) (get pos column) kind wasm))))
 
 ; Encodes a request header for a host that receives the Wasm bytes separately.
-(fn metadata [(request Request)] text/T
+(export/fn metadata [(request Request)] text/T
   (text/format "{\"id\":" (json/quote (get request id)) ",\"snapshot\":" (json/quote (get request snapshot))
     ",\"path\":" (json/quote (get request path)) ",\"line\":" (get request line) ",\"column\":" (get request column)
     ",\"kind\":" (json/quote (get request kind)) "}"))
 
 ; Holds one value that the emitter can insert as a primitive literal.
-(enum Constant (Int i32/T) (Wide i64/T) (Bool bool/T) (Float32 i32/T) (Float64 i64/T) (Text text/T))
+(export/enum Constant (Int i32/T) (Wide i64/T) (Bool bool/T) (Float32 i32/T) (Float64 i64/T) (Text text/T))
 
 ; Preserves every UTF-16 code unit including isolated surrogate halves.
 ; Bound the input before splitting it by allowing five digits and a comma per unit plus the final bracket.
-(fn/private text-reply [(reply text/T) (invalid text/T)] (result/T Constant text/T)
+(fn text-reply [(reply text/T) (invalid text/T)] (result/T Constant text/T)
   (let/* [
     (limit 128)
     (length (text/code-unit-length reply))
@@ -67,7 +67,7 @@
       (variant _ Ok (variant _ Text (ref/cast text/T units))))))
 
 ; Accepts canonical decimal values or a bracketed sequence of unsigned UTF-16 code units.
-(fn decode [(kind text/T) (reply text/T)] (result/T Constant text/T)
+(export/fn decode [(kind text/T) (reply text/T)] (result/T Constant text/T)
   (let invalid "invalid compile-time result"
     (match kind
       ("text" (text-reply reply invalid))

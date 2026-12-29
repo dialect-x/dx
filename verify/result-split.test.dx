@@ -3,7 +3,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) count)
     (= (array/count-if cases (lambda [item]
@@ -68,7 +68,7 @@
           (text/contains query "(result/T (-> i32/T :effects [(row 1)]) (FnRef i32/T :effects [(row 2)]))"))
         (_ false)))))
 
-(fn/private encoded [(item model/Case)] json/T
+(fn encoded [(item model/Case)] json/T
   (match (model/encode (array/literal _ item)) ((Array (:array value)) value) (_ (variant _ Null))))
 
 (test "an eager read in a factory loses diagnostic priority to a second call by its caller"

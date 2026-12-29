@@ -52,7 +52,7 @@
       (ref/same (random/shuffle source single) source)
       (ref/same (random/shuffle source empty) source))))
 
-(fn/private same-state [(left random/T) (right random/T)] bool/T
+(fn same-state [(left random/T) (right random/T)] bool/T
   (i64/= (get (random/next left) first) (get (random/next right) first)))
 
 (test "random states display the full signed decimal range"

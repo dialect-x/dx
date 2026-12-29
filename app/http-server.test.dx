@@ -3,7 +3,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private response [(method text/T) (target text/T) (expected text/T) (input text/T :default "hello")
+(fn response [(method text/T) (target text/T) (expected text/T) (input text/T :default "hello")
   (headers (array/T http/Header) :default (array/literal _))] bool/T
   (let/* [
     (body (match (utf8/encode input) ((Ok bytes) bytes) (_ (trap))))

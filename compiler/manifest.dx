@@ -13,59 +13,59 @@
 (import std/wit-id)
 
 ; Names a local library relative to the declaring manifest.
-(struct Dependency [(nickname text/T) (directory text/T)])
+(export/struct Dependency [(nickname text/T) (directory text/T)])
 
 ; Binds a dependency nickname to a package directory at an exact Git revision.
-(struct Pin [(nickname text/T) (repository text/T) (commit text/T) (directory text/T)])
+(export/struct Pin [(nickname text/T) (repository text/T) (commit text/T) (directory text/T)])
 
 ; Distinguishes a literal WIT directory from a directory in a named dependency.
-(enum WitPackage (Local text/T) (Named text/T text/T))
+(export/enum WitPackage (Local text/T) (Named text/T text/T))
 
 ; Lists the package defining the selected world first, followed by its dependencies.
-(struct World [(id text/T) (packages (array/T WitPackage))])
+(export/struct World [(id text/T) (packages (array/T WitPackage))])
 
 ; Names a sibling source file and its optional component interface.
-(struct Target [(name text/T) (entry text/T) (world (option/T World))])
+(export/struct Target [(name text/T) (entry text/T) (world (option/T World))])
 
 ; Describes a library before following its dependencies.
-(struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))
+(export/struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))
   (git (array/T Pin)) (allowed (array/T text/T)) (targets (array/T Target)) (wit-dependencies (array/T text/T))])
 
-(struct/private Fields [(mut source text/T) (exposed (set/T text/T))
+(struct Fields [(mut source text/T) (exposed (set/T text/T))
   (names (set/T text/T)) (dependencies (vector/T Dependency))
   (origin text/T) (git (vector/T Pin)) (allowed (set/T text/T))
   (input text/T) (directory text/T) (targets (vector/T Target)) (target-names (set/T text/T))
   (mut wit (option/T (array/T text/T)))])
 
 ; Checks one library name or dependency nickname.
-(fn valid-name [(name text/T)] bool/T
+(export/fn valid-name [(name text/T)] bool/T
   (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
 
-(fn/private source-end [(path text/T) (end i32/T)] i32/T
+(fn source-end [(path text/T) (end i32/T)] i32/T
   (if (and (> end 0) (= (text/code-unit-at path (- end 1)) 47))
     (source-end path (- end 1)) end))
 
-(fn/private relative [(path text/T)] bool/T
+(fn relative [(path text/T)] bool/T
   (and (! (text/= path "")) (! (text/starts-with path "/")) (! (text/contains path ":"))
     (! (text/contains path "\\")) (! (text/contains path "\u0000"))))
 
-(fn/private digits [(value text/T) (i i32/T)] bool/T
+(fn digits [(value text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length value)) true
     (match (text/code-unit-at value i)
       ((:or (:range 48 57) (:range 97 102)) (digits value (+ i 1)))
       (_ false))))
 
 ; Checks the length and lowercase hexadecimal spelling of a digest or commit.
-(fn valid-hex [(value text/T) (length i32/T)] bool/T
+(export/fn valid-hex [(value text/T) (length i32/T)] bool/T
   (and (= (text/code-unit-length value) length) (digits value 0)))
 
-(fn/private https [(repo text/T)] (result/T (pair/T text/T text/T) text/T)
+(fn https [(repo text/T)] (result/T (pair/T text/T text/T) text/T)
   (match (text/split-once (text/slice repo 8 (text/code-unit-length repo)) "/")
     ((Some parts) :when (and (! (text/= (get parts first) "")) (! (text/contains (get parts first) "@"))) (variant _ Ok parts))
     (_ (raise "invalid public HTTPS repository"))))
 
 ; A relative Git path starts at its declaring repository, never at its cache directory.
-(fn/private repository [(origin text/T) (raw text/T)] (result/T text/T text/T)
+(fn repository [(origin text/T) (raw text/T)] (result/T text/T text/T)
   (let/* [
     (invalid "expected a relative repository path or public HTTPS URL")
     (_ (if (or (text/= raw "") (text/starts-with raw "/") (text/contains raw "\\")
@@ -90,12 +90,12 @@
           (variant _ Ok (path/resolve origin raw)))))))
 
 ; Checks whether a lockfile records the normalized spelling of a repository.
-(fn git-repository [(name text/T)] bool/T
+(export/fn git-repository [(name text/T)] bool/T
   (match (repository "." name)
     ((Ok normalized) (text/= name normalized))
     (_ false)))
 
-(fn/private expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
+(fn expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
     (match (get (array/get items i) value)
       ((Symbol path) :when (and (module/valid-path path) (! (text/= path "std"))
@@ -103,10 +103,10 @@
         (expose fields items (+ i 1)))
       (_ (raise "expected unique namespace paths in expose")))))
 
-(fn/private single-line [(s text/T)] bool/T
+(fn single-line [(s text/T)] bool/T
   (and (! (text/contains s "\n")) (! (text/contains s "\r"))))
 
-(fn/private wit-path [(fields Fields) (seen (set/T text/T)) (raw text/T) (pos i32/T)] (result/T text/T text/T)
+(fn wit-path [(fields Fields) (seen (set/T text/T)) (raw text/T) (pos i32/T)] (result/T text/T text/T)
   (let error (lambda [(message text/T)] (reader/diagnostic "lib.dx" (get fields input) pos message))
     (if (and (relative raw) (single-line raw))
       (if (set/insert seen (path/resolve (get fields directory) raw))
@@ -114,13 +114,13 @@
         (raise (error "duplicate WIT directory")))
       (raise (error "expected a relative WIT directory")))))
 
-(fn/private wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
+(fn wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "path")} {value (Text raw) start pos}))
       (wit-path fields seen raw pos))
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected a local WIT (path ...)")))))
 
-(fn/private named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)
+(fn named-wit [(fields Fields) (seen (set/T text/T)) (name text/T) (pos i32/T)
   (raw text/T :default "wit")] (result/T WitPackage text/T)
   (let directory (path/normalize raw)
     (if (and (relative raw) (single-line raw) (or (text/= directory ".") (module/valid-path directory)))
@@ -137,7 +137,7 @@
           (text/format "expected a dependency named '" name "'")))))
       (raise (reader/diagnostic "lib.dx" (get fields input) pos "expected a WIT directory inside the dependency")))))
 
-(fn/private world-package [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
+(fn world-package [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "from")} {value (Symbol name) start pos}))
       (named-wit fields seen name pos))
@@ -148,7 +148,7 @@
       (raise (reader/diagnostic "lib.dx" (get fields input) (get item start) "expected (from NAME) or (from NAME (path ...))")))
     (_ (variant _ Ok (variant _ Local (try/result (wit-directory fields seen item)))))))
 
-(fn/private wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
+(fn wit-dependency [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T WitPackage text/T)
   (match (get item value)
     ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name) start pos}))
       (named-wit fields seen name pos))
@@ -160,7 +160,7 @@
     (_ (raise (reader/diagnostic "lib.dx" (get fields input) (get item start)
       "expected (depend NAME), (depend (path ...)) or (depend NAME (path ...))")))))
 
-(fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
+(fn target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
     (reader/diagnostic "lib.dx" (get fields input) at message))
     (match (get item value)
@@ -197,12 +197,12 @@
       (_ (raise (error (get item start) "expected a named command or component target"))))))
 
 ; Checks the canonical path of a package directory within its Git tree.
-(fn git-directory [(directory text/T)] bool/T
+(export/fn git-directory [(directory text/T)] bool/T
   (or (text/= directory ".")
     (and (module/valid-path directory) (single-line directory)
       (! (array/any (text/split directory "/") (lambda [part] (ascii/equal-ignore-case part ".git")))))))
 
-(fn/private git-dependency [(fields Fields) (name text/T) (raw text/T) (commit text/T) (directory text/T)]
+(fn git-dependency [(fields Fields) (name text/T) (raw text/T) (commit text/T) (directory text/T)]
   (result/T unit/T text/T)
   (let clean (path/normalize directory)
     (if (and (relative directory) (single-line directory) (git-directory clean))
@@ -212,7 +212,7 @@
         (raise "expected a Git repository and full lowercase commit ID"))
       (raise "expected a relative package directory inside the Git tree"))))
 
-(fn/private field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
+(fn field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let invalid "invalid or repeated library field (expected source, expose, depend or allow-git)"
     (match (get item value)
       ((Group 40 (:array {value (Symbol "source")} {value (Text dir)})) :when (text/= (get fields source) "")
@@ -240,7 +240,7 @@
         (git-dependency fields name raw commit directory))
       (_ (raise invalid)))))
 
-(fn/private wit-field [(fields Fields) (item reader/Form) (edges (array/T reader/Form))] (result/T unit/T text/T)
+(fn wit-field [(fields Fields) (item reader/Form) (edges (array/T reader/Form))] (result/T unit/T text/T)
   (let/* [
     (diagnose (lambda [(pos i32/T) (message text/T)] (reader/diagnostic "lib.dx" (get fields input) pos message)))
     (_ (if (option/is-some (get fields wit)) (raise (apply diagnose (get item start) "duplicate wit declaration")) ()))
@@ -257,7 +257,7 @@
     (variant _ Ok (set fields wit (variant _ Some names)))))
 
 ; Resolves WIT edges and targets after collecting every dependency so declaration order is immaterial.
-(fn/private collect [(fields Fields) (items (array/T reader/Form)) (i i32/T) (targets bool/T)] (result/T unit/T text/T)
+(fn collect [(fields Fields) (items (array/T reader/Form)) (i i32/T) (targets bool/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
     (let item (array/get items i)
       (do
@@ -270,7 +270,7 @@
         (collect fields items (+ i 1) targets)))))
 
 ; Attaches the manifest path once and preserves any line and column from the parser.
-(fn diagnostic [(file text/T) (message text/T)] text/T
+(export/fn diagnostic [(file text/T) (message text/T)] text/T
   (if (text/starts-with message "lib.dx:")
     (text/format file (text/slice message (text/code-unit-length "lib.dx") (text/code-unit-length message)))
     (text/format file ": " message)))
@@ -278,12 +278,12 @@
 ; Reads one `lib.dx` without accessing the filesystem.
 ; @param directory The declaring library directory used to recognize equivalent WIT paths.
 ; @returns the declared paths or a diagnostic relative to the manifest.
-(fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
+(export/fn read [(input text/T) (origin text/T :default ".") (directory text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (from-document input doc origin directory)))
 
 ; Resolves a pinned package's path dependencies within its repository and revision.
-(fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
+(export/fn pinned-dependencies [(data T) (repo text/T) (commit text/T) (directory text/T)] (result/T (array/T Pin) text/T)
   (let local (try/result (array/try-map (get data dependencies) (lambda [edge] (result/T Pin text/T)
     (let target (path/resolve directory (get edge directory))
       (if (git-directory target) (variant _ Ok (new Pin (get edge nickname) repo commit target))
@@ -292,7 +292,7 @@
 
 ; Lists the WIT directories owned by a pinned package.
 ; Rejects literal filesystem paths that leave the pinned tree and leaves named Git dependencies to the graph resolver.
-(fn pinned-wit-directories [(data T)] (result/T (set/T text/T) text/T)
+(export/fn pinned-wit-directories [(data T)] (result/T (set/T text/T) text/T)
   (let directories ((set/create text/T))
     (do
       (set/insert directories "wit")
@@ -310,7 +310,7 @@
       (variant _ Ok directories))))
 
 ; Validates a library declaration using the source reader's existing syntax tree.
-(fn from-document [(input text/T) (doc reader/Document) (origin text/T :default ".")
+(export/fn from-document [(input text/T) (doc reader/Document) (origin text/T :default ".")
   (directory text/T :default ".")] (result/T T text/T)
   (match (get doc roots)
     ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
@@ -330,17 +330,17 @@
     (_ (raise "expected (library \"name\" ...)"))))
 
 ; Resolves a target without reading its source or interface.
-(fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)
+(export/fn target [(input text/T) (name text/T) (directory text/T :default ".")] (result/T Target text/T)
   (select-target (try/result (read input :directory directory)) input name))
 
 ; Finds a target in an already parsed declaration.
-(fn select-target [(data T) (input text/T) (name text/T)] (result/T Target text/T)
+(export/fn select-target [(data T) (input text/T) (name text/T)] (result/T Target text/T)
   (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
     ((Some item) (variant _ Ok item))
     (_ (raise (reader/diagnostic "lib.dx" input 0 (text/format "unknown target '" name "'"))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.
-(fn fetch-plan [(data T) (files (array/T text/T))] text/T
+(export/fn fetch-plan [(data T) (files (array/T text/T))] text/T
   (let/* [
     (git (array/map (get data git) (lambda [pin]
       (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))

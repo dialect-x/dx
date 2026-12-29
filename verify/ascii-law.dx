@@ -7,10 +7,10 @@
 (import std/wasm)
 
 ; Read constants as Wasm bit patterns even if the signed i32 value is negative.
-(fn/private word [(n i32/T)] text/T
+(fn word [(n i32/T)] text/T
   (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
 
-(fn/private query [(difference i32/T) (mask i32/T) (first i32/T) (width i32/T)] text/T
+(fn query [(difference i32/T) (mask i32/T) (first i32/T) (width i32/T)] text/T
   (text/format
     "(set-logic QF_BV)\n"
     "(define-sort U () (_ BitVec 16))\n"
@@ -26,7 +26,7 @@
     "(check-sat)"))
 
 ; Tail calls can discard values below the arguments, so check the arity of each target.
-(fn/private body [(m fixture/Module) (index i32/T) (arity i32/T)] (option/T (array/T wasm/Instruction))
+(fn body [(m fixture/Module) (index i32/T) (arity i32/T)] (option/T (array/T wasm/Instruction))
   (let/* [
     (f (try/option (array/maybe-get (get m functions) index)))
     (signature (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
@@ -37,7 +37,7 @@
           (variant _ Some (array/of-list code))))
       (_ (variant _ None)))))
 
-(fn/private unequal [(code (list/T wasm/Instruction))] (option/T text/T)
+(fn unequal [(code (list/T wasm/Instruction))] (option/T text/T)
   (match (array/of-list code)
     ((:array (LocalGet 4) (LocalGet 5) (I32Xor) (I32Const difference) (I32Eq)
       (If _ (Value (Numeric (I32))) range (Some (Link (I32Const 0) (Empty)))))
@@ -48,7 +48,7 @@
     (_ (variant _ None))))
 
 ; A successful step increments both indices and branches back to the loop.
-(fn/private step [(code (list/T wasm/Instruction)) (type i32/T)] (option/T text/T)
+(fn step [(code (list/T wasm/Instruction)) (type i32/T)] (option/T text/T)
   (match (array/of-list code)
     ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU left) (LocalSet 4)
       (LocalGet 2) (LocalGet 3) (ArrayGetU right) (LocalSet 5)
@@ -63,7 +63,7 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private scan [(m fixture/Module) (type i32/T) (index i32/T)] (option/T text/T)
+(fn scan [(m fixture/Module) (type i32/T) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 4))
     ((:array (Loop _ (Value (Numeric (I32))) loop) (End))
       (match (array/of-list loop)
@@ -73,7 +73,7 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private compare [(m fixture/Module) (type i32/T) (index i32/T)] (option/T text/T)
+(fn compare [(m fixture/Module) (type i32/T) (index i32/T)] (option/T text/T)
   (match (try/option (body m index 2))
     ((:array (LocalGet 0) (ArrayLen) (LocalGet 1) (ArrayLen) (I32Eq)
       (If _ (Value (Numeric (I32))) same-length (Some (Link (I32Const 0) (Empty)))) (End))
@@ -85,7 +85,7 @@
 
 ; Produces a counterexample query for a validated one-unit comparison module.
 ; Returns None if any instruction on the path from check is unsupported.
-(fn counterexample [(source byte-array/T)] (option/T text/T)
+(export/fn counterexample [(source byte-array/T)] (option/T text/T)
   (let m (try/option (fixture/read source))
     (match (try/option (body m (get m entry) 2))
       ((:array (LocalGet 0) (ArrayNewFixed type 1) (RefCast {heap (TypeIndex a)})

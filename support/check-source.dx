@@ -10,24 +10,24 @@
 (import std/reader)
 (import std/text)
 
-(fn/private descend [(name text/T)] bool/T
+(fn descend [(name text/T)] bool/T
   (match name
     (".claude" true)
     ((:or "_build" "node_modules") false)
     (_ (! (text/starts-with name ".")))))
 
 ; The checkout name check ignores uppercase letters before a line break in the basename.
-(fn/private bad-name [(name text/T) (at i32/T)] bool/T
+(fn bad-name [(name text/T) (at i32/T)] bool/T
   (if (= at 0) false
     (match (text/code-unit-at name (- at 1))
       ((:or 10 13 8232 8233) false)
       ((:or (:range 65 90) 95) true)
       (_ (bad-name name (- at 1))))))
 
-(fn/private issue [(out text/Builder) (message text/T)] unit/T
+(fn issue [(out text/Builder) (message text/T)] unit/T
   (do (text/append out message) (text/append out "\n")))
 
-(fn/private file [(out text/Builder) (path text/T)] unit/T
+(fn file [(out text/Builder) (path text/T)] unit/T
   (match (cli/read-file-text path :follow false)
     ((Err (InvalidUtf8 _))
       (issue out (text/format path ": The encoded data was not valid for encoding utf-8")))
@@ -39,7 +39,7 @@
           (issue out (reader/diagnostic path source (get error offset) (get error message))))))))
 
 ; Matches the byte order of UTF-8 directory entries even when a name contains a surrogate pair.
-(fn/private walk [(out text/Builder) (path text/T)] unit/T
+(fn walk [(out text/Builder) (path text/T)] unit/T
   (match (cli/read-directory path)
     ((Err _) (cli/exit 2))
     ((Ok entries)

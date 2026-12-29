@@ -14,24 +14,24 @@
 (import std/vector)
 
 ; Describes a local lambda whose free variables can be passed as ordinary arguments.
-(struct Direct [(target body/Expr) (captures (array/T body/Expr)) (mut calls i32/T)])
-(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)
+(export/struct Direct [(target body/Expr) (captures (array/T body/Expr)) (mut calls i32/T)])
+(struct Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)
   (direct (option/T Direct)) (mut cell i32/T) (prior (Nullable Entry))])
 
 ; Tracks local declarations whose values are read by the emitted program.
-(struct/opaque T [(entries (map/T i32/T (Nullable Entry))) (forwarders bool/T) (command bool/T)])
+(export/struct/opaque T [(entries (map/T i32/T (Nullable Entry))) (forwarders bool/T) (command bool/T)])
 
 ; Generated bindings can share a source position while denoting distinct declarations.
-(fn/private find-entry [(items (Nullable Entry)) (token reader/Form)] (Nullable Entry)
+(fn find-entry [(items (Nullable Entry)) (token reader/Form)] (Nullable Entry)
   (match items
     (null (ref/null Entry))
     ((non-null item)
       (if (ref/same (get item token) token) items (find-entry (get item prior) token)))))
 
-(fn/private lookup [(live T) (token reader/Form)] (Nullable Entry)
+(fn lookup [(live T) (token reader/Form)] (Nullable Entry)
   (find-entry (map/get-or (get live entries) (get token start) (ref/null Entry)) token))
 
-(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
+(fn insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
   (direct (option/T Direct) :default (variant _ None)) (cell i32/T :default 0)] unit/T
   (let/* [
     (table (get live entries))
@@ -40,27 +40,27 @@
     (map/put table start (ref/nullable (new Entry token target read forward direct cell prior)))))
 
 ; Tests whether the binding needs a runtime value.
-(fn reads [(live T) (token reader/Form)] bool/T
+(export/fn reads [(live T) (token reader/Form)] bool/T
   (match (lookup live token)
     ((non-null item) (get item read))
     (_ false)))
 
 ; Tests whether a singleton array binding can use a local slot for its element.
-(fn local-cell [(live T) (token reader/Form)] bool/T
+(export/fn local-cell [(live T) (token reader/Form)] bool/T
   (match (lookup live token)
     ((non-null item) (!= (get item cell) 0))
     (_ false)))
 
 ; A positive cell depth permits direct reads and writes within the declaring function.
 ; Any reference use or capture permanently clears that permission.
-(fn/private record [(live T) (token reader/Form) (depth i32/T :default 0)] unit/T
+(fn record [(live T) (token reader/Form) (depth i32/T :default 0)] unit/T
   (match (lookup live token)
     ((non-null item) (do (set item read true) (if (= depth (get item cell)) () (set item cell 0))))
     (_ (insert live token (variant _ None) true))))
 
 ; Resolves a call through immutable aliases of a named function.
 ; Other uses still read the original value so escaping callbacks retain their identity.
-(fn callee [(live T) (expr body/Expr)] body/Expr
+(export/fn callee [(live T) (expr body/Expr)] body/Expr
   (match (get expr op)
     ((Local token)
       (match (lookup live token)
@@ -70,7 +70,7 @@
 
 ; Look through the result only to identify the function.
 ; The original initializer still evaluates every prefix at the binding site.
-(fn/private named [(live T) (expr body/Expr) (depth i32/T)] body/Expr
+(fn named [(live T) (expr body/Expr) (depth i32/T)] body/Expr
   (if (= depth 0) expr
     (match (get expr op)
       ((Do steps) :when (> (array/length steps) 0)
@@ -81,7 +81,7 @@
       (_ (callee live expr)))))
 
 ; Collect captures in first-read order only for small expressions with no inner binders or exits.
-(fn/private simple [(expr body/Expr) (params (array/T declaration/Parameter)) (captures (vector/T body/Expr))
+(fn simple [(expr body/Expr) (params (array/T declaration/Parameter)) (captures (vector/T body/Expr))
   (depth i32/T) (command bool/T)] bool/T
   (and (> depth 0)
     (match (fold/control expr command)
@@ -100,14 +100,14 @@
       (_ false))))
 
 ; Shares a call count across aliases while leaving an escaping closure in its original slot.
-(fn direct [(live T) (target body/Expr)] (option/T Direct)
+(export/fn direct [(live T) (target body/Expr)] (option/T Direct)
   (match (get target op)
     ((Local token)
       (match (lookup live token) ((non-null (:as {read false} item)) (get item direct)) (_ (variant _ None))))
     (_ (variant _ None))))
 
 ; Learn targets in source order before scanning reads in reverse.
-(fn/private define [(live T) (binding body/Binding) (depth i32/T :default 16) (frame i32/T :default 0)] unit/T
+(fn define [(live T) (binding body/Binding) (depth i32/T :default 16) (frame i32/T :default 0)] unit/T
   (match (lookup live (get binding token))
     ((non-null _) ())
     (null
@@ -136,7 +136,7 @@
 
 ; Moves a call into the final step of its target expression, keeping argument effects after the prefix.
 ; An immediate lambda can share its caller’s frame only when its body cannot exit that frame.
-(fn simplify [(expr body/Expr) (total (-> text/T bool/T))] body/Expr
+(export/fn simplify [(expr body/Expr) (total (-> text/T bool/T))] body/Expr
   (match (get expr op)
     ((Call {op (Do steps)} args) :when (> (array/length steps) 0)
       (let last (- (array/length steps) 1)
@@ -156,27 +156,27 @@
     (_ expr)))
 
 ; Each pending action carries the rest of the traversal without a separate list node.
-(enum/private Steps (Done) (Visit body/Expr bool/T Steps) (Define body/Binding Steps))
+(enum Steps (Done) (Visit body/Expr bool/T Steps) (Define body/Binding Steps))
 
-(fn/private need [(expr body/Expr) (rest Steps)] Steps
+(fn need [(expr body/Expr) (rest Steps)] Steps
   (variant _ Visit expr true rest))
 
 ; Only the last value in a sequence can be read by its parent.
-(fn/private sequence [(steps (array/T body/Expr)) (i i32/T) (needed bool/T) (rest Steps)] Steps
+(fn sequence [(steps (array/T body/Expr)) (i i32/T) (needed bool/T) (rest Steps)] Steps
   (if (= i (array/length steps)) rest
     (sequence steps (+ i 1) needed
       (variant _ Visit (array/get steps i) (and needed (= (+ i 1) (array/length steps))) rest))))
 
 ; Checks whether skipping this expression preserves effects, traps and control flow.
-(fn harmless [(expr body/Expr) (total (-> text/T bool/T))] bool/T
+(export/fn harmless [(expr body/Expr) (total (-> text/T bool/T))] bool/T
   (safe expr total 16 (variant _ None)))
 
 ; Checks a complete function body where a return exits only the discarded call.
 ; The resolver bounds the total number of calls followed across sibling expressions.
-(fn harmless-body [(expr body/Expr) (total (-> text/T bool/T)) (resolve (-> body/Expr (option/T body/Expr)))] bool/T
+(export/fn harmless-body [(expr body/Expr) (total (-> text/T bool/T)) (resolve (-> body/Expr (option/T body/Expr)))] bool/T
   (safe expr total 16 (variant _ Some resolve)))
 
-(fn/private safe [(expr body/Expr) (total (-> text/T bool/T)) (depth i32/T)
+(fn safe [(expr body/Expr) (total (-> text/T bool/T)) (depth i32/T)
   (resolver (option/T (-> body/Expr (option/T body/Expr))))] bool/T
   (and (> depth 0)
     (match (get expr op)
@@ -208,7 +208,7 @@
       (_ false))))
 
 ; Recognizes a discarded call through a local lambda without replacing escaping closure values.
-(fn unused-lambda-call [(live T) (target body/Expr) (total (-> text/T bool/T))] bool/T
+(export/fn unused-lambda-call [(live T) (target body/Expr) (total (-> text/T bool/T))] bool/T
   (match (get target op)
     ((Local token)
       (match (lookup live token)
@@ -217,13 +217,13 @@
     (_ false)))
 
 ; Pushes every operand so the last one is visited first.
-(fn/private operands [(args (array/T body/Expr)) (rest Steps)] Steps
+(fn operands [(args (array/T body/Expr)) (rest Steps)] Steps
   (array/fold args rest (lambda [stack arg] (need arg stack))))
 
 ; A null classifier selects a structural walk and skips the emitter’s demand rules.
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
-(fn/private children [(live T) (expr body/Expr) (rest Steps) (total (Nullable (-> text/T bool/T)))
+(fn children [(live T) (expr body/Expr) (rest Steps) (total (Nullable (-> text/T bool/T)))
   (needed bool/T :default true) (frame i32/T :default 0)] Steps
   (let all (ref/is-null total) (match (if all (get expr op) (fold/control expr (get live command)))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
@@ -307,7 +307,7 @@
       (Break _) (Continue _)) rest))))
 
 ; Suspend the outer work list while visiting a closure so even direct reads count as captures.
-(fn/private scan [(live T) (total (-> text/T bool/T)) (steps Steps)
+(fn scan [(live T) (total (-> text/T bool/T)) (steps Steps)
   (parents (list/T Steps)) (frame i32/T)] T
   (match steps
     ((Done)
@@ -323,10 +323,10 @@
         (_ (scan live total (children live expr rest (ref/nullable total) needed frame) parents frame))))))
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
-(fn references [(expr body/Expr)] (list/T body/Expr)
+(export/fn references [(expr body/Expr)] (list/T body/Expr)
   (collect (new T (map/create) false false) (need expr (variant _ Done)) (list/empty)))
 
-(fn/private collect [(live T) (steps Steps) (out (list/T body/Expr))] (list/T body/Expr)
+(fn collect [(live T) (steps Steps) (out (list/T body/Expr))] (list/T body/Expr)
   (match steps
     ((Done) out)
     ((Define binding rest) (collect live (need (get binding value) rest) out))
@@ -338,13 +338,13 @@
           (_ (collect live next out)))))))
 
 ; Recognizes an argument whose helper can invoke its callback under a checked row.
-(fn row-argument [(arg body/Argument)] bool/T
+(export/fn row-argument [(arg body/Argument)] bool/T
   (match (get arg contract)
     ((non-null {type {permissions (non-null {slots slots})}}) (> (array/length slots) 0))
     (_ false)))
 
 ; Defers a forwarder only when a named callee can supply its actual receivers.
-(fn/private forward-argument [(target body/Expr) (arg body/Argument)] bool/T
+(fn forward-argument [(target body/Expr) (arg body/Argument)] bool/T
   (match (get target op)
     ((Function _ _)
       (match (array/maybe-get (get (get target type) args) (get arg slot))
@@ -352,7 +352,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private local-use [(uses T) (value body/Expr) (rest Steps) (forward bool/T :default false)] Steps
+(fn local-use [(uses T) (value body/Expr) (rest Steps) (forward bool/T :default false)] Steps
   (match (get value op)
     ((Local token)
       (do
@@ -364,13 +364,13 @@
     (_ (need value rest))))
 
 ; Defer the same callback values when forwarding an argument and inspecting a checked write.
-(fn/private stored-callback [(type signature/Type)] bool/T
+(fn stored-callback [(type signature/Type)] bool/T
   (let leaf (default/row-leaf type)
     (or (function/closure-input leaf) (function/callback-arms leaf))))
 
 ; Follow only values that can become the forwarder.
 ; Conditions, guards and earlier expressions are ordinary reads even when the result is ignored.
-(fn/private forward-use [(uses T) (value body/Expr) (rest Steps)
+(fn forward-use [(uses T) (value body/Expr) (rest Steps)
   (capture (-> reader/Form body/Expr unit/T))] Steps
   (match (get value op)
     ((:or (Present inner) (Variant _ {name "Some"} (:array inner)) (Primitive "ref/nullable" (:array inner)))
@@ -400,18 +400,18 @@
     (_ (local-use uses value rest true))))
 
 ; Finds bindings returned directly or through immutable aliases without other escaping reads.
-(fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
+(export/fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
   (result-steps (new T (map/create) false false) fallback false (variant _ Visit expr false (variant _ Done))))
 
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
-(fn returned [(uses T) (token reader/Form)] bool/T
+(export/fn returned [(uses T) (token reader/Form)] bool/T
   (match (lookup uses token)
     ((non-null {read false forward true}) true)
     (_ false)))
 
 ; Only the value supplied to a return or checked write inherits its delayed position.
 ; Conditions, match subjects, guards and earlier sequence elements always run immediately.
-(fn/private value-steps [(live T) (expr body/Expr) (ordinary bool/T) (rest Steps)] Steps
+(fn value-steps [(live T) (expr body/Expr) (ordinary bool/T) (rest Steps)] Steps
   (match (get expr op)
     ((Let entries value) :when (! ordinary)
       (variant _ Visit value ordinary
@@ -431,7 +431,7 @@
 
 ; A use of a matched payload is a use of the saved result it came from.
 ; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
-(fn/private result-pattern [(part declaration/Pattern) (subject body/Expr) (rest Steps)] Steps
+(fn result-pattern [(part declaration/Pattern) (subject body/Expr) (rest Steps)] Steps
   (match (get part op)
     ((:or (Wildcard) (Null)) rest)
     ((Present child) (result-pattern child subject rest))
@@ -448,7 +448,7 @@
 
 ; A false visit flag denotes a result position here.
 ; All other reads escape unless they invoke the local directly.
-(fn/private result-steps [(uses T) (fallback bool/T) (nested bool/T) (steps Steps)] T
+(fn result-steps [(uses T) (fallback bool/T) (nested bool/T) (steps Steps)] T
   (match steps
     ((Done) uses)
     ((Define binding rest)
@@ -504,7 +504,7 @@
           (_ (value-steps uses expr ordinary rest)))))))
 
 ; Find the delayed body without discarding earlier effects in an initializer.
-(fn/private helper-value [(value body/Expr)] (option/T body/Expr)
+(fn helper-value [(value body/Expr)] (option/T body/Expr)
   (let tail (match (get value op)
     ((Do steps) :when (> (array/length steps) 0) (array/get steps (- (array/length steps) 1)))
     (_ value))
@@ -512,10 +512,10 @@
       ((Lambda _ _) (variant _ Some tail))
       (_ (variant _ None)))))
 
-(struct/private Facts [(source body/Expr) (bindings T) (indices T) (proofs T) (mut ready bool/T)])
+(struct Facts [(source body/Expr) (bindings T) (indices T) (proofs T) (mut ready bool/T)])
 
 ; Walk back from an index use to its parameter, visiting shared alias chains once.
-(fn/private record-index [(facts Facts) (token reader/Form)] unit/T
+(fn record-index [(facts Facts) (token reader/Form)] unit/T
   (let indices (get facts indices)
     (if (reads indices token) ()
       (do
@@ -526,7 +526,7 @@
 
 ; Index all immutable bindings and reads once, including reads inside nested closures.
 ; This walk does not discard dead code or follow the emitter's alias substitutions.
-(fn/private input-facts [(facts Facts)] T
+(fn input-facts [(facts Facts)] T
   (let bindings (get facts bindings)
     (do
       (if (get facts ready) ()
@@ -545,11 +545,11 @@
       bindings)))
 
 ; Resolves an input locally or continues the same proof at every possible returned argument.
-(enum InputCheck (Decided bool/T) (Follow body/Expr) (Alternatives (array/T body/Expr)))
+(export/enum InputCheck (Decided bool/T) (Follow body/Expr) (Alternatives (array/T body/Expr)))
 
 ; Check every possible callee and visit each binder once, including a repeated parameter.
 ; Conditions, guards and setup expressions remain in the ordinary walk.
-(fn/private every-target [(facts T) (seen T) (accept (-> body/Expr InputCheck)) (pending (list/T body/Expr))] bool/T
+(fn every-target [(facts T) (seen T) (accept (-> body/Expr InputCheck)) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
@@ -582,7 +582,7 @@
 
 ; Checks each returned lambda for an unread input, including results without a written row.
 ; Continues the proof at the caller for each returned parameter, including those returned during setup.
-(fn returned-inputs [(body body/Expr) (slot i32/T)
+(export/fn returned-inputs [(body body/Expr) (slot i32/T)
   (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
   (let/* [
     (targets (array/literal _ (list/prepend body (list/empty))))
@@ -612,7 +612,7 @@
       (variant _ Decided false))))
 
 ; Only defer scalar helpers when every alternative uses a parameter to select a callback.
-(fn/private indexed-target [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+(fn indexed-target [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
   (match (get target op)
     ((:or (Local _) (Lambda _ _) (Do _) (If _ _ _) (Primitive "select" _) (Match _ _) (Let _ _))
       (every-target (input-facts facts) (new T (map/create) false false)
@@ -629,7 +629,7 @@
 
 ; Cache both outcomes by binder for this body alone.
 ; The selected slot belongs to the invocation and never enters this proof.
-(fn/private indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
+(fn indexed-helper [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
   (match (get target op)
     ((Local token)
       (let proofs (get facts proofs)
@@ -639,31 +639,31 @@
             (do (insert proofs token (variant _ None) answer) answer))))))
     (_ (indexed-target ctx facts target))))
 
-(struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
+(struct Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
 ; A checked parameter has its own proof even when the declaration ignores it.
 ; A factory can return a closure that captures another argument and ignores this one.
-(fn/private unread-candidate [(helper bool/T) (output signature/Type) (arg body/Argument)] bool/T
+(fn unread-candidate [(helper bool/T) (output signature/Type) (arg body/Argument)] bool/T
   (or (! (ref/is-null (get arg contract)))
     (and (or helper (signature/callable output)) (function/closure-input (get (get arg value) type)))))
 
-(fn/private ordinary-input [(args (array/T signature/Type)) (slot i32/T)] bool/T
+(fn ordinary-input [(args (array/T signature/Type)) (slot i32/T)] bool/T
   (match (array/maybe-get args slot)
     ((Some input) (and (function/closure-input input) (! (signature/bounded input))))
     (_ false)))
 
 ; The helper must satisfy its bound for arbitrary arguments in this position.
-(fn/private omitted [(args (array/T signature/Type)) (slots (array/T i32/T)) (slot i32/T)] bool/T
+(fn omitted [(args (array/T signature/Type)) (slots (array/T i32/T)) (slot i32/T)] bool/T
   (and (ordinary-input args slot) (! (array/any slots (lambda [index] (= index slot))))))
 
 ; Recognizes an ordinary helper input whose use must be checked on the forwarded value.
-(fn unbounded-input [(target body/Expr) (slot i32/T)] bool/T
+(export/fn unbounded-input [(target body/Expr) (slot i32/T)] bool/T
   (match (signature/underlying (get target type))
     ({head (Builtin) name "->" permissions null :args} (ordinary-input args slot))
     (_ false)))
 
 ; Checks whether an ordinary closure parameter lies outside the helper's declared local row.
-(fn outside-row [(target body/Expr) (slot i32/T)] bool/T
+(export/fn outside-row [(target body/Expr) (slot i32/T)] bool/T
   (match (get target type)
     ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array)}) :args}
       (omitted args slots slot))
@@ -671,24 +671,24 @@
 
 ; Checks whether a returned helper needs a separate proof for an omitted input.
 ; A captured callback could receive the omitted argument itself.
-(fn outside-mixed-row [(target body/Expr) (slot i32/T)] bool/T
+(export/fn outside-mixed-row [(target body/Expr) (slot i32/T)] bool/T
   (match (signature/underlying (get target type))
     ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array _ :rest)}) :args}
       (omitted args slots slot))
     (_ false)))
 
-(fn/private unread-parameter [(bindings T) (params (array/T declaration/Parameter)) (slot i32/T)] bool/T
+(fn unread-parameter [(bindings T) (params (array/T declaration/Parameter)) (slot i32/T)] bool/T
   (match (array/maybe-get params slot)
     ((Some {token token projection (None)}) (! (reads bindings token)))
     (_ false)))
 
 ; Indexes a directly returned lambda once, including aliases and nested captures.
-(fn unread-parameters [(params (array/T declaration/Parameter)) (value body/Expr)] (-> i32/T bool/T)
+(export/fn unread-parameters [(params (array/T declaration/Parameter)) (value body/Expr)] (-> i32/T bool/T)
   (let bindings (input-facts (helper-facts value))
     (lambda [slot] (unread-parameter bindings params slot))))
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
-(fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T InputCheck))]
+(fn ignored-inputs [(facts Facts) (named (-> body/Expr i32/T InputCheck))]
   (-> body/Expr i32/T bool/T)
   (let/* [
     (cache ((map/create i32/T (list/T Proof))))
@@ -719,7 +719,7 @@
 
 ; Include captures of closures that can run when deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps Steps) (capture (-> reader/Form body/Expr unit/T))
+(fn helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps Steps) (capture (-> reader/Form body/Expr unit/T))
   (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr i32/T bool/T))] unit/T
   (match steps
     ((Done) ())
@@ -774,7 +774,7 @@
 
 ; Only delay the last lambda of a proved helper or a known unread initializer.
 ; Keep the enclosing let or sequence so its setup still establishes the local scope.
-(fn/private initializer [(uses T) (binding body/Binding) (rest Steps)] Steps
+(fn initializer [(uses T) (binding body/Binding) (rest Steps)] Steps
   (let value (get binding value)
     (match (lookup uses (get binding token))
       ((non-null {read false forward false target (Some saved)}) :when (ref/same value saved)
@@ -784,7 +784,7 @@
 
 ; Recognizes immutable arrays that can store closures or native function references.
 ; A generic factory can return a callback array after specialization.
-(fn callback-array [(type signature/Type)] bool/T
+(export/fn callback-array [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array item)}
       (match (signature/ordinary-reference item)
@@ -794,10 +794,10 @@
     (_ false)))
 
 ; A false visit flag defers the body of a stored or discarded callback during invocation analysis.
-(fn/private field-step [(checked bool/T) (value body/Expr) (rest Steps)] Steps
+(fn field-step [(checked bool/T) (value body/Expr) (rest Steps)] Steps
   (variant _ Visit value (! checked) rest))
 
-(fn/private field-steps [(items (array/T body/Initializer)) (rest Steps) (returned bool/T :default false)] Steps
+(fn field-steps [(items (array/T body/Initializer)) (rest Steps) (returned bool/T :default false)] Steps
   (array/fold items rest (lambda [stack item]
     (match (get item value)
       ({op (Lambda _ _)} :when (and returned (! (get (get item field) mutable))) stack)
@@ -805,7 +805,7 @@
 
 ; The unselected operand still runs every initializer, but no field can supply a callback to the caller.
 ; A checked write can expose other fields, so only a discarded operand can use this rule.
-(fn/private unselected [(expr body/Expr) (rest Steps) (visit (-> body/Expr unit/T))] Steps
+(fn unselected [(expr body/Expr) (rest Steps) (visit (-> body/Expr unit/T))] Steps
   (match (get expr op)
     ((Do steps) :when (> (array/length steps) 0)
       (let last (- (array/length steps) 1)
@@ -828,24 +828,24 @@
     (_ (variant _ Visit expr false rest))))
 
 ; A generated lambda can share a source location with another checked expression.
-(fn/private deferred [(uses T) (expr body/Expr)] bool/T
+(fn deferred [(uses T) (expr body/Expr)] bool/T
   (and (get uses forwarders)
     (match (lookup uses (get expr form))
       ((non-null {forward true target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
 ; Keeps a sequence through the first operand that cannot complete normally.
-(fn sequence-prefix [(steps (array/T body/Expr))] (array/T body/Expr)
+(export/fn sequence-prefix [(steps (array/T body/Expr))] (array/T body/Expr)
   (match (array/find-index steps (lambda [step] (signature/exits (get step type))))
     ((Some i) :when (< (+ i 1) (array/length steps))
       (array/init (+ i 1) (lambda [j] (array/get steps j))))
     (_ steps)))
 
 ; Tracks stored callback bodies and returned constructors by expression identity.
-(enum Returned (Empty) (One body/Expr) (Many T))
+(export/enum Returned (Empty) (One body/Expr) (Many T))
 
 ; Adds a returned value and builds an index only when another site needs it.
-(fn store [(sites Returned) (expr body/Expr)] Returned
+(export/fn store [(sites Returned) (expr body/Expr)] Returned
   (match sites
     ((Empty) (variant _ One expr))
     ((One first)
@@ -858,7 +858,7 @@
       (do (insert index (get expr form) (variant _ Some expr) false) sites))))
 
 ; Generated expressions can share a source position.
-(fn/private at-site [(bucket (Nullable Entry)) (expr body/Expr)] bool/T
+(fn at-site [(bucket (Nullable Entry)) (expr body/Expr)] bool/T
   (match bucket
     (null false)
     ((non-null item)
@@ -867,13 +867,13 @@
         (_ (at-site (get item prior) expr))))))
 
 ; Checks whether a factory returns this constructor or stores this callback.
-(fn delivered [(sites Returned) (expr body/Expr)] bool/T
+(export/fn delivered [(sites Returned) (expr body/Expr)] bool/T
   (match sites
     ((Empty) false)
     ((One value) (ref/same value expr))
     ((Many index) (at-site (map/get-or (get index entries) (get (get expr form) start) (ref/null Entry)) expr))))
 
-(fn/private inspect-steps [(returned Returned) (live T) (steps Steps) (visit (-> body/Expr unit/T))
+(fn inspect-steps [(returned Returned) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))
   (condition (-> body/Expr body/BooleanTail)) (until-exit bool/T)] unit/T
@@ -973,16 +973,16 @@
               (_ (value-steps live expr ordinary rest)))
             visit nested defer-fields delay fallback refine-match condition until-exit))))))
 
-(fn/private helper-facts [(expr body/Expr)] Facts
+(fn helper-facts [(expr body/Expr)] Facts
   (new Facts expr (new T (map/create) false false)
     (new T (map/create) false false) (new T (map/create) false false) false))
 
 ; Records local helper uses for the eager inspection of one checked function body.
-(struct/opaque Eager [(uses T) (captures (array/T body/Binding))])
+(export/struct/opaque Eager [(uses T) (captures (array/T body/Binding))])
 
 ; Collects helpers when neither delayed arguments nor forwarding depend on the caller.
 ; Replaying a capture still binds the helper in the current invocation.
-(fn eager [(ctx signature/Context) (expr body/Expr)] Eager
+(export/fn eager [(ctx signature/Context) (expr body/Expr)] Eager
   (let/* [
     (uses (new T (map/create) false false))
     (captures ((vector/create body/Binding)))]
@@ -993,7 +993,7 @@
       (new Eager uses (array/of-vector captures)))))
 
 ; Keeps local helper proofs and captured bodies in the same lexical context.
-(struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T InputCheck))
+(export/struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T InputCheck))
   (capture (-> reader/Form body/Expr unit/T)) (eager (option/T Eager))])
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
@@ -1004,7 +1004,7 @@
 ; Supply condition to resolve immutable guards in the current invocation.
 ; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
 ; Only invocation analysis may skip unreachable match arms, loop bodies or short-circuit operands.
-(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
+(export/fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
   (returned Returned :default (variant _ Empty))
@@ -1035,5 +1035,5 @@
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
-(fn analyze [(expr body/Expr) (total (-> text/T bool/T)) (command bool/T :default false)] T
+(export/fn analyze [(expr body/Expr) (total (-> text/T bool/T)) (command bool/T :default false)] T
   (scan (new T (map/create) false command) total (need expr (variant _ Done)) (list/empty) 1))

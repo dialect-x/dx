@@ -2,7 +2,7 @@
 (import constructor-preview)
 
 ; Reads the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] constructor-preview/PairFields)
+(export/import/fn value "expr" "value" [] constructor-preview/PairFields)
 
 ; Displays both fields with independent text limits.
 (fn main [] unit/T

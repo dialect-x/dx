@@ -3,7 +3,7 @@
 (import std/text)
 
 ; A valid Preview 1 function can still need a more capable execution host.
-(fn/private available [(owner text/T) (field text/T)] bool/T
+(fn available [(owner text/T) (field text/T)] bool/T
   (and (text/= owner "wasi_snapshot_preview1")
     (match field
       ((:or "args_get" "args_sizes_get" "clock_res_get" "clock_time_get" "environ_get" "environ_sizes_get"
@@ -17,6 +17,6 @@
       (_ false))))
 
 ; Describes an unavailable test import or accepts a known Preview 1 function name.
-(fn missing [(kind text/T) (owner text/T) (field text/T)] (option/T text/T)
+(export/fn missing [(kind text/T) (owner text/T) (field text/T)] (option/T text/T)
   (if (and (text/= kind "function") (available owner field)) (variant _ None)
     (variant _ Some (text/format "Missing test host " kind " " (json/quote owner) " " (json/quote field)))))

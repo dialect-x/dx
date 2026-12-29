@@ -4,7 +4,7 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private selected [(name text/T)] unit/T
+(fn selected [(name text/T)] unit/T
   (let/* [
     (file (text/format "hooks-" name))
     (source (match (cli/read-file-text (text/format file ".dx")) ((Ok data) data) (_ (trap))))
@@ -13,7 +13,7 @@
     (if (and
       (! (text/contains source "other"))
       (! (text/contains source "unused"))
-      (= (array/length (text/split source "(fn/private inc ")) 2)
+      (= (array/length (text/split source "(fn inc ")) 2)
       (match (wasm/exports bytes)
         ((Ok (Link {name actual} (Empty))) (text/= actual name))
         (_ false))
@@ -22,7 +22,7 @@
       () (do (cli/eprintln file) (cli/exit 1)))))
 
 ; Emits boundary literals or checks the callback dependencies of a selected export.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "hooks") (do (selected "run") (selected "alias")))
     ((:array family size)
@@ -31,6 +31,6 @@
         (count (match size ("full" 10000) ("over" 10001) (_ (trap))))
         (start (if bytes "byte-array/T (byte-array/literal" "(array/T i32/T) (array/literal i32/T"))
         (length (if bytes "byte-array/length" "array/length"))]
-        (cli/print (text/format "(global items " start " " (text/repeat "1 " count) "))\n"
-          "(fn size [] i32/T (" length " (global/get items)))"))))
+        (cli/print (text/format "(export/global items " start " " (text/repeat "1 " count) "))\n"
+          "(export/fn size [] i32/T (" length " (global/get items)))"))))
     (_ (trap))))

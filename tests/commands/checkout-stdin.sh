@@ -46,10 +46,10 @@ check passed
 # A checked edit passes its private compiler to the test runner under a fresh path each time.
 printf '%s\n' '(library "sample" (source "src") (expose price))' >tree/lib.dx
 mkdir tree/src
-printf '%s\n' '(fn cost [] i32/T 41)' >tree/src/price.dx
+printf '%s\n' '(export/fn cost [] i32/T 41)' >tree/src/price.dx
 printf '%s\n' '(import price)' '(test "cost" (= (price/cost) 42))' >tree/use.test.dx
 for run in 1 2; do
-  invoke 0 $'(fn cost [] i32/T 42)\n' select --check --as-module --test tree/use.test.dx \
+  invoke 0 $'(export/fn cost [] i32/T 42)\n' select --check --as-module --test tree/use.test.dx \
     --source '(replace (atom 41) 42)' tree/src/price.dx
   [[ ! -s err ]] || exit 1
 done

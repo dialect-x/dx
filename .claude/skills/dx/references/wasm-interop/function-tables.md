@@ -30,7 +30,7 @@ Use an `i64/literal` bit pattern for a limit above 9007199254740991.
 For instance, `(i64/literal "-1")` denotes the maximum unsigned 64-bit bound.
 
 ```dx
-(fn/private step [(value i32/T)] i32/T (+ value 1))
+(fn step [(value i32/T)] i32/T (+ value 1))
 (table slots i64/T funcref 2)
 (elements slots (i64/literal "1") [step])
 
@@ -59,7 +59,7 @@ A typed table or typed passive segment supplies the signature for generic entrie
 Imports and private functions visible in the declaring module can be used.
 An empty list at the table’s end is valid.
 To install entries later, declare `(passive-elements handlers [first second])` and use `(table/init callbacks handlers dst src count)`.
-Use [`passive-elements/private`](../../../../../docs/spec/external.md#private-element-segments) when only the declaring namespace should be able to read or drop the segment.
+Use [`passive-elements`](../../../../../docs/spec/external.md#private-element-segments) when only the declaring namespace should be able to read or drop the segment.
 The compiler can reuse the segment to fill tables and arrays.
 For example, `(array/from-elements funcref handlers 0 2)` copies two entries into a fresh array that also accepts nulls.
 Omitting the element type preserves the segment’s declared or inferred element type.
@@ -107,7 +107,7 @@ A function referenced only from a table also receives a native entry.
 
 ```dx
 (import std/pair)
-(fn/private parts [(n i32/T)] (pair/T i32/T i32/T) (pair/make n 7))
+(fn parts [(n i32/T)] (pair/T i32/T i32/T) (pair/make n 7))
 (table slots funcref 1)
 (elements slots 0 [(ref/values parts)])
 (export/values "parts" parts)

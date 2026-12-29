@@ -5,16 +5,16 @@
 (import std/text)
 
 ; Enables output only when comparing a complete input against the range command.
-(global (mut emit) bool/T false)
+(export/global (mut emit) bool/T false)
 ; Counts the offsets already transferred for the current source.
-(global (mut received) i32/T 0)
+(export/global (mut received) i32/T 0)
 
-(fn/private row [(i i32/T)] text/T
+(fn row [(i i32/T)] text/T
   (let offset (* 8 i)
     (text/format "[" (memory/load-i32 client/page offset) "," (memory/load-i32 client/page (+ offset 4)) "]")))
 
 ; Consumes one page of little-endian range pairs before the reader can overwrite it.
-(fn/private report [(count i32/T)] unit/T
+(fn report [(count i32/T)] unit/T
   (do
     (if (or (<= count 0) (> count 8192)) (trap) ())
     (if (global/get emit)
@@ -27,7 +27,7 @@
 ; Forwards the reader's callback without a Wasm result.
 (elements client/calls 0 [(ref/values report)])
 
-(fn/private parse [(name text/T) (source text/T)] unit/T
+(fn parse [(name text/T) (source text/T)] unit/T
   (do
     (global/set received 0)
     (let result (client/ranges (client/field source) (client/field name))
@@ -35,12 +35,12 @@
         (if (text/= error "") () (do (cli/eprintln error) (cli/exit 1)))))))
 
 ; Checks each file independently before concatenation so neighboring files cannot balance each other.
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (cli/read-file-text path)
     ((Ok source) (do (parse path source) source))
     ((Err _) (do (cli/eprintln path) (trap)))))
 
-(fn/private directory [(path text/T)] text/T
+(fn directory [(path text/T)] text/T
   (match (cli/read-directory path)
     ((Ok entries)
       (let/* [
@@ -51,10 +51,10 @@
           (text/join (array/map paths read) "\n"))))
     ((Err _) (trap))))
 
-(fn/private decimal [(i i32/T)] text/T
+(fn decimal [(i i32/T)] text/T
   (text/format "(new {x [" (if (= (i32/& i 1) 0) "" "-") "1.234567890123456789e" (- i 350) "] :y})"))
 
-(fn/private example [(name text/T)] text/T
+(fn example [(name text/T)] text/T
   (match name
     ("sugar" "[] {} (new {:x}) (with p {a :key :b}) (with {:map 2}) (new T x {:k 1})")
     ("atoms" "same same :same ::other :true true false null null? (new Foo {:x :y})")
@@ -67,7 +67,7 @@
     ("deep" (text/format (text/repeat "(" 4096) "x" (text/repeat ")" 4096)))
     (_ (trap))))
 
-(fn/private errors [(source text/T)] unit/T
+(fn errors [(source text/T)] unit/T
   (match (json/read source)
     ((Ok (Array cases))
       (do
@@ -84,7 +84,7 @@
     (_ (trap))))
 
 ; Generates a comparison input or emits the reader's complete range array for stdin.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "errors") (match (cli/read-stdin-text) ((Ok source) (errors source)) (_ (trap))))
     ((:array "example" name) (cli/print (example name)))

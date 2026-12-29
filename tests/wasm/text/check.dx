@@ -7,55 +7,55 @@
 (import std/text)
 
 ; Carries the line cursor returned by the provider.
-(type/alias Stream (iter/T (result/T text/T i32/T)))
+(export/type Stream (iter/T (result/T text/T i32/T)))
 
 ; Checks that a trie distinguishes isolated surrogates from complete pairs.
-(import/fn trie "trie" "check" [text/T text/T text/T] bool/T)
+(export/import/fn trie "trie" "check" [text/T text/T text/T] bool/T)
 ; Checks empty, scalar and composite formatting with side effects.
-(import/fn formatted "provider" "formatted" [] bool/T)
+(export/import/fn formatted "provider" "formatted" [] bool/T)
 ; Checks that an early return skips the remaining operands.
-(import/fn stopped "provider" "stopped" [] bool/T)
+(export/import/fn stopped "provider" "stopped" [] bool/T)
 ; Starts a word cursor.
-(import/fn words "provider" "words" [text/T] (iter/T text/Word))
+(export/import/fn words "provider" "words" [text/T] (iter/T text/Word))
 ; Checks a word and its scalar offsets or verifies exhaustion.
-(import/fn check-next "provider" "check-next" [(iter/T text/Word) text/T i32/T i32/T] bool/T)
+(export/import/fn check-next "provider" "check-next" [(iter/T text/Word) text/T i32/T i32/T] bool/T)
 ; Splits a text into fields.
-(import/fn fields "provider" "fields" [text/T text/T] (array/T text/T))
+(export/import/fn fields "provider" "fields" [text/T text/T] (array/T text/T))
 ; Checks both halves of a split or returns a sentinel for no match.
-(import/fn once "provider" "once" [text/T text/T text/T text/T] i32/T)
+(export/import/fn once "provider" "once" [text/T text/T text/T text/T] i32/T)
 ; Splits the input into two chunks separated by an empty chunk.
-(import/fn stream "provider" "stream" [text/T i32/T] Stream)
+(export/import/fn stream "provider" "stream" [text/T i32/T] Stream)
 ; Advances the line cursor or returns null on exhaustion.
-(import/fn pull "provider" "pull" [Stream] (Nullable text/T))
+(export/import/fn pull "provider" "pull" [Stream] (Nullable text/T))
 ; Splits the complete input into lines.
-(import/fn lines "provider" "lines" [text/T] (array/T text/T))
+(export/import/fn lines "provider" "lines" [text/T] (array/T text/T))
 ; Counts returned fields.
-(import/fn length "provider" "length" [(array/T text/T)] i32/T)
+(export/import/fn length "provider" "length" [(array/T text/T)] i32/T)
 ; Returns the field at an index.
-(import/fn field "provider" "field" [(array/T text/T) i32/T] text/T)
+(export/import/fn field "provider" "field" [(array/T text/T) i32/T] text/T)
 ; Joins fields with a separator.
-(import/fn join "provider" "join" [(array/T text/T) text/T] text/T)
+(export/import/fn join "provider" "join" [(array/T text/T) text/T] text/T)
 ; Allocates an empty builder.
-(import/fn builder "provider" "builder" [] text/Builder)
+(export/import/fn builder "provider" "builder" [] text/Builder)
 ; Appends a fragment without clearing the builder.
-(import/fn append "provider" "append" [text/Builder text/T] unit/T :wasm/type (FnRef text/Builder text/T unit/T))
+(export/import/fn append "provider" "append" [text/Builder text/T] unit/T :wasm/type (FnRef text/Builder text/T unit/T))
 ; Counts accumulated UTF-16 units.
-(import/fn units "provider" "units" [text/Builder] i32/T)
+(export/import/fn units "provider" "units" [text/Builder] i32/T)
 ; Reads a snapshot of the current fragments.
-(import/fn snapshot "provider" "snapshot" [text/Builder] text/T)
+(export/import/fn snapshot "provider" "snapshot" [text/Builder] text/T)
 ; Compares UTF-16 contents.
-(import/fn same "provider" "same" [text/T text/T] bool/T)
+(export/import/fn same "provider" "same" [text/T text/T] bool/T)
 ; Slices raw UTF-16 units without validating scalar boundaries.
-(import/fn slice "provider" "slice" [text/T i32/T i32/T] text/T)
+(export/import/fn slice "provider" "slice" [text/T i32/T i32/T] text/T)
 ; Searches for a unit at or after a given offset.
-(import/fn scan "provider" "scan" [text/T i32/T i32/T] i32/T)
+(export/import/fn scan "provider" "scan" [text/T i32/T i32/T] i32/T)
 ; Counts fields after splitting and rejoining repeated separators.
-(import/fn many "provider" "many" [i32/T] i32/T)
+(export/import/fn many "provider" "many" [i32/T] i32/T)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Text check failed for " label)) (cli/exit 1))))
 
-(fn/private raw-units [] unit/T
+(fn raw-units [] unit/T
   (let/* [
     (raw (u16-array/literal 56320 97 55357 56898 55296))
     (input (ref/cast text/T raw))]
@@ -77,7 +77,7 @@
           (ref/cast text/T (u16-array/literal (text/code-unit-at pair 1)))
           pair)))))))
 
-(fn/private snapshots [] unit/T
+(fn snapshots [] unit/T
   (let out (builder)
     (do
       (expect "empty builder" (and (same (snapshot out) "") (= (units out) 0)))
@@ -91,10 +91,10 @@
           (expect "snapshot" (and (= (units out) 7) (same saved "🙂") (same (snapshot out) "🙂🟡x🟡")))))
       (expect "independent builder" (same (snapshot (builder)) "")))))
 
-(fn/private exhausted [(cursor (iter/T text/Word))] bool/T
+(fn exhausted [(cursor (iter/T text/Word))] bool/T
   (and (check-next cursor "" -1 -1) (check-next cursor "" -1 -1)))
 
-(fn/private word-cases [] unit/T
+(fn word-cases [] unit/T
   (do
     (expect "empty words" (and (exhausted (words "")) (exhausted (words " \r\t\n"))))
     (let cursor (words "  🙂e\u0301\t\tβ\u00a0x  z ")
@@ -104,16 +104,16 @@
       (expect "vertical whitespace" (and (check-next cursor "a" 0 1)
         (check-next cursor "b" 2 3) (check-next cursor "c" 4 5) (exhausted cursor))))))
 
-(fn/private matches [(items (array/T text/T)) (expected (array/T text/T))] bool/T
+(fn matches [(items (array/T text/T)) (expected (array/T text/T))] bool/T
   (and (= (length items) (array/length expected))
     (iter/all (iter/range 0 (length items)) (lambda [i] (same (field items i) (array/get expected i))))))
 
-(fn/private split [(s text/T) (separator text/T) (expected (array/T text/T)) (joined text/T)] unit/T
+(fn split [(s text/T) (separator text/T) (expected (array/T text/T)) (joined text/T)] unit/T
   (let items (fields s separator)
     (expect (text/format "split " s " by " separator) (and
       (matches items expected) (same (join items separator) s) (same (join items "|") joined)))))
 
-(fn/private split-cases [] unit/T
+(fn split-cases [] unit/T
   (do
     (split "" ":" (array/literal _ "") "")
     (split "" "" (array/literal _) "")
@@ -137,7 +137,7 @@
       (= (once "" "" "" "") 1)))
     (expect "many fields" (= (many 50000) 50001))))
 
-(fn/private line-case [(s text/T) (expected (array/T text/T))] unit/T
+(fn line-case [(s text/T) (expected (array/T text/T))] unit/T
   (let n (text/code-unit-length s)
     (do
       (iter/for-each (iter/range 0 (+ n 1)) (lambda [i]
@@ -151,7 +151,7 @@
               (ref/is-null (pull cursor)) (ref/is-null (pull cursor))))))))
       (expect "whole lines" (matches (lines s) expected)))))
 
-(fn/private line-cases [] unit/T
+(fn line-cases [] unit/T
   (do
     (line-case "" (array/literal _))
     (line-case "abc" (array/literal _ "abc"))
@@ -164,7 +164,7 @@
     (line-case "x\u2028y" (array/literal _ "x\u2028y"))))
 
 ; Checks UTF-16 boundaries, formatting, edits, builder snapshots and field cursors.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (number/check)
     (raw-units)

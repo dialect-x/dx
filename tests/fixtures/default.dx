@@ -6,9 +6,9 @@
 (import std/option)
 (import std/vector)
 
-(struct Token [])
-(struct (Box A) [(item A)] :derive [d/T])
-(struct (Node A) [
+(export/struct Token [])
+(export/struct (Box A) [(item A)] :derive [d/T])
+(export/struct (Node A) [
   (value A)
   (next (option/T (Node A)) :optional)
   (children (vector/T (Node A)))] :derive [d/T])
@@ -26,12 +26,12 @@
 (namespace policy
   (import std/default)
   (import std/option)
-  (enum/private Mode (Open) (Closed))
-  (struct/opaque (Settings A) [
+  (enum Mode (Open) (Closed))
+  (export/struct/opaque (Settings A) [
     (mode Mode :default (variant _ Closed))
     (attempts i32/T :default 3)
     (key (option/T A) :optional)] :derive [default/T])
-  (fn (valid A) [(s (Settings A))] bool/T
+  (export/fn (valid A) [(s (Settings A))] bool/T
     (and (match (get s mode) ((Closed) true) (_ false))
       (= (get s attempts) 3)
       (match (get s key) ((None) true) (_ false)))))
@@ -39,14 +39,14 @@
 (test "opaque defaults do not constrain omitted fields"
   (policy/valid ((d/value (policy/Settings Token)))))
 
-(global (mut count) i32/T 0)
-(struct Step [(index i32/T)])
-(fn/private step [] Step
+(export/global (mut count) i32/T 0)
+(export/struct Step [(index i32/T)])
+(fn step [] Step
   (do
     (global/set count (+ (global/get count) 1))
     (new Step (global/get count))))
 (impl d/T Step (value step))
-(struct Sequence [(start Step) (mut end Step)] :derive [d/T])
+(export/struct Sequence [(start Step) (mut end Step)] :derive [d/T])
 
 (test "required fields call their factories once in declaration order"
   (let (s Sequence) (d/value)
@@ -54,11 +54,11 @@
       (= (get (get s end) index) 2)
       (= (global/get count) 2))))
 
-(struct Key [(id i32/T)] :derive [equal/Eq hash/Hash])
-(struct (Catalog V K) [(index (Index K V))] :derive [d/T])
-(struct (Index K V) [(entries (map/T K V))] :derive [d/T])
+(export/struct Key [(id i32/T)] :derive [equal/Eq hash/Hash])
+(export/struct (Catalog V K) [(index (Index K V))] :derive [d/T])
+(export/struct (Index K V) [(entries (map/T K V))] :derive [d/T])
 
-(fn/private (empty-catalog V (K hash/Hash)) [] (Catalog V K) (d/value))
+(fn (empty-catalog V (K hash/Hash)) [] (Catalog V K) (d/value))
 
 (test "nested map defaults require hashing on the key alone"
   (let/* [
@@ -68,7 +68,7 @@
       (map/put items (new Key 7) (new Token))
       (match (map/get items (new Key 7)) ((Some _) true) (_ false)))))
 
-(struct (Group A) [(members (set/T A))] :derive [d/T equal/Eq])
+(export/struct (Group A) [(members (set/T A))] :derive [d/T equal/Eq])
 
 (test "derived equality and defaults share a set element's hashing requirement"
   (let/* [
@@ -78,7 +78,7 @@
       (set/insert (get a members) (new Key 7))
       (! (equal/same a b)))))
 
-(struct (Selected A) [(item A) (seen (set/T A))] :derive [d/T])
+(export/struct (Selected A) [(item A) (seen (set/T A))] :derive [d/T])
 
 (test "one parameter may require a default and hashing"
   (let (selection (Selected i32/T)) (d/value)

@@ -5,14 +5,14 @@
 (import std/option)
 (import std/text)
 
-(fn/private checked-count [(denied bool/T) (path (option/T (array/T text/T))) (calls i32/T) (length i32/T)] i32/T
+(fn checked-count [(denied bool/T) (path (option/T (array/T text/T))) (calls i32/T) (length i32/T)] i32/T
   (if (and
     (= calls length)
     (bool/= denied (> calls 0))
     (bool/= denied (match path ((Some _) true) (_ false))))
     calls -1))
 
-(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (calls i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (calls i32/T)] bool/T
   (let counts (array/map cases (lambda [item]
     (match item
       ((Mapped {expected reject path route runs (:array run)})

@@ -6,12 +6,12 @@
 (import std/text)
 (import std/u16-array :as units)
 
-(fn/private parse [(s text/T)] version/T
+(fn parse [(s text/T)] version/T
   (match (version/try-parse s)
     ((Ok v) v)
     (_ (trap))))
 
-(fn/private before [(a text/T) (b text/T)] bool/T
+(fn before [(a text/T) (b text/T)] bool/T
   (let/* [
     (x (parse a))
     (y (parse b))]
@@ -85,7 +85,7 @@
           ((Equal) (= i j))
           ((Greater) (> i j)))))))))
 
-(fn/private label [(v version/T)] text/T
+(fn label [(v version/T)] text/T
   (match (version/prerelease v) ((Some s) s) (_ (trap))))
 
 (test "version access shares single identifiers and rebuilds dotted prereleases"

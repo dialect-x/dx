@@ -72,7 +72,7 @@
         ({expected false path (None) runs (:array {calls 0 result 126})} true)
         (_ false)))))
 
-(fn/private record-shapes [(items (array/T factory/Case)) (groups i32/T)] bool/T
+(fn record-shapes [(items (array/T factory/Case)) (groups i32/T)] bool/T
   (and
     (= (array/length items) (* groups 30))
     (= (array/count-if items (lambda [item] (get item expected))) (* groups 18))

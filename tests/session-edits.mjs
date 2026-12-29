@@ -4,15 +4,15 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs'
 /** Exercises import changes and recovery against a fresh checker process. */
 export async function checkImportEdits(file, dep, compare) {
   // Dropping an import makes its deleted file irrelevant in the same revision.
-  writeFileSync(file, '(fn run [] i32/T 7)')
+  writeFileSync(file, '(export/fn run [] i32/T 7)')
   rmSync(dep)
   await compare(true)
   await compare(true)
-  writeFileSync(file, '(import dep :as d) (fn run [] i32/T (d/value))')
+  writeFileSync(file, '(import dep :as d) (export/fn run [] i32/T (d/value))')
   await compare(false)
-  writeFileSync(dep, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(dep, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   await compare(true)
-  for (const edit of ['(fn value [] bool/T true)', '(', Buffer.from([0xff])]) {
+  for (const edit of ['(export/fn value [] bool/T true)', '(', Buffer.from([0xff])]) {
     writeFileSync(dep, edit)
     await compare(false)
   }
@@ -21,7 +21,7 @@ export async function checkImportEdits(file, dep, compare) {
   await compare(false)
   rmSync(dep, {recursive: true})
   await compare(false)
-  writeFileSync(dep, '(fn value [] i32/T 43)', {flag: 'wx'})
+  writeFileSync(dep, '(export/fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
 }
 
@@ -37,7 +37,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ['(do (keep "ok") (apply keep 42))', '(-> T0 T0)'],
     ['(do (keep 1) (keep 2) (let f (array/literal _ keep) 42))', '(-> i32/T i32/T)'],
   ]) {
-    writeFileSync(file, `(fn answer [] i32/T
+    writeFileSync(file, `(export/fn answer [] i32/T
   (let keep (lambda [x] x)
     ${body}))`)
     await compare(type !== null, type ? undefined : `${file}:3:34: argument 3 of 'if' expects bool/T, got i32/T`)
@@ -52,7 +52,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ['(do (put 1 n 0) (put 2 n 0))', '(-> T0 (array/T T0) i32/T unit/T)'],
     ['(put true b 0)', '(-> bool/T (array/T bool/T) i32/T unit/T)'],
   ]) {
-    writeFileSync(file, `(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
+    writeFileSync(file, `(export/fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
   (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))
     ${body}))`)
     await compare(type !== null, type ? undefined : `${file}:3:15: argument 2 of 'put' expects (array/T bool/T), got (array/T i32/T)`)
@@ -63,7 +63,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ['both (lambda [a b] (array/literal _ b a b))', '(both x x) (both 42 true)', "29: argument 2 of 'both'"],
     ['copies (lambda [x n] (array/repeat x n))', '(copies x 1) (apply copies 42 true)', "39: argument 2 of 'copies'"],
   ]) {
-    writeFileSync(file, `(fn (bad T) [(x T)] unit/T
+    writeFileSync(file, `(export/fn (bad T) [(x T)] unit/T
   (let ${helper}
     (do ${calls} ())))`)
     const diagnostic = `${file}:3:${expected} expects i32/T, got bool/T`
@@ -73,15 +73,15 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     '(select 41 0 flag)', '(do () (let step 41 step))', '(let/* [(n 41) (saved n) (n false)] (do n saved))',
     '(match flag (true 41) (false 0))', '(if flag (let x (return 7) false) 41)', '(id (if flag 41 0))']) {
     for (const call of ['step', 'apply step']) {
-      writeFileSync(file, `(fn (id A) [(x A)] A x)
-(fn answer [(flag bool/T)] i32/T
+      writeFileSync(file, `(export/fn (id A) [(x A)] A x)
+(export/fn answer [(flag bool/T)] i32/T
   (let step (lambda [n] (+ n 1))
     (+ 0 (${call} ${arg}))))`)
       assert.deepEqual(await request('type 3 22'), {ok: true, type: 'i32/T'}, call + ' ' + arg)
     }
   }
   // A position on the selected parameter shares its variable with the result.
-  writeFileSync(file, `(fn answer [] i32/T
+  writeFileSync(file, `(export/fn answer [] i32/T
   (let pick (lambda [x y] y)
     (if (pick 1 true) (pick 1 42) 0)))`)
   await compare(true)
@@ -99,9 +99,9 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ['(do (twice inc 1) (twice inc 40))', generic],
     ['(twice inc 40)', integer],
   ]) {
-    writeFileSync(file, `(fn inc [(n i32/T)] i32/T (+ n 1))
-(fn flip [(b bool/T)] bool/T (! b))
-(fn answer [] i32/T
+    writeFileSync(file, `(export/fn inc [(n i32/T)] i32/T (+ n 1))
+(export/fn flip [(b bool/T)] bool/T (! b))
+(export/fn answer [] i32/T
   (let twice (lambda [f x] (f (apply f x)))
     ${body}))`)
     await compare(type !== null, type ? undefined : `${file}:5:21: argument 2 of 'twice' expects bool/T, got i32/T`)
@@ -118,13 +118,13 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
   // Alternate a generic target with a concrete function of the same name.
   // The wrapper source and its two calls stay unchanged.
   writeFileSync(file, `(import dep :as d)
-(fn answer [] i32/T
+(export/fn answer [] i32/T
   (let keep (lambda [x] (d/id x))
     (if (keep true) (keep 42) 0)))`)
   for (const param of ['A', null, 'B']) {
     writeFileSync(dep, param
-      ? `(fn (id ${param}) [(value ${param})] ${param} value)`
-      : '(fn id [(value bool/T)] bool/T value)')
+      ? `(export/fn (id ${param}) [(value ${param})] ${param} value)`
+      : '(export/fn id [(value bool/T)] bool/T value)')
     await compare(param !== null, param ? undefined : `${file}:4:27: argument 1 of 'keep' expects bool/T, got i32/T`)
     if (param) {
       assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${param} ${param})`})
@@ -133,7 +133,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     }
   }
   // Changing only the forwarding order must refresh the local signature.
-  writeFileSync(dep, '(fn (pick A B) [(a A) (b B)] A a)')
+  writeFileSync(dep, '(export/fn (pick A B) [(a A) (b B)] A a)')
   for (const [args, type] of [
     ['x y', '(-> A B A)'],
     ['y x', '(-> B A A)'],
@@ -141,7 +141,7 @@ export async function checkCallbackEdits(file, dep, compare, request, checkType 
     ['y x', '(-> B A A)'],
   ]) {
     writeFileSync(file, `(import dep :as d)
-(fn answer [] unit/T
+(export/fn answer [] unit/T
   (let pick (lambda [x y] (d/pick ${args}))
     (do (pick true 42) (apply pick 42 true) ())))`)
     await compare(type !== null, type ? undefined : `${file}:4:36: argument 1 of 'apply' expects bool/T, got i32/T`)

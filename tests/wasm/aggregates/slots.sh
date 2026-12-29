@@ -1,7 +1,7 @@
 # Keep the explicit multi-result exports without duplicating implicit module exports.
 if [[ $group == "$suite" ]]; then
   for name in field local; do
-    sed -E '/^\(export /d;s@^\(fn (choose|fresh|early|split) @(fn/private \1 @' \
+    sed -E '/^\(export /d;s@^\(export/fn (choose|fresh|early|split) @(fn \1 @' \
       "$work/aggregate-$name.dx" >"$work/slots-$name.dx"
     mv "$work/slots-$name.dx" "$work/aggregate-$name.dx"
   done

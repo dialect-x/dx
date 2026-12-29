@@ -4,7 +4,7 @@
 (import std/text)
 (import std/text-change)
 
-(fn/private change [(start i32/T) (end i32/T) (value text/T)] text-change/T
+(fn change [(start i32/T) (end i32/T) (value text/T)] text-change/T
   (variant _ Edit (new line-index/Position 0 start) (new line-index/Position 0 end) value))
 
 (test "checked edits advance from the last success and roll back failed batches"
@@ -34,14 +34,14 @@
     (entry "main.dx")
     (dep "dep.dx")
     (paths (array/literal _ entry dep))
-    (sources (array/literal _ "(import dep) (fn main [] i32/T (dep/n))" "(fn n [] i32/T 1)"))]
+    (sources (array/literal _ "(import dep) (fn main [] i32/T (dep/n))" "(export/fn n [] i32/T 1)"))]
     (match (adapter/prepare-editor entry paths sources)
       ((Ok {first edit})
         (and
-          (match (edit dep (array/literal text-change/T (variant _ Replace "(fn n [] bool/T true)")))
+          (match (edit dep (array/literal text-change/T (variant _ Replace "(export/fn n [] bool/T true)")))
             ((Err _) true) (_ false))
-          (match (edit dep (array/literal _ (change 15 16 "9")))
-            ((Ok "(fn n [] i32/T 9)") true) (_ false))
+          (match (edit dep (array/literal _ (change 22 23 "9")))
+            ((Ok "(export/fn n [] i32/T 9)") true) (_ false))
           (match (edit entry (array/literal text-change/T (variant _ Replace "(import dep) (fn main [] i32/T (dep/n))")))
             ((Ok _) true) (_ false))))
       (_ false))))
@@ -51,8 +51,8 @@
     (entry "main.dx")
     (dep "std/value.dx")
     (paths (array/literal _ entry dep))
-    (sources (array/literal _ "(fn main [] i32/T 0)" "(fn n [] i32/T 1)"))
-    (changed "(fn n [] bool/T true)")
+    (sources (array/literal _ "(fn main [] i32/T 0)" "(export/fn n [] i32/T 1)"))
+    (changed "(export/fn n [] bool/T true)")
     (rejected "(import std/value) (fn main [] i32/T (value/n))")
     (accepted "(import std/value) (fn main [] bool/T (value/n))")]
     (match (adapter/prepare-editor entry paths sources)
@@ -64,29 +64,29 @@
             ((Err _) true) (_ false))
           (match (edit entry (array/literal text-change/T (variant _ Replace accepted)))
             ((Ok text) (text/= text accepted)) (_ false))
-          (match (edit dep (array/literal text-change/T (variant _ Replace "(fn n [] i32/T 2)")))
+          (match (edit dep (array/literal text-change/T (variant _ Replace "(export/fn n [] i32/T 2)")))
             ((Err _) true) (_ false))
-          (match (edit dep (array/literal _ (change 16 20 "false")))
-            ((Ok "(fn n [] bool/T false)") true) (_ false))))
+          (match (edit dep (array/literal _ (change 23 27 "false")))
+            ((Ok "(export/fn n [] bool/T false)") true) (_ false))))
       (_ false))))
 
 (test "checked edit sessions reject an invalid initial snapshot"
-  (match (adapter/prepare-editor "main.dx" (array/literal _ "main.dx") (array/literal _ "(fn n [] i32/T false)"))
+  (match (adapter/prepare-editor "main.dx" (array/literal _ "main.dx") (array/literal _ "(export/fn n [] i32/T false)"))
     ((Err _) true) (_ false)))
 
 (test "editor inspection refreshes dependency types and locations and rejects invalid revisions"
   (let/* [
     (entry "main.dx")
     (paths (array/literal _ entry "dep.dx"))
-    (sources (array/literal _ "(import dep) (fn main [] unit/T (do (dep/n) ()))" "(fn n [] i32/T 1)"))
+    (sources (array/literal _ "(import dep) (fn main [] unit/T (do (dep/n) ()))" "(export/fn n [] i32/T 1)"))
     (offsets (array/literal _ 37))
-    (updated "[{\"type\":\"(-> bool/T)\",\"definition\":\"dep.dx:2:5\"}]")]
+    (updated "[{\"type\":\"(-> bool/T)\",\"definition\":\"dep.dx:2:12\"}]")]
     (match (adapter/prepare-editor entry paths sources)
       ((Ok [edit inspect])
         (and
           (match (inspect offsets)
-            ((Ok "[{\"type\":\"(-> i32/T)\",\"definition\":\"dep.dx:1:5\"}]") true) (_ false))
-          (match (edit "dep.dx" (array/literal text-change/T (variant _ Replace "; changed\n(fn n [] bool/T true)")))
+            ((Ok "[{\"type\":\"(-> i32/T)\",\"definition\":\"dep.dx:1:12\"}]") true) (_ false))
+          (match (edit "dep.dx" (array/literal text-change/T (variant _ Replace "; changed\n(export/fn n [] bool/T true)")))
             ((Ok _) true) (_ false))
           (match (inspect offsets) ((Ok s) (text/= s updated)) (_ false))
           (match (edit "dep.dx" (array/literal text-change/T (variant _ Replace "(fn other [] i32/T 0)")))

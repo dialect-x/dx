@@ -7,9 +7,9 @@
 (import std/utf8)
 
 ; Reads each CSV record or reports the first input or syntax error.
-(type/alias Rows (iter/T (result/T csv/Row text/T)))
+(export/type Rows (iter/T (result/T csv/Row text/T)))
 
-(fn/private rows [(path text/T) (read cli/Reader)] Rows
+(fn rows [(path text/T) (read cli/Reader)] Rows
   (let describe (input/describe path)
     (iter/map (csv/try-rows (utf8/read-chunks read)) (lambda [row]
       (result/map-error row (lambda [cause]
@@ -18,7 +18,7 @@
           ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset)))))))))
 
 ; Creates a fresh CSV parser per input and closes each file before moving on.
-(fn each [(plan input/Plan) (use (-> input/Output Rows input/Limit (result/T unit/T text/T)))] unit/T
+(export/fn each [(plan input/Plan) (use (-> input/Output Rows input/Limit (result/T unit/T text/T)))] unit/T
   (input/write plan (lambda [out]
     (input/each out (lambda [path limit]
       (cli/with-input path (lambda [read] (use out (rows path read) limit))))))))

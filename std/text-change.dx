@@ -4,11 +4,11 @@
 (import std/result)
 
 ; Replaces the whole document or a half-open range of zero-based UTF-16 positions.
-(enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
+(export/enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
 
 ; Copy retained units into the new document without validating unrelated host text.
 ; Both offsets are editor boundaries in the original input.
-(fn/private splice [(input text/T) (start i32/T) (end i32/T) (value text/T)] text/T
+(fn splice [(input text/T) (start i32/T) (end i32/T) (value text/T)] text/T
   (let/* [
     (tail (- (text/code-unit-length input) end))
     (size (text/code-unit-length value))
@@ -24,12 +24,12 @@
       (u16-array/copy out (+ start size) source end tail)
       (ref/cast text/T out))))
 
-(fn/private before [(a line-index/Position) (b line-index/Position)] bool/T
+(fn before [(a line-index/Position) (b line-index/Position)] bool/T
   (or (< (get a line) (get b line))
     (and (= (get a line) (get b line)) (< (get a column) (get b column)))))
 
 ; Stop at the target column without crossing a line break or splitting a pair.
-(fn/private seek-column [(s text/T) (at i32/T) (stop i32/T)] (option/T i32/T)
+(fn seek-column [(s text/T) (at i32/T) (stop i32/T)] (option/T i32/T)
   (if (= at stop)
     (if (line-index/is-editor-boundary s at) (variant _ Some at) (variant _ None))
     (match (text/code-unit-at s at)
@@ -37,7 +37,7 @@
       (_ (seek-column s (+ at 1) stop)))))
 
 ; Skip complete lines, treating a CR and a following LF as one break.
-(fn/private seek [(s text/T) (at i32/T) (lines i32/T) (units i32/T)] (option/T i32/T)
+(fn seek [(s text/T) (at i32/T) (lines i32/T) (units i32/T)] (option/T i32/T)
   (if (= lines 0)
     (if (> units (- (text/code-unit-length s) at)) (variant _ None) (seek-column s at (+ at units)))
     (if (= at (text/code-unit-length s)) (variant _ None)
@@ -48,24 +48,24 @@
             (seek s (if crlf (+ next 1) next) (- lines 1) units)))
           (_ (seek s next lines units)))))))
 
-(fn/private advance [(s text/T) (at i32/T) (from line-index/Position) (to line-index/Position)] (option/T i32/T)
+(fn advance [(s text/T) (at i32/T) (from line-index/Position) (to line-index/Position)] (option/T i32/T)
   (if (or (< (get to column) 0) (before to from)) (variant _ None)
     (let lines (- (get to line) (get from line))
       (seek s at lines (if (= lines 0) (- (get to column) (get from column)) (get to column))))))
 
 ; A CR or high surrogate can join the first unit on the other side of a splice.
-(fn/private can-join [(s text/T) (at i32/T)] bool/T
+(fn can-join [(s text/T) (at i32/T)] bool/T
   (and (> at 0)
     (match (text/code-unit-at s (- at 1))
       ((:or 13 (:range 55296 56319)) true)
       (_ false))))
 
-(struct/private Pending [(value text/T) (next i32/T)])
+(struct Pending [(value text/T) (next i32/T)])
 
 ; Apply edits within the inserted text before copying the unchanged prefix and suffix.
 ; Retry the first uncertain range on the whole document.
 ; Limit the extra scan to less than the text we can avoid copying.
-(fn/private edit-inserted [(changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T) (value text/T)
+(fn edit-inserted [(changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T) (value text/T)
   (kept i32/T)] Pending
   (let/* [
     (size (text/code-unit-length value))
@@ -83,7 +83,7 @@
 
 ; The prefix before the previous edit is unchanged.
 ; A splice can join CRLF or a surrogate pair across its start, invalidating that offset.
-(fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T)]
+(fn apply-from [(input text/T) (changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T)]
   (result/T text/T i32/T)
   (if (= i (array/length changes)) (variant _ Ok input)
     (match (array/get changes i)
@@ -103,5 +103,5 @@
 ; Applies changes in order with each range measured against the preceding result.
 ; Preserves unpaired units outside the edited range and rejects splitting an existing pair.
 ; @returns The final text or the zero-based index of the first invalid change.
-(fn try-apply [(input text/T) (changes (array/T T))] (result/T text/T i32/T)
+(export/fn try-apply [(input text/T) (changes (array/T T))] (result/T text/T i32/T)
   (apply-from input changes 0 (new line-index/Position 0 0) 0))

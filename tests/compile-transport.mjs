@@ -27,14 +27,14 @@ function module(bytes) {
   return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
 }
 
-const forms = '(fn/private fib [(n i32/T)] i32/T (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n' +
-  '(fn answer [] i32/T (compile (fib 20)))\n'
+const forms = '(fn fib [(n i32/T)] i32/T (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n' +
+  '(export/fn answer [] i32/T (compile (fib 20)))\n'
 const many = forms +
-  '(fn large [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
-  '(global/private enabled bool/T (compile (> 21 5)))\n' +
-  '(fn flag [] bool/T (global/get enabled))\n' +
+  '(export/fn large [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
+  '(global enabled bool/T (compile (> 21 5)))\n' +
+  '(export/fn flag [] bool/T (global/get enabled))\n' +
   '(test "values" (and (flag) (= 6765 (answer)) (i64/= (large) (i64/literal "-9007199254740993"))))\n'
-const failing = '(fn answer [] i32/T (compile (i32/div 1 0)))\n'
+const failing = '(export/fn answer [] i32/T (compile (i32/div 1 0)))\n'
 
 try {
   const entry = save('value "α".dx', many)

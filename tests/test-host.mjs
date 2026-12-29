@@ -78,7 +78,7 @@ async function sourceExamples() {
     '; @example', '; ~~~dx', '; (test "detached" missing)', '; ~~~', '',
     '; Summary.', '; ~~~dx', '; (test "unmarked" missing)', '; ~~~',
     '; @example', '; ~~~dx', '; (test "marked" (answer))', '; ~~~',
-    '(fn/private answer [] bool/T true)', '(test "ordinary" true)'
+    '(fn answer [] bool/T true)', '(test "ordinary" true)'
   ]
   writeFileSync(path, lines.join('\n'), {flag: 'wx'})
   for (const ending of ['\n', '\r\n', '\r']) {
@@ -94,9 +94,9 @@ async function sourceExamples() {
   utimesSync(path, 1, 1)
   await compareAt(directory, 1, '--list', name)
   await compareAt(directory, 1, '--filter', 'ordinary', name)
-  writeFileSync(path, '(test "ordinary" true)\n; prose @example\n; ~~~dx\n; (test "bad" missing)\n; ~~~\n(fn value [] bool/T true)')
+  writeFileSync(path, '(test "ordinary" true)\n; prose @example\n; ~~~dx\n; (test "bad" missing)\n; ~~~\n(export/fn value [] bool/T true)')
   await compareAt(directory, 0, '--list', name)
-  writeFileSync(path, '(fn value [] text/T "@example")\n(test "ordinary" true)')
+  writeFileSync(path, '(export/fn value [] text/T "@example")\n(test "ordinary" true)')
   await compareAt(directory, 0, '--list', name)
   await compareAt(directory, 0, name)
 
@@ -104,12 +104,12 @@ async function sourceExamples() {
   const module = 'example.test.dx'
   const example = join(directory, module)
   const source = ['(import leaf)', '; @example', '; ~~~dx', '; (test "computed"',
-    ';   (= (compile (leaf/value)) 42))', '; ~~~', '(fn value [] i32/T 42)', '(test "plain" true)'].join('\r\n')
-  writeFileSync(helper, '(fn value [] i32/T 42)', {flag: 'wx'})
+    ';   (= (compile (leaf/value)) 42))', '; ~~~', '(export/fn value [] i32/T 42)', '(test "plain" true)'].join('\r\n')
+  writeFileSync(helper, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(example, source, {flag: 'wx'})
   await compareAt(directory, 0, module)
   await compareAt(directory, 0, '.')
-  writeFileSync(helper, '(fn value [] i32/T 41)')
+  writeFileSync(helper, '(export/fn value [] i32/T 41)')
   utimesSync(helper, 1, 1)
   await compareAt(directory, 1, module)
   await compareAt(directory, 1, '--jobs', '2', name, module)
@@ -133,7 +133,7 @@ async function sourceExamples() {
     change(example, '\r\n' + source)
     await check(1)
     await check(0, 'list')
-    change(helper, '(fn value [] i32/T 42)')
+    change(helper, '(export/fn value [] i32/T 42)')
     await check(0)
     change(example, source.replace('42))', 'missing))'))
     await check(1, 'list')
@@ -175,10 +175,10 @@ async function mixedInputs() {
   const module = 'sample.dx'
   const create = (file, source) => writeFileSync(join(project, file), source, {flag: 'wx'})
   mkdirSync(join(project, 'docs'))
-  create('docs/leaf.dx', '(fn page [] bool/T true)')
-  create('leaf.dx', '(fn sample [] bool/T true)')
+  create('docs/leaf.dx', '(export/fn page [] bool/T true)')
+  create('leaf.dx', '(export/fn sample [] bool/T true)')
   create(page, '~~~dx\n(import leaf)\n(test "page" (leaf/page))\n~~~\n')
-  create(module, '(import leaf)\n; @example\n; ~~~dx\n; (test "example" (leaf/sample))\n; ~~~\n(fn value [] bool/T true)\n(test "ordinary" true)')
+  create(module, '(import leaf)\n; @example\n; ~~~dx\n; (test "example" (leaf/sample))\n; ~~~\n(export/fn value [] bool/T true)\n(test "ordinary" true)')
   create('empty.md', 'No tests here.')
   create('broken.dx', '(test "broken" missing)')
   const list = (status, ...args) => compareAt(project, status, '--list', ...args)
@@ -231,7 +231,7 @@ async function mixedInputs() {
   await run(1, page, 'broken.dx')
   create('failure.dx', '(test "failure" false)')
   await run(1, 'failure.dx', page, module)
-  writeFileSync(join(project, 'leaf.dx'), '(fn sample [] bool/T false)')
+  writeFileSync(join(project, 'leaf.dx'), '(export/fn sample [] bool/T false)')
   utimesSync(join(project, 'leaf.dx'), 1, 1)
   await run(1, page, module)
   create('errors.md', '~~~dx\n(test "bad" missing)\n~~~\n~~~dx\n(test "bad2" missing)\n~~~\n')
@@ -250,7 +250,7 @@ async function mixedInputs() {
   create('docs/bad.test.dx', '(test "invalid" missing)')
   await list(1, 'errors.md', 'docs')
   await run(1, 'docs', 'errors.md')
-  create('foreign.dx', '(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
+  create('foreign.dx', '(export/import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
   await run(1, page, 'foreign.dx')
   create('docs/nested.md/foreign.test.dx', readFileSync(join(project, 'foreign.dx')))
   await run(1, page, 'docs/nested.md')
@@ -272,7 +272,7 @@ async function checkoutPages() {
   const other = folder + '/other.MD'
   const empty = folder + '/empty.md'
   mkdirSync(join(cwd, folder))
-  writeFileSync(join(cwd, folder, 'helper.dx'), '(fn value [] bool/T true)', {flag: 'wx'})
+  writeFileSync(join(cwd, folder, 'helper.dx'), '(export/fn value [] bool/T true)', {flag: 'wx'})
   writeFileSync(join(cwd, other), '~~~dx\n(import helper)\n(test "猫" (helper/value))\n~~~\n', {flag: 'wx'})
   writeFileSync(join(cwd, empty), '', {flag: 'wx'})
   await compareAt(cwd, 0, '--list', '--jobs', '2', page, other, './' + page, empty)
@@ -284,10 +284,10 @@ async function checkoutPages() {
   await compareAt(cwd, 1, '--filter', 'absent', other, page)
   await compareAt(cwd, 1, empty, './' + empty)
   const helper = join(cwd, folder, 'helper.dx')
-  writeFileSync(helper, '(fn value [] bool/T false)')
+  writeFileSync(helper, '(export/fn value [] bool/T false)')
   utimesSync(helper, 1, 1)
   await compareAt(cwd, 1, page, other)
-  writeFileSync(helper, '(fn value [] bool/T true)')
+  writeFileSync(helper, '(export/fn value [] bool/T true)')
   writeFileSync(join(cwd, empty), fence.replace('true', 'missing') + fence)
   await compareAt(cwd, 1, '--list', other, empty, page)
   await compareAt(cwd, 1, '--list', '--filter', 'absent', empty, page)
@@ -297,7 +297,7 @@ async function checkoutPages() {
   await compareAt(cwd, 1, '--cases', '2', '--seed', '2147483647', page, empty)
   await compareAt(cwd, 0, '--cases', '1', '--seed', '2147483647', page, empty)
   // A missing host import on the last page leaves earlier results intact.
-  writeFileSync(join(cwd, empty), '~~~dx\n(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))\n~~~\n')
+  writeFileSync(join(cwd, empty), '~~~dx\n(export/import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))\n~~~\n')
   const general = await compareAt(cwd, 1, page, empty)
   assert.match(general.stderr, /Missing test host function "extra" "read"/)
   assert.equal(general.stdout.match(/ok guide\.md · first/g)?.length, 1)
@@ -384,7 +384,7 @@ async function unsaved() {
   const named = ['--stdin-file', name]
   const saved = '(test "on disk" true)'
   mkdirSync(join(project, dir))
-  writeFileSync(join(project, dir, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(join(project, dir, 'leaf.dx'), '(export/fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(join(project, name), saved, {flag: 'wx'})
   await compareAt(project, 0, name)
   const records = join(cache, 'dx-test-v1')
@@ -416,7 +416,7 @@ async function discovery() {
   add('.bad.test.dx', '(test "hidden" missing)')
   add('explicit.dx', '(test "explicit" true)')
   add('last.test.dx', '(test "last" false)')
-  add('a dir/leaf.dx', '(fn value [] i32/T 42)')
+  add('a dir/leaf.dx', '(export/fn value [] i32/T 42)')
   add('a dir/first.test.dx', '(import leaf)\n(test "match λ" (= 42 (leaf/value)))\n(test "other" true)')
   symlinkSync('a dir', join(project, 'alias'))
   symlinkSync('last.test.dx', join(project, 'alias.test.dx'))
@@ -461,7 +461,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   for (const [i, name] of inputs.entries()) {
     const path = join(project, name)
     mkdirSync(path)
-    writeFileSync(join(path, 'leaf.dx'), '(fn value [] i32/T ' + i + ')', {flag: 'wx'})
+    writeFileSync(join(path, 'leaf.dx'), '(export/fn value [] i32/T ' + i + ')', {flag: 'wx'})
     writeFileSync(join(path, 'value.test.dx'), '(import leaf)\n(test "pick λ" (= ' + i +
       ' (leaf/value)))\n(test "seed" [seed] (! (= seed 8)))', {flag: 'wx'})
   }
@@ -498,10 +498,10 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     run(0, count, '--filter', 'seed', ...once)
   }
   const leaf = join(project, inputs[1], 'leaf.dx')
-  change(leaf, '(fn value [] i32/T 0)')
+  change(leaf, '(export/fn value [] i32/T 0)')
   run(1, 1, ...once)
   run(1, 0, ...once)
-  change(leaf, '(fn value [] i32/T 1)')
+  change(leaf, '(export/fn value [] i32/T 1)')
   run(0, 1, ...once)
   const manifest = join(project, inputs[1], 'lib.dx')
   writeFileSync(manifest, '(', {flag: 'wx'})
@@ -547,7 +547,7 @@ async function filteredDiscovery() {
   add('a.test.dx', '(test "pick first" (= 42 (compile (+ 1 (compile 41))))) (test "excluded" false)')
   add('b.test.dx', '(test "other" false)')
   add('z lib/lib.dx', '(library "sample")')
-  add('z lib/leaf.dx', '(fn value [] i32/T 8)')
+  add('z lib/leaf.dx', '(export/fn value [] i32/T 8)')
   add('z lib/property.test.dx', '(import leaf)\n(test "pick seed" [seed] (! (= seed (compile (leaf/value)))))')
   const all = await compareAt(project, 1, '--seed', '5', '--cases', '2')
   assert.match(all.stdout, /2 passed, 2 failed, 0 file errors/)
@@ -562,9 +562,9 @@ async function filteredDiscovery() {
   const cold = await run(0, '--seed', '5', '--cases', '2')
   assert.match(cold.stdout, /pick first[\s\S]*pick seed \(2 cases\)\n2 passed, 0 failed, 0 file errors/)
   const leaf = join(project, 'z lib/leaf.dx')
-  change(leaf, '(fn value [] i32/T 6)')
+  change(leaf, '(export/fn value [] i32/T 6)')
   assert.match((await run(1, '--seed', '5', '--cases', '2')).stderr, /FAIL pick seed[\s\S]*case 2 of 2/)
-  change(leaf, '(fn value [] i32/T (i32/div 1 0))')
+  change(leaf, '(export/fn value [] i32/T (i32/div 1 0))')
   const trapped = await run(1, '--seed', '5', '--cases', '2')
   assert.match(trapped.stdout, /1 passed, 0 failed, 1 file error/)
   assert.match(trapped.stderr, /property\.test\.dx:2:.*compile-time expression trapped/)
@@ -573,7 +573,7 @@ async function filteredDiscovery() {
   const errors = await run(1, '--jobs', '2')
   assert.match(errors.stderr, /a\.test\.dx[\s\S]*property\.test\.dx/)
   change(first, original)
-  change(leaf, '(fn value [] i32/T 8)')
+  change(leaf, '(export/fn value [] i32/T 8)')
   const warm = await run(0, '--seed', '5', '--cases', '2', 'explicit.dx', '.', './a.test.dx', 'z lib')
   assert.match(warm.stdout, /pick explicit\nok \.\/a\.test\.dx[\s\S]*3 passed, 0 failed, 0 file errors/)
   assert.equal((await compareAt(project, 1, '--filter', 'absent')).stderr, 'No tests match "absent"\n')
@@ -604,7 +604,7 @@ function batchCompilation(project, files, trace, env, initial) {
   writeFileSync(join(library, 'sample.test.dx'), '(test "library" true)', {flag: 'wx'})
   const sibling = join(project, 'sibling.dx')
   const consumers = files.slice(4, 8)
-  writeFileSync(sibling, '(fn answer [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(sibling, '(export/fn answer [] i32/T 42)', {flag: 'wx'})
   for (const name of consumers) {
     const file = join(project, name)
     assert.equal(readFileSync(file, 'utf8'), '(test "range" true)')
@@ -664,7 +664,7 @@ function batchCompilation(project, files, trace, env, initial) {
     assert.equal(heap(small), heap(compiled.find(line => line.includes('--library'))))
     assert.equal(heap(small), heap(initial.calls.split('\n').find(line => line.includes(files[1]))))
   }
-  writeFileSync(sibling, '(fn answer [] i32/T 43)')
+  writeFileSync(sibling, '(export/fn answer [] i32/T 43)')
   utimesSync(sibling, 1, 1)
   const changed = builds()
   assert.equal(changed.length, consumers.length)
@@ -751,7 +751,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     return {...got, calls: readFileSync(trace, 'utf8')}
   }
   const leaf = join(project, 'leaf.dx')
-  const code = '(fn value [] i32/T 42)'
+  const code = '(export/fn value [] i32/T 42)'
   writeFileSync(leaf, code, {flag: 'wx'})
   writeFileSync(join(project, 'a.test.dx'), '(import leaf) (test "one" (= 42 (leaf/value)))', {flag: 'wx'})
   writeFileSync(join(project, 'steady.test.dx'), '(test "steady" true)', {flag: 'wx'})
@@ -1038,8 +1038,8 @@ function checkLibraries() {
   const lock = join(consumer, 'dx.lock')
   const leaf = join(provider, 'api.dx')
   const library = '(library "app" (depend dep (path "../provider")))'
-  const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
-  const value = '(fn value [] i32/T 42)'
+  const code = '(import dep/api)\n(export/fn main [] i32/T (api/value))'
+  const value = '(export/fn value [] i32/T 42)'
   writeFileSync(entry, code, {flag: 'wx'})
   writeFileSync(manifest, library, {flag: 'wx'})
   writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
@@ -1102,7 +1102,7 @@ async function libraryDiscovery() {
   mkdirSync(project)
   writeFileSync(entry, code, {flag: 'wx'})
   writeFileSync(manifest, '(library "app")', {flag: 'wx'})
-  writeFileSync(leaf, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(leaf, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   const directory = join(cache, 'dx-test-v1')
   mkdirSync(directory, {recursive: true})
   const prior = new Set(readdirSync(directory))
@@ -1127,9 +1127,9 @@ async function libraryDiscovery() {
   cachedSuite(changedSeed, ...replay, folder)
   await run(0, '--filter', 'answer')
   await run(1, '--filter', 'seed')
-  change(leaf, '(fn value [] i32/T 41)')
+  change(leaf, '(export/fn value [] i32/T 41)')
   await run(1, ...flags)
-  change(leaf, '(fn value [] i32/T 42)')
+  change(leaf, '(export/fn value [] i32/T 42)')
   await run(0, ...flags)
   writeFileSync(lock, '(broken)', {flag: 'wx'})
   await run(1, ...flags)
@@ -1160,7 +1160,7 @@ async function librarySessions() {
   const code = '(import leaf)\n(import std/text)\n(test "value" (text/= (text/format (leaf/value)) "42"))'
   mkdirSync(project)
   writeFileSync(manifest, '(library "demo")', {flag: 'wx'})
-  writeFileSync(leaf, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(leaf, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(source, code, {flag: 'wx'})
   const records = join(cache, 'dx-resident-v1')
   mkdirSync(records, {recursive: true})
@@ -1192,7 +1192,7 @@ async function librarySessions() {
   await resident([], blocked, async check => {
     await check(0)
     await check(0, 'list')
-    change(leaf, '(fn value [] i32/T 41)')
+    change(leaf, '(export/fn value [] i32/T 41)')
     await check(1)
     change(source, code.replace('42', '41'))
     await check(0)
@@ -1209,7 +1209,7 @@ async function librarySessions() {
     await check(0)
     change(source, code.replace('(leaf/value)', '(compile (leaf/value))').replace('42', '41'))
     await check(0)
-    change(leaf, '(fn value [] i32/T 42)')
+    change(leaf, '(export/fn value [] i32/T 42)')
     await check(1)
   }, suite)
   change(source, code)
@@ -1225,7 +1225,7 @@ async function librarySessions() {
   await resident([], env, async check => {
     await check(0)
     rmSync(manifest)
-    change(leaf, '(fn value [] i32/T 41)')
+    change(leaf, '(export/fn value [] i32/T 41)')
     await check(1)
     await check(0, 'list')
   }, suite)
@@ -1246,7 +1246,7 @@ async function workspaceSessions() {
   mkdirSync(provider)
   writeFileSync(manifest, library, {flag: 'wx'})
   writeFileSync(join(provider, 'lib.dx'), '(library "provider" (expose api))', {flag: 'wx'})
-  writeFileSync(api, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(api, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(source, code, {flag: 'wx'})
   const draft = code.replace('(api/value)', '(compile (api/value))')
   const checkDraft = (text, status, ...flags) => compareInput(cwd, text, status, ...options, ...flags, '--stdin-file', suite)
@@ -1267,9 +1267,9 @@ async function workspaceSessions() {
   await many(1, suite, loose, sibling)
   await many(1, '--filter', 'absent', loose, suite)
   change(join(cwd, loose), '(test "plain" true)')
-  change(api, '(fn value [] i32/T missing)')
+  change(api, '(export/fn value [] i32/T missing)')
   await many(1, '--jobs', '1', sibling, suite, loose)
-  change(api, '(fn value [] i32/T 42)')
+  change(api, '(export/fn value [] i32/T 42)')
   await many(0, workspace, suite)
   const execute = (status, ...args) => compareAt(cwd, status, ...options, ...args)
   const files = [sibling, loose, suite]
@@ -1298,11 +1298,11 @@ async function workspaceSessions() {
   await execute(0, '--filter', 'second', workspace)
   await execute(1, '--filter', 'missing', ...files)
   await compareAt(cwd, 1, '--workspace', project, sibling, suite)
-  change(api, '(fn value [] i32/T 41)')
+  change(api, '(export/fn value [] i32/T 41)')
   await execute(1, ...files)
-  change(api, '(fn value [] i32/T invalid)')
+  change(api, '(export/fn value [] i32/T invalid)')
   await execute(1, ...files)
-  change(api, '(fn value [] i32/T 42)')
+  change(api, '(export/fn value [] i32/T 42)')
   change(join(cwd, sibling), '(test "second" (= 1 (compile (i32/div 1 0))))')
   await execute(1, ...files)
   change(join(cwd, sibling), code.replace('"value"', '"second"'))
@@ -1314,14 +1314,14 @@ async function workspaceSessions() {
   await compareAt(cwd, 0, ...options, '--filter', 'val', '--list', './' + suite)
   change(source, code + '\n(test "never execute" (trap))')
   await list(0, '--filter', 'never execute')
-  change(source, '(import dep/api)\n; @example\n; ```dx\n; (test "example" (= 42 (api/value)))\n; ```\n(fn helper [] bool/T true)')
+  change(source, '(import dep/api)\n; @example\n; ```dx\n; (test "example" (= 42 (api/value)))\n; ```\n(export/fn helper [] bool/T true)')
   await list(0, '--filter', 'example')
   change(source, code + '\n(test "error" invalid)')
   await list(1)
   change(source, code)
-  change(api, '(fn value [] i32/T missing)')
+  change(api, '(export/fn value [] i32/T missing)')
   await list(1)
-  change(api, '(fn value [] i32/T 42)')
+  change(api, '(export/fn value [] i32/T 42)')
   await list(0)
   await checkDraft(draft, 0)
   await checkDraft(draft.replace('42', '41'), 1)
@@ -1339,15 +1339,15 @@ async function workspaceSessions() {
   // A narrower workspace must not restore the suite that could reach its sibling.
   await compareAt(cwd, 1, '--workspace', project, suite)
   await run(0)
-  change(api, '(fn value [] i32/T 41)')
+  change(api, '(export/fn value [] i32/T 41)')
   await run(1)
-  change(api, '(fn value [] i32/T 42)')
+  change(api, '(export/fn value [] i32/T 42)')
   change(source, code + '\n(test "other" false)')
   await run(0, '--filter', 'value')
   cachedSuite(await run(1, '--filter', 'other'), ...options, '--filter', 'other', suite)
   await run(1, '--filter', 'missing')
   await run(1)
-  change(source, '(fn helper [] bool/T true)')
+  change(source, '(export/fn helper [] bool/T true)')
   await run(1)
   change(source, code.replace('(api/value)', '(compile (api/value))'))
   await run(0)
@@ -1368,13 +1368,13 @@ async function workspaceSessions() {
   await resident(options, blocked, async check => {
     await check(0, 'list')
     await check(0)
-    change(api, '(fn value [] i32/T 41)')
+    change(api, '(export/fn value [] i32/T 41)')
     await check(1)
     await check(0, 'list')
-    change(api, '(fn value [] i32/T true)')
+    change(api, '(export/fn value [] i32/T true)')
     await check(1, 'list')
     await check(1)
-    change(api, '(fn value [] i32/T 42)')
+    change(api, '(export/fn value [] i32/T 42)')
     await check(0)
   }, suite)
   // Restore the library after fallback so the original workspace is needed again.
@@ -1387,7 +1387,7 @@ async function workspaceSessions() {
     await check(0)
   }, suite)
   rmSync(manifest)
-  writeFileSync(join(project, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(join(project, 'leaf.dx'), '(export/fn value [] i32/T 42)', {flag: 'wx'})
   change(source, code.replace('dep/api', 'leaf').replace('api/value', 'leaf/value'))
   cachedSuite(await run(0), ...options, suite)
   await resident(options, blocked, async check => {
@@ -1398,7 +1398,7 @@ async function workspaceSessions() {
 }
 
 function sessionSource() {
-  change(dependency, '(fn value [] i32/T 42)')
+  change(dependency, '(export/fn value [] i32/T 42)')
   return `(import leaf)
 (global (mut n) i32/T 0)
 (test "focus 🙂" [seed] (let old (global/get n) (do (global/set n seed) (= old 0))))
@@ -1438,7 +1438,7 @@ async function sessions() {
     await check(1)
     // Edit a helper and then change only tests under its new definition.
     const withHelper = code.replace('(test "focus value" (= 42 (leaf/value)))',
-      '(fn/private answer [] i32/T (+ (leaf/value) 1))\n(test "focus value" (= 43 (answer)))')
+      '(fn answer [] i32/T (+ (leaf/value) 1))\n(test "focus value" (= 43 (answer)))')
     change(entry, withHelper)
     await check(0)
     change(entry, withHelper.replace('false', '(= 1 2)'))
@@ -1451,9 +1451,9 @@ async function sessions() {
     await check(0)
     change(entry, code)
     await check(0)
-    change(dependency, '(fn value [] i32/T 41)')
+    change(dependency, '(export/fn value [] i32/T 41)')
     await check(1)
-    change(dependency, '(fn value [] i32/T 42)')
+    change(dependency, '(export/fn value [] i32/T 42)')
   })
   const damaged = Buffer.from(original)
   damaged[damaged.length - 1] ^= 1
@@ -1466,10 +1466,10 @@ async function sessions() {
   assert.notDeepEqual(readFileSync(saved), original)
   await resident(selection, blocked, async check => {
     await check(0, 'list')
-    change(dependency, '(fn value [] i32/T 41)')
+    change(dependency, '(export/fn value [] i32/T 41)')
     await check(1)
   })
-  change(dependency, '(fn value [] i32/T 42)')
+  change(dependency, '(export/fn value [] i32/T 42)')
   await resident(selection, blocked, async check => {
     change(entry, code.replace('= 42', '= 41'))
     await check(1)
@@ -1485,7 +1485,7 @@ async function sessions() {
     assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test, list, results, test-import, list-import or results-import\n'})
     assert.deepEqual(await next(), listing)
     assert.deepEqual(await next(), clean)
-    change(dependency, '(fn value [] i32/T 41)')
+    change(dependency, '(export/fn value [] i32/T 41)')
     await check(1)
     await check(1)
     change(entry, code.replace('false', 'missing'))
@@ -1493,7 +1493,7 @@ async function sessions() {
     await check(1)
     change(entry, code.replace('(leaf/value)', '(compile (leaf/value))'))
     await check(1)
-    change(dependency, '(fn value [] i32/T 42)')
+    change(dependency, '(export/fn value [] i32/T 42)')
     await check(0)
     await check(0)
     change(entry, '(test "excluded" false)')
@@ -1506,7 +1506,7 @@ async function sessions() {
   })
   // Switch between large modules with the same length and restore each one under new source positions.
   const large = n => `(import std/text)
-(fn size [(x text/T)] i32/T (text/code-unit-length x))
+(export/fn size [(x text/T)] i32/T (text/code-unit-length x))
 (global (mut count) i32/T 0)
 (test "focus edit" (do (global/set count (+ (global/get count) 1))
   (and (= (global/get count) 1) (= (size "${'a'.repeat(270000)}") ${n}))))
@@ -1531,7 +1531,7 @@ async function sessions() {
     change(entry, fail.replace('global/get count', 'global/get other'))
     await check(1)
     // Move a failing selection and its helper without changing their spelling.
-    const shifted = fail.replace('(test "ignore" false)', '').replace('(fn size', '(test "ignore" true)\n(fn size')
+    const shifted = fail.replace('(test "ignore" false)', '').replace('(export/fn size', '(test "ignore" true)\n(export/fn size')
     change(entry, shifted)
     await check(1)
     change(entry, shifted.replace('true)', '(=\n  1 1))'))
@@ -1552,7 +1552,7 @@ async function poolEdits() {
   const code = sessionSource()
   const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
   const pooled = (value, op = '=', keep = '(if (= 1 1) true false)', count = 1) => `(import std/text)
-(fn/private keep [] bool/T ${keep})
+(fn keep [] bool/T ${keep})
 (global (mut count) i32/T 0)
 (test "focus pool" [seed]
   (do (global/set count (+ (global/get count) 1))
@@ -1608,7 +1608,7 @@ async function poolEdits() {
     }
     // A run must stop on the first mismatch and preserve the observed pair before a later trap.
     const rows = (values, count) => pooled('🙂', '=', 'true', count)
-      .replace('(test "focus pool"', `(fn/private next [] i32/T
+      .replace('(test "focus pool"', `(fn next [] i32/T
   (if (>= (global/get count) 4) (trap)
     (do (global/set count (+ (global/get count) 1)) (global/get count))))
 (test "focus pool"`)
@@ -1655,8 +1655,8 @@ async function poolEdits() {
     await check(0)
     // Argument literals retain the ordinary references shared with globals and other calls.
     const references = (checks, count) => pooled('🙂', '=', 'true', count)
-      .replace('(test "focus pool"', `(global key text/T "shared")
-(fn/private probe [(a text/T) (b text/T) (n i32/T)] i32/T
+      .replace('(test "focus pool"', `(export/global key text/T "shared")
+(fn probe [(a text/T) (b text/T) (n i32/T)] i32/T
   (do (global/set count (+ (global/get count) 1))
     (if (= n 0) (trap)
       (if (ref/same a b) (if (ref/same a (global/get key)) 99 n) -1))))
@@ -1680,11 +1680,11 @@ async function poolEdits() {
     // Reordered labels and optional payloads share rows only with matching checked calls.
     const examples = (terms, count = 1) => pooled('🙂', '=', 'true', count)
       .replace('(import std/text)', '(import std/text) (import std/option)')
-      .replace('(test "focus pool"', `(fn/private delta [(x i32/T) (y i32/T :default 3)] i32/T
+      .replace('(test "focus pool"', `(fn delta [(x i32/T) (y i32/T :default 3)] i32/T
   (do (global/set count (+ (global/get count) 1))
     (if (= y 0) (trap) (- x y))))
-(fn/private add [(x i32/T) (y i32/T :default 3)] i32/T (+ x y))
-(fn/private (pick A) [(x A) (y (option/T A) :optional)] A
+(fn add [(x i32/T) (y i32/T :default 3)] i32/T (+ x y))
+(fn (pick A) [(x A) (y (option/T A) :optional)] A
   (match y ((Some n) n) (_ x)))
 (test "focus pool"`)
       .replace('(keep)', terms)
@@ -1734,7 +1734,7 @@ async function savedPools() {
   const directory = join(cache, 'dx-test-v1')
   mkdirSync(directory, {recursive: true})
   const prior = new Set(readdirSync(directory))
-  const helpers = Array.from({length: 1024}, (_, i) => `(fn/private f${i} [] bool/T true)`).join('\n')
+  const helpers = Array.from({length: 1024}, (_, i) => `(fn f${i} [] bool/T true)`).join('\n')
   const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
   const suite = value => `(import std/text)
 ${helpers}
@@ -1868,7 +1868,7 @@ ${helpers}
 }
 
 async function focused() {
-  writeFileSync(dependency, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(dependency, '(export/fn value [] i32/T 42)', {flag: 'wx'})
   const source = `(import leaf)
 (import std/text)
 (global (mut n) i32/T 0)
@@ -1996,7 +1996,7 @@ async function focused() {
   for (const path of records) writeFileSync(path, readFileSync(path).subarray(0, 8))
   await compare(0, '--filter', 'value')
   assert.equal(records.filter(path => statSync(path).size > 8).length, 2)
-  writeFileSync(dependency, '(fn value [] i32/T 41)')
+  writeFileSync(dependency, '(export/fn value [] i32/T 41)')
   utimesSync(dependency, 1, 1)
   await compare(1, '--filter', 'value')
   await compare(0, '--filter', 'fresh')
@@ -2015,13 +2015,13 @@ async function focused() {
   writeFileSync(entry, '(import leaf)\n(test "computed" (= (compile (+ (leaf/value) 1)) 42))')
   await compare(0)
   await compare(0, '--filter', 'computed')
-  writeFileSync(dependency, '(fn value [] i32/T 40)')
+  writeFileSync(dependency, '(export/fn value [] i32/T 40)')
   utimesSync(dependency, 1, 1)
   await compare(1, '--filter', 'computed')
   writeFileSync(entry, '(test "computed" (= (compile (i32/div 1 0)) 42))')
   await compare(1)
   // A filtered suite can eliminate a host requirement.
-  writeFileSync(entry, '(import/fn read "extra" "read" [] bool/T) (test "pure" true) (test "foreign" (read))')
+  writeFileSync(entry, '(export/import/fn read "extra" "read" [] bool/T) (test "pure" true) (test "foreign" (read))')
   await compare(0, '--filter', 'pure')
   const fallback = spawnSync(launcher, ['test', file], {cwd, env, encoding: 'utf8'})
   assert.equal(fallback.status, 1)
@@ -2108,8 +2108,8 @@ async function repeatedExpression(runtime) {
   const directory = join(cwd, 'repeated imports')
   mkdirSync(directory)
   const leaf = join(directory, 'leaf.dx')
-  writeFileSync(join(directory, 'demo.dx'), '(import std/leaf) (fn read [] i32/T (leaf/get))', {flag: 'wx'})
-  const pure = n => `(fn get [] i32/T ${n})`
+  writeFileSync(join(directory, 'demo.dx'), '(import std/leaf) (export/fn read [] i32/T (leaf/get))', {flag: 'wx'})
+  const pure = n => `(export/fn get [] i32/T ${n})`
   writeFileSync(leaf, pure(41), {flag: 'wx'})
   const child = spawn(host, ['--eval-stream', 'wasmtime', ...runtime, '--dir', directory + '::std',
     compiler, '--std', 'eval-once', '--', '--stream', 'std/demo'], {cwd, env: blocked, timeout: 15000})
@@ -2131,7 +2131,7 @@ async function repeatedExpression(runtime) {
     rmSync(leaf)
     renameSync(join(directory, 'saved.dx'), leaf)
     assert.deepEqual(await read(), {...first, value: '42'})
-    writeFileSync(leaf, '(import/fn poll "host" "poll" [] i32/T) (fn get [] i32/T (poll))')
+    writeFileSync(leaf, '(export/import/fn poll "host" "poll" [] i32/T) (export/fn get [] i32/T (poll))')
     assert.match((await read()).diagnostic, /cannot verify :effects \[\]/)
     writeFileSync(leaf, pure(41))
     assert.deepEqual(await read(), first)

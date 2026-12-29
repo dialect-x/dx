@@ -2,12 +2,12 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-[`dx lint FILE`](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#finding-unread-names) checks explicit local names and parameters without executing the program.
+[`dx lint FILE`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#finding-unread-names) checks explicit local names and parameters without executing the program.
 For the default `unused-local` rule the launcher obtains a binding snapshot and stages a copy of the entry source.
 The dX reader validates the source digest before reporting warnings against the original path.
-With `--sexp`, [the report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#finding-unread-names) includes the revision even when no warnings remain.
+With `--sexp`, [the report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#finding-unread-names) includes the revision even when no warnings remain.
 With `--deny-warnings`, a report containing warnings gives exit status 3 in either output format.
-Scripts can [parse the unread-name report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-lint-reports) against caller-supplied source text.
+Scripts can [parse the unread-name report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-lint-reports) against caller-supplied source text.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
 `dx lint PATH...` checks every listed entry in order, including repeated paths.
@@ -23,16 +23,16 @@ Put options before the first path.
 Invalid command syntax gives status 2 before checking any file.
 A failed source check writes a diagnostic to standard error and leaves subsequent entries eligible for checking.
 Status 1 for a failed check takes precedence over status 3 for denied warnings.
-With several paths or a directory, text summaries include the supplied path and [machine reports](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
+With several paths or a directory, text summaries include the supplied path and [machine reports](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
 The [unread name script](../../support/unread.dx) checks report order and source revisions against its arguments before printing results.
 
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../support/README.md#running-the-flow-rules) for annotated calls.
 The launcher checks the compiler entry name and grants the source directory and standard library separately.
 For a library with `--workspace DIR`, the workspace supplies the source root.
 The reader rejects parent components and verifies each referenced revision before tracing values.
-The machine-readable output uses the [flow diagnostic format](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics).
+The machine-readable output uses the [flow diagnostic format](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics).
 Use `--rule flow` to run both checks in order with one shared call index.
-Use [`--rule all`](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.
+Use [`--rule all`](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-combined-lint-reports) to check unread names against the same snapshot before printing the two flow groups.
 The launcher emits one combined report per successful entry and suppresses partial results if annotation validation fails.
 Add `--explain` to the text report for details about incomplete inputs.
 Only warnings trigger status 3 with `--deny-warnings`.
@@ -79,7 +79,7 @@ Ordinary builds skip the snapshot entirely.
 The [analysis library](../../support/vendor/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
 The [call tests](../../support/vendor/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
 
-The [analysis library](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
+The [analysis library](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
 The [call tests](../../support/vendor/analysis/call.test.dx) check scope, early exits, diagnostic spans and a limited traversal budget.
 
 The [flow checker](../../support/README.md#running-the-flow-rules) accepts explicit `NAME=PATH` mappings under a single granted directory.
@@ -93,21 +93,21 @@ The flow checker traces unchanged arguments through immediately applied lambdas 
 Every result path must reach the same checked parameter binding.
 Explanations retain both the invocation range and the original lambda range.
 
-The [flow checker](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) resolves chains of direct helpers that return one parameter unchanged.
+The [flow checker](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) resolves chains of direct helpers that return one parameter unchanged.
 Each rule builds its own return slots so explicit annotations stop only the corresponding rule.
 Recursive dependencies, ambiguous return paths and omitted forwarded arguments leave the enclosing helper unresolved.
 
 The [call reader](../../support/vendor/analysis/call.dx) reconstructs intermediate pipeline results from the entry source.
 Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.
 
-[Checked return summaries](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
+[Checked return summaries](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
 The [summary tests](../../support/vendor/analysis/call.test.dx) require every arm and explicit return to lead to the same parameter binding.
 
-[Conditional return summaries](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
+[Conditional return summaries](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
 Each shared initializer is expanded once per summary.
 The [flow tests](../../support/flow-lint.test.dx) exercise both rules on repeated calls with reordered arguments and leave different parameters or constants unknown.
 
-[Return summaries](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
+[Return summaries](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
 A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
 A `return` inside a guard or initializer contributes its operand even when the binding goes unused.
 The analysis checks these operands alongside the ordinary result and follows neither path if they disagree.
@@ -117,10 +117,10 @@ A protected expression and each handler can forward a result.
 A direct `throw`, `rethrow` or `trap` contributes no result.
 A summary requires at least one completing path and the same parameter on every completing path.
 
-The [flow diagnostic reader](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
+The [flow diagnostic reader](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
 Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
 
-The [flow rules](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
+The [flow rules](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
 The [command](../../support/check-flow.dx) checks both unit mismatches and repeated encoding with separate visit budgets.
 A matching decoder stops the encoding trace while a different codec leaves it incomplete.
 The [snapshot benchmark](../../bench/queries.md#flow-rules) compares both rules together with two independent runs.

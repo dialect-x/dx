@@ -5,11 +5,11 @@
 (import std/cli)
 (import std/utf8)
 
-(fn/private encode [(s text/T)] byte-array/T
+(fn encode [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
 
 ; Returns a TZif v2 file with identical legacy and extended sections.
-(fn bytes [] byte-array/T
+(export/fn bytes [] byte-array/T
   (let/* [
     (block (byte-array/create 54))
     (rule (encode "\nCET-1CEST,M3.5.0,M10.5.0/3\n"))]
@@ -25,4 +25,4 @@
         (trap)))))
 
 ; Writes the fixture to standard output for the zone command.
-(fn main [] unit/T (cli/write-bytes (bytes)))
+(export/fn main [] unit/T (cli/write-bytes (bytes)))

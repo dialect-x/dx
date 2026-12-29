@@ -2,17 +2,17 @@
 (import std/cli)
 (import std/text)
 
-(fn/private expect [(name text/T) (input i32/T) (values text/T)] unit/T
+(fn expect [(name text/T) (input i32/T) (values text/T)] unit/T
   (cli/println (text/format "(assert_return (invoke \"" name "\" (i32.const " input ")) " values ")")))
 
-(fn/private number [(value i32/T)] text/T
+(fn number [(value i32/T)] text/T
   (text/format "(i32.const " value ")"))
 
-(fn/private pair [(a i32/T) (b i32/T)] text/T
+(fn pair [(a i32/T) (b i32/T)] text/T
   (text/format (number a) " " (number b)))
 
 ; Calculates signed and unsigned expectations independently of packed field operations.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array mode)
       (array/for-each (array/literal i32/T -65537 -1 0 127 128 255 256 32768 65535 65536 305441741)

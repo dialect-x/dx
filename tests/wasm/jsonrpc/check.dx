@@ -9,87 +9,87 @@
 (import std/wasm)
 
 ; Parses a valid JSON document.
-(import/fn parse "jsonrpc" "parse" [text/T] json/T)
+(export/import/fn parse "jsonrpc" "parse" [text/T] json/T)
 ; Reads a valid request.
-(import/fn read "jsonrpc" "read" [json/T] rpc/Request)
+(export/import/fn read "jsonrpc" "read" [json/T] rpc/Request)
 ; Describes a request rejection.
-(import/fn problem "jsonrpc" "problem" [json/T] text/T)
+(export/import/fn problem "jsonrpc" "problem" [json/T] text/T)
 ; Tests for a duplicate request field.
-(import/fn duplicate "jsonrpc" "duplicate" [json/T] bool/T)
+(export/import/fn duplicate "jsonrpc" "duplicate" [json/T] bool/T)
 ; Checks for a notification.
-(import/fn notify "jsonrpc" "notify" [rpc/Request] bool/T)
+(export/import/fn notify "jsonrpc" "notify" [rpc/Request] bool/T)
 ; Reports the parameter shape and size.
-(import/fn position "jsonrpc" "position" [rpc/Request] i32/T)
+(export/import/fn position "jsonrpc" "position" [rpc/Request] i32/T)
 ; Writes a valid request.
-(import/fn write "jsonrpc" "write" [rpc/Request] text/T)
+(export/import/fn write "jsonrpc" "write" [rpc/Request] text/T)
 ; Reads a valid response.
-(import/fn response "jsonrpc" "response" [json/T] rpc/Response)
+(export/import/fn response "jsonrpc" "response" [json/T] rpc/Response)
 ; Writes a valid response.
-(import/fn encode "jsonrpc" "encode" [rpc/Response] text/T)
+(export/import/fn encode "jsonrpc" "encode" [rpc/Response] text/T)
 ; Describes a response rejection.
-(import/fn rejection "jsonrpc" "rejection" [json/T] text/T)
+(export/import/fn rejection "jsonrpc" "rejection" [json/T] text/T)
 ; Creates an empty pending table.
-(import/fn fresh "jsonrpc" "fresh" [] (rpc/Pending ctx/T))
+(export/import/fn fresh "jsonrpc" "fresh" [] (rpc/Pending ctx/T))
 ; Allocates a fresh request context.
-(import/fn context "jsonrpc" "context" [i32/T] ctx/T)
+(export/import/fn context "jsonrpc" "context" [i32/T] ctx/T)
 ; Counts pending requests.
-(import/fn outstanding "jsonrpc" "outstanding" [(rpc/Pending ctx/T)] i32/T)
+(export/import/fn outstanding "jsonrpc" "outstanding" [(rpc/Pending ctx/T)] i32/T)
 ; Registers a request or reports the reason for rejection.
-(import/fn track "jsonrpc" "track" [(rpc/Pending ctx/T) rpc/Request ctx/T] i32/T)
+(export/import/fn track "jsonrpc" "track" [(rpc/Pending ctx/T) rpc/Request ctx/T] i32/T)
 ; Attempts to register an invalid numeric identifier.
-(import/fn malformed "jsonrpc" "malformed" [(rpc/Pending ctx/T) ctx/T] i32/T)
+(export/import/fn malformed "jsonrpc" "malformed" [(rpc/Pending ctx/T) ctx/T] i32/T)
 ; Consumes the context for a response.
-(import/fn complete "jsonrpc" "complete" [(rpc/Pending ctx/T) rpc/Response] (Nullable ctx/T))
+(export/import/fn complete "jsonrpc" "complete" [(rpc/Pending ctx/T) rpc/Response] (Nullable ctx/T))
 ; Cancels the request matching a response.
-(import/fn cancel "jsonrpc" "cancel" [(rpc/Pending ctx/T) rpc/Response] (Nullable ctx/T))
+(export/import/fn cancel "jsonrpc" "cancel" [(rpc/Pending ctx/T) rpc/Response] (Nullable ctx/T))
 ; Reads a valid batch of responses.
-(import/fn batch "jsonrpc" "batch" [json/T] (array/T rpc/Response))
+(export/import/fn batch "jsonrpc" "batch" [json/T] (array/T rpc/Response))
 ; Selects a response by index.
-(import/fn item "jsonrpc" "item" [(array/T rpc/Response) i32/T] rpc/Response)
+(export/import/fn item "jsonrpc" "item" [(array/T rpc/Response) i32/T] rpc/Response)
 ; Reports a missing identifier's position or a batch error.
-(import/fn invalid-at "jsonrpc" "invalid-at" [json/T] i32/T)
+(export/import/fn invalid-at "jsonrpc" "invalid-at" [json/T] i32/T)
 ; Replies with a successful result.
-(import/fn success "jsonrpc" "success" [rpc/Request json/T] (Nullable text/T))
+(export/import/fn success "jsonrpc" "success" [rpc/Request json/T] (Nullable text/T))
 ; Replies with an error and optional null data.
-(import/fn failure "jsonrpc" "failure" [rpc/Request bool/T] (Nullable text/T))
+(export/import/fn failure "jsonrpc" "failure" [rpc/Request bool/T] (Nullable text/T))
 ; Returns the last handler invocation count.
-(import/fn count "jsonrpc" "count" [] i32/T)
+(export/import/fn count "jsonrpc" "count" [] i32/T)
 ; Echoes the method of each valid request.
-(import/fn handle "jsonrpc" "handle" [text/T] (Nullable text/T))
+(export/import/fn handle "jsonrpc" "handle" [text/T] (Nullable text/T))
 ; Tests whether the handler tries to encode a cyclic result.
-(import/fn cycle "jsonrpc" "cycle" [text/T] i32/T)
+(export/import/fn cycle "jsonrpc" "cycle" [text/T] i32/T)
 ; Builds a request with an unchecked numeric identifier.
-(import/fn bad-number "jsonrpc" "bad-number" [text/T] json/T)
+(export/import/fn bad-number "jsonrpc" "bad-number" [text/T] json/T)
 ; Tests whether the writer rejects a malformed identifier.
-(import/fn rejected "jsonrpc" "rejected" [text/T] bool/T)
+(export/import/fn rejected "jsonrpc" "rejected" [text/T] bool/T)
 ; Counts UTF-16 code units.
-(import/fn size "jsonrpc" "size" [text/T] i32/T)
+(export/import/fn size "jsonrpc" "size" [text/T] i32/T)
 ; Reads a UTF-16 code unit.
-(import/fn unit "jsonrpc" "unit" [text/T i32/T] i32/T)
+(export/import/fn unit "jsonrpc" "unit" [text/T i32/T] i32/T)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "JSON-RPC check failed for " label)) (cli/exit 1))))
 
-(fn/private same [(label text/T) (actual text/T) (expected text/T)] unit/T
+(fn same [(label text/T) (actual text/T) (expected text/T)] unit/T
   (expect (text/format label " expected " expected " got " actual)
     (and (= (size actual) (text/code-unit-length expected))
       (iter/all (iter/range 0 (size actual)) (lambda [i] (= (unit actual i) (text/code-unit-at expected i)))))))
 
-(fn/private optional [(label text/T) (actual (Nullable text/T)) (expected text/T)] unit/T
+(fn optional [(label text/T) (actual (Nullable text/T)) (expected text/T)] unit/T
   (if (text/= expected "") (expect label (ref/is-null actual))
     (do (expect label (bool/! (ref/is-null actual))) (same label (ref/require-non-null actual) expected))))
 
-(fn/private result [] text/T "\"result\":null")
-(fn/private error-field [] text/T "\"error\":{\"code\":-32601,\"message\":\"not found\"}")
-(fn/private base [] text/T "\"jsonrpc\":\"2.0\",\"method\":\"echo\"")
-(fn/private suffix [(id text/T)] text/T
+(fn result [] text/T "\"result\":null")
+(fn error-field [] text/T "\"error\":{\"code\":-32601,\"message\":\"not found\"}")
+(fn base [] text/T "\"jsonrpc\":\"2.0\",\"method\":\"echo\"")
+(fn suffix [(id text/T)] text/T
   (if (text/= id "") "" (text/format ",\"id\":" id)))
-(fn/private request-for [(id text/T)] rpc/Request
+(fn request-for [(id text/T)] rpc/Request
   (read (parse (text/format "{" (base) (suffix id) "}"))))
-(fn/private response-for [(id text/T) (field text/T)] rpc/Response
+(fn response-for [(id text/T) (field text/T)] rpc/Response
   (response (parse (text/format "{\"jsonrpc\":\"2.0\",\"id\":" id "," field "}"))))
 
-(fn/private responses [] unit/T
+(fn responses [] unit/T
   (array/for-each (array/literal _ "null" "\"\"" "\"🙂\"" "\"42\"" "-0" "900719925474099312345" "-0.0500E+03")
     (lambda [id]
       (array/for-each (array/literal _ (result) "\"result\":[false,{\"code\":1}]" (error-field)
@@ -101,7 +101,7 @@
           (let wire (text/format "{" field ",\"id\":" id ",\"ext\":1,\"jsonrpc\":\"2.0\"}")
             (same wire (encode (response (parse wire))) (text/format "{\"jsonrpc\":\"2.0\",\"id\":" id "," field "}"))))))))
 
-(fn/private pending [] unit/T
+(fn pending [] unit/T
   (let/* [
     (p (fresh))
     (other (fresh))
@@ -148,7 +148,7 @@
           (expect "second" (ref/same (complete p (item rs 1)) (ref/nullable second)))
           (expect "no requests" (= (outstanding p) 0)))))))
 
-(fn/private request-shape [(params text/T) (shape i32/T)] unit/T
+(fn request-shape [(params text/T) (shape i32/T)] unit/T
   (array/for-each (array/literal _ "" "null" "\"\"" "\"🙂\"" "\"42\"" "0" "-0" "9007199254740993" "-0.0500E+03" "1e999")
     (lambda [id]
       (let/* [
@@ -159,7 +159,7 @@
           (expect input (= (position r) shape))
           (same input (write r) (text/format "{" (base) params (suffix id) "}")))))))
 
-(fn/private replies [(id text/T)] unit/T
+(fn replies [(id text/T)] unit/T
   (let/* [
     (r (request-for id))
     (prefix (text/format "{\"jsonrpc\":\"2.0\",\"id\":" id))]
@@ -172,7 +172,7 @@
           (optional prefix (failure r include) (if (text/= id "") ""
             (text/format prefix ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"" (if include ",\"data\":null" "") "}}"))))))))
 
-(fn/private requests [] unit/T
+(fn requests [] unit/T
   (do
     (request-shape "" -1)
     (request-shape ",\"params\":[]" 0)
@@ -185,17 +185,17 @@
         (let wire (text/format "{\"jsonrpc\":\"2.0\",\"method\":\"" method "\"}")
           (same wire (write (read (parse wire))) wire))))))
 
-(fn/private bad-request [(wire text/T) (reason text/T)] unit/T
+(fn bad-request [(wire text/T) (reason text/T)] unit/T
   (same wire (problem (parse wire)) reason))
-(fn/private bad-response [(wire text/T) (reason text/T)] unit/T
+(fn bad-response [(wire text/T) (reason text/T)] unit/T
   (same wire (rejection (parse wire)) reason))
-(fn/private bad-outcome [(fields text/T) (reason text/T)] unit/T
+(fn bad-outcome [(fields text/T) (reason text/T)] unit/T
   (bad-response (text/format "{\"jsonrpc\":\"2.0\",\"id\":null," fields "}") reason))
-(fn/private repeated [(fields text/T) (key text/T)] unit/T
+(fn repeated [(fields text/T) (key text/T)] unit/T
   (let input (parse (text/format "{" (base) "," fields "}"))
     (do (expect fields (duplicate input)) (same fields (problem input) key))))
 
-(fn/private request-errors [] unit/T
+(fn request-errors [] unit/T
   (do
     (repeated "\"\\u006asonrpc\":\"2.0\"" "jsonrpc")
     (repeated "\"\\u006dethod\":\"m\"" "method")
@@ -216,7 +216,7 @@
     (array/for-each (array/literal _ "" "01" "1." "+1" "NaN" " 1" "1 ") (lambda [raw]
       (do (same raw (problem (bad-number raw)) "id") (expect raw (rejected raw)))))))
 
-(fn/private response-errors [] unit/T
+(fn response-errors [] unit/T
   (do
     (bad-response "[]" "object")
     (bad-response "null" "object")
@@ -242,10 +242,10 @@
     (bad-outcome "\"error\":{\"code\":-32601,\"message\":\"not found\",\"message\":\"\"}" "duplicate message")
     (bad-outcome "\"error\":{\"code\":-32601,\"message\":\"not found\",\"data\":null,\"data\":null}" "duplicate data")))
 
-(fn/private handled [(input text/T) (calls i32/T) (expected text/T)] unit/T
+(fn handled [(input text/T) (calls i32/T) (expected text/T)] unit/T
   (let actual (handle input) (do (expect input (= (count) calls)) (optional input actual expected))))
 
-(fn/private handlers [] unit/T
+(fn handlers [] unit/T
   (let/* [
     (note (text/format "{" (base) "}"))
     (request (text/format "{" (base) ",\"id\":1}"))
@@ -268,7 +268,7 @@
         (text/format "[" echo "," invalid ",{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":\"other\"}]")))))
 
 ; Runs JSON-RPC checks across the module boundary.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (expect "import-free provider" (match (cli/read-file-bytes "jsonrpc.wasm" 1048576)
       ((Ok bytes) (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))

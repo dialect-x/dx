@@ -184,9 +184,11 @@ jobs:
           version: '1.264.0'
       - name: Check the compiler sources
         run: |
-          tools/seed.sh
-          tools/offline-help.sh --check lib/dx.wasm
-          # Exercise the checkout formatter with the pinned compiler.
+          tools/seed.sh "$RUNNER_TEMP/pinned.wasm"
+          tools/offline-help.sh --check "$RUNNER_TEMP/pinned.wasm"
+          mkdir -p lib
+          tools/bootstrap.sh --command lib/dx.wasm "$RUNNER_TEMP/pinned.wasm"
+          # Exercise the checkout formatter with the new reader.
           ./dx fmt --check README.md
           tools/check-docs.sh --source
           tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench

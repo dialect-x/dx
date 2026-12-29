@@ -6,13 +6,13 @@
 (import std/wasm)
 
 ; A bit is a comparison whose only i32 values are zero and one.
-(enum/private Value (Word text/T) (Bit text/T) (Pair text/T text/T))
-(type/alias/private Stack (list/T Value))
-(struct/private Slot [(type wasm/ValueType) (mut value (option/T Value))])
-(struct/private Body [(signature wasm/FunctionType) (groups (list/T wasm/LocalGroup)) (code (list/T wasm/Instruction))])
+(enum Value (Word text/T) (Bit text/T) (Pair text/T text/T))
+(type/alias Stack (list/T Value))
+(struct Slot [(type wasm/ValueType) (mut value (option/T Value))])
+(struct Body [(signature wasm/FunctionType) (groups (list/T wasm/LocalGroup)) (code (list/T wasm/Instruction))])
 
 ; Bound decoding to the short function bodies produced by these fixtures.
-(fn/private read [(m fixture/Module) (f wasm/DefinedFunction)] (option/T Body)
+(fn read [(m fixture/Module) (f wasm/DefinedFunction)] (option/T Body)
   (let/* [
     (body (get f body))
     (_ (if (i32/greater-unsigned (get body length) 128) (return (variant _ None)) ()))
@@ -21,16 +21,16 @@
     (code (try/option (option/of-result (wasm/body-instructions (get m source) body))))]
     (variant _ Some (new Body signature (get locals groups) code))))
 
-(fn/private words [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
+(fn words [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
   (and (= (list/length types) n)
     (list/all types (lambda [t] (match t ((Numeric (I64)) true) (_ false))))))
 
-(fn/private pairs [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
+(fn pairs [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
   (and (= (list/length types) n)
     (list/all types (lambda [t] (match t ((Reference {nullable false heap (TypeIndex 1)}) true) (_ false))))))
 
 ; Substitute symbolic pairs only after checking the wrapper and its entire constructor.
-(fn/private wrapped [(m fixture/Module) (entry Body) (make Body) (op Body)] bool/T
+(fn wrapped [(m fixture/Module) (entry Body) (make Body) (op Body)] bool/T
   (and
     (match (array/maybe-get (get (get m types) types) 1)
       ((Some {final true supertype (None) describes (None) descriptor (None) composite (Struct fields)})
@@ -55,14 +55,14 @@
         {count 1 type (Numeric (I32))}) true)
       (_ false))))
 
-(fn/private accepts [(type wasm/ValueType) (v Value)] bool/T
+(fn accepts [(type wasm/ValueType) (v Value)] bool/T
   (match type
     ((Numeric (I64)) (match v ((Word _) true) (_ false)))
     ((Numeric (I32)) (match v ((Bit _) true) (_ false)))
     ((Reference {nullable false heap (TypeIndex 1)}) (match v ((Pair _ _) true) (_ false)))
     (_ false)))
 
-(fn/private binary [(op wasm/Instruction) (a text/T) (b text/T)] (option/T Value)
+(fn binary [(op wasm/Instruction) (a text/T) (b text/T)] (option/T Value)
   (match op
     ((I64Add) (variant _ Some (variant _ Word (text/format "(bvadd " a " " b ")"))))
     ((I64Sub) (variant _ Some (variant _ Word (text/format "(bvsub " a " " b ")"))))
@@ -72,7 +72,7 @@
     ((I64GtS) (variant _ Some (variant _ Bit (text/format "(bvslt " b " " a ")"))))
     (_ (variant _ None))))
 
-(fn/private step [(op wasm/Instruction) (slots (array/T Slot)) (stack Stack)] (option/T Stack)
+(fn step [(op wasm/Instruction) (slots (array/T Slot)) (stack Stack)] (option/T Stack)
   (match op
     ((LocalGet i)
       (let slot (try/option (array/maybe-get slots i))
@@ -103,7 +103,7 @@
         (variant _ Some (list/prepend (try/option (binary op a b)) rest)))
       (_ (variant _ None))))))
 
-(fn/private run [(ops (list/T wasm/Instruction)) (slots (array/T Slot)) (stack Stack) (subtract bool/T)]
+(fn run [(ops (list/T wasm/Instruction)) (slots (array/T Slot)) (stack Stack) (subtract bool/T)]
   (option/T text/T)
   (match ops
     ((Link (End) (Empty))
@@ -116,7 +116,7 @@
     (_ (variant _ None))))
 
 ; Bound term expansion before interpreting a tee that can reuse a previous expression.
-(fn/private evaluate [(body Body) (params (array/T Value)) (subtract bool/T)] (option/T text/T)
+(fn evaluate [(body Body) (params (array/T Value)) (subtract bool/T)] (option/T text/T)
   (let/* [
     (code (get body code))
     (arithmetic (list/filter code (lambda [op] (match op ((:or (I64Add) (I64Sub)) true) (_ false)))))
@@ -133,7 +133,7 @@
 
 ; Builds a QF_BV predicate for a disagreement between a validated two-word fixture and 128-bit arithmetic.
 ; Variables x0 through x7 are the low and high words of each input, actual result and expected result.
-(fn predicate [(m fixture/Module) (subtract bool/T)] (option/T text/T)
+(export/fn predicate [(m fixture/Module) (subtract bool/T)] (option/T text/T)
   (let/* [
     (f (try/option (array/maybe-get (get m functions) (get m entry))))
     (entry (try/option (read m f)))]

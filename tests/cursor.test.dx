@@ -5,9 +5,9 @@
 (import std/result)
 (import std/text)
 
-(struct Countdown [(mut remaining i32/T) (mut pulls i32/T)])
+(export/struct Countdown [(mut remaining i32/T) (mut pulls i32/T)])
 
-(fn pull [(c Countdown)] (option/T i32/T)
+(export/fn pull [(c Countdown)] (option/T i32/T)
   (let n (get c remaining)
     (do
       (set c pulls (+ (get c pulls) 1))
@@ -16,7 +16,7 @@
 
 (impl iter/Cursor Countdown (type Item i32/T) (next pull))
 
-(fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
+(export/fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
   (method iter/Cursor next cursor))
 
 (test "zip-longest visits each cursor only through its first exhaustion"

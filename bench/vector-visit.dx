@@ -5,34 +5,34 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Sum [(mut value i32/T)])
+(struct Sum [(mut value i32/T)])
 
-(fn/private fill [(items (vector/T i32/T)) (n i32/T)] unit/T
+(fn fill [(items (vector/T i32/T)) (n i32/T)] unit/T
   (if (= n 0) ()
     (do (vector/push items n) (fill items (- n 1)))))
 
-(fn/private batch [(step (-> unit/T)) (rounds i32/T)] unit/T
+(fn batch [(step (-> unit/T)) (rounds i32/T)] unit/T
   (if (= rounds 0) ()
     (do (step) (batch step (- rounds 1)))))
 
-(fn/private measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> Sum unit/T))] unit/T
+(fn measure [(name text/T) (rounds i32/T) (expected i32/T) (run (-> Sum unit/T))] unit/T
   (sample/measure name
     (lambda []
       (let total (new Sum 0)
         (do (batch (lambda [] (run total)) rounds) (get total value))))
     (lambda [actual] (= actual expected))))
 
-(fn/private record [(total Sum) (item i32/T)] unit/T
+(fn record [(total Sum) (item i32/T)] unit/T
   (set total value (+ (get total value) item)))
 
-(fn/private increment [(n i32/T)] i32/T (+ n 1))
+(fn increment [(n i32/T)] i32/T (+ n 1))
 
-(fn/private record-ends [(total Sum) (out (array/T i32/T))] unit/T
+(fn record-ends [(total Sum) (out (array/T i32/T))] unit/T
   (let n (array/length out)
     (if (= n 0) ()
       (record total (+ (array/get out 0) (array/get out (- n 1)))))))
 
-(fn/private check [(name text/T) (size i32/T) (rounds i32/T)] unit/T
+(fn check [(name text/T) (size i32/T) (rounds i32/T)] unit/T
   (let/* [
     (items ((vector/create i32/T)))
     (expected (* rounds (i32/>> (* size (+ size 1)) 1)))
@@ -52,17 +52,17 @@
       (measure (text/format name "-map-vector") rounds ends (lambda [sum]
         (record-ends sum (array/map-vector items increment)))))))
 
-(fn/private (until Item) [(sum Sum) (n i32/T) (stop i32/T) (ok (result/T Item i32/T))] (result/T Item i32/T)
+(fn (until Item) [(sum Sum) (n i32/T) (stop i32/T) (ok (result/T Item i32/T))] (result/T Item i32/T)
   (do
     (record sum n)
     (if (= n stop) (raise n) ok)))
 
-(fn/private (reject Item) [(outcome (result/T Item i32/T)) (expected i32/T)] unit/T
+(fn (reject Item) [(outcome (result/T Item i32/T)) (expected i32/T)] unit/T
   (match outcome
     ((Err n) :when (= n expected) ())
     (_ (trap))))
 
-(fn/private fail [(name text/T) (size i32/T) (count i32/T) (rounds i32/T)] unit/T
+(fn fail [(name text/T) (size i32/T) (count i32/T) (rounds i32/T)] unit/T
   (let/* [
     (items ((vector/create i32/T)))
     (last (+ (- size count) 1))

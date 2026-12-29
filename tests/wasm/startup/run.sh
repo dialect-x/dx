@@ -3,7 +3,7 @@ cp "$fixture"/{app,counter,boot}.dx "$work/"
 echo '(import boot)' >"$work/local.dx"
 echo '(import/fn initialize "host" "initialize" [] unit/T) (start initialize)' >"$work/host.dx"
 cp "$fixture/entry.dx" "$work/trap.dx"
-echo '(fn fail [] unit/T (trap)) (start fail)' >>"$work/trap.dx"
+echo '(export/fn fail [] unit/T (trap)) (start fail)' >>"$work/trap.dx"
 for name in local host; do
   cat "$fixture/entry.dx" >>"$work/$name.dx"
   if [[ $group == "$suite" ]]; then echo '(module/exports explicit) (export "_start" main)' >>"$work/$name.dx"; fi

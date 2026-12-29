@@ -1,4 +1,5 @@
 (import std/reader)
+(import std/declaration)
 (import std/array)
 (import std/json)
 (import std/map)
@@ -13,44 +14,57 @@
 
 ; Represents a namespace import.
 ; Records its target, local alias, origin and source form.
-(struct Binding [(target text/T) (alias text/T) (inline bool/T) (form reader/Form)])
+(export/struct Binding [(target text/T) (alias text/T) (inline bool/T) (form reader/Form)])
 ; Retains exports, candidates for packed traits and eager standard library declarations in source order.
 ; The eager subset covers host imports and functions with explicit effects in files without compile forms.
 ; Keeps malformed declarations for the checks that report their diagnostics.
-(struct Selection [(forms (array/T reader/Form)) (exports (array/T reader/Form)) (traits (array/T reader/Form)) (eager (array/T reader/Form))])
+(export/struct Selection [(forms (array/T reader/Form)) (exports (array/T reader/Form)) (traits (array/T reader/Form)) (eager (array/T reader/Form))])
 ; Inspects a single namespace.
 ; Keeps its identity, imports and declarations together.
-(struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
-  (imports (array/T Binding)) (declarations (array/T reader/Form)) (mut selected (Nullable Selection))])
+(export/struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
+  (imports (array/T Binding)) (published (set/T i32/T)) (declarations (array/T reader/Form)) (mut selected (Nullable Selection))])
 ; Collects namespaces from a single file.
 ; Groups the entry namespace with its inline children.
-(struct File [(entry T) (namespaces (array/T T))])
+(export/struct File [(entry T) (namespaces (array/T T))])
 ; Diagnoses namespace collection.
 ; Identifies invalid declarations and conflicting bindings at their source offsets.
-(enum Error (Resolution i32/T text/T) (Invalid i32/T) (Duplicate i32/T text/T)
+(export/enum Error (Resolution i32/T text/T) (Invalid i32/T) (Duplicate i32/T text/T)
   (InvalidModuleName i32/T) (DuplicateModuleName i32/T) (InvalidModuleExports i32/T))
 
-(struct/private Scope [(mut name (option/T text/T)) (mut explicit bool/T)
-  (aliases (map/T text/T text/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
+(struct Scope [(mut name (option/T text/T)) (mut explicit bool/T)
+  (aliases (map/T text/T text/T)) (published (set/T i32/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
 ; Resolves an import in its declaring file before checking aliases.
 ; Resolvers must preserve the suffix of a mapped identity when qualifying it.
-(type/alias Resolver (-> text/T text/T bool/T (result/T text/T text/T)))
+(export/type Resolver (-> text/T text/T bool/T (result/T text/T text/T)))
 
-(struct/private State [(owner text/T) (resolve (option/T Resolver)) (names (set/T text/T)) (namespaces (vector/T T))])
+(struct State [(owner text/T) (resolve (option/T Resolver)) (names (set/T text/T)) (namespaces (vector/T T))])
 
-(fn/private begin-scope [] Scope
-  (new Scope (variant _ None) false (map/create) (vector/create) (vector/create)))
+(fn begin-scope [] Scope
+  (new Scope (variant _ None) false (map/create) (set/create) (vector/create) (vector/create)))
 
-(fn/private finish [(owner text/T) (body Scope)] T
+(fn finish [(owner text/T) (body Scope)] T
   (new T owner (get body name) (get body explicit)
-    (array/of-vector (get body imports)) (array/of-vector (get body declarations)) (ref/null Selection)))
+    (array/of-vector (get body imports)) (get body published) (array/of-vector (get body declarations)) (ref/null Selection)))
+
+; Checks source visibility within a namespace.
+; Empty spans on synthesized helpers can alias real offsets in another file.
+(export/fn published [(body T) (form reader/Form)] bool/T
+  (and (< (get form start) (get form end)) (set/contains (get body published) (get form start))))
+
+; Returns a function name only when the entry namespace exports it implicitly.
+(export/fn implicit-function [(body T) (form reader/Form)] (option/T text/T)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
+      :when (and (! (get body explicit)) (published body form))
+      (variant _ Some name))
+    (_ (variant _ None))))
 
 ; Checks whether a function declaration carries an explicit effect row.
-(fn explicit-effects [(fields (array/T reader/Form))] bool/T
+(export/fn explicit-effects [(fields (array/T reader/Form))] bool/T
   (match fields ((:array _ _ _ _ {value (Keyword "effects")} :rest) true) (_ false)))
 
 ; Shares declaration subsets until a transformation replaces the namespace's forms.
-(fn selection [(body T)] Selection
+(export/fn selection [(body T)] Selection
   (let forms (get body declarations)
     (match (get body selected)
       ((non-null old) :when (ref/same forms (get old forms)) old)
@@ -65,7 +79,7 @@
                 (vector/push exports form))
               ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
                 (vector/push eager form))
-              ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} :rest) fields)) :when (explicit-effects fields)
+              ((Group 40 (:as (:array {value (Symbol "fn")} :rest) fields)) :when (explicit-effects fields)
                 (vector/push eager form))
               ((Group 40 (:array {value (Symbol tag)} :rest)) :when (text/starts-with tag "trait/")
                 (vector/push traits form))
@@ -75,42 +89,42 @@
 
 ; Validates an import path.
 ; Checks its spelling before resolving it against a source root.
-(fn valid-path [(name text/T)] bool/T
+(export/fn valid-path [(name text/T)] bool/T
   (and (! (text/= name "")) (! (text/contains name ":")) (! (text/contains name "\\"))
     (! (text/contains name "\u0000"))
     (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
 
 ; Checks the suffix and line boundaries required for a supported data path.
-(fn data-path [(path text/T)] bool/T
+(export/fn data-path [(path text/T)] bool/T
   (and (or (text/ends-with path ".json") (text/ends-with path ".csv"))
     (! (text/contains path "\r")) (! (text/contains path "\n"))))
 
 ; Gives a mapped file a distinct identity from a namespace with the same spelling.
-(fn file-owner [(path text/T)] text/T
+(export/fn file-owner [(path text/T)] text/T
   (text/format path ":file"))
 
 ; Mapped file identities cannot collide with namespace names since written paths exclude colons.
-(fn mapped [(owner text/T)] bool/T
+(export/fn mapped [(owner text/T)] bool/T
   (text/ends-with owner ":file"))
 
 ; Identifies a mapped table by its logical owner even when the resolver changes the physical path.
-(fn csv-file [(owner text/T)] bool/T
+(export/fn csv-file [(owner text/T)] bool/T
   (text/ends-with owner ".csv:file"))
 
 ; Returns the file path for a resolved namespace or an explicitly quoted data file.
-(fn source-path [(target text/T)] text/T
+(export/fn source-path [(target text/T)] text/T
   (if (mapped target) (text/slice-code-units target 0 (- (text/code-unit-length target) 5))
     (text/format target ".dx")))
 
 ; Displays a namespace name or a quoted data path in reports and debug names.
-(fn display [(target text/T)] text/T
+(export/fn display [(target text/T)] text/T
   (if (mapped target) (json/quote (source-path target)) target))
 
-(fn/private valid [(name text/T) (inline bool/T)] bool/T
+(fn valid [(name text/T) (inline bool/T)] bool/T
   (and (valid-path name)
     (! (and inline (or (text/= name "std") (text/starts-with name "std/"))))))
 
-(fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
+(fn bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
   (name text/T) (alias text/T) (file bool/T)] (result/T text/T Error)
   (let/* [
     (at (get item start))
@@ -131,9 +145,9 @@
       (vector/push (get scope imports) (new Binding name alias inline item))
       (variant _ Ok name))))
 
-(struct/private Header [(target text/T) (alias text/T) (body i32/T) (file bool/T)])
+(struct Header [(target text/T) (alias text/T) (body i32/T) (file bool/T)])
 
-(fn/private header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
+(fn header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
   (match items
     ((:array _ {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
       :when (and (! inline) (data-path path))
@@ -147,7 +161,7 @@
         ((None) (raise (variant Error Invalid at)))))
     (_ (raise (variant Error Invalid at)))))
 
-(fn/private declaration [(state State) (scope Scope) (form reader/Form)
+(fn declaration [(state State) (scope Scope) (form reader/Form)
   (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
   (let/* [
     (at (get form start))
@@ -158,11 +172,13 @@
     (do
       (if inline
         (let child (begin-scope)
-          (do (try/result (visit state child items (get h body) false))
+          (do (match (array/slice items (get h body) (array/length items))
+            ((Some body) (try/result (visit state child (try/result (normalize child body)) 0 false)))
+            (_ (raise (variant Error Invalid at))))
             (vector/push (get state namespaces) (finish target child)))) ())
       (variant _ Ok ()))))
 
-(fn/private module-name [(body Scope) (items (array/T reader/Form)) (at i32/T)] (result/T unit/T Error)
+(fn module-name [(body Scope) (items (array/T reader/Form)) (at i32/T)] (result/T unit/T Error)
   (match items
     ((:array _ {value (Text label)}) :when (! (text/= label ""))
       (match (get body name)
@@ -172,7 +188,7 @@
 
 ; Only file and namespace bodies introduce imports.
 ; Do not descend into expressions.
-(fn/private visit [(state State) (scope Scope) (forms (array/T reader/Form))
+(fn visit [(state State) (scope Scope) (forms (array/T reader/Form))
   (at i32/T) (root bool/T)] (result/T unit/T Error)
   (if (= at (array/length forms)) (variant _ Ok ())
     (let form (array/get forms at)
@@ -193,19 +209,23 @@
           (_ (vector/push (get scope declarations) form)))
         (visit state scope forms (+ at 1) root)))))
 
+(fn normalize [(scope Scope) (forms (array/T reader/Form))] (result/T (array/T reader/Form) Error)
+  (variant _ Ok (try/result (declaration/normalize forms (get scope published))
+    :map-error (lambda [error] (variant Error Resolution (get error at) (get error why))))))
+
 ; Organizes the top-level forms of a parsed document.
 ; Separates imports, declarations and nested namespaces under the supplied owner.
-(fn collect [(owner text/T) (roots (array/T reader/Form)) (resolve (option/T Resolver) :default (variant _ None))] (result/T File Error)
+(export/fn collect [(owner text/T) (roots (array/T reader/Form)) (resolve (option/T Resolver) :default (variant _ None))] (result/T File Error)
   (let/* [
     (state (new State owner resolve (set/create) (vector/create)))
     (entry (begin-scope))]
     (do (set/insert (get state names) owner)
-      (try/result (visit state entry roots 0 true))
+      (try/result (visit state entry (try/result (normalize entry roots)) 0 true))
       (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))
 
 ; Explains a namespace error.
 ; Renders the failure with its file and source location.
-(fn format-error [(file text/T) (source text/T) (error Error)] text/T
+(export/fn format-error [(file text/T) (source text/T) (error Error)] text/T
   (match error
     ((Resolution at why) (reader/diagnostic file source at why))
     ((Invalid at) (reader/diagnostic file source at "invalid import"))

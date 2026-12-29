@@ -8,13 +8,13 @@
 (import std/equal)
 (import std/text)
 
-(fn/private code [(bytes byte-array/T)] byte-array/T
+(fn code [(bytes byte-array/T)] byte-array/T
   (let/* [
     (body (hint/code bytes))
     (start (get body payload-offset))]
     (match (byte-array/slice bytes start (+ start (get body length))) ((Some data) data) (_ (trap)))))
 
-(fn/private conditional [(name text/T)] unit/T
+(fn conditional [(name text/T)] unit/T
   (let/* [
     (bytes (hint/load name))
     (freq (hint/entries bytes "instr_freq"))
@@ -26,7 +26,7 @@
         (hint/same-site (array/get freq 0) (array/get directions 0))
         (hint/same-site (array/get freq 1) (array/get directions 1)))))))
 
-(fn/private separate [(name text/T)] unit/T
+(fn separate [(name text/T)] unit/T
   (let/* [
     (bytes (hint/load name))
     (freq (hint/entries bytes "instr_freq"))
@@ -37,10 +37,10 @@
       (hint/expect name (hint/in-export bytes (array/get directions 0) "directed"))
       (hint/expect name (hint/in-export bytes (array/get freq 0) "frequent")))))
 
-(fn/private loops [(name text/T) (expected byte-array/T)] unit/T
+(fn loops [(name text/T) (expected byte-array/T)] unit/T
   (hint/check name (hint/entries (hint/load name) "instr_freq") expected))
 
-(fn/private verify [] unit/T
+(fn verify [] unit/T
   (let/* [
     (folded (hint/load "folded"))
     (plain (hint/load "plain"))]
@@ -62,7 +62,7 @@
           (loops (text/format "nested" suffix) (byte-array/literal 3 255 3 0))))))))
 
 ; Generates call fixtures and a plain loop or checks the original and recovered instructions.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (if (= (array/length (cli/args)) 0) (verify)
     (do
       (call/generate)

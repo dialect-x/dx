@@ -5,7 +5,7 @@
 (import callback-signature :as sig)
 
 ; Hold the consumer result constant so only the closure distinguishes its signature.
-(fn/private generate [(sample sig/Sample)] unit/T
+(fn generate [(sample sig/Sample)] unit/T
   (let/* [
     (name (get sample name))
     (result (get sample result))
@@ -17,70 +17,70 @@
       (_ call)))]
     (do
       (fixture/save (text/format "closure-provider-" name) (text/format
-        "(fn make [(captured " result ")] " type " (lambda [x] captured))\n"
-        "(fn get-closure [] " type " (make " (get sample body) "))\n"
-        "(fn consume [(step " type ")] i32/T " as-int ")\n"
-        "(fn factory [] (FnRef " type ") (ref/func get-closure))\n"
-        "(fn value [] eq/T (eq/of-ref (get-closure)))\n"
-        "(fn maker [] non-null-funcref (factory))\n"
-        "(fn consumer [] non-null-funcref (ref/func consume))\n"))
+        "(export/fn make [(captured " result ")] " type " (lambda [x] captured))\n"
+        "(export/fn get-closure [] " type " (make " (get sample body) "))\n"
+        "(export/fn consume [(step " type ")] i32/T " as-int ")\n"
+        "(export/fn factory [] (FnRef " type ") (ref/func get-closure))\n"
+        "(export/fn value [] eq/T (eq/of-ref (get-closure)))\n"
+        "(export/fn maker [] non-null-funcref (factory))\n"
+        "(export/fn consumer [] non-null-funcref (ref/func consume))\n"))
       (fixture/save (text/format "closure-client-" name) (text/format
-        "(import/fn factory \"p\" \"factory\" [] (FnRef " type "))\n"
-        "(fn read [] " result " (apply (apply (factory)) " (get sample arg) "))\n"))
+        "(export/import/fn factory \"p\" \"factory\" [] (FnRef " type "))\n"
+        "(export/fn read [] " result " (apply (apply (factory)) " (get sample arg) "))\n"))
       (fixture/save (text/format "closure-probe-" name) (text/format
-        "(type/alias Step " type ")\n"
-        "(fn is-step [(v (Nullable eq/T))] bool/T (ref/test Step v))\n"
-        "(fn optional-step [(v (Nullable eq/T))] (Nullable Step) (ref/cast (Nullable Step) v))\n"
-        "(fn call-step [(v (Nullable eq/T))] i32/T\n"
+        "(export/type Step " type ")\n"
+        "(export/fn is-step [(v (Nullable eq/T))] bool/T (ref/test Step v))\n"
+        "(export/fn optional-step [(v (Nullable eq/T))] (Nullable Step) (ref/cast (Nullable Step) v))\n"
+        "(export/fn call-step [(v (Nullable eq/T))] i32/T\n"
         "  (let step (ref/cast Step v) " as-int "))\n"
-        "(fn match-step [(v (Nullable eq/T))] i32/T\n"
+        "(export/fn match-step [(v (Nullable eq/T))] i32/T\n"
         "  (match v ((:is Step step) " as-int ") ((struct _) -1) (null -2) (_ -3)))\n"
-        "(type/alias Consume (FnRef " type " i32/T))\n"
-        "(type/alias Make (FnRef " type "))\n"
-        "(fn accepts [(f funcref)] bool/T (ref/test Make f))\n"
-        "(fn takes [(f funcref)] bool/T (ref/test Consume f))\n"
-        "(fn invoke [(f funcref) (g funcref)] i32/T\n"
+        "(export/type Consume (FnRef " type " i32/T))\n"
+        "(export/type Make (FnRef " type "))\n"
+        "(export/fn accepts [(f funcref)] bool/T (ref/test Make f))\n"
+        "(export/fn takes [(f funcref)] bool/T (ref/test Consume f))\n"
+        "(export/fn invoke [(f funcref) (g funcref)] i32/T\n"
         "  (apply (ref/cast Consume g) (apply (ref/cast Make f))))\n"
-        "(fn checked [(f funcref) (g funcref)] i32/T\n"
+        "(export/fn checked [(f funcref) (g funcref)] i32/T\n"
         "  (match f\n"
         "    ((:is Make make) (match g ((:is Consume use) (use (make))) (_ -2)))\n"
         "    (_ -1)))\n"
-        "(fn same-step [(v eq/T)] bool/T\n"
+        "(export/fn same-step [(v eq/T)] bool/T\n"
         "  (ref/same v (eq/of-ref (ref/require-non-null (optional-step (ref/nullable v))))))\n")))))
 
 ; Change one result at a time while keeping the array storage identical.
-(fn/private arrays [] unit/T
+(fn arrays [] unit/T
   (let types (text/format
     "(import std/pair)\n"
-    "(type/alias Ints (array/T (-> i32/T i32/T)))\n"
-    "(type/alias Flags (array/T (-> bool/T i32/T)))\n")
+    "(export/type Ints (array/T (-> i32/T i32/T)))\n"
+    "(export/type Flags (array/T (-> bool/T i32/T)))\n")
     (do
       (fixture/save "closure-array" (text/format types
-        "(fn make [(n i32/T)] Ints (array/literal (-> i32/T i32/T) (lambda [x] (+ n x))))\n"
-        "(fn both [] (pair/T Ints Flags)\n"
+        "(export/fn make [(n i32/T)] Ints (array/literal (-> i32/T i32/T) (lambda [x] (+ n x))))\n"
+        "(export/fn both [] (pair/T Ints Flags)\n"
         "  (pair/make (make 40) (array/literal (-> bool/T i32/T) (lambda [flag] (if flag 2 0)))))\n"
         "(export/values \"split\" both)\n"))
       (fixture/save "closure-read" (text/format types
-        "(import/values split \"p\" \"split\" [] (pair/T Ints Flags))\n"
-        "(fn read [] i32/T\n"
+        "(export/import/values split \"p\" \"split\" [] (pair/T Ints Flags))\n"
+        "(export/fn read [] i32/T\n"
         "  (let [ns flags] (split)\n"
         "    (+ (apply (array/get ns 0) 0) (apply (array/get flags 0) true))))\n"))
       (array/for-each (array/literal text/T "Flags" "Ints") (lambda [type]
         (fixture/save (if (text/= type "Flags") "closure-wrong-flags" "closure-wrong-ints") (text/format types
-          "(import/values split \"p\" \"split\" [] (pair/T " type " " type "))\n"
-          "(fn read [] i32/T (let [a b] (split) (+ (array/length a) (array/length b))))\n")))))))
+          "(export/import/values split \"p\" \"split\" [] (pair/T " type " " type "))\n"
+          "(export/fn read [] i32/T (let [a b] (split) (+ (array/length a) (array/length b))))\n")))))))
 
 ; Generates captured closure fixtures and clients for both array result positions.
-(fn sources [] unit/T
+(export/fn sources [] unit/T
   (do (cli/println "closure-host") (array/for-each (sig/samples) generate) (arrays)))
 
-(fn/private expect [(name text/T) (value i32/T)] unit/T
+(fn expect [(name text/T) (value i32/T)] unit/T
   (cli/println (text/format "(assert_return (invoke \"" name "\") (i32.const " value "))")))
 
-(fn/private cast-failure [(name text/T)] unit/T
+(fn cast-failure [(name text/T)] unit/T
   (cli/println (text/format "(assert_trap (invoke \"" name "\") \"cast failure\")")))
 
-(fn/private pair [(host text/T) (client text/T) (actual text/T) (same bool/T) (result i32/T)] unit/T
+(fn pair [(host text/T) (client text/T) (actual text/T) (same bool/T) (result i32/T)] unit/T
   (do
     (fixture/register "p" actual)
     (cli/println host)
@@ -108,7 +108,7 @@
         (fixture/reject client "p::factory")))))
 
 ; Wasmtime accepts the bottom null reference for nullable eq arguments in a script.
-(fn/private check [(source text/T) (target text/T) (host text/T) (sample sig/Sample) (all (array/T sig/Sample))] unit/T
+(fn check [(source text/T) (target text/T) (host text/T) (sample sig/Sample) (all (array/T sig/Sample))] unit/T
   (let/* [
     (name (get sample name))
     (own (text/format target "closure-provider-" name))
@@ -126,7 +126,7 @@
           (text/= name (get actual name)) (get sample expected)))))))
 
 ; Checks closure identity, casts, calls and multi-value links across all build variants.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let all (sig/samples)
     (do
       (array/for-each variants (lambda [source]

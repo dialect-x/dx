@@ -1,13 +1,13 @@
 ; Names a resumable integer job.
-(type/alias Job (cont/T i32/T i32/T))
+(export/type Job (cont/T i32/T i32/T))
 
 ; Stores up to three aliases of one job.
-(table jobs (Nullable Job) 1 3)
+(export/table jobs (Nullable Job) 1 3)
 
-(fn/private work [(n i32/T)] i32/T (+ 1 n))
+(fn work [(n i32/T)] i32/T (+ 1 n))
 
 ; Grows the table and resumes the last alias.
-(fn run [] i32/T
+(export/fn run [] i32/T
   (let/* [
     (job (cont/new (ref/func work)))
     (_ (table/set jobs 0 job))
@@ -16,5 +16,5 @@
     (cont/resume (table/get jobs 2) 41)))
 
 ; Traps when resuming the consumed job through its first slot.
-(fn twice [] i32/T
+(export/fn twice [] i32/T
   (do (run) (cont/resume (table/get jobs 0) 0)))

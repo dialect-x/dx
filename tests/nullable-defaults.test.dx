@@ -1,11 +1,11 @@
 (import std/default)
 
-(type/alias (Values T) (Nullable (array/T T)))
-(struct (Holder T) [(mut items (Values T) :default (ref/null _))] :derive [default/T])
-(struct Link [(value i32/T) (mut next (Nullable Link) :default (ref/null _))])
+(export/type (Values T) (Nullable (array/T T)))
+(export/struct (Holder T) [(mut items (Values T) :default (ref/null _))] :derive [default/T])
+(export/struct Link [(value i32/T) (mut next (Nullable Link) :default (ref/null _))])
 
-(fn/private (values T) [(items (Values T) :default (ref/null _))] (Values T) items)
-(fn/private length [(items (Values i32/T) :default (ref/null _))] i32/T
+(fn (values T) [(items (Values T) :default (ref/null _))] (Values T) items)
+(fn length [(items (Values i32/T) :default (ref/null _))] i32/T
   (match items (null 0) ((non-null xs) (array/length xs))))
 
 (test "null fields and omitted arguments carry the specialized reference type"
@@ -34,9 +34,9 @@
 (test "deriving a null field default places no constraint on the array element"
   (ref/is-null (get ((default/value (Holder Link))) items)))
 
-(fn/private none [] (Nullable Link) (ref/null _))
-(fn/private one [] i32/T 1)
-(fn/private run [(f (Nullable (-> i32/T :effects [])) :default (ref/null _))] i32/T :effects []
+(fn none [] (Nullable Link) (ref/null _))
+(fn one [] i32/T 1)
+(fn run [(f (Nullable (-> i32/T :effects [])) :default (ref/null _))] i32/T :effects []
   (match f (null 0) ((non-null cb) (cb))))
 
 (test "omitting a bounded callback supplies no target"
@@ -45,7 +45,7 @@
     (= (run (ref/null _)) 0)
     (= (run :f (ref/nullable one)) 1)))
 
-(fn/private native [(fallback i32/T) (f (Nullable (FnRef i32/T :effects [])) :default (ref/null _))] i32/T :effects []
+(fn native [(fallback i32/T) (f (Nullable (FnRef i32/T :effects [])) :default (ref/null _))] i32/T :effects []
   (match f (null fallback) ((non-null cb) (apply cb))))
 
 (test "native references share the null default without changing explicit results"

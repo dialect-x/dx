@@ -6,17 +6,17 @@
 
 ; Escapes literal backslashes and NUL for a single Bash printf %b argument.
 ; Uses three octal digits after the zero prefix so a following digit stays separate.
-(fn escape [(line text/T)] text/T
+(export/fn escape [(line text/T)] text/T
   (text/replace (text/replace line "\\" "\\\\") "\u0000" "\\0000"))
 
 ; Deliver a request at CR without waiting for a possible LF in the next chunk.
-(fn/private requests [] unit/T
+(fn requests [] unit/T
   (iter/for-each (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)) (lambda [request]
     (match request
       ((Ok line) (cli/println (escape line)))
       (_ (cli/exit 1))))))
 
-(fn/private failure [(message text/T)] unit/T
+(fn failure [(message text/T)] unit/T
   (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
 
 ; Frames public requests or quotes one publication error for a JSON reply.

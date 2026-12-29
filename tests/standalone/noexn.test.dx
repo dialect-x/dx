@@ -1,11 +1,11 @@
 (import std/noexn :as empty)
 
-(type/alias Missing (Nullable empty/T))
-(global missing Missing (ref/null empty/T))
-(global wide (Nullable exception) (global/get missing))
-(tag problem [i32/T])
+(export/type Missing (Nullable empty/T))
+(export/global missing Missing (ref/null empty/T))
+(export/global wide (Nullable exception) (global/get missing))
+(export/tag problem [i32/T])
 
-(fn/private absent [(x Missing)] bool/T
+(fn absent [(x Missing)] bool/T
   (match x (null true)))
 
 (test "null-only exceptions widen and narrow without losing their heap"

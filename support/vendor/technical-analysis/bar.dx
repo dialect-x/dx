@@ -8,21 +8,21 @@
 (import std/vector)
 
 ; Records the opening minute since the Unix epoch, prices in ticks and volume in whole units.
-(struct T [(minute i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T) (volume i64/T)])
+(export/struct T [(minute i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T) (volume i64/T)])
 
 ; Summarizes a nonempty interval starting at `start` and counts the observed minutes.
-(struct Bucket [(start i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T)
+(export/struct Bucket [(start i64/T) (open i64/T) (high i64/T) (low i64/T) (close i64/T)
   (volume i64/T) (samples i32/T)] :derive [equal/Eq])
 
 ; Identifies a nonpositive width or the zero-based index of the first rejected bar.
-(enum Error (InvalidWidth) (NonIncreasingMinute i32/T) (InvalidPrices i32/T)
+(export/enum Error (InvalidWidth) (NonIncreasingMinute i32/T) (InvalidPrices i32/T)
   (NegativeVolume i32/T) (StartUnderflow i32/T) (VolumeOverflow i32/T) :derive [equal/Eq])
 
-(fn/private offset [(minute i64/T) (width i64/T)] i64/T
+(fn offset [(minute i64/T) (width i64/T)] i64/T
   (let remainder (i64/% minute width)
     (if (i64/< remainder (i64/from-i32 0)) (i64/+ remainder width) remainder)))
 
-(fn/private append [(out (vector/T Bucket)) (input (array/T T)) (first i32/T) (end i32/T)
+(fn append [(out (vector/T Bucket)) (input (array/T T)) (first i32/T) (end i32/T)
   (start i64/T) (high i64/T) (low i64/T) (volume i64/T)] unit/T
   (if (= first end) ()
     (vector/push out (new Bucket start (get (array/get input first) open) high low
@@ -30,7 +30,7 @@
 
 ; The pending bucket covers input indices from first up to but excluding i.
 ; Read its opening and closing prices only when it is appended.
-(fn/private collect [(input (array/T T)) (width i64/T) (out (vector/T Bucket))
+(fn collect [(input (array/T T)) (width i64/T) (out (vector/T Bucket))
   (i i32/T) (first i32/T) (start i64/T) (peak i64/T) (floor i64/T) (total i64/T)]
   (result/T (array/T Bucket) Error)
   (if (= i (array/length input))
@@ -65,7 +65,7 @@
 ; @param input One series with each open and close inside its low-to-high range and nonnegative volume.
 ; @param width Positive number of minutes in each interval.
 ; @returns A fresh array or the first error without modifying the input.
-(fn resample [(input (array/T T)) (width i32/T)] (result/T (array/T Bucket) Error)
+(export/fn resample [(input (array/T T)) (width i32/T)] (result/T (array/T Bucket) Error)
   (if (<= width 0) (variant _ Err (variant _ InvalidWidth))
     (let zero (i64/from-i32 0)
       (collect input (i64/from-i32 width) ((vector/create Bucket)) 0 0 zero zero zero zero))))

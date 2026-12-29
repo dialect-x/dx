@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/result)
 
-(fn/private copy-to [(writer cli/Writer)] (result/T unit/T i32/T)
+(fn copy-to [(writer cli/Writer)] (result/T unit/T i32/T)
   (cli/fold-stdin () (lambda [_ chunk] (cli/write-chunk writer chunk))))
 
 ; Saves a byte stream from stdin.

@@ -7,19 +7,19 @@ cat > array.dx <<'SOURCE'
 
 (import unavailable)
 ; Hides the representation.
-(struct/opaque Box [(secret i32/T)])
+(export/struct/opaque Box [(secret i32/T)])
 ; Keeps `x` unchanged.
 ; @returns a value like (fn pretend [] i32/T)
-(fn (keep A) [(x A)] A :effects [] (helper x))
-(fn/private helper [(x i32/T)] i32/T x)
-(fn count [] i32/T 42) ; Counts items.
+(export/fn (keep A) [(x A)] A :effects [] (helper x))
+(fn helper [(x i32/T)] i32/T x)
+(export/fn count [] i32/T 42) ; Counts items.
 (test "private test" true)
 SOURCE
 printf '\377' > invalid.dx
 # The second name starts on another line inside its generic parameter list.
-printf '; 🦊\r\n  (fn a [] i32/T 1) (fn ( ; name follows\r\n  keep A) [(x A)] A x)' > buffer
+printf '; 🦊\r\n  (export/fn a [] i32/T 1) (export/fn ( ; name follows\r\n  keep A) [(x A)] A x)' > buffer
 # Preserve a next-line character, an ideographic space and the unfinished edit after the last declaration.
 printf '%s\r\n' '#!/usr/bin/env dx (fn hidden [] unit/T ())' \
-  $'\302\205;   Keeps spacing.  ' '(fn keep [] text/T ";)")' \
-  $'(struct Empty [])\343\200\200; Tail.' '(fn broken [] unit/T ()]' > partial
-printf '%s' '(fn unreachable [] unit/T ())' >> partial
+  $'\302\205;   Keeps spacing.  ' '(export/fn keep [] text/T ";)")' \
+  $'(export/struct Empty [])\343\200\200; Tail.' '(fn broken [] unit/T ()]' > partial
+printf '%s' '(export/fn unreachable [] unit/T ())' >> partial

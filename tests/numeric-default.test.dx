@@ -1,12 +1,12 @@
 (namespace sample
-  (type/alias Count i64/T)
+  (export/type Count i64/T)
 
-  (fn count [(n Count :default (i64/literal "+9223372036854775807"))] Count n)
+  (export/fn count [(n Count :default (i64/literal "+9223372036854775807"))] Count n)
 
-  (fn (rounded A) [(seed A) (x f32/T :default (f32/literal "1.000000059604644775390626"))] i32/T
+  (export/fn (rounded A) [(seed A) (x f32/T :default (f32/literal "1.000000059604644775390626"))] i32/T
     (i32/reinterpret-f32 x))
 
-  (struct Reading [
+  (export/struct Reading [
     (count Count :default (i64/literal "-9223372036854775808"))
     (single f32/T :default (f32/literal "-0"))
     (wide f64/T :default (f64/literal -0.0))]))

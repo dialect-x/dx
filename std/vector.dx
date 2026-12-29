@@ -8,47 +8,47 @@
 
 ; Accumulates items when the final length is unknown.
 ; Stores elements in a growable array with indexed access.
-(struct/opaque (T Item) [(mut items (array/T Item)) (mut size i32/T)])
+(export/struct/opaque (T Item) [(mut items (array/T Item)) (mut size i32/T)])
 
 ; Begins building a vector.
 ; Allocates an empty vector of the requested element type.
-(fn (create Item) [] (T Item)
+(export/fn (create Item) [] (T Item)
   (new T (array/literal Item) 0))
 
 ; Reserves space for `capacity` elements in a new empty vector.
 ; Unused slots hold `fill` and can keep a reference alive until overwritten.
 ; Traps for a negative capacity.
-(fn (with-capacity Item) [(capacity i32/T) (fill Item)] (T Item)
+(export/fn (with-capacity Item) [(capacity i32/T) (fill Item)] (T Item)
   (if (< capacity 0) (trap)
     (new T (array/repeat fill capacity) 0)))
 
 ; Creates a fresh vector containing just `item`.
-(fn (single Item) [(item Item)] (T Item)
+(export/fn (single Item) [(item Item)] (T Item)
   (new T (array/literal Item item) 1))
 
 ; Collects a stream for later extension.
 ; Consumes the remaining items into a fresh vector in order.
-(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+(export/fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (iter/fold items ((create Item))
     (lambda [xs item] (do (push xs item) xs))))
 
 ; Collects successful items in order into a fresh vector or stops at the first error.
-(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+(export/fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
   (iter/fold-results items ((create Item))
     (lambda [xs item] (do (push xs item) xs))))
 
 ; Determines how many items are available.
 ; @returns the number of appended elements.
-(fn (length Item) [(xs (T Item))] i32/T (get xs size))
+(export/fn (length Item) [(xs (T Item))] i32/T (get xs size))
 
-(fn/private next-capacity [(size i32/T)] i32/T
+(fn next-capacity [(size i32/T)] i32/T
   (if (= size 0) 1
     (if (< size 1073741824) (* size 2)
       (if (< size 2147483647) 2147483647 (trap)))))
 
 ; Extends a vector in place.
 ; Appends one item and grows the backing storage as needed.
-(fn (push Item) [(xs (T Item)) (item Item)] unit/T
+(export/fn (push Item) [(xs (T Item)) (item Item)] unit/T
   (let/* [
     (items (get xs items))
     (size (get xs size))]
@@ -61,16 +61,16 @@
 
 ; Appends the original elements of another vector in order.
 ; Appending a vector to itself duplicates its contents once.
-(fn (append Item) [(xs (T Item)) (other (T Item))] unit/T
+(export/fn (append Item) [(xs (T Item)) (other (T Item))] unit/T
   (append-items xs (get other items) 0 (get other size)))
 
 ; Appends the array elements from start up to but excluding end in order.
 ; Traps before changing the vector if the range is invalid or the new size exceeds the signed i32 range.
-(fn (append-range Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (end i32/T)] unit/T
+(export/fn (append-range Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (end i32/T)] unit/T
   (if (or (< start 0) (< end start) (> end (array/length data))) (trap)
     (append-items xs data start (- end start))))
 
-(fn/private (append-items Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (count i32/T)] unit/T
+(fn (append-items Item) [(xs (T Item)) (data (array/T Item)) (start i32/T) (count i32/T)] unit/T
   (let/* [
     (items (get xs items))
     (size (get xs size))
@@ -87,29 +87,29 @@
       (set xs size total))))
 
 ; Reads an appended element or traps for a negative index or one at or beyond the length.
-(fn (get Item) [(xs (T Item)) (index i32/T)] Item
+(export/fn (get Item) [(xs (T Item)) (index i32/T)] Item
   (if (i32/less-unsigned index (get xs size))
     (array/get (get xs items) index)
     (trap)))
 
 ; Reads an index that might be invalid.
 ; @returns `None` for negative indices and indices at or beyond the length.
-(fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)
+(export/fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)
   (if (i32/less-unsigned index (get xs size))
     (variant option/T Some (array/get (get xs items) index))
     (variant option/T None)))
 
 ; Writes a vector into an existing array.
 ; Copies all items starting at the destination offset and traps if they do not fit.
-(fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
+(export/fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
   (array/copy out start (get xs items) 0 (get xs size)))
 
-(fn/private range-offset [(size i32/T) (start i32/T) (end i32/T) (length i32/T) (at i32/T)] i32/T
+(fn range-offset [(size i32/T) (start i32/T) (end i32/T) (length i32/T) (at i32/T)] i32/T
   (if (or (< start 0) (< end start) (> end size) (< at 0) (> at (- length (- end start))))
     (trap)
     (- at start)))
 
-(fn/private (map-items A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
+(fn (map-items A B) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
   (offset i32/T) (transform (-> A B))] unit/T
   (if (= index end) ()
     (do
@@ -118,12 +118,12 @@
 
 ; Transforms the elements from `start` up to but excluding `end` into `out` beginning at `at`.
 ; Checks both ranges before the first call and ignores later appends.
-(fn (map-range-into A B) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
+(export/fn (map-range-into A B) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
   (transform (-> A B))] unit/T
   (let offset (range-offset (get xs size) start end (array/length out) at)
     (map-items (get xs items) out start end offset transform)))
 
-(fn/private (try-map-items A B E) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
+(fn (try-map-items A B E) [(items (array/T A)) (out (array/T B)) (index i32/T) (end i32/T)
   (offset i32/T) (transform (-> A (result/T B E)))] (result/T unit/T E)
   (if (= index end) (variant _ Ok ())
     (let item (try/result (transform (array/get items index)))
@@ -134,17 +134,17 @@
 ; Transforms the elements from `start` up to but excluding `end` into `out` beginning at `at`.
 ; Stops at the first error and ignores items appended by the callback.
 ; Checks both ranges before the first call and keeps any successful writes on failure.
-(fn (try-map-range-into A B E) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
+(export/fn (try-map-range-into A B E) [(xs (T A)) (start i32/T) (end i32/T) (out (array/T B)) (at i32/T)
   (transform (-> A (result/T B E)))] (result/T unit/T E)
   (let offset (range-offset (get xs size) start end (array/length out) at)
     (try-map-items (get xs items) out start end offset transform)))
 
 ; Copies the low eight bits of each integer into a byte array at the given offset.
 ; Traps before writing if the entire vector does not fit.
-(fn pack-into [(xs (T i32/T)) (out byte-array/T) (start i32/T)] unit/T
+(export/fn pack-into [(xs (T i32/T)) (out byte-array/T) (start i32/T)] unit/T
   (byte-array/pack-range-into (get xs items) 0 (get xs size) out start))
 
-(fn/private (first-index Item)
+(fn (first-index Item)
   [(items (array/T Item)) (i i32/T) (end i32/T) (stop bool/T) (test (-> Item bool/T))] i32/T
   (if (= i end) end
     (if (bool/= (test (array/get items i)) stop) i
@@ -152,32 +152,32 @@
 
 ; Checks whether any original element passes the test.
 ; Stops at the first match and ignores later appends.
-(fn (any Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (any Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
   (let end (length xs)
     (< (first-index (get xs items) 0 end true test) end)))
 
 ; Checks whether every original element passes the test.
 ; Stops at the first failure and ignores later appends.
-(fn (all Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (all Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
   (let end (length xs)
     (= (first-index (get xs items) 0 end false test) end)))
 
 ; Returns the zero-based index of the first original match or `None`.
-(fn (find-index Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+(export/fn (find-index Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T i32/T)
   (let/* [
     (end (length xs))
     (i (first-index (get xs items) 0 end true test))]
     (if (= i end) (variant _ None) (variant _ Some i))))
 
 ; Finds the first matching element among those present at the start.
-(fn (find Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T Item)
+(export/fn (find Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T Item)
   (let/* [
     (items (get xs items))
     (end (length xs))
     (i (first-index items 0 end true test))]
     (if (= i end) (variant _ None) (variant _ Some (array/get items i)))))
 
-(fn/private (find-map-range A B)
+(fn (find-map-range A B)
   [(items (array/T A)) (i i32/T) (end i32/T) (transform (-> A (option/T B)))] (option/T B)
   (if (= i end) (variant _ None)
     (let candidate (transform (array/get items i))
@@ -186,18 +186,18 @@
         ((None) (find-map-range items (+ i 1) end transform))))))
 
 ; Returns the first successful conversion or `None` if every original element was skipped.
-(fn (find-map A B) [(xs (T A)) (transform (-> A (option/T B)))] (option/T B)
+(export/fn (find-map A B) [(xs (T A)) (transform (-> A (option/T B)))] (option/T B)
   (find-map-range (get xs items) 0 (length xs) transform))
 
-(fn/private (visit-range Item) [(items (array/T Item)) (i i32/T) (end i32/T) (visit (-> Item unit/T))] unit/T
+(fn (visit-range Item) [(items (array/T Item)) (i i32/T) (end i32/T) (visit (-> Item unit/T))] unit/T
   (if (= i end) ()
     (do (visit (array/get items i)) (visit-range items (+ i 1) end visit))))
 
 ; Visits the original elements in order and ignores items appended by the callback.
-(fn (for-each Item) [(xs (T Item)) (visit (-> Item unit/T))] unit/T
+(export/fn (for-each Item) [(xs (T Item)) (visit (-> Item unit/T))] unit/T
   (visit-range (get xs items) 0 (get xs size) visit))
 
-(fn/private (try-visit-range Item E)
+(fn (try-visit-range Item E)
   [(items (array/T Item)) (i i32/T) (end i32/T) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
   (if (= i end) (variant _ Ok ())
     (do
@@ -206,19 +206,19 @@
 
 ; Visits the original elements in order and stops at the first error.
 ; Ignores items appended by the callback.
-(fn (try-for-each Item E) [(xs (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+(export/fn (try-for-each Item E) [(xs (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
   (try-visit-range (get xs items) 0 (get xs size) visit))
 
-(fn/private (fold-range Item Acc) [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item Acc))] Acc
+(fn (fold-range Item Acc) [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item Acc))] Acc
   (if (= i end) acc
     (fold-range items (+ i 1) end (step acc (array/get items i)) step)))
 
 ; Summarizes the current contents of a vector.
 ; Visits the original length in order and ignores later appends.
-(fn (fold Item Acc) [(xs (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+(export/fn (fold Item Acc) [(xs (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (fold-range (get xs items) 0 (get xs size) initial step))
 
-(fn/private (try-fold-range Item Acc E)
+(fn (try-fold-range Item Acc E)
   [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item (result/T Acc E)))]
   (result/T Acc E)
   (if (= i end) (variant result/T Ok acc)
@@ -227,23 +227,23 @@
 
 ; Summarizes a vector with a fallible step.
 ; Visits only the original elements and stops at the first error.
-(fn (try-fold Item Acc E)
+(export/fn (try-fold Item Acc E)
   [(xs (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
   (try-fold-range (get xs items) 0 (get xs size) initial step))
 
-(fn/private (same-range (Item equal/Eq))
+(fn (same-range (Item equal/Eq))
   [(a (array/T Item)) (b (array/T Item)) (i i32/T) (end i32/T)] bool/T
   (or (= i end)
     (and (equal/same (array/get a i) (array/get b i))
       (same-range a b (+ i 1) end))))
 
-(fn/private (same (Item equal/Eq)) [(a (T Item)) (b (T Item))] bool/T
+(fn (same (Item equal/Eq)) [(a (T Item)) (b (T Item))] bool/T
   (and (= (length a) (length b))
     (same-range (get a items) (get b items) 0 (length a))))
 
 (impl equal/Eq T (equal same))
 
-(fn/private (compare-range (Item order/Ord))
+(fn (compare-range (Item order/Ord))
   [(a (array/T Item)) (b (array/T Item)) (i i32/T) (n i32/T) (m i32/T)] order/T
   (if (or (= i n) (= i m)) (order/compare n m)
     (let result (order/compare (array/get a i) (array/get b i))
@@ -251,7 +251,7 @@
         ((Equal) (compare-range a b (+ i 1) n m))
         (_ result)))))
 
-(fn/private (compare (Item order/Ord)) [(a (T Item)) (b (T Item))] order/T
+(fn (compare (Item order/Ord)) [(a (T Item)) (b (T Item))] order/T
   (compare-range (get a items) (get b items) 0 (length a) (length b)))
 
 (impl order/Ord T (compare compare))

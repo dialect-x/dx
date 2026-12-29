@@ -3,11 +3,11 @@ source "$work/recovery.sh"
 
 # A cycle cannot straddle groups and a child cannot precede its parent.
 cat >"$work/cycle.dx" <<'DX'
-(struct A [(c (Nullable C))]) (struct B []) (struct C [(a (Nullable A))]) (wasm/rec [A B]) (fn f [(x A)] A x)
+(export/struct A [(c (Nullable C))]) (export/struct B []) (export/struct C [(a (Nullable A))]) (wasm/rec [A B]) (export/fn f [(x A)] A x)
 DX
 reject_fixture 'entire recursive component' cycle.dx
 cat >"$work/parent.dx" <<'DX'
-(struct A [] :wasm/parent B) (struct B [] :wasm/open) (wasm/rec [A B]) (fn f [(x A)] A x)
+(export/struct A [] :wasm/parent B) (export/struct B [] :wasm/open) (wasm/rec [A B]) (export/fn f [(x A)] A x)
 DX
 reject_fixture 'parent before its child' parent.dx
 

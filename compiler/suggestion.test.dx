@@ -1,7 +1,7 @@
 (import suggestion)
 (import std/array)
 
-(fn/private suggests [(name text/T) (candidate text/T)] bool/T
+(fn suggests [(name text/T) (candidate text/T)] bool/T
   (match (suggestion/unique name (array/literal text/T candidate))
     ((Some value) (text/= value candidate))
     ((None) false)))

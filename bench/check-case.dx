@@ -4,13 +4,13 @@
 (import std/text)
 
 ; Constructs an edit from its revision number and whether it should fail checking.
-(type/alias Edit (-> i32/T bool/T text/T))
+(export/type Edit (-> i32/T bool/T text/T))
 
 ; Locates exactly one dependency edit before any timed requests.
-(fn fixture [(name text/T) (source text/T)] (result/T Edit text/T)
+(export/fn fixture [(name text/T) (source text/T)] (result/T Edit text/T)
   (if (text/= name "import-chain")
     (variant _ Ok (lambda [n invalid]
-      (text/format "(fn value [] i32/T " (if invalid "false" (text/of-i32 n)) ")")))
+      (text/format "(export/fn value [] i32/T " (if invalid "false" (text/of-i32 n)) ")")))
     (let/* [
       (fallback "(option/value-or (line-index/maybe-offset (source/lines file) line column) ")
       (site (match name
@@ -30,7 +30,7 @@
         (_ (raise (text/format "Expected one edit site in " name)))))))
 
 ; Returns the entire diagnostic for a failed check and empty text for a successful check.
-(fn diagnostic [(line text/T) (invalid bool/T)] (result/T text/T text/T)
+(export/fn diagnostic [(line text/T) (invalid bool/T)] (result/T text/T text/T)
   (match (json/read line)
     ((Ok (:as (Object fields) reply))
       (match (json/field reply "ok")
@@ -43,7 +43,7 @@
     (_ (raise "Invalid checker response"))))
 
 ; Normalizes only the leading stdin location before comparing the complete diagnostic.
-(fn normalize [(message text/T) (leaf text/T) (unsaved bool/T)] (result/T text/T text/T)
+(export/fn normalize [(message text/T) (leaf text/T) (unsaved bool/T)] (result/T text/T text/T)
   (let s (text/trim-end message)
     (if unsaved
       (if (text/starts-with s "<stdin>:")

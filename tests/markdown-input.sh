@@ -26,7 +26,7 @@ buffer() {
 # The file is absent and only its parent supplies sibling imports.
 mkdir 'guide tree'
 page='guide tree/notes.Md'
-printf '%s\n' '(fn number [] i32/T 42)' > 'guide tree/helper.dx'
+printf '%s\n' '(export/fn number [] i32/T 42)' > 'guide tree/helper.dx'
 printf '%s\r\n' '🌎' '~~~dx' '(import helper)' '(test "first" (= (helper/number) 42))' '~~~' \
   '~~~js' '(test "foreign" false)' '~~~' '~~~dx' '(test "second" (= 1 1))' '~~~' > draft
 buffer 0 --list < draft
@@ -71,10 +71,10 @@ cmp draft "$page"
 
 # A page location uses the caller's path once while an import keeps its own location.
 page='guide tree/check 🙂.md'
-printf '%s\n' '(fn number [] bool/T 42)' > 'guide tree/broken.dx'
+printf '%s\n' '(export/fn number [] bool/T 42)' > 'guide tree/broken.dx'
 printf '%s\n' '~~~dx' '(test "bad" 42)' '~~~' '~~~dx' '(import broken)' '(test "bad" (broken/number))' '~~~' > "$page"
 printf '%s\n' "$page:2:13: test expects bool/T, got i32/T" \
-  "$page: broken.dx:1:22: function result expects bool/T, got i32/T" > expected
+  "$page: broken.dx:1:29: function result expects bool/T, got i32/T" > expected
 for mode in run list; do
   args=()
   if [[ $mode == list ]]; then args+=(--list); fi
@@ -100,7 +100,7 @@ printf '%s\n' "ok $page · outer" '1 passed, 0 failed, 0 file errors' | cmp - ou
 # A dependency outside the page directory needs an explicit workspace.
 mkdir -p lib/{app,provider}
 printf '%s\n' '(library "numbers" (expose math))' > lib/provider/lib.dx
-printf '%s\n' '(fn two [] i32/T 2)' > lib/provider/math.dx
+printf '%s\n' '(export/fn two [] i32/T 2)' > lib/provider/math.dx
 printf '%s\n' '(library "app" (depend n (path "../provider")))' > lib/app/lib.dx
 page=lib/app/probe.md
 printf '%s\n' '~~~dx' '(import n/math)' '(test "workspace" (= (math/two) 2))' '~~~' > example

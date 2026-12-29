@@ -3,20 +3,20 @@
 (import std/selector)
 (import std/text)
 
-(fn/private read [(source text/T)] selector/Document
+(fn read [(source text/T)] selector/Document
   (match (selector/try-read "input.dx" source) ((Ok doc) doc) (_ (trap))))
 
-(fn/private comment [] text/T
+(fn comment [] text/T
   (text/format " ; " (text/repeat "🚀-" 512) "\n"))
 
 ; Compares every output unit without allocating a second copy of the result.
-(fn/private check [(actual text/T) (part text/T) (count i32/T)] i32/T
+(fn check [(actual text/T) (part text/T) (count i32/T)] i32/T
   (let width (text/code-unit-length part)
     (if (and (= count 512) (= (text/code-unit-length actual) (* count width))
       (iter/all (iter/range 0 count) (lambda [i] (text/matches-at actual part (* i width)))))
       1 0)))
 
-(fn/private replace [(reject bool/T)] i32/T
+(fn replace [(reject bool/T)] i32/T
   (let/* [
     (gap (comment))
     (source (text/repeat (text/format "x" gap) 512))
@@ -30,13 +30,13 @@
       (_ 0))))
 
 ; Checks that the result fits without a separate copy of each gap.
-(fn gaps [] i32/T (replace false))
+(export/fn gaps [] i32/T (replace false))
 
 ; Rejects the final gap without copying the preceding ones.
-(fn late [] i32/T (replace true))
+(export/fn late [] i32/T (replace true))
 
 ; Keeps the comment between two captured children without staging a substring.
-(fn ranges [] i32/T
+(export/fn ranges [] i32/T
   (let/* [
     (gap (comment))
     (source (text/repeat (text/format "(f x" gap "y) ") 512))
@@ -46,7 +46,7 @@
       ((Ok {source actual :edits}) (check actual (text/format "[x" gap "y] ") (array/length edits)))
       (_ 0))))
 
-(fn/private reverse-pairs [(reject bool/T)] i32/T
+(fn reverse-pairs [(reject bool/T)] i32/T
   (let/* [
     (count 4096)
     (source (text/repeat "(f a b) " count))
@@ -61,7 +61,7 @@
       (_ 0))))
 
 ; Reverses two captured children at each site using the same temporary storage.
-(fn pairs [] i32/T (reverse-pairs false))
+(export/fn pairs [] i32/T (reverse-pairs false))
 
 ; Rejects the last gap after expanding every pair.
-(fn rejected-pairs [] i32/T (reverse-pairs true))
+(export/fn rejected-pairs [] i32/T (reverse-pairs true))

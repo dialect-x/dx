@@ -4,24 +4,24 @@
 
 ; Recognizes ASCII word separators.
 ; Accepts space and codes 9 through 13.
-(fn is-whitespace [(code i32/T)] bool/T
+(export/fn is-whitespace [(code i32/T)] bool/T
   (or (= code 32) (i32/less-unsigned (- code 9) 5)))
 
 ; Recognizes decimal digits in ASCII input.
 ; Accepts codes 48 through 57.
-(fn is-digit [(code i32/T)] bool/T
+(export/fn is-digit [(code i32/T)] bool/T
   (match code ((:range 48 57) true) (_ false)))
 
 ; A backward scan stops at -1 after consuming the entire input.
-(fn/private skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
+(fn skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
   (if (and (i32/less-unsigned at (text/code-unit-length s)) (is-whitespace (text/code-unit-at s at)))
     (skip-whitespace s (+ at step) step) at))
 
-(fn/private trimmed-end [(s text/T)] i32/T
+(fn trimmed-end [(s text/T)] i32/T
   (+ (skip-whitespace s (- (text/code-unit-length s) 1) -1) 1))
 
 ; Copy retained units directly so unpaired surrogates from a host survive trimming.
-(fn/private slice [(s text/T) (start i32/T) (end i32/T)] text/T
+(fn slice [(s text/T) (start i32/T) (end i32/T)] text/T
   (let size (- end start)
     (if (= size (text/code-unit-length s)) s
       (let out (u16-array/repeat 0 size)
@@ -29,37 +29,37 @@
           (ref/cast text/T out))))))
 
 ; Removes leading ASCII whitespace.
-(fn trim-start [(source text/T)] text/T
+(export/fn trim-start [(source text/T)] text/T
   (slice source (skip-whitespace source 0 1) (text/code-unit-length source)))
 
 ; Removes trailing ASCII whitespace.
-(fn trim-end [(source text/T)] text/T
+(export/fn trim-end [(source text/T)] text/T
   (slice source 0 (trimmed-end source)))
 
 ; Removes ASCII whitespace from both ends without changing interior whitespace.
-(fn trim [(source text/T)] text/T
+(export/fn trim [(source text/T)] text/T
   (let start (skip-whitespace source 0 1)
     (slice source start (if (= start (text/code-unit-length source)) start (trimmed-end source)))))
 
 ; The ASCII alphabets differ by one bit within their respective 26-unit ranges.
-(fn/private convert-unit [(unit i32/T) (first i32/T)] i32/T
+(fn convert-unit [(unit i32/T) (first i32/T)] i32/T
   (if (i32/less-unsigned (- unit first) 26) (i32/^ unit 32) unit))
 
-(fn/private convert [(source text/T) (first i32/T) (out u16-array/T) (i i32/T)] text/T
+(fn convert [(source text/T) (first i32/T) (out u16-array/T) (i i32/T)] text/T
   (if (= i (u16-array/length out)) (ref/cast text/T out)
     (do
       (u16-array/set out i (convert-unit (text/code-unit-at source i) first))
       (convert source first out (+ i 1)))))
 
 ; Converts ASCII A through Z to lowercase and preserves all other UTF-16 units.
-(fn lowercase [(source text/T)] text/T
+(export/fn lowercase [(source text/T)] text/T
   (convert source 65 (u16-array/repeat 0 (text/code-unit-length source)) 0))
 
 ; Converts ASCII a through z to uppercase and preserves all other UTF-16 units.
-(fn uppercase [(source text/T)] text/T
+(export/fn uppercase [(source text/T)] text/T
   (convert source 97 (u16-array/repeat 0 (text/code-unit-length source)) 0))
 
-(fn/private same [(source text/T) (at i32/T) (part text/T) (i i32/T)] bool/T
+(fn same [(source text/T) (at i32/T) (part text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length part)) true
     (let/* [
       (a (text/code-unit-at source at))
@@ -71,18 +71,18 @@
 
 ; Compares text without allocating converted strings.
 ; Ignores ASCII letter case and compares every other character exactly.
-(fn equal-ignore-case [(left text/T) (right text/T)] bool/T
+(export/fn equal-ignore-case [(left text/T) (right text/T)] bool/T
   (and (= (text/code-unit-length left) (text/code-unit-length right))
     (same left 0 right 0)))
 
 ; Checks for a prefix while ignoring the case of ASCII letters.
 ; An empty prefix matches every string.
-(fn starts-with-ignore-case [(source text/T) (prefix text/T)] bool/T
+(export/fn starts-with-ignore-case [(source text/T) (prefix text/T)] bool/T
   (and (>= (text/code-unit-length source) (text/code-unit-length prefix))
     (same source 0 prefix 0)))
 
 ; Checks for a suffix while ignoring the case of ASCII letters.
 ; An empty suffix matches every string.
-(fn ends-with-ignore-case [(source text/T) (suffix text/T)] bool/T
+(export/fn ends-with-ignore-case [(source text/T) (suffix text/T)] bool/T
   (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
     (and (>= start 0) (same source start suffix 0))))

@@ -1,23 +1,23 @@
 ; Names the input and output of a generic suffix pattern.
-(type/alias (Items A) (array/T A))
+(export/type (Items A) (array/T A))
 
-(fn/private (suffix A) [(xs (Items A))] (Items A)
+(fn (suffix A) [(xs (Items A))] (Items A)
   (match xs
     ((:array _ :rest tail) tail)
     ((:array) (array/literal _))))
 
 ; Measures a suffix of repeated strings.
-(fn size [(n i32/T)] i32/T
+(export/fn size [(n i32/T)] i32/T
   (array/length (suffix (array/repeat "hello" n))))
 
 ; Checks that an all-elements binding creates a new array.
-(fn fresh [(n i32/T)] bool/T
+(export/fn fresh [(n i32/T)] bool/T
   (let xs (array/repeat 7 n)
     (match xs
       ((:array :rest all) (and (= (array/length all) n) (! (ref/same xs all)))))))
 
 ; Reads a modified suffix on success and the original input on guard failure.
-(fn guarded [(allow bool/T)] i32/T
+(export/fn guarded [(allow bool/T)] i32/T
   (let xs (array/literal _ 10 20 30)
     (match xs
       ((:array first :rest tail) :when (do (array/set tail 0 32) allow)
@@ -26,7 +26,7 @@
       (_ -1))))
 
 ; Mutates a shared row and replaces only the copied outer slot.
-(fn shallow [] i32/T
+(export/fn shallow [] i32/T
   (let/* [
     (row (array/literal _ 0))
     (xs (array/literal _ row row))
@@ -37,7 +37,7 @@
       (array/get (array/get xs 1) 0))))
 
 ; Binds a suffix at different offsets in two alternatives.
-(fn choice [(n i32/T)] i32/T
+(export/fn choice [(n i32/T)] i32/T
   (match (array/literal _ n 21 42)
     ((:or (:array 1 :rest tail) (:array 2 _ :rest tail)) (array/get tail 0))
     (_ -1)))

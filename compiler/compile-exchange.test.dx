@@ -6,13 +6,13 @@
 (import std/result)
 (import std/text)
 
-(fn/private staged [] text/T
-  "(fn value [] i32/T (compile 42)) (fn main [] unit/T (do (value) ()))")
+(fn staged [] text/T
+  "(export/fn value [] i32/T (compile 42)) (fn main [] unit/T (do (value) ()))")
 
-(fn/private ordinary [] text/T
-  "(fn value [] i32/T 42) (fn main [] unit/T (do (value) ()))")
+(fn ordinary [] text/T
+  "(export/fn value [] i32/T 42) (fn main [] unit/T (do (value) ()))")
 
-(fn/private build [(mode text/T) (session adapter/Workspace)] (result/T byte-array/T text/T)
+(fn build [(mode text/T) (session adapter/Workspace)] (result/T byte-array/T text/T)
   (match mode
     ("module" (adapter/compile-module "app.dx" session))
     ("selected" (adapter/compile-selected "app.dx" session (array/literal text/T "value")))
@@ -49,17 +49,17 @@
         ((Err "expected one source per path") true)
         (_ false)))))
 
-(fn/private pending-id [(session adapter/Workspace)] text/T
+(fn pending-id [(session adapter/Workspace)] text/T
   (match (json/read (adapter/evaluation-request session))
     ((Ok request) (match (json/field request "id") ((Some (String id)) id) (_ (trap))))
     (_ (trap))))
 
-(fn/private for-builds [(check (-> text/T bool/T))] bool/T
+(fn for-builds [(check (-> text/T bool/T))] bool/T
   (array/all (array/literal text/T "module" "selected" "command") check))
 
-(fn/private siblings [] text/T
+(fn siblings [] text/T
   (text/format
-    "(fn value [] i32/T (compile (+ (compile 21) (compile 21)))) "
+    "(export/fn value [] i32/T (compile (+ (compile 21) (compile 21)))) "
     "(fn main [] unit/T (do (value) ()))"))
 
 (test "one build queues sibling modules before their dependent across all entry points"
@@ -94,15 +94,15 @@
   (let/* [
     (files (adapter/files))
     (session (adapter/loader files (adapter/files)))
-    (_ (adapter/put files "app.dx" "(fn value [] i32/T (compile 21))\n(fn next [] i32/T (compile 21))"))
+    (_ (adapter/put files "app.dx" "(export/fn value [] i32/T (compile 21))\n(export/fn next [] i32/T (compile 21))"))
     (_ (adapter/begin-evaluation session))
     (first (build "module" session))
     (_ (adapter/supply-evaluation session (pending-id session) true "21"))
     (next (pending-id session))
     (second (build "module" session))]
     (and
-      (text/starts-with (adapter/message first) "app.dx:1:21:")
-      (text/starts-with (adapter/message second) "app.dx:2:20:")
+      (text/starts-with (adapter/message first) "app.dx:1:28:")
+      (text/starts-with (adapter/message second) "app.dx:2:27:")
       (text/= next (pending-id session))
       (adapter/supply-evaluation session next true "21")
       (result/is-ok (build "module" session)))))
@@ -205,7 +205,7 @@
           (adapter/begin-evaluation session)
           (equal/same (build mode session) old)))))))
 
-(fn/private hashed [(session adapter/Workspace)] bool/T
+(fn hashed [(session adapter/Workspace)] bool/T
   (match (adapter/open "app.dx" session false)
     ((Ok prepared)
       (let file (get (array/get (get (get prepared graph) units) 0) source)

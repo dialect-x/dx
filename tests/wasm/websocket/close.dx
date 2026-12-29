@@ -7,7 +7,7 @@
 (import std/text)
 (import std/websocket :as ws)
 
-(fn/private check [(result (result/T ws/ClosePayload ws/CloseError)) (code i32/T)
+(fn check [(result (result/T ws/ClosePayload ws/CloseError)) (code i32/T)
   (reason text/T :default "")] unit/T
   (do
     (h/expect (= (p/close-code result) code))
@@ -19,10 +19,10 @@
             (h/expect (= (p/reason-unit value i) (text/code-unit-at reason i)))))))
       ())))
 
-(fn/private prefix [(code i32/T)] byte-array/T
+(fn prefix [(code i32/T)] byte-array/T
   (byte-array/literal (i32/>>> code 8) (i32/& code 255)))
 
-(fn/private valid [(code i32/T) (reason text/T) (encoded byte-array/T)] byte-array/T
+(fn valid [(code i32/T) (reason text/T) (encoded byte-array/T)] byte-array/T
   (let/* [
     (expected (h/join (prefix code) encoded))
     (result (p/close-write code reason))]
@@ -32,7 +32,7 @@
       (check (p/close-read expected) code :reason reason)
       expected)))
 
-(fn/private codes [] unit/T
+(fn codes [] unit/T
   (do
     (h/same (p/empty-close) (byte-array/literal))
     (check (p/close-read (byte-array/literal)) 0)
@@ -47,19 +47,19 @@
           (h/expect (= (p/close-result (p/close-write code "")) -1))
           (if (and (>= code 0) (<= code 65535)) (check (p/close-read (prefix code)) -1) ()))))))
 
-(fn/private repeat [(s text/T) (n i32/T)] text/T
+(fn repeat [(s text/T) (n i32/T)] text/T
   (text/join (array/init n (lambda [_] s)) ""))
 
-(fn/private partial [(state ws/Receiver) (bytes byte-array/T) (left i32/T)] ws/Receiver
+(fn partial [(state ws/Receiver) (bytes byte-array/T) (left i32/T)] ws/Receiver
   (p/resume (h/feed state bytes 0 (i64/from-i32 left))))
 
-(fn/private complete [(state ws/Receiver) (bytes byte-array/T) (code i32/T) (reason text/T)] ws/Receiver
+(fn complete [(state ws/Receiver) (bytes byte-array/T) (code i32/T) (reason text/T)] ws/Receiver
   (let chunk (h/feed state bytes 136 (i64/from-i32 0))
     (do
       (check (p/close-data chunk) code :reason reason)
       (p/resume chunk))))
 
-(fn/private longest [(initial ws/Receiver)] unit/T
+(fn longest [(initial ws/Receiver)] unit/T
   (let/* [
     (reason (repeat "€" 41))
     (euro (byte-array/literal 226 130 172))
@@ -72,7 +72,7 @@
       (complete last (h/slice body 124 125) 4000 reason)
       ())))
 
-(fn/private masked [(initial ws/Receiver)] unit/T
+(fn masked [(initial ws/Receiver)] unit/T
   (let/* [
     (body (valid 1000 "bye 🙂" (byte-array/literal 98 121 101 32 240 159 153 130)))
     (n (byte-array/length body))
@@ -88,7 +88,7 @@
           (h/expect (i64/= (p/finish end) (i64/from-i32 -1)))
           (h/reject end (byte-array/literal 137 0) -6)))))))
 
-(fn/private controls [(initial ws/Receiver)] unit/T
+(fn controls [(initial ws/Receiver)] unit/T
   (let short (partial (h/begin initial (byte-array/literal 136 3)) (byte-array/literal 3) 2)
     (do
       (h/expect (i64/= (h/error short (byte-array/literal 232 255)) (i64/from-i32 -1102)))
@@ -101,7 +101,7 @@
               (h/same (p/contents chunk) (byte-array/literal 1 2 last)))))))))))
 
 ; Checks close codes, reason lengths, encoding failures and fragmented control payloads.
-(fn payloads [] unit/T
+(export/fn payloads [] unit/T
   (let initial (p/receiver (i64/from-i32 12))
     (do
       (codes)
@@ -116,7 +116,7 @@
       (masked initial)
       (controls initial))))
 
-(fn/private change [(state ws/Closing) (event i32/T) (code i32/T :default 0)
+(fn change [(state ws/Closing) (event i32/T) (code i32/T :default 0)
   (action i32/T :default 0) (status i32/T :default -1) (stop bool/T :default false)] ws/Closing
   (let step (p/transition (p/change state event code))
     (do
@@ -130,12 +130,12 @@
         ())
       (p/closing-next step))))
 
-(fn/private release [(both ws/Closing) (server bool/T) (code i32/T)] unit/T
+(fn release [(both ws/Closing) (server bool/T) (code i32/T)] unit/T
   (array/for-each (array/literal i32/T 4 5) (lambda [last]
     (let released (change both last :action (if server 0 2) :status (if server -1 code))
       (iter/for-each (iter/range 0 6) (lambda [event] (do (change released event) ())))))))
 
-(fn/private pending [(state ws/Closing) (server bool/T) (code i32/T)] unit/T
+(fn pending [(state ws/Closing) (server bool/T) (code i32/T)] unit/T
   ; Duplicate peer and local requests must preserve the original peer status.
   (let same (change (change state 1 :code 1003) 0 :code 1000)
     (do
@@ -144,7 +144,7 @@
       (change same 5 :action 5 :status code)
       (release (change same 2 :action (if server 2 0) :status (if server code -1)) server code))))
 
-(fn/private role [(server bool/T)] unit/T
+(fn role [(server bool/T)] unit/T
   (let open (p/connection server)
     (do
       (h/expect (= (p/rejected-code (p/change open 0 1005)) 1005))
@@ -168,4 +168,4 @@
                     :status (if server code -1)) server code)))))))))))
 
 ; Exercises local, peer and simultaneous close handshakes in both roles.
-(fn transitions [] unit/T (do (role true) (role false)))
+(export/fn transitions [] unit/T (do (role true) (role false)))

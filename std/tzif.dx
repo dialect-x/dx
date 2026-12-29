@@ -6,24 +6,24 @@
 (import std/tz-rule)
 
 ; Stores validated UTC transition seconds, their offsets and the optional recurring rule.
-(struct/opaque T [(times (array/T i64/T)) (offsets (array/T i32/T)) (rule (option/T tz-rule/T))
+(export/struct/opaque T [(times (array/T i64/T)) (offsets (array/T i32/T)) (rule (option/T tz-rule/T))
   (candidates (array/T i32/T))])
 
 ; Distinguishes malformed TZif data from unsupported versions and leap-second tables.
-(enum Error (Incomplete) (InvalidHeader) (UnsupportedVersion) (LeapSeconds) (InvalidCount)
+(export/enum Error (Incomplete) (InvalidHeader) (UnsupportedVersion) (LeapSeconds) (InvalidCount)
   (InvalidType) (InvalidTransition) (InvalidFooter))
 
-(struct/private Block [(times i32/T) (count i32/T) (types i32/T) (size i32/T)
+(struct Block [(times i32/T) (count i32/T) (types i32/T) (size i32/T)
   (names i32/T) (standard i32/T) (universal i32/T) (end i32/T)])
 
 ; Bounds the count by division before multiplying to avoid wrapping the byte length.
-(fn/private advance [(end i32/T) (at i32/T) (count i32/T) (width i32/T)] (result/T i32/T Error)
+(fn advance [(end i32/T) (at i32/T) (count i32/T) (width i32/T)] (result/T i32/T Error)
   (do
     (if (< count 0) (raise (variant Error InvalidCount)) ())
     (if (> count (i32// (- end at) width)) (raise (variant Error Incomplete)) ())
     (variant _ Ok (+ at (* count width)))))
 
-(fn/private read-block [(data byte-array/T) (at i32/T) (width i32/T)] (result/T Block Error)
+(fn read-block [(data byte-array/T) (at i32/T) (width i32/T)] (result/T Block Error)
   (let/* [
     (end (byte-array/length data))
     (times (try/result (advance end at 1 44)))
@@ -49,10 +49,10 @@
         (next (try/result (advance end universal ut 1)))]
         (variant _ Ok (new Block times count types size names standard universal next))))))
 
-(fn/private indicator [(data byte-array/T) (at i32/T) (end i32/T) (index i32/T)] i32/T
+(fn indicator [(data byte-array/T) (at i32/T) (end i32/T) (index i32/T)] i32/T
   (if (= at end) 0 (byte-array/get data (+ at index))))
 
-(fn/private read-type [(data byte-array/T) (b Block) (i i32/T)] (result/T i32/T Error)
+(fn read-type [(data byte-array/T) (b Block) (i i32/T)] (result/T i32/T Error)
   (let/* [
     (at (+ (get b types) (* i 6)))
     (offset (byte-array/get-i32-be data at))
@@ -65,7 +65,7 @@
       (raise (variant Error InvalidType))
       (variant _ Ok offset))))
 
-(fn/private transitions [(data byte-array/T) (b Block) (types (array/T i32/T))
+(fn transitions [(data byte-array/T) (b Block) (types (array/T i32/T))
   (times (array/T i64/T)) (offsets (array/T i32/T)) (i i32/T)] (result/T unit/T Error)
   (if (= i (get b count)) (variant _ Ok ())
     (let/* [
@@ -79,12 +79,12 @@
         (array/set offsets (+ i 1) (array/get types index))
         (transitions data b types times offsets (+ i 1))))))
 
-(fn/private printable [(data byte-array/T) (at i32/T) (end i32/T)] bool/T
+(fn printable [(data byte-array/T) (at i32/T) (end i32/T)] bool/T
   (if (= at end) true
     (let c (byte-array/get data at)
       (if (or (< c 32) (> c 126)) false (printable data (+ at 1) end)))))
 
-(fn/private footer [(data byte-array/T) (at i32/T)] (result/T (option/T tz-rule/T) Error)
+(fn footer [(data byte-array/T) (at i32/T)] (result/T (option/T tz-rule/T) Error)
   (let last (- (byte-array/length data) 1)
     (do
       (if (<= last at) (raise (variant Error Incomplete)) ())
@@ -101,7 +101,7 @@
 
 ; A transition type index occupies one byte even in a file with more than 256 types.
 ; A footer may introduce offsets that never appear in the historical table.
-(fn/private candidates [(types (array/T i32/T)) (rule (option/T tz-rule/T))] (array/T i32/T)
+(fn candidates [(types (array/T i32/T)) (rule (option/T tz-rule/T))] (array/T i32/T)
   (let/* [
     (n (if (> (array/length types) 256) 256 (array/length types)))
     (extra (match rule ((Some r) (tz-rule/offsets r)) ((None) (array/literal i32/T))))
@@ -113,7 +113,7 @@
 
 ; Parses TZif versions 2 through 4 without leap-second records.
 ; Skips the legacy data block and copies the 64-bit transitions independently of the input.
-(fn try-parse [(data byte-array/T)] (result/T T Error)
+(export/fn try-parse [(data byte-array/T)] (result/T T Error)
   (let/* [
     (legacy (try/result (read-block data 0 4)))
     (b (try/result (read-block data (get legacy end) 8)))
@@ -135,7 +135,7 @@
 ; Returns the offset east of UTC at a Unix second using binary search.
 ; Uses type zero before the first transition and the footer rule after the last.
 ; An empty footer keeps the last offset or type zero if no transitions exist.
-(fn offset-seconds [(zone T) (seconds i64/T)] i32/T
+(export/fn offset-seconds [(zone T) (seconds i64/T)] i32/T
   (let/* [
     (times (get zone times))
     (i (array/upper-bound times seconds))]
@@ -148,9 +148,9 @@
 ; Describes the Unix seconds corresponding to a local wall time.
 ; Repeated lists the first and last matching instants in chronological order.
 ; Skipped lists the earlier and later instants obtained by shifting across the gap.
-(enum Resolution (Unique i64/T) (Repeated i64/T i64/T) (Skipped i64/T i64/T) (OutOfRange))
+(export/enum Resolution (Unique i64/T) (Repeated i64/T i64/T) (Skipped i64/T i64/T) (OutOfRange))
 
-(fn/private include [(found Resolution) (utc i64/T)] Resolution
+(fn include [(found Resolution) (utc i64/T)] Resolution
   (match found
     ((Unique prior)
       (if (i64/= utc prior) found
@@ -160,7 +160,7 @@
         (if (i64/> utc last) (variant _ Repeated first utc) found)))
     (_ (variant _ Unique utc))))
 
-(fn/private probe [(zone T) (local i64/T) (found Resolution) (offset i32/T)] Resolution
+(fn probe [(zone T) (local i64/T) (found Resolution) (offset i32/T)] Resolution
   (let/* [
     (utc (i64/- local (i64/from-i32 offset)))
     (actual (offset-seconds zone utc))]
@@ -174,13 +174,13 @@
             found))
         (_ found)))))
 
-(fn/private valid-second [(s i64/T)] bool/T
+(fn valid-second [(s i64/T)] bool/T
   (and (i64/>= s (i64/literal "-62167219200")) (i64/<= s (i64/literal "253402300799"))))
 
 ; Resolves whole seconds since local midnight on 1970-01-01 without choosing an ambiguity policy.
 ; Requires a local year from 0000 through 9999 and checks the UTC year for a unique result.
 ; Callers choosing between two alternatives check the selected instant against their calendar range.
-(fn resolve [(zone T) (local-seconds i64/T)] Resolution
+(export/fn resolve [(zone T) (local-seconds i64/T)] Resolution
   (if (! (valid-second local-seconds)) (variant _ OutOfRange)
     (let found (array/fold (get zone candidates) (variant Resolution OutOfRange)
       (lambda [acc offset] (probe zone local-seconds acc offset)))

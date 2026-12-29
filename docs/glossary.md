@@ -170,7 +170,7 @@ A [generic function](../.claude/skills/dx/references/types/generic.md) declares 
 ### Global
 
 A [global](spec/globals.md) is a typed cell initialized when a Wasm module is instantiated.
-Use `mut` for a writable cell and [`global/private`](spec/globals.md#private-globals) to restrict its dX name to the declaring namespace.
+Use `mut` for a writable cell and [`global`](spec/globals.md#private-globals) to restrict its dX name to the declaring namespace.
 
 ### Grant
 
@@ -228,7 +228,7 @@ A [library](../.claude/skills/dx/references/language/namespaces.md#local-librari
 
 ### Lint rule
 
-A [lint rule](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md) uses checked program facts to flag likely mistakes without running the program.
+A [lint rule](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md) uses checked program facts to flag likely mistakes without running the program.
 [`dx lint`](spec/bindings.md) reports unread names by default and can trace mismatched units and repeated encodings through calls.
 
 ### Lockfile
@@ -273,6 +273,8 @@ A [mutation witness](../verify/mutations.md) is a test case that detects a delib
 
 A [namespace](../.claude/skills/dx/references/language/namespaces.md) is the scope used to resolve qualified names.
 After `(import std/list)`, the prefix in `list/head` selects the list module.
+A [source export](../.claude/skills/dx/references/language/namespaces.md#source-exports) makes a declaration visible outside its namespace.
+A WIT world defines the separate [component interface](guide/library.md).
 
 ### Nominal type
 

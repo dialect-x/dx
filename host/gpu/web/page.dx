@@ -9,12 +9,12 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private has-memory [(item wasm/Export)] bool/T
+(fn has-memory [(item wasm/Export)] bool/T
   (match item
     ({name "memory" kind (Memory)} true)
     (_ false)))
 
-(fn/private scene [(bytes byte-array/T)] bool/T
+(fn scene [(bytes byte-array/T)] bool/T
   (and
     (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
     (match (wasm/exports bytes) ((Ok items) (list/any items has-memory)) (_ false))
@@ -26,7 +26,7 @@
           (_ false)))
       (_ false))))
 
-(fn/private asset [(path text/T)] (result/T text/T text/T)
+(fn asset [(path text/T)] (result/T text/T text/T)
   (let bytes (try/result (cli/read-file-bytes path 1048576)
     :map-error (lambda [error]
       (match error
@@ -34,7 +34,7 @@
         ((Io _) (text/format "Cannot read " path)))))
     (variant _ Ok (base64/encode bytes))))
 
-(fn/private page [(ticks i32/T) (rate i32/T)] (result/T text/T text/T)
+(fn page [(ticks i32/T) (rate i32/T)] (result/T text/T text/T)
   (let bytes (try/result (cli/read-stdin-bytes 1048576)
     :map-error (lambda [_] "Expected up to 1 MiB of core Wasm on stdin"))
     (if (! (scene bytes)) (variant _ Err "Expected an import-free scene module with memory and render")

@@ -24,7 +24,7 @@ A failed field test leaves the rest of that type available to subsequent arms.
 
 ```dx
 (namespace events
-  (struct Count [(valid bool/T) (value i32/T)]))
+  (export/struct Count [(valid bool/T) (value i32/T)]))
 
 (fn count [(event eq/T)] i32/T
   (match event
@@ -108,10 +108,10 @@ The captured values stay inside the returned closure.
 (type/alias Step (-> i32/T i32/T))
 (type/alias Factory (FnRef i32/T Step))
 
-(fn/private make-step [(delta i32/T)] Step
+(fn make-step [(delta i32/T)] Step
   (lambda [n] (+ n delta)))
 
-(fn/private run [(f funcref)] i32/T
+(fn run [(f funcref)] i32/T
   (match f
     ((:is Factory make) (apply (make 2) 40))
     (_ -1)))

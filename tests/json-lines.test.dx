@@ -10,18 +10,18 @@
 (import std/text)
 (import std/utf8)
 
-(type/alias/private Chunk (result/T text/T i32/T))
+(type/alias Chunk (result/T text/T i32/T))
 
-(fn/private chunk [(s text/T)] Chunk (variant _ Ok s))
+(fn chunk [(s text/T)] Chunk (variant _ Ok s))
 
-(fn/private split-bytes [(data byte-array/T) (at i32/T)] (iter/T (result/T text/T (utf8/ReadError unit/T)))
+(fn split-bytes [(data byte-array/T) (at i32/T)] (iter/T (result/T text/T (utf8/ReadError unit/T)))
   (let part (lambda [(lo i32/T) (hi i32/T)] (result/T byte-array/T unit/T)
     (match (byte-array/slice data lo hi)
       ((Some bytes) (variant _ Ok bytes))
       (_ (trap))))
     (utf8/try-chunks (iter/of-array (array/literal _ (part 0 at) (part at (byte-array/length data)))))))
 
-(fn/private (located E) [(chunks (iter/T (result/T text/T E)))] bool/T
+(fn (located E) [(chunks (iter/T (result/T text/T E)))] bool/T
   (match (array/of-iter (json/try-lines chunks json/decode-text))
     ((:array (Ok "🙂") (Err (Syntax {line n column 7 offset 8}))) (i64/= n (i64/literal "2")))
     (_ false)))

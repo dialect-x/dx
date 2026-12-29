@@ -3,8 +3,8 @@
 (import std/pair)
 (import std/result)
 
-(struct/private Failure [(position i32/T)])
-(struct/private Counter [(mut calls i32/T)])
+(struct Failure [(position i32/T)])
+(struct Counter [(mut calls i32/T)])
 
 (test "a pull iterator calls its source lazily and never resumes after an empty pull"
   (let/* [
@@ -26,7 +26,7 @@
       (option/is-none (iter/next items))
       (= (get count calls) 2))))
 
-(fn/private stream [(counter Counter) (start i32/T) (fail bool/T)] (iter/T (result/T i32/T Failure))
+(fn stream [(counter Counter) (start i32/T) (fail bool/T)] (iter/T (result/T i32/T Failure))
   (iter/try-unfold start
     (lambda [(n i32/T)] (result/T (option/T (pair/T i32/T i32/T)) Failure)
       (do
@@ -36,7 +36,7 @@
           (if fail (variant _ Err (new Failure n))
             (variant _ Ok (variant _ None))))))))
 
-(fn/private exhausted [(xs (iter/T (result/T i32/T Failure)))] bool/T
+(fn exhausted [(xs (iter/T (result/T i32/T Failure)))] bool/T
   (match (iter/next xs) ((None) true) (_ false)))
 
 (test "try-zip-longest stops before the right pull when the left fails"
@@ -84,7 +84,7 @@
       (exhausted xs) (exhausted xs)
       (= (get counter calls) 3))))
 
-(fn/private add [(sum i32/T) (item (result/T i32/T Failure))] (result/T i32/T Failure)
+(fn add [(sum i32/T) (item (result/T i32/T Failure))] (result/T i32/T Failure)
   (let n (try/result item)
     (variant _ Ok (+ sum n))))
 

@@ -148,7 +148,7 @@ try {
     '; (fn f (g x))',
     '(fn (f T) [(x T)] T',
     '  (do "(g 🙂)" (g (g x))))',
-    '(fn/private h [] i32/T (g 1))',
+    '(fn h [] i32/T (g 1))',
     '',
   ].join('\r\n')
   writeFileSync(path, src)

@@ -1,6 +1,6 @@
 (import std/pair)
 
-(fn/private (preserves A) [(value A)] A
+(fn (preserves A) [(value A)] A
   (let [[_ _] kept] (block :done (leave :done (pair/make (pair/make 1 2) value)))
     kept))
 

@@ -6,7 +6,7 @@
 (import std/wasm)
 
 ; Recognizes the label carrying the suspended worker and its integer payload.
-(fn/private capture [(types wasm/TypeSection) (signature wasm/FunctionType) (payload bool/T)] bool/T
+(fn capture [(types wasm/TypeSection) (signature wasm/FunctionType) (payload bool/T)] bool/T
   (match (get signature results)
     ((Link (Numeric (I32)) (Link (Reference {nullable false heap (TypeIndex index)}) (Empty)))
       (match (get (array/get (get types types) index) composite)
@@ -22,17 +22,17 @@
         (_ false)))
     (_ false)))
 
-(fn/private pair-result [(signature wasm/FunctionType)] bool/T
+(fn pair-result [(signature wasm/FunctionType)] bool/T
   (match (get signature results)
     ((Link (Numeric (I32)) (Link (Numeric (I64)) (Empty))) true)
     (_ false)))
 
-(fn/private invalid [(reason text/T)] i32/T
+(fn invalid [(reason text/T)] i32/T
   (do (cli/eprintln reason) (cli/exit 1) (trap)))
 
 ; These fixtures use straight-line blocks with one handler targeting the innermost label.
 ; Direct dX handlers join two results while the recovered handlers return from the block.
-(fn/private inspect [(types wasm/TypeSection) (body (list/T wasm/Instruction))
+(fn inspect [(types wasm/TypeSection) (body (list/T wasm/Instruction))
   (direct bool/T) (payload bool/T) (caught bool/T) (joined bool/T)] i32/T
   (list/fold body 0
     (lambda [total instruction]
@@ -50,7 +50,7 @@
         ((Loop _ _ _) (invalid "Unexpected loop"))
         (_ (unboxed instruction total))))))
 
-(fn/private unboxed [(instruction wasm/Instruction) (total i32/T)] i32/T
+(fn unboxed [(instruction wasm/Instruction) (total i32/T)] i32/T
   (match instruction
     ((StructNew _) (invalid "Unexpected allocation"))
     ((StructNewDefault _) (invalid "Unexpected allocation"))
@@ -62,7 +62,7 @@
     (_ total)))
 
 ; Count the switch clause and the handoff separately, including both arms of the reply check.
-(fn/private switches [(body (list/T wasm/Instruction)) (clause bool/T)] i32/T
+(fn switches [(body (list/T wasm/Instruction)) (clause bool/T)] i32/T
   (list/fold body 0
     (lambda [total instruction]
       (match instruction
@@ -74,7 +74,7 @@
         (_ (unboxed instruction total))))))
 
 ; Checks the capture and reply signatures and counts distinct handler bodies in a validated module.
-(fn check [(path text/T) (mode text/T)] bool/T
+(export/fn check [(path text/T) (mode text/T)] bool/T
   (let/* [
     (direct (text/= mode "direct"))
     (payload (text/= mode "payload"))

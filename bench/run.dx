@@ -13,42 +13,42 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Host [(runtime text/T) (work text/T) (standard text/T)])
-(struct/private Case [(name text/T) (entry byte-array/T) (parts (array/T byte-array/T)) (expected text/T)])
-(struct/private Build [(bytes byte-array/T) (ns i64/T)])
-(struct/private Report [(binary text/T) (timing text/T)])
+(struct Host [(runtime text/T) (work text/T) (standard text/T)])
+(struct Case [(name text/T) (entry byte-array/T) (parts (array/T byte-array/T)) (expected text/T)])
+(struct Build [(bytes byte-array/T) (ns i64/T)])
+(struct Report [(binary text/T) (timing text/T)])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (match (cli/read-file-bytes path 16777216)
     ((Ok data) data)
     (_ (do (fail (text/format "Cannot read " path)) (trap)))))
 
-(fn/private write [(path text/T) (bytes byte-array/T)] unit/T
+(fn write [(path text/T) (bytes byte-array/T)] unit/T
   (match (cli/write-file path bytes)
     ((Ok _) ())
     (_ (fail (text/format "Cannot write " path)))))
 
-(fn/private encode [(source text/T)] byte-array/T
+(fn encode [(source text/T)] byte-array/T
   (match (utf8/encode source) ((Ok bytes) bytes) (_ (trap))))
 
 ; Generates one dependency with a shared leaf and a call to its immediate predecessor.
-(fn part [(i i32/T)] text/T
-  (if (= i 0) "(fn step0 [] i32/T 1)"
+(export/fn part [(i i32/T)] text/T
+  (if (= i 0) "(export/fn step0 [] i32/T 1)"
     (let previous (- i 1)
-      (text/format "(import part/" previous ") (import part/0) (fn step" i " [] i32/T (+ 1 ("
+      (text/format "(import part/" previous ") (import part/0) (export/fn step" i " [] i32/T (+ 1 ("
         previous "/step" previous ")))"))))
 
-(fn/private invoke [(host Host) (args (array/T text/T))] byte-array/T
+(fn invoke [(host Host) (args (array/T text/T))] byte-array/T
   (match (process/capture (get host runtime) args 16777216)
     ((Ok {status (Exited 0) :stdout}) stdout)
     (_ (do (fail (text/format "Wasmtime failed " (text/join args " "))) (trap)))))
 
-(fn/private features [] text/T "gc=y,function-references=y,tail-call=y,exceptions=y")
+(fn features [] text/T "gc=y,function-references=y,tail-call=y,exceptions=y")
 
-(fn/private build-one [(host Host) (job Case) (round i32/T)] Build
+(fn build-one [(host Host) (job Case) (round i32/T)] Build
   (let/* [
     (start (clock/now))
     (dir (text/format (get job name) "-" round))
@@ -64,7 +64,7 @@
       "--std-preopen" "--entry" "entry.dx" "module")))]
     (new Build bytes (duration/nanoseconds (clock/since start)))))
 
-(fn/private exercise [(host Host) (job Case) (bytes byte-array/T) (measure bool/T)] text/T
+(fn exercise [(host Host) (job Case) (bytes byte-array/T) (measure bool/T)] text/T
   (let/* [
     (work (get host work))
     (collection (text/= (get job name) "collection"))
@@ -78,10 +78,10 @@
     (if (or measure (text/= answer (get job expected))) answer
       (do (fail (text/format "Unexpected result for " (get job name) " " answer)) (trap)))))
 
-(fn/private fingerprint [(bytes byte-array/T)] text/T
+(fn fingerprint [(bytes byte-array/T)] text/T
   (text/format "{\"bytes\":" (byte-array/length bytes) ",\"sha256\":\"" (sha256/hex bytes) "\"}"))
 
-(fn/private benchmark [(host Host) (job Case)] Report
+(fn benchmark [(host Host) (job Case)] Report
   (let/* [
     (first (get (build-one host job 0) bytes))
     (_ (exercise host job first false))
@@ -99,7 +99,7 @@
     (new Report (text/format (json/quote name) ":" (fingerprint first)) fields)))
 
 ; Describes the operating system, machine and processor that ran the workloads.
-(fn platform [(os text/T) (arch text/T) (machine text/T) (release text/T) (cpu text/T)] text/T
+(export/fn platform [(os text/T) (arch text/T) (machine text/T) (release text/T) (cpu text/T)] text/T
   (text/format "{\"os\":" (json/quote os) ",\"arch\":" (json/quote arch) ",\"host\":" (json/quote machine)
     ",\"release\":" (json/quote release) ",\"cpu\":" (json/quote cpu) "}"))
 
@@ -112,9 +112,9 @@
         (source (read "map.dx"))
         (none (array/literal byte-array/T))
         (jobs (array/literal _
-          (new Case "small" (encode "(fn main [] i32/T (twice 21)) (fn/private twice [(n i32/T)] i32/T (+ n n))") none "42\n")
+          (new Case "small" (encode "(export/fn main [] i32/T (twice 21)) (fn twice [(n i32/T)] i32/T (+ n n))") none "42\n")
           (new Case "collection" source none "")
-          (new Case "import_graph" (encode "(import part/255) (fn main [] i32/T (255/step255))")
+          (new Case "import_graph" (encode "(import part/255) (export/fn main [] i32/T (255/step255))")
             (array/init 256 (lambda [i] (encode (part i)))) "256\n")))
         (reports (array/map jobs (lambda [job] (benchmark host job))))]
         (cli/println (text/format "{\"platform\":" (platform os arch machine release cpu)

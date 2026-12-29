@@ -2,35 +2,35 @@
 (import std/text)
 
 ; Verifies the sequence of reads and visits and clears it.
-(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+(export/import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Iterates until exhaustion or a labeled break.
-(import/fn patterns "patterns" "run" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
+(export/import/fn patterns "patterns" "run" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
 ; Iterates until the guard fails.
-(import/fn guarded "patterns" "guarded" [] unit/T :wasm/type (FnRef unit/T))
+(export/import/fn guarded "patterns" "guarded" [] unit/T :wasm/type (FnRef unit/T))
 ; Reads a field with an interrupted receiver.
-(import/fn read "control" "read" [] i32/T)
+(export/import/fn read "control" "read" [] i32/T)
 ; Writes a field with an interrupted receiver.
-(import/fn write "control" "write" [] i32/T)
+(export/import/fn write "control" "write" [] i32/T)
 ; Exits while selecting the callee.
-(import/fn invoke "control" "invoke" [] i32/T)
+(export/import/fn invoke "control" "invoke" [] i32/T)
 ; Counts guard and body evaluations.
-(import/fn run "control" "run" [] i32/T)
+(export/import/fn run "control" "run" [] i32/T)
 ; Resolves shadowed loops.
-(import/fn shadow "control" "shadow" [] i32/T)
+(export/import/fn shadow "control" "shadow" [] i32/T)
 ; Resolves block and loop labels independently.
-(import/fn separate "control" "separate" [bool/T] i32/T)
+(export/import/fn separate "control" "separate" [bool/T] i32/T)
 ; Interrupts an array write.
-(import/fn operand "control" "operand" [] i32/T)
+(export/import/fn operand "control" "operand" [] i32/T)
 ; Exits from a destructured initializer.
-(import/fn interrupted "control" "interrupted" [] i32/T)
+(export/import/fn interrupted "control" "interrupted" [] i32/T)
 ; Exits between sequential effects.
-(import/fn sequential "control" "sequential" [] i32/T)
+(export/import/fn sequential "control" "sequential" [] i32/T)
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Unexpected " label)) (cli/exit 1))))
 
 ; Checks every transfer and counts each cursor read as minus one.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let order (array/literal _ -1 0 -1 -1 2 -1)
     (do
       (expect "empty cursor" (do (patterns 0) (matches (array/literal _ -1))))

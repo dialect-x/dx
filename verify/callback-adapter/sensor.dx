@@ -4,7 +4,7 @@
 (module/exports explicit)
 
 ; Reads the imported sensor flag.
-(fn run [] bool/T (source/ready))
+(export/fn run [] bool/T (source/ready))
 
 ; Names the local wrapper.
 (export "read" run)

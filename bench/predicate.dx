@@ -4,14 +4,14 @@
 (import std/list)
 (import std/text)
 
-(fn/private repeat [(n i32/T) (run (-> bool/T)) (hits i32/T)] i32/T
+(fn repeat [(n i32/T) (run (-> bool/T)) (hits i32/T)] i32/T
   (if (= n 0) hits (repeat (- n 1) run (if (run) (+ hits 1) hits))))
 
-(fn/private measure [(label text/T) (rounds i32/T) (expected bool/T) (run (-> bool/T))] unit/T
+(fn measure [(label text/T) (rounds i32/T) (expected bool/T) (run (-> bool/T))] unit/T
   (sample/measure label (lambda [] (repeat rounds run 0))
     (lambda [total] (= total (if expected rounds 0)))))
 
-(fn/private check [(label text/T) (size i32/T) (rounds i32/T) (stop i32/T)] unit/T
+(fn check [(label text/T) (size i32/T) (rounds i32/T) (stop i32/T)] unit/T
   (let/* [
     (items (list/of-array (array/init size (lambda [i] i))))
     (hit (lambda [(x i32/T)] (= x stop)))

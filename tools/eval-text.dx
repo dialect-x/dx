@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the import-free expression supplied by the launcher.
-(import/fn value "expr" "value" [] text/T)
+(export/import/fn value "expr" "value" [] text/T)
 
 ; Displays a checked text expression once.
 (fn main [] unit/T

@@ -4,7 +4,7 @@
 (test "generic functions keep their parameters and result but omit the body"
   (let/* [
     (s (text/format "(import std/text)\r\n; Summary.\r; More.\n"
-      "(fn (select T) ; ignored )\n [(x T) (note text/T :default \"; )\")]\n T (do (hidden) x)) ; Tail."))
+      "(export/fn (select T) ; ignored )\n [(x T) (note text/T :default \"; )\")]\n T (do (hidden) x)) ; Tail."))
     (items (declaration/entries s))
     (entry (array/get items 0))]
     (and (= (array/length items) 1)
@@ -18,14 +18,14 @@
 (test "declaration and name positions count original UTF-16 units"
   (let/* [
     (prefix "; 🦊\r\n  ")
-    (first "(fn a [] i32/T 1) ")
-    (second "(fn ( ; name follows\r\n  ")
+    (first "(export/fn a [] i32/T 1) ")
+    (second "(export/fn ( ; name follows\r\n  ")
     (source (text/format prefix first second "keep A) [(x A)] A x)"))]
     (match (declaration/entries source)
       ((:array a b)
         (and (= (get a line) 2)
           (= (get a offset) 8)
-          (= (get a name-offset) 12)
+          (= (get a name-offset) 19)
           (= (get b line) 2)
           (= (get b offset) (text/code-unit-length (text/format prefix first)))
           (= (get b name-offset) (text/code-unit-length (text/format prefix first second)))
@@ -34,8 +34,8 @@
 
 (test "opaque types omit their representation and private forms stay hidden"
   (let entries (declaration/entries (text/format
-    "(struct/opaque Box [(secret i32/T)]) (enum/opaque (Key T) (Private T))\n"
-    "(struct/opaque&private Secret []) (fn/private run [] unit/T ()) (test \"x\" true)"))
+    "(export/struct/opaque Box [(secret i32/T)]) (export/enum/opaque (Key T) (Private T))\n"
+    "(struct Secret []) (fn run [] unit/T ()) (test \"x\" true)"))
     (and (= (array/length entries) 2)
       (text/= (get (array/get entries 0) signature) "(struct/opaque Box)")
       (text/= (get (array/get entries 1) signature) "(enum/opaque (Key T))")
@@ -43,9 +43,9 @@
 
 (test "only complete forms contribute a signature even when their layout stays hidden"
   (let source (text/format
-    "(fn/private skip [] unit/T ())\r\n"
-    "(struct/opaque ; type follows\n (Key T) [(payload T)]) ; Public.\n"
-    "(enum/opaque Broken (Nested)]\n(fn hidden [] i32/T 0)")
+    "(fn skip [] unit/T ())\r\n"
+    "(export/struct/opaque ; type follows\n (Key T) [(payload T)]) ; Public.\n"
+    "(export/enum/opaque Broken (Nested)]\n(fn hidden [] i32/T 0)")
     (match (declaration/entries source)
       ((:array entry)
         (and (text/= (get entry signature) "(struct/opaque (Key T))")
@@ -55,8 +55,8 @@
 
 (test "memory declarations and native result imports retain their full types"
   (let entries (declaration/entries (text/format
-    "(memory buffer 1 2) (export \"memory\" (memory buffer))\n"
-    "(import/values read \"api\" \"pair\" [] (pair/T i32/T i64/T))"))
+    "(export/memory buffer 1 2) (export \"memory\" (memory buffer))\n"
+    "(export/import/values read \"api\" \"pair\" [] (pair/T i32/T i64/T))"))
     (match entries
       ((:array first second)
         (and (text/= (get first signature) "(memory buffer 1 2)")
@@ -65,8 +65,8 @@
 
 (test "public data layouts and host imports retain their full signatures"
   (let entries (declaration/entries (text/format
-    "(enum Flag (On) (Off))\n(type/alias Count i32/T)\n"
-    "(import/fn log \"host\" \"log\" [i32/T] unit/T)"))
+    "(export/enum Flag (On) (Off))\n(export/type Count i32/T)\n"
+    "(export/import/fn log \"host\" \"log\" [i32/T] unit/T)"))
     (and (= (array/length entries) 3)
       (text/= (get (array/get entries 0) signature) "(enum Flag (On) (Off))")
       (text/= (get (array/get entries 1) name) "Count")

@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (immutable-array/T f32/T))
+(export/import/fn value "expr" "value" [] (immutable-array/T f32/T))
 
 ; Displays visible elements with the same precision as a scalar result.
 (fn main [] unit/T

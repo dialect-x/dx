@@ -2,17 +2,17 @@
 (import std/line-index)
 (import std/text)
 
-(fn/private column [(name text/T) (line text/T) (answer i32/T) (rounds i32/T)] unit/T
+(fn column [(name text/T) (line text/T) (answer i32/T) (rounds i32/T)] unit/T
   (sample/measure-sum name rounds answer (lambda [] (line-index/column-at line (text/code-unit-length line)))))
 
-(fn/private index [(name text/T) (line text/T) (count i32/T) (answer i32/T) (rounds i32/T :default 4)] unit/T
+(fn index [(name text/T) (line text/T) (count i32/T) (answer i32/T) (rounds i32/T :default 4)] unit/T
   (let s (text/repeat line count)
     (sample/measure-sum name rounds answer (lambda [] (line-index/size (line-index/create s))))))
 
-(fn/private boundary [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
+(fn boundary [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
   (sample/measure-sum name 65536 answer (lambda [] (if (line-index/is-editor-boundary s at) 1 0))))
 
-(fn/private offset [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
+(fn offset [(name text/T) (s text/T) (at i32/T) (answer i32/T)] unit/T
   (let/* [
     (lines (line-index/create s))
     (point (new line-index/Position 0 at))]
@@ -35,7 +35,7 @@
       (column "column-paired" (text/repeat "🙂" 32768) 32769 4)
       (column "column-broken" broken 6 32768)
       (column "column-edges" edges 8 32768)
-      (column "column-code" "\r\n  (fn hello [x] (body x))" 26 8192)
+      (column "column-code" "\r\n  (export/fn hello [x] (body x))" 26 8192)
       (column "column-short" "abc\n" 1 65536)
       (column "column-bare-cr" "abc\r" 1 65536)
       (column "column-single" "Z" 2 65536)

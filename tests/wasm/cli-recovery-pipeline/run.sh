@@ -1,7 +1,7 @@
 # Exercise both explicit compiler selection and inherited selection across a pipe.
 build_checker
 bash tests/commands/recover-format.sh --compiler "$selected"
-printf '\n  (fn/private scale [(x i32/T)] i32/T (* x 5))\n  (fn answer [] i32/T (- (scale 9) 3))' >"$work/inline.dx"
+printf '\n  (fn scale [(x i32/T)] i32/T (* x 5))\n  (export/fn answer [] i32/T (- (scale 9) 3))' >"$work/inline.dx"
 compile_fixture inline.dx >"$work/inline.wasm"
 (
   dx=$PWD/dx
@@ -39,7 +39,7 @@ compile_fixture inline.dx >"$work/inline.wasm"
   source "$fixtures/casts.sh"
 
   export DX_COMPILER=$compiler
-  printf '%s\n%s' '(fn answer [] i32/T 42)' '(fn other [] i32/T 0)' >"pipe source.dx"
+  printf '%s\n%s' '(export/fn answer [] i32/T 42)' '(export/fn other [] i32/T 0)' >"pipe source.dx"
   for format in wasm wat; do
     request=(recover)
     if [[ $format == wat ]]; then request+=(--wat); fi

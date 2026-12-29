@@ -35,16 +35,16 @@ Create `word.dx`:
 (import std/byte-array)
 
 ; Holds the number of words so far and whether the last byte was part of a word.
-(struct State [(total i32/T) (inside bool/T)])
+(export/struct State [(total i32/T) (inside bool/T)])
 
 ; Describes a stream before its first byte.
-(fn initial [] State
+(export/fn initial [] State
   (new State 0 false))
 
-(fn/private is-space [(byte i32/T)] bool/T
+(fn is-space [(byte i32/T)] bool/T
   (or (= byte 32) (and (>= byte 9) (<= byte 13))))
 
-(fn/private add-from [(state State) (bytes byte-array/T) (index i32/T)] State
+(fn add-from [(state State) (bytes byte-array/T) (index i32/T)] State
   (if (= index (byte-array/length bytes)) state
     (let/* [
       (inside (! (is-space (byte-array/get bytes index))))
@@ -53,7 +53,7 @@ Create `word.dx`:
       (add-from (new State total inside) bytes (+ index 1)))))
 
 ; Continues the count with the next chunk of a stream.
-(fn add [(state State) (bytes byte-array/T)] State
+(export/fn add [(state State) (bytes byte-array/T)] State
   (add-from state bytes 0))
 ```
 
@@ -66,7 +66,7 @@ Create `word.test.dx`:
 (import std/utf8)
 (import word)
 
-(fn/private count [(chunks (array/T text/T))] i32/T
+(fn count [(chunks (array/T text/T))] i32/T
   (get (array/fold chunks (word/initial) (lambda [state chunk]
     (word/add state (match (utf8/encode chunk) ((Ok bytes) bytes) (_ (trap)))))) total))
 
@@ -169,7 +169,7 @@ Create `main.dx`:
 (import wit-type)
 (import word)
 
-(fn/private count-stream [(stream wit-type/resource--input-stream) (state word/State)] (result/T i32/T unit/T)
+(fn count-stream [(stream wit-type/resource--input-stream) (state word/State)] (result/T i32/T unit/T)
   (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
     ((Ok bytes) (count-stream stream (word/add state bytes)))
     ((Err (case-closed)) (variant _ Ok (get state total)))
@@ -178,7 +178,7 @@ Create `main.dx`:
         (wit-type/drop--error why)
         (variant _ Err ())))))
 
-(fn/private print [(line text/T)] (result/T unit/T unit/T)
+(fn print [(line text/T)] (result/T unit/T unit/T)
   (let/* [
     (bytes (try/result (utf8/encode line) :map-error (lambda [_] ())))
     (out (incoming/stdout--get-stdout))
@@ -188,7 +188,7 @@ Create `main.dx`:
       (result/map-error written (lambda [_] ())))))
 
 ; Prints the number of words and fails if a stream does.
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let/* [
     (stream (incoming/stdin--get-stdin))
     (total (count-stream stream (word/initial)))]

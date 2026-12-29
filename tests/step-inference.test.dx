@@ -1,15 +1,15 @@
-(enum/private (Step A B) (Seed A) (Next (-> A B)))
+(enum (Step A B) (Seed A) (Next (-> A B)))
 
-(fn/private (next B A) [(f (-> A B))] (Step A B)
+(fn (next B A) [(f (-> A B))] (Step A B)
   (variant _ Next f))
 
-(fn/private first-if [(flag bool/T)] bool/T
+(fn first-if [(flag bool/T)] bool/T
   (let step (if flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
     (match step
       ((Seed x) (= x 42))
       ((Next f) (f 1)))))
 
-(fn/private last-if [(flag bool/T)] i32/T
+(fn last-if [(flag bool/T)] i32/T
   (let step (if flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
     (match step
       ((Seed x) (if x 1 0))
@@ -18,16 +18,16 @@
 (test "factories infer inputs in either arm of an if"
   (and (first-if true) (first-if false) (= (last-if true) 1) (= (last-if false) 42)))
 
-(fn/private (choose T) [(flag bool/T) (a T) (b T)] T
+(fn (choose T) [(flag bool/T) (a T) (b T)] T
   (if flag a b))
 
-(fn/private first-choice [(flag bool/T)] bool/T
+(fn first-choice [(flag bool/T)] bool/T
   (let step (choose flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
     (match step
       ((Seed x) (= x 42))
       ((Next f) (f 1)))))
 
-(fn/private last-choice [(flag bool/T)] i32/T
+(fn last-choice [(flag bool/T)] i32/T
   (let step (choose flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
     (match step
       ((Seed x) (if x 1 0))
@@ -37,14 +37,14 @@
   (and (first-choice true) (first-choice false) (= (last-choice true) 1) (= (last-choice false) 42)))
 
 ; Counts evaluations of the returned factory call.
-(global (mut visits) i32/T 0)
+(export/global (mut visits) i32/T 0)
 
-(fn/private (counted A B) [(f (-> A B))] (Step A B)
+(fn (counted A B) [(f (-> A B))] (Step A B)
   (do
     (global/set visits (+ (global/get visits) 1))
     (variant _ Next f)))
 
-(fn/private factory [(flag bool/T)] i32/T
+(fn factory [(flag bool/T)] i32/T
   (let step
     (if flag
       (let g (counted (lambda [x] (+ x 1))) g)
@@ -53,7 +53,7 @@
       ((Seed n) n)
       ((Next f) (f 41)))))
 
-(fn/private direct [(flag bool/T)] i32/T
+(fn direct [(flag bool/T)] i32/T
   (let step
     (if flag
       (variant Step Seed true)
@@ -73,12 +73,12 @@
     (= (direct true) 1)
     (= (direct false) 42)))
 
-(type/alias/private (Flip B A) (Step A B))
+(type/alias (Flip B A) (Step A B))
 
-(fn/private (make A B) [(f (-> A B))] (Step A B)
+(fn (make A B) [(f (-> A B))] (Step A B)
   (variant _ Next f))
 
-(fn/private partial [(flag bool/T)] bool/T
+(fn partial [(flag bool/T)] bool/T
   (let step
     (if flag
       (variant Step Seed 42)
@@ -93,7 +93,7 @@
 (test "the seed supplies the parameter and the body supplies the result"
   (and (partial true) (partial false)))
 
-(fn/private ascribed [(flag bool/T)] i32/T
+(fn ascribed [(flag bool/T)] i32/T
   (let step
     (if flag
       (as (Step _ _) (make (lambda [x] (+ x 1))))

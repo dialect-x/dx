@@ -3,7 +3,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private rejects [(input text/T) (message text/T)] bool/T
+(fn rejects [(input text/T) (message text/T)] bool/T
   (match (manifest/read input)
     ((Err problem) (text/contains problem message))
     (_ false)))
@@ -102,7 +102,7 @@
     (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
       "expected a .dx file relative to the package"))))
 
-(fn/private component [(id text/T) (dir text/T)] text/T
+(fn component [(id text/T) (dir text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\") (world \"" id "\" (path \"" dir "\"))))"))
 
 (test "component world identifiers require words starting with a letter"
@@ -115,7 +115,7 @@
     ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" packages (:array (Local "../wit/motion"))})}) true)
     (_ false)))
 
-(fn/private local-world [(fields text/T)] text/T
+(fn local-world [(fields text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" " fields ")))"))
 
@@ -135,11 +135,11 @@
     (rejects (local-world "(depend (path \"../time\")) (path \"../motion\")") "expected (depend")
     (rejects (local-world "(path)") "local WIT (path")))
 
-(fn/private with-packages [(fields text/T)] text/T
+(fn with-packages [(fields text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" (path \"../motion\") " fields ")))"))
 
-(fn/private named-package [(args text/T)] text/T
+(fn named-package [(args text/T)] text/T
   (text/format "(library \"demo\" (target step (component \"step.dx\")"
     " (world \"dx:motion/step@1.0.0\" " args ")) (depend clock (path \"../time\")))"))
 

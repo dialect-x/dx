@@ -9,9 +9,9 @@
 
 (test "core import graph shares the leaf and calls the preceding step"
   (and
-    (text/= (workload/part 0) "(fn step0 [] i32/T 1)")
-    (text/= (workload/part 1) "(import part/0) (import part/0) (fn step1 [] i32/T (+ 1 (0/step0)))")
-    (text/= (workload/part 255) "(import part/254) (import part/0) (fn step255 [] i32/T (+ 1 (254/step254)))")))
+    (text/= (workload/part 0) "(export/fn step0 [] i32/T 1)")
+    (text/= (workload/part 1) "(import part/0) (import part/0) (export/fn step1 [] i32/T (+ 1 (0/step0)))")
+    (text/= (workload/part 255) "(import part/254) (import part/0) (export/fn step255 [] i32/T (+ 1 (254/step254)))")))
 
 (test "benchmark timing keeps sample order while computing the median in milliseconds"
   (let times (array/literal _ (i64/from-i32 3500000) (i64/from-i32 500000) (i64/from-i32 1250000))

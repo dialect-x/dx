@@ -1,12 +1,12 @@
 (import std/option :as o)
 (import std/pair :as p)
 
-(type/alias (Row A) (Nullable (array/T A)))
-(trait Lookup
+(export/type (Row A) (Nullable (array/T A)))
+(export/trait Lookup
   (type Item)
   (first [Self Item] Item))
 
-(fn/private (read-row A) [(rows (array/T (Row A))) (fallback A)] A
+(fn (read-row A) [(rows (array/T (Row A))) (fallback A)] A
   (let row (array/get rows 0)
     (if (ref/is-null row)
       fallback
@@ -16,7 +16,7 @@
   (type Item A)
   (first read-row))
 
-(fn/private (read-dense A) [(rows (array/T (array/T A))) (_fallback A)] A
+(fn (read-dense A) [(rows (array/T (array/T A))) (_fallback A)] A
   (array/get (array/get rows 0) 0))
 
 (impl Lookup (array/T (array/T A)) :params [A]
@@ -34,9 +34,9 @@
         (= (method Lookup first rows 0) 42)
         (method Lookup first (array/literal _ (array/literal bool/T true)) false)))))
 
-(trait Head (type Item) (head [Self Item] Item))
+(export/trait Head (type Item) (head [Self Item] Item))
 
-(fn/private (nullable-head A) [(row (Row A)) (fallback A)] A
+(fn (nullable-head A) [(row (Row A)) (fallback A)] A
   (if (ref/is-null row)
     fallback
     (array/get (ref/require-non-null row) 0)))
@@ -45,14 +45,14 @@
   (type Item A)
   (head nullable-head))
 
-(fn/private (dense-head A) [(row (array/T A)) (_fallback A)] A
+(fn (dense-head A) [(row (array/T A)) (_fallback A)] A
   (array/get row 0))
 
 (impl Head (array/T A) :params [A]
   (type Item A)
   (head dense-head))
 
-(fn/private (first-or A (R (Head (Item A)))) [(xs R) (fallback A)] A
+(fn (first-or A (R (Head (Item A)))) [(xs R) (fallback A)] A
   (method Head head xs fallback))
 
 (test "a nullable array can be the receiver itself"
@@ -63,7 +63,7 @@
       (= (first-or (ref/nullable xs) 0) 42)
       (= (first-or xs 0) 42))))
 
-(fn/private (pair-head A B) [(xs (Nullable (p/T A B))) (fallback A)] A
+(fn (pair-head A B) [(xs (Nullable (p/T A B))) (fallback A)] A
   (if (ref/is-null xs)
     fallback
     (get (ref/require-non-null xs) first)))
@@ -72,7 +72,7 @@
   (type Item A)
   (head pair-head))
 
-(fn/private (option-head A) [(xs (Nullable (o/T A))) (fallback A)] A
+(fn (option-head A) [(xs (Nullable (o/T A))) (fallback A)] A
   (if (ref/is-null xs)
     fallback
     (o/value-or (ref/require-non-null xs) fallback)))

@@ -62,7 +62,7 @@ The [execution fixtures](../../tests/run-wasm.sh) cover complete and partial des
 The [command tests](../../tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
 The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
-Use `cont/type` or `cont/type/private` for a [named continuation](../../.claude/skills/dx/references/types/native.md#named-continuations) with a declared layout.
+Use `cont/type` or `export/cont/type` for a [named continuation](../../.claude/skills/dx/references/types/native.md#named-continuations) with a declared layout.
 The expected type can select that declaration for construction, binding or a suspension handler.
 A continuation can name an open parent with `:wasm/parent` if its callback matches or extends the parent callback.
 Use `as` to widen an existing continuation explicitly.

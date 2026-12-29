@@ -14,10 +14,10 @@
 (import std/utf8)
 
 ; Keeps the verified snapshots to copy separate from the full list of pins.
-(struct Plan [(copies (array/T lock/Snapshot)) (report (array/T text/T))])
+(export/struct Plan [(copies (array/T lock/Snapshot)) (report (array/T text/T))])
 
 ; Checks each directory under the selected grant once without following links.
-(fn/private directory [(grant i32/T) (checked (set/T text/T)) (dir text/T)] (result/T unit/T text/T)
+(fn directory [(grant i32/T) (checked (set/T text/T)) (dir text/T)] (result/T unit/T text/T)
   (if (or (text/= dir ".") (set/contains checked dir)) (variant _ Ok ())
     (do
       (try/result (directory grant checked (path/parent dir)))
@@ -26,7 +26,7 @@
         (_ (raise (text/format "missing or invalid snapshot directory " dir)))))))
 
 ; Reads regular files under one snapshot grant without following links.
-(fn reader [(grant i32/T)] source/Loader
+(export/fn reader [(grant i32/T)] source/Loader
   (let checked ((set/create text/T))
     (lambda [(file text/T)] (result/T text/T text/T)
       (do
@@ -37,7 +37,7 @@
 
 ; Chooses a whole snapshot once so a partial copy cannot borrow files from another source.
 ; Index zero names the project and later indices follow the order of the --from grants.
-(fn/private locate [(cache text/T) (digest text/T) (index i32/T) (count i32/T)] (result/T i32/T text/T)
+(fn locate [(cache text/T) (digest text/T) (index i32/T) (count i32/T)] (result/T i32/T text/T)
   (let dir (if (= index 0) (path/join cache digest) digest)
     (match (cli/path-kind-at (+ 3 index) dir)
       ((Ok (Directory)) (variant _ Ok index))
@@ -47,7 +47,7 @@
 
 ; Resolves the complete graph against local snapshots and ordered sources before staging any files.
 ; Editable libraries always use the project loader.
-(fn plan [(dir text/T) (cache text/T) (input text/T) (load source/Loader) (count i32/T)] (result/T Plan text/T)
+(export/fn plan [(dir text/T) (cache text/T) (input text/T) (load source/Loader) (count i32/T)] (result/T Plan text/T)
   (let/* [
     (choices ((map/create text/T i32/T)))
     (readers (array/init (+ count 1) (lambda [index] (reader (+ 3 index)))))
@@ -66,7 +66,7 @@
     (variant _ Ok (selection graph (lambda [digest] (> (map/get-or choices digest 0) 0))))))
 
 ; Selects verified Git snapshots by digest and reports every pin in library order.
-(fn selection [(graph library/Graph) (include (-> text/T bool/T))] Plan
+(export/fn selection [(graph library/Graph) (include (-> text/T bool/T))] Plan
   (let/* [
     (packages (library/packages graph))
     (report (array/filter-map packages (lambda [item]
@@ -79,7 +79,7 @@
     (new Plan copies report)))
 
 ; Stages the UTF-8 bytes retained by lock verification without reopening any source files.
-(fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)] (result/T unit/T text/T)
+(export/fn stage [(dir text/T) (cache text/T) (snapshot lock/Snapshot)] (result/T unit/T text/T)
   (let/* [
     (base (path/join cache (get (get snapshot entry) digest)))
     (parents ((set/create text/T)))]

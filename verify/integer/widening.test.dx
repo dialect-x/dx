@@ -6,7 +6,7 @@
 (import widening)
 
 ; Encodes one i32 to i64 conversion exported as check.
-(fn/private binary [(operation i32/T)] byte-array/T
+(fn binary [(operation i32/T)] byte-array/T
   (byte-array/of-array (array/literal _
     0 97 115 109 1 0 0 0
     1 6 1 96 1 127 1 126
@@ -14,7 +14,7 @@
     7 9 1 5 99 104 101 99 107 0 0
     10 7 1 5 0 32 0 operation 11)))
 
-(fn/private query [(source byte-array/T)] (option/T text/T)
+(fn query [(source byte-array/T)] (option/T text/T)
   (widening/predicate (try/option (fixture/read source)) 32 64 true))
 
 (test "changing the extension changes the instruction term and keeps the specification"
@@ -28,7 +28,7 @@
           (match (query (binary 173)) ((Some changed) (text/= changed unsigned)) (_ false))))
       (_ false))))
 
-(fn/private rejected [(at i32/T) (value i32/T)] bool/T
+(fn rejected [(at i32/T) (value i32/T)] bool/T
   (let source (binary 172)
     (do
       (byte-array/set source at value)

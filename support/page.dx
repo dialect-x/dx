@@ -12,25 +12,25 @@
 (import std/text)
 (import std/vector)
 
-(fn/private wrap [(kind view/Tag) (child view/T)] view/T
+(fn wrap [(kind view/Tag) (child view/T)] view/T
   (view/element kind (array/literal _ child)))
 
-(fn/private code [(s text/T)] view/T
+(fn code [(s text/T)] view/T
   (wrap (variant _ Code) (view/text s)))
 
-(fn/private inline [(span markdown/Inline)] view/T
+(fn inline [(span markdown/Inline)] view/T
   (match span
     ((Plain value) (view/text value))
     ((Code value) (code value))))
 
-(fn/private render-block [(block markdown/Block) (depth i32/T)] view/T
+(fn render-block [(block markdown/Block) (depth i32/T)] view/T
   (match block
     ((Heading _ level body) (view/heading (+ level depth) (array/map body inline)))
     ((Paragraph _ body) (view/element (variant _ Paragraph) (array/map body inline)))
     ((Pre _ _ body) (wrap (variant _ Pre) (code body)))))
 
 ; Keep tags in literal examples untouched and separate tag descriptions from prose.
-(fn/private prose [(body text/T)] text/T
+(fn prose [(body text/T)] text/T
   (let tags (tag/collect body)
     (if (= (array/length tags) 0) body
       (let lines (text/split (text/replace (text/replace body "\r\n" "\n") "\r" "\n") "\n")
@@ -48,25 +48,25 @@
                 (array/set lines i (text/format "\n" line "\n")))))
           (text/join lines "\n"))))))
 
-(fn/private add-docs [(out (vector/T view/T)) (body text/T) (depth i32/T)] unit/T
+(fn add-docs [(out (vector/T view/T)) (body text/T) (depth i32/T)] unit/T
   (markdown/for-each-block (prose body)
     (lambda [block] (vector/push out (render-block block depth)))))
 
-(fn/private id [(entry declaration/T)] text/T
+(fn id [(entry declaration/T)] text/T
   (text/format "decl-" (get entry offset)))
 
-(fn/private warning [(issues (vector/T view/T)) (target text/T) (line i32/T) (message text/T)] unit/T
+(fn warning [(issues (vector/T view/T)) (target text/T) (line i32/T) (message text/T)] unit/T
   (vector/push issues (wrap (variant _ Item)
     (view/link target (view/text (text/format "Line " line " · " message))))))
 
-(fn/private inspect [(issues (vector/T view/T)) (target text/T) (line i32/T) (body text/T)] unit/T
+(fn inspect [(issues (vector/T view/T)) (target text/T) (line i32/T) (body text/T)] unit/T
   (array/for-each (markdown/parts body)
     (lambda [part]
       (match part
         ((Fence open (None) _) (warning issues target (+ line (- open 1)) "Unclosed code fence"))
         (_ ())))))
 
-(fn/private section [(entry declaration/T) (issues (vector/T view/T))] view/T
+(fn section [(entry declaration/T) (issues (vector/T view/T))] view/T
   (let/* [
     (out ((vector/create view/T)))
     (target (id entry))
@@ -85,13 +85,13 @@
       (add-docs out tail 2)
       (view/anchor target (view/element (variant _ Section) (array/of-vector out))))))
 
-(fn/private navigation [(entries (array/T declaration/T))] view/T
+(fn navigation [(entries (array/T declaration/T))] view/T
   (view/element (variant _ Nav)
     (array/map entries (lambda [entry] (view/link (id entry) (view/text (get entry name)))))))
 
 ; Builds an API page from the module title and dX source without executing any examples.
 ; Diagnostics refer to one-based lines of the supplied source.
-(fn render [(title text/T) (source text/T)] text/T
+(export/fn render [(title text/T) (source text/T)] text/T
   (let/* [
     (entries (declaration/entries source))
     (out ((vector/create view/T)))

@@ -1,20 +1,20 @@
 (import std/array :as mutable)
 (import std/immutable-array :as fixed)
 
-(trait/private View (type Item))
+(trait View (type Item))
 (impl View i32/T (type Item structref))
-(struct/private Box [(n i32/T)])
+(struct Box [(n i32/T)])
 
-(fn/private (from-array (T View)) [(x (array/T (type/of View Item T))) (r T)] (type/of View Item T)
+(fn (from-array (T View)) [(x (array/T (type/of View Item T))) (r T)] (type/of View Item T)
   (array/get x 0))
 
-(fn/private (from-fixed (T View)) [(x (fixed/T (type/of View Item T))) (r T)] (type/of View Item T)
+(fn (from-fixed (T View)) [(x (fixed/T (type/of View Item T))) (r T)] (type/of View Item T)
   (fixed/get x 0))
 
-(fn/private (from-call (T View)) [(x (-> (type/of View Item T))) (r T)] (type/of View Item T)
+(fn (from-call (T View)) [(x (-> (type/of View Item T))) (r T)] (type/of View Item T)
   (x))
 
-(fn/private (from-later (T View) A) [(x (array/T (type/of View Item T))) (get (-> A T)) (v A)] (type/of View Item T)
+(fn (from-later (T View) A) [(x (array/T (type/of View Item T))) (get (-> A T)) (v A)] (type/of View Item T)
   (do (get v) (array/get x 0)))
 
 (test "a projected element widens fresh literals in either argument order"
@@ -50,10 +50,10 @@
       (ref/same expected (from-call (let saved box (lambda [] saved)) 0))
       (ref/same expected (from-call (do () (lambda [] box)) 0)))))
 
-(trait/private Inspect
+(trait Inspect
   ((run (T View)) [Self (-> (type/of View Item T)) T] (type/of View Item T)))
 
-(fn/private (invoke (U View)) [(flag bool/T) (make (-> (type/of View Item U))) (r U)] (type/of View Item U)
+(fn (invoke (U View)) [(flag bool/T) (make (-> (type/of View Item U))) (r U)] (type/of View Item U)
   (make))
 
 (impl Inspect bool/T (run invoke))

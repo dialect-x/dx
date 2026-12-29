@@ -1,13 +1,13 @@
-(trait/object&private Joint :type T :pack pack :extends A B)
-(trait/private A (value [Self] i32/T :default number))
-(trait/private B (value [Self] bool/T :default flag))
-(fn/private (number Item) [(x Item)] i32/T 20)
-(fn/private (flag Item) [(x Item)] bool/T false)
-(fn/private enabled [(x i32/T)] bool/T true)
+(trait/object Joint :type T :pack pack :extends A B)
+(trait A (value [Self] i32/T :default number))
+(trait B (value [Self] bool/T :default flag))
+(fn (number Item) [(x Item)] i32/T 20)
+(fn (flag Item) [(x Item)] bool/T false)
+(fn enabled [(x i32/T)] bool/T true)
 (impl A i32/T)
 (impl B i32/T (value enabled))
 (impl Joint i32/T)
 ; Calls a default method and an override by trait name.
-(fn get-value [] i32/T
+(export/fn get-value [] i32/T
   (let x (pack 1)
     (if (method B value x) (+ 22 (method A value x)) 0)))

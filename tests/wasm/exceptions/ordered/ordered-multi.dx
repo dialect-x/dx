@@ -1,10 +1,10 @@
 (import host/tags :as t)
 
 ; Signals a local stop.
-(tag stop [])
+(export/tag stop [])
 
 ; Distinguishes ordinary returns and local or imported throws.
-(fn dispatch [(mode i32/T)] i32/T
+(export/fn dispatch [(mode i32/T)] i32/T
   (try
     (match mode
       (0 90)
@@ -16,7 +16,7 @@
     (catch t/second [n] (+ 20 n))))
 
 ; Handles a throw from a catch in the enclosing handler.
-(fn outward [] i32/T
+(export/fn outward [] i32/T
   (try
     (try (throw stop)
       (catch stop [] (throw t/second 31))

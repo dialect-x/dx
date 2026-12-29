@@ -5,10 +5,10 @@
 (import std/result)
 (import std/validation :as v)
 
-(fn/private read-config [(path text/T)] (result/T unit/T v/Error)
+(fn read-config [(path text/T)] (result/T unit/T v/Error)
   (check-config/try-check (try/result (json-file/read-text path) :map-error v/root-error)))
 
-(fn/private run [(settings json-file/Options) (root text/T)] unit/T
+(fn run [(settings json-file/Options) (root text/T)] unit/T
   (if (json-file/scan settings "check" root read-config) () (cli/exit 1)))
 
 ; Checks visible JSON server configurations under a granted directory.

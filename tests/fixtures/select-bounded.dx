@@ -2,7 +2,7 @@
 (import std/result)
 
 ; Checks that parsing and replacement require no host effects.
-(fn change [(source text/T)] (result/T selector/Patch text/T) :effects []
+(export/fn change [(source text/T)] (result/T selector/Patch text/T) :effects []
   (let/* [
     (doc (try/result (selector/try-read "sample.dx" source)))
     (q (try/result (selector/try-parse "(atom x)")))]

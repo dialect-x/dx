@@ -5,10 +5,10 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 cat > exact-import.dx <<'DX'
-(fn/type Step (FnRef i32/T i32/T) :wasm/open)
-(import/fn step "host" "step" [i32/T] i32/T :wasm/type Step :wasm/exact)
+(export/fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(export/import/fn step "host" "step" [i32/T] i32/T :wasm/type Step :wasm/exact)
 (memory tiny 1 1 :page-size 1)
-(fn run [] i32/T :effects [step] (step (memory/load-byte tiny 0)))
+(export/fn run [] i32/T :effects [step] (step (memory/load-byte tiny 0)))
 DX
 "$repo/dx" build --module exact-import.dx -o exact-import.wasm
 printf 'build\n' | "$repo/dx" build --module --stdio exact-import.dx -o exact-session.wasm >reply
@@ -22,9 +22,9 @@ if ! grep -Fq '(exact (type ' exact-import.wat; then
   exit 1
 fi
 cat > exact-global.dx <<'DX'
-(fn/private answer [] i32/T 42)
+(fn answer [] i32/T 42)
 (global saved (FnRef i32/T) (ref/func answer) :wasm/exact)
-(type/alias Bytes (:wasm/exact immutable-byte-array/T))
+(export/type Bytes (:wasm/exact immutable-byte-array/T))
 (global bytes Bytes (as Bytes (immutable-byte-array/literal 42)))
 (global copy (Nullable Bytes) (global/get bytes))
 (export "saved" (global saved))
@@ -40,21 +40,21 @@ grep -Fq '(ref (exact ' exact-global.wat
 grep -Fq '(ref null (exact ' exact-global.wat
 grep -Fq 'global.get ' exact-global.wat
 cat > exact-target.dx <<'DX'
-(fn/type Step (FnRef i32/T i32/T) :wasm/open)
-(fn accepts [(f funcref)] bool/T (ref/test :wasm/exact Step f))
-(fn take [(f funcref)] (Nullable Step) (ref/cast :wasm/exact (Nullable Step) f))
-(fn checked [(f funcref)] (:wasm/exact Step) (ref/cast :wasm/exact Step f))
-(fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
-(struct Row [(n i32/T)] :wasm/structural)
+(export/fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(export/fn accepts [(f funcref)] bool/T (ref/test :wasm/exact Step f))
+(export/fn take [(f funcref)] (Nullable Step) (ref/cast :wasm/exact (Nullable Step) f))
+(export/fn checked [(f funcref)] (:wasm/exact Step) (ref/cast :wasm/exact Step f))
+(export/fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
+(export/struct Row [(n i32/T)] :wasm/structural)
 (table slots (Nullable (:wasm/exact Row)) 1)
-(fn remember [(x (:wasm/exact Row))] (Nullable (:wasm/exact Row))
+(export/fn remember [(x (:wasm/exact Row))] (Nullable (:wasm/exact Row))
   (do (table/set slots 0 x) (table/get slots 0)))
-(fn row [(x any/T)] (:wasm/exact Row) (ref/cast :wasm/exact Row x))
-(fn make [] (:wasm/exact Row) (as (:wasm/exact Row) (new Row 42)))
-(fn bytes [] (:wasm/exact immutable-byte-array/T)
+(export/fn row [(x any/T)] (:wasm/exact Row) (ref/cast :wasm/exact Row x))
+(export/fn make [] (:wasm/exact Row) (as (:wasm/exact Row) (new Row 42)))
+(export/fn bytes [] (:wasm/exact immutable-byte-array/T)
   (as (:wasm/exact immutable-byte-array/T) (immutable-byte-array/literal 1 2)))
-(fn read [(x (:wasm/exact immutable-byte-array/T))] i32/T (byte-array/get x 0))
-(fn suffix [(x (:wasm/exact byte-array/T))] byte-array/T
+(export/fn read [(x (:wasm/exact immutable-byte-array/T))] i32/T (byte-array/get x 0))
+(export/fn suffix [(x (:wasm/exact byte-array/T))] byte-array/T
   (match x ((:bytes 1 :rest tail) tail) (_ x)))
 DX
 "$repo/dx" build --module exact-target.dx -o exact-target.wasm
@@ -75,62 +75,62 @@ test "$(grep -Fc 'ref.cast (ref ' exact-target.wat)" -eq 3
 
 # Link described constructions in both directions and observe their metadata.
 cat > descriptor.dx <<'DX'
-(struct Row [(n i32/T)] :wasm/descriptor Info :wasm/structural)
-(struct Info [(tag i32/T)] :wasm/structural)
+(export/struct Row [(n i32/T)] :wasm/descriptor Info :wasm/structural)
+(export/struct Info [(tag i32/T)] :wasm/structural)
 (wasm/rec [Row Info])
 
-(struct Base [(n i32/T)] :wasm/open :wasm/descriptor Meta :wasm/structural)
-(struct Meta [(id i32/T)] :wasm/open :wasm/structural)
+(export/struct Base [(n i32/T)] :wasm/open :wasm/descriptor Meta :wasm/structural)
+(export/struct Meta [(id i32/T)] :wasm/open :wasm/structural)
 (wasm/rec [Base Meta])
-(struct Child [(n i32/T) (extra i32/T)] :wasm/parent Base :wasm/descriptor Tag :wasm/structural)
-(struct Tag [(id i32/T)] :wasm/parent Meta :wasm/structural)
+(export/struct Child [(n i32/T) (extra i32/T)] :wasm/parent Base :wasm/descriptor Tag :wasm/structural)
+(export/struct Tag [(id i32/T)] :wasm/parent Meta :wasm/structural)
 (wasm/rec [Child Tag])
 
 ; Records the order of named fields and the descriptor expression.
-(import/fn tick "env" "tick" [i32/T] i32/T)
+(export/import/fn tick "env" "tick" [i32/T] i32/T)
 ; Attaches the supplied descriptor after evaluating both fields.
-(fn attach [(tag (Nullable (:wasm/exact Tag)))] (:wasm/exact Child)
+(export/fn attach [(tag (Nullable (:wasm/exact Tag)))] (:wasm/exact Child)
   (as (:wasm/exact Child)
     (new Child {extra (tick 1) n (tick 2)} :wasm/descriptor (do (tick 3) tag))))
 ; Returns from a field before evaluating the descriptor.
-(fn early [] i32/T
+(export/fn early [] i32/T
   (do (new Child (tick 1) (return 17) :wasm/descriptor (new Tag (tick 3))) 0))
 ; Observes a null descriptor even when the result is unused.
-(fn dropped [] i32/T
+(export/fn dropped [] i32/T
   (do (new Child 0 0 :wasm/descriptor (ref/null none/T)) 42))
 ; Attaches fresh metadata to a global with a named field.
 (global stored Row (new Row {n 8} :wasm/descriptor (new Info 34)))
 ; Reads the fields and the descriptor of the same global.
-(fn stored-sum [] i32/T
+(export/fn stored-sum [] i32/T
   (+ (get (global/get stored) n) (get (ref/descriptor Row (global/get stored)) tag)))
 
 ; Checks the metadata object identity through an ordinary parent type.
-(fn match-parent [(x (Nullable any/T)) (tag (Nullable Meta))] (Nullable Base)
+(export/fn match-parent [(x (Nullable any/T)) (tag (Nullable Meta))] (Nullable Base)
   (ref/cast (Nullable Base) (do (tick 1) x) :wasm/descriptor (do (tick 2) tag)))
 ; Checks an exact child using its own descriptor.
-(fn match-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] (:wasm/exact Child)
+(export/fn match-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] (:wasm/exact Child)
   (ref/cast :wasm/exact Child x :wasm/descriptor tag))
 ; Preserves the comparison when the program ignores the narrowed result.
-(fn drop-cast [(x (Nullable any/T)) (tag Meta)] i32/T
+(export/fn drop-cast [(x (Nullable any/T)) (tag Meta)] i32/T
   (do (ref/cast Base x :wasm/descriptor tag) 42))
 ; Evaluates the source before the descriptor can return.
-(fn exit-cast [] i32/T
+(export/fn exit-cast [] i32/T
   (ref/cast Row (do (tick 1) (ref/null none/T)) :wasm/descriptor (return 17)))
 ; Skips the descriptor when the source exits.
-(fn exit-source [] i32/T
+(export/fn exit-source [] i32/T
   (ref/cast Row (return 3) :wasm/descriptor (new Info (tick 2))))
 
 ; Compares a child through its parent and records the operand order.
-(fn test-parent [(x (Nullable any/T)) (tag (Nullable Meta))] bool/T
+(export/fn test-parent [(x (Nullable any/T)) (tag (Nullable Meta))] bool/T
   (ref/test (Nullable Base) (do (tick 1) x) :wasm/descriptor (do (tick 2) tag)))
 ; Tests an exact child and rejects a null source.
-(fn test-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] bool/T
+(export/fn test-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] bool/T
   (ref/test :wasm/exact Child x :wasm/descriptor tag))
 ; Retains a possible null descriptor trap when the boolean is unused.
-(fn drop-test [(tag (Nullable Meta))] i32/T
+(export/fn drop-test [(tag (Nullable Meta))] i32/T
   (do (ref/test (Nullable Base) (ref/null none/T) :wasm/descriptor tag) 42))
 ; Leaves the outer block from either operand before the comparison.
-(fn leave-test [(x any/T) (tag Meta) (stage i32/T)] i32/T
+(export/fn leave-test [(x any/T) (tag Meta) (stage i32/T)] i32/T
   (block :done i32/T
     (if (ref/test Base
       (if (= stage 1) (leave :done 17) (do (tick 1) x))
@@ -138,29 +138,29 @@ cat > descriptor.dx <<'DX'
       5 6)))
 
 ; Reads a child through its parent type.
-(fn number [(x Base)] i32/T (get x n))
+(export/fn number [(x Base)] i32/T (get x n))
 ; Builds metadata for a child.
-(fn child-tag [(id i32/T)] (:wasm/exact Tag)
+(export/fn child-tag [(id i32/T)] (:wasm/exact Tag)
   (as (:wasm/exact Tag) (new Tag id)))
 
 ; Reads the actual descriptor through a parent reference.
-(fn inspect [(x Base)] Meta (ref/descriptor Base x))
+(export/fn inspect [(x Base)] Meta (ref/descriptor Base x))
 ; Retains exactness at the selected type.
-(fn inspect-child [(x (Nullable (:wasm/exact Child)))] (:wasm/exact Tag)
+(export/fn inspect-child [(x (Nullable (:wasm/exact Child)))] (:wasm/exact Tag)
   (ref/descriptor Child x))
 ; Keeps a trapping read even when its result is discarded.
-(fn discard [(x (Nullable Child))] i32/T
+(export/fn discard [(x (Nullable Child))] i32/T
   (do (ref/descriptor Base x) 42))
 ; Traps before the exact bottom reference can produce a descriptor.
-(fn absent [] (:wasm/exact Tag)
+(export/fn absent [] (:wasm/exact Tag)
   (ref/descriptor Child (ref/null none/T)))
 
 ; Reads an instance supplied by another module.
-(fn read [(row Row)] i32/T (get row n))
+(export/fn read [(row Row)] i32/T (get row n))
 ; Constructs the descriptor itself.
-(fn make [(n i32/T)] Info (new Info n))
+(export/fn make [(n i32/T)] Info (new Info n))
 ; Returns a missing instance.
-(fn empty [] (Nullable Row) (ref/null Row))
+(export/fn empty [] (Nullable Row) (ref/null Row))
 DX
 "$repo/dx" build --module descriptor.dx -o descriptor.wasm
 printf 'build\n' | "$repo/dx" build --module --stdio descriptor.dx -o descriptor-session.wasm >reply
@@ -169,8 +169,8 @@ wasm-tools validate --features custom-descriptors descriptor.wasm
 # A possibly null descriptor remains live before any export can be called.
 for site in global table; do
   cat > "trap-$site.dx" <<'DX'
-(struct Row [] :wasm/descriptor Info)
-(struct Info [])
+(export/struct Row [] :wasm/descriptor Info)
+(export/struct Info [])
 (wasm/rec [Row Info])
 DX
   if [[ $site == global ]]; then
@@ -184,17 +184,17 @@ done
 # Import direct structural records and declared arrays without package markers.
 cat > structural-slots.dx <<'DX'
 (import std/pair)
-(array/type Bytes immutable-byte-array/T :wasm/structural)
-(struct Item [(value i32/T)] :wasm/descriptor Label :wasm/structural)
-(struct Label [(id i32/T)] :wasm/structural)
+(export/array/type Bytes immutable-byte-array/T :wasm/structural)
+(export/struct Item [(value i32/T)] :wasm/descriptor Label :wasm/structural)
+(export/struct Label [(id i32/T)] :wasm/structural)
 (wasm/rec [Item Label])
 
 ; Receives two direct results from the external producer.
-(import/values supply "client" "supply" [(:wasm/exact Label)] (pair/T (:wasm/exact Item) Bytes))
+(export/import/values supply "client" "supply" [(:wasm/exact Label)] (pair/T (:wasm/exact Item) Bytes))
 ; Sends the described record back across a separate import.
-(import/fn read "dx" "read" [Item] i32/T)
+(export/import/fn read "dx" "read" [Item] i32/T)
 ; Checks the attached object before consuming both results.
-(fn round-trip [] i32/T
+(export/fn round-trip [] i32/T
   (let/* [
     (tag (as (:wasm/exact Label) (new Label 7)))
     ([item data] (supply tag))

@@ -1,6 +1,6 @@
-(array/type/private Bytes byte-array/T :wasm/open)
-(array/type/private Buffer byte-array/T :wasm/parent Bytes)
-(array/type/private Words immutable-u16-array/T :wasm/open)
+(array/type Bytes byte-array/T :wasm/open)
+(array/type Buffer byte-array/T :wasm/parent Bytes)
+(array/type Words immutable-u16-array/T :wasm/open)
 
 (test "declared packed literal reads truncate before sign extension"
   (and

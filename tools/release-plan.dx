@@ -10,7 +10,7 @@
 (import std/semver)
 (import std/text)
 
-(fn/private version-of [(tag text/T)] (result/T semver/T text/T)
+(fn version-of [(tag text/T)] (result/T semver/T text/T)
   (let/* [
     (invalid (text/format tag " needs a three-part version"))
     (_ (if (text/starts-with tag "v") () (raise invalid)))
@@ -20,26 +20,26 @@
       (variant _ Ok version) (raise invalid))))
 
 ; Recognizes three-part version tags regardless of the GitHub release channel.
-(fn is-tag [(tag text/T)] bool/T
+(export/fn is-tag [(tag text/T)] bool/T
   (result/is-ok (version-of tag)))
 
 ; Matches the exact version line distributed with the launcher to its candidate tag.
-(fn matches-version [(tag text/T) (source text/T)] bool/T
+(export/fn matches-version [(tag text/T) (source text/T)] bool/T
   (and (is-tag tag) (text/= source (text/format tag "\n"))))
 
-(fn/private field [(line text/T) (separator text/T)] text/T
+(fn field [(line text/T) (separator text/T)] text/T
   (match (text/split-once line separator)
     ((Some {first name}) (text/trim name))
     (_ (text/trim line))))
 
-(fn/private row-tag [(row text/T)] text/T
+(fn row-tag [(row text/T)] text/T
   (field (text/slice-code-units row 1 (text/code-unit-length row)) "|"))
 
-(fn/private require [(ok bool/T) (tag text/T) (message text/T)] (result/T unit/T text/T)
+(fn require [(ok bool/T) (tag text/T) (message text/T)] (result/T unit/T text/T)
   (if ok (variant _ Ok ()) (raise (text/format tag " " message))))
 
 ; A candidate can still link to the checklist while its public files are being verified.
-(fn/private check-delivery [(tag text/T) (cell text/T) (current bool/T) (relative order/T)
+(fn check-delivery [(tag text/T) (cell text/T) (current bool/T) (relative order/T)
   (releases (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (url (text/format "](https://github.com/dialect-x/dx/releases/tag/" tag ")"))
@@ -65,7 +65,7 @@
             tag (text/format "needs a link to the public " kind))))
       (_ (raise (text/format tag " has multiple public releases"))))))
 
-(fn/private check-row [(row text/T) (headings (array/T text/T)) (entries (array/T text/T))
+(fn check-row [(row text/T) (headings (array/T text/T)) (entries (array/T text/T))
   (candidate text/T) (latest semver/T)] (result/T unit/T text/T)
   (let/* [
     (tag (row-tag row))
@@ -105,7 +105,7 @@
 
 ; Checks the roadmap against every three-part version returned by GitHub.
 ; The candidate may have a tag awaiting publication or a published release awaiting verification.
-(fn check [(plan text/T) (inventory text/T) (candidate text/T) (notes text/T)] (result/T unit/T text/T)
+(export/fn check [(plan text/T) (inventory text/T) (candidate text/T) (notes text/T)] (result/T unit/T text/T)
   (let/* [
     (lines (text/lines plan))
     (rows (array/filter lines (lambda [line] (text/starts-with line "| v"))))
@@ -126,17 +126,17 @@
         (require (text/starts-with (text/trim notes) (text/format "# dX " candidate "\n"))
           candidate "needs matching release notes")))))
 
-(fn/private is-sha256 [(value text/T)] bool/T
+(fn is-sha256 [(value text/T)] bool/T
   (and (= (text/code-unit-length value) 64) (iter/all (iter/range 0 64) (lambda [i]
     (match (text/code-unit-at value i) ((:or (:range 48 57) (:range 97 102)) true) (_ false))))))
 
-(fn/private metadata [(entries (array/T text/T)) (tag text/T) (kind text/T)] (result/T text/T text/T)
+(fn metadata [(entries (array/T text/T)) (tag text/T) (kind text/T)] (result/T text/T text/T)
   (let prefix (text/format tag "\t" kind "\t")
     (match (array/filter entries (lambda [line] (text/starts-with line prefix)))
       ((:array line) (variant _ Ok (text/slice-code-units line (text/code-unit-length prefix) (text/code-unit-length line))))
       (_ (raise (text/format tag " needs one " kind " entry"))))))
 
-(fn/private download-row [(entries (array/T text/T)) (tag text/T)] (result/T text/T text/T)
+(fn download-row [(entries (array/T text/T)) (tag text/T)] (result/T text/T text/T)
   (let/* [
     (commit (try/result (metadata entries tag "commit")))
     (_ (try/result (require (is-sha256 commit) tag "needs a full commit ID")))
@@ -145,14 +145,14 @@
       tag "needs four SHA-256 digests")))]
     (variant _ Ok (text/format tag " " commit " " (text/join digests " ")))))
 
-(fn/private published-tag [(line text/T)] bool/T
+(fn published-tag [(line text/T)] bool/T
   (match (text/split line "\t")
     ((:array tag (:or "release" "prerelease") _) (is-tag tag))
     (_ false)))
 
 ; Compares every public tag target and its four asset digests with the saved downloads.
 ; Returns the missing candidate row after publication or empty text if the record is complete.
-(fn check-downloads [(inventory text/T) (saved text/T) (candidate text/T)] (result/T text/T text/T)
+(export/fn check-downloads [(inventory text/T) (saved text/T) (candidate text/T)] (result/T text/T text/T)
   (let/* [
     (entries (text/lines inventory))
     (records (text/lines saved))
@@ -172,10 +172,10 @@
         tag "needs one download record")))))]
     (if pending (download-row entries candidate) (variant _ Ok ""))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private read [(path text/T)] text/T
+(fn read [(path text/T)] text/T
   (match (cli/read-file-text path)
     ((Ok source) source)
     (_ (do (fail (text/format "Cannot read " path)) (trap)))))

@@ -7,12 +7,12 @@
 (import std/directory)
 (import std/text)
 
-(struct/private State [(list bool/T) (mut count i32/T) (mut failed bool/T)])
+(struct State [(list bool/T) (mut count i32/T) (mut failed bool/T)])
 
-(fn/private fail [(state State) (message text/T)] unit/T
+(fn fail [(state State) (message text/T)] unit/T
   (do (set state failed true) (cli/eprintln message)))
 
-(fn/private file [(state State) (path text/T)] unit/T
+(fn file [(state State) (path text/T)] unit/T
   (match (cli/read-file-text path)
     ((Err _) (fail state (text/format path ": cannot read source")))
     ((Ok source)
@@ -29,7 +29,7 @@
                 ((Some issue) (fail state (text/format path ":" (get entry line) ": " issue " for " (get entry head))))
                 (_ ()))))))))))
 
-(fn/private walk [(state State) (path text/T)] unit/T
+(fn walk [(state State) (path text/T)] unit/T
   (match (cli/read-directory path)
     ((Err _) (fail state (text/format path ": cannot list directory")))
     ((Ok entries)
@@ -41,7 +41,7 @@
             (_ ()))))))))
 
 ; Checks maintained modules by default and lists public declarations with `--list`.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (args (cli/args))
     (inventory (match args ((:array "--list") true) (_ false)))

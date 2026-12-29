@@ -17,7 +17,7 @@ function loadCompiler() {
 const rebuilt = loadCompiler()
 const path = 'example.dx'
 const source = `(import std/array)
-(fn answer [(x i32/T)] i32/T
+(export/fn answer [(x i32/T)] i32/T
   (array/fold (array/literal i32/T 1 2 3) 0 (lambda [sum n] (+ sum (* x n)))))`
 
 function example(files, standard = false) {
@@ -27,10 +27,10 @@ function example(files, standard = false) {
 }
 
 assert.equal(example({[path]: source}, true)(7), 42)
-const caller = '(import helper) (fn answer [] i32/T (helper/value))'
-const files = {[path]: caller, 'helper.dx': '(fn value [] i32/T 10)'}
+const caller = '(import helper) (export/fn answer [] i32/T (helper/value))'
+const files = {[path]: caller, 'helper.dx': '(export/fn value [] i32/T 10)'}
 assert.equal(example(files)(), 10)
-files['helper.dx'] = '(fn value [] i32/T 11)'
+files['helper.dx'] = '(export/fn value [] i32/T 11)'
 assert.equal(example(files)(), 11)
 delete files['helper.dx']
 assert.match(rebuilt.compile(files, path, 'answer').error, /helper\.dx: not found/)
@@ -47,11 +47,11 @@ const probe = `
 (import std/sexp)
 (import std/result)
 (import std/option)
-(fn no-locations [] (option/T (-> i32/T i32/T i32/T i32/T unit/T))
+(export/fn no-locations [] (option/T (-> i32/T i32/T i32/T i32/T unit/T))
   (variant _ None))
-(fn status [(r (result/T text/T text/T))] i32/T
+(export/fn status [(r (result/T text/T text/T))] i32/T
   (match r ((Ok _) 0) ((Err _) 1)))
-(fn output [(r (result/T text/T text/T))] text/T
+(export/fn output [(r (result/T text/T text/T))] text/T
   (match r ((Ok value) value) ((Err message) message)))`
 const project = {'tools/probe.dx': probe}
 const names = ['sexp/json-view', 'no-locations', 'status', 'output']
@@ -69,7 +69,7 @@ for (const {input, status, output} of cases) {
 }
 
 // Hand the actual command back to the parent for execution with WASI.
-const command = rebuilt.compile({'tools/json-sexp.dx': conversion}, 'tools/json-sexp.dx', 'main', true)
+const command = rebuilt.compile({'tools/json-sexp.dx': conversion + '\n(export main)\n'}, 'tools/json-sexp.dx', 'main', true)
 assert.ifError(command.error)
 const imports = WebAssembly.Module.imports(new WebAssembly.Module(command.bytes))
 assert.deepEqual(imports.map(item => [item.module, item.name]).sort(),

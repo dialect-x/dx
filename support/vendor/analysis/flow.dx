@@ -12,29 +12,29 @@
 (import std/vector)
 
 ; Identifies a unit mismatch or a repeated application of the same codec.
-(struct Mismatch [(flow call/Flow) (actual text/T) (expected text/T)])
+(export/struct Mismatch [(flow call/Flow) (actual text/T) (expected text/T)])
 
 ; Distinguishes a partial trace from a missing label or an unfinished search.
-(enum Reason (Stopped call/Gap) (Unlabeled call/Flow) (OtherCodec call/Flow text/T) (Budget))
+(export/enum Reason (Stopped call/Gap) (Unlabeled call/Flow) (OtherCodec call/Flow text/T) (Budget))
 
 ; Identifies an annotated input whose result could not be checked completely.
-(struct Detail [(consumer call/Site) (slot i32/T) (reason Reason)])
+(export/struct Detail [(consumer call/Site) (slot i32/T) (reason Reason)])
 
 ; Counts known comparisons, inputs with unknown alternatives and inputs with unfinished searches.
-(struct Report [(warnings (array/T Mismatch)) (details (array/T Detail)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
+(export/struct Report [(warnings (array/T Mismatch)) (details (array/T Detail)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
 
-(enum/private Mark (Measure text/T) (Encoded text/T) (Decoded text/T))
-(struct/private Model [(parameters (map/T i32/T text/T)) (mut result (option/T Mark))])
-(struct/private Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
+(enum Mark (Measure text/T) (Encoded text/T) (Decoded text/T))
+(struct Model [(parameters (map/T i32/T text/T)) (mut result (option/T Mark))])
+(struct Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
 
 ; Keeps a shared call index with separate return summaries for each rule.
-(struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)])
+(export/struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (indirect i32/T)])
 
-(struct/private Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T)])
+(struct Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T)])
 
-(fn/private parameter [(form reader/Form) (name text/T)] (result/T i32/T text/T)
+(fn parameter [(form reader/Form) (name text/T)] (result/T i32/T text/T)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} :rest))
+    ((Group 40 (:array {value (Symbol (:or "fn" "export/fn"))} _ {value (Group 91 params)} :rest))
       (match (array/find-index params (lambda [param]
         (match (get param value)
           ((Group 40 (:array {value (Symbol key)} :rest)) (and (! (text/= key "_")) (text/= key name)))
@@ -44,9 +44,9 @@
     (_ (raise "expected a named function parameter"))))
 
 ; Describes the unit of a result or parameter, a named encoder input or a decoded result.
-(enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T) (Encode text/T text/T) (Decode text/T))
+(export/enum Annotation (ResultUnit text/T) (ParameterUnit text/T text/T) (Encode text/T text/T) (Decode text/T))
 
-(fn/private annotate [(units Model) (codec Model) (form reader/Form) (hint Annotation)] (result/T unit/T text/T)
+(fn annotate [(units Model) (codec Model) (form reader/Form) (hint Annotation)] (result/T unit/T text/T)
   (match hint
     ((Encode name label)
       (let slot (try/result (parameter form name))
@@ -70,14 +70,14 @@
           (variant _ Ok (map/put (get units parameters) slot label)))))))
 
 ; Compute forwarding only after every result annotation is known.
-(fn/private summarize [(index call/Index) (models (map/T i32/T Model))] Policy
+(fn summarize [(index call/Index) (models (map/T i32/T Model))] Policy
   (let returns (call/returned-slots index :include (lambda [item]
     (match (map/get models (get item id))
       ((Some {result (None)}) true)
       (_ false))))
     (new Policy models returns)))
 
-(fn/private collect [(measures (map/T i32/T Model)) (encodings (map/T i32/T Model))
+(fn collect [(measures (map/T i32/T Model)) (encodings (map/T i32/T Model))
   (item call/Declaration) (hints (array/T Annotation))] (result/T unit/T text/T)
   (let/* [
     (units (new Model (map/create) (variant _ None)))
@@ -88,7 +88,7 @@
       (map/put encodings (get item id) codec)))))
 
 ; Validates annotations once per referenced declaration and indexes the calls for both rules.
-(fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
+(export/fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
   (let/* [
     (index (call/index facts))
     (measures ((map/create i32/T Model)))
@@ -105,18 +105,18 @@
             (variant _ Ok count))))))))]
     (variant _ Ok (new T (get facts files) index (summarize index measures) (summarize index encodings) indirect))))
 
-(fn/private lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
+(fn lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
   (match (get site target)
     ((Direct item) (map/get models (get item id)))
     (_ (variant _ None))))
 
-(fn/private expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T text/T)
+(fn expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T text/T)
   (option/and-then (lookup models consumer) (lambda [m] (map/get (get m parameters) slot))))
 
-(fn/private explain [(totals Totals) (input call/Origins) (reason Reason)] unit/T
+(fn explain [(totals Totals) (input call/Origins) (reason Reason)] unit/T
   (vector/push (get totals details) (new Detail (get input consumer) (get input slot) reason)))
 
-(fn/private compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
+(fn compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
   (match (expected models (get input consumer) (get input slot))
     ((None) ())
     ((Some wanted)
@@ -141,7 +141,7 @@
           (if unknown (set totals unknown (+ 1 (get totals unknown))) ())
           (if (get input exhausted) (set totals exhausted (+ 1 (get totals exhausted))) ()))))))
 
-(fn/private check [(state T) (policy Policy) (budget i32/T)] Report
+(fn check [(state T) (policy Policy) (budget i32/T)] Report
   (let/* [
     (models (get policy models))
     (totals (new Totals ((vector/create Detail)) 0 0 0))
@@ -156,13 +156,13 @@
       (get state indirect))))
 
 ; Lists the entry and referenced files whose revisions determined these annotations.
-(fn files [(state T)] (array/T call/File) (array/clone (get state files)))
+(export/fn files [(state T)] (array/T call/File) (array/clone (get state files)))
 
 ; Compares declared result units with the receiving parameter units.
-(fn units [(state T) (budget i32/T)] Report
+(export/fn units [(state T) (budget i32/T)] Report
   (check state (get state units) budget))
 
 ; Reports matching encoder results that reach another encoder for the same codec.
 ; A matching decoder ends the trace and another codec leaves it incomplete.
-(fn encoding [(state T) (budget i32/T)] Report
+(export/fn encoding [(state T) (budget i32/T)] Report
   (check state (get state encoding) budget))

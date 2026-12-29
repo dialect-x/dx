@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T byte-array/T))
+(export/import/fn value "expr" "value" [] (option/T byte-array/T))
 
 ; Displays a present byte array within the shared constructor limit.
 (fn main [] unit/T

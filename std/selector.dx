@@ -2,6 +2,7 @@
 ; Offsets refer to the original source including comments and whitespace.
 
 (import std/array)
+(import std/declaration)
 (import std/equal)
 (import std/hash)
 (import std/list)
@@ -10,44 +11,45 @@
 (import std/order)
 (import std/reader)
 (import std/result)
+(import std/set)
 (import std/sexp)
 (import std/text)
 (import std/utf8)
 (import std/vector)
 
-(enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (TextLiteral (option/T text/T))
+(enum Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (TextLiteral (option/T text/T))
   (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T) (Clause text/T text/T reader/Form)
   (Exact text/T reader/Form text/T i32/T))
-(struct/private Step [(direct bool/T) (pattern Pattern)])
+(struct Step [(direct bool/T) (pattern Pattern)])
 
-(struct/private Filter [(field text/T) (value reader/Form)])
-(struct/private Table [(source text/T) (name text/T) (filters (array/T Filter)) (column (option/T text/T))])
+(struct Filter [(field text/T) (value reader/Form)])
+(struct Table [(source text/T) (name text/T) (filters (array/T Filter)) (column (option/T text/T))])
 
-(enum/private Projection (Whole) (Name) (Nth (array/T i32/T)))
+(enum Projection (Whole) (Name) (Nth (array/T i32/T)))
 
 ; Holds a compiled query reusable across documents.
-(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern)) (table (option/T Table)) (projection Projection)])
+(export/struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern)) (table (option/T Table)) (projection Projection)])
 
 ; Identifies a half-open range in UTF-16 code units.
-(struct Span [(start i32/T) (end i32/T)])
+(export/struct Span [(start i32/T) (end i32/T)])
 
 ; A written string can pair a raw surrogate with an escaped one.
-(fn/private spelling [(source text/T) (form reader/Form)] text/T
+(fn spelling [(source text/T) (form reader/Form)] text/T
   (text/slice-code-units source (get form start) (get form end)))
 
-(fn/private token [(source text/T) (form reader/Form)] text/T
+(fn token [(source text/T) (form reader/Form)] text/T
   (match (get form value)
     ((:or (Group _ _) (Text _)) "")
     ((:or (Symbol name) (Number name _)) name)
     (_ (spelling source form))))
 
-(fn/private required [(source text/T) (form reader/Form)] (result/T text/T text/T)
+(fn required [(source text/T) (form reader/Form)] (result/T text/T text/T)
   (let name (token source form)
     (if (text/= name "") (raise "Expected an unquoted token") (variant _ Ok name))))
 
 ; A shorthand field supplies two compiler operands with a single source range.
 ; Keep one occurrence for written comparisons and projections.
-(fn/private written-items [(opener i32/T) (items (array/T reader/Form))] (array/T reader/Form)
+(fn written-items [(opener i32/T) (items (array/T reader/Form))] (array/T reader/Form)
   (if (!= opener 123) items
     (match items
       ((:array {value (Keyword "fields")} :rest)
@@ -56,13 +58,13 @@
       (_ items))))
 
 ; Push children from right to left, skipping a query operator or a synthetic head when requested.
-(fn/private prepend-items [(items (array/T reader/Form)) (start i32/T) (i i32/T) (rest (list/T reader/Form))]
+(fn prepend-items [(items (array/T reader/Form)) (start i32/T) (i i32/T) (rest (list/T reader/Form))]
   (list/T reader/Form)
   (if (< i start) rest (prepend-items items start (- i 1) (list/prepend (array/get items i) rest))))
 
 ; Keep a mandatory spelling for directory searches and a lower bound on the length of a match.
 ; Only the delimiters and written leaves contribute to that bound.
-(fn/private exact [(source text/T) (root reader/Form) (pending (list/T reader/Form)) (word text/T) (width i32/T)] Pattern
+(fn exact [(source text/T) (root reader/Form) (pending (list/T reader/Form)) (word text/T) (width i32/T)] Pattern
   (match pending
     ((Empty) (variant _ Exact source root word width))
     ((Link item rest)
@@ -76,7 +78,7 @@
           (exact source root rest (longer word leaf) (+ width (text/code-unit-length leaf)))))))))
 
 ; Flatten nested choices before matching so neither depth nor branch order changes the result.
-(fn/private alternatives [(source text/T) (pending (list/T reader/Form)) (out (vector/T Pattern))]
+(fn alternatives [(source text/T) (pending (list/T reader/Form)) (out (vector/T Pattern))]
   (result/T Pattern text/T)
   (match pending
     ((Empty) (variant _ Ok (variant _ Any (array/of-vector out))))
@@ -89,7 +91,7 @@
           (vector/push out (try/result (pattern source expr)))
           (alternatives source rest out)))))))
 
-(fn/private pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
+(fn pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol (:as (:or "at" "path") op))} arg))
       (let digits (token source arg)
@@ -126,7 +128,7 @@
           (_ (variant _ Ok (variant _ Named key (try/result (required source name))))))))
     (_ (raise (text/join (array/literal text/T "Invalid selector: " (spelling source expr)) "")))))
 
-(fn/private visit [(source text/T) (expr reader/Form) (direct bool/T) (steps (vector/T Step))]
+(fn visit [(source text/T) (expr reader/Form) (direct bool/T) (steps (vector/T Step))]
   (result/T unit/T text/T)
   (match (get expr value)
     ((Group 40 (:as (:array {value (Symbol op)} first _ :rest) items))
@@ -139,26 +141,26 @@
       (raise (text/format op " needs at least two selectors")))
     (_ (variant _ Ok (vector/push steps (new Step direct (try/result (pattern source expr))))))))
 
-(fn/private visit-rest [(source text/T) (items (array/T reader/Form)) (i i32/T) (child bool/T)
+(fn visit-rest [(source text/T) (items (array/T reader/Form)) (i i32/T) (child bool/T)
   (steps (vector/T Step))] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
     (do
       (try/result (visit source (array/get items i) child steps))
       (visit-rest source items (+ i 1) child steps))))
 
-(fn/private parse [(label text/T) (source text/T)] (result/T reader/Document text/T)
+(fn parse [(label text/T) (source text/T)] (result/T reader/Document text/T)
   (match (reader/read source)
     ((Ok doc) (variant _ Ok doc))
     ((Err error) (raise (reader/format-error label source error)))))
 
-(fn/private groups-only [(rule Pattern)] bool/T
+(fn groups-only [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules groups-only))
     ((Exact _ {value (Group _ _)} _ _) true)
     ((:or (Group) (Head _) (Named _ _) (Quoted _ _) (Clause _ _ _)) true)
     (_ false)))
 
-(fn/private rows [(source text/T) (expr reader/Form) (filters (vector/T Filter)) (column (option/T text/T))]
+(fn rows [(source text/T) (expr reader/Form) (filters (vector/T Filter)) (column (option/T text/T))]
   (result/T T text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "where")} inner {value (:or (Symbol field) (Text field))} value))
@@ -171,7 +173,7 @@
         (variant _ Ok (new T (array/literal Step) (variant _ None) (variant _ Some table) (variant _ Whole)))))
     (_ (raise "Expected (rows STRUCT)"))))
 
-(fn/private compile-inner [(source text/T) (expr reader/Form)] (result/T T text/T)
+(fn compile-inner [(source text/T) (expr reader/Form)] (result/T T text/T)
   (let steps ((vector/create Step))
     (match (get expr value)
       ((Group 40 (:array {value (Symbol "column")} inner {value (:or (Symbol field) (Text field))}))
@@ -193,7 +195,7 @@
           (try/result (visit source expr false steps))
           (variant _ Ok (new T (array/of-vector steps) (variant _ None) (variant _ None) (variant _ Whole))))))))
 
-(fn/private group-query [(source text/T) (inner reader/Form) (op text/T)] (result/T T text/T)
+(fn group-query [(source text/T) (inner reader/Form) (op text/T)] (result/T T text/T)
   (let/* [
     (query (try/result (compile-inner source inner)))
     (steps (get query steps))
@@ -204,10 +206,10 @@
     (if groups (variant _ Ok query)
       (raise (text/format "Expected a selector returning groups for " op)))))
 
-(fn/private child-index [(source text/T) (form reader/Form)] (result/T i32/T text/T)
+(fn child-index [(source text/T) (form reader/Form)] (result/T i32/T text/T)
   (result/of-option (text/parse-i32 (token source form)) "Expected a decimal i32 child index"))
 
-(fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
+(fn compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "name")} inner))
       (let query (try/result (group-query source inner "name"))
@@ -224,7 +226,7 @@
 
 ; Reserve one byte for a final newline.
 ; Each UTF-16 unit costs one to three UTF-8 bytes, so most views need no sizing pass.
-(fn/private fits [(view text/T) (limit i32/T)] bool/T
+(fn fits [(view text/T) (limit i32/T)] bool/T
   (let units (text/code-unit-length view)
     (and (< units limit)
       (or (<= units (i32// (- limit 1) 3))
@@ -232,32 +234,32 @@
           ((Ok bytes) (i64/< bytes (i64/from-i32 limit)))
           (_ false))))))
 
-(fn/private limited [(label text/T) (kind text/T) (rendered (result/T text/T text/T)) (limit i32/T)]
+(fn limited [(label text/T) (kind text/T) (rendered (result/T text/T text/T)) (limit i32/T)]
   (result/T text/T text/T)
   (let view (try/result rendered :map-error (lambda [message] (text/format label ": " message)))
     (if (fits view limit) (variant _ Ok view) (raise (text/format label ": " kind " view exceeds output limit")))))
 
-(enum/private Format (Json) (Csv) (Markdown))
+(enum Format (Json) (Csv) (Markdown))
 
-(fn/private data-format [(label text/T)] (option/T Format)
+(fn data-format [(label text/T)] (option/T Format)
   (match label
     (_ :when (text/ends-with label ".json") (variant _ Some (variant _ Json)))
     (_ :when (text/ends-with label ".csv") (variant _ Some (variant _ Csv)))
     (_ :when (text/ends-with label ".md") (variant _ Some (variant _ Markdown)))
     (_ (variant _ None))))
 
-(fn/private format-name [(kind Format)] text/T
+(fn format-name [(kind Format)] text/T
   (match kind ((Json) "JSON") ((Csv) "CSV") ((Markdown) "Markdown")))
 
 ; Returns the display name of the read-only data view selected by a lowercase file extension.
-(fn view-kind [(label text/T)] (option/T text/T)
+(export/fn view-kind [(label text/T)] (option/T text/T)
   (option/map (data-format label) format-name))
 
 ; Produces a read-only S-expression for a path ending in lowercase .json, .csv or .md.
 ; Reports errors against the original label and returns the view without the trailing newline.
 ; @param limit Maximum UTF-8 byte count including one final newline.
 ; @param locate-original Receives JSON and CSV ranges in increasing order of generated end offset.
-(fn try-data-view [(label text/T) (source text/T) (limit i32/T :default 67108864)
+(export/fn try-data-view [(label text/T) (source text/T) (limit i32/T :default 67108864)
   (locate-original (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
   (match (data-format label)
     ((Some kind)
@@ -269,7 +271,7 @@
     (_ (raise (text/format label ": expected a .json, .csv or .md file")))))
 
 ; Compiles a structural query over written forms.
-(fn try-parse [(source text/T)] (result/T T text/T)
+(export/fn try-parse [(source text/T)] (result/T T text/T)
   (let doc (try/result (parse "<selector>" source))
     (match (get doc roots)
       ((:array expr) (compile-query source expr))
@@ -280,7 +282,7 @@
 ; Repeated hits on the same form count once and results follow source order.
 ; @param offsets Nonempty array of nonnegative offsets in UTF-16 code units.
 ; @returns A compiled point query or a diagnostic for empty input or a negative offset.
-(fn try-at-offsets [(offsets (array/T i32/T))] (result/T T text/T)
+(export/fn try-at-offsets [(offsets (array/T i32/T))] (result/T T text/T)
   (if (= (array/length offsets) 0) (raise "Expected at least one source offset")
     (let/* [
       (rules (try/result (array/try-map offsets (lambda [(offset i32/T)] (result/T Pattern text/T)
@@ -288,30 +290,30 @@
       (rule (match rules ((:array only) only) (_ (variant _ Any rules))))]
       (variant _ Ok (new T (array/literal _ (new Step false rule)) (variant _ None) (variant _ None) (variant _ Whole))))))
 
-(fn/private atoms-only [(rule Pattern)] bool/T
+(fn atoms-only [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules atoms-only))
     ((Atom _) true)
     (_ false)))
 
 ; Checks whether a query returns individual tokens instead of enclosing forms.
-(fn selects-atoms [(query T)] bool/T
+(export/fn selects-atoms [(query T)] bool/T
   (let steps (get query steps)
     (or (match (get query projection) ((Name) true) (_ false))
       (and (> (array/length steps) 0) (match (get query scope) ((None) true) (_ false))
         (atoms-only (get (array/get steps (- (array/length steps) 1)) pattern))))))
 
-(fn/private longer [(a text/T) (b text/T)] text/T
+(fn longer [(a text/T) (b text/T)] text/T
   (if (> (text/code-unit-length b) (text/code-unit-length a)) b a))
 
 ; A directory search can skip a document only when every alternative requires the token.
-(fn/private shared-token [(rules (array/T Pattern)) (word text/T)] text/T
+(fn shared-token [(rules (array/T Pattern)) (word text/T)] text/T
   (if (and (! (text/= word "")) (array/all rules (lambda [rule]
     (match rule
       ((Named head name) (or (text/= word head) (text/= word name)))
       (_ (text/= word (required-by rule))))))) word ""))
 
-(fn/private required-by [(rule Pattern)] text/T
+(fn required-by [(rule Pattern)] text/T
   (match rule
     ((Any rules)
       (match (array/get rules 0)
@@ -323,7 +325,7 @@
     ((Clause key _ _) (text/format ":" key))
     ((Named key name) (longer key name))))
 
-(fn/private collect-required [(out (vector/T text/T)) (rule Pattern)] unit/T
+(fn collect-required [(out (vector/T text/T)) (rule Pattern)] unit/T
   (match rule
     ((Named head name) (do (vector/push out head) (vector/push out name)))
     (_ (let token (required-by rule)
@@ -331,7 +333,7 @@
 
 ; Lists literal substrings every match requires somewhere in the document.
 ; Keeps both head and name for unquoted forms and one shared token for alternatives.
-(fn required-tokens [(query T)] (array/T text/T)
+(export/fn required-tokens [(query T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do
       (match (get query scope) ((Some rule) (collect-required out rule)) (_ ()))
@@ -340,24 +342,24 @@
 
 ; Returns the longest literal token every match requires somewhere in the document.
 ; Returns empty text for unrestricted groups and excludes names subject to string escaping.
-(fn required-token [(query T)] text/T
+(export/fn required-token [(query T)] text/T
   (let initial (match (get query scope) ((Some rule) (required-by rule)) (_ ""))
     (array/fold (get query steps) initial (lambda [word step]
       (longer word (required-by (get step pattern)))))))
 
-(fn/private bare [(form reader/Form)] bool/T
+(fn bare [(form reader/Form)] bool/T
   (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
 
 ; Finds the first unquoted atom of a parenthesized form.
 ; Excludes nested groups and synthetic bracket or brace heads.
-(fn maybe-head [(form reader/Form)] (option/T reader/Form)
+(export/fn maybe-head [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
     ((Group 40 (:array head :rest)) :when (bare head) (variant _ Some head))
     (_ (variant _ None))))
 
 ; Finds the written name atom after a form head, including the first atom in a generic name.
 ; Skips synthetic bracket and brace heads, quoted names and missing names.
-(fn maybe-name [(form reader/Form)] (option/T reader/Form)
+(export/fn maybe-name [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
     ((Group 40 (:array head second :rest)) :when (bare head)
       (let name (match (get second value)
@@ -368,9 +370,9 @@
     (_ (variant _ None))))
 
 ; Compare the written spelling of leaves and the shape of groups without recursing on depth.
-(struct/private Compare [(left (array/T reader/Form)) (right (array/T reader/Form)) (index i32/T)])
+(struct Compare [(left (array/T reader/Form)) (right (array/T reader/Form)) (index i32/T)])
 
-(fn/private same-value [(source text/T) (left reader/Form) (query text/T) (right reader/Form)
+(fn same-value [(source text/T) (left reader/Form) (query text/T) (right reader/Form)
   (pending (list/T Compare))] bool/T
   (match (get left value)
     ((Group opener a)
@@ -385,7 +387,7 @@
     (_ (and (text/= (spelling source left) (spelling query right))
       (compare-next source query pending)))))
 
-(fn/private compare-next [(source text/T) (query text/T) (pending (list/T Compare))] bool/T
+(fn compare-next [(source text/T) (query text/T) (pending (list/T Compare))] bool/T
   (match pending
     ((Empty) true)
     ((Link {left left right right index i} rest)
@@ -393,7 +395,7 @@
         (same-value source (array/get left i) query (array/get right i)
           (list/prepend (new Compare left right (+ i 1)) rest))))))
 
-(fn/private clause [(source text/T) (items (array/T reader/Form)) (i i32/T)
+(fn clause [(source text/T) (items (array/T reader/Form)) (i i32/T)
   (key text/T) (query text/T) (value reader/Form)] bool/T
   (and (< (+ i 1) (array/length items))
     (or (match (get (array/get items i) value)
@@ -403,11 +405,11 @@
       (clause source items (+ i 1) key query value))))
 
 ; Short-circuit without allocating a predicate closure for every form in the document.
-(fn/private matches-any [(source text/T) (form reader/Form) (rules (array/T Pattern)) (i i32/T)] bool/T
+(fn matches-any [(source text/T) (form reader/Form) (rules (array/T Pattern)) (i i32/T)] bool/T
   (and (< i (array/length rules))
     (or (matches source form (array/get rules i)) (matches-any source form rules (+ i 1)))))
 
-(fn/private matches [(source text/T) (form reader/Form) (rule Pattern)] bool/T
+(fn matches [(source text/T) (form reader/Form) (rule Pattern)] bool/T
   (match rule
     ((Any rules) (matches-any source form rules 0))
     ((At start) (= start (get form start)))
@@ -443,18 +445,18 @@
 
 ; Each bucket links written atom positions and ends at the number of forms.
 ; A head per eight forms keeps the extra storage close to one integer per form.
-(enum/private Tokens (Fresh) (Scanned) (Indexed (array/T i32/T) (array/T i32/T)))
+(enum Tokens (Fresh) (Scanned) (Indexed (array/T i32/T) (array/T i32/T)))
 
 ; The reader closes children before parents.
 ; Walking backwards visits a parent before every child and siblings from right to left.
-(struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))
+(export/struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))
   (roots (array/T reader/Form)) (mut tokens Tokens)])
 
-(fn/private parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
+(fn parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
   (if (or (= i (array/length forms)) (< (get (array/get forms i) start) start)) i
     (parent-of forms parents (array/get parents i) start)))
 
-(fn/private index-forms [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T)] unit/T
+(fn index-forms [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T)] unit/T
   (if (< i 0) ()
     (do
       (array/set parents i (parent-of forms parents (+ i 1) (get (array/get forms i) start)))
@@ -462,12 +464,12 @@
 
 ; Reads source once for repeated queries.
 ; @param label Names the input in diagnostics.
-(fn try-read [(label text/T) (source text/T)] (result/T Document text/T)
+(export/fn try-read [(label text/T) (source text/T)] (result/T Document text/T)
   (variant _ Ok (of-document label source (try/result (parse label source)))))
 
 ; Indexes the written forms of an already parsed document.
 ; @param source The exact source string used to read the document.
-(fn of-document [(label text/T) (source text/T) (doc reader/Document)] Document
+(export/fn of-document [(label text/T) (source text/T) (doc reader/Document)] Document
   (let/* [
     (forms (get doc written))
     (parents (array/repeat 0 (array/length forms)))]
@@ -476,26 +478,26 @@
       (new Document label source forms parents (get doc roots) (variant _ Fresh)))))
 
 ; Returns the exact source text addressed by the document's UTF-16 offsets.
-(fn source [(doc Document)] text/T (get doc source))
+(export/fn source [(doc Document)] text/T (get doc source))
 
 ; The first form ending after the offset either covers it or follows a gap.
 ; In a gap only its ancestors can cover the point.
-(fn/private covering [(doc Document) (offset i32/T) (i i32/T)] i32/T
+(fn covering [(doc Document) (offset i32/T) (i i32/T)] i32/T
   (let forms (get doc forms)
     (if (or (= i (array/length forms)) (<= (get (array/get forms i) start) offset)) i
       (covering doc offset (array/get (get doc parents) i)))))
 
-(fn/private point-index [(doc Document) (offset i32/T)] i32/T
+(fn point-index [(doc Document) (offset i32/T)] i32/T
   (covering doc offset (array/upper-bound-by (get doc forms) offset (lambda [form] (get form end)))))
 
 ; Finds the innermost written form at a zero-based UTF-16 offset.
 ; Delimiters and gaps belong to their group and positions outside all roots return None.
-(fn maybe-at [(doc Document) (offset i32/T)] (option/T reader/Form)
+(export/fn maybe-at [(doc Document) (offset i32/T)] (option/T reader/Form)
   (let i (point-index doc offset)
     (if (= i (array/length (get doc forms))) (variant _ None)
       (variant _ Some (array/get (get doc forms) i)))))
 
-(fn/private ancestors [(doc Document) (i i32/T) (out (list/T reader/Form))] (array/T reader/Form)
+(fn ancestors [(doc Document) (i i32/T) (out (list/T reader/Form))] (array/T reader/Form)
   (if (= i (array/length (get doc forms))) (array/of-list out)
     (ancestors doc (array/get (get doc parents) i)
       (list/prepend (array/get (get doc forms) i) out))))
@@ -503,18 +505,18 @@
 ; Returns written forms from the root through the innermost form at a UTF-16 offset.
 ; Positions outside all roots yield an empty array.
 ; Treat the nested arrays of each form as read-only.
-(fn path [(doc Document) (offset i32/T)] (array/T reader/Form)
+(export/fn path [(doc Document) (offset i32/T)] (array/T reader/Form)
   (ancestors doc (point-index doc offset) (list/empty)))
 
 ; Resolve each point once per document to the unique start of its innermost written form.
-(fn/private resolve-points [(doc Document) (rule Pattern)] Pattern
+(fn resolve-points [(doc Document) (rule Pattern)] Pattern
   (match rule
     ((Any rules) (variant _ Any (array/map rules (lambda [item] (resolve-points doc item)))))
     ((At offset) (variant _ At (match (maybe-at doc offset) ((Some form) (get form start)) (_ -1))))
     (_ rule)))
 
 ; Each pass records whether a node or any strict ancestor matched the previous step.
-(fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
+(fn advance [(doc Document) (step Step) (hits (array/T bool/T))
   (seen (array/T bool/T)) (i i32/T)] unit/T
   (if (< i 0) ()
     (let p (array/get (get doc parents) i)
@@ -524,7 +526,7 @@
           (matches (get doc source) (array/get (get doc forms) i) (get step pattern))))
         (advance doc step hits seen (- i 1))))))
 
-(fn/private owners [(doc Document) (scope Pattern) (hits (array/T bool/T)) (nearest (array/T i32/T))
+(fn owners [(doc Document) (scope Pattern) (hits (array/T bool/T)) (nearest (array/T i32/T))
   (out (array/T bool/T)) (i i32/T)] unit/T
   (if (< i 0) ()
     (let p (array/get nearest (array/get (get doc parents) i))
@@ -533,14 +535,14 @@
         (array/set nearest i (if (matches (get doc source) (array/get (get doc forms) i) scope) i p))
         (owners doc scope hits nearest out (- i 1))))))
 
-(fn/private collect [(forms (array/T reader/Form)) (selected (array/T bool/T)) (i i32/T)
+(fn collect [(forms (array/T reader/Form)) (selected (array/T bool/T)) (i i32/T)
   (out (vector/T reader/Form))] unit/T
   (if (= i (array/length forms)) ()
     (do
       (if (array/get selected i) (vector/push out (array/get forms i)) ())
       (collect forms selected (+ i 1) out))))
 
-(fn/private collect-chain [(query T) (doc Document) (out (vector/T reader/Form))] unit/T
+(fn collect-chain [(query T) (doc Document) (out (vector/T reader/Form))] unit/T
   (let/* [
     (forms (get doc forms))
     (n (array/length forms))
@@ -559,18 +561,18 @@
     (collect forms selected 0 out)))
 
 ; Atoms and disjoint groups already arrive in source order.
-(fn/private ordered [(forms (array/T reader/Form)) (i i32/T)] bool/T
+(fn ordered [(forms (array/T reader/Form)) (i i32/T)] bool/T
   (or (>= i (array/length forms))
     (and (< (get (array/get forms (- i 1)) start) (get (array/get forms i) start))
       (ordered forms (+ i 1)))))
 
-(fn/private source-order [(forms (array/T reader/Form))] (array/T reader/Form)
+(fn source-order [(forms (array/T reader/Form))] (array/T reader/Form)
   (do
     (if (ordered forms 1) ()
       (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start)))))
     forms))
 
-(fn/private scan [(query T) (doc Document)] (array/T reader/Form)
+(fn scan [(query T) (doc Document)] (array/T reader/Form)
   (let out ((vector/create reader/Form))
     (do
       (match query
@@ -583,7 +585,7 @@
 
 ; Prepend from right to left to visit candidates in source order.
 ; Decoded text and written atoms share buckets and the final match checks their kinds.
-(fn/private index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
+(fn index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
   (if (< i 0) ()
     (let form (array/get (get doc forms) i)
       (do
@@ -599,7 +601,7 @@
         (index-tokens doc heads next (- i 1))))))
 
 ; Only a written first child can supply a parenthesized form head.
-(fn/private candidates [(doc Document) (rule Pattern) (next (array/T i32/T)) (i i32/T)
+(fn candidates [(doc Document) (rule Pattern) (next (array/T i32/T)) (i i32/T)
   (out (vector/T reader/Form)) (atoms bool/T) (groups bool/T)] unit/T
   (let forms (get doc forms)
     (if (= i (array/length forms)) ()
@@ -616,7 +618,7 @@
           (candidates doc rule next (array/get next i) out atoms groups))))))
 
 ; Each parent advances through its immediate children once, even when many candidates are grandchildren.
-(fn/private direct-child [(positions (array/T i32/T)) (owner i32/T) (group reader/Form) (item reader/Form)] bool/T
+(fn direct-child [(positions (array/T i32/T)) (owner i32/T) (group reader/Form) (item reader/Form)] bool/T
   (match (get group value)
     ((Group _ children)
       (let i (array/get positions owner)
@@ -630,7 +632,7 @@
 ; Both inputs follow source order and overlapping written forms are always nested.
 ; Each potential owner enters and leaves the stack at most once.
 ; Only direct child steps supply a cursor for each owner.
-(fn/private sweep [(positions (array/T i32/T)) (groups (array/T reader/Form)) (items (array/T reader/Form))
+(fn sweep [(positions (array/T i32/T)) (groups (array/T reader/Form)) (items (array/T reader/Form))
   (enclosing bool/T) (selected (array/T bool/T)) (i i32/T) (j i32/T) (stack (list/T i32/T))] unit/T
   (if (= j (array/length items)) ()
     (let at (get (array/get items j) start)
@@ -649,7 +651,7 @@
             (sweep positions groups items enclosing selected i (+ j 1) stack)))))))
 
 ; Mark owners before emitting them so a nearer group can match before its parent.
-(fn/private related [(direct bool/T) (groups (array/T reader/Form)) (items (array/T reader/Form))
+(fn related [(direct bool/T) (groups (array/T reader/Form)) (items (array/T reader/Form))
   (enclosing bool/T)] (array/T reader/Form)
   (let/* [
     (forms (if enclosing groups items))
@@ -661,28 +663,28 @@
       (collect forms selected 0 out)
       (array/of-vector out))))
 
-(fn/private indexed-key [(rule Pattern)] text/T
+(fn indexed-key [(rule Pattern)] text/T
   (match rule
     ((:or (Atom key) (Head key) (Named key _) (Quoted key _) (TextLiteral (Some key))) key)
     ((Exact source {value (Group 40 (:array head :rest))} _ _) (token source head))
     (_ "")))
 
-(fn/private indexed-pattern [(rule Pattern)] bool/T
+(fn indexed-pattern [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules indexed-pattern))
     ((TextLiteral (Some _)) true)
     (_ (! (text/= (indexed-key rule) "")))))
 
-(fn/private indexed-query [(query T)] bool/T
+(fn indexed-query [(query T)] bool/T
   (and
     (match (get query scope) ((Some owner) (indexed-pattern owner)) (_ true))
     (array/all (get query steps) (lambda [step] (indexed-pattern (get step pattern))))))
 
-(fn/private bucket [(rule Pattern) (size i32/T)] i32/T
+(fn bucket [(rule Pattern) (size i32/T)] i32/T
   (i32/rem-unsigned (hash/of (indexed-key rule)) size))
 
 ; Compare the first two or three buckets directly so short choices need no per-document scratch array.
-(fn/private visit-buckets [(rules (array/T Pattern)) (size i32/T) (visit (-> i32/T unit/T))] unit/T
+(fn visit-buckets [(rules (array/T Pattern)) (size i32/T) (visit (-> i32/T unit/T))] unit/T
   ; The parser guarantees at least two alternatives even after flattening.
   (if (<= (array/length rules) 3)
     (let/* [
@@ -702,7 +704,7 @@
 
 ; Search each bucket once even when alternatives overlap or different words have the same hash.
 ; One written atom can match both itself and its enclosing form.
-(fn/private indexed-hits [(doc Document) (rule Pattern) (heads (array/T i32/T)) (next (array/T i32/T))]
+(fn indexed-hits [(doc Document) (rule Pattern) (heads (array/T i32/T)) (next (array/T i32/T))]
   (array/T reader/Form)
   (let/* [
     (out ((vector/create reader/Form)))
@@ -719,14 +721,14 @@
           (candidates doc rule next (array/get heads slot) out atoms groups)
           (array/of-vector out)))))))
 
-(fn/private descendants [(steps (array/T Step)) (find (-> Pattern (array/T reader/Form)))
+(fn descendants [(steps (array/T Step)) (find (-> Pattern (array/T reader/Form)))
   (i i32/T) (hits (array/T reader/Form))] (array/T reader/Form)
   (if (or (= i (array/length steps)) (= (array/length hits) 0)) hits
     (let step (array/get steps i)
       (descendants steps find (+ i 1) (related (get step direct) hits (apply find (get step pattern)) false)))))
 
 ; Keep one-shot queries on the direct scan and index only reused documents.
-(fn/private lookup [(query T) (doc Document)] (array/T reader/Form)
+(fn lookup [(query T) (doc Document)] (array/T reader/Form)
   (match (get doc tokens)
     ((Fresh) (do (set doc tokens (variant _ Scanned)) (scan query doc)))
     ((Scanned)
@@ -748,7 +750,7 @@
           (_ hits))))))
 
 ; Resolve each offset once. Sorting by start also visits a parent before its children.
-(fn/private points [(doc Document) (rules (array/T Pattern))] (array/T reader/Form)
+(fn points [(doc Document) (rules (array/T Pattern))] (array/T reader/Form)
   (let found ((map/create i32/T reader/Form))
     (do
       (array/for-each rules (lambda [rule]
@@ -759,7 +761,7 @@
           (_ ()))))
       (array/map (map/entries found) (lambda [item] (get item second))))))
 
-(fn/private structural [(query T) (doc Document)] (array/T reader/Form)
+(fn structural [(query T) (doc Document)] (array/T reader/Form)
   (match query
     ({steps (:array {pattern (Path offset)}) scope (None)} (path doc offset))
     ({steps (:array {pattern (At offset)}) scope (None)}
@@ -772,18 +774,20 @@
     (_ :when (indexed-query query) (lookup query doc))
     (_ (scan query doc))))
 
-(fn/private fields [(doc Document) (name text/T)] (result/T (map/T text/T i32/T) text/T)
-  (let declarations (array/filter (get doc roots) (lambda [form]
-    (match (get form value)
-      ((Group 40 (:array {value (Symbol "struct")} {value (Symbol id)} :rest)) (text/= name id))
-      (_ false))))
+(fn fields [(doc Document) (name text/T)] (result/T (map/T text/T i32/T) text/T)
+  (let/* [
+    (roots (try/result (declaration/normalize (get doc roots) (set/create)) :map-error (lambda [error] (get error why))))
+    (declarations (array/filter roots (lambda [form]
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol "struct")} {value (Symbol id)} :rest)) (text/= name id))
+        (_ false)))))]
     (match declarations
       ((:array {value (Group 40 (:array _ _ {value (Group 91 items)} :rest))})
         ; Skip the synthetic list head and index cells after the constructor and type name.
         (index-fields items 1 name (map/create)))
       (_ (raise (text/format "Expected one local struct declaration for " name))))))
 
-(fn/private index-fields [(items (array/T reader/Form)) (i i32/T) (name text/T) (names (map/T text/T i32/T))]
+(fn index-fields [(items (array/T reader/Form)) (i i32/T) (name text/T) (names (map/T text/T i32/T))]
   (result/T (map/T text/T i32/T) text/T)
   (if (= i (array/length items)) (variant _ Ok names)
     (match (get (array/get items i) value)
@@ -795,7 +799,7 @@
       (_ (raise (text/format "Expected distinct immutable fields in " name))))))
 
 ; CSV column names are decoded strings and cell zero is the row head.
-(fn/private csv-fields [(header (array/T reader/Form)) (i i32/T) (names (map/T text/T i32/T))]
+(fn csv-fields [(header (array/T reader/Form)) (i i32/T) (names (map/T text/T i32/T))]
   (result/T (map/T text/T i32/T) text/T)
   (if (= i (array/length header)) (variant _ Ok names)
     (match (get (array/get header i) value)
@@ -807,9 +811,9 @@
 
 ; Only a complete CSV view supplies an implicit header.
 ; A dX struct named csv still uses its declared fields.
-(struct/private Rows [(names (map/T text/T i32/T)) (forms (array/T reader/Form)) (csv bool/T)])
+(struct Rows [(names (map/T text/T i32/T)) (forms (array/T reader/Form)) (csv bool/T)])
 
-(fn/private table-rows [(doc Document) (name text/T)] (result/T Rows text/T)
+(fn table-rows [(doc Document) (name text/T)] (result/T Rows text/T)
   (match (get doc roots)
     ((:array {value (Group 40 (:as (:array {value (Symbol "csv")} :rest) rows))}) :when (text/= name "csv")
       (match rows
@@ -818,14 +822,14 @@
         (_ (raise "Expected a CSV header"))))
     (_ (variant _ Ok (new Rows (try/result (fields doc name)) (get doc forms) false)))))
 
-(fn/private csv-values [(cells (array/T reader/Form)) (i i32/T)] bool/T
+(fn csv-values [(cells (array/T reader/Form)) (i i32/T)] bool/T
   (or (= i (array/length cells))
     (match (get (array/get cells i) value)
       ((Text _) (csv-values cells (+ i 1)))
       (_ false))))
 
 ; Item zero is the csv tag, so the header is record one and the first data row is record two.
-(fn/private visit-csv [(rows (array/T reader/Form)) (width i32/T) (i i32/T)
+(fn visit-csv [(rows (array/T reader/Form)) (width i32/T) (i i32/T)
   (keep (-> reader/Form (array/T reader/Form) unit/T))] (result/T unit/T text/T)
   (if (= i (array/length rows)) (variant _ Ok ())
     (let row (array/get rows i)
@@ -842,12 +846,12 @@
               (visit-csv rows width (+ i 1) keep))))
         (_ (raise (text/format "Expected a row for CSV record " i)))))))
 
-(fn/private column-index [(names (map/T text/T i32/T)) (name text/T) (field text/T)] (result/T i32/T text/T)
+(fn column-index [(names (map/T text/T i32/T)) (name text/T) (field text/T)] (result/T i32/T text/T)
   (match (map/get names field)
     ((Some i) (variant _ Ok i))
     (_ (raise (text/format "Unknown column " name "." field)))))
 
-(fn/private select-rows [(table Table) (doc Document)] (result/T (array/T reader/Form) text/T)
+(fn select-rows [(table Table) (doc Document)] (result/T (array/T reader/Form) text/T)
   (let/* [
     (name (get table name))
     ({:names :forms :csv} (try/result (table-rows doc name)))
@@ -873,7 +877,7 @@
     (hits (array/of-vector out))]
     (variant _ Ok (if csv hits (source-order hits)))))
 
-(fn/private matches-row [(doc Document) (table Table) (cells (array/T reader/Form))
+(fn matches-row [(doc Document) (table Table) (cells (array/T reader/Form))
   (indices (array/T i32/T)) (i i32/T)] bool/T
   (or (= i (array/length indices))
     (and (same-value (get doc source) (array/get cells (array/get indices i))
@@ -882,7 +886,7 @@
 
 ; Recover a shorthand keyword when a projected child is one of its expanded symbols.
 ; The streaming reader retains the parent but can discard the original keyword.
-(fn/private projected [(form reader/Form) (source text/T) (doc (option/T Document))] (option/T reader/Form)
+(fn projected [(form reader/Form) (source text/T) (doc (option/T Document))] (option/T reader/Form)
   (match (get form value)
     ((Symbol name) :when (= (text/code-unit-at source (get form start)) 58)
       (match doc
@@ -891,7 +895,7 @@
     (_ (variant _ Some form))))
 
 ; Counts only written children and treats negative indices as distances from the end.
-(fn/private nth [(form reader/Form) (indices (array/T i32/T)) (i i32/T) (source text/T) (doc (option/T Document))]
+(fn nth [(form reader/Form) (indices (array/T i32/T)) (i i32/T) (source text/T) (doc (option/T Document))]
   (option/T reader/Form)
   (if (= i (array/length indices)) (projected form source doc)
     (match (get form value)
@@ -907,7 +911,7 @@
             (variant _ None))))
       (_ (variant _ None)))))
 
-(fn/private project [(query T) (forms (array/T reader/Form)) (source text/T) (doc (option/T Document) :default (variant _ None))]
+(fn project [(query T) (forms (array/T reader/Form)) (source text/T) (doc (option/T Document) :default (variant _ None))]
   (array/T reader/Form)
   (match (get query projection)
     ((Whole) forms)
@@ -916,13 +920,13 @@
 
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.
-(fn try-select-forms [(query T) (doc Document)] (result/T (array/T reader/Form) text/T)
+(export/fn try-select-forms [(query T) (doc Document)] (result/T (array/T reader/Form) text/T)
   (match (get query table)
     ((Some table) (select-rows table doc))
     (_ (variant _ Ok (project query (structural query doc) (get doc source) (variant _ Some doc))))))
 
 ; Only the first named group constrains all the forms needed for a one-shot search.
-(fn/private read-matches [(label text/T) (source text/T) (rule Pattern) (keep (-> reader/Form bool/T))]
+(fn read-matches [(label text/T) (source text/T) (rule Pattern) (keep (-> reader/Form bool/T))]
   (result/T (array/T reader/Form) text/T)
   (match (match rule
     ((Named head name) (reader/read-candidates source head name keep))
@@ -932,7 +936,7 @@
 
 ; Keep only candidate groups and items while the reader checks the whole source.
 ; The indexed sweep resolves containment, direct children and nearest owners in source order.
-(fn/private read-related [(query T) (label text/T) (source text/T) (owner Pattern) (item Step) (enclosing bool/T)]
+(fn read-related [(query T) (label text/T) (source text/T) (owner Pattern) (item Step) (enclosing bool/T)]
   (result/T (array/T reader/Form) text/T)
   (let/* [
     (groups ((vector/create reader/Form)))
@@ -949,7 +953,7 @@
 
 ; Selects forms in source order for a single query and checks the entire input for reader errors.
 ; Use `try-read` and `try-select-forms` for repeated queries on the same source.
-(fn try-select-source [(query T) (label text/T) (source text/T)] (result/T (array/T reader/Form) text/T)
+(export/fn try-select-source [(query T) (label text/T) (source text/T)] (result/T (array/T reader/Form) text/T)
   (match query
     ; Written atoms are already in source order and need no enclosing tree.
     ({steps (:array {pattern (Atom word)}) scope (None) projection (Whole)}
@@ -974,15 +978,15 @@
     (_ (try-select-forms query (try/result (try-read label source))))))
 
 ; Returns unique spans in source order or a diagnostic for an incompatible table.
-(fn try-select [(query T) (doc Document)] (result/T (array/T Span) text/T)
+(export/fn try-select [(query T) (doc Document)] (result/T (array/T Span) text/T)
   (variant _ Ok (array/map (try/result (try-select-forms query doc))
     (lambda [form] (new Span (get form start) (get form end))))))
 
 ; Holds the edited source, original occurrences in source order and exact replacement form.
 ; Match offsets refer to the input document.
-(struct Patch [(source text/T) (matches (array/T reader/Form)) (replacement text/T)])
+(export/struct Patch [(source text/T) (matches (array/T reader/Form)) (replacement text/T)])
 
-(fn/private replacement-form [(replacement text/T)] (result/T text/T text/T)
+(fn replacement-form [(replacement text/T)] (result/T text/T text/T)
   (let parsed (try/result (parse "<replacement>" replacement))
     (match (get parsed roots)
       ((:array form)
@@ -991,37 +995,37 @@
 
 ; A range has two paths to children of the same group.
 ; Both paths are compiled once and evaluated against the original match.
-(struct/private Capture [(before text/T) (indices (array/T i32/T)) (through (option/T (array/T i32/T)))])
+(struct Capture [(before text/T) (indices (array/T i32/T)) (through (option/T (array/T i32/T)))])
 
 ; Keeps the written text around placeholders in a single form or a sequence of siblings.
-(struct/opaque Template [(captures (array/T Capture)) (after text/T) (siblings bool/T)])
+(export/struct/opaque Template [(captures (array/T Capture)) (after text/T) (siblings bool/T)])
 
 ; Removes a match, supplies a literal form or fills a template from the match.
-(enum Replacement (Remove) (Literal text/T) (Rewrite Template))
+(export/enum Replacement (Remove) (Literal text/T) (Rewrite Template))
 
 ; Pairs a compiled selector with one edit operation on its original matches.
 ; An optional `expect` requires exactly that many matches in the original document.
-(struct Rule [(query T) (replacement Replacement) (expect (option/T i32/T) :optional)])
+(export/struct Rule [(query T) (replacement Replacement) (expect (option/T i32/T) :optional)])
 
 ; A #! atom inside a patch becomes a script header when the replacement is read on its own.
-(fn/private needs-validation [(rule Rule)] bool/T
+(fn needs-validation [(rule Rule)] bool/T
   (or (match (get rule expect) ((Some n) (!= n 0)) (_ false))
     (match (get rule replacement) ((Literal value) (text/starts-with value "#!")) (_ false))))
 
 ; Lists tokens whose absence lets a reader safely skip a rule after validating its input.
 ; A positive count must still reject a document with no matches.
-(fn required-edit-tokens [(rule Rule)] (array/T text/T)
+(export/fn required-edit-tokens [(rule Rule)] (array/T text/T)
   (if (needs-validation rule) (array/literal text/T) (required-tokens (get rule query))))
 
-(struct/private PatchClause [(query reader/Form) (replacement Replacement) (expect (option/T i32/T))])
+(struct PatchClause [(query reader/Form) (replacement Replacement) (expect (option/T i32/T))])
 
-(fn/private expected-count [(source text/T) (form reader/Form)] (result/T (option/T i32/T) text/T)
+(fn expected-count [(source text/T) (form reader/Form)] (result/T (option/T i32/T) text/T)
   (let digits (token source form)
     (match (text/parse-i32 digits)
       ((Some n) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ Some n)))
       (_ (raise "Expected a nonnegative decimal i32 after :expect")))))
 
-(fn/private capture [(raw text/T) (offset i32/T) (start i32/T) (steps (array/T reader/Form))] (result/T Capture text/T)
+(fn capture [(raw text/T) (offset i32/T) (start i32/T) (steps (array/T reader/Form))] (result/T Capture text/T)
   (let/* [
     (count (array/length steps))
     (range (and (>= count 3) (text/= (token raw (array/get steps (- count 2))) "..")))
@@ -1035,7 +1039,7 @@
     ; A nested placeholder ends after this one starts, so validate both endpoints before slicing.
     (variant _ Ok (new Capture (text/slice-code-units raw offset start) indices through))))
 
-(fn/private replacement [(source text/T) (op text/T) (form reader/Form)] (result/T Replacement text/T)
+(fn replacement [(source text/T) (op text/T) (form reader/Form)] (result/T Replacement text/T)
   (if (text/= op "replace") (variant _ Ok (variant Replacement Literal (spelling source form)))
     (let/* [
       (siblings (text/= op "splice"))
@@ -1061,7 +1065,7 @@
         (variant _ Ok (variant Replacement Rewrite (new Template (array/of-vector captures)
           (text/slice-code-units raw end (- (text/code-unit-length raw) inset)) siblings)))))))
 
-(fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
+(fn patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite" "splice") op))} query value))
       (variant _ Ok (new PatchClause query (try/result (replacement source op value)) (variant _ None))))
@@ -1074,7 +1078,7 @@
       (variant _ Ok (new PatchClause query (variant _ Remove) (try/result (expected-count source n)))))
     (_ (raise "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM), (splice SELECTOR [FORM ...]) or (remove SELECTOR) with optional :expect N"))))
 
-(fn/private compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
+(fn compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
   (let/* [
     (item (try/result (patch-clause source expr)))
     (query (get item query))]
@@ -1085,7 +1089,7 @@
 ; Requires structural selectors over one document and preserves each replacement’s internal spelling.
 ; @param max-rules Maximum number of edit clauses.
 ; @param max-selector Maximum UTF-16 length of each selector, excluding surrounding trivia.
-(fn try-parse-patch [(source text/T) (max-rules i32/T :default 2147483647)
+(export/fn try-parse-patch [(source text/T) (max-rules i32/T :default 2147483647)
   (max-selector i32/T :default 2147483647)] (result/T (array/T Rule) text/T)
   (let doc (try/result (parse "<patch>" source))
     (match (get doc roots)
@@ -1096,16 +1100,16 @@
       (_ (raise "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")))))
 
 ; Distinguishes a file listing, a source query and a simultaneous patch.
-(enum Action (Files) (Select T) (Replace (array/T Rule)))
+(export/enum Action (Files) (Select T) (Replace (array/T Rule)))
 
 ; Pairs an optional exact basename filter with an operation on each selected file.
-(struct Request [(file (option/T text/T)) (action Action)])
+(export/struct Request [(file (option/T text/T)) (action Action)])
 
-(fn/private short-choice [(rules (array/T Pattern))] bool/T
+(fn short-choice [(rules (array/T Pattern))] bool/T
   (<= (array/length rules) 3))
 
 ; Bound the number of full source scans and never multiply choices across steps.
-(fn/private add-groups [(out (vector/T (array/T text/T))) (query T)] unit/T
+(fn add-groups [(out (vector/T (array/T text/T))) (query T)] unit/T
   (match query
     ; An unquoted declaration name can exclude a file even when its common head is present.
     ({steps (:array {pattern (Any rules)}) scope (None)} :when (short-choice rules)
@@ -1123,7 +1127,7 @@
 ; A validated document can be skipped only when every group lacks at least one token.
 ; A file listing has no groups and an empty group requires examining every document.
 ; @param single-use Allows a fresh atom scan to check syntax and find matches in one pass.
-(fn required-token-groups [(action Action) (single-use bool/T :default false)] (array/T (array/T text/T))
+(export/fn required-token-groups [(action Action) (single-use bool/T :default false)] (array/T (array/T text/T))
   (let out ((vector/create (array/T text/T)))
     (do
       (match action
@@ -1138,20 +1142,20 @@
 
 ; A single token lookup avoids rescanning the source once the document has an index.
 ; Keep large choices, exact subtrees and multi-step queries behind the literal filter.
-(fn/private short-lookup [(rule Pattern)] bool/T
+(fn short-lookup [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (and (short-choice rules) (array/all rules short-lookup)))
     ((:or (Atom _) (Head _) (Named _ _) (Quoted _ _) (TextLiteral (Some _))) true)
     (_ false)))
 
-(fn/private direct-lookup [(query T)] bool/T
+(fn direct-lookup [(query T)] bool/T
   (match query
     ({steps (:array {:pattern}) scope (None)} (short-lookup pattern))
     (_ false)))
 
 ; Reports when a reader can go straight to indexed matches instead of checking source literals.
 ; A true result still requires the ordinary structural match and any patch count checks.
-(fn prefer-index [(doc Document) (action Action)] bool/T
+(export/fn prefer-index [(doc Document) (action Action)] bool/T
   (match (get doc tokens)
     ((Indexed _ _)
       (match action
@@ -1166,13 +1170,13 @@
 
 ; Tests whether a source contains every required literal of at least one alternative.
 ; A possible match still needs a structural query and a miss still needs syntax validation.
-(fn may-match [(groups (array/T (array/T text/T))) (contains (-> text/T bool/T))] bool/T
+(export/fn may-match [(groups (array/T (array/T text/T))) (contains (-> text/T bool/T))] bool/T
   (array/any groups (lambda [words] (array/all words contains))))
 
 ; Checks whether missing literals rule out every alternative and validates a skipped source.
 ; A possible match still needs a structural query to check its syntax.
 ; @param contains Tests a literal against this same source using a host search when supplied.
-(fn try-skip-source [(groups (array/T (array/T text/T))) (label text/T) (source text/T)
+(export/fn try-skip-source [(groups (array/T (array/T text/T))) (label text/T) (source text/T)
   (contains (option/T (-> text/T bool/T)) :optional)] (result/T bool/T text/T)
   (let test (match contains
     ((Some check) check)
@@ -1182,16 +1186,16 @@
         ((Err error) (raise (reader/format-error label source error)))
         (_ (variant _ Ok true))))))
 
-(fn/private file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
+(fn file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
   (match items
     ((:array _) (variant _ Ok (variant _ None)))
     ((:array _ {value (Text name)}) (variant _ Ok (variant _ Some name)))
     (_ (raise "Expected (file) or (file \"basename\")"))))
 
-(struct/private Target [(file (option/T text/T)) (form reader/Form)])
+(struct Target [(file (option/T text/T)) (form reader/Form)])
 
 ; Remove only the outer file scope so nested selectors keep their original spans.
-(fn/private target [(expr reader/Form)] (result/T Target text/T)
+(fn target [(expr reader/Form)] (result/T Target text/T)
   (match (get expr value)
     ((Group 40 (:as (:array {value (Symbol "inside")}
       {value (Group 40 (:as (:array {value (Symbol "file")} :rest) scope))} :rest) items))
@@ -1204,10 +1208,10 @@
     ((Group 40 (:array {value (Symbol "file")} :rest)) (raise "File selectors are read-only"))
     (_ (variant _ Ok (new Target (variant _ None) expr)))))
 
-(struct/private Change [(target Target) (clause PatchClause)])
+(struct Change [(target Target) (clause PatchClause)])
 
 ; Validate every scope before compiling any of the source patterns.
-(fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
+(fn patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
   (if (= (array/length clauses) 0)
     (raise "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")
     (let/* [
@@ -1226,7 +1230,7 @@
 
 ; Compiles a file listing, a source selector or a patch without reading any files.
 ; Accepts an outer `(inside (file "basename") ...)` filter shared by all edit clauses.
-(fn try-parse-request [(source text/T)] (result/T Request text/T)
+(export/fn try-parse-request [(source text/T)] (result/T Request text/T)
   (let doc (try/result (parse "<selector>" source))
     (match (get doc roots)
       ((:array expr)
@@ -1245,36 +1249,36 @@
 
 ; Records a match in the original document and the zero-based rule that selected it.
 ; An empty replacement removes the matched range.
-(struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])
+(export/struct Edit [(form reader/Form) (replacement text/T) (rule i32/T)])
 
 ; Holds the validated result and its edits in original source order.
-(struct Batch [(source text/T) (edits (array/T Edit))])
+(export/struct Batch [(source text/T) (edits (array/T Edit))])
 
 ; Identifies a zero-based rule and its half-open UTF-16 range in the original document.
-(struct EditSite [(rule i32/T) (span Span)])
+(export/struct EditSite [(rule i32/T) (span Span)])
 
 ; Reports the first overlapping pair in source order or a diagnostic for another edit failure.
 ; Matches starting at the same offset keep rule order.
-(enum EditError (Overlap EditSite EditSite) (Diagnostic text/T))
+(export/enum EditError (Overlap EditSite EditSite) (Diagnostic text/T))
 
 ; Formats an edit failure with the document label used by `try-replace-many`.
-(fn format-edit-error [(doc Document) (error EditError)] text/T
+(export/fn format-edit-error [(doc Document) (error EditError)] text/T
   (match error
     ((Overlap _ _) (text/format "Overlapping matches in " (get doc label)))
     ((Diagnostic reason) reason)))
 
-(fn/private diagnostic [(reason text/T)] EditError
+(fn diagnostic [(reason text/T)] EditError
   (variant _ Diagnostic reason))
 
-(fn/private site [(edit Edit)] EditSite
+(fn site [(edit Edit)] EditSite
   (let form (get edit form)
     (new EditSite (get edit rule) (new Span (get form start) (get form end)))))
 
 ; Each patch keeps enough slots for the largest capture list seen so far.
 ; Rendered text and boundary spans keep no references to these slots.
-(struct/private Fragment [(mut before text/T) (mut first reader/Form) (mut last reader/Form)])
+(struct Fragment [(mut before text/T) (mut first reader/Form) (mut last reader/Form)])
 
-(fn/private fragment [(doc Document) (form reader/Form) (part Capture) (parts (vector/T Fragment)) (index i32/T)]
+(fn fragment [(doc Document) (form reader/Form) (part Capture) (parts (vector/T Fragment)) (index i32/T)]
   (option/T Fragment)
   (let/* [
     (first (try/option (nth form (get part indices) 0 (get doc source) (variant _ Some doc))))
@@ -1292,7 +1296,7 @@
         (do (vector/push parts slot) slot))))))
 
 ; Copies a checked range and returns the next free offset in the output.
-(fn/private write-range [(out u16-array/T) (at i32/T) (source text/T) (start i32/T) (end i32/T)] i32/T
+(fn write-range [(out u16-array/T) (at i32/T) (source text/T) (start i32/T) (end i32/T)] i32/T
   (match (- end start)
     (0 at)
     (1 (do (u16-array/set out at (text/code-unit-at source start)) (+ at 1)))
@@ -1301,10 +1305,10 @@
         (u16-array/copy out at (ref/cast u16-array/T source) start width)
         (+ at width)))))
 
-(fn/private write-text [(out u16-array/T) (at i32/T) (source text/T)] i32/T
+(fn write-text [(out u16-array/T) (at i32/T) (source text/T)] i32/T
   (write-range out at source 0 (text/code-unit-length source)))
 
-(fn/private write-fragment [(out u16-array/T) (source text/T) (part Fragment) (spans (vector/T Span))
+(fn write-fragment [(out u16-array/T) (source text/T) (part Fragment) (spans (vector/T Span))
   (start i32/T) (siblings bool/T) (offset i32/T)] i32/T
   (let/* [
     ({:before :first :last} part)
@@ -1323,7 +1327,7 @@
             (vector/push spans (new Span (- end (- (get last end) (get last start))) end)))))
       finish)))
 
-(fn/private collect-parts [(doc Document) (form reader/Form) (captures (array/T Capture))
+(fn collect-parts [(doc Document) (form reader/Form) (captures (array/T Capture))
   (parts (vector/T Fragment)) (index i32/T) (room i32/T)] (result/T i32/T text/T)
   (if (= index (array/length captures)) (variant _ Ok room)
     (match (fragment doc form (array/get captures index) parts index)
@@ -1338,13 +1342,13 @@
             (collect-parts doc form captures parts (+ index 1) (- left width))))))))
 
 ; A shorter template uses only the slots it just filled.
-(fn/private write-parts [(out u16-array/T) (source text/T) (parts (vector/T Fragment)) (spans (vector/T Span))
+(fn write-parts [(out u16-array/T) (source text/T) (parts (vector/T Fragment)) (spans (vector/T Span))
   (start i32/T) (siblings bool/T) (count i32/T) (index i32/T) (offset i32/T)] i32/T
   (if (= index count) offset
     (let end (write-fragment out source (vector/get parts index) spans start siblings offset)
       (write-parts out source parts spans start siblings count (+ index 1) end))))
 
-(fn/private expand [(doc Document) (form reader/Form) (value Template) (parts (vector/T Fragment))
+(fn expand [(doc Document) (form reader/Form) (value Template) (parts (vector/T Fragment))
   (spans (vector/T Span)) (start i32/T) (room i32/T)] (result/T text/T text/T)
   (let/* [
     (source (get doc source))
@@ -1359,7 +1363,7 @@
       (variant _ Ok (ref/cast text/T out)))))
 
 ; Copies gaps and fully expanded replacements once the entire patch fits.
-(fn/private copy-edits [(source text/T) (edits (array/T Edit)) (out u16-array/T)
+(fn copy-edits [(source text/T) (edits (array/T Edit)) (out u16-array/T)
   (index i32/T) (before i32/T) (after i32/T)] text/T
   (if (= index (array/length edits))
     (do
@@ -1372,7 +1376,7 @@
       (copy-edits source edits out (+ index 1) (get form end) end))))
 
 ; Checks each range before allocating the output and saves expanded replacements on their edits.
-(fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)
+(fn splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)
   (rules (array/T Rule)) (parts (vector/T Fragment)) (index i32/T) (before i32/T) (after i32/T)]
   (result/T text/T EditError)
   (if (= index (array/length edits))
@@ -1417,12 +1421,12 @@
         (splice doc edits spans limit rules parts (+ index 1) (get form end) end)))))
 
 ; Removals and sibling boundaries must not join two atoms or expose a new script header.
-(fn/private separate [(source text/T) (at i32/T)] bool/T
+(fn separate [(source text/T) (at i32/T)] bool/T
   (if (= at 0) (! (text/starts-with source "#!"))
     (<= (reader/atom-end source (- at 1)) at)))
 
 ; Both lists have nondecreasing end offsets even when several adjacent forms disappear.
-(fn/private intact [(source text/T) (written (array/T reader/Form)) (spans (vector/T Span)) (i i32/T) (j i32/T)] bool/T
+(fn intact [(source text/T) (written (array/T reader/Form)) (spans (vector/T Span)) (i i32/T) (j i32/T)] bool/T
   (if (= j (vector/length spans)) true
     (let span (vector/get spans j)
       (if (= (get span start) (get span end))
@@ -1433,7 +1437,7 @@
               (and (= (get form end) (get span end)) (= (get form start) (get span start))
                 (intact source written spans (+ i 1) (+ j 1))))))))))
 
-(fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)
+(fn apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)
   (rules (array/T Rule))] (result/T text/T EditError)
   (if (< limit 0) (raise (diagnostic "Replacement result too large"))
     (if (= (array/length edits) 0)
@@ -1455,7 +1459,7 @@
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
 ; @returns The edited source and matches in source order or an error with both sites of any detected overlap.
-(fn try-replace-many-detailed [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
+(export/fn try-replace-many-detailed [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
   (max-matches i32/T :default 2147483647)]
   (result/T Batch EditError)
   (let/* [
@@ -1483,7 +1487,7 @@
       (variant _ Ok (new Batch (try/result (apply-edits doc edits limit rules)) edits)))))
 
 ; Applies simultaneous edits with the same limits as `try-replace-many-detailed` and returns diagnostics as text.
-(fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
+(export/fn try-replace-many [(rules (array/T Rule)) (doc Document) (limit i32/T :default 2147483647)
   (max-matches i32/T :default 2147483647)]
   (result/T Batch text/T)
   (result/map-error (try-replace-many-detailed rules doc :limit limit :max-matches max-matches)
@@ -1493,7 +1497,7 @@
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
 ; @param limit Maximum UTF-16 length checked before allocating the edited document.
 ; @returns The validated patch or a diagnostic for invalid, overlapping or oversized edits.
-(fn try-replace [(query T) (doc Document) (replacement text/T) (limit i32/T :default 2147483647)]
+(export/fn try-replace [(query T) (doc Document) (replacement text/T) (limit i32/T :default 2147483647)]
   (result/T Patch text/T)
   (let/* [
     (value (try/result (replacement-form replacement)))

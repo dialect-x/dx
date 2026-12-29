@@ -6,20 +6,20 @@
 (import std/utf8)
 
 ; Shares the input page of one freshly instantiated payment module.
-(import/memory page "payment" "memory" 1 1)
+(export/import/memory page "payment" "memory" 1 1)
 ; Decodes the first length bytes of the page and totals qualifying payments.
-(import/fn total "payment" "total" [i32/T] i32/T)
+(export/import/fn total "payment" "total" [i32/T] i32/T)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private copy [(bytes byte-array/T)] i32/T
+(fn copy [(bytes byte-array/T)] i32/T
   (let n (byte-array/length bytes)
     (do
       (iter/for-each (iter/range 0 n) (lambda [i] (memory/store-byte page i (byte-array/get bytes i))))
       n)))
 
-(fn/private errors [(size i32/T)] unit/T
+(fn errors [(size i32/T)] unit/T
   (let bad (match (utf8/encode "{\"payments\":[{\"paid\":42}]}")
     ((Ok bytes) bytes) (_ (trap)))
     (do

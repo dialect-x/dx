@@ -3,7 +3,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private rejected [(path text/T)] text/T
+(fn rejected [(path text/T)] text/T
   (text/format "{\"ok\":false,\"diagnostic\":"
     (json/quote (text/format "cycle.dx:2:17: cannot verify :effects []: " path " -> read -> host.read")) "}"))
 

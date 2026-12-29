@@ -32,9 +32,9 @@ Its clock advances by the requested delay and it can receive cancellation during
 (import std/duration :as d)
 (import std/retry)
 
-(enum/private Outcome (Success i32/T) (Stopped i32/T retry/Reason))
+(enum Outcome (Success i32/T) (Stopped i32/T retry/Reason))
 
-(fn/private request [(attempt retry/T) (budget d/T) (first i32/T) (cancel bool/T)] Outcome
+(fn request [(attempt retry/T) (budget d/T) (first i32/T) (cancel bool/T)] Outcome
   (let/* [
     (n (retry/number attempt))
     (status (if (= n 1) first (if (= n 2) 503 200)))]
@@ -93,7 +93,7 @@ It starts the work only if the earliest possible retry falls strictly before its
 (import std/duration :as d)
 (import std/token-bucket :as bucket)
 
-(fn/private can-start [(state bucket/T) (deadline d/T)] bool/T
+(fn can-start [(state bucket/T) (deadline d/T)] bool/T
   (let now (d/of-milliseconds 4)
     (match (bucket/take state now :cost 2)
       ((Wait delay next)

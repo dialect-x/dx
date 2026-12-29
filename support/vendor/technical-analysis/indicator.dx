@@ -8,18 +8,18 @@
 (import std/pair)
 
 ; Holds one pair of binary64 values per observation.
-(type/alias Series (array/T f64x2/T))
+(export/type Series (array/T f64x2/T))
 
-(fn/private splat [(n i32/T)] f64x2/T (f64x2/splat (f64/from-i32 n)))
+(fn splat [(n i32/T)] f64x2/T (f64x2/splat (f64/from-i32 n)))
 
-(fn/private capacity [(input Series) (period i32/T) (output Series) (extra i32/T)] i32/T
+(fn capacity [(input Series) (period i32/T) (output Series) (extra i32/T)] i32/T
   (if (< period 2) -1
     (let count (+ (- (array/length input) period) extra)
       (if (< count 1) 0 (if (> count (array/length output)) -1 count)))))
 
 ; TwoSum recovers the part of each addition lost to binary64 rounding.
 ; Removing a large price can leave only the accumulated residual in the window.
-(fn/private sum [(input Series) (n i32/T) (i i32/T) (total f64x2/T) (carry f64x2/T)] (pair/T f64x2/T f64x2/T)
+(fn sum [(input Series) (n i32/T) (i i32/T) (total f64x2/T) (carry f64x2/T)] (pair/T f64x2/T f64x2/T)
   (if (= i n)
     ; Ignore a NaN residual so an infinite sum keeps its sign in that lane.
     (pair/make total (v128/bit-select carry (i32x4/splat 0) (f64x2/= carry carry)))
@@ -30,7 +30,7 @@
       (delta (f64x2/+ (f64x2/- total (f64x2/- next added)) (f64x2/- value added)))]
       (sum input n (+ i 1) next (f64x2/+ carry delta)))))
 
-(fn/private slide [(input Series) (output Series) (i i32/T) (start i32/T)
+(fn slide [(input Series) (output Series) (i i32/T) (start i32/T)
   (total f64x2/T) (carry f64x2/T) (divisor f64x2/T)] unit/T
   (if (= i (array/length input)) ()
     (let/* [
@@ -52,7 +52,7 @@
 
 ; Computes simple moving averages with a compensated running sum starting at observation `period - 1`.
 ; @returns the count written or -1 for a period below two or insufficient space.
-(fn sma [(input Series) (period i32/T) (output Series)] i32/T
+(export/fn sma [(input Series) (period i32/T) (output Series)] i32/T
   (let count (capacity input period output 1)
     (if (<= count 0) count
       (let [total carry] (sum input (- period 1) 0 (i32x4/splat 0) (i32x4/splat 0))
@@ -60,7 +60,7 @@
           (slide input output (- period 1) 0 total carry (splat period))
           count)))))
 
-(fn/private smooth [(input Series) (output Series) (i i32/T) (j i32/T)
+(fn smooth [(input Series) (output Series) (i i32/T) (j i32/T)
   (mean f64x2/T) (alpha f64x2/T)] unit/T
   (do
     (array/set output j mean)
@@ -71,7 +71,7 @@
 ; Seeds the exponential moving average with the first period's arithmetic mean using compensated summation.
 ; Weights each subsequent price by `2 / (period + 1)`.
 ; @returns the count written or -1 for a period below two or insufficient space.
-(fn ema [(input Series) (period i32/T) (output Series)] i32/T
+(export/fn ema [(input Series) (period i32/T) (output Series)] i32/T
   (let count (capacity input period output 1)
     (if (<= count 0) count
       (let [total carry] (sum input period 0 (i32x4/splat 0) (i32x4/splat 0))
@@ -81,7 +81,7 @@
             (f64x2// (splat 2) (splat (+ period 1))))
           count)))))
 
-(fn/private relative [(input Series) (output Series) (i i32/T) (j i32/T)
+(fn relative [(input Series) (output Series) (i i32/T) (j i32/T)
   (gain f64x2/T) (loss f64x2/T) (weight f64x2/T) (scale f64x2/T)] unit/T
   (let total (f64x2/+ gain loss)
     (do
@@ -94,7 +94,7 @@
             (f64x2/* scale (f64x2/+ (f64x2/* loss weight) (f64x2/pseudo-max (i32x4/splat 0) (f64x2/neg delta))))
             weight scale))))))
 
-(fn/private initial [(input Series) (period i32/T) (output Series) (i i32/T)
+(fn initial [(input Series) (period i32/T) (output Series) (i i32/T)
   (gain f64x2/T) (loss f64x2/T)] unit/T
   (if (> i period)
     (let scale (f64x2// (splat 1) (splat period))
@@ -107,7 +107,7 @@
 ; Computes Wilder's relative strength index starting after `period` price changes.
 ; Returns 50 in a lane with zero average gain and loss.
 ; @returns the count written or -1 for a period below two or insufficient space.
-(fn rsi [(input Series) (period i32/T) (output Series)] i32/T
+(export/fn rsi [(input Series) (period i32/T) (output Series)] i32/T
   (let count (capacity input period output 0)
     (if (<= count 0) count
       (do (initial input period output 1 (i32x4/splat 0) (i32x4/splat 0)) count))))

@@ -3,13 +3,13 @@
 (import std/json)
 (import std/text)
 
-(fn/private value [(source text/T)] json/T
+(fn value [(source text/T)] json/T
   (match (json/read source) ((Ok parsed) parsed) (_ (trap))))
 
-(fn/private renders [(item json/T) (expected text/T)] bool/T
+(fn renders [(item json/T) (expected text/T)] bool/T
   (match (json/write item) ((Ok actual) (text/= actual expected)) (_ false)))
 
-(fn/private merges [(before text/T) (edit text/T) (after text/T)] bool/T
+(fn merges [(before text/T) (edit text/T) (after text/T)] bool/T
   (let/* [
     (target (value before))
     (patch (value edit))]
@@ -100,7 +100,7 @@
       (_ false))))
 
 ; Apply each flat edit separately with a linear scan over the current members.
-(fn/private linear [(items (array/T json/Member)) (edit json/Member)] (array/T json/Member)
+(fn linear [(items (array/T json/Member)) (edit json/Member)] (array/T json/Member)
   (let key (get edit key)
     (match (get edit value)
       ((Null) (array/filter items (lambda [item] (! (text/= (get item key) key)))))

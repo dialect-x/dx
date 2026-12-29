@@ -5,7 +5,7 @@
 (import std/text)
 
 ; Keeps the original spacing because several lines contain both a binding and its use.
-(fn/private source [] (array/T text/T)
+(fn source [] (array/T text/T)
   (array/literal text/T
     "(fn (id A) [(x A)] A x)"
     "(fn capture [(x i32/T)] (-> i32/T i32/T)"
@@ -22,7 +22,7 @@
     "  (let/* [(first id) (second first)]"
     "    (second (second 42))))"))
 
-(fn/private choices [] (array/T text/T)
+(fn choices [] (array/T text/T)
   (array/literal text/T
     "(enum Answer (Yes) (No) (Both bool/T i32/T))"
     "(fn value [] Answer (variant Answer Both true 42))"
@@ -31,21 +31,21 @@
     "(enum Other (Both))"
     "(fn other [] Other (variant _ Both))"))
 
-(fn/private column [(lines (array/T text/T)) (line i32/T) (name text/T)] i32/T
+(fn column [(lines (array/T text/T)) (line i32/T) (name text/T)] i32/T
   (match (text/last-index-of (array/get lines (- line 1)) name)
     ((Some at) (+ at 1))
     ((None) (trap))))
 
-(fn/private position [(path text/T) (kind text/T) (line i32/T) (col i32/T) (answer text/T)] unit/T
+(fn position [(path text/T) (kind text/T) (line i32/T) (col i32/T) (answer text/T)] unit/T
   (if (text/= path "")
     (cli/println (text/format kind " " line " " col))
     (cli/println (text/format "{\"ok\":true,\"" kind "\":" (if (text/= answer "") "null" (json/quote answer)) "}"))))
 
-(fn/private emit [(lines (array/T text/T)) (path text/T) (kind text/T)
+(fn emit [(lines (array/T text/T)) (path text/T) (kind text/T)
   (line i32/T) (name text/T) (answer text/T)] unit/T
   (position path kind line (column lines line name) answer))
 
-(fn/private locals [(path text/T)] unit/T
+(fn locals [(path text/T)] unit/T
   (let/* [
     (lines (source))
     (query (lambda [(line i32/T) (name text/T) (row i32/T) (col i32/T)] unit/T
@@ -63,7 +63,7 @@
       (query 13 "first" 13 12)
       (query 14 "second" 13 23))))
 
-(fn/private constructors [(path text/T)] unit/T
+(fn constructors [(path text/T)] unit/T
   (let/* [
     (lines (choices))
     (both (lambda [(line i32/T) (location text/T)] unit/T
@@ -77,25 +77,25 @@
       (both 4 ":1:26")
       (both 6 ":5:14"))))
 
-(fn/private defaults [] (array/T text/T)
+(fn defaults [] (array/T text/T)
   (array/literal text/T
     "(import std/option :as o)"
     "(type/alias (Maybe A) (o/T A))"
     "(struct (Box A) [(mut item (Maybe A) :default (variant _ None))])"
-    "(fn/private (pick B) [(item (Maybe B) :default (variant _ None))] (Maybe B) item)"
+    "(fn (pick B) [(item (Maybe B) :default (variant _ None))] (Maybe B) item)"
     "(fn use [] (o/T i32/T) (pick))"))
 
 ; Locates the declaration in the checkout even when documentation shifts the enum.
-(fn/private none [(path text/T)] text/T
+(fn none [(path text/T)] text/T
   (match (cli/read-stdin-text)
     ((Ok contents)
       (let lines (text/split contents "\n")
-        (match (array/find-index lines (lambda [line] (text/starts-with line "(enum (T ")))
+        (match (array/find-index lines (lambda [line] (text/starts-with line "(export/enum (T ")))
           ((Some i) (text/format path ":" (+ i 1) ":" (column lines (+ i 1) "None")))
           ((None) (trap)))))
     (_ (trap))))
 
-(fn/private parameters [(path text/T)] unit/T
+(fn parameters [(path text/T)] unit/T
   (let/* [
     (lines (defaults))
     (location (if (text/= path "") "" (none path)))
@@ -106,7 +106,7 @@
         (emit lines path "type" line "None" (text/format "(-> (o/T " param "))")))))]
     (do (query 3 "A") (query 4 "B"))))
 
-(fn/private fields [] (array/T text/T)
+(fn fields [] (array/T text/T)
   (array/literal text/T
     "(import std/option :as o)"
     "(struct (Entry A) [(mut count i32/T) (item (o/T A) :optional)])"
@@ -120,7 +120,7 @@
     "(fn fresh [] i32/T"
     "  (let {item value :count} (new Entry {item true count 42}) count))"))
 
-(fn/private labels [(path text/T)] unit/T
+(fn labels [(path text/T)] unit/T
   (let/* [
     (typed (lambda [(line i32/T) (col i32/T) (answer text/T)] unit/T
       (position path "type" line col answer)))
@@ -150,11 +150,11 @@
       (binding 11 20 ":2:25")
       (binding 11 61 ":11:20"))))
 
-(fn/private functions [] (array/T text/T)
+(fn functions [] (array/T text/T)
   (array/literal text/T
     "(import std/pair :as p)"
     "(import/fn env \"host\" \"env\" [i32/T] i32/T)"
-    "(fn/private inc [(v i32/T)] i32/T (+ 1 v))"
+    "(fn inc [(v i32/T)] i32/T (+ 1 v))"
     "(fn (id A) [(x A)] A x)"
     "(fn (via A) [(x A)] A (id x))"
     "(fn answer [] i32/T"
@@ -166,7 +166,7 @@
     "(fn shadow [(inc (-> bool/T bool/T))] bool/T (inc true))"
     "(fn explicit [(inc i32/T)] i32/T (apply (ref/func inc) inc))"))
 
-(fn/private signatures [(path text/T)] unit/T
+(fn signatures [(path text/T)] unit/T
   (let/* [
     (lines (functions))
     (increment "(-> i32/T i32/T)")
@@ -175,7 +175,7 @@
     (do
       (typed 2 12 increment)
       (typed 2 24 "")
-      (typed 3 13 increment)
+      (typed 3 5 increment)
       (typed 3 2 "")
       (typed 4 6 "(-> A A)")
       (typed 5 24 "(-> A A)")
@@ -188,21 +188,21 @@
       (typed 11 10 increment)
       (typed 12 47 "(-> bool/T bool/T)")
       ; The explicit reference resolves the function while its argument resolves the parameter.
-      (position path "definition" 13 51 (text/format path ":3:13"))
+      (position path "definition" 13 51 (text/format path ":3:5"))
       (emit lines path "definition" 13 "inc" (text/format path ":13:16")))))
 
-(fn/private namespaces [] (array/T text/T)
+(fn namespaces [] (array/T text/T)
   (array/literal text/T
     "(namespace client (import pkg/lib :as x) (fn use [] i32/T (x/id 42)))"
     "(namespace pkg/lib :as m"
-    "  (struct/opaque T [(x i32/T)])"
-    "  (fn (id A) [(v A)] A v)"
-    "  (fn/private hidden [] i32/T 0)"
+    "  (export/struct/opaque T [(x i32/T)])"
+    "  (export/fn (id A) [(v A)] A v)"
+    "  (fn hidden [] i32/T 0)"
     "  (fn visible [] i32/T (hidden)))"
     "(fn use [(x m/T)] m/T (m/id x))"))
 
 ; Uses the same declaration coordinates for resident queries and standalone stdin lookups.
-(fn/private declarations [(path text/T)] unit/T
+(fn declarations [(path text/T)] unit/T
   (let/* [
     (lines (namespaces))
     (query (lambda [(line i32/T) (name text/T) (location text/T)] unit/T
@@ -212,23 +212,23 @@
             ((Some offset) (position path "definition" line (+ offset 1) target))
             ((None) (trap)))))))]
     (do
-      (query 1 "x/id" ":4:8")
-      (query 6 "hidden" ":5:15")
-      (query 7 "m/T" ":3:18")
-      (query 7 "m/id" ":4:8"))))
+      (query 1 "x/id" ":4:15")
+      (query 6 "hidden" ":5:7")
+      (query 7 "m/T" ":3:25")
+      (query 7 "m/id" ":4:15"))))
 
-(fn/private holes [] (array/T text/T)
+(fn holes [] (array/T text/T)
   (array/literal text/T
     "(import std/result :as r)"
     "(type/alias (Flip E A) (r/T A E))"
-    "(fn/private split [(x i32/T)] (Flip _ _)"
+    "(fn split [(x i32/T)] (Flip _ _)"
     "  (if (= x 0) (return (variant _ Err false)) (variant _ Ok x)))"
-    "(fn/private value [] _ 42)"
+    "(fn value [] _ 42)"
     "(fn items [] (array/T i32/T) (array/literal _ (value)))"
     "(fn run [] i32/T (let (x _) (value) x))"
     "(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"))
 
-(fn/private inferred [(path text/T)] unit/T
+(fn inferred [(path text/T)] unit/T
   (let/* [
     (lines (holes))
     (query (lambda [(line i32/T) (col i32/T) (answer text/T)] unit/T
@@ -236,16 +236,16 @@
         (position path "type" line col answer)
         (do (cli/eprintln (text/format "Expected _ at " line ":" col)) (cli/exit 1)))))]
     (do
-      (query 3 37 "bool/T")
-      (query 3 39 "i32/T")
-      (query 5 22 "i32/T")
+      (query 3 29 "bool/T")
+      (query 3 31 "i32/T")
+      (query 5 14 "i32/T")
       (query 6 45 "i32/T")
       (query 7 26 "i32/T")
       (query 8 41 "i32/T")
       (query 8 45 "i32/T"))))
 
 ; Emits each source, its checker requests or the expected replies.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "local" "source") (cli/print (text/join (source) "\n")))
     ((:array "local" "requests") (locals ""))

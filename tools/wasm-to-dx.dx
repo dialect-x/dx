@@ -10,10 +10,10 @@
 
 ; Prepares a selection of Wasm exports.
 ; Allocates the requested number of empty name slots.
-(fn labels [(count i32/T)] (array/T text/T) (array/repeat "" count))
+(export/fn labels [(count i32/T)] (array/T text/T) (array/repeat "" count))
 ; Selects a named export for recovery.
 ; Decodes the UTF-8 name into the requested slot and traps on invalid input.
-(fn set-label [(names (array/T text/T)) (index i32/T) (encoded byte-array/T)] unit/T
+(export/fn set-label [(names (array/T text/T)) (index i32/T) (encoded byte-array/T)] unit/T
   (array/set names index (match (utf8/decode encoded) ((Ok s) s) (_ (trap)))))
 
 ; Reconstructs dX declarations from Wasm.

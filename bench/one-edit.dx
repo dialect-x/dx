@@ -4,7 +4,7 @@
 (import std/u16-array :as units)
 
 ; Checks each edit result outside the timed section.
-(fn/private batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected bool/T)] unit/T
+(fn batch [(name text/T) (n i32/T) (a text/T) (b text/T) (expected bool/T)] unit/T
   (let inputs (array/repeat a n)
     (sample/measure name
       (lambda [] (array/map inputs (lambda [x] (text/one-edit-apart x b))))

@@ -15,17 +15,17 @@
 (import std/utf8)
 (import std/vector)
 
-(struct/private Files [(cwd text/T) (order (vector/T text/T)) (labels (map/T text/T text/T))])
+(struct Files [(cwd text/T) (order (vector/T text/T)) (labels (map/T text/T text/T))])
 
 ; Keep the first position and the last spelling of each absolute path.
-(fn/private add [(files Files) (label text/T)] unit/T
+(fn add [(files Files) (label text/T)] unit/T
   (let key (path/resolve (get files cwd) label)
     (do
       (if (map/contains (get files labels) key) () (vector/push (get files order) key))
       (map/put (get files labels) key label))))
 
 ; A trailing slash marks a directory and consumes exactly one preopen.
-(fn/private collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (markdown bool/T)] unit/T
+(fn collect [(files Files) (arguments (array/T text/T)) (i i32/T) (directory i32/T) (markdown bool/T)] unit/T
   (if (= i (array/length arguments)) ()
     (let label (array/get arguments i)
       (if (text/ends-with label "/")
@@ -41,23 +41,23 @@
             (collect files arguments (+ i 1) (+ directory 1) markdown)))
         (do (add files label) (collect files arguments (+ i 1) directory markdown))))))
 
-(fn/private field [(value text/T)] unit/T
+(fn field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
 
 ; Preserve source positions inside each independently compiled fence.
-(fn/private padded [(source text/T) (block markdown/CodeBlock)] text/T
+(fn padded [(source text/T) (block markdown/CodeBlock)] text/T
   (text/format (ref/cast text/T (u16-array/repeat 10 (get block line)))
     (text/slice-code-units source (get block start) (get block end))))
 
-(fn/private (require A E) [(item (result/T A E))] A
+(fn (require A E) [(item (result/T A E))] A
   (match item ((Ok value) value) (_ (do (cli/exit 2) (trap)))))
 
-(fn/private save [(path text/T) (value text/T)] unit/T
+(fn save [(path text/T) (value text/T)] unit/T
   (let data (require (utf8/encode value))
     (require (cli/with-create-new path (lambda [writer] (cli/write-chunk writer data))))))
 
 ; Write each padded source once in the launcher's private directory.
-(fn/private extract [(dir text/T) (source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
+(fn extract [(dir text/T) (source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
   (if (= i (array/length blocks))
     (if (text/= dir "") (cli/println i) (save (text/format dir "count") (text/format i)))
     (let name (if (= (array/length blocks) 1) "input" (text/format i ".block"))
@@ -66,7 +66,7 @@
         (save (text/format dir name) (padded source (array/get blocks i)))
         (extract dir source blocks (+ i 1))))))
 
-(fn/private example [(dir text/T) (source text/T) (listing bool/T)] unit/T
+(fn example [(dir text/T) (source text/T) (listing bool/T)] unit/T
   (let blocks ((vector/create markdown/CodeBlock))
     (do
       (markdown/for-each-code-block source "dx" (lambda [_ block] (vector/push blocks block)) :containing "test")
@@ -76,7 +76,7 @@
         (extract dir source (array/of-vector blocks) 0)))))
 
 ; Discovery already resolved duplicates and assigned each page its position in the report.
-(fn/private pages [(names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
+(fn pages [(names (array/T text/T)) (first i32/T) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let/* [
       (dir (text/format (+ first i)))
@@ -86,12 +86,12 @@
         (example (text/format dir "/") source false)
         (pages names first (+ i 1))))))
 
-(fn/private labels [(files Files)] (iter/T text/T)
+(fn labels [(files Files)] (iter/T text/T)
   (iter/map (iter/of-vector (get files order)) (lambda [key]
     (match (map/get (get files labels) key) ((Some name) name) (_ (trap))))))
 
 ; Combines NUL-terminated names from consecutive walks using the same path identity as a single walk.
-(fn merge-batches [(cwd text/T) (data text/T)] (option/T (iter/T text/T))
+(export/fn merge-batches [(cwd text/T) (data text/T)] (option/T (iter/T text/T))
   (let/* [
     (files (new Files cwd (vector/create) (map/create)))
     (names (text/split data "\u0000"))
@@ -104,12 +104,12 @@
       (_ (variant _ None)))))
 
 ; Reports the empty selection diagnostic once, even if every directory batch was empty.
-(fn/private report [(filter text/T) (names (iter/T text/T))] unit/T
+(fn report [(filter text/T) (names (iter/T text/T))] unit/T
   (do
     (field (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
     (iter/for-each names field)))
 
-(fn/private paths [(args (array/T text/T)) (markdown bool/T)] unit/T
+(fn paths [(args (array/T text/T)) (markdown bool/T)] unit/T
   (let/* [
     (batch (text/= (array/get args 0) "--batch"))
     (files (new Files (array/get args (if batch 1 0)) (vector/create) (map/create)))]
@@ -118,13 +118,13 @@
       (if batch (iter/for-each (labels files) field)
         (report (array/get args 1) (labels files))))))
 
-(fn/private digits [(s text/T) (i i32/T)] i32/T
+(fn digits [(s text/T) (i i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (ascii/is-digit (text/code-unit-at s i)))
     (digits s (+ i 1)) i))
 
 ; Restores the page label only for a leading position in the compiler entry.
 ; Imported files and references inside the message keep their own paths.
-(fn page-diagnostic [(label text/T) (entry text/T) (message text/T)] text/T
+(export/fn page-diagnostic [(label text/T) (entry text/T) (message text/T)] text/T
   (let/* [
     (prefix (text/format label ": " entry ":"))
     (start (if (text/starts-with message prefix) (text/code-unit-length prefix)

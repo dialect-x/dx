@@ -18,16 +18,49 @@
 (import std/result)
 (import std/text)
 
+(test "editor revisions recheck unchanged importers when a function enters or leaves an export group"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (prepare (lambda [(declaration text/T)]
+      (let input (match (source/load-entry "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok "(import dep) (export/fn value [] i32/T (dep/read))"))
+          ("dep.dx" (variant _ Ok declaration))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+        ((Ok graph) graph)
+        (_ (trap)))
+        (match (pipeline/prepare-edit history input "check" "")
+          ((Ok pass) pass)
+          (_ (trap))))))
+    (local "(fn read [] i32/T 1)")
+    (group (prepare (text/format "(export/* " local ")")))
+    (initial (build/prepared group true))
+    (updated (build/prepared (prepare "(export/* (fn read [] i32/T 2))") true))
+    (hidden (pipeline/check (prepare local)))
+    (wrapped (build/prepared (prepare (text/format "(export " local ")")) true))
+    (named (build/prepared (prepare (text/format local " (export read)")) true))
+    (removed (pipeline/check (prepare local)))]
+    (and
+      (result/is-ok initial)
+      (result/is-ok updated)
+      (! (equal/same initial updated))
+      (match hidden ((Err message) (text/contains message "unbound name 'dep/read'")) (_ false))
+      (equal/same initial wrapped)
+      (equal/same initial named)
+      (match hidden ((Err expected) (match removed ((Err actual) (text/= expected actual)) (_ false))) (_ false))
+      (equal/same initial (build/prepared group true)))))
+
 (test "sibling listings reuse only a successful repeated import graph"
   (let/* [
     (cache (source/cache))
     (group (suite/group))
     (load (lambda [(path text/T) (value text/T) (helper text/T)]
-      (let entry (text/format "(import dep) (fn/private helper [] i32/T " helper ") (test \"same\" (= (helper) 1))")
+      (let entry (text/format "(import dep) (fn helper [] i32/T " helper ") (test \"same\" (= (helper) 1))")
         (match (source/load-entry path (lambda [name]
           (match name
-            ("dep.dx" (variant _ Ok "(import leaf) (fn read [] i32/T (leaf/value))"))
-            ("leaf.dx" (variant _ Ok (text/format "(fn value [] " value ")")))
+            ("dep.dx" (variant _ Ok "(import leaf) (export/fn read [] i32/T (leaf/value))"))
+            ("leaf.dx" (variant _ Ok (text/format "(export/fn value [] " value ")")))
             (_ (variant _ Err name)))) false (variant _ Some entry) (variant _ None) :reuse (variant _ Some cache))
           ((Ok input) input)
           (_ (trap))))))
@@ -59,24 +92,24 @@
             (option/is-none (suite/prior group))))
         (_ false)))))
 
-(fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
+(fn graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
   (read text/T :default "(worker/value)") (doc text/T :default "")
   (documents (option/T source/Cache) :optional)] source/Program
   (match (source/load-entry "app.dx" (lambda [path]
     (match path
-      ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
-      ("bridge.dx" (variant _ Ok (text/format "(import worker) " doc "(fn read [] i32/T " read ") " extra)))
+      ("app.dx" (variant _ Ok "(import bridge) (export/fn run [] i32/T (bridge/read))"))
+      ("bridge.dx" (variant _ Ok (text/format "(import worker) " doc "(export/fn read [] i32/T " read ") " extra)))
       ("worker.dx" (variant _ Ok (text/format
-        "(import bridge) (import stable) " helper " (fn value [] i32/T " call ")")))
-      ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+        "(import bridge) (import stable) " helper " (export/fn value [] i32/T " call ")")))
+      ("stable.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x)"))
       (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse documents)
     ((Ok input) input)
     (_ (trap))))
 
-(fn/private edit [(value text/T)] source/Program
-  (graph (text/format "(fn/private helper [] i32/T " value ")")))
+(fn edit [(value text/T)] source/Program
+  (graph (text/format "(fn helper [] i32/T " value ")")))
 
-(fn/private rechecks-cycle [(before source/Program) (after source/Program)] bool/T
+(fn rechecks-cycle [(before source/Program) (after source/Program)] bool/T
   (let/* [
     (index (match (symbol/collect before trait/resolve-item) ((Ok table) table) (_ (trap))))
     (pass (match (program/check before index) ((Ok checked) checked) (_ (trap))))
@@ -134,16 +167,16 @@
 (test "nested layouts distinguish same-offset declarations and preserve aliases across edits"
   (let/* [
     (cache (build/cache))
-    (cell "(struct Cell [(value i32/T)])")
+    (cell "(export/struct Cell [(value i32/T)])")
     (build (lambda [(input text/T) (other text/T)]
       (let graph (source/load "app.dx" (lambda [path]
         (variant _ Ok (match path
           ("app.dx" (text/format
             "(import item :as a) (import item :as b) (import other :as c) "
-            "(type/alias Buckets (array/T (array/T a/Cell))) "
-            "(fn first [(x " input ")] i32/T (get (array/get (array/get x 0) 0) value)) "
-            "(fn read [(x (array/T (array/T a/Cell)))] i32/T (first x)) "
-            "(fn peer [(x (array/T (array/T c/Cell)))] i32/T (get (array/get (array/get x 0) 0) value))"))
+            "(export/type Buckets (array/T (array/T a/Cell))) "
+            "(export/fn first [(x " input ")] i32/T (get (array/get (array/get x 0) 0) value)) "
+            "(export/fn read [(x (array/T (array/T a/Cell)))] i32/T (first x)) "
+            "(export/fn peer [(x (array/T (array/T c/Cell)))] i32/T (get (array/get (array/get x 0) 0) value))"))
           ("item.dx" cell)
           ("other.dx" other)
           (_ (trap))))))
@@ -162,7 +195,7 @@
       (match (source/load-entry "suite.dx" (lambda [path]
         (match path
           ("suite.dx" (variant _ Ok (text/format prefix "(import dep) (test \"focus\" (dep/value)) (test \"other\" " other ")")))
-          ("dep.dx" (variant _ Ok (text/format "(fn value [] bool/T " value ")")))
+          ("dep.dx" (variant _ Ok (text/format "(export/fn value [] bool/T " value ")")))
           (_ (variant _ Err path)))) false (variant _ None) (variant _ None)
         :reuse (variant _ Some (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
         ((Ok input) input)
@@ -184,7 +217,7 @@
         (match (source/load-entry "suite.dx" (lambda [file]
           (match file
             ("suite.dx" (variant _ Ok entry))
-            ("dep.dx" (variant _ Ok "(fn answer [] i32/T 42)"))
+            ("dep.dx" (variant _ Ok "(export/fn answer [] i32/T 42)"))
             (_ (variant _ Err file)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
           ((Ok input) input)
           (_ (trap))))))
@@ -215,7 +248,7 @@
       (let input (source/load "suite.dx" (lambda [path]
         (match path
           ("suite.dx" (variant _ Ok (text/format "(import dep) (test \"value\" (= (dep/choose) " value "))")))
-          ("dep.dx" (variant _ Ok "(fn choose [] i32/T (let other 41 (select 42 other true)))"))
+          ("dep.dx" (variant _ Ok "(export/fn choose [] i32/T (let other 41 (select 42 other true)))"))
           (_ (variant _ Err path)))))
         (match input
           ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok prepared) prepared) (_ (trap))))
@@ -249,8 +282,8 @@
   (let/* [
     (input (match (source/load "eval.dx" (lambda [path]
       (match path
-        ("eval.dx" (variant _ Ok "(import std/worker) (fn run [] i32/T (worker/choose))"))
-        ("std/worker.dx" (variant _ Ok "(fn choose [] i32/T (let n 3 (+ n 1))) (fn other [] i32/T 1)"))
+        ("eval.dx" (variant _ Ok "(import std/worker) (export/fn run [] i32/T (worker/choose))"))
+        ("std/worker.dx" (variant _ Ok "(export/fn choose [] i32/T (let n 3 (+ n 1))) (export/fn other [] i32/T 1)"))
         (_ (variant _ Err path)))) true)
       ((Ok graph) graph)
       (_ (trap))))
@@ -284,9 +317,9 @@
       (match (source/load "app.dx" (lambda [path]
         (match path
           ("app.dx" (variant _ Ok (text/format "(import dep) "
-            "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (dep/use f) " value "))")))
-          ("dep.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
-            "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
+            "(export/fn run [(f (FnRef i32/T i32/T))] i32/T (+ (dep/use f) " value "))")))
+          ("dep.dx" (variant _ Ok (text/format "(fn inc [(n i32/T)] i32/T (+ n 1)) "
+            "(export/fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
           (_ (variant _ Err path)))))
         ((Ok input) input)
         (_ (trap)))))
@@ -308,9 +341,9 @@
         (input (match (source/load-entry "app.dx" (lambda [path]
           (match path
             ("app.dx" (variant _ Ok (text/format "(import std/worker) "
-              "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value "))")))
-            ("std/worker.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
-              "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
+              "(export/fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value "))")))
+            ("std/worker.dx" (variant _ Ok (text/format "(fn inc [(n i32/T)] i32/T (+ n 1)) "
+              "(export/fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
             (_ (variant _ Err path)))) true (variant _ None) (variant _ None))
           ((Ok graph) graph)
           (_ (trap))))
@@ -328,8 +361,8 @@
 (test "an unchanged importer in the document cache still rechecks its changed import cycle"
   (let/* [
     (documents (source/cache))
-    (before (graph "(fn helper [] i32/T 1)" :documents documents))
-    (after (graph "(fn helper [] i32/T (stable/id 7))" :documents documents))]
+    (before (graph "(export/fn helper [] i32/T 1)" :documents documents))
+    (after (graph "(export/fn helper [] i32/T (stable/id 7))" :documents documents))]
     (and
       (ref/same (array/get (get before units) 0) (array/get (get after units) 0))
       (ref/same (array/get (get before units) 1) (array/get (get after units) 1))
@@ -338,7 +371,7 @@
 (test "separate edit branches must still compare both changed functions"
   (let/* [
     (load (lambda [(cache source/Cache) (x text/T) (y text/T)]
-      (graph (text/format "(fn helper [] i32/T " x ") (fn other [] i32/T " y ")") :documents cache)))
+      (graph (text/format "(export/fn helper [] i32/T " x ") (export/fn other [] i32/T " y ")") :documents cache)))
     (left (source/cache))
     (base (load left "1" "2"))
     (right (source/fork-cache left))
@@ -352,15 +385,15 @@
 
 (test "a changed test rechecks every importer and keeps an independent dependency"
   (let/* [
-    (before (graph "(fn helper [] i32/T 1) (test \"value\" (= (helper) 1))"))
-    (after (graph "(fn helper [] i32/T 1) (test \"value\" (= (helper) 2))"))]
+    (before (graph "(export/fn helper [] i32/T 1) (test \"value\" (= (helper) 1))"))
+    (after (graph "(export/fn helper [] i32/T 1) (test \"value\" (= (helper) 2))"))]
     (and
       (match (revision/plan before after) ((Some {edits (None)}) true) (_ false))
       (rechecks-cycle before after))))
 
 (test "adding and removing tests rechecks the import cycle and retains independent bodies"
   (let/* [
-    (helper "(fn helper [] i32/T 1)")
+    (helper "(export/fn helper [] i32/T 1)")
     (check "(test \"value\" (= (helper) 1))")
     (base (graph helper))
     (around (lambda [(with-test source/Program)]
@@ -372,7 +405,7 @@
     (and
       (around (graph (text/format check " " helper)))
       (around (graph (text/format helper " " check)))
-      (option/is-none (revision/plan base (graph (text/format helper " " check " (struct R [])")))))))
+      (option/is-none (revision/plan base (graph (text/format helper " " check " (export/struct R [])")))))))
 
 (test "a shared test checks its shorthand again after an adjacent declaration changes"
   (let/* [
@@ -382,10 +415,10 @@
       (match (source/load-entry "app.dx" (lambda [path]
         (match path
           ("app.dx" (variant _ Ok (text/format
-            "(import stable)\n(struct R [(" field " i32/T)])\n"
-            "(fn/private f [] i32/T " value ")\n"
+            "(import stable)\n(export/struct R [(" field " i32/T)])\n"
+            "(fn f [] i32/T " value ")\n"
             "(test \"item\" (let item (f) (= item (get (new R {:item}) item))))")))
-          ("stable.dx" (variant _ Ok "(fn id [(x i32/T)] i32/T x)"))
+          ("stable.dx" (variant _ Ok "(export/fn id [(x i32/T)] i32/T x)"))
           (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
         ((Ok graph) graph)
         (_ (trap)))))
@@ -410,30 +443,30 @@
       (result/is-ok (verify (load "item" "3"))))))
 
 (test "a public body edit rechecks the import cycle and reuses an independent generic function"
-  (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
+  (rechecks-cycle (graph "(export/fn helper [] i32/T 1)") (graph "(export/fn helper [] i32/T (stable/id 200))")))
 
 (test "length changes in separate bodies preserve a generic dependency through an import cycle"
   (let/* [
-    (short (graph "(fn/private helper [] i32/T 1)" :call "(+ (helper) 100)"))
-    (long (graph "(fn/private helper [] i32/T 12345)" :call "(helper)"))
-    (multi (graph "(fn/private helper [] i32/T (do \"🙂\"\r\n  3))" :call "(stable/id (helper))"))]
+    (short (graph "(fn helper [] i32/T 1)" :call "(+ (helper) 100)"))
+    (long (graph "(fn helper [] i32/T 12345)" :call "(helper)"))
+    (multi (graph "(fn helper [] i32/T (do \"🙂\"\r\n  3))" :call "(stable/id (helper))"))]
     (and (rechecks-cycle short long) (rechecks-cycle long short)
       (rechecks-cycle long multi) (rechecks-cycle multi short))))
 
-(fn/private shifted [(stable-first bool/T) (remove bool/T)] bool/T
+(fn shifted [(stable-first bool/T) (remove bool/T)] bool/T
   (let/* [
     (history (pipeline/history))
     (entry (text/format
       (if stable-first "(import stable) (import worker) " "(import worker) (import stable) ")
-      "(fn run [] i32/T (+ (worker/read) (stable/id 2)))"))
-    (short "(fn read [] i32/T 1)")
-    (long "(fn/private seed [] i32/T 1)\r\n(fn read [] i32/T (seed))")
+      "(export/fn run [] i32/T (+ (worker/read) (stable/id 2)))"))
+    (short "(export/fn read [] i32/T 1)")
+    (long "(fn seed [] i32/T 1)\r\n(export/fn read [] i32/T (seed))")
     (prepare (lambda [(worker text/T)]
       (let input (match (source/load "app.dx" (lambda [path]
         (match path
           ("app.dx" (variant _ Ok entry))
           ("worker.dx" (variant _ Ok (text/format "(import app)\r\n" worker)))
-          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x) (fn other [] i32/T 9)"))
+          ("stable.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x) (export/fn other [] i32/T 9)"))
           (_ (variant _ Err path)))))
         ((Ok value) value)
         (_ (trap)))
@@ -441,7 +474,7 @@
           ((Ok value) value)
           (_ (trap))))))
     (first (match (pipeline/check (prepare (if remove long short))) ((Ok items) items) (_ (trap))))
-    (bad (pipeline/check (prepare (text/format "(fn/private dropped [] i32/T missing)\r\n" long))))
+    (bad (pipeline/check (prepare (text/format "(fn dropped [] i32/T missing)\r\n" long))))
     (after (prepare (if remove short long)))
     (at (match (text/index-of entry "worker/read") ((Some offset) offset) (_ (trap))))
     (definition (pipeline/query-offset after at true))
@@ -449,9 +482,9 @@
     (start (if stable-first 1 (if remove 3 2)))
     (end (if stable-first 1 (if remove 2 3)))]
     (and
-      (match bad ((Err "worker.dx:2:30: unbound name 'missing'") true) (_ false))
+      (match bad ((Err "worker.dx:2:22: unbound name 'missing'") true) (_ false))
       (match definition
-        ((Ok value) (text/= value (if remove "worker.dx:2:5" "worker.dx:3:5")))
+        ((Ok value) (text/= value (if remove "worker.dx:2:12" "worker.dx:3:12")))
         (_ false))
       (! (ref/same (array/get first 0) (array/get last 0)))
       (ref/same (array/get first start) (array/get last end))
@@ -462,10 +495,10 @@
 
 (test "adding, replacing and removing type aliases rechecks a cycle and retains independent bodies"
   (let/* [
-    (helper "(fn/private helper [] i32/T 1)")
+    (helper "(fn helper [] i32/T 1)")
     (short (graph helper))
-    (plain (graph (text/format "(type/alias Number i32/T)\n" helper)))
-    (private (graph (text/format "(type/alias/private (Choice A) A)\n" helper)))
+    (plain (graph (text/format "(export/type Number i32/T)\n" helper)))
+    (private (graph (text/format "(type/alias (Choice A) A)\n" helper)))
     (ordinary (lambda [(before source/Program) (after source/Program)]
       (match (revision/plan before after)
         ((Some {edits (None)}) (rechecks-cycle before after))
@@ -479,7 +512,7 @@
 (test "record field edits recheck a cycle while retaining independent functions"
   (let/* [
     (change (lambda [(form text/T)]
-      (graph (text/format form " (fn/private helper [] i32/T 1)"))))
+      (graph (text/format form " (fn helper [] i32/T 1)"))))
     (ordinary (lambda [(kind text/T)]
       (let/* [
         (before (change (text/format "(" kind " Item [(value i32/T)])")))
@@ -497,23 +530,23 @@
         (b (change after))]
         (and (valid a) (valid b) (match (revision/plan a b) ((None) true) (_ false))))))
     (group (lambda [(form text/T)]
-      (text/format form " (struct Other []) (wasm/rec [Item Other])")))
-    (plain "(struct Item [(value i32/T)])")
-    (other "(struct Item [(value bool/T)])")]
+      (text/format form " (export/struct Other []) (wasm/rec [Item Other])")))
+    (plain "(export/struct Item [(value i32/T)])")
+    (other "(export/struct Item [(value bool/T)])")]
     (and
+      (ordinary "export/struct")
       (ordinary "struct")
-      (ordinary "struct/private")
-      (ordinary "struct/opaque")
-      (rejects plain "(struct Flag [(value i32/T)])")
-      (rejects plain "(struct/private Item [(value i32/T)])")
-      (rejects plain "(struct Item [(value i32/T)] :wasm/open)")
-      (rejects "(struct (Item T) [(value T)])" "(struct (Item T) [(value bool/T)])")
+      (ordinary "export/struct/opaque")
+      (rejects plain "(export/struct Flag [(value i32/T)])")
+      (rejects plain "(struct Item [(value i32/T)])")
+      (rejects plain "(export/struct Item [(value i32/T)] :wasm/open)")
+      (rejects "(export/struct (Item T) [(value T)])" "(export/struct (Item T) [(value bool/T)])")
       (rejects (group plain) (group other)))))
 
 (test "enum case edits recheck a cycle while retaining independent functions"
   (let/* [
     (change (lambda [(form text/T)]
-      (graph (text/format form " (fn/private helper [] i32/T 1)"))))
+      (graph (text/format form " (fn helper [] i32/T 1)"))))
     (ordinary (lambda [(kind text/T)]
       (let/* [
         (before (change (text/format "(" kind " Item (Empty) (Value i32/T))")))
@@ -526,17 +559,17 @@
         (match (pipeline/check ready) ((Ok _) (get ready graph)) (_ (trap))))))
     (independent (lambda [(a text/T) (b text/T)]
       (option/is-none (revision/plan (checked a) (checked b)))))
-    (plain "(enum Item (Empty))")
-    (rec " (struct A []) (struct B []) (wasm/rec [A B])")]
+    (plain "(export/enum Item (Empty))")
+    (rec " (export/struct A []) (export/struct B []) (wasm/rec [A B])")]
     (and
+      (ordinary "export/enum")
       (ordinary "enum")
-      (ordinary "enum/private")
-      (ordinary "enum/opaque")
-      (independent plain "(enum Other (Empty))")
-      (independent plain "(enum/private Item (Empty))")
-      (independent "(enum (Box A) (Value A))" "(enum (Box A) (Value A) (Empty))")
-      (independent plain "(enum Item (Empty) :derive [equal/Eq])")
-      (independent (text/format plain rec) (text/format "(enum Item (Other))" rec)))))
+      (ordinary "export/enum/opaque")
+      (independent plain "(export/enum Other (Empty))")
+      (independent plain "(enum Item (Empty))")
+      (independent "(export/enum (Box A) (Value A))" "(export/enum (Box A) (Value A) (Empty))")
+      (independent plain "(export/enum Item (Empty) :derive [equal/Eq])")
+      (independent (text/format plain rec) (text/format "(export/enum Item (Other))" rec)))))
 
 (test "enum case edits refresh imported patterns, coverage and module tags"
   (let/* [
@@ -546,11 +579,11 @@
         (match path
           ("app.dx" (variant _ Ok (text/format
             "(import bridge) (import item) (import stable) "
-            "(fn run [] i32/T (bridge/read (stable/id (variant item/Item Value 42))))")))
+            "(export/fn run [] i32/T (bridge/read (stable/id (variant item/Item Value 42))))")))
           ("bridge.dx" (variant _ Ok (text/format "(import item) "
-            "(fn read [(x item/Item)] i32/T (match x ((Value n) n) ((Empty) 0)))")))
-          ("item.dx" (variant _ Ok (text/format "(enum Item " cases ")")))
-          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+            "(export/fn read [(x item/Item)] i32/T (match x ((Value n) n) ((Empty) 0)))")))
+          ("item.dx" (variant _ Ok (text/format "(export/enum Item " cases ")")))
+          ("stable.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x)"))
           (_ (variant _ Err path)))))
         ((Ok input) input)
         (_ (trap)))
@@ -597,11 +630,11 @@
         (match path
           ("app.dx" (variant _ Ok (text/format
             "(import bridge :as b) (import item :as i) (import stable) "
-            "(fn run [] i32/T (b/read (stable/id (new i/Item 1))))")))
+            "(export/fn run [] i32/T (b/read (stable/id (new i/Item 1))))")))
           ("bridge.dx" (variant _ Ok (text/format "(import item :as i) " gap
-            "(fn read [(x i/Alias)] i32/T (do (set x n 2) (get x n)))")))
-          ("item.dx" (variant _ Ok (text/format "(struct Item [" field "]) (type/alias Alias Item)")))
-          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+            "(export/fn read [(x i/Alias)] i32/T (do (set x n 2) (get x n)))")))
+          ("item.dx" (variant _ Ok (text/format "(export/struct Item [" field "]) (export/type Alias Item)")))
+          ("stable.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x)"))
           (_ (variant _ Err path)))))
         ((Ok graph) graph)
         (_ (trap)))
@@ -643,13 +676,13 @@
         (match path
           ("app.dx" (variant _ Ok (text/format
             "(import bridge :as b) (import left :as a) (import stable) "
-            "(fn run [] i32/T (b/read (stable/id (new a/Item 1))))")))
+            "(export/fn run [] i32/T (b/read (stable/id (new a/Item 1))))")))
           ("bridge.dx" (variant _ Ok (text/format "(import palette :as p) " space
-            "(fn read [(value p/Chosen)] i32/T (get value data))")))
+            "(export/fn read [(value p/Chosen)] i32/T (get value data))")))
           ("palette.dx" (variant _ Ok (text/format
-            "(import left :as l) (import right :as r) (type/alias (Wrap A) A) (type/alias Chosen " choice ")")))
-          ((:or "left.dx" "right.dx") (variant _ Ok "(struct Item [(data i32/T)])"))
-          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+            "(import left :as l) (import right :as r) (export/type (Wrap A) A) (export/type Chosen " choice ")")))
+          ((:or "left.dx" "right.dx") (variant _ Ok "(export/struct Item [(data i32/T)])"))
+          ("stable.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x)"))
           (_ (variant _ Err path)))))
         ((Ok graph) graph)
         (_ (trap)))
@@ -685,33 +718,33 @@
   (let/* [
     (history (pipeline/history))
     (prepare (lambda [(doc text/T) (tail text/T)]
-      (let input (graph "(fn/private helper [] i32/T 1)" tail :doc doc)
+      (let input (graph "(fn helper [] i32/T 1)" tail :doc doc)
         (match (pipeline/prepare-edit history input "check" "")
           ((Ok prepared) prepared)
           (_ (trap))))))
     (first (match (pipeline/check (prepare "" "")) ((Ok items) items) (_ (trap))))
     (changed (prepare "; Reads 🙂.\r\n" "; EOF"))
-    (definition (pipeline/query changed 1 36 true))
+    (definition (pipeline/query changed 1 43 true))
     (items (match (pipeline/check changed) ((Ok checked) checked) (_ (trap))))]
     (and
-      (match definition ((Ok "bridge.dx:2:5") true) (_ false))
+      (match definition ((Ok "bridge.dx:2:12") true) (_ false))
       (! (ref/same (array/get first 1) (array/get items 1)))
       (ref/same (array/get first 4) (array/get items 4)))))
 
 (test "a gap can shift a long unchanged declaration with an inferred result"
   (let/* [
     (value (text/join (array/init 2048 (lambda [_] "0123456789abcdef0123456789abcdef")) ""))
-    (form (text/format "(fn/private note [] _ \"" value "\")"))
+    (form (text/format "(fn note [] _ \"" value "\")"))
     (load (lambda [(gap text/T)]
-      (graph "(fn/private helper [] i32/T 1)" form :doc gap)))]
+      (graph "(fn helper [] i32/T 1)" form :doc gap)))]
     (match (revision/plan (load "") (load "; Shift.\n"))
       ((Some _) true) (_ false))))
 
 (test "body edits allow changed gaps but cannot hide directives or signatures"
   (let/* [
     (program (lambda [(value text/T) (gap text/T) (result text/T) (last text/T)]
-      (graph (text/format "(fn/private helper [] i32/T " value ")" gap
-        "(fn/private second [] " result " " last ")"))))
+      (graph (text/format "(fn helper [] i32/T " value ")" gap
+        "(fn second [] " result " " last ")"))))
     (old (program "9" " ; same\n" "i32/T" "1"))
     (allows (lambda [(gap text/T) (result text/T)]
       (match (revision/plan old (program "900" gap result "2")) ((Some {edits (Some _)}) true) (_ false))))]
@@ -729,17 +762,17 @@
 
 (test "two edits in a cycle recheck their common importer and keep an independent dependency"
   (rechecks-cycle (edit "1")
-    (graph "(fn/private helper [] i32/T (stable/id 123))" :read "(+ 2 (worker/value))")))
+    (graph "(fn helper [] i32/T (stable/id 123))" :read "(+ 2 (worker/value))")))
 
-(fn/private siblings [(left text/T) (right text/T) (inline text/T) (signature text/T :default "i32/T")
+(fn siblings [(left text/T) (right text/T) (inline text/T) (signature text/T :default "i32/T")
   (gap text/T :default "")] source/Program
   (match (source/load "app.dx" (lambda [path]
     (match path
-      ("app.dx" (variant _ Ok "(import left) (import right) (import stable) (fn run [] i32/T (+ (left/a) (right/b)))"))
-      ("left.dx" (variant _ Ok (text/format "(fn/private base [] i32/T " left ") "
-        "(namespace local " gap "(fn x [] i32/T " inline ")) (fn a [] i32/T (+ (base) (local/x)))")))
-      ("right.dx" (variant _ Ok (text/format "(fn b [] " signature " " right ")")))
-      ("stable.dx" (variant _ Ok "(fn keep [] i32/T 0)"))
+      ("app.dx" (variant _ Ok "(import left) (import right) (import stable) (export/fn run [] i32/T (+ (left/a) (right/b)))"))
+      ("left.dx" (variant _ Ok (text/format "(fn base [] i32/T " left ") "
+        "(namespace local " gap "(export/fn x [] i32/T " inline ")) (export/fn a [] i32/T (+ (base) (local/x)))")))
+      ("right.dx" (variant _ Ok (text/format "(export/fn b [] " signature " " right ")")))
+      ("stable.dx" (variant _ Ok "(export/fn keep [] i32/T 0)"))
       (_ (variant _ Err path)))))
     ((Ok input) input)
     (_ (trap))))
@@ -772,10 +805,10 @@
       (match (source/load-entry "app.dx" (lambda [path]
         (match path
           ("app.dx" (variant _ Ok (text/format "(import left) (import left :as " alias ") (import stable) "
-            "(fn run [] i32/T (+ (left/a) (" alias "/a)))")))
-          ("left.dx" (variant _ Ok "(namespace local (import right) (fn x [] i32/T (right/b))) (fn a [] i32/T (local/x))"))
-          ("right.dx" (variant _ Ok (text/format "(import left) (fn b [] i32/T " value ")")))
-          ("stable.dx" (variant _ Ok "(fn a [] i32/T 1)"))
+            "(export/fn run [] i32/T (+ (left/a) (" alias "/a)))")))
+          ("left.dx" (variant _ Ok "(namespace local (import right) (export/fn x [] i32/T (right/b))) (export/fn a [] i32/T (local/x))"))
+          ("right.dx" (variant _ Ok (text/format "(import left) (export/fn b [] i32/T " value ")")))
+          ("stable.dx" (variant _ Ok "(export/fn a [] i32/T 1)"))
           (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some files))
         ((Ok input) input)
         (_ (trap)))))
@@ -821,19 +854,19 @@
       (match (source/load "app.dx" (lambda [path]
         (match path
           ("app.dx" (variant _ Ok "(import stable) (import dep) (import std/item)"))
-          ("stable.dx" (variant _ Ok "(fn keep [] i32/T 0)"))
-          ("dep.dx" (variant _ Ok (text/format "(fn a [] i32/T " n ")")))
-          ("std/item.dx" (variant _ Ok (text/format "(fn b [] i32/T " n ")")))
+          ("stable.dx" (variant _ Ok "(export/fn keep [] i32/T 0)"))
+          ("dep.dx" (variant _ Ok (text/format "(export/fn a [] i32/T " n ")")))
+          ("std/item.dx" (variant _ Ok (text/format "(export/fn b [] i32/T " n ")")))
           (_ (variant _ Err path)))) true)
         ((Ok input) input)
         (_ (trap)))))
     (expanded (lambda [(doc text/T)]
-      (let input (graph "(fn/private helper [] i32/T 1)"
-        "(trait Label (label [Self] i32/T)) (trait/view V :of Label :pack pack)" :doc doc)
+      (let input (graph "(fn helper [] i32/T 1)"
+        "(export/trait Label (label [Self] i32/T)) (export/trait/view V :of Label :pack pack)" :doc doc)
         (match (pipeline/prepare input "check" "") ((Ok pass) (get pass graph)) (_ (trap))))))
-    (item "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")
-    (old (graph "(fn/private helper [] i32/T 1)" item))
-    (next (graph "(fn/private helper [] i32/T 2)" item :read "(+ 1 (worker/value))"))]
+    (item "(export/trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")
+    (old (graph "(fn helper [] i32/T 1)" item))
+    (next (graph "(fn helper [] i32/T 2)" item :read "(+ 1 (worker/value))"))]
     (and
       (match (revision/plan (apply load "1") (apply load "2")) ((None) true) (_ false))
       (match (revision/plan (expanded "") (expanded "; Shift.\n")) ((None) true) (_ false))
@@ -842,14 +875,14 @@
 (test "generic body edits retain independent checks through effect and priority clauses"
   (and
     (rechecks-cycle
-      (graph "(fn (helper A) [(x A)] A x)" :call "(helper 1)")
-      (graph "(fn (helper A) [(x A)] A (stable/id x))" :call "(helper 1)"))
+      (graph "(export/fn (helper A) [(x A)] A x)" :call "(helper 1)")
+      (graph "(export/fn (helper A) [(x A)] A (stable/id x))" :call "(helper 1)"))
     (rechecks-cycle
-      (graph "(fn/private (helper A) [(x A)] i32/T :effects [] :priority [1] 1)" :call "(helper true)")
-      (graph "(fn/private (helper A) [(x A)] i32/T :effects [] :priority [1] 20)" :call "(helper true)"))
+      (graph "(fn (helper A) [(x A)] i32/T :effects [] :priority [1] 1)" :call "(helper true)")
+      (graph "(fn (helper A) [(x A)] i32/T :effects [] :priority [1] 20)" :call "(helper true)"))
     (rechecks-cycle
-      (graph "(fn helper [] i32/T :effects [] 1)")
-      (graph "(fn helper [] i32/T :effects [] (stable/id 2))"))))
+      (graph "(export/fn helper [] i32/T :effects [] 1)")
+      (graph "(export/fn helper [] i32/T :effects [] (stable/id 2))"))))
 
 (test "function replacements preserve independent units but require ordinary checks after a count, header or inference edit"
   (let/* [
@@ -858,34 +891,34 @@
     (rejects (lambda [(a source/Program) (b source/Program)]
       (match (revision/plan a b) ((None) true) (_ false))))
     (old (edit "1"))
-    (implementation "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")]
+    (implementation "(export/trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")]
     (and
-      (ordinary (graph "(fn (helper A) [] i32/T 1)") (graph "(fn (helper B) [] i32/T 2)"))
-      (ordinary (graph "(fn (helper (A Eq)) [] i32/T 1)") (graph "(fn (helper (A Ord)) [] i32/T 2)"))
-      (ordinary (graph "(fn helper [] i32/T :effects [read] 1)") (graph "(fn helper [] i32/T :effects [tick] 2)"))
-      (ordinary (graph "(fn helper [] i32/T :priority [1] 1)") (graph "(fn helper [] i32/T :priority [2] 2)"))
-      (ordinary old (graph "(fn helper [] i32/T 2)"))
-      (ordinary (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] f32/T 2)"))
-      (ordinary old (graph "(fn/private helper [] f32/T 2)"))
-      (ordinary old (graph "(fn/private helper [] i32/T :effects [] 2)"))
-      (ordinary (graph "(fn/private helper [] _ 1)") (graph "(fn/private helper [] _ 2)"))
-      (ordinary (graph "(fn/private helper [] (-> (Box _)) a)") (graph "(fn/private helper [] (-> (Box _)) b)"))
-      (ordinary (graph "(fn/private helper [] (-> i32/T) a)") (graph "(fn/private helper [] (-> f32/T) b)"))
-      (rejects old (graph "(fn/private helper [] i32/T 2)" "(import stable)"))
-      (ordinary old (graph "(fn/private helper [] i32/T 2) (fn extra [] i32/T 0)"))
-      (ordinary (graph "(fn extra [] i32/T 0) (fn/private helper [] i32/T 2)") old)
-      (ordinary (graph "(fn helper [] i32/T 1) (struct Token [])")
-        (graph "(fn/private next [] i32/T 2) (struct Token []) (fn helper [] i32/T (next))"))
-      (rejects old (graph "(fn/private helper [] i32/T 2) (struct Token [])"))
-      (rejects old (graph "(fn/private helper [] i32/T 2) (import/fn side \"env\" \"side\" [] i32/T)"))
-      (ordinary old (graph "(fn/private helper [] i32/T 2) (test \"extra\" true)"))
-      (rejects (graph "(struct A []) (struct B []) (fn helper [] i32/T 1)")
-        (graph "(struct B []) (fn extra [] i32/T 0) (struct A []) (fn helper [] i32/T 2)"))
-      (rejects old (graph "(struct Helper [])"))
-      (rejects (graph "(fn/private helper [] i32/T 1)" implementation)
-        (graph "(fn/private helper [] i32/T 2)" implementation)))))
+      (ordinary (graph "(export/fn (helper A) [] i32/T 1)") (graph "(export/fn (helper B) [] i32/T 2)"))
+      (ordinary (graph "(export/fn (helper (A Eq)) [] i32/T 1)") (graph "(export/fn (helper (A Ord)) [] i32/T 2)"))
+      (ordinary (graph "(export/fn helper [] i32/T :effects [read] 1)") (graph "(export/fn helper [] i32/T :effects [tick] 2)"))
+      (ordinary (graph "(export/fn helper [] i32/T :priority [1] 1)") (graph "(export/fn helper [] i32/T :priority [2] 2)"))
+      (ordinary old (graph "(export/fn helper [] i32/T 2)"))
+      (ordinary (graph "(export/fn helper [] i32/T 1)") (graph "(export/fn helper [] f32/T 2)"))
+      (ordinary old (graph "(fn helper [] f32/T 2)"))
+      (ordinary old (graph "(fn helper [] i32/T :effects [] 2)"))
+      (ordinary (graph "(fn helper [] _ 1)") (graph "(fn helper [] _ 2)"))
+      (ordinary (graph "(fn helper [] (-> (Box _)) a)") (graph "(fn helper [] (-> (Box _)) b)"))
+      (ordinary (graph "(fn helper [] (-> i32/T) a)") (graph "(fn helper [] (-> f32/T) b)"))
+      (rejects old (graph "(fn helper [] i32/T 2)" "(import stable)"))
+      (ordinary old (graph "(fn helper [] i32/T 2) (export/fn extra [] i32/T 0)"))
+      (ordinary (graph "(export/fn extra [] i32/T 0) (fn helper [] i32/T 2)") old)
+      (ordinary (graph "(export/fn helper [] i32/T 1) (export/struct Token [])")
+        (graph "(fn next [] i32/T 2) (export/struct Token []) (export/fn helper [] i32/T (next))"))
+      (rejects old (graph "(fn helper [] i32/T 2) (export/struct Token [])"))
+      (rejects old (graph "(fn helper [] i32/T 2) (export/import/fn side \"env\" \"side\" [] i32/T)"))
+      (ordinary old (graph "(fn helper [] i32/T 2) (test \"extra\" true)"))
+      (rejects (graph "(export/struct A []) (export/struct B []) (export/fn helper [] i32/T 1)")
+        (graph "(export/struct B []) (export/fn extra [] i32/T 0) (export/struct A []) (export/fn helper [] i32/T 2)"))
+      (rejects old (graph "(export/struct Helper [])"))
+      (rejects (graph "(fn helper [] i32/T 1)" implementation)
+        (graph "(fn helper [] i32/T 2)" implementation)))))
 
-(fn/private editor [(history pipeline/History) (value text/T)] pipeline/Prepared
+(fn editor [(history pipeline/History) (value text/T)] pipeline/Prepared
   (match (pipeline/prepare-edit history (edit value) "check" "")
     ((Ok prepared) prepared)
     (_ (trap))))
@@ -896,7 +929,7 @@
     (depth 8192)
     (left (text/repeat "(array/T " depth))
     (right (text/repeat ")" depth))
-    (head (text/format "(fn use [(x " left))
+    (head (text/format "(export/fn use [(x " left))
     (prepare (lambda [(leaf text/T)]
       (let code (text/format head leaf right ")] unit/T ())")
         (match (source/single (source/create "app.dx" code))
@@ -908,7 +941,7 @@
       (let pass (prepare leaf)
         (and
           (result/is-ok (pipeline/check pass))
-          (match (pipeline/query-offset pass 4 false)
+          (match (pipeline/query-offset pass 11 false)
             ((Ok type) (text/= type (text/format "(-> " left leaf right " unit/T)")))
             (_ false))
           (result/is-ok (build/prepared pass true))))))]
@@ -924,13 +957,13 @@
     (depth 512)
     (left (text/repeat "(FnRef " depth))
     (build (lambda [(header text/T) (sibling text/T) (leaf text/T)]
-      (let code (text/format header "(fn use [(x " left leaf
+      (let code (text/format header "(export/fn use [(x " left leaf
         (text/repeat (text/format " " sibling ")") depth) ")] unit/T ())")
         (match (source/single (source/create "app.dx" code))
           ((Ok input) (build/module (build/cache) input))
           (_ (trap))))))
     (direct (build "" "(array/T i64/T)" "i32/T"))
-    (aliased (build "(type/alias Wide (array/T i64/T))\n" "Wide" "i32/T"))
+    (aliased (build "(export/type Wide (array/T i64/T))\n" "Wide" "i32/T"))
     (changed (build "" "(array/T f32/T)" "i32/T"))]
     (and
       (result/is-ok direct)
@@ -945,12 +978,12 @@
     (build (lambda [(header text/T) (sibling text/T)]
       (let/* [
         (prefix (text/repeat (text/format "(FnRef " sibling " (Nullable ") depth))
-        (code (text/format header "(fn use [(x " prefix "(FnRef i32/T)" suffix ")] unit/T ())"))]
+        (code (text/format header "(export/fn use [(x " prefix "(FnRef i32/T)" suffix ")] unit/T ())"))]
         (match (source/single (source/create "app.dx" code))
           ((Ok input) (build/module (build/cache) input))
           (_ (trap))))))
     (direct (build "" "(array/T (array/T i64/T))"))
-    (aliased (build "(type/alias Wide (array/T (array/T i64/T)))\n" "Wide"))
+    (aliased (build "(export/type Wide (array/T (array/T i64/T)))\n" "Wide"))
     (changed (build "" "(array/T (array/T f32/T))"))]
     (and
       (result/is-ok direct)
@@ -967,15 +1000,15 @@
             (aliases (array/init (+ depth 1) (lambda [index]
               (let slot (if forward (- depth index) index)
                 (if (= slot 0)
-                  (if (text/= kind "nullable") "(type/alias Slot0 (-> i32/T))" "(type/alias Slot0 bool/T)")
+                  (if (text/= kind "nullable") "(export/type Slot0 (-> i32/T))" "(export/type Slot0 bool/T)")
                   (let/* [
                     (prior (text/format "Slot" (- slot 1)))
                     (body (match kind
                       ("native" (text/format "(FnRef i32/T " prior ")"))
                       ("nullable" (text/format "(-> (Nullable " prior ") i32/T)"))
                       (_ (text/format "(-> " prior " i32/T)"))))]
-                    (text/format "(type/alias Slot" slot " " body ")")))))))
-            (code (text/format (text/join aliases "\n") "\n(fn use [(x Slot" depth ")] unit/T ())"))]
+                    (text/format "(export/type Slot" slot " " body ")")))))))
+            (code (text/format (text/join aliases "\n") "\n(export/fn use [(x Slot" depth ")] unit/T ())"))]
             (match (source/single (source/create "app.dx" code))
               ((Ok input) (build/module (build/cache) input))
               (_ (trap))))))
@@ -1020,11 +1053,11 @@
         (input (match (source/load-entry "app.dx" (lambda [path]
           (match path
             ("app.dx" (variant _ Ok (text/format "(import std/worker) "
-              "(fn main [] unit/T (do (worker/read " value ") ())) (export \"probe\" worker/read)")))
+              "(export/fn main [] unit/T (do (worker/read " value ") ())) (export \"probe\" worker/read)")))
             ("std/worker.dx" (variant _ Ok (text/format "(import std/" name " :as h) "
-              "(fn read [(x i32/T)] i32/T (+ x (h/value)))")))
-            ("std/helper.dx" (variant _ Ok (text/format "(fn value [] i32/T " helper ")")))
-            ("std/other.dx" (variant _ Ok "(fn value [] i32/T 9)"))
+              "(export/fn read [(x i32/T)] i32/T (+ x (h/value)))")))
+            ("std/helper.dx" (variant _ Ok (text/format "(export/fn value [] i32/T " helper ")")))
+            ("std/other.dx" (variant _ Ok "(export/fn value [] i32/T 9)"))
             (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse (variant _ Some documents))
           ((Ok graph) graph)
           (_ (trap))))
@@ -1043,21 +1076,21 @@
       (same "4" "helper" "5" true)
       (same "7" "helper" "5" true))))
 
-(fn/private saved [(input pipeline/Prepared)] position/Checked
+(fn saved [(input pipeline/Prepared)] position/Checked
   (match (get input positions)
     ((Some cache) (match (position/saved cache) ((Some pass) pass) (_ (trap))))
     (_ (trap))))
 
-(fn/private callback-edit [(history pipeline/History) (entry text/T) (target text/T) (gap text/T :default "")]
+(fn callback-edit [(history pipeline/History) (entry text/T) (target text/T) (gap text/T :default "")]
   pipeline/Prepared
   (let input (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok (text/format "(import proxy :as p) (import keep) " entry)))
-      ("proxy.dx" (variant _ Ok (text/format gap "(import origin :as s) (fn select [] (-> i32/T) (let f (s/get) f))")))
+      ("proxy.dx" (variant _ Ok (text/format gap "(import origin :as s) (export/fn select [] (-> i32/T) (let f (s/get) f))")))
       ("origin.dx" (variant _ Ok (text/format
-        "(import/fn read \"env\" \"read\" [] i32/T) (fn/private pure [] i32/T 1) "
-        "(fn get [] (-> i32/T) (let alias " target " alias))")))
-      ("keep.dx" (variant _ Ok "(fn keep [] i32/T 1)"))
+        "(export/import/fn read \"env\" \"read\" [] i32/T) (fn pure [] i32/T 1) "
+        "(export/fn get [] (-> i32/T) (let alias " target " alias))")))
+      ("keep.dx" (variant _ Ok "(export/fn keep [] i32/T 1)"))
       (_ (variant _ Err path)))))
     ((Ok graph) graph)
     (_ (trap)))
@@ -1065,12 +1098,12 @@
       ((Ok prepared) prepared)
       (_ (trap)))))
 
-(fn/private complete [(prepared pipeline/Prepared)] bool/T
+(fn complete [(prepared pipeline/Prepared)] bool/T
   (match (get prepared positions)
     ((Some state) (match (position/saved state) ((Some _) true) (_ false)))
     (_ (trap))))
 
-(fn/private offered [(prepared pipeline/Prepared)] (array/T body/Function)
+(fn offered [(prepared pipeline/Prepared)] (array/T body/Function)
   (match (get prepared positions)
     ((Some cache) (position/for-emission cache (get prepared graph) (get prepared index) :baseline true))
     (_ (trap))))
@@ -1080,9 +1113,9 @@
     (history (pipeline/history))
     (prepare (lambda [(state pipeline/History) (bound text/T) (target text/T)]
       (callback-edit state (text/format
-        "(type/alias Action (-> i32/T" bound ")) "
-        "(fn/private use [(f Action)] i32/T (f)) "
-        "(fn run [] i32/T (use (p/select)))") target)))
+        "(export/type Action (-> i32/T" bound ")) "
+        "(fn use [(f Action)] i32/T (f)) "
+        "(export/fn run [] i32/T (use (p/select)))") target)))
     (first (prepare history "" "read"))
     (checked (pipeline/check first))
     (next (prepare history " :effects []" "read"))
@@ -1108,7 +1141,7 @@
     (run (lambda [(plain bool/T)]
       (let/* [
         (history (pipeline/history))
-        (entry "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+        (entry "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ()))")
         (first (callback-edit history entry "pure"))
         (built (build/prepared first plain))
         (next (callback-edit history entry "read"))
@@ -1118,7 +1151,7 @@
         (broken (callback-edit history entry "missing"))
         (issue (pipeline/check broken))
         (repair (lambda [(state pipeline/History)]
-          (callback-edit state (text/format "(fn/private helper [] i32/T 1) " entry) "pure" "\n")))
+          (callback-edit state (text/format "(fn helper [] i32/T 1) " entry) "pure" "\n")))
         (again (repair history))
         (control (repair (pipeline/history)))
         (checked (pipeline/check again))
@@ -1144,7 +1177,7 @@
   (let/* [
     (history (pipeline/history))
     (entry (text/format
-      "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ())) "
+      "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ())) "
       "(test \"bad\" (= (run) missing))"))
     (first (callback-edit history entry "pure"))
     (built (build/prepared first false))
@@ -1163,7 +1196,7 @@
 (test "new tests report invalid bodies and duplicate names before a repair"
   (let/* [
     (history (pipeline/history))
-    (base "(fn run [] i32/T (keep/keep))\n(test \"keep\" true)\n")
+    (base "(export/fn run [] i32/T (keep/keep))\n(test \"keep\" true)\n")
     (verify (lambda [(extra text/T)]
       (pipeline/verify (callback-edit history (text/format base extra) "pure"))))]
     (and
@@ -1179,8 +1212,8 @@
 
 (test "resident builds bound checked dependencies across distinct source files"
   (let/* [
-    (entry "(import dep) (fn answer [] i32/T (dep/value))")
-    (dep "(fn value [] i32/T 42) ;")
+    (entry "(import dep) (export/fn answer [] i32/T (dep/value))")
+    (dep "(export/fn value [] i32/T 42) ;")
     (fixed (+ (text/code-unit-length entry) (text/code-unit-length dep)))
     (accepts (lambda [(size i32/T) (resident bool/T) (expected bool/T)]
       (let/* [
@@ -1212,16 +1245,16 @@
     (load (lambda [(body text/T)]
       (match (source/load-entry "app.dx" (lambda [path]
         (match path
-          ("app.dx" (variant _ Ok "(import dep) (import stable) (fn answer [] i32/T (+ (dep/value) (stable/value)))"))
+          ("app.dx" (variant _ Ok "(import dep) (import stable) (export/fn answer [] i32/T (+ (dep/value) (stable/value)))"))
           ("dep.dx" (variant _ Ok body))
-          ("stable.dx" (variant _ Ok "(fn value [] i32/T 1)"))
-          ("left.dx" (variant _ Ok "(fn value [] i32/T 41)"))
-          ("right.dx" (variant _ Ok "(fn value [] i32/T 42)"))
-          ("host.dx" (variant _ Ok "(import/fn read \"env\" \"read\" [] i32/T)"))
+          ("stable.dx" (variant _ Ok "(export/fn value [] i32/T 1)"))
+          ("left.dx" (variant _ Ok "(export/fn value [] i32/T 41)"))
+          ("right.dx" (variant _ Ok "(export/fn value [] i32/T 42)"))
+          ("host.dx" (variant _ Ok "(export/import/fn read \"env\" \"read\" [] i32/T)"))
           (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
         ((Ok input) input)
         (_ (trap)))))
-    (before (load "(import left) (fn value [] i32/T (left/value))"))
+    (before (load "(import left) (export/fn value [] i32/T (left/value))"))
     (history (pipeline/history))
     (prepare (lambda [(state pipeline/History) (input source/Program)]
       (match (pipeline/prepare-edit state input "function" "") ((Ok ready) ready) (_ (trap)))))
@@ -1242,16 +1275,16 @@
                 (equal/same (text/= (get (get unit body) owner) "stable")
                   (array/any (get before units) (lambda [old] (ref/same old unit)))))))
             (_ false))))))
-    (plain "(fn value [] i32/T 43)")]
+    (plain "(export/fn value [] i32/T 43)")]
     (and
       (result/is-ok first)
-      (same "(fn value [] i32/T true)" false)
+      (same "(export/fn value [] i32/T true)" false)
       (same plain true)
-      (same "(import right) (fn value [] i32/T (right/value))" true)
-      (same "(import left) (import right) (fn value [] i32/T (+ (left/value) (right/value)))" true)
-      (same "(fn value [] bool/T true)" false)
-      (option/is-none (revision/relink before (load "(import host) (fn value [] i32/T (host/read))")))
-      (option/is-none (revision/relink (load "(import host) (fn value [] i32/T (host/read))") (load plain))))))
+      (same "(import right) (export/fn value [] i32/T (right/value))" true)
+      (same "(import left) (import right) (export/fn value [] i32/T (+ (left/value) (right/value)))" true)
+      (same "(export/fn value [] bool/T true)" false)
+      (option/is-none (revision/relink before (load "(import host) (export/fn value [] i32/T (host/read))")))
+      (option/is-none (revision/relink (load "(import host) (export/fn value [] i32/T (host/read))") (load plain))))))
 
 (test "fresh builds use planned declarations before checking an edit"
   (let/* [
@@ -1280,11 +1313,11 @@
 (test "fresh builds after a position-only baseline still validate exports when a helper appears"
   (let/* [
     (history (pipeline/history))
-    (entry (text/format "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ())) "
+    (entry (text/format "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ())) "
       "(module/exports explicit) (export \"run\" missing)"))
     (first (callback-edit history entry "pure"))
     (query (pipeline/selector-details first "(atom p/select)"))
-    (changed (text/format "(fn/private extra [] i32/T 0) " entry))
+    (changed (text/format "(fn extra [] i32/T 0) " entry))
     (next (callback-edit history changed "read"))
     (fresh (callback-edit (pipeline/history) changed "read"))
     (rejects (lambda [(plain bool/T)]
@@ -1302,7 +1335,7 @@
 (test "fresh builds after a cursor query must resolve the edited callback through its importers"
   (let/* [
     (history (pipeline/history))
-    (entry "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+    (entry "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ()))")
     (first (callback-edit history entry "pure"))
     (_ (pipeline/check first))
     (next (callback-edit history entry "read"))
@@ -1322,16 +1355,16 @@
       (equal/same (pipeline/effects next "app" (array/literal _ "run"))
         (pipeline/effects fresh "app" (array/literal _ "run"))))))
 
-(fn/private prediction-edit [(history pipeline/History) (value text/T) (hint bool/T)] pipeline/Prepared
+(fn prediction-edit [(history pipeline/History) (value text/T) (hint bool/T)] pipeline/Prepared
   (let input (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok (text/format "(import worker) (import stable) "
-        "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value ")) "
-        "(fn main [] unit/T ()) (export \"probe\" run)")))
-      ("worker.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
-        "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ "
+        "(export/fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value ")) "
+        "(export/fn main [] unit/T ()) (export \"probe\" run)")))
+      ("worker.dx" (variant _ Ok (text/format "(fn inc [(n i32/T)] i32/T (+ n 1)) "
+        "(export/fn use [(f (FnRef i32/T i32/T))] i32/T (+ "
         (if hint "(call/targets [(inc 95)] (apply f 40))" "(apply f 40)") " (inc 0)))")))
-      ("stable.dx" (variant _ Ok "(fn id [] i32/T 1)"))
+      ("stable.dx" (variant _ Ok "(export/fn id [] i32/T 1)"))
       (_ (variant _ Err path)))))
     ((Ok graph) graph)
     (_ (trap)))
@@ -1367,7 +1400,7 @@
     (history (pipeline/history))
     (run (lambda [(header text/T) (isolated bool/T) (local bool/T)]
       (let/* [
-        (entry (text/format header " (fn run [] i32/T (apply (p/select)))"))
+        (entry (text/format header " (export/fn run [] i32/T (apply (p/select)))"))
         (first (callback-edit history entry "pure"))
         (compare (lambda [(target text/T)]
           (let/* [
@@ -1389,11 +1422,11 @@
           (equal/same (get (saved first) isolated-edits) (variant (option/T bool/T) Some isolated))
           (equal/same (get (saved first) independent-entry)
             (if isolated (variant (option/T bool/T) Some local) (variant _ None)))))))
-    (plain "(struct Token [(value i32/T)]) (fn/private id [(x i32/T)] i32/T x)")]
+    (plain "(export/struct Token [(value i32/T)]) (fn id [(x i32/T)] i32/T x)")]
     (and
       (run plain true true)
-      (run "(struct Flag [(value bool/T)]) (fn/private (id A) [(x A)] A x)" true false)
-      (run "(struct Scalar [(value f32/T)]) (fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
+      (run "(export/struct Flag [(value bool/T)]) (fn (id A) [(x A)] A x)" true false)
+      (run "(export/struct Scalar [(value f32/T)]) (fn id [(x i32/T)] i32/T :effects [] x)" false false)
       (run plain true true))))
 
 (test "plain module builds recheck the whole import cycle after signature and inference edits"
@@ -1406,22 +1439,22 @@
         (and (equal/same (result/is-ok actual) valid)
           (equal/same actual (build/module (build/cache) input))))))]
     (and
-      (same "(fn/private helper [] i32/T 1)" true)
-      (same "(fn/private helper [] _ false)" false)
-      (same "(fn/private helper [] _ (stable/id 7))" true)
-      (same "(fn helper [] bool/T true)" false)
-      (same "(fn renamed [] i32/T 2)" false)
-      (same "(fn helper [] i32/T :effects [] 2)" true)
-      (same "(fn/private helper [] i32/T 1)" true))))
+      (same "(fn helper [] i32/T 1)" true)
+      (same "(fn helper [] _ false)" false)
+      (same "(fn helper [] _ (stable/id 7))" true)
+      (same "(export/fn helper [] bool/T true)" false)
+      (same "(export/fn renamed [] i32/T 2)" false)
+      (same "(export/fn helper [] i32/T :effects [] 2)" true)
+      (same "(fn helper [] i32/T 1)" true))))
 
-(fn/private independent-call [(helper text/T) (call text/T) (full bool/T) (allowed bool/T)] bool/T
+(fn independent-call [(helper text/T) (call text/T) (full bool/T) (allowed bool/T)] bool/T
   (let/* [
     (input (match (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok (text/format
-          "(import std/helper :as s) (import local :as l) (fn run [] i32/T " call ")")))
+          "(import std/helper :as s) (import local :as l) (export/fn run [] i32/T " call ")")))
         ("std/helper.dx" (variant _ Ok helper))
-        ("local.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+        ("local.dx" (variant _ Ok "(export/fn (id A) [(x A)] A x)"))
         (_ (variant _ Err path)))) true)
       ((Ok value) value)
       (_ (trap))))
@@ -1433,7 +1466,7 @@
 
 (test "same-offset standard and local generic calls have different isolation requirements"
   (let direct (lambda [(call text/T) (local bool/T)]
-    (independent-call "(fn (id A) [(x A)] A x)" call local (! local)))
+    (independent-call "(export/fn (id A) [(x A)] A x)" call local (! local)))
     (and
       (direct "(s/id 1)" false)
       (direct "(l/id 1)" true)
@@ -1442,11 +1475,11 @@
       (direct "(if true (s/id 4) (l/id 5))" true)
       (direct "(let f (lambda [] (l/id 6)) (s/id 7))" true))))
 
-(fn/private saturated [(run (-> text/T text/T bool/T))] bool/T
+(fn saturated [(run (-> text/T text/T bool/T))] bool/T
   ; A stride of 33 code units covers all 32 possible target bits.
   (let/* [
     (helpers (array/init 32 (lambda [i]
-      (let form (text/format "(fn (g" i " A) [(x A)] A x)")
+      (let form (text/format "(export/fn (g" i " A) [(x A)] A x)")
         (text/format form (text/slice-code-units "                " 0 (- 33 (text/code-unit-length form))))))))
     (calls (array/init 32 (lambda [i] (text/format "(s/g" i " " i ")"))))]
     (apply run (text/join helpers "") (text/join calls " "))))
@@ -1457,16 +1490,16 @@
 
 (test "standard roots retain partial masks, saturated masks and colliding local declarations"
   (let/* [
-    (imported "std/grow.dx:1:173: expanding generic method is unsupported")
-    (own "std/self.dx:1:161: expanding generic method is unsupported")
+    (imported "std/grow.dx:1:194: expanding generic method is unsupported")
+    (own "std/self.dx:1:182: expanding generic method is unsupported")
     (recurse "(method Measure read (new Box x))")
     (helper (lambda [(bound text/T) (body text/T)] (text/format
-      "(trait Measure (read [Self] i32/T :default fallback)) "
-      "(struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) "
-      "(fn (fallback (T Measure)) [(x T)] i32/T " bound body ") ")))
+      "(export/trait Measure (read [Self] i32/T :default fallback)) "
+      "(export/struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) "
+      "(export/fn (fallback (T Measure)) [(x T)] i32/T " bound body ") ")))
     (check (lambda [(entry text/T) (call text/T) (expected text/T) (helpers text/T)]
       (let/* [
-        (run (text/format "(fn run [] i32/T " call ")"))
+        (run (text/format "(export/fn run [] i32/T " call ")"))
         (input (match (source/load entry (lambda [path]
           (match path
             ("app.dx" (variant _ Ok (text/format
@@ -1486,7 +1519,7 @@
       ; Both fallback declarations start at the same offset.
       ; Calling the local one leaves the standard helper's effect diagnostic first.
       (check "app.dx" "(l/fallback 0)"
-        "std/grow.dx:1:161: cannot verify :effects []: fallback -> trait method read" "")
+        "std/grow.dx:1:182: cannot verify :effects []: fallback -> trait method read" "")
       (check "app.dx" "(g/fallback 0)" imported "")
       (check "std/self.dx" "(apply (ref/func fallback) 0)" own "")
       (check "std/self.dx" "(let f (lambda [] (fallback 0)) 1)" own "")
@@ -1495,10 +1528,10 @@
 
 (test "function headers keep one independent body baseline and separate specialization decisions"
   (let/* [
-    (plain "(fn/private id [(x i32/T)] i32/T x)")
-    (generic "(fn/private (id A) [(x A)] A x)")
-    (bounded "(fn/private id [(x i32/T)] i32/T :effects [] x)")
-    (entry (lambda [(header text/T)] (text/format header " (fn run [] i32/T (apply (p/select)))")))
+    (plain "(fn id [(x i32/T)] i32/T x)")
+    (generic "(fn (id A) [(x A)] A x)")
+    (bounded "(fn id [(x i32/T)] i32/T :effects [] x)")
+    (entry (lambda [(header text/T)] (text/format header " (export/fn run [] i32/T (apply (p/select)))")))
     (run (lambda [(before text/T) (after text/T) (isolated bool/T) (local bool/T)]
       (let/* [
         (history (pipeline/history))
@@ -1533,9 +1566,9 @@
 (test "redoing a recorded header shares verification until an independent replacement"
   (let/* [
     (history (pipeline/history))
-    (run "(fn run [] i32/T (apply (p/select)))")
-    (more (text/format "(fn extra [] i32/T 2) " run))
-    (replace (text/format "(struct New [(value i32/T)]) " run))
+    (run "(export/fn run [] i32/T (apply (p/select)))")
+    (more (text/format "(export/fn extra [] i32/T 2) " run))
+    (replace (text/format "(export/struct New [(value i32/T)]) " run))
     (first (callback-edit history run "pure"))
     (_ (pipeline/check first))
     (edited (callback-edit history more "pure"))
@@ -1572,10 +1605,10 @@
   (let/* [
     (history (pipeline/history))
     (entry (lambda [(prefix text/T)]
-      (text/format prefix " (fn run [] i32/T (let helper (p/select) (helper))) "
+      (text/format prefix " (export/fn run [] i32/T (let helper (p/select) (helper))) "
         "(module/exports explicit) (export \"helper\" helper)")))
-    (valid (entry "(fn helper [] i32/T 1)"))
-    (hidden (entry "(fn hidden [] i32/T 1)"))
+    (valid (entry "(export/fn helper [] i32/T 1)"))
+    (hidden (entry "(export/fn hidden [] i32/T 1)"))
     (first (callback-edit history valid "pure"))
     (_ (pipeline/check first))
     (removed (callback-edit history hidden "pure"))
@@ -1597,8 +1630,8 @@
 
 (test "redoing a header defers recording until the next build"
   (let/* [
-    (run "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
-    (more (text/format "(fn extra [] i32/T 2) " run))
+    (run "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ()))")
+    (more (text/format "(export/fn extra [] i32/T 2) " run))
     (both (array/literal bool/T true false))
     (exercise (lambda [(plain bool/T) (build-first bool/T) (baseline bool/T)]
       (let/* [
@@ -1638,9 +1671,9 @@
 (test "redoing a header ignores failed builds and builds of a replaced baseline"
   (let/* [
     (history (pipeline/history))
-    (run "(fn run [] i32/T (apply (p/select)))")
-    (more (text/format "(fn extra [] i32/T 2) " run))
-    (prior (callback-edit history (text/format "(struct New [(value i32/T)]) " run) "pure"))
+    (run "(export/fn run [] i32/T (apply (p/select)))")
+    (more (text/format "(export/fn extra [] i32/T 2) " run))
+    (prior (callback-edit history (text/format "(export/struct New [(value i32/T)]) " run) "pure"))
     (_ (pipeline/check prior))
     (built (build/prepared prior true))
     (first (callback-edit history run "pure"))
@@ -1670,8 +1703,8 @@
 (test "redoing a large file defers recording through a command build until a module needs it"
   (let/* [
     (history (pipeline/history))
-    (run "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
-    (more (text/format "(fn extra [] i32/T 2) " run))
+    (run "(export/fn run [] i32/T (apply (p/select))) (export/fn main [] unit/T (do (run) ()))")
+    (more (text/format "(export/fn extra [] i32/T 2) " run))
     (gap (text/format ";" (text/repeat "0123456789abcdef" 65536) "\n"))
     (first (callback-edit history run "pure" gap))
     (_ (pipeline/check first))
@@ -1697,7 +1730,7 @@
     (initial (editor history "1"))
     (_ (pipeline/check initial))
     (open (lambda [(session pipeline/History) (value text/T)]
-      (let input (graph (text/format "(fn/private add [(x i32/T)] i32/T " value ")") :call "(add 3)" :doc "; Moved 🙂.\r\n")
+      (let input (graph (text/format "(fn add [(x i32/T)] i32/T " value ")") :call "(add 3)" :doc "; Moved 🙂.\r\n")
         (match (pipeline/prepare-edit session input "check" "") ((Ok prepared) prepared) (_ (trap))))))
     (changed (open history "x"))
     (first (pipeline/verify changed))
@@ -1708,7 +1741,7 @@
         (and
           (result/is-ok (pipeline/verify current))
           (! (complete current))
-          (match (pipeline/query current 1 36 true) ((Ok "bridge.dx:2:5") true) (_ false))
+          (match (pipeline/query current 1 43 true) ((Ok "bridge.dx:2:12") true) (_ false))
           (equal/same (pipeline/calls current true) (pipeline/calls fresh true))
           (equal/same (build/prepared current true) (build/prepared fresh true))))))]
     (and
@@ -1725,10 +1758,10 @@
 (test "a recorded header change cannot authorize a missing export or a stale callback effect"
   (let/* [
     (history (pipeline/history))
-    (valid "(fn helper [] i32/T 1) ")
-    (renamed "(fn missing [] i32/T 1) ")
+    (valid "(export/fn helper [] i32/T 1) ")
+    (renamed "(export/fn missing [] i32/T 1) ")
     (entry (lambda [(prefix text/T)]
-      (text/format prefix "(fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"helper\" helper)")))
+      (text/format prefix "(export/fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"helper\" helper)")))
     (initial (callback-edit history (entry valid) "pure"))
     (_ (pipeline/check initial))
     (changed (callback-edit history (entry renamed) "pure"))
@@ -1736,7 +1769,7 @@
     (next (callback-edit history (entry renamed) "read"))
     (fresh (callback-edit (pipeline/history) (entry renamed) "read"))
     (issue (pipeline/verify next))
-    (bound (text/format "(fn helper [] bool/T true) (fn run [] i32/T :effects [] (apply (p/select))) "
+    (bound (text/format "(export/fn helper [] bool/T true) (export/fn run [] i32/T :effects [] (apply (p/select))) "
       "(module/exports explicit) (export \"helper\" helper)"))]
     (and
       (result/is-ok first)
@@ -1754,7 +1787,7 @@
   (let run (lambda [(exports text/T) (valid bool/T)]
     (let/* [
       (history (pipeline/history))
-      (entry (text/format "(fn run [] i32/T (apply (p/select))) " exports))
+      (entry (text/format "(export/fn run [] i32/T (apply (p/select))) " exports))
       (first (callback-edit history entry "pure"))
       (initial (pipeline/selector-details first "(atom p/select)"))
       (next (callback-edit history entry "read" "; Moved 🙂.\r\n"))
@@ -1815,7 +1848,7 @@
     (history (pipeline/history))
     (documents (source/cache))
     (prepare (lambda [(session pipeline/History) (value text/T) (gap text/T) (extra text/T)]
-      (let input (graph (text/format "(fn/private helper [] i32/T " value ")") extra
+      (let input (graph (text/format "(fn helper [] i32/T " value ")") extra
         :doc gap :documents documents)
         (match (pipeline/prepare-edit session input "check" "") ((Ok ready) ready) (_ (trap))))))
     (before (prepare history "1" "" ""))
@@ -1830,7 +1863,7 @@
     (sites (lambda [(prepared pipeline/Prepared)]
       (let cache (match (get prepared positions) ((Some state) state) (_ (trap)))
         (position/entry-bodies (get prepared graph) (get prepared index) cache))))
-    (added "(fn extra [] i32/T 10)")
+    (added "(export/fn extra [] i32/T 10)")
     (header (prepare history "30" moved added))
     (checked (pipeline/verify header))
     (later (prepare history "40" moved added))]
@@ -1856,9 +1889,9 @@
                 (and (ref/same items same) (ref/same current (get other index)) (! (ref/same index current))))
               (_ false))))
         (_ false))
-      (match (pipeline/query other 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+      (match (pipeline/query other 1 43 true) ((Ok "bridge.dx:1:28") true) (_ false))
       (! (complete next))
-      (match (pipeline/query next 1 36 true) ((Ok "bridge.dx:2:5") true) (_ false))
+      (match (pipeline/query next 1 43 true) ((Ok "bridge.dx:2:12") true) (_ false))
       (equal/same (build/prepared next true) (build/prepared fresh true))
       (result/is-ok checked)
       (match (sites later) ((Some {refresh (None)}) true) (_ false))
@@ -1867,7 +1900,7 @@
 (test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
   (let/* [
     (history (pipeline/history))
-    (entry "(fn run [] i32/T (apply (p/select)))")
+    (entry "(export/fn run [] i32/T (apply (p/select)))")
     (first (callback-edit history entry "pure"))
     (initial (pipeline/verify first))
     (broken (pipeline/verify (callback-edit history entry "missing")))
@@ -1880,7 +1913,7 @@
       (match broken ((Err message) (text/contains message "unbound name 'missing'")) (_ false))
       (result/is-ok (pipeline/verify next))
       (! (complete next))
-      (match (pipeline/query next 1 61 true) ((Ok "proxy.dx:2:27") true) (_ false))
+      (match (pipeline/query next 1 68 true) ((Ok "proxy.dx:2:34") true) (_ false))
       (equal/same (pipeline/selector-details next "(atom p/select)") (pipeline/selector-details fresh "(atom p/select)"))
       (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
       (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
@@ -1895,19 +1928,19 @@
 (test "verified body cursors widen to sibling callbacks and test calls in either order"
   (let/* [
     (entry (text/format "(import origin :as o)\n"
-      "(fn first [] (-> i32/T) (p/select))\n"
-      "(fn second [] (-> i32/T) (p/select))\n"
-      "(fn run [] i32/T (let saved (first) (saved)))\n"
-      "(fn other [] i32/T (let saved (second) (saved)))\n"
+      "(export/fn first [] (-> i32/T) (p/select))\n"
+      "(export/fn second [] (-> i32/T) (p/select))\n"
+      "(export/fn run [] i32/T (let saved (first) (saved)))\n"
+      "(export/fn other [] i32/T (let saved (second) (saved)))\n"
       "(test \"runs\" (= (run) (other)))\n"
-      "(fn main [] unit/T (do (run) (other) ()))"))
+      "(export/fn main [] unit/T (do (run) (other) ()))"))
     (check (lambda [(calls-first bool/T)]
       (let/* [
         (history (pipeline/history))
         (initial (pipeline/verify (callback-edit history entry "pure")))
         (next (callback-edit history entry "read" "; Moved 🙂.\r\n"))
         (fresh (callback-edit (pipeline/history) entry "read" "; Moved 🙂.\r\n"))
-        (first (pipeline/query next 2 26 false))
+        (first (pipeline/query next 2 33 false))
         (later (callback-edit history entry "(lambda [] 3)"))
         (calls (lambda [] (equal/same (pipeline/calls next true) (pipeline/calls fresh true))))
         (siblings (lambda [] (equal/same (pipeline/selector-details next "(atom p/select)")
@@ -1915,10 +1948,10 @@
         (and
           (result/is-ok initial)
           (match first ((Ok "(-> (-> i32/T :effects [o/read]) :effects [])") true) (_ false))
-          (match (pipeline/query later 2 26 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false))
+          (match (pipeline/query later 2 33 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false))
           (result/is-ok (pipeline/verify next))
           (if calls-first (and (calls) (siblings)) (and (siblings) (calls)))
-          (equal/same (pipeline/query next 3 27 false) first)
+          (equal/same (pipeline/query next 3 34 false) first)
           (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
           (! (complete next))))))]
     (and (check true) (check false))))
@@ -1926,8 +1959,8 @@
 (test "two displayed callback rows see the current target without exposing a partial pass to later edits"
   (let/* [
     (entry (text/format "(import origin :as o)\n"
-      "(fn first [] (-> i32/T) (p/select))\n"
-      "(fn second [] (-> i32/T) (p/select))"))
+      "(export/fn first [] (-> i32/T) (p/select))\n"
+      "(export/fn second [] (-> i32/T) (p/select))"))
     (history (pipeline/history))
     (first (callback-edit history entry "pure"))
     (initial (pipeline/verify first))
@@ -1937,8 +1970,8 @@
         (answer (variant (result/T text/T text/T) Ok (text/format "(-> (-> i32/T :effects [" grant "]) :effects [])")))]
         (and
           (result/is-ok (pipeline/verify next))
-          (equal/same (pipeline/query next 2 5 false) answer)
-          (equal/same (pipeline/query next 3 5 false) answer)
+          (equal/same (pipeline/query next 2 12 false) answer)
+          (equal/same (pipeline/query next 3 12 false) answer)
           (! (complete next))))))]
     (and
       (result/is-ok initial)
@@ -1946,7 +1979,7 @@
       (! (result/is-ok (pipeline/verify (callback-edit history entry "oops"))))
       (check "(lambda [] 1)" "")
       (check "read" "o/read")
-      (match (pipeline/query first 2 5 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false)))))
+      (match (pipeline/query first 2 12 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false)))))
 
 (test "a display resolver shares only identical declarations and keeps new resolutions local"
   (let/* [
@@ -1974,9 +2007,9 @@
         (open (lambda [(history pipeline/History) (value text/T)]
           (let graph (match (source/load "app.dx" (lambda [path]
             (match path
-              ("app.dx" (variant _ Ok (text/format "(import dep) (import keep) " prefix "(fn run [] i32/T " call ")")))
-              ("keep.dx" (variant _ Ok "(fn constant [] i32/T 0)"))
-              ("dep.dx" (variant _ Ok (text/format back "(fn value [] i32/T " value ") (fn (id A) [(x A)] A x)")))
+              ("app.dx" (variant _ Ok (text/format "(import dep) (import keep) " prefix "(export/fn run [] i32/T " call ")")))
+              ("keep.dx" (variant _ Ok "(export/fn constant [] i32/T 0)"))
+              ("dep.dx" (variant _ Ok (text/format back "(export/fn value [] i32/T " value ") (export/fn (id A) [(x A)] A x)")))
               (_ (variant _ Err path)))))
             ((Ok input) input)
             (_ (trap)))
@@ -1995,15 +2028,15 @@
             (pipeline/selector-details fresh "(atom dep/value)"))))))]
     (and
       (cases "" "(dep/value)" "" false)
-      (cases "" "(dep/value)" "(import app) (fn again [] i32/T (app/run)) " true)
-      (cases "(namespace local (fn value [] i32/T 3)) " "(dep/value)" "" true)
+      (cases "" "(dep/value)" "(import app) (export/fn again [] i32/T (app/run)) " true)
+      (cases "(namespace local (export/fn value [] i32/T 3)) " "(dep/value)" "" true)
       (cases "" "(dep/id (dep/value))" "" false)
       (cases "" "(let alias dep/id (alias (dep/value)))" "" false)
       (cases "" "(let (f (FnRef i32/T i32/T)) (ref/func dep/id) (apply f (dep/value)))" "" false)
-      (cases "(fn/private (local A) [(x A)] A x) " "(local (dep/value))" "" true)
-      (cases "" "(dep/outer (dep/value))" "(fn (outer A) [(x A)] A (id x)) " true)
-      (cases "" "(dep/outer (dep/value))" "(fn (outer A) [(x A)] A (let f (lambda [] (id x)) x)) " true)
-      (cases "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) " "(dep/value)" "" true))))
+      (cases "(fn (local A) [(x A)] A x) " "(local (dep/value))" "" true)
+      (cases "" "(dep/outer (dep/value))" "(export/fn (outer A) [(x A)] A (id x)) " true)
+      (cases "" "(dep/outer (dep/value))" "(export/fn (outer A) [(x A)] A (let f (lambda [] (id x)) x)) " true)
+      (cases "(export/struct A [] :wasm/descriptor D) (export/struct D []) (wasm/rec [A D]) " "(dep/value)" "" true))))
 
 (test "imported generics keep entry queries local only when checked specializations end at the callee"
   (let/* [
@@ -2012,15 +2045,15 @@
         (open (lambda [(history pipeline/History) (value text/T)]
           (let graph (match (source/load "app.dx" (lambda [path]
             (match path
-              ("app.dx" (variant _ Ok "(import dep :as d) (fn run [] i32/T (d/use (d/value)))"))
+              ("app.dx" (variant _ Ok "(import dep :as d) (export/fn run [] i32/T (d/use (d/value)))"))
               ("dep.dx" (variant _ Ok (text/format
-                "(import std/s) (import std/r) (import keep) (fn value [] i32/T " value ") "
-                "(fn (use (A keep/Size)) [(x A)] i32/T " body ")")))
-              ("keep.dx" (variant _ Ok (text/format "(trait Size (size [Self] i32/T)) "
-                "(fn scalar [(x i32/T)] i32/T x) (impl Size i32/T (size scalar))")))
+                "(import std/s) (import std/r) (import keep) (export/fn value [] i32/T " value ") "
+                "(export/fn (use (A keep/Size)) [(x A)] i32/T " body ")")))
+              ("keep.dx" (variant _ Ok (text/format "(export/trait Size (size [Self] i32/T)) "
+                "(export/fn scalar [(x i32/T)] i32/T x) (impl Size i32/T (size scalar))")))
               ; Both standard declarations have the same name and offset.
-              ("std/s.dx" (variant _ Ok (text/format "(fn (id A) [(x A)] A " bound "x)")))
-              ("std/r.dx" (variant _ Ok "(fn (id A) [(x A)] A :effects [] x)"))
+              ("std/s.dx" (variant _ Ok (text/format "(export/fn (id A) [(x A)] A " bound "x)")))
+              ("std/r.dx" (variant _ Ok "(export/fn (id A) [(x A)] A :effects [] x)"))
               (_ (variant _ Err path)))) true)
             ((Ok input) input)
             (_ (trap)))
@@ -2052,7 +2085,7 @@
 
 (test "a changed callback behind two import aliases invalidates every kind of downstream effect proof"
   (let/* [
-    (use "(fn use [(f (-> i32/T :effects []))] i32/T (f)) ")
+    (use "(export/fn use [(f (-> i32/T :effects []))] i32/T (f)) ")
     (rejects (lambda [(entry text/T)]
       (let/* [
         (history (pipeline/history))
@@ -2067,18 +2100,18 @@
                 (_ false))))
             (_ false))))))]
     (and
-      (rejects "(fn run [] i32/T :effects [] (apply (p/select)))")
-      (rejects "(fn run [] (-> i32/T :effects []) (p/select))")
-      (rejects (text/format use "(fn run [] i32/T (use (p/select)))"))
+      (rejects "(export/fn run [] i32/T :effects [] (apply (p/select)))")
+      (rejects "(export/fn run [] (-> i32/T :effects []) (p/select))")
+      (rejects (text/format use "(export/fn run [] i32/T (use (p/select)))"))
       (rejects (text/format use "(test \"run\" (= (use (p/select)) 1))")))))
 
 (test "a position query alone cannot certify an invalid export for later body edits"
   (let/* [
     (history (pipeline/history))
-    (entry "(fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
+    (entry "(export/fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
     (first (callback-edit history entry "pure"))]
     (and
-      (result/is-ok (pipeline/query first 1 61 true))
+      (result/is-ok (pipeline/query first 1 68 true))
       (match (pipeline/verify (callback-edit history entry "read"))
         ((Err message) (text/contains message "unknown function missing"))
         (_ false)))))
@@ -2106,7 +2139,7 @@
     (documents (source/cache))
     (history (pipeline/history))
     (load (lambda [(body text/T)]
-      (graph (text/format "(fn helper [] i32/T " body ")") :documents documents)))
+      (graph (text/format "(export/fn helper [] i32/T " body ")") :documents documents)))
     (prepare (lambda [(input source/Program)]
       (match (pipeline/prepare-edit history input "check" "")
         ((Ok prepared) prepared)
@@ -2117,7 +2150,7 @@
     (first (saved original))
     (same (load "1"))
     (again (prepare same))
-    (answer (pipeline/query again 1 36 true))
+    (answer (pipeline/query again 1 43 true))
     (second (saved again))
     (edited (load "false"))
     (invalid (pipeline/check (prepare edited)))
@@ -2125,7 +2158,7 @@
     (and
       (revision/unchanged before same)
       (ref/same first second)
-      (match answer ((Ok "bridge.dx:1:21") true) (_ false))
+      (match answer ((Ok "bridge.dx:1:28") true) (_ false))
       (ref/same (get before document) (get edited document))
       (! (revision/unchanged before edited))
       (match invalid ((Err message) (text/starts-with message "worker.dx:")) (_ false))
@@ -2138,7 +2171,7 @@
     (history (pipeline/history))
     (cache (source/cache))
     (load (lambda [(body text/T) (other text/T)]
-      (graph (text/format "(fn/private helper [] i32/T " body ")") other
+      (graph (text/format "(fn helper [] i32/T " body ")") other
         :documents cache)))
     (prepare (lambda [(input source/Program)]
       (match (pipeline/prepare-edit history input "check" "")
@@ -2148,13 +2181,13 @@
     (first (prepare initial))
     (_ (pipeline/check first))
     (saved-first (saved first))
-    (edited (prepare (load "2" "(fn added [] i32/T 3)")))
+    (edited (prepare (load "2" "(export/fn added [] i32/T 3)")))
     (valid (pipeline/check edited))
     (reparsed (load "1" ""))
     (restored (prepare reparsed))
-    (broken (pipeline/check (prepare (load "missing" "(fn added [] i32/T 3)"))))
+    (broken (pipeline/check (prepare (load "missing" "(export/fn added [] i32/T 3)"))))
     (repaired (prepare (load "1" "")))
-    (other "(struct Other [])")
+    (other "(export/struct Other [])")
     (second (prepare (load "1" other)))
     (_ (pipeline/check second))
     (saved-second (saved second))
@@ -2175,15 +2208,15 @@
       (! (ref/same last second))
       (! (ref/same last first))
       (result/is-ok (pipeline/verify last))
-      (match (pipeline/query last 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false)))))
+      (match (pipeline/query last 1 43 true) ((Ok "bridge.dx:1:28") true) (_ false)))))
 
 (test "restoring an entry after a query alone still requires export validation"
   (let/* [
     (history (pipeline/history))
-    (entry "(fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
+    (entry "(export/fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
     (first (callback-edit history entry "pure"))
-    (query (pipeline/query first 1 61 true))
-    (changed (callback-edit history (text/format entry " (fn extra [] i32/T 1)") "pure"))
+    (query (pipeline/query first 1 68 true))
+    (changed (callback-edit history (text/format entry " (export/fn extra [] i32/T 1)") "pure"))
     (restored (callback-edit history entry "pure"))]
     (and
       (result/is-ok query)
@@ -2260,14 +2293,14 @@
     (history (pipeline/history))
     (prepare (lambda [(expr text/T)]
       (let source (graph (text/format
-        "(fn/private callback [] (-> i32/T) (lambda [] " expr ")) "
-        "(fn/private helper [] i32/T (apply (callback)))"))
+        "(fn callback [] (-> i32/T) (lambda [] " expr ")) "
+        "(fn helper [] i32/T (apply (callback)))"))
         (match (pipeline/prepare-edit history source "check" "")
           ((Ok input) input)
           (_ (trap))))))
     (before (match (pipeline/check (prepare "1")) ((Ok items) items) (_ (trap))))
     (after (prepare "(stable/id 200)"))
-    (_ (pipeline/query after 1 36 false))
+    (_ (pipeline/query after 1 43 false))
     (items (match (pipeline/check after) ((Ok checked) checked) (_ (trap))))]
     (and (ref/same (array/get before 5) (array/get items 5))
       (! (ref/same (array/get before 2) (array/get items 2))))))
@@ -2289,7 +2322,7 @@
       (ref/same (array/get first 4) (array/get items 4))
       (! (ref/same (array/get first 0) (array/get items 0)))
       (ref/same items (get pass functions))
-      (match (pipeline/query repaired 1 36 false) ((Ok "(-> i32/T)") true) (_ false))
+      (match (pipeline/query repaired 1 43 false) ((Ok "(-> i32/T)") true) (_ false))
       (result/is-ok (pipeline/calls repaired true))
       (ref/same pass (saved repaired)))))
 
@@ -2300,7 +2333,7 @@
         (match path
           ("app.dx" (variant _ Ok entry))
           ; The missing type overlaps the caller's expression in a different file.
-          ("bad.dx" (variant _ Ok "; declared elsewhere.\n(fn other [] Missing 1)"))
+          ("bad.dx" (variant _ Ok "; declared elsewhere.\n(export/fn other [] Missing 1)"))
           (_ (variant _ Err path)))))
         ((Ok graph) graph)
         (_ (trap))))
@@ -2308,12 +2341,12 @@
       (item (match (symbol/lookup index "app" (variant _ Function) "run") ((Ok item) item) (_ (trap))))]
       (match (program/verify-edit index item) ((Ok false) true) (_ false))))
     (and
-      (defers "(fn run [] i32/T (let item (variant _ None) 1))")
-      (defers "(fn other [] Missing 1) (fn run [] i32/T (other))")
-      (defers "(fn run [] i32/T (other)) (fn other [] Missing 1)")
-      (defers "(import bad) (fn run [] i32/T (do 1 2 3 (bad/other)))")
-      (defers "(fn use [(f (-> i32/T :effects []))] i32/T (f)) (fn run [] i32/T (use (lambda [] 42)))")
-      (defers "(fn (same A) [(x A)] A x) (fn run [] i32/T (same 42))"))))
+      (defers "(export/fn run [] i32/T (let item (variant _ None) 1))")
+      (defers "(export/fn other [] Missing 1) (export/fn run [] i32/T (other))")
+      (defers "(export/fn run [] i32/T (other)) (export/fn other [] Missing 1)")
+      (defers "(import bad) (export/fn run [] i32/T (do 1 2 3 (bad/other)))")
+      (defers "(export/fn use [(f (-> i32/T :effects []))] i32/T (f)) (export/fn run [] i32/T (use (lambda [] 42)))")
+      (defers "(export/fn (same A) [(x A)] A x) (export/fn run [] i32/T (same 42))"))))
 
 (test "a checked body error is recorded once and keeps its fresh dependency diagnostic"
   (let/* [
@@ -2338,7 +2371,7 @@
       (text/starts-with message "worker.dx:")
       (match expected ((Err issue) (and (text/= issue first) (text/= message first))) (_ false))
       (ref/same first (check))
-      (equal/same (pipeline/query broken 1 36 true) (variant _ Err message))
+      (equal/same (pipeline/query broken 1 43 true) (variant _ Err message))
       (result/is-ok (pipeline/verify (editor history "2"))))))
 
 (test "dependency diagnostics follow the cycle before reporting the edited importer"
@@ -2349,17 +2382,17 @@
     (prior (saved first))
     (agrees (lambda [(body text/T) (path text/T)]
       (let/* [
-        (input (graph (text/format "(fn/private helper [] i32/T " body ")") :read "missing" :doc "; 💡.\r\n"))
+        (input (graph (text/format "(fn helper [] i32/T " body ")") :read "missing" :doc "; 💡.\r\n"))
         (broken (match (pipeline/prepare-edit history input "check" "") ((Ok prepared) prepared) (_ (trap))))
         (fresh (match (pipeline/prepare input "check" "") ((Ok prepared) prepared) (_ (trap))))
-        (expected (pipeline/query fresh 1 36 false))
+        (expected (pipeline/query fresh 1 43 false))
         (verified (pipeline/verify broken))]
         (match (pipeline/check broken)
           ((Err message) (and (text/starts-with message path)
             (match verified ((Err issue) (text/= message issue)) (_ false))
             (match (pipeline/check fresh) ((Err issue) (text/= issue message)) (_ false))
             (equal/same expected (variant _ Err message))
-            (equal/same expected (pipeline/query broken 1 36 false))
+            (equal/same expected (pipeline/query broken 1 43 false))
             (equal/same expected (pipeline/query-selector broken "(atom bridge/read)" true))
             (! (complete broken))))
           (_ false)))))]
@@ -2370,7 +2403,7 @@
       (ref/same prior (saved first))
       (let repaired (editor history "(stable/id 3)")
         (and (result/is-ok (pipeline/check repaired))
-          (match (pipeline/query repaired 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+          (match (pipeline/query repaired 1 43 true) ((Ok "bridge.dx:1:28") true) (_ false))
           (ref/same (array/get (get prior functions) 4) (array/get (get (saved repaired) functions) 4)))))))
 
 (test "a targeted retry for another source still visits its independent bodies"
@@ -2382,10 +2415,10 @@
     (file (get (array/get (get input units) 3) source))
     (inspect (lambda []
       (let/* [
-        (requests (position/cursors file (array/literal i32/T 21) true))
+        (requests (position/cursors file (array/literal i32/T 28) true))
         (answer (position/checked input (get broken index) requests (get broken positions)))]
         (and (! (result/is-ok answer))
-          (text/= (get (array/get requests 0) answer) "stable.dx:1:14")))))]
+          (text/= (get (array/get requests 0) answer) "stable.dx:1:21")))))]
     (and (inspect)
       (! (result/is-ok (pipeline/check broken)))
       (inspect)
@@ -2395,10 +2428,10 @@
   (let/* [
     (history (pipeline/history))
     (original (editor history "1"))
-    (_ (pipeline/query original 1 36 false))
+    (_ (pipeline/query original 1 43 false))
     (first (saved original))
     (changed (editor history "(stable/id 2)"))
-    (_ (pipeline/query changed 1 36 true))
+    (_ (pipeline/query changed 1 43 true))
     (second (saved changed))
     (again (editor history "300"))
     (calls (pipeline/calls again true))
@@ -2411,19 +2444,19 @@
       (ref/same (array/get (get first functions) 4) (array/get (get second functions) 4))
       (ref/same (array/get (get first functions) 4) (array/get (get third functions) 4))
       (! (ref/same (get second index) (get third index)))
-      (match (pipeline/query again 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+      (match (pipeline/query again 1 43 true) ((Ok "bridge.dx:1:28") true) (_ false))
       (ref/same third (saved again)))))
 
-(fn/private library-edit [(history pipeline/History) (callback text/T)
-  (invoke text/T :default "(fn invoke [(f (-> i32/T))] i32/T (f))")
+(fn library-edit [(history pipeline/History) (callback text/T)
+  (invoke text/T :default "(export/fn invoke [(f (-> i32/T))] i32/T (f))")
   (bound text/T :default "[]") (alias text/T :default "worker")
   (target text/T :default "std/worker") (exported text/T :default "invoke")
   (documents (option/T source/Cache) :optional)] pipeline/Prepared
   (let/* [
     (entry (text/format "(import " target " :as " alias ")\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn pure [] i32/T 1)\n"
-      "(fn run [] i32/T " (if (text/= bound "") "" (text/format ":effects " bound " "))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn pure [] i32/T 1)\n"
+      "(export/fn run [] i32/T " (if (text/= bound "") "" (text/format ":effects " bound " "))
       "(" alias "/invoke " callback "))\n"
       "(module/exports explicit) (export \"helper\" " alias "/" exported ")"))
     (input (match (source/load-entry "app.dx" (lambda [path]
@@ -2445,12 +2478,12 @@
       (prepare (lambda [(session pipeline/History) (call text/T)]
         (let input (match (source/load-entry "app.dx" (lambda [path]
           (match path
-            ("app.dx" (variant _ Ok "(import worker) (fn run [] i32/T (worker/read))"))
+            ("app.dx" (variant _ Ok "(import worker) (export/fn run [] i32/T (worker/read))"))
             ("worker.dx" (variant _ Ok (text/format
-              "(import std/decoder) (fn value [] i32/T 7) (fn read [] i32/T " call ")")))
+              "(import std/decoder) (export/fn value [] i32/T 7) (export/fn read [] i32/T " call ")")))
             ("std/decoder.dx" (variant _ Ok (text/format
-              "(fn (id A) [(x A)] A :effects [] x) "
-              "(fn (invoke A) [(f (-> A))] A :effects [(call f)] " body ")")))
+              "(export/fn (id A) [(x A)] A :effects [] x) "
+              "(export/fn (invoke A) [(f (-> A))] A :effects [(call f)] " body ")")))
             (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse (variant _ Some documents))
           ((Ok graph) graph)
           (_ (trap)))
@@ -2475,7 +2508,7 @@
     (history (pipeline/history))
     (documents (source/cache))
     (prepare (lambda [(body text/T)]
-      (library-edit history "read" :documents documents :invoke (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))))
+      (library-edit history "read" :documents documents :invoke (text/format "(export/fn invoke [(f (-> i32/T))] i32/T " body ")"))))
     (run (lambda [(input pipeline/Prepared)]
       (match (symbol/lookup (get input index) "app" (variant _ Function) "run")
         ((Ok name) name)
@@ -2500,7 +2533,7 @@
   (let/* [
     (history (pipeline/history))
     (original (library-edit history "pure"))
-    (definition (pipeline/query original 4 32 true))
+    (definition (pipeline/query original 4 39 true))
     (rejects (lambda [(callback text/T)]
       (match (pipeline/check (library-edit history callback))
         ((Err message) (match (pipeline/check (library-edit (pipeline/history) callback))
@@ -2508,13 +2541,13 @@
           (_ false)))
         (_ false))))]
     (and
-      (match definition ((Ok "std/worker.dx:1:5") true) (_ false))
+      (match definition ((Ok "std/worker.dx:1:12") true) (_ false))
       (result/is-ok (pipeline/check original))
       (rejects "read")
       (rejects "(lambda [] (read))")
       (let repaired (library-edit history "(lambda [] 9)")
         (and (result/is-ok (pipeline/check repaired))
-          (match (pipeline/query repaired 4 32 true) ((Ok "std/worker.dx:1:5") true) (_ false))))
+          (match (pipeline/query repaired 4 39 true) ((Ok "std/worker.dx:1:12") true) (_ false))))
       (result/is-ok (pipeline/check (library-edit history "read" :bound "[read]")))
       (rejects "read"))))
 
@@ -2523,7 +2556,7 @@
     (history (pipeline/history))
     (documents (source/cache))
     (prepare (lambda [(callback text/T) (body text/T)] (library-edit history callback :bound "" :documents documents
-      :invoke (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))))
+      :invoke (text/format "(export/fn invoke [(f (-> i32/T))] i32/T " body ")"))))
     (report (lambda [(input pipeline/Prepared)] (pipeline/effects input "app" (array/literal _ "run"))))
     (first (prepare "pure" "(f)"))
     (initial (report first))
@@ -2553,7 +2586,7 @@
     (documents (source/cache))
     (report (lambda [(callback text/T) (bound text/T)]
       (let input (library-edit history callback :bound "" :documents documents :exported "value"
-        :invoke (text/format "(fn invoke [(f (-> i32/T" bound "))] i32/T (f)) (fn value [] i32/T 0)"))
+        :invoke (text/format "(export/fn invoke [(f (-> i32/T" bound "))] i32/T (f)) (export/fn value [] i32/T 0)"))
         (pipeline/effects input "app" (array/literal _ "run")))))
     (open (report "read" ""))
     (rejects (lambda [] (match (report "read" " :effects []")
@@ -2572,7 +2605,7 @@
     (documents (source/cache))
     (matches (lambda [(callback text/T) (body text/T) (valid bool/T)]
       (let/* [
-        (helper (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))
+        (helper (text/format "(export/fn invoke [(f (-> i32/T))] i32/T " body ")"))
         (input (get (library-edit (pipeline/history) callback :invoke helper :documents documents) graph))
         (actual (build/module cache input))]
         (and
@@ -2593,31 +2626,31 @@
     (valid (lambda [(entry pipeline/Prepared)] (result/is-ok (pipeline/check entry))))]
     (and
       (valid (library-edit history "pure"))
-      (! (valid (library-edit history "pure" :invoke "(fn invoke [(f (-> i32/T))] i32/T false)")))
-      (valid (library-edit history "read" :invoke "(fn invoke [(f (-> i32/T))] i32/T 7)"))
+      (! (valid (library-edit history "pure" :invoke "(export/fn invoke [(f (-> i32/T))] i32/T false)")))
+      (valid (library-edit history "read" :invoke "(export/fn invoke [(f (-> i32/T))] i32/T 7)"))
       (! (valid (library-edit history "read")))
       (valid (library-edit history "pure" :alias "w"))
       (! (valid (library-edit history "pure" :alias "w" :exported "missing")))
       (valid (library-edit history "pure"))
-      (! (valid (library-edit history "pure" :invoke "(fn invoke [(f i32/T)] i32/T f)")))
+      (! (valid (library-edit history "pure" :invoke "(export/fn invoke [(f i32/T)] i32/T f)")))
       (valid (library-edit history "pure"))
-      (match (pipeline/query (library-edit history "pure" :target "std/alternate") 4 32 true)
-        ((Ok "std/alternate.dx:1:5") true)
+      (match (pipeline/query (library-edit history "pure" :target "std/alternate") 4 39 true)
+        ((Ok "std/alternate.dx:1:12") true)
         (_ false)))))
 
 ; Put one independent bound before the editable or dynamically selected declarations.
-(fn/private proof-edit [(history pipeline/History) (entry text/T) (gate text/T)
+(fn proof-edit [(history pipeline/History) (entry text/T) (gate text/T)
   (extension text/T :default "") (provider text/T :default "")] pipeline/Prepared
   (let input (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok (text/format "(import std/guard) (import gate) (import extension) " entry)))
-      ("std/guard.dx" (variant _ Ok "(fn safe [] i32/T :effects [] (value)) (fn/private value [] i32/T 1)"))
+      ("std/guard.dx" (variant _ Ok "(export/fn safe [] i32/T :effects [] (value)) (fn value [] i32/T 1)"))
       ("gate.dx" (variant _ Ok gate))
       ("extension.dx" (variant _ Ok extension))
       ("provider.dx" (variant _ Ok provider))
-      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-      ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
-      ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T))"))
+      ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
+      ("std/result.dx" (variant _ Ok "(export/enum (T A B) (Ok A) (Err B))"))
+      ("std/equal.dx" (variant _ Ok "(export/trait Eq (equal [Self Self] bool/T))"))
       (_ (variant _ Err path)))) :standard true)
     ((Ok graph) graph)
     (_ (trap)))
@@ -2629,8 +2662,8 @@
   (let/* [
     (history (pipeline/history))
     (prepare (lambda [(callback text/T)] (proof-edit history
-      (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T (gate/use " callback "))")
-      "(fn use [(f (-> i32/T :effects []))] i32/T (f))")))
+      (text/format "(export/import/fn read \"env\" \"read\" [] i32/T) (export/fn run [] i32/T (gate/use " callback "))")
+      "(export/fn use [(f (-> i32/T :effects []))] i32/T (f))")))
     (old (match (pipeline/check (prepare "(lambda [] 1)")) ((Ok items) items) (_ (trap))))
     (issue (pipeline/check (prepare "read")))
     (repaired (prepare "(lambda [] 2)"))
@@ -2653,8 +2686,8 @@
         (history (pipeline/history))
         (prepare (lambda [(helper bool/T) (value text/T)]
           (proof-edit history
-            (text/format (if helper "(fn/private helper [] i32/T 0) " "") "(fn run [] i32/T (gate/read))")
-            (text/format "(import/fn io \"host\" \"read\" [] i32/T) (fn read [] i32/T :effects [] " value ")"))))
+            (text/format (if helper "(fn helper [] i32/T 0) " "") "(export/fn run [] i32/T (gate/read))")
+            (text/format "(export/import/fn io \"host\" \"read\" [] i32/T) (export/fn read [] i32/T :effects [] " value ")"))))
         (old (match (pipeline/check (prepare (! insert) "1")) ((Ok values) values) (_ (trap))))
         (recheck (lambda [(value text/T) (expected bool/T)]
           (let/* [
@@ -2675,12 +2708,12 @@
           (recheck "1" false)))))]
     (and (run true) (run false))))
 
-(fn/private proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
+(fn proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
   (let/* [
     (history (pipeline/history))
     (builds (build/cache))
     (prepare (lambda [(session pipeline/History) (provider text/T)]
-      (proof-edit session "(fn run [] i32/T 0)" gate extension provider)))
+      (proof-edit session "(export/fn run [] i32/T 0)" gate extension provider)))
     (build (lambda [(provider text/T)] (build/module builds (get (prepare (pipeline/history) provider) graph))))]
     (and
       (result/is-ok (pipeline/check (prepare history before)))
@@ -2697,23 +2730,23 @@
   (let/* [
     (gate (text/format
       "(import provider) "
-      "(fn both [(base (-> i32/T)) (next (-> i32/T))] i32/T (+ (base) (next))) "
-      "(fn assign [] i32/T (provider/use both))"))
+      "(export/fn both [(base (-> i32/T)) (next (-> i32/T))] i32/T (+ (base) (next))) "
+      "(export/fn assign [] i32/T (provider/use both))"))
     (before (text/format
-      "(import/fn tick \"env\" \"tick\" [] i32/T) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(type/alias Fixed (-> i32/T :effects [tick])) "
-      "(type/alias Handle (-> Fixed (-> i32/T) i32/T :effects [tick (row 1)])) "
-      "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
+      "(export/import/fn tick \"env\" \"tick\" [] i32/T) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/type Fixed (-> i32/T :effects [tick])) "
+      "(export/type Handle (-> Fixed (-> i32/T) i32/T :effects [tick (row 1)])) "
+      "(export/fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
 (test "swapping calls inside an imported returned helper rechecks a captured flag"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (let h (provider/make true) (h local read)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (let h (provider/make true) (h local read)))"))
     (before (text/format
-      "(type/alias Job (-> i32/T)) "
-      "(fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
+      "(export/type Job (-> i32/T)) "
+      "(export/fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
       "  (lambda [a b] (if flag (a) (b))))"))]
     (let after (text/replace before "(a) (b)" "(b) (a)")
       (and
@@ -2724,10 +2757,10 @@
 (test "reordering two returned lambdas in a provider changes which input needs a grant"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
     (provider (text/format
-      "(type/alias Job (-> i32/T)) (fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
+      "(export/type Job (-> i32/T)) (export/fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
       "  (if flag (lambda [x y] (x)) (lambda [x y] (y))))"))]
     (proof-change gate "" provider (text/replace provider "(x)) (lambda [x y] (y)" "(y)) (lambda [x y] (x)")
       "root -> read -> env.read")))
@@ -2735,10 +2768,10 @@
 (test "an eager callback choice rechecks the caller when the selected capture changes"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (apply (provider/make true (lambda [] 0) (lambda [] (read)))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (apply (provider/make true (lambda [] 0) (lambda [] (read)))))"))
     (before (text/format
-      "(type/alias Job (-> i32/T)) (fn make [(flag bool/T) (x Job) (y Job)] Job :effects [] "
+      "(export/type Job (-> i32/T)) (export/fn make [(flag bool/T) (x Job) (y Job)] Job :effects [] "
       "  (select (lambda [] (x)) (lambda [] (y)) flag))"))]
     (proof-change gate "" before (text/replace before "(x)) (lambda [] (y)" "(y)) (lambda [] (x)")
       "root -> read -> env.read")))
@@ -2746,33 +2779,33 @@
 (test "an imported producer rechecks setup when its returned lambdas are unchanged"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
     (before (text/format
-      "(import/fn start \"env\" \"start\" [] i32/T) (fn local [] i32/T 1) (type/alias Job (-> i32/T)) "
-      "(fn make [(flag bool/T)] (-> Job Job i32/T) "
+      "(export/import/fn start \"env\" \"start\" [] i32/T) (export/fn local [] i32/T 1) (export/type Job (-> i32/T)) "
+      "(export/fn make [(flag bool/T)] (-> Job Job i32/T) "
       "  (let n (local) (select (lambda [x y] (+ n (x))) (lambda [x y] (+ n (y))) flag)))"))]
     (proof-change gate "" before (text/replace before "(local)" "(start)") "root -> provider/make -> provider/start -> env.start")))
 
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (let h (provider/make) (h local read)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (let h (provider/make) (h local read)))"))
     (before (text/format
-      "(type/alias Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
-      "(fn make [] Policy :effects [] (lambda [a b] 42))"))]
+      "(export/type Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/fn make [] Policy :effects [] (lambda [a b] 42))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
 (test "a change to a nullable helper invalidates both producer and invocation permissions"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] "
       "  (match (provider/make local read) (null 0) ((non-null h) (h local read))))"))
     (before (text/format
-      "(type/alias Job (-> i32/T)) "
-      "(fn make [(x Job) (y Job)] (Nullable (-> Job Job i32/T :effects [(call x) (row 0)])) :effects [] "
+      "(export/type Job (-> i32/T)) "
+      "(export/fn make [(x Job) (y Job)] (Nullable (-> Job Job i32/T :effects [(call x) (row 0)])) :effects [] "
       "  (ref/nullable (lambda [a b] 3)))"))]
     (and
       (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
@@ -2781,10 +2814,10 @@
 (test "switching a returned option case rechecks a match across an import"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (match (provider/make false) ((Some h) (h local read)) (_ (local))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make false) ((Some h) (h local read)) (_ (local))))"))
     (before (text/format
-      "(import std/option) (fn make [(flag bool/T)] "
+      "(import std/option) (export/fn make [(flag bool/T)] "
       "(option/T (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) :effects [] "
       "(if flag (variant _ Some (lambda [a b] (b))) (variant _ None)))"))
     (after (text/replace before "(if flag (variant _ Some (lambda [a b] (b))) (variant _ None))"
@@ -2794,11 +2827,11 @@
 (test "editing a return inside an eager operand rechecks the used callback slot"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] "
       "  (let h (provider/make local) (h (lambda [] (read)) (lambda [] (local)))))"))
     (before (text/format
-      "(fn make [(seed (-> i32/T))] "
+      "(export/fn make [(seed (-> i32/T))] "
       "(-> (-> i32/T) (-> i32/T) i32/T :effects [(call seed) (row 1)]) :effects [] "
       "(select (lambda [x y] (y)) (return (lambda [x y] (do (seed) (y)))) true))"))
     (after (text/replace (text/replace before "(row 1)" "(row 0)") "(y)" "(x)"))]
@@ -2807,11 +2840,11 @@
 (test "changing an inner option case invalidates a caller that handles a missing outer option"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [(flag bool/T)] i32/T :effects [] (match (provider/make flag) "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [(flag bool/T)] i32/T :effects [] (match (provider/make flag) "
       "  ((Some (Some h)) (h local)) ((Some (None)) (read)) ((None) 0)))"))
     (before (text/format
-      "(import std/option) (fn make [(flag bool/T)] "
+      "(import std/option) (export/fn make [(flag bool/T)] "
       "(option/T (option/T (-> (-> i32/T) i32/T :effects [(row 0)]))) :effects [] "
       "(if flag (variant _ Some (variant _ Some (lambda [work] (work)))) (variant _ None)))"))
     (after (text/replace before "(variant _ Some (lambda [work] (work)))" "(variant _ None)"))]
@@ -2820,11 +2853,11 @@
 (test "changing a returned helper to a present null rechecks the caller across an import"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [(flag bool/T)] i32/T :effects [] (match (provider/make flag) "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [(flag bool/T)] i32/T :effects [] (match (provider/make flag) "
       "  ((Some (non-null h)) (h local)) ((Some null) (read)) ((None) 0)))"))
     (before (text/format
-      "(import std/option) (fn make [(flag bool/T)] "
+      "(import std/option) (export/fn make [(flag bool/T)] "
       "(option/T (Nullable (-> (-> i32/T) i32/T :effects [(row 0)]))) :effects [] "
       "(if flag (variant _ Some (ref/nullable (lambda [work] (work)))) (variant _ None)))"))
     (after (text/replace before "(ref/nullable (lambda [work] (work)))" "(ref/null _)"))]
@@ -2833,10 +2866,10 @@
 (test "removing an early option return invalidates a caller with a host fallback"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (match (provider/make true) ((Some h) (h local)) ((None) (read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make true) ((Some h) (h local)) ((None) (read))))"))
     (before (text/format
-      "(import std/option) (fn make [(flag bool/T)] (option/T (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(import std/option) (export/fn make [(flag bool/T)] (option/T (-> (-> i32/T) i32/T :effects [(row 0)])) "
       "  :effects [] (do (if flag (return (variant _ Some (lambda [work] (work)))) ()) (variant _ None)))"))
     (after (text/replace before "(return (variant _ Some (lambda [work] (work))))" "()"))]
     (proof-change gate "" before after "root -> read -> env.read")))
@@ -2844,10 +2877,10 @@
 (test "changing a propagated option from None to Some rechecks a previously unreachable helper"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (match (provider/make) ((Some h) (h read)) ((None) 0)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make) ((Some h) (h read)) ((None) 0)))"))
     (before (text/format
-      "(import std/option) (fn make [] (option/T (-> (-> i32/T) i32/T :effects [(row 0)])) :effects [] "
+      "(import std/option) (export/fn make [] (option/T (-> (-> i32/T) i32/T :effects [(row 0)])) :effects [] "
       "  (do (try/option (variant (option/T i32/T) None)) (variant _ Some (lambda [work] (work)))))"))
     (after (text/replace before "i32/T) None" "i32/T) Some 1"))]
     (proof-change gate "" before after "root -> read -> env.read")))
@@ -2855,33 +2888,33 @@
 (test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] "
       "  (match (provider/make) ((Some (non-null h)) (h local read)) (_ 0)))"))
     (before (text/format
-      "(import std/option) (type/alias Run (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
-      "(fn make [] (option/T (Nullable Run)) :effects [] "
+      "(import std/option) (export/type Run (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/fn make [] (option/T (Nullable Run)) :effects [] "
       "  (variant _ Some (ref/nullable (lambda [a b] 3))))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
 (test "changing the returned result tag invalidates the caller even when both payloads have the same type"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (match (provider/make) ((Ok h) 0) ((Err h) (h read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make) ((Ok h) 0) ((Err h) (h read))))"))
     (before (text/format
-      "(import std/result) (type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
-      "(fn make [] (result/T Run Run) :effects [] (variant _ Ok (lambda [task] (task))))"))]
+      "(import std/result) (export/type Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/fn make [] (result/T Run Run) :effects [] (variant _ Ok (lambda [task] (task))))"))]
     (proof-change gate "" before (text/replace before "Ok" "Err") "root -> read -> env.read")))
 
 (test "editing a propagated result rechecks the caller of the mapped error helper"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn root [] i32/T :effects [] (match (provider/make) ((Ok n) n) ((Err h) (h read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make) ((Ok n) n) ((Err h) (h read))))"))
     (before (text/format
-      "(import std/result) (type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
-      "(fn make [] (result/T i32/T Run) :effects [] "
+      "(import std/result) (export/type Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/fn make [] (result/T i32/T Run) :effects [] "
       "  (let v (try/result (variant (result/T i32/T i32/T) Ok 1) :map-error (lambda [n] (lambda [work] (work)))) "
       "    (variant _ Ok v)))"))]
     (proof-change gate "" before (text/replace before "Ok 1" "Err 1") "root -> read -> env.read")))
@@ -2889,14 +2922,14 @@
 (test "changing either returned case row invalidates calls across an imported result"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [(flag bool/T)] i32/T :effects [] "
       "  (match (provider/make flag) ((Ok f) (f local read)) ((Err g) (g read local))))"))
     (before (text/format
       "(import std/result) "
-      "(type/alias Left (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
-      "(type/alias Right (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
-      "(fn make [(flag bool/T)] (result/T Left Right) :effects [] "
+      "(export/type Left (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/type Right (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(export/fn make [(flag bool/T)] (result/T Left Right) :effects [] "
       "  (if flag (variant _ Ok (lambda [a b] 3)) (variant _ Err (lambda [a b] 7))))"))]
     (and
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")
@@ -2905,24 +2938,24 @@
 (test "swapping the helper aliases in a returned result rechecks the imported caller"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (match (provider/make) ((Ok f) (f local read)) (_ 0)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (match (provider/make) ((Ok f) (f local read)) (_ 0)))"))
     (before (text/format
       "(import std/result) "
-      "(type/alias Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
-      "(type/alias Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
-      "(type/alias Lookup (result/T Hit Miss)) "
-      "(fn make [] Lookup :effects [] (variant _ Ok (lambda [a b] 3)))"))]
+      "(export/type Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/type Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(export/type Lookup (result/T Hit Miss)) "
+      "(export/fn make [] Lookup :effects [] (variant _ Ok (lambda [a b] 3)))"))]
     (proof-change gate "" before (text/replace before "Hit Miss" "Miss Hit") "root -> read -> env.read")))
 
 (test "editing either scope of a combined helper row rechecks the imported result"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (let h (provider/make local read) (h local read)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (let h (provider/make local read) (h local read)))"))
     (before (text/format
-      "(type/alias Job (-> i32/T)) "
-      "(fn make [(x Job) (y Job)] (-> Job Job i32/T :effects [(call x) (row 0)]) :effects [] (lambda [a b] 3))"))]
+      "(export/type Job (-> i32/T)) "
+      "(export/fn make [(x Job) (y Job)] (-> Job Job i32/T :effects [(call x) (row 0)]) :effects [] (lambda [a b] 3))"))]
     (and
       (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
@@ -2930,15 +2963,15 @@
 (test "changing the returned parameter of a generic wrapper rechecks the selected helper"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
-      "(fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/type Job (-> i32/T)) (export/fn local [] i32/T 3) "
+      "(export/fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
       "  (lambda [x y] (do (seed) (x)))) "
-      "(fn root [] i32/T :effects [] (let h (provider/pick (make local) (make read)) "
+      "(export/fn root [] i32/T :effects [] (let h (provider/pick (make local) (make read)) "
       "  (h local (lambda [] (read)))))"))
-    (before "(fn (pick A) [(a A) (b A)] A a)")
-    (saved "(fn (pick A) [(a A) (b A)] A (let result (let copy a (do 0 copy)) result))")
-    (choice "(fn one [] i32/T 1) (fn (pick A) [(a A) (b A)] A (if (> (one) 0) a a))")
+    (before "(export/fn (pick A) [(a A) (b A)] A a)")
+    (saved "(export/fn (pick A) [(a A) (b A)] A (let result (let copy a (do 0 copy)) result))")
+    (choice "(export/fn one [] i32/T 1) (export/fn (pick A) [(a A) (b A)] A (if (> (one) 0) a a))")
     (early (text/replace choice "(if (> (one) 0) a a)" "(do (if (> (one) 0) (return a) ()) a)"))]
     (and
       (proof-change gate "" before (text/replace before "A a)" "A b)") "root -> read -> env.read")
@@ -2949,36 +2982,36 @@
 (test "editing an early return inside an imported factory rechecks the callback its caller invokes"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (apply (provider/choose local read)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (apply (provider/choose local read)))"))
     (before (text/format
-      "(fn/private (produce A) [(make (-> A))] A (make)) "
-      "(fn choose [(a (-> i32/T)) (b (-> i32/T))] (-> i32/T) "
+      "(fn (produce A) [(make (-> A))] A (make)) "
+      "(export/fn choose [(a (-> i32/T)) (b (-> i32/T))] (-> i32/T) "
       "  (produce (lambda [] (do (return a) b))))"))]
     (proof-change gate "" before (text/replace before "(return a)" "(return b)") "root -> read -> env.read")))
 
 (test "editing a record returned early by an imported inline factory rechecks its caller"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (apply (get (provider/choose local read) left)))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (apply (get (provider/choose local read) left)))"))
     (before (text/format
-      "(struct Pair [(left (-> i32/T)) (right (-> i32/T))]) "
-      "(fn/private (visit A B) [(item A) (k (-> A B))] B (k item)) "
-      "(fn choose [(a (-> i32/T)) (b (-> i32/T))] Pair "
+      "(export/struct Pair [(left (-> i32/T)) (right (-> i32/T))]) "
+      "(fn (visit A B) [(item A) (k (-> A B))] B (k item)) "
+      "(export/fn choose [(a (-> i32/T)) (b (-> i32/T))] Pair "
       "  (visit a (lambda [f] (do (return (new Pair f b)) (new Pair b f)))))"))]
     (proof-change gate "" before (text/replace before "Pair f b" "Pair b f") "root -> read -> env.read")))
 
 (test "editing a propagated error in an inline factory rechecks its consumer"
   (let/* [
     (gate (text/format
-      "(import std/result) (import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "(import std/result) (import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [(flag bool/T)] i32/T :effects [] "
       "  (match (provider/choose local read flag) ((Err h) (h)) ((Ok n) n)))"))
     (before (text/format
       "(import std/result) (import std/option) "
-      "(fn/private (visit A B) [(item A) (k (-> A B))] B (k item)) "
-      "(fn choose [(a (-> i32/T)) (b (-> i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
+      "(fn (visit A B) [(item A) (k (-> A B))] B (k item)) "
+      "(export/fn choose [(a (-> i32/T)) (b (-> i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
       "  (visit a (lambda [f] (result/T i32/T (-> i32/T)) "
       "    (do (try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error a) "
       "      (variant _ Err f)))))"))]
@@ -2987,13 +3020,13 @@
 (test "editing only a returned lambda invalidates the proof of an unread mixed row input"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn ignore [(job (-> i32/T))] i32/T 3) "
-      "(type/alias Pick (-> (-> i32/T) (-> i32/T) i32/T)) (fn erase [(h Pick)] Pick h) "
-      "(fn root [] i32/T :effects [] (let h FACTORY (h local (lambda [] (read)))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn ignore [(job (-> i32/T))] i32/T 3) "
+      "(export/type Pick (-> (-> i32/T) (-> i32/T) i32/T)) (export/fn erase [(h Pick)] Pick h) "
+      "(export/fn root [] i32/T :effects [] (let h FACTORY (h local (lambda [] (read)))))"))
     (before (text/format
-      "(type/alias Job (-> i32/T)) "
-      "(fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
+      "(export/type Job (-> i32/T)) "
+      "(export/fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
       "  (lambda [x y] (owner x)))"))
     (choice (text/replace before "(lambda [x y] (owner x))"
       "(if true (lambda [x y] (x)) (lambda [x y] (owner x)))"))
@@ -3006,47 +3039,47 @@
 (test "an inline callback outside a checked row is rechecked when an imported relay changes"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
-      "(fn root [] i32/T :effects [] (provider/use (lambda [x y] (x)) local (lambda [] (read))))"))
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 3) "
+      "(export/fn root [] i32/T :effects [] (provider/use (lambda [x y] (x)) local (lambda [] (read))))"))
     (before (text/format
-      "(type/alias Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
-      "(fn use [(run Policy) (a (-> i32/T)) (b (-> i32/T))] i32/T (run a b))"))]
+      "(export/type Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(export/fn use [(run Policy) (a (-> i32/T)) (b (-> i32/T))] i32/T (run a b))"))]
     (proof-change gate "" before (text/replace before "run a b" "run b a") "root -> read -> env.read")))
 
 (test "an imported permutation rechecks the actual callback index after a same-length edit"
   (let/* [
     (gate (text/format
-      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
-      "(fn make [(f (-> i32/T i32/T i32/T i32/T))] (-> i32/T i32/T i32/T i32/T) :effects [] "
+      "(import provider) (export/import/fn read \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 42) "
+      "(export/fn make [(f (-> i32/T i32/T i32/T i32/T))] (-> i32/T i32/T i32/T i32/T) :effects [] "
       "  (lambda [x y z] (provider/relay x y z f))) "
-      "(fn root [] i32/T :effects [] (let/* ["
+      "(export/fn root [] i32/T :effects [] (let/* ["
       "  (table (immutable-array/literal (-> i32/T) read local)) "
       "  (pick (lambda [(a i32/T) (b i32/T) (c i32/T)] (apply (immutable-array/get table a)))) "
       "  (run (make pick))] (run 0 1 0)))"))
-    (before "(fn (relay A R) [(x A) (y A) (z A) (f (-> A A A R))] R (f y z x))")]
+    (before "(export/fn (relay A R) [(x A) (y A) (z A) (f (-> A A A R))] R (f y z x))")]
     (proof-change gate "" before (text/replace before "(f y z x)" "(f z x y)")
       "root -> provider/relay -> read -> env.read")))
 
 (test "unused closures recheck a new invocation or receiver effect and repair the cached proof"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [provider/read provider/tick] (provider/value))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [provider/read provider/tick] (provider/value))")
     (provider (text/format
-      "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
-      "(import/fn tick \"env\" \"tick\" [] i32/T) "
-      "(trait Read (get [Self] i32/T)) (fn live [(x i32/T)] i32/T (read x)) "
+      "(export/import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(export/import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(export/trait Read (get [Self] i32/T)) (export/fn live [(x i32/T)] i32/T (read x)) "
       "(impl Read i32/T (get live)) "
-      "(fn value [] i32/T :effects [] (let f (method/bind Read get 1) (let g (lambda [] (f)) 0)))"))]
+      "(export/fn value [] i32/T :effects [] (let f (method/bind Read get 1) (let g (lambda [] (f)) 0)))"))]
     (and
       (proof-change gate "" provider (text/replace provider "(f)) 0" "(f)) (g)") "value -> live -> read -> env.read")
       (proof-change gate "" provider (text/replace provider "get 1" "get (tick)") "value -> tick -> env.tick"))))
 
 (test "a method effect rechecks both the projected receiver and the selected implementation"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] ((provider/value i32/T bool/T)))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] ((provider/value i32/T bool/T)))")
     (provider (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T) (trait Clock (now [] i32/T :static)) "
-      "(fn idle [] i32/T 42) (impl Clock i32/T (now idle)) (impl Clock bool/T (now read)) "
-      "(fn (value (A Clock) (B Clock)) [] i32/T :effects [(call (method/ref Clock now A))] "
+      "(export/import/fn read \"env\" \"read\" [] i32/T) (export/trait Clock (now [] i32/T :static)) "
+      "(export/fn idle [] i32/T 42) (impl Clock i32/T (now idle)) (impl Clock bool/T (now read)) "
+      "(export/fn (value (A Clock) (B Clock)) [] i32/T :effects [(call (method/ref Clock now A))] "
       "  (method/static Clock now A))"))]
     (and
       (proof-change gate "" provider (text/replace provider "method/ref Clock now A" "method/ref Clock now B")
@@ -3056,12 +3089,12 @@
 
 (test "method effect parameters recheck the argument expressions and the declared data proof"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [provider/tick] ((provider/value i32/T)))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [provider/tick] ((provider/value i32/T)))")
     (provider (text/format
-      "(import/fn tick \"env\" \"tick\" [] i32/T) (struct Data [(value i32/T)]) "
-      "(trait Read (get [i32/T Data] i32/T :static)) "
-      "(fn idle [(x i32/T) (d Data)] i32/T x) (impl Read i32/T (get idle)) "
-      "(fn (value (A Read)) [] i32/T :effects [(call (method/ref Read get A))] "
+      "(export/import/fn tick \"env\" \"tick\" [] i32/T) (export/struct Data [(value i32/T)]) "
+      "(export/trait Read (get [i32/T Data] i32/T :static)) "
+      "(export/fn idle [(x i32/T) (d Data)] i32/T x) (impl Read i32/T (get idle)) "
+      "(export/fn (value (A Read)) [] i32/T :effects [(call (method/ref Read get A))] "
       "  (method/static Read get A 1 (new Data 2)))"))]
     (and
       (proof-change gate "" provider (text/replace provider "(new Data 2)" "(new Data (tick))")
@@ -3072,11 +3105,11 @@
 
 (test "a same-size edit to either side of a generic method bound rechecks the ordered types"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] ((provider/fetch i32/T)))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] ((provider/fetch i32/T)))")
     (provider (text/format
-      "(trait Source ((make K V) [] i32/T :static)) "
-      "(fn (idle K V) [] i32/T 42) (impl Source i32/T (make idle)) "
-      "(fn (fetch (S Source)) [] i32/T :effects [(call (method/ref Source (make i32/T f32/T) S))] "
+      "(export/trait Source ((make K V) [] i32/T :static)) "
+      "(export/fn (idle K V) [] i32/T 42) (impl Source i32/T (make idle)) "
+      "(export/fn (fetch (S Source)) [] i32/T :effects [(call (method/ref Source (make i32/T f32/T) S))] "
       "  (method/static Source (make i32/T f32/T) S))"))
     (swap (lambda [(form text/T)] (text/replace provider
       (text/format form " Source (make i32/T f32/T)")
@@ -3087,12 +3120,12 @@
 
 (test "a generic method factory rechecks setup and a returned host callback on separate paths"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
     (provider (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T) (fn idle [] i32/T 42) "
-      "(trait Source ((make T) [T] (-> i32/T) :static)) "
-      "(fn (live T) [(x T)] (-> i32/T) (do (idle) idle)) (impl Source i32/T (make live)) "
-      "(fn (fetch (S Source)) [] (-> i32/T) :effects [(call (method/ref Source (make bool/T) S))] "
+      "(export/import/fn read \"env\" \"read\" [] i32/T) (export/fn idle [] i32/T 42) "
+      "(export/trait Source ((make T) [T] (-> i32/T) :static)) "
+      "(export/fn (live T) [(x T)] (-> i32/T) (do (idle) idle)) (impl Source i32/T (make live)) "
+      "(export/fn (fetch (S Source)) [] (-> i32/T) :effects [(call (method/ref Source (make bool/T) S))] "
       "  (method/static Source make S true))"))]
     (and
       (proof-change gate "" provider (text/replace provider "(idle) idle" "(read) idle")
@@ -3102,13 +3135,13 @@
 
 (test "a static method result rechecks the imported implementation after an edit"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
     (provider (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T) "
-      "(trait Source (make [] (-> i32/T) :static)) "
-      "(fn idle [] i32/T 42) (fn local [] (-> i32/T) idle) (fn other [] (-> i32/T) read) "
+      "(export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/trait Source (make [] (-> i32/T) :static)) "
+      "(export/fn idle [] i32/T 42) (export/fn local [] (-> i32/T) idle) (export/fn other [] (-> i32/T) read) "
       "(impl Source i32/T (make local)) "
-      "(fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
+      "(export/fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
       "  (method/static Source make A))"))]
     (and
       (proof-change gate "" provider (text/replace provider "(make local)" "(make other)")
@@ -3118,11 +3151,11 @@
 
 (test "a nested immutable field rechecks the producer and the consumer after a same-size edit"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] (apply (get (get (provider/make) inner) run)))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] (apply (get (get (provider/make) inner) run)))")
     (provider (text/format
-      "(import/fn fetch \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
-      "(struct Hooks [(run (-> i32/T))]) (struct Outer [(inner Hooks)]) "
-      "(fn make [] Outer :effects [] (new Outer (do (local) (new Hooks (lambda [] (local))))))"))]
+      "(export/import/fn fetch \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 42) "
+      "(export/struct Hooks [(run (-> i32/T))]) (export/struct Outer [(inner Hooks)]) "
+      "(export/fn make [] Outer :effects [] (new Outer (do (local) (new Hooks (lambda [] (local))))))"))]
     (and
       (proof-change gate "" provider (text/replace provider "[] (local)" "[] (fetch)")
         "use -> provider/fetch -> env.read")
@@ -3131,11 +3164,11 @@
 
 (test "a nested immutable match rechecks its guard and a callback returned through a local"
   (let/* [
-    (gate "(import provider) (fn use [(n i32/T)] i32/T :effects [] (apply (get (get (provider/make n) inner) run)))")
+    (gate "(import provider) (export/fn use [(n i32/T)] i32/T :effects [] (apply (get (get (provider/make n) inner) run)))")
     (provider (text/format
-      "(import/fn fetch \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
-      "(struct Hooks [(run (-> i32/T))]) (struct Outer [(inner Hooks)]) "
-      "(fn make [(n i32/T)] Outer :effects [] (new Outer (match n "
+      "(export/import/fn fetch \"env\" \"read\" [] i32/T) (export/fn local [] i32/T 42) "
+      "(export/struct Hooks [(run (-> i32/T))]) (export/struct Outer [(inner Hooks)]) "
+      "(export/fn make [(n i32/T)] Outer :effects [] (new Outer (match n "
       "  (_ :when (= (local) n) (let h (new Hooks (lambda [] (local))) h)) "
       "  (_ (new Hooks local)))))"))]
     (and
@@ -3146,13 +3179,13 @@
 
 (test "an imported static method rechecks the captured argument and the returned callback separately"
   (let/* [
-    (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
+    (gate "(import provider) (export/fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
     (provider (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T) "
-      "(trait Source (make [i32/T] (-> i32/T) :static)) "
-      "(fn live [(x i32/T)] (-> i32/T) (lambda [] x)) "
+      "(export/import/fn read \"env\" \"read\" [] i32/T) "
+      "(export/trait Source (make [i32/T] (-> i32/T) :static)) "
+      "(export/fn live [(x i32/T)] (-> i32/T) (lambda [] x)) "
       "(impl Source i32/T (make live)) "
-      "(fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
+      "(export/fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
       "  (let f (method/ref Source make A) (f 42)))"))]
     (and
       (proof-change (text/replace gate ":effects []" ":effects [provider/read]") "" provider
@@ -3163,20 +3196,20 @@
 
 (test "edits to an import or a globally selected method invalidate a later bound"
   (let/* [
-    (local "(import/fn read \"env\" \"read\" [] i32/T) (fn expose [(x i32/T)] i32/T x)")
+    (local "(export/import/fn read \"env\" \"read\" [] i32/T) (export/fn expose [(x i32/T)] i32/T x)")
     (host (text/replace local "i32/T x)" "i32/T (read))"))]
     (and
-      (proof-change "(import provider) (fn value [] i32/T :effects [] (provider/expose 1))"
+      (proof-change "(import provider) (export/fn value [] i32/T :effects [] (provider/expose 1))"
         "" local host "value -> provider/expose -> provider/read -> env.read")
-      (proof-change "(trait Load (get [Self] i32/T)) (fn value [] i32/T :effects [] (method Load get 1))"
+      (proof-change "(export/trait Load (get [Self] i32/T)) (export/fn value [] i32/T :effects [] (method Load get 1))"
         "(import gate) (import provider) (impl gate/Load i32/T (get provider/expose))"
         local host "value -> provider/expose -> provider/read -> env.read"))))
 
 (test "derived equality rechecks an externally supplied comparison after its body changes"
-  (let local "(import gate) (import/fn signal \"env\" \"signal\" [] bool/T) (fn compare [(a gate/Key) (b gate/Key)] bool/T true)"
+  (let local "(import gate) (export/import/fn signal \"env\" \"signal\" [] bool/T) (export/fn compare [(a gate/Key) (b gate/Key)] bool/T true)"
     (proof-change
-      (text/format "(import std/equal :as e) (struct Key []) (struct Box [(v Key)] :derive [e/Eq]) "
-        "(fn value [(x Box)] bool/T :effects [] (method e/Eq equal x x))")
+      (text/format "(import std/equal :as e) (export/struct Key []) (export/struct Box [(v Key)] :derive [e/Eq]) "
+        "(export/fn value [(x Box)] bool/T :effects [] (method e/Eq equal x x))")
       "(import std/equal :as e) (import gate) (import provider) (impl e/Eq gate/Key (equal provider/compare))"
       local (text/replace local "true)" "(signal))")
       "value -> Box -> provider/compare -> provider/signal -> env.signal")))

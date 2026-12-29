@@ -13,15 +13,15 @@
 (import std/utf16)
 
 ; Consumes a page of little-endian start and end offsets before the next transfer.
-(import/fn report "reader" "ranges" [i32/T] unit/T)
+(export/import/fn report "reader" "ranges" [i32/T] unit/T)
 
 ; Reports the matched range, optional head and name ranges, replacement and one-based source position.
 ; A null replacement selects the form and empty text removes it.
 ; The final two offsets identify the original range or both equal minus one.
-(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T i32/T i32/T] unit/T)
+(export/import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T i32/T i32/T] unit/T)
 
 ; Uses the host's native substring search over its current source text.
-(import/fn contains "reader" "contains" [extern/T text/T] bool/T)
+(export/import/fn contains "reader" "contains" [extern/T text/T] bool/T)
 
 (export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
 (export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
@@ -31,16 +31,16 @@
 
 ; The formatter and selectors slice original text, including comments and quoted spellings.
 ; Check each complete field separately before any operation can retain it.
-(fn/private checked [(source text/T) (label text/T) (project bool/T :default false)] (result/T text/T text/T)
+(fn checked [(source text/T) (label text/T) (project bool/T :default false)] (result/T text/T text/T)
   (match (utf16/scalar-count (ref/cast u16-array/T source))
     ((Ok _) (variant _ Ok source))
     ((Err at)
       (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
         (reader/diagnostic label source at "unpaired UTF-16 surrogate"))))))
 
-(struct/private File [(label text/T) (source text/T)])
+(struct File [(label text/T) (source text/T)])
 
-(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (views bool/T :default false)] (result/T File text/T)
+(fn file [(data transfer/TextInput) (name transfer/TextInput) (views bool/T :default false)] (result/T File text/T)
   (let/* [
     (label (try/result (checked (transfer/seal-text name) "<label>")))
     (project (and views (option/is-some (selector/view-kind label))))
@@ -48,12 +48,12 @@
     (variant _ Ok (new File label source))))
 
 ; Identifies an explicit data view before the host opens the file for a patch.
-(fn view-kind [(name transfer/TextInput)] text/T
+(export/fn view-kind [(name transfer/TextInput)] text/T
   (option/value-or (selector/view-kind (transfer/seal-text name)) ""))
 
 ; Each range occupies eight bytes of the shared 64 KiB page.
 ; Nested forms can overlap, so transfer each pair of offsets and keep the original source.
-(fn/private report-ranges [(forms (array/T reader/Form)) (index i32/T) (used i32/T)] unit/T
+(fn report-ranges [(forms (array/T reader/Form)) (index i32/T) (used i32/T)] unit/T
   (if (= index (array/length forms))
     (if (= used 0) () (report used))
     (let/* [
@@ -68,7 +68,7 @@
           (report-ranges forms (+ index 1) count))))))
 
 ; Reports written forms after the entire source parses successfully.
-(fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
+(export/fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
     (match (reader/read source)
       ((Ok doc)
@@ -78,17 +78,17 @@
       ((Err error) (raise (reader/format-error label source error))))))
 
 ; Reads an argument on demand through the existing text transfer page.
-(import/fn argument "reader" "argument" [extern/T i32/T] transfer/TextInput)
+(export/import/fn argument "reader" "argument" [extern/T i32/T] transfer/TextInput)
 
-(type/alias/private Dispatch (pair/T (result/T selector/Request text/T)
+(type/alias Dispatch (pair/T (result/T selector/Request text/T)
   (pair/T text/T (pair/T i32/T (pair/T i32/T (pair/T bool/T bool/T))))))
 
-(fn/private dispatch [(plan (result/T selector/Request text/T)) (mode text/T :default "")
+(fn dispatch [(plan (result/T selector/Request text/T)) (mode text/T :default "")
   (first i32/T :default 0) (workspace i32/T :default -1)
   (write bool/T :default false) (check bool/T :default false)] Dispatch
   (pair/make plan (pair/make mode (pair/make first (pair/make workspace (pair/make write check))))))
 
-(fn/private command [(args extern/T) (count i32/T)] Dispatch
+(fn command [(args extern/T) (count i32/T)] Dispatch
   (match (selector-command/try-command count (lambda [i] (transfer/seal-text (argument args i))))
     ; The comparison reader cannot carry the caller or a library lookup option to the host checker.
     ((Ok {:consumers}) :when (> (array/length consumers) 0)
@@ -103,14 +103,14 @@
 (export/values "command" command)
 
 ; Compiles a listing, source selector or patch for reuse across files.
-(fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
+(export/fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
   (selector-command/try-query (transfer/seal-text data)))
 
-(type/alias/private Groups (array/T (array/T text/T)))
+(type/alias Groups (array/T (array/T text/T)))
 
 ; Keep the host's native substring search on raw text.
 ; A generated view always checks its own literals in dX.
-(fn/private prepare-input [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
+(fn prepare-input [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
   (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T input/Prepared text/T)
   (let {:label :source} (try/result (file data name :views true))
     (match groups
@@ -119,7 +119,7 @@
         (input/try-prepare label source :groups words :room room :limit limit :locate-original true
           :contains (lambda [word] (contains original word)))))))
 
-(fn/private document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
+(fn document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
   (groups (Nullable Groups)) (room i32/T) (limit i32/T)]
   (pair/T (result/T input/T text/T) (pair/T (Nullable text/T) (pair/T i32/T bool/T)))
   (match (prepare-input data name original groups room limit)
@@ -132,10 +132,10 @@
 (export/values "document" document)
 
 ; Returns the query diagnostic or an empty string on success.
-(fn query-error [(value (result/T selector/Request text/T))] text/T
+(export/fn query-error [(value (result/T selector/Request text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
-(fn/private query-info [(value (result/T selector/Request text/T))]
+(fn query-info [(value (result/T selector/Request text/T))]
   (pair/T (Nullable text/T) (pair/T Groups (pair/T bool/T bool/T)))
   (match value
     ((Ok {:file :action})
@@ -151,7 +151,7 @@
 (export/values "query-info" query-info)
 
 ; Checks a prepared filter against the current host source.
-(fn may-match [(groups (array/T (array/T text/T))) (source extern/T)
+(export/fn may-match [(groups (array/T (array/T text/T))) (source extern/T)
   (cached (Nullable (result/T input/T text/T))) (plan (result/T selector/Request text/T))] bool/T
   (or
     (match cached
@@ -161,11 +161,11 @@
     (selector/may-match groups (lambda [word] (contains source word)))))
 
 ; Returns the source diagnostic or an empty string on success.
-(fn document-error [(value (result/T input/T text/T))] text/T
+(export/fn document-error [(value (result/T input/T text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
 ; Validates a read-only query before returning any output.
-(fn spans [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))] (result/T selector-command/Spans text/T)
+(export/fn spans [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))] (result/T selector-command/Spans text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))]
@@ -177,11 +177,11 @@
           (variant _ Ok (new selector-command/Spans prefix forms))))
       (_ (raise "Expected a read-only selector")))))
 
-(fn/private decimal-width [(n i32/T)] i32/T
+(fn decimal-width [(n i32/T)] i32/T
   (if (< n 10) 1 (+ 1 (decimal-width (i32// n 10)))))
 
 ; Measure complete rows up to one transfer page and allow a single longer row.
-(fn/private measure [(view selector-command/Spans) (at i32/T) (size i32/T) (batch bool/T)] (pair/T i32/T i32/T)
+(fn measure [(view selector-command/Spans) (at i32/T) (size i32/T) (batch bool/T)] (pair/T i32/T i32/T)
   (if (= at (array/length (get view forms))) (pair/make at size)
     (let/* [
       (form (array/get (get view forms) at))
@@ -192,14 +192,14 @@
         (if batch (measure view (+ at 1) (+ size row) batch) (pair/make (+ at 1) row))))))
 
 ; Fills one nonnegative decimal offset backwards and returns its first digit.
-(fn/private digits [(out u16-array/T) (end i32/T) (value i32/T)] i32/T
+(fn digits [(out u16-array/T) (end i32/T) (value i32/T)] i32/T
   (let at (- end 1)
     (do
       (u16-array/set out at (+ 48 (i32/% value 10)))
       (if (< value 10) at (digits out at (i32// value 10))))))
 
 ; Write one packed batch from the end so neither a row nor an offset needs a temporary string.
-(fn/private render [(view selector-command/Spans) (out u16-array/T) (first i32/T) (i i32/T) (end i32/T)] text/T
+(fn render [(view selector-command/Spans) (out u16-array/T) (first i32/T) (i i32/T) (end i32/T)] text/T
   (let/* [
     (form (array/get (get view forms) i))
     (prefix (get view prefix))
@@ -215,7 +215,7 @@
           (u16-array/set out (- start 1) 10)
           (render view out first (- i 1) (- start 1)))))))
 
-(fn/private rows [(value (result/T selector-command/Spans text/T)) (first i32/T) (batch bool/T)] (pair/T i32/T text/T)
+(fn rows [(value (result/T selector-command/Spans text/T)) (first i32/T) (batch bool/T)] (pair/T i32/T text/T)
   (match value
     ((Err message) (pair/make -1 message))
     ((Ok view)
@@ -227,7 +227,7 @@
 (export/values "rows" rows)
 
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(doc input/T) (form reader/Form) (replacement (Nullable text/T))] unit/T
+(fn describe [(doc input/T) (form reader/Form) (replacement (Nullable text/T))] unit/T
   (let/* [
     (start (get form start))
     (end (get form end))
@@ -245,7 +245,7 @@
       (_ (hit start end 0 0 0 0 replacement line column lo hi)))))
 
 ; Matches the original document once and prepares the entire edited source when requested.
-(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T)) (batch bool/T)]
+(fn matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T)) (batch bool/T)]
   (result/T selector-command/Matches text/T)
   (let/* [
     (request (try/result q))
@@ -265,7 +265,7 @@
 
 ; Only structured replies need head and name ranges.
 ; Raw forms keep their original offsets and source-only patches skip all per-edit reports.
-(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))
+(fn find-matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))
   (details bool/T) (ranges bool/T) (batch bool/T)] (pair/T i32/T (pair/T text/T (result/T selector-command/Matches text/T)))
   (let value (matches q d batch)
     (match value
@@ -290,23 +290,23 @@
 
 ; A batch ends at a complete row or a long source range that the host can slice directly.
 ; Repeatedly copying nested forms through the transfer page can dwarf the input.
-(type/alias/private Preview (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
+(type/alias Preview (pair/T i32/T (pair/T text/T (pair/T i32/T (pair/T i32/T i32/T)))))
 
-(fn/private preview [(count i32/T) (out u16-array/T) (size i32/T) (capacity i32/T)
+(fn preview [(count i32/T) (out u16-array/T) (size i32/T) (capacity i32/T)
   (start i32/T) (end i32/T) (at i32/T)] Preview
   ; An oversized row owns an exact allocation and only the reusable buffer needs a copy.
   (let text (if (> size capacity) (ref/cast text/T out)
     (text/slice-code-units (ref/cast text/T out) 0 size))
     (pair/make count (pair/make text (pair/make start (pair/make end at))))))
 
-(fn/private original [(hits selector-command/Hits) (i i32/T)] (pair/T reader/Form text/T)
+(fn original [(hits selector-command/Hits) (i i32/T)] (pair/T reader/Form text/T)
   (match hits
     ((Selected forms) (pair/make (array/get forms i) ""))
     ((Replaced patch)
       (let {:form :replacement} (array/get (get patch edits) i)
         (pair/make form (if (text/= replacement "") "<removed>" replacement))))))
 
-(fn/private render-preview [(view selector-command/Matches) (first i32/T) (i i32/T) (at i32/T)] Preview
+(fn render-preview [(view selector-command/Matches) (first i32/T) (i i32/T) (at i32/T)] Preview
   (let/* [
     (doc (get view doc))
     ([form replacement] (original (get view hits) i))
@@ -352,7 +352,7 @@
                 (preview count out end capacity 0 0 0)
                 (render-preview view first next end)))))))))
 
-(fn/private preview-rows [(value (result/T selector-command/Matches text/T)) (first i32/T)] Preview
+(fn preview-rows [(value (result/T selector-command/Matches text/T)) (first i32/T)] Preview
   (match value
     ((Ok view) :when (< first (get view count)) (render-preview view first first 0))
     (_ (pair/make 0 (pair/make "" (pair/make 0 (pair/make 0 0)))))))
@@ -361,31 +361,31 @@
 (export/values "preview-rows" preview-rows)
 
 ; Keep a real empty replacement distinct from an unchanged input.
-(fn/private edit [(label text/T) (source text/T) (reply (result/T text/T formatter/Error))]
+(fn edit [(label text/T) (source text/T) (reply (result/T text/T formatter/Error))]
   (result/T (Nullable text/T) text/T)
   (match reply
     ((Ok updated) (variant _ Ok (if (ref/same source updated) (ref/null text/T) (ref/nullable updated))))
     ((Err error) (raise (reader/diagnostic label source (get error offset) (get error message))))))
 
 ; Formats a named source or Markdown file and reports errors against the original input.
-(fn format-file [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
+(export/fn format-file [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
     (edit label source (formatter/try-format-file label source))))
 
 ; Repairs an unreadable source and reports errors against its original text.
-(fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
+(export/fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
     (edit label source (formatter/try-repair source))))
 
 ; Lists missing closing delimiters with positions in the original source.
-(fn repair-edits [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
+(export/fn repair-edits [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
     (edit label source (formatter/try-repair-report label source))))
 
 ; Returns the editing diagnostic or an empty string on success.
-(fn edit-error [(value (result/T (Nullable text/T) text/T))] text/T
+(export/fn edit-error [(value (result/T (Nullable text/T) text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
 ; Returns the replacement text or null if the original input can be reused.
-(fn edit-source [(value (result/T (Nullable text/T) text/T))] (Nullable text/T)
+(export/fn edit-source [(value (result/T (Nullable text/T) text/T))] (Nullable text/T)
   (match value ((Ok source) source) (_ (trap))))

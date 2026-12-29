@@ -3,7 +3,7 @@
 (import std/utf8)
 
 ; Decodes a split scalar after the caller overwrites the original input.
-(fn probe [(n i32/T)] i32/T
+(export/fn probe [(n i32/T)] i32/T
   (let/* [
     (d (utf8/decoder))
     (alias d)

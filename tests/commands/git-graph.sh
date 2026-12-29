@@ -32,14 +32,14 @@ plan() {
 mkdir "$repos"/{common,left,right}
 printf '{"row":0}' > "$repos/common/labels.json"
 printf 'title\nshared\n' > "$repos/common/names.csv"
-item='(import "labels.json" :as cfg) (import "names.csv" :as labels) (struct/opaque T [(v text/T)]) '
-item+='(fn make [] T (new T (immutable-array/get (labels/title) (cfg/row)))) (fn read [(x T)] text/T (get x v))'
+item='(import "labels.json" :as cfg) (import "names.csv" :as labels) (export/struct/opaque T [(v text/T)]) '
+item+='(export/fn make [] T (new T (immutable-array/get (labels/title) (cfg/row)))) (export/fn read [(x T)] text/T (get x v))'
 shared=$(snapshot common '' "$item")
 printf 'title\nchanged\n' > "$repos/common/names.csv"
 other=$(GIT_AUTHOR_DATE=2001-01-01T00:00:00Z GIT_COMMITTER_DATE=2001-01-01T00:00:00Z snapshot common '' "$item")
 [[ $(fixture_git -C "$repos/common" log -1 --format=%at,%ct "$other") == 978307200,978307200 ]]
-factory='(import model/api :as i) (fn make [] i/T (i/make))'
-reader='(import data/api :as d) (fn read [(x d/T)] text/T (d/read x))'
+factory='(import model/api :as i) (export/fn make [] i/T (i/make))'
+reader='(import data/api :as d) (export/fn read [(x d/T)] text/T (d/read x))'
 left=$(snapshot left "$(depend model ../common "$shared")" "$factory")
 right=$(snapshot right "$(depend data ../common/ "$shared")" "$reader")
 allow='(allow-git "../repos/common")'
@@ -535,9 +535,9 @@ printf '%s\n' 'package demo:app@1.0.0; world root {}' >wit/root.wit
   printf '%s\n' '(library "client" (depend data (path "../events")) (expose api)
     (wit (depend data))
     (target widget (component "api.dx") (world "demo:client/widget@1.0.0" (depend data))))' >pkg/client/lib.dx
-  printf '%s\n' '(import data/api :as event) (fn make [] event/T (event/make))' >pkg/client/api.dx
+  printf '%s\n' '(import data/api :as event) (export/fn make [] event/T (event/make))' >pkg/client/api.dx
   printf '%s\n' '(library "events" (expose api))' >pkg/events/lib.dx
-  printf '%s\n' '(struct/opaque T [(value i32/T)]) (fn make [] T (new T 42)) (fn read [(item T)] i32/T (get item value))' >pkg/events/api.dx
+  printf '%s\n' '(export/struct/opaque T [(value i32/T)]) (export/fn make [] T (new T 42)) (export/fn read [(item T)] i32/T (get item value))' >pkg/events/api.dx
   printf '%s\n' 'package demo:client@1.0.0; world widget { use demo:events/values@1.0.0.{count}; }' >pkg/client/wit/root.wit
   printf '%s\n' 'package demo:events@1.0.0; interface values { type count = s32; }' >pkg/events/wit/root.wit
   ln -s ../client/api.dx pkg/unused/ignored.dx
@@ -548,7 +548,7 @@ revision=$(cd "$repos/monorepo" && fixture_git rev-parse HEAD)
 printf '(library "app" (depend caller (git "../repos/monorepo" "%s" "pkg/client"))\n(depend direct (git "../repos/monorepo" "%s" "pkg/events"))\n(depend again (git "../repos/monorepo/" "%s" "./pkg/events/")))' \
   "$revision" "$revision" "$revision" >lib.dx
 printf '%s\n' '(import std/cli) (import caller/api :as client) (import direct/api :as events) (import again/api :as alias)
-(fn same [(item alias/T)] i32/T (events/read item))
+(export/fn same [(item alias/T)] i32/T (events/read item))
 (fn main [] unit/T (cli/println (same (client/make))))' >main.dx
 # Apple's developer tool launcher selects the program by its file name.
 mkdir -p "$work/trace-bin/real"
@@ -649,7 +649,7 @@ cp ../subdirectory.lock dx.lock
 mv ../offline-monorepo "$repos/monorepo"
 mkdir -p ../edit/pkg
 printf 'stale local lock\n' >../edit/pkg/dx.lock
-printf '%s\n' '(import via/api :as e)' '(fn read [(value e/T)] i32/T (e/read value))' >../edit/pkg/api.dx
+printf '%s\n' '(import via/api :as e)' '(export/fn read [(value e/T)] i32/T (e/read value))' >../edit/pkg/api.dx
 printf '%s\n' '(import local/api :as lib)' '(import caller/api :as client)' '(test "shared" (= (lib/read (client/make)) 42))' >local.test.dx
 local_pin() {
   printf '(library "local" (expose api) (depend via (git "../../repos/monorepo/" "%s" "./pkg/events/")))' "$1" >../edit/pkg/lib.dx
@@ -676,7 +676,7 @@ check 0 test --workspace .. local.test.dx
 grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
 check 1 test --workspace .. --stdin-import ../edit/pkg/api.dx local.test.dx <<'DX'
 (import via/api :as e)
-(fn read [(value e/T)] i32/T (+ 1 (e/read value)))
+(export/fn read [(value e/T)] i32/T (+ 1 (e/read value)))
 DX
 grep -Fq 'actual: 43' ../err
 check 0 test --workspace .. local.test.dx
@@ -710,7 +710,7 @@ newer=$(
   cd "$repos/monorepo"
   mkdir pkg/reader
   printf '(library "reader" (depend item (git "." "%s" "pkg/events")) (expose api))\n' "$revision" >pkg/reader/lib.dx
-  printf '%s\n' '(import item/api :as item) (fn read [(x item/T)] i32/T (item/read x))' >pkg/reader/api.dx
+  printf '%s\n' '(import item/api :as item) (export/fn read [(x item/T)] i32/T (item/read x))' >pkg/reader/api.dx
   sed 's/new T 42/new T 99/' pkg/events/api.dx >pkg/events/new.dx
   mv pkg/events/new.dx pkg/events/api.dx
   fixture_git add .
@@ -768,7 +768,7 @@ cmp dx.lock ../unapproved.lock
 mkdir "$repos/sized" "$work/sized-client"
 printf ';%131072s\n' comment > "$repos/sized/pad.dx"
 printf 'title\n%131072s\n' value > "$repos/sized/names.csv"
-sized=$(snapshot sized '' '(import "names.csv" :as names) (fn value [] text/T (immutable-array/get (names/title) 0))')
+sized=$(snapshot sized '' '(import "names.csv" :as names) (export/fn value [] text/T (immutable-array/get (names/title) 0))')
 cd "$work/sized-client"
 printf '(library "app" %s)\n' "$(depend example ../repos/sized "$sized")" > lib.dx
 check 0 fetch

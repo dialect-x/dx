@@ -4,12 +4,12 @@
 (import std/result)
 (import std/text)
 
-(fn/private print-lines [(reply (result/T (array/T text/T) text/T))] unit/T
+(fn print-lines [(reply (result/T (array/T text/T) text/T))] unit/T
   (match reply
     ((Ok fields) (cli/println (text/join fields "\n")))
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
 
-(fn/private print-report [(reply (result/T text/T text/T)) (raw bool/T :default false)] unit/T
+(fn print-report [(reply (result/T text/T text/T)) (raw bool/T :default false)] unit/T
   (match reply
     ((Ok report) (if raw (cli/print report) (cli/println report)))
     ((Err why) (do (cli/eprintln why) (cli/exit 1)))))

@@ -3,11 +3,11 @@
 (import std/result)
 (import std/wasm)
 
-(fn/private provider [] component-compose/Provider
+(fn provider [] component-compose/Provider
   (new component-compose/Provider (variant _ Some "p")
     (byte-array/literal 0 97 115 109 13 0 1 0 11 7 1 0 1 112 5 0 0) (array/literal _)))
 
-(fn/private guest [] byte-array/T
+(fn guest [] byte-array/T
   (byte-array/literal 0 97 115 109 13 0 1 0
     10 6 1 0 1 112 5 0
     11 19 3 1 1 102 1 9 0 0 1 99 4 8 0 0 1 105 5 7 0))
@@ -37,14 +37,14 @@
       ((Ok {bytes (:bytes 0 97 115 109 13 0 1 0) edges (:array) order (:array)}) true)
       (_ false))))
 
-(fn/private several [] byte-array/T
+(fn several [] byte-array/T
   (byte-array/literal 0 97 115 109 13 0 1 0
     11 19 3 0 1 112 5 0 0 0 1 113 5 1 0 0 1 102 1 0 0))
 
-(fn/private file [(bytes byte-array/T)] component-compose/Provider
+(fn file [(bytes byte-array/T)] component-compose/Provider
   (new component-compose/Provider (variant _ None) bytes (array/literal _)))
 
-(fn/private client [] byte-array/T
+(fn client [] byte-array/T
   (byte-array/literal 0 97 115 109 13 0 1 0
     10 16 3 0 1 112 5 0 0 1 113 5 0 0 1 102 1 0
     11 13 2 0 1 114 1 0 0 0 1 115 5 1 0))

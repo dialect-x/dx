@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Wasm interfaces](../wasm-interop.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `(global/private limit i32/T 40)` or `(global/private (mut count) i32/T 0)` for [namespace-local state](../../../../../docs/spec/globals.md#private-globals).
+Use `(global limit i32/T 40)` or `(global (mut count) i32/T 0)` for [namespace-local state](../../../../../docs/spec/globals.md#private-globals).
 Only the declaring namespace can read, write or explicitly export the cell.
 
 Global initializers are constant expressions.
@@ -219,7 +219,7 @@ For example, `(as f32/T (f32/from-bits (as i32/T 2139095041)))` preserves the sa
 The word must still be a literal.
 
 A private alias can annotate a global initializer or an active segment offset in its own namespace.
-For example, after `(type/alias/private Index i32/T)`, write `(data heap (as Index 4) [42])` for a Wasm32 memory.
+For example, after `(type/alias Index i32/T)`, write `(data heap (as Index 4) [42])` for a Wasm32 memory.
 The offset type must match the target even if the address fits both widths.
 
 Function bodies can refer to globals declared later.

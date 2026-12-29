@@ -2,4 +2,4 @@
 (import std/grapheme)
 
 ; Returns the baseline value for stripped builds.
-(fn value [] i32/T 42)
+(export/fn value [] i32/T 42)

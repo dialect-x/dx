@@ -128,7 +128,7 @@ function checkSourcePreviews(launches) {
   const dependency = join(root, 'tools/preview-label.dx')
   const options = {...env, DX_CACHE_DIR: mkdtempSync(join(work, 'preview cache '))}
   const run = (args, input) => execFileSync(dx, args, {cwd: app, encoding: 'utf8', env: options, input})
-  const input = '(fn answer [] i32/T 42'
+  const input = '(export/fn answer [] i32/T 42'
   const fixed = input + ')'
   const log = join(options.DX_CACHE_DIR, 'engine.log')
   options.SESSION_LOG = log
@@ -165,13 +165,13 @@ function checkSourcePreviews(launches) {
   assert.equal(readFileSync(launches, 'utf8'), '')
   rmSync(script)
 
-  writeFileSync(dependency, '(fn label [] text/T "one")', {flag: 'wx'})
+  writeFileSync(dependency, '(export/fn label [] text/T "one")', {flag: 'wx'})
   writeFileSync(tool, '(import std/cli) (import preview-label) (fn main [] unit/T (cli/print (preview-label/label)))')
   writeFileSync(launches, '')
   assert.equal(run(['fix', '-'], input), 'one')
   if (native) assert.equal(readFileSync(launches, 'utf8'), '')
   assert.equal(run(['fix', '--compiler', local, '-'], input), fixed)
-  writeFileSync(dependency, '(fn label [] text/T "two")')
+  writeFileSync(dependency, '(export/fn label [] text/T "two")')
   utimesSync(dependency, 1, 1)
   writeFileSync(launches, '')
   assert.equal(run(['fix', '-'], input), 'two')
@@ -232,7 +232,7 @@ if [[ -n $TEXT_BUILD && $* == *' build-inputs -- --proof '* ]]; then
 fi
 if [[ -n $EDIT_CHECKED && $* == *'-inputs -- --proof '* ]]; then
   "$ENGINE" "$@" || exit 1
-  printf '%s' '(fn unused [] i32/T 4x)' > "$EDIT_CHECKED"
+  printf '%s' '(export/fn unused [] i32/T 4x)' > "$EDIT_CHECKED"
   exit
 fi
 if [[ -n $NO_HELP && $* == *' --help' ]]; then
@@ -506,7 +506,7 @@ function checkExplicit() {
     const dir = join(app, 'checked')
     mkdirSync(dir)
     const file = join(dir, 'unused.dx')
-    const valid = '(fn unused [] i32/T 42)'
+    const valid = '(export/fn unused [] i32/T 42)'
     const log = join(work, 'checks')
     const options = {DX_COMPILER: resolve(seed), SESSION_LOG: log}
     const verify = (status = 0, pattern = /^$/) => check(status, pattern, options, [], 'checked/main.dx')
@@ -586,7 +586,7 @@ function checkExplicit() {
       check(0, /^$/, {...direct, EDIT_CHECKED: file}, [], 'checked/main.dx')
       assert.equal(readFileSync(file, 'utf8'), valid.replace('42', '4x'))
       utimesSync(file, 1, 1)
-      check(1, /unused\.dx:1:21: unbound name '4x'/, direct, [], 'checked/main.dx')
+      check(1, /unused\.dx:1:28: unbound name '4x'/, direct, [], 'checked/main.dx')
       revise('43')
       check(0, /^$/, direct, [], 'checked/main.dx')
       check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], 'checked/main.dx')
@@ -622,7 +622,7 @@ function checkExplicit() {
       const settings = join(dir, 'settings.json')
       const client = join(dir, 'configured.dx')
       writeFileSync(settings, '{"read":42}', {flag: 'wx'})
-      writeFileSync(client, '(import "settings.json" :as config) (fn read [] i32/T (config/read))', {flag: 'wx'})
+      writeFileSync(client, '(import "settings.json" :as config) (export/fn read [] i32/T (config/read))', {flag: 'wx'})
       for (const path of [settings, client]) {
         check(0, /^$/, options, [], path)
         check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], path)
@@ -675,7 +675,7 @@ function checkExplicit() {
       const column = join(dir, 'labels.dx')
       const count = '(immutable-array/length (data/code))'
       writeFileSync(table, 'code\n0012\n', {flag: 'wx'})
-      writeFileSync(column, '(import "labels.csv" :as data) (fn read [] i32/T ' + count + ')', {flag: 'wx'})
+      writeFileSync(column, '(import "labels.csv" :as data) (export/fn read [] i32/T ' + count + ')', {flag: 'wx'})
       for (const path of [table, column]) {
         check(0, /^$/, options, [], path)
         check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], path)
@@ -713,7 +713,7 @@ function checkExplicit() {
         // The guest must get the compiled revision even if the dependency immediately changes.
         run({...direct, EDIT_CHECKED: file}, '45')
         utimesSync(file, 1, 1)
-        run(direct, /unused\.dx:1:21: unbound name '4x'/, 1)
+        run(direct, /unused\.dx:1:28: unbound name '4x'/, 1)
         revise('46')
         run(direct, '46')
         run({...direct, NO_REBUILD: '1'}, '46')
@@ -734,7 +734,7 @@ function checkExplicit() {
 
         // A module edit must preserve declared exports and the source snapshot used to emit them.
         const source = join(dir, 'module.dx')
-        const value = '(import unused) (fn read [] i32/T (+ (unused/unused) 0))'
+        const value = '(import unused) (export/fn read [] i32/T (+ (unused/unused) 0))'
         writeFileSync(source, value, {flag: 'wx'})
         const build = (extra, expected, path = source) => {
           const bytes = execFileSync(dx, ['build', '--module', path, '-o', '-'], {cwd: app, env: {...env, ...extra}})
@@ -768,7 +768,7 @@ function checkExplicit() {
         writeFileSync(dependency, configured.replace('settings.json', 'nested/settings.json'), {flag: 'wx'})
         writeFileSync(tool, code.replace('(import unused)', '(import nested/options)')
           .replace('(unused/unused)', '(options/read)'), {flag: 'wx'})
-        writeFileSync(api, '(import nested/options) (fn read [] i32/T (options/read))', {flag: 'wx'})
+        writeFileSync(api, '(import nested/options) (export/fn read [] i32/T (options/read))', {flag: 'wx'})
         const verifyNested = (extra, expected) => {
           check(0, /^$/, extra, [], api)
           run(extra, String(expected), 0, tool)
@@ -778,7 +778,7 @@ function checkExplicit() {
         check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], api)
         run({...direct, NO_REBUILD: '1'}, '45', 0, tool)
         build({...direct, STOP_COMPILER: '1'}, 45, api)
-        writeFileSync(dependency, '(fn read [] i32/T 47)')
+        writeFileSync(dependency, '(export/fn read [] i32/T 47)')
         utimesSync(dependency, 1, 1)
         verifyNested(direct, 47)
         verifyNested({...options, DX_CACHE_DIR: cold}, 47)
@@ -831,7 +831,7 @@ function checkExplicit() {
     verifyMissingStandard([], ['--module'])
     writeFileSync(file, valid.replace('42', '4x'))
     utimesSync(file, timestamp, timestamp)
-    verify(1, /unused\.dx:1:21: unbound name '4x'/)
+    verify(1, /unused\.dx:1:28: unbound name '4x'/)
     const outside = join(work, 'outside.dx')
     writeFileSync(outside, valid, {flag: 'wx'})
     rmSync(file)
@@ -849,8 +849,8 @@ function checkExplicit() {
   }
   // Crossing the size threshold after an unsaved first request must keep the original session.
   const sessionLog = join(work, 'sessions')
-  const source = ';' + 'x'.repeat(large.inputBytes) + '\n(fn answer [] i32/T 42)'
-  const query = 'check-source ' + JSON.stringify(source) + ' type 2 5'
+  const source = ';' + 'x'.repeat(large.inputBytes) + '\n(export/fn answer [] i32/T 42)'
+  const query = 'check-source ' + JSON.stringify(source) + ' type 2 12'
   const replies = execFileSync(dx, ['check', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
     cwd: app, env: {...env, SESSION_LOG: sessionLog}, encoding: 'utf8', input: query + '\ncheck\n' + query + '\n',
   })
@@ -864,7 +864,7 @@ function checkExplicit() {
     assert.match(sessions[1], /\/session-line\.wasm$/)
     assert.match(sessions[2], / --entry app\.dx session inspect /)
   } else assert.equal(sessions.length, 1)
-  for (const args of [['test'], ['run', 'app.dx'], ['select', '(form fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
+  for (const args of [['test'], ['run', 'app.dx'], ['select', '(form export/fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
     const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, 2, result.stderr)
     assert.equal(result.stdout, '')
@@ -923,7 +923,7 @@ function checkExplicit() {
       assert.equal(result.stderr, '')
       return result.stdout
     }
-    writeFileSync(dependency, '(fn ready [] bool/T true)', {flag: 'wx'})
+    writeFileSync(dependency, '(export/fn ready [] bool/T true)', {flag: 'wx'})
     const output = run()
     assert.match(output, /4 passed/)
     const calls = readFileSync(log, 'utf8').trim().split('\n')
@@ -940,7 +940,7 @@ function checkExplicit() {
     }
     // Editing a shared dependency must recompile both suites without another probe.
     writeFileSync(log, '')
-    writeFileSync(dependency, '(fn ready [] bool/T (! false))')
+    writeFileSync(dependency, '(export/fn ready [] bool/T (! false))')
     assert.equal(run(), output)
     const edits = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(edits.length, 2)
@@ -950,7 +950,7 @@ function checkExplicit() {
 
     // Listing an edit and then executing it share the engine but require different artifacts.
     writeFileSync(log, '')
-    writeFileSync(dependency, '(fn ready [] bool/T true)')
+    writeFileSync(dependency, '(export/fn ready [] bool/T true)')
     const listing = run({list: true})
     assert.match(listing, /user@example.org/)
     assert.equal(run({list: true}), listing)
@@ -963,7 +963,7 @@ function checkExplicit() {
 
     // Exceeding the budget selects the smaller worker heap and requires its own warmup.
     writeFileSync(log, '')
-    writeFileSync(dependency, '(fn ready [] bool/T (! false))')
+    writeFileSync(dependency, '(export/fn ready [] bool/T (! false))')
     assert.equal(run({list: true, jobs: 2147483647}), listing)
     const limited = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(limited.length, 3)
@@ -973,7 +973,7 @@ function checkExplicit() {
 
     // One job can validate adjacent listings together but still compiles each miss separately.
     writeFileSync(log, '')
-    writeFileSync(dependency, '(fn ready [] bool/T true)')
+    writeFileSync(dependency, '(export/fn ready [] bool/T true)')
     assert.equal(run({list: true, jobs: 1}), listing)
     const serial = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(serial.length, 2)
@@ -1053,7 +1053,7 @@ function checkCold(launches) {
     writeFileSync(join(project, 'lib.dx'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
     writeFileSync(join(project, 'main.dx'), '(import helper) (fn main [] unit/T (helper/value))', {flag: 'wx'})
     const helper = join(project, 'helper.dx')
-    writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
+    writeFileSync(helper, '(export/fn value [] unit/T ())', {flag: 'wx'})
     const cache = join(project, 'cache')
     const sessionLog = join(project, 'target.log')
     const checkTarget = () => spawnSync(dx, ['check', '--target', 'app'], {
@@ -1086,7 +1086,7 @@ function checkCold(launches) {
     assert.equal(success(build()), '')
     checkHelper('target-entry')
     const previous = readFileSync(output)
-    writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
+    writeFileSync(helper, '(import std/cli) (export/fn value [] unit/T (cli/println "edited"))')
     utimesSync(helper, 1, 1)
     writeFileSync(sessionLog, '')
     assert.equal(success(runApp()), 'edited\n')
@@ -1107,7 +1107,7 @@ function checkCold(launches) {
     success(target('build', '--compiler', local, 'main.dx', '-o', 'direct.wasm'))
     assert.deepEqual(edited, readFileSync(join(project, 'direct.wasm')))
     // The checkout relay must enforce clock grants without launching the JavaScript host.
-    writeFileSync(helper, '(import std/clock) (fn value [] unit/T (let _ (clock/now) ()))')
+    writeFileSync(helper, '(import std/clock) (export/fn value [] unit/T (let _ (clock/now) ()))')
     writeFileSync(launches, '')
     const denied = runApp()
     assert.equal(denied.status, 1, denied.stderr)
@@ -1116,12 +1116,12 @@ function checkCold(launches) {
     writeFileSync(launches, '')
     // The warm request must resolve the manifest and check its command in one compiler.
     writeFileSync(sessionLog, '')
-    writeFileSync(helper, '(fn value [] unit/T missing)')
+    writeFileSync(helper, '(export/fn value [] unit/T missing)')
     utimesSync(helper, 1, 1)
     const failed = checkTarget()
     assert.equal(failed.status, 1, failed.stderr)
     assert.equal(failed.stdout, '')
-    assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
+    assert.equal(failed.stderr, helper + ":1:28: unbound name 'missing'\n")
     assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+ target -- --check-command [^\n]+ app\n$/)
     for (const invalid of [build(), runApp()]) {
       assert.equal(invalid.status, 1, invalid.stderr)
@@ -1162,7 +1162,7 @@ function checkCold(launches) {
     [['type', 'app.dx', '1', '5'], '', 0],
     [['type', '-', '1', '22'], lookupInput, 0],
     [['definition', '-', '1', '40'], lookupInput, 0],
-    [['type', '-', '1', '5'], '(fn bad [] i32/T missing)', 1],
+    [['type', '-', '1', '5'], '(export/fn bad [] i32/T missing)', 1],
   ]) {
     const reference = spawnSync(dx, [args[0], '--compiler', local, ...args.slice(1)], {...ordinary, input})
     assert.equal(reference.status, status, reference.stderr)
@@ -1276,8 +1276,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   writeFileSync(entry, program.slice(0, -1), {flag: 'wx'})
   execFileSync(dx, ['fix', '--write', entry], {cwd: app, env})
   assert.equal(readFileSync(entry, 'utf8'), program)
-  writeFileSync(dependency, '(import std/fixture) (fn get [] text/T (fixture/read))', {flag: 'wx'})
-  writeFileSync(standard, '(fn read [] text/T "first")', {flag: 'wx'})
+  writeFileSync(dependency, '(import std/fixture) (export/fn get [] text/T (fixture/read))', {flag: 'wx'})
+  writeFileSync(standard, '(export/fn read [] text/T "first")', {flag: 'wx'})
   const originalTime = Math.floor(Date.now() / 1000) - 60
   utimesSync(standard, originalTime, originalTime)
   const launches = trackLaunches(shim)
@@ -1289,14 +1289,14 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   assert.equal(answer.status, 0, answer.stderr)
   assert.equal(answer.stdout, '(-> unit/T)\n')
   const invalid = join(app, 'broken λ.dx')
-  writeFileSync(invalid, '(fn bad [] i32/T missing)', {flag: 'wx'})
+  writeFileSync(invalid, '(export/fn bad [] i32/T missing)', {flag: 'wx'})
   const error = inspect(['broken λ.dx', '1', '5'])
   assert.equal(error.status, 1)
   assert.equal(error.stdout, '')
-  assert.equal(error.stderr, invalid + ":1:18: unbound name 'missing'\n")
+  assert.equal(error.stderr, invalid + ":1:25: unbound name 'missing'\n")
   const table = join(app, 'labels λ.csv')
   writeFileSync(table, 'code,label\n1\n', {flag: 'wx'})
-  writeFileSync(invalid, '(import "labels λ.csv" :as labels)\n(fn read [] unit/T ())')
+  writeFileSync(invalid, '(import "labels λ.csv" :as labels)\n(export/fn read [] unit/T ())')
   const short = inspect(['broken λ.dx', '2', '5'])
   assert.equal(short.status, 1)
   assert.equal(short.stdout, '')
@@ -1362,7 +1362,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     // Exercise parallel verification of both current and previous compiler builds.
     const imports = Array.from({length: 64}, (_, i) => {
       const name = 'part-' + i
-      writeFileSync(join(root, 'compiler', name + '.dx'), '(fn value [] i32/T 0)', {flag: 'wx'})
+      writeFileSync(join(root, 'compiler', name + '.dx'), '(export/fn value [] i32/T 0)', {flag: 'wx'})
       return '(import ' + name + ')'
     })
     writeFileSync(entry, imports.join('\n') + '\n' + piped)
@@ -1415,7 +1415,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     writeFileSync(saved, broken)
     read('first', coldLaunches)
     read('first', 0)
-    writeFileSync(standard, '(fn read [] text/T "other")')
+    writeFileSync(standard, '(export/fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
     read('other', targetLaunches, 'target', targets)
     read('other', coldLaunches, 'deps', graph)
@@ -1425,7 +1425,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     if (coldLaunches === 0) {
       // A newer timestamp cannot force a rebuild of either verified compiler.
       const replay = value => {
-        writeFileSync(standard, `(fn read [] text/T "${value}")`)
+        writeFileSync(standard, `(export/fn read [] text/T "${value}")`)
         read(value, 0, 'check', scratch, {NO_REBUILD: '1'})
       }
       replay('other')
@@ -1435,7 +1435,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       const previous = saved.replace(/\.wasm$/, '.previous.wasm')
       assert.ok(lstatSync(previous).isFile())
       writeFileSync(previous, readFileSync(saved))
-      writeFileSync(standard, '(fn read [] text/T "first")')
+      writeFileSync(standard, '(export/fn read [] text/T "first")')
       utimesSync(standard, originalTime, originalTime)
       read('first', 0)
       replay('other')
@@ -1446,7 +1446,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     read('other', coldLaunches)
     read('other', 0)
     writeFileSync(local, seedBytes)
-    writeFileSync(standard, '(fn read [] text/T "first")')
+    writeFileSync(standard, '(export/fn read [] text/T "first")')
     utimesSync(standard, originalTime, originalTime)
     writeFileSync(entry, program)
   }
@@ -1565,11 +1565,11 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   writeFileSync(initial, 'damaged')
   check(1, /^first\n$/, hit)
   assert.deepEqual(readFileSync(initial), original)
-  writeFileSync(standard, '(fn read [] text/T "other")')
+  writeFileSync(standard, '(export/fn read [] text/T "other")')
   utimesSync(standard, originalTime, originalTime)
   check(1, /^other\n$/)
   assert.deepEqual(readFileSync(initial), original)
-  writeFileSync(dependency, '(fn get [] text/T "local")')
+  writeFileSync(dependency, '(export/fn get [] text/T "local")')
   check(1, /^local\n$/)
   rmSync(standard)
   check(1, /^local\n$/, hit)
@@ -1607,7 +1607,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   check(1, /^local\n$/)
   rmSync(dependency)
   check(1, /message.dx/)
-  writeFileSync(dependency, '(fn get [] text/T "again")', {flag: 'wx'})
+  writeFileSync(dependency, '(export/fn get [] text/T "again")', {flag: 'wx'})
   check(1, /^again\n$/)
   writeFileSync(local, 'broken seed')
   check(1, /Could not rebuild/)
@@ -1664,10 +1664,10 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.deepEqual(await closed, [0, null])
       rmSync(saved)
     }
-    const input = '(fn app [] unit/T ())'
+    const input = '(export/fn app [] unit/T ())'
     const directory = mkdtempSync(join(work, 'selector tree '))
     writeFileSync(join(directory, 'example.dx'), input, {flag: 'wx'})
-    const select = (...flags) => ['select', ...flags, '--forms', '(form fn app)', '-']
+    const select = (...flags) => ['select', ...flags, '--forms', '(form export/fn app)', '-']
     function checkListing(...flags) {
       const result = spawnSync(dx, select(...flags), {...ordinary, input})
       assert.equal(result.status, 0, result.stderr)
@@ -1684,14 +1684,14 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     writeFileSync(standard, '(import std/bool)', {flag: 'wx'})
     check(0, /^$/, {}, [], standard)
     const sample = 'inspection.dx'
-    const source = `(fn id [(x i32/T)] i32/T x)
+    const source = `(export/fn id [(x i32/T)] i32/T x)
 (fn main [] unit/T (do (id 1) ()))`
     writeFileSync(join(app, sample), source, {flag: 'wx'})
     // A workspace spelling requiring lexical resolution can leave only a host record.
     mkdirSync(join(app, 'config'))
     writeFileSync(join(app, 'config/options.json'), '{"port":8000}', {flag: 'wx'})
     const configured = join(app, 'configured.dx')
-    writeFileSync(configured, '(import "config/options.json" :as cfg) (fn read [] i32/T (cfg/port))', {flag: 'wx'})
+    writeFileSync(configured, '(import "config/options.json" :as cfg) (export/fn read [] i32/T (cfg/port))', {flag: 'wx'})
     check(0, /^$/, {}, ['--workspace', 'config/..'], configured)
     const checks = join(work, 'compiler checks')
     writeFileSync(checks, '', {flag: 'wx'})
@@ -1700,9 +1700,9 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     assert.match(readFileSync(checks, 'utf8'), /--entry configured\.dx check-inputs -- --proof /)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], configured)
     const queries = ['-', sample].flatMap(file => [
-      ['type', file, '1', '5'], ['definition', file, '2', '25'], ['references', file, '1', '10'],
-      ['rename', file, '1', '10', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],
-      ['calls', '--bindings', file], ['type', '--with-definition', file, '--offsets', '4', '25'],
+      ['type', file, '1', '12'], ['definition', file, '2', '25'], ['references', file, '1', '17'],
+      ['rename', file, '1', '17', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],
+      ['calls', '--bindings', file], ['type', '--with-definition', file, '--offsets', '11', '32'],
       ['type', '--sexp', '--with-definition', file, '--select', '(atom id)'],
       ['type', '--with-definition', '--sexp', file, '--select', '(atom id)'],
     ])
@@ -1735,7 +1735,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     // The same verified checkout and workspace serve entries reached from a sibling directory.
     const sibling = '../app/' + sample
     compare(lookup(['definition', sibling, '2', '25']), lookup(['definition', sample, '2', '25']))
-    compare(lookup(['type', sibling, '1', '5'], '--compiler', relative(app, local), '--workspace', '..'), expected[0])
+    compare(lookup(['type', sibling, '1', '12'], '--compiler', relative(app, local), '--workspace', '..'), expected[0])
     check(0, /^$/, {STOP_COMPILER: '1'}, [], '../app/app.dx')
     const warmRejections = await batch(rejectedQueries)
     warmRejections.forEach((reply, i) => compare(reply, rejectedReplies[i]))
@@ -1750,7 +1750,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
         {cwd: directory, env, encoding: 'utf8'}), 'example.dx\n')
     }
     checkListing()
-    assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
+    assert.equal(execFileSync(dx, ['select', '--forms', '(form export/fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')
     check(0, /^$/)
     // The earlier host cache hit also published a reusable check for the nested configuration.
@@ -1758,9 +1758,9 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     check(0, /^$/, {STOP_COMPILER: '1'}, ['--workspace', '..'], configured)
     // A new entry can use the verified checkout command even before its first successful check.
     const draft = join(app, 'draft.dx')
-    writeFileSync(draft, '(fn bad [] i32/T missing)', {flag: 'wx'})
-    check(1, /\/draft\.dx:1:18: unbound name 'missing'\n$/, {}, [], draft)
-    writeFileSync(draft, '(import inspection) (fn read [] i32/T (inspection/id 42))')
+    writeFileSync(draft, '(export/fn bad [] i32/T missing)', {flag: 'wx'})
+    check(1, /\/draft\.dx:1:25: unbound name 'missing'\n$/, {}, [], draft)
+    writeFileSync(draft, '(import inspection) (export/fn read [] i32/T (inspection/id 42))')
     check(0, /^$/, {}, [], draft)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], draft)
     // Wrong keys must retry the canonical proof without invoking Node or rebuilding.
@@ -1779,15 +1779,15 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     writeFileSync(standard, Buffer.from([255]))
     utimesSync(standard, originalTime, originalTime)
     check(1, /^std\/fixture\.dx: invalid UTF-8 at byte 0\n$/, {}, [], standard)
-    writeFileSync(standard, '(import std/bool) (fn answer [] i32/T 42)')
+    writeFileSync(standard, '(import std/bool) (export/fn answer [] i32/T 42)')
     check(0, /^$/, {}, [], standard)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
     assert.equal(spawnSync(dx, piped, {...ordinary, input}).status, 0)
-    const diagnostic = spawnSync(dx, piped, {...ordinary, input: '(fn app [] unit/T false)'})
+    const diagnostic = spawnSync(dx, piped, {...ordinary, input: '(export/fn app [] unit/T false)'})
     assert.equal(diagnostic.status, 1)
     assert.match(diagnostic.stderr, /^<stdin>:.*expects unit\/T, got bool\/T/)
     assert.equal(warm.status, 0, warm.stderr)
-    const localQuery = (...flags) => inspect('(import inspection)\n(fn inspect [] i32/T (inspection/id 2))',
+    const localQuery = (...flags) => inspect('(import inspection)\n(export/fn inspect [] i32/T (inspection/id 2))',
       'type', ...flags, '-', '--select', '(atom inspection/id)')
     const isolated = localQuery()
     assert.equal(isolated.status, 1)
@@ -1800,38 +1800,38 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     mkdirSync(files)
     symlinkSync(files, join(app, 'linked inputs'))
     const dep = join(files, 'selected.dx')
-    const code = '(import selected) (fn read [] i32/T (selected/get))'
+    const code = '(import selected) (export/fn read [] i32/T (selected/get))'
     const checkGrant = () => inspect(code, 'check', '--workspace', 'linked inputs', '-')
-    writeFileSync(dep, '(fn get [] i32/T 42)', {flag: 'wx'})
+    writeFileSync(dep, '(export/fn get [] i32/T 42)', {flag: 'wx'})
     assert.equal(checkGrant().status, 0)
     const located = inspect(code, 'definition', '--workspace', files, '-', '--select', '(atom selected/get)')
     assert.equal(located.status, 0, located.stderr)
-    assert.equal(JSON.parse(located.stdout)[0].definition, dep + ':1:5')
-    writeFileSync(dep, '(fn get [] bool/T true)')
+    assert.equal(JSON.parse(located.stdout)[0].definition, dep + ':1:12')
+    writeFileSync(dep, '(export/fn get [] bool/T true)')
     const changed = checkGrant()
     assert.equal(changed.status, 1)
     assert.match(changed.stderr, /^<stdin>:.*expects i32\/T, got bool\/T/)
     assert.equal(readFileSync(launches, 'utf8'), '')
     // The entry resolves parent components before following links, while the workspace follows the link first.
     const interior = '../app/linked inputs/../' + sample
-    compare(lookup(['type', interior, '1', '5']), expected[0])
-    const outside = lookup(['type', sibling, '1', '5'], '--workspace', 'linked inputs/..')
+    compare(lookup(['type', interior, '1', '12']), expected[0])
+    const outside = lookup(['type', sibling, '1', '12'], '--workspace', 'linked inputs/..')
     assert.equal(outside.status, 1)
     assert.match(outside.stderr, /inside the granted workspace/)
-    const invalidRoot = lookup(['type', sibling, '1', '5'], '--workspace', sample + '/..')
+    const invalidRoot = lookup(['type', sibling, '1', '12'], '--workspace', sample + '/..')
     assert.equal(invalidRoot.status, 1)
     assert.match(invalidRoot.stderr, /ENOTDIR/)
     const parentDep = join(grant, 'selected.dx')
-    writeFileSync(parentDep, '(fn get [] i32/T 42)', {flag: 'wx'})
+    writeFileSync(parentDep, '(export/fn get [] i32/T 42)', {flag: 'wx'})
     const parent = inspect(code, 'definition', '--workspace', 'linked inputs/..', '-', '--select', '(atom selected/get)')
     assert.equal(parent.status, 0, parent.stderr)
-    assert.equal(JSON.parse(parent.stdout)[0].definition, parentDep + ':1:5')
+    assert.equal(JSON.parse(parent.stdout)[0].definition, parentDep + ':1:12')
     // The error belongs to the directory selected before the workspace link moved.
-    writeFileSync(dep, '(fn bad [] unit/T false)')
-    const moved = spawnSync(dx, ['type', '--compiler', local, '--workspace', 'linked inputs', '-', '1', '5'],
+    writeFileSync(dep, '(export/fn bad [] unit/T false)')
+    const moved = spawnSync(dx, ['type', '--compiler', local, '--workspace', 'linked inputs', '-', '1', '12'],
       {cwd: app, env: {...env, MOVE_WORKSPACE: 'linked inputs'}, input: code, encoding: 'utf8'})
     assert.equal(moved.status, 1)
-    assert.equal(moved.stderr, dep + ':1:19: function result expects unit/T, got bool/T\n')
+    assert.equal(moved.stderr, dep + ':1:26: function result expects unit/T, got bool/T\n')
     assert.equal(lstatSync(join(app, 'linked inputs.old')).isSymbolicLink(), true)
     for (const file of [sample, '-']) {
       const missing = ['type', file, '1', '1']

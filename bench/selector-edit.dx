@@ -4,13 +4,13 @@
 (import std/selector)
 (import std/text)
 
-(fn/private read [(source text/T)] selector/Document
+(fn read [(source text/T)] selector/Document
   (match (selector/try-read "work.dx" source) ((Ok doc) doc) (_ (trap))))
 
-(fn/private comments [(n i32/T)] text/T
+(fn comments [(n i32/T)] text/T
   (text/format "; " (text/repeat "🚀-" n) "\n"))
 
-(fn/private (measure T) [(name text/T) (expected text/T) (edit (-> i32/T (result/T T text/T)))
+(fn (measure T) [(name text/T) (expected text/T) (edit (-> i32/T (result/T T text/T)))
   (check (-> T text/T))] unit/T
   (let n (text/code-unit-length expected)
     (do
@@ -23,7 +23,7 @@
           ((Err "Replacement result too large") true)
           (_ false)))))))
 
-(fn/private replace [(name text/T) (count i32/T) (gap text/T)] unit/T
+(fn replace [(name text/T) (count i32/T) (gap text/T)] unit/T
   (let/* [
     (doc (read (text/repeat (text/format gap "x ") count)))
     (query (match (selector/try-parse "(atom x)") ((Ok query) query) (_ (trap))))
@@ -31,7 +31,7 @@
     (measure name expected (lambda [limit] (selector/try-replace query doc "item" :limit limit))
       (lambda [patch] (if (= (array/length (get patch matches)) count) (get patch source) (trap))))))
 
-(fn/private rewrite [(name text/T) (request text/T) (before text/T) (after text/T) (count i32/T)] unit/T
+(fn rewrite [(name text/T) (request text/T) (before text/T) (after text/T) (count i32/T)] unit/T
   (let/* [
     (doc (read (text/repeat before count)))
     (rules (match (selector/try-parse-patch (text/format "(patch " request ")"))

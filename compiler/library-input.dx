@@ -21,24 +21,24 @@
 (import std/utf8)
 
 ; Formats a file error for the compiler and its dependency reporter.
-(fn read-error [(error cli/TextReadError)] text/T
+(export/fn read-error [(error cli/TextReadError)] text/T
   (match error
     ((Io 44) "not found")
     ((Io code) (text/format "cannot read file (WASI errno " code ")"))
     ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
 
-(fn/private lockfile [(file text/T)] (result/T (option/T text/T) text/T)
+(fn lockfile [(file text/T)] (result/T (option/T text/T) text/T)
   (match (cli/read-file-text file)
     ((Ok text) (variant _ Ok (variant _ Some text)))
     ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
     ((Err (Io 44)) (variant _ Ok (variant _ None)))
     (_ (raise (text/format file ": cannot read lockfile")))))
 
-(fn/private read [(path text/T)] (result/T text/T text/T)
+(fn read [(path text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text path) read-error))
 
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
-(fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
+(export/fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
   (manifest (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
   (let/* [
     (declaration (path/resolve dir "lib.dx"))
@@ -52,14 +52,14 @@
         (do (apply record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
 ; Checks whether the supplied file text declares a library.
-(fn declaration [(file text/T) (input text/T)] bool/T
+(export/fn declaration [(file text/T) (input text/T)] bool/T
   (match (reader/read input)
     ((Ok doc) (source/declaration file doc))
     (_ false)))
 
 ; Finds the closest library declaration without reading above the workspace preopen.
 ; Records missing candidates and ordinary modules as discovery inputs.
-(fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))]
+(export/fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
@@ -79,14 +79,14 @@
       (if (text/= dir ".") (variant _ Ok (variant _ None))
         (discover (path/parent dir) record)))))
 
-(fn/private report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
+(fn report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
   (result/T library/Graph text/T)
   (library/resolve dir load (try/result (lockfile (path/resolve dir "dx.lock"))) workspace))
 
-(fn/private read-local [(file text/T)] (result/T text/T text/T)
+(fn read-local [(file text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text file :follow false) read-error))
 
-(fn/private wit-arguments [(graph library/Graph) (dir text/T) (roots (array/T text/T))]
+(fn wit-arguments [(graph library/Graph) (dir text/T) (roots (array/T text/T))]
   (result/T (array/T text/T) text/T)
   (let relative (path/relative-from dir)
     (array/try-map (library/wit-paths graph roots) (lambda [file] (result/T text/T text/T)
@@ -101,7 +101,7 @@
           (_ (variant _ Ok location))))))))
 
 ; Describes the root WIT directory and its explicit dependencies when the directory owns a library.
-(fn root-wit-lines [(dir text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
+(export/fn root-wit-lines [(dir text/T) (workspace text/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
     (input (try/result (read-local file) :map-error (lambda [why] (text/format file ": " why))))
@@ -114,7 +114,7 @@
           (variant _ Ok (array/literal text/T "wit"))))
       (variant _ Ok (array/literal text/T "wit")))))
 
-(fn/private package-world [(data manifest/T) (dep manifest/WitPackage)] bool/T
+(fn package-world [(data manifest/T) (dep manifest/WitPackage)] bool/T
   (match dep
     ((Named _ _) true)
     ((Local wit)
@@ -122,13 +122,13 @@
         (array/any (get data dependencies) (lambda [edge]
           (text/= wit (path/resolve (get edge directory) "wit"))))))))
 
-(fn/private world-wit-arguments [(graph library/Graph) (dir text/T) (bound manifest/T) (world manifest/World)
+(fn world-wit-arguments [(graph library/Graph) (dir text/T) (bound manifest/T) (world manifest/World)
   (relative-to text/T)] (result/T (array/T text/T) text/T)
   (wit-arguments graph relative-to (array/map (get world packages)
     (lambda [dep] (path/resolve dir (lock/wit-path bound dep))))))
 
 ; Computes target arguments and resolves package WIT edges within the granted workspace.
-(fn target-lines [(name text/T) (workspace text/T) (dir text/T :default ".")] (result/T (array/T text/T) text/T)
+(export/fn target-lines [(name text/T) (workspace text/T) (dir text/T :default ".")] (result/T (array/T text/T) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
     (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))]
@@ -137,10 +137,10 @@
         (world-wit-arguments graph dir (library/root-manifest graph) world dir))))))
 
 ; Locates the dX modules under the source root and the generated contract inside wit/.
-(struct AdapterLocation [(prefix text/T) (contract text/T)])
+(export/struct AdapterLocation [(prefix text/T) (contract text/T)])
 
 ; Only the first package supplies the world and only the declaring library owns wit/.
-(fn/private local-contract [(target manifest/Target) (directory text/T)] (option/T (pair/T text/T text/T))
+(fn local-contract [(target manifest/Target) (directory text/T)] (option/T (pair/T text/T text/T))
   (match (get target world)
     ((Some {:id packages (:array (Local path) :rest)})
       :when (text/= (path/resolve directory "wit") (path/resolve directory path))
@@ -151,7 +151,7 @@
     (_ (variant _ None))))
 
 ; Uses the declared worlds so the order of generation cannot assign a different file.
-(fn/private contract-name [(data manifest/T) (target manifest/Target) (directory text/T)] (result/T text/T text/T)
+(fn contract-name [(data manifest/T) (target manifest/Target) (directory text/T)] (result/T text/T text/T)
   (match (local-contract target directory)
     ((Some [package name])
       (let worlds (array/filter-map (get data targets) (lambda [item] (local-contract item directory)))
@@ -163,7 +163,7 @@
 
 ; Resolves the imports beside a component entry and the contract to generate for its world.
 ; A dependency or standard library namespace would redirect those imports away from the entry.
-(fn adapter-location [(input text/T) (name text/T) (directory text/T)] (result/T AdapterLocation text/T)
+(export/fn adapter-location [(input text/T) (name text/T) (directory text/T)] (result/T AdapterLocation text/T)
   (let/* [
     (data (try/result (manifest/read input :directory directory)))
     (target (try/result (manifest/select-target data input name)))
@@ -179,7 +179,7 @@
       (_ (raise (text/format entry ": expected a local adapter directory under " (get data source)))))))
 
 ; Resolves one target and asks for the package graph only when its WIT paths need binding.
-(fn target-plan [(input text/T) (name text/T) (directory text/T)
+(export/fn target-plan [(input text/T) (name text/T) (directory text/T)
   (bind (-> manifest/World (result/T (array/T text/T) text/T)))] (result/T (array/T text/T) text/T)
   (let/* [
     (data (try/result (manifest/read input :directory directory)))
@@ -199,11 +199,11 @@
               (1 (get world id))
               (_ (array/get packages (- i 2))))))))))))
 
-(fn/private provider-root [(dir text/T) (workspace text/T)] (result/T manifest/T text/T)
+(fn provider-root [(dir text/T) (workspace text/T)] (result/T manifest/T text/T)
   (let file (path/join dir "lib.dx")
     (manifest/read (try/result (read file) :map-error (lambda [why] (text/format file ": " why))) :directory workspace)))
 
-(fn/private editable-provider [(data manifest/T) (dir text/T) (nickname text/T) (workspace text/T)]
+(fn editable-provider [(data manifest/T) (dir text/T) (nickname text/T) (workspace text/T)]
   (result/T (array/T text/T) text/T)
   (let/* [
     (edge (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) nickname)))
@@ -218,21 +218,21 @@
     (provider (try/result (manifest/read source :directory workspace)))]
     (variant _ Ok (array/literal text/T (get provider name) owner))))
 
-(fn/private has-provider-pin [(root manifest/T) (nickname text/T)] bool/T
+(fn has-provider-pin [(root manifest/T) (nickname text/T)] bool/T
   (array/any (get root git) (lambda [pin] (text/= (get pin nickname) nickname))))
 
-(fn/private provider-lock [(root manifest/T) (dir text/T) (workspace text/T)] (result/T lock/Plan text/T)
+(fn provider-lock [(root manifest/T) (dir text/T) (workspace text/T)] (result/T lock/Plan text/T)
   (lock/resolve dir root (try/result (lockfile (path/join dir "dx.lock"))) (lambda [file]
     (result/map-error (cli/read-file-text file :follow false) read-error)) workspace))
 
-(struct/private LockedProvider [(directory text/T) (snapshot lock/Snapshot)])
+(struct LockedProvider [(directory text/T) (snapshot lock/Snapshot)])
 
-(fn/private pinned-directory [(root manifest/T) (dir text/T) (nickname text/T)] text/T
+(fn pinned-directory [(root manifest/T) (dir text/T) (nickname text/T)] text/T
   (match (array/find (get root dependencies) (lambda [edge] (text/= (get edge nickname) nickname)))
     ((Some edge) (path/resolve dir (get edge directory)))
     (_ (trap))))
 
-(fn/private pinned-provider [(plan lock/Plan) (nickname text/T)] LockedProvider
+(fn pinned-provider [(plan lock/Plan) (nickname text/T)] LockedProvider
   (let/* [
     (base (pinned-directory (get plan root) (get plan directory) nickname))
     (snapshot (match (map/get (get plan snapshots) base)
@@ -240,7 +240,7 @@
       (_ (trap))))]
     (new LockedProvider base snapshot)))
 
-(fn/private locked-provider-rows [(owner LockedProvider) (nickname text/T) (required bool/T :default true)]
+(fn locked-provider-rows [(owner LockedProvider) (nickname text/T) (required bool/T :default true)]
   (result/T (array/T text/T) text/T)
   (let/* [
     (snapshot (get owner snapshot))
@@ -256,7 +256,7 @@
 
 ; Frames the owner identity and verified contract inputs for indexing or publication.
 ; A declared build target selects its component world and WIT dependencies.
-(fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T) (target text/T :default "")]
+(export/fn provider-index-lines [(dir text/T) (nickname text/T) (workspace text/T) (target text/T :default "")]
   (result/T (array/T text/T) text/T)
   (let root (try/result (provider-root dir workspace))
     (if (has-provider-pin root nickname)
@@ -281,7 +281,7 @@
         (variant _ Ok (array/literal text/T "editable" (array/get fields 0) (array/get fields 1)))))))
 
 ; Frames editable locations and verified Git manifests after checking the shared lock once.
-(fn provider-resolution-lines [(dir text/T) (nicknames (array/T text/T)) (workspace text/T)]
+(export/fn provider-resolution-lines [(dir text/T) (nicknames (array/T text/T)) (workspace text/T)]
   (result/T (array/T text/T) text/T)
   (let/* [
     (root (try/result (provider-root dir workspace)))
@@ -306,7 +306,7 @@
       ((Some lines) (variant _ Ok lines))
       (_ (raise "Too many dependency provider manifests")))))
 
-(fn/private package-target-frame [(graph library/Graph) (package library/Package)] (result/T text/T text/T)
+(fn package-target-frame [(graph library/Graph) (package library/Package)] (result/T text/T text/T)
   (let/* [
     (data (get package manifest))
     (targets (array/sorted-by (get data targets) (lambda [target] (get target name))))
@@ -321,7 +321,7 @@
 
 ; Frames the graph, root and target WIT locations and verified provider inputs for the index launcher.
 ; A nickname selects the package of one direct dependency.
-(fn package-index-frame [(dir text/T) (workspace text/T) (nickname text/T :default "")] (result/T text/T text/T)
+(export/fn package-index-frame [(dir text/T) (workspace text/T) (nickname text/T :default "")] (result/T text/T text/T)
   (let/* [
     (editable (if (text/= nickname "") (variant (option/T text/T) None)
       (let data (try/result (provider-root dir workspace))
@@ -354,23 +354,23 @@
           pin "\u0000" manifests "\u0000" targets)))))))]
     (variant _ Ok (text/format (library/report graph true) "\u0000" (text/join rows "")))))
 
-(type/alias/private Chunks (iter/T (result/T text/T cli/TextReadError)))
+(type/alias Chunks (iter/T (result/T text/T cli/TextReadError)))
 
-(struct/private Stream [(chunks Chunks) (start i64/T)])
+(struct Stream [(chunks Chunks) (start i64/T)])
 
 ; Holds the accepted lock, an optional proposed lock and a lazy observation history.
-(struct LockReview [(baseline text/T) (candidate (option/T text/T)) (files bool/T)
+(export/struct LockReview [(baseline text/T) (candidate (option/T text/T)) (files bool/T)
   (review lock-change/Review) (history (iter/T (result/T text/T text/T)))])
 
 ; Reports byte offsets within each input even when several share a chunk.
-(fn/private input-error [(label text/T) (start i64/T) (error cli/TextReadError)] text/T
+(fn input-error [(label text/T) (start i64/T) (error cli/TextReadError)] text/T
   (text/format label ": " (read-error
     (match error
       ((InvalidUtf8 at) (variant _ InvalidUtf8 (i64/- at start)))
       (_ error)))))
 
 ; A raw NUL marks the end of each lock that has another input after it.
-(fn/private next-lock [(input Stream) (label text/T) (last bool/T) (prefix text/Builder)]
+(fn next-lock [(input Stream) (label text/T) (last bool/T) (prefix text/Builder)]
   (result/T (pair/T text/T Stream) text/T)
   (match (iter/next (get input chunks))
     ((None)
@@ -391,7 +391,7 @@
             (variant _ Ok (pair/make value (new Stream (iter/chain first (get input chunks)) start)))))))))
 
 ; Decodes the launcher's lock comparison inputs and streams any remaining observation lines.
-(fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))] (result/T LockReview text/T)
+(export/fn review-input [(chunks (iter/T (result/T text/T cli/TextReadError))) (options (array/T text/T))] (result/T LockReview text/T)
   (let/* [
     ([proposed remaining] (match options
       ((:array "--candidate" :rest rest) (pair/make true rest))
@@ -415,17 +415,17 @@
       (result/map-error chunk (lambda [why] (input-error "pin observation history" (get tail start) why)))))))]
     (variant _ Ok (new LockReview baseline candidate files review lines))))
 
-(struct/private ModuleSource [(name text/T) (source text/T)] :derive [json/Encode])
+(struct ModuleSource [(name text/T) (source text/T)] :derive [json/Encode])
 
-(struct/private Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Encode])
+(struct Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Encode])
 
-(fn/private pages [(name text/T) (data manifest/T) (load source/Loader)] (result/T text/T text/T)
+(fn pages [(name text/T) (data manifest/T) (load source/Loader)] (result/T text/T text/T)
   (let modules (try/result (array/try-map (array/sorted (get data exposed)) (lambda [path] (result/T ModuleSource text/T)
     (let source (try/result (apply load path))
       (variant _ Ok (new ModuleSource path source))))))
     (result/map-error (json/write (new Pages name modules)) (lambda [_] "Cannot encode library sources."))))
 
-(fn/private direct-package [(graph library/Graph) (dir text/T) (nickname text/T)] (result/T library/Package text/T)
+(fn direct-package [(graph library/Graph) (dir text/T) (nickname text/T)] (result/T library/Package text/T)
   (let/* [
     (edge (try/option (array/find (get (library/root-manifest graph) dependencies)
       (lambda [dep] (text/= nickname (get dep nickname))))
@@ -437,7 +437,7 @@
 ; Resolves the selected package from the client's graph without opening a second lock.
 ; The first three lines identify the world, generated contract and source label.
 ; A blank line ends the WIT path list before the optional implementation text.
-(fn dependency-wit [(dir text/T) (workspace text/T) (nickname text/T) (name text/T) (docs bool/T)
+(export/fn dependency-wit [(dir text/T) (workspace text/T) (nickname text/T) (name text/T) (docs bool/T)
   (load source/Loader) (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (graph (try/result (library/resolve dir load locked workspace)))
@@ -464,7 +464,7 @@
 
 ; Reads the root library alone or follows one direct nickname through the caller's resolved graph.
 ; A locked module comes from the same verified snapshot used by imports.
-(fn help-sources [(dir text/T) (workspace text/T) (nickname text/T) (load source/Loader)
+(export/fn help-sources [(dir text/T) (workspace text/T) (nickname text/T) (load source/Loader)
   (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
   (if (text/= nickname "")
     (let/* [
@@ -484,14 +484,14 @@
             (lambda [why] (text/format nickname "/" name ": " why)))))))))
 
 ; Checks each parent of a path from the manifest before opening the file.
-(fn/private directory-path [(name text/T)] bool/T
+(fn directory-path [(name text/T)] bool/T
   (match name
     ("." true)
     ("/" false)
     (_ (and (directory-path (path/parent name))
       (match (cli/path-kind-at 3 name) ((Ok (Directory)) true) (_ false))))))
 
-(fn/private module-source [(file text/T)] (result/T text/T text/T)
+(fn module-source [(file text/T)] (result/T text/T text/T)
   (let message (text/format file ": expected a regular module file")
     (if (directory-path (path/parent file))
       (match (cli/path-kind-at 3 file)
@@ -504,18 +504,18 @@
       (raise message))))
 
 ; Supplies the catalog with source text from regular files under the workspace grant.
-(fn help-input [(dir text/T) (workspace text/T) (nickname text/T)] (result/T text/T text/T)
+(export/fn help-input [(dir text/T) (workspace text/T) (nickname text/T)] (result/T text/T text/T)
   (let lock (if (text/= nickname "") (variant _ None) (try/result (lockfile (path/resolve dir "dx.lock"))))
     (help-sources dir workspace nickname module-source :locked lock)))
 
 ; Reads WIT inputs for a dependency using the same workspace and lock as library help.
-(fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)]
+(export/fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)]
   (result/T text/T text/T)
   (let lock (try/result (lockfile (path/resolve dir "dx.lock")))
     (dependency-wit dir workspace nickname target docs module-source :locked lock)))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
-(fn report [(dir text/T) (workspace text/T) (query text/T)
+(export/fn report [(dir text/T) (workspace text/T) (query text/T)
   (filter registry/Filter :default (variant _ All)) (options (array/T text/T) :default (array/literal _))]
   (result/T text/T text/T)
   (let json (text/ends-with query "-json")

@@ -459,6 +459,8 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
 
 [Inspect and share both library interfaces](https://github.com/dialect-x/dx/milestone/35) with a dX caller and an implementer in another language.
 
+- Make declarations private by default and [migrate v0.25.0 sources](../../releases/v0.26.0.md#upgrading-from-v0250) with the installed tools.
+  Check the same exports through an imported module, library help, a core Wasm build and a component.
 - Show the [public dX signatures and documentation](documentation.md#library-help) under the library name and the client's import name.
   Check an editable library and a locked dependency with Git offline.
 - Carry the [public summaries](components.md#sharing-wit-with-an-implementer) from `wasm.dx` into a standalone WIT file and back into starter functions for a replacement.
@@ -490,7 +492,7 @@ The [hosted checks](https://github.com/dialect-x/dx/actions/runs/51918150102) ex
 See [v0.5.1](#v051-release-milestone) for the maintenance work.
 
 The opt-in `dx lint` command explains mistakes across files without running the program.
-The [analysis rules](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md) use the compiler for resolved names, calls and source locations.
+The [analysis rules](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md) use the compiler for resolved names, calls and source locations.
 The [release example](../../releases/v0.5.0.md) checks a timeout and repairs a mismatch between milliseconds and nanoseconds.
 
 - Run `dx lint FILE` from the installed Linux amd64 toolchain with Node blocked.

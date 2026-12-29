@@ -6,10 +6,10 @@
 (import std/option)
 (import std/result)
 
-(fn/private part [(bytes byte-array/T) (start i32/T) (end i32/T)] byte-array/T
+(fn part [(bytes byte-array/T) (start i32/T) (end i32/T)] byte-array/T
   (match (byte-array/slice bytes start end) ((Some chunk) chunk) (_ (trap))))
 
-(fn/private (write-from Error) [(bytes byte-array/T) (limit i32/T) (write (-> byte-array/T (result/T unit/T Error))) (start i32/T)]
+(fn (write-from Error) [(bytes byte-array/T) (limit i32/T) (write (-> byte-array/T (result/T unit/T Error))) (start i32/T)]
   (result/T unit/T Error)
   (let left (- (byte-array/length bytes) start)
     (if (<= left limit)
@@ -22,13 +22,13 @@
 
 ; Writes all bytes in order without passing more than `limit` bytes at once.
 ; Stops at the first error, makes no call for empty input and traps on a limit below one.
-(fn (write-all Error) [(bytes byte-array/T) (limit i32/T) (write (-> byte-array/T (result/T unit/T Error)))] (result/T unit/T Error)
+(export/fn (write-all Error) [(bytes byte-array/T) (limit i32/T) (write (-> byte-array/T (result/T unit/T Error)))] (result/T unit/T Error)
   (if (< limit 1) (trap) (write-from bytes limit write 0)))
 
 ; Combines each chunk with a state until the reader returns `None`.
 ; Skips empty chunks, which some hosts return before more data arrives, and stops at the first error.
 ; @param read returns the next chunk or `None` at the end of the stream.
-(fn (fold State Error) [(state State) (read (-> (result/T (option/T byte-array/T) Error)))
+(export/fn (fold State Error) [(state State) (read (-> (result/T (option/T byte-array/T) Error)))
   (step (-> State byte-array/T (result/T State Error)))] (result/T State Error)
   (match (try/result (apply read))
     ((None) (variant _ Ok state))

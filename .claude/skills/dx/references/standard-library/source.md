@@ -241,12 +241,12 @@ Read fresh ranges after an edit.
 
 (test "format the public signature of a generic function"
   (let/* [
-    (source "(fn (copy T) [ (x T) ] T x)")
+    (source "(export/fn (copy T) [ (x T) ] T x)")
     (out (text/builder))]
     (do
       (comment/for-each-public source (lambda [_ _ fields]
         (text/append out (text/format "(" (comment/compact-fields source fields) ")"))))
-      (text/= (text/of-builder out) "(fn (copy T) [(x T)] T)"))))
+      (text/= (text/of-builder out) "(export/fn (copy T) [(x T)] T)"))))
 
 (test "rewrite a tail note without affecting the form"
   (match (comment/maybe-replace-block "(x) ; Short." 4 "Longer.")

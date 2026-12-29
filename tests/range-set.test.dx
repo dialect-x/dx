@@ -6,7 +6,7 @@
 (import std/order)
 (import std/range-set :as r)
 
-(fn/private span [(start i32/T) (end i32/T)] (r/Range i32/T)
+(fn span [(start i32/T) (end i32/T)] (r/Range i32/T)
   (new r/Range start end))
 
 (test "normalization joins touching and nested ranges without exposing the backing array"
@@ -66,7 +66,7 @@
       (= (r/size (r/single 1 1)) 0)
       (= (r/size (r/union cut ((r/empty i32/T)))) 2))))
 
-(struct/private Bound [(key i32/T)] :derive [equal/Eq order/Ord])
+(struct Bound [(key i32/T)] :derive [equal/Eq order/Ord])
 
 (test "union and intersection keep left endpoints at the first tie after a prefix"
   (let/* [
@@ -110,16 +110,16 @@
         ((:array {start 0 end 2} {start 4 end 6} {start 8 end 10} {start 12 end 14}) true)
         (_ false)))))
 
-(fn/private covers [(items (array/T (r/Range i32/T))) (point i32/T)] bool/T
+(fn covers [(items (array/T (r/Range i32/T))) (point i32/T)] bool/T
   (array/any items (lambda [{start a end b}] (and (<= a point) (< point b)))))
 
-(fn/private canonical [(items (array/T (r/Range i32/T)))] bool/T
+(fn canonical [(items (array/T (r/Range i32/T)))] bool/T
   (iter/all (iter/range 0 (array/length items)) (lambda [i]
     (let {start a end b} (array/get items i)
       (and (< a b)
         (or (= i 0) (< (get (array/get items (- i 1)) end) a)))))))
 
-(fn/private agrees [(items (r/T i32/T)) (expected (-> i32/T bool/T))] bool/T
+(fn agrees [(items (r/T i32/T)) (expected (-> i32/T bool/T))] bool/T
   (let spans (r/ranges items)
     (and
       (canonical spans)

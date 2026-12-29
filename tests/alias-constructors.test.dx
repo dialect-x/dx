@@ -3,12 +3,12 @@
 (import std/result :as r)
 (import std/text)
 
-(type/alias (Reply A) (r/T A text/T))
-(type/alias (Entry A) (p/T text/T A))
-(type/alias (Reverse A B) (p/T B A))
-(type/alias (Identity A) A)
-(type/alias (Both X) (Identity (Reverse X X)))
-(type/alias (Tagged A) (Entry (o/T A)))
+(export/type (Reply A) (r/T A text/T))
+(export/type (Entry A) (p/T text/T A))
+(export/type (Reverse A B) (p/T B A))
+(export/type (Identity A) A)
+(export/type (Both X) (Identity (Reverse X X)))
+(export/type (Tagged A) (Entry (o/T A)))
 
 (test "an alias fixes an unused variant parameter"
   (let answer (variant (Reply _) Ok 42)
@@ -30,7 +30,7 @@
   (let both (new (Both _) (variant o/T None) (variant o/T Some 42))
     (= (o/value-or (get both first) (o/value-or (get both second) 0)) 42)))
 
-(fn/private failure [] (Reply i32/T)
+(fn failure [] (Reply i32/T)
   (variant (Reply _) Err "bad"))
 
 (test "expected result fills the unused alias slot"
@@ -40,21 +40,21 @@
   (let answer (if false (variant (Reply _) Err "bad") (variant r/T Ok 42))
     (= (r/value-or answer 0) 42)))
 
-(struct (Row A) [(item A)])
-(type/alias (Record A) (p/T (Row A) text/T))
+(export/struct (Row A) [(item A)])
+(export/type (Record A) (p/T (Row A) text/T))
 
 (test "nested abbreviated record receives the alias pattern"
   (let record (new (Record _) (new {item 42}) "value")
     (= (get (get record first) item) 42)))
 
-(type/alias (Callback A) (p/T (-> i32/T A) text/T))
+(export/type (Callback A) (p/T (-> i32/T A) text/T))
 
 (test "nested callback receives the alias input type"
   (let record (new (Callback _) (lambda [x] (+ x 1)) "next")
     (= (apply (get record first) 41) 42)))
 
-(struct (Fields A B) [(item A) (callback (o/T B) :optional)])
-(type/alias (Handler A) (Fields bool/T (-> i32/T A)))
+(export/struct (Fields A B) [(item A) (callback (o/T B) :optional)])
+(export/type (Handler A) (Fields bool/T (-> i32/T A)))
 
 (test "reordered optional payloads use alias context before wrapping"
   (let fields (new (Handler _) {callback (lambda [n] (+ n 1)) item true})
@@ -62,10 +62,10 @@
       ((Some f) (= (apply f 41) 42))
       (_ false))))
 
-(struct Problem [(code i32/T)])
-(type/alias (Outcome E) (r/T i32/T E))
+(export/struct Problem [(code i32/T)])
+(export/type (Outcome E) (r/T i32/T E))
 
-(fn/private fail [] (r/T i32/T Problem)
+(fn fail [] (r/T i32/T Problem)
   (let n (try/result (if true
     (variant (Outcome _) Err (new {code 42}))
     (variant r/T Ok 1)))
@@ -74,9 +74,9 @@
 (test "propagated error context guides nested alias payloads"
   (match (fail) ((Err problem) (= (get problem code) 42)) (_ false)))
 
-(type/alias Count i32/T)
-(type/alias (Fixed A) (p/T Count A))
-(type/alias (Shadow Count) (Fixed Count))
+(export/type Count i32/T)
+(export/type (Fixed A) (p/T Count A))
+(export/type (Shadow Count) (Fixed Count))
 
 (test "chained alias does not capture an outer parameter shadowing a closed type"
   (let item (new (Shadow _) 42 true)
@@ -102,9 +102,9 @@
   (let answer (if true (variant Reply Ok 42) (variant Reply Err "missing"))
     (= (r/value-or answer 0) 42)))
 
-(type/alias/private (Hidden A) (Reverse A bool/T))
+(type/alias (Hidden A) (Reverse A bool/T))
 
-(fn/private (make-tagged A) [(x A)] (Hidden A)
+(fn (make-tagged A) [(x A)] (Hidden A)
   (new Hidden true x))
 
 (test "a private bare alias works inside a generic function"

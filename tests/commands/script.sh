@@ -50,7 +50,7 @@ def validate(name):
 
 with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     root = Path(directory).resolve()
-    write('local.dx', '(fn code [] i32/T 17)')
+    write('local.dx', '(export/fn code [] i32/T 17)')
     write('main.dx', '''(import local)
 (import std/cli)
 (fn main [] unit/T
@@ -67,15 +67,15 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     (cli/exit (local/code))))''')
     write('expression.dx', '(import local) (+ (local/code) 25)')
     silent('check', 'expression.dx')
-    write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')
+    write('math.dx', '(export/fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (export/fn get [] i32/T 40)')
     write('operator.dx', '(import math :as m) (m/+ (m/get) 2)')
     silent('check', 'operator.dx')
-    write('bad-type.dx', '(struct (a/S A) [(value A)])')
+    write('bad-type.dx', '(export/struct (a/S A) [(value A)])')
     write('uses-type.dx', '(import bad-type)')
-    reject('check', 'uses-type.dx', "bad-type.dx:1:10: invalid declaration name 'a/S'")
-    write('reserved.dx', '(fn main [] unit/T ())\n(fn/private (if A) [(x A)] A x)')
+    reject('check', 'uses-type.dx', "bad-type.dx:1:17: invalid declaration name 'a/S'")
+    write('reserved.dx', '(fn main [] unit/T ())\n(fn (if A) [(x A)] A x)')
     for mode in ('check', 'build'):
-        reject(mode, 'reserved.dx', "reserved.dx:2:14: 'if' is reserved for a built-in form")
+        reject(mode, 'reserved.dx', "reserved.dx:2:6: 'if' is reserved for a built-in form")
     write('mixed.dx', '(fn main [] unit/T ()) 42')
     reject('check', 'mixed.dx', 'mixed.dx:1:24: expected a declaration')
     silent('check', 'main.dx')
@@ -83,11 +83,11 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     validate('main')
     assert invoke('run', 'main.dx', '--two words', status=17) == b'--two words\nstream\n'
 
-    write('typo.dx', '(fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
+    write('typo.dx', '(export/fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
     write('consumer.dx', '(import typo) (fn answer [] i32/T (typo/n))')
     reject('check', 'consumer.dx', "typo.dx:2:32: unbound name 'amout'. Did you mean 'amount'?")
-    write('shape.dx', '(struct (Box A) [(mut count A) (court A)])')
-    write('writer.dx', '(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))')
+    write('shape.dx', '(export/struct (Box A) [(mut count A) (court A)])')
+    write('writer.dx', '(import shape :as s)\n(export/fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))')
     write('caller.dx', '(import writer) (fn answer [] unit/T (writer/n))')
     reject('check', 'caller.dx', "writer.dx:3:12: record '(s/Box i32/T)' has no field 'coust'. Did you mean 'count'?")
 
@@ -125,8 +125,8 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     write('plain-timer.dx', timer.replace(' :effects [timer/read-nanoseconds]', ''))
     assert invoke('type', 'timer.dx', '2', '35') == b'(-> i64/T)\n'
     clock = repo / 'std/clock.dx'
-    line, = [i for i, text in enumerate(clock.read_text().splitlines(), 1) if text.startswith('(import/fn read-nanoseconds ')]
-    assert invoke('definition', 'timer.dx', '2', '35') == f'{clock}:{line}:12\n'.encode()
+    line, = [i for i, text in enumerate(clock.read_text().splitlines(), 1) if text.startswith('(export/import/fn read-nanoseconds ')]
+    assert invoke('definition', 'timer.dx', '2', '35') == f'{clock}:{line}:19\n'.encode()
     silent('run', 'timer.dx', status=1, error='Monotonic clock access requires --allow-clock\n')
     silent('run', '--allow-clock', 'timer.dx')
     for name in ('timer.dx', 'plain-timer.dx'):

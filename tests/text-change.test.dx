@@ -3,7 +3,7 @@
 (import std/text)
 (import std/text-change)
 
-(fn/private edit [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (value text/T)] text-change/T
+(fn edit [(a i32/T) (b i32/T) (c i32/T) (d i32/T) (value text/T)] text-change/T
   (variant _ Edit (new line-index/Position a b) (new line-index/Position c d) value))
 
 (test "later edits can overlap inserted text and join lines"

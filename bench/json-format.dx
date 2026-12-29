@@ -3,12 +3,12 @@
 (import std/json)
 (import std/text)
 
-(struct/private Row [(label text/T) (ids (array/T i32/T))] :derive [json/Encode])
+(struct Row [(label text/T) (ids (array/T i32/T))] :derive [json/Encode])
 
-(fn/private compact [(rows (array/T Row))] text/T
+(fn compact [(rows (array/T Row))] text/T
   (match (json/write rows) ((Ok s) s) (_ (trap))))
 
-(fn/private format-source [(source text/T)] text/T
+(fn format-source [(source text/T)] text/T
   (match (json/try-format source) ((Ok s) s) (_ (trap))))
 
 ; Compares source formatting and two ways to indent the same records.

@@ -10,7 +10,7 @@
 (import std/text :as s)
 (import std/unit :as u)
 
-(fn/private square [(xs (a/T n/T)) (active b/T)] u/T
+(fn square [(xs (a/T n/T)) (active b/T)] u/T
   (let x (a/get xs 0)
     (a/set xs 0 (if active (n/* x x) x))))
 
@@ -42,7 +42,7 @@
   (import std/text :as t)
 
   ; Supplies an error message when the integer is absent.
-  (fn value [(item (o/T i31/T)) (reason t/T)] (r/T i31/T t/T)
+  (export/fn value [(item (o/T i31/T)) (reason t/T)] (r/T i31/T t/T)
     (r/of-option item reason)))
 
 (test "result conversion keeps both payload types through local aliases"
@@ -54,7 +54,7 @@
       ((Err "missing") true)
       (_ false))))
 
-(fn/private read [(data bytes/T) (labels (a/T s/T))] s/T
+(fn read [(data bytes/T) (labels (a/T s/T))] s/T
   (s/format (a/get labels 0) (bytes/get data 0)))
 
 (test "each namespace alias exposes primitive types, operations and library functions"
@@ -68,19 +68,19 @@
         (s/= (read data (a/clone labels)) "id42")
         (match (bytes/maybe-get data 0) ((Some 42) true) (_ false))))))
 
-(fn/private visits [(log (a/T i32/T))] i32/T
+(fn visits [(log (a/T i32/T))] i32/T
   (do (a/set log 0 (+ (a/get log 0) 1)) (a/get log 0)))
 
-(fn/private slice [(log (a/T i32/T))] i32/T
+(fn slice [(log (a/T i32/T))] i32/T
   (s/slice (do (visits log) "abc") (return (visits log)) (visits log)))
 
-(fn/private get-item [(log (a/T i32/T))] bool/T
+(fn get-item [(log (a/T i32/T))] bool/T
   (a/get log (return true)))
 
-(fn/private repeat-item [(log (a/T i32/T))] bool/T
+(fn repeat-item [(log (a/T i32/T))] bool/T
   (a/repeat (a/get log 0) (return true)))
 
-(fn/private units [] bool/T
+(fn units [] bool/T
   (s/code-unit-length (return true)))
 
 (test "exiting text and array operands preserve earlier effects and skip later ones"
@@ -88,9 +88,9 @@
     (and (= (slice log) 2) (get-item log) (repeat-item log)
       (units) (= (a/get log 0) 2))))
 
-(struct/private Tree [(children (a/T Tree))])
+(struct Tree [(children (a/T Tree))])
 
-(fn/private (count T) [(xs (a/T T))] i32/T (a/length xs))
+(fn (count T) [(xs (a/T T))] i32/T (a/length xs))
 
 (test "recursive array layouts support empty literals and generic calls"
   (let leaf (new Tree (a/literal Tree))

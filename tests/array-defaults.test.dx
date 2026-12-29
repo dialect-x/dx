@@ -1,11 +1,11 @@
-(type/alias (Items A) (array/T A))
+(export/type (Items A) (array/T A))
 
-(fn/private (items A) [(values (Items A) :default (array/literal _))] (Items A) values)
+(fn (items A) [(values (Items A) :default (array/literal _))] (Items A) values)
 
-(fn/private (for-item A) [(seed A) (values (Items A) :default (array/literal _))] (Items A)
+(fn (for-item A) [(seed A) (values (Items A) :default (array/literal _))] (Items A)
   values)
 
-(fn/private empty [] (Items text/T) (items))
+(fn empty [] (Items text/T) (items))
 
 (test "default arrays are fresh across calls with inferred element types"
   (and (! (ref/same (empty) (empty)))
@@ -25,7 +25,7 @@
     (and (ref/same numbers (keep numbers))
       (ref/same flags (apply keep flags)))))
 
-(struct (Batch A) [(mut values (Items A) :default (array/literal _)) (seed A)])
+(export/struct (Batch A) [(mut values (Items A) :default (array/literal _)) (seed A)])
 
 (test "default array fields are fresh and copies retain their references"
   (let/* [
@@ -42,14 +42,14 @@
     (batch (new Batch {seed false values xs}))]
     (ref/same xs (get batch values))))
 
-(struct Pair [(left (Items i32/T) :default (array/literal _))
+(export/struct Pair [(left (Items i32/T) :default (array/literal _))
   (right (Items i32/T) :default (array/literal _))])
 
 (test "two defaults in one constructor allocate independently"
   (let pair (new Pair {})
     (! (ref/same (get pair left) (get pair right)))))
 
-(fn/private distinct [(left (Items i32/T) :default (array/literal _))
+(fn distinct [(left (Items i32/T) :default (array/literal _))
   (right (Items i32/T) :default (array/literal _))] bool/T
   (! (ref/same left right)))
 
@@ -61,7 +61,7 @@
     (and (! (ref/same (fresh 1) (apply fresh 2)))
       (= (array/length (fresh true)) 0))))
 
-(fn/private (maker A) [(make (-> A (Batch A))) (seed A)] (-> A (Batch A))
+(fn (maker A) [(make (-> A (Batch A))) (seed A)] (-> A (Batch A))
   make)
 
 (test "local record constructors allocate omitted arrays for each callback call"
@@ -75,7 +75,7 @@
       (get c seed)
       (= (array/length (get c values)) 0))))
 
-(struct/private (Buffer A) [(items (array/T A) :default (array/literal _))])
+(struct (Buffer A) [(items (array/T A) :default (array/literal _))])
 
 (test "a zero argument constructor creates fresh arrays at each result type"
   (let/* [

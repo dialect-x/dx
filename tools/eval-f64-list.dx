@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (list/T f64/T))
+(export/import/fn value "expr" "value" [] (list/T f64/T))
 
 ; Displays visible elements with the same precision as a scalar result.
 (fn main [] unit/T

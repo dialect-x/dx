@@ -11,7 +11,7 @@
 
 ; Inspects the heap type of a reference.
 ; Resolves aliases and removes one nullable wrapper.
-(fn heap [(type signature/Type)] signature/Type
+(export/fn heap [(type signature/Type)] signature/Type
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
     ((:as {head (Builtin) name "funcref"} base) (with base {name "non-null-funcref"}))
@@ -19,26 +19,26 @@
 
 ; Preserves nullability when widening references.
 ; Checks the outer type after alias expansion.
-(fn nullable [(type signature/Type)] bool/T
+(export/fn nullable [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name (:or "Nullable" "funcref")} true)
     (_ false)))
 
 ; Identifies host handles and their empty heap through aliases and nullable wrappers.
-(fn external [(type signature/Type)] bool/T
+(export/fn external [(type signature/Type)] bool/T
   (match (heap type)
     ({head (Builtin) name (:or "extern/T" "noextern/T")} true)
     (_ false)))
 
 ; Checks whether a nullable reference can only hold null.
-(fn null-only [(type signature/Type)] bool/T
+(export/fn null-only [(type signature/Type)] bool/T
   (and (nullable type) (match (heap type)
     ({head (Builtin) name (:or "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T")} true)
     (_ false))))
 
 ; Classifies a reference for type tests and copies.
 ; @returns its abstract heap name or an empty string for unrelated types.
-(fn kind [(type signature/Type)] text/T
+(export/fn kind [(type signature/Type)] text/T
   (match (signature/ordinary-reference (heap type))
     ((:as {head (Named _)} base) (if (signature/named-array base) "arrayref" "structref"))
     ({head (Builtin) name (:or "structref" "->")} "structref")
@@ -51,12 +51,12 @@
 
 ; Validates an operand of an equality reference operation.
 ; Excludes the broader any heap even when a runtime value might support equality.
-(fn equality [(type signature/Type)] bool/T
+(export/fn equality [(type signature/Type)] bool/T
   (match (kind type) ((:or "structref" "arrayref" "i31/T" "eq/T" "none/T") true) (_ false)))
 
 ; Copies individual elements between arrays.
 ; Allows widening while keeping mutable array types invariant.
-(fn can-copy [(from signature/Type) (into signature/Type)] bool/T
+(export/fn can-copy [(from signature/Type) (into signature/Type)] bool/T
   (let target (heap into)
     (and (or (! (nullable from)) (nullable into))
       (or (signature/same (heap from) target)
@@ -69,7 +69,7 @@
 
 ; Checks whether a type retains its identity across modules.
 ; Local and structural records have no package marker for use inside another type.
-(fn identifiable [(entry text/T) (type signature/Type)] bool/T
+(export/fn identifiable [(entry text/T) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ((:as {head (Named _)} base) (> (array/length (identity/marker entry base)) 0))
     ({head (Builtin) args args} (array/all args (lambda [arg] (identifiable entry arg))))
@@ -77,7 +77,7 @@
 
 ; Inspect each declaration once, including opaque records and enum payloads.
 ; Visit arguments first so repeated generic applications cannot conceal a checked field or payload.
-(fn/private contains-checked [(index symbol/T) (raw signature/Type) (seen (set/T (pair/T text/T text/T)))] bool/T
+(fn contains-checked [(index symbol/T) (raw signature/Type) (seen (set/T (pair/T text/T text/T)))] bool/T
   (let type (signature/underlying raw)
     (or (array/any (get type args) (lambda [arg] (contains-checked index arg seen)))
       (match (get type head)
@@ -104,7 +104,7 @@
         (_ false)))))
 
 ; Detects types whose callback guarantees require checked dX construction.
-(fn guarded [(ctx signature/Context) (type signature/Type)] bool/T
+(export/fn guarded [(ctx signature/Context) (type signature/Type)] bool/T
   (let index (signature/index ctx)
     (and (symbol/has-checked-storage index)
       (contains-checked (symbol/for-pass index) type (set/create)))))
@@ -112,7 +112,7 @@
 ; Validates a concrete cast or a checked pattern.
 ; Structural declarations permit direct reads of their checked immutable storage.
 ; A surrounding array or callback still needs a separate runtime identity for each component.
-(fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
+(export/fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (and (match (signature/ordinary-reference type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
     ({head (Builtin) name label} (signature/array-heap label))

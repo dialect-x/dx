@@ -3,15 +3,15 @@
 ;^ keyword.import
 ;       ^ module
 
-(fn discard [(bytes byte-array/T) (tree immutable-recursive-array/Required)] unit/T ())
+(export/fn discard [(bytes byte-array/T) (tree immutable-recursive-array/Required)] unit/T ())
 ;                   ^ type.builtin
 ;                                       ^ type.builtin
 ;                                                                            ^ type.builtin
 
-(fn apply-one [(f (-> i32/T i32/T))] i32/T (f 1))
+(export/fn apply-one [(f (-> i32/T i32/T))] i32/T (f 1))
 ;                  ^ type.builtin
 
-(fn double [(x i32/T)] i32/T (* x 2))
+(export/fn double [(x i32/T)] i32/T (* x 2))
 ;^ keyword.function
 ;   ^ function
 ;            ^ variable.parameter
@@ -20,23 +20,23 @@
 ;                               ^ variable
 ;                                 ^ number
 
-(fn/private (clone T) [(xs (array/T T))] (array/T T) (array/map xs (lambda [x] x)))
+(fn (clone T) [(xs (array/T T))] (array/T T) (array/map xs (lambda [x] x)))
 ;^ keyword.function
 ;            ^ function
 ;                                                     ^ function.call
 ;                                                                   ^ keyword.function
 ;                                                                           ^ variable.parameter
 
-(struct Box [(value text/T)])
+(export/struct Box [(value text/T)])
 ;^ keyword.type
 ;       ^ type
 ;             ^ property
 
-(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))
+(export/fn add [(a i32/T) (b i32/T)] i32/T (+ a b))
 ;         ^ variable.parameter
 ;                   ^ variable.parameter
 
-(fn example [] i32/T
+(export/fn example [] i32/T
   (let/* [
     (sum (add 1 2))]
     ;^ variable
@@ -45,13 +45,13 @@
 ;       ^ boolean
 ;                ^ number
 
-(fn box [] Box (new Box {value "a;b"}))
+(export/fn box [] Box (new Box {value "a;b"}))
 ;               ^ keyword
 ;                   ^ type
 ;                                ^ string
 
-(fn wrap [(value text/T)] Box (new Box {:value}))
+(export/fn wrap [(value text/T)] Box (new Box {:value}))
 ;                                       ^ property
 
-(fn twice [(x i32/T)] i32/T (|> x double double))
+(export/fn twice [(x i32/T)] i32/T (|> x double double))
 ;                            ^ operator

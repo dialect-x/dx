@@ -4,7 +4,7 @@
 (import std/text)
 (import wit-type)
 
-(fn/private events [(count i32/T) (limit i32/T)] i32/T
+(fn events [(count i32/T) (limit i32/T)] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--unit))
     (call (incoming/wire--take--start reader limit))
@@ -13,7 +13,7 @@
     (_ (wit-type/close--stream--unit writer))]
     (if (and empty (if (<= count limit) sent (! sent))) (wit-type/await-call call) (trap))))
 
-(fn/private invalid-limit [(limit i32/T)] i32/T
+(fn invalid-limit [(limit i32/T)] i32/T
   (let [writer reader] (wit-type/create--stream--unit)
     (do
       (wit-type/close--stream--unit writer)
@@ -21,7 +21,7 @@
       (wit-type/drop--stream--unit reader)
       0)))
 
-(fn/private send [] i32/T
+(fn send [] i32/T
   (let/* [
     ([writer reader] (wit-type/create--stream--s16))
     (call (incoming/wire--measure--start reader))
@@ -30,7 +30,7 @@
     (_ (wit-type/close--stream--s16 writer))]
     (if (and empty ok) (wit-type/await-call call) (trap))))
 
-(fn/private check-label [(index i32/T) (entry wit-type/record--label)] i32/T
+(fn check-label [(index i32/T) (entry wit-type/record--label)] i32/T
   (if (and (= (get entry id) index)
     (i64/= (get entry wide) (i64/+ (i64/literal "4294967296") (i64/from-i32 index)))
     (text/= (get entry text) (text/format "café " index))
@@ -38,7 +38,7 @@
     (+ index 1)
     (trap)))
 
-(fn/private receive [(data wit-type/stream--record--label) (at i32/T)] i32/T
+(fn receive [(data wit-type/stream--record--label) (at i32/T)] i32/T
   (match (wit-type/read--stream--record--label data 2)
     ((Some items)
       (if (and (> (array/length items) 0) (<= (array/length items) 2))
@@ -47,7 +47,7 @@
     (_ (do (wit-type/drop--stream--record--label data) at))))
 
 ; Exercises partial transfers, early closure, empty streams and limits on transfer counts.
-(fn root--check [(mode i32/T)] i32/T
+(export/fn root--check [(mode i32/T)] i32/T
   (match mode
     (0 (send))
     (1 (receive (incoming/wire--labels 0) 0))

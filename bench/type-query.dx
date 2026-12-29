@@ -8,23 +8,23 @@
 (import std/utf8)
 
 ; Selects one of the real position entry points without translating a point to a batch.
-(enum Request (Check) (Point cases/Hit) (Offset cases/Hit) (Batch (array/T cases/Hit)))
+(export/enum Request (Check) (Point cases/Hit) (Offset cases/Hit) (Batch (array/T cases/Hit)))
 
 ; Returns the checked payload of a successful request or stops on a protocol failure.
-(type/alias Query (-> Request json/T))
+(export/type Query (-> Request json/T))
 
 ; Stops the driver before publishing any timing data.
-(fn fail [(why text/T)] unit/T
+(export/fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
 ; Reads a complete fixture from a preopened directory.
-(fn read [(dir i32/T) (name text/T)] text/T
+(export/fn read [(dir i32/T) (name text/T)] text/T
   (match (cli/read-file-text-at dir name)
     ((Ok s) s)
     (_ (do (fail (text/format "Cannot read " name)) (trap)))))
 
 ; Compares every result, including the order and length of a batch.
-(fn valid [(request Request) (answer json/T)] bool/T
+(export/fn valid [(request Request) (answer json/T)] bool/T
   (match request
     ((Check) (match answer ((Null) true) (_ false)))
     ((:or (Point hit) (Offset hit))
@@ -39,7 +39,7 @@
                 (_ false)))) (lambda [ok] ok))))
         (_ false)))))
 
-(fn/private measure [(query Query) (request Request)] i64/T
+(fn measure [(query Query) (request Request)] i64/T
   (let/* [
     (start (sample/now))
     (reply (query request))
@@ -47,15 +47,15 @@
     (if (valid request reply) elapsed
       (do (fail "Unexpected type query result") (trap)))))
 
-(fn/private median [(samples (array/T i64/T))] text/T
+(fn median [(samples (array/T i64/T))] text/T
   (sample/milliseconds (array/get (array/sorted samples) (i32/>>> (array/length samples) 1))))
 
 ; Rotates the batch to avoid satisfying different measurements from one cached request.
-(fn rotate [(hits (array/T cases/Hit)) (shift i32/T)] (array/T cases/Hit)
+(export/fn rotate [(hits (array/T cases/Hit)) (shift i32/T)] (array/T cases/Hit)
   (let n (array/length hits)
     (array/init n (lambda [i] (array/get hits (i32/% (+ i shift) n))))))
 
-(fn/private batches [(query Query) (hits (array/T cases/Hit)) (times (array/T i64/T))] text/T
+(fn batches [(query Query) (hits (array/T cases/Hit)) (times (array/T i64/T))] text/T
   (let/* [
     (n (array/length hits))
     (samples (array/init n (lambda [i] (measure query (variant _ Batch (rotate hits i))))))
@@ -64,7 +64,7 @@
       "One batch of " n " positions median " (median samples) " ms\n")))
 
 ; Runs the same visit order and validations in both the adapter and resident drivers.
-(fn run [(entry text/T) (source text/T) (offsets bool/T) (check bool/T) (query Query)] unit/T
+(export/fn run [(entry text/T) (source text/T) (offsets bool/T) (check bool/T) (query Query)] unit/T
   (let/* [
     (input (match (cases/fixture source (text/= entry "compiler/position.dx"))
       ((Ok fixture) fixture) ((Err why) (do (fail why) (trap)))))

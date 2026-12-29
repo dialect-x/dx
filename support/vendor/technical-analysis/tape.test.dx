@@ -6,12 +6,12 @@
 (import std/result)
 (import std/text)
 
-(fn/private header [] text/T "minute,open,high,low,close,volume\n")
+(fn header [] text/T "minute,open,high,low,close,volume\n")
 
-(fn/private read [(source text/T)] (result/T (array/T bar/T) tape/Error)
+(fn read [(source text/T)] (result/T (array/T bar/T) tape/Error)
   (tape/read (iter/of-array (array/literal text/T source))))
 
-(fn/private missing [(source text/T)] bool/T
+(fn missing [(source text/T)] bool/T
   (match (read source) ((Err (ExpectedHeader)) true) (_ false)))
 
 (test "a single ordered header is required even for an empty series"
@@ -52,7 +52,7 @@
             (_ false))))
       (_ false))))
 
-(fn/private bad-width [(line text/T) (size i32/T)] bool/T
+(fn bad-width [(line text/T) (size i32/T)] bool/T
   (match (read (text/format (header) "0,1,1,1,1,0\n" line))
     ((Err (FieldCount 3 n)) (= n size))
     (_ false)))
@@ -60,7 +60,7 @@
 (test "blank, short and long records report the exact number of decoded fields"
   (and (bad-width "\n" 0) (bad-width "1,2,3" 3) (bad-width "1,2,3,4,5,6,7" 7)))
 
-(fn/private bad-field [(line text/T) (name text/T)] bool/T
+(fn bad-field [(line text/T) (name text/T)] bool/T
   (match (read (text/format (header) line))
     ((Err (InvalidInteger 2 field)) (text/= name field))
     (_ false)))
@@ -89,7 +89,7 @@
         (_ false))
       (match (iter/next source) ((Some "extra") true) (_ false)))))
 
-(fn/private invalid-series [(line text/T) (expected bar/Error)] bool/T
+(fn invalid-series [(line text/T) (expected bar/Error)] bool/T
   (match (read (text/format (header) "9,4,5,1,3,6\n" line))
     ((Ok rows) (match (bar/resample rows 5) ((Err error) (equal/same error expected)) (_ false)))
     (_ false)))
@@ -99,7 +99,7 @@
     (invalid-series "10,4,5,1,7,8" (variant _ InvalidPrices 1))
     (invalid-series "10,4,5,1,3,-1" (variant _ NegativeVolume 1))))
 
-(type/alias/private Chunk (result/T text/T i32/T))
+(type/alias Chunk (result/T text/T i32/T))
 
 (test "a fallible source can finish a record at EOF or report an unclosed quote"
   (let/* [

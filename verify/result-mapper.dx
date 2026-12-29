@@ -5,34 +5,34 @@
 (import std/text)
 
 ; Records reads and the final value for one concrete input.
-(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Counts setup before and after unwrapping the operand.
-(struct Trace [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Trace [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Predicts the relay type and distinguishes a direct read from a read inside the relay.
-(struct Relay [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Trace))
+(export/struct Relay [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Trace))
   (queries (array/T (array/T text/T))) (input i32/T) (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Checks both outcomes of a chaining callback and a third input that skips it.
-(struct Chain [(text text/T) (replay text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
+(export/struct Chain [(text text/T) (replay text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
   (queries (array/T (array/T text/T))) (expected bool/T)] :derive [json/Encode])
 
 ; Predicts which callback survives error conversion and whether conversion itself reads.
-(struct Conversion [(text text/T) (runs (array/T Run)) (path (option/T (array/T text/T))) (expected bool/T)] :derive [json/Encode])
+(export/struct Conversion [(text text/T) (runs (array/T Run)) (path (option/T (array/T text/T))) (expected bool/T)] :derive [json/Encode])
 
 ; Records the ordered arguments used by setup and mapping calls.
-(struct MappingRun [(input i32/T) (calls i32/T) (result i32/T) (readInputs (array/T i32/T))] :derive [json/Encode])
+(export/struct MappingRun [(input i32/T) (calls i32/T) (result i32/T) (readInputs (array/T i32/T))] :derive [json/Encode])
 
 ; Describes an active, inactive or conditional variant with separate mapper setup.
-(struct Mapping [(text text/T) (replay text/T) (runs (array/T MappingRun)) (expected bool/T)
+(export/struct Mapping [(text text/T) (replay text/T) (runs (array/T MappingRun)) (expected bool/T)
   (path (option/T (array/T text/T))) (input i32/T) (queries (array/T (array/T text/T)))] :derive [json/Encode])
 
 ; Selects the reports and executions associated with one operation.
-(enum Case (Propagated Relay) (Chained Chain) (Converted Conversion) (Mapped Mapping))
+(export/enum Case (Propagated Relay) (Chained Chain) (Converted Conversion) (Mapped Mapping))
 
 ; Encodes the predictions before building the mutated compiler.
-(fn encode [(cases (array/T Case))] json/T
+(export/fn encode [(cases (array/T Case))] json/T
   (variant _ Array (array/map cases (lambda [item]
     (match item
       ((Propagated relay) (json/of relay))
@@ -40,16 +40,16 @@
       ((Converted conversion) (json/of conversion))
       ((Mapped mapping) (json/of mapping)))))))
 
-(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
-(fn/private count [(enabled bool/T)] i32/T (if enabled 1 0))
-(fn/private target [(host bool/T)] text/T (if host "read" "local"))
-(fn/private grant [(row text/T)] text/T (text/format " :effects [" row "]"))
+(fn bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+(fn count [(enabled bool/T)] i32/T (if enabled 1 0))
+(fn target [(host bool/T)] text/T (if host "read" "local"))
+(fn grant [(row text/T)] text/T (text/format " :effects [" row "]"))
 
-(fn/private wrap [(type text/T) (optional bool/T)] text/T
+(fn wrap [(type text/T) (optional bool/T)] text/T
   (if optional (text/format "(option/T " type ")") (text/format "(result/T " type " i32/T)")))
 
 ; Failure runs the mapper and skips the second tick and both calls to the returned callback.
-(fn/private propagate [(i i32/T)] Case
+(fn propagate [(i i32/T)] Case
   (let/* [
     (option (bit i 7))
     (native (bit i 6))
@@ -74,35 +74,35 @@
     (arg (if native (text/format "(ref/func " (target host) ")") (target host)))
     (use (if optional "(match value ((Some h) (apply h)) ((None) 5))" "(match value ((Ok h) (apply h)) ((Err n) n))"))
     (source (text/format "(import std/result) (import std/option)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n(fn make [(flag bool/T) (f " type ")] " result " " choice ")\n"
-      "(fn relay [(flag bool/T) (f " type ")] " (wrap type optional) " "
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n(export/fn make [(flag bool/T) (f " type ")] " result " " choice ")\n"
+      "(export/fn relay [(flag bool/T) (f " type ")] " (wrap type optional) " "
       (if setup (text/format "(do (tick) " body ")") body) ")\n"
-      "(fn convert [(n i32/T)] i32/T (+ n (tick)))\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick]\n  (let value (relay flag " arg ") " (if invoke use "0") "))"))
+      "(export/fn convert [(n i32/T)] i32/T (+ n (tick)))\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick]\n  (let value (relay flag " arg ") " (if invoke use "0") "))"))
     (effects (if (or mapped setup) (if eager "tick (row 1)" "tick") (if eager "(row 1)" "")))
     (query (text/format "(-> bool/T " marked " " (wrap marked optional) (grant effects) ")"))
     (calls (if host (+ (count eager) (count invoke)) 0))
     (missing (new Trace 0 0 (+ (count setup) (count mapped)) (if invoke (if mapped 16 5) 0)))
     (present (new Trace 1 calls (* 2 (count setup)) (if invoke (if host 7 3) 0)))]
     (variant _ Propagated (new Relay source (text/replace source " :effects [tick]" "") (> calls 0)
-      (array/literal _ missing present) (array/literal _ (array/literal _ "6 5" query)) 1
+      (array/literal _ missing present) (array/literal _ (array/literal _ "6 12" query)) 1
       (diagnostic/call (> calls 0) "tick" "read" (if invoke "" "relay"))))))
 
 ; Checks option and result propagation through closures and native references.
-(fn propagated-results [] (array/T Case) (array/init 256 propagate))
+(export/fn propagated-results [] (array/T Case) (array/init 256 propagate))
 
-(fn/private header [] text/T
-  "(import std/result)\n(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n")
+(fn header [] text/T
+  "(import std/result)\n(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/fn local [] i32/T 3)\n")
 
 ; A consumer read is shorter than a read inside the conversion or chaining helper.
-(fn/private route [(use bool/T) (setup bool/T) (helper text/T)] (option/T (array/T text/T))
+(fn route [(use bool/T) (setup bool/T) (helper text/T)] (option/T (array/T text/T))
   (if use (variant _ Some (array/literal _ "root" "read"))
     (if setup (variant _ Some (array/literal _ "root" "make" helper "read")) (variant _ None))))
 
-(enum/private Output (Original) (Captured) (Done) (Conditional))
+(enum Output (Original) (Captured) (Done) (Conditional))
 
-(fn/private chain-type [(type text/T) (output Output) (eager bool/T)] text/T
+(fn chain-type [(type text/T) (output Output) (eager bool/T)] text/T
   (let/* [
     (returned (match output ((Done) "") ((Captured) "(row 2)") (_ "(row 1)")))
     (g (if (or eager (text/= returned "(row 1)")) " :effects [(row 1)]" ""))
@@ -110,7 +110,7 @@
     (result (text/replace type "(-> i32/T)" (text/format "(-> i32/T" (grant returned) ")")))]
     (text/format "(-> i32/T (-> i32/T" g ") (-> i32/T" h ") " result (grant (if eager "(row 1)" "")) ")")))
 
-(fn/private chained [(i i32/T)] Case
+(fn chained [(i i32/T)] Case
   (let/* [
     (recover (! (bit i 7)))
     (source (bit i 6))
@@ -135,8 +135,8 @@
     (operand (text/format "(if (= n 2) (variant " type " " other " 1) " (payload "g") ")"))
     (call (text/format "(" helper " " operand " " (if saved "alias" callback) ")"))
     (make (if saved (text/format "(let/* [\n    (saved " callback ")\n    (alias saved)]\n    " call ")") call))
-    (program (text/format (header) "(fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] " type "\n  " make ")\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n  (match (make n " (target source) " " (target capture) ") "
+    (program (text/format (header) "(export/fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] " type "\n  " make ")\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n  (match (make n " (target source) " " (target capture) ") "
       "((" other " x) x) ((" tag " h) " (if use "(h)" "0") ")))"))
     (setup (and eager source))
     (invoke (and use (match output ((Done) false) ((Captured) capture) (_ source))))
@@ -145,14 +145,14 @@
         (let finished (match output ((Done) true) ((Conditional) (= input 1)) (_ false))
           (new Run input (+ (count setup) (count (and (! finished) invoke)))
             (if finished 5 (if invoke 7 (if use 3 0)))))))))
-    (query (array/literal _ "4 5" (chain-type type output eager)))]
+    (query (array/literal _ "4 12" (chain-type type output eager)))]
     (variant _ Chained (new Chain program (text/replace program " :effects []" "") runs (route invoke setup helper)
       (array/literal _ query) (or invoke setup)))))
 
 ; Follows the source callback, a capture, a data result or a conditional return through either chaining helper.
-(fn chained-results [] (array/T Case) (array/init 256 chained))
+(export/fn chained-results [] (array/T Case) (array/init 256 chained))
 
-(fn/private converted [(i i32/T)] Case
+(fn converted [(i i32/T)] Case
   (let/* [
     (host (>= i 24))
     (replacement (match (i32/% (i32// i 8) 3) (0 "f") (1 "local") (_ "read")))
@@ -160,12 +160,12 @@
     (use (! (bit i 1)))
     (alias (bit i 0))
     (body (if eager (text/format "(do (f) " replacement ")") replacement))
-    (source (text/format (header) "(fn convert [(f (-> i32/T))] (-> i32/T) " body ")\n"
-      "(fn make [(flag bool/T) (g (-> i32/T))] (result/T i32/T (-> i32/T))\n  (let/* [\n    "
+    (source (text/format (header) "(export/fn convert [(f (-> i32/T))] (-> i32/T) " body ")\n"
+      "(export/fn make [(flag bool/T) (g (-> i32/T))] (result/T i32/T (-> i32/T))\n  (let/* [\n    "
       (if alias "(mapper convert)" "") "\n"
       "    (n (try/result (if flag (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err g))\n"
       "      :map-error " (if alias "mapper" "convert") "))]\n    (variant _ Ok n)))\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n  (match (make flag " (target host) ") ((Ok n) n) ((Err h) "
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n  (match (make flag " (target host) ") ((Ok n) n) ((Err h) "
       (if use "(h)" "0") ")))"))
     (setup (and eager host))
     (invoke (and use (match replacement ("f" host) ("read" true) (_ false))))
@@ -174,26 +174,26 @@
       (route invoke setup "convert") (or invoke setup)))))
 
 ; Checks an error mapper that can invoke its original callback before returning a different callback.
-(fn mapped-results [] (array/T Case) (array/init 48 converted))
+(export/fn mapped-results [] (array/T Case) (array/init 48 converted))
 
-(enum/private Style (Direct) (Wrapper) (Inline) (Wrapped) (Twice))
+(enum Style (Direct) (Wrapper) (Inline) (Wrapped) (Twice))
 
 ; Only a reachable callback contributes its row, even when the callback returns a result.
-(fn/private queries [(input text/T) (reply text/T) (output text/T)] (array/T (array/T text/T))
+(fn queries [(input text/T) (reply text/T) (output text/T)] (array/T (array/T text/T))
   (array/literal _
-    (array/literal _ "3 5" (text/format "(-> " input " (-> i32/T " reply " :effects [(row 1)]) " output " :effects [(row 1)])"))
-    (array/literal _ "4 5" (text/format "(-> (-> i32/T " reply ") " output " :effects [])"))
-    (array/literal _ "5 5" (text/format "(-> (-> i32/T " reply " :effects [(row 0)]) " output " :effects [(row 0)])"))))
+    (array/literal _ "3 12" (text/format "(-> " input " (-> i32/T " reply " :effects [(row 1)]) " output " :effects [(row 1)])"))
+    (array/literal _ "4 12" (text/format "(-> (-> i32/T " reply ") " output " :effects [])"))
+    (array/literal _ "5 12" (text/format "(-> (-> i32/T " reply " :effects [(row 0)]) " output " :effects [(row 0)])"))))
 
-(fn/private mapper-functions [(fallible bool/T) (failure bool/T)] text/T
+(fn mapper-functions [(fallible bool/T) (failure bool/T)] text/T
   (if fallible
     (let tag (if failure "Err" "Ok")
       (text/format
-        "(fn local [(n i32/T)] (result/T i32/T i32/T) (variant _ " tag " (+ n 1)))\n"
-        "(fn remote [(n i32/T)] (result/T i32/T i32/T) (variant _ " tag " (read n)))\n"))
-    "(fn local [(n i32/T)] i32/T (+ n 1))\n"))
+        "(export/fn local [(n i32/T)] (result/T i32/T i32/T) (variant _ " tag " (+ n 1)))\n"
+        "(export/fn remote [(n i32/T)] (result/T i32/T i32/T) (variant _ " tag " (read n)))\n"))
+    "(export/fn local [(n i32/T)] i32/T (+ n 1))\n"))
 
-(fn/private mapping [(name text/T) (index i32/T) (failure bool/T :default false)] Case
+(fn mapping [(name text/T) (index i32/T) (failure bool/T :default false)] Case
   (let/* [
     (fallible (text/= name "option/try-map"))
     (optional (or fallible (text/= name "option/map")))
@@ -225,15 +225,15 @@
       (text/format "(" (if wrapped "wrap" name) " " arg " " fn-arg ")")))
     (body (if inline (text/format "(let captured " mapper " " call ")") call))
     (source (text/format "(import std/" (if optional "option" "result") ")" (if fallible " (import std/result)" "") "\n"
-      "(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
-      "(fn wrap [(task " type ") (f (-> i32/T " reply "))] " output " (let saved task (" name " saved f)))\n"
-      "(fn skip [(f (-> i32/T " reply "))] " output " (wrap " inactive " f))\n"
-      "(fn take [(f (-> i32/T " reply "))] " output " (wrap " active " f))\n"
+      "(export/import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+      "(export/fn wrap [(task " type ") (f (-> i32/T " reply "))] " output " (let saved task (" name " saved f)))\n"
+      "(export/fn skip [(f (-> i32/T " reply "))] " output " (wrap " inactive " f))\n"
+      "(export/fn take [(f (-> i32/T " reply "))] " output " (wrap " active " f))\n"
       (mapper-functions fallible failure)
-      "(fn relay [(task " type ") (g (-> i32/T " reply ")) (again bool/T)] " output "\n"
+      "(export/fn relay [(task " type ") (g (-> i32/T " reply ")) (again bool/T)] " output "\n"
       "  (if again (relay task g false)\n"
       "    (let saved g (do (wrap task saved) (wrap :f saved :task task)))))\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n  (match " body " " arms "))"))
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n  (match " body " " arms "))"))
     (runs (array/init 2 (lambda [input]
       (let/* [
         (selected (or (= mode 0) (and (= mode 2) (= input 1))))
@@ -249,17 +249,17 @@
       (queries type reply output)))))
 
 ; Compares active and skipped variants with setup on either argument and a recursive relay that maps twice.
-(fn case-mappers [] (array/T Case)
+(export/fn case-mappers [] (array/T Case)
   (array/init 216 (lambda [i]
     (mapping (match (i32// i 72) (0 "result/map") (1 "result/map-error") (_ "option/map")) (i32/% i 72)))))
 
 ; Distinguishes a skipped transformation from one returning either Ok or Err.
-(fn fallible-mappers [] (array/T Case)
+(export/fn fallible-mappers [] (array/T Case)
   (array/init 144 (lambda [i] (mapping "option/try-map" (i32/% i 72) :failure (>= i 72)))))
 
 ; The transformed value and the error carry independent callbacks.
 ; A read that constructs the mapper still runs for an absent input.
-(fn/private mapped-callback [(i i32/T)] Case
+(fn mapped-callback [(i i32/T)] Case
   (let/* [
     (mode (i32// i 96))
     (style (i32/% (i32// i 32) 3))
@@ -278,8 +278,8 @@
     (argument (if setup (text/format "(do (read) " mapper ")") mapper))
     (call (text/format "(option/try-map " value " " argument ")"))
     (source (text/format "(import std/option)\n" (header)
-      (if (= style 1) "" (text/format "(fn choose " body ")\n"))
-      "(fn root [(flag bool/T)] i32/T :effects []\n  (match "
+      (if (= style 1) "" (text/format "(export/fn choose " body ")\n"))
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n  (match "
       (if (= style 2) (text/format "(let saved choose " call ")") call)
       " ((Ok (Some f)) " (if invoke-success "(f)" "2") ") ((Ok (None)) 5) ((Err e) "
       (if invoke-error "(e)" "4") ")))"))
@@ -292,4 +292,4 @@
       (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None)) expected))))
 
 ; Checks callbacks returned by fallible option mapping in both result cases.
-(fn mapped-callbacks [] (array/T Case) (array/init 288 mapped-callback))
+(export/fn mapped-callbacks [] (array/T Case) (array/init 288 mapped-callback))

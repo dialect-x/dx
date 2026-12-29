@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Types, patterns and polymorphism](../types.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.
+Use `fn/type` or `export/fn/type` when a native callback needs a specific position in a recursion group.
 The declaration takes a name and a concrete `FnRef` signature.
 A group can consist entirely of functions.
 For example, two members of `(wasm/rec [First Second])` have distinct Wasm types even if both declare `(FnRef i32/T)`.
@@ -41,22 +41,22 @@ The compiler groups cyclic signatures automatically.
 Write `wasm/rec` when the order must match another module.
 
 ```dx
-(fn/type/private Repeat (FnRef i32/T Repeat i32/T))
+(fn/type Repeat (FnRef i32/T Repeat i32/T))
 
-(fn/private repeat [(n i32/T) (next Repeat)] i32/T :wasm/type Repeat
+(fn repeat [(n i32/T) (next Repeat)] i32/T :wasm/type Repeat
   (if (= n 0) 42 (apply next (- n 1) next)))
 
 (test "a native callback can pass itself to the next call"
   (= (repeat 3 (ref/func repeat)) 42))
 ```
 
-Append `:wasm/open` once after the signature of `fn/type` or `fn/type/private` when a Wasm client expects a non-final function type.
+Append `:wasm/open` once after the signature of `fn/type` or `export/fn/type` when a Wasm client expects a non-final function type.
 The option changes the Wasm type even when the parameter and result types stay the same.
 
 ```dx
-(fn/type/private Step (FnRef i32/T i32/T) :wasm/open)
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
 
-(fn/private increment [(x i32/T)] i32/T :wasm/type Step
+(fn increment [(x i32/T)] i32/T :wasm/type Step
   (+ x 1))
 
 (test "an open callback retains its declared type"
@@ -71,10 +71,10 @@ Use `as` to widen a child reference explicitly.
 If both types appear in a `wasm/rec` group, put the parent first.
 
 ```dx
-(fn/type/private Transform (FnRef (Nullable eq/T) (Nullable any/T)) :wasm/open)
-(fn/type/private Clear (FnRef (Nullable any/T) (Nullable eq/T)) :wasm/parent Transform)
+(fn/type Transform (FnRef (Nullable eq/T) (Nullable any/T)) :wasm/open)
+(fn/type Clear (FnRef (Nullable any/T) (Nullable eq/T)) :wasm/parent Transform)
 
-(fn/private clear [(input (Nullable any/T))] (Nullable eq/T) :wasm/type Clear
+(fn clear [(input (Nullable any/T))] (Nullable eq/T) :wasm/type Clear
   (ref/null eq/T))
 
 (test "a child callback accepts a call through its parent"
@@ -106,7 +106,7 @@ Ordinary dX calls still return unit or a pair.
 ## Named continuations
 
 Use `cont/type` to declare a continuation with a specific Wasm type identity.
-Write `cont/type/private` for a declaration local to its namespace.
+Write `cont/type` for a declaration local to its namespace.
 The callback can be a concrete `FnRef` signature or a named function type.
 A continuation is final by default.
 Append `:wasm/open` when a Wasm client expects a non-final continuation.
@@ -118,7 +118,7 @@ The callback and its continuation have independent open flags.
 ; Produces an answer without further input.
 (cont/type Ready (FnRef i32/T))
 
-(fn/private increment [(n i32/T)] i32/T (+ n 1))
+(fn increment [(n i32/T)] i32/T (+ n 1))
 
 ; Creates a job and supplies its input.
 (fn prepare [] Ready
@@ -139,13 +139,13 @@ The child must use the same callback as its parent or a declared subtype of that
 An unrelated named callback with compatible parameters and results does not satisfy this requirement.
 
 ```dx
-(fn/type/private Operation (FnRef i32/T i32/T) :wasm/open)
-(fn/type/private Increment (FnRef i32/T i32/T) :wasm/parent Operation)
-(cont/type/private Task Operation :wasm/open)
-(cont/type/private Next Increment :wasm/parent Task)
+(fn/type Operation (FnRef i32/T i32/T) :wasm/open)
+(fn/type Increment (FnRef i32/T i32/T) :wasm/parent Operation)
+(cont/type Task Operation :wasm/open)
+(cont/type Next Increment :wasm/parent Task)
 
-(fn/private increment [(n i32/T)] i32/T :wasm/type Increment (+ n 1))
-(fn/private prepare [] Next (cont/new (ref/func increment)))
+(fn increment [(n i32/T)] i32/T :wasm/type Increment (+ n 1))
+(fn prepare [] Next (cont/new (ref/func increment)))
 
 ; Resumes a more specific continuation through its parent.
 (fn answer [] i32/T
@@ -162,14 +162,14 @@ A named callback lets you control the order of both declarations in a recursion 
 For example, a step can take an optional next continuation.
 
 ```dx
-(fn/type/private Step (FnRef (Nullable Job) i32/T))
-(cont/type/private Job Step)
+(fn/type Step (FnRef (Nullable Job) i32/T))
+(cont/type Job Step)
 (wasm/rec [Step Job])
 
-(fn/private step [(next (Nullable Job))] i32/T :wasm/type Step
+(fn step [(next (Nullable Job))] i32/T :wasm/type Step
   (match next (null 40) ((non-null job) (+ 2 (cont/resume job (ref/null Job))))))
 
-(fn/private make [] Job (cont/new (ref/func step)))
+(fn make [] Job (cont/new (ref/func step)))
 
 ; Runs two linked steps.
 (fn answer [] i32/T (cont/resume (make) (ref/nullable (make))))

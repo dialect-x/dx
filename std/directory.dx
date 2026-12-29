@@ -11,50 +11,50 @@
 
 ; Decides how to handle a directory entry.
 ; Distinguishes directories, files and symlinks while preserving other host type codes.
-(enum Kind (Directory) (File) (Symlink) (Other i32/T))
+(export/enum Kind (Directory) (File) (Symlink) (Other i32/T))
 
 ; Describes one child of a directory.
 ; Pairs its local name with its reported kind.
-(struct Entry [(name text/T) (kind Kind)])
+(export/struct Entry [(name text/T) (kind Kind)])
 
 ; Diagnoses a failed directory listing.
 ; Separates I/O errors from invalid names, malformed records and oversized entries.
-(enum Error (Io i32/T) (InvalidUtf8 i32/T) (Malformed i32/T) (TooLarge))
+(export/enum Error (Io i32/T) (InvalidUtf8 i32/T) (Malformed i32/T) (TooLarge))
 
 ; Resumes a paged directory read.
 ; Stops, advances to the supplied cookie or retries with a larger buffer.
-(enum Next (Done) (More i64/T) (Grow i32/T))
+(export/enum Next (Done) (More i64/T) (Grow i32/T))
 
 ; Processes one directory buffer at a time.
 ; Keeps complete entries together with the next read instruction.
-(struct Page [(entries (array/T Entry)) (next Next)])
+(export/struct Page [(entries (array/T Entry)) (next Next)])
 
-(fn kind [(code i32/T)] Kind
+(export/fn kind [(code i32/T)] Kind
   (match code
     (3 (variant Kind Directory))
     (4 (variant Kind File))
     (7 (variant Kind Symlink))
     (_ (variant Kind Other code)))) ; Decodes a WASI file type byte and preserves unknown codes.
 
-(fn/private page [(entries (vector/T Entry)) (next Next)] (result/T Page Error)
+(fn page [(entries (vector/T Entry)) (next Next)] (result/T Page Error)
   (variant result/T Ok (new Page (array/of-vector entries) next)))
 
 ; A full buffer may end inside the last header or filename.
 ; Retry that entry from the preceding cookie.
 ; Grow only if even the first entry did not fit.
-(fn/private incomplete [(entries (vector/T Entry)) (at i32/T) (cookie i64/T)
+(fn incomplete [(entries (vector/T Entry)) (at i32/T) (cookie i64/T)
   (full bool/T) (needed i32/T)] (result/T Page Error)
   (if (! full) (variant result/T Err (variant Error Malformed at))
     (if (> at 0) (page entries (variant Next More cookie))
       (page entries (variant Next Grow needed)))))
 
-(fn/private invalid-name [(name text/T) (i i32/T)] bool/T
+(fn invalid-name [(name text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length name)) false
     (let c (text/code-unit-at name i)
       (or (= c 0) (= c 47) (invalid-name name (+ i 1))))))
 
 ; Preview 1 dirent is 24 bytes followed immediately by the UTF-8 name.
-(fn/private decode [(data byte-array/T) (at i32/T) (cookie i64/T) (full bool/T)
+(fn decode [(data byte-array/T) (at i32/T) (cookie i64/T) (full bool/T)
   (entries (vector/T Entry))] (result/T Page Error)
   (let remaining (- (byte-array/length data) at)
     (do
@@ -86,37 +86,37 @@
 
 ; Interprets a WASI directory buffer.
 ; Validates records, skips dot entries and reports how to continue reading.
-(fn decode-page [(data byte-array/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
+(export/fn decode-page [(data byte-array/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
   (if (or (<= capacity 0) (> (byte-array/length data) capacity))
     (variant result/T Err (variant Error Malformed 0))
     (decode data 0 cookie (= (byte-array/length data) capacity) (vector/create))))
 
 ; Processes a path during traversal.
 ; Carries the full traversal path, local name and entry kind.
-(struct Visit [(path text/T) (name text/T) (kind Kind)])
+(export/struct Visit [(path text/T) (name text/T) (kind Kind)])
 
 ; Identifies the failing directory during a walk.
 ; Attaches the directory path to the underlying listing error.
-(struct WalkError [(path text/T) (cause Error)])
+(export/struct WalkError [(path text/T) (cause Error)])
 
 ; Consumes a directory traversal incrementally.
 ; Handles each visited entry or path-specific error as a result.
-(type/alias Step (result/T Visit WalkError))
+(export/type Step (result/T Visit WalkError))
 
 ; Supplies directory contents to a pure traversal.
 ; @returns directory entries or a description of the read failure.
-(type/alias Reader (-> text/T (result/T (array/T Entry) Error)))
+(export/type Reader (-> text/T (result/T (array/T Entry) Error)))
 
 ; Prunes subtrees during a walk.
 ; @returns `true` for each visited directory whose children should be read.
-(type/alias Descend (-> Visit bool/T))
+(export/type Descend (-> Visit bool/T))
 
 ; Keep the remaining siblings in one frame per active directory.
-(struct/private Frame [(parent text/T) (entries (array/T Entry)) (mut at i32/T) (outer (Nullable Frame))])
-(struct/private Walker [(read Reader) (descend (option/T Descend))
+(struct Frame [(parent text/T) (entries (array/T Entry)) (mut at i32/T) (outer (Nullable Frame))])
+(struct Walker [(read Reader) (descend (option/T Descend))
   (mut stack (Nullable Frame)) (mut pending (Nullable Visit))])
 
-(fn/private sibling [(walker Walker)] (option/T Step)
+(fn sibling [(walker Walker)] (option/T Step)
   (match (get walker stack)
     (null (variant _ None))
     ((non-null frame)
@@ -136,7 +136,7 @@
           (variant _ Some (variant _ Ok visit)))))))
 
 ; Wait until the next pull to decide whether to descend into the last directory.
-(fn/private pull [(walker Walker)] (option/T Step)
+(fn pull [(walker Walker)] (option/T Step)
   (match (get walker pending)
     (null (sibling walker))
     ((non-null visit)
@@ -159,19 +159,19 @@
 
 ; Traverses a tree with a custom reader.
 ; Yields descendants lazily in depth-first order with siblings sorted by name.
-(fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
+(export/fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
   (let start (new Visit root "" (variant Kind Directory))
     (iter/of-cursor (new Walker read descend (ref/null Frame) (ref/nullable start)))))
 
 ; Distinguishes a failed directory listing from a failed file reader.
-(enum (ReadError E) (Listing Error) (Reading E))
+(export/enum (ReadError E) (Listing Error) (Reading E))
 
 ; Associates a traversal path with the typed value or error produced there.
-(struct (Read A E) [(path text/T) (result (result/T A (ReadError E)))])
+(export/struct (Read A E) [(path text/T) (result (result/T A (ReadError E)))])
 
 ; Reads selected regular files lazily in traversal order and skips symbolic links.
 ; Listing and reading errors stay in the stream so later siblings remain available.
-(fn (read-files A E) [(steps (iter/T Step)) (read (-> text/T (result/T A E)))
+(export/fn (read-files A E) [(steps (iter/T Step)) (read (-> text/T (result/T A E)))
   (select (option/T (-> Visit bool/T)) :optional)] (iter/T (Read A E))
   (iter/filter-map steps (lambda [step]
     (match step

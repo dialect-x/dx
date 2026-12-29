@@ -1,2 +1,2 @@
 ; Supplies a recursive type for the nullable phantom argument.
-(struct Node [(tail (Nullable Node))])
+(export/struct Node [(tail (Nullable Node))])

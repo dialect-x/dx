@@ -11,7 +11,7 @@ In this example construction has no host effects and only a present `Ok` can inv
 (import std/option)
 (import std/result)
 
-(fn/private later [(task (option/T (result/T (-> i32/T) (-> i32/T))) :optional)]
+(fn later [(task (option/T (result/T (-> i32/T) (-> i32/T))) :optional)]
   (-> i32/T :effects [(call task Ok)]) :effects []
   (lambda []
     (match task
@@ -99,7 +99,7 @@ The names inside its arrow belong to that arrow.
   (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))
     i32/T :effects [(row E)]))
 
-(fn/private run [(handler OnSuccess) (task Task)] i32/T :effects [(call task)]
+(fn run [(handler OnSuccess) (task Task)] i32/T :effects [(call task)]
   (handler task))
 
 (test "a helper skips the error callback"
@@ -126,10 +126,10 @@ A missing payload contributes no callback effects.
 (type/alias Task (option/T (result/T (-> i32/T) (-> i32/T))))
 (type/alias OnSuccess (-> Task i32/T :effects [(row 0 Ok)]))
 
-(fn/private run [(handler OnSuccess) (task Task)] i32/T :effects [(call task Ok)]
+(fn run [(handler OnSuccess) (task Task)] i32/T :effects [(call task Ok)]
   (handler task))
 
-(fn/private execute [(task Task)] i32/T :effects [(call task Ok)]
+(fn execute [(task Task)] i32/T :effects [(call task Ok)]
   (run (lambda [t]
     (match t
       ((Some (Ok f)) (f))
@@ -153,7 +153,7 @@ Here the fallback must be pure and the handler may invoke either callback.
   (-> (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects []))
     i32/T :effects [(row E)]))
 
-(fn/private run [(handle Handler) (task (result/T (-> i32/T :effects [(row X)]) (-> i32/T :effects [])))] i32/T
+(fn run [(handle Handler) (task (result/T (-> i32/T :effects [(row X)]) (-> i32/T :effects [])))] i32/T
   :effects [(row X)]
   (handle task))
 
@@ -180,7 +180,7 @@ In this example the success callback must be host-independent and the error call
 
 (type/alias Pure (-> i32/T :effects []))
 
-(fn/private delay [(task (option/T (result/T Pure (-> i32/T :effects [(row E)]))) :optional)]
+(fn delay [(task (option/T (result/T Pure (-> i32/T :effects [(row E)]))) :optional)]
   (-> i32/T :effects [(row E)]) :effects []
   (match task
     ((Some (Ok f)) f)

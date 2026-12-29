@@ -2,4 +2,4 @@
 (import sample)
 
 ; Exposes the dependency through an entry with an escaped Unicode name.
-(fn answer [] i32/T (sample/value))
+(export/fn answer [] i32/T (sample/value))

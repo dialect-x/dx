@@ -40,8 +40,8 @@ check_module list
 reject_change '((Link first _) (variant (option/T Item) Some first))' '((Link first _) (variant (option/T Item) None))' 'head did not return the original item'
 reject_change '((Link _ rest) rest)' '((Link _ rest) items)' 'tail did not return the original list'
 reject_change 'Link item items' 'Link item (empty)' 'unsupported expression in list law'
-reject_change '(fn (tail Item) [(items (T Item))] (T Item)' \
-  '(fn (tail Item) [(items (T (T Item)))] (T (T Item))' \
+reject_change '(export/fn (tail Item) [(items (T Item))] (T Item)' \
+  '(export/fn (tail Item) [(items (T (T Item)))] (T (T Item))' \
   'missing, ambiguous or unsupported signature for tail'
 check_revisions
 

@@ -6,15 +6,15 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private id [] text/T "0123456789abcdef0123456789abcdef01234567")
+(fn id [] text/T "0123456789abcdef0123456789abcdef01234567")
 
-(fn/private entry [(name text/T)] text/T
+(fn entry [(name text/T)] text/T
   (text/format "{\"path\":\"" name "\",\"id\":\"" (id) "\"}"))
 
-(fn/private bytes [(input text/T)] byte-array/T
+(fn bytes [(input text/T)] byte-array/T
   (match (utf8/encode input) ((Ok data) data) (_ (trap))))
 
-(fn/private single [(response text/T)] byte-array/T
+(fn single [(response text/T)] byte-array/T
   (bytes (text/format "[" (entry "lib.dx") "]\n" (id) " " response)))
 
 (test "Git batch offsets count payload bytes including embedded newlines and NUL"
@@ -48,12 +48,12 @@
       (rejects (text/format (entry "api.dx") "," (entry "api.dx")) (text/format record record))
       (rejects (entry "api.dx") "ffffffffffffffffffffffffffffffffffffffff blob 0\n\n"))))
 
-(fn/private buffered [(dir text/T)] git-blob/Snapshot
+(fn buffered [(dir text/T)] git-blob/Snapshot
   (git-blob/with-storage dir
     (lambda [file] (raise (text/format "Unexpected disk read of " file)))
     (lambda [target _] (raise (text/format "Unexpected disk write to " target)))))
 
-(fn/private blob [(path text/T)] git-tree/Blob
+(fn blob [(path text/T)] git-tree/Blob
   (new git-tree/Blob path (id)))
 
 (test "Git snapshots read original payloads across two checked batches"

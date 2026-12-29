@@ -7,19 +7,19 @@
 (import std/tzif)
 
 ; Pairs a caller-supplied zone identifier with its loaded rules.
-(struct Zone [(name text/T) (rules tzif/T)])
+(export/struct Zone [(name text/T) (rules tzif/T)])
 
 ; Keeps an instant and its local representation in the same named zone.
-(struct/opaque T [(zone Zone) (instant timestamp/T) (local datetime/T) (offset i32/T)])
+(export/struct/opaque T [(zone Zone) (instant timestamp/T) (local datetime/T) (offset i32/T)])
 
 ; Chooses how to resolve skipped or repeated local times.
 ; Compatible moves forward across a gap and selects the first occurrence in an overlap.
-(enum Policy (Reject) (Earlier) (Later) (Compatible))
+(export/enum Policy (Reject) (Earlier) (Later) (Compatible))
 
 ; Distinguishes skipped and repeated wall times from calendar overflow.
-(enum Error (Skipped) (Repeated) (OutOfRange))
+(export/enum Error (Skipped) (Repeated) (OutOfRange))
 
-(fn/private display-error [(error Error)] text/T
+(fn display-error [(error Error)] text/T
   (match error
     ((Skipped) "skipped local time")
     ((Repeated) "repeated local time")
@@ -28,19 +28,19 @@
 (impl text/Display Error (display display-error))
 
 ; Returns the zone identifier and rules used to render the instant.
-(fn zone [(value T)] Zone (get value zone))
+(export/fn zone [(value T)] Zone (get value zone))
 
 ; Returns the point on the UTC timeline.
-(fn instant [(value T)] timestamp/T (get value instant))
+(export/fn instant [(value T)] timestamp/T (get value instant))
 
 ; Returns the local date and clock reading.
-(fn local [(value T)] datetime/T (get value local))
+(export/fn local [(value T)] datetime/T (get value local))
 
 ; Returns the offset east of UTC at this instant.
-(fn offset-seconds [(value T)] i32/T (get value offset))
+(export/fn offset-seconds [(value T)] i32/T (get value offset))
 
 ; Projects an instant into a named zone when the local calendar and offset are representable.
-(fn maybe-of-timestamp [(zone Zone) (time timestamp/T)] (option/T T)
+(export/fn maybe-of-timestamp [(zone Zone) (time timestamp/T)] (option/T T)
   (let/* [
     (seconds (timestamp/unix-seconds time))
     (offset (tzif/offset-seconds (get zone rules) seconds))
@@ -49,7 +49,7 @@
     (if (or (< offset -93599) (> offset 93599)) (variant _ None)
       (variant _ Some (new T zone time local offset)))))
 
-(fn/private choose [(policy Policy) (a i64/T) (b i64/T) (error Error)] (result/T i64/T Error)
+(fn choose [(policy Policy) (a i64/T) (b i64/T) (error Error)] (result/T i64/T Error)
   (match policy
     ((Earlier) (variant _ Ok a))
     ((Later) (variant _ Ok b))
@@ -60,7 +60,7 @@
         ((OutOfRange) (raise error))))
     ((Reject) (raise error))))
 
-(fn/private resolve [(rules tzif/T) (wall datetime/T) (policy Policy)] (result/T timestamp/T Error)
+(fn resolve [(rules tzif/T) (wall datetime/T) (policy Policy)] (result/T timestamp/T Error)
   (let seconds (try/result (match (tzif/resolve rules (datetime/local-seconds wall))
     ((Unique s) (variant (result/T i64/T Error) Ok s))
     ((Repeated a b) (choose policy a b (variant Error Repeated)))
@@ -73,29 +73,29 @@
 ; Resolves a wall time against explicit rules and rejects gaps and repeats by default.
 ; Earlier and Later shift a skipped time by the actual gap or select an occurrence of a repeated time.
 ; Compatible uses Later for gaps and Earlier for repeats.
-(fn try-resolve [(rules tzif/T) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T timestamp/T Error)
+(export/fn try-resolve [(rules tzif/T) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T timestamp/T Error)
   (resolve rules wall (option/value-or policy (variant Policy Reject))))
 
-(fn/private project [(zone Zone) (wall datetime/T) (policy Policy)] (result/T T Error)
+(fn project [(zone Zone) (wall datetime/T) (policy Policy)] (result/T T Error)
   (let t (try/result (resolve (get zone rules) wall policy))
     (match (maybe-of-timestamp zone t)
       ((Some value) (variant _ Ok value))
       ((None) (raise (variant Error OutOfRange))))))
 
 ; Resolves a local date and time in a named zone with an optional ambiguity policy.
-(fn try-of-datetime [(zone Zone) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T T Error)
+(export/fn try-of-datetime [(zone Zone) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T T Error)
   (project zone wall (option/value-or policy (variant Policy Reject))))
 
 ; Moves by calendar days and resolves the same clock reading on the target date.
 ; Adding zero preserves the chosen occurrence of a repeated time.
-(fn try-add-days [(value T) (days i32/T) (policy (option/T Policy) :optional)] (result/T T Error)
+(export/fn try-add-days [(value T) (days i32/T) (policy (option/T Policy) :optional)] (result/T T Error)
   (if (= days 0) (variant _ Ok value)
     (match (datetime/maybe-add-days (local value) days)
       ((Some wall) (project (zone value) wall (option/value-or policy (variant Policy Reject))))
       ((None) (raise (variant Error OutOfRange))))))
 
 ; Adds an exact duration on the UTC timeline and recomputes the local clock and offset.
-(fn maybe-add-elapsed [(value T) (elapsed duration/T)] (option/T T)
+(export/fn maybe-add-elapsed [(value T) (elapsed duration/T)] (option/T T)
   (let/* [
     (t (instant value))
     (ticks (duration/nanoseconds elapsed))
@@ -106,18 +106,18 @@
     (next (try/option (timestamp/maybe-of-unix-seconds seconds :nanosecond (- n (* carry 1000000000)))))]
     (maybe-of-timestamp (zone value) next)))
 
-(fn/private render [(value T) (name text/T)] text/T
+(fn render [(value T) (name text/T)] text/T
   (match (timestamp/maybe-format-offset (instant value) (offset-seconds value))
     ((Some s) (text/format s "[" name "]"))
     ((None) (trap))))
 
 ; Displays the local timestamp with its numeric offset and bracketed zone identifier.
-(fn format [(value T)] text/T (render value (get (zone value) name)))
+(export/fn format [(value T)] text/T (render value (get (zone value) name)))
 
 ; Returns the longest prefix of the formatted timestamp within a UTF-16 code unit budget.
 ; Avoids copying the rest of the zone name and keeps surrogate pairs together.
 ; Returns empty text for a nonpositive limit.
-(fn format-prefix [(value T) (limit i32/T)] text/T
+(export/fn format-prefix [(value T) (limit i32/T)] text/T
   (if (<= limit 0) ""
     (let name (text/prefix-code-units (get (zone value) name) limit)
       (text/prefix-code-units (render value name) limit))))

@@ -2,17 +2,17 @@
 (import std/bitset)
 (import std/iter)
 
-(fn/private populate [(bits bitset/T) (at i32/T) (stride i32/T)] bitset/T
+(fn populate [(bits bitset/T) (at i32/T) (stride i32/T)] bitset/T
   (if (>= at (bitset/capacity bits)) bits
     (do
       (bitset/insert bits at)
       (populate bits (+ at stride) stride))))
 
-(fn/private repeated [(bits bitset/T) (limit i32/T) (rounds i32/T)] (array/T i32/T)
+(fn repeated [(bits bitset/T) (limit i32/T) (rounds i32/T)] (array/T i32/T)
   (let result (bitset/preview bits limit)
     (if (= rounds 1) result (repeated bits limit (- rounds 1)))))
 
-(fn/private check [(name text/T) (first i32/T) (stride i32/T) (limit i32/T) (size i32/T) (rounds i32/T)] unit/T
+(fn check [(name text/T) (first i32/T) (stride i32/T) (limit i32/T) (size i32/T) (rounds i32/T)] unit/T
   (let bits (match (bitset/create 65536) ((Some set) (populate set first stride)) (_ (trap)))
     (sample/measure name
       (lambda [] (repeated bits limit rounds))

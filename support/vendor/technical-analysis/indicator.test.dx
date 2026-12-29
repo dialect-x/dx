@@ -2,10 +2,10 @@
 (import std/array)
 (import std/f64x2)
 
-(fn/private row [(a i32/T) (b i32/T)] f64x2/T
+(fn row [(a i32/T) (b i32/T)] f64x2/T
   (f64x2/pack (f64/from-i32 a) (f64/from-i32 b)))
 
-(fn/private same [(a f64x2/T) (b f64x2/T)] bool/T
+(fn same [(a f64x2/T) (b f64x2/T)] bool/T
   (= (i64x2/bitmask (f64x2/= a b)) 3))
 
 (test "the rolling sum reads the outgoing row before overwriting it"
@@ -55,7 +55,7 @@
       (let errors (f64x2/abs (f64x2/- (array/get prices 1) (f64x2// (row 250 50) (row 3 3))))
         (= (i64x2/bitmask (f64x2/< errors (f64x2/splat (f64/literal 0.000000000001)))) 3)))))
 
-(fn/private boundaries [(run (-> indicator/Series i32/T indicator/Series i32/T))] bool/T
+(fn boundaries [(run (-> indicator/Series i32/T indicator/Series i32/T))] bool/T
   (let/* [
     (prices (array/repeat (row 1 2) 4))
     (empty (array/new-default v128/T 0))

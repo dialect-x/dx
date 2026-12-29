@@ -2,7 +2,7 @@ fixture=tests/wasm/global-initializers
 cp "$fixture/main.dx" "$work/"
 if [[ $group == "$suite" ]]; then echo '(module/exports explicit)' >>"$work/main.dx"; fi
 sed 's|i64/\*|i64/mul|g' "$work/main.dx" >"$work/named.dx"
-sed -e 's|(memory heap 1)|(type/alias/private Index i32/T) (memory heap 1)|' \
+sed -e 's|(export/memory heap 1)|(type/alias Index i32/T) (export/memory heap 1)|' \
   -e 's|(\* (global/get base) 4)|(as Index (* (global/get base) (as Index 4)))|' \
   -e 's|(elements slots (global/get base)|(elements slots (as Index (global/get base))|' \
   "$work/main.dx" >"$work/annotated.dx"

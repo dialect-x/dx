@@ -6,13 +6,13 @@
 (import std/pair)
 
 ; Lists simpler candidates in the order the search should try them.
-(type/alias (T A) (-> A (iter/T A)))
+(export/type (T A) (-> A (iter/T A)))
 
 ; Records the original input, the best input found and the number of additional property calls.
 ; A passing input has zero attempts and keeps its original value.
-(struct (Report A) [(original A) (value A) (passed bool/T) (attempts i32/T)])
+(export/struct (Report A) [(original A) (value A) (passed bool/T) (attempts i32/T)])
 
-(fn/private (search A) [(original A) (best A) (candidates (iter/T A)) (simplify (T A))
+(fn (search A) [(original A) (best A) (candidates (iter/T A)) (simplify (T A))
   (holds (-> A bool/T)) (attempts i32/T) (budget i32/T)] (Report A)
   (match (iter/next candidates)
     ((None) (new Report original best false attempts))
@@ -27,20 +27,20 @@
 ; Checks one value and greedily restarts from each smaller failing candidate.
 ; A nonpositive budget disables shrinking while still checking the original.
 ; The property and candidate producer must leave their inputs unchanged.
-(fn (check A) [(input A) (simplify (T A)) (holds (-> A bool/T)) (budget i32/T :default 256)] (Report A)
+(export/fn (check A) [(input A) (simplify (T A)) (holds (-> A bool/T)) (budget i32/T :default 256)] (Report A)
   (let passed (holds input)
     (if (or passed (<= budget 0)) (new Report input input passed 0)
       (search input input (simplify input) simplify holds 0 budget))))
 
 ; Replays one generated input and checks it with a bounded search.
 ; Requires a valid generator just like gen/sample.
-(fn (sample A) [(generator (gen/T A)) (seed i32/T) (simplify (T A))
+(export/fn (sample A) [(generator (gen/T A)) (seed i32/T) (simplify (T A))
   (holds (-> A bool/T)) (budget i32/T :default 256)] (Report A)
   (check (gen/sample generator seed) simplify holds budget))
 
 ; Tries the target first and halves the unsigned distance back toward the input.
 ; Choose a target inside the generator's range to keep every candidate in range.
-(fn toward [(target i32/T)] (T i32/T)
+(export/fn toward [(target i32/T)] (T i32/T)
   (lambda [value]
     (let/* [
       (above (> value target))
@@ -50,12 +50,12 @@
           (variant _ Some (pair/make (if above (- value gap) (+ value gap)) (i32/>>> gap 1)))))))))
 
 ; Shrinks a signed integer toward zero without crossing it.
-(fn integer [(value i32/T)] (iter/T i32/T)
+(export/fn integer [(value i32/T)] (iter/T i32/T)
   (apply (toward 0) value))
 
 ; Simplifies one element at a time while preserving length and order.
 ; Returns fresh arrays that share the unchanged elements.
-(fn (fixed A) [(item (T A))] (T (array/T A))
+(export/fn (fixed A) [(item (T A))] (T (array/T A))
   (lambda [items]
     (iter/flat-map (iter/range 0 (array/length items)) (lambda [at]
       (iter/map (item (array/get items at)) (lambda [value]
@@ -63,7 +63,7 @@
           (do (array/set next at value) next))))))))
 
 ; Copies the prefix and suffix of one aligned deletion into independent slots.
-(fn/private (without A) [(items (array/T A)) (start i32/T) (width i32/T)] (array/T A)
+(fn (without A) [(items (array/T A)) (start i32/T) (width i32/T)] (array/T A)
   (let kept (- (array/length items) width)
     (if (= kept 0) (array/literal A)
       (let out (array/repeat (array/get items (if (= start 0) width 0)) kept)
@@ -74,7 +74,7 @@
 
 ; Tries deleting contiguous chunks from large to small before simplifying elements.
 ; Each candidate gets a fresh array and shares the retained elements.
-(fn (array A) [(item (T A))] (T (array/T A))
+(export/fn (array A) [(item (T A))] (T (array/T A))
   (lambda [items]
     (let/* [
       (n (array/length items))
@@ -87,16 +87,16 @@
       (iter/chain cuts (apply (fixed item) items)))))
 
 ; Advances a model, rejects an operation with unmet preconditions or identifies a failure.
-(enum (Step State Kind) (Next State) (Invalid) (Fail Kind))
+(export/enum (Step State Kind) (Next State) (Invalid) (Fail Kind))
 
 ; Describes the first invalid or failing operation by zero-based index.
-(enum (Outcome Kind) (Passed) (Invalid i32/T) (Failed i32/T Kind))
+(export/enum (Outcome Kind) (Passed) (Invalid i32/T) (Failed i32/T Kind))
 
 ; Keeps the input trace, the best replay and the number of additional replays.
 ; The outcome refers to the operations in value.
-(struct (Trace Op Kind) [(original (array/T Op)) (value (array/T Op)) (outcome (Outcome Kind)) (attempts i32/T)])
+(export/struct (Trace Op Kind) [(original (array/T Op)) (value (array/T Op)) (outcome (Outcome Kind)) (attempts i32/T)])
 
-(fn/private (run Op State Kind) [(input (array/T Op)) (at i32/T) (state State)
+(fn (run Op State Kind) [(input (array/T Op)) (at i32/T) (state State)
   (step (-> State Op (Step State Kind)))] (Outcome Kind)
   (if (= at (array/length input)) (variant _ Passed)
     (match (step state (array/get input at))
@@ -105,23 +105,23 @@
       ((Fail kind) (variant _ Failed at kind)))))
 
 ; Replays operations from a fresh state and stops at the first invalid operation or failure.
-(fn (replay Op State Kind) [(input (array/T Op)) (initial (-> State))
+(export/fn (replay Op State Kind) [(input (array/T Op)) (initial (-> State))
   (step (-> State Op (Step State Kind)))] (Outcome Kind)
   (run input 0 (initial) step))
 
 ; Supplies no simpler operations when only deletions make sense.
-(fn (unchanged A) [(value A)] (iter/T A)
+(export/fn (unchanged A) [(value A)] (iter/T A)
   (iter/of-array (array/literal A)))
 
-(fn/private (prefix Op) [(items (array/T Op)) (at i32/T)] (array/T Op)
+(fn (prefix Op) [(items (array/T Op)) (at i32/T)] (array/T Op)
   (if (= (+ at 1) (array/length items)) items
     (match (array/slice items 0 (+ at 1))
       ((Some kept) kept)
       ((None) (trap)))))
 
-(struct/private (Trial Op Kind) [(items (array/T Op)) (outcome (Outcome Kind))])
+(struct (Trial Op Kind) [(items (array/T Op)) (outcome (Outcome Kind))])
 
-(fn/private (reached Op Kind) [(trial (Trial Op Kind))] (array/T Op)
+(fn (reached Op Kind) [(trial (Trial Op Kind))] (array/T Op)
   (match (get trial outcome)
     ((Failed at _) (prefix (get trial items) at))
     (_ (get trial items))))
@@ -129,7 +129,7 @@
 ; Shrinks an operation sequence while preserving the first failure kind.
 ; Each candidate starts from fresh state and invalid sequences count against the replay budget.
 ; A positive budget also drops operations after the failure without another replay.
-(fn (trace Op State (Kind equal/Eq)) [(input (array/T Op)) (initial (-> State))
+(export/fn (trace Op State (Kind equal/Eq)) [(input (array/T Op)) (initial (-> State))
   (step (-> State Op (Step State Kind))) (simplify (T Op)) (budget i32/T :default 256)] (Trace Op Kind)
   (let outcome (replay input initial step)
     (match outcome

@@ -7,18 +7,18 @@
 (import std/tzif)
 (import std/zoned)
 
-(fn/private zone [] zoned/Zone
+(fn zone [] zoned/Zone
   (match (tzif/try-parse (calendar-zone/bytes))
     ((Ok z) (new zoned/Zone "Test/Central" z))
     (_ (trap))))
 
-(fn/private wall [(s text/T)] datetime/T
+(fn wall [(s text/T)] datetime/T
   (match (datetime/try-parse s) ((Ok t) t) (_ (trap))))
 
-(fn/private at [(s text/T)] zoned/T
+(fn at [(s text/T)] zoned/T
   (match (zoned/try-of-datetime (zone) (wall s)) ((Ok t) t) (_ (trap))))
 
-(fn/private compare-day [(start text/T) (calendar text/T) (elapsed text/T)] bool/T
+(fn compare-day [(start text/T) (calendar text/T) (elapsed text/T)] bool/T
   (let/* [
     (t (at start))
     (day (duration/of-milliseconds 86400000))]

@@ -203,7 +203,7 @@ Both integer widths use signed decimal.
 Booleans use `"true"` and `"false"`.
 A text value passes through directly.
 A type can supply its own representation.
-For example, after `(struct Count [(value i32/T)])`, define `(fn/private describe [(n Count)] text/T (text/of (get n value)))` and `(impl text/Display Count (display describe))`.
+For example, after `(struct Count [(value i32/T)])`, define `(fn describe [(n Count)] text/T (text/of (get n value)))` and `(impl text/Display Count (display describe))`.
 Then `(text/of (new Count 42))` returns `"42"`.
 
 Unit displays as `()`.

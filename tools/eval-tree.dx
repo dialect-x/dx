@@ -2,7 +2,7 @@
 (import constructor-preview)
 
 ; Reads an optional bounded tree rooted at a record, enum, list or pair.
-(import/fn value "expr" "value" [] (Nullable constructor-preview/Node))
+(export/import/fn value "expr" "value" [] (Nullable constructor-preview/Node))
 
 ; Displays the tree with the original type and truncation flag.
 (fn main [] unit/T

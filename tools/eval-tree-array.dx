@@ -2,7 +2,7 @@
 (import constructor-preview)
 
 ; Reads the tree of visible rows and scalar leaves once.
-(import/fn value "expr" "value" [] (Nullable constructor-preview/Row))
+(export/import/fn value "expr" "value" [] (Nullable constructor-preview/Row))
 
 ; Displays the bounded tree and reports the outer length.
 (fn main [] unit/T

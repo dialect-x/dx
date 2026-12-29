@@ -10,28 +10,28 @@
 (import std/utf8)
 
 ; Resolves a structural selector against a prepared snapshot.
-(type/alias Select (-> text/T (result/T text/T text/T)))
+(export/type Select (-> text/T (result/T text/T text/T)))
 
 ; Binds the compiler operations used in the timing and differential checks.
-(struct Host [(check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
+(export/struct Host [(check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
   (prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Select text/T)))
   (build (-> text/T (array/T text/T) (array/T text/T) bool/T (result/T byte-array/T text/T)))])
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer bytes)))
       ((Ok _) ())
       (_ (fail (text/format "Cannot create " name)))))
     (_ (trap))))
 
-(fn/private check [(host Host) (source text/T)] (result/T text/T text/T)
+(fn check [(host Host) (source text/T)] (result/T text/T text/T)
   (let verify (get host check)
     (verify "pipeline.dx" (array/literal _ "pipeline.dx") (array/literal _ source))))
 
-(fn/private measure [(hosts (array/T Host)) (kind text/T) (count i32/T) (nested bool/T)] unit/T
+(fn measure [(hosts (array/T Host)) (kind text/T) (count i32/T) (nested bool/T)] unit/T
   (let/* [
     (input (cases/fixture kind count :nested nested))
     (n (array/length hosts))
@@ -53,10 +53,10 @@
         (cli/println (text/format "{\"kind\":" (json/quote kind) ",\"count\":" count ",\"nested\":" nested
           ",\"median_ms\":[" (text/join medians ",") "]}"))))))
 
-(fn/private lookup [(snapshot (result/T Select text/T)) (expression text/T)] (result/T text/T text/T)
+(fn lookup [(snapshot (result/T Select text/T)) (expression text/T)] (result/T text/T text/T)
   (let query (try/result snapshot) (query expression)))
 
-(fn/private compare [(hosts (array/T Host)) (input text/T)] unit/T
+(fn compare [(hosts (array/T Host)) (input text/T)] unit/T
   (let/* [
     (entry "pipeline.dx")
     (paths (array/literal _ entry))
@@ -82,7 +82,7 @@
           (equal/same output (other-build entry paths sources false))) ()
           (fail (text/format "Adapter " i " disagrees on\n" input))))))))
 
-(fn/private comparisons [(hosts (array/T Host)) (kind text/T)] unit/T
+(fn comparisons [(hosts (array/T Host)) (kind text/T)] unit/T
   (array/for-each (array/literal _ 2 3 128) (lambda [n]
     (array/for-each (array/literal _ "42" "true" "(return 41)" "(f 41)") (lambda [initial]
       (do
@@ -90,7 +90,7 @@
         (compare hosts (cases/fixture kind n :initial initial :wrapped true))))))))
 
 ; Writes the boundary modules and a verifier that imports every scalar result by name.
-(fn/private boundary [(host Host) (kind text/T) (count i32/T) (imports text/Builder) (checks text/Builder)] unit/T
+(fn boundary [(host Host) (kind text/T) (count i32/T) (imports text/Builder) (checks text/Builder)] unit/T
   (let/* [
     (name (text/format kind "-" count))
     (source (cases/fixture kind count))
@@ -100,12 +100,12 @@
     (do
       (match (check host source) ((Err why) (fail why)) (_ ()))
       (save (text/format name ".dx") source)
-      (text/append imports (text/format "; Runs " name ".\n(import/fn " name " \"" name "\" \"run\" [] " (if boolean "bool/T" "i32/T") ")\n"))
+      (text/append imports (text/format "; Runs " name ".\n(export/import/fn " name " \"" name "\" \"run\" [] " (if boolean "bool/T" "i32/T") ")\n"))
       (text/append checks (text/format "    (if (equal/same (" name ") " literal
         ") () (do (cli/eprintln \"" name " failed\") (cli/exit 1)))\n")))))
 
 ; Checks every pipeline shape with fresh snapshots and compares additional adapters outside the timer.
-(fn run [(hosts (array/T Host))] unit/T
+(export/fn run [(hosts (array/T Host))] unit/T
   (let/* [
     (imports (text/builder))
     (checks (text/builder))]

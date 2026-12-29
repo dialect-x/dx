@@ -5,10 +5,10 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private request [(kind text/T)] compile-request/Request
+(fn request [(kind text/T)] compile-request/Request
   (new compile-request/Request "a" "b" "file.dx" 1 2 kind (byte-array/literal 0)))
 
-(fn/private response [(status text/T) (message text/T)] text/T
+(fn response [(status text/T) (message text/T)] text/T
   (match (utf8/encode message)
     ((Ok bytes) (text/format "DXRESULT2 a b " status " " (hex/encode bytes)))
     (_ (trap))))

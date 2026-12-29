@@ -1,4 +1,4 @@
-(struct/private Box [(mut value i32/T)])
+(struct Box [(mut value i32/T)])
 
 (test "copying references preserves identity but leaves the arrays independent"
   (let/* [
@@ -35,10 +35,10 @@
       (array/copy dst 0 src 0 1)
       (ref/same (eq/of-ref (ref/require-non-null (array/get dst 0))) (eq/of-ref inc)))))
 
-(type/alias Step (-> i32/T i32/T))
-(type/alias Slots (array/T (Nullable Step)))
+(export/type Step (-> i32/T i32/T))
+(export/type Slots (array/T (Nullable Step)))
 
-(fn/private install [(value eq/T) (delta i32/T)] bool/T
+(fn install [(value eq/T) (delta i32/T)] bool/T
   (match value
     ((:is Slots slots)
       (do (array/set slots 0 (ref/nullable (lambda [(n i32/T)] i32/T (+ n delta)))) true))
@@ -55,7 +55,7 @@
       (install view 2)
       (= (apply (ref/require-non-null (array/get (ref/cast Slots view) 0)) 40) 42))))
 
-(fn/private (copy-one A B) [(copy (-> (array/T A) i32/T (array/T B) i32/T i32/T unit/T))
+(fn (copy-one A B) [(copy (-> (array/T A) i32/T (array/T B) i32/T i32/T unit/T))
   (dst (array/T A)) (src (array/T B))] unit/T
   (copy dst 0 src 0 1))
 

@@ -2,11 +2,11 @@
 (import std/text)
 
 ; Lists the selector inputs in comparison order.
-(fn names [] (array/T text/T)
+(export/fn names [] (array/T text/T)
   (array/literal text/T "endings" "cursor" "atoms" "clauses" "fields" "heads" "calls" "enclosing" "deep" "rows"))
 
 ; Preserves the original line endings, escape spellings and nesting depth.
-(fn source [(name text/T)] text/T
+(export/fn source [(name text/T)] text/T
   (match name
     ("endings" "🙂 x\r\n  x\r🙂🙂 x\nx")
     ("cursor" " (f [🙂 x]) ; gap\n ()")
@@ -18,7 +18,7 @@
       "; (fn f (g x))\r\n"
       "(fn (f T) [(x T)] T\r\n"
       "  (do \"(g 🙂)\" (g (g x))))\r\n"
-      "(fn/private h [] i32/T (g 1))\r\n"))
+      "(export/fn h [] i32/T (g 1))\r\n"))
     ("enclosing" "(box (box [hit hit]) hit) (box (box hit)) hit (box \"hit\") ; hit")
     ("deep" (text/format "(box " (text/repeat "[" 4000) "hit" (text/repeat "]" 4000) ")"))
     ("rows" (text/format
@@ -30,7 +30,7 @@
     (_ (trap))))
 
 ; Groups selectors by the source they inspect.
-(fn queries [(name text/T)] (array/T text/T)
+(export/fn queries [(name text/T)] (array/T text/T)
   (match name
     ("endings" (array/literal text/T
       "(atom x)"))

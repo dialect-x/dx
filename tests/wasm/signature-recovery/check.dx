@@ -2,25 +2,25 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file (text/format name ".wast") bytes)
       ((Ok _) ())
       (_ (trap))))
     (_ (trap))))
 
-(fn/private group [(args text/T) (result text/T)] text/T
+(fn group [(args text/T) (result text/T)] text/T
   (text/format "(rec (type $node (struct (field i32) (field (ref $cb))))\n"
     "  (type $cb (func (param (ref $node) " args ") (result " result "))))\n"))
 
 ; Keeps the outer signature fixed while changing the type inside the record.
-(fn/private link [(types text/T) (id text/T) (wrong text/T) (signature text/T)] text/T
+(fn link [(types text/T) (id text/T) (wrong text/T) (signature text/T)] text/T
   (let/* [
     (start (text/format "(module " types "  (import \"lib\" \"check_"))
     (end (text/format "\" (func " signature ")))"))]
     (text/format start id end "\n(assert_unlinkable " start wrong end " \"incompatible import type\")\n")))
 
-(fn/private client [(types text/T) (callback text/T) (apply text/T) (args text/T)
+(fn client [(types text/T) (callback text/T) (apply text/T) (args text/T)
   (result text/T) (extract text/T) (expected text/T)] text/T
   (text/format "(module " types
     "  (import \"single\" \"" callback "\" (func $read (type $cb)))\n"
@@ -30,7 +30,7 @@
     "    " args " call $apply " extract "))\n"
     "(assert_return (invoke \"run\") (" result ".const " expected "))\n"))
 
-(fn/private output [(id text/T) (wrong text/T) (result text/T) (extract text/T) (expected text/T)] unit/T
+(fn output [(id text/T) (wrong text/T) (result text/T) (extract text/T) (expected text/T)] unit/T
   (let/* [
     (types (group "" id))
     (read (text/format "read_" id))
@@ -40,7 +40,7 @@
       (client types read (text/format "apply_" id) args result extract expected)
       (client types read (text/format "tail_" id) args result extract expected)))))
 
-(fn/private input [(id text/T) (params text/T) (values text/T) (expected text/T)] unit/T
+(fn input [(id text/T) (params text/T) (values text/T) (expected text/T)] unit/T
   (let/* [
     (types (group params "i32"))
     (compute (text/format "compute_" id))
@@ -51,7 +51,7 @@
       (client types compute (text/format "return_call_ref_" id) args "i32" "" expected)))))
 
 ; Links the selected callback to two different generations of the dispatch module.
-(fn/private reference [(id text/T) (kind text/T) (value text/T) (compare text/T) (heap text/T)] unit/T
+(fn reference [(id text/T) (kind text/T) (value text/T) (compare text/T) (heap text/T)] unit/T
   (let/* [
     (types (text/format "(module (rec (type $node (struct (field (ref $cb))))\n"
       "  (type $cb (func (param (ref $node) " kind ") (result " kind "))))\n"))
@@ -90,7 +90,7 @@
       (if (text/= heap "") "" (text/format "    ref.null " heap " call $run ref.is_null i32.and\n"))
       "  ))\n(assert_return (invoke \"check\") (i32.const 1))\n"))))
 
-(fn/private references [] unit/T
+(fn references [] unit/T
   (let/* [
     (external "local.get $token extern.convert_any")
     (same "any.convert_extern ref.cast (ref eq) local.get $token ref.eq")
@@ -103,7 +103,7 @@
       (reference "callable" "funcref" "ref.func $keep" keep "func"))))
 
 ; Generates linked consumers that distinguish callback parameters and results.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (references)
     (output "i32" "i64" "i32" "" "42")

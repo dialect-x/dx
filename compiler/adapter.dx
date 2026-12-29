@@ -19,44 +19,44 @@
 (import std/vector)
 (import std/result)
 
-(struct/private Image [(input source/Program) (bytes byte-array/T)])
+(struct Image [(input source/Program) (bytes byte-array/T)])
 
 ; Shares an independent checked baseline and the last successful plain module across workspace branches.
-(struct/opaque Modules [(cache build/Cache) (mut output (option/T Image))])
+(export/struct/opaque Modules [(cache build/Cache) (mut output (option/T Image))])
 
 ; Holds one revision of the workspace and bounded caches shared by its branches.
-(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds Modules)])
+(export/struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds Modules)])
 
 ; Pairs the source loader with a syntax cache and separate baselines for editor queries and module builds.
-(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds Modules)
+(export/struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds Modules)
   (mut exchange (option/T Exchange))])
 
 ; Collects answers for one build across repeated calls over identical source files.
-(struct/opaque Exchange [(mut pending (vector/T compile-request/Request)) (mut cursor i32/T) (mut snapshot (option/T text/T))
+(export/struct/opaque Exchange [(mut pending (vector/T compile-request/Request)) (mut cursor i32/T) (mut snapshot (option/T text/T))
   (mut requested bool/T) (answers (map/T text/T (result/T text/T text/T)))])
 
 ; Starts a fresh exchange for an embedding host that can evaluate isolated modules.
-(fn begin-evaluation [(workspace Workspace)] unit/T
+(export/fn begin-evaluation [(workspace Workspace)] unit/T
   (set workspace exchange (variant _ Some (new Exchange (vector/create) 0 (variant _ None) false (map/create)))))
 
-(fn/private pending [(workspace Workspace)] (option/T compile-request/Request)
+(fn pending [(workspace Workspace)] (option/T compile-request/Request)
   (let exchange (try/option (get workspace exchange))
     (vector/maybe-get (get exchange pending) (get exchange cursor))))
 
 ; Returns the next request as a JSON header or an empty string when the queue is empty.
-(fn evaluation-request [(workspace Workspace)] text/T
+(export/fn evaluation-request [(workspace Workspace)] text/T
   (match (pending workspace)
     ((Some request) (compile-request/metadata request))
     (_ "")))
 
 ; Retrieves the pending module before answering its request.
-(fn evaluation-wasm [(workspace Workspace)] byte-array/T
+(export/fn evaluation-wasm [(workspace Workspace)] byte-array/T
   (match (pending workspace)
     ((Some request) (get request wasm))
     (_ (trap))))
 
 ; Accepts one reply for the matching computation and consumes the pending request.
-(fn supply-evaluation [(workspace Workspace) (id text/T) (success bool/T) (reply text/T)] bool/T
+(export/fn supply-evaluation [(workspace Workspace) (id text/T) (success bool/T) (reply text/T)] bool/T
   (match (pending workspace)
     ((Some request) :when (text/= id (get request id))
       (let exchange (match (get workspace exchange) ((Some state) state) (_ (trap)))
@@ -69,7 +69,7 @@
           true)))
     (_ false)))
 
-(fn/private evaluator [(workspace Workspace)] (option/T compile-request/Evaluator)
+(fn evaluator [(workspace Workspace)] (option/T compile-request/Evaluator)
   (let exchange (try/option (get workspace exchange))
     (do
       (set exchange pending (vector/create))
@@ -90,17 +90,17 @@
               (variant _ Ok (variant _ Queued)))))))))))
 
 ; If an edit removes every request, no evaluator call can check the previous snapshot.
-(fn/private checked-output [(workspace Workspace) (output (result/T byte-array/T text/T))] (result/T byte-array/T text/T)
+(fn checked-output [(workspace Workspace) (output (result/T byte-array/T text/T))] (result/T byte-array/T text/T)
   (match (get workspace exchange)
     ((Some {snapshot (Some _) requested false}) :when (result/is-ok output)
       (raise "compile inputs changed during evaluation"))
     (_ output)))
 
-(fn/private program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
+(fn program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
   (result/map-error (source/load-entry entry (get loader read) standard
     (variant _ None) (variant _ None) :reuse (variant _ Some (get loader cache))) source/format-error))
 
-(fn/private prepare [(entry text/T) (loader Workspace) (standard bool/T) (name text/T) (editor bool/T :default false)]
+(fn prepare [(entry text/T) (loader Workspace) (standard bool/T) (name text/T) (editor bool/T :default false)]
   (result/T pipeline/Prepared text/T)
   (let input (try/result (program entry loader standard))
     (if editor
@@ -108,66 +108,66 @@
       (pipeline/prepare input "function" name))))
 
 ; Loads an entry and resolves declarations once for a sequence of editor requests.
-(fn open [(entry text/T) (loader Workspace) (standard bool/T)] (result/T pipeline/Prepared text/T)
+(export/fn open [(entry text/T) (loader Workspace) (standard bool/T)] (result/T pipeline/Prepared text/T)
   (prepare entry loader standard "" :editor true))
 
 ; Checks the entry and its dependencies without generating Wasm.
-(fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
+(export/fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
   (result/map (pipeline/verify (try/result input)) (lambda [_] "")))
 
 ; Reports host access for entry functions and qualified imports in request order.
-(fn effects [(input (result/T pipeline/Prepared text/T)) (names (array/T text/T))] (result/T text/T text/T)
+(export/fn effects [(input (result/T pipeline/Prepared text/T)) (names (array/T text/T))] (result/T text/T text/T)
   (let prepared (try/result input)
     (pipeline/effects prepared (get (get prepared graph) entry) names)))
 
 ; Reports host access for matching top-level functions in source order.
-(fn effect-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
+(export/fn effect-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
   (pipeline/effect-selector (try/result input) expression))
 
 ; Queries an entry token and returns empty text when there is no answer.
-(fn query [(input (result/T pipeline/Prepared text/T))
+(export/fn query [(input (result/T pipeline/Prepared text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
   (pipeline/query (try/result input) line column definition))
 
 ; Queries a snapshot at a zero-based UTF-16 offset in its entry file.
-(fn query-offset [(input (result/T pipeline/Prepared text/T)) (at i32/T) (definition bool/T)]
+(export/fn query-offset [(input (result/T pipeline/Prepared text/T)) (at i32/T) (definition bool/T)]
   (result/T text/T text/T)
   (pipeline/query-offset (try/result input) at definition))
 
 ; Checks one snapshot for a batch of UTF-16 offsets and returns a JSON array.
-(fn query-offsets [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T)) (definition bool/T)]
+(export/fn query-offsets [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T)) (definition bool/T)]
   (result/T text/T text/T)
   (pipeline/query-offsets (try/result input) offsets definition))
 
 ; Selects and resolves written atoms from the same source snapshot.
-(fn query-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T) (definition bool/T)]
+(export/fn query-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T) (definition bool/T)]
   (result/T text/T text/T)
   (pipeline/query-selector (try/result input) expression definition))
 
 ; Returns paired types and definitions in the order of the requested UTF-16 offsets.
-(fn query-details [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T))]
+(export/fn query-details [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T))]
   (result/T text/T text/T)
   (pipeline/query-details (try/result input) offsets))
 
 ; Returns paired types and definitions with the original selected atom spans.
-(fn selector-details [(input (result/T pipeline/Prepared text/T)) (expression text/T)]
+(export/fn selector-details [(input (result/T pipeline/Prepared text/T)) (expression text/T)]
   (result/T text/T text/T)
   (pipeline/selector-details (try/result input) expression))
 
 ; Finds references from a one-based line and Unicode scalar column.
-(fn references [(input (result/T pipeline/Prepared text/T)) (line i32/T) (column i32/T)]
+(export/fn references [(input (result/T pipeline/Prepared text/T)) (line i32/T) (column i32/T)]
   (result/T text/T text/T)
   (pipeline/references (try/result input) (variant _ Coordinates line column)))
 
 ; Finds references from a zero-based UTF-16 offset.
-(fn references-offset [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
+(export/fn references-offset [(input (result/T pipeline/Prepared text/T)) (at i32/T)] (result/T text/T text/T)
   (pipeline/references (try/result input) (variant _ Offset at)))
 
 ; Finds references from a selector that identifies one written symbol.
-(fn references-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
+(export/fn references-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
   (pipeline/references (try/result input) (variant _ Selector expression)))
 
-(fn/private preview [(input (result/T pipeline/Prepared text/T)) (standard bool/T)
+(fn preview [(input (result/T pipeline/Prepared text/T)) (standard bool/T)
   (anchor pipeline/Anchor) (name text/T)] (result/T text/T text/T)
   (let/* [
     (before (try/result input))
@@ -175,31 +175,31 @@
     (edit/preview-prepared before (get file path) standard anchor name)))
 
 ; Previews a local rename at a one-based line and Unicode scalar column.
-(fn rename [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (line i32/T) (column i32/T)
+(export/fn rename [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (line i32/T) (column i32/T)
   (name text/T)] (result/T text/T text/T)
   (preview input standard (variant _ Coordinates line column) name))
 
 ; Previews a local rename at a zero-based UTF-16 offset.
-(fn rename-offset [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (at i32/T)
+(export/fn rename-offset [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (at i32/T)
   (name text/T)] (result/T text/T text/T)
   (preview input standard (variant _ Offset at) name))
 
 ; Previews a local rename from a selector matching one written symbol.
-(fn rename-selector [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (expression text/T)
+(export/fn rename-selector [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (expression text/T)
   (name text/T)] (result/T text/T text/T)
   (preview input standard (variant _ Selector expression) name))
 
 ; Reads the diagnostic from a failed check or position query.
-(fn diagnostic [(reply (result/T text/T text/T))] text/T
+(export/fn diagnostic [(reply (result/T text/T text/T))] text/T
   (match reply ((Err message) message) (_ "")))
 
 ; Reads the answer from a successful position query.
-(fn answer [(reply (result/T text/T text/T))] text/T
+(export/fn answer [(reply (result/T text/T text/T))] text/T
   (match reply ((Ok value) value) (_ (trap))))
 
 ; Compiles public functions from an in-memory source graph.
 ; @returns WasmGC bytes or a diagnostic for the requested functions.
-(fn compile-selected [(entry text/T) (loader Workspace) (names (array/T text/T)) (standard bool/T :default false)]
+(export/fn compile-selected [(entry text/T) (loader Workspace) (names (array/T text/T)) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
     (run (evaluator loader))
@@ -212,7 +212,7 @@
 
 ; Compiles a plain module with the exports declared in its source.
 ; Each successful call returns an independent mutable byte array.
-(fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
+(export/fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
     (run (evaluator loader))
@@ -233,7 +233,7 @@
       (variant _ Ok bytes))))
 
 ; Builds a WASI command without executing it or granting it host access.
-(fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
+(export/fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
     (run (evaluator loader))
@@ -244,42 +244,42 @@
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] Files
+(export/fn files [] Files
   (new Files (map/create) (source/cache) (pipeline/history) (new Modules (build/cache) (variant _ None))))
 
 ; Supplies a file to the loader.
 ; Retains the relative path and source as immutable text across related snapshots.
-(fn put [(files Files) (path text/T) (source text/T)] unit/T (map/put (get files texts) path source))
+(export/fn put [(files Files) (path text/T) (source text/T)] unit/T (map/put (get files texts) path source))
 
 ; Collects an ordered batch of document changes.
-(fn changes [] (vector/T text-change/T) (vector/create))
+(export/fn changes [] (vector/T text-change/T) (vector/create))
 
 ; Appends a full document replacement.
-(fn replace [(batch (vector/T text-change/T)) (value text/T)] unit/T
+(export/fn replace [(batch (vector/T text-change/T)) (value text/T)] unit/T
   (vector/push batch (variant _ Replace value)))
 
 ; Appends a half-open edit in zero-based UTF-16 coordinates.
-(fn change [(batch (vector/T text-change/T)) (line i32/T) (column i32/T) (end-line i32/T) (end-column i32/T)
+(export/fn change [(batch (vector/T text-change/T)) (line i32/T) (column i32/T) (end-line i32/T) (end-column i32/T)
   (value text/T)] unit/T
   (vector/push batch (variant _ Edit (new line-index/Position line column) (new line-index/Position end-line end-column) value)))
 
-(fn/private revised-text [(files Files) (path text/T) (batch (array/T text-change/T))] (result/T text/T text/T)
+(fn revised-text [(files Files) (path text/T) (batch (array/T text-change/T))] (result/T text/T text/T)
   (let input (try/result (result/of-option (map/get (get files texts) path) "unknown document"))
     (result/map-error (text-change/try-apply input batch)
       (lambda [i] (text/format "invalid range at change " i)))))
 
 ; Applies a batch to an existing workspace file without changing its source table.
-(fn apply-changes [(files Files) (path text/T) (batch (vector/T text-change/T))] (result/T text/T text/T)
+(export/fn apply-changes [(files Files) (path text/T) (batch (vector/T text-change/T))] (result/T text/T text/T)
   (revised-text files path (array/of-vector batch)))
 
 ; Shares immutable texts and bounded caches without keeping the parent workspace.
-(fn copy-files [(files Files)] Files
+(export/fn copy-files [(files Files)] Files
   (new Files (map/clone (get files texts))
     (get files cache) (get files history) (get files builds)))
 
 ; Resolves imports from a snapshot.
 ; Looks up request files before the shared library.
-(fn read-files [(files Files) (library Files)] source/Loader
+(export/fn read-files [(files Files) (library Files)] source/Loader
   (lambda [path]
     (match (map/get (get files texts) path)
       ((Some source) (variant _ Ok source))
@@ -289,25 +289,25 @@
           ((None) (variant _ Err "not found")))))))
 
 ; Opens a workspace that can reuse unchanged syntax during checks and builds.
-(fn loader [(files Files) (library Files)] Workspace
+(export/fn loader [(files Files) (library Files)] Workspace
   (new Workspace (read-files files library) (get files cache) (get files history) (get files builds) (variant _ None)))
 
 ; Requests multiple exports from a host.
 ; Allocates an array of empty names.
-(fn names [(count i32/T)] (array/T text/T) (array/repeat "" count))
+(export/fn names [(count i32/T)] (array/T text/T) (array/repeat "" count))
 
 ; Specifies an export in request order.
 ; Sets the name at the given index.
-(fn name [(names (array/T text/T)) (index i32/T) (value text/T)] unit/T (array/set names index value))
+(export/fn name [(names (array/T text/T)) (index i32/T) (value text/T)] unit/T (array/set names index value))
 
 ; Checks a compilation result.
 ; @returns the diagnostic or an empty string on success.
-(fn message [(r (result/T byte-array/T text/T))] text/T
+(export/fn message [(r (result/T byte-array/T text/T))] text/T
   (match r ((Ok _) "") ((Err e) e)))
 
 ; Retrieves a successfully compiled module.
 ; Extracts its bytes or traps on failure.
-(fn bytes [(r (result/T byte-array/T text/T))] byte-array/T
+(export/fn bytes [(r (result/T byte-array/T text/T))] byte-array/T
   (match r ((Ok data) data) (_ (trap))))
 
 (export "memory" (memory transfer/page)) ; Shares the transfer page.
@@ -319,7 +319,7 @@
 (export "copy-units" transfer/read-text) ; Loads one page of UTF-16 units.
 
 ; Seals the packed buffer and validates all its pages together before returning the text.
-(fn pack [(input transfer/TextInput)] text/T
+(export/fn pack [(input transfer/TextInput)] text/T
   (let source (transfer/seal-text input)
     (if (utf16/is-well-formed source) source (trap))))
 
@@ -328,13 +328,13 @@
 (export "size" transfer/byte-count) ; Counts bytes in the compiled module.
 (export "copy-bytes" transfer/write-bytes) ; Copies a page of compiled bytes.
 
-(fn/private supply-files [(table Files) (paths (array/T text/T)) (sources (array/T text/T)) (index i32/T)] unit/T
+(fn supply-files [(table Files) (paths (array/T text/T)) (sources (array/T text/T)) (index i32/T)] unit/T
   (if (= index (array/length paths)) ()
     (do
       (put table (array/get paths index) (array/get sources index))
       (supply-files table paths sources (+ index 1)))))
 
-(fn/private files-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Files text/T)
+(fn files-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Files text/T)
   (if (= (array/length paths) (array/length sources))
     (let table (files)
       (do
@@ -342,18 +342,18 @@
         (variant _ Ok table)))
     (variant _ Err "expected one source per path")))
 
-(fn/private workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
+(fn workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
   (variant _ Ok (loader (try/result (files-of paths sources)) (files))))
 
-(struct/private EditSession [(mut current Files) (mut prepared pipeline/Prepared)])
+(struct EditSession [(mut current Files) (mut prepared pipeline/Prepared)])
 
 ; Pairs the edit callback with the inspection callback for one checked revision.
 ; Both sides of a Wasm import use std/pair so their record has the same nominal identity.
-(type/alias Editor (pair/T
+(export/type Editor (pair/T
   (-> text/T (array/T text-change/T) (result/T text/T text/T))
   (-> (array/T i32/T) (result/T text/T text/T))))
 
-(fn/private checked [(entry text/T) (workspace Workspace)] (result/T pipeline/Prepared text/T)
+(fn checked [(entry text/T) (workspace Workspace)] (result/T pipeline/Prepared text/T)
   (let/* [
     (prepared (try/result (open entry workspace true)))
     (_ (try/result (pipeline/verify prepared)))]
@@ -363,7 +363,7 @@
 ; A successful edit commits the batch and returns the revised file text.
 ; An invalid range or failed check leaves the last successful snapshot in place.
 ; Inspections return paired types and definitions at UTF-16 offsets in the current entry.
-(fn prepare-editor [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))] (result/T Editor text/T)
+(export/fn prepare-editor [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))] (result/T Editor text/T)
   (let/* [
     (initial (try/result (files-of paths sources)))
     (library (files))
@@ -388,15 +388,15 @@
     (variant _ Ok (pair/make revise (lambda [(offsets (array/T i32/T))] (pipeline/query-details (get session prepared) offsets))))))
 
 ; Checks an entry from parallel arrays of paths and source texts and returns empty text on success.
-(fn check-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+(export/fn check-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
   (result/T text/T text/T)
   (check (open entry (try/result (workspace-of paths sources)) true)))
 
-(struct/private RenameSession [(mut input (option/T (result/T pipeline/Prepared text/T)))])
+(struct RenameSession [(mut input (option/T (result/T pipeline/Prepared text/T)))])
 
 ; Takes an immutable file snapshot and returns a reusable local rename preview.
 ; The first call opens the entry and later calls use the original UTF-16 offsets.
-(fn prepare-renames [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+(export/fn prepare-renames [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
   (result/T (-> i32/T text/T (result/T text/T text/T)) text/T)
   (let/* [
     (workspace (try/result (workspace-of paths sources)))
@@ -410,13 +410,13 @@
         (rename-offset input true at replacement))))))
 
 ; Groups coordinate, single-offset and batched-offset queries on the same prepared entry.
-(type/alias Positions (pair/T
+(export/type Positions (pair/T
   (-> i32/T i32/T bool/T (result/T text/T text/T))
   (pair/T
     (-> i32/T bool/T (result/T text/T text/T))
     (-> (array/T i32/T) bool/T (result/T text/T text/T)))))
 
-(fn/private cached-position [(answers (lru/T text/T (result/T text/T text/T))) (key text/T)
+(fn cached-position [(answers (lru/T text/T (result/T text/T text/T))) (key text/T)
   (query (-> (result/T text/T text/T)))] (result/T text/T text/T)
   (match (lru/get answers key)
     ((Some answer) answer)
@@ -427,7 +427,7 @@
 ; Keeps the 64 most recent distinct replies across all three callbacks.
 ; Match the result with `(Ok [point [offset batch]])`.
 ; The final boolean of each callback selects definitions when true and types otherwise.
-(fn open-positions [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (verify bool/T)]
+(export/fn open-positions [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (verify bool/T)]
   (result/T Positions text/T)
   (let/* [
     (workspace (try/result (workspace-of paths sources)))
@@ -446,7 +446,7 @@
 
 ; Checks a fresh snapshot and returns a reusable batch query over its UTF-16 offsets.
 ; The callback selects definitions when true and types otherwise, returning JSON with nulls for misses.
-(fn prepare-queries [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+(export/fn prepare-queries [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
   (result/T (-> (array/T i32/T) bool/T (result/T text/T text/T)) text/T)
   (let/* [
     (workspace (try/result (workspace-of paths sources)))
@@ -455,7 +455,7 @@
 
 ; Opens the entry once and returns a callback for structural selectors on that snapshot.
 ; Each successful request returns JSON with the UTF-16 spans, types and definitions of selected atoms.
-(fn open-selections [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+(export/fn open-selections [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
   (result/T (-> text/T (result/T text/T text/T)) text/T)
   (let/* [
     (workspace (try/result (workspace-of paths sources)))
@@ -463,13 +463,13 @@
     (variant _ Ok (lambda [expression] (pipeline/selector-details prepared expression)))))
 
 ; Queries a type or definition at a one-based position in the supplied entry.
-(fn query-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))
+(export/fn query-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
   (query (open entry (try/result (workspace-of paths sources)) true) line column definition))
 
 ; Builds a command or plain module from parallel arrays of paths and source texts.
 ; Includes standard modules under their std/ paths.
-(fn build-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (command bool/T)]
+(export/fn build-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (command bool/T)]
   (result/T byte-array/T text/T)
   (let workspace (try/result (workspace-of paths sources))
     (if command (build-command entry workspace true) (compile-module entry workspace true))))

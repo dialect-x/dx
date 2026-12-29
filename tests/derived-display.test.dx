@@ -5,12 +5,12 @@
 (import std/option)
 (import std/pair)
 
-(struct/private Point [(x i32/T) (y i32/T)] :derive [t/Display equal/Eq])
-(struct/private Empty [] :derive [t/Display])
-(struct/private Marker [])
-(struct/private (Entry A Tag) [(key text/T) (value A)] :derive [t/Display])
-(enum/private (Message A) (Stop) (Put text/T A) :derive [t/Display])
-(enum/private (Chain A) (End) (Link A (Chain A)) :derive [t/Display])
+(struct Point [(x i32/T) (y i32/T)] :derive [t/Display equal/Eq])
+(struct Empty [] :derive [t/Display])
+(struct Marker [])
+(struct (Entry A Tag) [(key text/T) (value A)] :derive [t/Display])
+(enum (Message A) (Stop) (Put text/T A) :derive [t/Display])
+(enum (Chain A) (End) (Link A (Chain A)) :derive [t/Display])
 
 (test "private names and field order survive aliased derivation"
   (let p (new Point {y 2 x 40})
@@ -32,20 +32,20 @@
   (let chain (variant (Chain i32/T) Link 2 (variant _ Link 1 (variant _ End)))
     (t/= (t/of chain) "(Link 2 (Link 1 End))")))
 
-(struct/private Label [(name text/T)])
-(global (mut renders) i32/T 0)
-(fn/private render [(item Label)] text/T
+(struct Label [(name text/T)])
+(export/global (mut renders) i32/T 0)
+(fn render [(item Label)] text/T
   (do (global/set renders (+ 1 (global/get renders)))
     (t/format (get item name) (global/get renders))))
 (impl t/Display Label (display render))
-(struct/private Pair [(left Label) (right Label)] :derive [t/Display])
+(struct Pair [(left Label) (right Label)] :derive [t/Display])
 
 (test "field display methods run exactly once in declaration order"
   (do (global/set renders 0)
     (t/= (t/of (new Pair {right (new Label "b") left (new Label "a")}))
       "(Pair {left a1 right b2})")))
 
-(struct/opaque State [(mut data (pair/T unit/T i32/T))] :derive [t/Display])
+(export/struct/opaque State [(mut data (pair/T unit/T i32/T))] :derive [t/Display])
 
 (test "display reads current fields and renders both pair components"
   (let state (new State (pair/make () 0))
@@ -53,7 +53,7 @@
       (do (set state data (pair/make () 42))
         (t/= (t/of state) "(State {data (Pair () 42)})")))))
 
-(struct/private (Rows A) [(items (vector/T (list/T A)))] :derive [t/Display])
+(struct (Rows A) [(items (vector/T (list/T A)))] :derive [t/Display])
 
 (test "empty collections show their kind"
   (and (t/= (t/of ((list/empty bool/T))) "(list)")
@@ -69,8 +69,8 @@
       (and (t/= (t/of (new Rows rows)) "(Rows {items (vector (list a1 b2) (list c3))})")
         (= (global/get renders) 3)))))
 
-(struct/private Growing [(run (-> unit/T))])
-(fn/private grow [(item Growing)] text/T
+(struct Growing [(run (-> unit/T))])
+(fn grow [(item Growing)] text/T
   (do (apply (get item run)) "item"))
 (impl t/Display Growing (display grow))
 
@@ -82,7 +82,7 @@
       (and (t/= (t/of items) "(vector item)")
         (t/= (t/of items) "(vector item item)")))))
 
-(struct/private Snapshot [(before Growing) (mut after i32/T)] :derive [t/Display])
+(struct Snapshot [(before Growing) (mut after i32/T)] :derive [t/Display])
 
 (test "a later field is read after an earlier display method runs"
   (let/* [

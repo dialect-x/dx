@@ -13,25 +13,25 @@
 (import std/wasm)
 
 ; Recognizes the monotonic clock function provided by the embedded command host.
-(fn clock-import [(owner text/T) (name text/T)] bool/T
+(export/fn clock-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "wasi:clocks/monotonic-clock@0.2.0") (text/= name "now")))
 
 ; Recognizes the child process functions provided by the embedded command host.
-(fn process-import [(owner text/T) (name text/T)] bool/T
+(export/fn process-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "dx_process_v1")
     (match name
       ((:or "run" "capture" "capture-streams" "measure-streams" "child") true)
       (_ false))))
 
 ; Recognizes the bounded loopback operations supplied by the TCP host.
-(fn tcp-import [(owner text/T) (name text/T)] bool/T
+(export/fn tcp-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "dx_tcp_v1")
     (match name
       ((:or "exchange" "listen" "accept" "read" "reply" "close") true)
       (_ false))))
 
 ; Selects a runner from the final imports after tree shaking.
-(fn/private command-tag [(bytes byte-array/T)] text/T
+(fn command-tag [(bytes byte-array/T)] text/T
   (match (wasm/imports bytes)
     ((Ok imports) :when (list/all imports (lambda [item]
       (match (get item descriptor)
@@ -52,7 +52,7 @@
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.
 ; The session adds the final LF after the payload.
 ; @param draft Moves the one input that may be absent on disk to the front of the path list.
-(fn publication [(bytes byte-array/T) (paths (array/T text/T)) (command bool/T :default false)
+(export/fn publication [(bytes byte-array/T) (paths (array/T text/T)) (command bool/T :default false)
   (draft (option/T text/T) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
@@ -75,32 +75,32 @@
       (_ (raise "build reply exceeds the byte limit")))))
 
 ; Carries a draft entry or imported file and the query to run on the entry.
-(struct T [(source text/T) (query text/T) (file (option/T text/T))])
+(export/struct T [(source text/T) (query text/T) (file (option/T text/T))])
 
 ; Reads padded documentation sources in fence order before any results are printed.
-(fn blocks [(input text/T)] (result/T (array/T text/T) text/T)
+(export/fn blocks [(input text/T)] (result/T (array/T text/T) text/T)
   (result/map-error (json/read-with input (json/decode-array json/decode-text))
     (lambda [_] "expected an array of documentation blocks")))
 
 ; Checks that each entry in a framed batch has exactly one source.
-(fn try-blocks [(input text/T) (size i32/T)] (result/T (array/T text/T) text/T)
+(export/fn try-blocks [(input text/T) (size i32/T)] (result/T (array/T text/T) text/T)
   (let blocks (try/result (blocks input))
     (if (= (array/length blocks) size) (variant _ Ok blocks)
       (raise "expected one documentation block per entry"))))
 
 ; The line protocol accepts ECMAScript whitespace and line terminators, including U+FEFF.
-(fn/private separator [(code i32/T)] bool/T
+(fn separator [(code i32/T)] bool/T
   (match code
     ((:or (:range 9 13) 32 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288 65279) true)
     (_ false)))
 
-(fn/private next-word [(line text/T) (at i32/T)] i32/T
+(fn next-word [(line text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length line)) (separator (text/code-unit-at line at)))
     (next-word line (+ at 1)) at))
 
 ; Stop at the selector so spaces inside its string literals survive intact.
 ; A blank expression after the separator belongs to the selector parser.
-(fn/private fields [(line text/T) (words (vector/T text/T)) (start i32/T) (at i32/T)] unit/T
+(fn fields [(line text/T) (words (vector/T text/T)) (start i32/T) (at i32/T)] unit/T
   (if (= at (text/code-unit-length line)) (vector/push words (text/slice line start at))
     (if (separator (text/code-unit-at line at))
       (let/* [
@@ -114,11 +114,11 @@
             (fields line words next next))))
       (fields line words start (+ at 1)))))
 
-(fn/private coordinate [(token text/T) (minimum i32/T)] bool/T
+(fn coordinate [(token text/T) (minimum i32/T)] bool/T
   (and (! (text/starts-with token "-"))
     (match (text/parse-i32 token) ((Some n) (>= n minimum)) (_ false))))
 
-(fn/private inspection-source [(entry (option/T text/T)) (name text/T)] bool/T
+(fn inspection-source [(entry (option/T text/T)) (name text/T)] bool/T
   (or (match entry ((Some file) (text/= file name)) (_ false))
     (and (option/is-some (path/extension name))
       (or (module/data-path name)
@@ -126,21 +126,21 @@
 
 ; Reports the caller's spelling for a saved test like the project runner does.
 ; Leave trailing host whitespace to the runner's process diagnostic.
-(fn test-error [(label text/T) (message text/T)] (option/T text/T)
+(export/fn test-error [(label text/T) (message text/T)] (option/T text/T)
   (let size (text/code-unit-length message)
     (if (or (= size 0) (separator (text/code-unit-at message (- size 1)))) (variant _ None)
       (variant _ Some (if (text/= message "<stdin>: invalid UTF-8") (text/format label ": invalid UTF-8")
         (if (text/contains message label) message (text/format label ": " message)))))))
 
 ; Metadata diagnostics without source positions keep the path supplied by the resolver.
-(fn/private project-file [(name text/T)] bool/T
+(fn project-file [(name text/T)] bool/T
   (match (path/file-name name)
     ((Some (:or "lib.dx" "dx.lock")) true)
     (_ false)))
 
 ; Resolves a leading source position without touching quoted paths in the diagnostic.
 ; Leaves ambiguous labels and trailing host whitespace to the existing error renderer.
-(fn inspection-error [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] (option/T text/T)
+(export/fn inspection-error [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] (option/T text/T)
   (let/* [
     (size (text/code-unit-length message))
     (_ (if (or (= size 0) (separator (text/code-unit-at message (- size 1)))) (return (variant _ None)) ()))
@@ -159,13 +159,13 @@
       (_ (variant _ None)))))
 
 ; Keeps an ambiguous diagnostic verbatim inside the resident JSON reply.
-(fn diagnostic [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] text/T
+(export/fn diagnostic [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] text/T
   (option/value-or (inspection-error entry message locate) message))
 
-(fn/private offsets [(parts (array/T text/T)) (start i32/T)] bool/T
+(fn offsets [(parts (array/T text/T)) (start i32/T)] bool/T
   (iter/all (iter/range start (array/length parts)) (lambda [i] (coordinate (array/get parts i) 0))))
 
-(fn/private valid [(parts (array/T text/T))] bool/T
+(fn valid [(parts (array/T text/T))] bool/T
   (match parts
     ((:or (:array (:or "type" "definition" "references" "effects") "--select" expression)
       (:array "type" (:or "--with-definition" "--sexp") "--select" expression)
@@ -180,7 +180,7 @@
 
 ; Checks command arguments as distinct words, including selectors that contain spaces.
 ; The launcher supplies the command name first and selects the source separately.
-(fn valid-inspection [(parts (array/T text/T))] bool/T
+(export/fn valid-inspection [(parts (array/T text/T))] bool/T
   (match parts
     ((:array (:or "bindings" "calls" "calls-with-bindings")) true)
     ((:array (:or "rename" "rename-edits") row col name)
@@ -190,19 +190,19 @@
     (_ (valid parts))))
 
 ; Restricts a streamed tool build to a sibling of its original entry.
-(fn try-module-entry [(first text/T) (line text/T)] (result/T text/T text/T)
+(export/fn try-module-entry [(first text/T) (line text/T)] (result/T text/T text/T)
   (let file (if (text/starts-with line "entry ") (text/slice line 6 (text/code-unit-length line)) "")
     (if (and (text/ends-with file ".dx") (module/valid-path file) (text/= (path/parent file) (path/parent first)))
       (variant _ Ok file)
       (raise "expected entry FILE for a sibling .dx module"))))
 
 ; Detects a framed request with at least one path after the initial entry.
-(fn is-batch [(names (array/T text/T))] bool/T
+(export/fn is-batch [(names (array/T text/T))] bool/T
   (match names ((:array "--batch" _ :rest) true) (_ false)))
 
 ; Selects an exact entry name declared when a batch session started.
 ; Other lines still go through the ordinary request validator.
-(fn batch-entry [(files (array/T text/T)) (line text/T)] (option/T text/T)
+(export/fn batch-entry [(files (array/T text/T)) (line text/T)] (option/T text/T)
   (if (and (> (array/length files) 0) (text/starts-with line "entry "))
     (let file (text/slice line 6 (text/code-unit-length line))
       (array/find files (lambda [name] (text/= name file))))
@@ -210,7 +210,7 @@
 
 ; Validates a public checker request before opening source files.
 ; Preserves literal payloads and excludes internal build and evaluation commands.
-(fn try-checker [(line text/T)] (result/T text/T text/T)
+(export/fn try-checker [(line text/T)] (result/T text/T text/T)
   (match line
     ((:or "check" "bindings" "calls" "calls --bindings") (variant _ Ok line))
     (_ :when (or (text/starts-with line "check-source ") (text/starts-with line "check-import ")
@@ -224,15 +224,15 @@
       (if (valid parts) (variant _ Ok (text/join parts " "))
         (raise "expected check, check-source JSON, check-import PATH_JSON SOURCE_JSON, check-entry PATH_JSON SOURCE_JSON, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY"))))))
 
-(fn/private skip-space [(line text/T) (at i32/T)] i32/T
+(fn skip-space [(line text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length line))
     (match (text/code-unit-at line at) ((:or 9 32) true) (_ false)))
     (skip-space line (+ at 1)) at))
 
 ; Holds the position, replacement and output choice for a checked rename.
-(struct Rename [(row text/T) (column text/T) (name text/T) (edits bool/T)])
+(export/struct Rename [(row text/T) (column text/T) (name text/T) (edits bool/T)])
 
-(fn/private rename-parts [(args (array/T text/T)) (edits bool/T)] (result/T Rename text/T)
+(fn rename-parts [(args (array/T text/T)) (edits bool/T)] (result/T Rename text/T)
   (match args
     ((:array "--select" _ _ :rest)
       (let/* [
@@ -243,14 +243,14 @@
     (_ (raise "expected rename POSITION NAME"))))
 
 ; Reassembles the selector before the final bare name, preserving empty fields between spaces.
-(fn try-rename [(parts (array/T text/T))] (result/T Rename text/T)
+(export/fn try-rename [(parts (array/T text/T))] (result/T Rename text/T)
   (match parts
     ((:array "rename" "--edits" :rest args) (rename-parts args true))
     ((:array "rename" :rest args) (rename-parts args false))
     (_ (raise "expected rename POSITION NAME"))))
 
 ; Reads an entry or dependency and preserves the spacing in any trailing selector.
-(fn/private revision [(line text/T) (start i32/T) (file (option/T text/T)) (action text/T)] (result/T T text/T)
+(fn revision [(line text/T) (start i32/T) (file (option/T text/T)) (action text/T)] (result/T T text/T)
   (let/* [
     (subject (if (and (option/is-some file) (! (text/= action "check-entry"))) "import" "entry"))
     (token (try/result (json/try-read-string-at line start)
@@ -270,7 +270,7 @@
         (variant _ Ok (new T (get token first) query file)))
       (_ (raise (text/format "expected a checker query after the " subject " source"))))))
 
-(fn/private named-source [(line text/T) (action text/T)] (result/T T text/T)
+(fn named-source [(line text/T) (action text/T)] (result/T T text/T)
   (let/* [
     (entry (text/= action "check-entry"))
     (subject (if entry "entry" "import"))
@@ -288,7 +288,7 @@
 
 ; Decodes a source draft and an optional inspection of the fixed entry.
 ; A `check-entry` request checks its named buffer independently without a trailing query.
-(fn try-parse [(line text/T)] (result/T T text/T)
+(export/fn try-parse [(line text/T)] (result/T T text/T)
   (match line
     (_ :when (text/starts-with line "check-source ")
       (revision line (skip-space line (text/code-unit-length "check-source ")) (variant _ None) "check"))
@@ -297,14 +297,14 @@
     (_ (raise "expected check-source, check-import or check-entry followed by JSON strings"))))
 
 ; Reads one dependency draft for a command or plain module publication.
-(fn try-build-import [(line text/T)] (result/T T text/T)
+(export/fn try-build-import [(line text/T)] (result/T T text/T)
   (match line
     (_ :when (text/starts-with line "build-import ") (named-source line "build"))
     (_ :when (text/starts-with line "module-import ") (named-source line "module"))
     (_ (raise "expected build or module"))))
 
 ; Reads a dependency draft for a test run, a listing or a detailed report.
-(fn try-test-import [(line text/T)] (result/T T text/T)
+(export/fn try-test-import [(line text/T)] (result/T T text/T)
   (match line
     (_ :when (text/starts-with line "test-import ") (named-source line "test"))
     (_ :when (text/starts-with line "list-import ") (named-source line "list"))
@@ -312,9 +312,9 @@
     (_ (raise "expected test-import, list-import or results-import followed by JSON strings"))))
 
 ; Groups inspections of one unsaved entry in an internal batch session.
-(struct Inspection [(source text/T) (queries (array/T text/T))])
+(export/struct Inspection [(source text/T) (queries (array/T text/T))])
 
-(fn/private inspection [(query text/T)] bool/T
+(fn inspection [(query text/T)] bool/T
   (match (text/split query " ")
     ((:array (:or "module" "check")) true)
     ((:array "effects" name) (and (! (text/= name "")) (! (text/= name "--select"))))
@@ -322,7 +322,7 @@
     (_ false)))
 
 ; Requires a complete source string followed by tab-separated inspections.
-(fn try-inspect [(line text/T)] (result/T Inspection text/T)
+(export/fn try-inspect [(line text/T)] (result/T Inspection text/T)
   (let/* [
     (prefix "inspect-source ")
     (_ (if (text/starts-with line prefix) () (raise "expected inspect-source followed by a JSON string")))

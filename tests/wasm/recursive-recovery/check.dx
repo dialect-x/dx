@@ -3,14 +3,14 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file (text/format name ".wat") bytes)
       ((Ok _) ())
       (_ (trap))))
     (_ (trap))))
 
-(fn/private pair [(name text/T) (types text/T)] unit/T
+(fn pair [(name text/T) (types text/T)] unit/T
   (do
     (save name (text/format "(module " types "\n"
       "  (func (export \"run\") (result (ref 0)) struct.new_default 0))\n"))
@@ -19,13 +19,13 @@
       "  (func (export \"empty\") (result i32) call $run struct.get 0 0 ref.is_null))\n"))))
 
 ; Crosses a LEB128 boundary while only the last type appears in a signature.
-(fn/private deep [] unit/T
+(fn deep [] unit/T
   (let rows (array/init 160 (lambda [i] (text/format "(type (array (mut (ref null " i "))))")))
     (save "deep" (text/format "(module (type (array (mut i32)))\n  " (text/join rows "\n  ")
       "\n  (func (export \"depth\") (param (ref 160)) (result i32) local.get 0 array.len))\n"))))
 
 ; Generates linked clients for different member positions and depths of nullability.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (node "(rec (type $node (struct (field (mut (ref null $c))) (field (mut (ref null $d)))))\n")
     (a "  (type $a (array (mut (ref $node))))\n")

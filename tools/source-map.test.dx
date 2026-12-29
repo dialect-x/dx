@@ -4,13 +4,13 @@
 
 ; Both functions contain two nops and an end.
 ; The first function declares one i32 local, so their first instructions are bytes 26 and 31.
-(fn/private binary [] byte-array/T
+(fn binary [] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 4 1 96 0 0
     3 3 2 0 0
     10 13 2 6 1 1 127 1 1 11 4 0 1 1 11))
 
-(fn/private markers [] (array/T map/Marker)
+(fn markers [] (array/T map/Marker)
   (array/literal map/Marker
     (new map/Marker 0 0 0 9 3)
     (new map/Marker 0 0 1 8 4)

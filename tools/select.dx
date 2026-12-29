@@ -18,13 +18,13 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-(fn/private written [(source text/T) (form reader/Form)] text/T
+(fn written [(source text/T) (form reader/Form)] text/T
   (text/slice-code-units source (get form start) (get form end)))
 
-(fn/private fields [(source text/T) (form reader/Form)] text/T
+(fn fields [(source text/T) (form reader/Form)] text/T
   (match (selector/maybe-head form)
     ((Some head)
       (text/format ",\"head\":" (json/quote (written source head))
@@ -33,9 +33,9 @@
           (_ ""))))
     (_ "")))
 
-(type/alias/private Row (-> reader/Form (option/T text/T) text/T))
+(type/alias Row (-> reader/Form (option/T text/T) text/T))
 
-(fn/private json-writer [(doc input/T)] Row
+(fn json-writer [(doc input/T)] Row
   (let/* [
     (prefix (text/format "{\"path\":" (json/quote (input/label doc)) ",\"line\":"))
     (source (input/source doc))]
@@ -54,10 +54,10 @@
             (_ "")) "}")))))
 
 ; The launcher validates both staged streams before publishing any match rows.
-(fn/private staged [(mode text/T)] bool/T
+(fn staged [(mode text/T)] bool/T
   (or (text/= mode "write") (text/= mode "write-json")))
 
-(fn/private writer [(mode text/T) (doc input/T)] Row
+(fn writer [(mode text/T) (doc input/T)] Row
   (match mode
     ((:or "json" "write-json") (json-writer doc))
     ("forms" (lambda [form _] (written (input/source doc) form)))
@@ -75,7 +75,7 @@
 
 ; A listing may stop when the consumer closes the pipe.
 ; A complete source preview uses cli/print so a failed write exits with an error.
-(fn/private flush [(out cli/Writer) (text text/T)] unit/T
+(fn flush [(out cli/Writer) (text text/T)] unit/T
   (match (utf8/encode text)
     ((Err _) (fail "Invalid UTF-16 output"))
     ((Ok bytes)
@@ -83,7 +83,7 @@
         ((Err _) (cli/exit 0))
         ((Ok _) ())))))
 
-(fn/private (send-rows Item) [(items (array/T Item)) (row (-> Item text/T)) (send (-> text/T unit/T))] unit/T
+(fn (send-rows Item) [(items (array/T Item)) (row (-> Item text/T)) (send (-> text/T unit/T))] unit/T
   (let last (array/fold items (text/builder) (lambda [batch item]
     (do
       (text/append batch (row item))
@@ -92,12 +92,12 @@
         (do (send (text/of-builder batch)) (text/builder))))))
     (send (text/of-builder last))))
 
-(fn/private (print-rows Item) [(items (array/T Item)) (row (-> Item text/T))] unit/T
+(fn (print-rows Item) [(items (array/T Item)) (row (-> Item text/T))] unit/T
   (let out (cli/stdout)
     (send-rows items row (lambda [s] (flush out s)))))
 
 ; Count each row with its newline before sending the listing in bounded chunks.
-(fn/private stage [(source text/T) (batch selector/Batch) (row (-> selector/Edit text/T))] unit/T
+(fn stage [(source text/T) (batch selector/Batch) (row (-> selector/Edit text/T))] unit/T
   (let/* [
     (edits (get batch edits))
     (size (array/fold edits (i64/from-i32 (array/length edits)) (lambda [sum edit]
@@ -109,7 +109,7 @@
       (revision/stage source (get batch source))
       (send-rows edits row (lambda [s] (cli/eprint s))))))
 
-(fn/private preview [(mode text/T) (doc input/T) (rules (array/T selector/Rule))] bool/T
+(fn preview [(mode text/T) (doc input/T) (rules (array/T selector/Rule))] bool/T
   (match (input/try-replace-many doc rules)
     ((Err message) (do (fail message) false))
     ((Ok {edits (:array)}) false)
@@ -124,7 +124,7 @@
             (print-rows (get batch edits) row))
           true)))))
 
-(fn/private list-matches [(mode text/T) (doc input/T) (query selector/T)] bool/T
+(fn list-matches [(mode text/T) (doc input/T) (query selector/T)] bool/T
   (match (input/try-select-forms doc query)
     ((Err message) (do (fail message) false))
     ((Ok (:array)) false)
@@ -134,15 +134,15 @@
           (print-rows forms (lambda [form] (render form (variant _ None))))
           true)))))
 
-(fn/private projected [(name text/T)] bool/T
+(fn projected [(name text/T)] bool/T
   (option/is-some (selector/view-kind name)))
 
-(fn/private read-only-message [(name text/T)] text/T
+(fn read-only-message [(name text/T)] text/T
   (match (selector/view-kind name)
     ((Some kind) (text/format kind " views are read-only"))
     (_ (trap))))
 
-(fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
+(fn scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
   (groups (array/T (array/T text/T)))] bool/T
   (match (input/try-prepare label source :groups groups :room -1 :locate-original (text/= mode "json"))
     ((Err message) (do (fail message) false))
@@ -153,17 +153,17 @@
         ((Replace rules) (preview mode doc rules))
         ((Files) (trap))))))
 
-(fn/private list-file [(mode text/T) (label text/T)] unit/T
+(fn list-file [(mode text/T) (label text/T)] unit/T
   (let row (match mode
     ("forms" (json/quote label))
     ("json" (text/format "{\"path\":" (json/quote label) "}"))
     (_ label))
     (flush (cli/stdout) (text/format row "\n"))))
 
-(fn/private invalid [] text/T
+(fn invalid [] text/T
   (do (fail "The encoded data was not valid for encoding utf-8") ""))
 
-(fn/private read-input [(file (option/T source-batch/File))] text/T
+(fn read-input [(file (option/T source-batch/File))] text/T
   (match file
     ((Some entry) (match (source-batch/source entry)
       ((Ok source) source)
@@ -173,7 +173,7 @@
       ((Err _) (do (fail "cannot read source") ""))
       ((Ok source) source)))))
 
-(fn/private select-file [(mode text/T) (label text/T) (request selector/Request)
+(fn select-file [(mode text/T) (label text/T) (request selector/Request)
   (groups (array/T (array/T text/T))) (file (option/T source-batch/File))] bool/T
   (match (get request action)
     (_ :when (bool/! (cache/included label (get request file))) false)
@@ -181,10 +181,10 @@
     ((Replace _) :when (projected label) (do (fail (read-only-message label)) false))
     (_ (scan mode label (read-input file) (get request action) groups))))
 
-(fn/private source-name [(name text/T)] bool/T
+(fn source-name [(name text/T)] bool/T
   (or (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
-(fn/private visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
+(fn visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
   (project bool/T) (directory i32/T) (step directory/Step)] bool/T
   (match step
     ((Err problem) (do (fail (text/format "Cannot list directory: " (repository-path/label root (get problem path)))) false))
@@ -201,7 +201,7 @@
               ((Ok source) (scan mode label source (get request action) groups))))
           (_ false))))))
 
-(fn/private walk [(mode text/T) (request selector/Request) (groups (array/T (array/T text/T)))]
+(fn walk [(mode text/T) (request selector/Request) (groups (array/T (array/T text/T)))]
   (-> i32/T text/T bool/T)
   (let project (projected (option/value-or (get request file) ""))
     (lambda [directory label]
@@ -212,7 +212,7 @@
           (or (visit mode root request groups project directory step) found)))))))
 
 ; Resolve the mode and basename before reading a source stream.
-(fn/private run [(mode text/T) (label text/T) (request selector/Request) (roots (array/T text/T))] unit/T
+(fn run [(mode text/T) (label text/T) (request selector/Request) (roots (array/T text/T))] unit/T
   (let/* [
     (groups (selector/required-token-groups (get request action) :single-use true))
     (found (match label
@@ -226,9 +226,9 @@
     (if found () (cli/exit (if (staged mode) 5 1)))))
 
 ; Buffer one reply until every path succeeds so a later error can discard earlier matches.
-(struct/private Reply [(pages (vector/T byte-array/T)) (mut tail text/Builder)])
+(struct Reply [(pages (vector/T byte-array/T)) (mut tail text/Builder)])
 
-(fn/private add-row [(reply Reply) (row text/T)] unit/T
+(fn add-row [(reply Reply) (row text/T)] unit/T
   (let tail (get reply tail)
     (do
       (if (or (> (text/builder-length tail) 0) (> (vector/length (get reply pages)) 0)) (text/append tail ",") ())
@@ -238,7 +238,7 @@
           ((Err _) (trap))
           ((Ok bytes) (do (vector/push (get reply pages) bytes) (set reply tail (text/builder)))))))))
 
-(fn/private publish [(reply Reply)] unit/T
+(fn publish [(reply Reply)] unit/T
   (let pages (get reply pages)
     (do
       (cli/print "{\"ok\":true,\"matches\":[")
@@ -246,7 +246,7 @@
       (cli/print (text/of-builder (get reply tail)))
       (cli/print "]}\n"))))
 
-(fn/private collect [(reply Reply) (doc input/T) (action selector/Action)] (result/T unit/T text/T)
+(fn collect [(reply Reply) (doc input/T) (action selector/Action)] (result/T unit/T text/T)
   (let render (json-writer doc)
     (do
       (match action
@@ -260,7 +260,7 @@
         ((Files) (trap)))
       (variant _ Ok ()))))
 
-(fn/private session-file [(scan cache/Scan) (reply Reply) (request selector/Request)
+(fn session-file [(scan cache/Scan) (reply Reply) (request selector/Request)
   (fd i32/T) (label text/T) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
   (let/* [
     (file (get request file))
@@ -287,7 +287,7 @@
             ((None) (variant _ Ok ()))))))))
 
 ; Keep directories for descent but discard unrelated files before sorting each listing.
-(fn/private session-reader [(fd i32/T) (file (option/T text/T))] directory/Reader
+(fn session-reader [(fd i32/T) (file (option/T text/T))] directory/Reader
   (lambda [path]
     (let entries (cli/read-directory-at fd path)
       (match file
@@ -299,11 +299,11 @@
                 ((Directory) true)
                 (_ (text/= (get item name) name))))))))))))
 
-(enum/private Target (Granted repository/Root) (Named i32/T text/T))
+(enum Target (Granted repository/Root) (Named i32/T text/T))
 
 ; A single private snapshot at descriptor 3 serves all individually named files in order.
 ; Only indices cross the control pipe, so the selector cannot request a different host path.
-(fn/private visit-target [(scan cache/Scan) (reply Reply) (request selector/Request)
+(fn visit-target [(scan cache/Scan) (reply Reply) (request selector/Request)
   (target Target) (requests (iter/T (result/T text/T i32/T)))] (result/T unit/T text/T)
   (match target
     ((Granted root)
@@ -320,7 +320,7 @@
             ((Some (Ok "ok")) (session-file scan reply request 3 label "source" true))
             (_ (raise (text/format "Cannot read " label)))))))))
 
-(fn/private answer [(cache cache/T) (targets (array/T Target)) (expr text/T)
+(fn answer [(cache cache/T) (targets (array/T Target)) (expr text/T)
   (requests (iter/T (result/T text/T i32/T)))] (result/T Reply text/T)
   (let/* [
     (request (try/result (selector/try-parse-request expr)))
@@ -330,7 +330,7 @@
       (visit-target scan reply request target requests)))))]
     (do (cache/finish scan) (variant _ Ok reply))))
 
-(fn/private session [(targets (array/T Target)) (staged bool/T)] unit/T
+(fn session [(targets (array/T Target)) (staged bool/T)] unit/T
   (let/* [
     (cache (cache/create))
     (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
@@ -347,7 +347,7 @@
               (if staged (cli/eprintln "query") ())))))))))
 
 ; Number directory grants independently of file arguments and keep repeated targets.
-(fn/private staged-targets [(kinds text/T) (paths (array/T text/T))] (array/T Target)
+(fn staged-targets [(kinds text/T) (paths (array/T text/T))] (array/T Target)
   (let grants (iter/range 4 (+ 4 (array/length paths)))
     (array/map-indexed paths (lambda [index path]
       (if (= (text/code-unit-at kinds index) 100)
@@ -357,7 +357,7 @@
         (variant Target Named index path))))))
 
 ; Encodes the command and the namespace of one caller without quoting a path.
-(fn/private consumer-plan [(consumer command/Consumer)] text/T
+(fn consumer-plan [(consumer command/Consumer)] text/T
   (let tag (match (get consumer flag)
     ("--against" " check:")
     ("--test" " test:")
@@ -367,7 +367,7 @@
     (text/format tag (get consumer index))))
 
 ; Return only indices and fixed tags so the launcher never reparses user-provided paths.
-(fn/private plan [(kind text/T) (args (array/T text/T))] unit/T
+(fn plan [(kind text/T) (args (array/T text/T))] unit/T
   (match (command/try-command (array/length args) (lambda [index] (array/get args index)) :input-options true)
     ((Err message) (fail message))
     ((Ok (:as {:first :workspace :library :consumers :mode :write :check :buffer} parsed))

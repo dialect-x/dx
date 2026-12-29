@@ -7,39 +7,39 @@
 
 ; Maintains a collection of distinct values.
 ; Tracks membership using hashes and equality.
-(struct/opaque (T Item) [(members (map/T Item unit/T))])
+(export/struct/opaque (T Item) [(members (map/T Item unit/T))])
 
 ; Starts collecting unique items.
 ; Allocates an empty mutable set.
-(fn (create (Item hash/Hash)) [] (T Item) (new T ((map/create Item unit/T))))
+(export/fn (create (Item hash/Hash)) [] (T Item) (new T ((map/create Item unit/T))))
 
 ; Copies the set in its current iteration order without hashing or comparing members.
 ; Membership changes are independent while referenced members remain shared.
-(fn (clone Item) [(items (T Item))] (T Item)
+(export/fn (clone Item) [(items (T Item))] (T Item)
   (new (T Item) (map/clone (get items members))))
 
 ; Removes duplicates from a stream.
 ; Consumes the iterator into a fresh set.
-(fn (of-iter (Item hash/Hash)) [(items (iter/T Item))] (T Item)
+(export/fn (of-iter (Item hash/Hash)) [(items (iter/T Item))] (T Item)
   (iter/fold items ((create Item))
     (lambda [out item] (do (insert out item) out))))
 
 ; Collects distinct successful items into a fresh set or stops at the first error.
-(fn (try-of-iter (Item hash/Hash) E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+(export/fn (try-of-iter (Item hash/Hash) E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
   (iter/fold-results items ((create Item))
     (lambda [out item] (do (insert out item) out))))
 
 ; Counts distinct elements.
 ; @returns the current number of members.
-(fn (size Item) [(items (T Item))] i32/T (map/size (get items members)))
+(export/fn (size Item) [(items (T Item))] i32/T (map/size (get items members)))
 
 ; Tests membership without modifying the set.
 ; @returns `true` if an equal item is present.
-(fn (contains (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/contains (get items members) item))
+(export/fn (contains (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/contains (get items members) item))
 
 ; Adds an item and detects duplicates.
 ; @returns `true` only for a new member.
-(fn (insert (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T
+(export/fn (insert (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T
   (let/* [
     (members (get items members))
     (before (map/size members))]
@@ -49,31 +49,31 @@
 
 ; Discards a member.
 ; @returns `true` only if the item was present.
-(fn (remove (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/remove (get items members) item))
+(export/fn (remove (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/remove (get items members) item))
 
 ; Enumerates members in a predictable order.
 ; @returns a snapshot sorted in ascending order.
-(fn (values (Item order/Ord)) [(items (T Item))] (array/T Item) (map/keys (get items members)))
+(export/fn (values (Item order/Ord)) [(items (T Item))] (array/T Item) (map/keys (get items members)))
 
 ; Enumerates members without requiring an ordering.
 ; @returns a snapshot in unspecified order.
-(fn (values-unsorted Item) [(items (T Item))] (array/T Item)
+(export/fn (values-unsorted Item) [(items (T Item))] (array/T Item)
   (map/keys-unsorted (get items members)))
 
 ; Returns at most `limit` members in the order of `values-unsorted`.
 ; Like `map/preview`, reads at most `max(64, limit)` buckets and may return fewer members or none.
 ; A nonpositive limit gives an empty array.
-(fn (preview Item) [(items (T Item)) (limit i32/T)] (array/T Item)
+(export/fn (preview Item) [(items (T Item)) (limit i32/T)] (array/T Item)
   (map/preview-keys (get items members) limit))
 
 ; Combines the members of two sets, retaining the left object when two members compare equal.
 ; @returns a fresh set containing every item present in either input.
-(fn (union (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+(export/fn (union (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (new (T Item) (map/union (get left members) (get right members))))
 
 ; Finds shared members.
 ; @returns a fresh set containing only items present in both inputs.
-(fn (intersection (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+(export/fn (intersection (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (new (T Item)
     (if (< (size right) (size left))
       (map/intersection (get right members) (get left members))
@@ -81,15 +81,15 @@
 
 ; Excludes items present in the second set.
 ; @returns a fresh set of members unique to the left input.
-(fn (difference (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+(export/fn (difference (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (new (T Item) (map/difference (get left members) (get right members))))
 
 ; Checks whether one set is contained in another.
 ; @returns `true` when every left member also belongs to the right set.
-(fn (is-subset (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
+(export/fn (is-subset (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
   (map/is-key-subset (get left members) (get right members)))
 
-(fn/private (same (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
+(fn (same (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
   (and (= (size left) (size right)) (is-subset left right)))
 
 (impl equal/Eq T (equal same))

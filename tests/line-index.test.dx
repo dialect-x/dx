@@ -4,7 +4,7 @@
 (import std/reader)
 (import std/text)
 
-(fn/private agrees [(s text/T)] bool/T
+(fn agrees [(s text/T)] bool/T
   (let index (line-index/create s)
     (iter/all (iter/range 0 (+ 1 (text/code-unit-length s))) (lambda [at]
       (let/* [

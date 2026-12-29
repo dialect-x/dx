@@ -4,30 +4,30 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(file text/T) (source text/T)] unit/T
+(fn save [(file text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file file bytes) ((Ok _) ()) (_ (trap))))
     (_ (trap))))
 
-(fn/private program [(explicit bool/T)] text/T
+(fn program [(explicit bool/T)] text/T
   (let loop-body (lambda [(label text/T) (guard text/T) (body text/T)]
     (let input "(do (read) (iter/next cursor))"
       (if explicit
         (text/format "(while " label "true (match " input " ((Some x)" guard " " body ") (_ (break))))")
         (text/format "(while/let " label "(Some x) " input guard " " body ")"))))
     (text/format "\n(import std/iter)\n"
-      "(import/fn read \"host\" \"read\" [] unit/T)\n"
-      "(import/fn visit \"host\" \"visit\" [i32/T] bool/T)\n"
-      "(fn run [(end i32/T)] unit/T\n  (let cursor (iter/range 0 end)\n    "
+      "(export/import/fn read \"host\" \"read\" [] unit/T)\n"
+      "(export/import/fn visit \"host\" \"visit\" [i32/T] bool/T)\n"
+      "(export/fn run [(end i32/T)] unit/T\n  (let cursor (iter/range 0 end)\n    "
       (loop-body ":outer " "" (text/format "\n      (do\n        (while true\n"
         "          (if (= x 1) (continue :outer)\n"
         "            (if (= x 3) (break :outer) (break))))\n"
         "        (do (visit x) ()))")) "))\n"
-      "(fn guarded [] unit/T\n  (let cursor (iter/range 0 5)\n    "
+      "(export/fn guarded [] unit/T\n  (let cursor (iter/range 0 5)\n    "
       (loop-body "" " :when (visit x)" "(do (visit (+ x 10)) ())") "))\n")))
 
 ; Generates matching loop lowerings and independently rejected control transfers.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let bad (array/literal _
     "(break)"
     "(continue :missing)"
@@ -41,4 +41,4 @@
       (save "patterns.dx" (program false))
       (save "explicit.dx" (program true))
       (iter/for-each (iter/range 0 (array/length bad)) (lambda [i]
-        (save (text/format "bad" i ".dx") (text/format "(fn bad [] unit/T " (array/get bad i) ")")))))))
+        (save (text/format "bad" i ".dx") (text/format "(export/fn bad [] unit/T " (array/get bad i) ")")))))))

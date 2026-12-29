@@ -7,18 +7,18 @@
 (import std/text)
 (import std/wasm)
 
-(struct/private Reply [(wasm text/T) (inputs (array/T json/T)) (hosts (array/T json/T))] :derive [json/Decode])
+(struct Reply [(wasm text/T) (inputs (array/T json/T)) (hosts (array/T json/T))] :derive [json/Decode])
 
 ; Separates the launcher's NUL-delimited metadata from the binary core module.
-(struct Frame [(metadata text/T) (core byte-array/T)])
+(export/struct Frame [(metadata text/T) (core byte-array/T)])
 
-(fn/private valid-digest [(value text/T)] bool/T
+(fn valid-digest [(value text/T)] bool/T
   (and (= (text/code-unit-length value) 64)
     (match (hex/decode value)
       ((Ok bytes) (text/= value (hex/encode bytes)))
       (_ false))))
 
-(fn/private append-input [(out text/Builder) (item json/T)] (result/T unit/T text/T)
+(fn append-input [(out text/Builder) (item json/T)] (result/T unit/T text/T)
   (match item
     ((Array (:array (String path) digest)) :when (and (! (text/= path "")) (! (text/contains path "\u0000")))
       (let mark (match digest
@@ -29,7 +29,7 @@
     (_ (raise "Invalid component input path"))))
 
 ; Checks the complete compiler reply before exposing the first byte to the launcher.
-(fn decode [(source text/T)] (result/T Frame text/T)
+(export/fn decode [(source text/T)] (result/T Frame text/T)
   (let/* [
     (reply (try/result ((json/read-as Reply) source) :map-error text/of))
     (hosts (get reply hosts))
@@ -46,7 +46,7 @@
     (variant _ Ok (new Frame (text/of-builder out) bytes))))
 
 ; Requires the selected world to belong to the root package even when a dependency exports its name.
-(fn check-world [(world text/T) (directory text/T) (source text/T)] (result/T unit/T text/T)
+(export/fn check-world [(world text/T) (directory text/T) (source text/T)] (result/T unit/T text/T)
   (match (text/split-once world "/")
     ((Some {first package second name})
       (match (text/split-once name "@")
@@ -60,7 +60,7 @@
         (_ (raise "Invalid WIT world"))))
     (_ (raise "Invalid WIT world"))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Decodes component inputs or checks a world.

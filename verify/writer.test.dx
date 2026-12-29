@@ -4,9 +4,9 @@
 (import std/option)
 (import std/text)
 
-(struct/private Root [(expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))] :derive [json/Encode])
+(struct Root [(expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))] :derive [json/Encode])
 
-(fn/private report [(item json/T) (expected text/T)] bool/T
+(fn report [(item json/T) (expected text/T)] bool/T
   (match (json/field item "report")
     ((Some (String value)) (text/= value expected))
     (_ false)))

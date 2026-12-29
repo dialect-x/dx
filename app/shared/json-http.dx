@@ -5,10 +5,10 @@
 (import std/text)
 
 ; Identifies why an HTTP message cannot carry a UTF-8 JSON-RPC document.
-(enum Error (Missing) (Repeated) (Malformed) (WrongType) (WrongCharset))
+(export/enum Error (Missing) (Repeated) (Malformed) (WrongType) (WrongCharset))
 
 ; Requires one application/json field and accepts only UTF-8 when a charset is supplied.
-(fn (check (Message http/Headers)) [(message Message)] (result/T unit/T Error)
+(export/fn (check (Message http/Headers)) [(message Message)] (result/T unit/T Error)
   (match (http/content-type message)
     ((Err (Missing)) (raise (variant Error Missing)))
     ((Err (Repeated)) (raise (variant Error Repeated)))

@@ -9,59 +9,59 @@
 (import std/vector)
 
 ; Keep rendering lazy and reachable only from defaulted options.
-(struct/private (Default A) [(value A) (render (-> A text/T :effects []))])
+(struct (Default A) [(value A) (render (-> A text/T :effects []))])
 
 ; The scanner cares where a value occurs.
 ; Conversion is independent of that position, so named and positional integers share a single rule.
-(enum/private Kind (Flag) (VersionOption text/T) (Option text/T) (Required) (Optional) (Rest))
+(enum Kind (Flag) (VersionOption text/T) (Option text/T) (Required) (Optional) (Rest))
 
 ; Constrains the accepted durations in a command declaration.
-(struct/opaque DurationBounds [(min i64/T) (max i64/T) (describe (-> text/T :effects []))])
+(export/struct/opaque DurationBounds [(min i64/T) (max i64/T) (describe (-> text/T :effects []))])
 
 ; Keep lookup results independent of parsers and help callbacks.
 ; Preserve the original option when a lookup returns it directly.
-(enum/private Fallback
+(enum Fallback
   (Absent) (Text (option/T text/T)) (Integer (option/T i32/T)) (Decimal f64/T) (Duration (option/T duration/T)))
 
 ; A typed declaration carries its own parser and help writer so unused conversions can be removed.
-(enum/private Conversion
+(enum Conversion
   (Text (option/T text/T))
   (Typed Fallback bool/T (-> T Spec text/T (result/T unit/T Error) :effects [])
     (-> text/Builder unit/T :effects [])))
 
 ; Declares one input to a command.
 ; Describes its syntax, validation rules and help text.
-(struct/opaque Spec [(kind Kind) (conversion Conversion)
+(export/struct/opaque Spec [(kind Kind) (conversion Conversion)
   (name text/T) (short text/T :default "") (help text/T)
   (choices (array/T text/T) :default (array/literal _)) (required bool/T :default false) (repeatable bool/T :default false) (index (option/T (map/T text/T i32/T)) :optional)])
 
 ; Associates typed values with accepted argument spellings.
 ; Retains the declaration and the values used to decode selections.
-(struct/opaque (Choices A) [(spec Spec) (items (array/T A))])
-(type/alias/private (Occurrences A) (map/T text/T (vector/T A)))
+(export/struct/opaque (Choices A) [(spec Spec) (items (array/T A))])
+(type/alias (Occurrences A) (map/T text/T (vector/T A)))
 
 ; Inspects a successful parse by argument name.
 ; Keeps explicit occurrences, typed values and fallbacks available for lookup.
-(struct/opaque T [(entries (Occurrences text/T)) (mut numbers (option/T (Occurrences i32/T)))
+(export/struct/opaque T [(entries (Occurrences text/T)) (mut numbers (option/T (Occurrences i32/T)))
   (mut decimals (option/T (Occurrences f64/T)))
   (mut durations (option/T (Occurrences duration/T)))
   (fallbacks (map/T text/T Fallback))])
 
 ; Decides how to handle a single command invocation.
 ; Carries a decoded value of type A, help text or a version string.
-(enum (Action A) (Run A) (Help text/T) (Version text/T))
+(export/enum (Action A) (Run A) (Help text/T) (Version text/T))
 
 ; Registers a named subcommand.
 ; Pairs its tag with a summary and local declarations.
-(struct/opaque (Command A) [(tag A) (name text/T) (summary text/T) (specs (array/T Spec))])
+(export/struct/opaque (Command A) [(tag A) (name text/T) (summary text/T) (specs (array/T Spec))])
 
 ; Selects a subcommand without invoking a handler.
 ; Inspects the selected tag and arguments or handles a usage or version request.
-(enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
+(export/enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
 
 ; Diagnoses a command line or its declarations.
 ; Identifies invalid declarations, unknown inputs, missing arguments, conversion failures and invalid combinations.
-(enum Error
+(export/enum Error
   (UnknownCommand text/T (option/T text/T))
   (InCommand text/T Error)
   (BadSpec text/T)
@@ -78,45 +78,45 @@
   (InvalidInteger text/T text/T i32/T i32/T)
   (InvalidChoice text/T text/T (array/T text/T)))
 
-(fn/private empty [] T
+(fn empty [] T
   (new T (map/create) (variant _ None) (variant _ None) (variant _ None) (map/create)))
 
 ; Declares a switch that takes no value.
 ; Accepts a single occurrence and exposes its presence through has.
-(fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
+(export/fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Flag) conversion (variant Conversion Text (variant _ None)) :name :short :help}))
 
 ; Supports repeated switches such as verbosity levels.
 ; Allows multiple occurrences and retrieves the total with count.
-(fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
+(export/fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
   (with (flag name short help) {repeatable true}))
 
 ; Advertises a version string in a command.
 ; Registers --version with an optional short alias and custom help.
-(fn version [(value text/T) (short text/T :default "") (help text/T :default "Show version and exit.")] Spec
+(export/fn version [(value text/T) (short text/T :default "") (help text/T :default "Show version and exit.")] Spec
   (new Spec {kind (variant Kind VersionOption value) conversion (variant Conversion Text (variant _ None)) name "version" :short :help}))
 
 ; Declares a named text argument.
 ; Specifies its value label, short alias, fallback and presence requirement.
-(fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+(export/fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "") (fallback (option/T text/T) :optional) (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (variant Conversion Text fallback) :required :name :short :help}))
 
 ; Allows several values for one named text option.
 ; Accepts repeated occurrences and retains their input order.
-(fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+(export/fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] Spec
   (with (option name short label help) {repeatable true}))
 
-(fn/private describe-default [(out text/Builder) (value text/T)] unit/T
+(fn describe-default [(out text/Builder) (value text/T)] unit/T
   (text/append out (text/format " (default: " value ")")))
 
-(fn/private describe-integer [(out text/Builder) (min i32/T) (max i32/T) (fallback (option/T i32/T))] unit/T
+(fn describe-integer [(out text/Builder) (min i32/T) (max i32/T) (fallback (option/T i32/T))] unit/T
   (match fallback
     ((None) (text/append out (text/format " (range: " min ".." max ")")))
     ((Some value) (text/append out (text/format " (range: " min ".." max ", default: " value ")")))))
 
-(fn/private integer-rule [(min i32/T) (max i32/T) (fallback (option/T i32/T))] Conversion
+(fn integer-rule [(min i32/T) (max i32/T) (fallback (option/T i32/T))] Conversion
   (let/* [
     (saved (if (option/is-some fallback) (variant Fallback Integer fallback) (variant _ Absent)))
     (valid (match fallback
@@ -128,31 +128,31 @@
 
 ; Validates a named count or index.
 ; Declares a signed integer option with inclusive bounds and an optional fallback.
-(fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
+(export/fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (integer-rule min max fallback) :required :name :short :help}))
 
 ; Collects repeated numeric options.
 ; Validates every supplied integer against the same inclusive bounds.
-(fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
+(export/fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "") (required bool/T :default false)] Spec
   (with (integer name short label min max :help help :required required) {repeatable true}))
 
-(fn/private (snapshot A) [(entries (Occurrences A)) (name text/T)] (array/T A)
+(fn (snapshot A) [(entries (Occurrences A)) (name text/T)] (array/T A)
   (match (map/get entries name)
     ((None) (array/literal A))
     ((Some items) (array/of-vector items))))
 
 ; Retrieves all explicitly supplied integers.
 ; @returns a snapshot in input order excluding any fallback.
-(fn numbers [(args T) (name text/T)] (array/T i32/T)
+(export/fn numbers [(args T) (name text/T)] (array/T i32/T)
   (typed-values (get args numbers) name))
 
 ; Reads the effective integer for a declaration.
 ; @returns the last explicit value or the declared fallback when present.
-(fn number [(args T) (name text/T)] (option/T i32/T)
+(export/fn number [(args T) (name text/T)] (option/T i32/T)
   (match (last-typed (get args numbers) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
@@ -161,11 +161,11 @@
 
 ; Reads a guaranteed integer after parsing.
 ; Uses the effective value and traps if neither input nor fallback exists.
-(fn expect-number [(args T) (name text/T)] i32/T
+(export/fn expect-number [(args T) (name text/T)] i32/T
   (match (number args name) ((Some item) item) ((None) (trap))))
 
 ; Allocate a typed store only on its first successful conversion.
-(fn/private (record-typed A) [(store (option/T (Occurrences A))) (name text/T) (item A)]
+(fn (record-typed A) [(store (option/T (Occurrences A))) (name text/T) (item A)]
   (option/T (Occurrences A))
   (match store
     ((Some entries) (do (map/push entries name item) store))
@@ -173,29 +173,29 @@
       (let entries ((map/create text/T (vector/T A)))
         (do (map/push entries name item) (variant _ Some entries))))))
 
-(fn/private (typed-values A) [(store (option/T (Occurrences A))) (name text/T)] (array/T A)
+(fn (typed-values A) [(store (option/T (Occurrences A))) (name text/T)] (array/T A)
   (match store
     ((Some entries) (snapshot entries name))
     ((None) (array/literal _))))
 
-(fn/private (last-typed A) [(store (option/T (Occurrences A))) (name text/T)] (option/T A)
+(fn (last-typed A) [(store (option/T (Occurrences A))) (name text/T)] (option/T A)
   (let/* [
     (entries (try/option store))
     (items (try/option (map/get entries name)))]
     (vector/maybe-get items (- (vector/length items) 1))))
 
-(fn/private record-integer [(output T) (spec Spec) (arg text/T) (min i32/T) (max i32/T)] (result/T unit/T Error)
+(fn record-integer [(output T) (spec Spec) (arg text/T) (min i32/T) (max i32/T)] (result/T unit/T Error)
   (match (text/parse-i32 arg)
     ((Some n) :when (and (<= min n) (<= n max))
       (variant _ Ok (set output numbers (record-typed (get output numbers) (get spec name) n))))
     (_ (raise (variant _ InvalidInteger (label spec) arg min max)))))
 
-(fn/private record-decimal [(output T) (spec Spec) (arg text/T)] (result/T unit/T Error)
+(fn record-decimal [(output T) (spec Spec) (arg text/T)] (result/T unit/T Error)
   (match (f64/of-text arg)
     ((Some n) (variant _ Ok (set output decimals (record-typed (get output decimals) (get spec name) n))))
     ((None) (raise (variant _ InvalidDecimal (label spec) arg)))))
 
-(fn/private decimal-rule [(fallback (option/T (Default f64/T)))] Conversion
+(fn decimal-rule [(fallback (option/T (Default f64/T)))] Conversion
   (match fallback
     ((None) (variant _ Typed (variant _ Absent) true record-decimal (lambda [_] ())))
     ((Some item)
@@ -205,31 +205,31 @@
 
 ; Declares a named floating-point argument.
 ; Validates each supplied value as a decimal and optionally requires its presence.
-(fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
+(export/fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ None)) :required :name :short :help}))
 
 ; Provides a default for a named decimal option.
 ; Uses the supplied floating-point fallback when the option is absent.
-(fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
+(export/fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
     (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ Some item)) :name :short :help})))
 
 ; Accepts several decimal values under one option name.
 ; Enables repeated occurrences and optionally requires at least one.
-(fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
+(export/fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
   (with (decimal name short label help required) {repeatable true}))
 
 ; Retrieves all supplied floating-point arguments.
 ; @returns the explicit decimals in order without adding defaults.
-(fn decimal-values [(args T) (name text/T)] (array/T f64/T)
+(export/fn decimal-values [(args T) (name text/T)] (array/T f64/T)
   (typed-values (get args decimals) name))
 
 ; Inspects an optional floating-point argument.
 ; @returns the last supplied decimal or its declared fallback.
-(fn decimal-value [(args T) (name text/T)] (option/T f64/T)
+(export/fn decimal-value [(args T) (name text/T)] (option/T f64/T)
   (match (last-typed (get args decimals) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
@@ -239,12 +239,12 @@
 ; Reads a decimal guaranteed by the specification.
 ; Traps if neither an argument nor a fallback is available.
 ; @returns the effective value.
-(fn expect-decimal [(args T) (name text/T)] f64/T
+(export/fn expect-decimal [(args T) (name text/T)] f64/T
   (match (decimal-value args name) ((Some item) item) ((None) (trap))))
 
 ; Declares inclusive limits on durations.
 ; Reversed limits and defaults outside them invalidate the declaration.
-(fn duration-bounds [(min (option/T duration/T) :optional) (max (option/T duration/T) :optional)] DurationBounds
+(export/fn duration-bounds [(min (option/T duration/T) :optional) (max (option/T duration/T) :optional)] DurationBounds
   (new DurationBounds
     (match min ((Some value) (duration/nanoseconds value)) (_ (i64/literal "-9223372036854775808")))
     (match max ((Some value) (duration/nanoseconds value)) (_ (i64/literal "9223372036854775807")))
@@ -258,11 +258,11 @@
           ((None) "")))))))
 
 ; Compare signed ticks directly to avoid overflow at the endpoints.
-(fn/private within [(bounds DurationBounds) (n duration/T)] bool/T
+(fn within [(bounds DurationBounds) (n duration/T)] bool/T
   (let ticks (duration/nanoseconds n)
     (and (i64/<= (get bounds min) ticks) (i64/<= ticks (get bounds max)))))
 
-(fn/private record-duration [(output T) (spec Spec) (arg text/T) (bounds (option/T DurationBounds))]
+(fn record-duration [(output T) (spec Spec) (arg text/T) (bounds (option/T DurationBounds))]
   (result/T unit/T Error)
   (match (duration/parse arg)
     ((None) (raise (variant _ InvalidDuration (label spec) arg)))
@@ -272,7 +272,7 @@
           (raise (variant _ DurationOutOfRange (label spec) arg (apply (get b describe)))))
         (_ (variant _ Ok (set output durations (record-typed (get output durations) (get spec name) n))))))))
 
-(fn/private describe-duration [(out text/Builder) (bounds (option/T DurationBounds))
+(fn describe-duration [(out text/Builder) (bounds (option/T DurationBounds))
   (fallback (option/T (Default duration/T)))] unit/T
   (let description (match bounds ((Some b) (apply (get b describe))) (_ ""))
     (do (text/append out " (units: ns, us, ms, s)")
@@ -282,7 +282,7 @@
         ((None) ())))))
 
 ; Capture the same bounds for scanning and help without retaining either implementation in unrelated commands.
-(fn/private duration-rule [(bounds (option/T DurationBounds))
+(fn duration-rule [(bounds (option/T DurationBounds))
   (fallback (option/T (Default duration/T)) :optional)] Conversion
   (let/* [
     (value (match fallback
@@ -298,38 +298,38 @@
       (lambda [output spec arg] (record-duration output spec arg bounds))
       (lambda [out] (describe-duration out bounds fallback)))))
 
-(fn/private default-duration-rule [(bounds (option/T DurationBounds)) (fallback duration/T)] Conversion
+(fn default-duration-rule [(bounds (option/T DurationBounds)) (fallback duration/T)] Conversion
   (duration-rule bounds (new Default fallback (lambda [value] (text/of value)))))
 
 ; Declares a named time interval.
 ; Validates a duration with a unit suffix and optionally requires the option.
-(fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
+(export/fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Option label) conversion (duration-rule bounds) :required :name :short :help}))
 
 ; Provides a default timeout or interval.
 ; Uses the fallback duration when the named option is absent.
-(fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
+(export/fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Option label) conversion (default-duration-rule bounds fallback) :name :short :help}))
 
 ; Accepts multiple intervals under one option name.
 ; Validates each occurrence and optionally requires at least one.
-(fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
+(export/fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)
   (bounds (option/T DurationBounds) :optional)] Spec
   (with (apply duration name short label help required bounds) {repeatable true}))
 
 ; Reads a sequence of explicit time intervals.
 ; @returns parsed durations in input order excluding defaults.
-(fn duration-values [(args T) (name text/T)] (array/T duration/T)
+(export/fn duration-values [(args T) (name text/T)] (array/T duration/T)
   (typed-values (get args durations) name))
 
 ; Inspects a single interval after parsing.
 ; @returns the last supplied duration or its fallback when available.
-(fn duration-value [(args T) (name text/T)] (option/T duration/T)
+(export/fn duration-value [(args T) (name text/T)] (option/T duration/T)
   (match (last-typed (get args durations) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
@@ -339,90 +339,90 @@
 ; Retrieves a guaranteed time interval.
 ; Traps if neither an argument nor a fallback is available.
 ; @returns the effective duration.
-(fn expect-duration [(args T) (name text/T)] duration/T
+(export/fn expect-duration [(args T) (name text/T)] duration/T
   (match (duration-value args name) ((Some item) item) ((None) (trap))))
 
 ; Requires a positional text argument.
 ; Reports a missing argument if the position is empty.
-(fn required [(name text/T) (help text/T :default "")] Spec
+(export/fn required [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (variant Conversion Text (variant _ None)) :name :help}))
 
 ; Requires a positional time interval.
 ; Validates the argument as a duration with a unit suffix.
-(fn required-duration [(name text/T) (help text/T :default "")
+(export/fn required-duration [(name text/T) (help text/T :default "")
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Required) conversion (duration-rule bounds) :name :help}))
 
 ; Allows a trailing interval to be omitted.
 ; Validates a supplied duration and leaves a missing position empty.
-(fn optional-duration [(name text/T) (help text/T :default "")
+(export/fn optional-duration [(name text/T) (help text/T :default "")
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (duration-rule bounds) :name :help}))
 
 ; Supplies a default positional interval.
 ; Uses the fallback duration when the argument is absent.
-(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")
+(export/fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (default-duration-rule bounds fallback) :name :help}))
 
 ; Accepts a trailing sequence of intervals.
 ; Parses every remaining positional as a duration and optionally requires one or more.
-(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)
+(export/fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)
   (bounds (option/T DurationBounds) :optional)] Spec
   (new Spec {kind (variant Kind Rest) conversion (duration-rule bounds) :name :help :required}))
 
 ; Requires a positional decimal number.
 ; Rejects a missing or malformed floating-point argument.
-(fn required-decimal [(name text/T) (help text/T :default "")] Spec
+(export/fn required-decimal [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (decimal-rule (variant _ None)) :name :help}))
 
 ; Accepts an optional positional decimal.
 ; Validates the value when present and preserves absence otherwise.
-(fn optional-decimal [(name text/T) (help text/T :default "")] Spec
+(export/fn optional-decimal [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ None)) :name :help}))
 
 ; Provides a positional decimal default.
 ; Uses the fallback number when the argument is omitted.
-(fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] Spec
+(export/fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
     (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ Some item)) :name :help})))
 
 ; Reads trailing decimal arguments.
 ; Validates each remaining positional and optionally requires a nonempty sequence.
-(fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
+(export/fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (decimal-rule (variant _ None)) :name :help :required}))
 
 ; Requires a positional count or index.
 ; Checks the supplied integer against inclusive minimum and maximum values.
-(fn required-integer [(name text/T) (help text/T :default "")
+(export/fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] Spec
   (new Spec {kind (variant Kind Required) conversion (integer-rule min max (variant _ None)) :name :help}))
 
 ; Allows a positional integer to be omitted.
 ; Applies inclusive bounds and optionally supplies a fallback.
-(fn optional-integer [(name text/T) (help text/T :default "")
+(export/fn optional-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (integer-rule min max fallback) :name :help}))
 
 ; Allows an optional positional string.
 ; Uses the declared text fallback when available.
-(fn optional [(name text/T) (help text/T :default "") (fallback (option/T text/T) :optional)] Spec
+(export/fn optional [(name text/T) (help text/T :default "") (fallback (option/T text/T) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (variant Conversion Text fallback) :name :help}))
 
 ; Gathers trailing positional strings.
 ; Accepts the remaining words in order and optionally requires at least one.
-(fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
+(export/fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (variant Conversion Text (variant _ None)) :name :help :required}))
 
 ; Gathers trailing integer arguments.
 ; Applies the same inclusive bounds to each remaining positional argument.
-(fn rest-integers [(name text/T) (help text/T :default "")
+(export/fn rest-integers [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (integer-rule min max (variant _ None)) :name :help :required}))
 
-(fn/private indexed [(spec Spec) (choices (array/T text/T))] Spec
+(fn indexed [(spec Spec) (choices (array/T text/T))] Spec
   (let index ((map/create text/T i32/T))
     (do
       (array/fold choices 0 (lambda [i word] (do (map/put index word i) (+ i 1))))
@@ -430,30 +430,30 @@
 
 ; Restricts an argument to a set of words.
 ; Copies the accepted spellings into an indexed declaration.
-(fn one-of [(spec Spec) (choices (array/T text/T))] Spec
+(export/fn one-of [(spec Spec) (choices (array/T text/T))] Spec
   (indexed spec (array/clone choices)))
 
 ; Parses words into values of a custom type.
 ; Associates each value with its spelling and retains a snapshot of the alternatives.
-(fn (choices A) [(spec Spec) (values (array/T A)) (spelling (-> A text/T))] (Choices A)
+(export/fn (choices A) [(spec Spec) (values (array/T A)) (spelling (-> A text/T))] (Choices A)
   (let items (array/clone values)
     (new Choices (indexed spec (array/map items spelling)) items)))
 
 ; Declares a named choice with a default.
 ; Includes the fallback among the accepted values before the other alternatives.
-(fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+(export/fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Choices A)
   (default-choices fallback alternatives spelling
     (lambda [word] (option name short label help :fallback word))))
 
 ; Declares a positional choice with a default.
 ; Accepts the fallback spelling and uses that value when the argument is absent.
-(fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+(export/fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Choices A)
   (default-choices fallback alternatives spelling
     (lambda [word] (optional name help :fallback word))))
 
-(fn/private (default-choices A) [(fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+(fn (default-choices A) [(fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (declare (-> text/T Spec))] (Choices A)
   (let/* [
     (items (array/prepend fallback alternatives))
@@ -463,10 +463,10 @@
 
 ; Includes a typed choice in an array of declarations.
 ; Extracts its validation and help specification.
-(fn (choice-spec A) [(choices (Choices A))] Spec
+(export/fn (choice-spec A) [(choices (Choices A))] Spec
   (get choices spec))
 
-(fn/private (resolve-choice A) [(choices (Choices A)) (word text/T)] (option/T A)
+(fn (resolve-choice A) [(choices (Choices A)) (word text/T)] (option/T A)
   (match (get (choice-spec choices) index)
     ((Some index)
       (option/map (map/get index word)
@@ -475,7 +475,7 @@
 
 ; Decodes a selected word into a typed value.
 ; Resolves the effective spelling or returns None if no choice matches.
-(fn (choice A) [(args T) (choices (Choices A))] (option/T A)
+(export/fn (choice A) [(args T) (choices (Choices A))] (option/T A)
   (option/and-then (value args (get (choice-spec choices) name))
     (lambda [word] (resolve-choice choices word))))
 
@@ -484,7 +484,7 @@
 
 ; Decodes a repeated choice argument.
 ; @returns the selected values in input order excluding any fallback.
-(fn (selections A) [(args T) (choices (Choices A))] (array/T A)
+(export/fn (selections A) [(args T) (choices (Choices A))] (array/T A)
   (array/map (values args (get (choice-spec choices) name))
     (lambda [word]
       (match (resolve-choice choices word) ((Some item) item) ((None) (trap))))))
@@ -492,33 +492,33 @@
 ; Decodes a guaranteed selection.
 ; Traps if the spelling cannot be resolved.
 ; @returns its typed value.
-(fn (expect-choice A) [(args T) (choices (Choices A))] A
+(export/fn (expect-choice A) [(args T) (choices (Choices A))] A
   (match (choice args choices) ((Some item) item) ((None) (trap))))
 
 ; Inspects the supplied spellings for an argument.
 ; @returns a snapshot of explicit occurrences in input order.
-(fn values [(args T) (name text/T)] (array/T text/T)
+(export/fn values [(args T) (name text/T)] (array/T text/T)
   (snapshot (get args entries) name))
 
 ; Measures how often an argument appeared.
 ; Counts explicit occurrences without including a fallback.
-(fn count [(args T) (name text/T)] i32/T
+(export/fn count [(args T) (name text/T)] i32/T
   (match (map/get (get args entries) name)
     ((None) 0)
     ((Some items) (vector/length items))))
 
 ; Detects whether the caller supplied an argument.
 ; Checks the explicit entries independently of defaults.
-(fn has [(args T) (name text/T)] bool/T (map/contains (get args entries) name))
+(export/fn has [(args T) (name text/T)] bool/T (map/contains (get args entries) name))
 
 ; Checks whether any declaration in a group has an explicit occurrence.
 ; Matches by name and ignores fallback values.
-(fn has-any [(args T) (specs (array/T Spec))] bool/T :effects []
+(export/fn has-any [(args T) (specs (array/T Spec))] bool/T :effects []
   (array/any specs (lambda [spec] (has args (get spec name)))))
 
 ; Retrieves a single text argument.
 ; @returns the last supplied spelling or an available text fallback.
-(fn value [(args T) (name text/T)] (option/T text/T)
+(export/fn value [(args T) (name text/T)] (option/T text/T)
   (match (map/get (get args entries) name)
     ((None) (match (map/get (get args fallbacks) name)
       ((Some (Text fallback)) fallback)
@@ -528,21 +528,21 @@
 ; Reads a required or defaulted text argument.
 ; Traps if neither an argument nor a fallback is available.
 ; @returns the effective text.
-(fn expect-value [(args T) (name text/T)] text/T
+(export/fn expect-value [(args T) (name text/T)] text/T
   (match (value args name) ((Some item) item) ((None) (trap))))
 
-(fn/private named [(kind Kind)] bool/T
+(fn named [(kind Kind)] bool/T
   (match kind
     ((:or (Flag) (VersionOption _) (Option _)) true)
     (_ false)))
 
-(fn/private label [(spec Spec)] text/T
+(fn label [(spec Spec)] text/T
   (if (named (get spec kind)) (text/format "--" (get spec name)) (get spec name)))
 
-(fn/private short-label [(spec Spec)] text/T
+(fn short-label [(spec Spec)] text/T
   (if (text/= (get spec short) "") "    " (text/format "-" (get spec short) ", ")))
 
-(fn/private describe [(out text/Builder) (spec Spec)] unit/T
+(fn describe [(out text/Builder) (spec Spec)] unit/T
   (let choices (get spec choices)
     (do (text/append out "  ")
       (if (named (get spec kind)) (text/append out (short-label spec)) ())
@@ -564,7 +564,7 @@
         ())
       (text/append out "\n"))))
 
-(fn/private required-usage [(out text/Builder) (specs (array/T Spec))] unit/T
+(fn required-usage [(out text/Builder) (specs (array/T Spec))] unit/T
   (array/for-each specs
     (lambda [spec]
       (match (get spec kind)
@@ -574,10 +574,10 @@
 
 ; Generates usage text without printing it.
 ; Renders the command summary and declared arguments.
-(fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T :effects []
+(export/fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T :effects []
   (command-help name summary (array/literal _) specs))
 
-(fn/private command-help [(name text/T) (summary text/T) (shared (array/T Spec)) (specs (array/T Spec))] text/T
+(fn command-help [(name text/T) (summary text/T) (shared (array/T Spec)) (specs (array/T Spec))] text/T
   (let out (text/builder)
     (do (text/append out (text/format "Usage: " name " [OPTIONS]"))
       (required-usage out shared)
@@ -608,7 +608,7 @@
       (text/of-builder out))))
 
 ; Stop on a second match because the correction must be unique.
-(fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)
+(fn correction [(key text/T) (names (array/T text/T)) (prefix i32/T)
   (at i32/T :default 0) (hint (option/T text/T) :default (variant _ None))] (option/T text/T)
   (if (or (< (text/code-unit-length key) (+ prefix 2)) (= at (array/length names))) hint
     (let name (array/get names at)
@@ -618,7 +618,7 @@
           ((None) (correction key names prefix (+ at 1) (variant _ Some name))))
         (correction key names prefix (+ at 1) hint)))))
 
-(fn/private unknown [(kind text/T) (key text/T) (hint (option/T text/T))] text/T
+(fn unknown [(kind text/T) (key text/T) (hint (option/T text/T))] text/T
   (let message (text/format "unknown " kind " '" key "'")
     (match hint
       ((Some name) (text/format message "\nDid you mean '" name "'?"))
@@ -626,15 +626,15 @@
 
 ; Explains a rejected invocation.
 ; Includes the command name, failure details and a hint for requesting help.
-(fn diagnostic [(name text/T) (error Error)] text/T
+(export/fn diagnostic [(name text/T) (error Error)] text/T
   (match error
     ((InCommand key cause) (diagnostic (text/format name " " key) cause))
     (_ (text/format name ": " (error-message error) "\nTry '" name " --help' for usage."))))
 
-(fn/private invalid-value [(key text/T) (arg text/T) (expected text/T)] text/T
+(fn invalid-value [(key text/T) (arg text/T) (expected text/T)] text/T
   (text/format "invalid " key " '" arg "', expected " expected))
 
-(fn/private error-message [(error Error)] text/T
+(fn error-message [(error Error)] text/T
   (match error
     ((UnknownCommand key hint) (unknown "command" key hint))
     ((InCommand _ cause) (error-message cause))
@@ -654,27 +654,27 @@
     ((InvalidChoice key arg choices)
       (invalid-value key arg (text/format "one of " (text/join choices ", "))))))
 
-(enum/private Scope (Root (array/T text/T)) (Single) (Child (map/T text/T Spec)))
-(enum/private Stop (Complete) (ShowHelp) (ShowVersion text/T) (CommandAt i32/T bool/T) (Suggestions (array/T text/T)))
-(struct/private Parser [(cursor i32/T) (scope Scope) (output T) (options (map/T text/T Spec)) (positional (vector/T Spec)) (argv (array/T text/T))])
-(fn/private valid-name [(name text/T) (at i32/T)] bool/T
+(enum Scope (Root (array/T text/T)) (Single) (Child (map/T text/T Spec)))
+(enum Stop (Complete) (ShowHelp) (ShowVersion text/T) (CommandAt i32/T bool/T) (Suggestions (array/T text/T)))
+(struct Parser [(cursor i32/T) (scope Scope) (output T) (options (map/T text/T Spec)) (positional (vector/T Spec)) (argv (array/T text/T))])
+(fn valid-name [(name text/T) (at i32/T)] bool/T
   (if (= at (text/code-unit-length name)) (> at 0)
     (match (text/code-unit-at name at)
       ((:or (:range 65 90) (:range 97 122) (:range 48 57)) (valid-name name (+ at 1)))
       ((:or 45 95) (and (> at 0) (valid-name name (+ at 1))))
       (_ false))))
 
-(fn/private inherited [(p Parser) (key text/T)] (option/T Spec)
+(fn inherited [(p Parser) (key text/T)] (option/T Spec)
   (match (get p scope)
     ((Child shared) (map/get shared key))
     (_ (variant option/T None))))
 
-(fn/private accepts [(spec Spec) (value text/T)] bool/T
+(fn accepts [(spec Spec) (value text/T)] bool/T
   (match (get spec index)
     ((Some index) (map/contains index value))
     ((None) true)))
 
-(fn/private register [(p Parser) (names (map/T text/T Spec)) (spec Spec)] (result/T unit/T Error)
+(fn register [(p Parser) (names (map/T text/T Spec)) (spec Spec)] (result/T unit/T Error)
   (let/* [
     (name (get spec name))
     (kind (get spec kind))
@@ -724,7 +724,7 @@
           (vector/push pos spec))
         (variant result/T Ok ())))))
 
-(fn/private record [(p Parser) (spec Spec) (arg text/T)] (result/T unit/T Error)
+(fn record [(p Parser) (spec Spec) (arg text/T)] (result/T unit/T Error)
   (let/* [
     (choices (get spec choices))
     (name (get spec name))
@@ -737,7 +737,7 @@
         (raise (variant Error InvalidChoice (label spec) arg (array/clone choices)))
         (do (map/push entries name arg) (variant result/T Ok ()))))))
 
-(fn/private lookup [(p Parser) (key text/T)] (result/T Spec Error)
+(fn lookup [(p Parser) (key text/T)] (result/T Spec Error)
   (match (map/get (get p options) key)
     ((Some spec) (variant result/T Ok spec))
     ((None)
@@ -749,7 +749,7 @@
             (variant option/T None))
             (raise (variant Error UnknownOption key hint))))))))
 
-(fn/private take-value [(p Parser) (spec Spec) (attached (option/T text/T)) (next i32/T) (pos i32/T)] (result/T Stop Error)
+(fn take-value [(p Parser) (spec Spec) (attached (option/T text/T)) (next i32/T) (pos i32/T)] (result/T Stop Error)
   (match attached
     ((Some arg) :when (= (get p cursor) (- next 1))
       (let word (array/get (get p argv) (- next 1))
@@ -764,7 +764,7 @@
         (_ (raise (variant Error MissingValue (label spec))))))))
 
 ; Both parsing and completion need only the first equals sign after the two dashes.
-(fn/private long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
+(fn long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
   (let/* [
     (end (text/scan-to-unit arg 61 :at 2))
     (size (text/code-unit-length arg))
@@ -789,7 +789,7 @@
                   (variant _ None))
                 next pos))))))))
 
-(fn/private short-options [(p Parser) (arg text/T) (at i32/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
+(fn short-options [(p Parser) (arg text/T) (at i32/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
   (let n (text/code-unit-length arg)
     (if (= at n) (scan p next pos true)
       (if (> (text/code-unit-at arg at) 127) (raise (variant Error UnknownOption arg (variant option/T None)))
@@ -808,14 +808,14 @@
                         (variant (option/T text/T) Some (text/slice arg start n))))
                     (take-value p spec attached next pos)))))))))))
 
-(fn/private suggest [(choices (array/T text/T)) (prefix text/T) (base text/T)] (result/T Stop Error)
+(fn suggest [(choices (array/T text/T)) (prefix text/T) (base text/T)] (result/T Stop Error)
   (variant _ Ok (variant Stop Suggestions
     (array/filter-map choices (lambda [word] (option/T text/T)
       (if (text/starts-with word prefix)
         (variant _ Some (text/format base word))
         (variant _ None)))))))
 
-(fn/private option-names [(p Parser)] (array/T text/T)
+(fn option-names [(p Parser)] (array/T text/T)
   (let names ((vector/create text/T))
     (do
       (vector/push names "--help")
@@ -827,7 +827,7 @@
         (_ ()))
       (array/of-vector names))))
 
-(fn/private at-cursor [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
+(fn at-cursor [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
   (let word (array/get (get p argv) at)
     (if (and options (text/starts-with word "-"))
       (if (text/starts-with word "--")
@@ -841,7 +841,7 @@
           ((Some spec) (suggest (get spec choices) word ""))
           (_ (variant result/T Ok (variant Stop Suggestions (array/literal _))))))))))
 
-(fn/private scan [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
+(fn scan [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
   (let/* [
     (argv (get p argv))
     (spec (vector/maybe-get (get p positional) pos))]
@@ -867,7 +867,7 @@
                       (do (try/result (record p item arg))
                         (scan p next (match (get item kind) ((Rest) pos) (_ (+ pos 1))) options))))))))))))))
 
-(fn/private defaults [(output T) (specs (array/T Spec))] unit/T
+(fn defaults [(output T) (specs (array/T Spec))] unit/T
   (array/for-each specs
     (lambda [spec]
       (match (get spec conversion)
@@ -877,7 +877,7 @@
         ((Typed fallback _ _ _) (map/put (get output fallbacks) (get spec name) fallback))
         (_ ())))))
 
-(fn/private prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
+(fn prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
   (let/* [
     (p (new Parser cursor scope output (map/create) (vector/create) argv))
     ; Share the option map specialization while checking names independently of their spelling.
@@ -887,7 +887,7 @@
         (lambda [spec] (register p names spec))))
       (variant result/T Ok p))))
 
-(fn/private check-required [(output T) (specs (array/T Spec))] (result/T unit/T Error)
+(fn check-required [(output T) (specs (array/T Spec))] (result/T unit/T Error)
   (match (array/find specs
     (lambda [spec]
       (and (get spec required) (! (has output (get spec name))))))
@@ -900,7 +900,7 @@
 ; Decodes a validated invocation and preserves help, version requests and errors.
 ; @param argv Argument words without the program name.
 ; @param decode Callback to run once after all required arguments have been found.
-(fn (parse-with A) [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T)) (decode (-> T A))]
+(export/fn (parse-with A) [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T)) (decode (-> T A))]
   (result/T (Action A) Error) :effects [(call decode)]
   (let/* [
     (output (empty))
@@ -917,18 +917,18 @@
 ; Parses a command line without process I/O.
 ; @param argv Argument words without the program name.
 ; @returns an action or a structured error.
-(fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T (Action T) Error) :effects []
+(export/fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T (Action T) Error) :effects []
   (parse-with name summary specs argv (lambda [opts] opts)))
 
 ; Describes a subcommand for dispatch.
 ; Attaches a typed tag, summary and local argument declarations to its name.
-(fn (command A) [(tag A) (name text/T) (summary text/T)
+(export/fn (command A) [(tag A) (name text/T) (summary text/T)
   (specs (array/T Spec) :default (array/literal _))] (Command A)
   (new Command tag name summary specs))
 
 ; Generates the top-level help for a command group.
 ; Lists available subcommands alongside the shared arguments.
-(fn (commands-help A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A)))] text/T
+(export/fn (commands-help A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A)))] text/T
   (let out (text/builder)
     (do
       (text/append out (text/format "Usage: " name " [OPTIONS]"))
@@ -945,7 +945,7 @@
       (text/append out (text/format "\nRun '" name " <COMMAND> --help' for details.\n"))
       (text/of-builder out))))
 
-(fn/private (prepare-commands A) [(name text/T) (root Parser) (commands (array/T (Command A)))]
+(fn (prepare-commands A) [(name text/T) (root Parser) (commands (array/T (Command A)))]
   (result/T (map/T text/T (pair/T (Command A) Parser)) Error)
   (let table ((map/create text/T (pair/T (Command A) Parser)))
     (do
@@ -964,7 +964,7 @@
 
 ; Parses a subcommand from an explicit word array.
 ; Combines shared and local declarations and returns the selected tag or requested information.
-(fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A))) (argv (array/T text/T))]
+(export/fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A))) (argv (array/T text/T))]
   (result/T (Dispatch A) Error)
   (let/* [
     (output (empty))
@@ -997,17 +997,17 @@
                     (variant result/T Ok (variant Dispatch Selected (get cmd tag) output))))
                 ((:or (CommandAt _ _) (Suggestions _)) (trap))))))))))
 
-(fn/private words-at-cursor [(words (array/T text/T))] (array/T text/T)
+(fn words-at-cursor [(words (array/T text/T))] (array/T text/T)
   (if (= (array/length words) 0) (array/literal _ "") words))
 
-(fn/private suggestions [(stop (result/T Stop Error))] (array/T text/T)
+(fn suggestions [(stop (result/T Stop Error))] (array/T text/T)
   (match stop
     ((Ok (Suggestions items)) items)
     (_ (array/literal _))))
 
 ; Suggests completions for a single command.
 ; Treats the last word as the current prefix and returns matching candidates.
-(fn complete [(specs (array/T Spec)) (words (array/T text/T))] (array/T text/T)
+(export/fn complete [(specs (array/T Spec)) (words (array/T text/T))] (array/T text/T)
   (let/* [
     (argv (words-at-cursor words))
     (output (empty))]
@@ -1017,7 +1017,7 @@
 
 ; Completes a command line with subcommands.
 ; Suggests command names or uses the selected command’s local and shared declarations.
-(fn (complete-commands A) [(shared (array/T Spec)) (commands (array/T (Command A))) (words (array/T text/T))]
+(export/fn (complete-commands A) [(shared (array/T Spec)) (commands (array/T (Command A))) (words (array/T text/T))]
   (array/T text/T)
   (let/* [
     (argv (words-at-cursor words))

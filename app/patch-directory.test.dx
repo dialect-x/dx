@@ -4,7 +4,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private edit [(source text/T) (steps text/T) (depth i32/T :default 256)] (result/T text/T text/T)
+(fn edit [(source text/T) (steps text/T) (depth i32/T :default 256)] (result/T text/T text/T)
   (match ((json/read-as patch/T) steps)
     ((Ok plan) (patch-directory/edit plan depth source))
     (_ (trap))))

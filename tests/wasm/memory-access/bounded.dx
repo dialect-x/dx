@@ -1,2 +1,2 @@
 ; Allows one page of growth after the operand order checks.
-(memory heap 1 2)
+(export/memory heap 1 2)

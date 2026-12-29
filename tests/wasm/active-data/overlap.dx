@@ -5,10 +5,10 @@
 ; Accepts an empty segment exactly at the end.
 (data heap 65536 [])
 ; Records the value read by the start function.
-(global (mut observed) i32/T -1)
+(export/global (mut observed) i32/T -1)
 
 ; Combines the replaced byte with the UTF-16 length of a pooled literal.
-(fn boot [] unit/T
+(export/fn boot [] unit/T
   (global/set observed (+ (memory/load-byte heap 17) (text/code-unit-length "Dx🙂"))))
 
 ; Observes initialization before any exported function runs.
@@ -19,4 +19,4 @@
 (export "bytes" (memory heap))
 
 ; Reads a second text literal after initialization.
-(fn text-check [] i32/T (text/code-unit-at "Ω" 0))
+(export/fn text-check [] i32/T (text/code-unit-at "Ω" 0))

@@ -4,16 +4,16 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private imported [(items (list/T wasm/Import)) (name text/T)] bool/T
+(fn imported [(items (list/T wasm/Import)) (name text/T)] bool/T
   (list/any items (lambda [item]
     (and (text/= (get item module) "host") (text/= (get item name) name)))))
 
-(fn/private exported [(item wasm/Export) (name text/T)] bool/T
+(fn exported [(item wasm/Export) (name text/T)] bool/T
   (and (text/= (get item name) name)
     (match (get item kind) ((Function) true) (_ false))))
 
 ; Checks the set of host imports or the ordered list of function exports.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array mode file :rest args)
       (let/* [

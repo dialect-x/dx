@@ -26,7 +26,7 @@
     (= (host/ticks) 1)
     (= (host/input 0) -3)))
 
-(fn/private fill [(i i32/T)] bool/T
+(fn fill [(i i32/T)] bool/T
   (if (= i 8193) true
     (and (= (host/read2 i 7) (+ i 8)) (fill (+ i 1)))))
 

@@ -37,17 +37,17 @@ With `Some None`, the first unwrap succeeds and the inner `None` remains a value
 (import std/option :as o)
 (import std/result :as r)
 
-(fn/private choose [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
+(fn choose [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
   (o/T (o/T (r/T (-> i32/T) (-> i32/T))))
   (if (= n 0) (return (variant _ None))
     (variant _ Some (variant _ Some
       (if (= n 1) (variant _ Ok run) (variant _ Err (lambda [] (recover))))))))
 
-(fn/private forward [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
+(fn forward [(n i32/T) (run (-> i32/T)) (recover (-> i32/T))]
   (o/T (r/T (-> i32/T) (-> i32/T)))
   (try/option (choose n run recover)))
 
-(fn/private resolve [(n i32/T)] i32/T :effects []
+(fn resolve [(n i32/T)] i32/T :effects []
   (match (forward n (lambda [] 42) (lambda [] 7))
     ((Some (Ok task)) (task))
     ((Some (Err fallback)) (fallback))
@@ -63,13 +63,13 @@ Here the success case returns a native function and the failure case forwards a 
 ```dx
 (import std/result)
 
-(fn/private double [(x i32/T)] i32/T (+ x x))
+(fn double [(x i32/T)] i32/T (+ x x))
 
-(fn/private choose [(ready bool/T) (fallback (-> i32/T))]
+(fn choose [(ready bool/T) (fallback (-> i32/T))]
   (result/T (FnRef i32/T i32/T) (-> i32/T))
   (if ready (variant _ Ok (ref/func double)) (variant _ Err fallback)))
 
-(fn/private run [(ready bool/T)] i32/T :effects []
+(fn run [(ready bool/T)] i32/T :effects []
   (match (choose ready (lambda [] 7))
     ((Ok f) (apply f 21))
     ((Err f) (f))))

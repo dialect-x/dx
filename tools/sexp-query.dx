@@ -5,10 +5,10 @@
 (import std/sexp)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private records [(source text/T) (name text/T)] unit/T
+(fn records [(source text/T) (name text/T)] unit/T
   (match (sexp/try-read-many-located source)
     ((Err error) (fail (text/of error)))
     ((Ok roots)
@@ -18,7 +18,7 @@
             (cli/println (text/slice source (get root start) (get root end))))
           (_ ())))))))
 
-(fn/private subtrees [(source text/T) (name text/T)] unit/T
+(fn subtrees [(source text/T) (name text/T)] unit/T
   (match (sexp/try-read-many source)
     ((Err error) (fail (text/of error)))
     ((Ok trees)
@@ -30,7 +30,7 @@
               ((Err _) (fail "invalid subtree"))))
           (_ ())))))))
 
-(fn/private run [(original bool/T) (name text/T)] unit/T
+(fn run [(original bool/T) (name text/T)] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (fail "cannot read UTF-8 input"))
     ((Ok source) (if original (records source name) (subtrees source name)))))

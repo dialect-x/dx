@@ -10,43 +10,43 @@
 
 ; Inspects a result type.
 ; Groups the expanded type with its success and error arguments.
-(struct Parts [(type signature/Type) (success signature/Type) (failure signature/Type)])
+(export/struct Parts [(type signature/Type) (success signature/Type) (failure signature/Type)])
 
 ; Recognizes the standard result through aliases.
 ; @returns both payload types when the declaration matches.
-(fn parts [(type signature/Type)] (option/T Parts)
+(export/fn parts [(type signature/Type)] (option/T Parts)
   (match (signature/underlying type)
     ((:as {head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)} base)
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
 ; Recognizes a standard result with a callback in either or both cases.
-(fn callback-result [(type signature/Type)] bool/T
+(export/fn callback-result [(type signature/Type)] bool/T
   (match (parts type)
     ((Some {success success failure failure}) (or (signature/callable success) (signature/callable failure)))
     (_ false)))
 
 ; Identifies a standard result with two callback payloads.
-(fn callback-pair [(type signature/Type)] bool/T
+(export/fn callback-pair [(type signature/Type)] bool/T
   (match (parts type)
     ((Some {success success failure failure}) (and (signature/callable success) (signature/callable failure)))
     (_ false)))
 
 ; Identifies a declared callback in the error payload of a standard result.
-(fn error-callback [(type signature/Type)] bool/T
+(export/fn error-callback [(type signature/Type)] bool/T
   (match (parts type)
     ((Some {failure failure}) (signature/callable failure))
     (_ false)))
 
 ; Checks whether a type denotes the standard result through any aliases.
-(fn is-result [(type signature/Type)] bool/T
+(export/fn is-result [(type signature/Type)] bool/T
   (match (parts type)
     ((Some _) true)
     (_ false)))
 
 ; Checks an early error return.
 ; Requires a known result type on the enclosing function or lambda.
-(fn destination [(source source/Source) (token reader/Form) (name text/T)
+(export/fn destination [(source source/Source) (token reader/Form) (name text/T)
   (output (option/T signature/Type)) (label text/T)] (result/T Parts signature/Error)
   (match output
     ((None) (raise (signature/problem source token
@@ -62,7 +62,7 @@
 
 ; Guides a result operand when only one payload type is known.
 ; Leaves the other parameter open for evidence from the operand.
-(fn partial [(base signature/Type) (failure signature/Type) (site reader/Form) (success (option/T signature/Type))]
+(export/fn partial [(base signature/Type) (failure signature/Type) (site reader/Form) (success (option/T signature/Type))]
   (result/T signature/Constructor signature/Error)
   (match (get base head)
     ((Named {form {value (Group _ (:array _ {value (Group _ (:array _ first second))} :rest))}})

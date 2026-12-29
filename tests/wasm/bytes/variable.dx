@@ -7,56 +7,56 @@
 (import std/text)
 
 ; Creates a buffer filled with sentinel bytes.
-(import/fn make "leb" "make" [i32/T] byte-array/T)
+(export/import/fn make "leb" "make" [i32/T] byte-array/T)
 ; Overwrites one byte.
-(import/fn put "leb" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+(export/import/fn put "leb" "put" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
 ; Reads one byte.
-(import/fn byte "leb" "byte" [byte-array/T i32/T] i32/T)
+(export/import/fn byte "leb" "byte" [byte-array/T i32/T] i32/T)
 ; Measures an unsigned word.
-(import/fn size "leb" "size" [i32/T] i32/T)
+(export/import/fn size "leb" "size" [i32/T] i32/T)
 ; Encodes an unsigned word.
-(import/fn encode "leb" "encode" [i32/T] byte-array/T)
+(export/import/fn encode "leb" "encode" [i32/T] byte-array/T)
 ; Counts bytes in the supplied buffer.
-(import/fn length "leb" "length" [byte-array/T] i32/T)
+(export/import/fn length "leb" "length" [byte-array/T] i32/T)
 ; Reads an unsigned word or returns an error and offset.
-(import/values read "leb" "read" [byte-array/T i32/T i32/T] (pair/T i32/T i32/T))
+(export/import/values read "leb" "read" [byte-array/T i32/T i32/T] (pair/T i32/T i32/T))
 ; Writes an unsigned word or returns an error and offset.
-(import/values write "leb" "write" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i32/T))
+(export/import/values write "leb" "write" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i32/T))
 ; Measures an unsigned wide word.
-(import/fn size64 "leb" "size64" [i64/T] i32/T)
+(export/import/fn size64 "leb" "size64" [i64/T] i32/T)
 ; Encodes an unsigned wide word.
-(import/fn encode64 "leb" "encode64" [i64/T] byte-array/T)
+(export/import/fn encode64 "leb" "encode64" [i64/T] byte-array/T)
 ; Reads an unsigned wide word or returns an error and offset.
-(import/values read64 "leb" "read64" [byte-array/T i32/T i32/T] (pair/T i32/T i64/T))
+(export/import/values read64 "leb" "read64" [byte-array/T i32/T i32/T] (pair/T i32/T i64/T))
 ; Reads a signed word of the requested width.
-(import/values signed "leb" "signed" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i64/T))
+(export/import/values signed "leb" "signed" [byte-array/T i32/T i32/T i32/T] (pair/T i32/T i64/T))
 ; Measures a signed word.
-(import/fn signed-size "leb" "signed-size" [i64/T] i32/T)
+(export/import/fn signed-size "leb" "signed-size" [i64/T] i32/T)
 ; Encodes a signed word.
-(import/fn signed-encode "leb" "signed-encode" [i64/T] byte-array/T)
+(export/import/fn signed-encode "leb" "signed-encode" [i64/T] byte-array/T)
 ; Writes a signed word or returns an error and offset.
-(import/values signed-write "leb" "signed-write" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
+(export/import/values signed-write "leb" "signed-write" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
 ; Writes an unsigned wide word or returns an error and offset.
-(import/values write64 "leb" "write64" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
+(export/import/values write64 "leb" "write64" [byte-array/T i32/T i32/T i64/T] (pair/T i32/T i32/T))
 
-(fn/private expect [(label text/T) (ok bool/T)] unit/T
+(fn expect [(label text/T) (ok bool/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "LEB128 mismatch in " label)) (cli/exit 1))))
 
-(fn/private small [(actual (pair/T i32/T i32/T)) (code i32/T) (expected i32/T)] unit/T
+(fn small [(actual (pair/T i32/T i32/T)) (code i32/T) (expected i32/T)] unit/T
   (let [end value] actual
     (if (and (= end code) (= value expected)) ()
       (do
         (cli/eprintln (text/format "LEB128 expected " code " " expected ", got " end " " value))
         (cli/exit 1)))))
 
-(fn/private wide [(actual (pair/T i32/T i64/T)) (code i32/T) (expected i64/T)] unit/T
+(fn wide [(actual (pair/T i32/T i64/T)) (code i32/T) (expected i64/T)] unit/T
   (let [end value] actual
     (if (and (= end code) (i64/= value expected)) ()
       (do
         (cli/eprintln (text/format "LEB128 expected " code " " expected ", got " end " " value))
         (cli/exit 1)))))
 
-(fn/private buffer [(b byte-array/T) (count i32/T) (start i32/T) (digits byte-array/T)] unit/T
+(fn buffer [(b byte-array/T) (count i32/T) (start i32/T) (digits byte-array/T)] unit/T
   (do
     (expect "length" (= (length b) count))
     (iter/for-each (iter/range 0 count) (lambda [i]
@@ -65,7 +65,7 @@
           (if (and (>= offset 0) (< offset (byte-array/length digits)))
             (byte-array/get digits offset) 165))))))))
 
-(fn/private unsigned32 [(value i32/T) (digits byte-array/T)] unit/T
+(fn unsigned32 [(value i32/T) (digits byte-array/T)] unit/T
   (let/* [
     (n (byte-array/length digits))
     (end (+ 1 n))
@@ -84,7 +84,7 @@
       (small (read b 1 (+ end 1)) end value))))
 
 ; Uses division by 128 and stops when the last digit fits the requested signedness.
-(fn/private reference [(value i64/T) (negative-allowed bool/T)] (list/T i32/T)
+(fn reference [(value i64/T) (negative-allowed bool/T)] (list/T i32/T)
   (let/* [
     (base (i64/from-i32 128))
     (digit (i64/low-bits (i64/rem-unsigned value base)))
@@ -97,7 +97,7 @@
       (list/prepend (+ digit 128) (reference rest negative-allowed)))))
 
 ; Width zero selects an unsigned word.
-(fn/private word [(width i32/T) (value i64/T)] unit/T
+(fn word [(width i32/T) (value i64/T)] unit/T
   (let/* [
     (sign (!= width 0))
     (digits (byte-array/of-array (array/of-list (reference value sign))))
@@ -123,7 +123,7 @@
       (wide (load end) end value)
       (wide (load (+ end 1)) end value))))
 
-(fn/private invalid [(b byte-array/T) (start i32/T) (limit i32/T)] unit/T
+(fn invalid [(b byte-array/T) (start i32/T) (limit i32/T)] unit/T
   (let original (byte-array/clone b)
     (do
       (small (read b start limit) -1 start)
@@ -135,7 +135,7 @@
         (wide (signed b start limit width) -1 (i64/from-i32 start))))
       (buffer b 7 0 original))))
 
-(fn/private unsigned-last [] unit/T
+(fn unsigned-last [] unit/T
   (let/* [
     (padded (make 7))
     (ten (make 12))]
@@ -165,7 +165,7 @@
       (invalid padded -2147483648 7))))
 
 ; Checks the signed final digit before shifting so out-of-range bits cannot wrap away.
-(fn/private signed-last [(width i32/T)] unit/T
+(fn signed-last [(width i32/T)] unit/T
   (let/* [
     (count (i32// (+ width 6) 7))
     (shift (* 7 (- count 1)))
@@ -184,11 +184,11 @@
                 (wide result -4 (i64/from-i32 count))
                 (wide result (+ count 1) (i64/<< (i64/from-i32 digit) (i64/from-i32 shift))))))))))))
 
-(fn/private around [(width i32/T) (edge i64/T)] unit/T
+(fn around [(width i32/T) (edge i64/T)] unit/T
   (iter/for-each (iter/range -1 2) (lambda [delta]
     (word width (i64/+ edge (i64/from-i32 delta))))))
 
-(fn/private signed-width [(width i32/T)] unit/T
+(fn signed-width [(width i32/T)] unit/T
   (let bound (i64/<< (i64/from-i32 1) (i64/from-i32 (- width 1)))
     (do
       (word width (i64/- (i64/from-i32 0) bound))
@@ -203,7 +203,7 @@
       (signed-last width))))
 
 ; Checks independent byte vectors, all truncated limits and every possible final byte.
-(fn check [] unit/T
+(export/fn check [] unit/T
   (do
     (unsigned32 0 (byte-array/literal 0))
     (unsigned32 127 (byte-array/literal 127))

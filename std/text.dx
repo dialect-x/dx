@@ -14,21 +14,21 @@
 
 ; Assembles text from many small fragments.
 ; Keeps fragments in order and tracks their combined UTF-16 length.
-(struct/opaque Builder [(fragments (vector/T text/T)) (mut units i32/T)])
+(export/struct/opaque Builder [(fragments (vector/T text/T)) (mut units i32/T)])
 
 ; Starts assembling a string.
 ; Creates an empty builder with its own fragment storage.
-(fn builder [] Builder
+(export/fn builder [] Builder
   (new Builder ((vector/create text/T)) 0))
 
 ; Finds the current output offset.
 ; Counts UTF-16 code units without joining the fragments.
-(fn builder-length [(out Builder)] i32/T
+(export/fn builder-length [(out Builder)] i32/T
   (get out units))
 
 ; Adds text to a builder.
 ; Retains the fragment and traps if the total length would exceed the signed 32-bit limit.
-(fn append [(out Builder) (fragment text/T)] unit/T
+(export/fn append [(out Builder) (fragment text/T)] unit/T
   (let n (text/code-unit-length fragment)
     (if (= n 0) ()
       (do (if (> n (- 2147483647 (get out units))) (trap) ())
@@ -37,7 +37,7 @@
 
 ; Reads the text assembled so far.
 ; Joins the fragments without clearing the builder and preserves unpaired UTF-16 units.
-(fn of-builder [(out Builder)] text/T
+(export/fn of-builder [(out Builder)] text/T
   (let fragments (get out fragments)
     (match (vector/length fragments)
       (0 "")
@@ -46,7 +46,7 @@
 
 ; Inspects a Unicode character at a UTF-16 offset.
 ; Decodes a single scalar or returns None for an invalid position or surrogate sequence.
-(fn scalar-at [(s text/T) (at i32/T)] (option/T i32/T)
+(export/fn scalar-at [(s text/T) (at i32/T)] (option/T i32/T)
   (let length (text/code-unit-length s)
     (if (i32/greater-equal-unsigned at length) (variant _ None)
       (let high (text/code-unit-at s at)
@@ -62,7 +62,7 @@
           (_ (variant _ Some high)))))))
 
 ; The symbol at i ends at limit and the symbol at j may be missing.
-(fn/private same-symbol [(a text/T) (i i32/T) (limit i32/T) (b text/T) (j i32/T)] bool/T
+(fn same-symbol [(a text/T) (i i32/T) (limit i32/T) (b text/T) (j i32/T)] bool/T
   (and (< j (text/code-unit-length b))
     (= (text/code-unit-at a i) (text/code-unit-at b j))
     (if (= limit (+ i 1)) (= (next-symbol b j) (+ j 1))
@@ -70,7 +70,7 @@
         (= (text/code-unit-at a (+ i 1)) (text/code-unit-at b (+ j 1)))))))
 
 ; The left side has no more UTF-16 units than the right.
-(fn/private one-edit [(a text/T) (b text/T) (delta i32/T)] bool/T
+(fn one-edit [(a text/T) (b text/T) (delta i32/T)] bool/T
   (let/* [
     (n (text/code-unit-length a))
     (m (text/code-unit-length b))
@@ -97,19 +97,19 @@
 ; Checks for exactly one Unicode scalar insertion, deletion, replacement or adjacent swap.
 ; Treats each unpaired UTF-16 unit as one symbol.
 ; Equal strings never match.
-(fn one-edit-apart [(left text/T) (right text/T)] bool/T
+(export/fn one-edit-apart [(left text/T) (right text/T)] bool/T
   (let delta (- (text/code-unit-length right) (text/code-unit-length left))
     (and (>= delta -2) (<= delta 2)
       (if (< delta 0) (one-edit right left (- 0 delta)) (one-edit left right delta)))))
 ; Leave a partial pair in the differing span when the low surrogates differ.
-(fn/private distance-start [(a text/T) (b text/T)] i32/T
+(fn distance-start [(a text/T) (b text/T)] i32/T
   (let at (mismatch b 0 a 0)
     (if (< at 0) (text/code-unit-length a)
       (if (and (> at 0) (= (i32/& (text/code-unit-at a (- at 1)) 64512) 55296))
         (- at 1) at))))
 
 ; Include the matching low surrogate again if the preceding high surrogates differ.
-(fn/private distance-end [(a text/T) (b text/T) (start i32/T) (end i32/T) (delta i32/T)] i32/T
+(fn distance-end [(a text/T) (b text/T) (start i32/T) (end i32/T) (delta i32/T)] i32/T
   (if (= start end) end
     (let unit (text/code-unit-at a (- end 1))
       (if (= unit (text/code-unit-at b (+ (- end 1) delta)))
@@ -117,7 +117,7 @@
         (if (= (i32/& unit 64512) 55296) (+ end 1) end)))))
 
 ; The entire input has already passed UTF-16 validation.
-(fn/private distance-value [(s text/T) (at i32/T)] i32/T
+(fn distance-value [(s text/T) (at i32/T)] i32/T
   (let unit (text/code-unit-at s at)
     (if (= (i32/& unit 64512) 55296)
       (match (scalar-at s at)
@@ -128,20 +128,20 @@
 ; Each column contributes a bit to the mask for its low four bits.
 ; Eight more masks complete the ASCII matches.
 ; For larger scalars intersect up to six octal digit masks and a stop mask to distinguish shorter values.
-(fn/private mark-digits [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bit i64/T)] unit/T
+(fn mark-digits [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bit i64/T)] unit/T
   (let index (if (= value 0) base (+ (+ base 1) (i32/& value 7)))
     (do
       (array/set masks index (i64/| (array/get masks index) bit))
       (if (= value 0) () (mark-digits masks (+ base 9) (i32/>>> value 3) bit)))))
 
-(fn/private matching-columns [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bits i64/T)] i64/T
+(fn matching-columns [(masks (array/T i64/T)) (base i32/T) (value i32/T) (bits i64/T)] i64/T
   (if (= value 0) (i64/& bits (array/get masks base))
     (let next (i64/& bits (array/get masks (+ (+ base 1) (i32/& value 7))))
       (if (i64/= next (i64/from-i32 0)) next (matching-columns masks (+ base 9) (i32/>>> value 3) next)))))
 
 ; Each slot packs a 21-bit scalar below the signed difference at the previous block's right edge.
 ; The initial difference is +1 down the column for the empty prefix.
-(fn/private distance-input [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T)) (n i32/T)] i32/T
+(fn distance-input [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T)) (n i32/T)] i32/T
   (if (= at end) n
     (let value (distance-value s at)
       (do
@@ -151,7 +151,7 @@
 ; Myers's bit-vector recurrence updates up to 64 columns for one scalar at a time.
 ; Up and down encode adjacent differences along the row.
 ; Plus and minus give the changes from the preceding row.
-(fn/private distance-row [(row (array/T i32/T)) (n i32/T) (masks (array/T i64/T)) (last i64/T)
+(fn distance-row [(row (array/T i32/T)) (n i32/T) (masks (array/T i64/T)) (last i64/T)
   (i i32/T) (up i64/T) (down i64/T) (score i32/T)] i32/T
   (if (= i n) score
     (let/* [
@@ -182,7 +182,7 @@
           (i64/& next-plus vertical) (+ score out))))))
 
 ; Reuse one table while streaming the longer input in blocks.
-(fn/private distance-blocks [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T))
+(fn distance-blocks [(s text/T) (at i32/T) (end i32/T) (row (array/T i32/T))
   (n i32/T) (masks (array/T i64/T)) (count i32/T)] i32/T
   (let/* [
     (value (distance-value s at))
@@ -200,10 +200,10 @@
         (if (= next end) (return score) (array/fill masks 0 (i64/from-i32 0) (array/length masks)))) ()))]
     (distance-blocks s next end row n masks length)))
 
-(fn/private count-span [(s text/T) (at i32/T) (end i32/T) (n i32/T)] i32/T
+(fn count-span [(s text/T) (at i32/T) (end i32/T) (n i32/T)] i32/T
   (if (= at end) n (count-span s (next-symbol s at) end (+ n 1))))
 
-(fn/private distance [(a text/T) (b text/T)] i32/T
+(fn distance [(a text/T) (b text/T)] i32/T
   (let/* [
     (_ (if (and (utf16/is-well-formed a) (utf16/is-well-formed b)) () (trap)))
     (delta (- (text/code-unit-length b) (text/code-unit-length a)))
@@ -220,13 +220,13 @@
 ; Counts the minimum number of Unicode scalar insertions, deletions and substitutions.
 ; An adjacent transposition costs two edits.
 ; Equal inputs return zero and other inputs must be well-formed UTF-16.
-(fn levenshtein [(a text/T) (b text/T)] i32/T
+(export/fn levenshtein [(a text/T) (b text/T)] i32/T
   (if (text/= a b) 0
     (if (> (text/code-unit-length a) (text/code-unit-length b)) (distance b a) (distance a b))))
 
 ; Constructs text from Unicode scalar values.
 ; Encodes the scalars in order or reports the index of the first invalid value.
-(fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
+(export/fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
   (let/* [
     (units ((vector/create i32/T)))
     (_ (try/result (iter/try-fold items 0 (lambda [index scalar]
@@ -241,13 +241,13 @@
     (variant result/T Ok (text/from-code-units (array/of-vector units) 0 (vector/length units)))))
 
 ; Every White_Space scalar fits in one UTF-16 unit, so neither scan can split a surrogate pair.
-(fn/private skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
+(fn skip-whitespace [(s text/T) (at i32/T) (step i32/T)] i32/T
   (if (and (i32/less-unsigned at (text/code-unit-length s)) (character/is-whitespace (text/code-unit-at s at)))
     (skip-whitespace s (+ at step) step) at))
 
 ; Copies UTF-16 units from start up to but excluding end, even when a boundary splits a surrogate pair.
 ; Preserves unpaired surrogates and traps on reversed or out-of-bounds indices.
-(fn slice-code-units [(s text/T) (start i32/T) (end i32/T)] text/T
+(export/fn slice-code-units [(s text/T) (start i32/T) (end i32/T)] text/T
   (let/* [
     (_ (if (or (< start 0) (< end start) (> end (text/code-unit-length s))) (trap) ()))
     (size (- end start))
@@ -255,7 +255,7 @@
     (do (u16-array/copy out 0 (ref/cast u16-array/T s) start size)
       (ref/cast text/T out))))
 
-(fn/private trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
+(fn trim-sides [(s text/T) (leading bool/T) (trailing bool/T)] text/T
   (let/* [
     (size (text/code-unit-length s))
     (start (if leading (skip-whitespace s 0 1) 0))
@@ -263,21 +263,21 @@
     (if (= (- end start) size) s (slice-code-units s start end))))
 
 ; Removes leading Unicode whitespace and preserves unpaired UTF-16 units.
-(fn trim-start [(source text/T)] text/T (trim-sides source true false))
+(export/fn trim-start [(source text/T)] text/T (trim-sides source true false))
 
 ; Removes trailing Unicode whitespace and preserves unpaired UTF-16 units.
-(fn trim-end [(source text/T)] text/T (trim-sides source false true))
+(export/fn trim-end [(source text/T)] text/T (trim-sides source false true))
 
 ; Removes Unicode whitespace from both ends and preserves interior whitespace and unpaired UTF-16 units.
-(fn trim [(source text/T)] text/T (trim-sides source true true))
+(export/fn trim [(source text/T)] text/T (trim-sides source true true))
 
 ; Associates a token with its source position.
 ; Keeps the text and its half-open range of scalar offsets, counting each unpaired UTF-16 unit once.
-(struct Word [(value text/T) (start i32/T) (end i32/T)])
-(struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
+(export/struct Word [(value text/T) (start i32/T) (end i32/T)])
+(struct WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
 
 ; Advance over a surrogate pair only when both units are present.
-(fn/private next-symbol [(s text/T) (at i32/T)] i32/T
+(fn next-symbol [(s text/T) (at i32/T)] i32/T
   (let next (+ at 1)
     (match (text/code-unit-at s at)
       ((:range 55296 56319) :when (< next (text/code-unit-length s))
@@ -288,13 +288,13 @@
 
 ; Returns the longest prefix within a UTF-16 code unit budget without splitting a surrogate pair.
 ; Preserves isolated units and returns empty text for a nonpositive limit.
-(fn prefix-code-units [(source text/T) (limit i32/T)] text/T
+(export/fn prefix-code-units [(source text/T) (limit i32/T)] text/T
   (if (<= limit 0) ""
     (if (>= limit (text/code-unit-length source)) source
       (let end (if (> (next-symbol source (- limit 1)) limit) (- limit 1) limit)
         (slice-code-units source 0 end)))))
 
-(fn/private builder-units [(fragments (vector/T text/T)) (index i32/T) (units u16-array/T) (at i32/T)] text/T
+(fn builder-units [(fragments (vector/T text/T)) (index i32/T) (units u16-array/T) (at i32/T)] text/T
   (let/* [
     (part (vector/get fragments index))
     (left (- (u16-array/length units) at))]
@@ -306,14 +306,14 @@
 
 ; Reads the longest builder prefix within a UTF-16 budget without splitting a surrogate pair.
 ; Returns empty text for a nonpositive limit and leaves the builder unchanged.
-(fn builder-prefix [(out Builder) (limit i32/T)] text/T
+(export/fn builder-prefix [(out Builder) (limit i32/T)] text/T
   (if (<= limit 0) ""
     (if (>= limit (builder-length out)) (of-builder out)
       ; One extra unit detects pairs that span two fragments.
       (let prefix (builder-units (get out fragments) 0 (u16-array/repeat 0 (+ limit 1)) 0)
         (prefix-code-units prefix limit)))))
 
-(fn/private next-word [(c WordCursor)] (option/T Word)
+(fn next-word [(c WordCursor)] (option/T Word)
   (let/* [
     (s (get c source))
     (length (text/code-unit-length s))
@@ -338,11 +338,11 @@
 
 ; Tokenizes text separated by ASCII whitespace.
 ; Yields nonempty words and their scalar offsets in source order, preserving unpaired UTF-16 units.
-(fn words [(source text/T)] (iter/T Word)
+(export/fn words [(source text/T)] (iter/T Word)
   (iter/of-cursor (new WordCursor source 0 0)))
 
 ; Returns the offset in the needle of the first mismatch or minus one for a full match.
-(fn/private mismatch [(source text/T) (start i32/T) (needle text/T) (i i32/T)] i32/T
+(fn mismatch [(source text/T) (start i32/T) (needle text/T) (i i32/T)] i32/T
   (if (= i (text/code-unit-length needle)) -1
     (if (!= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i)) i
       (mismatch source start needle (+ i 1)))))
@@ -350,7 +350,7 @@
 ; Checks for a literal at a zero-based UTF-16 offset without copying a substring.
 ; Returns false when the literal would start before the source or end beyond it.
 ; An empty literal matches every offset from zero through the source length.
-(fn matches-at [(source text/T) (literal text/T) (at i32/T)] bool/T
+(export/fn matches-at [(source text/T) (literal text/T) (at i32/T)] bool/T
   (let/* [
     (length (text/code-unit-length source))
     (width (text/code-unit-length literal))]
@@ -364,25 +364,25 @@
 
 ; Checks a literal prefix.
 ; Compares code units at the beginning of the source.
-(fn starts-with [(source text/T) (prefix text/T)] bool/T
+(export/fn starts-with [(source text/T) (prefix text/T)] bool/T
   (if (< (text/code-unit-length source) (text/code-unit-length prefix)) false
     (< (mismatch source 0 prefix 0) 0)))
 
 ; Checks a literal suffix.
 ; Compares code units at the end of the source.
-(fn ends-with [(source text/T) (suffix text/T)] bool/T
+(export/fn ends-with [(source text/T) (suffix text/T)] bool/T
   (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
     (if (< start 0) false (< (mismatch source start suffix 0) 0))))
 
 ; The table records the longest proper prefix which also ends at each position.
-(fn/private build-prefixes [(needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] unit/T
+(fn build-prefixes [(needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] unit/T
   (if (= i (text/code-unit-length needle)) ()
     (if (= (text/code-unit-at needle i) (text/code-unit-at needle matched))
       (do (array/set table i (+ matched 1)) (build-prefixes needle table (+ i 1) (+ matched 1)))
       (if (= matched 0) (build-prefixes needle table (+ i 1) 0)
         (build-prefixes needle table i (array/get table (- matched 1)))))))
 
-(fn/private find-prefix [(source text/T) (needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] i32/T
+(fn find-prefix [(source text/T) (needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] i32/T
   (if (= i (text/code-unit-length source)) -1
     (if (= (text/code-unit-at source i) (text/code-unit-at needle matched))
       (if (= (+ matched 1) (text/code-unit-length needle))
@@ -392,7 +392,7 @@
         (find-prefix source needle table i (array/get table (- matched 1)))))))
 
 ; Returns the first matching offset at or after the requested start or -1 on a miss.
-(fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] i32/T
+(fn find-unit [(source text/T) (unit i32/T) (at i32/T)] i32/T
   ; The first possible ending can exceed signed i32.
   ; Its overshoot is shorter than the needle, so the signed difference still fits.
   (let remaining (- (text/code-unit-length source) at)
@@ -408,14 +408,14 @@
 
 ; Marks up to 63 units immediately before the final unit.
 ; The shift count uses the low six bits of each unit, so collisions can only shorten a skip.
-(fn/private skip-bits [(needle text/T) (stride i32/T) (bits i64/T)] i64/T
+(fn skip-bits [(needle text/T) (stride i32/T) (bits i64/T)] i64/T
   (if (= stride 1) bits
     (let unit (text/code-unit-at needle (- (text/code-unit-length needle) stride))
       (skip-bits needle (- stride 1) (i64/| bits (i64/<< (i64/from-i32 1) (i64/from-i32 unit)))))))
 
 ; A shift smaller than the stride must put this window's last unit in the marked part of the needle.
 ; Full comparisons in this loop stay disjoint until the final possible start or a switch to prefix search.
-(fn/private find-window [(source text/T) (needle text/T) (head i32/T) (tail i32/T)
+(fn find-window [(source text/T) (needle text/T) (head i32/T) (tail i32/T)
   (stride i32/T) (bits i64/T) (at i32/T) (checked-end i32/T) (prior i32/T)] i32/T
   (let n (text/code-unit-length needle)
     ; The unsigned bound also handles a miss from find-unit.
@@ -440,7 +440,7 @@
 
 ; Finds the next occurrence of the needle unit that failed the first comparison.
 ; Every later match must line up that unit at the same offset within the needle.
-(fn/private search-after [(source text/T) (needle text/T) (at i32/T) (failed i32/T)] i32/T
+(fn search-after [(source text/T) (needle text/T) (at i32/T) (failed i32/T)] i32/T
   (let/* [
     (n (text/code-unit-length needle))
     (head (text/code-unit-at needle 0))
@@ -452,7 +452,7 @@
     (find-window source needle head tail stride bits start (+ at failed) at)))
 
 ; Checks the first possible ending before setting up a longer search.
-(fn/private locate [(source text/T) (needle text/T) (start i32/T)] i32/T
+(fn locate [(source text/T) (needle text/T) (start i32/T)] i32/T
   (let n (text/code-unit-length needle)
     (if (= n 1) (find-unit source (text/code-unit-at needle 0) start)
       (if (= n 0) start
@@ -468,7 +468,7 @@
 ; Finds the first UTF-16 offset at or after `at` whose code unit equals `unit`.
 ; Returns the source length on a miss, including units outside 0 through 65535.
 ; Traps if the start is negative or past the end.
-(fn scan-to-unit [(source text/T) (unit i32/T) (at i32/T :default 0)] i32/T
+(export/fn scan-to-unit [(source text/T) (unit i32/T) (at i32/T :default 0)] i32/T
   (let length (text/code-unit-length source)
     (if (i32/less-unsigned at length)
       (let end (find-unit source unit at)
@@ -478,7 +478,7 @@
 ; Locates the first occurrence of a substring.
 ; An empty needle matches at zero.
 ; @returns `Some` with the first UTF-16 offset or `None` on a miss.
-(fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
+(export/fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
   (let at (locate source needle 0)
     (if (< at 0) (variant _ None) (variant _ Some at))))
 
@@ -486,21 +486,21 @@
 ; An empty needle matches at `at`.
 ; Traps if the start is negative or past the end.
 ; @returns `Some` with the absolute UTF-16 offset or `None` on a miss.
-(fn index-of-from [(source text/T) (needle text/T) (at i32/T)] (option/T i32/T)
+(export/fn index-of-from [(source text/T) (needle text/T) (at i32/T)] (option/T i32/T)
   (if (i32/greater-unsigned at (text/code-unit-length source)) (trap)
     (let found (locate source needle at)
       (if (< found 0) (variant _ None) (variant _ Some found)))))
 
 ; Resumes at the end of each match with its longest proper border already matched.
 ; This keeps overlapping candidates without rescanning the shared units.
-(fn/private last-prefix [(source text/T) (needle text/T) (table (array/T i32/T))
+(fn last-prefix [(source text/T) (needle text/T) (table (array/T i32/T))
   (start i32/T) (matched i32/T) (last i32/T)] i32/T
   (let at (find-prefix source needle table start matched)
     (if (< at 0) last
       (let n (text/code-unit-length needle)
         (last-prefix source needle table (+ at n) (array/get table (- n 1)) at)))))
 
-(fn/private back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
+(fn back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
   (if (< end 2)
     (if (and (= end 1) (= (text/code-unit-at source 0) unit)) 1 0)
     (if (= (text/code-unit-at source (- end 1)) unit) end
@@ -511,13 +511,13 @@
 ; Returns the offset after the last matching unit or zero if none occurs before `end`.
 ; Units outside 0 through 65535 never match.
 ; Traps if `end` is negative or past the end of the source.
-(fn scan-back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
+(export/fn scan-back-to-unit [(source text/T) (unit i32/T) (end i32/T)] i32/T
   (if (i32/greater-unsigned end (text/code-unit-length source)) (trap)
     (back-to-unit source unit end)))
 
 ; Every earlier match needs the same unit at the chosen offset.
 ; Starts move left and the offset only increases, so the scans cover at most two source lengths.
-(fn/private earlier-match [(source text/T) (needle text/T) (unit i32/T) (offset i32/T)
+(fn earlier-match [(source text/T) (needle text/T) (unit i32/T) (offset i32/T)
   (end i32/T) (budget i32/T)] i32/T
   (let/* [
     (found (- (back-to-unit source unit end) 1))
@@ -534,7 +534,7 @@
               (do (build-prefixes needle table 1 0)
                 (last-prefix source needle table 0 0 -1)))))))))
 
-(fn/private locate-last [(source text/T) (needle text/T)] i32/T
+(fn locate-last [(source text/T) (needle text/T)] i32/T
   (let/* [
     (length (text/code-unit-length source))
     (width (text/code-unit-length needle))
@@ -556,13 +556,13 @@
 ; Locates the last occurrence of a substring, including overlapping matches.
 ; An empty needle matches at the end of the source.
 ; @returns `Some` with the last UTF-16 offset or `None` on a miss.
-(fn last-index-of [(source text/T) (needle text/T)] (option/T i32/T)
+(export/fn last-index-of [(source text/T) (needle text/T)] (option/T i32/T)
   (let at (locate-last source needle)
     (if (< at 0) (variant _ None) (variant _ Some at))))
 
 ; Separates a key from its value.
 ; @returns the text on either side of the first separator or `None` if absent.
-(fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
+(export/fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
   (let at (locate source separator 0)
     (if (< at 0) (variant _ None)
       (variant _ Some (pair/make (slice-code-units source 0 at)
@@ -570,24 +570,24 @@
 
 ; Tests for a literal substring.
 ; Accepts any matching position including an empty needle.
-(fn contains [(source text/T) (needle text/T)] bool/T
+(export/fn contains [(source text/T) (needle text/T)] bool/T
   (>= (locate source needle 0) 0))
 
 ; Skip both positions when the second unit cannot start a new match.
-(fn/private find-pair [(source text/T) (head i32/T) (tail i32/T) (start i32/T)] i32/T
+(fn find-pair [(source text/T) (head i32/T) (tail i32/T) (start i32/T)] i32/T
   (if (<= (- (text/code-unit-length source) start) 1) -1
     (let unit (text/code-unit-at source (+ start 1))
       (if (and (= unit tail) (= (text/code-unit-at source start) head)) start
         (find-pair source head tail (+ start (if (= unit head) 1 2)))))))
 
 ; Single units and pairs need no prefix table.
-(fn/private separator-prefixes [(separator text/T)] (Nullable (array/T i32/T))
+(fn separator-prefixes [(separator text/T)] (Nullable (array/T i32/T))
   (let n (text/code-unit-length separator)
     (if (<= n 2) (ref/null (array/T i32/T))
       (let table (array/new-default i32/T n)
         (do (build-prefixes separator table 1 0) (ref/nullable table))))))
 
-(fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
+(fn split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
   (start i32/T) (out (vector/T text/T))] unit/T
   (let at (match prefixes
     (null :when (= (text/code-unit-length separator) 1) (find-unit source (text/code-unit-at separator 0) start))
@@ -599,13 +599,13 @@
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
 ; Returns the first possible start based on the last unit or a negative offset if absent.
-(fn/private first-candidate [(source text/T) (separator text/T)] i32/T
+(fn first-candidate [(source text/T) (separator text/T)] i32/T
   (let last (- (text/code-unit-length separator) 1)
     (- (find-unit source (text/code-unit-at separator last) last) last)))
 
 ; Keeps up to sixteen separator positions on the stack to size the result without a temporary vector.
 ; The tail-recursive loop collects any remaining fields in a vector.
-(fn/private split-first [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
+(fn split-first [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
   (start i32/T) (index i32/T)] (array/T text/T)
   (if (= index 16)
     (let/* [
@@ -626,7 +626,7 @@
         (let out (split-first source separator prefixes (+ at (text/code-unit-length separator)) (+ index 1))
           (do (array/set out index (slice-code-units source start at)) out))))))
 
-(fn/private split-scalars [(source text/T) (start i32/T) (index i32/T) (out (array/T text/T))] (array/T text/T)
+(fn split-scalars [(source text/T) (start i32/T) (index i32/T) (out (array/T text/T))] (array/T text/T)
   (if (= start (text/code-unit-length source)) out
     (let end (next-symbol source start)
       (do
@@ -636,7 +636,7 @@
 ; Breaks text into fields.
 ; Matches nonoverlapping sequences of UTF-16 units.
 ; An empty separator returns one field per Unicode scalar or unpaired surrogate.
-(fn split [(source text/T) (separator text/T)] (array/T text/T)
+(export/fn split [(source text/T) (separator text/T)] (array/T text/T)
   (let/* [
     (n (text/code-unit-length separator))
     (length (text/code-unit-length source))]
@@ -646,14 +646,14 @@
         (split-first source separator (separator-prefixes separator) 0 0)))))
 
 ; Replaces one code unit throughout a private copy.
-(fn/private overwrite-unit [(out u16-array/T) (at i32/T) (needle i32/T) (value i32/T)] unit/T
+(fn overwrite-unit [(out u16-array/T) (at i32/T) (needle i32/T) (value i32/T)] unit/T
   (if (= at (u16-array/length out)) ()
     (do
       (if (= (u16-array/get out at) needle) (u16-array/set out at value) ())
       (overwrite-unit out (+ at 1) needle value))))
 
 ; Resumes after each complete match to skip overlapping starts.
-(fn/private overwrite-matches [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))
+(fn overwrite-matches [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))
   (start i32/T) (out u16-array/T)] unit/T
   (let at (match table
     (null (find-pair source (text/code-unit-at search 0) (text/code-unit-at search 1) start))
@@ -662,7 +662,7 @@
       (overwrite-matches source search replacement table (copy-units replacement out at) out))))
 
 ; Copies the input once and writes equal-width replacements at the original offsets.
-(fn/private replace-in-copy [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))] text/T
+(fn replace-in-copy [(source text/T) (search text/T) (replacement text/T) (table (Nullable (array/T i32/T)))] text/T
   (let/* [
     (length (text/code-unit-length source))
     (out (u16-array/repeat 0 length))]
@@ -674,10 +674,10 @@
       (ref/cast text/T out))))
 
 ; Reserves one bit for each possible starting offset through `last`.
-(fn/private edit-marks [(last i32/T)] (array/T i64/T)
+(fn edit-marks [(last i32/T)] (array/T i64/T)
   (array/new-default i64/T (+ 1 (i32/>> last 6))))
 
-(fn/private mark-edit [(marks (array/T i64/T)) (at i32/T)] unit/T
+(fn mark-edit [(marks (array/T i64/T)) (at i32/T)] unit/T
   (let/* [
     (word (i32/>> at 6))
     ; The shift uses the low six bits of the offset.
@@ -685,7 +685,7 @@
     (array/set marks word (i64/| (array/get marks word) bit))))
 
 ; Marks each nonoverlapping match and returns the number of edits.
-(fn/private mark-replacements [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
+(fn mark-replacements [(source text/T) (search text/T) (table (Nullable (array/T i32/T)))
   (start i32/T) (marks (array/T i64/T)) (count i32/T)] i32/T
   (let at (match table
     (null :when (= (text/code-unit-length search) 1) (find-unit source (text/code-unit-at search 0) start))
@@ -697,7 +697,7 @@
         (mark-replacements source search table (+ at (text/code-unit-length search)) marks (+ count 1))))))
 
 ; Copies unchanged spans between set bits in increasing offset order.
-(fn/private copy-replacements [(source text/T) (width i32/T) (replacement text/T) (marks (array/T i64/T))
+(fn copy-replacements [(source text/T) (width i32/T) (replacement text/T) (marks (array/T i64/T))
   (word i32/T) (bits i64/T) (start i32/T) (out u16-array/T) (dest i32/T)] text/T
   (if (i64/= bits (i64/from-i32 0))
     (let next (+ word 1)
@@ -716,7 +716,7 @@
           (i64/& bits (i64/- bits (i64/from-i32 1))) (+ end width) out (copy-units replacement out (+ dest size)))))))
 
 ; Sizes the output from the number of nonoverlapping edits.
-(fn/private apply-edits [(source text/T) (width i32/T) (replacement text/T)
+(fn apply-edits [(source text/T) (width i32/T) (replacement text/T)
   (marks (array/T i64/T)) (count i32/T)] text/T
   (let/* [
     (length (text/code-unit-length source))
@@ -730,7 +730,7 @@
 ; Replaces nonoverlapping literal matches from left to right.
 ; An empty search string leaves the input unchanged.
 ; Traps if the result would exceed 2147483647 UTF-16 code units.
-(fn replace [(source text/T) (search text/T) (replacement text/T)] text/T
+(export/fn replace [(source text/T) (search text/T) (replacement text/T)] text/T
   (let/* [
     (width (text/code-unit-length search))
     (length (text/code-unit-length source))
@@ -746,7 +746,7 @@
 ; Finds the first CR or LF at or after a UTF-16 offset, or the length if neither occurs.
 ; The offset must be between zero and the code unit length, inclusive.
 ; Preserves offsets inside surrogate pairs and treats CR and LF as separate stopping points.
-(fn line-end [(s text/T) (at i32/T)] i32/T
+(export/fn line-end [(s text/T) (at i32/T)] i32/T
   (let/* [
     (left (- (text/code-unit-length s) at))
     (_ (if (= left 0) (return at) ()))
@@ -759,7 +759,7 @@
       ((:or 10 13) (+ at 3))
       (_ (line-end s (+ at 4))))))
 
-(fn/private collect-lines [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
+(fn collect-lines [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
   (let length (text/code-unit-length source)
     (if (>= start length) ()
       (let end (line-end source start)
@@ -772,18 +772,18 @@
 ; Reads complete lines from a string.
 ; Strips CR, LF and CRLF terminators without adding an extra line after a final terminator.
 ; Preserves every other UTF-16 unit, including unpaired surrogates.
-(fn lines [(source text/T)] (array/T text/T)
+(export/fn lines [(source text/T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do (collect-lines source 0 out) (array/of-vector out))))
 
 ; Skip the rest of a nonblank line and its first terminator.
 ; Without a final terminator the next offset is one past the length.
-(fn/private after-line [(s text/T) (content i32/T)] i32/T
+(fn after-line [(s text/T) (content i32/T)] i32/T
   (+ (line-end s (+ content 1)) 1))
 
 ; Scan each candidate line once before committing it to the shared margin.
 ; A whitespace-only line discards its tentative width at the next line break.
-(fn/private margins [(s text/T) (prefix text/T) (first i32/T) (width i32/T)
+(fn margins [(s text/T) (prefix text/T) (first i32/T) (width i32/T)
   (line i32/T) (i i32/T) (shared i32/T) (marks (array/T i64/T)) (count i32/T)] text/T
   (let at (+ line i)
     ; Compare unsigned because the last offset can be one past the largest signed length.
@@ -802,7 +802,7 @@
                   (margins s prefix first next (after-line s at) 0 next marks (+ count 1)))))))))))
 
 ; Start recording edits only at the first nonblank line.
-(fn/private change-margin [(s text/T) (prefix text/T) (strip bool/T) (line i32/T) (at i32/T)] text/T
+(fn change-margin [(s text/T) (prefix text/T) (strip bool/T) (line i32/T) (at i32/T)] text/T
   (if (= at (text/code-unit-length s)) s
     (match (text/code-unit-at s at)
       ((:or 32 9) (change-margin s prefix strip line (+ at 1)))
@@ -818,25 +818,25 @@
 ; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
 ; Empty lines and lines containing only spaces and tabs stay unchanged.
 ; Traps if the result would exceed 2147483647 UTF-16 code units.
-(fn indent [(source text/T) (prefix text/T)] text/T
+(export/fn indent [(source text/T) (prefix text/T)] text/T
   (if (= (text/code-unit-length prefix) 0) source (change-margin source prefix false 0 0)))
 
 ; Replaces the common leading spaces and tabs on nonblank lines with a literal prefix.
 ; Preserves blank lines and line endings without expanding tabs.
 ; Traps if the result would exceed 2147483647 UTF-16 code units.
-(fn reindent [(source text/T) (prefix text/T)] text/T
+(export/fn reindent [(source text/T) (prefix text/T)] text/T
   (change-margin source prefix true 0 0))
 
 ; Removes the longest exact prefix of spaces and tabs shared by all nonblank lines.
 ; Preserves blank lines and line endings without expanding tabs.
-(fn dedent [(source text/T)] text/T
+(export/fn dedent [(source text/T)] text/T
   (reindent source ""))
 
-(struct/private (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
+(struct (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
   (mut at i32/T) (mut after-cr bool/T) (mut prefix Builder) (mut done bool/T)])
-(type/alias/private (LineStep E) (option/T (result/T text/T E)))
+(type/alias (LineStep E) (option/T (result/T text/T E)))
 
-(fn/private (emit-line E) [(c (LineCursor E)) (last text/T)] (LineStep E)
+(fn (emit-line E) [(c (LineCursor E)) (last text/T)] (LineStep E)
   (let prefix (get c prefix)
     (let line (if (= (builder-length prefix) 0) last
       (do (append prefix last) (set c prefix (builder)) (of-builder prefix)))
@@ -844,7 +844,7 @@
 
 ; Deliver CR immediately.
 ; Swallow a following LF only when the next line is requested.
-(fn/private (pull-line E) [(c (LineCursor E))] (LineStep E)
+(fn (pull-line E) [(c (LineCursor E))] (LineStep E)
   (let/* [
     (s (get c chunk))
     (at (get c at))
@@ -878,18 +878,18 @@
 
 ; Reads lines from fallible text chunks.
 ; Preserves all content units and recognizes CRLF and surrogate pairs even across chunk boundaries.
-(fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
+(export/fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
   (iter/of-cursor (new (LineCursor E) chunks "" 0 false (builder) false)))
 
 ; The sum of at most 2n - 1 signed lengths fits in an i64 even at the largest array length.
-(fn/private joined-length [(fields (array/T text/T)) (index i32/T) (total i64/T)] i32/T
+(fn joined-length [(fields (array/T text/T)) (index i32/T) (total i64/T)] i32/T
   (if (= index (array/length fields))
     (if (i64/> total (i64/from-i32 2147483647)) (trap) (i64/low-bits total))
     (let size (text/code-unit-length (array/get fields index))
       (joined-length fields (+ index 1) (i64/+ total (i64/from-i32 size))))))
 
 ; The caller checks the total length before allocating the destination.
-(fn/private copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T
+(fn copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T
   (let length (text/code-unit-length source)
     (do
       (match length
@@ -901,7 +901,7 @@
         (_ (u16-array/copy out at (ref/cast u16-array/T source) 0 length)))
       (+ at length))))
 
-(fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out u16-array/T) (index i32/T) (at i32/T)] unit/T
+(fn join-fields [(fields (array/T text/T)) (separator text/T) (out u16-array/T) (index i32/T) (at i32/T)] unit/T
   (let/* [
     (end (copy-units (array/get fields index) out at))
     (next (+ index 1))]
@@ -909,7 +909,7 @@
       (join-fields fields separator out next
         (if (= (text/code-unit-length separator) 0) end (copy-units separator out end))))))
 
-(fn/private join-rest [(fields (iter/T text/T)) (separator text/T) (out Builder)] text/T
+(fn join-rest [(fields (iter/T text/T)) (separator text/T) (out Builder)] text/T
   (match (iter/next fields)
     ((None) (of-builder out))
     ((Some field)
@@ -920,7 +920,7 @@
 
 ; Joins the remaining fields of a finite iterator with a separator between successive fields.
 ; Preserves empty fields and all UTF-16 units without collecting the fields into an array.
-(fn join-iter [(fields (iter/T text/T)) (separator text/T)] text/T
+(export/fn join-iter [(fields (iter/T text/T)) (separator text/T)] text/T
   (match (iter/next fields)
     ((None) "")
     ((Some first)
@@ -928,7 +928,7 @@
         (do (append out first) (join-rest fields separator out))))))
 
 ; Doubles the initialized prefix until the remaining suffix fits in one copy.
-(fn/private repeat-rest [(out u16-array/T) (filled i32/T) (total i32/T)] text/T
+(fn repeat-rest [(out u16-array/T) (filled i32/T) (total i32/T)] text/T
   (let left (- total filled)
     (if (<= left filled)
       (do (u16-array/copy out filled out 0 left) (ref/cast text/T out))
@@ -938,7 +938,7 @@
 
 ; Repeats the source count times, preserving every UTF-16 code unit.
 ; Traps for a negative count or a result longer than 2147483647 code units.
-(fn repeat [(source text/T) (count i32/T)] text/T
+(export/fn repeat [(source text/T) (count i32/T)] text/T
   (let size (text/code-unit-length source)
     (match count
       (0 "")
@@ -954,7 +954,7 @@
 
 ; Combines text fields into one string.
 ; Inserts the separator between consecutive fields and preserves every UTF-16 unit.
-(fn join [(fields (array/T text/T)) (separator text/T)] text/T
+(export/fn join [(fields (array/T text/T)) (separator text/T)] text/T
   (match (array/length fields)
     (0 "")
     (1 (array/get fields 0))
@@ -968,13 +968,13 @@
 
 ; Renders a signed 32-bit integer.
 ; Writes its decimal digits with a leading minus sign for negative values.
-(fn of-i32 [(value i32/T)] text/T (text/format value))
+(export/fn of-i32 [(value i32/T)] text/T (text/format value))
 
 ; Renders a signed 64-bit integer.
 ; Writes its decimal representation without losing precision.
-(fn of-i64 [(value i64/T)] text/T (text/format value))
+(export/fn of-i64 [(value i64/T)] text/T (text/format value))
 
-(fn/private decimal-text [(negative bool/T) (coefficient i64/T) (power i32/T)] text/T
+(fn decimal-text [(negative bool/T) (coefficient i64/T) (power i32/T)] text/T
   (let/* [
     (sign (if negative "-" ""))
     (digits (of-i64 coefficient))
@@ -990,7 +990,7 @@
           (join (array/literal _ sign digits (text/slice zeros 0 (- point size))) "")
           (join (array/literal _ sign (text/slice digits 0 point) "." (text/slice digits point size)) ""))))))
 
-(fn/private render-decimal [(parts decimal/T)] text/T
+(fn render-decimal [(parts decimal/T)] text/T
   (match parts
     ((Finite negative coefficient power) (decimal-text negative coefficient power))
     ((Infinity negative) (if negative "-Infinity" "Infinity"))
@@ -998,14 +998,14 @@
 
 ; Renders a single-precision value.
 ; Formats the decimal representation using the original 32-bit precision.
-(fn of-f32 [(value f32/T)] text/T (render-decimal (decimal/of-f32 value)))
+(export/fn of-f32 [(value f32/T)] text/T (render-decimal (decimal/of-f32 value)))
 
 ; Renders a double-precision value.
 ; Formats the decimal representation using the original 64-bit precision.
-(fn of-f64 [(value f64/T)] text/T (render-decimal (decimal/of-f64 value)))
+(export/fn of-f64 [(value f64/T)] text/T (render-decimal (decimal/of-f64 value)))
 
 ; Keep the accumulator nonpositive so -2147483648 fits without negation.
-(fn/private parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
+(fn parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
   (if (= at (text/code-unit-length source))
     (variant (option/T i32/T) Some (if negative value (- 0 value)))
     (let/* [
@@ -1020,14 +1020,14 @@
 
 ; Reads a signed decimal integer from text.
 ; @returns `None` for invalid digits or values outside the signed 32-bit range.
-(fn parse-i32 [(source text/T)] (option/T i32/T)
+(export/fn parse-i32 [(source text/T)] (option/T i32/T)
   (let size (text/code-unit-length source)
     (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
       (let start (if negative 1 0)
         (if (= start size) (variant (option/T i32/T) None)
           (parse-decimal-digits source start negative 0))))))
 
-(fn/private parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)
+(fn parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)
   (cutoff i64/T) (last i32/T)] (option/T i64/T)
   (if (= at (text/code-unit-length source))
     (variant _ Some (if negative (i64/- (i64/literal "0") value) value))
@@ -1042,13 +1042,13 @@
 
 ; Reads unsigned decimal digits and preserves all 64 bits in an `i64/T`.
 ; @returns `None` for empty input, a sign, nondecimal digits or unsigned overflow.
-(fn parse-u64 [(source text/T)] (option/T i64/T)
+(export/fn parse-u64 [(source text/T)] (option/T i64/T)
   (if (= (text/code-unit-length source) 0) (variant _ None)
     (parse-i64-digits source 0 false (i64/literal "0") (i64/literal "1844674407370955161") 5)))
 
 ; Reads a wide decimal integer from text.
 ; @returns `None` for malformed input or signed 64-bit overflow.
-(fn parse-i64 [(source text/T)] (option/T i64/T)
+(export/fn parse-i64 [(source text/T)] (option/T i64/T)
   (let size (text/code-unit-length source)
     (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
       (let start (if negative 1 0)
@@ -1058,21 +1058,21 @@
 
 ; Customizes how a value appears in text.
 ; Implements display to supply the value’s textual representation.
-(trait Display (display [Self] text/T))
+(export/trait Display (display [Self] text/T))
 
 ; Renders a value through its Display implementation.
 ; Calls the display method for the input type.
-(fn (of (Item Display)) [(value Item)] text/T
+(export/fn (of (Item Display)) [(value Item)] text/T
   (method Display display value))
 
-(fn/private display-unit [(_ unit/T)] text/T "()")
+(fn display-unit [(_ unit/T)] text/T "()")
 
-(fn/private display-bool [(value bool/T)] text/T
+(fn display-bool [(value bool/T)] text/T
   (if value "true" "false"))
 
-(fn/private display-text [(value text/T)] text/T value)
+(fn display-text [(value text/T)] text/T value)
 
-(fn/private display-i31 [(value i31/T)] text/T (of-i32 (i32/from-i31 value)))
+(fn display-i31 [(value i31/T)] text/T (of-i32 (i32/from-i31 value)))
 
 (impl Display unit/T (display display-unit))
 (impl Display i31/T (display display-i31))
@@ -1083,17 +1083,17 @@
 (impl Display f64/T (display of-f64))
 (impl Display text/T (display display-text))
 
-(fn/private (display-pair (A Display) (B Display)) [(p (pair/T A B))] text/T
+(fn (display-pair (A Display) (B Display)) [(p (pair/T A B))] text/T
   (join (array/literal text/T "(Pair " (of (get p first)) " " (of (get p second)) ")") ""))
 
 (impl Display pair/T (display display-pair))
 
-(fn/private (display-option (Item Display)) [(value (option/T Item))] text/T
+(fn (display-option (Item Display)) [(value (option/T Item))] text/T
   (match value
     ((None) "None")
     ((Some item) (join (array/literal text/T "(Some " (of item) ")") ""))))
 
-(fn/private (display-result (Item Display) (E Display)) [(value (result/T Item E))] text/T
+(fn (display-result (Item Display) (E Display)) [(value (result/T Item E))] text/T
   (match value
     ((Ok item) (join (array/literal text/T "(Ok " (of item) ")") ""))
     ((Err error) (join (array/literal text/T "(Err " (of error) ")") ""))))
@@ -1101,26 +1101,26 @@
 (impl Display option/T (display display-option))
 (impl Display result/T (display display-result))
 
-(fn/private (display-array (Item Display)) [(items (array/T Item))] text/T
+(fn (display-array (Item Display)) [(items (array/T Item))] text/T
   (let contents (join (array/map items of) " ")
     (join (array/literal text/T "[" contents "]") "")))
 
 (impl Display array/T (display display-array))
 
-(fn/private begin-sequence [(prefix text/T)] Builder
+(fn begin-sequence [(prefix text/T)] Builder
   (let out (builder)
     (do (append out prefix) out)))
 
-(fn/private (append-item (Item Display)) [(out Builder) (item Item)] Builder
+(fn (append-item (Item Display)) [(out Builder) (item Item)] Builder
   (do (append out " ") (append out (of item)) out))
 
-(fn/private end-sequence [(out Builder)] text/T
+(fn end-sequence [(out Builder)] text/T
   (do (append out ")") (of-builder out)))
 
-(fn/private (display-list (Item Display)) [(items (list/T Item))] text/T
+(fn (display-list (Item Display)) [(items (list/T Item))] text/T
   (end-sequence (list/fold items (begin-sequence "(list") append-item)))
 
-(fn/private (display-vector (Item Display)) [(items (vector/T Item))] text/T
+(fn (display-vector (Item Display)) [(items (vector/T Item))] text/T
   (end-sequence (vector/fold items (begin-sequence "(vector") append-item)))
 
 (impl Display list/T (display display-list))

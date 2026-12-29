@@ -1,7 +1,7 @@
 (import integer-model)
 (import std/array)
 
-(fn/private signed [(bits i64/T) (actual i64/T) (expected i64/T)] bool/T
+(fn signed [(bits i64/T) (actual i64/T) (expected i64/T)] bool/T
   (integer-model/valid "signed" (array/literal i64/T bits actual expected)))
 
 (test "signed models widen only negative i32 inputs and expose the unsigned mutant"

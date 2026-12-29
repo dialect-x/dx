@@ -23,33 +23,33 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private line [(input (iter/T text/T))] (result/T text/T text/T)
+(fn line [(input (iter/T text/T))] (result/T text/T text/T)
   (match (iter/next input)
     ((Some value) (variant _ Ok value))
     (_ (raise "Incomplete component report input"))))
 
 ; Strips one optional leading byte order mark from each input independently.
-(fn/private manifest-text [(path text/T) (value text/T)] provider/File
+(fn manifest-text [(path text/T) (value text/T)] provider/File
   (new provider/File path
     (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value)))
 
-(fn/private manifest-bytes [(path text/T) (encoded text/T)] (result/T provider/File text/T)
+(fn manifest-bytes [(path text/T) (encoded text/T)] (result/T provider/File text/T)
   (let/* [
     (bytes (try/result (base64/decode encoded) :map-error (lambda [_] "Invalid Base64 provider input")))
     (value (try/result (utf8/decode bytes) :map-error (lambda [_] "The encoded data was not valid for encoding utf-8")))]
     (variant _ Ok (manifest-text path value))))
 
-(fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
+(fn manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
   (manifest-bytes path (try/result (line input))))
 
-(fn/private locked-manifests [(input (iter/T text/T))] (result/T (array/T provider/File) text/T)
+(fn locked-manifests [(input (iter/T text/T))] (result/T (array/T provider/File) text/T)
   (let rows (array/of-iter (iter/take-while input (lambda [row] (! (text/= row "")))))
     (array/try-map rows (lambda [row] (result/T provider/File text/T)
       (match (text/split-once row "\t")
         ((Some [encoded path]) (manifest-bytes path encoded))
         (_ (raise "Invalid locked provider input")))))))
 
-(fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))
+(fn selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))
   (dependencies (vector/T provider/ScopedFile))] (result/T (option/T provider/Target) text/T)
   (match args
     ((:array) (variant _ Ok (variant _ None)))
@@ -76,7 +76,7 @@
           (array/of-vector features) (array/of-vector grants) (array/of-vector choices))))))
     (_ (raise "Invalid provider target"))))
 
-(fn/private group [(label text/T) (names (array/T text/T))] text/T
+(fn group [(label text/T) (names (array/T text/T))] text/T
   (let out (text/builder)
     (do
       (text/append out (text/format " (" label))
@@ -84,7 +84,7 @@
       (text/append out ")")
       (text/of-builder out))))
 
-(fn/private read-index [(header text/T) (world text/T) (source text/T)]
+(fn read-index [(header text/T) (world text/T) (source text/T)]
   (result/T provider/Contract text/T)
   (let/* [
     (root (match (text/split header " ")
@@ -97,15 +97,15 @@
       (raise (text/format "Expected WIT world " world " in " root))))]
     (variant _ Ok (new provider/Contract graph info))))
 
-(struct/private DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
-(struct/private DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
+(struct DependencyOwner [(nickname text/T) (library text/T) (directory text/T)] :derive [json/Encode])
+(struct DependencyIndex [(dependency DependencyOwner) (package text/T) (interfaces (array/T text/T))
   (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
-(struct/private GitPin [(repository text/T) (commit text/T) (digest text/T)] :derive [json/Decode json/Encode])
-(struct/private PinnedDependencyIndex [(dependency DependencyOwner) (git GitPin) (package text/T)
+(struct GitPin [(repository text/T) (commit text/T) (digest text/T)] :derive [json/Decode json/Encode])
+(struct PinnedDependencyIndex [(dependency DependencyOwner) (git GitPin) (package text/T)
   (interfaces (array/T text/T)) (worlds (array/T text/T)) (providers (array/T text/T))] :derive [json/Encode])
 
 ; Formats an index of the root package declared by wasm-tools and checks any selected world.
-(fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
+(export/fn index [(header text/T) (world text/T) (source text/T) (structured bool/T)
   (files (array/T provider/File) :default (array/literal _)) (discovered bool/T :default false)] (result/T text/T text/T)
   (let/* [
     ({:graph :info} (try/result (read-index header world source)))
@@ -119,15 +119,15 @@
         (group "interfaces" (get info interfaces)) (group "worlds" (get info worlds))
         (if plain "" (group "providers" ids)) ")")))))
 
-(struct/private Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
+(struct Checked [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T text/T))] :derive [json/Encode])
 
-(struct/private IndexedPackage [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
+(struct IndexedPackage [(package text/T) (interfaces (array/T text/T)) (worlds (array/T text/T))
   (providers (array/T provider/Manifest))] :derive [json/Encode])
 
-(struct/private IndexedTarget [(world text/T) (contract wit/Index)] :derive [json/Encode])
+(struct IndexedTarget [(world text/T) (contract wit/Index)] :derive [json/Encode])
 
-(fn/private contract-row [(row text/T)] (result/T provider/Contract text/T)
+(fn contract-row [(row text/T)] (result/T provider/Contract text/T)
   (match (text/split-once row "\t")
     ((Some [header encoded])
       (let/* [
@@ -136,7 +136,7 @@
         (read-index header "" graph)))
     (_ (raise "Invalid WIT contract row"))))
 
-(fn/private dependency-identity [(args (array/T text/T))]
+(fn dependency-identity [(args (array/T text/T))]
   (result/T (pair/T (option/T DependencyOwner) (option/T GitPin)) text/T)
   (match args
     ((:array) (variant _ Ok (pair/make (variant _ None) (variant _ None))))
@@ -150,7 +150,7 @@
         (variant _ Ok (pair/make (variant _ Some (new DependencyOwner nickname library directory)) pin))))
     (_ (raise "Invalid dependency identity"))))
 
-(fn/private package-index [(source text/T) (owner (option/T DependencyOwner)) (pin (option/T GitPin))]
+(fn package-index [(source text/T) (owner (option/T DependencyOwner)) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let/* [
     (lines (iter/of-array (text/lines source)))
@@ -185,11 +185,11 @@
       (_ report)))]
     (result/map-error (json/write output) (lambda [_] "Cannot encode package index"))))
 
-(struct/private Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
-(struct/private Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
+(struct Destination [(id text/T) (directory text/T) (inventory text/T)] :derive [json/Encode])
+(struct Plan [(target text/T) (triple text/T) (profile text/T) (providers (array/T Destination))]
   :derive [json/Encode])
 
-(fn/private segment-units [(value text/T) (at i32/T)] bool/T
+(fn segment-units [(value text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length value))
     (and (match (text/code-unit-at value at)
       ((:range 97 122) true)
@@ -198,32 +198,32 @@
       (_ false))
       (segment-units value (+ at 1)))))
 
-(fn/private segment [(value text/T)] bool/T
+(fn segment [(value text/T)] bool/T
   (array/all (text/split value "-") (lambda [part]
     (and (> (text/code-unit-length part) 0) (segment-units part 0)))))
 
-(fn/private target-triple [(value text/T)] bool/T
+(fn target-triple [(value text/T)] bool/T
   (and (segment value) (text/contains value "-")))
 
-(fn/private destination-prefix [(target text/T) (triple text/T) (profile text/T)] (result/T text/T text/T)
+(fn destination-prefix [(target text/T) (triple text/T) (profile text/T)] (result/T text/T text/T)
   (do
     (if (segment target) () (raise "Invalid provider build target name"))
     (if (target-triple triple) () (raise "Invalid provider build target triple"))
     (if (wit-id/is-identifier profile) () (raise "Invalid provider build profile"))
     (variant _ Ok (text/format "out/" target "/" triple "/" profile "/"))))
 
-(fn/private selected-provider [(files (array/T provider/File)) (id text/T)] (result/T provider/File text/T)
+(fn selected-provider [(files (array/T provider/File)) (id text/T)] (result/T provider/File text/T)
   (result/of-option (array/find files (lambda [file] (text/= (get file path) (text/format "host/" id "/provider.json"))))
     (text/format "Unknown planned provider " (json/quote id))))
 
-(fn/private validated-ids [(header text/T) (world text/T) (source text/T)
+(fn validated-ids [(header text/T) (world text/T) (source text/T)
   (files (array/T provider/File)) (id text/T)] (result/T (array/T text/T) text/T)
   (let/* [
     ({:graph :info} (try/result (read-index header world source)))
     (selected (if (text/= id "") files (array/literal provider/File (try/result (selected-provider files id)))))]
     (provider/validate graph info selected :discovered true)))
 
-(fn/private plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
+(fn plan [(header text/T) (world text/T) (source text/T) (target text/T) (triple text/T)
   (profile text/T) (files (array/T provider/File)) (id text/T :default "")] (result/T Plan text/T)
   (let/* [
     (prefix (try/result (destination-prefix target triple profile)))
@@ -233,17 +233,17 @@
         (new Destination id dir (text/format dir "/artifacts.json"))))))]
     (variant _ Ok (new Plan target triple profile providers))))
 
-(struct/private ProviderIdentity [(target text/T) (triple text/T) (profile text/T) (id text/T)]
+(struct ProviderIdentity [(target text/T) (triple text/T) (profile text/T) (id text/T)]
   :derive [json/Decode json/Encode])
-(struct/private Artifact [(role text/T) (path text/T)] :derive [json/Decode json/Encode])
-(struct/private Inventory [(format text/T) (provider ProviderIdentity) (files (array/T Artifact))]
+(struct Artifact [(role text/T) (path text/T)] :derive [json/Decode json/Encode])
+(struct Inventory [(format text/T) (provider ProviderIdentity) (files (array/T Artifact))]
   :derive [json/Decode json/Encode])
-(struct/private PinnedArtifact [(role text/T) (path text/T) (sha256 text/T)] :derive [json/Encode])
-(struct/private PinnedInventory [(format text/T) (provider ProviderIdentity) (git GitPin)
+(struct PinnedArtifact [(role text/T) (path text/T) (sha256 text/T)] :derive [json/Encode])
+(struct PinnedInventory [(format text/T) (provider ProviderIdentity) (git GitPin)
   (files (array/T PinnedArtifact))] :derive [json/Encode])
-(struct/private CheckedInventory [(inventory Inventory) (digests (array/T text/T))])
+(struct CheckedInventory [(inventory Inventory) (digests (array/T text/T))])
 
-(fn/private artifact-prefix [(target text/T) (triple text/T) (profile text/T) (pin (option/T GitPin))]
+(fn artifact-prefix [(target text/T) (triple text/T) (profile text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let prefix (try/result (destination-prefix target triple profile))
     (match pin
@@ -255,14 +255,14 @@
           (variant _ Ok (text/format "_build/dx-provider-artifacts/" (sha256/hex bytes) "/" prefix)))))))
 
 ; Resolves one provider in the selected build before the host reads its inventory.
-(fn/private artifact-directory [(target text/T) (triple text/T) (profile text/T) (id text/T)
+(fn artifact-directory [(target text/T) (triple text/T) (profile text/T) (id text/T)
   (pin (option/T GitPin))] (result/T text/T text/T)
   (let/* [
     (prefix (try/result (artifact-prefix target triple profile pin)))
     (_ (if (wit-id/is-identifier id) () (raise "Invalid selected provider ID")))]
     (variant _ Ok (text/format prefix id))))
 
-(fn/private path-units [(part text/T) (at i32/T)] bool/T
+(fn path-units [(part text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length part))
     (and (match (text/code-unit-at part at)
       ((:range 97 122) true)
@@ -271,22 +271,22 @@
       (_ false))
       (path-units part (+ at 1)))))
 
-(fn/private artifact-path [(value text/T)] bool/T
+(fn artifact-path [(value text/T)] bool/T
   (array/all (text/split value "/") (lambda [part]
     (and (! (text/= part "")) (! (text/= part ".")) (! (text/= part "..")) (path-units part 0)))))
 
-(struct/private Builder [(triple text/T) (program text/T) (args (array/T text/T))] :derive [json/Decode])
-(struct/private BuildDeclaration [(targets (array/T Builder))] :derive [json/Decode])
-(struct/private BuildPlan [(target text/T) (triple text/T) (profile text/T) (id text/T) (cwd text/T)
+(struct Builder [(triple text/T) (program text/T) (args (array/T text/T))] :derive [json/Decode])
+(struct BuildDeclaration [(targets (array/T Builder))] :derive [json/Decode])
+(struct BuildPlan [(target text/T) (triple text/T) (profile text/T) (id text/T) (cwd text/T)
   (program text/T) (args (array/T text/T)) (stage-parent text/T) (stage-inventory text/T) (inventory text/T)]
   :derive [json/Encode])
 
-(fn/private builder-program [(value text/T)] bool/T
+(fn builder-program [(value text/T)] bool/T
   (if (text/starts-with value "./")
     (artifact-path (text/slice value 2 (text/code-unit-length value)))
     (segment value)))
 
-(fn/private build-command [(source text/T) (triple text/T)] (result/T Builder text/T)
+(fn build-command [(source text/T) (triple text/T)] (result/T Builder text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider build JSON")))
     (data (try/result ((json/decode BuildDeclaration) value) :map-error text/of))
@@ -309,23 +309,23 @@
     (result/of-option (array/find targets (lambda [row] (text/= (get row triple) triple)))
       (text/format "No builder declared for " triple))))
 
-(fn/private ancestor-file [(paths (set/T text/T)) (prefix text/T) (path text/T)] bool/T
+(fn ancestor-file [(paths (set/T text/T)) (prefix text/T) (path text/T)] bool/T
   (match (text/split-once path "/")
     ((Some [part rest])
       (let dir (text/format prefix part)
         (or (set/contains paths dir) (ancestor-file paths (text/format dir "/") rest))))
     (_ false)))
 
-(fn/private sha256-digest [(digest text/T)] bool/T
+(fn sha256-digest [(digest text/T)] bool/T
   (and (= (text/code-unit-length digest) 64) (iter/all (iter/range 0 64) (lambda [i]
     (match (text/code-unit-at digest i) ((:or (:range 48 57) (:range 97 102)) true) (_ false))))))
 
-(fn/private artifact-digest [(digest text/T)] (result/T text/T text/T)
+(fn artifact-digest [(digest text/T)] (result/T text/T text/T)
   (if (sha256-digest digest)
     (variant _ Ok digest)
     (raise "Expected a lowercase SHA-256 digest for the pinned provider artifact")))
 
-(fn/private inventory-digests [(value json/T) (pin (option/T GitPin))] (result/T (array/T text/T) text/T)
+(fn inventory-digests [(value json/T) (pin (option/T GitPin))] (result/T (array/T text/T) text/T)
   (match (json/field value "files")
     ((Some (Array items)) :when (> (array/length items) 0)
       (match pin
@@ -342,9 +342,9 @@
           (raise "Expected one or more role and path pairs in provider inventory")))))
     (_ (raise "Expected one or more provider artifacts in the inventory"))))
 
-(enum/private InventoryRequest (ForBuild ProviderIdentity) (ForProvider text/T text/T))
+(enum InventoryRequest (ForBuild ProviderIdentity) (ForProvider text/T text/T))
 
-(fn/private check-inventory [(request InventoryRequest) (source text/T)
+(fn check-inventory [(request InventoryRequest) (source text/T)
   (pin (option/T GitPin) :default (variant _ None))] (result/T CheckedInventory text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [_] "Invalid provider inventory JSON")))
@@ -400,7 +400,7 @@
       (variant _ Ok (new CheckedInventory data digests)))))
 
 ; Keeps the original names while discarding exactly one publisher's build directory.
-(fn/private imported-stage [(inventory Inventory)] (result/T Inventory text/T)
+(fn imported-stage [(inventory Inventory)] (result/T Inventory text/T)
   (let/* [
     (files (get inventory files))
     (prefix (match (text/split (get (array/get files 0) path) "/")
@@ -415,7 +415,7 @@
     (variant _ Ok (new Inventory "dx-artifacts-v1" (get inventory provider) relative))))
 
 ; Sends the host a role and source path followed by an optional digest and copy destination.
-(fn/private artifact-rows [(checked CheckedInventory) (destinations (array/T Artifact))] text/T
+(fn artifact-rows [(checked CheckedInventory) (destinations (array/T Artifact))] text/T
   (let/* [
     (files (get (get checked inventory) files))
     (digests (get checked digests))]
@@ -428,7 +428,7 @@
             (if (= (array/length destinations) 0) ""
               (text/format "\t" (get (array/get destinations i) path)))))))) "\n")))
 
-(fn/private checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
+(fn checked-stage [(candidate provider/File) (files (array/T provider/File)) (build Plan)
   (identity ProviderIdentity) (incoming (option/T GitPin) :default (variant _ None))
   (preserve-paths bool/T :default false)] (result/T text/T text/T)
   (let/* [
@@ -446,18 +446,18 @@
     (paths (artifact-rows checked (if preserve-paths (array/literal Artifact) (get data files))))]
     (variant _ Ok (text/format output "\n" encoded "\n" paths))))
 
-(fn/private pinned-files [(files (array/T Artifact)) (digests (array/T text/T))] (array/T PinnedArtifact)
+(fn pinned-files [(files (array/T Artifact)) (digests (array/T text/T))] (array/T PinnedArtifact)
   (array/init (array/length files) (lambda [i]
     (let file (array/get files i)
       (new PinnedArtifact (get file role) (get file path) (array/get digests i))))))
 
 ; Reads only exported inventories, leaving artifact bytes for a later import.
-(struct/private Variant [(inventory text/T) (triple text/T) (profile text/T) (files (array/T PinnedArtifact))]
+(struct Variant [(inventory text/T) (triple text/T) (profile text/T) (files (array/T PinnedArtifact))]
   :derive [json/Encode])
-(struct/private Variants [(format text/T) (git GitPin) (target text/T) (id text/T)
+(struct Variants [(format text/T) (git GitPin) (target text/T) (id text/T)
   (variants (array/T Variant))] :derive [json/Encode])
 
-(fn/private read-variant [(candidate provider/File) (target text/T) (id text/T) (pin GitPin)]
+(fn read-variant [(candidate provider/File) (target text/T) (id text/T) (pin GitPin)]
   (result/T Variant text/T)
   (let/* [
     (checked (try/result (check-inventory (variant _ ForProvider target id) (get candidate source)
@@ -469,10 +469,10 @@
     (variant _ Ok (new Variant (get candidate path) (get owner triple) (get owner profile) files))))
 
 ; Neither a validated target triple nor a profile can contain a space.
-(fn/private variant-key [(triple text/T) (profile text/T)] text/T
+(fn variant-key [(triple text/T) (profile text/T)] text/T
   (text/format triple " " profile))
 
-(fn/private requested-variants [(target text/T) (args (array/T text/T)) (count i32/T)]
+(fn requested-variants [(target text/T) (args (array/T text/T)) (count i32/T)]
   (result/T (array/T text/T) text/T)
   (let seen ((set/create text/T))
     (array/try-init (i32/>>> count 1) (lambda [i]
@@ -485,7 +485,7 @@
           (raise (text/format "Duplicate provider selection for " key))))))))
 
 ; A missing entry has no offers and a stored None has more than one.
-(fn/private select-variants [(rows (array/T Variant)) (requests (array/T text/T))]
+(fn select-variants [(rows (array/T Variant)) (requests (array/T text/T))]
   (result/T (array/T Variant) text/T)
   (if (= (array/length requests) 0) (variant _ Ok rows)
     (let/* [
@@ -504,7 +504,7 @@
         (if (= (vector/length errors) 0) (variant _ Ok (array/of-vector selected))
           (raise (text/join (array/of-vector errors) "\n")))))))
 
-(fn/private provider-variants [(source text/T) (header text/T) (world text/T) (pin GitPin)
+(fn provider-variants [(source text/T) (header text/T) (world text/T) (pin GitPin)
   (target text/T) (id text/T) (fields text/T) (args (array/T text/T))]
   (result/T provider-report/Reply text/T)
   (let/* [
@@ -541,7 +541,7 @@
     (output (try/result (json/write data) :map-error (lambda [_] "Cannot encode provider variants")))]
     (variant _ Ok (new provider-report/Reply true output))))
 
-(fn/private address-provider-artifacts [(source text/T) (prefix text/T) (pin (option/T GitPin))]
+(fn address-provider-artifacts [(source text/T) (prefix text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let/* [
     ([inventory digest-lines] (match pin
@@ -563,21 +563,21 @@
       (_ (json/write (new Inventory (get data format) (get data provider) files))))
       (lambda [_] "Cannot encode published provider inventory"))))
 
-(struct/private SelectedBinding [(selected text/T) (module text/T)] :derive [json/Decode])
-(struct/private ReadyResolution [(ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
-(struct/private DependencyReport [(target text/T) (resolution ReadyResolution)] :derive [json/Decode])
-(struct/private PublishedArtifacts [(id text/T) (inventory text/T) (files (array/T Artifact))] :derive [json/Decode json/Encode])
-(struct/private PublishedDependency [(nickname text/T) (directory text/T)] :derive [json/Encode])
-(struct/private PublishedDependencyArtifacts [(id text/T) (dependency PublishedDependency) (build ProviderIdentity)
+(struct SelectedBinding [(selected text/T) (module text/T)] :derive [json/Decode])
+(struct ReadyResolution [(ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
+(struct DependencyReport [(target text/T) (resolution ReadyResolution)] :derive [json/Decode])
+(struct PublishedArtifacts [(id text/T) (inventory text/T) (files (array/T Artifact))] :derive [json/Decode json/Encode])
+(struct PublishedDependency [(nickname text/T) (directory text/T)] :derive [json/Encode])
+(struct PublishedDependencyArtifacts [(id text/T) (dependency PublishedDependency) (build ProviderIdentity)
   (inventory text/T) (files (array/T Artifact))] :derive [json/Encode])
-(struct/private PublishedPinnedArtifacts [(id text/T) (git GitPin) (build ProviderIdentity)
+(struct PublishedPinnedArtifacts [(id text/T) (git GitPin) (build ProviderIdentity)
   (inventory text/T) (files (array/T PinnedArtifact))] :derive [json/Encode])
-(struct/private PublishedTarget [(target text/T) (pin (option/T GitPin))])
+(struct PublishedTarget [(target text/T) (pin (option/T GitPin))])
 
-(fn/private optional-pin [(repository text/T) (commit text/T) (digest text/T)] (option/T GitPin)
+(fn optional-pin [(repository text/T) (commit text/T) (digest text/T)] (option/T GitPin)
   (if (text/= repository "") (variant _ None) (variant _ Some (new GitPin repository commit digest))))
 
-(fn/private published-locations [(source text/T) (target text/T) (triple text/T) (profile text/T)
+(fn published-locations [(source text/T) (target text/T) (triple text/T) (profile text/T)
   (build-targets (array/T text/T))]
   (result/T text/T text/T)
   (let/* [
@@ -613,7 +613,7 @@
               (raise "Invalid selected provider ID")))))))))]
     (variant _ Ok (text/join paths "\n"))))
 
-(fn/private published-inventory [(source text/T) (target text/T) (triple text/T) (profile text/T)
+(fn published-inventory [(source text/T) (target text/T) (triple text/T) (profile text/T)
   (id text/T) (directory text/T) (pin (option/T GitPin))]
   (result/T text/T text/T)
   (let/* [
@@ -639,19 +639,19 @@
       :map-error (lambda [_] "Cannot encode published provider files")))]
     (variant _ Ok (text/format output "\n" manifest "\n" (artifact-rows checked (array/literal Artifact))))))
 
-(struct/private Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
-(struct/private CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
-(struct/private CompositionEdge [(consumer (option/T text/T)) (interface text/T)
+(struct Deployment [(resolution ReadyResolution) (artifacts (array/T PublishedArtifacts))] :derive [json/Decode])
+(struct CompositionInput [(module text/T) (id text/T) (path text/T) (artifact text/T)])
+(struct CompositionEdge [(consumer (option/T text/T)) (interface text/T)
   (provider text/T) (artifact text/T)] :derive [json/Decode json/Encode])
-(struct/private CompositionTypeBinding [(consumer (option/T text/T)) (alias text/T) (interface text/T)
+(struct CompositionTypeBinding [(consumer (option/T text/T)) (alias text/T) (interface text/T)
   (typeName text/T) (provider text/T) (artifact text/T)] :derive [json/Decode json/Encode])
-(struct/private CompositionPlan [(format text/T) (guestSha256 text/T) (providerSha256 (map/T text/T text/T))
+(struct CompositionPlan [(format text/T) (guestSha256 text/T) (providerSha256 (map/T text/T text/T))
   (composedSha256 text/T) (instantiationOrder (array/T text/T)) (edges (array/T CompositionEdge))
   (typeBindings (option/T (array/T CompositionTypeBinding)) :json/optional)] :derive [json/Decode json/Encode])
 
-(fn/private plan-format [] text/T "dx-composition-plan-v3")
+(fn plan-format [] text/T "dx-composition-plan-v3")
 
-(fn/private describe-composition [(inputs (array/T CompositionInput)) (result component-compose/Composition)
+(fn describe-composition [(inputs (array/T CompositionInput)) (result component-compose/Composition)
   (guest byte-array/T) (providers (array/T component-compose/Provider))] CompositionPlan
   (let/* [
     (index ((map/create text/T CompositionInput)))
@@ -677,7 +677,7 @@
         (lambda [[input provider]] (map/put digests (get input id) (sha256/hex (get provider bytes)))))
       (new CompositionPlan (plan-format) (sha256/hex guest) digests (sha256/hex (get result bytes)) order edges bindings))))
 
-(fn/private same-plan [(expected json/T) (actual json/T)] bool/T
+(fn same-plan [(expected json/T) (actual json/T)] bool/T
   (match (pair/make expected actual)
     ([(Null) (Null)] true)
     ([(Bool a) (Bool b)] (bool/= a b))
@@ -693,17 +693,17 @@
               (and (text/= (get left key) (get right key)) (same-plan (get left value) (get right value))))))))
     (_ false)))
 
-(fn/private text-field [(doc json/T) (key text/T)] (option/T text/T)
+(fn text-field [(doc json/T) (key text/T)] (option/T text/T)
   (match (json/field doc key)
     ((Some (String value)) (variant _ Some value))
     (_ (variant _ None))))
 
-(struct/private SavedResolution [(target provider/Target) (ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
-(struct/private SavedPlan [(target text/T) (world text/T) (entry text/T) (imports (array/T provider-report/Declaration))
+(struct SavedResolution [(target provider/Target) (ready bool/T) (bindings (array/T SelectedBinding))] :derive [json/Decode])
+(struct SavedPlan [(target text/T) (world text/T) (entry text/T) (imports (array/T provider-report/Declaration))
   (resolution SavedResolution) (artifacts (array/T PublishedArtifacts)) (composition CompositionPlan)] :derive [json/Decode])
 
 ; Checks the plan envelope while retaining every field and number spelling for review.
-(fn/private read-plan [(input (iter/T text/T))] (result/T json/T text/T)
+(fn read-plan [(input (iter/T text/T))] (result/T json/T text/T)
   (let/* [
     (file (try/result (manifest "composition plan" input)))
     (value (try/result (json/read (get file source)) :map-error (lambda [at] (text/format "Invalid composition plan JSON at offset " at))))
@@ -718,7 +718,7 @@
       () (raise "Expected SHA-256 digests in the composition plan")))]
     (variant _ Ok value)))
 
-(fn/private verify-composition [(actual json/T) (plan CompositionPlan)] (result/T unit/T text/T)
+(fn verify-composition [(actual json/T) (plan CompositionPlan)] (result/T unit/T text/T)
   (let/* [
     (input (try/result (cli/read-file-text "expected-composition-plan.json" :follow false)
       :map-error (lambda [_] "Cannot read recorded composition plan")))
@@ -735,9 +735,9 @@
           (variant _ Ok ()) (raise (text/format "Composition plan provider digest differs: " id)))))))]
     (if (same-plan recorded actual) (variant _ Ok ()) (raise "Composition plan differs from the verified deployment"))))
 
-(enum/private PlanMode (Skip) (Report) (Verify) (VerifyAndReport))
+(enum PlanMode (Skip) (Report) (Verify) (VerifyAndReport))
 
-(fn/private composition-plan [(document json/T) (inputs (array/T CompositionInput)) (wrapped component-compose/Composition)
+(fn composition-plan [(document json/T) (inputs (array/T CompositionInput)) (wrapped component-compose/Composition)
   (guest byte-array/T) (providers (array/T component-compose/Provider)) (mode PlanMode)] (result/T unit/T text/T)
   (let/* [
     (plan (describe-composition inputs wrapped guest providers))
@@ -756,7 +756,7 @@
           (result/map-error (cli/with-create-new "composition-plan.json" (lambda [writer] (cli/write-chunk writer encoded)))
             (lambda [_] "Cannot write staged composition plan")))))))
 
-(fn/private composition-input [(item SelectedBinding) (builds (array/T PublishedArtifacts))]
+(fn composition-input [(item SelectedBinding) (builds (array/T PublishedArtifacts))]
   (result/T CompositionInput text/T)
   (let/* [
     (id (get item selected))
@@ -780,17 +780,17 @@
     (_ (if (artifact-path path) () (raise "Invalid provider component path")))]
     (variant _ Ok (new CompositionInput (get item module) id (text/format "providers/" id "/" path) file))))
 
-(fn/private staged-wit [(path text/T)] (result/T json/T text/T)
+(fn staged-wit [(path text/T)] (result/T json/T text/T)
   (let data (try/result (cli/read-file-text path :follow false)
     :map-error (lambda [_] (text/format "Cannot read staged WIT graph " path)))
     (result/map-error (json/read data) (lambda [at] (text/format "Invalid staged WIT graph " path " at offset " at)))))
 
-(fn/private staged-guest [] (result/T byte-array/T text/T)
+(fn staged-guest [] (result/T byte-array/T text/T)
   (result/map-error (cli/read-file-bytes "component" 2147483647 :follow false)
     (lambda [_] "Cannot read staged guest component")))
 
 ; Retain type identities in exports for both reviewed deployments and explicit files.
-(fn/private assemble [(guest byte-array/T) (providers (array/T component-compose/Provider))]
+(fn assemble [(guest byte-array/T) (providers (array/T component-compose/Provider))]
   (result/T component-compose/Composition text/T)
   (let/* [
     (graph (try/result (staged-wit "guest-wit.json")))
@@ -800,7 +800,7 @@
     (component-compose/compose guest providers :type-imports aliases :types types :signatures signatures)))
 
 ; Only numbered copies in the temporary directory are visible to the composer.
-(fn/private compose-files [(names (array/T text/T))] (result/T byte-array/T text/T)
+(fn compose-files [(names (array/T text/T))] (result/T byte-array/T text/T)
   (let/* [
     (guest (try/result (staged-guest)))
     (providers (try/result (array/try-map-indexed names (lambda [i name] (result/T component-compose/Provider text/T)
@@ -814,7 +814,7 @@
     (wrapped (try/result (assemble guest providers)))]
     (variant _ Ok (get wrapped bytes))))
 
-(fn/private compose-component [(source text/T) (plan PlanMode)] (result/T byte-array/T text/T)
+(fn compose-component [(source text/T) (plan PlanMode)] (result/T byte-array/T text/T)
   (let/* [
     (document (try/result (json/read source) :map-error (lambda [_] "Invalid component deployment JSON")))
     (data (try/result ((json/decode Deployment) document) :map-error text/of))
@@ -838,24 +838,24 @@
         (_ (try/result (composition-plan document inputs result guest providers plan))))
       (variant _ Ok (get result bytes)))))
 
-(fn/private check-closed [(bytes byte-array/T)] (result/T unit/T text/T)
+(fn check-closed [(bytes byte-array/T)] (result/T unit/T text/T)
   (match (try/result (wasm/component-imports bytes) :map-error (lambda [_] "Cannot read component imports"))
     ((Empty) (variant _ Ok ()))
     ((Link first _) (raise (text/format "Component still imports " (get first name))))))
 
-(struct/private BundleInventory [(format text/T) (files (array/T Artifact))] :derive [json/Decode])
+(struct BundleInventory [(format text/T) (files (array/T Artifact))] :derive [json/Decode])
 
-(fn/private bundle-file [(path text/T) (limit i32/T)] (result/T byte-array/T text/T)
+(fn bundle-file [(path text/T) (limit i32/T)] (result/T byte-array/T text/T)
   (match (cli/path-kind-at 4 path)
     ((Ok (File)) (result/map-error (cli/read-file-bytes-at 4 path limit :follow false)
       (lambda [_] (text/format "Cannot read bundle file: " path))))
     (_ (raise (text/format "Expected a regular bundle file: " path)))))
 
-(fn/private bundle-json [(path text/T) (bytes byte-array/T)] (result/T json/T text/T)
+(fn bundle-json [(path text/T) (bytes byte-array/T)] (result/T json/T text/T)
   (let text (try/result (utf8/decode bytes) :map-error (lambda [_] (text/format "Invalid UTF-8 in bundle file: " path)))
     (result/map-error (json/read text) (lambda [_] (text/format "Invalid JSON in bundle file: " path)))))
 
-(fn/private bundle-artifact [(file Artifact) (role text/T) (suffix text/T)] (result/T (pair/T byte-array/T text/T) text/T)
+(fn bundle-artifact [(file Artifact) (role text/T) (suffix text/T)] (result/T (pair/T byte-array/T text/T) text/T)
   (let/* [
     (path (get file path))
     (start (+ 1 (text/code-unit-length role)))
@@ -869,9 +869,9 @@
     (if (text/= (sha256/hex bytes) digest) (variant _ Ok (pair/make bytes digest))
       (raise (text/format "Bundle artifact digest differs: " role)))))
 
-(struct/private BundleSnapshot [(component byte-array/T) (plan byte-array/T)])
+(struct BundleSnapshot [(component byte-array/T) (plan byte-array/T)])
 
-(fn/private bundle-snapshot [] (result/T BundleSnapshot text/T)
+(fn bundle-snapshot [] (result/T BundleSnapshot text/T)
   (let/* [
     (inventory (try/result (bundle-file "artifacts.json" 1048576)))
     (document (try/result (bundle-json "artifacts.json" inventory)))
@@ -892,7 +892,7 @@
     (_ (try/result (check-closed bytes)))]
     (variant _ Ok (new BundleSnapshot bytes plan-bytes))))
 
-(fn/private stage-bundle [(save-plan bool/T)] (result/T byte-array/T text/T)
+(fn stage-bundle [(save-plan bool/T)] (result/T byte-array/T text/T)
   (let snapshot (try/result (bundle-snapshot))
     (do
       (if save-plan
@@ -903,7 +903,7 @@
 
 ; The v0.24.0 generator placed its comment before the package declaration.
 ; Accept only that line swap on builds and keep the explicit formatting check byte-exact.
-(fn/private same-contract [(actual text/T) (generated text/T)] bool/T
+(fn same-contract [(actual text/T) (generated text/T)] bool/T
   (or (text/= actual generated)
     (match (text/split-once generated "\n")
       ((Some [package rest])
@@ -913,7 +913,7 @@
       (_ false))))
 
 ; Reads one report frame and dispatches the requested component or package operation.
-(fn process [(args (array/T text/T)) (source text/T)
+(export/fn process [(args (array/T text/T)) (source text/T)
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
@@ -1088,10 +1088,10 @@
             (_ false)))))
     (_ (raise "Invalid component report arguments"))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private composition-report [(args (array/T text/T)) (input text/T) (pending bool/T)]
+(fn composition-report [(args (array/T text/T)) (input text/T) (pending bool/T)]
   (result/T provider-report/Reply text/T)
   (let/* [
     (lines (iter/of-array (text/split input "\n")))
@@ -1104,7 +1104,7 @@
       "Too many published component imports")))]
     (process args (text/join-iter lines "\n") :required (variant _ Some (new wit/Imports interfaces functions)) :pending pending)))
 
-(fn/private main-report [(args (array/T text/T)) (compose (option/T bool/T) :default (variant _ None))] unit/T
+(fn main-report [(args (array/T text/T)) (compose (option/T bool/T) :default (variant _ None))] unit/T
   (match (cli/read-stdin-text)
     ((Ok input)
       (match (match compose

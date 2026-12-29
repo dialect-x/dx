@@ -39,9 +39,9 @@ Labels may change the written order.
 The last helper must call the captured callback.
 
 ```dx
-(fn/private (map-item A B) [(x A) (f (-> A B))] B (f x))
+(fn (map-item A B) [(x A) (f (-> A B))] B (f x))
 
-(fn/private delay-item [(f (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
+(fn delay-item [(f (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
   (lambda [x] (map-item x f)))
 
 (test "a callback after the data argument runs only when the closure is called"
@@ -55,10 +55,10 @@ A helper can reorder the inputs of a directly captured callback when all of its 
 The checker follows those positions at invocation, including when a callback uses one argument as an index.
 
 ```dx
-(fn/private backwards [(x i32/T) (compare (-> i32/T i32/T i32/T)) (y i32/T)] i32/T
+(fn backwards [(x i32/T) (compare (-> i32/T i32/T i32/T)) (y i32/T)] i32/T
   (compare y x))
 
-(fn/private descending [(compare (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects []
+(fn descending [(compare (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects []
   (lambda [x y] (backwards x compare y)))
 
 (test "a returned comparator can swap its arguments through a helper"
@@ -103,10 +103,10 @@ The helper can be generic and live in a [separate library](../../../../../releas
 The factory must be able to check that the callback inputs and results are [supported data](../../../../../docs/spec/row-polymorphism.md).
 
 ```dx
-(fn/private (chain A B C) [(x A) (first (-> A B)) (second (-> B C))] C
+(fn (chain A B C) [(x A) (first (-> A B)) (second (-> B C))] C
   (second (first x)))
 
-(fn/private prepare [(a (-> i32/T i32/T)) (b (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
+(fn prepare [(a (-> i32/T i32/T)) (b (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
   (lambda [x] (chain x a b)))
 
 (test "preparing two steps runs neither and calling them preserves their order"
@@ -136,13 +136,13 @@ A match on `non-null` and an assertion with `ref/require-non-null` retain the de
 The assertion can still trap on null.
 
 ```dx
-(fn/private run [(f (Nullable (FnRef i32/T :effects [(row E)])))] i32/T
+(fn run [(f (Nullable (FnRef i32/T :effects [(row E)])))] i32/T
   :effects [(row E)]
   (match f
     ((non-null task) (apply task))
     (null 0)))
 
-(fn/private answer [] i32/T 42)
+(fn answer [] i32/T 42)
 
 (test "a nullable callback runs only when present"
   (and (= (run (ref/null (FnRef i32/T))) 0)
@@ -159,7 +159,7 @@ The checker infers the same result as writing `(-> i32/T :effects [(call f)])` o
 Any host call before the lambda still counts toward construction.
 
 ```dx
-(fn/private later [(f (Nullable (-> i32/T)) :default (ref/null _))] (-> i32/T)
+(fn later [(f (Nullable (-> i32/T)) :default (ref/null _))] (-> i32/T)
   (lambda [] (match f (null 0) ((non-null task) (task)))))
 
 (test "each closure retains its own nullable callback"
@@ -171,9 +171,9 @@ Building an immutable record in the lambda preserves the dependency when all ini
 The checker inspects every initializer, including fields the lambda never reads.
 
 ```dx
-(struct/private Job [(task (Nullable (-> i32/T)))])
+(struct Job [(task (Nullable (-> i32/T)))])
 
-(fn/private schedule [(task (Nullable (-> i32/T)))] (-> i32/T)
+(fn schedule [(task (Nullable (-> i32/T)))] (-> i32/T)
   (lambda []
     (match (get (new Job task) task)
       (null 0)
@@ -189,9 +189,9 @@ The flag and the callbacks can be immutable fields.
 Any setup outside the lambda still belongs to the factory.
 
 ```dx
-(type/alias/private Hook (Nullable (-> i32/T)))
+(type/alias Hook (Nullable (-> i32/T)))
 
-(fn/private route [(left bool/T) (a Hook) (b Hook)] (-> i32/T)
+(fn route [(left bool/T) (a Hook) (b Hook)] (-> i32/T)
   (lambda []
     (if left
       (match a ((non-null f) (f)) (null 0))
@@ -224,15 +224,15 @@ The following helper accepts both an absent callback and one that calls `read`.
 (type/alias Helper
   (-> (option/T (-> i32/T :effects [(row E)])) i32/T :effects [(row E)]))
 
-(fn/private invoke [(f (option/T (-> i32/T)))] i32/T
+(fn invoke [(f (option/T (-> i32/T)))] i32/T
   (match f
     ((Some g) (g))
     ((None) 3)))
 
-(fn/private offline [(k Helper)] i32/T :effects []
+(fn offline [(k Helper)] i32/T :effects []
   (k (variant _ None)))
 
-(fn/private online [(k Helper)] i32/T :effects [read]
+(fn online [(k Helper)] i32/T :effects [read]
   (k (variant _ Some read)))
 
 (fn run [] i32/T :effects [read]
@@ -251,7 +251,7 @@ Evaluating the argument and running the fallback still count toward the host bou
 ```dx
 (import std/option)
 
-(fn/private run [(hook (option/T (option/T (-> i32/T :effects [(row E)]))))] i32/T
+(fn run [(hook (option/T (option/T (-> i32/T :effects [(row E)]))))] i32/T
   :effects [(row E)]
   (match hook
     ((Some (Some f)) (f))

@@ -17,7 +17,7 @@ A fixed callback contract can be shared by a producer and a consumer through a t
 (fn make [] (MaybeHook i32/T) :effects []
   (variant _ Some read))
 
-(fn/private use [(hook (o/T (Hook i32/T)) :optional)] i32/T :effects [read]
+(fn use [(hook (o/T (Hook i32/T)) :optional)] i32/T :effects [read]
   (match hook
     ((Some f) (f))
     ((None) 0)))
@@ -64,7 +64,7 @@ A returned callback can inherit the host effects of a parameter.
 ```dx
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 3)
-(fn/private (wrap A) [(f (-> A))] (-> A :effects [(call f)]) :effects []
+(fn (wrap A) [(f (-> A))] (-> A :effects [(call f)]) :effects []
   (lambda [] (f)))
 
 (fn offline [] i32/T :effects []
@@ -103,7 +103,7 @@ A returned closure can defer a match on a captured enum, including a result or a
 (import std/result)
 (import/fn read "env" "read" [] i32/T)
 
-(fn/private save [(task (result/T (-> i32/T) i32/T))] (-> i32/T)
+(fn save [(task (result/T (-> i32/T) i32/T))] (-> i32/T)
   (lambda []
     (match task
       ((Ok run) (run))
@@ -135,7 +135,7 @@ The subject may also be the returned lambda’s own parameter when a factory dir
 (import/fn read "env" "read" [] i32/T)
 (enum Task (Ready (-> i32/T)) (Stopped i32/T))
 
-(fn/private make [] (-> Task i32/T)
+(fn make [] (-> Task i32/T)
   (lambda [(task Task)]
     (match task
       ((Ready f) (f))

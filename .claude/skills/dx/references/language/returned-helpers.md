@@ -34,14 +34,14 @@ A call such as `(lookup false)` below selects only the null branch.
 When the flag can take either value, both branches count.
 
 ```dx
-(type/alias/private Run (-> (-> i32/T) i32/T :effects [(row 0)]))
+(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)]))
 
-(type/alias/private Lookup (Nullable Run))
+(type/alias Lookup (Nullable Run))
 
-(fn/private lookup [(enabled bool/T)] Lookup :effects []
+(fn lookup [(enabled bool/T)] Lookup :effects []
   (if enabled (ref/nullable (lambda [task] (task))) (ref/null _)))
 
-(fn/private total [(enabled bool/T)] i32/T :effects []
+(fn total [(enabled bool/T)] i32/T :effects []
   (match (lookup enabled)
     (null 0)
     ((non-null run) (+ (run (lambda [] 19)) (run (lambda [] 23))))))
@@ -70,17 +70,17 @@ The selected helper uses the effects of `measure` when `collect` invokes it.
 ```dx
 (import std/option)
 
-(type/alias/private Sample (-> (-> i32/T) i32/T :effects [(row 0)]))
+(type/alias Sample (-> (-> i32/T) i32/T :effects [(row 0)]))
 
-(type/alias/private Selection (option/T Sample))
+(type/alias Selection (option/T Sample))
 
-(fn/private sampler [(mode text/T)] Selection :effects []
+(fn sampler [(mode text/T)] Selection :effects []
   (match mode
     ("once" (variant _ Some (lambda [measure] (measure))))
     ("twice" (variant _ Some (lambda [measure] (+ (measure) (measure)))))
     (_ (variant _ None))))
 
-(fn/private collect [(mode text/T) (measure (-> i32/T))] (option/T i32/T) :effects [(call measure)]
+(fn collect [(mode text/T) (measure (-> i32/T))] (option/T i32/T) :effects [(call measure)]
   (let sample (try/option (sampler mode))
     (variant _ Some (sample measure))))
 
@@ -103,7 +103,7 @@ To combine the two, name the producer’s parameter explicitly with `(call save)
 Each invocation then includes the effects of both the saved callback and the new task.
 
 ```dx
-(fn/private (observe A) [(save (-> A unit/T))]
+(fn (observe A) [(save (-> A unit/T))]
   (-> (-> A) A :effects [(call save) (row 0)]) :effects []
   (lambda [task]
     (let value (task)
@@ -138,10 +138,10 @@ For example, constructing `cached` and calling its result both leave the host un
 ```dx
 (import std/cli)
 
-(fn/private cached [(value i32/T)] (-> (-> i32/T) i32/T) :effects []
+(fn cached [(value i32/T)] (-> (-> i32/T) i32/T) :effects []
   (lambda [fallback] value))
 
-(fn/private lookup [] i32/T :effects []
+(fn lookup [] i32/T :effects []
   (let read-value (cached 42)
     (read-value (lambda [] (do (cli/println "miss") 0)))))
 
@@ -159,13 +159,13 @@ With a flag supplied by the caller it keeps both targets unless it can prove the
 ```dx
 (import std/cli)
 
-(fn/private prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
+(fn prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
   (lambda [x y] (if first (x) (y))))
 
-(fn/private hit [] i32/T 42)
-(fn/private miss [] i32/T (do (cli/println "miss") 0))
+(fn hit [] i32/T 42)
+(fn miss [] i32/T (do (cli/println "miss") 0))
 
-(fn/private fetch [] i32/T :effects []
+(fn fetch [] i32/T :effects []
   (let pick (prefer true)
     (pick hit (lambda [] (miss)))))
 
@@ -181,7 +181,7 @@ A producer can also choose the lambda before returning it.
 For example, this version of `prefer` makes the same choice at construction time.
 
 ```dx
-(fn/private prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
+(fn prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
   (if first
     (lambda [x y] (x))
     (lambda [x y] (y))))
@@ -200,10 +200,10 @@ When both operands are lambdas, creating them leaves their bodies for the eventu
 ```dx
 (import std/cli)
 
-(fn/private choose [(first bool/T) (hit (-> i32/T)) (miss (-> i32/T))] (-> i32/T) :effects []
+(fn choose [(first bool/T) (hit (-> i32/T)) (miss (-> i32/T))] (-> i32/T) :effects []
   (select (lambda [] (hit)) (lambda [] (miss)) first))
 
-(fn/private fetch [] i32/T :effects []
+(fn fetch [] i32/T :effects []
   (apply (choose true (lambda [] 42) (lambda [] (do (cli/println "miss") 0)))))
 
 (test "an eager choice calls only the selected closure"

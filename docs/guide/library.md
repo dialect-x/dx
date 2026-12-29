@@ -7,7 +7,8 @@ A Wasm caller only needs to know whether a number lies inside a range.
 Here the library publishes one dX module and one smaller WIT interface.
 The two entry points share an implementation.
 
-Use [dX v0.25.0](../../releases/v0.25.0.md) or later with `wasm-tools` and Wasmtime on your path.
+Use a current checkout with `wasm-tools` and Wasmtime on your path for the source below.
+The [v0.25.0 guide](https://github.com/dialect-x/dx/blob/v0.25.0/docs/guide/library.md) uses the previous declaration syntax.
 The [v0.24.0 guide](https://github.com/dialect-x/dx/blob/v0.24.0/docs/guide/library.md) covers generating a single world with that version.
 If you generated `wit/lib.wit` with those tools, [refresh the marker](../spec/components.md#generating-wit-from-dx) with `--write-contract` before using the new `--check-contract`.
 Start in an empty directory.
@@ -111,6 +112,9 @@ The exported directory can go to a Rust or C implementer without any dX source.
 ## Expose a dX module
 
 To build the library from scratch, start in a different empty directory.
+The manifest selects the modules other packages can import.
+Within each module, [export the declarations](../../.claude/skills/dx/references/language/namespaces.md#source-exports) those packages can use.
+A dX-only library needs no WIT files.
 Create `lib.dx` with a source module and a component target.
 
 ```dx
@@ -125,14 +129,14 @@ Create `span.dx` with the source API.
 
 ```dx
 ; Describes an interval that includes its lower bound and excludes its upper bound.
-(struct Range [(lower i32/T) (upper i32/T)])
+(export/struct Range [(lower i32/T) (upper i32/T)])
 
 ; Tests whether a value is inside the interval.
-(fn contains [(span Range) (x i32/T)] bool/T
+(export/fn contains [(span Range) (x i32/T)] bool/T
   (and (<= (get span lower) x) (< x (get span upper))))
 
 ; Tests whether the two intervals have a common member.
-(fn overlaps [(left Range) (right Range)] bool/T
+(export/fn overlaps [(left Range) (right Range)] bool/T
   (and
     (< (get left lower) (get left upper))
     (< (get right lower) (get right upper))
@@ -170,7 +174,7 @@ Use `root--NAME` for a function exported directly by the world.
 (import span)
 
 ; Returns true when lower ≤ x < upper.
-(fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
+(export/fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
   (span/contains (new span/Range lower upper) x))
 ```
 

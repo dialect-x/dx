@@ -7,74 +7,74 @@
 (import std/text)
 
 ; Checks one entry against a fresh snapshot of the supplied sources.
-(type/alias Check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
+(export/type Check (-> text/T (array/T text/T) (array/T text/T) (result/T text/T text/T)))
 
-(fn/private edge [(shape text/T) (count i32/T) (i i32/T)] text/T
+(fn edge [(shape text/T) (count i32/T) (i i32/T)] text/T
   (let/* [
     (leaf (text/= shape "independent"))
     (next (if (text/= shape "shared") count (+ i 1)))
     (target (if leaf (text/format "Leaf" i) (text/format "G" next)))
     (plain (or (text/= shape "plain") (and (text/= shape "single") (> i 0))))
     (arg (if plain "A" "(Wrap A)"))]
-    (text/format "(enum (G" i " A) (Item (" target " " arg ")))"
-      (if leaf (text/format "\n(enum (" target " A) (End A))") ""))))
+    (text/format "(export/enum (G" i " A) (Item (" target " " arg ")))"
+      (if leaf (text/format "\n(export/enum (" target " A) (End A))") ""))))
 
 ; Generates a layout graph with one declaration per line and no trailing newline.
-(fn fixture [(shape text/T) (count i32/T)] text/T
+(export/fn fixture [(shape text/T) (count i32/T)] text/T
   (let/* [
     (lines (array/init count (lambda [i] (edge shape count i))))
     (end (if (text/= shape "cycle") "(G0 A)" "A"))]
-    (text/format "(enum (Wrap A) (Box A))\n" (text/join lines "\n")
-      (if (text/= shape "independent") "" (text/format "\n(enum (G" count " A) (End " end "))")))))
+    (text/format "(export/enum (Wrap A) (Box A))\n" (text/join lines "\n")
+      (if (text/= shape "independent") "" (text/format "\n(export/enum (G" count " A) (End " end "))")))))
 
 ; Generates method calls on a builtin and two specializations of one named type.
-(fn receivers [(shape text/T) (count i32/T)] text/T
+(export/fn receivers [(shape text/T) (count i32/T)] text/T
   (let/* [
     (extra (if (text/= shape "few") 0 32))
     (unrelated (array/init extra (lambda [i]
-      (text/format "(struct Row" i " [])\n(fn read" i " [(_ Row" i ")] i32/T " i ")\n"
+      (text/format "(export/struct Row" i " [])\n(export/fn read" i " [(_ Row" i ")] i32/T " i ")\n"
         "(impl Read Row" i " (read read" i "))\n"))))
     (box (if (text/= shape "pattern") "(Box A) :params [A]" "Box"))
     (args (array/literal _ "x" "y" "z"))
     (calls (array/init count (lambda [i]
       (text/format "(method Read read " (array/get args (i32/% i 3)) ")"))))]
-    (text/format "(trait Read (read [Self] i32/T))\n" (text/join unrelated "")
-      "(fn number [(n i32/T)] i32/T n)\n(impl Read i32/T (read number))\n"
-      "(struct (Box A) [(value A)])\n(fn (boxed A) [(_ (Box A))] i32/T 1)\n"
+    (text/format "(export/trait Read (read [Self] i32/T))\n" (text/join unrelated "")
+      "(export/fn number [(n i32/T)] i32/T n)\n(impl Read i32/T (read number))\n"
+      "(export/struct (Box A) [(value A)])\n(export/fn (boxed A) [(_ (Box A))] i32/T 1)\n"
       "(impl Read " box " (read boxed))\n"
-      "(fn values [(x i32/T) (y (Box i32/T)) (z (Box bool/T))] (array/T i32/T)\n"
+      "(export/fn values [(x i32/T) (y (Box i32/T)) (z (Box bool/T))] (array/T i32/T)\n"
       "  (array/literal i32/T " (text/join calls " ") "))")))
 
 ; Generates a chain of equality derivations with or without a requirement at its leaf.
-(fn derivations [(shape text/T) (count i32/T)] text/T
+(export/fn derivations [(shape text/T) (count i32/T)] text/T
   (let/* [
     (row (lambda [(i i32/T)]
       (if (text/= shape "concrete") (text/format "Row" i) (text/format "(Row" i " A)"))))
     (leaf (if (text/= shape "bound") "(value A)" ""))
     (lines (array/init (+ count 1) (lambda [i]
       (let fields (if (= i count) leaf (text/format "(next " (apply row (+ i 1)) ")"))
-        (text/format "(struct " (apply row i) " [" fields "] :derive [equal/Eq])")))))]
+        (text/format "(export/struct " (apply row i) " [" fields "] :derive [equal/Eq])")))))]
     (text/format "(import std/equal)\n" (text/join lines "\n"))))
 
 ; Accepts the exact first expanding edge diagnostic only for the cyclic graph.
-(fn valid [(shape text/T) (reply (result/T text/T text/T))] bool/T
+(export/fn valid [(shape text/T) (reply (result/T text/T text/T))] bool/T
   (match reply
     ((Ok message) (and (! (text/= shape "cycle")) (text/= message "")))
     ((Err why) (and (text/= shape "cycle") (text/= why "layout.dx:2:21: expanding generic layout for 'G1'")))))
 
 ; Rotates the first adapter each round while keeping samples in argument order.
-(fn slot [(round i32/T) (index i32/T) (size i32/T)] i32/T (i32/% (+ round index) size))
+(export/fn slot [(round i32/T) (index i32/T) (size i32/T)] i32/T (i32/% (+ round index) size))
 
-(fn/private median [(times (array/T i64/T))] text/T
+(fn median [(times (array/T i64/T))] text/T
   (text/of-f64 (f64// (f64/from-i64 (array/get (array/sorted times) 7)) (f64/from-i32 1000000))))
 
-(fn/private row [(checks (array/T Check)) (names (array/T text/T)) (shape text/T) (count i32/T)
+(fn row [(checks (array/T Check)) (names (array/T text/T)) (shape text/T) (count i32/T)
   (generate (-> text/T i32/T text/T)) (equality bool/T :default false)] unit/T
   (let/* [
     (entry "layout.dx")
     (source (apply generate shape count))
     (paths (if equality (array/literal _ entry "std/equal.dx") (array/literal _ entry)))
-    (sources (if equality (array/literal _ source "(trait Eq (equal [Self Self] bool/T))") (array/literal _ source)))
+    (sources (if equality (array/literal _ source "(export/trait Eq (equal [Self Self] bool/T))") (array/literal _ source)))
     (size (array/length checks))
     (times (array/init size (lambda [_] (array/repeat (i64/from-i32 0) 15))))]
     (do
@@ -98,7 +98,7 @@
         "],\"median_ms\":[" (text/join (array/map times median) ",") "]}")))))
 
 ; Compares all supplied adapters on layouts, receiver lookup or derived bounds.
-(fn run [(checks (array/T Check)) (suite text/T :default "layouts")] unit/T
+(export/fn run [(checks (array/T Check)) (suite text/T :default "layouts")] unit/T
   (let names (cli/args)
     (do
       (if (and (> (array/length checks) 0) (= (array/length checks) (array/length names))) () (cli/exit 2))

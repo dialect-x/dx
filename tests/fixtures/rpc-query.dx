@@ -3,7 +3,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private cells [] unit/T
+(fn cells [] unit/T
   (let/* [
     (batch (rpc/start "dx/select"))
     (source "(struct R [(a T)]) (new R 7)")
@@ -17,9 +17,9 @@
       (rpc/save batch "table"))))
 
 ; Keeps each query beside the UTF-16 spans expected in both modes.
-(struct Query [(selector text/T) (spans text/T)])
+(export/struct Query [(selector text/T) (spans text/T)])
 
-(fn/private cursors [(batch rpc/T) (source text/T)] unit/T
+(fn cursors [(batch rpc/T) (source text/T)] unit/T
   (let items (array/literal Query
     (new Query "(form fn)" "[[6,20],[21,29]]")
     (new Query "(atom absent)" "[]")
@@ -39,10 +39,10 @@
       (array/for-each items (lambda [item]
         (rpc/accept batch (rpc/params (json/quote (get item selector)) source) (get item spans)))))))
 
-(fn/private repeated [(value text/T) (count i32/T)] text/T
+(fn repeated [(value text/T) (count i32/T)] text/T
   (rpc/values (array/init count (lambda [_] value))))
 
-(fn/private limits [(batch rpc/T) (source text/T)] unit/T
+(fn limits [(batch rpc/T) (source text/T)] unit/T
   (let/* [
     (atom "(atom x)")
     (quoted (json/quote atom))
@@ -62,7 +62,7 @@
       (rpc/accept batch (rpc/params (repeated quoted 1) "x") "[[[0,1]]]"))))
 
 ; Generates the two selector sessions with independent span and error expectations.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (batch (rpc/start "dx/select"))
     (source "; 🙂\r\n(fn f x \"x\" x) (fn g x)")]

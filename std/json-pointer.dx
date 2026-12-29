@@ -5,21 +5,21 @@
 (import std/text)
 
 ; Stores a parsed JSON Pointer for repeated lookups and edits.
-(struct/opaque T [(source text/T) (tokens (array/T text/T))])
+(export/struct/opaque T [(source text/T) (tokens (array/T text/T))])
 
 ; Identifies why a lookup or edit failed and the zero-based position of the failing token.
 ; Display messages count tokens from one.
-(enum Error (MissingField i32/T) (DuplicateField i32/T) (InvalidIndex i32/T)
+(export/enum Error (MissingField i32/T) (DuplicateField i32/T) (InvalidIndex i32/T)
   (MissingIndex i32/T) (NotContainer i32/T))
 
 ; Reports whether a path has no value, including traversal through a scalar.
 ; Duplicate fields and invalid array index syntax remain errors.
-(fn is-missing [(error Error)] bool/T
+(export/fn is-missing [(error Error)] bool/T
   (match error
     ((:or (MissingField _) (MissingIndex _) (NotContainer _)) true)
     ((:or (DuplicateField _) (InvalidIndex _)) false)))
 
-(fn/private display-error [(error Error)] text/T
+(fn display-error [(error Error)] text/T
   (match error
     ((MissingField at) (text/format "missing field at token " (+ 1 at)))
     ((DuplicateField at) (text/format "duplicate field at token " (+ 1 at)))
@@ -29,12 +29,12 @@
 
 (impl text/Display Error (display display-error))
 
-(fn/private display [(p T)] text/T (get p source))
+(fn display [(p T)] text/T (get p source))
 
 (impl text/Display T (display display))
 
 ; Each escape consumes two input units and produces one output unit.
-(fn/private unescape [(s text/T) (at i32/T) (out u16-array/T) (i i32/T)] text/T
+(fn unescape [(s text/T) (at i32/T) (out u16-array/T) (i i32/T)] text/T
   (if (= i (u16-array/length out)) (ref/cast text/T out)
     (let c (text/code-unit-at s at)
       (if (= c 126)
@@ -48,7 +48,7 @@
 ; A separator after the first key guarantees a second token.
 ; Each token starts with a slash, so the source length bounds growth.
 ; The final key fixes the exact length and can reuse a full buffer.
-(fn/private append-token [(tokens (Nullable (array/T text/T))) (used i32/T) (key text/T)
+(fn append-token [(tokens (Nullable (array/T text/T))) (used i32/T) (key text/T)
   (limit i32/T) (last bool/T)] (array/T text/T)
   (match tokens
     (null (if last (array/literal _ key) (array/literal _ key key)))
@@ -62,7 +62,7 @@
           (let next (array/repeat key size)
             (do (array/copy next 0 items 0 used) next)))))))
 
-(fn/private scan [(s text/T) (tokens (Nullable (array/T text/T))) (used i32/T) (start i32/T) (at i32/T) (escapes i32/T)]
+(fn scan [(s text/T) (tokens (Nullable (array/T text/T))) (used i32/T) (start i32/T) (at i32/T) (escapes i32/T)]
   (result/T T i32/T)
   (match (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at))
     ((:or -1 47)
@@ -87,23 +87,23 @@
 ; Parses the plain string form of an RFC 6901 JSON Pointer.
 ; The empty string selects the root and each slash introduces a token.
 ; Reports the UTF-16 offset of an invalid prefix, malformed escape or unpaired surrogate.
-(fn try-parse [(s text/T)] (result/T T i32/T)
+(export/fn try-parse [(s text/T)] (result/T T i32/T)
   (if (= (text/code-unit-length s) 0) (variant _ Ok (new T s (array/literal text/T)))
     (if (= (text/code-unit-at s 0) 47) (scan s (ref/null (array/T text/T)) 0 1 1 0) (raise 0))))
 
 ; Returns the number of decoded reference tokens.
 ; The root pointer has none.
-(fn token-count [(pointer T)] i32/T
+(export/fn token-count [(pointer T)] i32/T
   (array/length (get pointer tokens)))
 
 ; Returns the decoded token at a zero-based index, including an empty key.
 ; Out-of-range positions return None.
-(fn maybe-token [(pointer T) (index i32/T)] (option/T text/T)
+(export/fn maybe-token [(pointer T) (index i32/T)] (option/T text/T)
   (array/maybe-get (get pointer tokens) index))
 
 ; Counts units in the escaped spelling to reserve the output and locate malformed text.
 ; A negative offset indicates that the size exceeded the same signed limit as a text builder.
-(fn/private measure [(s text/T) (at i32/T) (offset i32/T)] (result/T i32/T i32/T)
+(fn measure [(s text/T) (at i32/T) (offset i32/T)] (result/T i32/T i32/T)
   (if (< offset 0) (trap)
     (match (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at))
       (-1 (variant _ Ok offset))
@@ -114,7 +114,7 @@
           (_ (raise offset))))
       (_ (measure s (+ at 1) (+ offset 1))))))
 
-(fn/private escape [(out u16-array/T) (s text/T) (i i32/T) (at i32/T)] i32/T
+(fn escape [(out u16-array/T) (s text/T) (i i32/T) (at i32/T)] i32/T
   (if (= i (text/code-unit-length s)) at
     (match (text/code-unit-at s i)
       ((:as (:or 47 126) c)
@@ -125,7 +125,7 @@
       ((:as _ c) (do (u16-array/set out at c) (escape out s (+ i 1) (+ at 1)))))))
 
 ; Bulk copy is valid when the only added units are token separators.
-(fn/private finish [(tokens (array/T text/T)) (units i32/T) (plain bool/T)] T
+(fn finish [(tokens (array/T text/T)) (units i32/T) (plain bool/T)] T
   (let/* [
     (out (u16-array/repeat 0 units))
     (_ (array/fold tokens 0 (lambda [at s]
@@ -139,7 +139,7 @@
     (new T (ref/cast text/T out) tokens)))
 
 ; Copies each token before displaying the next because the caller may reuse a packed buffer.
-(fn/private (collect (A text/Display)) [(items (array/T A)) (tokens (array/T text/T)) (i i32/T)
+(fn (collect (A text/Display)) [(items (array/T A)) (tokens (array/T text/T)) (i i32/T)
   (offset i32/T) (plain bool/T)] (result/T T i32/T)
   (if (= i (array/length items)) (variant _ Ok (finish tokens offset plain))
     (let/* [
@@ -154,11 +154,11 @@
 ; Displays tokens once from left to right, copies their text and escapes `~` as `~0` and `/` as `~1`.
 ; An empty array selects the root and an empty token names the empty object key.
 ; Stops at the first unpaired surrogate and reports its zero-based UTF-16 offset in the escaped spelling.
-(fn (of-tokens (A text/Display)) [(items (array/T A))] (result/T T i32/T)
+(export/fn (of-tokens (A text/Display)) [(items (array/T A))] (result/T T i32/T)
   (collect items (array/repeat "" (array/length items)) 0 0 true))
 
 ; An object lookup must distinguish an absent field from an ambiguous one.
-(fn/private member [(fields (array/T json/Member)) (key text/T) (token i32/T) (extend bool/T) (i i32/T) (found i32/T)]
+(fn member [(fields (array/T json/Member)) (key text/T) (token i32/T) (extend bool/T) (i i32/T) (found i32/T)]
   (result/T i32/T Error)
   (if (= i (array/length fields))
     (if (>= found 0) (variant _ Ok found)
@@ -170,7 +170,7 @@
 
 ; Keeps checking the digits after an index exceeds the bound so malformed tokens still fail as syntax errors.
 ; The last multiplication fits in 64 bits because the limit is an array length.
-(fn/private index [(s text/T) (token i32/T) (limit i64/T) (i i32/T) (n i64/T)] (result/T i32/T Error)
+(fn index [(s text/T) (token i32/T) (limit i64/T) (i i32/T) (n i64/T)] (result/T i32/T Error)
   (if (= i (text/code-unit-length s))
     (if (i64/> n limit) (raise (variant _ MissingIndex token))
       (variant _ Ok (i64/low-bits n)))
@@ -181,7 +181,7 @@
             (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (- code 48))))))
       (_ (raise (variant _ InvalidIndex token))))))
 
-(fn/private element [(items (array/T json/T)) (key text/T) (token i32/T) (extend bool/T)] (result/T i32/T Error)
+(fn element [(items (array/T json/T)) (key text/T) (token i32/T) (extend bool/T)] (result/T i32/T Error)
   (let/* [
     (n (array/length items))
     (size (text/code-unit-length key))]
@@ -195,7 +195,7 @@
           (index key token (i64/from-i32 (if extend n (- n 1))) 1 (i64/from-i32 (- first 48)))))
       (_ (raise (variant _ InvalidIndex token))))))
 
-(fn/private walk [(tokens (array/T text/T)) (i i32/T) (value json/T)] (result/T json/T Error)
+(fn walk [(tokens (array/T text/T)) (i i32/T) (value json/T)] (result/T json/T Error)
   (if (= i (array/length tokens)) (variant _ Ok value)
     (let key (array/get tokens i)
       (match value
@@ -210,21 +210,21 @@
 ; Resolves a pointer using exact object keys and zero-based decimal array indices.
 ; Duplicate matches fail, leading zeros invalidate an array index and `-` names no existing element.
 ; A selected JSON null is a successful result.
-(fn resolve [(pointer T) (value json/T)] (result/T json/T Error)
+(export/fn resolve [(pointer T) (value json/T)] (result/T json/T Error)
   (walk (get pointer tokens) 0 value))
 
 ; Describes a change at one location in a JSON document.
 ; Add inserts an array element or sets an object member.
 ; Replace and Remove require an existing value.
-(enum Edit (Add json/T) (Replace json/T) (Remove))
+(export/enum Edit (Add json/T) (Replace json/T) (Remove))
 
 ; Records only the containers that need copying after the whole path succeeds.
-(enum/private Trail
+(enum Trail
   (Root)
   (Field (array/T json/Member) text/T i32/T Trail)
   (Element (array/T json/T) i32/T Trail))
 
-(fn/private trace [(tokens (array/T text/T)) (i i32/T) (value json/T) (add bool/T) (parent Trail)]
+(fn trace [(tokens (array/T text/T)) (i i32/T) (value json/T) (add bool/T) (parent Trail)]
   (result/T Trail Error)
   (if (= i (array/length tokens)) (variant _ Ok parent)
     (let/* [
@@ -247,7 +247,7 @@
         (_ (raise (variant _ NotContainer i)))))))
 
 ; Copies the prefix and suffix around one insertion, replacement or deletion.
-(fn/private (splice Item) [(items (array/T Item)) (at i32/T) (insert bool/T) (value (option/T Item))] (array/T Item)
+(fn (splice Item) [(items (array/T Item)) (at i32/T) (insert bool/T) (value (option/T Item))] (array/T Item)
   (let/* [
     (src (if insert at (+ at 1)))
     (dest (match value ((Some _) (+ at 1)) ((None) at)))
@@ -259,7 +259,7 @@
       (array/copy out dest items src rest)
       out)))
 
-(fn/private rebuild [(path Trail) (insert bool/T) (value (option/T json/T))] (option/T json/T)
+(fn rebuild [(path Trail) (insert bool/T) (value (option/T json/T))] (option/T json/T)
   (match path
     ((Root) value)
     ((Field fields key at parent)
@@ -273,7 +273,7 @@
 ; Copies containers on the path and shares untouched values.
 ; Add accepts the array length or `-` for an append but requires all parents to exist.
 ; Removing the root returns None while a JSON null is Some Null.
-(fn edit [(pointer T) (value json/T) (change Edit)] (result/T (option/T json/T) Error)
+(export/fn edit [(pointer T) (value json/T) (change Edit)] (result/T (option/T json/T) Error)
   (let/* [
     (add (match change ((Add _) true) (_ false)))
     (path (try/result (trace (get pointer tokens) 0 value add (variant Trail Root))))

@@ -137,7 +137,7 @@ The compiler checks the bound even if the function is never called.
 (fn (head (T First)) [(xs T)] (type/of First Item T)
   (method First first xs))
 
-(fn/private (defer (T First)) [(xs T)] _
+(fn (defer (T First)) [(xs T)] _
   (lambda [] (head xs)))
 
 (test "the receiver determines the result"

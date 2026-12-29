@@ -6,7 +6,7 @@
 (import std/u16-array :as units)
 
 ; Exposes the compiled decoder at a caller-supplied code unit offset.
-(fn check [(s text/T) (start i32/T)] (result/T i64/T hex/IntegerError)
+(export/fn check [(s text/T) (start i32/T)] (result/T i64/T hex/IntegerError)
   (hex/read-u64 s start))
 
 (test "the hexadecimal scan starts on a code unit and requires a nonempty suffix"

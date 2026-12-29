@@ -37,7 +37,7 @@ Every occurrence of a repeated parameter must agree.
 
 ```dx
 (import std/pair)
-(fn/private (duplicate A) [(x A)] (pair/T A A)
+(fn (duplicate A) [(x A)] (pair/T A A)
   (pair/make x x))
 (type/alias Copy (FnRef i32/T [i32/T i32/T]))
 (global seed Copy (ref/values duplicate))

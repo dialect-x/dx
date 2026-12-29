@@ -10,7 +10,7 @@
 
 ; Applies a patch to one file and preserves the original text for an equivalent result.
 ; Rejects removal of the whole document so a patch cannot delete a file.
-(fn edit [(plan patch/T) (depth i32/T) (source text/T)] (result/T text/T text/T)
+(export/fn edit [(plan patch/T) (depth i32/T) (source text/T)] (result/T text/T text/T)
   (let/* [
     (before (try/result (json/read source)
       :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))

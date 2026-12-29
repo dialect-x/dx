@@ -3,9 +3,9 @@
 (import std/channel :as c)
 (import std/iter)
 
-(type/alias/private Buffer (c/T i32/T))
+(type/alias Buffer (c/T i32/T))
 
-(fn/private open-buffer [(capacity i32/T)] Buffer
+(fn open-buffer [(capacity i32/T)] Buffer
   (match ((c/create i32/T) capacity)
     ((Some state) state)
     ((None) (trap))))
@@ -49,7 +49,7 @@
         (_ false)))))
 
 ; Drain a branch to check all buffered values at the end of each trace.
-(fn/private drain [(state Buffer) (items (array/T i32/T)) (index i32/T)] bool/T
+(fn drain [(state Buffer) (items (array/T i32/T)) (index i32/T)] bool/T
   (match (c/receive state)
     ((Received value next)
       (and (< index (array/length items)) (= value (array/get items index))
@@ -58,7 +58,7 @@
     ((Empty) false)))
 
 ; Model every send, receive and close with a copied array independent of the queue.
-(fn/private explore [(state Buffer) (capacity i32/T) (items (array/T i32/T)) (closed bool/T) (steps i32/T)] bool/T
+(fn explore [(state Buffer) (capacity i32/T) (items (array/T i32/T)) (closed bool/T) (steps i32/T)] bool/T
   (let/* [
     (size (array/length items))
     (more (- steps 1))]
@@ -91,7 +91,7 @@
   (iter/all (iter/range 1 5) (lambda [capacity]
     (explore (open-buffer capacity) capacity (array/literal i32/T) false 8))))
 
-(fn/private ready [(value i32/T)] Buffer
+(fn ready [(value i32/T)] Buffer
   (match (c/send (open-buffer 1) value) ((Sent state) state) (_ (trap))))
 
 (test "selection distinguishes idle inputs from permanent exhaustion"

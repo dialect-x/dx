@@ -14,27 +14,27 @@
 
 ; Exposes a source that advances one item at a time.
 ; Specifies the item type and implements next to signal exhaustion with None.
-(trait Cursor
+(export/trait Cursor
   (type Item)
   (next [Self] (option/T Item)))
 
 ; Processes a sequence on demand.
 ; Keeps a pull function that advances a shared cursor.
-(struct/opaque (T Item) [(pull (-> (option/T Item)))])
+(export/struct/opaque (T Item) [(pull (-> (option/T Item)))])
 (impl Cursor T :params [A] (type Item A) (next next))
 
 ; Adapts a custom cursor to iterator operations.
 ; Forwards each pull to the cursor’s next method.
-(fn (of-cursor A (C (Cursor (Item A)))) [(c C)] (T A)
+(export/fn (of-cursor A (C (Cursor (Item A)))) [(c C)] (T A)
   (new T (lambda [] (method Cursor next c))))
 
-(struct/private (ListCursor Item) [(mut rest (list/T Item))])
+(struct (ListCursor Item) [(mut rest (list/T Item))])
 
-(struct/private (UnfoldState State) [(mut remaining (option/T State))])
+(struct (UnfoldState State) [(mut remaining (option/T State))])
 
 ; Creates a lazy iterator whose pull function advances the same source each time.
 ; Calls `read` until it returns `None`, then releases the source and stays exhausted.
-(fn (of-pull Source Item) [(source Source) (read (-> Source (option/T Item)))] (T Item)
+(export/fn (of-pull Source Item) [(source Source) (read (-> Source (option/T Item)))] (T Item)
   (let cursor (new (UnfoldState Source) (variant _ Some source))
     (new T
       (lambda []
@@ -48,7 +48,7 @@
 
 ; Generates items from a changing state.
 ; Yields each item with the supplied next state and stops permanently on None.
-(fn (unfold State Item) [(initial State) (step (-> State (option/T (pair/T Item State))))] (T Item)
+(export/fn (unfold State Item) [(initial State) (step (-> State (option/T (pair/T Item State))))] (T Item)
   (let cursor (new (UnfoldState State) (variant option/T Some initial))
     (new T
       (lambda []
@@ -67,7 +67,7 @@
 ; Generates items lazily from a fallible state transition.
 ; Yields each item as Ok and the first error as Err.
 ; Stops calling the step after an error or normal exhaustion.
-(fn (try-unfold State Item E) [(initial State) (step (-> State (result/T (option/T (pair/T Item State)) E)))] (T (result/T Item E))
+(export/fn (try-unfold State Item E) [(initial State) (step (-> State (result/T (option/T (pair/T Item State)) E)))] (T (result/T Item E))
   (let cursor (new (UnfoldState State) (variant option/T Some initial))
     (new T
       (lambda []
@@ -88,12 +88,12 @@
 
 ; Traverses a queue without altering it.
 ; Yields items from oldest to newest.
-(fn (of-queue Item) [(items (queue/T Item))] (T Item)
+(export/fn (of-queue Item) [(items (queue/T Item))] (T Item)
   (unfold items (lambda [q] (queue/pop q))))
 
 ; Processes a list lazily.
 ; Yields the head and advances through the remaining links.
-(fn (of-list Item) [(items (list/T Item))] (T Item)
+(export/fn (of-list Item) [(items (list/T Item))] (T Item)
   (let cursor (new ListCursor items)
     (new T
       (lambda []
@@ -104,11 +104,11 @@
               (set cursor rest rest)
               (variant option/T Some item))))))))
 
-(struct/private IndexCursor [(mut index i32/T)])
+(struct IndexCursor [(mut index i32/T)])
 
 ; Generates consecutive integers.
 ; Includes start and stops before end.
-(fn range [(start i32/T) (end i32/T)] (T i32/T)
+(export/fn range [(start i32/T) (end i32/T)] (T i32/T)
   (let cursor (new IndexCursor start)
     (new T
       (lambda []
@@ -121,7 +121,7 @@
 
 ; Traverses an array without copying it.
 ; Reads each element at the time of its pull.
-(fn (of-array Item) [(items (array/T Item))] (T Item)
+(export/fn (of-array Item) [(items (array/T Item))] (T Item)
   (let cursor (new IndexCursor 0)
     (new T
       (lambda []
@@ -132,12 +132,12 @@
               (variant option/T Some (array/get items index)))))))))
 
 ; Traverses immutable slots in index order without copying the array.
-(fn (of-immutable-array Item) [(items (immutable-array/T Item))] (T Item)
+(export/fn (of-immutable-array Item) [(items (immutable-array/T Item))] (T Item)
   (map (range 0 (immutable-array/length items)) (lambda [i] (immutable-array/get items i))))
 
 ; Visits the items currently in a vector.
 ; Stops at the original length even if more items are appended.
-(fn (of-vector Item) [(items (vector/T Item))] (T Item)
+(export/fn (of-vector Item) [(items (vector/T Item))] (T Item)
   (let/* [
     (cursor (new IndexCursor 0))
     (end (vector/length items))]
@@ -152,7 +152,7 @@
 ; Visits the current members of a bitset in ascending order without copying them.
 ; Each pull sees changes above the last returned index until the first `None`.
 ; The cursor stays exhausted after that.
-(fn of-bitset [(items bitset/T)] (T i32/T)
+(export/fn of-bitset [(items bitset/T)] (T i32/T)
   (let cursor (new IndexCursor 0)
     (new T
       (lambda []
@@ -165,17 +165,17 @@
 
 ; Traverses a snapshot of a map.
 ; Yields key and value pairs in unspecified order.
-(fn (of-map K V) [(items (map/T K V))] (T (pair/T K V))
+(export/fn (of-map K V) [(items (map/T K V))] (T (pair/T K V))
   (of-array (map/entries-unsorted items)))
 
 ; Iterates over a snapshot of set members.
 ; Yields each distinct member once in unspecified order.
-(fn (of-set Item) [(items (set/T Item))] (T Item)
+(export/fn (of-set Item) [(items (set/T Item))] (T Item)
   (of-array (set/values-unsorted items)))
 
 ; Traverses text by Unicode scalar value.
 ; Combines surrogate pairs and traps on malformed UTF-16.
-(fn of-text [(s text/T)] (T i32/T)
+(export/fn of-text [(s text/T)] (T i32/T)
   (let cursor (new IndexCursor 0)
     (new T
       (lambda []
@@ -189,22 +189,22 @@
 
 ; Processes raw bytes in sequence.
 ; Yields each byte as an unsigned value from 0 through 255.
-(fn of-byte-array [(data byte-array/T)] (T i32/T)
+(export/fn of-byte-array [(data byte-array/T)] (T i32/T)
   (map (range 0 (byte-array/length data)) (lambda [index] (byte-array/get data index))))
 
 ; Advances the iterator once.
 ; @returns `Some` with the next item or `None` at the end.
-(fn (next Item) [(items (T Item))] (option/T Item)
+(export/fn (next Item) [(items (T Item))] (option/T Item)
   (apply (get items pull)))
 
 ; Transforms a stream lazily.
 ; Applies the callback as each item is requested.
-(fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
+(export/fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
   (new T (lambda [] (option/map (next items) transform))))
 
 ; Tracks positions while iterating.
 ; Yields pairs containing the zero-based index followed by the item.
-(fn (enumerate Item) [(items (T Item))] (T (pair/T i32/T Item))
+(export/fn (enumerate Item) [(items (T Item))] (T (pair/T i32/T Item))
   (let cursor (new IndexCursor 0)
     (map items (lambda [item]
       (let index (get cursor index)
@@ -212,7 +212,7 @@
 
 ; Combines corresponding items from two streams.
 ; Pulls left before right and stops when either stream ends.
-(fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
+(export/fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
   ; Keep the inputs in the closure so effect analysis can follow both pull functions.
   (of-pull ()
     (lambda [_]
@@ -223,12 +223,12 @@
 
 ; Pairs items at matching positions.
 ; Stops at the shorter input and consumes one extra left item if the right ends first.
-(fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
+(export/fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
 ; Pairs successive items until both inputs end and uses None for each missing item.
 ; Pulls left before right and retires each input on its first None.
-(fn (zip-longest A B) [(left (T A)) (right (T B))] (T (pair/T (option/T A) (option/T B)))
+(export/fn (zip-longest A B) [(left (T A)) (right (T B))] (T (pair/T (option/T A) (option/T B)))
   (let cursor (new ChainCursor false false)
     (new T (lambda []
       (let/* [
@@ -239,12 +239,12 @@
           (if (and (get cursor left-done) (get cursor right-done)) (variant _ None)
             (variant _ Some (pair/make a b)))))))))
 
-(fn/private (try-pull Item E) [(items (T (result/T Item E))) (done bool/T)] (result/T (option/T Item) E)
+(fn (try-pull Item E) [(items (T (result/T Item E))) (done bool/T)] (result/T (option/T Item) E)
   (if done (variant _ Ok (variant _ None)) (option/transpose (next items))))
 
 ; Pairs successful items until both inputs end and uses None for each missing item.
 ; Yields the first error once and stops without pulling right when left fails.
-(fn (try-zip-longest A B E) [(left (T (result/T A E))) (right (T (result/T B E)))]
+(export/fn (try-zip-longest A B E) [(left (T (result/T A E))) (right (T (result/T B E)))]
   (T (result/T (pair/T (option/T A) (option/T B)) E))
   (try-unfold (pair/make false false)
     (lambda [state]
@@ -259,7 +259,7 @@
 
 ; Yields overlapping pairs of adjacent items in source order.
 ; Reads up to two items for the first pair and one more for each later pair.
-(fn (pairwise Item) [(items (T Item))] (T (pair/T Item Item))
+(export/fn (pairwise Item) [(items (T Item))] (T (pair/T Item Item))
   (unfold (variant (option/T Item) None)
     (lambda [previous]
       (let/* [
@@ -270,7 +270,7 @@
         (right (try/option following))]
         (variant _ Some (pair/make (pair/make left right) following))))))
 
-(fn/private (fill-row A) [(streams (array/T (T A))) (row (array/T A)) (at i32/T)] bool/T
+(fn (fill-row A) [(streams (array/T (T A))) (row (array/T A)) (at i32/T)] bool/T
   (if (= at (array/length streams)) true
     (match (next (array/get streams at))
       ((None) false)
@@ -282,7 +282,7 @@
 ; Yields one fresh array per complete round of left-to-right pulls.
 ; Stops at the first exhausted cursor and consumes any earlier items in that round.
 ; An empty array of cursors yields no rows.
-(fn (zip-all A) [(streams (array/T (T A)))] (T (array/T A))
+(export/fn (zip-all A) [(streams (array/T (T A)))] (T (array/T A))
   (of-pull (array/clone streams) (lambda [sources]
     (if (= (array/length sources) 0) (variant _ None)
       (let/* [
@@ -293,14 +293,14 @@
 
 ; Alternates items from all cursors in array order until one runs out.
 ; Buffers one complete round before yielding its first item.
-(fn (interleave A) [(streams (array/T (T A)))] (T A)
+(export/fn (interleave A) [(streams (array/T (T A)))] (T A)
   (flat-map (zip-all streams) of-array))
 
-(enum/private (Spacing Item) (Start) (Gap) (Pending Item))
+(enum (Spacing Item) (Start) (Gap) (Pending Item))
 
 ; Inserts the same separator between consecutive items without adding one at either end.
 ; Reads the following item before yielding a separator and saves it for the next pull.
-(fn (intersperse Item) [(items (T Item)) (separator Item)] (T Item)
+(export/fn (intersperse Item) [(items (T Item)) (separator Item)] (T Item)
   (unfold (variant (Spacing Item) Start)
     (lambda [state]
       (match state
@@ -315,13 +315,13 @@
 
 ; Searches the remaining stream.
 ; Consumes through the first matching item and returns it or returns None at exhaustion.
-(fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
+(export/fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
   (let candidate (next items)
     (match candidate
       ((None) candidate)
       ((Some item) (if (keep item) candidate (find items keep))))))
 
-(fn/private (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
+(fn (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
   (match (next items)
     ((None) (variant _ None))
     ((Some item)
@@ -329,33 +329,33 @@
 
 ; Consumes through the first match and returns its position relative to the current cursor.
 ; Counts from zero with i32 addition and returns `None` at exhaustion.
-(fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+(export/fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
   (find-index-from items test 0))
 
 ; Checks whether a stream has a matching item.
 ; Consumes through the first match or returns false at exhaustion.
-(fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match (next items)
     ((None) false)
     ((Some value) (or (test value) (any items test)))))
 
 ; Validates the remaining stream.
 ; Consumes through the first failure or returns true at exhaustion.
-(fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+(export/fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match (next items)
     ((None) true)
     ((Some value) (and (test value) (all items test)))))
 
 ; Skips items that fail a predicate.
 ; Yields matching items lazily in source order.
-(fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
+(export/fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
   (new T (lambda [] (find items keep))))
 
-(struct/private (RunKey Key) [(mut previous (option/T Key))])
+(struct (RunKey Key) [(mut previous (option/T Key))])
 
 ; Yields the first item of each consecutive run of equal keys without reading ahead.
 ; Computes each key once and retains only the last emitted key.
-(fn (dedup-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T Item)
+(export/fn (dedup-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T Item)
   (let state (new (RunKey Key) (variant option/T None))
     (filter items (lambda [item]
       (let current (apply key item)
@@ -367,18 +367,18 @@
 
 ; Yields the first item for each distinct key in source order.
 ; Computes each key once on demand and retains one key per distinct result.
-(fn (distinct-by Item (Key hash/Hash)) [(items (T Item)) (key (-> Item Key))] (T Item)
+(export/fn (distinct-by Item (Key hash/Hash)) [(items (T Item)) (key (-> Item Key))] (T Item)
   (let seen ((set/create Key))
     (filter items (lambda [item] (set/insert seen (apply key item))))))
 
 ; Yields the first occurrence of each item in source order.
 ; Retains each distinct item while the cursor is in use.
-(fn (distinct (Item hash/Hash)) [(items (T Item))] (T Item)
+(export/fn (distinct (Item hash/Hash)) [(items (T Item))] (T Item)
   (distinct-by items (lambda [item] item)))
 
 ; Stops at the first successful conversion.
 ; @returns the first `Some` produced by transform or `None` at exhaustion.
-(fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
+(export/fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
   (match (next items)
     ((None) (variant option/T None))
     ((Some item)
@@ -389,12 +389,12 @@
 
 ; Combines filtering and conversion.
 ; Yields the contents of each Some and skips None.
-(fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
+(export/fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
   (new T (lambda [] (find-map items transform))))
 
-(struct/private (FlatCursor Item) [(mut inner (option/T (T Item)))])
+(struct (FlatCursor Item) [(mut inner (option/T (T Item)))])
 
-(fn/private (pull-flat A B) [(items (T A)) (transform (-> A (T B))) (cursor (FlatCursor B))] (option/T B)
+(fn (pull-flat A B) [(items (T A)) (transform (-> A (T B))) (cursor (FlatCursor B))] (option/T B)
   (match (get cursor inner)
     ((Some inner)
       (let candidate (next inner)
@@ -414,14 +414,14 @@
 
 ; Expands each item into another stream.
 ; Exhausts each inner iterator before advancing the outer one.
-(fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
+(export/fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
   (let cursor (new (FlatCursor B) (variant option/T None))
     (new T (lambda [] (pull-flat items transform cursor)))))
 
 ; Both chain and zip-longest remember exhaustion independently for each input.
-(struct/private ChainCursor [(mut left-done bool/T) (mut right-done bool/T)])
+(struct ChainCursor [(mut left-done bool/T) (mut right-done bool/T)])
 
-(fn/private (pull-right Item) [(right (T Item)) (cursor ChainCursor)] (option/T Item)
+(fn (pull-right Item) [(right (T Item)) (cursor ChainCursor)] (option/T Item)
   (let item (next right)
     (match item
       ((None) (do (set cursor right-done true) item))
@@ -429,7 +429,7 @@
 
 ; Concatenates two streams.
 ; Starts the right stream when the left first returns None and stops permanently when both are exhausted.
-(fn (chain Item) [(left (T Item)) (right (T Item))] (T Item)
+(export/fn (chain Item) [(left (T Item)) (right (T Item))] (T Item)
   (let cursor (new ChainCursor false false)
     (new T (lambda []
       (if (get cursor right-done) (variant option/T None)
@@ -439,11 +439,11 @@
               ((Some _) item)
               ((None) (do (set cursor left-done true) (pull-right right cursor)))))))))))
 
-(struct/private (ScanState Acc) [(mut value Acc)])
+(struct (ScanState Acc) [(mut value Acc)])
 
 ; Observes intermediate accumulator values.
 ; Yields the updated accumulator after each item.
-(fn (scan Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] (T Acc)
+(export/fn (scan Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] (T Acc)
   (let state (new (ScanState Acc) initial)
     (map items (lambda [item]
       (let value (step (get state value) item)
@@ -451,14 +451,14 @@
 
 ; Computes a final summary.
 ; Consumes the stream and returns the last accumulator or initial for an empty stream.
-(fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+(export/fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (match (next items)
     ((None) initial)
     ((Some item) (fold items (step initial item) step))))
 
 ; Summarizes a stream with a fallible step.
 ; Stops on the first error and leaves later items unread.
-(fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
+(export/fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
   (match (next items)
     ((None) (variant result/T Ok initial))
     ((Some item)
@@ -467,7 +467,7 @@
 
 ; Folds the successful items of a result stream in pull order.
 ; Returns the first error and leaves later items unread.
-(fn (fold-results Item Acc E) [(items (T (result/T Item E))) (initial Acc) (step (-> Acc Item Acc))] (result/T Acc E)
+(export/fn (fold-results Item Acc E) [(items (T (result/T Item E))) (initial Acc) (step (-> Acc Item Acc))] (result/T Acc E)
   (match (next items)
     ((None) (variant _ Ok initial))
     ((Some item)
@@ -476,23 +476,23 @@
 
 ; Runs an action for every remaining item.
 ; Consumes the stream in order.
-(fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
+(export/fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
   (match (next items)
     ((None) ())
     ((Some item) (do (visit item) (for-each items visit)))))
 
 ; Runs actions that may fail.
 ; @returns the first error without reading later items.
-(fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+(export/fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
   (match (next items)
     ((None) (variant _ Ok ()))
     ((Some item) (do (try/result (visit item)) (try-for-each items visit)))))
 
-(struct/private Limit [(mut remaining i32/T)])
+(struct Limit [(mut remaining i32/T)])
 
 ; Omits an initial number of items.
 ; Discards them lazily and leaves the stream unchanged for nonpositive counts.
-(fn (skip Item) [(items (T Item)) (count i32/T)] (T Item)
+(export/fn (skip Item) [(items (T Item)) (count i32/T)] (T Item)
   (if (<= count 0) items
     (let limit (new Limit count)
       (filter items
@@ -503,7 +503,7 @@
 
 ; Limits the number of items read.
 ; Yields at most count items without pulling past the limit.
-(fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
+(export/fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
   (let limit (new Limit count)
     (new T
       (lambda []
@@ -516,11 +516,11 @@
                   ((None) (do (set limit remaining 0) candidate))
                   ((Some _) candidate))))))))))
 
-(struct/private Prefix [(mut active bool/T)])
+(struct Prefix [(mut active bool/T)])
 
-(enum/private (RunStart Item Key) (Initial) (Buffered Item Key) (End))
+(enum (RunStart Item Key) (Initial) (Buffered Item Key) (End))
 
-(fn/private (gather-run Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key)) (current Key)
+(fn (gather-run Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key)) (current Key)
   (out (vector/T Item))] (RunStart Item Key)
   (match (next items)
     ((None) (variant _ End))
@@ -535,7 +535,7 @@
 ; Groups adjacent items with equal keys into fresh nonempty arrays.
 ; Computes each key once and retains the first item of the next run with its key.
 ; Each pull needs a finite run and consumes at most one item beyond it.
-(fn (runs-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T (array/T Item))
+(export/fn (runs-by Item (Key equal/Eq)) [(items (T Item)) (key (-> Item Key))] (T (array/T Item))
   (unfold (variant (RunStart Item Key) Initial)
     (lambda [state]
       (let/* [
@@ -552,7 +552,7 @@
 ; Groups consecutive items into fresh arrays of at most `size` elements.
 ; Keeps a short final batch and stops without reading ahead.
 ; A nonpositive size leaves the source untouched and yields no batches.
-(fn (chunks Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
+(export/fn (chunks Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
   (let cursor (new Prefix (> size 0))
     (new T
       (lambda []
@@ -567,7 +567,7 @@
 ; Yields each complete run of `size` consecutive items in a fresh array.
 ; Advances one item between windows and consumes a short input without yielding.
 ; A nonpositive size leaves the source untouched.
-(fn (windows Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
+(export/fn (windows Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
   (unfold (array/literal Item)
     (lambda [buffer]
       (if (= (array/length buffer) 0)
@@ -580,7 +580,7 @@
             (array/set buffer (- size 1) item)
             (variant option/T Some (pair/make (array/clone buffer) buffer))))))))
 
-(fn/private (selections A) [(items (array/T A)) (positions (array/T i32/T)) (advance (-> bool/T))]
+(fn (selections A) [(items (array/T A)) (positions (array/T i32/T)) (advance (-> bool/T))]
   (T (array/T A))
   (let snapshot (array/clone items)
     (unfold true (lambda [first]
@@ -589,14 +589,14 @@
           (variant _ Some (pair/make row false)))
         (variant _ None))))))
 
-(fn/private consecutive [(positions (array/T i32/T)) (at i32/T) (value i32/T)] unit/T
+(fn consecutive [(positions (array/T i32/T)) (at i32/T) (value i32/T)] unit/T
   (if (= at (array/length positions)) ()
     (do
       (array/set positions at value)
       (consecutive positions (+ at 1) (+ value 1)))))
 
 ; Move the rightmost position that still leaves room for the rest of the row.
-(fn/private next-combination [(positions (array/T i32/T)) (at i32/T) (slack i32/T)] bool/T
+(fn next-combination [(positions (array/T i32/T)) (at i32/T) (slack i32/T)] bool/T
   (if (< at 0) false
     (let current (array/get positions at)
       (if (< current (+ at slack))
@@ -606,7 +606,7 @@
 ; Yields fresh arrays of elements selected by lexicographically increasing combinations of positions.
 ; Snapshots the input slots and defaults to selecting the whole array.
 ; Size zero yields one empty row and an invalid size yields no rows.
-(fn (combinations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
+(export/fn (combinations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
   (let/* [
     (n (array/length items))
     (k (option/value-or size n))]
@@ -617,9 +617,9 @@
 
 ; Free positions form an ordered linked list with n as both head and end marker.
 ; Remember the predecessor at each removal so backtracking can restore it in constant time.
-(struct/private Permutation [(positions (array/T i32/T)) (previous (array/T i32/T)) (links (array/T i32/T))])
+(struct Permutation [(positions (array/T i32/T)) (previous (array/T i32/T)) (links (array/T i32/T))])
 
-(fn/private select-position [(state Permutation) (at i32/T) (before i32/T)] unit/T
+(fn select-position [(state Permutation) (at i32/T) (before i32/T)] unit/T
   (let/* [
     (links (get state links))
     (chosen (array/get links before))]
@@ -628,13 +628,13 @@
       (array/set (get state previous) at before)
       (array/set links before (array/get links chosen)))))
 
-(fn/private fill-permutation [(state Permutation) (at i32/T) (head i32/T)] unit/T
+(fn fill-permutation [(state Permutation) (at i32/T) (head i32/T)] unit/T
   (if (= at (array/length (get state positions))) ()
     (do
       (select-position state at head)
       (fill-permutation state (+ at 1) head))))
 
-(fn/private next-permutation [(state Permutation) (at i32/T) (head i32/T)] bool/T
+(fn next-permutation [(state Permutation) (at i32/T) (head i32/T)] bool/T
   (if (< at 0) false
     (let/* [
       (chosen (array/get (get state positions) at))
@@ -652,7 +652,7 @@
 ; Yields fresh arrays of elements selected by lexicographically ordered permutations of positions.
 ; Snapshots the input slots and defaults to permuting the whole array.
 ; Size zero yields one empty row and an invalid size yields no rows.
-(fn (permutations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
+(export/fn (permutations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
   (let/* [
     (n (array/length items))
     (k (option/value-or size n))]
@@ -668,7 +668,7 @@
 
 ; Reads a matching prefix when the delimiter can be discarded.
 ; Consumes the first rejected item and stops.
-(fn (take-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
+(export/fn (take-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
   (let prefix (new Prefix true)
     (new T
       (lambda []
@@ -683,7 +683,7 @@
 
 ; Ignores a matching prefix.
 ; Yields the first rejected item and then the entire remainder.
-(fn (skip-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
+(export/fn (skip-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
   (let prefix (new Prefix true)
     (new T
       (lambda []
@@ -693,11 +693,11 @@
           (next items))))))
 
 ; A yielded node is expanded only when the next node is requested.
-(enum/private (Walk Item)
+(enum (Walk Item)
   (First Item)
   (Expand Item (list/T (T Item))))
 
-(fn/private (next-branch Item) [(stack (list/T (T Item)))] (option/T (pair/T Item (Walk Item)))
+(fn (next-branch Item) [(stack (list/T (T Item)))] (option/T (pair/T Item (Walk Item)))
   (match stack
     ((Empty) (variant option/T None))
     ((Link siblings rest)
@@ -707,7 +707,7 @@
 
 ; Traverses a tree in depth-first preorder.
 ; Yields the root first and requests each node’s children only on the next pull.
-(fn (of-tree Item) [(root Item) (children (-> Item (T Item)))] (T Item)
+(export/fn (of-tree Item) [(root Item) (children (-> Item (T Item)))] (T Item)
   (unfold (variant (Walk Item) First root)
     (lambda [state]
       (match state

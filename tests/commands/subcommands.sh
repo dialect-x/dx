@@ -10,12 +10,12 @@ cat > routes.dx <<'DX'
 (import std/cli)
 (import std/command)
 
-(fn/private fail [(left bool/T) (right bool/T)] unit/T (trap))
+(fn fail [(left bool/T) (right bool/T)] unit/T (trap))
 
-(fn/private ready [(shared unit/T) (local unit/T)] unit/T
+(fn ready [(shared unit/T) (local unit/T)] unit/T
   (cli/println "ready"))
 
-(fn/private count [(shared unit/T) (items (array/T text/T))] unit/T
+(fn count [(shared unit/T) (items (array/T text/T))] unit/T
   (cli/println (array/length items)))
 
 (fn main [] unit/T

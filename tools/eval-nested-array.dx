@@ -3,32 +3,32 @@
 (import std/text)
 
 ; Reads the checked nested array through the common reference type.
-(import/fn value "expr" "value" [] eq/T)
+(export/import/fn value "expr" "value" [] eq/T)
 
-(fn/private (row A) [(items (array/T A)) (render (-> A text/T))] array-preview/Row
+(fn (row A) [(items (array/T A)) (render (-> A text/T))] array-preview/Row
   (new array-preview/Row (array/length items) (lambda [i] (render (array/get items i)))))
 
-(fn/private (immutable-row A) [(items (immutable-array/T A)) (render (-> A text/T))] array-preview/Row
+(fn (immutable-row A) [(items (immutable-array/T A)) (render (-> A text/T))] array-preview/Row
   (new array-preview/Row (immutable-array/length items) (lambda [i] (render (immutable-array/get items i)))))
 
-(fn/private (array-of-arrays A) [(rows (array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
+(fn (array-of-arrays A) [(rows (array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
   (new array-preview/Rows (array/length rows)
     (lambda [i] (row (array/get rows i) render))))
 
-(fn/private (array-of-immutable-arrays A) [(rows (array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
+(fn (array-of-immutable-arrays A) [(rows (array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
   (new array-preview/Rows (array/length rows)
     (lambda [i] (immutable-row (array/get rows i) render))))
 
-(fn/private (immutable-array-of-arrays A) [(rows (immutable-array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
+(fn (immutable-array-of-arrays A) [(rows (immutable-array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
   (new array-preview/Rows (immutable-array/length rows)
     (lambda [i] (row (immutable-array/get rows i) render))))
 
-(fn/private (immutable-array-of-immutable-arrays A) [(rows (immutable-array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
+(fn (immutable-array-of-immutable-arrays A) [(rows (immutable-array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
   (new array-preview/Rows (immutable-array/length rows)
     (lambda [i] (immutable-row (immutable-array/get rows i) render))))
 
 ; The checked label distinguishes booleans from integers with the same Wasm representation.
-(fn/private load [(items eq/T) (type text/T)] array-preview/Rows
+(fn load [(items eq/T) (type text/T)] array-preview/Rows
   (match type
     ("(array/T (array/T bool/T))" (array-of-arrays (ref/cast (array/T (array/T bool/T)) items) array-preview/boolean))
     ("(array/T (array/T unit/T))" (array-of-arrays (ref/cast (array/T (array/T unit/T)) items) (lambda [_] "()")))

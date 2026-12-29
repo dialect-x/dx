@@ -8,14 +8,14 @@
 
 ; Supports generic key-based queries.
 ; Specifies key and value types and returns None for a missing key.
-(trait Lookup
+(export/trait Lookup
   (type Key)
   (type Value)
   (get [Self Key] (option/T Value)))
 
 ; Retrieves a value through the Lookup interface.
 ; @returns the first matching value for pair collections or layered sources.
-(fn (get K V (Source (Lookup (Key K) (Value V)))) [(items Source) (key K)] (option/T V)
+(export/fn (get K V (Source (Lookup (Key K) (Value V)))) [(items Source) (key K)] (option/T V)
   (method Lookup get items key))
 
 (impl Lookup map/T :params [K V]
@@ -23,7 +23,7 @@
   (type Value V)
   (get map/get))
 
-(fn/private (get-array (K equal/Eq) V) [(items (array/T (pair/T K V))) (key K)] (option/T V)
+(fn (get-array (K equal/Eq) V) [(items (array/T (pair/T K V))) (key K)] (option/T V)
   (let entry (try/option (array/find items (lambda [item] (equal/same key (get item first)))))
     (variant _ Some (get entry second))))
 
@@ -32,7 +32,7 @@
   (type Value V)
   (get get-array))
 
-(fn/private (get-list (K equal/Eq) V) [(items (list/T (pair/T K V))) (key K)] (option/T V)
+(fn (get-list (K equal/Eq) V) [(items (list/T (pair/T K V))) (key K)] (option/T V)
   (let entry (try/option (list/find items (lambda [item] (equal/same key (get item first)))))
     (variant _ Some (get entry second))))
 
@@ -41,7 +41,7 @@
   (type Value V)
   (get get-list))
 
-(fn/private (get-vector (K equal/Eq) V) [(items (vector/T (pair/T K V))) (key K)] (option/T V)
+(fn (get-vector (K equal/Eq) V) [(items (vector/T (pair/T K V))) (key K)] (option/T V)
   (let entry (try/option (vector/find items (lambda [item] (equal/same key (get item first)))))
     (variant _ Some (get entry second))))
 
@@ -52,9 +52,9 @@
 
 ; Combines lookup sources with different concrete types.
 ; Packs each source behind a common key and value interface.
-(trait/view (T K V) :of (Lookup (Key K) (Value V)) :pack of)
+(export/trait/view (T K V) :of (Lookup (Key K) (Value V)) :pack of)
 
-(fn/private (get-layers K V) [(items (array/T (T K V))) (key K)] (option/T V)
+(fn (get-layers K V) [(items (array/T (T K V))) (key K)] (option/T V)
   (array/find-map items (lambda [source] (method Lookup get source key))))
 
 (impl Lookup (array/T (T K V)) :params [K V]
@@ -62,7 +62,7 @@
   (type Value V)
   (get get-layers))
 
-(fn/private (get-list-layers K V) [(items (list/T (T K V))) (key K)] (option/T V)
+(fn (get-list-layers K V) [(items (list/T (T K V))) (key K)] (option/T V)
   (list/find-map items (lambda [source] (method Lookup get source key))))
 
 (impl Lookup (list/T (T K V)) :params [K V]
@@ -70,7 +70,7 @@
   (type Value V)
   (get get-list-layers))
 
-(fn/private (get-vector-layers K V) [(items (vector/T (T K V))) (key K)] (option/T V)
+(fn (get-vector-layers K V) [(items (vector/T (T K V))) (key K)] (option/T V)
   (vector/find-map items (lambda [source] (method Lookup get source key))))
 
 (impl Lookup (vector/T (T K V)) :params [K V]

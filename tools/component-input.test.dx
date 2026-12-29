@@ -2,7 +2,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private reply [(inputs text/T) (hosts text/T :default "[]") (wasm text/T :default "AGFzbQEAAAA=")] text/T
+(fn reply [(inputs text/T) (hosts text/T :default "[]") (wasm text/T :default "AGFzbQEAAAA=")] text/T
   (text/format "{\"inputs\":[" inputs "],\"hosts\":" hosts ",\"wasm\":\"" wasm "\"}"))
 
 (test "component input keeps JSON and paths separate from binary Wasm"

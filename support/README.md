@@ -143,7 +143,7 @@ Quote a leading `#` in the shell so it reaches the command.
 ```
 
 A fragment on its own prints the heading line and all subsections with their original line endings.
-The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md#local-links) as the link checker.
+The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/tooling/documentation/README.md#local-links) as the link checker.
 An unknown fragment or invalid UTF-8 produces a diagnostic on standard error and exits with status 1.
 
 ## Checking Markdown links
@@ -175,7 +175,7 @@ A directory leads to its `README.md` when present.
 A route may cross pages outside the selection, but an image embed does not count as a step.
 The checker reports unreachable pages separately from pages that need too many steps.
 
-The checker reports the source file, line and destination for every broken [local link](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/tooling/documentation/README.md#local-links) and exits with status 1.
+The checker reports the source file, line and destination for every broken [local link](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/tooling/documentation/README.md#local-links) and exits with status 1.
 A directory fragment names a heading in its `README.md`.
 Use `#L12` to point to line 12 in a source file.
 
@@ -262,7 +262,7 @@ Use `./dx lint --rule all FILE` to report unread names first and run both flow r
 Add `--explain` for a note showing where each incomplete trace stopped.
 For a workspace library, put `--workspace DIR` before `--rule`.
 The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.
-Use `--sexp` for a [versioned flow report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
+Use `--sexp` for a [versioned flow report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
 An unknown input contributes to the summary but does not trigger a warning.
 
 The following instructions cover the lower-level `check-flow` pipeline.
@@ -270,7 +270,7 @@ Run both rules together to share source validation, call indexing and tag parsin
 Use `--rule unit` or `--rule encoding` to select one report.
 Either selection validates all recognized tags on referenced declarations.
 Each rule has its own return summaries and visit budget.
-See the [analysis API](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
+See the [analysis API](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#checking-typed-annotations) to supply annotations without Markdown.
 
 List each source as `PATH` when the report and the granted directory use the same path.
 Use `NAME=PATH` when a snapshot name differs from its location under the granted directory.
@@ -299,7 +299,7 @@ Use this mode only with trusted compiler output since it resolves paths under bo
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
 Warnings leave the exit status at zero unless `--deny-warnings` is present.
 
-Add `--sexp` for a [versioned report](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/incubator/tooling/analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
+Add `--sexp` for a [versioned report](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/incubator/tooling/analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
 The `--explain` flag affects only human-readable output.
 For example, use this pipeline while the unit fixture above is still on disk.
 

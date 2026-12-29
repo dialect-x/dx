@@ -1,2 +1,2 @@
 ; Returns the supplied argument unchanged.
-(fn (id T) [(v T)] T v)
+(export/fn (id T) [(v T)] T v)

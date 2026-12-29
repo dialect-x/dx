@@ -3,8 +3,8 @@
 set -euo pipefail
 source "$(dirname -- "$0")/edit-fixture.sh"
 file=$work/revision.dx
-input=$'; 42 stays here 🙂\r\n(fn answer [] i32/T 42)'
-expected=$'; 42 stays here 🙂\r\n(fn answer [] i32/T 43)'
+input=$'; 42 stays here 🙂\r\n(export/fn answer [] i32/T 42)'
+expected=$'; 42 stays here 🙂\r\n(export/fn answer [] i32/T 43)'
 patch='(replace (atom 42) 43)'
 printf %s "$input" >"$file"
 source_command=(select --compiler "$compiler" --source)

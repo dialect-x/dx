@@ -12,30 +12,30 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Tools [(runtime text/T) (validator text/T) (root text/T) (work text/T)])
-(struct/private MapFile [(version i32/T) (file text/T) (sources (array/T text/T))
+(struct Tools [(runtime text/T) (validator text/T) (root text/T) (work text/T)])
+(struct MapFile [(version i32/T) (file text/T) (sources (array/T text/T))
   (names (array/T text/T)) (mappings text/T)] :derive [json/Decode])
-(struct/private Job [(args (array/T text/T)) (samples (array/T i64/T))])
+(struct Job [(args (array/T text/T)) (samples (array/T i64/T))])
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private output [(reply (result/T process/Output process/Error)) (label text/T)] byte-array/T
+(fn output [(reply (result/T process/Output process/Error)) (label text/T)] byte-array/T
   (match reply
     ((Ok {status (Exited 0) :stdout}) stdout)
     (_ (do (fail (text/format "Failed to run " label)) (trap)))))
 
-(fn/private newline [(data byte-array/T) (at i32/T)] i32/T
+(fn newline [(data byte-array/T) (at i32/T)] i32/T
   (match (byte-array/maybe-get data at)
     ((Some 10) at)
     ((Some _) (newline data (+ at 1)))
     (_ (do (fail "Missing frame delimiter") (trap)))))
 
-(fn/private line [(data byte-array/T) (end i32/T)] text/T
+(fn line [(data byte-array/T) (end i32/T)] text/T
   (match (utf8/decode-range data 0 end) ((Ok s) s) (_ (trap))))
 
 ; Renders the compiler frames outside the timer and decodes the resulting source map.
-(fn/private verify [(tools Tools) (frames byte-array/T) (count i32/T)] unit/T
+(fn verify [(tools Tools) (frames byte-array/T) (count i32/T)] unit/T
   (let/* [
     (work (get tools work))
     (name (text/format count ".wasm"))
@@ -60,10 +60,10 @@
         (check/valid (get map mappings) size count)) ()
         (fail (text/format "Unexpected call mappings for " count " sites"))))))
 
-(fn/private milliseconds [(ns i64/T)] text/T
+(fn milliseconds [(ns i64/T)] text/T
   (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
 
-(fn/private row [(tools Tools) (samples i32/T) (width i32/T) (count i32/T)] text/T
+(fn row [(tools Tools) (samples i32/T) (width i32/T) (count i32/T)] text/T
   (let/* [
     (work (get tools work))
     (file (text/format count ".dx"))

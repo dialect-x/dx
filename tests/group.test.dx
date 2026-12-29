@@ -9,13 +9,13 @@
 (import std/result)
 (import std/vector)
 
-(struct Key [(id i32/T)] :derive [equal/Eq])
-(fn collide [(_ Key)] i32/T 0)
+(export/struct Key [(id i32/T)] :derive [equal/Eq])
+(export/fn collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
 
-(struct Row [(id i32/T) (mut visits i32/T)])
+(export/struct Row [(id i32/T) (mut visits i32/T)])
 
-(fn project [(row Row)] Key
+(export/fn project [(row Row)] Key
   (do
     (set row visits (+ 1 (get row visits)))
     (new Key (get row id))))
@@ -63,7 +63,7 @@
       (fold/all (iter/range 0 20) (lambda [id]
         (= (option/value-or (map/get counts (new Key id)) 0) (if (< id 10) 2 1)))))))
 
-(fn checked [(row Row)] (result/T Key Row)
+(export/fn checked [(row Row)] (result/T Key Row)
   (let k (project row)
     (if (< (get row id) 0) (raise row) (variant _ Ok k))))
 

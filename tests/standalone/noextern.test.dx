@@ -1,11 +1,11 @@
 (import std/noextern :as empty)
 
-(type/alias Missing (Nullable empty/T))
-(global missing Missing (ref/null empty/T))
-(global wide (Nullable extern/T) (global/get missing))
-(global inside (Nullable any/T) (any/of-extern (global/get missing)))
+(export/type Missing (Nullable empty/T))
+(export/global missing Missing (ref/null empty/T))
+(export/global wide (Nullable extern/T) (global/get missing))
+(export/global inside (Nullable any/T) (any/of-extern (global/get missing)))
 
-(fn/private absent [(value Missing)] bool/T
+(fn absent [(value Missing)] bool/T
   (match value (null true)))
 
 (test "external nulls widen to host handles and convert explicitly to internal references"

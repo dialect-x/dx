@@ -17,6 +17,8 @@
 (import test-case)
 (import view)
 (import std/array)
+(import std/declaration :as visibility)
+(import std/iter)
 (import std/json)
 (import std/option)
 (import std/result)
@@ -26,7 +28,7 @@
 (import std/vector)
 
 ; Formats a symbol error using the requested declaration kind.
-(fn explain [(label text/T) (name text/T) (error symbol/Error)] text/T
+(export/fn explain [(label text/T) (name text/T) (error symbol/Error)] text/T
   (match error
     ((InvalidName source at name) (text/format (source/location source at) ": invalid declaration name '" name "'"))
     ((ReservedName source at name purpose)
@@ -36,33 +38,33 @@
     ((Unknown _) (text/format "unknown " label " " name))
     ((Private _) (text/format "private " label " " name))))
 
-(struct/private Built [(index symbol/T) (functions (array/T body/Function)) (dependencies graph/Dependencies)
+(struct Built [(index symbol/T) (functions (array/T body/Function)) (dependencies graph/Dependencies)
   (tests (option/T test-case/Saved))])
 ; Owns the selector document, validation and successful build for one graph and symbol index.
-(struct/opaque Snapshot [(input source/Program) (index symbol/T)
+(export/struct/opaque Snapshot [(input source/Program) (index symbol/T)
   (mut document (option/T selector/Document)) (mut validation (option/T (result/T position/Checked text/T)))
   (mut saved (option/T Built)) (mut deferred bool/T) (mut list-only bool/T)])
 
 ; Pairs an expanded source graph with its resolved symbols.
 ; The display function maps successful definition answers without changing cached source paths.
-(struct Prepared [(graph source/Program) (index symbol/T) (positions (option/T position/Cache))
+(export/struct Prepared [(graph source/Program) (index symbol/T) (positions (option/T position/Cache))
   (locate (-> text/T text/T)) (snapshot Snapshot)])
 
 ; Display path overrides can share results only while both inputs remain identical.
-(fn/private current [(prepared Prepared)] bool/T
+(fn current [(prepared Prepared)] bool/T
   (let state (get prepared snapshot)
     (and (ref/same (get prepared graph) (get state input)) (ref/same (get prepared index) (get state index)))))
 
-(fn/private relative [(answer text/T)] text/T answer)
+(fn relative [(answer text/T)] text/T answer)
 
 ; Expands trait views before collecting symbols in a fresh or revised graph.
-(fn expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
+(export/fn expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
   (if (! (view/needs-expansion input)) (variant _ Ok input)
     (let headers (try/result (symbol/collect (view/headers input) trait/resolve-item)
       :map-error (lambda [error] (explain label name error)))
       (result/map-error (view/expand headers input) signature/format-error))))
 
-(fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)
+(fn resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)
   (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
   (let index (try/result (symbol/collect input trait/resolve-item previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index
@@ -71,12 +73,12 @@
 
 ; Resolves the program after expanding packed traits when present.
 ; @param previous Offers declaration scopes for source units retained by identity.
-(fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)
+(export/fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)
   (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
   (resolve (try/result (expand input label name)) label name editor previous))
 
 ; Resolves a public function that a host can request by name.
-(fn export-target [(index symbol/T) (start text/T) (name text/T)]
+(export/fn export-target [(index symbol/T) (start text/T) (name text/T)]
   (result/T symbol/Definition text/T)
   (let/* [
     (target (try/result (symbol/lookup index start (variant _ Function) name)
@@ -84,9 +86,9 @@
     (if (get target private) (raise (text/format "private function " name)) (variant _ Ok target))))
 
 ; Holds the host declarations exported by one namespace.
-(struct Exports [(functions (vector/T graph/Export)) (externals (array/T graph/External))])
+(export/struct Exports [(functions (vector/T graph/Export)) (externals (array/T graph/External))])
 
-(fn/private function-export [(index symbol/T) (start text/T) (file source/Source) (target reader/Form)
+(fn function-export [(index symbol/T) (start text/T) (file source/Source) (target reader/Form)
   (name text/T) (label text/T) (op text/T)]
   (result/T graph/Export signature/Error)
   (let/* [
@@ -113,7 +115,7 @@
           (_ (do (try/result (signature/native-parts (body/arrow sig) op)) ()))) ())
       (variant _ Ok (new graph/Export label item native)))))
 
-(fn/private external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]
+(fn external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]
   (result/T graph/ExternalTarget signature/Error)
   (variant _ Ok (match kind
     ("table" (variant _ Table (try/result (body/resolve-table index owner file token))))
@@ -121,7 +123,7 @@
     ("tag" (variant _ Tag (try/result (body/resolve-tag index owner file token))))
     (_ (trap)))))
 
-(fn/private reserved-exports [(unit source/Unit) (command bool/T)] (set/T text/T)
+(fn reserved-exports [(unit source/Unit) (command bool/T)] (set/T text/T)
   (let/* [
     (seen ((set/create text/T)))
     (body (get unit body))]
@@ -129,15 +131,15 @@
       (if command (do (set/insert seen "_start") ())
         (array/for-each (get body declarations) (lambda [form]
           (match (get form value)
-            ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest)) :when (! (get body explicit))
-              (do (set/insert seen name) ()))
             ((Group 40 (:array {value (Symbol "test")} {value (Text label)} :rest))
               (do (set/insert seen (text/format "dx.test:" label)) ()))
-            (_ ())))))
+            (_ (match (module/implicit-function body form)
+              ((Some name) (do (set/insert seen name) ()))
+              (_ ())))))))
       seen)))
 
 ; Resolve each target where the label is declared, including private helpers.
-(fn/private namespace-exports [(unit source/Unit) (index symbol/T) (command bool/T) (seen (set/T text/T))]
+(fn namespace-exports [(unit source/Unit) (index symbol/T) (command bool/T) (seen (set/T text/T))]
   (result/T Exports text/T)
   (let/* [
     (start (get (get unit body) owner))
@@ -171,7 +173,7 @@
 
 ; Checks dependency declarations without making their labels entry points or reserving their names.
 ; Only the entry namespace has implicit exports or a command wrapper.
-(fn explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
+(export/fn explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
   (let/* [
     (units (get input units))
     (entry (array/get units 0))
@@ -186,7 +188,7 @@
 
 ; Prefer source volume over file count because a single compiler module can dominate the live graph.
 ; Count inline namespaces once and stop before subtracting from a negative balance.
-(fn/private fits-build-cache [(units (array/T source/Unit)) (i i32/T) (left i32/T)] bool/T
+(fn fits-build-cache [(units (array/T source/Unit)) (i i32/T) (left i32/T)] bool/T
   (if (< left 0) false
     (if (= i (array/length units)) true
       (let file (get (array/get units i) source)
@@ -194,10 +196,10 @@
           left (- left (text/code-unit-length (get file text)))))))))
 
 ; Keeps one independently checked test edit outside the read-only build baseline.
-(struct/opaque TestHistory [(mut saved (option/T test-case/Saved))])
+(export/struct/opaque TestHistory [(mut saved (option/T test-case/Saved))])
 
 ; Starts an empty history for one resident test host.
-(fn test-history [] TestHistory (new TestHistory (variant _ None)))
+(export/fn test-history [] TestHistory (new TestHistory (variant _ None)))
 
 ; Checks a prepared build and retains a reusable baseline only after successful lowering.
 ; The lowering step can still record predictions while checking reachable standard bodies.
@@ -205,7 +207,7 @@
 ; @param listing Leaves standard bodies needed only for emission unchecked.
 ; @param edits Retains a fully checked alternate when helper edits prevent baseline reuse.
 ; @param tests Receives ownership of fresh test declarations in source order before selecting exports.
-(fn with-build [(prepared Prepared) (plain bool/T)
+(export/fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
     (result/T byte-array/T text/T))) (resident bool/T :default false)
   (listing bool/T :default false) (tests (option/T (array/T test-case/T)) :default (variant _ None))
@@ -280,13 +282,14 @@
       (variant _ Ok bytes))))
 
 ; Pairs the command target with its checked exports and reserved start wrapper.
-(struct Command [(main symbol/Definition) (declared Exports)])
+(export/struct Command [(main symbol/Definition) (declared Exports)])
 
 ; Resolves a local main function before checking the command and its exports.
-(fn command-entry [(input source/Program) (index symbol/T)] (result/T Command text/T)
+(export/fn command-entry [(input source/Program) (index symbol/T)] (result/T Command text/T)
   (let/* [
     (start (get input entry))
-    (main (try/result (export-target index start "main")))
+    (main (try/result (symbol/lookup index start (variant _ Function) "main")
+      :map-error (lambda [error] (explain "function" "main" error))))
     (_ (match (get (get main form) value)
       ((Group _ (:array {value (Symbol "fn")} :rest)) ())
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
@@ -295,10 +298,10 @@
       (vector/push (get declared functions) (new graph/Export "_start" main false))
       (variant _ Ok (new Command main declared)))))
 
-(fn/private check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
+(fn check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
   (do (try/result (explicit-exports input (symbol/without-cursors index) false)) (variant _ Ok ())))
 
-(fn/private check-program [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
+(fn check-program [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
   (let/* [
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (check-exports input index)))
@@ -306,7 +309,7 @@
     (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
-(fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
+(fn whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
     ((Some cache) :when (and (current prepared) (position/current (get prepared graph) (get prepared index) cache))
       (match (get (get prepared snapshot) validation)
@@ -317,7 +320,7 @@
     (_ (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests)))))
 
 ; Checks the entire program and resolves local bindings in the same pass.
-(fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)
+(export/fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)
   (let/* [
     (input (get prepared graph))
     (file (get (array/get (get input units) 0) source))
@@ -329,23 +332,37 @@
 
 ; Checks declarations, exports and test bodies without emitting code.
 ; @returns The checked functions for the CLI signature listing.
-(fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
+(export/fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
   (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
 
-; Match the written forms by identity because offsets can move or coincide across namespaces.
-(type/alias/private Eligible (-> reader/Form (option/T symbol/Definition)))
+; Short exports replace the keyword while preserving every original argument.
+; Offsets alone can coincide across namespaces.
+(fn same-function [(canonical reader/Form) (written reader/Form)] bool/T
+  (or (ref/same canonical written)
+    (match (get written value)
+      ((Group 40 (:array {value (Symbol "export/fn")} :rest args))
+        (match (get canonical value)
+          ((Group 40 (:array {value (Symbol "fn")} :rest fields))
+            (and (= (array/length args) (array/length fields))
+              (iter/all (iter/range 0 (array/length args)) (lambda [i]
+                (ref/same (array/get args i) (array/get fields i))))))
+          (_ false)))
+      (_ false))))
 
-(fn/private valid-edit [(index symbol/T) (prior Eligible) (edit revision/Edit)] (result/T bool/T signature/Error)
+; Looks up the checked declaration that corresponds to an original reader form.
+(type/alias Eligible (-> reader/Form (option/T symbol/Definition)))
+
+(fn valid-edit [(index symbol/T) (prior Eligible) (edit revision/Edit)] (result/T bool/T signature/Error)
   (let/* [
     (old (match (apply prior (get edit before)) ((Some item) item) (_ (return (variant _ Ok false)))))
     ([owner name] (symbol/result-key old))]
     (match (symbol/lookup index owner (variant _ Function) name)
-      ((Ok item) :when (ref/same (get item form) (get edit after)) (graph/verify-edit index item))
+      ((Ok item) :when (same-function (get item form) (get edit after)) (graph/verify-edit index item))
       (_ (variant _ Ok false)))))
 
 ; The prior functions and tests keep the same proof obligations across every planned edit.
 ; A generic standard root with outgoing edges can add obligations for a new caller.
-(fn/private permits-isolation [(prior position/Checked)] bool/T
+(fn permits-isolation [(prior position/Checked)] bool/T
   (match (get prior isolated-edits)
     ((Some allowed) allowed)
     (_ (let/* [
@@ -359,12 +376,12 @@
 
 ; A position-only baseline can have invalid exports.
 ; Check them in their own silent pass before trying an edited body.
-(fn/private valid-exports [(input source/Program) (symbols symbol/T)] bool/T
+(fn valid-exports [(input source/Program) (symbols symbol/T)] bool/T
   (result/is-ok (explicit-exports input (symbol/for-pass symbols) false)))
 
 ; An isolated check requires unchanged written headers and resolution.
 ; Exclude every proof that could observe another body and validate exports even after a position-only baseline.
-(fn/private valid-changes [(input source/Program) (symbols symbol/T) (prior Eligible)
+(fn valid-changes [(input source/Program) (symbols symbol/T) (prior Eligible)
   (edits (array/T revision/Edit))] (result/T bool/T text/T)
   (if (! (valid-exports input symbols)) (variant _ Ok false)
     (let index (symbol/for-pass symbols)
@@ -375,7 +392,7 @@
 
 ; Checks an editor snapshot without returning bodies or retaining speculative state.
 ; Competing errors use the ordinary pass and a later inspection can record the entry separately.
-(fn verify [(prepared Prepared)] (result/T unit/T text/T)
+(export/fn verify [(prepared Prepared)] (result/T unit/T text/T)
   (match (get prepared positions)
     ((Some state) :when (and (match (get (get prepared snapshot) validation) ((None) true) (_ false))
       (position/verified (get prepared graph) (get prepared index) state))
@@ -383,25 +400,25 @@
     (_ (result/map (whole prepared) (lambda [_] ())))))
 
 ; A header summary retains syntax and declaration identities without checked bodies or symbol indexes.
-(struct/private Header [(input source/Program) (eligible (array/T symbol/Definition)) (entry bool/T)])
-(struct/private HeaderCache [(mut current (option/T Header))])
+(struct Header [(input source/Program) (eligible (array/T symbol/Definition)) (entry bool/T)])
+(struct HeaderCache [(mut current (option/T Header))])
 
-(fn/private remember [(cache HeaderCache) (input source/Program) (pass position/Checked)] unit/T
+(fn remember [(cache HeaderCache) (input source/Program) (pass position/Checked)] unit/T
   (if (permits-isolation pass)
     (let eligible (array/filter-map (get pass functions) (lambda [item] (option/T symbol/Definition)
       (if (instance/independent item) (variant _ Some (get (get item signature) definition)) (variant _ None))))
       (set cache current (variant _ Some (new Header input eligible (position/independent pass)))))
     ()))
 
-(fn/private eligible [(prior position/Checked) (form reader/Form)] (option/T symbol/Definition)
+(fn eligible [(prior position/Checked) (form reader/Form)] (option/T symbol/Definition)
   (match (array/find (get prior functions) (lambda [item]
-    (ref/same (get (get (get item signature) definition) form) form)))
+    (same-function (get (get (get item signature) definition) form) form)))
     ((Some item) :when (instance/independent item) (variant _ Some (get (get item signature) definition)))
     (_ (variant _ None))))
 
 ; Only matching headers can support another isolated check.
 ; The original independent baseline still supplies every reused body.
-(fn/private follow-up [(cache HeaderCache) (input source/Program) (index symbol/T) (snapshot Snapshot)]
+(fn follow-up [(cache HeaderCache) (input source/Program) (index symbol/T) (snapshot Snapshot)]
   (option/T position/Revision)
   (let/* [
     (saved (try/option (get cache current)))
@@ -409,7 +426,7 @@
       ((Some plan)
         (let changes (try/option (get plan edits))
           (lambda [] (valid-changes input index (lambda [form]
-            (array/find (get saved eligible) (lambda [item] (ref/same (get item form) form)))) changes))))
+            (array/find (get saved eligible) (lambda [item] (same-function (get item form) form)))) changes))))
       ; An exact redo has no changed bodies and can defer recording until a build needs it.
       (_ :when (revision/unchanged (get saved input) input)
         (lambda [] (variant (result/T bool/T text/T) Ok (and (valid-exports input index)
@@ -417,7 +434,7 @@
       (_ (return (variant _ None)))))]
     (variant _ Some (variant _ Verify check (variant _ Some (get saved entry))))))
 
-(fn/private editor-revision [(cache HeaderCache) (input source/Program) (index symbol/T) (prior position/Checked)
+(fn editor-revision [(cache HeaderCache) (input source/Program) (index symbol/T) (prior position/Checked)
   (edits (option/T (array/T revision/Edit))) (snapshot Snapshot)] position/Revision
   (match edits
     ((Some changes)
@@ -430,21 +447,21 @@
       (_ (variant _ Remember (lambda [pass] (remember cache input pass))))))))
 
 ; Keeps one independently prepared snapshot as the baseline for a session.
-(struct/opaque History [(mut baseline (option/T Prepared)) (mut headers HeaderCache)])
+(export/struct/opaque History [(mut baseline (option/T Prepared)) (mut headers HeaderCache)])
 
 ; Starts an editor session without any reusable bodies.
-(fn history [] History (new History (variant _ None) (new HeaderCache (variant _ None))))
+(export/fn history [] History (new History (variant _ None) (new HeaderCache (variant _ None))))
 
 ; Forks a document cache with the checked entry as a possible starting point for a test edit.
-(fn test-documents [(history History) (documents source/Cache)] source/Cache
+(export/fn test-documents [(history History) (documents source/Cache)] source/Cache
   (source/fork-cache documents :anchor (option/map (get history baseline)
     (lambda [item] (array/get (get (get item graph) units) 0)))))
 
 ; Shares the checked baseline while keeping later baseline and header replacements independent.
-(fn fork-history [(original History)] History
+(export/fn fork-history [(original History)] History
   (new History (get original baseline) (new HeaderCache (get (get original headers) current))))
 
-(fn/private incremental [(history History) (expanded source/Program) (plain bool/T)] (option/T Prepared)
+(fn incremental [(history History) (expanded source/Program) (plain bool/T)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))
     (_ (if (and plain (revision/unchanged (get old graph) expanded)) (return (variant _ Some old)) ()))
@@ -477,7 +494,7 @@
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
-(fn prepare-edit [(history History) (input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
+(export/fn prepare-edit [(history History) (input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
   (let expanded (try/result (expand input label name))
     (match (incremental history expanded
       (and (ref/same input expanded) (match (get input resolver) ((None) true) (_ false))))
@@ -491,7 +508,7 @@
             (set history headers (new HeaderCache (variant _ None)))
             (variant _ Ok prepared)))))))
 
-(fn/private entry-bodies [(prepared Prepared)] (result/T position/Reports text/T)
+(fn entry-bodies [(prepared Prepared)] (result/T position/Reports text/T)
   (match (option/and-then (get prepared positions) (lambda [state]
     (position/entry-bodies (get prepared graph) (get prepared index) state)))
     ((Some items) (variant _ Ok items))
@@ -499,18 +516,18 @@
       (variant _ Ok (new position/Reports (get pass functions) (get pass tests) (variant _ None)))))))
 
 ; Collects source bindings on demand after validating the entire graph.
-(fn bindings [(prepared Prepared)] (result/T text/T text/T)
+(export/fn bindings [(prepared Prepared)] (result/T text/T text/T)
   (let pass (try/result (entry-bodies prepared))
     (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
 
 ; Collects call sites in checked entry bodies without running or lowering them.
-(fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
+(export/fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
   (let pass (try/result (entry-bodies prepared))
     (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals :refresh (get pass refresh))))
 
 ; Reports matching top-level functions in the entry file’s source order.
 ; An inline namespace may declare a different function with the same spelling.
-(fn effect-selector [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
+(export/fn effect-selector [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
   (let/* [
     (plan (try/result (selector/try-parse expression)))
     (_ (if (selector/selects-atoms plan) (raise "expected a selector that returns function declarations") ()))
@@ -519,17 +536,19 @@
     (_ (array/for-each matches (lambda [form] (do (set/insert starts (get form start)) ()))))
     (graph (get prepared graph))
     (file (get (array/get (get graph units) 0) source))
-    (roots (array/filter (get (get graph document) roots) (lambda [form] (set/contains starts (get form start)))))
+    (forms (try/result (visibility/normalize (get (get graph document) roots) (set/create))
+      :map-error (lambda [problem] (get problem why))))
+    (roots (array/filter forms (lambda [form] (set/contains starts (get form start)))))
     (names (try/result (array/try-map roots (lambda [(form reader/Form)] (result/T text/T text/T)
       (match (get form value)
-        ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))}
+        ((Group 40 (:array {value (Symbol (:or "fn" "import/fn" "import/values"))}
           {value (:or (Symbol name) (Group 40 (:array {value (Symbol name)} :rest)))} :rest))
           (variant _ Ok name))
         (_ (raise (text/format (source/location file (get form start)) ": expected a function declaration"))))))))]
     (effects prepared (get graph entry) names :always-wrap true)))
 
 ; Reports host dependencies in request order after resolving every name in one checked graph.
-(fn effects [(prepared Prepared) (owner text/T) (names (array/T text/T)) (always-wrap bool/T :default false)]
+(export/fn effects [(prepared Prepared) (owner text/T) (names (array/T text/T)) (always-wrap bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (pass (try/result (whole prepared)))
@@ -551,34 +570,34 @@
           (text/replace (array/get reports i) "\n" "\n  ") ")")))
         (variant _ Ok (text/format "(reports\n" (text/join entries "\n") ")")))))))
 
-(fn/private display [(prepared Prepared) (answer text/T) (definition bool/T)] text/T
+(fn display [(prepared Prepared) (answer text/T) (definition bool/T)] text/T
   (if (and definition (! (text/= answer ""))) (apply (get prepared locate) answer) answer))
 
 ; Looks up a type or definition using one-based Unicode scalar coordinates.
-(fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
+(export/fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
   (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
     (let answer (try/result (position/query (get prepared graph) (get prepared index) line column definition
       :cache (get prepared positions)) :map-error signature/format-error)
       (variant _ Ok (display prepared answer definition)))))
 
 ; Looks up a type or definition at an original selector offset.
-(fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
+(export/fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
   (let answer (try/result (position/query-offset (get prepared graph) (get prepared index) at definition
     :cache (get prepared positions)))
     (variant _ Ok (display prepared answer definition))))
 
-(fn/private encode-answer [(answer text/T)] text/T
+(fn encode-answer [(answer text/T)] text/T
   (if (text/= answer "") "null" (json/quote answer)))
 
 ; Encodes one answer per requested position, preserving misses as JSON nulls.
-(fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
+(export/fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
   (let/* [
     (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition :cache (get prepared positions))))
     (values (array/map answers (lambda [answer] (encode-answer (display prepared answer definition)))))]
     (variant _ Ok (text/format "[" (text/join values ",") "]"))))
 
 ; Build the parent index only on demand and discard it with the prepared graph.
-(fn/private entry-document [(prepared Prepared)] selector/Document
+(fn entry-document [(prepared Prepared)] selector/Document
   (let/* [
     (state (get prepared snapshot))
     (owned (current prepared))]
@@ -591,12 +610,12 @@
         (do (if owned (set state document (variant _ Some doc)) ()) doc))))))
 
 ; Prepares an isolated revision against the original checked snapshot without replacing its history.
-(fn prepare-preview [(before Prepared) (input source/Program)] (result/T Prepared text/T)
+(export/fn prepare-preview [(before Prepared) (input source/Program)] (result/T Prepared text/T)
   (let history (new History (variant _ Some before) (new HeaderCache (variant _ None)))
     (prepare-edit history input "function" "")))
 
 ; Checks simultaneous replacements without changing the original snapshot.
-(fn preview-patch [(prepared Prepared) (clauses text/T) (entry text/T) (read source/Loader)
+(export/fn preview-patch [(prepared Prepared) (clauses text/T) (entry text/T) (read source/Loader)
   (standard bool/T) (documents source/Cache)]
   (result/T text/T text/T)
   (let/* [
@@ -612,18 +631,18 @@
     (_ (try/result (check after)))]
     (variant _ Ok code)))
 
-(fn/private atoms [(prepared Prepared) (expression text/T)] (result/T (array/T selector/Span) text/T)
+(fn atoms [(prepared Prepared) (expression text/T)] (result/T (array/T selector/Span) text/T)
   (let/* [
     (plan (try/result (selector/try-parse expression)))
     (_ (if (selector/selects-atoms plan) () (raise "expected a selector that returns atoms")))]
     (selector/try-select plan (entry-document prepared))))
 
-(fn/private match-json [(start i32/T) (end i32/T) (field text/T) (value text/T)] text/T
+(fn match-json [(start i32/T) (end i32/T) (field text/T) (value text/T)] text/T
   (text/format "{\"start\":" start ",\"end\":" end ",\"" field "\":" value "}"))
 
 ; Resolves atom matches against the entry syntax and symbols of the same snapshot.
 ; @returns A JSON array of original UTF-16 spans with a type or definition for each match.
-(fn query-selector [(prepared Prepared) (expression text/T) (definition bool/T)] (result/T text/T text/T)
+(export/fn query-selector [(prepared Prepared) (expression text/T) (definition bool/T)] (result/T text/T text/T)
   (let/* [
     (spans (try/result (atoms prepared expression)))
     (offsets (array/map spans (lambda [span] (get span start))))
@@ -635,7 +654,7 @@
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Extracts the outer arrow result without confusing nested callbacks or trailing effects.
-(fn/private arrow-result [(type text/T)] text/T
+(fn arrow-result [(type text/T)] text/T
   (if (! (text/starts-with type "(-> ")) ""
     (match (reader/read type)
       ((Ok {roots (:array (:as {value (Group 40 items)} arrow))})
@@ -646,9 +665,9 @@
       (_ ""))))
 
 ; Each answer can be absent independently of the other.
-(struct/private Answers [(types (array/T text/T)) (definitions (array/T text/T))])
+(struct Answers [(types (array/T text/T)) (definitions (array/T text/T))])
 
-(fn/private answers [(prepared Prepared) (offsets (array/T i32/T)) (locations bool/T)] (result/T Answers text/T)
+(fn answers [(prepared Prepared) (offsets (array/T i32/T)) (locations bool/T)] (result/T Answers text/T)
   (let/* [
     (input (get prepared graph))
     (index (get prepared index))
@@ -660,7 +679,7 @@
       (array/literal text/T)))]
     (variant _ Ok (new Answers types definitions))))
 
-(fn/private details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)]
+(fn details [(prepared Prepared) (offsets (array/T i32/T)) (spans (option/T (array/T selector/Span)) :optional)]
   (result/T text/T text/T)
   (let/* [
     (hits (try/result (answers prepared offsets true)))
@@ -675,17 +694,17 @@
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Resolves types and definitions against one recording of the checked bodies.
-(fn query-details [(prepared Prepared) (offsets (array/T i32/T))] (result/T text/T text/T)
+(export/fn query-details [(prepared Prepared) (offsets (array/T i32/T))] (result/T text/T text/T)
   (details prepared offsets))
 
 ; Includes original atom spans alongside both semantic answers.
-(fn selector-details [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
+(export/fn selector-details [(prepared Prepared) (expression text/T)] (result/T text/T text/T)
   (let spans (try/result (atoms prepared expression))
     (details prepared (array/map spans (lambda [span] (get span start))) :spans spans)))
 
 ; Renders selected atoms as S-expressions with unquoted types and outer arrow results.
 ; @param definitions Includes resolved locations and uses an empty form for misses.
-(fn selector-forms [(prepared Prepared) (expression text/T) (definitions bool/T :default false)]
+(export/fn selector-forms [(prepared Prepared) (expression text/T) (definitions bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (spans (try/result (atoms prepared expression)))
@@ -707,10 +726,10 @@
     (variant _ Ok (text/join rows "\n"))))
 
 ; Specifies the anchor for a reference search within one entry file.
-(enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
+(export/enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
 
 ; Resolves a single reference anchor against the prepared graph.
-(fn anchor-offset [(prepared Prepared) (anchor Anchor)] (result/T i32/T text/T)
+(export/fn anchor-offset [(prepared Prepared) (anchor Anchor)] (result/T i32/T text/T)
   (match anchor
     ((Coordinates line column) (position/anchor-offset (get prepared graph) line column))
     ((Offset at) (variant _ Ok at))
@@ -720,7 +739,7 @@
         (_ (raise "expected exactly one reference anchor"))))))
 
 ; Finds the original occurrences that share a spelling and definition with the chosen symbol.
-(fn references [(prepared Prepared) (anchor Anchor)] (result/T text/T text/T)
+(export/fn references [(prepared Prepared) (anchor Anchor)] (result/T text/T text/T)
   (let/* [
     (at (try/result (anchor-offset prepared anchor)))
     (hits (try/result (position/references-at (get prepared graph) (get prepared index) at :cache (get prepared positions))))

@@ -46,7 +46,7 @@ On an AMD Ryzen 9 7950X3D running Linux x86-64 with Wasmtime 48.0.11 and `taskse
 
 Building `indicator.dx` with `./dx build --module` produced a 1,092-byte module.
 The [host adapter](../support/vendor/technical-analysis/kernel.dx) including all three algorithms and exported linear memory occupied 1,375 bytes.
-A consumer exposing only the [twenty-observation SMA example](https://github.com/dialect-x/pkg/blob/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a/stable/finance/technical-analysis/README.md) produced a 553-byte module.
+A consumer exposing only the [twenty-observation SMA example](https://github.com/dialect-x/pkg/blob/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86/stable/finance/technical-analysis/README.md) produced a 553-byte module.
 These sizes are uncompressed and exclude the runtime.
 
 For the adapter, run the [Python verification](../verify/indicators.md) with `--timings`.

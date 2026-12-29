@@ -114,7 +114,7 @@ A mutable callback field can change before the handler reads it.
 ; Carries a step to the nearest retry handler.
 (tag retry [Step])
 
-(fn/private advance [(offset i32/T)] i32/T :effects []
+(fn advance [(offset i32/T)] i32/T :effects []
   (try
     (throw retry (new Step (lambda [(n i32/T)] i32/T (+ n offset)) true))
     (catch/ref retry [{:apply-step :enabled} _]

@@ -4,7 +4,7 @@
 (import std/option)
 (import std/vector)
 
-(fn/private middle [(n i32/T)] bool/T
+(fn middle [(n i32/T)] bool/T
   (match n (3 false) (7 true) (_ (trap))))
 
 (test "each search returns the first matching position without visiting the next item"

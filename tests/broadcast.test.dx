@@ -4,21 +4,21 @@
 (import std/gen)
 (import std/option)
 
-(type/alias/private State (bus/T i32/T))
-(type/alias/private Key (bus/Subscription i32/T))
-(struct/private Link [(key Key) (state State)])
+(type/alias State (bus/T i32/T))
+(type/alias Key (bus/Subscription i32/T))
+(struct Link [(key Key) (state State)])
 
-(fn/private join [(state State) (capacity i32/T)] Link
+(fn join [(state State) (capacity i32/T)] Link
   (match (bus/subscribe state capacity)
     ((Subscribed key next) (new Link key next))
     (_ (trap))))
 
-(fn/private send [(state State) (item i32/T)] State
+(fn send [(state State) (item i32/T)] State
   (match (bus/publish state item)
     ((Published next) next)
     (_ (trap))))
 
-(fn/private expect [(state State) (key Key) (expected i32/T)] State
+(fn expect [(state State) (key Key) (expected i32/T)] State
   (match (bus/receive state key)
     ((Received item next) :when (= item expected) next)
     (_ (trap))))
@@ -117,14 +117,14 @@
       (_ false))))
 
 ; The reference model stores one append-only log and an independent cursor per reader.
-(struct/private Reader [(key Key) (at i32/T) (capacity i32/T) (active bool/T)])
-(struct/private Model [(state State) (log (array/T i32/T)) (n i32/T)
+(struct Reader [(key Key) (at i32/T) (capacity i32/T) (active bool/T)])
+(struct Model [(state State) (log (array/T i32/T)) (n i32/T)
   (a Reader) (b Reader) (closed bool/T)])
 
-(fn/private full [(r Reader) (n i32/T)] bool/T
+(fn full [(r Reader) (n i32/T)] bool/T
   (and (get r active) (= (- n (get r at)) (get r capacity))))
 
-(fn/private agrees [(m Model) (r Reader)] bool/T
+(fn agrees [(m Model) (r Reader)] bool/T
   (let {key key at at active active} r
     (and
       (bool/= (bus/blocks-publication (get m state) key) (and (! (get m closed)) (full r (get m n))))
@@ -135,7 +135,7 @@
         ((None) (or (! active) (= at (get m n))))
         ((Some item) (and active (< at (get m n)) (= item (array/get (get m log) at))))))))
 
-(fn/private publish [(m Model) (value i32/T)] (option/T Model)
+(fn publish [(m Model) (value i32/T)] (option/T Model)
   (let/* [
     ({state state a a b b n n closed closed} m)
     (blocked (or (full a n) (full b n)))
@@ -151,7 +151,7 @@
           (variant _ Some (with m {state next n (+ n 1)}))))
       (_ (variant _ None)))))
 
-(fn/private take [(m Model) (first bool/T)] (option/T Model)
+(fn take [(m Model) (first bool/T)] (option/T Model)
   (let/* [
     (r (if first (get m a) (get m b)))
     ({key key at at active active} r)
@@ -165,7 +165,7 @@
           (variant _ Some (if first (with m {a updated state next}) (with m {b updated state next})))))
       (_ (variant _ None)))))
 
-(fn/private step [(m Model) (op i32/T) (i i32/T)] (option/T Model)
+(fn step [(m Model) (op i32/T) (i i32/T)] (option/T Model)
   (let {state state a a b b} m
     (match op
       (0 (variant _ Some (with m {closed true state (bus/close state)})))
@@ -175,7 +175,7 @@
       ((:range 8 10) (take m false))
       (_ (publish m i)))))
 
-(fn/private drain [(state State) (r Reader) (m Model) (i i32/T)] bool/T
+(fn drain [(state State) (r Reader) (m Model) (i i32/T)] bool/T
   (match (bus/receive state (get r key))
     ((Received value next)
       (and (get r active) (< i (get m n)) (= value (array/get (get m log) i))
@@ -184,7 +184,7 @@
     ((Drained) (and (get r active) (= i (get m n))))
     ((Empty) false)))
 
-(fn/private replay [(m Model) (ops (array/T i32/T)) (i i32/T)] bool/T
+(fn replay [(m Model) (ops (array/T i32/T)) (i i32/T)] bool/T
   (and
     (agrees m (get m a))
     (agrees m (get m b))

@@ -3,18 +3,18 @@
 (import std/result)
 (import std/vector)
 
-(fn/private stop [(index i32/T)] (result/T i64/T i32/T)
+(fn stop [(index i32/T)] (result/T i64/T i32/T)
   (if (= index 0) (variant _ Ok (i64/from-i32 7))
     (if (= index 1) (raise 42) (trap))))
 
 ; Returns the first error even when the requested output would exceed the heap.
-(fn generate [(length i32/T)] i32/T
+(export/fn generate [(length i32/T)] i32/T
   (match (array/try-init length stop)
     ((Err code) code)
     ((Ok values) (array/length values))))
 
 ; Maps one element before failing with only enough space for the input and a small prefix.
-(fn convert [] i32/T
+(export/fn convert [] i32/T
   (let items (array/repeat 2 524288)
     (do
       (array/set items 0 0)
@@ -27,13 +27,13 @@
             (_ (trap))))
         (_ (trap))))))
 
-(fn/private fill [(xs (vector/T i32/T)) (n i32/T)] unit/T
+(fn fill [(xs (vector/T i32/T)) (n i32/T)] unit/T
   (let i (vector/length xs)
     (if (= i n) ()
       (do (vector/push xs i) (fill xs n)))))
 
 ; Leaves room for the input and output but no intermediate snapshot of the vector.
-(fn map-vector [] i32/T
+(export/fn map-vector [] i32/T
   (let/* [
     (xs (vector/with-capacity 524288 0))
     (_ (fill xs 524288))
@@ -43,7 +43,7 @@
       (_ (trap)))))
 
 ; Checks that a match at the start does not reserve a slot for every later input.
-(fn sparse [] i32/T
+(export/fn sparse [] i32/T
   (let/* [
     (items (array/repeat 0 524288))
     (_ (array/set items 0 17))
@@ -61,7 +61,7 @@
       (_ (trap)))))
 
 ; Sorts a 1.5 MiB array whose full duplicate would exceed the fixed heap.
-(fn sort [] i32/T
+(export/fn sort [] i32/T
   (let items (array/repeat 7 393216)
     (do
       (array/set items 0 42)

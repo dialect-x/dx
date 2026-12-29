@@ -83,29 +83,29 @@ write() (
   echo '(library "widgets" (expose work))' >api/lib.dx
   echo '(library "demo" (depend svc (path "../api")))' >client/lib.dx
   cat >api/work.dx <<'DX'
-(array/type Row (array/T i32/T)) ; Stores one row.
-(fn/type Emit (FnRef i32/T unit/T)) ; Receives a value.
-(cont/type Pause Emit) ; Suspends an emitter.
-(global (mut count) i32/T 73) ; Counts calls.
-(import/global (mut ready) "host" "ready" i32/T) ; Tracks readiness.
-(tag trouble [i32/T]) ; Reports an error.
-(import/tag fault "host" "fault" []) ; Receives an error.
-(fn/private tick [(_ i32/T)] unit/T ())
-(table slots (FnRef i32/T unit/T) 1 :init (ref/func tick)) ; Stores one emitter.
-(import/table saved "host" "saved" funcref 1) ; Holds existing functions.
-(memory heap 1) ; Holds bytes.
-(import/memory store "host" "store" 1) ; Reuses memory.
+(export/array/type Row (array/T i32/T)) ; Stores one row.
+(export/fn/type Emit (FnRef i32/T unit/T)) ; Receives a value.
+(export/cont/type Pause Emit) ; Suspends an emitter.
+(export/global (mut count) i32/T 73) ; Counts calls.
+(export/import/global (mut ready) "host" "ready" i32/T) ; Tracks readiness.
+(export/tag trouble [i32/T]) ; Reports an error.
+(export/import/tag fault "host" "fault" []) ; Receives an error.
+(fn tick [(_ i32/T)] unit/T ())
+(export/table slots (FnRef i32/T unit/T) 1 :init (ref/func tick)) ; Stores one emitter.
+(export/import/table saved "host" "saved" funcref 1) ; Holds existing functions.
+(export/memory heap 1) ; Holds bytes.
+(export/import/memory store "host" "store" 1) ; Reuses memory.
 (data heap 0 [42])
-(data live heap 1 [72]) ; Names the active segment.
-(passive-data initial [11 12]) ; Names the passive bytes.
-(passive-elements hooks (FnRef i32/T unit/T) [tick]) ; Contains callbacks.
-(passive-elements erased [tick]) ; Holds untyped functions.
-(fn/private internal [] unit/T ())
-(global/private (mut total) i32/T 7)
+(export/data live heap 1 [72]) ; Names the active segment.
+(export/passive-data initial [11 12]) ; Names the passive bytes.
+(export/passive-elements hooks (FnRef i32/T unit/T) [tick]) ; Contains callbacks.
+(export/passive-elements erased [tick]) ; Holds untyped functions.
+(fn internal [] unit/T ())
+(global (mut total) i32/T 7)
 DX
   cat >client/check.dx <<'DX'
 (import svc/work)
-(fn keep [(r work/Row) (k work/Pause) (f work/Emit)] i32/T (global/get work/count))
+(export/fn keep [(r work/Row) (k work/Pause) (f work/Emit)] i32/T (global/get work/count))
 DX
   set +C
   invoke 0 check api/work.dx
@@ -122,7 +122,7 @@ DX
 # List unrelated libraries without loading imports or descending into packages.
 registry='any shelf'
 mkdir -p "$workspace/$registry"/{Z/fixture,'one two'/v2,_build,empty,.hidden,node_modules}
-put "$registry" '(fn answer [] i32/T 42)'
+put "$registry" '(export/fn answer [] i32/T 42)'
 put "$registry/Z" '(library "same" (depend local (path "../absent")))'
 put "$registry/Z/fixture" '(library'
 put "$registry/one two/v2" '(library "same" (source "src/") (expose z a/b) (target tool (command "main.dx")))'
@@ -159,7 +159,7 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   cmp /dev/null "$stderr"
   lib='one two/v2'
   mkdir -p "$lib/src/a"
-  write "$registry/$lib/src/a/b.dx" '(fn value [] i32/T 1) ; Returns one.'
+  write "$registry/$lib/src/a/b.dx" '(export/fn value [] i32/T 1) ; Returns one.'
   invoke 2 help --library "$lib"
   expect_text "$stderr" 'src/z.dx'
   invoke 2 help --library "$lib" --search value
@@ -172,7 +172,7 @@ expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory"
   invoke 2 help --library "$lib"
   expect_text "$stderr" 'src/z.dx: invalid UTF-8'
   mv "$lib/src/z.dx" "$lib/src/unexposed.dx"
-  write "$registry/$lib/src/z.dx" '(fn/private hidden [] unit/T ())'
+  write "$registry/$lib/src/z.dx" '(fn hidden [] unit/T ())'
   invoke 0 help --library "$lib" --search VALUE
   expect_stdout 'same/a/b/value  Returns one.'
   mkdir .consumer
@@ -468,14 +468,14 @@ put shared "$shared"
 mkdir "$workspace/shared/src"
 
 # A namespace cycle within the shared library must preserve one opaque identity on both arms.
-write shared/src/item.dx '(import helper) (struct/opaque T [(s text/T)]) (fn make [(s text/T)] T (new T (helper/id s))) (fn read [(x T)] text/T (get x s))'
-write shared/src/helper.dx '(import item) (fn id [(s text/T)] text/T s)'
-write left/detail.dx '(fn label [] text/T "shared")'
-write left/api.dx '(import data/item) (import detail) (fn make [] item/T (item/make (detail/label)))'
-write right/detail.dx '(fn suffix [] text/T "!")'
-write right/api.dx '(import std/text) (import model/item :as i) (import detail) (fn read [(x i/T)] text/T (text/format (i/read x) (detail/suffix)))'
+write shared/src/item.dx '(import helper) (export/struct/opaque T [(s text/T)]) (export/fn make [(s text/T)] T (new T (helper/id s))) (export/fn read [(x T)] text/T (get x s))'
+write shared/src/helper.dx '(import item) (export/fn id [(s text/T)] text/T s)'
+write left/detail.dx '(export/fn label [] text/T "shared")'
+write left/api.dx '(import data/item) (import detail) (export/fn make [] item/T (item/make (detail/label)))'
+write right/detail.dx '(export/fn suffix [] text/T "!")'
+write right/api.dx '(import std/text) (import model/item :as i) (import detail) (export/fn read [(x i/T)] text/T (text/format (i/read x) (detail/suffix)))'
 imports='(import std/text) (import a/api :as f) (import z/api :as q)'
-call='(fn message [] text/T (q/read (f/make)))'
+call='(export/fn message [] text/T (q/read (f/make)))'
 write app/main.dx "$(printf '%s\n' "$imports" "$call" '(import std/cli)' '(fn main [] unit/T (cli/println (message)))')"
 write app/use.test.dx "$imports (test \"shared type\" (text/= (q/read (f/make)) \"shared!\"))"
 write app/guide.md "$(printf '%s\n' '```dx' "$imports" '(test "docs" (text/= (q/read (f/make)) "shared!"))' '```')"
@@ -521,7 +521,7 @@ column=$((${#prefix} + 1))
 invoke 0 type "${granted[@]}" main.dx 2 "$column"
 expect_stdout '(-> common/item/T text/T)'
 invoke 0 definition "${granted[@]}" main.dx 2 "$column"
-expect_stdout "$workspace/right/api.dx:1:65"
+expect_stdout "$workspace/right/api.dx:1:72"
 write app/grant.dx "$(cat <<'DX'
 (import std/cli)
 (fn main [] unit/T
@@ -538,7 +538,7 @@ invoke 1 check "${compiler[@]}" --workspace ../left main.dx
 printf '%s\n' 'Expected an entry inside the granted workspace' | cmp - "$stderr"
 write app/hidden.dx '(import a/api) (import indirect)'
 write app/indirect.dx '(import a/detail)'
-write app/inline.dx '(namespace a/api (fn f [] i32/T 0))'
+write app/inline.dx '(namespace a/api (export/fn f [] i32/T 0))'
 for file in hidden.dx inline.dx; do
   invoke 1 check "${granted[@]}" "$file"
   expect_text "$stderr" "not exposed by library 'left'"
@@ -671,28 +671,28 @@ check_module_queries() {
   local file=$1 draft=app/src/menu/draft.dx
   local -a context=("${compiler[@]}" --workspace . --as-module)
   invoke 0 type "${context[@]}" --with-definition "$file" --select '(atom view/width)'
-  expect_stdout "[{\"start\":42,\"end\":52,\"type\":\"(-> i32/T)\",\"definition\":\"$PWD/app/src/view.dx:2:5\"}]"
-  invoke 0 definition "${context[@]}" "$file" 2 30
-  expect_stdout "$PWD/app/src/view.dx:2:5"
+  expect_stdout "[{\"start\":49,\"end\":59,\"type\":\"(-> i32/T)\",\"definition\":\"$PWD/app/src/view.dx:2:12\"}]"
+  invoke 0 definition "${context[@]}" "$file" 2 37
+  expect_stdout "$PWD/app/src/view.dx:2:12"
   invoke 0 effects "${context[@]}" "$file" select
   expect_stdout '(effects)'
-  invoke 0 references "${context[@]}" "$file" 2 26
-  expect_stdout "[{\"start\":39,\"end\":40,\"definition\":\"$PWD/$file:2:26\"},{\"start\":62,\"end\":63,\"definition\":\"$PWD/$file:2:26\"}]"
-  invoke 0 rename "${context[@]}" --edits "$file" 2 26 y
-  expect_stdout '{"spans":[[39,40],[62,63]],"replacement":"y"}'
+  invoke 0 references "${context[@]}" "$file" 2 33
+  expect_stdout "[{\"start\":46,\"end\":47,\"definition\":\"$PWD/$file:2:33\"},{\"start\":69,\"end\":70,\"definition\":\"$PWD/$file:2:33\"}]"
+  invoke 0 rename "${context[@]}" --edits "$file" 2 33 y
+  expect_stdout '{"spans":[[46,47],[69,70]],"replacement":"y"}'
   invoke 0 bindings "${context[@]}" "$file"
   expect_text "$stdout" "(file \"$file\""
-  expect_text "$stdout" '(bind 0 "x" 39 40) (read 0 62 63)'
+  expect_text "$stdout" '(bind 0 "x" 46 47) (read 0 69 70)'
   invoke 0 calls "${context[@]}" --bindings "$file"
   expect_text "$stdout" '(file 1 "app/src/view.dx"'
-  expect_text "$stdout" '(call 0 41 53 (direct 0))'
+  expect_text "$stdout" '(call 0 48 60 (direct 0))'
   expect_text "$stdout" '(bindings 1'
 
   # Keep imports and the revision's positions even before the file exists.
-  "$repo/dx" definition "${context[@]}" --stdin-file "$draft" 2 26 <"$file" >"$stdout"
-  expect_stdout "$PWD/$draft:2:26"
-  "$repo/dx" rename "${context[@]}" --stdin-file "$draft" 2 26 y <"$file" >"$stdout"
-  printf '%s' $'(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))' | cmp - "$stdout"
+  "$repo/dx" definition "${context[@]}" --stdin-file "$draft" 2 33 <"$file" >"$stdout"
+  expect_stdout "$PWD/$draft:2:33"
+  "$repo/dx" rename "${context[@]}" --stdin-file "$draft" 2 33 y <"$file" >"$stdout"
+  printf '%s' $'(import view)\n(export/fn select [] i32/T (let y (view/width) (select y 0 true)))' | cmp - "$stdout"
   [[ ! -e $draft ]]
   invoke 1 type "${compiler[@]}" --workspace app/src --as-module "$file" 2 5
   expect_text "$stderr" '--as-module requires a module in a library'
@@ -707,10 +707,10 @@ check_module_queries() {
   # Direct queries and the launcher share the same named entry.
   local -a raw=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y
     --dir "$PWD::." --dir "$repo/std::std" "$seed" --std-preopen --entry "$file" --as-module)
-  capture 0 "${raw[@]}" definition-at 2 30
-  expect_stdout 'app/src/view.dx:2:5'
-  capture 0 "${raw[@]}" rename 2 26 y
-  expect_stdout '"(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))"'
+  capture 0 "${raw[@]}" definition-at 2 37
+  expect_stdout 'app/src/view.dx:2:12'
+  capture 0 "${raw[@]}" rename 2 33 y
+  expect_stdout '"(import view)\n(export/fn select [] i32/T (let y (view/width) (select y 0 true)))"'
   capture 1 "${raw[@]}" build
   expect_text "$stderr" '--as-module requires a named library source check, inspection or test'
 }
@@ -719,25 +719,25 @@ check_named_module() (
   local file=app/src/menu/items.dx
   local -a named=("$repo/dx" check "${compiler[@]}" --workspace . --as-module)
   local reserved="'select' is reserved for a built-in operation"
-  local saved=$'(import view)\n(fn select [] i32/T (let x (view/width) (select x 0 true)))'
+  local saved=$'(import view)\n(export/fn select [] i32/T (let x (view/width) (select x 0 true)))'
   write "nested/$file" "$saved"
-  write nested/app/use.dx $'(import menu/items)\n(fn width [] i32/T (items/select))'
+  write nested/app/use.dx $'(import menu/items)\n(export/fn width [] i32/T (items/select))'
   invoke 0 check "${compiler[@]}" --workspace . app/use.dx
   # The same saved file must keep its entry diagnostics after a warm module check.
   capture 0 "${named[@]}" "$file"
   capture 0 "${named[@]}" "$file"
   check_module_queries "$file"
-  "${named[@]}" --stdin-import app/src/view.dx "$file" <<< '(fn width [] i32/T 5)'
+  "${named[@]}" --stdin-import app/src/view.dx "$file" <<< '(export/fn width [] i32/T 5)'
   local failed=0
   "${named[@]}" --stdin-import app/src/view.dx "$file" >"$stdout" 2>"$stderr" <<'DX' || failed=$?
-(fn width [] bool/T true)
+(export/fn width [] bool/T true)
 DX
   [[ $failed == 1 ]]
   cmp /dev/null "$stdout"
   expect_text "$stderr" "$file:2:"
   expect_text "$stderr" "argument 2 of 'select' expects bool/T"
   invoke 1 check "${compiler[@]}" --workspace . --find-library "$file"
-  expect_text "$stderr" "$file:2:5: $reserved"
+  expect_text "$stderr" "$file:2:12: $reserved"
   capture 1 "${named[@]}" app/tests/other.dx
   expect_text "$stderr" 'expected a local .dx module under app/src'
   capture 1 "${named[@]}" loose/std/value.dx
@@ -745,40 +745,40 @@ DX
   capture 2 "${named[@]}" -
   capture 2 "${named[@]}" --target sample
 
-  printf '%s\n' '(fn select [] i32/T 1)' | "${named[@]}" --stdin-file app/src/unsaved.dx
+  printf '%s\n' '(export/fn select [] i32/T 1)' | "${named[@]}" --stdin-file app/src/unsaved.dx
   [[ ! -e app/src/unsaved.dx ]]
   local status=0
-  printf '%s\n' '(fn select [] i32/T false)' | "${named[@]}" --stdin-file "$file" >"$stdout" 2>"$stderr" || status=$?
+  printf '%s\n' '(export/fn select [] i32/T false)' | "${named[@]}" --stdin-file "$file" >"$stdout" 2>"$stderr" || status=$?
   [[ $status == 1 ]]
   cmp /dev/null "$stdout"
-  expect_text "$stderr" "$file:1:21: function result expects i32/T, got bool/T"
+  expect_text "$stderr" "$file:1:28: function result expects i32/T, got bool/T"
   "${named[@]}" --stdio "$file" >"$stdout" 2>"$stderr" <<'REQUESTS'
 check
-rename 2 26 y
+rename 2 33 y
 patch (replace (atom 0) 2)
-check-source "(fn select [] i32/T false)"
-check-source "(fn select [] i32/T (select 1 0 true))"
-check-source "(fn select [] i32/T 42) (fn select [] i32/T 9)"
-check-source "(fn select [] i32/T 42) (fn/private bad [] i32/T false)"
-check-source "(fn select [] i32/T 42) (test \"bad\" 0)"
-check-source "(fn select [(x i32/T)] i32/T x)" rename --offset 13 y
-check-source "(fn select [] i32/T 1)" patch (replace (atom 1) 2)
-check-import "app/src/view.dx" "(fn width [] i32/T 5)" patch (replace (atom 0) 3)
+check-source "(export/fn select [] i32/T false)"
+check-source "(export/fn select [] i32/T (select 1 0 true))"
+check-source "(export/fn select [] i32/T 42) (export/fn select [] i32/T 9)"
+check-source "(export/fn select [] i32/T 42) (fn bad [] i32/T false)"
+check-source "(export/fn select [] i32/T 42) (test \"bad\" 0)"
+check-source "(export/fn select [(x i32/T)] i32/T x)" rename --offset 20 y
+check-source "(export/fn select [] i32/T 1)" patch (replace (atom 1) 2)
+check-import "app/src/view.dx" "(export/fn width [] i32/T 5)" patch (replace (atom 0) 3)
 check
 REQUESTS
   cmp /dev/null "$stderr"
   cmp - "$stdout" <<EXPECTED
 {"ok":true}
-{"ok":true,"source":"(import view)\n(fn select [] i32/T (let y (view/width) (select y 0 true)))"}
-{"ok":true,"source":"(import view)\n(fn select [] i32/T (let x (view/width) (select x 2 true)))"}
-{"ok":false,"diagnostic":"$PWD/$file:1:21: function result expects i32/T, got bool/T"}
+{"ok":true,"source":"(import view)\n(export/fn select [] i32/T (let y (view/width) (select y 0 true)))"}
+{"ok":true,"source":"(import view)\n(export/fn select [] i32/T (let x (view/width) (select x 2 true)))"}
+{"ok":false,"diagnostic":"$PWD/$file:1:28: function result expects i32/T, got bool/T"}
 {"ok":true}
-{"ok":false,"diagnostic":"$PWD/$file:1:29: duplicate name select"}
-{"ok":false,"diagnostic":"$PWD/$file:1:50: function result expects i32/T, got bool/T"}
-{"ok":false,"diagnostic":"$PWD/$file:1:37: test expects bool/T, got i32/T"}
-{"ok":true,"source":"(fn select [(y i32/T)] i32/T y)"}
-{"ok":true,"source":"(fn select [] i32/T 2)"}
-{"ok":true,"source":"(import view)\n(fn select [] i32/T (let x (view/width) (select x 3 true)))"}
+{"ok":false,"diagnostic":"$PWD/$file:1:43: duplicate name select"}
+{"ok":false,"diagnostic":"$PWD/$file:1:49: function result expects i32/T, got bool/T"}
+{"ok":false,"diagnostic":"$PWD/$file:1:44: test expects bool/T, got i32/T"}
+{"ok":true,"source":"(export/fn select [(y i32/T)] i32/T y)"}
+{"ok":true,"source":"(export/fn select [] i32/T 2)"}
+{"ok":true,"source":"(import view)\n(export/fn select [] i32/T (let x (view/width) (select x 3 true)))"}
 {"ok":true}
 EXPECTED
   printf '%s' "$saved" | cmp - "$file"
@@ -789,19 +789,19 @@ check_library_context() (
   export DX_CACHE_DIR=$checks/library-context
   mkdir -p nested/{app/{src,tests},second/{src,tests},units,loose/std}
   write nested/units/lib.dx '(library "units" (expose size))'
-  write nested/units/size.dx '(fn width [] i32/T 3)'
+  write nested/units/size.dx '(export/fn width [] i32/T 3)'
   mkdir nested/app/src/menu
   write nested/app/lib.dx '(library "app" (source "src") (depend measure (path "../units")) (expose view menu/items))'
   write nested/app/src/view.dx $'(import measure/size)
-(fn width [] i32/T (size/width))'
+(export/fn width [] i32/T (size/width))'
   write 'nested/app/tests/width 令.test.dx' $'(import view)
 (test "width" (= (view/width) 3))'
   write nested/second/lib.dx '(library "second" (source "src") (expose view))'
-  write nested/second/src/view.dx '(fn width [] i32/T 4)'
+  write nested/second/src/view.dx '(export/fn width [] i32/T 4)'
   write nested/second/tests/width.test.dx $'(import view)
 (test "second width" (= (view/width) 4))'
-  write nested/loose/std/value.dx '(fn width [] i32/T 5)'
-  write nested/loose/std/answer.dx $'(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 2)))'
+  write nested/loose/std/value.dx '(export/fn width [] i32/T 5)'
+  write nested/loose/std/answer.dx $'(import value)\n(export/fn answer [] i32/T (let x (value/width) (+ x 2)))'
   write nested/loose/std/local.test.dx $'(import value)
 (test "loose width" (= (value/width) 5))'
   cd nested
@@ -814,11 +814,11 @@ check_library_context() (
   invoke 1 test "${compiler[@]}" --workspace . "$test"
   expect_text "$stderr" 'view.dx: not found'
   invoke 0 definition "${context[@]}" "$test" --select '(atom view/width)'
-  expect_text "$stdout" "$PWD/app/src/view.dx:2:5"
+  expect_text "$stdout" "$PWD/app/src/view.dx:2:12"
   "$repo/dx" check "${compiler[@]}" --workspace loose --find-library --stdin-import loose/std/value.dx loose/std/answer.dx <<'DX'
-(fn width [] i32/T 7)
+(export/fn width [] i32/T 7)
 DX
-  invoke 0 rename "${compiler[@]}" --workspace loose --find-library --edits loose/std/answer.dx 2 26 y
+  invoke 0 rename "${compiler[@]}" --workspace loose --find-library --edits loose/std/answer.dx 2 33 y
   expect_text "$stdout" '"replacement":"y"'
   invoke 0 check "${context[@]}" app/src/view.dx
   cmp /dev/null "$stdout"
@@ -864,21 +864,21 @@ DX
   # A project directory named std keeps its own siblings when the preview reloads the entry.
   "$repo/dx" check "${compiler[@]}" --workspace loose --find-library --stdio loose/std/answer.dx > "$stdout" 2> "$stderr" <<'REQUESTS'
 check
-rename 2 26 y
+rename 2 33 y
 patch (replace (atom 2) 1)
-check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" rename 2 26 v
-check-source "(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 3)))" patch (replace (atom 3) 4)
-check-import "std/value.dx" "(fn width [] i32/T 5)" patch (replace (atom 2) 5)
+check-source "(import value)\n(export/fn answer [] i32/T (let z (value/width) (+ z 3)))" rename 2 33 v
+check-source "(import value)\n(export/fn answer [] i32/T (let z (value/width) (+ z 3)))" patch (replace (atom 3) 4)
+check-import "std/value.dx" "(export/fn width [] i32/T 5)" patch (replace (atom 2) 5)
 check
 REQUESTS
   cmp /dev/null "$stderr"
   cmp - "$stdout" <<'EXPECTED'
 {"ok":true}
-{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let y (value/width) (+ y 2)))"}
-{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 1)))"}
-{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let v (value/width) (+ v 3)))"}
-{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let z (value/width) (+ z 4)))"}
-{"ok":true,"source":"(import value)\n(fn answer [] i32/T (let x (value/width) (+ x 5)))"}
+{"ok":true,"source":"(import value)\n(export/fn answer [] i32/T (let y (value/width) (+ y 2)))"}
+{"ok":true,"source":"(import value)\n(export/fn answer [] i32/T (let x (value/width) (+ x 1)))"}
+{"ok":true,"source":"(import value)\n(export/fn answer [] i32/T (let v (value/width) (+ v 3)))"}
+{"ok":true,"source":"(import value)\n(export/fn answer [] i32/T (let z (value/width) (+ z 4)))"}
+{"ok":true,"source":"(import value)\n(export/fn answer [] i32/T (let x (value/width) (+ x 5)))"}
 {"ok":true}
 EXPECTED
 
@@ -949,7 +949,7 @@ PY_SESSION
   cmp /dev/null "$stderr"
 
   write nested/app/tests/lib.dx $'(import measure/size)
-(fn ordinary [] i32/T (size/width))'
+(export/fn ordinary [] i32/T (size/width))'
   invoke 0 check "${context[@]}" app/tests/lib.dx
   invoke 0 test "${context[@]}" "$test"
   expect_text "$stdout" 'ok app/tests/width 令.test.dx · width'

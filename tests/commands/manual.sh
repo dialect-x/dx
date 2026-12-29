@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
 ; ```dx
 ; (test "zero" (= (twice 0) 0))
 ; ```
-(fn twice [(x i32/T)] i32/T (+ x x))
+(export/fn twice [(x i32/T)] i32/T (+ x x))
 (test "ordinary" true)'''.replace(b'\n', b'\r\n')
     page = run('manual', overview, 'sample')
     assert b'<title>sample</title>' in page and b'<h2>twice</h2>' in page

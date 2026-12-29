@@ -6,16 +6,16 @@
 (import std/text)
 (import std/vector)
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (match (cli/read-file-bytes path 4096)
     ((Ok bytes) bytes)
     (_ (do (cli/eprintln path) (trap)))))
 
-(fn/private name [(events (vector/T i32/T)) (value text/T)] unit/T
+(fn name [(events (vector/T i32/T)) (value text/T)] unit/T
   (iter/for-each (iter/range 0 (text/code-unit-length value)) (lambda [i]
     (do (vector/push events 0) (vector/push events (text/code-unit-at value i))))))
 
-(fn/private item [(events (vector/T i32/T)) (source text/T) (field text/T)
+(fn item [(events (vector/T i32/T)) (source text/T) (field text/T)
   (kind i32/T :default 0) (index i32/T :default 0) (mutable i32/T :default 0)] unit/T
   (do
     (name events source)
@@ -26,7 +26,7 @@
     (vector/push events index)
     (vector/push events mutable)))
 
-(fn/private entries [] (array/T i32/T)
+(fn entries [] (array/T i32/T)
   (let out ((vector/create i32/T))
     (do
       (item out "a" "one")
@@ -37,7 +37,7 @@
       (item out "a" "one")
       (array/of-vector out))))
 
-(fn/private group [(events (vector/T i32/T)) (source text/T) (kind i32/T) (count i32/T) (index i32/T)] unit/T
+(fn group [(events (vector/T i32/T)) (source text/T) (kind i32/T) (count i32/T) (index i32/T)] unit/T
   (do
     (name events source)
     (vector/push events 3)
@@ -45,7 +45,7 @@
     (vector/push events count)
     (vector/push events index)))
 
-(fn/private groups [] (array/T i32/T)
+(fn groups [] (array/T i32/T)
   (let out ((vector/create i32/T))
     (do
       (group out "a" 0 1 -1)
@@ -56,10 +56,10 @@
       (group out "a" 0 1 -1)
       (array/of-vector out))))
 
-(fn/private bad [(label text/T) (payload byte-array/T) (code i32/T) (at i32/T)] unit/T
+(fn bad [(label text/T) (payload byte-array/T) (code i32/T) (at i32/T)] unit/T
   (inspect/check label (inspect/framed payload) code at (array/literal i32/T)))
 
-(fn/private malformed [] unit/T
+(fn malformed [] unit/T
   (do
     (bad "Named field group" (byte-array/literal 1 0 1 65 127 0) 18 12)
     (bad "Named shared group" (byte-array/literal 1 0 1 65 126 0 0 0) 18 12)
@@ -78,7 +78,7 @@
     (bad "Unsigned field count" (byte-array/literal 1 0 0 127 255 255 255 255 15) 1 19)))
 
 ; Decimal field names fit in ASCII with a single byte for the length.
-(fn/private many [(n i32/T)] unit/T
+(fn many [(n i32/T)] unit/T
   (let/* [
     (fields ((vector/create i32/T)))
     (events ((vector/create i32/T)))]
@@ -97,7 +97,7 @@
             (byte-array/literal 1 1 120 0 126 0 0) (leb128/encode-u32 n) names))) 0 0 (array/of-vector events)))))))
 
 ; Checks expansion, original group boundaries and errors at the end of an import section.
-(fn verify [] unit/T
+(export/fn verify [] unit/T
   (let/* [
     (grouped (read "compact.wasm"))
     (expected (entries))]

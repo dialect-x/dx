@@ -15,7 +15,7 @@ for name in help checkout-help operation; do
     --std-preopen --entry "$name.dx" --library build </dev/null > "$work/$name.wasm"
 done
 "${engine[@]}" --dir "$work/operations" --dir "$repo/tools/builtin" "$work/operation.wasm"
-printf '%s\r\n' '; @module' '; 🙂 Index.' '' '; Keeps "x".' '; Uses ΟΣ.' '(fn get [] i32/T 1)' > "$work/source"
+printf '%s\r\n' '; @module' '; 🙂 Index.' '' '; Keeps "x".' '; Uses ΟΣ.' '(export/fn get [] i32/T 1)' > "$work/source"
 
 compare() {
   local expected=$1 reader status output
@@ -54,7 +54,7 @@ compare() {
 
 for format in plain sexp; do
   compare 0 "$format" file std/array ''
-  if [[ $format == sexp ]]; then grep -Fq '(location 6 52 56)' "$work/offline"; fi
+  if [[ $format == sexp ]]; then grep -Fq '(location 6 52 63)' "$work/offline"; fi
   for member in array/get text/format i32/less-equal-unsigned i64/greater-unsigned; do
     name=${member%/*}
     cp "$work/source" "$work/std/$name.dx"

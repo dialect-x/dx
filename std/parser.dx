@@ -7,32 +7,32 @@
 
 ; Reports a zero-based UTF-16 offset and the expected input.
 ; Fatal errors propagate through alternatives, optional parsers and repetition.
-(struct Error [(offset i32/T) (expected text/T) (fatal bool/T :default false)])
+(export/struct Error [(offset i32/T) (expected text/T) (fatal bool/T :default false)])
 
-(fn/private display-error [(error Error)] text/T
+(fn display-error [(error Error)] text/T
   (text/format "expected " (get error expected) " at offset " (get error offset)))
 
 (impl text/Display Error (display display-error))
 
-(struct/private (Step A) [(value A) (next i32/T)])
-(type/alias/private (Reply A) (result/T (Step A) Error))
+(struct (Step A) [(value A) (next i32/T)])
+(type/alias (Reply A) (result/T (Step A) Error))
 
 ; Describes a reusable parser producing a value of type A.
-(struct/opaque (T A) [(read (-> text/T i32/T i32/T (Reply A)))])
+(export/struct/opaque (T A) [(read (-> text/T i32/T i32/T (Reply A)))])
 
-(fn/private (read A) [(p (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+(fn (read A) [(p (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
   (apply (get p read) source at depth))
 
 ; Parses the entire input and rejects trailing text.
-(fn (run A) [(p (T A)) (source text/T)] (result/T A Error)
+(export/fn (run A) [(p (T A)) (source text/T)] (result/T A Error)
   (let step (try/result (read p source 0 0))
     (if (= (get step next) (text/code-unit-length source)) (variant _ Ok (get step value))
       (raise (new Error (get step next) "end of input" false)))))
 
-(fn/private advance [(at i32/T) (scalar i32/T)] i32/T
+(fn advance [(at i32/T) (scalar i32/T)] i32/T
   (+ at (if (> scalar 65535) 2 1)))
 
-(fn/private match-text [(source text/T) (at i32/T) (token text/T) (index i32/T)] (Reply text/T)
+(fn match-text [(source text/T) (at i32/T) (token text/T) (index i32/T)] (Reply text/T)
   (if (= index (text/code-unit-length token)) (variant _ Ok (new Step token at))
     (match (text/scalar-at token index)
       ((Some expected)
@@ -43,36 +43,36 @@
       (_ (raise (new Error at "a Unicode scalar in the literal" true))))))
 
 ; Matches a fixed string and reports a mismatch at the first differing scalar.
-(fn literal [(token text/T)] (T text/T)
+(export/fn literal [(token text/T)] (T text/T)
   (new T (lambda [source at _] (match-text source at token 0))))
 
 ; Consumes one Unicode scalar accepted by the predicate.
-(fn satisfy [(label text/T) (accept (-> i32/T bool/T))] (T i32/T)
+(export/fn satisfy [(label text/T) (accept (-> i32/T bool/T))] (T i32/T)
   (new T (lambda [source at _]
     (match (text/scalar-at source at)
       ((Some scalar) :when (accept scalar) (variant _ Ok (new Step scalar (advance at scalar))))
       (_ (raise (new Error at label false)))))))
 
-(fn/private scan [(source text/T) (at i32/T) (accept (-> i32/T bool/T))] i32/T
+(fn scan [(source text/T) (at i32/T) (accept (-> i32/T bool/T))] i32/T
   (match (text/scalar-at source at)
     ((Some scalar) :when (accept scalar) (scan source (advance at scalar) accept))
     (_ at)))
 
-(fn/private take-run [(label text/T) (required bool/T) (accept (-> i32/T bool/T))] (T text/T)
+(fn take-run [(label text/T) (required bool/T) (accept (-> i32/T bool/T))] (T text/T)
   (new T (lambda [source at _]
     (let end (scan source at accept)
       (if (and required (= at end)) (raise (new Error at label false))
         (variant _ Ok (new Step (text/slice source at end) end)))))))
 
 ; Consumes the longest run of matching Unicode scalars, including an empty run.
-(fn take-while [(accept (-> i32/T bool/T))] (T text/T)
+(export/fn take-while [(accept (-> i32/T bool/T))] (T text/T)
   (take-run "" false accept))
 
 ; Consumes a nonempty run of matching Unicode scalars.
-(fn take-while1 [(label text/T) (accept (-> i32/T bool/T))] (T text/T)
+(export/fn take-while1 [(label text/T) (accept (-> i32/T bool/T))] (T text/T)
   (take-run label true accept))
 
-(fn/private scan-bounded [(source text/T) (at i32/T) (minimum i32/T) (remaining i32/T)
+(fn scan-bounded [(source text/T) (at i32/T) (minimum i32/T) (remaining i32/T)
   (expected text/T) (accept (-> i32/T bool/T))] (result/T i32/T Error)
   (if (= remaining 0) (variant _ Ok at)
     (match (text/scalar-at source at)
@@ -82,14 +82,14 @@
 
 ; Consumes up to maximum matching scalars and requires at least minimum.
 ; Reports the first missing scalar and rejects negative or reversed bounds fatally.
-(fn take-bounded [(minimum i32/T) (maximum i32/T) (expected text/T) (accept (-> i32/T bool/T))] (T text/T)
+(export/fn take-bounded [(minimum i32/T) (maximum i32/T) (expected text/T) (accept (-> i32/T bool/T))] (T text/T)
   (new T (lambda [source at _]
     (if (or (< minimum 0) (> minimum maximum))
       (raise (new Error at "nonnegative bounds in ascending order" true))
       (let end (try/result (scan-bounded source at minimum maximum expected accept))
         (variant _ Ok (new Step (text/slice source at end) end)))))))
 
-(fn/private take-end [(source text/T) (at i32/T) (remaining i32/T)] (result/T i32/T Error)
+(fn take-end [(source text/T) (at i32/T) (remaining i32/T)] (result/T i32/T Error)
   (if (= remaining 0) (variant _ Ok at)
     (match (text/scalar-at source at)
       ((Some c) (take-end source (advance at c) (- remaining 1)))
@@ -97,13 +97,13 @@
 
 ; Takes exactly count Unicode scalars and reports the first missing scalar.
 ; A negative count is a fatal configuration error.
-(fn take [(count i32/T)] (T text/T)
+(export/fn take [(count i32/T)] (T text/T)
   (new T (lambda [source at _]
     (if (< count 0) (raise (new Error at "a nonnegative scalar count" true))
       (let end (try/result (take-end source at count))
         (variant _ Ok (new Step (text/slice source at end) end)))))))
 
-(fn/private digits [(source text/T) (at i32/T) (value i32/T) (cutoff i32/T)
+(fn digits [(source text/T) (at i32/T) (value i32/T) (cutoff i32/T)
   (last i32/T) (label text/T)] (Reply i32/T)
   (let digit (if (< at (text/code-unit-length source)) (- (text/code-unit-at source at) 48) -1)
     (if (or (< digit 0) (> digit 9))
@@ -115,7 +115,7 @@
 
 ; Reads one or more ASCII decimal digits with an inclusive upper bound.
 ; Accepts leading zeros and fails on the first digit that would exceed the bound.
-(fn natural [(limit i32/T :default 2147483647)] (T i32/T)
+(export/fn natural [(limit i32/T :default 2147483647)] (T i32/T)
   (let/* [
     (cutoff (i32/div-unsigned limit 10))
     (last (i32/rem-unsigned limit 10))
@@ -125,35 +125,35 @@
         (digits source at -1 cutoff last label))))))
 
 ; Transforms a successful value without changing the consumed input.
-(fn (map A B) [(p (T A)) (transform (-> A B))] (T B)
+(export/fn (map A B) [(p (T A)) (transform (-> A B))] (T B)
   (new T (lambda [source at depth]
     (let step (try/result (read p source at depth))
       (variant _ Ok (new Step (transform (get step value)) (get step next)))))))
 
 ; Checks a parser and returns its value without consuming any input.
-(fn (peek A) [(p (T A))] (T A)
+(export/fn (peek A) [(p (T A))] (T A)
   (new T (lambda [source at depth]
     (let step (try/result (read p source at depth))
       (variant _ Ok (new Step (get step value) at))))))
 
 ; Pairs a parsed value with its half-open UTF-16 range in the original source.
-(struct (Located A) [(value A) (start i32/T) (end i32/T)])
+(export/struct (Located A) [(value A) (start i32/T) (end i32/T)])
 
 ; Records the input consumed by a successful parser without copying the source.
 ; A zero-width success has equal start and end offsets.
-(fn (located A) [(p (T A))] (T (Located A))
+(export/fn (located A) [(p (T A))] (T (Located A))
   (new T (lambda [source at depth]
     (let step (try/result (read p source at depth))
       (variant _ Ok (new Step (new Located (get step value) at (get step next)) (get step next)))))))
 
 ; Returns the exact text consumed by a successful parser.
-(fn (capture A) [(p (T A))] (T text/T)
+(export/fn (capture A) [(p (T A))] (T text/T)
   (new T (lambda [source at depth]
     (let end (get (try/result (read p source at depth)) next)
       (variant _ Ok (new Step (text/slice source at end) end))))))
 
 ; Builds a value from two consecutive results without allocating a pair.
-(fn (combine A B C) [(p (T A)) (q (T B)) (join (-> A B C))] (T C)
+(export/fn (combine A B C) [(p (T A)) (q (T B)) (join (-> A B C))] (T C)
   (new T (lambda [source at depth]
     (let/* [
       (a (try/result (read p source at depth)))
@@ -161,22 +161,22 @@
       (variant _ Ok (new Step (join (get a value) (get b value)) (get b next)))))))
 
 ; Parses two consecutive values and keeps both in a typed pair.
-(fn (pair A B) [(p (T A)) (q (T B))] (T (tuple/T A B))
+(export/fn (pair A B) [(p (T A)) (q (T B))] (T (tuple/T A B))
   (combine p q tuple/make))
 
 ; Parses two consecutive values and keeps the first.
-(fn (left A B) [(p (T A)) (q (T B))] (T A)
+(export/fn (left A B) [(p (T A)) (q (T B))] (T A)
   (combine p q (lambda [a _] a)))
 
 ; Parses two consecutive values and keeps the second.
-(fn (right A B) [(p (T A)) (q (T B))] (T B)
+(export/fn (right A B) [(p (T A)) (q (T B))] (T B)
   (combine p q (lambda [_ b] b)))
 
 ; Matches delimiters around a parser and keeps the inner value.
-(fn (between A B C) [(open (T A)) (p (T B)) (close (T C))] (T B)
+(export/fn (between A B C) [(open (T A)) (p (T B)) (close (T C))] (T B)
   (right open (left p close)))
 
-(fn/private (retry A) [(first Error) (q (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+(fn (retry A) [(first Error) (q (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
   (if (get first fatal) (raise first)
     (match (read q source at depth)
       ((Ok step) (variant _ Ok step))
@@ -185,7 +185,7 @@
 
 ; Retries the second alternative from the original offset on ordinary failure.
 ; Reports the farther error and favors the first alternative on ties.
-(fn (or-else A) [(p (T A)) (q (T A))] (T A)
+(export/fn (or-else A) [(p (T A)) (q (T A))] (T A)
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Ok step) (variant _ Ok step))
@@ -193,7 +193,7 @@
 
 ; Chooses the success that consumes more input, favoring the first on ties.
 ; Both alternatives start at the same offset and any fatal failure stops the choice.
-(fn (longest A) [(p (T A)) (q (T A))] (T A)
+(export/fn (longest A) [(p (T A)) (q (T A))] (T A)
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Err first) (retry first q source at depth))
@@ -203,17 +203,17 @@
           ((Ok right) (variant _ Ok (if (> (get right next) (get left next)) right left)))))))))
 
 ; Restores the original offset and returns None on ordinary failure.
-(fn (optional A) [(p (T A))] (T (option/T A))
+(export/fn (optional A) [(p (T A))] (T (option/T A))
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Ok step) (variant _ Ok (new Step (variant option/T Some (get step value)) (get step next))))
       ((Err e) (if (get e fatal) (raise e)
         (variant _ Ok (new Step (variant (option/T A) None) at))))))))
 
-(fn/private (finish A) [(out (vector/T A)) (at i32/T)] (Reply (array/T A))
+(fn (finish A) [(out (vector/T A)) (at i32/T)] (Reply (array/T A))
   (variant _ Ok (new Step (array/of-vector out) at)))
 
-(fn/private (collect A B) [(p (T A)) (count i32/T) (separator (option/T (T B))) (source text/T)
+(fn (collect A B) [(p (T A)) (count i32/T) (separator (option/T (T B))) (source text/T)
   (at i32/T) (depth i32/T) (out (vector/T A))] (Reply (array/T A))
   (if (= count (vector/length out)) (finish out at)
     (let start (match separator
@@ -232,29 +232,29 @@
 
 ; Parses exactly count consuming items and leaves subsequent input untouched.
 ; A negative count is a fatal configuration error.
-(fn (repeat A) [(p (T A)) (count i32/T)] (T (array/T A))
+(export/fn (repeat A) [(p (T A)) (count i32/T)] (T (array/T A))
   (new T (lambda [source at depth]
     (if (< count 0) (raise (new Error at "a nonnegative item count" true))
       (collect p count (variant (option/T (T unit/T)) None) source at depth (vector/create))))))
 
 ; Collects consecutive matches until ordinary failure and rejects empty matches.
-(fn (many A) [(p (T A))] (T (array/T A))
+(export/fn (many A) [(p (T A))] (T (array/T A))
   (new T (lambda [source at depth]
     (collect p -1 (variant (option/T (T unit/T)) None) source at depth (vector/create)))))
 
 ; Parses zero or more items separated by a required delimiter between adjacent items.
 ; Rejects a trailing separator and requires both parsers to advance on success.
-(fn (separated A B) [(p (T A)) (separator (T B))] (T (array/T A))
+(export/fn (separated A B) [(p (T A)) (separator (T B))] (T (array/T A))
   (new T (lambda [source at depth]
     (collect p -1 (variant option/T Some separator) source at depth (vector/create)))))
 
-(fn/private enter [(at i32/T) (depth i32/T)] (result/T i32/T Error)
+(fn enter [(at i32/T) (depth i32/T)] (result/T i32/T Error)
   (if (>= depth 128) (raise (new Error at "at most 128 nested parser calls" true))
     (variant _ Ok (+ depth 1))))
 
 ; Chooses the next parser from a successful value and continues at its end offset.
 ; The selected parser shares the recursion budget and normal backtracking rules.
-(fn (and-then A B) [(p (T A)) (next (-> A (T B)))] (T B)
+(export/fn (and-then A B) [(p (T A)) (next (-> A (T B)))] (T B)
   (new T (lambda [source at depth]
     (let/* [
       (step (try/result (read p source at depth)))
@@ -263,15 +263,15 @@
       (read (next (get step value)) source start level)))))
 
 ; Delays parser construction until input is read and limits nested deferred calls to 128.
-(fn (defer A) [(make (-> (T A)))] (T A)
+(export/fn (defer A) [(make (-> (T A)))] (T A)
   (new T (lambda [source at depth]
     (let level (try/result (enter at depth))
       (read (make) source at level)))))
 
-(struct/private (Link A) [(mut target (option/T (T A)))])
+(struct (Link A) [(mut target (option/T (T A)))])
 
 ; Builds a recursive grammar once and supplies the builder with a bounded reference to itself.
-(fn (recursive A) [(build (-> (T A) (T A)))] (T A)
+(export/fn (recursive A) [(build (-> (T A) (T A)))] (T A)
   (let/* [
     (link (new (Link A) (variant _ None)))
     (self (new (T A) (lambda [source at depth]
@@ -283,7 +283,7 @@
 
 ; Replaces the expectation on recoverable failure at the parser's starting offset.
 ; Preserves deeper diagnostics and fatal errors.
-(fn (label A) [(p (T A)) (expected text/T)] (T A)
+(export/fn (label A) [(p (T A)) (expected text/T)] (T A)
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Err e) :when (and (! (get e fatal)) (= (get e offset) at))
@@ -292,14 +292,14 @@
       ((Ok step) (variant _ Ok step))))))
 
 ; Stops backtracking if the parser fails after the grammar has chosen this production.
-(fn (commit A) [(p (T A))] (T A)
+(export/fn (commit A) [(p (T A))] (T A)
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Ok step) (variant _ Ok step))
       ((Err e) (raise (with e {fatal true})))))))
 
 ; Requires a parsed value to satisfy a predicate and reports rejection at its original offset.
-(fn (verify A) [(p (T A)) (label text/T) (accept (-> A bool/T))] (T A)
+(export/fn (verify A) [(p (T A)) (label text/T) (accept (-> A bool/T))] (T A)
   (new T (lambda [source at depth]
     (let step (try/result (read p source at depth))
       (if (accept (get step value)) (variant _ Ok step)
@@ -307,7 +307,7 @@
 
 ; A custom scanner can skip over unpaired surrogates or stop inside a scalar.
 ; Check the span before any enclosing capture can slice it.
-(fn/private valid-span [(source text/T) (at i32/T) (end i32/T)] bool/T
+(fn valid-span [(source text/T) (at i32/T) (end i32/T)] bool/T
   (if (= at end) true
     (if (or (< end at) (> end (text/code-unit-length source))) false
       (match (text/scalar-at source at)
@@ -317,7 +317,7 @@
 ; Wraps a scanner that starts at an absolute UTF-16 offset.
 ; The scanner returns a value paired with the next offset or an error offset.
 ; Invalid spans fail fatally at the starting offset.
-(fn (token A) [(label text/T) (scan-token (-> text/T i32/T (result/T (tuple/T A i32/T) i32/T)))] (T A)
+(export/fn (token A) [(label text/T) (scan-token (-> text/T i32/T (result/T (tuple/T A i32/T) i32/T)))] (T A)
   (new T (lambda [source at _]
     (match (scan-token source at)
       ((Ok [value end])

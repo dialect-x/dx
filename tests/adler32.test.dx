@@ -3,7 +3,7 @@
 (import std/byte-array)
 (import std/utf8)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
 (test "Adler-32 matches empty, single-byte and text vectors"
@@ -34,7 +34,7 @@
       (match (adler/update-range 42 data 0 0) ((Some 42) true) (_ false))
       (match (adler/update-range -1 data 3 3) ((Some -1) true) (_ false)))))
 
-(fn/private split [(data byte-array/T) (at i32/T)] bool/T
+(fn split [(data byte-array/T) (at i32/T)] bool/T
   (match (adler/update-range 1 data 1 at)
     ((Some prefix)
       (match (adler/update-range prefix data at 257)

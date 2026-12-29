@@ -7,16 +7,16 @@
 (import std/result)
 (import std/text)
 
-(fn/private (fails-at A) [(parser (p/T A)) (input text/T) (at i32/T)] bool/T
+(fn (fails-at A) [(parser (p/T A)) (input text/T) (at i32/T)] bool/T
   (match (p/run parser input)
     ((Err e) (and (= (get e offset) at) (> (text/code-unit-length (get e expected)) 0)
       (> (text/code-unit-length (text/of e)) 0)))
     (_ false)))
 
-(fn/private (fatal A) [(parser (p/T A)) (input text/T)] bool/T
+(fn (fatal A) [(parser (p/T A)) (input text/T)] bool/T
   (match (p/run parser input) ((Err e) (get e fatal)) (_ false)))
 
-(struct/private Field [(key text/T) (value i32/T) (marked bool/T)])
+(struct Field [(key text/T) (value i32/T) (marked bool/T)])
 
 (test "nested parser pairs infer distinct types for destructured fields"
   (let/* [
@@ -80,11 +80,11 @@
       (fatal (p/separated empty item) "")
       (fatal (p/separated item empty) "xx"))))
 
-(fn/private nested [] (p/T text/T)
+(fn nested [] (p/T text/T)
   (p/or-else (p/literal "x")
     (p/between (p/literal "(") (p/defer nested) (p/literal ")"))))
 
-(fn/private nest [(n i32/T)] text/T
+(fn nest [(n i32/T)] text/T
   (text/format (text/repeat "(" n) "x" (text/repeat ")" n)))
 
 (test "deferred grammar bounds recursion and resets depth for each run"
@@ -96,7 +96,7 @@
       (match (p/run grammar "(x)") ((Ok "x") true) (_ false)))))
 
 ; Capture preserves arbitrary precision, exponent spelling and the sign of zero.
-(fn/private json-number [] (p/T text/T)
+(fn json-number [] (p/T text/T)
   (let/* [
     (space (p/take-while (lambda [c] (match c ((:or 9 10 13 32) true) (_ false)))))
     (digit (p/take-while1 "digits" ascii/is-digit))
@@ -110,7 +110,7 @@
     (number (p/capture (p/pair whole (p/pair (p/optional frac) (p/optional exp)))))]
     (p/between space number space)))
 
-(fn/private agrees [(grammar (p/T text/T)) (input text/T)] bool/T
+(fn agrees [(grammar (p/T text/T)) (input text/T)] bool/T
   (match (json/read-number input)
     ((Ok expected) (match (p/run grammar input) ((Ok actual) (text/= actual expected)) (_ false)))
     ((Err _) (match (p/run grammar input) ((Err _) true) (_ false)))))
@@ -132,7 +132,7 @@
       (array/all tokens (lambda [b]
         (array/all tokens (lambda [c] (agrees grammar (text/format a b c))))))))))
 
-(fn/private jump [(end i32/T)] (p/T i32/T)
+(fn jump [(end i32/T)] (p/T i32/T)
   (p/token "field" (lambda [_ at] (variant _ Ok (pair/make at end)))))
 
 (test "a custom scanner receives the absolute offset and cannot return an invalid boundary"
@@ -186,7 +186,7 @@
       (fails-at object "{\"a\":01}" 6)
       (fails-at object "{\"a\":0,}" 7))))
 
-(fn/private frame [(limit i32/T)] (p/T text/T)
+(fn frame [(limit i32/T)] (p/T text/T)
   (p/and-then (p/left (p/natural limit) (p/literal ":"))
     (lambda [size] (p/commit (p/take size)))))
 
@@ -227,7 +227,7 @@
       (match (p/run skip "2?") ((Err {offset 1 fatal false}) true) (_ false))
       (match (p/run skip "2:") ((Err {offset 2 fatal true}) true) (_ false)))))
 
-(fn/private dynamic [] (p/T text/T)
+(fn dynamic [] (p/T text/T)
   (p/or-else (p/literal "x")
     (p/and-then (p/literal "(") (lambda [_] (p/left (dynamic) (p/literal ")"))))))
 
@@ -267,7 +267,7 @@
       (fatal (p/repeat (p/literal "") 1) "")
       (fatal (p/repeat (p/literal "x") -1) ""))))
 
-(fn/private guarded [(n i32/T)] (p/T text/T)
+(fn guarded [(n i32/T)] (p/T text/T)
   (if (> n 128) (trap)
     (p/and-then (p/literal "") (lambda [_] (guarded (+ n 1))))))
 

@@ -5,11 +5,11 @@
 (import std/result)
 (import std/text)
 
-(fn/private fail [(path text/T)] unit/T
+(fn fail [(path text/T)] unit/T
   (do (cli/eprintln (text/format "Invalid help build " path)) (cli/exit 1)))
 
 ; Preserve the compiler's checksums when translating local names to checkout paths.
-(fn/private input [(item json/T)] unit/T
+(fn input [(item json/T)] unit/T
   (match item
     ((Array (:array (String name) (String digest)))
       (let path (if (text/starts-with name "std/") name (text/format "support/" name))
@@ -18,7 +18,7 @@
     ((Array (:array (String "dx.lock") (Null))) ())
     (_ (fail "inputs"))))
 
-(fn/private (required Value Error) [(path text/T) (value (result/T Value Error))] Value
+(fn (required Value Error) [(path text/T) (value (result/T Value Error))] Value
   (match value
     ((Ok data) data)
     (_ (do (fail path) (trap)))))

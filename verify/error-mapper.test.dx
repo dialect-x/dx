@@ -4,11 +4,11 @@
 (import std/set)
 (import std/text)
 
-(fn/private families [] (array/T (array/T mapper/Case))
+(fn families [] (array/T (array/T mapper/Case))
   (array/literal _ (mapper/inline-mappers) (mapper/forwarded-errors) (mapper/library-mappers)
     (mapper/saved-mappers) (mapper/saved-propagation)))
 
-(fn/private every [(check (-> mapper/Case bool/T))] bool/T
+(fn every [(check (-> mapper/Case bool/T))] bool/T
   (array/all (families) (lambda [cases] (array/all cases check))))
 
 (test "error mapper variants cover distinct bounded sources and preserve the replay arguments"
@@ -22,11 +22,11 @@
           (array/all propagated (lambda [item] (text/contains (get item text) "(try/result ")))
           (every (lambda [item]
             (and (set/insert sources (get item text))
-              (text/contains (get item text) "(fn root [(n i32/T)] i32/T :effects []")
+              (text/contains (get item text) "(export/fn root [(n i32/T)] i32/T :effects []")
               (text/= (text/replace (get item text) " :effects []" "") (get item replay)))))))
       (_ false))))
 
-(fn/private failure [(run mapper/Run) (code text/T) (eager bool/T) (read bool/T)] bool/T
+(fn failure [(run mapper/Run) (code text/T) (eager bool/T) (read bool/T)] bool/T
   (let/* [
     (discard (text/contains code "((Err h) 0)"))
     (result (if discard 0 (if read 7 3)))]
@@ -77,7 +77,7 @@
         (text/= report (if eager (if library "(effects\n  (callback \"g\" (path \"make\" \"result/map-error\")))"
           "(effects\n  (callback \"g\" (path \"make\")))") "(effects)"))
         (match (get item queries)
-          ((:array (:array "4 5" type)) (text/ends-with type (if eager " :effects [(row 1)])" " :effects [])")))
+          ((:array (:array "4 12" type)) (text/ends-with type (if eager " :effects [(row 1)])" " :effects [])")))
           (_ false)))))))
 
 (test "a local setup can have a callback row while a direct host invocation has an empty factory report"
@@ -85,7 +85,7 @@
     (and
       (array/any cases (lambda [item]
         (match item
-          ({expected false path (None) reports {make report} queries (:array (:array "4 5" type))
+          ({expected false path (None) reports {make report} queries (:array (:array "4 12" type))
             runs (:array {calls 0 result 3} {calls 0 result 3} {calls 0 result 1})}
             (and (text/contains report "(callback \"g\"")
               (text/= type (text/format "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
@@ -94,7 +94,7 @@
       (array/any cases (lambda [item]
         (match item
           ({input 1 path (Some (:array "root" "read")) reports {make "(effects)"}
-            queries (:array (:array "4 5" type)) runs (:array {calls 0 result 3} {calls 1 result 7} {calls 0 result 1})}
+            queries (:array (:array "4 12" type)) runs (:array {calls 0 result 3} {calls 1 result 7} {calls 0 result 1})}
             (text/= type (text/format "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
               "(result/T i32/T (-> i32/T :effects [(row 1) (row 2)])) :effects [])")))
           (_ false))))))))

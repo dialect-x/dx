@@ -4,16 +4,16 @@
 (import std/result)
 (import std/text)
 
-(fn/private parse [(source text/T)] patch/T
+(fn parse [(source text/T)] patch/T
   (match ((json/read-as patch/T) source) ((Ok p) p) (_ (trap))))
 
-(fn/private read [(source text/T)] json/T
+(fn read [(source text/T)] json/T
   (match (json/read source) ((Ok value) value) (_ (trap))))
 
-(fn/private rendered [(value json/T)] text/T
+(fn rendered [(value json/T)] text/T
   (match (json/write value) ((Ok s) s) (_ (trap))))
 
-(fn/private changes [(input text/T) (steps text/T) (want text/T)] bool/T
+(fn changes [(input text/T) (steps text/T) (want text/T)] bool/T
   (let/* [
     (plan (parse steps))
     (original (read input))

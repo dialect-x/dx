@@ -4,16 +4,16 @@
 (import std/selector-input :as input)
 (import std/text)
 
-(fn/private parse [(expr text/T)] selector/T
+(fn parse [(expr text/T)] selector/T
   (match (selector/try-parse expr) ((Ok query) query) (_ (trap))))
 
-(fn/private groups [(expr text/T)] (array/T (array/T text/T))
+(fn groups [(expr text/T)] (array/T (array/T text/T))
   (selector/required-token-groups (variant selector/Action Select (parse expr))))
 
-(fn/private patch [(expr text/T)] (array/T selector/Rule)
+(fn patch [(expr text/T)] (array/T selector/Rule)
   (match (selector/try-parse-patch expr) ((Ok rules) rules) (_ (trap))))
 
-(fn/private hits [(doc input/T) (query selector/T)] i32/T
+(fn hits [(doc input/T) (query selector/T)] i32/T
   (match (input/try-select-forms doc query) ((Ok forms) (array/length forms)) (_ (trap))))
 
 (test "raw inputs have an exact UTF-16 budget even at zero"
@@ -95,7 +95,7 @@
             (result/is-err (input/try-replace-many input missing))))
         (_ false))))))
 
-(fn/private original [(doc input/T) (raw text/T) (expr text/T) (expected text/T)] bool/T
+(fn original [(doc input/T) (raw text/T) (expr text/T) (expected text/T)] bool/T
   (match (input/try-select-forms doc (parse expr))
     ((Ok (:array form))
       (match (input/original-range doc form)
@@ -125,7 +125,7 @@
     ((Ok {:input}) (original input " true " "(form bool)" ""))
     (_ false)))
 
-(fn/private located [(doc input/T) (expr text/T) (lo i32/T) (hi i32/T)] bool/T
+(fn located [(doc input/T) (expr text/T) (lo i32/T) (hi i32/T)] bool/T
   (match (input/try-select-forms doc (parse expr))
     ((Ok (:array form))
       (match (input/original-range doc form)

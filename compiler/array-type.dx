@@ -7,7 +7,7 @@
 (import std/text)
 
 ; Returns the unsigned slot maximum for a raw packed array or zero for other types.
-(fn packed-limit [(name text/T)] i32/T
+(export/fn packed-limit [(name text/T)] i32/T
   (match name
     ((:or "byte-array/T" "immutable-byte-array/T") 255)
     ((:or "u16-array/T" "immutable-u16-array/T") 65535)
@@ -15,26 +15,26 @@
 
 ; Constructs an array type.
 ; Preserves element mutability and the expression location.
-(fn of-element [(source source/Source) (token reader/Form) (element signature/Type)
+(export/fn of-element [(source source/Source) (token reader/Form) (element signature/Type)
   (immutable bool/T :default false)] signature/Type
   (signature/make source token (if immutable "immutable-array/T" "array/T") (variant _ Builtin) (array/literal signature/Type element)))
 
 ; Identifies arrays whose slots cannot be changed after construction.
-(fn immutable [(type text/T)] bool/T
+(export/fn immutable [(type text/T)] bool/T
   (match type
     ((:or "immutable-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
       "immutable-recursive-array/T" "immutable-recursive-array/Required") true)
     (_ false)))
 
 ; Unfolds one element of a recursive array without constructing a cyclic type expression.
-(fn recursive-element [(type signature/Type)] signature/Type
+(export/fn recursive-element [(type signature/Type)] signature/Type
   (match (get (signature/underlying type) name)
     ((:or "recursive-array/Required" "immutable-recursive-array/Required") type)
     (_ (signature/make (get type source) (get type token) "Nullable" (variant _ Builtin) (array/literal _ type)))))
 
 ; Inspects a possible array.
 ; @returns the element type after following aliases, including immutable arrays for reads.
-(fn element [(input signature/Type) (read bool/T :default false)] (option/T signature/Type)
+(export/fn element [(input signature/Type) (read bool/T :default false)] (option/T signature/Type)
   (match (signature/underlying input)
     ({head (Builtin) name label} :when (and (name/recursive-array label) (or read (! (immutable label))))
       (variant _ Some (recursive-element input)))
@@ -45,7 +45,7 @@
 ; Validates an array receiver.
 ; Requires a mutable destination unless the caller requests read access.
 ; @returns the element type or the mismatch at the supplied form.
-(fn require-element [(input signature/Type) (source source/Source) (token reader/Form)
+(export/fn require-element [(input signature/Type) (source source/Source) (token reader/Form)
   (read bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (element input :read read)
@@ -57,7 +57,7 @@
 
 ; Checks a fresh allocation or literal against an expected array.
 ; Extracts the element hint and diagnoses a conflicting outer type.
-(fn element-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type)) (description text/T)]
+(export/fn element-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type)) (description text/T)]
   (result/T (option/T signature/Type) signature/Error)
   (match expected
     ((None) (variant _ Ok (variant _ None)))

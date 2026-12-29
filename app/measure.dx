@@ -5,12 +5,12 @@
 
 ; Distinguishes two measures of string length.
 ; Selects UTF-8 bytes or UTF-16 code units.
-(enum Unit (Bytes) (CodeUnits) :derive [enum/Values])
+(export/enum Unit (Bytes) (CodeUnits) :derive [enum/Values])
 
-(fn/private spelling [(unit Unit)] text/T
+(fn spelling [(unit Unit)] text/T
   (match unit ((Bytes) "bytes") ((CodeUnits) "utf16")))
 
-(fn/private measure [(unit Unit) (value text/T)] unit/T
+(fn measure [(unit Unit) (value text/T)] unit/T
   (match unit
     ((Bytes)
       (match (utf8/encode value)

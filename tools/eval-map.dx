@@ -3,7 +3,7 @@
 (import std/array)
 
 ; Evaluates the checked table once and reads its widened entries.
-(import/fn value "expr" "value" [] constructor-preview/Snapshot)
+(export/import/fn value "expr" "value" [] constructor-preview/Snapshot)
 
 ; Displays the snapshot with the original table length and omission count.
 (fn main [] unit/T

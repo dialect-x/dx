@@ -16,7 +16,7 @@ cat > guide.md <<'MD'
 (test "local" (= 1 1))
 ~~~
 MD
-printf '%s\n' '(fn value [] i32/T 42)' > helper.dx
+printf '%s\n' '(export/fn value [] i32/T 42)' > helper.dx
 touch -t 202001010000 guide.md helper.dx
 "$repo/dx" test --jobs 2 guide.md > initial
 grep -Fxq '2 passed, 0 failed, 0 file errors' initial

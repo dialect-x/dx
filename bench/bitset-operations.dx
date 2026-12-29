@@ -3,16 +3,16 @@
 (import std/text)
 (import std/bool)
 
-(fn/private empty [(size i32/T)] bitset/T
+(fn empty [(size i32/T)] bitset/T
   (match (bitset/create size) ((Some bits) bits) (_ (trap))))
 
-(fn/private populate [(bits bitset/T) (at i32/T) (stride i32/T)] bitset/T
+(fn populate [(bits bitset/T) (at i32/T) (stride i32/T)] bitset/T
   (if (>= at (bitset/capacity bits)) bits
     (do
       (bitset/insert bits at)
       (populate bits (+ at stride) stride))))
 
-(fn/private add [(out bitset/T) (source bitset/T) (at i32/T)] unit/T
+(fn add [(out bitset/T) (source bitset/T) (at i32/T)] unit/T
   (match (bitset/first-at-or-after source at)
     ((None) ())
     ((Some i)
@@ -20,43 +20,43 @@
         (add out source (+ i 1))))))
 
 ; The benchmark always gives the right operand the larger capacity.
-(fn/private union [(a bitset/T) (b bitset/T)] bitset/T
+(fn union [(a bitset/T) (b bitset/T)] bitset/T
   (let out (empty (bitset/capacity b))
     (do (add out a 0) (add out b 0) out)))
 
-(fn/private overlap [(a bitset/T) (b bitset/T) (out bitset/T) (at i32/T) (keep bool/T)] bitset/T
+(fn overlap [(a bitset/T) (b bitset/T) (out bitset/T) (at i32/T) (keep bool/T)] bitset/T
   (match (bitset/first-at-or-after a at)
     ((None) out)
     ((Some i)
       (do (if (bool/= (bitset/contains b i) keep) (do (bitset/insert out i) ()) ())
         (overlap a b out (+ i 1) keep)))))
 
-(fn/private intersection [(a bitset/T) (b bitset/T)] bitset/T
+(fn intersection [(a bitset/T) (b bitset/T)] bitset/T
   (overlap a b (empty (bitset/capacity a)) 0 true))
 
-(fn/private difference [(a bitset/T) (b bitset/T)] bitset/T
+(fn difference [(a bitset/T) (b bitset/T)] bitset/T
   (overlap a b (empty (bitset/capacity a)) 0 false))
 
-(fn/private included [(a bitset/T) (b bitset/T) (at i32/T)] bool/T
+(fn included [(a bitset/T) (b bitset/T) (at i32/T)] bool/T
   (match (bitset/first-at-or-after a at)
     ((None) true)
     ((Some i) (and (bitset/contains b i) (included a b (+ i 1))))))
 
-(fn/private batch [(f (-> bitset/T bitset/T bitset/T)) (a bitset/T) (b bitset/T) (n i32/T)] bitset/T
+(fn batch [(f (-> bitset/T bitset/T bitset/T)) (a bitset/T) (b bitset/T) (n i32/T)] bitset/T
   (let result (f a b)
     (if (= n 1) result (batch f a b (- n 1)))))
 
-(fn/private subset [(f (-> bitset/T bitset/T bool/T)) (a bitset/T) (b bitset/T) (n i32/T)] bool/T
+(fn subset [(f (-> bitset/T bitset/T bool/T)) (a bitset/T) (b bitset/T) (n i32/T)] bool/T
   (and (f a b) (or (= n 1) (subset f a b (- n 1)))))
 
-(fn/private compare [(name text/T) (a bitset/T) (b bitset/T) (rounds i32/T) (expected i32/T)
+(fn compare [(name text/T) (a bitset/T) (b bitset/T) (rounds i32/T) (expected i32/T)
   (scan (-> bitset/T bitset/T bitset/T)) (words (-> bitset/T bitset/T bitset/T))] unit/T
   (let check (lambda [(out bitset/T)] bool/T (= (bitset/count out) expected))
     (do
       (sample/measure (text/format name "-scan") (lambda [] (batch scan a b rounds)) check)
       (sample/measure (text/format name "-words") (lambda [] (batch words a b rounds)) check))))
 
-(fn/private measure [(name text/T) (stride i32/T) (rounds i32/T)] unit/T
+(fn measure [(name text/T) (stride i32/T) (rounds i32/T)] unit/T
   (let/* [
     (a (populate (empty 65536) 0 stride))
     (b (populate (empty 131072) 0 (* 2 stride)))

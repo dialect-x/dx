@@ -4,18 +4,18 @@
 (import std/array)
 
 ; Records the explicit marker, first type and size of each recursion group.
-(import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
+(export/import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
 
 ; Records finality, the supertype index and the composite tag of each type.
-(import/fn emit-type "test" "type" [i32/T i32/T i32/T] unit/T)
+(export/import/fn emit-type "test" "type" [i32/T i32/T i32/T] unit/T)
 
 ; Allocates the input buffer for the reader.
-(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+(export/fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
 
 ; Copies one byte into the reader buffer.
-(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+(export/fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
 
-(fn/private inspect [(b byte-array/T)] (pair/T i32/T i32/T)
+(fn inspect [(b byte-array/T)] (pair/T i32/T i32/T)
   (match (wasm/type-section b)
     ((Ok s) (do
       (array/fold (get s groups) () (lambda [acc g] (emit-group (if (get g explicit) 1 0) (get g first) (get g count))))
@@ -32,7 +32,7 @@
 ; Returns the group and type counts or an error code and byte offset.
 (export/values "inspect" inspect)
 
-(fn/private links [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
+(fn links [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
   (match (wasm/type-section b)
     ((Ok s)
       (let t (array/get (get s types) i)
@@ -44,12 +44,12 @@
 (export/values "links" links)
 
 ; Looks up the type index of a defined function.
-(fn defined-type-index [(b byte-array/T) (i i32/T)] i32/T
+(export/fn defined-type-index [(b byte-array/T) (i i32/T)] i32/T
   (match (wasm/function-type-indices b)
     ((Ok indices) (array/get indices i))
     ((Err _) (trap))))
 
-(fn/private lookup [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
+(fn lookup [(b byte-array/T) (i i32/T)] (pair/T i32/T i32/T)
   (match (wasm/type-section b)
     ((Err _) (pair/make -3 0))
     ((Ok s) (match (wasm/function-type-at s i)

@@ -6,7 +6,7 @@
 (import std/wasm)
 
 ; Checks the flags, offset expression and payload of the literal data section.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes "literal.wasm" 4096) ((Ok data) data) (_ (trap))))
     (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))

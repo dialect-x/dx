@@ -7,17 +7,17 @@
 (import std/option)
 (import std/result)
 
-(type/alias/private Input (array/T bar/Bucket))
-(type/alias/private Output (result/T (array/T (option/T f64/T)) series/Error))
-(type/alias/private Run (-> Input i32/T i32/T Output))
+(type/alias Input (array/T bar/Bucket))
+(type/alias Output (result/T (array/T (option/T f64/T)) series/Error))
+(type/alias Run (-> Input i32/T i32/T Output))
 
-(fn/private point [(start i64/T) (close i64/T) (samples i32/T)] bar/Bucket
+(fn point [(start i64/T) (close i64/T) (samples i32/T)] bar/Bucket
   (new bar/Bucket start close close close close (i64/from-i32 0) samples))
 
-(fn/private bucket [(start i32/T) (close i32/T) (samples i32/T)] bar/Bucket
+(fn bucket [(start i32/T) (close i32/T) (samples i32/T)] bar/Bucket
   (point (i64/from-i32 start) (i64/from-i32 close) samples))
 
-(fn/private near [(value f64/T) (expected f64/T)] bool/T
+(fn near [(value f64/T) (expected f64/T)] bool/T
   (f64/<= (f64/abs (f64/- value expected)) (f64/literal 1e-11)))
 
 (test "the mean starts at the last close in its seed window and EMA carries that seed forward"
@@ -42,7 +42,7 @@
         (and (f64/= a (f64/literal 2)) (f64/= b (f64/literal 2))))
       (_ false))))
 
-(fn/private sparse [] Input
+(fn sparse [] Input
   (array/literal bar/Bucket
     (bucket -10 2 5) (bucket -5 6 5) (bucket 0 4 5) (bucket 5 99 3)
     (bucket 10 20 5) (bucket 15 16 5) (bucket 20 22 5)
@@ -85,7 +85,7 @@
       (_ false))))
 
 ; Recompute one window directly from small integer observations at width two.
-(fn/private check-mean [(input Input) (period i32/T) (i i32/T) (actual (option/T f64/T))] bool/T
+(fn check-mean [(input Input) (period i32/T) (i i32/T) (actual (option/T f64/T))] bool/T
   (let/* [
     (first (- (+ i 1) period))
     (end (+ i 1))
@@ -132,7 +132,7 @@
         ((Err (NonIncreasingStart 1)) true)
         (_ false)))))
 
-(fn/private boundaries [(run Run)] bool/T
+(fn boundaries [(run Run)] bool/T
   (let/* [
     (empty (array/literal bar/Bucket))
     (input (array/literal bar/Bucket (bucket 0 5 1) (bucket 1 6 1)))]

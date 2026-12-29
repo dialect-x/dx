@@ -11,10 +11,10 @@
       (_ false))))
 
 (test "payment revision changes only the threshold and rejects ambiguous rules"
-  (let rule "(fn minimum [] i32/T 100)"
+  (let rule "(export/fn minimum [] i32/T 100)"
     (and
       (match (cases/rule (text/format "; 100\n" rule "\n") 240)
-        ((Ok s) (text/= s "; 100\n(fn minimum [] i32/T 240)\n"))
+        ((Ok s) (text/= s "; 100\n(export/fn minimum [] i32/T 240)\n"))
         (_ false))
       (match (cases/rule "" 120) ((Err _) true) (_ false))
       (match (cases/rule (text/format rule "\n" rule) 120) ((Err _) true) (_ false)))))

@@ -2,21 +2,21 @@
 (import std/array)
 (import std/text)
 
-(fn/private indent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+(fn indent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
   (let s (text/repeat line n)
     (sample/measure-text name (text/repeat expected n) (lambda [] (text/indent s "> ")))))
 
-(fn/private dedent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+(fn dedent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
   (let s (text/repeat line n)
     (sample/measure-text name (text/repeat expected n) (lambda [] (text/dedent s)))))
 
-(fn/private both [(s text/T)] text/T (text/reindent s "> "))
+(fn both [(s text/T)] text/T (text/reindent s "> "))
 
-(fn/private reindent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
+(fn reindent [(name text/T) (line text/T) (expected text/T) (n i32/T)] unit/T
   (let s (text/repeat line n)
     (sample/measure-text name (text/repeat expected n) (lambda [] (both s)))))
 
-(fn/private small [(name text/T) (s text/T) (expected text/T) (edit (-> text/T text/T))] unit/T
+(fn small [(name text/T) (s text/T) (expected text/T) (edit (-> text/T text/T))] unit/T
   (let input (array/repeat s 4096)
     (sample/measure name
       (lambda [] (array/map input edit))

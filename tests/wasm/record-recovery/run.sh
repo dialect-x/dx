@@ -32,7 +32,7 @@ wasm-tools parse - -o "$work/skipped.wasm" <<'WAT'
 WAT
 queue_recovery skipped answer answer
 recover_queued
-if grep -E 'ref/func|fn/private' "$work/answer.dx"; then exit 1; fi
+if grep -E 'ref/func|\(fn ' "$work/answer.dx"; then exit 1; fi
 for module in numeric edit; do
   wasm-tools parse "$fixtures/$module.wat" -o "$work/$module.wasm"
   wasm-tools validate "$work/$module.wasm"

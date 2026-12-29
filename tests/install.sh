@@ -125,20 +125,29 @@ check_seed_upgrade() (
     check_archive_example "${2%/*}/dx-tools/lib/dx.wasm"
     check_script_example
   )
-  run_projects before "$current"
-  work=$HOME/before prepare_package_review
-  work=$HOME/before prepare_interval_client
-  work=$HOME/before prepare_interval_provider
-  bash "$repo/tests/deployment.sh" prepare "$HOME/before/deployment"
-  # Keep the source path and cache fixed while the managed compiler changes.
-  work=$HOME/before release_example "$repo/docs/guide/method-effects.md" dx > order.dx
-  if [[ $seed == v0.14.0 ]]; then
-    expect_status 1 dx check order.dx > before.out 2> before.err
-    [[ ! -s before.out ]] || exit 1
-    grep -Fq 'order.dx:35:4: expected a trait, method and type' before.err
-  else
+  # The installed v0.25.0 compiler reads the original spelling of these examples.
+  # Keep that syntax in a private copy and run the current fixtures from the checkout after upgrade.
+  prepare_projects() (
+    local root=$repo file
+    if [[ $seed == v0.25.0 ]]; then
+      root=$HOME/fixtures
+      for file in tools/release-example.dx docs/guide/{installation,method-effects}.md \
+          tests/{release-loop.sh,deployment.sh,fixtures/provider-chain.dx}; do
+        mkdir -p "$root/${file%/*}"
+        sed 's@(export/fn @(fn @g' "$repo/$file" > "$root/$file"
+      done
+      source "$root/tests/release-loop.sh"
+    fi
+    run_projects before "$current"
+    work=$HOME/before prepare_interval_client
+    work=$HOME/before prepare_interval_provider
+    bash "$root/tests/deployment.sh" prepare "$HOME/before/deployment"
+    work=$HOME/before release_example "$root/docs/guide/method-effects.md" dx > order.dx
     dx check order.dx
-  fi
+  )
+  prepare_projects
+  # A release can lock sources for the next compiler before it can compile those sources.
+  work=$HOME/before prepare_package_review --lock-only
   dx upgrade --check > comparison || status=$?
   [[ $status == 3 && $(readlink "$bin") == "$current" ]] || exit 1
   dx upgrade
@@ -146,6 +155,17 @@ check_seed_upgrade() (
   [[ $next != "$current" && -x $current ]] || exit 1
   cmp "$RELEASE/dx.wasm" "${next%/*}/dx-tools/lib/dx.wasm"
   dx upgrade --check
+  if [[ $seed == v0.25.0 ]]; then
+    local source converter=${next%/*}/dx-tools/tools/migrate-exports.dx
+    for source in order.dx "before/old provider/wasm.dx" before/deployment/app/offset.dx; do
+      dx run "$converter" < "$source" > "$source.migrated"
+      mv "$source.migrated" "$source"
+    done
+    # Leave the host imports private so their columns in the recorded plan stay unchanged.
+    printf '%s\n' '(export answer)' >> before/deployment/app/src/answer.dx
+    # Rebuild only the generated dX shims from the existing WIT.
+    dx deps --wit --target provider --write-adapters wasm "before/old provider"
+  fi
   dx check order.dx
   run_projects after "$next"
   work=$HOME/after check_filter_examples
@@ -431,7 +451,7 @@ check_running_session() (
   mkfifo responses
   check_edit() {
     local reply
-    printf '(fn read [] i32/T %s)\n' "$1" >| value.dx
+    printf '(export/fn read [] i32/T %s)\n' "$1" >| value.dx
     printf 'check\n'
     IFS= read -r -t 30 reply <&3 || exit 1
     [[ $reply == "$2"* && $(readlink "$bin") == "$current" && -x $current ]] ||

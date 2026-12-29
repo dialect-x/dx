@@ -3,13 +3,13 @@
 (import std/array)
 (import std/text)
 
-(type/alias/private Emit (-> text/T text/T text/T bool/T unit/T))
+(type/alias Emit (-> text/T text/T text/T bool/T unit/T))
 
-(struct/private Shape [(name text/T) (scalar text/T) (replacement text/T) (count i32/T) (operands text/T)])
+(struct Shape [(name text/T) (scalar text/T) (replacement text/T) (count i32/T) (operands text/T)])
 
-(struct/private Comparison [(opcode text/T) (symbol text/T) (unsigned-symbol text/T)])
+(struct Comparison [(opcode text/T) (symbol text/T) (unsigned-symbol text/T)])
 
-(fn/private lane-cases [(emit Emit) (shape Shape)] unit/T
+(fn lane-cases [(emit Emit) (shape Shape)] unit/T
   (let/* [
     (source "v128.const i32x4 0xffc543f1 0xfff81234 0x80000000 0xffc123ab")
     (name (get shape name))
@@ -29,7 +29,7 @@
               (text/format source " " name ".extract_lane" suffix " " lane " " destination ".splat")
               false)))))))))
 
-(fn/private comparison-cases [(emit Emit) (shape Shape)] unit/T
+(fn comparison-cases [(emit Emit) (shape Shape)] unit/T
   (let/* [
     (name (get shape name))
     (integer (text/starts-with name "i"))
@@ -61,7 +61,7 @@
             ())))))))
 
 ; Emits the fixture name, expected recovered symbol, WAT body and false for each fixed-input case.
-(fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
+(export/fn each [(emit (-> text/T text/T text/T bool/T unit/T))] unit/T
   (let/* [
     (integer-operands "v128.const i32x4 -1 0x80000000 1 0 v128.const i32x4 0 1 -1 0")
     (shapes (array/literal Shape

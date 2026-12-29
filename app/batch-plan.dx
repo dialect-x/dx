@@ -10,18 +10,18 @@
 (import std/text)
 
 ; Records a job's start and finish in milliseconds or its state at the deadline.
-(enum Slot (Finished i32/T i32/T) (Stopped i32/T) (Waiting) (Queued))
+(export/enum Slot (Finished i32/T i32/T) (Stopped i32/T) (Waiting) (Queued))
 
-(struct/private Plan [(session batch/Session) (budget i32/T) (costs (array/T i32/T)) (slots (array/T Slot))])
-(struct/private Running [(job batch/Job) (start i32/T)])
-(type/alias/private WaitingJobs (queue/T (pair/T i32/T batch/Job)))
-(type/alias/private Active (tree/T (pair/T i32/T i32/T) Running))
+(struct Plan [(session batch/Session) (budget i32/T) (costs (array/T i32/T)) (slots (array/T Slot))])
+(struct Running [(job batch/Job) (start i32/T)])
+(type/alias WaitingJobs (queue/T (pair/T i32/T batch/Job)))
+(type/alias Active (tree/T (pair/T i32/T i32/T) Running))
 
-(fn/private ticks [(ms i32/T)] i64/T
+(fn ticks [(ms i32/T)] i64/T
   (duration/nanoseconds (duration/of-milliseconds ms)))
 
 ; Every active job receives a stop at the deadline and acknowledges it immediately.
-(fn/private expire [(plan Plan) (active Active) (waiting WaitingJobs)] unit/T
+(fn expire [(plan Plan) (active Active) (waiting WaitingJobs)] unit/T
   (let/* [
     (session (get plan session))
     (end (ticks (get plan budget)))
@@ -43,7 +43,7 @@
       (match (batch/outcome session) ((TimedOut) ()) (_ (trap))))))
 
 ; Commits the next completion before a simultaneous token refill.
-(fn/private advance [(plan Plan) (active Active) (waiting WaitingJobs) (refill i32/T)] unit/T
+(fn advance [(plan Plan) (active Active) (waiting WaitingJobs) (refill i32/T)] unit/T
   (let budget (get plan budget)
     (match (tree/maybe-at active 0)
       ((Some entry) :when (let end (get (get entry first) first)
@@ -58,7 +58,7 @@
         (expire plan active waiting))))))
 
 ; Only the first waiting worker competes for the next token.
-(fn/private launch [(plan Plan) (active Active) (waiting WaitingJobs) (now i32/T)] unit/T
+(fn launch [(plan Plan) (active Active) (waiting WaitingJobs) (now i32/T)] unit/T
   (let budget (get plan budget)
     (match (batch/permit (get plan session) (ticks now))
       ((Launch)
@@ -73,7 +73,7 @@
       ((AwaitStop _) (advance plan active waiting budget)))))
 
 ; Admits jobs in input order up to the worker limit, including workers waiting to launch.
-(fn/private schedule [(plan Plan) (active Active) (waiting WaitingJobs) (now i32/T)] unit/T
+(fn schedule [(plan Plan) (active Active) (waiting WaitingJobs) (now i32/T)] unit/T
   (let session (get plan session)
     (match (batch/admit session (ticks now))
       ((Claimed index job) (schedule plan active (queue/push waiting (pair/make index job)) now))
@@ -87,7 +87,7 @@
 ; Requires a positive worker limit, a positive budget and a nonempty batch of nonnegative durations.
 ; All times are in milliseconds and a completion tied with the deadline times out.
 ; @param spacing Minimum milliseconds between launches, with zero for unrestricted launches.
-(fn maybe-plan [(limit i32/T) (budget i32/T) (costs (array/T i32/T))
+(export/fn maybe-plan [(limit i32/T) (budget i32/T) (costs (array/T i32/T))
   (spacing i32/T :default 0)] (option/T (array/T Slot))
   (let total (array/length costs)
     (if (or (<= limit 0) (<= budget 0) (< spacing 0) (= total 0) (array/any costs (lambda [cost] (< cost 0))))
@@ -100,7 +100,7 @@
           (schedule plan (tree/empty) (queue/empty) 0)
           (variant _ Some slots))))))
 
-(fn/private display [(limit i32/T) (budget i32/T) (spacing i32/T) (costs (array/T i32/T))] unit/T
+(fn display [(limit i32/T) (budget i32/T) (spacing i32/T) (costs (array/T i32/T))] unit/T
   (match (maybe-plan limit budget costs :spacing spacing)
     ((None) (trap))
     ((Some slots)

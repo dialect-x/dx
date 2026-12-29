@@ -8,13 +8,13 @@
 (import std/text)
 
 ; Returns the exact source of a closed fence, counting from one within its language.
-(fn source [(notes text/T) (language text/T) (number i32/T)] (option/T text/T)
+(export/fn source [(notes text/T) (language text/T) (number i32/T)] (option/T text/T)
   (let blocks (array/filter (markdown/code-blocks notes) (lambda [block] (text/= language (get block language))))
     (match (array/maybe-get blocks (- number 1))
       ((Some {:start :end}) (variant _ Some (text/slice-code-units notes start end)))
       (_ (variant _ None)))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
 ; Writes one example from a release page on standard input.

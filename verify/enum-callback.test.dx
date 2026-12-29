@@ -4,7 +4,7 @@
 (import std/iter)
 (import std/text)
 
-(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
   (and (= (array/length cases) count)
     (= (array/count-if cases (lambda [item] (get item expected))) denied)
     (array/all cases (lambda [item]
@@ -34,7 +34,7 @@
           (mapped (text/contains code " :map-error convert"))
           (used (text/contains code "(match value "))]
           (match item
-            ({queries (:array (:array "7 5" make) (:array "9 5" relay))
+            ({queries (:array (:array "7 12" make) (:array "9 12" relay))
               runs (:array {calls 0 ticks ticks result result} {ticks 0})}
               (and (text/ends-with make " :effects [tick])")
                 (text/ends-with relay " :effects [tick])")
@@ -43,7 +43,7 @@
             (_ false))))))))
 
 ; Remove only the shadowing bindings and their closing delimiter from each alternate source.
-(fn/private pairs [(cases (array/T sample/Case))] bool/T
+(fn pairs [(cases (array/T sample/Case))] bool/T
   (iter/all (iter/range 0 256) (lambda [i]
     (let/* [
       (first (array/get cases (* 2 i)))
@@ -90,15 +90,15 @@
               (and (= no (if right 1 0)) (= yes (if left 1 0)) (= a setup) (= b setup)))
             (_ false))))))))
 
-(fn/private reverses [(source text/T)] bool/T
-  (if (text/contains source "(fn forward ")
+(fn reverses [(source text/T)] bool/T
+  (if (text/contains source "(export/fn forward ")
     (if (text/contains source "(match task ((Ok f)")
       (text/contains source "(save (if flag (variant _ Err ")
       (text/contains source "(save (if flag (variant _ Ok "))
     (or (text/contains source "(save (if flag (variant _ None)")
       (text/contains source "(save (if flag (variant _ Err 5)"))))
 
-(fn/private opposite [(item sample/Case)] bool/T
+(fn opposite [(item sample/Case)] bool/T
   (let/* [
     (code (get item text))
     (count (if (text/ends-with code " 0))") 0 (if (text/contains code "(+ (run") 2 1)))
@@ -108,8 +108,8 @@
         (and (= a setup) (= b setup) (= calls count) (= x (* 7 count)) (= y (* 5 count))))
       (_ false))))
 
-(fn/private closures [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (reversed i32/T)] bool/T
-  (let root "(fn root [(flag bool/T)] i32/T"
+(fn closures [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (reversed i32/T)] bool/T
+  (let root "(export/fn root [(flag bool/T)] i32/T"
     (and
       (= (array/length cases) count)
       (= (array/count-if cases (lambda [item] (get item expected))) denied)
@@ -138,8 +138,8 @@
           (last "[(x A) (y B) (f (")
           (middle "[(x A) (f (")]
           (and
-            (text/contains code (text/format "(fn (forward A B R) " (if (< i 192) last middle)))
-            (text/contains code (text/format "(fn (relay A B R) " (if (< i 192) middle last)))
+            (text/contains code (text/format "(export/fn (forward A B R) " (if (< i 192) last middle)))
+            (text/contains code (text/format "(export/fn (relay A B R) " (if (< i 192) middle last)))
             (text/contains code "(forward :y y :f saved :x x)")
             (text/contains code "(relay :f saved :x x :y y)")
             (bool/= (get item sameAsPrevious) (!= (i32/% i 4) 0)))))))))
@@ -153,7 +153,7 @@
         (code (get named replay))
         (copied (text/contains code "(let saved task (let task saved"))
         (setup (text/contains code "(do (tick)"))
-        (relay (text/contains code "(fn relay "))]
+        (relay (text/contains code "(export/fn relay "))]
         (and
           (if copied (get plain sameAsPrevious) (! (get plain sameAsPrevious)))
           (get named sameAsPrevious)
@@ -162,14 +162,14 @@
           (if setup (text/contains code ":effects [tick] (do (tick)") (! (text/contains code ":effects [tick]")))
           (match (get named queries)
             ((:array (:array declaration a) (:array call b))
-              (and (text/= declaration (if relay "7 5" "6 5"))
-                (text/= call (if relay "9 42" "8 42"))
+              (and (text/= declaration (if relay "7 12" "6 12"))
+                (text/= call (if relay "9 49" "8 49"))
                 (text/= a b)))
             (_ false))))))))
 
 (test "deferred helpers preserve both argument slots through reordered labels and copies"
   (let data (array/filter (sample/deferred-helpers) (lambda [item]
-    (text/contains (get item text) "(fn local [(x i32/T) (y i32/T)]")))
+    (text/contains (get item text) "(export/fn local [(x i32/T) (y i32/T)]")))
     (and (= (array/length data) 768)
       (array/all data (lambda [item]
         (let code (get item text)
@@ -179,6 +179,6 @@
               (and (text/contains code "(forward :y y :f saved :x x)")
                 (text/contains code "(relay saved x y)") (text/contains code "(a x) (b y)] (apply run a b)"))
               (and (text/contains code "(apply f x y)")
-                (if (text/contains code "(fn relay ")
+                (if (text/contains code "(export/fn relay ")
                   (and (text/contains code "(forward :x x :y y :f f)") (text/contains code "(relay :y y :f f :x x)"))
                   (text/contains code "(forward f x y)")))))))))))

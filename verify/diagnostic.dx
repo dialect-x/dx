@@ -2,11 +2,11 @@
 (import std/text)
 
 ; Identifies where a generated program must prove a callback's host permissions.
-(enum Site (Argument text/T) (Field text/T) (Payload text/T i32/T))
+(export/enum Site (Argument text/T) (Field text/T) (Payload text/T i32/T))
 
 ; Predicts the complete rejection for each forbidden call at the root.
 ; An imported target has a qualified source name and an unqualified host name.
-(fn callback [(site Site) (bound text/T) (denied (array/T text/T)) (prefix text/T :default "")] (array/T text/T)
+(export/fn callback [(site Site) (bound text/T) (denied (array/T text/T)) (prefix text/T :default "")] (array/T text/T)
   (array/map denied (lambda [name]
     (let/* [
       (label (match site
@@ -18,13 +18,13 @@
         prefix name " -> env." name)))))
 
 ; Predicts a violation of an empty effect bound along a nonempty route to a read or an indirect call.
-(fn path [(names (array/T text/T)) (indirect bool/T :default false)] text/T
+(export/fn path [(names (array/T text/T)) (indirect bool/T :default false)] text/T
   (if (= (array/length names) 0) (trap)
     (text/format "cannot verify :effects []: " (text/join names " -> ")
       (if indirect " -> indirect call" " -> env.read"))))
 
 ; Predicts the rejection of a host call reached directly or through one named helper.
-(fn call [(rejected bool/T) (bound text/T) (name text/T) (via text/T :default "")] (array/T text/T)
+(export/fn call [(rejected bool/T) (bound text/T) (name text/T) (via text/T :default "")] (array/T text/T)
   (if rejected
     (let route (if (text/= via "") "" (text/format via " -> "))
       (array/literal _ (text/format "cannot verify :effects [" bound "]: root -> " route name " -> env." name)))

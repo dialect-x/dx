@@ -5,18 +5,18 @@
 (import std/array)
 (import std/text)
 
-(fn/private reject-math [(source text/T) (diagnostic text/T)] unit/T
+(fn reject-math [(source text/T) (diagnostic text/T)] unit/T
   (do
     (plan/save "one/math.dx" source)
     (plan/reject "main.dx" (text/format "one/math.dx:" diagnostic))))
 
-(fn/private object-roles [] unit/T
+(fn object-roles [] unit/T
   (let escape (text/format
     "Self is only allowed as the first object method parameter, the entire result, a success payload of option/T or result/T"
     " or the successor in an optional pair with or without an outer result/T")
     (do
       (plan/save "roles.dx" "(import roles/child)")
-      (plan/save "roles/base.dx" "(trait Base\n  (copy [Self] (array/T Self)))")
+      (plan/save "roles/base.dx" "(export/trait Base\n  (copy [Self] (array/T Self)))")
       (plan/save "roles/child.dx"
         "(import roles/base :as b) (trait/object Child :type T :pack pack :extends b/Base)")
       (plan/reject "roles.dx" (text/format "roles/base.dx:2:25: " escape))
@@ -26,48 +26,48 @@
         "inline.dx:3:17: 'd/of' requires Missing to implement text/Display")
       (plan/save "roles/child.dx" "(trait/object Copy :type T :pack pack\n  (copy [Self] (array/T Self)))")
       (plan/reject "roles.dx" (text/format "roles/child.dx:2:25: " escape))
-      (plan/save "roles/child.dx" "(trait/private&object&private Read :type T :pack pack (current [Self] i32/T))")
-      (plan/reject "roles.dx" "roles/child.dx:1:2: repeated trait modifier 'private'")
+      (plan/save "roles/child.dx" "(trait/object&object Read :type T :pack pack (current [Self] i32/T))")
+      (plan/reject "roles.dx" "roles/child.dx:1:2: repeated trait modifier 'object'")
       (array/for-each (array/literal _ "missing" "base/Missing") (lambda [bound]
         (do
           (plan/save "roles/child.dx" (text/format "(import roles/base)\n(trait/view T :of " bound " :pack make)"))
           (plan/reject "roles.dx" (text/format "roles/child.dx:2:19: unknown trait '" bound "'")))))
-      (plan/save "roles/child.dx" "(trait/private&object Read :type T :pack pack (current [Self] i32/T))")
+      (plan/save "roles/child.dx" "(trait/object Read :type T :pack pack (current [Self] i32/T))")
       (array/for-each (array/literal _ "current" "pack") (lambda [name]
         (do
           (plan/save "roles.dx" (text/format "(import roles/child :as c)\n(fn f [] i32/T (c/" name " 3))"))
           (plan/reject "roles.dx" (text/format "roles.dx:2:17: unbound name 'c/" name "'"))))))))
 
-(fn/private impl-signature [(signature text/T) (message text/T)] unit/T
+(fn impl-signature [(signature text/T) (message text/T)] unit/T
   (reject-math
-    (text/format "(import std/equal :as e)\n(struct Row [])\n(fn/private same " signature ")"
+    (text/format "(import std/equal :as e)\n(struct Row [])\n(fn same " signature ")"
       "\n(impl e/Eq Row (equal ; target\n  same))")
     (text/format "5:3: 'same' cannot implement 'equal' of trait 'e/Eq': " message)))
 
-(fn/private default-target [(target text/T) (message text/T)] unit/T
+(fn default-target [(target text/T) (message text/T)] unit/T
   (reject-math
     (text/format "(import std/equal :as e)\n(trait Read (read [Self] i32/T :default\n  " target
-      "))\n(fn/private mono [] i32/T 0)\n(fn/private (restricted (T e/Eq)) [(x T)] i32/T 1)")
+      "))\n(fn mono [] i32/T 0)\n(fn (restricted (T e/Eq)) [(x T)] i32/T 1)")
     (text/format "3:3: '" target "' cannot implement 'read' of trait 'Read': " message)))
 
-(fn/private derive-row [(declaration text/T) (field text/T) (position text/T)] unit/T
+(fn derive-row [(declaration text/T) (field text/T) (position text/T)] unit/T
   (reject-math
     (text/format "(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq])\n"
       declaration)
     (text/format position ": cannot derive implementation for Row: field " field " requires OnlyEq to implement o/Ord")))
 
-(fn/private map-bound [(imports text/T) (bound text/T)] unit/T
+(fn map-bound [(imports text/T) (bound text/T)] unit/T
   (plan/inline
     (text/format "(import std/map) " imports "\n(fn (f K) [] (map/T K bool/T) (map/create))")
     (text/format "inline.dx:2:32: 'map/create' requires K to implement " bound)))
 
-(fn/private generic-rejection [(source text/T) (diagnostic text/T)] unit/T
+(fn generic-rejection [(source text/T) (diagnostic text/T)] unit/T
   (plan/inline
     (text/format "(import std/equal :as e) (import std/hash :as h) (import std/order :as o)\n"
       "(struct OnlyEq [] :derive [e/Eq])\n(struct Token [])\n" source)
     (text/format "inline.dx:" diagnostic)))
 
-(fn/private generic-keys [(trait text/T) (type text/T) (call text/T) (result-type text/T) (column i32/T)] unit/T
+(fn generic-keys [(trait text/T) (type text/T) (call text/T) (result-type text/T) (column i32/T)] unit/T
   (let/* [
     (rules (if (text/= trait "e/Eq") "[e/Eq]" (text/format "[e/Eq " trait "]")))
     (bound (text/format "requires " type " to implement " trait))
@@ -87,12 +87,12 @@
       (shape "(struct (Key A B) [(id " ")]" "id" 24)
       (shape "(enum (Key A B) (Pair A " ")" "Pair[2]" 25))))
 
-(fn/private mutable-key [(trait text/T) (operation text/T)] unit/T
+(fn mutable-key [(trait text/T) (operation text/T)] unit/T
   (generic-rejection
     (text/format "(struct Key [(mut id i32/T)] :derive [e/Eq " trait "])")
     (text/format "4:22: cannot derive " operation " for Key: mutable field id")))
 
-(fn/private derived-bounds [] unit/T
+(fn derived-bounds [] unit/T
   (do
     (generic-keys "e/Eq" "Token" "e/same" "bool/T" 41)
     (generic-keys "h/Hash" "OnlyEq" "h/of" "i32/T" 41)
@@ -103,7 +103,7 @@
     (generic-rejection "(enum Empty :derive [e/Eq])" "4:7: expected enum cases")
     (generic-rejection
       (text/format "(struct (Key A) [(value A)])\n"
-        "(fn/private (same (A o/Ord)) [(x (Key A)) (y (Key A))] bool/T (e/same (get x value) (get y value)))\n"
+        "(fn (same (A o/Ord)) [(x (Key A)) (y (Key A))] bool/T (e/same (get x value) (get y value)))\n"
         "(impl e/Eq Key (equal same))\n"
         "(struct (Row A) [(key (Key A))] :derive [e/Eq])\n"
         "(fn bad [(r (Row OnlyEq))] bool/T (e/same r r))")
@@ -116,7 +116,7 @@
       "5:4: 'array/sort' requires OnlyEq to implement o/Ord\n  required by o/Ord for (array/T OnlyEq)")))
 
 ; Emits the trait diagnostics cases in fixture order.
-(fn cases [] unit/T
+(export/fn cases [] unit/T
   (do
     (plan/project)
     (plan/inline

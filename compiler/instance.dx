@@ -17,36 +17,36 @@
 (import std/vector)
 
 ; Tracks the chain of specializations that led to a call or function reference.
-(struct T [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T T))])
+(export/struct T [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T T))])
 
 ; Detects a type argument growing through direct or mutually recursive calls.
-(fn expanding [(ancestor T) (target symbol/Definition) (args (array/T signature/Type))] bool/T
+(export/fn expanding [(ancestor T) (target symbol/Definition) (args (array/T signature/Type))] bool/T
   (or (and (ref/same target (get ancestor target)) (signature/expands (get ancestor types) args))
     (match (get ancestor parent)
       ((Some parent) (expanding parent target args))
       ((None) false))))
 
-(struct/private Pending [(item body/Function) (edges (list/T body/Expr)) (origin T)])
-(struct/private Graph [(index symbol/T) (nodes (map/T i32/T (list/T Pending)))
+(struct Pending [(item body/Function) (edges (list/T body/Expr)) (origin T)])
+(struct Graph [(index symbol/T) (nodes (map/T i32/T (list/T Pending)))
   (seen (map/T i32/T (list/T Pending))) (queue (vector/T Pending))])
 
-(fn/private offset [(item symbol/Definition)] i32/T (get (get item token) start))
+(fn offset [(item symbol/Definition)] i32/T (get (get item token) start))
 
-(fn/private argument-key [(types (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
+(fn argument-key [(types (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
   (if (= i (array/length types)) code
     (argument-key types (+ i 1) (+ (* code 31) (signature/type-key (array/get types i))))))
 
 ; Groups specializations by declaration offset and the shallow hashes of their arguments.
 ; Callers check declaration identity and full type equality within each bucket.
-(fn key [(target symbol/Definition) (types (array/T signature/Type))] i32/T
+(export/fn key [(target symbol/Definition) (types (array/T signature/Type))] i32/T
   (argument-key types 0 (offset target)))
 
 ; Resolve collisions by declaration identity, including names at equal offsets in different files.
-(fn/private local [(graph Graph) (target symbol/Definition)] (option/T Pending)
+(fn local [(graph Graph) (target symbol/Definition)] (option/T Pending)
   (let bucket (try/option (map/get (get graph nodes) (offset target)))
     (list/find bucket (lambda [item] (ref/same target (get (get item origin) target))))))
 
-(fn/private follow [(graph Graph) (origin T) (site reader/Form) (node Pending)
+(fn follow [(graph Graph) (origin T) (site reader/Form) (node Pending)
   (args (array/T signature/Type)) (message text/T)] (result/T unit/T signature/Error)
   (let/* [
     (target (get (get node origin) target))
@@ -64,12 +64,12 @@
         (do (map/put seen id (list/prepend pending items))
           (variant _ Ok (vector/push (get graph queue) pending))))))))
 
-(struct/private Remaining [(args (array/T signature/Type)) (next i32/T) (rest (Nullable Remaining))])
+(struct Remaining [(args (array/T signature/Type)) (next i32/T) (rest (Nullable Remaining))])
 
-(enum/private ClosedCheck (Complete) (Open) (Deferred))
+(enum ClosedCheck (Complete) (Open) (Deferred))
 
 ; A direct walk handles small branch counts.
-(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T) (rest (Nullable Remaining))
+(fn closed-arguments [(args (array/T signature/Type)) (i i32/T) (rest (Nullable Remaining))
   (branches i32/T)] ClosedCheck
   (if (= i (array/length args))
     (match rest
@@ -84,11 +84,11 @@
             (if (= branches 0) (variant _ Deferred)
               (closed-arguments nested 0 (ref/nullable (new Remaining args next rest)) (- branches 1)))))))))
 
-(struct/private ClosedFrame [(type signature/Type) (slot i32/T) (mut next i32/T) (rest (Nullable ClosedFrame))])
-(type/alias/private ClosedTypes (array/T (Nullable signature/Type)))
+(struct ClosedFrame [(type signature/Type) (slot i32/T) (mut next i32/T) (rest (Nullable ClosedFrame))])
+(type/alias ClosedTypes (array/T (Nullable signature/Type)))
 
 ; Cache completed checks using object identity within this traversal.
-(fn/private closed-resume [(memo ClosedTypes) (pending (Nullable ClosedFrame))] bool/T
+(fn closed-resume [(memo ClosedTypes) (pending (Nullable ClosedFrame))] bool/T
   (match pending
     (null true)
     ((non-null frame)
@@ -102,7 +102,7 @@
           (do (set frame next (+ i 1))
             (closed-type memo (signature/underlying (array/get args i)) pending)))))))
 
-(fn/private closed-type [(memo ClosedTypes) (type signature/Type) (pending (Nullable ClosedFrame))] bool/T
+(fn closed-type [(memo ClosedTypes) (type signature/Type) (pending (Nullable ClosedFrame))] bool/T
   (match type
     ({head (:or (Variable _ _) (Projection _ _ _))} false)
     ({args (:array)} (closed-resume memo pending))
@@ -112,7 +112,7 @@
         (closed-resume memo (ref/nullable (new ClosedFrame type slot 0 pending))))))))
 
 ; Tests whether a type is independent of all remaining variables and projections.
-(fn closed [(type signature/Type)] bool/T
+(export/fn closed [(type signature/Type)] bool/T
   (let base (signature/underlying type)
     (match base
       ({head (:or (Variable _ _) (Projection _ _ _))} false)
@@ -122,7 +122,7 @@
         ((Deferred) (closed-type (array/new-default (Nullable signature/Type) 256)
           base (ref/null ClosedFrame))))))))
 
-(fn/private edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
+(fn edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((:or (Function target types) (Native target types))
@@ -144,7 +144,7 @@
           (_ (variant _ Ok ())))))
     (_ (variant _ Ok ()))))
 
-(fn/private visit [(graph Graph) (i i32/T)] (result/T unit/T signature/Error)
+(fn visit [(graph Graph) (i i32/T)] (result/T unit/T signature/Error)
   (match (vector/maybe-get (get graph queue) i)
     ((None) (variant _ Ok ()))
     ((Some {edges (Empty)}) (visit graph (+ i 1)))
@@ -158,15 +158,15 @@
         (visit graph (+ i 1))))))
 
 ; Retains specialization roots from one independent editor pass.
-(struct/opaque Cache [(mut roots (array/T Pending))])
+(export/struct/opaque Cache [(mut roots (array/T Pending))])
 
 ; Reads the baseline without allowing later edits to extend it.
-(fn cache [(baseline (option/T Cache))] Cache
+(export/fn cache [(baseline (option/T Cache))] Cache
   (new Cache (match baseline ((Some prior) (get prior roots)) (_ (array/literal Pending)))))
 
 ; The slot only narrows the search.
 ; An unchanged checked function has the same references, including their diagnostic sites.
-(fn/private root [(prior (array/T Pending)) (slot i32/T) (item body/Function) (expr body/Expr)] Pending
+(fn root [(prior (array/T Pending)) (slot i32/T) (item body/Function) (expr body/Expr)] Pending
   (match (array/maybe-get prior slot)
     ((Some old) :when (ref/same (get old item) item) old)
     (_ (let target (get (get item signature) definition)
@@ -174,13 +174,13 @@
 
 ; Tests whether a standard function can accept new callers without extending a specialization path.
 ; A checked generic with no outgoing edges can only end a path.
-(fn accepts-callers [(item body/Function)] bool/T
+(export/fn accepts-callers [(item body/Function)] bool/T
   (or (= (array/length (get (get item signature) variables)) 0)
     (match (get item body)
       ((Some expr) (match (demand/references expr) ((Empty) true) (_ false)))
       (_ false))))
 
-(fn/private monomorphic [(item body/Function) (inspect bool/T)] bool/T
+(fn monomorphic [(item body/Function) (inspect bool/T)] bool/T
   (match item
     ({signature {variables (:array) generic-targets targets} body (Some expr)}
       ; A saturated mask can also come from many standard references or preliminary inference.
@@ -193,11 +193,11 @@
 
 ; Recognizes a monomorphic body that contributes no local specialization edges.
 ; Requires every checked generic standard function to have no outgoing specialization edges.
-(fn independent [(item body/Function)] bool/T (monomorphic item false))
+(export/fn independent [(item body/Function)] bool/T (monomorphic item false))
 
 ; Allows an entry to record direct calls with concrete type arguments after an isolated check.
 ; No generic body may dispatch a method or reach another checked specialization.
-(fn inspectable [(items (array/T body/Function)) (owner text/T)] bool/T
+(export/fn inspectable [(items (array/T body/Function)) (owner text/T)] bool/T
   (let targets ((set/create (pair/T text/T text/T)))
     (do
       (array/for-each items (lambda [item]
@@ -219,7 +219,7 @@
 
 ; Checks local specializations without emitting code or instantiating unused standard library bodies.
 ; Dispatch, expansion and growth checks always use the current graph.
-(fn check [(index symbol/T) (items (array/T body/Function)) (cache (option/T Cache))]
+(export/fn check [(index symbol/T) (items (array/T body/Function)) (cache (option/T Cache))]
   (result/T unit/T signature/Error)
   (let/* [
     ; Local generic references already set every bit in the caller.

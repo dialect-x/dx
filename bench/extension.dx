@@ -12,19 +12,19 @@
 (import std/utf8)
 
 ; Pairs the exact input and expected output bytes for one extension host invocation.
-(struct Exchange [(input byte-array/T) (output byte-array/T)])
+(export/struct Exchange [(input byte-array/T) (output byte-array/T)])
 
-(struct/private Task [(name text/T) (args (array/T text/T)) (calls (array/T Exchange))
+(struct Task [(name text/T) (args (array/T text/T)) (calls (array/T Exchange))
   (times (array/T i64/T)) (peaks (array/T (option/T i64/T)))])
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
-(fn/private join [(chunks (array/T byte-array/T))] byte-array/T
+(fn join [(chunks (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat chunks) ((Some data) data) (_ (trap))))
 
 ; Packs the same documents into one session with one-based reply numbers and UTF-8 byte lengths.
-(fn batch [(documents (array/T Exchange))] Exchange
+(export/fn batch [(documents (array/T Exchange))] Exchange
   (new Exchange
     (join (array/map documents (lambda [doc]
       (let input (get doc input)
@@ -34,21 +34,21 @@
         (join (array/literal _ (bytes (text/format (+ i 1) " ok " (byte-array/length output) "\n")) output))))))))
 
 ; Combines peaks from sequential processes and preserves a missing measurement.
-(fn peak [(a (option/T i64/T)) (b (option/T i64/T))] (option/T i64/T)
+(export/fn peak [(a (option/T i64/T)) (b (option/T i64/T))] (option/T i64/T)
   (match a
     ((Some x) (match b
       ((Some y) (if (i64/> x y) a b))
       ((None) b)))
     ((None) a)))
 
-(fn/private fail [(name text/T) (i i32/T) (why text/T)] unit/T
+(fn fail [(name text/T) (i i32/T) (why text/T)] unit/T
   (do
     (cli/eprintln (text/format name " invocation " (+ i 1) " failed " why))
     (cli/exit 1)))
 
-(struct/private Reading [(time i64/T) (memory (option/T i64/T))])
+(struct Reading [(time i64/T) (memory (option/T i64/T))])
 
-(fn/private invoke [(host text/T) (task Task) (i i32/T) (call Exchange)] Reading
+(fn invoke [(host text/T) (task Task) (i i32/T) (call Exchange)] Reading
   (let/* [
     (expected (get call output))
     (limit (byte-array/length expected))
@@ -61,7 +61,7 @@
       ((Ok _) (do (fail name i "to exit successfully") (trap)))
       ((Err _) (do (fail name i "during process capture") (trap))))))
 
-(fn/private measure [(host text/T) (task Task) (round i32/T)] unit/T
+(fn measure [(host text/T) (task Task) (round i32/T)] unit/T
   (let readings (array/map-indexed (get task calls) (lambda [i call] (invoke host task i call)))
     (if (< round 0) ()
       (do
@@ -71,14 +71,14 @@
           (array/fold readings (variant option/T Some (i64/from-i32 0))
             (lambda [highest r] (peak highest (get r memory)))))))))
 
-(fn/private documents [(n i32/T) (lines i32/T)] (array/T Exchange)
+(fn documents [(n i32/T) (lines i32/T)] (array/T Exchange)
   (let/* [
     (input (text/repeat "α->β\u0000\n" lines))
     (output (text/repeat "α→β\u0000\n" lines))]
     (array/init n (lambda [i]
       (new Exchange (bytes (text/format input i)) (bytes (text/format output i)))))))
 
-(fn/private cases [(file text/T) (rounds i32/T)] (array/T Task)
+(fn cases [(file text/T) (rounds i32/T)] (array/T Task)
   (let/* [
     (single (array/literal _ file))
     (session (array/literal _ "--stdio" file))
@@ -98,19 +98,19 @@
       (task "session-long" session (array/literal _ (batch large))))))
 
 ; The usage path exits before creating an engine or reading an extension.
-(fn/private baseline [(host text/T)] (option/T i64/T)
+(fn baseline [(host text/T)] (option/T i64/T)
   (match (process/measure-streams host (array/literal text/T) (byte-array/literal) 0 512)
     ((Ok {streams {status (Exited 1) :stderr} :peak-resident-bytes})
       :when (equal/same stderr (bytes "Usage: extension-host [--stdio] FILE.wasm\n"))
       peak-resident-bytes)
     (_ (do (fail "Host control" 0 "before loading Wasm") (trap)))))
 
-(fn/private peaks [(name text/T) (values (array/T (option/T i64/T)))] text/T
+(fn peaks [(name text/T) (values (array/T (option/T i64/T)))] text/T
   (text/format (json/quote name) ":["
     (text/join (array/map values (lambda [p]
       (match p ((Some n) (text/of-i64 n)) ((None) "null")))) ",") "]"))
 
-(fn/private run [(host text/T) (file text/T) (rounds i32/T)] text/T
+(fn run [(host text/T) (file text/T) (rounds i32/T)] text/T
   (let/* [
     (tasks (cases file rounds))
     (control (array/repeat (variant (option/T i64/T) None) rounds))

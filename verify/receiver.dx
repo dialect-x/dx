@@ -5,35 +5,35 @@
 (import std/text)
 
 ; Predicts the effects of constructing a callback before any invocation.
-(struct Reports [(keep text/T)] :derive [json/Encode])
+(export/struct Reports [(keep text/T)] :derive [json/Encode])
 
 ; Predicts a receiver check, the repaired effect path, type queries and one execution.
 ; A null path requests an empty effect report and an empty diagnostic array predicts acceptance.
 ; Equivalent spellings must compile to the same Wasm as the preceding case.
-(struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
+(export/struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
   (path (option/T (array/T text/T))) (queries (array/T (array/T text/T)))
   (calls i32/T) (result i32/T) (diagnostics (array/T text/T))
   (sameAsPrevious bool/T) (reports (option/T Reports))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T (json/of cases))
+(export/fn encode [(cases (array/T Case))] json/T (json/of cases))
 
-(enum/private Row (First) (Second) (Both))
-(enum/private Route (Direct) (Named) (Returned) (Pass) (Relay) (Prepared))
+(enum Row (First) (Second) (Both))
+(enum Route (Direct) (Named) (Returned) (Pass) (Relay) (Prepared))
 
-(fn/private bit [(i i32/T) (place i32/T)] bool/T
+(fn bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
 
-(fn/private row [(i i32/T)] Row
+(fn row [(i i32/T)] Row
   (match i (0 (variant _ First)) (1 (variant _ Second)) (_ (variant _ Both))))
 
-(fn/private includes [(outer Row) (inner Row)] bool/T
+(fn includes [(outer Row) (inner Row)] bool/T
   (match outer
     ((Both) true)
     ((First) (match inner ((First) true) (_ false)))
     ((Second) (match inner ((Second) true) (_ false)))))
 
-(fn/private helper [(allowed Row) (declared bool/T :default true)] text/T
+(fn helper [(allowed Row) (declared bool/T :default true)] text/T
   (let labels (match allowed
     ((First) "(row 0)")
     ((Second) "(row 1)")
@@ -41,39 +41,39 @@
     (text/format "(-> (-> i32/T) (-> i32/T) i32/T"
       (if declared (text/format " :effects [" labels "]") "") ")")))
 
-(fn/private receiver [(allowed Row)] text/T
+(fn receiver [(allowed Row)] text/T
   (text/format "(-> " (helper allowed) " i32/T)"))
 
-(fn/private forwarder [(allowed Row)] text/T
+(fn forwarder [(allowed Row)] text/T
   (text/format "(-> " (receiver allowed) " i32/T)"))
 
-(fn/private inferred [(allowed Row)] text/T
+(fn inferred [(allowed Row)] text/T
   (text/format "(-> (-> " (helper allowed) " i32/T :effects [(row 0)]) i32/T :effects [(row 0)])"))
 
-(fn/private bound [(allow bool/T)] text/T
+(fn bound [(allow bool/T)] text/T
   (if allow " :effects [read]" " :effects []"))
 
-(fn/private use [(host i32/T) (allowed Row) (declared bool/T :default true)] text/T
+(fn use [(host i32/T) (allowed Row) (declared bool/T :default true)] text/T
   (text/format
-    "(import/fn read \"env\" \"read\" [] i32/T)\n"
-    "(fn local [] i32/T 3)\n"
-    "(fn/private use [(k " (helper allowed declared) ")] i32/T (k "
+    "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(export/fn local [] i32/T 3)\n"
+    "(fn use [(k " (helper allowed declared) ")] i32/T (k "
     (if (= host 0) "read local" "local read") "))\n"))
 
-(fn/private pass [(slot i32/T) (split bool/T :default false) (apply bool/T :default false)] text/T
-  (text/format "(fn/private pass [(run " (receiver (row slot)) ")] i32/T"
+(fn pass [(slot i32/T) (split bool/T :default false) (apply bool/T :default false)] text/T
+  (text/format "(fn pass [(run " (receiver (row slot)) ")] i32/T"
     (if split "\n  " " ") "(" (if apply "apply " "") "run (lambda [x y] ("
     (if (= slot 0) "x" "y") "))))\n"))
 
-(fn/private query [(at text/T) (type text/T)] (array/T text/T)
+(fn query [(at text/T) (type text/T)] (array/T text/T)
   (array/literal _ at type))
 
-(enum/private Contract (Valid) (Receiver) (Mismatch text/T Row Row))
+(enum Contract (Valid) (Receiver) (Mismatch text/T Row Row))
 
-(fn/private compatible [(contract Contract)] bool/T
+(fn compatible [(contract Contract)] bool/T
   (match contract ((Valid) true) (_ false)))
 
-(fn/private message [(contract Contract) (path (option/T (array/T text/T)))] text/T
+(fn message [(contract Contract) (path (option/T (array/T text/T)))] text/T
   (match contract
     ((Receiver) "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")
     ((Mismatch label required declared)
@@ -82,7 +82,7 @@
       ((Some names) (diagnostic/path names))
       (_ (trap))))))
 
-(fn/private predict [(route Route) (source text/T) (unbounded text/T) (calls i32/T) (result i32/T) (allow bool/T)
+(fn predict [(route Route) (source text/T) (unbounded text/T) (calls i32/T) (result i32/T) (allow bool/T)
   (queries (array/T (array/T text/T))) (contract Contract :default (variant _ Valid))
   (paired bool/T :default false) (reports (option/T Reports) :default (variant _ None))] Case
   (let/* [
@@ -98,16 +98,16 @@
     (diagnostics (if expected (array/literal text/T (message contract path)) (array/literal _)))]
     (new Case source expected unbounded (if expected unbounded source) path queries calls result diagnostics paired reports)))
 
-(fn/private check [(route Route) (source text/T) (unbounded text/T) (reads bool/T) (allow bool/T)
+(fn check [(route Route) (source text/T) (unbounded text/T) (reads bool/T) (allow bool/T)
   (queries (array/T (array/T text/T))) (contract Contract :default (variant _ Valid))] Case
   (predict route source unbounded (if reads 1 0) (if reads 7 3) allow queries contract))
 
-(fn/private combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
+(fn combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
   (array/init (* 4 count) (lambda [i]
     (let pair (i32// i count)
       (make (i32// pair 2) (i32/% pair 2) (i32/% i count))))))
 
-(fn/private receiver-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+(fn receiver-row [(slot i32/T) (host i32/T) (i i32/T)] Case
   (let/* [
     (group (i32// i 6))
     (alias (bit group 1))
@@ -118,16 +118,16 @@
     (valid (includes offered required))
     (render (lambda [(rows Row) (limit text/T)]
       (text/format (use host (if alias (variant _ Both) rows)) (pass slot true apply)
-        "(fn root [] i32/T" limit " "
+        "(export/fn root [] i32/T" limit " "
         (if alias (text/format "(let (safe " (receiver rows) ") use (pass safe))") "(pass use)") ")")))]
     (check (variant _ Pass) (render offered (bound allow)) (render (if valid offered (variant _ Both)) "")
-      (= slot host) allow (array/literal _ (query "4 20" (receiver required)))
+      (= slot host) allow (array/literal _ (query "4 12" (receiver required)))
       (if valid (variant _ Valid) (variant _ Receiver)))))
 
 ; Tests a receiver passed directly or through a typed alias with ordinary calls and apply.
-(fn receiver-rows [] (array/T Case) (combinations 24 receiver-row))
+(export/fn receiver-rows [] (array/T Case) (combinations 24 receiver-row))
 
-(fn/private relay-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+(fn relay-row [(slot i32/T) (host i32/T) (i i32/T)] Case
   (let/* [
     (apply (>= i 12))
     (middle (row (i32/% (i32// i 4) 3)))
@@ -140,15 +140,15 @@
     (checked (if (compatible fault) middle required))
     (render (lambda [(contract Row) (limit text/T)]
       (text/format (use host offered) (pass slot)
-        "(fn/private relay [(f " (forwarder contract) ")] i32/T\n  (" (if apply "apply " "") "f use))\n"
-        "(fn root [] i32/T" limit " (relay pass))")))]
+        "(fn relay [(f " (forwarder contract) ")] i32/T\n  (" (if apply "apply " "") "f use))\n"
+        "(export/fn root [] i32/T" limit " (relay pass))")))]
     (check (variant _ Relay) (render middle (bound allow)) (render checked "") (= slot host) allow
       (array/literal _ (query (if apply "6 10" "6 4") (forwarder checked))) fault)))
 
 ; Checks both sides of a relay and restores its intermediate contract for execution.
-(fn relay-rows [] (array/T Case) (combinations 24 relay-row))
+(export/fn relay-rows [] (array/T Case) (combinations 24 relay-row))
 
-(fn/private forward-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+(fn forward-row [(slot i32/T) (host i32/T) (i i32/T)] Case
   (let/* [
     (alias (row (i32// i 6)))
     (actual (row (i32/% (i32// i 2) 3)))
@@ -161,16 +161,16 @@
     (middle (if fits alias original))
     (outer (if (compatible fault) actual (variant _ Both)))
     (render (lambda [(contract Row) (rows Row) (limit text/T)]
-      (text/format (use host rows) (pass slot) "(fn root [] i32/T" limit
+      (text/format (use host rows) (pass slot) "(export/fn root [] i32/T" limit
         "\n  (let (forward " (forwarder contract) ")\n    pass\n    (forward use)))")))
     (type (inferred middle))]
     (check (variant _ Pass) (render alias actual (bound allow)) (render middle outer "") (= slot host) allow
       (array/literal _ (query "6 9" type) (query "7 5" (inferred original)) (query "8 6" type)) fault)))
 
 ; Checks the binder, initializer and call of an aliased forwarding function.
-(fn forward-rows [] (array/T Case) (combinations 18 forward-row))
+(export/fn forward-rows [] (array/T Case) (combinations 18 forward-row))
 
-(fn/private alias-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+(fn alias-row [(slot i32/T) (host i32/T) (i i32/T)] Case
   (let/* [
     (local (bit i 2))
     (declared (! (bit i 1)))
@@ -179,34 +179,34 @@
     (body (text/format "(lambda [(x (-> i32/T)) (y (-> i32/T))] (" (if (= slot 0) "x" "y") "))"))
     (call (if local (text/format "(let h " body " (safe h))") (text/format "(safe " body ")")))
     (render (lambda [(limit text/T)]
-      (text/format (use host (variant _ Both) declared) "(fn root [] i32/T" limit
+      (text/format (use host (variant _ Both) declared) "(export/fn root [] i32/T" limit
         "\n  (let (safe " type ") use " call "))")))]
     (check (variant _ Direct) (render (bound allow)) (render "") (= slot host) allow
       (array/literal _ (query "5 9" type)))))
 
 ; Narrows a receiver to one callback under a typed alias and replays a local or inline lambda.
-(fn alias-rows [] (array/T Case) (combinations 8 alias-row))
+(export/fn alias-rows [] (array/T Case) (combinations 8 alias-row))
 
 ; Replacing one local call by a read changes its contribution from three to seven.
-(fn/private application [(route Route) (prefix text/T) (body text/T) (allow bool/T) (calls i32/T) (local-result i32/T)
+(fn application [(route Route) (prefix text/T) (body text/T) (allow bool/T) (calls i32/T) (local-result i32/T)
   (queries (array/T (array/T text/T))) (spelling i32/T)
   (suffix text/T :default "") (reports (option/T Reports) :default (variant _ None))] Case
-  (let render (lambda [(limit text/T)] (text/format prefix "\n(fn root [] i32/T" limit body ")" suffix))
+  (let render (lambda [(limit text/T)] (text/format prefix "\n(export/fn root [] i32/T" limit body ")" suffix))
     (predict route (render (bound allow)) (render "") calls (+ local-result (* 4 calls)) allow queries
       :paired (!= spelling 0) :reports reports)))
 
-(fn/private argument [(read bool/T) (inline bool/T :default false)] text/T
+(fn argument [(read bool/T) (inline bool/T :default false)] text/T
   (let name (if read "read" "local")
     (if inline (text/format "(lambda [] (" name "))") name)))
 
-(fn/private reads [(first bool/T) (second bool/T)] i32/T
+(fn reads [(first bool/T) (second bool/T)] i32/T
   (+ (if first 1 0) (if second 1 0)))
 
 ; The helper's first argument and the second argument of use share a row at each application.
-(fn/private use-type [(a text/T)] text/T
+(fn use-type [(a text/T)] text/T
   (text/format "(-> (-> (-> " a ") " a " :effects [(row 0)]) (-> " a " :effects [(row 1)]) " a " :effects [(row 1)])"))
 
-(fn/private generic-row [(index i32/T)] Case
+(fn generic-row [(index i32/T)] Case
   (let/* [
     (spelling (i32/% index 3))
     (pair (i32// index 3))
@@ -218,34 +218,34 @@
       (1 "[(k (-> (-> A :effects [(row E)]) A :effects [(row E)])) (f (-> A :effects [(row E)]))] A :effects [(row E)]")
       (_ "[(k (Helper A)) (f (-> A))] A :effects [(call f)]")))
     (prefix (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn/private (invoke A) [(f (-> A))] A (f))\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn yes [] bool/T true)\n"
-      "(fn/private (use A) " contract " (k f))"))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn (invoke A) [(f (-> A))] A (f))\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/fn yes [] bool/T true)\n"
+      "(fn (use A) " contract " (k f))"))
     (suffix (if (= spelling 2)
-      "\n(type/alias (Helper Item) (-> (-> Item :effects [(row E)]) Item :effects [(row E)]))" ""))]
+      "\n(export/type (Helper Item) (-> (-> Item :effects [(row E)]) Item :effects [(row E)]))" ""))]
     (if (< i 8)
       (let/* [
         (x (bit i 2))
         (y (bit i 1))
         (body (text/format "\n  (+ (if (use invoke yes) 1 0)\n"
           "    (+ (use " k " " (argument x) ")\n      ((use i32/T) " k " " (argument y) ")))"))
-        (queries (array/literal _ (query "5 14" (use-type "A")) (query "7 11" (use-type "bool/T"))
+        (queries (array/literal _ (query "5 6" (use-type "A")) (query "7 11" (use-type "bool/T"))
           (query "8 9" (use-type "i32/T")) (query "9 9" (use-type "i32/T"))))]
         (application (if named (variant _ Named) (variant _ Direct)) prefix body (bit i 0)
           (reads x y) 7 queries spelling suffix))
       ; Applying the returned callback invokes read directly from the root.
       (let use (if (= i 8) "use" "(use (-> i32/T))")
-        (application (variant _ Returned) (text/format prefix "\n(fn make [] (-> i32/T) read)")
+        (application (variant _ Returned) (text/format prefix "\n(export/fn make [] (-> i32/T) read)")
           (text/format " (apply (" use " " k " make))") false 1 3 (array/literal _) spelling suffix)))))
 
 ; Compares positional, named and aliased row contracts for inline and named helpers.
-(fn generic-helper-rows [] (array/T Case) (array/init 60 generic-row))
+(export/fn generic-helper-rows [] (array/T Case) (array/init 60 generic-row))
 
 ; Project a pair of frames with an explicit comparison or with two ordered keys.
 ; The first comparison skips the second key and the tie uses both projections.
-(fn/private comparator [(i i32/T)] Case
+(fn comparator [(i i32/T)] Case
   (let/* [
     (use (bit i 1))
     (primary (bit i 2))
@@ -266,9 +266,9 @@
         " (new Frame 0 1) (new Frame " right " 2)) ((Less) 1) ((Equal) 2) ((Greater) 3))")))
     (call (if use (if tie (text/format "(+ (* 10 " (compare -1) ") " (compare 0) ")") (compare 4)) "0"))
     (render (lambda [(limit text/T)]
-      (text/format "(import std/order)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
-        "(struct Frame [(offset i32/T) (id i32/T)])\n(struct Plan [(cmp (-> Frame Frame order/T))])\n"
-        "(fn local [] i32/T 3)\n(fn root [] i32/T" limit " (let plan " value " " call "))")))
+      (text/format "(import std/order)\n(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(export/struct Frame [(offset i32/T) (id i32/T)])\n(export/struct Plan [(cmp (-> Frame Frame order/T))])\n"
+        "(export/fn local [] i32/T 3)\n(export/fn root [] i32/T" limit " (let plan " value " " call "))")))
     (calls (if use (+ (if primary (if tie 4 2) 0) (if secondary (if tie 2 1) 0)) 0))
     (outcome (if tie (if reverse 13 31) (if reverse 3 1)))
     (allow (bit i 0))]
@@ -276,16 +276,16 @@
       (if use outcome 0) allow (array/literal _))))
 
 ; Checks delayed projection and comparison calls through direct and stored orderings.
-(fn comparator-rows [] (array/T Case) (array/init 128 comparator))
+(export/fn comparator-rows [] (array/T Case) (array/init 128 comparator))
 
 ; Only the selected callback binds a row in this arrow.
-(fn/private policy-type [(item text/T) (right bool/T) (binder text/T) (row text/T)] text/T
+(fn policy-type [(item text/T) (right bool/T) (binder text/T) (row text/T)] text/T
   (let/* [
     (plain (text/format "(-> " item ")"))
     (marked (if (text/= binder "") plain (text/format "(-> " item " :effects [" binder "])")))]
     (text/format "(-> " (if right plain marked) " " (if right marked plain) " " item " :effects [" row "])")))
 
-(fn/private policy [(spelling i32/T) (right bool/T) (slot text/T)] text/T
+(fn policy [(spelling i32/T) (right bool/T) (slot text/T)] text/T
   (match spelling
     (0 (policy-type "i32/T" right "" slot))
     (1 (policy-type "i32/T" right "(row E)" "(row E)"))
@@ -293,7 +293,7 @@
 
 ; The first route reuses the returned helper with its callbacks swapped.
 ; Whichever slot the helper invokes, exactly one of the two calls can read.
-(fn/private returned-helper [(index i32/T)] Case
+(fn returned-helper [(index i32/T)] Case
   (let/* [
     (spelling (i32/% index 3))
     (i (i32// index 3))
@@ -306,13 +306,13 @@
     (contract (policy spelling right slot))
     (call (if right "(y)" "(x)"))
     (prefix (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
-      "(fn/private keep [(retry bool/T)] " contract " :effects [] "
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/type (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn keep [(retry bool/T)] " contract " :effects [] "
       "(lambda [x y] (if retry (+ " call " " call ") " call ")))\n"
-      "(fn/private use [(run (Policy i32/T)) (x (-> i32/T)) (y (-> i32/T))] i32/T (run x y))"
-      (if (= route 3) "\n(fn/private erase [(h (Policy i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] h)" "")))
+      "(fn use [(run (Policy i32/T)) (x (-> i32/T)) (y (-> i32/T))] i32/T (run x y))"
+      (if (= route 3) "\n(fn erase [(h (Policy i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] h)" "")))
     (callback (if inline "(lambda [] (read))" "read"))
     (left (text/format callback " local"))
     (right-args (text/format "local " callback))
@@ -328,15 +328,15 @@
     (type (text/format "(-> bool/T " (policy-type "i32/T" right slot slot) " :effects [])"))]
     ; An inline callback in a delegated position can report its read at the caller.
     (application (if (and (= route 2) (! inline)) (variant _ Direct) (variant _ Returned)) prefix body (bit i 0)
-      calls (* repeats (if (= route 0) 6 3)) (array/literal _ (query "4 14" type)) spelling
+      calls (* repeats (if (= route 0) 6 3)) (array/literal _ (query "4 6" type)) spelling
       :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks fresh callback rows on each invocation of a returned policy.
-(fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
+(export/fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
 
 ; A narrowed helper can be used twice with different callback identities.
 ; The null route instead evaluates a fallback and never calls the helper.
-(fn/private nullable-helper [(index i32/T)] Case
+(fn nullable-helper [(index i32/T)] Case
   (let/* [
     (spelling (i32/% index 3))
     (i (i32// index 3))
@@ -351,10 +351,10 @@
       (text/format "(do (if flag (return " present ") ()) (ref/null _))")
       (text/format "(if flag " present " (ref/null _))")))
     (prefix (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
-      "(fn/private keep [(flag bool/T)] (Nullable " contract ") :effects [] " producer ")"))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/type (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn keep [(flag bool/T)] (Nullable " contract ") :effects [] " producer ")"))
     (left (argument read-left inline))
     (other (argument (! read-left) inline))
     (first (text/format "(h " left " " other ")"))
@@ -367,14 +367,14 @@
     (reads (or twice (if (or (= route 2) (! right)) read-left (! read-left))))
     (type (text/format "(-> bool/T (Nullable " (policy-type "i32/T" right slot slot) ") :effects [])"))]
     (application (variant _ Returned) prefix body (bit i 0) (if reads 1 0) (if twice 6 3)
-      (array/literal _ (query "4 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "4 6" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks invocation rows after requiring or matching a nullable helper and the effects of a null fallback.
-(fn nullable-helpers [] (array/T Case) (array/init 384 nullable-helper))
+(export/fn nullable-helpers [] (array/T Case) (array/init 384 nullable-helper))
 
 ; Each route has eight combinations of the permission, delegated slot and host argument.
 ; A captured callback adds a second choice of host and uses the two inline spellings.
-(fn/private optional-helper [(index i32/T)] Case
+(fn optional-helper [(index i32/T)] Case
   (let/* [
     (route (i32// index 56))
     (variant-id (i32/% index 56))
@@ -409,10 +409,10 @@
       (_ "(variant _ None)")))
     (prefix (text/format
       "(import std/option :as o)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
-      "(fn/private keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] " (wrap contract) " :effects [] "
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(export/type (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] " (wrap contract) " :effects [] "
       "(do (if flag (return " present ") ()) " absent "))"))
     (left (argument read-left))
     (other (argument (! read-left)))
@@ -435,17 +435,17 @@
     (type (text/format "(-> bool/T " (if captured "(-> i32/T :effects [(row 1)]) " "")
       (wrap (policy-type "i32/T" right slot (text/format (if captured "(call 1) " "") slot))) " :effects [])"))]
     (application (variant _ Returned) prefix body (bit i 0) calls result
-      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "5 6" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks local and captured rows through consecutive options, including a final nullable helper.
-(fn optional-helpers [] (array/T Case) (array/init 392 optional-helper))
+(export/fn optional-helpers [] (array/T Case) (array/init 392 optional-helper))
 
-(enum/private ResultForm (Single) (Relayed) (Wrapped) (Twice) (Paired) (Nested)
+(enum ResultForm (Single) (Relayed) (Wrapped) (Twice) (Paired) (Nested)
   (ForwardError) (MapError) (Missing))
 
 ; Each arm closes over a different callback and selects the opposite input at invocation.
 ; The two spellings give each arrow its own scope even when both name the row E.
-(fn/private result-helper [(route ResultForm) (i i32/T)] Case
+(fn result-helper [(route ResultForm) (i i32/T)] Case
   (let/* [
     (spelling (i32/% i 2))
     (ok (bit i 2))
@@ -493,10 +493,10 @@
     (prefix (text/format
       "(import std/result :as r)\n"
       "(import std/option :as o)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn/private keep" header build ")"
-      (if relay (text/format "\n(fn/private relay" header
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(fn keep" header build ")"
+      (if relay (text/format "\n(fn relay" header
         "(let g (try/result (keep flag upper lower)) (variant _ Ok g)))") "")))
     (left (argument read-left))
     (other (argument (! read-left)))
@@ -516,26 +516,26 @@
     (type (text/format "(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
       (output true) " :effects [])"))]
     (application (variant _ Returned) prefix body (bit i 1) calls (* uses 6)
-      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "5 6" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
-(fn/private result-forms [(forms (array/T ResultForm))] (array/T Case)
+(fn result-forms [(forms (array/T ResultForm))] (array/T Case)
   (array/init (* 128 (array/length forms)) (lambda [i]
     (result-helper (array/get forms (i32// i 128)) (i32/% i 128)))))
 
 ; Checks result case permissions independently of the capture and invocation in the other case.
-(fn result-helpers [] (array/T Case)
+(export/fn result-helpers [] (array/T Case)
   (result-forms (array/literal ResultForm (variant _ Single) (variant _ Relayed) (variant _ Wrapped) (variant _ Twice))))
 
 ; Invokes either helper on the same pair of arguments, directly or through optional payloads.
-(fn result-branches [] (array/T Case)
+(export/fn result-branches [] (array/T Case)
   (result-forms (array/literal ResultForm (variant _ Paired) (variant _ Nested))))
 
 ; Propagates an error helper, maps data to a helper or supplies a helper on an absent option.
-(fn helper-propagation [] (array/T Case)
+(export/fn helper-propagation [] (array/T Case)
   (result-forms (array/literal ResultForm (variant _ ForwardError) (variant _ MapError) (variant _ Missing))))
 
 ; Only a selected helper can call the seed and the local row.
-(fn/private option-branch [(index i32/T)] Case
+(fn option-branch [(index i32/T)] Case
   (let/* [
     (captured (>= index 64))
     (i (if captured (- index 64) index))
@@ -553,9 +553,9 @@
     (task (if captured (text/format "(+ (seed) " pick ")") pick))
     (prefix (text/format
       "(import std/option :as o)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn/private keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] (o/T " (arrow false) ") "
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(fn keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] (o/T " (arrow false) ") "
       ":effects [] (if flag (variant _ Some (lambda [x y] " task ")) (variant _ None)))"))
     (call (text/format "(keep " (if captured (text/format ":seed " (argument seed-read) " :flag ") "")
       (if present "true" "false") ")"))
@@ -565,14 +565,14 @@
     (calls (if present (reads seed-read (if right (! read-left) read-left)) (if fallback 1 0)))
     (type (text/format "(-> bool/T " (if captured "(-> i32/T :effects [(row 1)]) " "") "(o/T " (arrow true) ") :effects [])"))]
     (application (variant _ Returned) prefix body (bit i 0) calls (if (and captured present) 6 3)
-      (array/literal _ (query "4 14" type)) 0 :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "4 6" type)) 0 :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks both arms of a match on a returned optional helper with a known flag.
-(fn option-branches [] (array/T Case) (array/init 192 option-branch))
+(export/fn option-branches [] (array/T Case) (array/init 192 option-branch))
 
-(enum/private Branch (Final) (EarlySome) (EarlyNone) (Discard) (Bind))
+(enum Branch (Final) (EarlySome) (EarlyNone) (Discard) (Bind))
 
-(fn/private nested-branch [(i i32/T) (nullable bool/T) (branch Branch :default (variant _ Final))] Case
+(fn nested-branch [(i i32/T) (nullable bool/T) (branch Branch :default (variant _ Final))] Case
   (let/* [
     (route (i32// i 32))
     (right (bit i 1))
@@ -595,41 +595,41 @@
       ((EarlyNone) (text/format "(do (if outer () (return (variant _ None))) " present ")"))))
     (prefix (text/format
       "(import std/option :as o)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn/private keep [(outer bool/T) (inner bool/T)] " (wrapper "") " :effects [] " body ")\n"))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(fn keep [(outer bool/T) (inner bool/T)] " (wrapper "") " :effects [] " body ")\n"))
     ; When the outer flag varies only the fallback may read and the executable probe passes false.
     (flags (match route (0 "true true") (1 "true false") (2 "false true") (_ "flag true")))
     (left (if dynamic (and right first) first))
     (other (if dynamic (and (! right) first) (! first)))
     (render (lambda [(limit text/T)] (text/format prefix
-      "(fn root [(flag bool/T)] i32/T" limit " (match (keep " flags ")"
+      "(export/fn root [(flag bool/T)] i32/T" limit " (match (keep " flags ")"
       " ((Some (" (if nullable "non-null" "Some") " h)) (h " (argument left) " " (argument other) "))"
       " ((Some " (if nullable "null" "(None)") ") (" (argument empty) ")) ((None) (" (argument absent) "))))")))
     (read (match route (0 (if right other left)) (1 empty) (_ absent)))
     (type (text/format "(-> bool/T bool/T " (wrapper slot) " :effects [])"))]
     (predict (variant _ Returned) (render (bound (bit i 0))) (render "") (if read 1 0) (if read 7 3) (bit i 0)
-      (array/literal _ (query "4 14" type)) :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "4 6" type)) :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Distinguishes missing outer options, empty inner options and present helpers.
-(fn nested-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i false))))
+(export/fn nested-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i false))))
 
 ; Distinguishes a present null reference from a missing option and a callable helper.
-(fn nullable-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i true))))
+(export/fn nullable-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i true))))
 
 ; Checks both early returns for each kind of wrapped helper.
-(fn early-branches [] (array/T Case)
+(export/fn early-branches [] (array/T Case)
   (array/init 512 (lambda [i]
     (nested-branch (i32/% i 128) (bit i 7) (if (bit i 8) (variant _ EarlyNone) (variant _ EarlySome))))))
 
 ; Checks option propagation before each wrapped helper in a sequence and an initializer.
-(fn propagated-branches [] (array/T Case)
+(export/fn propagated-branches [] (array/T Case)
   (array/init 512 (lambda [i]
     (nested-branch (i32/% i 128) (bit i 7) (if (bit i 8) (variant _ Bind) (variant _ Discard))))))
 
 ; Compare the written wrapper, a closed forwarding alias and a generic alias.
 ; Each result case chooses a different input at invocation.
-(fn/private wrapped-alias [(index i32/T)] Case
+(fn wrapped-alias [(index i32/T)] Case
   (let/* [
     (spelling (i32/% index 3))
     (i (i32// index 3))
@@ -655,8 +655,8 @@
       (_ "(Plan i32/T)")))
     (alias (match spelling
       (0 "")
-      (1 (text/format " (type/alias Plan " (wrapper "i32/T" false) ") (type/alias Forward Plan)"))
-      (_ (text/format " (type/alias (Plan A) " (wrapper "A" false) ")"))))
+      (1 (text/format " (export/type Plan " (wrapper "i32/T" false) ") (export/type Forward Plan)"))
+      (_ (text/format " (export/type (Plan A) " (wrapper "A" false) ")"))))
     (hit (if right "(lambda [x y] (y))" "(lambda [x y] (x))"))
     (miss (if right "(lambda [x y] (x))" "(lambda [x y] (y))"))
     (yes (match route
@@ -670,8 +670,8 @@
       (2 (text/format "(variant _ Err " miss ")"))
       (_ (text/format "(variant _ Some (variant _ Err (variant _ Some " miss ")))"))))
     (prefix (text/format "(import std/option :as o)\n(import std/result :as r)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)" alias "\n"
-      "(fn/private keep [(flag bool/T)] " name " :effects [] (if flag " yes " " no "))"))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/fn local [] i32/T 3)" alias "\n"
+      "(fn keep [(flag bool/T)] " name " :effects [] (if flag " yes " " no "))"))
     (pattern (match route
       (0 "(non-null h)")
       (1 "(Some h)")
@@ -686,18 +686,18 @@
     (reads (if (and (! missing) uses-right) (! read-left) read-left))
     (type (text/format "(-> bool/T " (wrapper "i32/T" true) " :effects [])"))]
     (application (variant _ Returned) prefix body (bit i 0) (if reads 1 0) 3
-      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "5 6" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks that naming a whole helper wrapper preserves its invocation rows and representation.
-(fn wrapped-aliases [] (array/T Case) (array/init 192 wrapped-alias))
+(export/fn wrapped-aliases [] (array/T Case) (array/init 192 wrapped-alias))
 
 ; The second helper uses the same callbacks and adds ten so the result identifies the branch.
-(fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
+(fn helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
   (text/format
-    "(fn/private bump [(seed (-> i32/T" (if (text/= binder "") "" " :effects [(row E)]") "))] "
+    "(fn bump [(seed (-> i32/T" (if (text/= binder "") "" " :effects [(row E)]") "))] "
     (policy-type "i32/T" right binder row) " :effects [] "
     "(lambda [x y] (do (seed) (+ 10 " (if right "(y)" "(x)") "))))\n"
-    "(fn/private (choose A) [(flag bool/T) (first A) (last A)] A "
+    "(fn (choose A) [(flag bool/T) (first A) (last A)] A "
     (match route
       (10 "(let saved first (if flag saved (let first last first)))")
       (11 "(let result (select first last flag) result)")
@@ -708,7 +708,7 @@
       (_ "(do (if flag (return first) ()) (return last))")) ")\n"))
 
 ; Invokes the captured callback twice on the second path so a host trace distinguishes the lambdas.
-(fn/private helper-body [(route i32/T) (right bool/T)] text/T
+(fn helper-body [(route i32/T) (right bool/T)] text/T
   (let/* [
     (pick (if right "(y)" "(x)"))
     (once (text/format "(lambda [x y] (do (seed) " pick "))"))
@@ -725,7 +725,7 @@
 
 ; The captured callback runs before the selected input on each invocation.
 ; Only the input callback supplies the result of the generic helper.
-(fn/private combined-helper [(index i32/T)] Case
+(fn combined-helper [(index i32/T)] Case
   (let/* [
     (named (bit index 0))
     (i (i32// index 2))
@@ -742,25 +742,25 @@
     (binder (if named "(row E)" ""))
     (row (text/format "(call seed) " (if named binder slot)))
     (prefix (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n"
-      "(fn/private (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))"
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n"
+      "(fn (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))"
       (if choose " (flag bool/T)" "") "] " (policy-type "A" right binder row)
       " :effects [] " (helper-body route right) ")\n"
       (match route
-        ((:or 2 6) "(fn/private (erase A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) h)\n")
-        (4 "(fn/private (carry A) [(value A)] A value)\n")
-        (7 (text/format "(fn/private (pick A) [(left A) (right A)] A "
+        ((:or 2 6) "(fn (erase A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) h)\n")
+        (4 "(fn (carry A) [(value A)] A value)\n")
+        (7 (text/format "(fn (pick A) [(left A) (right A)] A "
           "(let result (let/* [(saved left) (_ (local)) (copy saved)] (do (local) copy)) result))\n"))
-        (8 (text/format "(fn/private (prepare A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) "
+        (8 (text/format "(fn (prepare A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) "
           "(let _ (local) (do (local) h)))\n"))
-        (9 "(fn/private (use A) [(h A)] A (do (read) h))\n")
+        (9 "(fn (use A) [(h A)] A (do (read) h))\n")
         (_ :when wrapper (helper-choice route right binder row))
         (_ ""))))
     (inline (>= route 3))
     (call (text/format "(g " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
-      (text/format prefix "(fn root [] i32/T" limit " (let h "
+      (text/format prefix "(export/fn root [] i32/T" limit " (let h "
         (if (= route 5)
           (text/format "(let/* [(build keep) (maker build)] (maker " (argument seed) "))")
           (text/format "(keep " (argument seed) (if choose (if x " true" " false") "") ")"))
@@ -785,13 +785,13 @@
     (predict (if (and setup (! seed) (= hits 0)) (variant _ Direct) (variant _ Returned))
       (render (bound allow)) (render "")
       calls (+ bonus (+ (* count 3) (* hits 4))) allow
-      (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "3 7" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 1536 combined-helper))
+(export/fn combined-helpers [] (array/T Case) (array/init 1536 combined-helper))
 
 ; The arrow has no written row, so the body alone identifies the input that stays unread.
-(fn/private plain-helper [(index i32/T)] Case
+(fn plain-helper [(index i32/T)] Case
   (let/* [
     (allow (bit index 0))
     (right (bit index 1))
@@ -803,26 +803,26 @@
     (call (text/format "(g " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
       (text/format
-        "(import/fn read \"env\" \"read\" [] i32/T)\n"
-        "(fn local [] i32/T 3)\n"
-        "(fn/private keep [(seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
+        "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(export/fn local [] i32/T 3)\n"
+        "(fn keep [(seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
         "(lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
-        "(fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g h "
+        "(export/fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g h "
         (if again (text/format "(+ " call " (h " (argument y inline) " " (argument x inline) "))") call) ")))")))
     (count (if again 2 1))
     (hits (if again (reads x y) (if (if right y x) 1 0)))
     (type "(-> (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")]
     (predict (variant _ Returned) (render (bound allow)) (render "")
       (+ hits (if seed count 0)) (+ (* count 3) (* hits 4)) allow
-      (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports "(effects)")))))
+      (array/literal _ (query "3 5" type)) :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Compares named and inline callbacks passed to a returned helper without a row.
-(fn plain-helpers [] (array/T Case) (array/init 128 plain-helper))
+(export/fn plain-helpers [] (array/T Case) (array/init 128 plain-helper))
 
-(enum/private Choice (Captured) (Conditional) (Eager) (Setup))
+(enum Choice (Captured) (Conditional) (Eager) (Setup))
 
 ; Moving the choice outside the lambda must preserve the selected targets at each call.
-(fn/private captured-helper [(index i32/T) (choice Choice)] Case
+(fn captured-helper [(index i32/T) (choice Choice)] Case
   (let/* [
     (allow (bit index 0))
     (flag (bit index 1))
@@ -841,9 +841,9 @@
     (args (text/format " " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
       (text/format
-        "(import/fn read \"env\" \"read\" [] i32/T)\n"
-        "(fn local [] i32/T 3)\n"
-        "(fn/private keep [(flag bool/T) (seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T)" (bound setup) " "
+        "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(export/fn local [] i32/T 3)\n"
+        "(fn keep [(flag bool/T) (seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T)" (bound setup) " "
         (match choice
           ((Setup) :when named (text/format "(do " step " (if flag (lambda [x y] (do (seed) (x))) (lambda [x y] (y)))))\n"))
           ((Setup) (text/format "(let/* [(v " step ") (bias (+ v 1))] "
@@ -854,7 +854,7 @@
             "(if flag (return (lambda [x y] (do (seed) (x)))) "
             "(if flag (lambda [x y] (read)) (lambda [x y] (y)))))\n"))
           ((Conditional) "(if flag (lambda [x y] (do (seed) (x))) (lambda [x y] (y))))\n"))
-        "(fn root [] i32/T" limit " (let/* [(a " (make flag) ") (b " (make (! flag)) ")] "
+        "(export/fn root [] i32/T" limit " (let/* [(a " (make flag) ") (b " (make (! flag)) ")] "
         (if again (text/format "(+ (a" args " (b" args ")") (text/format "(a" args)) "))")))
     (hits (if again (reads x y) (if (if flag x y) 1 0)))
     (calls (+ hits (if (and seed (or flag again)) 1 0)))
@@ -864,27 +864,27 @@
     ; Both factories run even when the caller invokes only the first helper.
     (predict (if (and setup (= calls 0)) (variant _ Prepared) (variant _ Returned)) (render (bound allow)) (render "")
       (+ calls (if setup 2 0)) (+ (* (if again 2 1) (+ 3 bias)) (* hits 4)) allow
-      (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports report)))))
+      (array/literal _ (query "3 5" type)) :reports (variant _ Some (new Reports report)))))
 
 ; Compares the effects of invoking one or both helpers selected by opposite captured flags.
-(fn captured-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Captured)))))
+(export/fn captured-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Captured)))))
 
 ; Compares the same invocations when the producer chooses which lambda to return.
-(fn chosen-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i (variant _ Conditional)))))
+(export/fn chosen-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i (variant _ Conditional)))))
 
 ; Compares both invocations when select evaluates two lambdas before choosing the helper.
-(fn eager-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Eager)))))
+(export/fn eager-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Eager)))))
 
 ; Counts setup before an if or select separately from the chosen callback invocations.
-(fn setup-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i (variant _ Setup)))))
+(export/fn setup-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i (variant _ Setup)))))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
-(struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
+(struct Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
 
-(fn/private factory [(body text/T) (nullable bool/T :default false) (uses-option bool/T :default false)] Factory
+(fn factory [(body text/T) (nullable bool/T :default false) (uses-option bool/T :default false)] Factory
   (new Factory body nullable uses-option))
 
-(fn/private result-row [(item Factory) (i i32/T) (spelling i32/T)] Case
+(fn result-row [(item Factory) (i i32/T) (spelling i32/T)] Case
   (let/* [
     (x (bit i 4))
     (y (bit i 3))
@@ -905,15 +905,15 @@
       (1 (text/format "[(f (-> A :effects [(row E)]))] " (result "(-> A :effects [(row E)])") " :effects []"))
       (_ (text/format "[(f (-> A))] " (result "(-> A)")))))
     (prefix (text/format (if (get item uses-option) "(import std/option) " "")
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " (get item body) ")"))
+      "(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(export/fn local [] i32/T 3)\n(fn (keep A) " contract " " (get item body) ")"))
     (row "(-> A :effects [(row 0)])")
     (type (text/format "(-> " row " " (result row) " :effects [])"))]
     (application (variant _ Returned) prefix root (bit i 0) (reads (and (! discard) x) y)
-      (if discard 3 6) (array/literal _ (query "3 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+      (if discard 3 6) (array/literal _ (query "3 6" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks that each result row is instantiated independently, including when an alias is reused.
-(fn result-rows [] (array/T Case)
+(export/fn result-rows [] (array/T Case)
   (let bodies (array/literal _
     (factory "(ref/require-non-null (ref/nullable (lambda [] (f))))")
     (factory "(let h (ref/nullable (lambda [] (f))) (ref/require-non-null h))")

@@ -6,7 +6,7 @@ Use `(compile expr)` in a function, test or global initializer to evaluate a clo
 The result keeps its dX type and becomes a constant in the emitted program.
 
 ```dx
-(fn/private fib [(n i32/T)] i32/T
+(fn fib [(n i32/T)] i32/T
   (if (< n 2)
     n
     (+ (fib (- n 1)) (fib (- n 2)))))
@@ -66,9 +66,9 @@ A [global](globals.md) can use a computed value as its initial value or as a con
 An ordinary function call still needs `compile` to supply a constant.
 
 ```dx
-(fn/private half [(n i32/T)] i32/T (i32/div n 2))
-(global/private capacity i32/T (compile (half 84)))
-(global/private (mut remaining) i32/T (global/get capacity))
+(fn half [(n i32/T)] i32/T (i32/div n 2))
+(global capacity i32/T (compile (half 84)))
+(global (mut remaining) i32/T (global/get capacity))
 
 (test "each instance starts with the computed capacity"
   (= 42 (global/get remaining)))
@@ -92,10 +92,10 @@ Intermediate strings are subject to the ordinary [evaluation limits](#evaluation
 ```dx
 (import std/text)
 
-(fn/private caption [(count i32/T)] text/T
+(fn caption [(count i32/T)] text/T
   (text/format "Index of " count " entries"))
 
-(global/private heading text/T (compile (caption 42)))
+(global heading text/T (compile (caption 42)))
 
 (test "the index heading is available at startup"
   (text/= (global/get heading) "Index of 42 entries"))
@@ -112,7 +112,7 @@ A computed float keeps its exact result bits, including the sign of zero.
 For example, this [global](globals.md) holds the square root of 1,764.
 
 ```dx
-(global/private root f64/T (compile (f64/sqrt (f64/literal 1764))))
+(global root f64/T (compile (f64/sqrt (f64/literal 1764))))
 
 (test "a computed floating-point initializer"
   (f64/= (global/get root) (f64/literal 42)))

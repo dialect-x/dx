@@ -4,15 +4,15 @@
 (import std/map)
 (import std/text)
 
-(type/alias/private Index (map/T i32/T i32/T))
+(type/alias Index (map/T i32/T i32/T))
 
-(fn/private index-range [(start i32/T) (count i32/T)] Index
+(fn index-range [(start i32/T) (count i32/T)] Index
   (let items ((map/create i32/T i32/T))
     (do
       (iter/for-each (iter/range 0 count) (lambda [i] (map/put items (+ start i) i)))
       items)))
 
-(fn/private measure [(name text/T) (rounds i32/T) (left Index) (right Index) (expected i32/T)] unit/T
+(fn measure [(name text/T) (rounds i32/T) (left Index) (right Index) (expected i32/T)] unit/T
   (let common (map/intersection left right)
     (do
       (if (and (= (map/size common) expected)
@@ -20,7 +20,7 @@
           (and (map/contains-entry left key value) (map/contains right key))))) () (trap))
       (sample/measure-sum name rounds expected (lambda [] (map/size (map/intersection left right)))))))
 
-(fn/private workload [(name text/T) (rounds i32/T) (remove-start i32/T) (remove-end i32/T)
+(fn workload [(name text/T) (rounds i32/T) (remove-start i32/T) (remove-end i32/T)
   (start i32/T) (count i32/T) (expected i32/T)] sample/Workload
   (new sample/Workload name
     (lambda [label]

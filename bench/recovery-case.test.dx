@@ -8,8 +8,8 @@
 
 (test "the source comparison covers every declaration and every export in order"
   (text/= (fixture/expected 2)
-    (text/format "(fn/private f0 [(p0 i32/T)] i32/T\n  (i32/+ p0 0))\n"
-      "(fn/private f1 [(p0 i32/T)] i32/T\n  (i32/+ p0 1))\n"
+    (text/format "(fn f0 [(p0 i32/T)] i32/T\n  (i32/+ p0 0))\n"
+      "(fn f1 [(p0 i32/T)] i32/T\n  (i32/+ p0 1))\n"
       "(export \"sum0\" f0)\n(export \"sum1\" f1)")))
 
 (test "the recovery fixture exercises more than one UTF-16 transfer page"

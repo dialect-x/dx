@@ -1,12 +1,12 @@
 ; Supplies opaque values for pattern tests.
 (namespace ticket
-  (enum/opaque T (Secret i32/T))
+  (export/enum/opaque T (Secret i32/T))
 
   ; Creates a ticket without exposing its constructor.
-  (fn issue [(n i32/T)] T (variant T Secret n))
+  (export/fn issue [(n i32/T)] T (variant T Secret n))
 
   ; Reads the stored value inside its declaring namespace.
-  (fn read [(t T)] i32/T
+  (export/fn read [(t T)] i32/T
     (match t ((Secret n) n))))
 
 (test "a guard can use an opaque value before the fallback consumes it"
@@ -16,16 +16,16 @@
       (_ false)))
     (and (read (ticket/issue 42)) (! (read (ticket/issue 7))))))
 
-(fn/private keep [(t ticket/T)] ticket/T
+(fn keep [(t ticket/T)] ticket/T
   (match t ((:as _ original) original)))
 
 (test "a wildcard alias preserves an opaque value without inspecting its constructor"
   (= (ticket/read (keep (ticket/issue 42))) 42))
 
-(enum/private Value (Left i32/T) (Right i32/T) (Empty))
-(enum/private Packet (Wrap Value))
+(enum Value (Left i32/T) (Right i32/T) (Empty))
+(enum Packet (Wrap Value))
 
-(fn/private unpack [(p Packet)] i32/T
+(fn unpack [(p Packet)] i32/T
   (match p
     ((Wrap (:as (:or (Left n) (Right n)) item))
       (match item
@@ -41,9 +41,9 @@
     (= (unpack (variant _ Wrap (variant _ Empty))) 0)))
 
 ; Counts evaluations of match subjects and guards.
-(global (mut visits) i32/T 0)
+(export/global (mut visits) i32/T 0)
 
-(fn/private text-route [(s text/T) (accept bool/T)] i32/T
+(fn text-route [(s text/T) (accept bool/T)] i32/T
   (block :done
     (match (do (global/set visits (+ 1 (global/get visits))) s)
       ((:or "family-a" "family-b" "family-c" "family-d" "family-e" "family-f"
@@ -86,7 +86,7 @@
     (_ (u16-array/fill units 0 original 2))]
     (and (= selected 5) (= (text-route "🙂" true) 6))))
 
-(fn/private wrapped-route [(name text/T) (accept bool/T :default true)] i32/T
+(fn wrapped-route [(name text/T) (accept bool/T :default true)] i32/T
   (match name
     ("" 0)
     ("x" 1)
@@ -111,7 +111,7 @@
     (= (wrapped-route "01234567890123456789012345678901x") -1)
     (= (wrapped-route "outside") -1)))
 
-(fn/private visit [] Value
+(fn visit [] Value
   (do
     (global/set visits (+ (global/get visits) 1))
     (variant _ Empty)))
@@ -122,7 +122,7 @@
       (= (match (visit) (_ 42)) 42)
       (= (global/get visits) (+ before 1)))))
 
-(fn/private guarded-packet [(p Packet) (accept bool/T)] i32/T
+(fn guarded-packet [(p Packet) (accept bool/T)] i32/T
   (match p
     ((Wrap (:as (:or (Left (:or 1 2)) (Left (:range 2 3)) (Right 4)) item))
       :when (do (global/set visits (+ (global/get visits) 1)) accept)
@@ -139,7 +139,7 @@
       (= (guarded-packet (variant _ Wrap (variant _ Empty)) true) 0)
       (= (global/get visits) (+ before 3)))))
 
-(fn/private choose [(flag bool/T)] i32/T
+(fn choose [(flag bool/T)] i32/T
   (match (do (global/set visits (+ (global/get visits) 1)) flag)
     (false (if flag (trap) 3))
     (true (if flag 7 (trap)))))
@@ -157,10 +157,10 @@
       (false 3)))
     (and (= (read true false) 2) (= (read true true) 1) (= (read false true) 3))))
 
-(struct/private Box [(n i32/T)])
-(enum/private Row (Cells (Nullable Box) (Nullable Box)) (Code text/T i64/T))
+(struct Box [(n i32/T)])
+(enum Row (Cells (Nullable Box) (Nullable Box)) (Code text/T i64/T))
 
-(fn/private read-row [(row Row)] i32/T
+(fn read-row [(row Row)] i32/T
   (match row
     ((Cells (non-null left) (non-null right)) :when (> (get left n) 0)
       (+ (get left n) (get right n)))
@@ -190,7 +190,7 @@
     (= (read-row (variant _ Code "b" (i64/literal "-9223372036854775808"))) 1)
     (= (read-row (variant _ Code "c" (i64/literal "-9223372036854775808"))) 3)))
 
-(enum/private Flag (non-null bool/T) (Empty))
+(enum Flag (non-null bool/T) (Empty))
 
 (test "the subject type distinguishes a presence pattern from a constructor with the same name"
   (let flag (variant Flag non-null true)
@@ -199,7 +199,7 @@
       ((non-null (Empty)) false)
       (null false))))
 
-(fn/private classify [(n i32/T)] i32/T
+(fn classify [(n i32/T)] i32/T
   (match n
     ((:or 2 -2 1) 10)
     ((:or 0 3) 20)
@@ -218,7 +218,7 @@
     (= (classify 4) 30)
     (= (classify 2147483647) 30)))
 
-(fn/private fallback [(n i32/T)] i32/T
+(fn fallback [(n i32/T)] i32/T
   (block :done
     (+ 100 (match (do (global/set visits (+ 1 (global/get visits))) n)
       (0 7)
@@ -241,9 +241,9 @@
     (keep (lambda [(x eq/T)] (match x ((non-null original) original))))]
     (ref/same value (keep value))))
 
-(enum/private Order (Forward Box i32/T) (Reverse i32/T bool/T Box) (Wrapped Box i32/T bool/T))
+(enum Order (Forward Box i32/T) (Reverse i32/T bool/T Box) (Wrapped Box i32/T bool/T))
 
-(fn/private reordered [(item Order)] (-> i32/T)
+(fn reordered [(item Order)] (-> i32/T)
   (match item
     ((:or (Forward box n) (Reverse n _ box) (Wrapped box n true))
       :when (> n 0) (lambda [] (+ (get box n) n)))
@@ -258,9 +258,9 @@
       (= (apply (reordered (variant _ Wrapped box 3 true))) 43)
       (= (apply (reordered (variant _ Wrapped box 3 false))) -1))))
 
-(enum/private Message (Skip) (Payload Box i64/T) (Abort) (Number i32/T))
+(enum Message (Skip) (Payload Box i64/T) (Abort) (Number i32/T))
 
-(fn/private reader [(message Message)] (-> i32/T)
+(fn reader [(message Message)] (-> i32/T)
   (match message
     ((Number n) (lambda [] n))
     ((Skip) (lambda [] 0))
@@ -287,7 +287,7 @@
         (ref/same (apply (lambda [] box)) fresh))
       (_ false))))
 
-(fn/private later [(item (Nullable Message))] (-> i32/T)
+(fn later [(item (Nullable Message))] (-> i32/T)
   (match item
     (null (lambda [] -2))
     ((non-null message)
@@ -303,7 +303,7 @@
     (= (apply (later (ref/nullable (variant Message Number 7)))) 7)
     (= (apply (later (ref/nullable (variant Message Skip)))) 0)))
 
-(fn/private wide [(n i64/T)] i32/T
+(fn wide [(n i64/T)] i32/T
   (match n
     ((:range (i64/literal "-9223372036854775808") (i64/literal "9007199254740992")) 1)
     ((:range (i64/literal "9007199254740993") (i64/literal "9223372036854775807")) 2)))

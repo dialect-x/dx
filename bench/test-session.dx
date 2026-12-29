@@ -6,10 +6,10 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(reason text/T)] unit/T
+(fn fail [(reason text/T)] unit/T
   (do (cli/eprintln reason) (cli/exit 1)))
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes)
       (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer bytes)))
@@ -18,13 +18,13 @@
     (_ (fail "Cannot encode test benchmark"))))
 
 ; A shared instance would fail its second test.
-(fn/private suite [(count i32/T)] text/T
-  (text/format "(global (mut visits) i32/T 0)\n"
-    "(fn/private fresh [] bool/T (do (global/set visits (+ (global/get visits) 1)) (= (global/get visits) 1)))\n"
+(fn suite [(count i32/T)] text/T
+  (text/format "(export/global (mut visits) i32/T 0)\n"
+    "(fn fresh [] bool/T (do (global/set visits (+ (global/get visits) 1)) (= (global/get visits) 1)))\n"
     (text/join (array/init count (lambda [i] (text/format "(test \"case " (+ i 1) "\" (fresh))\n"))) "")))
 
 ; Predicts every test line and optional result from the generated suite size.
-(fn expected [(file text/T) (count i32/T) (details bool/T)] text/T
+(export/fn expected [(file text/T) (count i32/T) (details bool/T)] text/T
   (let/* [
     (output (text/format (text/join (array/init count (lambda [i]
       (text/format "ok " file " · case " (+ i 1) "\n"))) "")
@@ -37,7 +37,7 @@
         (text/format ",\"outcome\":\"passed\",\"results\":[" (text/join rows ",") "]")) ""))]
     (text/format "{\"status\":0,\"stdout\":" (json/quote output) ",\"stderr\":\"\"" extra "}")))
 
-(fn/private measure [(file text/T) (count i32/T) (request text/T)] unit/T
+(fn measure [(file text/T) (count i32/T) (request text/T)] unit/T
   (let/* [
     (_ (save "cases.test.dx" (suite count)))
     (answer (expected file count (text/= request "results")))

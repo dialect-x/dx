@@ -8,7 +8,7 @@
     ((Some n) (i64/= (i64/reinterpret-f64 n) (i64/literal "-9223372036854775808")))
     (_ false)))
 
-(fn/private rejects [(s text/T)] bool/T
+(fn rejects [(s text/T)] bool/T
   (match (f64/of-text s) ((None) true) (_ false)))
 
 (test "decimal parsing requires a complete ASCII significand and exponent"
@@ -21,7 +21,7 @@
 (test "overflow is rejected even when the biased exponent reaches the sign bit"
   (and (rejects "0749e306") (rejects "-1e309") (rejects "1.7976931348623159e308")))
 
-(fn/private same-bits [(s text/T) (expected i64/T)] bool/T
+(fn same-bits [(s text/T) (expected i64/T)] bool/T
   (match (f64/of-text s)
     ((Some n) (i64/= (i64/reinterpret-f64 n) expected))
     (_ false)))

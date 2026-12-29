@@ -4,11 +4,11 @@
 (import std/result)
 (import std/text)
 
-(struct/private Item [(count i32/T)] :derive [json/Decode])
-(struct/private Batch [(items (array/T Item))] :derive [json/Decode])
-(enum/private Choice (Zero) (Value i32/T) :derive [json/Decode])
+(struct Item [(count i32/T)] :derive [json/Decode])
+(struct Batch [(items (array/T Item))] :derive [json/Decode])
+(enum Choice (Zero) (Value i32/T) :derive [json/Decode])
 
-(fn/private at [(source text/T) (problem json/LocatedError) (before text/T) (token text/T)] bool/T
+(fn at [(source text/T) (problem json/LocatedError) (before text/T) (token text/T)] bool/T
   (and (= (get problem start) (text/code-unit-length before))
     (text/= (text/slice-code-units source (get problem start) (get problem end)) token)))
 
@@ -73,7 +73,7 @@
         (_ false))
       (= (array/get calls 0) 2))))
 
-(fn/private reject [(s text/T) (cause json/DecodeError)] json/LocatedError
+(fn reject [(s text/T) (cause json/DecodeError)] json/LocatedError
   (match (json/read-located s (lambda [_] (result/T unit/T json/DecodeError) (raise cause)))
     ((Err error) error)
     (_ (trap))))

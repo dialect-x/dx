@@ -2,14 +2,14 @@
 (import std/json)
 (import std/text)
 
-(fn/private formats [(source text/T) (expected text/T)] bool/T
+(fn formats [(source text/T) (expected text/T)] bool/T
   (match (json/try-format source)
     ((Ok output)
       (and (text/= output expected)
         (match (json/try-format output) ((Ok again) (text/= output again)) (_ false))))
     (_ false)))
 
-(fn/private (writes (Item json/Encode)) [(value Item) (expected text/T)] bool/T
+(fn (writes (Item json/Encode)) [(value Item) (expected text/T)] bool/T
   (match (json/write-pretty value)
     ((Ok output) (text/= output expected))
     (_ false)))

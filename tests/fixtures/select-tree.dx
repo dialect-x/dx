@@ -3,11 +3,11 @@
 (import std/text)
 (import query-file :as file)
 
-(fn/private listing [(path text/T)] text/T
+(fn listing [(path text/T)] text/T
   (text/format "{\"path\":" (json/quote path) "}"))
 
 ; Keeps projected and original offsets independent of the reader under test.
-(fn/private field [(path text/T) (start i32/T) (end i32/T) (value text/T)
+(fn field [(path text/T) (start i32/T) (end i32/T) (value text/T)
   (from i32/T) (until i32/T)] text/T
   (text/format "{\"path\":" (json/quote (text/format path "#sexp"))
     ",\"line\":1,\"column\":" (+ start 1) ",\"start\":" start ",\"end\":" end
@@ -16,7 +16,7 @@
     ",\"start\":" from ",\"end\":" until "}}"))
 
 ; Writes reference files and the expected ordered matches under one directory.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array root)
       (let/* [

@@ -9,7 +9,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private frame [] (p/T text/T)
+(fn frame [] (p/T text/T)
   (let/* [
     (spaces (p/take-while1 "space" (lambda [c] (= c 32))))
     (index (p/between spaces (p/take-while1 "frame" ascii/is-digit) (p/literal ":")))
@@ -18,7 +18,7 @@
     (description (p/right (p/literal " - ") (p/take-while (lambda [c] true))))]
     (p/between (p/right index spaces) offset description)))
 
-(fn/private rows [(trace text/T)] (array/T i32/T)
+(fn rows [(trace text/T)] (array/T i32/T)
   (if (! (text/contains trace "wasm trap:")) (array/literal _)
     (let/* [
       (row (frame))
@@ -29,7 +29,7 @@
 
 ; Extracts ordered byte offsets only from a Wasmtime trap naming the private command.
 ; Preserves a frame outside the source map range as an unmapped offset of -1.
-(fn offsets [(path text/T) (source text/T)] (array/T i32/T)
+(export/fn offsets [(path text/T) (source text/T)] (array/T i32/T)
   (let/* [
     (parts (text/split source (text/format "Error: failed to run main module `" path "`")))
     (n (array/length parts))]
@@ -40,7 +40,7 @@
           (_ (array/literal _)))))))
 
 ; Retain the last 128 KiB even when a diagnostic crosses a read boundary.
-(fn/private mirror [] (result/T byte-array/T i32/T)
+(fn mirror [] (result/T byte-array/T i32/T)
   (let/* [
     (limit 131072)
     (ring (byte-array/repeat 0 limit))

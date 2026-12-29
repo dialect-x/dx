@@ -16,7 +16,7 @@ groups=(globals active mid required leaf reference)
 for name in "${groups[@]}" view size; do recover_source "$name" "$name-all"; done
 recover_source globals alias alias
 recover_source reference keep keep
-count_forms keep '(struct ' 3
+count_forms keep '(export/struct ' 3
 compile_recovered "${groups[@]/%/-all}" view-all size-all alias keep {globals,leaf,reference}-direct
 "${engine[@]}" --dir "$work::." "$work/check.wasm"
 for name in "${groups[@]}"; do recover_source "$name-all" "$name-again"; done

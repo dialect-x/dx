@@ -1,5 +1,5 @@
 ; Calls an inner lambda that only needs the live captures.
-(fn nested [(n i32/T)] i32/T
+(export/fn nested [(n i32/T)] i32/T
   (let/* [
     (dead "never")
     (outer (lambda [(x i32/T)] i32/T

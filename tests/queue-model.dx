@@ -6,10 +6,10 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Item [(value i32/T)])
-(struct/private State [(actual (queue/T Item)) (expected (array/T Item)) (trace text/T)])
+(struct Item [(value i32/T)])
+(struct State [(actual (queue/T Item)) (expected (array/T Item)) (trace text/T)])
 
-(fn/private matches [(q (queue/T Item)) (items (array/T Item))] bool/T
+(fn matches [(q (queue/T Item)) (items (array/T Item))] bool/T
   (let cursor (iter/of-queue q)
     (and
       (iter/all (iter/of-array items) (lambda [item]
@@ -24,7 +24,7 @@
         ((Ok count) (= count (array/length items)))
         (_ false)))))
 
-(fn/private extend [(states (vector/T State)) (state State) (items (array/T Item))] bool/T
+(fn extend [(states (vector/T State)) (state State) (items (array/T Item))] bool/T
   (let/* [
     (q (get state actual))
     (xs (get state expected))
@@ -52,7 +52,7 @@
         (matches q xs)))))
 
 ; Returns a shortest failing history or empty text when all 1,093 histories agree.
-(fn failure [] text/T
+(export/fn failure [] text/T
   (let/* [
     (items (array/literal _ (new Item 7) (new Item 7)))
     (states (vector/single (new State ((queue/empty Item)) (array/literal Item) "empty")))]
@@ -66,7 +66,7 @@
       ((None) ""))))
 
 ; Reuses a single list for many independent queues in a bounded heap.
-(fn shared [] i32/T
+(export/fn shared [] i32/T
   (let xs (list/of-iter (iter/range 1 4097))
     (iter/fold (iter/range 0 512) 0 (lambda [total _]
       (match (queue/pop (queue/of-list xs))
@@ -74,4 +74,4 @@
         (_ (trap)))))))
 
 ; Exposes the result to Wasm hosts without requiring a text decoder.
-(fn passed [] bool/T (text/= (failure) ""))
+(export/fn passed [] bool/T (text/= (failure) ""))

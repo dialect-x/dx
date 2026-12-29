@@ -1,7 +1,7 @@
-(struct/private Row [(value i32/T)])
-(struct/private Node [(next (Nullable Node)) (row (Nullable Row))])
+(struct Row [(value i32/T)])
+(struct Node [(next (Nullable Node)) (row (Nullable Row))])
 
-(fn/private choose [(flag bool/T)] (Nullable Row)
+(fn choose [(flag bool/T)] (Nullable Row)
   (if flag (ref/nullable (new Row 42)) (ref/null Row)))
 
 (test "null survives storage in a recursive record and capture by a closure"

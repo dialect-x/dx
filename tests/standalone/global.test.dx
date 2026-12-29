@@ -1,12 +1,12 @@
-(type/alias Flag bool/T)
-(struct Settings [(active Flag) (options (array/T bool/T))])
+(export/type Flag bool/T)
+(export/struct Settings [(active Flag) (options (array/T bool/T))])
 
 (namespace flag
-  (global enabled bool/T (as bool/T true)))
+  (export/global enabled bool/T (as bool/T true)))
 
-(global copy bool/T (as Flag (global/get flag/enabled)))
-(global disabled bool/T false)
-(global settings Settings
+(export/global copy bool/T (as Flag (global/get flag/enabled)))
+(export/global disabled bool/T false)
+(export/global settings Settings
   (new Settings
     {options (array/literal Flag (global/get disabled) (global/get copy))
       active (global/get copy)}))
@@ -18,10 +18,10 @@
       (! (array/get (get config options) 0))
       (array/get (get config options) 1))))
 
-(global small f32/T (f32/literal "-0"))
-(global wide f64/T (f64/literal -0))
-(global payload f64/T (f64/from-bits -1048576 1))
-(global exact i64/T (i64/literal "+009007199254740993"))
+(export/global small f32/T (f32/literal "-0"))
+(export/global wide f64/T (f64/literal -0))
+(export/global payload f64/T (f64/from-bits -1048576 1))
+(export/global exact i64/T (i64/literal "+009007199254740993"))
 
 (test "numeric globals retain signed zero at both widths, NaN payloads and low integer bits"
   (and

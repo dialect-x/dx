@@ -92,7 +92,7 @@ When comparing an affected run with full discovery, check each file’s ordered 
 For a helper that runs as a separate program, exercise its [launcher](../../../tests/markdown-discovery.sh) because an import graph can miss that dependency.
 If the selection lacks a needed form, [verify a short example](references/thin.md#check-the-assigned-copy) with the worker’s compiler before sending it.
 For a public function, include the [summary above its declaration](../../../tests/wasm/text/trie.dx) in the example and check [comment placement](../dx/references/language/syntax.md#documentation-comments) in the returned diff.
-For a tools-off helper with a fixed public signature, supply the checked `(fn ...)` declaration and request only the body.
+For a tools-off helper with a fixed public signature, supply the checked `(export/fn ...)` declaration and request only the body.
 Compile a caller before testing the algorithm.
 For a `match` arm that needs the original value, include a [catch-all binding](../dx/references/language/control.md) such as `((:as _ c) (+ c 1))`.
 

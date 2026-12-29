@@ -2,10 +2,10 @@
 (import array-preview)
 
 ; Reads the checked nested array through the common reference type.
-(import/fn value "expr" "value" [] eq/T)
+(export/import/fn value "expr" "value" [] eq/T)
 
 ; Uses the checked type to distinguish layouts that share a runtime representation.
-(fn/private load [(items eq/T) (type text/T)] array-preview/TextRows
+(fn load [(items eq/T) (type text/T)] array-preview/TextRows
   (match type
     ("(array/T (array/T text/T))"
       (let rows (ref/cast (array/T (array/T text/T)) items)

@@ -3,12 +3,12 @@
 (import std/option)
 (import std/text)
 
-(fn/private issue [(source text/T)] text/T
+(fn issue [(source text/T)] text/T
   (let entries (get (check/inspect-source source) entries)
     (option/value-or (get (array/get entries 0) issue) "")))
 
-(fn/private summary [(body text/T)] text/T
-  (issue (text/format "; " body "\n(fn read [(x i32/T)] i32/T x)")))
+(fn summary [(body text/T)] text/T
+  (issue (text/format "; " body "\n(export/fn read [(x i32/T)] i32/T x)")))
 
 (test "module headers need a summary and a blank line before code"
   (and
@@ -22,12 +22,22 @@
 (test "public inventory preserves lines, opaque forms and tail summaries"
   (let/* [
     (s (text/format "(import std/text)\r(impl X Y) (test \"ok\" true)\r\n"
-      "(fn/private f [] i32/T 0) (struct/opaque&private Hidden [])\n"
-      "; Detached.\n\n(struct/opaque Public []) (enum T (A)) ; Describes T."))
+      "(fn f [] i32/T 0) (struct Hidden [])\n"
+      "; Detached.\n\n(export/struct/opaque Public []) (export/enum T (A)) ; Describes T."))
     (entries (get (check/inspect-source s) entries))]
     (match entries
       ((:array {line 6 head "struct/opaque" issue (Some "expected a documentation summary")}
         {line 6 head "enum" issue (None)}) true)
+      (_ false))))
+
+(test "named and grouped exports check only the declarations they expose"
+  (let source (text/format "(fn hidden [] unit/T ()) (export answer)\n"
+    "; Answers.\n(fn answer [] i32/T 42)\n(export/* (struct Box [])\n"
+    "  ; Calls.\n  (fn call [] i32/T (answer)))")
+    (match (get (check/inspect-source source) entries)
+      ((:array {line 3 head "fn" issue (None)}
+        {line 4 head "struct" issue (Some "expected a documentation summary")}
+        {line 6 head "fn" issue (None)}) true)
       (_ false))))
 
 (test "summaries reject missing or redundant markers and repeated instructions"
@@ -46,9 +56,9 @@
 (test "unit annotations stay distinct from parameter and return descriptions"
   (text/= (summary "Reads.\n; @param-unit x ms\n; @returns-unit ms\n; @param x Time.\n; @returns Time.") ""))
 
-(fn/private generic [(name text/T)] text/T
+(fn generic [(name text/T)] text/T
   (issue (text/format "; Applies a callback.\r\n; @param " name " Description.\r\n"
-    "(fn (apply A) [(step (-> A A)) ; Ignore (fake A).\r\n"
+    "(export/fn (apply A) [(step (-> A A)) ; Ignore (fake A).\r\n"
     "  (value A) (label text/T :default \";)\") ([x y] (pair/T A A)) (_ A)] A\r\n"
     "  (let local value (step local)))")))
 

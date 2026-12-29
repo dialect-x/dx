@@ -1,7 +1,7 @@
-(struct/private Row [(mut active bool/T) (value i32/T)])
-(enum/private Envelope (Held (Nullable Row)))
+(struct Row [(mut active bool/T) (value i32/T)])
+(enum Envelope (Held (Nullable Row)))
 
-(fn/private read [(x (Nullable Row))] i32/T
+(fn read [(x (Nullable Row))] i32/T
   (match x
     ((non-null {active true value n}) n)
     ((non-null {active false}) -1)
@@ -20,7 +20,7 @@
     ((non-null {active false}) false)
     (null false)))
 
-(fn/private payload [(x Envelope)] i32/T
+(fn payload [(x Envelope)] i32/T
   (match x
     ((Held null) 0)
     ((Held (non-null {active (:or true false) value n})) n)))
@@ -29,7 +29,7 @@
   (and (= (payload (variant Envelope Held (ref/null Row))) 0)
     (= (payload (variant Envelope Held (ref/nullable (new Row true 42)))) 42)))
 
-(fn/private first [(xs (Nullable (array/T (Nullable Row))))] i32/T
+(fn first [(xs (Nullable (array/T (Nullable Row))))] i32/T
   (match xs
     (null -1)
     ((non-null (:array (non-null {value n}) :rest)) n)

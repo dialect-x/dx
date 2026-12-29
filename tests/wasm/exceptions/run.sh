@@ -1,6 +1,6 @@
 # A valid sibling confirms the common declarations work before checking diagnostics.
 handler() {
-  printf '(tag stop []) (tag payload [i32/T]) (fn run [] i32/T %s)\n' "$2" >"$work/$1.dx"
+  printf '(tag stop []) (tag payload [i32/T]) (export/fn run [] i32/T %s)\n' "$2" >"$work/$1.dx"
   if [[ $# == 2 ]]; then
     compile_fixture "$1.dx" >"$work/$1.wasm"
   else

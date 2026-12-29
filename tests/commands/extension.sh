@@ -18,7 +18,7 @@ cat > access.dx <<'DX'
 (memory buffer 1 1)
 (export "memory" (memory buffer))
 (import/fn close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
-(fn transform [(length i32/T)] i32/T :effects [] (close length))
+(export/fn transform [(length i32/T)] i32/T :effects [] (close length))
 DX
 status=0
 "$repo/dx" build --module access.dx -o denied.wasm >out 2>err || status=$?

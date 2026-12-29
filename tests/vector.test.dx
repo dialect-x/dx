@@ -56,7 +56,7 @@
       (match out ((:array -1 -1 2 4 -1 -1) true) (_ false))
       (match (array/of-vector xs) ((:array 0 1 2 3 4 11 12 13) true) (_ false)))))
 
-(struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
+(struct (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
 
 (test "derived comparison uses vector contents and shorter prefixes sort first"
   (let/* [
@@ -74,12 +74,12 @@
         (match (order/compare x y) ((Greater) true) (_ false))))))
 
 ; Counts comparisons so the tests can detect visits to spare slots.
-(global (mut visits) i32/T 0)
-(struct/private Item [(n i32/T)])
-(fn/private visit [] unit/T (global/set visits (+ 1 (global/get visits))))
-(fn/private same [(a Item) (b Item)] bool/T
+(export/global (mut visits) i32/T 0)
+(struct Item [(n i32/T)])
+(fn visit [] unit/T (global/set visits (+ 1 (global/get visits))))
+(fn same [(a Item) (b Item)] bool/T
   (do (visit) (= (get a n) (get b n))))
-(fn/private compare [(a Item) (b Item)] order/T
+(fn compare [(a Item) (b Item)] order/T
   (do (visit) (order/compare (get a n) (get b n))))
 (impl equal/Eq Item (equal same))
 (impl order/Ord Item (compare compare))
@@ -129,7 +129,7 @@
         (ref/same (v/get xs 1) b)
         (ref/same (v/get xs 2) a)))))
 
-(fn/private triple [(middle i32/T)] (v/T Item)
+(fn triple [(middle i32/T)] (v/T Item)
   (let xs ((v/create Item))
     (do (v/push xs (new Item 1))
       (v/push xs (new Item middle))
@@ -175,7 +175,7 @@
         (do (v/push b (new Item 4))
           (and (! (equal/same a b)) (= (global/get visits) 10)))))))
 
-(struct/private Cell [(mut value i32/T)])
+(struct Cell [(mut value i32/T)])
 
 (test "a vector visitor sees only the original slots through both spare capacity and growth"
   (let/* [
@@ -328,7 +328,7 @@
       (match (v/find xs (lambda [_] (trap))) ((None) true) (_ false))
       (match ((v/find-map i32/T bool/T) xs (lambda [_] (trap))) ((None) true) (_ false)))))
 
-(fn/private second [(item Item)] bool/T
+(fn second [(item Item)] bool/T
   (match (get item n)
     (1 false)
     (2 true)

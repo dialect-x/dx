@@ -17,7 +17,7 @@ for root in one two; do
   cp "$compiler" "$root/lib/dx.wasm"
   value='true '
   if [[ $root == two ]]; then value=false; fi
-  printf '(fn ok [] bool/T %s)' "$value" >"$root/std/sample.dx"
+  printf '(export/fn ok [] bool/T %s)' "$value" >"$root/std/sample.dx"
   touch -t 200001010000 "$root/std/sample.dx"
 done
 if [[ $(uname -sm) == 'Linux x86_64' && $BASH_VERSINFO -ge 5 ]]; then
@@ -44,7 +44,7 @@ run one 0
 # Invalidate one dependency while keeping the byte count and modification time.
 cp -p two/std/sample.dx one/std/sample.dx
 run one 1
-printf '(fn ok [] bool/T true )' >|one/std/sample.dx
+printf '(export/fn ok [] bool/T true )' >|one/std/sample.dx
 touch -t 200001010000 one/std/sample.dx
 run one 0
 unset DX_COMPILER

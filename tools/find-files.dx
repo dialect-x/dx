@@ -7,16 +7,16 @@
 (import std/option)
 (import std/text)
 
-(fn/private show [(step directory/Step)] unit/T
+(fn show [(step directory/Step)] unit/T
   (match step
     ((Err problem)
       (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1)))
     ((Ok item) (cli/println (get item path)))))
 
-(fn/private list-files [(first bool/T) (files (iter/T directory/Step))] unit/T
+(fn list-files [(first bool/T) (files (iter/T directory/Step))] unit/T
   (iter/for-each (if first (iter/take files 1) files) show))
 
-(fn/private run [(first bool/T) (suffixes (array/T text/T)) (source (option/T text/T)) (root text/T)] unit/T
+(fn run [(first bool/T) (suffixes (array/T text/T)) (source (option/T text/T)) (root text/T)] unit/T
   (let files (repository-path/files root cli/read-directory :suffixes suffixes)
     (match source
       ((None) (list-files first files))

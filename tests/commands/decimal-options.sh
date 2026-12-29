@@ -113,7 +113,7 @@ cat > positional.dx <<'DX'
 (import std/option)
 (import std/text)
 
-(fn/private show [(x f64/T) (y f64/T) (z (option/T f64/T)) (tail (array/T f64/T))] unit/T
+(fn show [(x f64/T) (y f64/T) (z (option/T f64/T)) (tail (array/T f64/T))] unit/T
   (cli/println (text/format x "," y "," (option/value-or z (f64/literal 0)) "," (array/length tail))))
 
 (fn main [] unit/T

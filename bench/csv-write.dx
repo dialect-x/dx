@@ -3,11 +3,11 @@
 (import std/csv)
 (import std/text)
 
-(fn/private emit [(row csv/Row) (left i32/T)] text/T
+(fn emit [(row csv/Row) (left i32/T)] text/T
   (let result (csv/write-row row)
     (if (= left 1) result (emit row (- left 1)))))
 
-(fn/private measure [(name text/T) (row csv/Row) (expected text/T) (rounds i32/T)] unit/T
+(fn measure [(name text/T) (row csv/Row) (expected text/T) (rounds i32/T)] unit/T
   (sample/measure-text name expected (lambda [] (emit row rounds))))
 
 ; Times CSV rows with no quoting, punctuation, escaping and supplementary characters.

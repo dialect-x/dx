@@ -2,25 +2,25 @@
 (import std/text)
 
 ; Distinguishes opcode spaces and operations with special operands.
-(enum Kind (Scalar) (Indexed) (Simd) (Atomic) (Wait))
+(export/enum Kind (Scalar) (Indexed) (Simd) (Atomic) (Wait))
 
 ; Describes a memory instruction and its dynamic operands.
 ; A nonzero lane count requires a trailing literal index.
-(struct T [(kind Kind) (code i32/T) (type text/T) (natural i32/T) (count i32/T) (store bool/T) (lanes i32/T)])
+(export/struct T [(kind Kind) (code i32/T) (type text/T) (natural i32/T) (count i32/T) (store bool/T) (lanes i32/T)])
 
-(fn/private scalar [(code i32/T) (type text/T) (natural i32/T) (count i32/T)] (option/T T)
+(fn scalar [(code i32/T) (type text/T) (natural i32/T) (count i32/T)] (option/T T)
   (variant _ Some (new T (variant _ Scalar) code type natural count (= count 2) 0)))
 
-(fn/private simd [(code i32/T) (natural i32/T) (store bool/T :default false) (lanes i32/T :default 0)]
+(fn simd [(code i32/T) (natural i32/T) (store bool/T :default false) (lanes i32/T :default 0)]
   (option/T T)
   (variant _ Some (new T (variant _ Simd) code "v128/T" natural (if (or store (> lanes 0)) 2 1) store lanes)))
 
-(fn/private atomic [(code i32/T) (type text/T) (natural i32/T) (count i32/T)
+(fn atomic [(code i32/T) (type text/T) (natural i32/T) (count i32/T)
   (store bool/T :default false)] (option/T T)
   (variant _ Some (new T (variant _ Atomic) code type natural count store 0)))
 
 ; Every read-modify-write group uses the same seven storage widths in Wasm opcode order.
-(fn/private update [(base i32/T) (shape text/T) (count i32/T)] (option/T T)
+(fn update [(base i32/T) (shape text/T) (count i32/T)] (option/T T)
   (match shape
     ("i32" (atomic base "i32/T" 2 count))
     ("i64" (atomic (+ base 1) "i64/T" 3 count))
@@ -31,7 +31,7 @@
     ("u32-as-i64" (atomic (+ base 6) "i64/T" 2 count))
     (_ (variant _ None))))
 
-(fn/private atomic-operation [(name text/T)] (option/T T)
+(fn atomic-operation [(name text/T)] (option/T T)
   (match name
     ("notify" (atomic 0 "i32/T" 2 2))
     ("wait-i32" (variant _ Some (new T (variant _ Wait) 1 "i32/T" 2 3 false 0)))
@@ -65,7 +65,7 @@
       (_ (variant _ None))))))
 
 ; Looks up memory operations without reserving unrelated names in the same namespace.
-(fn maybe-find [(name text/T)] (option/T T)
+(export/fn maybe-find [(name text/T)] (option/T T)
   (if (! (text/starts-with name "memory/")) (variant _ None)
     (match name
       (_ :when (text/starts-with name "memory/atomic-")

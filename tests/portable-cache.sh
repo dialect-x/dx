@@ -37,7 +37,7 @@ cd 'my project'
 if type -P node || type -P sha256sum; then exit 1; fi
 printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' > main.dx
 change() {
-  printf '(fn answer [] i32/T %s)\n' "$1" >| value.dx
+  printf '(export/fn answer [] i32/T %s)\n' "$1" >| value.dx
   touch -t 200001010101 value.dx
 }
 invoke() {

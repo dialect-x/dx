@@ -1,7 +1,7 @@
 (import std/result)
 (import std/source-map :as sm)
 
-(fn/private append [(map sm/T) (i i32/T) (end i32/T)] unit/T
+(fn append [(map sm/T) (i i32/T) (end i32/T)] unit/T
   (if (> i end) ()
     (let offset (* i 17)
       (if (and
@@ -10,13 +10,13 @@
         (append map (+ i 1) end)
         (trap)))))
 
-(fn/private valid [(encoded text/T) (at i32/T)] bool/T
+(fn valid [(encoded text/T) (at i32/T)] bool/T
   (if (= at (text/code-unit-length encoded)) true
     (let digit (if (< at 4) 65 (text/code-unit-at ",gBAAC,C" (i32/& (- at 4) 7)))
       (if (= (text/code-unit-at encoded at) digit) (valid encoded (+ at 1)) false))))
 
 ; Checks a saved prefix and every digit of a map just over one million code units.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let map (sm/create)
     (do
       (if (result/is-ok (sm/try-map map 0 0 0 0)) () (trap))

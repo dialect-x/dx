@@ -8,15 +8,15 @@
 (import std/text)
 
 ; Retains the supplied path separately from compiler-relative names in the report.
-(struct Item [(path text/T) (report text/T)])
+(export/struct Item [(path text/T) (report text/T)])
 
 ; Wraps a single-file report for a multi-file command.
-(fn write [(path text/T) (report text/T)] text/T
+(export/fn write [(path text/T) (report text/T)] text/T
   (text/format "(source " (json/quote path) " " report ")"))
 
 ; Reads one output record without opening the path or trusting the inner report.
 ; Pass the nested text to lint/try-parse, diagnostic/try-parse or combined/try-parse for revision checks.
-(fn try-parse [(line text/T)] (result/T Item text/T)
+(export/fn try-parse [(line text/T)] (result/T Item text/T)
   (match (try/result (reader/read-one line) :map-error (lambda [_] "invalid lint record syntax"))
     ((Some {value (Group 40 (:array {value (Symbol "source")} {value (Text path)}
       {start lo end hi value (Group 40 (:array {value (:or (Symbol "lint") (Symbol "diagnostics") (Symbol "all"))} :rest))}))})
@@ -25,7 +25,7 @@
 
 ; Checks the count and order of source records against the exact command-line paths.
 ; Callers still need to validate each nested report against the corresponding source.
-(fn try-reports [(paths (array/T text/T)) (input text/T)] (result/T (array/T text/T) text/T)
+(export/fn try-reports [(paths (array/T text/T)) (input text/T)] (result/T (array/T text/T) text/T)
   (let lines (text/lines input)
     (if (!= (array/length lines) (array/length paths)) (raise "unexpected lint report count")
       (array/try-init (array/length paths) (lambda [(i i32/T)] (result/T text/T text/T)

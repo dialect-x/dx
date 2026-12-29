@@ -6,7 +6,7 @@ Declare an object with one or more methods in its owning module.
 The trait names the bound on concrete implementations.
 The name after `:type` declares the opaque packed type.
 Use `T` for a module’s principal type.
-The name after `:pack` and each method label declare public functions in that module.
+The name after `:pack` and each method label declare functions with the visibility of the trait.
 
 A client can pack different receiver types into one array.
 The integer contributes twice its value and the counter reflects changes made after packing.
@@ -14,12 +14,12 @@ The integer contributes twice its value and the counter reflects changes made af
 ```dx
 (namespace scoring
   ; Computes a score for a packed receiver.
-  (trait/object Score :type T :pack pack (score [Self] i32/T)))
+  (export/trait/object Score :type T :pack pack (score [Self] i32/T)))
 
-(struct/private Counter [(mut n i32/T)])
-(fn/private current [(c Counter)] i32/T (get c n))
+(struct Counter [(mut n i32/T)])
+(fn current [(c Counter)] i32/T (get c n))
 (impl scoring/Score Counter (score current))
-(fn/private twice [(n i32/T)] i32/T (* 2 n))
+(fn twice [(n i32/T)] i32/T (* 2 n))
 (impl scoring/Score i32/T (score twice))
 
 (test "packed scores retain the original receiver"
@@ -64,9 +64,8 @@ If a more specific trait redeclares a label, naming the parent or the more speci
 Unrelated parents with the same label require the caller to name the intended parent.
 The same restrictions on `Self` apply to inherited signatures and methods with default implementations.
 
-Use `trait/object&private` to make the trait, packed type, pack function and method functions file-local.
-`trait/private&object` has the same meaning.
-The formatter writes the modifiers in alphabetical order.
+Use `export/trait/object` to share the trait, packed type, pack function and methods with other namespaces.
+A plain `trait/object` keeps them local.
 
 The packed type itself implements the trait, so generic callers can use ordinary `method` syntax.
 The method can take additional fixed-type arguments after `Self` and return a fixed type, including a record.
@@ -82,14 +81,14 @@ For example, `std/display` declares its principal type and pack function in two 
 
 ```lisp
 (import std/text)
-(trait/view T :of text/Display :pack of)
+(export/trait/view T :of text/Display :pack of)
 ```
 
 A view creates an opaque nominal type and a generic pack function.
 Call methods through the original trait or pass the packed value to a function with that trait bound.
 Methods declared by the trait and its ancestors share the captured receiver and use the concrete implementation’s overrides and defaults.
 Two views of the same trait have distinct types.
-Use `trait/private&view` to keep the type and pack function file-local.
+Use `trait/view` to keep the type and pack function file-local.
 
 ## Returning a packed receiver
 

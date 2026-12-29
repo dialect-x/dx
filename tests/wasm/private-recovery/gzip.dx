@@ -2,7 +2,7 @@
 (import std/gzip)
 
 ; Checks the joined payload of two gzip members against the output limit.
-(fn unpack [(limit i32/T)] i32/T
+(export/fn unpack [(limit i32/T)] i32/T
   (let data (byte-array/literal
     31 139 8 0 0 0 0 0 2 255 75 76 2 0 109 72 131 158 2 0 0 0
     31 139 8 0 0 0 0 0 2 255 75 78 73 5 0 31 151 153 137 3 0 0 0)

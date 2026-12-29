@@ -8,11 +8,11 @@
 ; Lists the property combinations in column order.
 ; Hangul syllables use the last two columns and never enter the four-bit property table.
 ; CR and LF use their ASCII codes, so no non-ASCII transition has a high nibble of 13.
-(fn kinds [] (array/T text/T)
+(export/fn kinds [] (array/T text/T)
   (array/literal text/T "Other" "Control" "L" "V" "T" "Prepend" "Extend" "IndicExtend" "Linker"
     "ZWJ" "LF" "SpacingMark" "Consonant" "CR" "Extended_Pictographic" "Regional_Indicator" "LV" "LVT"))
 
-(fn/private initial [(kind text/T)] text/T
+(fn initial [(kind text/T)] text/T
   (match kind
     ("LF" "Control")
     ("LV" "V")
@@ -22,7 +22,7 @@
 
 ; Each state describes only the suffix that can affect a subsequent boundary.
 ; Start means break before this input and process it using the initial row.
-(fn/private step [(left text/T) (right text/T)] text/T
+(fn step [(left text/T) (right text/T)] text/T
   (match (pair/make left right)
     (["Start" _] (initial right))
     ; GB3 through GB5 give line endings and controls priority over all joining rules.
@@ -48,7 +48,7 @@
     (_ "Start")))
 
 ; Returns a row of next-state indices for every suffix, starting with the initial row.
-(fn transitions [] (array/T i32/T)
+(export/fn transitions [] (array/T i32/T)
   (let/* [
     (states (array/literal text/T "Start" "Other" "Control" "CR" "L" "V" "T" "Prepend"
       "Consonant" "Linked" "Extended_Pictographic" "EmojiJoin" "Regional_Indicator"))

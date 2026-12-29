@@ -11,7 +11,7 @@ The second supplies the row for each invocation.
 (type/alias Combine
   (-> Base (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
 
-(fn/private sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
+(fn sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
   (combine (lambda [] 40) next))
 
 (test "a helper combines a fixed base with a delegated callback"
@@ -34,7 +34,7 @@ The helper must satisfy its own bound for every input it accepts, including an a
 (type/alias MaybeBase (option/T (-> i32/T :effects [])))
 (type/alias Combine (-> MaybeBase (-> i32/T) i32/T :effects [(row 1)]))
 
-(fn/private sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
+(fn sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
   (combine (variant _ Some (lambda [] 40)) next))
 
 (test "only the second input supplies the row when the first is optional"
@@ -50,7 +50,7 @@ Put the row on the returned arrow to delay permission until the caller invokes t
 ```dx
 (import std/result :as r)
 
-(fn/private schedule [
+(fn schedule [
   (task (r/T (-> i32/T :effects [(row E)]) i32/T))
   (first (-> i32/T :effects [(row E)]))]
   (-> i32/T :effects [(row E)]) :effects []
@@ -84,10 +84,10 @@ For zero or multiple results pass `(ref/values name)` and write the result slots
 (import std/pair)
 (import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
 
-(fn/private second [(f (FnRef [i32/T i32/T]))] i32/T
+(fn second [(f (FnRef [i32/T i32/T]))] i32/T
   (get (apply f) second))
 
-(fn/private use [
+(fn use [
   (k (-> (FnRef [i32/T i32/T] :effects [(row E)]) i32/T :effects [(row E)]))
   (f (FnRef [i32/T i32/T]))] i32/T :effects [(call f)]
   (k f))
@@ -123,7 +123,7 @@ A hidden representation, erased reference, expanding specialization or nested fu
 
 ```dx
 (struct Point [(mut x i32/T)])
-(fn/private use [(k (-> Point (-> Point Point) Point :effects [(row 1)]))
+(fn use [(k (-> Point (-> Point Point) Point :effects [(row 1)]))
   (p Point) (f (-> Point Point))] Point
   :effects [(call f)]
   (k p f))
@@ -149,8 +149,8 @@ A vector or tagged integer carries numeric data without carrying a callback.
 Widening a tagged integer to `eq/T` or `any/T` loses that guarantee.
 
 ```dx
-(fn/private transform [(x v128/T) (f (-> v128/T v128/T))] v128/T (f x))
-(fn/private use [(k (-> v128/T (-> v128/T v128/T) v128/T :effects [(row 1)]))
+(fn transform [(x v128/T) (f (-> v128/T v128/T))] v128/T (f x))
+(fn use [(k (-> v128/T (-> v128/T v128/T) v128/T :effects [(row 1)]))
   (x v128/T) (f (-> v128/T v128/T))] v128/T
   :effects [(call f)]
   (k x f))
@@ -168,8 +168,8 @@ Both mutable and immutable packed arrays of bytes or 16-bit words qualify becaus
 A host effect bound does not prohibit mutation of a buffer.
 
 ```dx
-(fn/private transform [(x text/T) (f (-> text/T text/T))] text/T (f x))
-(fn/private render [(k (-> text/T (-> text/T text/T) text/T :effects [(row 1)]))
+(fn transform [(x text/T) (f (-> text/T text/T))] text/T (f x))
+(fn render [(k (-> text/T (-> text/T text/T) text/T :effects [(row 1)]))
   (f (-> text/T text/T))] text/T
   :effects [(call f)]
   (k "hello" f))

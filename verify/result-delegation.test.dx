@@ -5,14 +5,14 @@
 (import std/set)
 (import std/text)
 
-(fn/private distinct [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+(fn distinct [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (let seen ((set/create text/T))
     (and (= (array/length cases) count)
       (= (array/count-if cases (lambda [item] (get item expected))) denied)
       (array/all cases (lambda [item] (set/insert seen (get item text)))))))
 
 ; Determine the grant from the root, leaving the two producer declarations intact.
-(fn/private contract [(item model/Case) (root text/T) (host text/T) (input i32/T) (active bool/T)] bool/T
+(fn contract [(item model/Case) (root text/T) (host text/T) (input i32/T) (active bool/T)] bool/T
   (let/* [
     (grant (if (text/contains root "[tick]") "tick" (if (text/contains root "[read]") "read" "")))
     (reject (and active (! (text/= grant host))))
@@ -33,7 +33,7 @@
           (and reject (text/= message (text/format "cannot verify :effects [" grant "]: root -> " host " -> env." host))))
         (_ false)))))
 
-(fn/private pair [(item model/Case)] bool/T
+(fn pair [(item model/Case)] bool/T
   (let/* [
     (lines (text/lines (get item text)))
     (make (array/get lines 3))
@@ -50,7 +50,7 @@
       (bool/= (text/contains root " tick") takes-g)
       (contract item root (if ok "read" "tick") (if ok 1 0) (or ok err))
       (match (get item queries)
-        ((:array (:array "4 5" first) (:array "5 5" second))
+        ((:array (:array "4 12" first) (:array "5 12" second))
           (and (text/= first second)
             (bool/= (text/contains first "(row 0)") takes-f)
             (bool/= (text/contains first "(row 1)") takes-g)))
@@ -86,7 +86,7 @@
           (and
             (contract item root "read" 1 (and host invoke))
             (match (get item queries)
-              ((:array (:array "3 5" make) (:array "4 5" pass))
+              ((:array (:array "3 12" make) (:array "4 12" pass))
                 (and (text/= make pass) (text/contains make "(row 0)")))
               (_ false))
             (match (get item runs)
@@ -95,7 +95,7 @@
                   (= yes (if invoke (if host 7 42) 0))))
               (_ false)))))))))
 
-(fn/private mixed-run [(item model/Case) (use text/T)] bool/T
+(fn mixed-run [(item model/Case) (use text/T)] bool/T
   (let/* [
     (invoke (text/contains use "(apply h)"))
     (fallback (text/contains use "(apply g)"))
@@ -160,7 +160,7 @@
             (bool/= (get item expected) denied)
             (mixed-run item use)
             (match (get item queries)
-              ((:array (:array "4 13" direct) (:array "5 13" relay))
+              ((:array (:array "4 5" direct) (:array "5 5" relay))
                 (and (text/= direct relay) (text/contains direct "(row 0 ")))
               (_ false))
             (match (get item diagnostics)
@@ -193,13 +193,13 @@
               (bool/= (text/contains use "\"env\" \"tick\"") tick)))
           (_ false)))))))
 
-(fn/private target [(source text/T) (tag text/T)] text/T
+(fn target [(source text/T) (tag text/T)] text/T
   (let has (lambda [(name text/T)]
     (or (text/contains source (text/format tag " " name ")"))
       (text/contains source (text/format tag " (ref/func " name ")"))))
     (if (has "read") "read" (if (has "tick") "tick" "local"))))
 
-(fn/private outcome [(run model/Run) (input i32/T) (target text/T)] bool/T
+(fn outcome [(run model/Run) (input i32/T) (target text/T)] bool/T
   (and (= (get run input) input)
     (match run
       ({calls 1 ticks 0 result 7} (text/= target "read"))
@@ -208,7 +208,7 @@
       (_ false))))
 
 ; Reconstruct every forbidden path from the two concrete cases and the grant on the root.
-(fn/private paths [(item model/Case)] bool/T
+(fn paths [(item model/Case)] bool/T
   (let/* [
     (root (array/get (text/lines (get item text)) 6))
     (ok (target root "Ok"))
@@ -251,8 +251,8 @@
           (bool/= named (= (i32/% i 2) 1))
           (bool/= (get item sameAsPrevious) named)
           (match (get item queries)
-            ((:array (:array "5 5" declaration) (:array position call))
-              (and (text/= position (if delayed "7 40" "7 33")) (text/= call declaration)
+            ((:array (:array "5 12" declaration) (:array position call))
+              (and (text/= position (if delayed "7 47" "7 40")) (text/= call declaration)
                 (bool/= (text/contains declaration "(row 0 Ok)") (! named))
                 (bool/= (text/contains declaration "(row 0 Err)") (! named))))
             (_ false))
@@ -262,7 +262,7 @@
                 "\n  (callback \"task\" (case \"Ok\") (path \"helper\")))"))))
             (_ false))))))))
 
-(fn/private fixed [(item model/Case)] bool/T
+(fn fixed [(item model/Case)] bool/T
   (let/* [
     (lines (text/lines (get item text)))
     (root (array/get lines 6))
@@ -303,7 +303,7 @@
         ((:array) (! denied))
         (_ false)))))
 
-(fn/private fixed-pairs [(cases (array/T model/Case))] bool/T
+(fn fixed-pairs [(cases (array/T model/Case))] bool/T
   (and
     (array/all cases fixed)
     (iter/all (iter/range 0 (i32// (array/length cases) 2)) (lambda [i]
@@ -316,8 +316,8 @@
           (text/contains (get named text) "(row E)")
           (! (text/contains (get positional text) "(row E)"))
           (match (get named queries)
-            ((:array (:array "6 13" type)) (match (get positional queries)
-              ((:array (:array "6 13" other)) (text/= type other))
+            ((:array (:array "6 5" type)) (match (get positional queries)
+              ((:array (:array "6 5" other)) (text/= type other))
               (_ false)))
             (_ false))))))))
 
@@ -331,7 +331,7 @@
       (= (count "(Ok g)") 192)
       (= (count "(Err g)") 192)
       (= (count "(non-null g)") 192)
-      (= (count "(type/alias Task ") 288)
+      (= (count "(export/type Task ") 288)
       (fixed-pairs cases))))
 
 (test "a nullable callback in either result arm needs its own helper permission"
@@ -339,7 +339,7 @@
     (and
       (distinct cases 384 288)
       (fixed-pairs cases)
-      (array/all (array/literal _ "(Ok (non-null g))" "(Err (non-null g))" "(type/alias Task ")
+      (array/all (array/literal _ "(Ok (non-null g))" "(Err (non-null g))" "(export/type Task ")
         (lambda [pattern]
           (= (array/count-if cases (lambda [item]
             (text/contains (get item text) pattern))) 192))))))

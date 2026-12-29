@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T bool/T))
+(export/import/fn value "expr" "value" [] (option/T bool/T))
 
 ; Displays a present boolean independently of the option tag.
 (fn main [] unit/T

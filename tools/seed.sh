@@ -42,6 +42,14 @@ elif [[ ${actual%% *} != "$digest" ]]; then
   echo "Compiler seed checksum mismatch for $version" >&2
   exit 1
 fi
+# Install a reader for the checkout when the pinned release predates source exports.
+# An explicit destination always receives the exact verified release bytes.
+if (( $# == 0 )) && [[ $version == v0.25.0 ]]; then
+  bash "$repo/tools/bootstrap.sh" --command "$work/checkout.wasm" "$work/dx.wasm"
+  link "$work/checkout.wasm" "$out"
+  printf 'Installed checkout compiler from dX %s at %s\n' "$version" "$out"
+  exit 0
+fi
 # The link utility fails even if a racing installer created a directory.
 link "$work/dx.wasm" "$out"
 printf 'Installed dX %s seed at %s\n' "$version" "$out"

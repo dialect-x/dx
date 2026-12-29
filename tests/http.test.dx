@@ -6,13 +6,13 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
-(fn/private slice [(data byte-array/T) (a i32/T) (b i32/T)] byte-array/T
+(fn slice [(data byte-array/T) (a i32/T) (b i32/T)] byte-array/T
   (match (byte-array/slice data a b) ((Some part) part) (_ (trap))))
 
-(fn/private valid [(req wire/Request)] bool/T
+(fn valid [(req wire/Request)] bool/T
   (let fields (get req headers)
     (and (text/= (get req method) "POST") (text/= (get req target) "/test?q=1")
       (= (array/length fields) 4)
@@ -22,7 +22,7 @@
       (text/= (get (array/get fields 2) value) "")
       (match (get req body) ((:bytes 0 255 13) true) (_ false)))))
 
-(fn/private splits [(data byte-array/T) (at i32/T)] bool/T
+(fn splits [(data byte-array/T) (at i32/T)] bool/T
   (let/* [
     (r (wire/reader))
     (end (byte-array/length data))
@@ -65,10 +65,10 @@
               (_ false))))
         (_ false)))))
 
-(fn/private rejects [(s text/T)] bool/T
+(fn rejects [(s text/T)] bool/T
   (match (wire/feed (wire/reader) (bytes s)) ((Err _) true) (_ false)))
 
-(fn/private bad-fields [(s text/T)] bool/T
+(fn bad-fields [(s text/T)] bool/T
   (rejects (text/format "GET / HTTP/1.1\r\nHost: x\r\n" s "\r\n\r\n")))
 
 (test "HTTP rejects ambiguous lengths and unsupported transfer coding before the body"
@@ -138,7 +138,7 @@
         (match (wire/feed (wire/reader) (bytes "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1048577\r\n\r\n"))
           ((Err (BodyLimit)) true) (_ false))))))
 
-(fn/private response [(method text/T) (status i32/T) (body text/T) (expected text/T)] bool/T
+(fn response [(method text/T) (status i32/T) (body text/T) (expected text/T)] bool/T
   (match (wire/write-response method status (bytes body))
     ((Ok data)
       (and (match (utf8/decode data) ((Ok s) (text/= s expected)) (_ false))
@@ -158,7 +158,7 @@
     (response "POST" 201 "" "HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
     (response "GET" 599 "" "HTTP/1.1 599 \r\nContent-Length: 0\r\nConnection: close\r\n\r\n")))
 
-(fn/private forbidden [(status i32/T)] bool/T
+(fn forbidden [(status i32/T)] bool/T
   (match (wire/write-response "GET" status (bytes "x"))
     ((Err (BodyForbidden)) true) (_ false)))
 
@@ -177,7 +177,7 @@
       (match (wire/write-response "GET" 101 b) ((Err (InvalidStatus)) true) (_ false))
       (match (wire/write-response "GET" 600 b) ((Err (InvalidStatus)) true) (_ false)))))
 
-(fn/private rejected [(name text/T) (value text/T) (reserved bool/T)] bool/T
+(fn rejected [(name text/T) (value text/T) (reserved bool/T)] bool/T
   (match (wire/write-response "GET" 200 (bytes "")
     :headers (array/literal wire/Header (new wire/Header "X" "ok") (new wire/Header name value)))
     ((Err (ReservedField 1)) reserved)
@@ -263,7 +263,7 @@
         ((Err (HeaderLimit)) true) (_ false)))))
 
 ; Inserts a raw octet without converting it to a UTF-8 sequence.
-(fn/private accepted [(prefix text/T) (octet i32/T) (suffix text/T)] bool/T
+(fn accepted [(prefix text/T) (octet i32/T) (suffix text/T)] bool/T
   (let data (bytes (text/format prefix "?" suffix))
     (do
       (byte-array/set data (text/code-unit-length prefix) octet)
@@ -271,7 +271,7 @@
         ((Ok (Complete _ n)) (= n (byte-array/length data)))
         (_ false)))))
 
-(fn/private field-accepted [(name text/T) (value text/T)] bool/T
+(fn field-accepted [(name text/T) (value text/T)] bool/T
   (match (wire/write-response "GET" 200 (bytes "")
     :headers (array/literal wire/Header (new wire/Header name value)))
     ((Ok _) true)
@@ -294,7 +294,7 @@
             (bool/= value (accepted (text/format head "X: ") i "\r\n\r\n"))
             (bool/= value (field-accepted "X" ch))))))))
 
-(fn/private tiny-reads [(r wire/Reader) (data byte-array/T) (i i32/T)] bool/T
+(fn tiny-reads [(r wire/Reader) (data byte-array/T) (i i32/T)] bool/T
   (let chunk (byte-array/literal (byte-array/get data i))
     (match (wire/feed r chunk)
       ((Ok (More))
@@ -334,7 +334,7 @@
         (response (get req method) 200 "x" "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx")))
     (_ false)))
 
-(fn/private rejects-reply [(head text/T) (method text/T :default "GET")] bool/T
+(fn rejects-reply [(head text/T) (method text/T :default "GET")] bool/T
   (match (wire/read-response method (bytes head)) ((Err _) true) (_ false)))
 
 (test "HTTP response fields preserve duplicates and the binary body owns its bytes"
@@ -388,7 +388,7 @@
     (rejects-reply "HTTP/1.1 204 OK\r\nField : bad\r\n\r\n")
     (rejects-reply "HTTP/1.1 204 OK\r\n\r")))
 
-(fn/private max-fields [(status i32/T) (count i32/T)] bool/T
+(fn max-fields [(status i32/T) (count i32/T)] bool/T
   (let h (new wire/Header "X" "v")
     (and
       (match (wire/write-response "GET" status (bytes "") (array/repeat h count))
@@ -402,10 +402,10 @@
 (test "HTTP response field limits include automatically generated fields"
   (and (max-fields 200 126) (max-fields 204 127) (max-fields 304 127)))
 
-(fn/private host [] wire/Header
+(fn host [] wire/Header
   (new wire/Header "hOsT" "localhost:9000"))
 
-(fn/private invalid-request [(fields (array/T wire/Header)) (target text/T :default "/") (method text/T :default "POST")] bool/T
+(fn invalid-request [(fields (array/T wire/Header)) (target text/T :default "/") (method text/T :default "POST")] bool/T
   (match (wire/write-request (new wire/Request method target fields (bytes "")))
     ((Err _) true) (_ false)))
 
@@ -453,7 +453,7 @@
     (match (wire/write-request (new wire/Request "POST" "/" (array/literal _ (host)) (byte-array/repeat 0 1048577)))
       ((Err (BodyLimit)) true) (_ false))))
 
-(fn/private (lookup-type (Message wire/Headers)) [(message Message)] bool/T
+(fn (lookup-type (Message wire/Headers)) [(message Message)] bool/T
   (and
     (match (wire/header-values message "X-ID") ((:array "a" "B") true) (_ false))
     (match (wire/content-type message)
@@ -469,7 +469,7 @@
       (lookup-type (new wire/Request "GET" "/" fields (bytes "")))
       (lookup-type (new wire/Response 200 fields (bytes ""))))))
 
-(fn/private media [(value text/T)] (result/T wire/MediaType wire/MediaTypeError)
+(fn media [(value text/T)] (result/T wire/MediaType wire/MediaTypeError)
   (wire/content-type (new wire/Response 200
     (array/literal wire/Header (new wire/Header "Content-Type" value)) (bytes ""))))
 

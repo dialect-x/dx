@@ -35,7 +35,7 @@ WAT
 WAT
   recover_module "subtype-$layout" "subtype-$layout-rebuilt"
   local source=$work/subtype-$layout-rebuilt.dx
-  count_forms "subtype-$layout-rebuilt" '\(array/type[[:space:]]' 2 -E
+  count_forms "subtype-$layout-rebuilt" '\(export/array/type[[:space:]]' 2 -E
   grep -Eq ':wasm/open\b' "$source"
   grep -Eq ':wasm/parent\b' "$source"
   wasm-tools validate "$work/subtype-$layout.wasm"

@@ -32,7 +32,7 @@ printf '%s\n' '(library "app" (depend dep (path "../provider")))' >consumer/lib.
 printf '%s\n' '(library "numbers" (expose api))' >provider/lib.dx
 printf '%s\n' '(import dep/api) (test "dependency" (= (compile (api/answer)) 42))' >consumer/use.test.dx
 change() {
-  printf '(fn answer [] i32/T %s)\n' "$1" >provider/api.dx
+  printf '(export/fn answer [] i32/T %s)\n' "$1" >provider/api.dx
   touch -t 200001010000 provider/api.dx
 }
 printf 'list\ntest\ntest\n' >initial.requests
@@ -50,11 +50,11 @@ cat >changed.expected <<'EOF'
 EOF
 tail -1 initial.expected >restored.expected
 cat >draft.requests <<'REQUESTS'
-results-import "provider/api.dx" "(fn answer [] i32/T 43)"
-test-import "provider/api.dx" "(fn answer [] i32/T 43)"
-test-import "provider/api.dx" "(fn answer [] i32/T 43)"
-list-import "provider/api.dx" "(fn answer [] i32/T 43)"
-test-import "provider/api.dx" "; escaped \\ and \"quoted\"\n(fn answer [] i32/T 42)"
+results-import "provider/api.dx" "(export/fn answer [] i32/T 43)"
+test-import "provider/api.dx" "(export/fn answer [] i32/T 43)"
+test-import "provider/api.dx" "(export/fn answer [] i32/T 43)"
+list-import "provider/api.dx" "(export/fn answer [] i32/T 43)"
+test-import "provider/api.dx" "; escaped \\ and \"quoted\"\n(export/fn answer [] i32/T 42)"
 test
 REQUESTS
 {

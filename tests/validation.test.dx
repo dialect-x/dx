@@ -5,10 +5,10 @@
 (import std/text)
 (import std/validation :as v)
 
-(struct/private Server [(port i32/T)] :derive [json/Decode])
-(struct/private Config [(servers (array/T Server))] :derive [json/Decode])
+(struct Server [(port i32/T)] :derive [json/Decode])
+(struct Config [(servers (array/T Server))] :derive [json/Decode])
 
-(fn/private config [] (v/T Config)
+(fn config [] (v/T Config)
   (v/field "servers" (lambda [c] (get c servers))
     (v/each (v/field "port" (lambda [s] (get s port))
       (v/between 1 65535 "invalid port")))))
@@ -33,10 +33,10 @@
         (_ false)))
     (_ false)))
 
-(fn/private fails [(reason text/T)] (v/T i32/T)
+(fn fails [(reason text/T)] (v/T i32/T)
   (v/rule reason (lambda [_] false)))
 
-(fn/private unexpected [(n i32/T)] bool/T (trap))
+(fn unexpected [(n i32/T)] bool/T (trap))
 
 (test "late success restores the budget and preserves only enclosing failures"
   (let/* [

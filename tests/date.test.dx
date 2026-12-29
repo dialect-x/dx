@@ -4,7 +4,7 @@
 (import std/order)
 (import std/text)
 
-(fn/private check-date [(s text/T) (days i32/T)] bool/T
+(fn check-date [(s text/T) (days i32/T)] bool/T
   (match (date/try-parse s)
     ((Ok value)
       (and
@@ -32,7 +32,7 @@
     (check-date "2400-02-29" 157113)
     (check-date "9999-12-31" 2932896)))
 
-(fn/private outside [(n i32/T)] bool/T
+(fn outside [(n i32/T)] bool/T
   (match (date/maybe-of-epoch-day n)
     ((None) true)
     (_ false)))
@@ -40,7 +40,7 @@
 (test "epoch days outside the four-digit year range fail before arithmetic"
   (and (outside -2147483648) (outside -719529) (outside 2932897) (outside 2147483647)))
 
-(fn/private invalid [(year i32/T) (month i32/T) (day i32/T)] bool/T
+(fn invalid [(year i32/T) (month i32/T) (day i32/T)] bool/T
   (match (date/maybe-create year month day)
     ((None) true)
     (_ false)))
@@ -91,7 +91,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private check-cycle [(n i32/T)] bool/T
+(fn check-cycle [(n i32/T)] bool/T
   (if (= n 146097) true
     (let days (- n 719528)
       (match (date/maybe-of-epoch-day days)

@@ -13,19 +13,19 @@
 (import std/utf8)
 
 ; WASI accepts at most this many bytes in one flushed write.
-(global/private write-limit i32/T 4096)
+(global write-limit i32/T 4096)
 
 ; Labels the fixed text responses.
-(fn/private plain [] Header (pair/make "content-type" "text/plain; charset=utf-8"))
+(fn plain [] Header (pair/make "content-type" "text/plain; charset=utf-8"))
 
 ; Pairs a response header name with its value.
-(type/alias Header (pair/T text/T text/T))
+(export/type Header (pair/T text/T text/T))
 
-(fn/private encoded [(value text/T)] byte-array/T
+(fn encoded [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
 
 ; Consumes the resource inside a stream failure.
-(fn/private stream-message [(why wit-type/variant--stream-error)] text/T
+(fn stream-message [(why wit-type/variant--stream-error)] text/T
   (match why
     ((case-closed) "stream closed")
     ((case-last-operation-failed item)
@@ -33,7 +33,7 @@
         (do (wit-type/drop--error item) message)))))
 
 ; Sends the status and headers and returns the body that remains to be written.
-(fn/private respond [(out wit-type/resource--response-outparam) (status i32/T) (headers (array/T Header))]
+(fn respond [(out wit-type/resource--response-outparam) (status i32/T) (headers (array/T Header))]
   (result/T wit-type/resource--outgoing-body text/T)
   (let/* [
     (rows (array/map headers (lambda [[name value]] (pair/make name (encoded value)))))
@@ -45,12 +45,12 @@
     (variant _ Ok body)))
 
 ; Completes the body after its stream has been dropped.
-(fn/private finish [(body wit-type/resource--outgoing-body)] (result/T unit/T text/T)
+(fn finish [(body wit-type/resource--outgoing-body)] (result/T unit/T text/T)
   (result/map-error (incoming/types--outgoing-body--finish body (variant _ None)) (lambda [_] "incomplete response")))
 
 ; Runs one writer on the body and drops its stream before finishing.
 ; A failed writer leaves the body unfinished, so the client sees a truncated response instead of a complete one.
-(fn/private write-body [(body wit-type/resource--outgoing-body)
+(fn write-body [(body wit-type/resource--outgoing-body)
   (write (-> wit-type/resource--output-stream (result/T unit/T text/T)))] (result/T unit/T text/T)
   (let/* [
     (stream (try/result (incoming/types--outgoing-body--write body) :map-error (lambda [_] "response stream already taken")))
@@ -60,28 +60,28 @@
       ((Ok _) (finish body))
       ((Err why) (do (wit-type/drop--outgoing-body body) (raise why))))))
 
-(fn/private reply [(out wit-type/resource--response-outparam) (status i32/T) (message text/T) (headers (array/T Header))]
+(fn reply [(out wit-type/resource--response-outparam) (status i32/T) (message text/T) (headers (array/T Header))]
   (result/T unit/T text/T)
   (let body (try/result (respond out status headers))
     (write-body body (lambda [stream]
       (write-bytes stream (encoded message))))))
 
 ; Returns the next chunk or `None` when the stream has closed.
-(fn/private read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
+(fn read-chunk [(stream wit-type/resource--input-stream)] (result/T (option/T byte-array/T) text/T)
   (match (incoming/streams--input-stream--blocking-read stream (i64/from-i32 65536))
     ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
     ((Err (case-closed)) (variant _ Ok (variant _ None)))
     ((Err why) (raise (stream-message why)))))
 
-(fn/private write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T)] (result/T unit/T text/T)
+(fn write-bytes [(out wit-type/resource--output-stream) (bytes byte-array/T)] (result/T unit/T text/T)
   (chunk/write-all bytes (global/get write-limit) (lambda [part]
     (result/map-error (incoming/streams--output-stream--blocking-write-and-flush out part) stream-message))))
 
-(fn/private copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
+(fn copy [(source wit-type/resource--input-stream) (target wit-type/resource--output-stream)] (result/T unit/T text/T)
   (chunk/fold () (lambda [] (read-chunk source)) (lambda [_ bytes] (write-bytes target bytes))))
 
 ; Returns the request's content type or a binary default.
-(fn/private content-type [(request wit-type/resource--incoming-request)] text/T
+(fn content-type [(request wit-type/resource--incoming-request)] text/T
   (let/* [
     (headers (incoming/types--incoming-request--headers request))
     (values (incoming/types--fields--get headers "content-type"))
@@ -91,7 +91,7 @@
       (_ "application/octet-stream"))))
 
 ; Streams the request body back without collecting it.
-(fn/private echo [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
+(fn echo [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
   (let/* [
     (type (content-type request))
     (source (try/result (incoming/types--incoming-request--consume request) :map-error (lambda [_] "request body already taken")))
@@ -104,7 +104,7 @@
       (wit-type/drop--incoming-body source)
       sent)))
 
-(fn/private route [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
+(fn route [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] (result/T unit/T text/T)
   (let/* [
     (target (match (incoming/types--incoming-request--path-with-query request) ((Some value) value) (_ "/")))
     (path (match (text/split-once target "?") ((Some [before _]) before) (_ target)))
@@ -121,7 +121,7 @@
       (_ (reply out 404 "Not found\n" (array/literal Header (plain)))))))
 
 ; Answers one request and traps when the response cannot be completed.
-(fn incoming-handler--handle [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] unit/T
+(export/fn incoming-handler--handle [(request wit-type/resource--incoming-request) (out wit-type/resource--response-outparam)] unit/T
   (let sent (route request out)
     (do
       (wit-type/drop--incoming-request request)

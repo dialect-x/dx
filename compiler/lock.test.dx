@@ -28,13 +28,13 @@
       (result/is-err ((json/read-as lock/Entry) invalid)))))
 
 ; Each digest covers the exact UTF-8 strings below, including the final newline in api.dx.
-(fn/private document [(missing-data bool/T)] text/T
+(fn document [(missing-data bool/T)] text/T
   (text/format "{\"version\":2,\"roots\":{\"dep\":\"lib\"},\"libraries\":{\"lib\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"repository\":\"../lib\",\"dependencies\":{},\"digest\":\""
     (if missing-data "6913cadd5cd25ddc3984d0e3446b11bf9f9f3dfda6fccc2e47945f13b2ab05c9"
-      "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570")
+      "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee")
     "\",\"files\":[\"api.dx\",\"lib.dx\"]}}}"))
 
-(fn/private project-reader [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T)] source/Loader
+(fn project-reader [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T)] source/Loader
   (lambda [(path text/T)] (result/T text/T text/T)
     (do (vector/push reads path)
       (match path
@@ -42,16 +42,16 @@
         ("main.dx" (variant _ Ok entry))
         (_ :when (text/ends-with path "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))"))
         (_ :when (text/ends-with path "/api.dx")
-          (variant _ Ok (if missing-data "(import \"site.json\" :as cfg)\n" "(fn version [] i32/T 7)\n")))
+          (variant _ Ok (if missing-data "(import \"site.json\" :as cfg)\n" "(export/fn version [] i32/T 7)\n")))
         (_ (raise "unlisted read"))))))
 
-(fn/private project [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T :default false)] (result/T source/Program text/T)
+(fn project [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T :default false)] (result/T source/Program text/T)
   (let/* [
     (load (project-reader entry reads missing-data))
     (graph (try/result (library/resolve "." load (variant _ Some (document missing-data)))))]
     (result/map-error (source/load-library "main.dx" load false (variant _ None) (library/resolver graph)) source/format-error)))
 
-(fn/private editable [(repo text/T) (child text/T)] (result/T library/Graph text/T)
+(fn editable [(repo text/T) (child text/T)] (result/T library/Graph text/T)
   (let/* [
     (pin "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     (root (text/format "(library \"app\" (depend local (path \"../dev/pkg\")) (depend dep (git \"" repo "\" \"" pin "\")))"))
@@ -60,7 +60,7 @@
         ("app/lib.dx" (variant _ Ok root))
         ("dev/pkg/lib.dx" (variant _ Ok (text/format "(library \"local\" " child ")")))
         (_ :when (text/ends-with file "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))"))
-        (_ :when (text/ends-with file "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n"))
+        (_ :when (text/ends-with file "/api.dx") (variant _ Ok "(export/fn version [] i32/T 7)\n"))
         (_ (raise file)))))]
     (library/resolve "app" load (variant _ Some (text/replace (document false) "../lib" repo)))))
 
@@ -69,7 +69,7 @@
     ((Ok graph)
       (let/* [
         (all (restore/selection graph (lambda [digest]
-          (text/= digest "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570"))))
+          (text/= digest "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee"))))
         (none (restore/selection graph (lambda [_] false)))
         (pins "lib aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
         (and (= (array/length (get all copies)) 1)
@@ -85,7 +85,7 @@
   (let/* [
     (one (match (editable "../lib" "") ((Ok graph) graph) (_ (trap))))
     (two (match (editable "other" "") ((Ok graph) graph) (_ (trap))))
-    (digest "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570")
+    (digest "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee")
     (check (lambda [(skip bool/T)] bool/T
       (let/* [
         (held ((set/create text/T)))
@@ -100,9 +100,9 @@
         (and (text/contains json "\"path\":\"A\",\"name\":\"app\",\"pins\":[{\"name\":\"lib\",\"repository\":\"../lib\"")
           (text/contains json "\"path\":\"B\",\"name\":\"app\",\"pins\":[{\"name\":\"lib\",\"repository\":\"other\"")
           (text/ends-with json (text/format "\"snapshots\":[{\"digest\":\"" digest
-            "\",\"files\":2,\"bytes\":58,\"included\":" (if skip "false" "true")
-            "}],\"requested\":{\"snapshots\":2,\"files\":4,\"bytes\":116},\"transfer\":"
-            (if skip "{\"snapshots\":0,\"files\":0,\"bytes\":0}}" "{\"snapshots\":1,\"files\":2,\"bytes\":58}}")))
+            "\",\"files\":2,\"bytes\":65,\"included\":" (if skip "false" "true")
+            "}],\"requested\":{\"snapshots\":2,\"files\":4,\"bytes\":130},\"transfer\":"
+            (if skip "{\"snapshots\":0,\"files\":0,\"bytes\":0}}" "{\"snapshots\":1,\"files\":2,\"bytes\":65}}")))
           (= (array/length (get first copies)) (if skip 0 1))
           (= (array/length (get second copies)) 0)
           (= (array/length (get first report)) 1)
@@ -132,7 +132,7 @@
         (do
           (map/put (get doc roots) name name)
           (map/put (get doc libraries) name
-            (new lock/Entry "../repo" (get pin commit) "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570"
+            (new lock/Entry "../repo" (get pin commit) "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee"
               (array/literal text/T "lib.dx") (map/create) (variant _ Some "pkg"))))))))
     (lockfile (match (json/write doc) ((Ok raw) raw) (_ (trap))))]
     (match (lock/resolve "app" app (variant _ Some lockfile) (lambda [file] (trap)))
@@ -165,7 +165,7 @@
     (input "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))")
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (if (text/ends-with path "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))")
-        (if (text/ends-with path "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n") (raise "unlisted read")))))]
+        (if (text/ends-with path "/api.dx") (variant _ Ok "(export/fn version [] i32/T 7)\n") (raise "unlisted read")))))]
     (match (manifest/read input)
       ((Ok data)
         (match (lock/resolve "app" data (variant _ Some (document false)) load)
@@ -178,7 +178,7 @@
 
 (test "an alternate snapshot reader supplies only the inventory while editable libraries use the project"
   (let/* [
-    (prefix "app/_build/dx-deps/01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570/")
+    (prefix "app/_build/dx-deps/8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee/")
     (files ((vector/create text/T)))
     (project (lambda [(file text/T)] (result/T text/T text/T)
       (match file
@@ -189,7 +189,7 @@
     (pinned (lambda [(file text/T)] (result/T text/T text/T)
       (do
         (vector/push files file)
-        (if (text/= file (text/format prefix "api.dx")) (variant _ Ok "(fn version [] i32/T 7)\n")
+        (if (text/= file (text/format prefix "api.dx")) (variant _ Ok "(export/fn version [] i32/T 7)\n")
           (if (text/= file (text/format prefix "lib.dx")) (variant _ Ok "(library \"lib\" (expose api other))")
             (raise "unexpected snapshot input"))))))]
     (match (library/resolve "app" project (variant _ Some (document false)) :pinned pinned)
@@ -232,7 +232,7 @@
 (test "a pinned namespace uses the bytes verified before interpreting its manifest"
   (let reads ((vector/create text/T))
     (match (project "(import dep/api)" reads)
-      ((Ok {units (:array _ {source {text "(fn version [] i32/T 7)\n"}})}) (= (vector/length reads) 4))
+      ((Ok {units (:array _ {source {text "(export/fn version [] i32/T 7)\n"}})}) (= (vector/length reads) 4))
       (_ false))))
 
 (test "the loader never opens a pinned namespace missing from the inventory"
@@ -256,8 +256,8 @@
           (= (vector/length reads) 4)))
       (_ false))))
 
-(fn/private invalid [(files (array/T text/T)) (why text/T)] bool/T
-  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570" files (map/create) (variant _ None))
+(fn invalid [(files (array/T text/T)) (why text/T)] bool/T
+  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "8ead28d1b03c815018107c74e48800ef5992514348f46d70e2493f309a6ab1ee" files (map/create) (variant _ None))
     (match (lock/verify "provider" entry (lambda [file] (variant _ Ok "malformed (")))
       ((Err error) (text/contains error why))
       (_ false))))
@@ -283,7 +283,7 @@
         (_ false))))))
 
 ; Each digest covers a single lib.dx with no trailing newline.
-(fn/private rejects-grant [(input text/T) (digest text/T)] bool/T
+(fn rejects-grant [(input text/T) (digest text/T)] bool/T
   (let entry (new lock/Entry "../provider" "" digest (array/literal text/T "lib.dx") (map/create) (variant _ None))
     (match (lock/verify "cache" entry (lambda [file] (variant _ Ok input)))
       ((Err why) (or (text/contains why "pinned libraries cannot grant repository access")
@@ -306,7 +306,7 @@
       ((Err why) (and (= (vector/length reads) 0) (text/contains why "invalid dx.lock file inventory")))
       (_ false))))
 
-(fn/private staged [(files (array/T text/T)) (labels text/T :default "🌱") (directory text/T :default ".")] (result/T lock/Inventory text/T)
+(fn staged [(files (array/T text/T)) (labels text/T :default "🌱") (directory text/T :default ".")] (result/T lock/Inventory text/T)
   (lock/inventory "provider" files (lambda [file]
     (match file
       ("provider/lib.dx" (variant _ Ok "(library \"lib\")"))

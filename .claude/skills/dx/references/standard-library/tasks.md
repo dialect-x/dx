@@ -31,7 +31,7 @@ The worker checks FIFO order and acknowledges every dispatch before the next one
 ```dx
 (import std/serial)
 
-(fn/private pump [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
+(fn pump [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
   (if (< input end)
     (match (serial/submit state input)
       ((Accepted _ next) (pump next (+ input 1) expected end))
@@ -39,7 +39,7 @@ The worker checks FIFO order and acknowledges every dispatch before the next one
       ((Closed _) false))
     (process-one (serial/close state) input expected end)))
 
-(fn/private process-one [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
+(fn process-one [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
   (match (serial/dispatch state)
     ((Start lease item active)
       (match (serial/complete active lease)

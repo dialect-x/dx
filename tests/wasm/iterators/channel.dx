@@ -2,7 +2,7 @@
 (import std/channel)
 
 ; Polls a complete ring three times, finding a buffered item only on the last pass.
-(fn scan [(count i32/T)] i32/T
+(export/fn scan [(count i32/T)] i32/T
   (let/* [
     (idle (match ((channel/create i32/T) 1) ((Some state) state) (_ (trap))))
     (closed (channel/close idle))

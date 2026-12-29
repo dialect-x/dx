@@ -17,45 +17,45 @@
 (import std/vector)
 
 ; Identifies one verified source revision within a report.
-(struct File [(id i32/T) (path text/T) (revision text/T)])
+(export/struct File [(id i32/T) (path text/T) (revision text/T)])
 
 ; Retains the defining form, name token and attached top-level documentation.
-(struct Declaration [(id i32/T) (file File) (form reader/Form) (name reader/Form) (leading (option/T comment/Block))])
+(export/struct Declaration [(id i32/T) (file File) (form reader/Form) (name reader/Form) (leading (option/T comment/Block))])
 
 ; Distinguishes a resolved function from an indirect callee expression.
-(enum Target (Direct Declaration) (Indirect reader/Form))
+(export/enum Target (Direct Declaration) (Indirect reader/Form))
 
 ; Associates a formal slot with a written value or an omission.
-(struct Input [(slot i32/T) (value (option/T reader/Form))])
+(export/struct Input [(slot i32/T) (value (option/T reader/Form))])
 
 ; Identifies one invocation and its result by the complete call form.
-(struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
+(export/struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
 
 ; Collects checked call sites in the entry file.
-(struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))])
+(export/struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Describes how a source expression forwards a value toward an argument.
-(enum Step (Read binding/Read) (Returned binding/Span i32/T)
+(export/enum Step (Read binding/Read) (Returned binding/Span i32/T)
   (Applied binding/Span binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
-(struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
+(export/struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
 
 ; Identifies the first unsupported value or an omitted forwarded argument.
-(enum Stop (Expression) (Omitted i32/T))
+(export/enum Stop (Expression) (Omitted i32/T))
 
 ; Retains a shortest partial path from a coverage gap to the supplied argument.
-(struct Gap [(span binding/Span) (reason Stop) (steps (list/T Step))])
+(export/struct Gap [(span binding/Span) (reason Stop) (steps (list/T Step))])
 
 ; Reports distinct producers and independent coverage gaps for one supplied argument.
-(struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown (option/T Gap)) (exhausted bool/T)])
+(export/struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown (option/T Gap)) (exhausted bool/T)])
 
-(struct/private Source [(file File) (text text/T)])
-(struct/private FileIndex [(file File) (tokens snapshot/Index) (docs (map/T i32/T comment/Block))])
-(struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
+(struct Source [(file File) (text text/T)])
+(struct FileIndex [(file File) (tokens snapshot/Index) (docs (map/T i32/T comment/Block))])
+(struct Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
   (calls (vector/T reader/Form)) (mut locals (option/T reader/Form))])
 
-(fn/private partition [(load (-> i32/T text/T (result/T text/T text/T))) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
+(fn partition [(load (-> i32/T text/T (result/T text/T text/T))) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
   (match (get row value)
     ((Group 40 (:array {value (Symbol "file")} key {value (Text path)} {value (Text revision)}))
       (let/* [
@@ -74,20 +74,20 @@
         (_ (variant _ Ok (set rows locals (variant _ Some row))))))
     (_ (raise "unexpected call snapshot row"))))
 
-(fn/private index-file [(files (map/T i32/T FileIndex)) (source Source)] (result/T unit/T text/T)
+(fn index-file [(files (map/T i32/T FileIndex)) (source Source)] (result/T unit/T text/T)
   (let/* [
     (id (get (get source file) id))
     (_ (if (map/contains files id) (raise "duplicate file ID") ()))
     (tokens (try/result (snapshot/index (get source text) :pipelines (= id 0))))
     (docs ((map/create i32/T comment/Block)))]
     (do
-      (array/for-each (comment/declarations (get source text)) (lambda [decl]
+      (comment/for-each-declaration (get source text) (lambda [decl]
         (match (get decl leading)
           ((Some block) (map/put docs (get decl start) block))
           (_ ()))))
       (variant _ Ok (map/put files id (new FileIndex (get source file) tokens docs))))))
 
-(fn/private form-at [(file FileIndex) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
+(fn form-at [(file FileIndex) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
   (let/* [
     (start (try/result (snapshot/number lo)))
     (end (try/result (snapshot/number hi)))]
@@ -95,7 +95,7 @@
       ((Some form) (variant _ Ok form))
       (_ (raise (text/format "unknown source form at " (get (get file file) path) ":" start))))))
 
-(fn/private declaration [(files (map/T i32/T FileIndex)) (targets (map/T i32/T Declaration)) (row reader/Form)]
+(fn declaration [(files (map/T i32/T FileIndex)) (targets (map/T i32/T Declaration)) (row reader/Form)]
   (result/T unit/T text/T)
   (match (get row value)
     ((Group _ (:array _ key owner lo hi first last))
@@ -116,10 +116,10 @@
         (variant _ Ok (map/put targets id (new Declaration id (get file file) form token leading)))))
     (_ (raise "invalid declaration row"))))
 
-(fn/private stage [(entry FileIndex) (form reader/Form)] (option/T snapshot/Stage)
+(fn stage [(entry FileIndex) (form reader/Form)] (option/T snapshot/Stage)
   (map/get (get (get entry tokens) stages) (snapshot/range form)))
 
-(fn/private target [(entry FileIndex) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
+(fn target [(entry FileIndex) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
   (result/T Target text/T)
   (match (get head value)
     ((Group 40 (:array {value (Symbol "direct")} key))
@@ -135,9 +135,9 @@
         (if valid (variant _ Ok (variant _ Indirect value)) (raise "expression outside call"))))
     (_ (raise "invalid call target"))))
 
-(struct/private Cursor [(mut end i32/T)])
+(struct Cursor [(mut end i32/T)])
 
-(fn/private inputs [(entry FileIndex) (form reader/Form) (parts (array/T reader/Form))]
+(fn inputs [(entry FileIndex) (form reader/Form) (parts (array/T reader/Form))]
   (result/T (array/T Input) text/T)
   (let/* [
     (count (- (array/length parts) 5))
@@ -175,7 +175,7 @@
               (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
           (_ (raise "invalid call input"))))))))
 
-(fn/private site [(entry FileIndex) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
+(fn site [(entry FileIndex) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
   (spans (set/T snapshot/Range)) (row reader/Form)] (result/T Site text/T)
   (match (get row value)
     ((Group _ (:as (:array _ key lo hi head :rest) parts))
@@ -192,7 +192,7 @@
 
 ; Reads a version 1 report against caller-supplied text keyed by compiler paths.
 ; Verifies every source digest before associating comments with declarations.
-(fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
+(export/fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
   (try-load report (lambda [_ path]
     (match (map/get sources path)
       ((Some value) (variant _ Ok value))
@@ -200,7 +200,7 @@
 
 ; Checks every revision against text supplied by a caller-controlled source loader.
 ; The loader receives the file ID and snapshot path and must enforce its own access policy.
-(fn try-load [(report text/T) (load (-> i32/T text/T (result/T text/T text/T)))] (result/T T text/T)
+(export/fn try-load [(report text/T) (load (-> i32/T text/T (result/T text/T text/T)))] (result/T T text/T)
   (let/* [
     (input (try/result (reader/read-one report) :map-error (lambda [_] "invalid snapshot syntax")))
     (items (match input
@@ -228,9 +228,9 @@
       (array/map-vector (get rows files) (lambda [source] (get source file)))
       (lambda [item] (get item id))) sites locals))))
 
-(struct/private Link [(read binding/Read) (local binding/Local)])
+(struct Link [(read binding/Read) (local binding/Local)])
 
-(fn/private links [(facts T)] (map/T i32/T Link)
+(fn links [(facts T)] (map/T i32/T Link)
   (let out ((map/create i32/T Link))
     (do
       (match (get facts bindings)
@@ -247,7 +247,7 @@
       out)))
 
 ; Following only earlier initializers rules out cycles even in malformed input.
-(fn/private resolve [(aliases (map/T i32/T Link)) (value reader/Form)] (option/T Link)
+(fn resolve [(aliases (map/T i32/T Link)) (value reader/Form)] (option/T Link)
   (match (map/get aliases (get value start))
     ((Some link) :when (and (= (get (get (get link read) span) end) (get value end))
       (match (get (get link local) initial)
@@ -256,25 +256,25 @@
       (variant _ Some link))
     (_ (variant _ None))))
 
-(struct/private Pending [(value reader/Form) (steps (list/T Step))])
-(struct/private Search [(index Index)
+(struct Pending [(value reader/Form) (steps (list/T Step))])
+(struct Search [(index Index)
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
-(struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T snapshot/Range))
+(struct Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T snapshot/Range))
   (mut pending (queue/T Pending)) (mut unknown (option/T Gap))])
 
 ; Queue each form once per argument so shared aliases cannot multiply the work.
-(fn/private enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
+(fn enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (if (set/insert (get work seen) (snapshot/range value))
     (set work pending (queue/push (get work pending) (new Pending value steps))) ()))
 
-(fn/private record-gap [(work Work) (value reader/Form) (reason Stop) (steps (list/T Step))] unit/T
+(fn record-gap [(work Work) (value reader/Form) (reason Stop) (steps (list/T Step))] unit/T
   (match (get work unknown)
     ((Some _) ())
     ((None) (set work unknown (variant _ Some (new Gap
       (new binding/Span (get value start) (get value end)) reason steps))))))
 
 ; Argument tracing and helper summaries follow the same result expressions.
-(enum/private Forwarding
+(enum Forwarding
   (Both reader/Form reader/Form)
   (Arms (array/T reader/Form) bool/T)
   (Exit)
@@ -282,7 +282,7 @@
   (Body reader/Form)
   (Other))
 
-(fn/private forwarding [(value reader/Form)] Forwarding
+(fn forwarding [(value reader/Form)] Forwarding
   (match (get value value)
     ((:or (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} _ yes no))
       (Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} _ _ yes no))
@@ -304,7 +304,7 @@
       (variant _ Body body))
     (_ (variant _ Other))))
 
-(fn/private arm-body [(arm reader/Form) (handler bool/T)] (option/T reader/Form)
+(fn arm-body [(arm reader/Form) (handler bool/T)] (option/T reader/Form)
   (if handler
     (match (get arm value)
       ((:or (Group 40 (:array {value (Symbol (:or "catch" "catch/ref"))} _ {value (Group 91 _)} body))
@@ -318,7 +318,7 @@
         (variant _ Some body))
       (_ (variant _ None)))))
 
-(fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
+(fn forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
     (match (forwarding value)
       ((Both yes no)
@@ -341,7 +341,7 @@
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
 
 ; Only checked immutable aliases with earlier initializers can lead to a local lambda.
-(fn/private callback [(aliases (map/T i32/T Link)) (value reader/Form)] reader/Form
+(fn callback [(aliases (map/T i32/T Link)) (value reader/Form)] reader/Form
   (match (get value value)
     ((Symbol _)
       (match (resolve aliases value)
@@ -349,16 +349,16 @@
         (_ value)))
     (_ value)))
 
-(fn/private definition [(index Index) (site Site) (head reader/Form)] reader/Form
+(fn definition [(index Index) (site Site) (head reader/Form)] reader/Form
   (option/value-or (map/get (get index callbacks) (get site id)) head))
 
 ; Negative keys share a lambda summary across invocations without overlapping declaration IDs.
-(fn/private summary-key [(index Index) (site Site)] i32/T
+(fn summary-key [(index Index) (site Site)] i32/T
   (match (get site target)
     ((Direct item) (get item id))
     ((Indirect head) (- -1 (get (definition index site head) start)))))
 
-(fn/private returned [(index Index) (site Site) (slot i32/T)] Step
+(fn returned [(index Index) (site Site) (slot i32/T)] Step
   (let span (new binding/Span (get (get site form) start) (get (get site form) end))
     (match (get site target)
       ((Indirect callee)
@@ -366,7 +366,7 @@
           (variant _ Applied span (new binding/Span (get head start) (get head end)) slot)))
       (_ (variant _ Returned span slot)))))
 
-(fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
+(fn visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get (get search index) results) (snapshot/range value))
     ((Some producer) :when (ref/same value (get producer form))
       (match (map/get (get search returns) (summary-key (get search index) producer))
@@ -381,7 +381,7 @@
         (enqueue work init (list/prepend (variant Step Read use) steps)))
       (_ (forward work value steps))))))
 
-(fn/private walk [(search Search) (work Work)] bool/T
+(fn walk [(search Search) (work Work)] bool/T
   (match (queue/pop (get work pending))
     ((None) false)
     ((Some _) :when (<= (get search remaining) 0) true)
@@ -393,14 +393,14 @@
         (walk search work)))))
 
 ; Limits the total number of expression visits across selected arguments.
-(fn default-budget [] i32/T 65536)
+(export/fn default-budget [] i32/T 65536)
 
 ; Stores the result sites, source order and immutable bindings shared by rules on one snapshot.
-(struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
+(export/struct/opaque Index [(ordered (array/T Site)) (results (map/T snapshot/Range Site)) (aliases (map/T i32/T Link))
   (callbacks (map/T i32/T reader/Form))])
 
 ; Indexes the checked snapshot once before any rule spends its traversal budget.
-(fn index [(facts T)] Index
+(export/fn index [(facts T)] Index
   (let/* [
     (results ((map/create snapshot/Range Site)))
     (aliases (links facts))
@@ -417,7 +417,7 @@
 
 ; An unused initializer or guard can return before the final expression.
 ; The worklist holds nested forms to inspect and the results are checked together.
-(fn/private returned-values [(open (list/T reader/Form)) (results (list/T reader/Form))]
+(fn returned-values [(open (list/T reader/Form)) (results (list/T reader/Form))]
   (option/T (list/T reader/Form))
   (match open
     ((Empty) (variant _ Some results))
@@ -441,20 +441,20 @@
 
 ; Only try contributes a result before the arms.
 ; The scrutinee of a match never supplies its result directly.
-(fn/private prepend-arms [(parts (array/T reader/Form)) (handlers bool/T) (i i32/T) (rest (list/T reader/Form))]
+(fn prepend-arms [(parts (array/T reader/Form)) (handlers bool/T) (i i32/T) (rest (list/T reader/Form))]
   (option/T (list/T reader/Form))
   (if (< i 2) (variant _ Some (if handlers (list/prepend (array/get parts 1) rest) rest))
     (match (arm-body (array/get parts i) handlers)
       ((Some body) (prepend-arms parts handlers (- i 1) (list/prepend body rest)))
       (_ (variant _ None)))))
 
-(struct/private Frame [(id i32/T) (params (array/T reader/Form)) (pending (list/T reader/Form))
+(struct Frame [(id i32/T) (params (array/T reader/Form)) (pending (list/T reader/Form))
   (seen (set/T i32/T)) (origin (option/T binding/Span))])
 
-(struct/private Summaries [(index Index) (started (set/T i32/T)) (slots (map/T i32/T i32/T))
+(struct Summaries [(index Index) (started (set/T i32/T)) (slots (map/T i32/T i32/T))
   (include (option/T (-> Declaration bool/T)))])
 
-(fn/private identify [(state Summaries) (id i32/T) (params (array/T reader/Form))
+(fn identify [(state Summaries) (id i32/T) (params (array/T reader/Form))
   (matches (-> text/T i32/T bool/T)) (i i32/T :default 1)] unit/T
   ; The reader inserts a list marker before the first parameter.
   (if (< i (array/length params))
@@ -467,7 +467,7 @@
         (_ (identify state id params matches :i (+ i 1)))))
     ()))
 
-(fn/private schedule-body [(id i32/T) (params (array/T reader/Form)) (body reader/Form)
+(fn schedule-body [(id i32/T) (params (array/T reader/Form)) (body reader/Form)
   (stack (list/T Frame))] (list/T Frame)
   (let start (list/prepend body (list/empty))
     (match (returned-values start start)
@@ -475,13 +475,13 @@
       (_ stack))))
 
 ; Mark a declaration before descending so a recursive dependency has no proven slot.
-(fn/private schedule-direct [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
+(fn schedule-direct [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
   (let id (get item id)
     (if (and (set/insert (get state started) id)
       (match (get state include) ((Some keep) (apply keep item)) (_ true)))
       (match (get (get item form) value)
-        ((:or (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ body))
-          (Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ {value (Group 91 params)} _ {value (Keyword "effects")} _ body)))
+        ((:or (Group 40 (:array {value (Symbol (:or "fn" "export/fn"))} _ {value (Group 91 params)} _ body))
+          (Group 40 (:array {value (Symbol (:or "fn" "export/fn"))} _ {value (Group 91 params)} _ {value (Keyword "effects")} _ body)))
           (match (get body value)
             ; A bare parameter cannot be shadowed inside its body and needs no binding rows.
             ((Symbol key)
@@ -491,7 +491,7 @@
         (_ stack))
       stack)))
 
-(fn/private schedule [(state Summaries) (site Site) (stack (list/T Frame))] (list/T Frame)
+(fn schedule [(state Summaries) (site Site) (stack (list/T Frame))] (list/T Frame)
   (match (get site target)
     ((Direct item) (schedule-direct state item stack))
     ((Indirect head)
@@ -504,14 +504,14 @@
             (_ stack))
           stack)))))
 
-(fn/private finish [(state Summaries) (frame Frame)] unit/T
+(fn finish [(state Summaries) (frame Frame)] unit/T
   (match (get frame origin)
     ((None) ())
     ((Some span)
       (identify state (get frame id) (get frame params) (lambda [_ start] (= start (get span start)))))))
 
 ; Suspend the caller until the callee's slot is known, then follow only that supplied argument.
-(fn/private follow-call [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
+(fn follow-call [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (match (map/get (get (get state index) results) (snapshot/range value))
     ((Some site) :when (ref/same value (get site form))
       (let id (summary-key (get state index) site)
@@ -528,7 +528,7 @@
 
 ; All completing paths must reach the same parameter token.
 ; Dropping a frame without recording a slot leaves its callers unresolved.
-(fn/private advance [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
+(fn advance [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (let rest (get frame pending)
     (match (get value value)
       ; The explicit result is already pending and this expression cannot fall through.
@@ -553,7 +553,7 @@
             (_ stack)))
         ((Other) (follow-call state value frame stack)))))))
 
-(fn/private solve [(state Summaries) (stack (list/T Frame))] unit/T
+(fn solve [(state Summaries) (stack (list/T Frame))] unit/T
   (match stack
     ((Empty) ())
     ((Link frame rest)
@@ -564,7 +564,7 @@
 ; Maps declaration IDs and lambda keys (-1 minus lambda start) to unchanged parameter slots.
 ; Requires explicit returns and the ordinary result to agree on the same binding.
 ; @param include Selects declarations whose results the rule allows forwarding through.
-(fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
+(export/fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
   (let state (new Summaries index (set/create) (map/create) include)
     (do
       (array/for-each (get index ordered) (lambda [site]
@@ -575,7 +575,7 @@
 ; Optional return summaries come from returned-slots for the same snapshot.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
-(fn origins [(index Index) (budget i32/T)
+(export/fn origins [(index Index) (budget i32/T)
   (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
   (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
   (let/* [

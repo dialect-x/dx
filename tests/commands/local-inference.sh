@@ -88,17 +88,17 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     assert 'unreachable' in error and re.search(r'choose\.dx:7:59\b', error), error
 
     # CLI columns count Unicode scalars, including the emoji before the imported call.
-    write('local.dx', '(fn code [] i32/T 17)')
+    write('local.dx', '(export/fn code [] i32/T 17)')
     call = '(fn use [] i32/T (let _ "🙂" (m/code)))'
     shadow = '(fn shadow [(use (-> i32/T))] i32/T (use))'
     pair = '(fn pair [] (p/T i32/T bool/T) (p/make 1 true))'
     write('query.dx', '\r\n'.join(['(import local :as m)', '(import std/pair :as p)', call, shadow, pair]))
     library = repo / 'std/pair.dx'
-    declaration, = [i for i, line in enumerate(library.read_text().splitlines(), 1) if line.startswith('(fn (make ')]
+    declaration, = [i for i, line in enumerate(library.read_text().splitlines(), 1) if line.startswith('(export/fn (make ')]
     for line, text, name, signature, definition in [
-        (3, call, 'm/code', '(-> i32/T)', f'{root}/local.dx:1:5'),
+        (3, call, 'm/code', '(-> i32/T)', f'{root}/local.dx:1:12'),
         (4, shadow, 'use', '(-> i32/T)', f'{root}/query.dx:4:14'),
-        (5, pair, 'p/make', '(-> i32/T bool/T (p/T i32/T bool/T))', f'{library}:{declaration}:6'),
+        (5, pair, 'p/make', '(-> i32/T bool/T (p/T i32/T bool/T))', f'{library}:{declaration}:13'),
     ]:
         at = ('query.dx', str(line), str(text.rindex(name) + 1))
         assert invoke('definition', *at) == definition + '\n'

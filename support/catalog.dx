@@ -10,13 +10,13 @@
 (import std/unicode)
 (import std/vector)
 
-(enum/private Query (Overview) (Detail text/T) (Search text/T))
+(enum Query (Overview) (Detail text/T) (Search text/T))
 
 ; Collects the selected declarations of one module, followed by any built-in operations.
-(struct/opaque Page [(name text/T) (query Query) (structured bool/T) (local bool/T)
+(export/struct/opaque Page [(name text/T) (query Query) (structured bool/T) (local bool/T)
   (header text/T) (lines (vector/T text/T)) (mut builtins bool/T)])
 
-(fn/private selected [(page Page) (name text/T) (doc text/T)] bool/T
+(fn selected [(page Page) (name text/T) (doc text/T)] bool/T
   (match (get page query)
     ((Overview) true)
     ((Detail symbol) (text/= name symbol))
@@ -24,16 +24,16 @@
       (let label (if (get page local) name (text/format (get page name) "/" name))
         (text/contains (unicode/lowercase (text/format label " " doc)) term)))))
 
-(fn/private summary [(doc text/T)] text/T
+(fn summary [(doc text/T)] text/T
   (match (text/index-of doc "\n")
     ((Some end) (text/slice-code-units doc 0 end))
     (_ doc)))
 
-(fn/private summary-only [(page Page)] bool/T
+(fn summary-only [(page Page)] bool/T
   (match page ({structured false query (Search _)} true) (_ false)))
 
 ; Keep declarations queryable while quoting Markdown so examples cannot create matches.
-(fn/private member [(page Page) (name text/T) (signature text/T) (doc text/T) (builtin bool/T)
+(fn member [(page Page) (name text/T) (signature text/T) (doc text/T) (builtin bool/T)
   (location text/T) (requires-import bool/T :default false)] unit/T
   (let/* [
     (lines (get page lines))
@@ -57,7 +57,7 @@
 ; Reads one module for a symbol lookup, a documentation search or a complete overview.
 ; A nonempty symbol selects an exact name and an empty symbol enables search by term.
 ; Structured local output includes the original line and UTF-16 offsets.
-(fn catalog [(source text/T) (name text/T) (symbol text/T) (term text/T) (structured bool/T) (local bool/T)] Page
+(export/fn catalog [(source text/T) (name text/T) (symbol text/T) (term text/T) (structured bool/T) (local bool/T)] Page
   (let/* [
     (header (match (comment/maybe-header source) ((Some h) (get h markdown)) (_ "")))
     (query (match symbol
@@ -73,19 +73,19 @@
           (leading (match (get form leading) ((Some b) (get b markdown)) (_ "")))
           (doc (if (text/= leading "") (match (get form tail) ((Some b) (get b markdown)) (_ "")) leading))]
           (if (selected page name doc)
-            (member page name (if (summary-only page) "" (text/format "(" (comment/compact-fields source fields) ")")) doc false
+            (member page name (if (summary-only page) "" (text/format "(" (comment/compact-signature source fields) ")")) doc false
               (if (and local structured)
                 (text/format "\n    (location " (+ 1 (location/offset cursor at)) " " at " " (get token start) ")")
                 ""))
             ()))))
       page)))
 
-(fn/private written [(source text/T) (field comment/Field)] text/T
+(fn written [(source text/T) (field comment/Field)] text/T
   (comment/compact-fields source (array/literal _ field)))
 
 ; An example with no parameters shows the value's type directly.
 ; Other examples describe their input types in declaration order.
-(fn/private operation-type [(source text/T) (parameters comment/Field) (result comment/Field)] text/T
+(fn operation-type [(source text/T) (parameters comment/Field) (result comment/Field)] text/T
   (let/* [
     (inputs (array/map (comment/fields source (get parameters start)) (lambda [parameter]
       (written source (array/get (comment/fields source (get parameter start)) 1)))))
@@ -94,16 +94,16 @@
 
 ; Adds built-in signatures and documentation from a module of checked example functions.
 ; Each public function takes named, typed parameters and calls one qualified operation.
-(fn operations [(page Page) (source text/T)] unit/T
+(export/fn operations [(page Page) (source text/T)] unit/T
   (let/* [
     (forms (comment/declarations source))
     (requires-import (array/any forms (lambda [form]
       (match (comment/fields source (get form start) :limit 1)
         ((:array kind) (text/= (written source kind) "import"))
         (_ false)))))]
-    (array/for-each forms (lambda [form]
+    (comment/for-each-public source (lambda [form _ _]
       (match (comment/fields source (get form start))
-        ((:array kind _ inputs output body) :when (text/= (written source kind) "fn")
+        ((:array kind _ inputs output body) :when (match (written source kind) ((:or "fn" "export/fn") true) (_ false))
           (let/* [
             (target (written source (array/get (comment/fields source (get body start) :limit 1) 0)))
             (name (match (text/index-of target "/")
@@ -116,7 +116,7 @@
         (_ ()))))))
 
 ; Renders the module or returns empty text for a query with no matching declarations.
-(fn render [(page Page)] text/T
+(export/fn render [(page Page)] text/T
   (let/* [
     (header (get page header))
     (filtered (match (get page query) ((Overview) false) (_ true)))
@@ -133,12 +133,12 @@
         "\n" (if (text/= header "") "" (text/format "\n" header "\n"))
         (if empty "" "\n") body)))))
 
-(struct/private ModuleSource [(name text/T) (source text/T)] :derive [json/Decode])
+(struct ModuleSource [(name text/T) (source text/T)] :derive [json/Decode])
 
-(struct/private Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Decode])
+(struct Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Decode])
 
 ; Renders the source modules exposed to the caller under their import names.
-(fn exposed [(input text/T) (term text/T) (structured bool/T)] (result/T (array/T text/T) text/T)
+(export/fn exposed [(input text/T) (term text/T) (structured bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (pages (try/result ((json/read-as Pages) input) :map-error text/of))
     (name (get pages library))

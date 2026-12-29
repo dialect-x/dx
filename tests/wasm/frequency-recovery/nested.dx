@@ -1,8 +1,8 @@
 ; Tracks visits across both loops.
-(global (mut count) i32/T 0)
+(export/global (mut count) i32/T 0)
 
 ; Leaves the inner loop through a named outer label on each visit.
-(fn run [] i32/T
+(export/fn run [] i32/T
   (do
     (while :outer :frequency 255 (< (global/get count) 5)
       (do

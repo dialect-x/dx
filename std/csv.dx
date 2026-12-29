@@ -8,14 +8,14 @@
 
 ; Represents one CSV record.
 ; Keeps decoded fields in input order including empty strings.
-(type/alias Row (array/T text/T))
+(export/type Row (array/T text/T))
 
 ; Identifies the first requested name absent from the header or present more than once.
-(enum ColumnError (Missing text/T) (Ambiguous text/T))
+(export/enum ColumnError (Missing text/T) (Ambiguous text/T))
 
 ; Resolves exact header names to zero-based indices in request order.
 ; Repeated requests keep their positions and unrequested duplicates are ignored.
-(fn try-columns [(header Row) (names (array/T text/T))] (result/T (array/T i32/T) ColumnError)
+(export/fn try-columns [(header Row) (names (array/T text/T))] (result/T (array/T i32/T) ColumnError)
   (let indices ((map/create text/T i32/T))
     (do
       (iter/for-each (iter/range 0 (array/length header)) (lambda [i]
@@ -28,7 +28,7 @@
 
 ; Count the enclosing quotes and each doubled quote from the first special unit onward.
 ; A quoted field needs at most twice its length plus two, so any overflow wraps to zero or below.
-(fn/private field-size [(s text/T) (at i32/T)] i32/T
+(fn field-size [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (let/* [
       (unit (text/code-unit-at s at))
@@ -41,7 +41,7 @@
         (field-size s (+ at 1))))))
 
 ; Copy validated spans between doubled quotes and include the closing quote.
-(fn/private write-quoted [(out u16-array/T) (dest i32/T) (s text/T) (start i32/T)] unit/T
+(fn write-quoted [(out u16-array/T) (dest i32/T) (s text/T) (start i32/T)] unit/T
   (let/* [
     (end (run-end s start true))
     (size (- end start))
@@ -55,14 +55,14 @@
             (write-quoted out (+ at 2) s (+ end 1))))))))
 
 ; Reserve space for the commas before summing the fields.
-(fn/private row-size [(fields Row) (sizes (array/T i32/T)) (i i32/T) (total i32/T)] i32/T
+(fn row-size [(fields Row) (sizes (array/T i32/T)) (i i32/T) (total i32/T)] i32/T
   (if (= i (array/length fields)) total
     (let size (field-size (array/get fields i) 0)
       (if (> size (- 2147483647 total)) (trap)
         (do (array/set sizes i size)
           (row-size fields sizes (+ i 1) (+ total size)))))))
 
-(fn/private write-fields [(fields Row) (sizes (array/T i32/T)) (i i32/T) (out u16-array/T) (at i32/T)] text/T
+(fn write-fields [(fields Row) (sizes (array/T i32/T)) (i i32/T) (out u16-array/T) (at i32/T)] text/T
   (let/* [
     (s (array/get fields i))
     (size (array/get sizes i))
@@ -79,7 +79,7 @@
 ; Serializes fields for a CSV stream.
 ; Escapes embedded quotes and returns one record without a line terminator.
 ; Traps if the record exceeds 2147483647 UTF-16 units.
-(fn write-row [(fields Row)] text/T
+(export/fn write-row [(fields Row)] text/T
   (let count (array/length fields)
     (if (= count 0) ""
       (let/* [
@@ -92,25 +92,25 @@
 
 ; Identifies a CSV record and field, both numbered from one.
 ; Headers and blank records count and line breaks inside quotes stay in the same field.
-(struct Position [(record i64/T) (field i32/T)])
+(export/struct Position [(record i64/T) (field i32/T)])
 
-(fn/private display-position [(at Position)] text/T
+(fn display-position [(at Position)] text/T
   (text/format "record " (get at record) ", field " (get at field)))
 
 (impl text/Display Position (display display-position))
 
 ; Locates a failure in a fallible CSV stream.
 ; Input keeps the original cause and Syntax adds the zero-based UTF-16 offset from the start.
-(enum (ReadError E) (Input Position E) (Syntax Position i64/T))
-(type/alias/private (Step E) (option/T (result/T Row E)))
+(export/enum (ReadError E) (Input Position E) (Syntax Position i64/T))
+(type/alias (Step E) (option/T (result/T Row E)))
 
-(struct/private (Cursor E F) [(chunks (iter/T (result/T text/T E)))
+(struct (Cursor E F) [(chunks (iter/T (result/T text/T E)))
   (input (-> Position E F)) (syntax (-> Position i64/T F))
   (mut prefix text/Builder) (mut chunk text/T) (mut base i64/T) (mut record i64/T)
   (mut at i32/T) (mut after-cr bool/T) (mut done bool/T)])
 
 ; Stops at a delimiter or an invalid surrogate before copying the field.
-(fn/private run-end [(s text/T) (at i32/T) (quoted bool/T)] i32/T
+(fn run-end [(s text/T) (at i32/T) (quoted bool/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
       ((:range 55296 56319)
@@ -126,31 +126,31 @@
 
 ; A field in one run keeps its slice and leaves the empty builder for the next field.
 ; Only split fields and escaped quotes need to join fragments.
-(fn/private (finish E F) [(c (Cursor E F)) (part text/T)] text/T
+(fn (finish E F) [(c (Cursor E F)) (part text/T)] text/T
   (let prefix (get c prefix)
     (if (= (text/builder-length prefix) 0) part
       (do (text/append prefix part) (set c prefix (text/builder)) (text/of-builder prefix)))))
 
-(fn/private (complete E F) [(c (Cursor E F)) (fields (vector/T text/T)) (part text/T) (quoted bool/T)] (Step F)
+(fn (complete E F) [(c (Cursor E F)) (fields (vector/T text/T)) (part text/T) (quoted bool/T)] (Step F)
   (do
     (if (and (! quoted) (= (vector/length fields) 0) (= (text/code-unit-length part) 0))
       (if (get c done) (return (variant _ None)) ())
       (vector/push fields (finish c part)))
     (variant option/T Some (variant (result/T Row F) Ok (array/of-vector fields)))))
 
-(fn/private (position E F) [(c (Cursor E F)) (fields (vector/T text/T))] Position
+(fn (position E F) [(c (Cursor E F)) (fields (vector/T text/T))] Position
   (new Position (get c record) (+ 1 (vector/length fields))))
 
-(fn/private (fail E F) [(c (Cursor E F)) (error F)] (Step F)
+(fn (fail E F) [(c (Cursor E F)) (error F)] (Step F)
   (do (set c done true) (set c prefix (text/builder))
     (variant option/T Some (variant (result/T Row F) Err error))))
 
-(fn/private (invalid E F) [(c (Cursor E F)) (fields (vector/T text/T)) (at i32/T)] (Step F)
+(fn (invalid E F) [(c (Cursor E F)) (fields (vector/T text/T)) (at i32/T)] (Step F)
   (fail c (apply (get c syntax) (position c fields) (i64/+ (get c base) (i64/from-i32 at)))))
 
 ; A quote inside a quoted field might close it or start a doubled quote.
 ; Keep that decision pending across chunk boundaries until a second quote or a delimiter arrives.
-(fn/private (parse E F) [(c (Cursor E F)) (fields (vector/T text/T))
+(fn (parse E F) [(c (Cursor E F)) (fields (vector/T text/T))
   (decode bool/T) (part text/T) (quoted bool/T) (after-quote bool/T)] (Step F)
   (let/* [
     (s (get c chunk))
@@ -198,62 +198,62 @@
 
 ; Only the single-chunk prefix reader can skip decoding.
 ; Its errors use absolute offsets, so discarded records need no field or record counts.
-(fn/private (read-next E F) [(c (Cursor E F)) (decode bool/T)] (Step F)
+(fn (read-next E F) [(c (Cursor E F)) (decode bool/T)] (Step F)
   (if (get c done) (variant option/T None)
     (do
       (set c record (i64/+ (get c record) (i64/from-i32 1)))
       (parse c ((vector/create text/T)) decode "" false false))))
 
-(fn/private (next-row E F) [(c (Cursor E F))] (Step F)
+(fn (next-row E F) [(c (Cursor E F))] (Step F)
   (read-next c true))
 
 (impl iter/Cursor Cursor :params [E F] (type Item (result/T Row F)) (next next-row))
 
-(fn/private (cursor E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
+(fn (cursor E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
   (syntax (-> Position i64/T F))] (Cursor E F)
   (let zero (i64/from-i32 0)
     (new (Cursor E F) chunks input syntax (text/builder) "" zero zero 0 false false)))
 
-(fn/private offset [(_ Position) (at i64/T)] i64/T at)
+(fn offset [(_ Position) (at i64/T)] i64/T at)
 
 ; Parses CSV from successive text chunks.
 ; Yields whole records and reports syntax failures by zero-based UTF-16 offset from the start.
-(fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
+(export/fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
   (iter/of-cursor (cursor (iter/map chunks (variant/fn (result/T text/T i64/T) Ok)) offset offset)))
 
 ; Parses CSV from a stream that can fail.
 ; Reports the current record and field on input or syntax errors and stops after the first failure.
-(fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
+(export/fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
   (iter/of-cursor (cursor chunks (variant/fn (ReadError E) Input) (variant/fn (ReadError E) Syntax))))
 
 ; Pairs a decoded field with its half-open UTF-16 range in the input.
 ; The range includes any enclosing and doubled quotes and excludes separators.
-(struct LocatedField [(value text/T) (start i32/T) (end i32/T)])
+(export/struct LocatedField [(value text/T) (start i32/T) (end i32/T)])
 
 ; Locates a complete record before its terminator using half-open UTF-16 offsets.
 ; A blank record has no fields and an empty range.
-(struct LocatedRow [(fields (array/T LocatedField)) (start i32/T) (end i32/T)])
+(export/struct LocatedRow [(fields (array/T LocatedField)) (start i32/T) (end i32/T)])
 
 ; Each decoded quote occupies one extra code unit in the quoted source.
-(fn/private quoted-end [(value text/T) (at i32/T) (end i32/T)] i32/T
+(fn quoted-end [(value text/T) (at i32/T) (end i32/T)] i32/T
   (if (= at (text/code-unit-length value)) end
     (quoted-end value (+ at 1) (if (= (text/code-unit-at value at) 34) (+ end 1) end))))
 
 ; Only inspect fields the streaming parser has validated.
-(fn/private locate [(input text/T) (start i32/T) (value text/T)] LocatedField
+(fn locate [(input text/T) (start i32/T) (value text/T)] LocatedField
   (let/* [
     (after (+ start (text/code-unit-length value)))
     (end (if (and (< start (text/code-unit-length input)) (= (text/code-unit-at input start) 34))
       (quoted-end value 0 (+ after 2)) after))]
     (new LocatedField value start end)))
 
-(fn/private fill-fields [(input text/T) (row Row) (fields (array/T LocatedField)) (i i32/T) (end i32/T)] i32/T
+(fn fill-fields [(input text/T) (row Row) (fields (array/T LocatedField)) (i i32/T) (end i32/T)] i32/T
   (if (= i (array/length row)) end
     (let field (locate input (+ end 1) (array/get row i))
       (do (array/set fields i field)
         (fill-fields input row fields (+ i 1) (get field end))))))
 
-(fn/private locate-row [(input text/T) (start i32/T) (row Row)] LocatedRow
+(fn locate-row [(input text/T) (start i32/T) (row Row)] LocatedRow
   (if (= 0 (array/length row)) (new LocatedRow (array/literal _) start start)
     (let/* [
       (first (locate input start (array/get row 0)))
@@ -261,13 +261,13 @@
       (end (fill-fields input row fields 1 (get first end)))]
       (new LocatedRow fields start end))))
 
-(fn/private after-row [(input text/T) (end i32/T)] i32/T
+(fn after-row [(input text/T) (end i32/T)] i32/T
   (if (= end (text/code-unit-length input)) end
     (if (and (= (text/code-unit-at input end) 13) (< (+ end 1) (text/code-unit-length input))
       (= (text/code-unit-at input (+ end 1)) 10))
       (+ end 2) (+ end 1))))
 
-(fn/private visit [(input text/T) (source (Cursor i64/T i64/T))
+(fn visit [(input text/T) (source (Cursor i64/T i64/T))
   (start i32/T) (send (-> LocatedRow unit/T)) (keep i32/T)] (result/T unit/T i32/T)
   (match (read-next source (> keep 0))
     ((None) (variant _ Ok ()))
@@ -281,14 +281,14 @@
 ; Visits located records in order without retaining earlier rows.
 ; Reports a syntax error at its zero-based UTF-16 offset after delivering any preceding records.
 ; @param limit Maximum records delivered before switching to validation only.
-(fn visit-rows [(input text/T) (send (-> LocatedRow unit/T)) (limit i32/T :default 2147483647)] (result/T unit/T i32/T)
+(export/fn visit-rows [(input text/T) (send (-> LocatedRow unit/T)) (limit i32/T :default 2147483647)] (result/T unit/T i32/T)
   (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
     (visit input (cursor chunks offset offset) 0 send limit)))
 
 ; Validates a complete CSV document and keeps at most the first `count` records with their source ranges.
 ; A nonpositive count retains no records.
 ; A syntax error anywhere in the input returns its zero-based UTF-16 offset.
-(fn read-prefix [(input text/T) (count i32/T)] (result/T (array/T LocatedRow) i32/T)
+(export/fn read-prefix [(input text/T) (count i32/T)] (result/T (array/T LocatedRow) i32/T)
   (let/* [
     (out ((vector/create LocatedRow)))
     (_ (try/result (visit-rows input (lambda [row] (vector/push out row)) :limit count)))]
@@ -296,6 +296,6 @@
 
 ; Reads a complete CSV document with source ranges for each record and field.
 ; Reports the first syntax error's zero-based UTF-16 offset, using the input length for an unterminated quote.
-(fn read [(input text/T)] (result/T (array/T LocatedRow) i32/T)
+(export/fn read [(input text/T)] (result/T (array/T LocatedRow) i32/T)
   ; Even a blank record consumes at least one code unit for its terminator.
   (read-prefix input (text/code-unit-length input)))

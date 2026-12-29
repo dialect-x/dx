@@ -35,9 +35,9 @@ client() {
 (data page 2 [7])
 (passive-data user [1 2 3])
 (start boot)
-(fn release [] unit/T (data/drop user))
-(fn read [] i32/T (memory/load-byte page 2))
-(fn values [] (array/T text/T) (array/literal text/T "a" "" "🙂" "b" "c" "d" "e" $2))
+(export/fn release [] unit/T (data/drop user))
+(export/fn read [] i32/T (memory/load-byte page 2))
+(export/fn values [] (array/T text/T) (array/literal text/T "a" "" "🙂" "b" "c" "d" "e" $2))
 DX
   ./dx build --module "$work/$1.dx" -o "$work/$1.wasm"
   verify_pool "$work/$1.wasm" --start 0
@@ -82,8 +82,8 @@ check_size() {
 
 ./dx check compiler/binary.dx >/dev/null
 check_size original unsat
-check_size unsigned sat '(replace (inside (form fn/private advance) (atom <)) i32/less-unsigned :expect 1)'
-check_size empty sat '(replace (inside (form fn/private advance) (atom <)) <= :expect 1)'
-check_size width sat '(replace (inside (form fn/private after-literal) (atom 2)) 1 :expect 1)'
-check_size stride sat '(replace (inside (form fn/private append-text) (atom 2)) 1 :expect 1)'
-check_size high sat '(replace (inside (form fn/private append-text) (atom 8)) 7 :expect 1)'
+check_size unsigned sat '(replace (inside (form fn advance) (atom <)) i32/less-unsigned :expect 1)'
+check_size empty sat '(replace (inside (form fn advance) (atom <)) <= :expect 1)'
+check_size width sat '(replace (inside (form fn after-literal) (atom 2)) 1 :expect 1)'
+check_size stride sat '(replace (inside (form fn append-text) (atom 2)) 1 :expect 1)'
+check_size high sat '(replace (inside (form fn append-text) (atom 8)) 7 :expect 1)'

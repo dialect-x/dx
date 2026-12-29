@@ -8,9 +8,9 @@ Its callback type records both the helper’s fixed host access and the permissi
 ```dx
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
+(fn use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
   (k local))
-(fn/private pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
+(fn pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
   (run (lambda [x] (x))))
 (fn root [] i32/T :effects []
   (let (forward (-> (-> (-> (-> i32/T) i32/T :effects [read (row 0)]) i32/T) i32/T))
@@ -40,10 +40,10 @@ Here the handler can call the success callback with its supplied effects, while 
 (type/alias Receiver (-> Handler i32/T))
 (type/alias Forward (-> Receiver i32/T))
 
-(fn/private use [(handle Handler)] i32/T
+(fn use [(handle Handler)] i32/T
   (handle (variant _ Err (lambda [] 7))))
 
-(fn/private pass [(run Receiver)] i32/T
+(fn pass [(run Receiver)] i32/T
   (run (lambda [task]
     (match task
       ((Ok f) (f))
@@ -65,11 +65,11 @@ Here `relay` chooses the receiver and the caller chooses the forwarder.
 ```dx
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
+(fn use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
   (k local))
-(fn/private pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
+(fn pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
   (run (lambda [x] (x))))
-(fn/private relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
   (f use))
 (fn root [] i32/T :effects []
   (relay pass))
@@ -92,9 +92,9 @@ The first checked use can supply the missing lambda parameter types for a local 
 
 ```dx
 (fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
   (k local))
-(fn/private relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
   (f use))
 (fn root [(twice bool/T)] i32/T :effects []
   (let chosen

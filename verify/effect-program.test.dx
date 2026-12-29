@@ -3,10 +3,10 @@
 (import std/json)
 (import std/text)
 
-(fn/private parse [(source text/T)] json/T
+(fn parse [(source text/T)] json/T
   (match (json/read source) ((Ok row) row) (_ (trap))))
 
-(fn/private summary [(row json/T) (source text/T) (execute bool/T)] text/T
+(fn summary [(row json/T) (source text/T) (execute bool/T)] text/T
   (text/join (array/map (program/plan row source execute) (lambda [group]
     (text/format (get group program) " "
       (text/join (array/map-vector (get group queries) program/command) ",")))) "\n"))
@@ -17,7 +17,7 @@
     "\"reports\":{\"make\":\"make effects\",\"apply\":\"apply effects\"},"
     "\"replay\":\"safe\",\"queries\":[[\"7 9\",\"a\"],[\"8 10\",\"b\"]]}"))
     (text/= (summary row "bound" true)
-      "free effects root,type 3 5,effects make,effects apply\nsafe type 7 9,type 8 10,module\nbound check")))
+      "free effects root,type 3 12,effects make,effects apply\nsafe type 7 9,type 8 10,module\nbound check")))
 
 (test "only adjacent queries on identical revisions share an inspection"
   (and

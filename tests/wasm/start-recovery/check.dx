@@ -3,7 +3,7 @@
 (import std/wasm)
 
 ; Each start refers directly to a function and needs no element segment.
-(fn/private check [(path text/T) (index i32/T)] unit/T
+(fn check [(path text/T) (index i32/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes path 4096) ((Ok data) data) (_ (trap))))
     (items (match (wasm/sections bytes) ((Ok sections) sections) (_ (trap))))]
@@ -14,5 +14,5 @@
       () (do (cli/eprintln path) (trap)))))
 
 ; Checks the imported and local start indices after recovery.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do (check "imported-first.wasm" 0) (check "local-first.wasm" 1)))

@@ -11,34 +11,34 @@
 
 ; Every supported text expression denotes a prefix of the same input.
 ; Its length determines its contents, including any unpaired surrogates.
-(enum/private Sort (Prefix) (Index) (Flag) :derive [equal/Eq])
-(struct/private Term [(sort Sort) (value text/T) (safe text/T)])
-(struct/private Binding [(name text/T) (term Term)])
-(struct/private Body [(source text/T) (limit text/T) (expr reader/Form)])
+(enum Sort (Prefix) (Index) (Flag) :derive [equal/Eq])
+(struct Term [(sort Sort) (value text/T) (safe text/T)])
+(struct Binding [(name text/T) (term Term)])
+(struct Body [(source text/T) (limit text/T) (expr reader/Form)])
 
-(fn/private standard-declaration [(form reader/Form)] bool/T
+(fn standard-declaration [(form reader/Form)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol "import")} {value (Symbol path)}))
       (and (text/starts-with path "std/")
         (! (text/contains (text/slice-code-units path 4 (text/code-unit-length path)) "/"))))
-    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))}
+    ((Group 40 (:array {value (Symbol (:or "export/fn" "fn"))}
       {value (:or (Symbol name) (Group 40 (:array {value (Symbol name)} :rest)))} :rest))
       (match name
         ((:or "+" "-" "<" ">" "<=" ">=" "if" "match" "let" "let/*" "do" "get" "code-unit-at" "code-unit-length") false)
         (_ (! (text/contains name "/")))))
-    ((Group 40 (:array {value (Symbol (:or "impl" "trait" "struct" "struct/private" "struct/opaque"
-      "type/alias/private"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol (:or "impl" "trait" "export/trait" "export/struct" "struct" "struct/opaque" "export/struct/opaque"
+      "type/alias"))} :rest)) true)
     (_ false)))
 
 ; Local operators can override arithmetic even in a well-typed standard module.
 ; Only direct standard imports preserve the meaning of the qualified intrinsics here.
-(fn/private standard-scope [(forms (array/T reader/Form))] bool/T
+(fn standard-scope [(forms (array/T reader/Form))] bool/T
   (and (array/all forms standard-declaration)
     (= (array/length (law/declarations forms "import" "std/text")) 1)
-    (= (array/length (law/declarations forms "fn" "next-symbol")) 0)
-    (= (array/length (law/declarations forms "fn/private" "prefix-code-units")) 0)))
+    (= (array/length (law/declarations forms "export/fn" "next-symbol")) 0)
+    (= (array/length (law/declarations forms "fn" "prefix-code-units")) 0)))
 
-(fn/private definition [(forms (array/T reader/Form)) (kind text/T) (name text/T) (result text/T)]
+(fn definition [(forms (array/T reader/Form)) (kind text/T) (name text/T) (result text/T)]
   (result/T Body text/T)
   (match (law/declarations forms kind name)
     ((:array {value (Group 40 (:array _ {value (Symbol _)} {value (Group 91 (:array _
@@ -49,25 +49,25 @@
       (variant _ Ok (new Body source limit expr)))
     (_ (raise (text/format "missing, ambiguous or unsupported signature for " name)))))
 
-(fn/private numeral [(form reader/Form)] (result/T text/T text/T)
+(fn numeral [(form reader/Form)] (result/T text/T text/T)
   (match (reader/maybe-i32-literal form)
     ((Some n) :when (>= n 0) (variant _ Ok (text/format "(_ bv" n " 32)")))
     (_ (raise "expected a nonnegative i32 literal"))))
 
-(fn/private bind [(name text/T) (term Term) (scope (list/T Binding))] (list/T Binding)
+(fn bind [(name text/T) (term Term) (scope (list/T Binding))] (list/T Binding)
   (list/prepend (new Binding name (new Term (get term sort) (get term value) "true")) scope))
 
 ; Eager arguments must be safe even when the body ignores them.
-(fn/private after [(safe text/T) (term Term)] Term
+(fn after [(safe text/T) (term Term)] Term
   (new Term (get term sort) (get term value) (text/format "(and " safe " " (get term safe) ")")))
 
-(fn/private invoke [(body Body) (source Term) (limit Term) (helper (option/T Body))] (result/T Term text/T)
+(fn invoke [(body Body) (source Term) (limit Term) (helper (option/T Body))] (result/T Term text/T)
   (let scope (bind (get body limit) limit (bind (get body source) source ((list/empty Binding))))
     (variant _ Ok (after (get source safe) (after (get limit safe)
       (try/result (lower (get body expr) scope helper)))))))
 
 ; Only the selected arm incurs its bounds checks.
-(fn/private branch [(test Term) (yes Term) (no Term)] (result/T Term text/T)
+(fn branch [(test Term) (yes Term) (no Term)] (result/T Term text/T)
   (if (and (equal/same (get test sort) (variant Sort Flag)) (equal/same (get yes sort) (get no sort)))
     (let cond (get test value)
       (variant _ Ok (new Term (get yes sort)
@@ -75,7 +75,7 @@
         (text/format "(and " (get test safe) " (ite " cond " " (get yes safe) " " (get no safe) "))"))))
     (raise "ill-typed conditional")))
 
-(fn/private binary [(op text/T) (x Term) (y Term) (helper (option/T Body))] (result/T Term text/T)
+(fn binary [(op text/T) (x Term) (y Term) (helper (option/T Body))] (result/T Term text/T)
   (let/* [
     (a (get x value))
     (b (get y value))
@@ -100,7 +100,7 @@
           (_ (raise "unsupported text operation"))))
       (_ (raise "unsupported binary operation")))))
 
-(fn/private lower [(expr reader/Form) (scope (list/T Binding)) (helper (option/T Body))] (result/T Term text/T)
+(fn lower [(expr reader/Form) (scope (list/T Binding)) (helper (option/T Body))] (result/T Term text/T)
   (match (get expr value)
     ((Symbol name)
       (match (list/find scope (lambda [b] (text/= (get b name) name)))
@@ -149,17 +149,17 @@
       (binary op (try/result (lower x scope helper)) (try/result (lower y scope helper)) helper))
     (_ (raise "unsupported text prefix expression"))))
 
-(fn/private index [(value text/T)] Term
+(fn index [(value text/T)] Term
   (new Term (variant Sort Index) value "true"))
 
-(fn/private integer [(form reader/Form) (scope (list/T Binding))] (result/T Term text/T)
+(fn integer [(form reader/Form) (scope (list/T Binding))] (result/T Term text/T)
   (let term (try/result (lower form scope (variant _ None)))
     (if (equal/same (get term sort) (variant Sort Index))
       (variant _ Ok term) (raise "expected a builder offset"))))
 
 ; The first i fragments account for a units in a buffer of length p.
 ; The next nonempty fragment contributes m of the remaining n - a units.
-(fn/private induction [(step builder/Step)] (result/T text/T text/T)
+(fn induction [(step builder/Step)] (result/T text/T text/T)
   (let/* [
     (at (bind "at" (index "a") (list/empty)))
     (scope (bind "index" (index "i") (bind "left" (index "left") at)))
@@ -185,7 +185,7 @@
 
 ; The induction establishes that the temporary array is a prefix of the same input.
 ; Its capacity determines which units the final slice can see.
-(fn/private bounded [(step builder/Step) (prefix Body) (helper Body)] (result/T Term text/T)
+(fn bounded [(step builder/Step) (prefix Body) (helper Body)] (result/T Term text/T)
   (let/* [
     (k (index "k"))
     (capacity (try/result (integer (get step capacity) (bind "limit" k (list/empty)))))
@@ -201,7 +201,7 @@
 
 ; The independent boundary predicate uses tag bits instead of the source's decimal ranges.
 ; A free index j witnesses a longer valid prefix if one exists.
-(fn/private query [(term Term) (extra text/T :default "")] text/T
+(fn query [(term Term) (extra text/T :default "")] text/T
   (text/format
     "(set-logic QF_AUFBV)\n"
     "(define-sort I () (_ BitVec 32))\n"
@@ -220,13 +220,13 @@
     "(check-sat)"))
 
 ; Emits a counterexample query for a prefix of contiguous text or builder fragments.
-(fn counterexample [(source text/T) (fragments bool/T :default false)] (result/T text/T text/T)
+(export/fn counterexample [(source text/T) (fragments bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "text.dx" source e))))
     (forms (get doc roots))
     (_ (if (! (standard-scope forms)) (raise "unsupported bindings in the text module") ()))
-    (helper (try/result (definition forms "fn/private" "next-symbol" "i32/T")))
-    (prefix (try/result (definition forms "fn" "prefix-code-units" "text/T")))
+    (helper (try/result (definition forms "fn" "next-symbol" "i32/T")))
+    (prefix (try/result (definition forms "export/fn" "prefix-code-units" "text/T")))
     (_ (if fragments
       (let/* [
         (step (try/result (builder/extract forms)))

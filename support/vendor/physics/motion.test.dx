@@ -1,7 +1,7 @@
 (import motion)
 (import std/array)
 
-(fn/private scalar [(body motion/Body)] motion/Body
+(fn scalar [(body motion/Body)] motion/Body
   (let/* [
     (dt (f32// (f32/from-i32 1) (f32/from-i32 64)))
     (vy (f32/- (get body vy) (f32/* (f32/from-i32 10) dt)))
@@ -11,10 +11,10 @@
       (new motion/Body x (f32/from-i32 0) (get body vx) (f32/* vy (f32/literal "-0.75")))
       (new motion/Body x y (get body vx) vy))))
 
-(fn/private same [(a f32/T) (b f32/T)] bool/T
+(fn same [(a f32/T) (b f32/T)] bool/T
   (= (i32/reinterpret-f32 a) (i32/reinterpret-f32 b)))
 
-(fn/private equal [(left (array/T motion/Body)) (right (array/T motion/Body)) (i i32/T)] bool/T
+(fn equal [(left (array/T motion/Body)) (right (array/T motion/Body)) (i i32/T)] bool/T
   (if (!= (array/length left) (array/length right)) false
     (if (= i (array/length left)) true
       (let/* [
@@ -24,14 +24,14 @@
           (same (get a vx) (get b vx)) (same (get a vy) (get b vy))
           (equal left right (+ i 1)))))))
 
-(fn/private compare [(state motion/T) (expected (array/T motion/Body)) (ticks i32/T)] bool/T
+(fn compare [(state motion/T) (expected (array/T motion/Body)) (ticks i32/T)] bool/T
   (and (equal (motion/snapshot state) expected 0)
     (or (= ticks 0)
       (do
         (motion/step state)
         (compare state (array/map expected scalar) (- ticks 1))))))
 
-(fn/private trial [(count i32/T)] bool/T
+(fn trial [(count i32/T)] bool/T
   (let points (array/init count (lambda [i]
     (new motion/Body (f32/from-i32 (- i 5)) (f32/from-i32 (i32/% i 3))
       (f32/from-i32 (- 2 i)) (f32/from-i32 (- i 4)))))

@@ -26,17 +26,17 @@ Each module instance starts with the value computed during the build.
 
 ## Private globals
 
-Use `global/private` to keep a cell inside its declaring namespace.
+Use `global` to keep a cell inside its declaring namespace.
 The namespace can expose operations on the cell while retaining control over writes.
 It can also give the cell a private type.
 
 ```dx
 (namespace sequence
-  (type/alias/private Count i32/T)
-  (global/private (mut count) Count 40)
+  (type/alias Count i32/T)
+  (global (mut count) Count 40)
 
   ; Returns the next number in this instance.
-  (fn advance [] i32/T
+  (export/fn advance [] i32/T
     (do
       (global/set count (+ (global/get count) 1))
       (global/get count))))

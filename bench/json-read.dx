@@ -2,37 +2,37 @@
 (import std/json)
 (import std/text)
 
-(fn/private parse [(source text/T) (rounds i32/T)] json/T
+(fn parse [(source text/T) (rounds i32/T)] json/T
   (match (json/read source)
     ((Ok value) (if (= rounds 1) value (parse source (- rounds 1))))
     ((Err _) (trap))))
 
-(fn/private measure [(name text/T) (source text/T) (rounds i32/T) (expected text/T)] unit/T
+(fn measure [(name text/T) (source text/T) (rounds i32/T) (expected text/T)] unit/T
   (sample/measure name (lambda [] (parse source rounds))
     (lambda [value]
       (match (json/write value)
         ((Ok rendered) (text/= rendered expected))
         ((Err _) false)))))
 
-(fn/private compact [(name text/T) (source text/T) (rounds i32/T)] unit/T
+(fn compact [(name text/T) (source text/T) (rounds i32/T)] unit/T
   (measure name source rounds source))
 
-(fn/private rows [(name text/T) (row text/T) (count i32/T)] sample/Workload
+(fn rows [(name text/T) (row text/T) (count i32/T)] sample/Workload
   (new sample/Workload name (lambda [label]
     (compact label (text/format "[" (text/join (array/repeat row count) ",") "]") 1))))
 
-(fn/private skip [(source text/T) (rounds i32/T)] i32/T
+(fn skip [(source text/T) (rounds i32/T)] i32/T
   (match (json/try-skip-string-at source 0)
     ((Ok end) (if (= rounds 1) end (skip source (- rounds 1))))
     ((Err _) (trap))))
 
-(fn/private skip-string [(name text/T) (body text/T) (count i32/T) (rounds i32/T)] sample/Workload
+(fn skip-string [(name text/T) (body text/T) (count i32/T) (rounds i32/T)] sample/Workload
   (new sample/Workload name (lambda [label]
     (let source (text/format "\"" (text/repeat body count) "\"")
       (sample/measure label (lambda [] (skip source rounds))
         (lambda [end] (= end (text/code-unit-length source))))))))
 
-(fn/private members [(name text/T) (rounds i32/T)] sample/Workload
+(fn members [(name text/T) (rounds i32/T)] sample/Workload
   (new sample/Workload name
     (lambda [label]
       (compact label (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") rounds))))

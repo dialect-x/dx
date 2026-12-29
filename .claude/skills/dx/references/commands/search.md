@@ -20,6 +20,8 @@ The [report command](../../../../../tools/test-report.dx) imports the module, se
 
 - `(rows Row)` selects every written `(new Row ...)` in the file, including constructors in helper functions.
   It needs a single top-level `struct Row` with immutable fields and positional constructors with the right field count.
+  A declaration in `export`, `export/*` or `export/struct` works the same way.
+  Use `(form export/struct Row)` to select that exact spelling.
   Keep unrelated constructors in separate modules.
 - `(where ROWS FIELD VALUE)` selects matching rows.
   Nest filters for conjunction.
@@ -61,7 +63,7 @@ Each file keeps the spelling you supplied and does not grant access to its paren
 On Linux a [single dX process](../../../../../docs/spec/launcher.md) can handle up to 64 mixed paths.
 With the Linux amd64 build host installed, selection streams six or more regular files in groups of up to 8 MiB.
 A larger file runs alone and results stay in argument order.
-For example, use `./dx select --forms '(form fn try-format-file)' std/*.dx`.
+For example, use `./dx select --forms '(form export/fn try-format-file)' std/*.dx`.
 An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
 A directory patch previews the matching edits in each source file without modifying it.

@@ -3,13 +3,13 @@
 (import std/json)
 (import std/text)
 
-(fn/private pin [(name text/T) (commit text/T) (directory text/T :default ".")] text/T
+(fn pin [(name text/T) (commit text/T) (directory text/T :default ".")] text/T
   (text/format "(depend " name " (git \"../repos/./shop/\" " (json/quote commit) " " (json/quote directory) "))"))
 
-(fn/private library [(fields text/T)] text/T
+(fn library [(fields text/T)] text/T
   (text/format "(library \"app\" " fields ")"))
 
-(fn/private changes [(before text/T) (after text/T)] text/T
+(fn changes [(before text/T) (after text/T)] text/T
   (match (manifest/read after)
     ((Ok data)
       (match (fetch-change/report before data ".") ((Ok output) output) (_ "")))

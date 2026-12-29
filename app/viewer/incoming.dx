@@ -2,4 +2,4 @@
 ; Declares imports for `example:limits/viewer@1.0.0`.
 
 ; Imports `example:limits/bounds@1.0.0#contains`.
-(import/fn bounds--contains "example:limits/bounds@1.0.0" "contains" [i32/T i32/T i32/T] bool/T)
+(export/import/fn bounds--contains "example:limits/bounds@1.0.0" "contains" [i32/T i32/T i32/T] bool/T)

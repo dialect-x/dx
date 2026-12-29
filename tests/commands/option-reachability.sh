@@ -70,7 +70,7 @@ cat > supplied.dx <<'DX'
 (import std/duration)
 
 ; Decodes a fixed argument list without a process or a host call.
-(fn answer [] i32/T :effects []
+(export/fn answer [] i32/T :effects []
   (let parser (command/combine (command/flag "add") (command/integer-or "count" 7)
     (lambda [add n] (if add (+ n 1) n)))
     (match (command/parse "sample" "" parser (array/literal _ "--count=41" "--add"))
@@ -78,7 +78,7 @@ cat > supplied.dx <<'DX'
       (_ -1))))
 
 ; Validates and decodes a default interval without a clock or process import.
-(fn delay [] i32/T :effects []
+(export/fn delay [] i32/T :effects []
   (let/* [
     (limit (duration/of-milliseconds 42))
     (parser (command/duration-or "delay" limit :bounds (command/duration-bounds :max limit)))]
@@ -100,7 +100,7 @@ cat > effect.dx <<'DX'
 (import/fn touch "sample" "touch" [] i32/T)
 
 ; Rejects a decoder with undeclared effects.
-(fn answer [] i32/T :effects []
+(export/fn answer [] i32/T :effects []
   (let parser (command/combine (command/flag "add") (command/integer-or "count" 7)
     (lambda [add n] (if add (+ n (touch)) n)))
     (match (command/parse "sample" "" parser (array/literal _ "--count=41" "--add"))
@@ -115,7 +115,7 @@ cat > mapped-effect.dx <<'DX'
 (import/fn touch "sample" "touch" [] i32/T)
 
 ; Rejects an undeclared effect in a mapped argument.
-(fn answer [] i32/T :effects []
+(export/fn answer [] i32/T :effects []
   (let parser (command/map (command/integer-or "count" 7) (lambda [n] (+ n (touch))))
     (match (command/parse "sample" "" parser (array/literal text/T))
       ((Ok (Run n)) n)
@@ -131,7 +131,7 @@ cat > fallible-effect.dx <<'DX'
 (import/fn touch "sample" "touch" [] i32/T)
 
 ; Rejects an undeclared effect in a fallible conversion.
-(fn answer [] i32/T :effects []
+(export/fn answer [] i32/T :effects []
   (let parser (command/try-map (command/integer-or "count" 7)
     (lambda [n] (result/T i32/T text/T)
       (if (< n 0) (raise "negative count") (variant _ Ok (+ n (touch))))))

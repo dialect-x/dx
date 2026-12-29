@@ -8,60 +8,60 @@
 (import std/text)
 
 ; Describes chunks and lines across the provider boundary.
-(type/alias Chunks (iter/T (result/T text/T cli/TextReadError)))
+(export/type Chunks (iter/T (result/T text/T cli/TextReadError)))
 ; Describes decoded CSV rows across the provider boundary.
-(type/alias Rows (iter/T (result/T csv/Row (csv/ReadError cli/TextReadError))))
+(export/type Rows (iter/T (result/T csv/Row (csv/ReadError cli/TextReadError))))
 
 ; Creates a lazy line cursor.
-(import/fn lines "provider" "lines" [] Chunks)
+(export/import/fn lines "provider" "lines" [] Chunks)
 ; Creates a lazy UTF-8 cursor.
-(import/fn chunks "provider" "chunks" [] Chunks)
+(export/import/fn chunks "provider" "chunks" [] Chunks)
 ; Creates a CSV cursor.
-(import/fn rows "provider" "rows" [] Rows)
+(export/import/fn rows "provider" "rows" [] Rows)
 ; Emits one text item.
-(import/fn pull "provider" "pull" [Chunks] i64/T)
+(export/import/fn pull "provider" "pull" [Chunks] i64/T)
 ; Emits one CSV record.
-(import/fn row "provider" "row" [Rows] i64/T)
+(export/import/fn row "provider" "row" [Rows] i64/T)
 ; Prints one line on standard output or standard error.
-(import/fn print-line "provider" "print-line" [text/T bool/T] unit/T
+(export/import/fn print-line "provider" "print-line" [text/T bool/T] unit/T
   :wasm/type (FnRef text/T bool/T unit/T))
 ; Folds lines from standard input.
-(import/fn run "provider" "run" [] i64/T)
+(export/import/fn run "provider" "run" [] i64/T)
 ; Folds binary input with a typed stop condition.
-(import/fn typed "provider" "typed" [] i32/T)
+(export/import/fn typed "provider" "typed" [] i32/T)
 ; Folds lines from a file.
-(import/fn file "provider" "file" [] i64/T)
+(export/import/fn file "provider" "file" [] i64/T)
 ; Reads binary input up to the supplied limit.
-(import/fn binary "provider" "binary" [i32/T] i32/T)
+(export/import/fn binary "provider" "binary" [i32/T] i32/T)
 ; Reads text from a file or standard input.
-(import/fn whole "provider" "whole" [bool/T] i64/T)
+(export/import/fn whole "provider" "whole" [bool/T] i64/T)
 
-(fn/private raw [(bytes byte-array/T)] h/Read (variant _ Data bytes))
-(fn/private part [(s text/T)] h/Read (raw (h/bytes s)))
-(fn/private eof [] h/Read (raw (byte-array/literal)))
-(fn/private error [(n i32/T)] h/Read (variant _ Failure n))
-(fn/private bad [] h/Read (raw (byte-array/literal 255)))
-(fn/private slice [(xs byte-array/T) (i i32/T) (j i32/T)] byte-array/T
+(fn raw [(bytes byte-array/T)] h/Read (variant _ Data bytes))
+(fn part [(s text/T)] h/Read (raw (h/bytes s)))
+(fn eof [] h/Read (raw (byte-array/literal)))
+(fn error [(n i32/T)] h/Read (variant _ Failure n))
+(fn bad [] h/Read (raw (byte-array/literal 255)))
+(fn slice [(xs byte-array/T) (i i32/T) (j i32/T)] byte-array/T
   (match (b/slice xs i j) ((Some bytes) bytes) (_ (trap))))
-(fn/private join [(x byte-array/T) (y byte-array/T)] byte-array/T
+(fn join [(x byte-array/T) (y byte-array/T)] byte-array/T
   (match (b/concat (array/literal _ x y)) ((Some bytes) bytes) (_ (trap))))
-(fn/private status [(actual i64/T) (expected i32/T)] unit/T
+(fn status [(actual i64/T) (expected i32/T)] unit/T
   (h/expect (i64/= actual (i64/from-i32 expected))))
 
-(fn/private pattern [(n i32/T)] byte-array/T
+(fn pattern [(n i32/T)] byte-array/T
   (let xs (b/create n)
     (do
       (iter/for-each (iter/range 0 n) (lambda [i] (byte-array/set xs i i)))
       xs)))
 
-(fn/private bounded [(limit i32/T) (reads (array/T h/Read)) (result i32/T) (expected byte-array/T)] unit/T
+(fn bounded [(limit i32/T) (reads (array/T h/Read)) (result i32/T) (expected byte-array/T)] unit/T
   (do
     (h/begin reads expected)
     (h/expect (= (binary limit) result))
     (h/finish)))
 
 ; Exercises full pages, partial trailing words and exact one-byte overflow probes.
-(fn buffers [] bool/T
+(export/fn buffers [] bool/T
   (let/* [
     (empty (byte-array/literal))
     (page (- 65536 16))
@@ -82,17 +82,17 @@
       (bounded 3 (array/literal _ (variant h/Read Sized 4 (slice packed 0 4))) -1000 empty)
       true)))
 
-(fn/private append [(xs (array/T h/Read)) (item h/Read)] (array/T h/Read)
+(fn append [(xs (array/T h/Read)) (item h/Read)] (array/T h/Read)
   (let n (array/length xs)
     (array/init (+ n 1) (lambda [i] (if (= i n) item (array/get xs i))))))
 
-(struct/private Step [(reads (array/T h/Read)) (code i32/T) (output text/T)])
+(struct Step [(reads (array/T h/Read)) (code i32/T) (output text/T)])
 
-(fn/private next [(input h/Read) (code i32/T) (output text/T :default "")] Step
+(fn next [(input h/Read) (code i32/T) (output text/T :default "")] Step
   (new Step (array/literal _ input) code output))
 
 ; Only supply the reads needed by each pull, including none during construction or after EOF.
-(fn/private (stream Cursor) [(cursor Cursor) (take (-> Cursor i64/T)) (steps (array/T Step))] unit/T
+(fn (stream Cursor) [(cursor Cursor) (take (-> Cursor i64/T)) (steps (array/T Step))] unit/T
   (do
     (array/for-each steps (lambda [step]
       (do
@@ -103,7 +103,7 @@
     (status (take cursor) 0)))
 
 ; Checks CRLF across reads, buffered lines and errors deferred after a complete line.
-(fn line-cursors [] bool/T
+(export/fn line-cursors [] bool/T
   (do
     (stream (lines) pull (array/literal _ (next (eof) 0)))
     (stream (lines) pull (array/literal _
@@ -118,7 +118,7 @@
       (new Step (array/literal _) -110 "")))
     true))
 
-(fn/private interleaved [(damaged h/Read)] unit/T
+(fn interleaved [(damaged h/Read)] unit/T
   (let/* [
     (first (chunks))
     (other (chunks))]
@@ -134,7 +134,7 @@
       (h/finish))))
 
 ; Checks all emoji splits and independent pending errors on two active cursors.
-(fn chunk-cursors [] bool/T
+(export/fn chunk-cursors [] bool/T
   (let/* [
     (emoji (h/bytes "🙂"))
     (damaged (raw (byte-array/literal 65 255)))]
@@ -156,11 +156,11 @@
       (interleaved damaged)
       true)))
 
-(fn/private split [(bytes byte-array/T) (at i32/T)] (array/T h/Read)
+(fn split [(bytes byte-array/T) (at i32/T)] (array/T h/Read)
   (array/literal _ (raw (slice bytes 0 at)) (raw (slice bytes at (byte-array/length bytes)))))
 
 ; Checks the last complete CSV row before a malformed or incomplete suffix.
-(fn row-cursors [] bool/T
+(export/fn row-cursors [] bool/T
   (let/* [
     (damaged (join (h/bytes "🙂\r\npartial") (byte-array/literal 255)))
     (n (byte-array/length damaged))]
@@ -186,7 +186,7 @@
       (stream (rows) row (array/literal _ (next (part "ok\nlast") 1 "ok\n") (next (eof) 1 "last\n")))
       true)))
 
-(fn/private line [(s text/T)] unit/T
+(fn line [(s text/T)] unit/T
   (let expected (h/bytes (text/format s "\n"))
     (array/for-each (array/literal i32/T 1 2) (lambda [fd]
       (do
@@ -195,7 +195,7 @@
         (h/finish))))))
 
 ; Checks both streams with room for the newline, a full buffer and a split UTF-8 scalar.
-(fn line-output [] bool/T
+(export/fn line-output [] bool/T
   (do
     (line "")
     (line "a🙂b")
@@ -205,18 +205,18 @@
     (line (text/repeat "x" 131041))
     true))
 
-(fn/private sample [] byte-array/T (h/bytes "\r\nA🙂\rB\n\n終"))
-(fn/private normalized [] byte-array/T (h/bytes "\nA🙂\nB\n\n終\n"))
-(fn/private long [] byte-array/T (byte-array/repeat 97 4096))
-(fn/private repeated [] (array/T h/Read) (array/repeat (raw (long)) 32))
-(fn/private fold [(input (array/T h/Read)) (expected i32/T) (output byte-array/T)] unit/T
+(fn sample [] byte-array/T (h/bytes "\r\nA🙂\rB\n\n終"))
+(fn normalized [] byte-array/T (h/bytes "\nA🙂\nB\n\n終\n"))
+(fn long [] byte-array/T (byte-array/repeat 97 4096))
+(fn repeated [] (array/T h/Read) (array/repeat (raw (long)) 32))
+(fn fold [(input (array/T h/Read)) (expected i32/T) (output byte-array/T)] unit/T
   (do
     (h/begin input output)
     (status (run) expected)
     (h/finish)))
 
 ; Checks line termination, all sample splits, a long line and early consumer exits.
-(fn folds [] bool/T
+(export/fn folds [] bool/T
   (let/* [
     (bytes (sample))
     (n (byte-array/length bytes))
@@ -246,14 +246,14 @@
       (fold (array/literal _ (part "STOP") (eof)) -1 empty)
       true)))
 
-(fn/private file-fold [(input (array/T h/Read)) (expected i32/T) (output byte-array/T) (closing i32/T)] unit/T
+(fn file-fold [(input (array/T h/Read)) (expected i32/T) (output byte-array/T) (closing i32/T)] unit/T
   (do
     (h/begin input output :file true :closing closing)
     (status (file) expected)
     (h/finish)))
 
 ; Checks file lifetime and error precedence including an exception from the line consumer.
-(fn finalizers [] bool/T
+(export/fn finalizers [] bool/T
   (let empty (byte-array/literal)
     (do
       (h/begin (array/literal _) empty :file true :opening 44)
@@ -272,11 +272,11 @@
           (h/finish))))
       true)))
 
-(fn/private contents [] byte-array/T
+(fn contents [] byte-array/T
   (join (byte-array/literal 239 187 191)
     (join (h/bytes "a\r\nb\rc\n\n🙂") (join (byte-array/literal 0) (h/bytes "終\r\n")))))
 
-(fn/private read-all [(from-file bool/T) (input (array/T h/Read)) (expected i32/T)
+(fn read-all [(from-file bool/T) (input (array/T h/Read)) (expected i32/T)
   (output byte-array/T) (closing i32/T :default 0)] unit/T
   (do
     (h/begin input output :file from-file :closing closing)
@@ -284,10 +284,10 @@
     (h/finish)))
 
 ; Encodes the absolute error position after a full block of ASCII.
-(fn/private after-long [(offset i32/T)] i32/T (- -100 (+ 4096 offset)))
+(fn after-long [(offset i32/T)] i32/T (- -100 (+ 4096 offset)))
 
 ; Covers all final word lengths and every byte position of the last 32-byte block.
-(fn/private ascii-lanes [(from-file bool/T) (ascii byte-array/T)] unit/T
+(fn ascii-lanes [(from-file bool/T) (ascii byte-array/T)] unit/T
   (iter/for-each (iter/range 97 129) (lambda [n]
     (let prefix (slice ascii 0 n)
       (do
@@ -299,7 +299,7 @@
               (read-all from-file (array/literal _ (raw (long)) (raw broken)) (after-long i) (byte-array/literal)))))))))))
 
 ; A leading ASCII byte must reject an incomplete scalar from the preceding segment.
-(fn/private mixed-lanes [(from-file bool/T) (n i32/T)] unit/T
+(fn mixed-lanes [(from-file bool/T) (n i32/T)] unit/T
   (let mixed (byte-array/repeat 65 n)
     (do
       (byte-array/copy mixed 0 (h/bytes "🙂") 0 4)
@@ -310,7 +310,7 @@
       (read-all from-file (array/literal _ (raw mixed) (eof)) (- n 4) mixed)
       (read-all from-file (array/literal _ (raw mixed) (bad)) (- -100 n) (byte-array/literal)))))
 
-(fn/private complete [(from-file bool/T)] unit/T
+(fn complete [(from-file bool/T)] unit/T
   (let/* [
     (bytes (contents))
     (empty (byte-array/literal))
@@ -334,7 +334,7 @@
       (read-all from-file (array/literal _ (part "🙂") (raw ascii) lead (error 17)) -17 empty))))
 
 ; Compares whole input from both descriptors and exercises open and close errors.
-(fn complete-input [] bool/T
+(export/fn complete-input [] bool/T
   (let empty (byte-array/literal)
     (do
       (complete false)

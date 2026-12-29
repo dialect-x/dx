@@ -4,11 +4,11 @@
 (import std/reader)
 (import std/text)
 
-(fn/private fail [(mode text/T) (message text/T)] unit/T
+(fn fail [(mode text/T) (message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit (if (text/= mode "stage-fix") 3 1))))
 
 ; Reads a source from stdin and emits a validated repair, an edit list or a staged revision.
-(fn run [(mode text/T) (label text/T)] unit/T
+(export/fn run [(mode text/T) (label text/T)] unit/T
   (match (cli/read-stdin-text)
     ((Err (InvalidUtf8 _)) (fail mode "The encoded data was not valid for encoding utf-8"))
     ((Err _) (fail mode "cannot read source"))

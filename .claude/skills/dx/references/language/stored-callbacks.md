@@ -14,10 +14,10 @@ For a fixed permission list, put the bound on the field and supply its value exp
 
 (struct Hooks [(run (-> i32/T :effects [read]))])
 
-(fn/private make [(offset i32/T)] Hooks :effects []
+(fn make [(offset i32/T)] Hooks :effects []
   (new Hooks (lambda [] (+ offset (read)))))
 
-(fn/private invoke [(hooks Hooks)] i32/T :effects [read]
+(fn invoke [(hooks Hooks)] i32/T :effects [read]
   (let {run f} hooks (f)))
 
 (fn run [] i32/T :effects [read]
@@ -39,7 +39,7 @@ The following initializer checks the guard immediately and saves the call to `re
 
 (struct Settings [(hook (o/T (o/T (-> i32/T :effects [read]))))])
 
-(fn/private configure [(flag bool/T)] Settings :effects [enabled]
+(fn configure [(flag bool/T)] Settings :effects [enabled]
   (new Settings
     (match flag
       (true :when (enabled) (variant _ Some (variant _ Some (lambda [] (read)))))
@@ -54,7 +54,7 @@ With a single option layer, `:optional` lets the caller omit the field.
 
 (struct Hooks [(run (option/T (-> i32/T :effects [read])) :optional)])
 
-(fn/private invoke [(hooks Hooks)] i32/T :effects [read]
+(fn invoke [(hooks Hooks)] i32/T :effects [read]
   (match (get hooks run)
     ((Some f) (f))
     ((None) 0)))
@@ -79,7 +79,7 @@ Declare a mutable field when existing references should see a new hook.
 
 (struct Hooks [(mut run (-> i32/T :effects [read]))])
 
-(fn/private install [(hooks Hooks) (offset i32/T)] unit/T :effects []
+(fn install [(hooks Hooks) (offset i32/T)] unit/T :effects []
   (set hooks run (lambda [] (+ offset (read)))))
 
 (fn run [] i32/T :effects [read]
@@ -110,7 +110,7 @@ The bound still applies when the caller discards the record or enum.
 (struct Cache [(mut entry Lookup)])
 (enum Event (Loaded Lookup))
 
-(fn/private resolve [(event Event)] i32/T :effects []
+(fn resolve [(event Event)] i32/T :effects []
   (match event
     ((Loaded (Ok n)) n)
     ((Loaded (Err fallback)) (fallback))))
@@ -135,10 +135,10 @@ Declare the bound on the payload that carries it.
   (Run i32/T (-> i32/T :effects [read]))
   (Idle))
 
-(fn/private make [(k (-> i32/T (-> i32/T :effects [read]) Event))] Event
+(fn make [(k (-> i32/T (-> i32/T :effects [read]) Event))] Event
   (k 3 read))
 
-(fn/private handle [(event Event)] i32/T :effects [read]
+(fn handle [(event Event)] i32/T :effects [read]
   (match event
     ((Run offset f) (+ offset (f)))
     ((Idle) 0)))

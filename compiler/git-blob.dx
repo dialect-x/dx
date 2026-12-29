@@ -13,16 +13,16 @@
 (import std/vector)
 
 ; Locates the exact payload bytes of a checked Git blob in the original batch.
-(struct Frame [(path text/T) (start i32/T) (end i32/T) (bytes byte-array/T)])
+(export/struct Frame [(path text/T) (start i32/T) (end i32/T) (bytes byte-array/T)])
 
-(fn/private newline [(bytes byte-array/T) (at i32/T)] (result/T i32/T text/T)
+(fn newline [(bytes byte-array/T) (at i32/T)] (result/T i32/T text/T)
   (if (>= at (byte-array/length bytes)) (raise "Truncated Git batch header")
     (if (= 10 (byte-array/get bytes at)) (variant _ Ok at) (newline bytes (+ at 1)))))
 
-(fn/private decode [(bytes byte-array/T) (start i32/T) (end i32/T)] (result/T text/T text/T)
+(fn decode [(bytes byte-array/T) (start i32/T) (end i32/T)] (result/T text/T text/T)
   (result/map-error (utf8/decode-range bytes start end) (lambda [at] (text/format "Invalid Git UTF-8 at byte " at))))
 
-(fn/private frame [(bytes byte-array/T) (at i32/T) (blob git-tree/Blob)] (result/T Frame text/T)
+(fn frame [(bytes byte-array/T) (at i32/T) (blob git-tree/Blob)] (result/T Frame text/T)
   (let/* [
     (line (try/result (newline bytes at)))
     (header (try/result (decode bytes at line)))
@@ -41,7 +41,7 @@
     (variant _ Ok (new Frame (get blob path) start end bytes))))
 
 ; Checks a JSON selection line and its complete git cat-file --batch response before any file is created.
-(fn frames [(bytes byte-array/T)] (result/T (array/T Frame) text/T)
+(export/fn frames [(bytes byte-array/T)] (result/T (array/T Frame) text/T)
   (let/* [
     (line (try/result (newline bytes 0)))
     (header (try/result (decode bytes 0 line)))
@@ -49,7 +49,7 @@
   ]
     (check bytes (+ line 1) blobs)))
 
-(fn/private check [(bytes byte-array/T) (start i32/T) (blobs (array/T git-tree/Blob))] (result/T (array/T Frame) text/T)
+(fn check [(bytes byte-array/T) (start i32/T) (blobs (array/T git-tree/Blob))] (result/T (array/T Frame) text/T)
   (let/* [
     (width (if (= (array/length blobs) 0) (raise "Empty Git blob selection")
       (text/code-unit-length (get (array/get blobs 0) id))))
@@ -66,27 +66,27 @@
       (raise "Unexpected trailing Git batch data"))))
 
 ; Creates checked files exclusively under the granted snapshot directory.
-(fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
+(export/fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
   (save "." (try/result (frames bytes))))
 
 ; Keeps at most 256 KiB of checked Git responses per provider.
 ; An empty index entry identifies a file already written to the private directory.
-(struct/opaque Snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
+(export/struct/opaque Snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
   (write (-> text/T (array/T Frame) (result/T unit/T text/T)))
   (files (vector/T text/T)) (pending (vector/T Frame)) (index (map/T text/T (option/T Frame))) (mut room i32/T)])
 
 ; Stages checked batches with exclusive file creation in a private directory.
-(fn snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))] Snapshot
+(export/fn snapshot [(dir text/T) (disk (-> text/T (result/T text/T text/T)))] Snapshot
   (with-storage dir disk save))
 
 ; Prepares a snapshot with a reader and a batch writer for the same directory.
-(fn with-storage [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
+(export/fn with-storage [(dir text/T) (disk (-> text/T (result/T text/T text/T)))
   (write (-> text/T (array/T Frame) (result/T unit/T text/T)))] Snapshot
   (new Snapshot dir disk write (vector/create) (vector/create) (map/create) 262144))
 
 ; Adds a complete checked batch and rejects paths supplied by an earlier batch.
 ; Retained bytes must remain unchanged until staging finishes.
-(fn add [(snapshot Snapshot) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
+(export/fn add [(snapshot Snapshot) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
   (let/* [
     (items (try/result (check bytes 0 blobs)))
     (index (get snapshot index))
@@ -108,22 +108,22 @@
       (variant _ Ok ()))))
 
 ; Lists relative file names in batch order.
-(fn paths [(snapshot Snapshot)] (array/T text/T)
+(export/fn paths [(snapshot Snapshot)] (array/T text/T)
   (array/of-vector (get snapshot files)))
 
 ; Reads a selected file from its checked batch or its exclusive staging file.
-(fn read [(snapshot Snapshot) (file text/T)] (result/T text/T text/T)
+(export/fn read [(snapshot Snapshot) (file text/T)] (result/T text/T text/T)
   (match (map/get (get snapshot index) file)
     ((Some (Some item)) (decode (get item bytes) (get item start) (get item end)))
     ((Some (None)) (apply (get snapshot disk) file))
     (_ (raise (text/format file ": not found")))))
 
 ; Creates the remaining checked files exclusively under the private snapshot directory.
-(fn stage-at [(snapshot Snapshot)] (result/T unit/T text/T)
+(export/fn stage-at [(snapshot Snapshot)] (result/T unit/T text/T)
   (apply (get snapshot write) (get snapshot dir) (array/of-vector (get snapshot pending))))
 
 ; Stages one file exclusively and shares checked parent directories across a private snapshot.
-(fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
+(export/fn stage-file [(name text/T) (data byte-array/T) (parents (set/T text/T))] (result/T unit/T text/T)
   (let parent (path/parent name)
     (do
       (if (and (! (text/= parent ".")) (set/insert parents parent))
@@ -132,7 +132,7 @@
       (result/map-error (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
         (lambda [code] (text/format "Cannot stage " name " (errno " code ")"))))))
 
-(fn/private save [(dir text/T) (items (array/T Frame))] (result/T unit/T text/T)
+(fn save [(dir text/T) (items (array/T Frame))] (result/T unit/T text/T)
   (let parents ((set/create text/T))
     (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
       (match (byte-array/slice (get item bytes) (get item start) (get item end))

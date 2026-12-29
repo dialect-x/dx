@@ -1,40 +1,40 @@
 ; Groups an array of immutable rows under a generic alias.
-(type/alias (Batch A) (array/T (immutable-array/T A)))
+(export/type (Batch A) (array/T (immutable-array/T A)))
 
 ; Carries a scalar through a generic callback.
-(struct (Point A) [(x A)])
+(export/struct (Point A) [(x A)])
 
 ; Exposes the same writable field through each alias.
-(struct (Counter A) [(mut n A)])
+(export/struct (Counter A) [(mut n A)])
 
 ; Carries a record through a generic callback.
-(enum (Event A) (Move (Point A)))
+(export/enum (Event A) (Move (Point A)))
 
 ; Stores values that a callback can replace in place.
-(array/type Row (array/T i32/T))
+(export/array/type Row (array/T i32/T))
 
 ; Stores immutable references to records.
-(array/type Points (immutable-array/T (Point i32/T)))
+(export/array/type Points (immutable-array/T (Point i32/T)))
 
 ; Provides the packed storage of a packet.
-(array/type Bytes byte-array/T :wasm/open)
+(export/array/type Bytes byte-array/T :wasm/open)
 
 ; Preserves the array subtype when a helper passes it back.
-(array/type Packet byte-array/T :wasm/parent Bytes)
+(export/array/type Packet byte-array/T :wasm/parent Bytes)
 
 ; Applies the argument once.
-(fn (through A) [(x A) (f (-> A A))] A (f x))
+(export/fn (through A) [(x A) (f (-> A A))] A (f x))
 
 ; Returns the original value without calling the argument.
-(fn (skip A) [(x A) (f (-> A A))] A x)
+(export/fn (skip A) [(x A) (f (-> A A))] A x)
 
 ; Applies two transformations in order.
-(fn (compose A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))
+(export/fn (compose A B C) [(x A) (a (-> A B)) (b (-> B C))] C (b (a x)))
 
 ; Passes two callbacks sharing a row through reordered arguments.
-(fn (send A B C) [(b (-> B C :effects [(row E)])) (x A) (a (-> A B :effects [(row E)]))] C :effects [(row E)]
+(export/fn (send A B C) [(b (-> B C :effects [(row E)])) (x A) (a (-> A B :effects [(row E)]))] C :effects [(row E)]
   (compose :b b :a a :x x))
 
 ; Saves two transformations and applies them when an input arrives.
-(fn (chain A B C) [(first (-> A B)) (second (-> B C))] (-> A C)
+(export/fn (chain A B C) [(first (-> A B)) (second (-> B C))] (-> A C)
   (lambda [x] (compose x first second)))

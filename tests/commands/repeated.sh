@@ -13,16 +13,16 @@ cat > repeated.dx <<'DX'
 
 (enum Mode (Read) (Write))
 
-(fn/private spelling [(mode Mode)] text/T
+(fn spelling [(mode Mode)] text/T
   (match mode ((Read) "read") ((Write) "write")))
 
-(fn/private header [(count i32/T) (dirs (array/T text/T))] text/T
+(fn header [(count i32/T) (dirs (array/T text/T))] text/T
   (text/format count ":" (array/length dirs) ":" (text/join dirs ",")))
 
-(fn/private body [(modes (array/T Mode)) (rest (array/T text/T))] text/T
+(fn body [(modes (array/T Mode)) (rest (array/T text/T))] text/T
   (text/format (text/join (array/map modes spelling) ",") ":" (text/join rest ",")))
 
-(fn/private run [(prefix text/T) (suffix text/T)] unit/T
+(fn run [(prefix text/T) (suffix text/T)] unit/T
   (cli/println (text/format prefix ":" suffix)))
 
 (fn main [] unit/T

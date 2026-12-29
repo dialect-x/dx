@@ -127,9 +127,9 @@
           (_ false)))
       (_ false))))
 
-(type/alias/private Chunk (result/T text/T i32/T))
+(type/alias Chunk (result/T text/T i32/T))
 
-(fn/private pieces [(s text/T) (at i32/T)] (iter/T Chunk)
+(fn pieces [(s text/T) (at i32/T)] (iter/T Chunk)
   (iter/of-array (array/literal Chunk
     (variant _ Ok (text/slice-code-units s 0 at))
     (variant _ Ok "")

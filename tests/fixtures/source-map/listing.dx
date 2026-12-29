@@ -8,19 +8,19 @@
 (import std/text)
 
 ; Fails a fixture with the name of the expectation that did not hold.
-(fn check [(ok bool/T) (message text/T)] unit/T
+(export/fn check [(ok bool/T) (message text/T)] unit/T
   (if ok () (do (cli/eprintln message) (trap))))
 
 ; Requires a match in the independent disassembly.
-(fn (expect A) [(value (option/T A)) (message text/T)] A
+(export/fn (expect A) [(value (option/T A)) (message text/T)] A
   (match value
     ((Some found) found)
     (_ (do (cli/eprintln message) (trap)))))
 
 ; Pairs the byte offset reported by wasm-tools with the text following it.
-(struct Row [(offset i32/T) (code text/T)])
+(export/struct Row [(offset i32/T) (code text/T)])
 
-(fn/private row [(line text/T)] (option/T Row)
+(fn row [(line text/T)] (option/T Row)
   (if (! (text/starts-with line "(;@")) (variant _ None)
     (let parts (expect (text/split-once line ";)") line)
       (match (hex/read-u64 (text/trim-end (get parts first)) :start 3)
@@ -28,16 +28,16 @@
         (_ (do (cli/eprintln line) (trap)))))))
 
 ; Reads offset-bearing lines from wasm-tools print --print-offsets.
-(fn rows [(path text/T)] (array/T Row)
+(export/fn rows [(path text/T)] (array/T Row)
   (array/filter-map (text/lines (file/read path)) row))
 
 ; Identifies a disassembled body without local declarations and records the closing end opcode.
-(struct Body [(name text/T) (code (array/T Row)) (end i32/T)])
+(export/struct Body [(name text/T) (code (array/T Row)) (end i32/T)])
 
-(fn/private close [(items (array/T Row)) (i i32/T)] i32/T
+(fn close [(items (array/T Row)) (i i32/T)] i32/T
   (if (text/= (get (array/get items i) code) ")") i (close items (+ i 1))))
 
-(fn/private body [(items (array/T Row)) (i i32/T)] Body
+(fn body [(items (array/T Row)) (i i32/T)] Body
   (let/* [
     (header (get (array/get items i) code))
     (last (close items (+ i 1)))
@@ -47,7 +47,7 @@
       (get (array/get items last) offset))))
 
 ; Collects functions in listing order without assuming their offsets stay fixed.
-(fn bodies [(items (array/T Row))] (array/T Body)
+(export/fn bodies [(items (array/T Row))] (array/T Body)
   (let indices (array/init (array/length items) (lambda [i] i))
     (array/filter-map indices (lambda [i]
       (if (text/starts-with (get (array/get items i) code) "(func ")
@@ -55,22 +55,22 @@
         (variant _ None))))))
 
 ; Finds a function by its disassembled identifier.
-(fn named [(functions (array/T Body)) (name text/T)] Body
+(export/fn named [(functions (array/T Body)) (name text/T)] Body
   (expect (array/find functions (lambda [f] (text/= (get f name) name)))
     (text/format "Missing function " name)))
 
 ; Returns the first instruction offset after local declarations.
-(fn first-offset [(f Body)] i32/T
+(export/fn first-offset [(f Body)] i32/T
   (get (array/get (get f code) 0) offset))
 
 ; Describes the output name, ordered source URLs and encoded fields of a version 3 map.
-(struct Payload [(version i32/T) (file text/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
+(export/struct Payload [(version i32/T) (file text/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
 
 ; Retains explicit gaps as well as source positions for instruction boundary checks.
-(struct Trace [(payload Payload) (index sm/Index)])
+(export/struct Trace [(payload Payload) (index sm/Index)])
 
 ; Decodes the emitted map separately from the disassembler.
-(fn trace [(path text/T)] Trace
+(export/fn trace [(path text/T)] Trace
   (let/* [
     (data (match ((json/read-as Payload) (file/read path))
       ((Ok parsed) parsed)
@@ -83,21 +83,21 @@
       (new Trace data index))))
 
 ; Finds the last generated column up to the requested offset, including an explicit gap.
-(fn generated [(map Trace) (offset i32/T)] i32/T
+(export/fn generated [(map Trace) (offset i32/T)] i32/T
   (match (sm/maybe-segment (get map index) offset) ((Some s) (get s offset)) (_ -1)))
 
-(fn/private render [(map Trace) (location (option/T sm/Location))] text/T
+(fn render [(map Trace) (location (option/T sm/Location))] text/T
   (match location
     ((Some {:source :line :column})
       (text/format (array/get (get (get map payload) sources) source) ":" line ":" column))
     (_ "")))
 
 ; Renders a zero-based source position or an empty string for an unmapped byte.
-(fn site [(map Trace) (offset i32/T)] text/T
+(export/fn site [(map Trace) (offset i32/T)] text/T
   (render map (sm/maybe-lookup (get map index) offset)))
 
 ; Checks the effective position and the exact byte where its segment started.
-(fn position [(map Trace) (offset i32/T) (start i32/T) (expected text/T)] unit/T
+(export/fn position [(map Trace) (offset i32/T) (start i32/T) (expected text/T)] unit/T
   (let/* [
     (segment (sm/maybe-segment (get map index) offset))
     (actual (match segment ((Some s) (render map (get s location))) (_ "")))

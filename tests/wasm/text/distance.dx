@@ -7,14 +7,14 @@
 (import std/vector)
 
 ; Measures the scalar edit distance in the provider.
-(import/fn distance "provider" "distance" [text/T text/T] i32/T)
+(export/import/fn distance "provider" "distance" [text/T text/T] i32/T)
 ; Recognizes exactly one insertion, deletion, substitution or adjacent swap.
-(import/fn near "provider" "near" [text/T text/T] bool/T)
+(export/import/fn near "provider" "near" [text/T text/T] bool/T)
 
-(struct/private Word [(parts (array/T text/T)) (value text/T)])
+(struct Word [(parts (array/T text/T)) (value text/T)])
 
 ; Retains the original scalar boundaries independently of the text decoder.
-(fn/private enumerate [(out (vector/T Word)) (alphabet (array/T text/T)) (parts (array/T text/T))] unit/T
+(fn enumerate [(out (vector/T Word)) (alphabet (array/T text/T)) (parts (array/T text/T))] unit/T
   (let n (array/length parts)
     (do
       (vector/push out (new Word parts (text/join parts "")))
@@ -23,10 +23,10 @@
           (enumerate out alphabet (array/init (+ n 1) (lambda [i]
             (if (= i n) c (array/get parts i))))))) ()))))
 
-(fn/private minimum [(a i32/T) (b i32/T)] i32/T (if (< a b) a b))
+(fn minimum [(a i32/T) (b i32/T)] i32/T (if (< a b) a b))
 
 ; Fills the entire prefix matrix including the empty row and column.
-(fn/private model [(a (array/T text/T)) (b (array/T text/T))] i32/T
+(fn model [(a (array/T text/T)) (b (array/T text/T))] i32/T
   (let/* [
     (m (array/length a))
     (n (array/length b))
@@ -45,7 +45,7 @@
               (array/set row j (minimum change extend))))))))
       (array/get (array/get rows m) n))))
 
-(fn/private edits [(word Word) (alphabet (array/T text/T))] (set/T text/T)
+(fn edits [(word Word) (alphabet (array/T text/T))] (set/T text/T)
   (let/* [
     (out ((set/create text/T)))
     (parts (get word parts))
@@ -68,7 +68,7 @@
       out)))
 
 ; Check the first two word boundaries against the scalar matrix in both directions.
-(fn/private check-blocks [] unit/T
+(fn check-blocks [] unit/T
   (let/* [
     (sizes (array/literal _ 1 2 63 64 65 127 128 129 193))
     (alphabet (array/literal _ "a" "q" "A" "λ" "🍋" "🍊" "𐍋" "青"
@@ -95,7 +95,7 @@
               (cli/exit 1))))))))))
 
 ; Checks all pairs of words up to three scalars and highly asymmetric inputs.
-(fn check [] unit/T
+(export/fn check [] unit/T
   (let/* [
     (alphabet (array/literal _ "a" "b" "🍋" "🍊" "𐍋"))
     (out ((vector/create Word)))

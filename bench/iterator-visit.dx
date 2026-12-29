@@ -4,18 +4,18 @@
 (import std/result)
 (import std/text)
 
-(struct/private Count [(mut seen i32/T)])
+(struct Count [(mut seen i32/T)])
 
-(fn/private visit [(total Count) (item i32/T)] unit/T
+(fn visit [(total Count) (item i32/T)] unit/T
   (set total seen (+ (get total seen) (+ item 1))))
 
-(fn/private (check T) [(status (result/T T i32/T)) (count Count) (stop i32/T)] i32/T
+(fn (check T) [(status (result/T T i32/T)) (count Count) (stop i32/T)] i32/T
   (match status
     ((Ok _) :when (= stop -1) (get count seen))
     ((Err pos) :when (= pos stop) (get count seen))
     (_ (trap))))
 
-(fn/private compare [(name text/T) (n i32/T) (rounds i32/T) (stop i32/T)] unit/T
+(fn compare [(name text/T) (n i32/T) (rounds i32/T) (stop i32/T)] unit/T
   (let/* [
     (values (array/init n (lambda [i] i)))
     (items (array/map values (lambda [(i i32/T)] (result/T i32/T i32/T)

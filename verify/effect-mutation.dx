@@ -13,16 +13,16 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private (require A E) [(value (result/T A E)) (message text/T)] A
+(fn (require A E) [(value (result/T A E)) (message text/T)] A
   (match value
     ((Ok item) item)
     (_ (do (fail message) (trap)))))
 
 ; Applies a single effective edit and rejects stale or ambiguous sites.
-(fn change [(source text/T) (edit model/Edit)] (result/T text/T text/T)
+(export/fn change [(source text/T) (edit model/Edit)] (result/T text/T text/T)
   (let/* [
     (before (get edit before))
     (after (get edit after))]
@@ -33,7 +33,7 @@
         (_ (variant _ Err "Expected one mutation site"))))))
 
 ; Groups models with identical checker edits in first occurrence order.
-(fn groups [(items (array/T model/T))] (array/T (array/T text/T))
+(export/fn groups [(items (array/T model/T))] (array/T (array/T text/T))
   (let/* [
     (names ((map/create text/T (vector/T text/T))))
     (keys ((vector/create text/T)))]
@@ -47,7 +47,7 @@
       (array/map-vector keys (lambda [key]
         (match (map/get names key) ((Some values) (array/of-vector values)) (_ (trap))))))))
 
-(fn/private plan [(names (array/T text/T))] unit/T
+(fn plan [(names (array/T text/T))] unit/T
   (let/* [
     (table (model/inventory))
     (indices (match (model/select-models table names)
@@ -68,13 +68,13 @@
               (_ ()))))))
       (array/for-each (groups items) (lambda [group] (cli/println (text/format "bound " (text/join group " "))))))))
 
-(fn/private lookup [(name text/T)] model/T
+(fn lookup [(name text/T)] model/T
   (match (array/find (get (model/inventory) models) (lambda [item] (text/= name (get item name))))
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 
 ; The only directory grant here is a disposable copy of the compiler.
-(fn/private apply-edit [(edit model/Edit)] unit/T
+(fn apply-edit [(edit model/Edit)] unit/T
   (let/* [
     (file (get edit file))
     (local (match (text/split-once file "/") ((Some ["compiler" path]) path) (_ (trap))))
@@ -83,7 +83,7 @@
       ((Err reason) (return (fail (text/format file ": " reason))))))]
     (require (cli/overwrite-file-at 3 local (require (utf8/encode modified) file)) file)))
 
-(fn/private patch [(kind text/T) (item model/T)] unit/T
+(fn patch [(kind text/T) (item model/T)] unit/T
   (let table (model/inventory)
     (match kind
       ("report" (apply-edit (get (get table reporting) edit)))
@@ -99,7 +99,7 @@
       (_ (trap)))))
 
 ; Requires a safe baseline that discarded every callback before probing specialization.
-(fn discarded [(row json/T)] bool/T
+(export/fn discarded [(row json/T)] bool/T
   (and
     (match (json/field row "expected") ((Some (Bool false)) true) (_ false))
     (match (json/field row "runs")
@@ -108,7 +108,7 @@
           (match (json/decode-field run "calls" json/decode-i32) ((Ok 0) true) (_ false))))))
       (_ false))))
 
-(fn/private specialization [(item model/T)] unit/T
+(fn specialization [(item model/T)] unit/T
   (let/* [
     (name (get item name))
     (file (text/format name ".dx"))
@@ -125,7 +125,7 @@
         "Mutation rejected a safe discarded callback after changing the error type\n")
       (fail (text/format name " unexpected specialization reply: " answer)))))
 
-(fn/private report [(file text/T) (lines check/Replies) (row json/T)] bool/T
+(fn report [(file text/T) (lines check/Replies) (row json/T)] bool/T
   (let read (lambda [(group program/Group)]
     (do (cli/println (program/request group)) (check/next lines file)))
     (match (json/field row "report")
@@ -138,7 +138,7 @@
             (do (fail (text/format file " expected a hidden import, got " answer)) false))))
       (_ (do (check/compare file read row false (vector/create)) false)))))
 
-(fn/private bound [(file text/T) (lines check/Replies) (row json/T)] bool/T
+(fn bound [(file text/T) (lines check/Replies) (row json/T)] bool/T
   (let/* [
     (expected (require (json/decode-field row "expected" json/decode-bool) file))
     (diagnostics (require (json/decode-field row "diagnostics" (json/decode-array json/decode-text)) file))
@@ -149,7 +149,7 @@
         (do (fail (text/format file " unexpected mutant reply: " answer "\n" (check/source row))) false)))))
 
 ; Request one case at a time so no later program can obscure the first witness.
-(fn/private probe [(kind text/T) (item model/T)] unit/T
+(fn probe [(kind text/T) (item model/T)] unit/T
   (let/* [
     (name (get item name))
     (file (text/format name ".dx"))
@@ -170,7 +170,7 @@
               (check/supply (text/format name ".emit") (text/format "inspect-source " (json/quote code) "\tmodule\n")))))))))
 
 ; Keeps the original input and host restrictions when replaying an unsound acceptance.
-(fn witness [(row json/T) (wasm text/T)] json/T
+(export/fn witness [(row json/T) (wasm text/T)] json/T
   (let fields (vector/single (new json/Member "wasm" (json/of wasm)))
     (do
       (array/for-each (array/literal text/T "input" "denied" "setup") (lambda [key]
@@ -179,7 +179,7 @@
           (_ ()))))
       (variant _ Object (array/of-vector fields)))))
 
-(fn/private emitted [(name text/T)] unit/T
+(fn emitted [(name text/T)] unit/T
   (let/* [
     (file (text/format name ".dx"))
     (path (text/format name ".accepted"))

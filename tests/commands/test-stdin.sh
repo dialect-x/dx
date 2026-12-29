@@ -74,7 +74,7 @@ usage --stdio --stdin-import a.dx b.dx
 usage --markdown --stdin-import a.dx b.dx
 
 mkdir .input
-printf '%s' '(fn two [] i32/T 2)' >.input/value.dx
+printf '%s' '(export/fn two [] i32/T 2)' >.input/value.dx
 loose='(import value) (test "two" (= (value/two) 2))'
 run 1 "$loose" -
 grep -Fq 'value.dx' err

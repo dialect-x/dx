@@ -9,30 +9,30 @@
 (import std/wasm)
 (import abi-fixture :as fixture)
 
-(struct/private Program [(name text/T) (input bool/T) (arity i32/T)])
-(struct/private State [(programs (map/T text/T Program)) (previous text/T) (cases i32/T) (runs i32/T)])
+(struct Program [(name text/T) (input bool/T) (arity i32/T)])
+(struct State [(programs (map/T text/T Program)) (previous text/T) (cases i32/T) (runs i32/T)])
 
-(fn/private stop [(reason text/T)] unit/T
+(fn stop [(reason text/T)] unit/T
   (do (cli/eprintln reason) (cli/exit 1)))
 
-(fn/private field [(value json/T) (name text/T)] json/T
+(fn field [(value json/T) (name text/T)] json/T
   (match (json/field value name)
     ((Some v) v)
     (_ (do (stop (text/format "Missing prediction for " name)) (trap)))))
 
-(fn/private number [(value json/T)] i32/T
+(fn number [(value json/T)] i32/T
   (fixture/require (json/decode-i32 value) "integer prediction"))
 
-(fn/private flag [(value json/T) (name text/T)] bool/T
+(fn flag [(value json/T) (name text/T)] bool/T
   (match (json/field value name)
     ((Some (Bool b)) b)
     ((None) false)
     (_ (trap))))
 
-(fn/private optional [(value json/T) (name text/T)] i32/T
+(fn optional [(value json/T) (name text/T)] i32/T
   (match (json/field value name) ((Some v) (number v)) (_ 0)))
 
-(fn/private event [(value json/T)] i32/T
+(fn event [(value json/T)] i32/T
   (match value
     ((String "read") 1)
     ((String "tick") 2)
@@ -40,25 +40,25 @@
     ((String "") 0)
     (_ (trap))))
 
-(fn/private denied [(sample json/T)] i32/T
+(fn denied [(sample json/T)] i32/T
   (match (json/field sample "denied")
     ((Some (Array names)) (array/fold names 0 (lambda [mask name] (i32/| mask (event name)))))
     ((None) 1)
     (_ (trap))))
 
-(fn/private constant [(value i32/T)] text/T
+(fn constant [(value i32/T)] text/T
   (text/format " (i32.const " value ")"))
 
-(fn/private expect [(target text/T) (result i32/T)] unit/T
+(fn expect [(target text/T) (result i32/T)] unit/T
   (cli/println (text/format "(assert_return (invoke " target ")" (constant result) ")")))
 
-(fn/private observed [(name text/T) (value i32/T)] unit/T
+(fn observed [(name text/T) (value i32/T)] unit/T
   (expect (text/format "$effect-host \"" name "\"") value))
 
-(fn/private argument [(name text/T) (index i32/T) (value json/T)] unit/T
+(fn argument [(name text/T) (index i32/T) (value json/T)] unit/T
   (expect (text/format "$effect-host \"" name "\"" (constant index)) (number value)))
 
-(fn/private arguments [(values (array/T json/T)) (at i32/T) (steps bool/T)] unit/T
+(fn arguments [(values (array/T json/T)) (at i32/T) (steps bool/T)] unit/T
   (if (= at (array/length values)) ()
     (let value (array/get values at)
       (do
@@ -69,13 +69,13 @@
           (argument "input" at value))
         (arguments values (+ at 1) steps)))))
 
-(fn/private log [(run json/T) (key text/T) (steps bool/T) (calls i32/T)] unit/T
+(fn log [(run json/T) (key text/T) (steps bool/T) (calls i32/T)] unit/T
   (match (json/field run key)
     ((None) ())
     ((Some (Array values)) :when (= (array/length values) calls) (arguments values 0 steps))
     (_ (stop (text/format "Inconsistent read predictions in " key)))))
 
-(fn/private run [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (values json/T)] unit/T
+(fn run [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (values json/T)] unit/T
   (let/* [
     (calls (number (field values "calls")))
     (steps (match (json/field values "steps") ((Some _) 1) (_ 0)))
@@ -102,12 +102,12 @@
         ((None) :when (= setup 0) ())
         (_ (stop "Missing permission prediction after setup"))))))
 
-(fn/private arity [(types wasm/TypeSection) (index i32/T)] i32/T
+(fn arity [(types wasm/TypeSection) (index i32/T)] i32/T
   (let signature (fixture/require (wasm/function-type-at types index) "function signature")
     (list/length (get signature parameters))))
 
 ; Read the emitted signatures because source-level inputs can disappear or be unused.
-(fn/private define [(encoded text/T) (name text/T)] Program
+(fn define [(encoded text/T) (name text/T)] Program
   (let/* [
     (bytes (fixture/require (base64/decode encoded) "program bytes"))
     (types (fixture/require (wasm/type-section bytes) "type section"))
@@ -129,7 +129,7 @@
       (new Program name (= params 1) read))))
 
 ; Cache only definitions and instantiate every case with its own state.
-(fn/private resolve [(state State) (encoded text/T) (same bool/T)] Program
+(fn resolve [(state State) (encoded text/T) (same bool/T)] Program
   (let/* [
     (programs (get state programs))
     (index (get state cases))]
@@ -141,14 +141,14 @@
         (_ (let program (define encoded (text/format "code" index))
           (do (map/put programs encoded program) program)))))))
 
-(fn/private witness [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (row json/T)] unit/T
+(fn witness [(instance text/T) (program Program) (setup i32/T) (mask i32/T) (row json/T)] unit/T
   (let argument (if (get program input) (constant (optional row "input")) "")
     (do
       (expect (text/format "$effect-witness \"watch\"" (constant setup) (constant mask)) 0)
       (cli/println (text/format "(assert_trap (invoke $" instance " \"root\"" argument ") \"unreachable\")"))
       (expect "$effect-witness \"reached\"" 1))))
 
-(fn/private sample [(state State) (row json/T) (mutant bool/T)] State
+(fn sample [(state State) (row json/T) (mutant bool/T)] State
   (let/* [
     (index (get state cases))
     (_ (cli/println (text/format ";; case " index)))
@@ -169,7 +169,7 @@
         (_ (do (stop "Expected at least one execution") (trap))))))]
     (new State (get state programs) encoded (+ index 1) (+ (get state runs) count))))
 
-(fn/private environment [(mutant bool/T)] unit/T
+(fn environment [(mutant bool/T)] unit/T
   (let/* [
     (host (if mutant "effect-witness" "effect-host"))
     (template (fixture/require (cli/read-file-text "effect-environment.wast") "environment"))
@@ -182,7 +182,7 @@
         (cli/println (text/replace (text/replace (text/replace template "@arity@" (text/of-i32 arity))
           "@params@" (array/get parameters arity)) "@write@" write)))))))
 
-(fn/private script [(mutant bool/T) (cases text/T) (runs text/T)] unit/T
+(fn script [(mutant bool/T) (cases text/T) (runs text/T)] unit/T
   (let/* [
     (_ (environment mutant))
     (start (new State ((map/create text/T Program)) "" 0 0))

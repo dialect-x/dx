@@ -1,10 +1,10 @@
 (import trace)
 (import std/text)
 
-(fn/private header [] text/T
+(fn header [] text/T
   "Error: failed to run main module `δ #/example.wasm`\nerror while executing at wasm backtrace:\n")
 
-(fn/private trace-text [] text/T
+(fn trace-text [] text/T
   (text/format (header)
     "    0: 0xa - first\n  1:   0x3de - next\r\n 2: 0xa - repeated\n   wasm trap: division by zero"))
 

@@ -8,15 +8,15 @@
 
 (namespace user
   (import std/json)
-  (struct/opaque T [(name text/T)])
-  (fn create [(name text/T)] T (new T name))
-  (fn/private encode-user [(user T)] json/T
+  (export/struct/opaque T [(name text/T)])
+  (export/fn create [(name text/T)] T (new T name))
+  (fn encode-user [(user T)] json/T
     (variant json/T Object
       (array/literal json/Member
         (new json/Member "display-name" (json/of (get user name))))))
   (impl json/Encode T (encode encode-user)))
 
-(fn/private (renders (Item j/Encode)) [(value Item) (expected text/T)] bool/T
+(fn (renders (Item j/Encode)) [(value Item) (expected text/T)] bool/T
   (match (j/write value)
     ((Ok actual) (text/= actual expected))
     (_ false)))
@@ -131,12 +131,12 @@
         ((Err (Cycle)) true)
         (_ false)))))
 
-(struct Empty [] :derive [j/Encode])
+(export/struct Empty [] :derive [j/Encode])
 
-(struct (Envelope Item Tag) [(id i32/T) (payload Item) (active bool/T :default true)
+(export/struct (Envelope Item Tag) [(id i32/T) (payload Item) (active bool/T :default true)
   (note (option/T text/T) :optional)] :derive [j/Encode])
 
-(struct Unused [])
+(export/struct Unused [])
 
 (test "derived JSON preserves field order, defaults and optional keys"
   (let value (new (Envelope user/T Unused) {payload (user/create "A\"B") id 7})
@@ -147,9 +147,9 @@
 (namespace entry
   (import std/json :as wire)
   (import std/text)
-  (struct/opaque T [(mut count i32/T)] :derive [wire/Encode text/Display])
-  (fn create [] T (new T 0))
-  (fn bump [(item T)] unit/T (set item count (+ (get item count) 1))))
+  (export/struct/opaque T [(mut count i32/T)] :derive [wire/Encode text/Display])
+  (export/fn create [] T (new T 0))
+  (export/fn bump [(item T)] unit/T (set item count (+ (get item count) 1))))
 
 (test "an imported derived encoder reads the current opaque record fields"
   (let item (entry/create)
@@ -165,7 +165,7 @@
     (renders requests
       "[{\"jsonrpc\":\"2.0\",\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}]")))
 
-(struct Measurement [(reading f64/T)] :derive [j/Encode j/Decode])
+(export/struct Measurement [(reading f64/T)] :derive [j/Encode j/Decode])
 
 (test "typed JSON numbers round trip with exact binary64 bits"
   (let raw (array/literal _ (i64/literal "-9223372036854775808") (i64/from-i32 1)

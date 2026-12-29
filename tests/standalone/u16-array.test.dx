@@ -19,7 +19,7 @@
       (! (ref/test byte-array/T xs))
       (! (ref/test (array/T i32/T) xs)))))
 
-(fn/private invalid [(xs units/T) (start i32/T) (end i32/T)] bool/T
+(fn invalid [(xs units/T) (start i32/T) (end i32/T)] bool/T
   (match (units/slice xs start end)
     ((None) true)
     (_ false)))
@@ -61,8 +61,8 @@
       (_ false))))
 
 (namespace u16-array
-  (type/alias T i32/T)
-  (fn length [(n T)] i32/T (+ n 1)))
+  (export/type T i32/T)
+  (export/fn length [(n T)] i32/T (+ n 1)))
 
 (test "the 16-bit import alias owns both instructions and source helpers"
   (let/* [

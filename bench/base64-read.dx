@@ -5,10 +5,10 @@
 (import std/equal)
 (import std/text)
 
-(fn/private read [(s text/T)] byte-array/T
+(fn read [(s text/T)] byte-array/T
   (match (base64/decode s) ((Ok data) data) (_ (trap))))
 
-(fn/private resume [(head text/T) (tail text/T)] byte-array/T
+(fn resume [(head text/T) (tail text/T)] byte-array/T
   (let d (base64/decoder)
     (do
       (match (base64/decode-chunk d head)
@@ -18,7 +18,7 @@
         ((Ok data) (match (base64/finish-decode d) ((Ok _) data) (_ (trap))))
         (_ (trap))))))
 
-(fn/private batch [(name text/T) (count i32/T) (expected byte-array/T) (split i32/T :default 0)] unit/T
+(fn batch [(name text/T) (count i32/T) (expected byte-array/T) (split i32/T :default 0)] unit/T
   (let/* [
     (s (base64/encode expected))
     (head (text/slice-code-units s 0 split))

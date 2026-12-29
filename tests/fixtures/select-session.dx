@@ -5,11 +5,11 @@
 (import query-file :as file)
 (import select-view :as view)
 
-(fn/private hit [(line i32/T) (column i32/T) (start i32/T) (edit text/T)] text/T
+(fn hit [(line i32/T) (column i32/T) (start i32/T) (edit text/T)] text/T
   (text/format "{\"path\":\"code.dx\",\"line\":" line ",\"column\":" column
     ",\"start\":" start ",\"end\":" (+ start 1) ",\"text\":\"x\"" edit "}"))
 
-(fn/private hits [(edit text/T) (separator text/T)] text/T
+(fn hits [(edit text/T) (separator text/T)] text/T
   (text/join (array/literal text/T
     (hit 1 3 3 edit)
     (hit 2 3 8 edit)
@@ -17,7 +17,7 @@
     (hit 4 1 17 edit)) separator))
 
 ; Writes exact snapshots and expected scalar columns and UTF-16 offsets.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (prefix (text/format "﻿;" (text/repeat "x" 65529) "\n("))
     (suffix (text/format ") ;" (text/repeat "x" 65536) "\n(end)"))

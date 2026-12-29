@@ -22,12 +22,12 @@ A worker can have a declared subtype of the callback.
 This relationship alone does not make a continuation over the child a subtype of the one over the parent.
 
 ```dx
-(fn/type/private Step (FnRef (FnRef i32/T) i32/T) :wasm/open)
-(fn/type/private Ignore (FnRef non-null-funcref i32/T) :wasm/parent Step)
-(cont/type/private Job Step)
+(fn/type Step (FnRef (FnRef i32/T) i32/T) :wasm/open)
+(fn/type Ignore (FnRef non-null-funcref i32/T) :wasm/parent Step)
+(cont/type Job Step)
 
-(fn/private argument [] i32/T 7)
-(fn/private ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
+(fn argument [] i32/T 7)
+(fn ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
 
 ; Resumes the declared child through its parent’s continuation.
 (fn answer [] i32/T
@@ -41,13 +41,13 @@ Recovery preserves each parent and widens a child explicitly when the consumer e
 For example, the inner ascription constructs a `Task` and the outer one passes it to `run` as a `Job`.
 
 ```dx
-(fn/type/private Work (FnRef i32/T) :wasm/open)
-(fn/type/private Answer (FnRef i32/T) :wasm/parent Work)
-(cont/type/private Job Work :wasm/open)
-(cont/type/private Task Answer :wasm/parent Job)
+(fn/type Work (FnRef i32/T) :wasm/open)
+(fn/type Answer (FnRef i32/T) :wasm/parent Work)
+(cont/type Job Work :wasm/open)
+(cont/type Task Answer :wasm/parent Job)
 
-(fn/private work [] i32/T :wasm/type Answer 42)
-(fn/private run [(job Job)] i32/T (cont/resume job))
+(fn work [] i32/T :wasm/type Answer 42)
+(fn run [(job Job)] i32/T (cont/resume job))
 
 ; Resumes a final child through the open parent.
 (fn answer [] i32/T

@@ -3,6 +3,6 @@
 (import std/array)
 
 ; Allocates one distinct GC record per list item and uses the width as an eight-bit color channel.
-(fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
+(export/fn render [(width i32/T) (height i32/T) (tick i32/T)] i32/T
   (let ink (rectangle/rgba width 2 3 255)
     (batch/encode (array/init tick (lambda [i] (new rectangle/T (- i 1) -2 width height ink))))))

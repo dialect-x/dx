@@ -23,7 +23,7 @@ These two arms cover every length, so a trailing wildcard would be unreachable.
 The [hello command](../../../../../app/hello.dx) uses the same pattern.
 
 ```dx
-(fn/private (first-or A) [(items (array/T A)) (fallback A)] A
+(fn (first-or A) [(items (array/T A)) (fallback A)] A
   (match items
     ((:array) fallback)
     ((:array first :rest) first)))
@@ -38,7 +38,7 @@ An exact arm can precede a more general prefix.
 Put a wildcard last when lengths or element values remain uncovered.
 
 ```dx
-(fn/private score [(args (array/T text/T))] i32/T
+(fn score [(args (array/T text/T))] i32/T
   (match args
     ((:array) 0)
     ((:array (:or "list" "show")) 1)
@@ -77,7 +77,7 @@ The checker uses that range when checking coverage.
 For example, these arms cover every possible buffer.
 
 ```dx
-(fn/private leading-byte [(data byte-array/T)] i32/T
+(fn leading-byte [(data byte-array/T)] i32/T
   (match data
     ((:bytes) -1)
     ((:bytes (:range 0 127) :rest) 0)
@@ -104,7 +104,7 @@ Both packed widths support exact lengths, bare `:rest` and `:rest _`.
 Only a mutable subject supports a named suffix, which receives an independent copy before the guard runs.
 
 ```dx
-(fn/private high-bit [] bool/T
+(fn high-bit [] bool/T
   (match (immutable-u16-array/literal 65535 32768 1)
     ((:u16 65535 next :rest) (= next 32768))
     (_ false)))

@@ -5,7 +5,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private rows [] (array/T csv/Row)
+(fn rows [] (array/T csv/Row)
   (let/* [
     (values (array/literal text/T "" " " "a" "🙂" "," "\"" "a\"b" "\r" "\n" "\r\n" "a\u0000b" "x,\"y\"\nz"))
     (out ((vector/create csv/Row)))]
@@ -20,17 +20,17 @@
         (text/repeat "b" 80000)))
       (array/of-vector out))))
 
-(fn/private same [(a csv/Row) (b csv/Row)] bool/T
+(fn same [(a csv/Row) (b csv/Row)] bool/T
   (and
     (= (array/length a) (array/length b))
     (iter/all (iter/range 0 (array/length a)) (lambda [i] (text/= (array/get a i) (array/get b i))))))
 
 ; Encodes the corpus with a CRLF after every record, including the empty one.
-(fn encoded [] text/T
+(export/fn encoded [] text/T
   (text/join (array/map (rows) (lambda [row] (text/format (csv/write-row row) "\r\n"))) ""))
 
 ; Checks every field and requires the reader to stay exhausted.
-(fn round-trip [] bool/T
+(export/fn round-trip [] bool/T
   (let stream (csv/rows (iter/of-array (array/literal _ (encoded))))
     (and
       (array/all (rows) (lambda [row]
@@ -39,14 +39,14 @@
       (match (iter/next stream) ((None) true) (_ false)))))
 
 ; Returns the absolute quote offset after a discarded run of escaped fields.
-(fn prefix-error [(count i32/T)] i32/T
+(export/fn prefix-error [(count i32/T)] i32/T
   (let input (text/format "first\n" (text/repeat "x,\"a\"\"b\",,\r\n" count) "x\"")
     (match (csv/read-prefix input 1)
       ((Err at) at)
       (_ -1))))
 
 ; Checks malformed UTF-16 supplied across the host boundary or by a native test.
-(fn malformed [(prefix text/T) (low text/T) (quoted text/T)] bool/T
+(export/fn malformed [(prefix text/T) (low text/T) (quoted text/T)] bool/T
   (let/* [
     (a (csv/rows (iter/of-array (array/literal _ "ok\n" prefix low))))
     (b (csv/rows (iter/of-array (array/literal _ quoted))))]

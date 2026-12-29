@@ -7,8 +7,8 @@ for file in "$fixtures/"*.wat "$work/"*.wat; do
   wasm-tools validate "$work/${name%.wat}.wasm"
 done
 for name in tree producer consumer hooks invoke; do recover_source "$name" "$name-all"; done
-grep -Fq '(type/alias tree recursive-array/T)' "$work/tree-all.dx"
-grep -Fq '(type/alias outer (array/T (Nullable tree)))' "$work/tree-all.dx"
+grep -Fq '(export/type tree recursive-array/T)' "$work/tree-all.dx"
+grep -Fq '(export/type outer (array/T (Nullable tree)))' "$work/tree-all.dx"
 for method in make put head; do recover_source tree "tree-$method" "$method"; done
 for name in mutable immutable; do recover_source "$name" "$name-id" id; done
 recover_source consumer again again

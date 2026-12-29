@@ -45,7 +45,7 @@ standalone definition --compiler "$compiler" "$entry" 4 14 >"$work/alias"
 printf '%s:3:13\n' "$entry" | cmp - "$work/alias"
 column=$("${query[@]}" uses column)
 standalone definition --compiler "$compiler" "$entry" 5 "$column" >"$work/field"
-printf '%s:1:13\n' "$work/right.dx" | cmp - "$work/field"
+printf '%s:1:20\n' "$work/right.dx" | cmp - "$work/field"
 check_session annotations 9 "$work"
 
 # The same signature appears on a different line in each imported module.
@@ -54,7 +54,7 @@ for module in left right; do
 done
 check_session traits 12 "$work"
 standalone definition --compiler "$compiler" "$entry" 5 7 >"$work/impl"
-printf '%s:3:16\n' "$entry" | cmp - "$work/impl"
+printf '%s:3:8\n' "$entry" | cmp - "$work/impl"
 stop_session
 
 entry=$work/inline.dx
@@ -81,4 +81,4 @@ reject_lookup() {
 reject_lookup 'private function m/hidden' fn m/hidden <"$work/inline.dx"
 reject_lookup 'unknown function x/id' fn x/id <"$work/inline.dx"
 printf '%s' '(import other)' | reject_lookup 'namespace unavailable in input: other' fn other/id
-printf '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)' | reject_lookup '<stdin>:2:13: duplicate name f' fn f
+printf '(fn f [] i32/T 0)\n(fn f [] i32/T 1)' | reject_lookup '<stdin>:2:5: duplicate name f' fn f

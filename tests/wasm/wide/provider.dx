@@ -1,10 +1,10 @@
 (import std/wide :as w)
 (import std/pair)
-(fn/private add [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+(fn add [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
   (w/+ (pair/make al ah) (pair/make bl bh)))
-(fn/private sub [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+(fn sub [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
   (w/- (pair/make al ah) (pair/make bl bh)))
-(fn/private mul [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
+(fn mul [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
   (w/* (pair/make al ah) (pair/make bl bh)))
 ; Adds two pairs of words.
 (export/values "add" add)

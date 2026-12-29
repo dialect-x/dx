@@ -19,13 +19,13 @@ Calling a null child reference through a parent signature still traps.
 Here the parent takes a later sibling and the child accepts any non-null function.
 
 ```dx
-(fn/type/private Use (FnRef Reader i32/T) :wasm/open)
-(fn/type/private Ignore (FnRef non-null-funcref i32/T) :wasm/parent Use)
-(fn/type/private Reader (FnRef i32/T))
+(fn/type Use (FnRef Reader i32/T) :wasm/open)
+(fn/type Ignore (FnRef non-null-funcref i32/T) :wasm/parent Use)
+(fn/type Reader (FnRef i32/T))
 (wasm/rec [Use Ignore Reader])
 
-(fn/private read [] i32/T :wasm/type Reader 7)
-(fn/private ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
+(fn read [] i32/T :wasm/type Reader 7)
+(fn ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
 
 (test "a grouped child accepts a call through its parent"
   (let use (as Use (ref/func ignore))

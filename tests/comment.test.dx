@@ -1,6 +1,23 @@
 (import std/comment)
 (import std/text)
 
+(test "an incomplete export never exposes a private declaration while typing"
+  (let/* [
+    (s (text/format "(fn hidden [] i32/T 1)\n"
+      "(export/fn answer [] i32/T 42)\n(export/fn draft ["))
+    (names (text/builder))]
+    (do
+      (comment/for-each-public s (lambda [_ name _]
+        (text/append names (text/slice s (get name start) (get name end)))))
+      (text/= (text/of-builder names) "answer"))))
+
+(test "examples on grouped exports remain attached to individual declarations"
+  (let source (text/format "(export/*\n  ; @example\n  ; ~~~dx\n  ; (test \"group\" (= (value) 9))\n"
+    "  ; ~~~\n  (fn value [] i32/T 9))")
+    (match (comment/examples source)
+      ((:array {start 4 end 5}) true)
+      (_ false))))
+
 (test "a script shebang leaves declaration and comment offsets in the original source"
   (let source "#!/usr/bin/env dx\r\n; Runs.\r\n(fn main [] unit/T ())"
     (match (comment/declarations source)
@@ -42,7 +59,7 @@
     (match (comment/maybe-header "; @module\n; Docs.\n(x)") ((None) true) (_ false))
     (match (comment/maybe-replace-header "(x) ; @module" "New.") ((None) true) (_ false))))
 
-(fn/private part [(s text/T) (b comment/Block)] text/T
+(fn part [(s text/T) (b comment/Block)] text/T
   (text/slice s (get b start) (get b end)))
 
 (test "declaration ranges skip quoted delimiters, escaped quotes and nested comments"
@@ -69,7 +86,7 @@
       (match (get (array/get forms 0) tail) ((None) true) (_ false))
       (match (get (array/get forms 1) tail) ((Some _) true) (_ false)))))
 
-(fn/private replaces [(s text/T) (at i32/T) (body text/T) (expected text/T)] bool/T
+(fn replaces [(s text/T) (at i32/T) (body text/T) (expected text/T)] bool/T
   (match (comment/maybe-replace-block s at body)
     ((Some next) (text/= next expected))
     (_ false)))
@@ -186,10 +203,10 @@
 
 (test "the signature visitor retains source ranges while hiding private fields and bodies"
   (let/* [
-    (s (text/format "(fn/private hidden [] unit/T ())\r\n"
-      "(enum/opaque (Key T) (Secret T))\n"
-      "(fn ( ; name below\n keep T) [(x T)] T :effects [] (secret x))\n"
-      "(struct/opaque Broken (Secret]) (memory unreachable 1)"))
+    (s (text/format "(fn hidden [] unit/T ())\r\n"
+      "(export/enum/opaque (Key T) (Secret T))\n"
+      "(export/fn ( ; name below\n keep T) [(x T)] T :effects [] (secret x))\n"
+      "(export/struct/opaque Broken (Secret]) (memory unreachable 1)"))
     (out (text/builder))]
     (do
       (comment/for-each-public s (lambda [form name fields]
@@ -197,36 +214,36 @@
           (text/append out (text/format (text/slice s (get name start) (get name end)) " "
             (text/slice s (get form start) (get last end)) ")\n")))))
       (text/= (text/of-builder out)
-        "Key (enum/opaque (Key T))\nkeep (fn ( ; name below\n keep T) [(x T)] T :effects [])\n"))))
+        "Key (export/enum/opaque (Key T))\nkeep (export/fn ( ; name below\n keep T) [(x T)] T :effects [])\n"))))
 
 (test "public declaration traversal exposes bare names and hides bodies and opaque layouts"
   (let/* [
-    (source (text/format "; Copies a value.\n(fn (copy T) [(x T)] T (let body-only x body-only))\n"
-      "(fn/private hidden [] i32/T 1)\n(struct/opaque Handle [(layout-only i32/T)])\n(struct Plain [(value i32/T)])\n"))
+    (source (text/format "; Copies a value.\n(export/fn (copy T) [(x T)] T (let body-only x body-only))\n"
+      "(fn hidden [] i32/T 1)\n(export/struct/opaque Handle [(layout-only i32/T)])\n(export/struct Plain [(value i32/T)])\n"))
     (seen (text/builder))]
     (do
       (comment/for-each-public source (lambda [form name fields]
         (let docs (match (get form leading) ((Some block) (get block markdown)) (_ ""))
           (text/append seen (text/format (text/slice source (get name start) (get name end)) ":"
-            (comment/compact-fields source fields) ":" docs "\n")))))
+            (comment/compact-signature source fields) ":" docs "\n")))))
       (text/= (text/of-builder seen) (text/format
         "copy:fn (copy T) [(x T)] T:Copies a value.\n"
         "Handle:struct/opaque Handle:\nPlain:struct Plain [(value i32/T)]:\n")))))
 
 (test "public state keeps types and names without initializers or stored values"
   (let/* [
-    (source (text/format "(global (mut cells) Row (new Row 8))\n"
-      "(global saved (FnRef [i32/T i64/T]) (ref/values fetch) :wasm/exact)\n"
-      "(import/global (mut ready) \"vm\" \"ok\" i32/T)\n(global/private (mut missing) i32/T 4)\n"
-      "(table slots funcref 1 2 :init (ref/func helper)) (table names funcref 3)\n"
-      "(data heap 0 [11]) (data used heap (global/get where) [22]) (passive-data bytes [33])\n"
-      "(passive-elements typed Step [helper]) (passive-elements others [helper])\n"
-      "(passive-elements/private hidden [helper])"))
+    (source (text/format "(export/global (mut cells) Row (new Row 8))\n"
+      "(export/global saved (FnRef [i32/T i64/T]) (ref/values fetch) :wasm/exact)\n"
+      "(export/import/global (mut ready) \"vm\" \"ok\" i32/T)\n(global (mut missing) i32/T 4)\n"
+      "(export/table slots funcref 1 2 :init (ref/func helper)) (export/table names funcref 3)\n"
+      "(data heap 0 [11]) (export/data used heap (global/get where) [22]) (export/passive-data bytes [33])\n"
+      "(export/passive-elements typed Step [helper]) (export/passive-elements others [helper])\n"
+      "(passive-elements hidden [helper])"))
     (seen (text/builder))]
     (do
       (comment/for-each-public source (lambda [_ name fields]
         (text/append seen (text/format (text/slice source (get name start) (get name end))
-          ":" (comment/compact-fields source fields) "\n"))))
+          ":" (comment/compact-signature source fields) "\n"))))
       (text/= (text/of-builder seen)
         (text/format "cells:global (mut cells) Row\nsaved:global saved (FnRef [i32/T i64/T]) :wasm/exact\n"
           "ready:import/global (mut ready) \"vm\" \"ok\" i32/T\n"

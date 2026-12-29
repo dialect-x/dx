@@ -24,47 +24,47 @@
 
 ; Distinguishes names shared across declaration categories.
 ; Keeps declarations in separate lookup spaces.
-(enum Kind (Function) (Type) (Trait) (Global) (Memory) (Data) (Elements) (Table) (Tag) :derive [equal/Eq hash/Hash enum/Values])
+(export/enum Kind (Function) (Type) (Trait) (Global) (Memory) (Data) (Elements) (Table) (Tag) :derive [equal/Eq hash/Hash enum/Values])
 ; Retains the identity of a declaration.
 ; Stores its defining scope, source tokens and visibility.
-(struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
-(type/alias/private DefinitionTable (map/T text/T (Nullable Definition)))
-(struct/private Summary [(checked-storage bool/T) (implementations (array/T reader/Form))])
-(struct/private Scope [(unit source/Unit) (aliases (map/T text/T text/T))
+(export/struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
+(type/alias DefinitionTable (map/T text/T (Nullable Definition)))
+(struct Summary [(checked-storage bool/T) (implementations (array/T reader/Form))])
+(struct Scope [(unit source/Unit) (aliases (map/T text/T text/T))
   (prefixes (map/T text/T text/T)) (definitions (array/T (Nullable DefinitionTable))) (mut summary (option/T Summary))])
 ; Indexes a trait implementation.
 ; Keeps the resolved trait and any bare receiver declaration from this program.
-(struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form)
+(export/struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form)
   (form reader/Form) (target (option/T Definition))])
 ; Tracks one source position during resolution before specialization can erase a reference.
-(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T) (mut binder i32/T)
+(export/struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T) (mut binder i32/T)
   (mut helper (option/T (pair/T Definition signature/Type)))])
 
 ; Preserve the order of overlapping reports from inference and specialization.
 ; Delay formatting definition locations until the corresponding name is requested.
-(enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
-(struct/private Recording [(file source/Source) (events (vector/T Report)) (mut complete bool/T)])
+(enum Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
+(struct Recording [(file source/Source) (events (vector/T Report)) (mut complete bool/T)])
 ; Share the counter through projection contexts that also share callee and member tables.
-(struct/private Direct [(file source/Source) (mut reports i32/T)])
+(struct Direct [(file source/Source) (mut reports i32/T)])
 
-(enum/private Resolution (Plain) (Checked) (Returned) :derive [equal/Eq hash/Hash])
-(struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (mode Resolution)]
+(enum Resolution (Plain) (Checked) (Returned) :derive [equal/Eq hash/Hash])
+(struct ResolutionKey [(owner text/T) (name text/T) (display text/T) (mode Resolution)]
   :derive [equal/Eq hash/Hash])
 
 ; Retains the fully checked fields or cases of a declaration without type arguments.
-(enum Members (Fields (array/T declaration/Field)) (Cases (array/T declaration/Case)))
+(export/enum Members (Fields (array/T declaration/Field)) (Cases (array/T declaration/Case)))
 
-(struct/private CheckedMembers [(items Members) (first i32/T) (end i32/T)])
+(struct CheckedMembers [(items Members) (first i32/T) (end i32/T)])
 
-(struct/private Evidence [(trait Definition) (receiver signature/Type)])
-(struct/private Template [(impl Implementation) (value signature/Constructor)])
+(struct Evidence [(trait Definition) (receiver signature/Type)])
+(struct Template [(impl Implementation) (value signature/Constructor)])
 ; Distinguishes direct receiver matches from patterns that still require structural matching.
-(enum ReceiverMatch (Bare Implementation) (Pattern Implementation))
-(struct/private Family [(trait Definition) (head signature/Type) (entries (array/T ReceiverMatch))])
+(export/enum ReceiverMatch (Bare Implementation) (Pattern Implementation))
+(struct Family [(trait Definition) (head signature/Type) (entries (array/T ReceiverMatch))])
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
-(struct/opaque T [(root text/T) (mut evaluator (option/T compile-request/Evaluator)) (constants (option/T Constants)) (scopes (map/T text/T (Nullable Scope))) (instances (map/T i32/T (vector/T Implementation)))
+(export/struct/opaque T [(root text/T) (mut evaluator (option/T compile-request/Evaluator)) (constants (option/T Constants)) (scopes (map/T text/T (Nullable Scope))) (instances (map/T i32/T (vector/T Implementation)))
   (resolver signature/Resolver) (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
@@ -76,43 +76,43 @@
   (templates (array/T (Nullable Template))) (families (array/T (Nullable Family)))])
 
 ; Identifies one closed expression within its namespace.
-(type/alias Constants (map/T (pair/T text/T i32/T) compile-request/Constant))
+(export/type Constants (map/T (pair/T text/T i32/T) compile-request/Constant))
 
 ; Gives the host control over execution for a single build.
-(fn set-evaluator [(index T) (evaluator (option/T compile-request/Evaluator))] unit/T
+(export/fn set-evaluator [(index T) (evaluator (option/T compile-request/Evaluator))] unit/T
   (set index evaluator evaluator))
 
 ; Retrieves the host evaluator configured for this build.
-(fn evaluator [(index T)] (option/T compile-request/Evaluator) (get index evaluator))
+(export/fn evaluator [(index T)] (option/T compile-request/Evaluator) (get index evaluator))
 
 ; Isolates materialized constants from editor checks and other requests.
-(fn with-constants [(index T) (constants Constants)] T
+(export/fn with-constants [(index T) (constants Constants)] T
   (with (for-pass index) {constants (variant _ Some constants) evaluator (variant _ None)}))
 
 ; Returns a validated build-time result only while rebuilding a checked body.
-(fn constant [(index T) (owner text/T) (site reader/Form)] (option/T compile-request/Constant)
+(export/fn constant [(index T) (owner text/T) (site reader/Form)] (option/T compile-request/Constant)
   (map/get (try/option (get index constants)) (pair/make owner (get site start))))
 
 ; Associates a predicted callee with its native result convention and percentage.
-(struct Prediction [(definition Definition) (multiple bool/T) (percent i32/T)])
+(export/struct Prediction [(definition Definition) (multiple bool/T) (percent i32/T)])
 
 ; Records advisory targets without adding call edges to the checked graph.
-(fn remember-targets [(index T) (owner text/T) (form reader/Form) (items (array/T Prediction))] unit/T
+(export/fn remember-targets [(index T) (owner text/T) (form reader/Form) (items (array/T Prediction))] unit/T
   (map/put (get index targets) (pair/make owner (get form start)) items))
 
 ; Checks whether emission needs call target predictions from this pass.
-(fn has-predictions [(index T)] bool/T (> (map/size (get index targets)) 0))
+(export/fn has-predictions [(index T)] bool/T (> (map/size (get index targets)) 0))
 
 ; Retrieves checked predictions for one invocation in the same checking pass.
-(fn predictions [(index T) (owner text/T) (form reader/Form)] (array/T Prediction)
+(export/fn predictions [(index T) (owner text/T) (form reader/Form)] (array/T Prediction)
   (option/value-or (map/get (get index targets) (pair/make owner (get form start))) (array/literal _)))
 
 ; Shares type heads across passes over the same declarations and imports.
-(fn type-heads [(index T)] signature/Heads (get index type-heads))
+(export/fn type-heads [(index T)] signature/Heads (get index type-heads))
 
 ; Shares declarations while isolating inferred results for one checking pass.
 ; All cursors must address one source and request the same kind of answer.
-(fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
+(export/fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
     (array/sorted-by cursors (lambda [item] (get item at))))
     direct (match cursors
@@ -122,44 +122,44 @@
     templates (array/new-default (Nullable Template) 128)}))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
-(fn recording [(index T) (file source/Source)] T
+(export/fn recording [(index T) (file source/Source)] T
   (with (for-pass index) {recording (variant _ Some (new Recording file (vector/create) false))}))
 
 ; Stops saved signature contexts from appending reports during later inspections.
-(fn finish-recording [(index T)] unit/T
+(export/fn finish-recording [(index T)] unit/T
   (match (get index recording)
     ((Some log) (set log complete true))
     (_ ())))
 
 ; Reports whether this pass can record references or answer position queries.
-(fn observes-positions [(index T)] bool/T
+(export/fn observes-positions [(index T)] bool/T
   (match index
     ({recording (None) cursors (:array)} false)
     (_ true)))
 
 ; Shares inferred results without recording more answers during export validation.
 ; Keep silent member and callee resolutions out of recording and cursor passes.
-(fn without-cursors [(index T)] T
+(export/fn without-cursors [(index T)] T
   (if (observes-positions index)
     (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor)
       members (map/create) callees (map/create) tables (map/create)})
     index))
 
 ; Keeps the checked results and isolates any further resolution to one cursor.
-(fn focus [(index T) (cursor Cursor)] T
+(export/fn focus [(index T) (cursor Cursor)] T
   (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor cursor) aliases (map/create)}))
 
 ; Identifies a declaration within its kind independently of import aliases and call sites.
-(fn result-key [(item Definition)] (pair/T text/T text/T)
+(export/fn result-key [(item Definition)] (pair/T text/T text/T)
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
     (pair/make (get item owner) name)))
 
-(fn/private resolution-key [(item Definition) (display text/T) (mode Resolution)] ResolutionKey
+(fn resolution-key [(item Definition) (display text/T) (mode Resolution)] ResolutionKey
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
     (new ResolutionKey (get item owner) name display mode)))
 
 ; A forwarding alias checked at its declaration can later appear in a field or parameter.
-(fn/private alias-key [(item Definition) (display text/T) (contract (Nullable signature/Contract))] ResolutionKey
+(fn alias-key [(item Definition) (display text/T) (contract (Nullable signature/Contract))] ResolutionKey
   (resolution-key item display
     (match contract
       (null (variant _ Plain))
@@ -167,62 +167,62 @@
       (_ (variant _ Checked)))))
 
 ; Retrieves a closed alias expansion in the current namespace and callback checking mode.
-(fn alias-value [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract))] (option/T signature/Type)
+(export/fn alias-value [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract))] (option/T signature/Type)
   (map/get (get index aliases) (alias-key item display contract)))
 
 ; Shares a successful closed alias expansion within this checking pass.
-(fn remember-alias [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract)) (value signature/Type)] unit/T
+(export/fn remember-alias [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract)) (value signature/Type)] unit/T
   (map/put (get index aliases) (alias-key item display contract) value))
 
 ; Counts cursor reports in the current checking pass.
 ; A dependency may revisit the recorded file through an alias or another import.
-(fn report-count [(index T)] i32/T
+(export/fn report-count [(index T)] i32/T
   (match (get index recording)
     ((Some log) (vector/length (get log events)))
     (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
 ; A recording counts reports on every token in its file, including nested references.
 ; Direct queries count only hits, so keep their entire file out of both caches.
-(fn/private direct-file [(index T) (file source/Source)] bool/T
+(fn direct-file [(index T) (file source/Source)] bool/T
   (match (get index direct) ((Some watch) (ref/same (get watch file) file)) (_ false)))
 
 ; A focused cursor runs after checking and must not reuse another cursor's answers.
-(fn/private can-share [(index T)] bool/T
+(fn can-share [(index T)] bool/T
   (or (= (array/length (get index cursors)) 0)
     (match (get index direct) ((Some _) true) (_ false))))
 
 ; Reports whether a plain call with arguments reached lexical resolution in this owner.
-(fn ordinary-call [(index T) (owner text/T) (written text/T)] bool/T
+(export/fn ordinary-call [(index T) (owner text/T) (written text/T)] bool/T
   (map/contains-entry (get index ordinary) written owner))
 
 ; Shares only the dispatch decision, never the binding or the checked expression.
-(fn remember-ordinary [(index T) (owner text/T) (written text/T)] unit/T
+(export/fn remember-ordinary [(index T) (owner text/T) (written text/T)] unit/T
   (map/put (get index ordinary) written owner))
 
 ; Retrieves a declared function after lexical lookup in the caller's namespace.
 ; The caller and written spelling fix import visibility and the display names in its signature.
-(fn callee [(index T) (owner text/T) (spelling text/T)] (option/T declaration/Function)
+(export/fn callee [(index T) (owner text/T) (spelling text/T)] (option/T declaration/Function)
   (if (can-share index) (map/get (get index callees) (pair/make owner spelling)) (variant _ None)))
 
 ; Shares only completed call signatures within a pass.
 ; Each body check still owns its mutable flags for callback contracts and helper calls.
 ; @param before Counts reports after recording the call site and before resolving the signature.
-(fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig declaration/Function) (before i32/T)] unit/T
+(export/fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig declaration/Function) (before i32/T)] unit/T
   (if (and (can-share index) (! (direct-file index (get (get sig definition) source))) (= before (report-count index)))
     (map/put (get index callees) (pair/make owner spelling) sig) ()))
 
 ; The bucket only selects a candidate because declarations can share offsets across files.
-(fn/private evidence-key [(trait Definition) (receiver signature/Type)] i32/T
+(fn evidence-key [(trait Definition) (receiver signature/Type)] i32/T
   (+ (* 31 (get (get trait token) start)) (signature/type-key receiver)))
 
 ; Bound the work of checking a cache hit even for deeply nested aliases.
 ; Type variables and associated projections can depend on the caller's own bounds.
-(fn/private concrete [(type signature/Type)] bool/T
+(fn concrete [(type signature/Type)] bool/T
   (match (get type head)
     ((:or (Named _) (Builtin)) (and (ref/is-null (get type native-id)) (ref/is-null (get type permissions))))
     (_ false)))
 
-(fn/private shareable [(index T) (receiver signature/Type)] bool/T
+(fn shareable [(index T) (receiver signature/Type)] bool/T
   (and (! (observes-positions index)) (= (array/length (get index projections)) 0)
     (concrete receiver)
     (array/all (get receiver args) (lambda [arg]
@@ -231,7 +231,7 @@
 
 ; Shares a successful receiver pattern within one pass.
 ; Resolve again when the checker must report references or follow an active projection.
-(fn resolve-template [(index T) (impl Implementation)
+(export/fn resolve-template [(index T) (impl Implementation)
   (resolve (-> T Implementation (result/T signature/Constructor signature/Error)))]
   (result/T signature/Constructor signature/Error)
   (if (or (observes-positions index) (> (array/length (get index projections)) 0))
@@ -248,31 +248,31 @@
             (variant _ Ok value))))))))
 
 ; Finds an established implementation for a closed receiver in this checking pass.
-(fn has-evidence [(index T) (trait Definition) (receiver signature/Type)] bool/T
+(export/fn has-evidence [(index T) (trait Definition) (receiver signature/Type)] bool/T
   (and (shareable index receiver)
     (match (map/get (get index evidence) (evidence-key trait receiver))
       ((Some item) (and (ref/same (get item trait) trait) (signature/same (get item receiver) receiver)))
       (_ false))))
 
 ; Keeps successful proofs independent of caller bounds and projection stacks.
-(fn remember-evidence [(index T) (trait Definition) (receiver signature/Type)] unit/T
+(export/fn remember-evidence [(index T) (trait Definition) (receiver signature/Type)] unit/T
   (if (shareable index receiver)
     (map/put (get index evidence) (evidence-key trait receiver) (new Evidence trait receiver)) ()))
 
 ; Finds an already checked table by its declaration within this pass.
-(fn checked-table [(index T) (item Definition)] (option/T body/Passive)
+(export/fn checked-table [(index T) (item Definition)] (option/T body/Passive)
   (if (can-share index)
     (map/get (get index tables) (result-key item))
     (variant _ None)))
 
 ; Shares completed JSON row initializers only when no editor report would be lost.
-(fn remember-table [(index T) (item Definition) (table body/Passive) (before i32/T)] unit/T
+(export/fn remember-table [(index T) (item Definition) (table body/Passive) (before i32/T)] unit/T
   (if (and (can-share index) (! (direct-file index (get item source))) (= before (report-count index)))
     (map/put (get index tables) (result-key item) table) ()))
 
 ; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
 ; Keep plain data proofs separate from checked storage even for closed declarations.
-(fn/private member-key [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T ResolutionKey)
+(fn member-key [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T ResolutionKey)
   (let index (signature/index ctx)
     (match type
       ({head (Named item) args (:array)}
@@ -283,7 +283,7 @@
 
 ; Keep only direct destinations inside the declaration being checked.
 ; An alias or imported declaration can produce extra reports during its first resolution.
-(fn/private own-reports [(events (vector/T Report)) (form reader/Form) (i i32/T)] bool/T
+(fn own-reports [(events (vector/T Report)) (form reader/Form) (i i32/T)] bool/T
   (or (= i (vector/length events))
     (match (vector/get events i)
       ((Destination use _ _ false)
@@ -291,7 +291,7 @@
           (own-reports events form (+ i 1))))
       (_ false))))
 
-(fn/private recorded-members [(index T) (type signature/Type) (before i32/T)] bool/T
+(fn recorded-members [(index T) (type signature/Type) (before i32/T)] bool/T
   (match (get index recording)
     ((Some log)
       (match (get type head)
@@ -301,14 +301,14 @@
     (_ false)))
 
 ; Append immutable events in their original order even when the vector grows in place.
-(fn/private repeat-reports [(events (vector/T Report)) (i i32/T) (end i32/T)] unit/T
+(fn repeat-reports [(events (vector/T Report)) (i i32/T) (end i32/T)] unit/T
   (if (= i end) ()
     (do
       (vector/push events (vector/get events i))
       (repeat-reports events (+ i 1) end))))
 
 ; Retrieves checked members for a caller that has already established visibility.
-(fn members [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T Members)
+(export/fn members [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T Members)
   (let/* [
     (key (try/option (member-key ctx type data-only)))
     (index (signature/index ctx))
@@ -321,7 +321,7 @@
 
 ; Shares only successful member checks within the current pass and display namespace.
 ; @param before Counts reports before resolving member annotations.
-(fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)
+(export/fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)
   (before i32/T)] unit/T
   (match (member-key ctx type data-only)
     ((Some key)
@@ -333,26 +333,26 @@
     (_ ())))
 
 ; Retrieves a completed result from the current checking pass.
-(fn inferred-result [(index T) (item Definition)] (option/T signature/Type)
+(export/fn inferred-result [(index T) (item Definition)] (option/T signature/Type)
   (map/get (get index results) (result-key item)))
 
 ; Records the generic result after all written holes have been solved.
-(fn remember-result [(index T) (item Definition) (type signature/Type)] unit/T
+(export/fn remember-result [(index T) (item Definition) (type signature/Type)] unit/T
   (map/put (get index results) (result-key item) type))
 
 ; Checks whether the current pass needs inferred types for a cursor.
-(fn wants-type [(index T)] bool/T
+(export/fn wants-type [(index T)] bool/T
   (match (get index recording)
     ((Some log) (! (get log complete)))
     (_ (match (get index cursors)
       ((:array first :rest) (! (get first definition)))
       (_ false)))))
 
-(fn/private query-token [(use reader/Form)] bool/T
+(fn query-token [(use reader/Form)] bool/T
   (match (get use value) ((:or (Symbol _) (Keyword _)) true) (_ false)))
 
 ; Finds all requested positions within the same written name or label, including duplicates.
-(fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (Nullable (array/T Cursor))
+(export/fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (Nullable (array/T Cursor))
   (match (get index recording)
     ((Some log) :when (and (! (get log complete)) (ref/same (get log file) file) (query-token use))
       (let cursor (new Cursor file (get use start) definition "" -1 (variant _ None))
@@ -369,14 +369,14 @@
 
 ; Replay visits every recorded token.
 ; Search offsets directly so each comparison avoids a callback and a boxed ordering.
-(fn/private first-at [(items (array/T Cursor)) (at i32/T) (low i32/T) (high i32/T)] i32/T
+(fn first-at [(items (array/T Cursor)) (at i32/T) (low i32/T) (high i32/T)] i32/T
   (if (= low high) low
     (let mid (+ low (i32/>>> (- high low) 1))
       (if (< (get (array/get items mid) at) at)
         (first-at items at (+ mid 1) high)
         (first-at items at low mid)))))
 
-(fn/private matching [(cursors (array/T Cursor)) (file source/Source) (use reader/Form) (definition bool/T)]
+(fn matching [(cursors (array/T Cursor)) (file source/Source) (use reader/Form) (definition bool/T)]
   (Nullable (array/T Cursor))
   (match cursors
     ((:array first :rest) :when (and (equal/same (get first definition) definition) (ref/same (get first source) file)
@@ -393,17 +393,17 @@
     (_ (ref/null (array/T Cursor)))))
 
 ; Records the resolved answer for every cursor on a symbol.
-(fn report [(cursors (array/T Cursor)) (value text/T)] unit/T
+(export/fn report [(cursors (array/T Cursor)) (value text/T)] unit/T
   (array/for-each cursors (lambda [cursor] (set cursor answer value))))
 
-(fn/private destination [(hits (array/T Cursor)) (file source/Source) (at i32/T) (local bool/T)] unit/T
+(fn destination [(hits (array/T Cursor)) (file source/Source) (at i32/T) (local bool/T)] unit/T
   (let answer (source/location file at)
     (array/for-each hits (lambda [cursor]
       (do (set cursor answer answer)
         (set cursor binder (if local at -1)))))))
 
 ; Records the original destination of a written name at the selected positions.
-(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)
+(export/fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)
   (local bool/T :default false)] unit/T
   (match (get index recording)
     ((Some log)
@@ -414,7 +414,7 @@
       (_ ())))))
 
 ; Replays checker reports onto fresh cursors without changing the saved pass.
-(fn replay [(index T) (requests (array/T Cursor))] unit/T
+(export/fn replay [(index T) (requests (array/T Cursor))] unit/T
   (match (get index recording)
     ((Some log)
       (let cursors (array/sorted-by requests (lambda [item] (get item at)))
@@ -436,18 +436,18 @@
     (_ ())))
 
 ; Supplies the associated type resolver for this program and all its checking passes.
-(fn resolver [(index T)] signature/Resolver (get index resolver))
+(export/fn resolver [(index T)] signature/Resolver (get index resolver))
 
 ; Follows a projection through implementation signatures.
 ; Shares the index and rejects recursive visits to the same annotation.
-(fn enter-projection [(index T) (token reader/Form)] (option/T T)
+(export/fn enter-projection [(index T) (token reader/Form)] (option/T T)
   (let stack (get index projections)
     (if (array/any stack (lambda [prior] (ref/same prior token))) (variant _ None)
       (variant _ Some (with index {projections (array/prepend token stack)})))))
 
 ; Explains a failed symbol operation.
 ; Distinguishes reserved spellings from malformed names at the written declaration.
-(enum Error
+(export/enum Error
   (InvalidName source/Source i32/T text/T)
   (ReservedName source/Source i32/T text/T text/T)
   (Duplicate source/Source i32/T text/T)
@@ -455,30 +455,30 @@
   (Unknown text/T)
   (Private text/T))
 
-(fn/private category [(tag text/T)] (Nullable Kind)
+(fn category [(tag text/T)] (Nullable Kind)
   (match tag
-    ((:or "fn" "fn/private" "import/fn" "import/values") (ref/nullable (variant Kind Function)))
-    ((:or "struct" "struct/private" "struct/opaque" "enum" "enum/private" "enum/opaque"
-      "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private" "trait/view" "trait/private&view")
+    ((:or "fn" "import/fn" "import/values") (ref/nullable (variant Kind Function)))
+    ((:or "struct" "struct/opaque" "enum" "enum/opaque"
+      "array/type" "fn/type" "cont/type" "type/alias" "trait/view")
       (ref/nullable (variant Kind Type)))
-    ((:or "trait" "trait/private") (ref/nullable (variant Kind Trait)))
+    ("trait" (ref/nullable (variant Kind Trait)))
     ((:or "tag" "import/tag") (ref/nullable (variant Kind Tag)))
     ((:or "table" "import/table") (ref/nullable (variant Kind Table)))
-    ((:or "passive-elements" "passive-elements/private") (ref/nullable (variant Kind Elements)))
+    ("passive-elements" (ref/nullable (variant Kind Elements)))
     ((:or "passive-data" "data") (ref/nullable (variant Kind Data)))
     ((:or "memory" "import/memory") (ref/nullable (variant Kind Memory)))
-    ((:or "global" "global/private" "import/global") (ref/nullable (variant Kind Global)))
+    ((:or "global" "import/global") (ref/nullable (variant Kind Global)))
     (_ (ref/null Kind))))
 
-(fn/private name-token [(head reader/Form) (kind Kind)] reader/Form
+(fn name-token [(head reader/Form) (kind Kind)] reader/Form
   (match (get head value)
     ((Group 40 (:array {value (Symbol "mut")} name)) :when (equal/same kind (variant Kind Global)) name)
     ((Group 40 (:array name :rest)) name)
     (_ head)))
 
-(fn/private name-status [(kind Kind) (tag text/T) (owner text/T) (root text/T) (private bool/T) (name text/T)] name/Status
+(fn name-status [(kind Kind) (tag text/T) (owner text/T) (root text/T) (private bool/T) (name text/T)] name/Status
   (match kind
-    ((Type) (name/type-status owner root tag name))
+    ((Type) (name/type-status owner root tag private name))
     ((Trait) (name/trait-status owner root private name))
     ; Only generated trait view forwarders can have brackets in a symbol.
     ((Function) :when (and private (text/starts-with name "[view]")) (variant _ Valid))
@@ -487,7 +487,7 @@
 
 ; The derived hash of a payload-free Kind is its zero-based declaration index.
 ; Allocate a table only when a scope first declares a name of that kind.
-(fn/private definition-table [(tables (array/T (Nullable DefinitionTable))) (slot i32/T)] DefinitionTable
+(fn definition-table [(tables (array/T (Nullable DefinitionTable))) (slot i32/T)] DefinitionTable
   (match (array/get tables slot)
     ((non-null table) table)
     (null
@@ -496,7 +496,7 @@
           (array/set tables slot (ref/nullable table))
           table)))))
 
-(fn/private declare [(root text/T) (scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
+(fn declare [(root text/T) (scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ; An unnamed active segment starts with its target memory.
     ((Group _ (:array {value (Symbol "data")} _ _ _)) (variant _ Ok ()))
@@ -510,7 +510,7 @@
                 (let/* [
                   (table (definition-table (get scope definitions) (hash/of kind)))
                   (owner (get (get unit body) owner))
-                  (private (text/contains tag "/private"))
+                  (private (! (module/published (get unit body) form)))
                   (_ (match (name-status kind tag owner root private name)
                     ((Valid) ())
                     ((Invalid) (raise (variant Error InvalidName (get unit source) (get token start) name)))
@@ -525,7 +525,7 @@
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 
-(fn/private register [(index T) (unit source/Unit)] (result/T unit/T Error)
+(fn register [(index T) (unit source/Unit)] (result/T unit/T Error)
   (let/* [
     (body (get unit body))
     (prefixes ((map/create text/T text/T)))
@@ -544,28 +544,28 @@
 
 ; Distinguishes entry declarations from imported nominal types.
 ; @returns the name of the program’s entry namespace.
-(fn entry [(index T)] text/T (get index root))
+(export/fn entry [(index T)] text/T (get index root))
 
 ; Reports whether storage may have a callback requirement, including through an alias.
-(fn has-checked-storage [(index T)] bool/T (get index checked-storage))
+(export/fn has-checked-storage [(index T)] bool/T (get index checked-storage))
 
 ; Detects possible result contracts under any number of options before resolving imports.
-(fn/private storage-bound [(written reader/Form)] bool/T
+(fn storage-bound [(written reader/Form)] bool/T
   (signature/written-bound written :results true))
 
 ; Aliases can introduce checked storage through another namespace or alias chain.
-(fn/private storage-declaration [(form reader/Form)] bool/T
+(fn storage-declaration [(form reader/Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ written))
+    ((Group 40 (:array {value (Symbol "type/alias")} _ written))
       (storage-bound written))
-    ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} _
+    ((Group 40 (:array {value (Symbol (:or "struct" "struct/opaque"))} _
       {value (Group _ fields)} :rest))
       (array/any fields (lambda [field]
         (match (get field value)
           ((Group 40 (:array {value (Symbol "mut")} _ written :rest)) (storage-bound written))
           ((Group 40 (:array _ written :rest)) (storage-bound written))
           (_ false)))))
-    ((Group 40 (:as (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} _ :rest) forms))
+    ((Group 40 (:as (:array {value (Symbol (:or "enum" "enum/opaque"))} _ :rest) forms))
       (array/any forms (lambda [form]
         (match (get form value)
           ((Group 40 items) (array/any items storage-bound))
@@ -573,10 +573,10 @@
     (_ false)))
 
 ; Only successful registrations write a scope, so a null result means the owner is absent.
-(fn/private scope-at [(index T) (owner text/T)] (Nullable Scope)
+(fn scope-at [(index T) (owner text/T)] (Nullable Scope)
   (map/get-or (get index scopes) owner (ref/null Scope)))
 
-(fn/private previous-scope [(index T) (previous T) (unit source/Unit)] (Nullable Scope)
+(fn previous-scope [(index T) (previous T) (unit source/Unit)] (Nullable Scope)
   (if (text/= (get index root) (get previous root))
     (match (scope-at previous (get (get unit body) owner))
       ((:as (non-null scope) found) :when (ref/same unit (get scope unit)) found)
@@ -585,12 +585,12 @@
 
 ; Checks whether this entry can reuse a unit by identity from the previous index.
 ; Only a revision plan also guarantees that all its dependencies are unchanged.
-(fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
+(export/fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
   (! (ref/is-null (previous-scope index previous unit))))
 
 ; Copies closed member checks for scopes retained by a revision plan and their unchanged imports.
 ; Keep only the defining namespace's storage checks and never transfer editor reports.
-(fn reuse-members [(index T) (previous T)] unit/T
+(export/fn reuse-members [(index T) (previous T)] unit/T
   (if (or (observes-positions index) (observes-positions previous)
     (! (text/= (get index root) (get previous root)))) ()
     (array/for-each (map/entries-unsorted (get previous members)) (lambda [[key value]]
@@ -603,11 +603,12 @@
 
 ; Reuses checked JSON rows after a revision plan preserves this unit and all its imports.
 ; Keep the new map independent of the baseline and replay checks for editor queries.
-(fn reuse-tables [(index T) (previous T) (unit source/Unit)] unit/T
+(export/fn reuse-tables [(index T) (previous T) (unit source/Unit)] unit/T
   (if (observes-positions index) ()
     (array/for-each (get (get unit body) declarations) (lambda [form]
       (match (get form value)
-        ((Group 40 (:array {value (Symbol "passive-elements/private")} {value (Symbol name)} :rest))
+        ((Group 40 (:array {value (Symbol "passive-elements")} {value (Symbol name)} :rest))
+          :when (! (module/published (get unit body) form))
           (let key (pair/make (get (get unit body) owner) name)
             (match (map/get (get previous tables) key)
               ((Some table) :when (ref/same form (get (get table item) form))
@@ -617,7 +618,7 @@
 
 ; A second use justifies retaining facts about this unit's own syntax.
 ; A trait imported by an unchanged unit can still be replaced or disappear.
-(fn/private pending [(index T) (previous T) (unit source/Unit)] (array/T reader/Form)
+(fn pending [(index T) (previous T) (unit source/Unit)] (array/T reader/Form)
   (let/* [
     (body (get unit body))
     (forms (get body declarations))
@@ -639,7 +640,7 @@
 ; Resolves a bare receiver in its implementation namespace for the current program.
 ; A shared implementation form can refer to a newly loaded receiver declaration.
 ; Structured receivers and aliases still require the full type checker.
-(fn implementation [(index T) (file source/Source) (owner text/T) (trait Definition)
+(export/fn implementation [(index T) (file source/Source) (owner text/T) (trait Definition)
   (receiver reader/Form) (form reader/Form)] Implementation
   (let target (match (get receiver value)
     ((Symbol name) (option/of-result (lookup index owner (variant _ Type) name)))
@@ -650,7 +651,7 @@
 ; Indexes declarations and implementations across its loaded namespaces.
 ; @param resolve-item Resolves a concrete associated type using this index and its active projection stack.
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
-(fn collect [(program source/Program) (resolve-item signature/Resolver)
+(export/fn collect [(program source/Program) (resolve-item signature/Resolver)
   (previous (option/T T) :default (variant _ None))] (result/T T Error)
   (let index (new T (get program entry) (variant _ None) (variant _ None) (map/create) (map/create) resolve-item (array/literal reader/Form)
     (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create)
@@ -689,7 +690,7 @@
 ; Resolves a trait for a concrete receiver.
 ; Collects successful matches and their inferred arguments in declaration order.
 ; The token offset narrows the search, but traits from different files can share that offset.
-(fn (implementations A) [(index T) (trait Definition) (resolve (-> Implementation (option/T A)))] (array/T A)
+(export/fn (implementations A) [(index T) (trait Definition) (resolve (-> Implementation (option/T A)))] (array/T A)
   (match (map/get (get index instances) (get (get trait token) start))
     ((None) (array/literal A))
     ((Some group)
@@ -701,7 +702,7 @@
               (_ ())) ())))
           (array/of-vector out))))))
 
-(fn/private matching-receivers [(index T) (trait Definition) (type signature/Type)] (array/T ReceiverMatch)
+(fn matching-receivers [(index T) (trait Definition) (type signature/Type)] (array/T ReceiverMatch)
   (implementations index trait (lambda [impl]
     (match (get (get impl receiver) value)
       ((Symbol name)
@@ -711,8 +712,8 @@
           (_ (match (get impl target)
             ; A closed alias selects one concrete receiver.
             ; A named callback or continuation fixes its own slots and declaration identity.
-            ((Some {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"
-              "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest))}})
+            ((Some {form {value (Group 40 (:array {value (Symbol (:or "type/alias"
+              "fn/type" "cont/type"))} :rest))}})
               (variant _ Some (variant _ Pattern impl)))
             ((Some target)
               (match (get type head)
@@ -724,7 +725,7 @@
 
 ; Keeps matching declarations in source order for one outer receiver type.
 ; Arguments and pattern substitutions belong to each use.
-(fn receivers [(index T) (trait Definition) (type signature/Type)] (array/T ReceiverMatch)
+(export/fn receivers [(index T) (trait Definition) (type signature/Type)] (array/T ReceiverMatch)
   (let/* [
     (slots (get index families))
     (key (+ (* 31 (get (get trait token) start)) (signature/head-code type)))
@@ -742,7 +743,7 @@
             (_ ()))
           entries))))))
 
-(fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
+(fn find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
   (match (match (array/get (get scope definitions) (hash/of kind))
     (null (ref/null Definition))
     ((non-null table) (map/get-or table name (ref/null Definition))))
@@ -753,16 +754,16 @@
 
 ; Only the first slash separates an alias from its member, which can itself be `/`.
 ; Return the length when the spelling has no namespace separator.
-(fn/private prefix-end [(name text/T) (at i32/T)] i32/T
+(fn prefix-end [(name text/T) (at i32/T)] i32/T
   (if (or (= at (text/code-unit-length name)) (= (text/code-unit-at name at) 47)) at
     (prefix-end name (+ at 1))))
 
-(fn/private member-name [(spelling text/T) (slash i32/T)] text/T
+(fn member-name [(spelling text/T) (slash i32/T)] text/T
   (text/slice-code-units spelling (+ slash 1) (text/code-unit-length spelling)))
 
 ; Resolves built-in types and operations through standard namespace aliases.
 ; @returns `null` when an ordinary import owns a built-in prefix.
-(fn scalar [(index T) (owner text/T) (written text/T)] (Nullable text/T)
+(export/fn scalar [(index T) (owner text/T) (written text/T)] (Nullable text/T)
   (let slash (prefix-end written 0)
     (if (= slash (text/code-unit-length written)) (ref/nullable written)
       (let/* [
@@ -795,7 +796,7 @@
 
 ; Recognizes a qualified standard member.
 ; Requires the entire suffix after the first slash before looking up the alias.
-(fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
+(export/fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
   (and (text/ends-with name member)
     (let slash (prefix-end name 0)
       (and (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
@@ -806,7 +807,7 @@
 
 ; Resolves a written identifier.
 ; Follows a single import alias and enforces visibility in the requested name space.
-(fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
+(export/fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
   (match (scope-at index owner)
     (null (raise (variant Error MissingScope owner)))
     ((non-null scope)
@@ -822,7 +823,7 @@
 
 ; Suggests a visible alias only for an exact public member of one direct import.
 ; An existing prefix belongs to its declared namespace even when the member is absent.
-(fn alias-hint [(index T) (owner text/T) (kind Kind) (written text/T)] text/T
+(export/fn alias-hint [(index T) (owner text/T) (kind Kind) (written text/T)] text/T
   (let/* [
     (parts (match (text/split-once written "/") ((Some parts) parts) (_ (return ""))))
     (scope (match (scope-at index owner) ((non-null scope) scope) (_ (return ""))))
@@ -854,7 +855,7 @@
         (_ "")))))
 
 ; Formats a failed lookup in the namespace where the spelling occurs.
-(fn unknown [(index T) (owner text/T) (kind Kind) (name text/T)] text/T
+(export/fn unknown [(index T) (owner text/T) (kind Kind) (name text/T)] text/T
   (let message (match kind
     ((Function) (text/format "unbound name '" name "'"))
     ((Type) (text/format "unknown type '" name "'"))
@@ -869,14 +870,14 @@
 
 ; Qualifies generated names in the declaring namespace.
 ; Chooses a visible alias for the target namespace when available.
-(fn prefix [(index T) (owner text/T) (target text/T)] text/T
+(export/fn prefix [(index T) (owner text/T) (target text/T)] text/T
   (match (scope-at index owner)
     (null target)
     ((non-null scope) (map/get-or (get scope prefixes) target target))))
 
 ; Renders a declaration from a use site.
 ; Chooses its local name or qualifies it through a visible alias.
-(fn spelling [(index T) (owner text/T) (item Definition)] text/T
+(export/fn spelling [(index T) (owner text/T) (item Definition)] text/T
   (match (get (get item token) value)
     ((Symbol name)
       (if (text/= owner (get item owner)) name
@@ -884,7 +885,7 @@
     (_ (trap))))
 
 ; Renders a diagnostic name using the visible alias or the conventional standard namespace.
-(fn display-name [(index T) (owner text/T) (item Definition)] text/T
+(export/fn display-name [(index T) (owner text/T) (item Definition)] text/T
   (let/* [
     (name (spelling index owner item))
     (target (get item owner))]
@@ -896,7 +897,7 @@
       name)))
 
 ; Returns the export forms in the declaring namespace in source order.
-(fn exports [(index T) (item Definition)] (array/T reader/Form)
+(export/fn exports [(index T) (item Definition)] (array/T reader/Form)
   (match (scope-at index (get item owner))
     ((non-null scope) (get (module/selection (get (get scope unit) body)) exports))
     (null (trap))))

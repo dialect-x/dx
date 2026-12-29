@@ -1,7 +1,7 @@
 (import std/priority-queue :as pq)
 
 ; Reuses a drained queue without retaining the first large item in either slot.
-(fn reuse [] i32/T
+(export/fn reuse [] i32/T
   (let q ((pq/create (array/T i32/T)))
     (do
       (pq/push q (array/literal _ 7))

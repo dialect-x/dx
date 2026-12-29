@@ -3,8 +3,8 @@
 [Documentation](../../../../../docs/index.md) · [Language and host effects](../language.md) · [Glossary](../../../../../docs/glossary.md)
 
 ```dx
-(fn/private (invoke A) [(f (-> A))] A (f))
-(fn/private (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A
+(fn (invoke A) [(f (-> A))] A (f))
+(fn (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A
   :effects [(call f)]
   (k f))
 (fn yes [] bool/T true)
@@ -102,7 +102,7 @@ For example, the following call returns the original point without reading from 
 ```dx
 (import/fn read "env" "read" [] i32/T)
 (struct Point [(x i32/T)])
-(fn/private skip [(p Point) (f (-> Point Point))] Point p)
+(fn skip [(p Point) (f (-> Point Point))] Point p)
 (fn run [(n i32/T)] i32/T :effects []
   (get (skip (new Point n) (lambda [p] (new Point (read)))) x))
 ```
@@ -116,7 +116,7 @@ Count every input from zero, including scalars.
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 
-(fn/private sample [(combine (-> (-> i32/T) i32/T (-> i32/T) i32/T :effects [(row 0) (row 2)]))] i32/T
+(fn sample [(combine (-> (-> i32/T) i32/T (-> i32/T) i32/T :effects [(row 0) (row 2)]))] i32/T
   :effects [read tick]
   (combine read 3 tick))
 
@@ -136,7 +136,7 @@ A typed local alias can restrict which callbacks a helper may invoke.
 ```dx
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0) (row 1)]))] i32/T
+(fn use [(k (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0) (row 1)]))] i32/T
   (k local read))
 (fn root [] i32/T :effects []
   (let (safe (-> (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]) i32/T)) use

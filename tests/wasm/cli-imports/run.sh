@@ -8,12 +8,12 @@ root=$work/'source project'
 mkdir -p "$root"/{one,two,common,std}
 cd -P "$root"
 root=$PWD
-main='(import one/math :as a) (import two/math :as b) (fn answer [] i32/T (+ (a/n) (b/n)))'
-first='(import common/base :as c) (fn n [] i32/T (c/identity 20))'
+main='(import one/math :as a) (import two/math :as b) (export/fn answer [] i32/T (+ (a/n) (b/n)))'
+first='(import common/base :as c) (export/fn n [] i32/T (c/identity 20))'
 printf %s "$main" >main.dx
 printf %s "$first" >one/math.dx
-printf %s '(import common/base :as c) (fn n [] i32/T (c/identity 22))' >two/math.dx
-printf %s '(import std/order) (fn identity [(n i32/T)] i32/T (order/min n n))' >common/base.dx
+printf %s '(import common/base :as c) (export/fn n [] i32/T (c/identity 22))' >two/math.dx
+printf %s '(import std/order) (export/fn identity [(n i32/T)] i32/T (order/min n n))' >common/base.dx
 printf %s 'this would fail if the embedded module were shadowed' >std/order.dx
 printf %s '(' >unreachable.dx
 
@@ -27,7 +27,7 @@ answer() {
 answer 42
 printf %s "$main" >|main.dx
 answer 42
-printf %s '(fn n [] i32/T 11)' >|one/math.dx
+printf %s '(export/fn n [] i32/T 11)' >|one/math.dx
 answer 33
 printf %s "$first" >|one/math.dx
 printf %s '(import std/cli) (fn main [] unit/T (cli/exit 23))' >script.dx
@@ -64,7 +64,7 @@ reject() {
   expect_status 1 query "$1" "${3-check}"
   printf '%s\n' "$2" | cmp - "$work/err"
 }
-printf %s '(import absent/target) (fn n [] i32/T 0)' >|one/math.dx
+printf %s '(import absent/target) (export/fn n [] i32/T 0)' >|one/math.dx
 reject main.dx 'one/math.dx:1:1: absent/target.dx: not found'
 reject missing.dx 'missing.dx: not found'
 printf '\xff' >|one/math.dx

@@ -13,43 +13,43 @@
 (import std/unicode)
 (import std/utf8)
 
-(type/alias/private Hit (-> i32/T i32/T i32/T unit/T))
+(type/alias Hit (-> i32/T i32/T i32/T unit/T))
 
 ; Reuses search preparation across files.
 ; An exact pattern stores one byte per slot and a folded pattern stores UTF-16 units.
-(struct/opaque Pattern [(start i32/T) (word text/T) (prefix (array/T i32/T))])
+(export/struct/opaque Pattern [(start i32/T) (word text/T) (prefix (array/T i32/T))])
 
-(fn/private advance [(pattern Pattern) (matched i32/T) (unit i32/T)] i32/T
+(fn advance [(pattern Pattern) (matched i32/T) (unit i32/T)] i32/T
   (if (= (text/code-unit-at (get pattern word) matched) unit)
     (+ matched 1)
     (if (= matched 0) 0 (advance pattern (array/get (get pattern prefix) (- matched 1)) unit))))
 
-(fn/private prepare [(pattern Pattern) (index i32/T) (matched i32/T)] Pattern
+(fn prepare [(pattern Pattern) (index i32/T) (matched i32/T)] Pattern
   (if (>= index (text/code-unit-length (get pattern word))) pattern
     (let n (advance pattern matched (text/code-unit-at (get pattern word) index))
       (do (array/set (get pattern prefix) index n)
         (prepare pattern (+ index 1) n)))))
 
-(fn/private prepared [(start i32/T) (word text/T)] Pattern
+(fn prepared [(start i32/T) (word text/T)] Pattern
   (prepare (new Pattern start word (array/new-default i32/T (text/code-unit-length word))) 1 0))
 
-(fn/private unpack [(out units/T) (i i32/T)] text/T
+(fn unpack [(out units/T) (i i32/T)] text/T
   (if (= i (units/length out)) (ref/cast text/T out)
     (do
       (units/set out i (memory/load-byte cli/scratch i))
       (unpack out (+ i 1)))))
 
 ; Builds the prefix table from the first size bytes of scratch memory.
-(fn pattern [(size i32/T)] Pattern
+(export/fn pattern [(size i32/T)] Pattern
   (prepared size (unpack (units/repeat 0 size) 0)))
 
-(fn/private breaks [(bytes v128/T)] v128/T
+(fn breaks [(bytes v128/T)] v128/T
   (v128/or (i8x16/= bytes (i8x16/splat 10)) (i8x16/= bytes (i8x16/splat 13))))
 
 ; Skip only complete chunks when no prefix is pending.
 ; Setting bit 5 admits both ASCII cases and occasional punctuation that the scalar matcher rechecks.
 ; A high bit always stops a folded scan before the Unicode decoder takes over.
-(fn/private candidate [(at i32/T) (end i32/T) (first i32/T) (fold bool/T)] i32/T
+(fn candidate [(at i32/T) (end i32/T) (first i32/T) (fold bool/T)] i32/T
   (if (< (- end at) 16) at
     (let/* [
       (bytes (memory/load-v128 cli/scratch at))
@@ -62,7 +62,7 @@
       (if (= mask 0) (candidate (+ at 16) end first fold)
         (+ at (i32/count-trailing-zeros mask))))))
 
-(fn/private line-end [(at i32/T) (end i32/T)] i32/T
+(fn line-end [(at i32/T) (end i32/T)] i32/T
   (if (>= (- end at) 16)
     (let mask (i8x16/bitmask (breaks (memory/load-v128 cli/scratch at)))
       (if (= mask 0) (line-end (+ at 16) end)
@@ -74,23 +74,23 @@
 
 ; A batch follows the UTF-8 path prefix just after the file in scratch memory.
 ; A zero width requests single hits, as do rows that cannot fit on one page.
-(struct/private Output [(first bool/T) (width i32/T) (base i32/T) (mut next i32/T) (mut count i32/T) (emit Hit)])
+(struct Output [(first bool/T) (width i32/T) (base i32/T) (mut next i32/T) (mut count i32/T) (emit Hit)])
 
-(fn/private output [(first bool/T) (end i32/T) (width i32/T) (emit Hit)] Output
+(fn output [(first bool/T) (end i32/T) (width i32/T) (emit Hit)] Output
   (let base (+ end width)
     (new Output first width base base 0 emit)))
 
-(fn/private flush [(out Output)] unit/T
+(fn flush [(out Output)] unit/T
   (if (= (get out base) (get out next)) ()
     (do (apply (get out emit) 0 (get out base) (- (get out next) 1))
       (set out next (get out base)))))
 
-(fn/private write-number [(at i32/T) (n i32/T)] i32/T
+(fn write-number [(at i32/T) (n i32/T)] i32/T
   (let pos (if (< n 10) at (write-number at (i32// n 10)))
     (do (memory/store-byte cli/scratch pos (+ 48 (i32/% n 10)))
       (+ pos 1))))
 
-(fn/private report [(out Output) (line i32/T) (start i32/T) (stop i32/T)] unit/T
+(fn report [(out Output) (line i32/T) (start i32/T) (stop i32/T)] unit/T
   (let/* [
     (_ (set out count (+ (get out count) 1)))
     (width (get out width))
@@ -110,7 +110,7 @@
           (memory/store-byte cli/scratch next 10)
           (set out next (+ next 1)))))))
 
-(fn/private finish [(end i32/T) (out Output) (start i32/T) (line i32/T) (at i32/T) (found bool/T)] i32/T
+(fn finish [(end i32/T) (out Output) (start i32/T) (line i32/T) (at i32/T) (found bool/T)] i32/T
   (do
     (if found (report out line start at) ())
     (if (or (= at end) (and found (get out first))) -1
@@ -119,7 +119,7 @@
 
 ; The first two bytes and the last byte must all agree before a match can start.
 ; Leave a CR in lane fifteen for `finish` to consume with a possible LF in the next block.
-(fn/private skip-blocks [(p Pattern) (end i32/T) (out Output) (at i32/T) (start i32/T) (line i32/T)
+(fn skip-blocks [(p Pattern) (end i32/T) (out Output) (at i32/T) (start i32/T) (line i32/T)
   (head v128/T) (second v128/T) (last v128/T) (offset i32/T)] unit/T
   (if (< (- (- end at) offset) 16)
     (lines p end out at start line 0)
@@ -148,7 +148,7 @@
               (lines p end out next next (+ line 1) 0))))))))
 
 ; Leave partial prefixes to the scalar matcher and keep all three SIMD loads within the input.
-(fn/private lines [(p Pattern) (end i32/T) (out Output) (from i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
+(fn lines [(p Pattern) (end i32/T) (out Output) (from i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
   (let/* [
     (word (get p word))
     (size (text/code-unit-length word))
@@ -169,7 +169,7 @@
             (if (< next 0) () (lines p end out next next (+ line 1) 0)))
           (lines p end out (+ at 1) start line (advance p matched byte)))))))
 
-(fn/private run [(p Pattern) (size i32/T) (first bool/T) (width i32/T) (emit Hit)
+(fn run [(p Pattern) (size i32/T) (first bool/T) (width i32/T) (emit Hit)
   (scan-lines (-> Pattern i32/T Output i32/T i32/T i32/T i32/T unit/T))] i32/T
   (let/* [
     (start (get p start))
@@ -186,26 +186,26 @@
 ; A nonzero prefix width enables batched rows with line number zero for complete formatted rows.
 ; @param first stops after the first matching line when true.
 ; @returns the number of matching lines reported.
-(fn scan-with [(p Pattern) (size i32/T) (first bool/T) (emit (-> i32/T i32/T i32/T unit/T))
+(export/fn scan-with [(p Pattern) (size i32/T) (first bool/T) (emit (-> i32/T i32/T i32/T unit/T))
   (width i32/T :default 0)] i32/T
   (run p size first width emit lines))
 
-(fn/private load [(base i32/T) (bytes byte-array/T) (i i32/T)] byte-array/T
+(fn load [(base i32/T) (bytes byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length bytes)) bytes
     (do (byte-array/set bytes i (memory/load-byte cli/scratch (+ base i)))
       (load base bytes (+ i 1)))))
 
-(fn/private folded [(start i32/T) (end i32/T)] text/T
+(fn folded [(start i32/T) (end i32/T)] text/T
   (unicode/fold-case (utf8/decode-lossy (load start (byte-array/repeat 0 (- end start)) 0))))
 
-(fn/private contains [(p Pattern) (s text/T) (at i32/T) (matched i32/T)] bool/T
+(fn contains [(p Pattern) (s text/T) (at i32/T) (matched i32/T)] bool/T
   (if (= matched (text/code-unit-length (get p word))) true
     (and (< at (text/code-unit-length s))
       (contains p s (+ at 1) (advance p matched (text/code-unit-at s at))))))
 
 ; Keep the ASCII prefix match when the rest of the line needs full Unicode folding.
 ; A complete match survives any later expansion because default case folding is context independent.
-(fn/private folded-lines [(p Pattern) (end i32/T) (out Output) (from i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
+(fn folded-lines [(p Pattern) (end i32/T) (out Output) (from i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
   (let/* [
     (found (= matched (text/code-unit-length (get p word))))
     (at (if (or found (!= matched 0)) from
@@ -223,12 +223,12 @@
 
 ; The command leaves all pages used by cli/args free for further CLI calls.
 ; Keep input and batched rows beyond them while the matcher runs.
-(fn/private reserve [(end i32/T)] bool/T
+(fn reserve [(end i32/T)] bool/T
   (let extra (- (+ 1 (i32/>>> (- end 1) 16)) (memory/size cli/scratch))
     (and (> end 0) (or (<= extra 0) (!= (memory/grow cli/scratch extra) -1)))))
 
 ; Read directly into the next free range with an iovec and count in the first twelve bytes.
-(fn/private input-end [(fd i32/T) (at i32/T)] (result/T i32/T cli/ByteReadError)
+(fn input-end [(fd i32/T) (at i32/T)] (result/T i32/T cli/ByteReadError)
   (let/* [
     (room (- 2147483647 at))
     (size (if (< room 65536) room 65536))]
@@ -245,7 +245,7 @@
 
 ; Reject binary input even when a matching line precedes the first NUL.
 ; An unsigned lane minimum is zero exactly when one of its four bytes is zero.
-(fn/private binary [(at i32/T) (end i32/T)] bool/T
+(fn binary [(at i32/T) (end i32/T)] bool/T
   (if (>= (- end at) 64)
     (let/* [
       (left (i8x16/min-unsigned (memory/load-v128 cli/scratch at) (memory/load-v128 cli/scratch (+ at 16))))
@@ -257,45 +257,45 @@
         (binary (+ at 16) end))
       (and (< at end) (or (= 0 (memory/load-byte cli/scratch at)) (binary (+ at 1) end))))))
 
-(fn/private bytes [(value text/T)] byte-array/T
+(fn bytes [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok data) data) ((Err _) (trap))))
 
-(fn/private copy [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] unit/T
+(fn copy [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] unit/T
   (if (= i end) ()
     (do (memory/store-byte cli/scratch at (byte-array/get data i))
       (copy data (+ at 1) (+ i 1) end))))
 
-(fn/private prefix [(label text/T) (end i32/T)] i32/T
+(fn prefix [(label text/T) (end i32/T)] i32/T
   (let/* [
     (data (bytes (text/format label ":")))
     (size (byte-array/length data))]
     (if (reserve (+ end (+ size 65536))) (do (copy data end 0 size) size) 0)))
 
-(fn/private write [(out cli/Writer) (data byte-array/T)] unit/T
+(fn write [(out cli/Writer) (data byte-array/T)] unit/T
   (match (cli/write-chunk out data)
     ((Err _) (cli/exit 0))
     ((Ok _) ())))
 
 ; At most three continuation bytes can still belong to a scalar that began before this cut.
-(fn/private boundary [(at i32/T) (limit i32/T)] i32/T
+(fn boundary [(at i32/T) (limit i32/T)] i32/T
   (if (and (< at limit) (= (i32/& (memory/load-byte cli/scratch at) 192) 128))
     (boundary (+ at 1) limit) at))
 
 ; Validate one page at a time and replace malformed UTF-8 only when needed.
-(fn/private page-bytes [(start i32/T) (end i32/T)] byte-array/T
+(fn page-bytes [(start i32/T) (end i32/T)] byte-array/T
   (let data (load start (byte-array/repeat 0 (- end start)) 0)
     (match (utf8/scalar-count data)
       ((Ok _) data)
       ((Err _) (bytes (utf8/decode-lossy data))))))
 
-(fn/private write-rows [(out cli/Writer) (start i32/T) (end i32/T)] unit/T
+(fn write-rows [(out cli/Writer) (start i32/T) (end i32/T)] unit/T
   (let stop (if (> (- end start) 65536) (boundary (+ start 65533) (+ start 65536)) end)
     (do
       (write out (page-bytes start stop))
       (if (= stop end) () (write-rows out stop end)))))
 
 ; A batch already includes the final newline immediately after the range given to the host.
-(fn/private writer [(label text/T) (list bool/T)] Hit
+(fn writer [(label text/T) (list bool/T)] Hit
   (let out (cli/stdout)
     (lambda [line start end]
       (if list (write out (bytes (text/format label "\n")))
@@ -305,7 +305,7 @@
             (write-rows out start end)
             (write out (bytes "\n"))))))))
 
-(fn/private scan-input [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (end i32/T)
+(fn scan-input [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (end i32/T)
   (capture (option/T Hit) :optional)] bool/T
   (let start (get p start)
     (and (bool/! (binary start end))
@@ -317,7 +317,7 @@
 
 ; Read directly into the same matcher buffer as stdin.
 ; Open with FD_READ only and leave the final symlink lookup flag clear.
-(fn/private read-path [(directory i32/T) (path text/T) (start i32/T)] (result/T i32/T cli/ByteReadError)
+(fn read-path [(directory i32/T) (path text/T) (start i32/T)] (result/T i32/T cli/ByteReadError)
   (let/* [
     (name (bytes path))
     (size (byte-array/length name))]
@@ -332,10 +332,10 @@
               (closed (cli/fd-close fd))]
               (if (= closed 0) result (variant _ Err (variant _ Io closed))))))))))
 
-(fn/private stop [(message text/T)] unit/T
+(fn stop [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-(fn/private visit-file [(p Pattern) (list bool/T) (fold bool/T) (root text/T)
+(fn visit-file [(p Pattern) (list bool/T) (fold bool/T) (root text/T)
   (directory i32/T) (step directory/Step)] bool/T
   (match step
     ((Err problem) (do (stop (text/format "Cannot list directory: " (repository-path/label root (get problem path)))) false))
@@ -345,7 +345,7 @@
           ((Err cause) (do (stop (read-error cause label)) false))
           ((Ok end) (scan-input p list fold label end)))))))
 
-(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (skills bool/T)]
+(fn tree [(p Pattern) (list bool/T) (fold bool/T) (skills bool/T)]
   (-> i32/T text/T bool/T)
   (lambda [directory label]
     (let/* [
@@ -358,7 +358,7 @@
 
 ; Keep the original bytes for literal matches and restart each file at line one.
 ; Validate the complete batch before printing anything that a retry could repeat.
-(fn/private files [(p Pattern) (list bool/T) (fold bool/T) (kinds text/T) (args (array/T text/T))] bool/T
+(fn files [(p Pattern) (list bool/T) (fold bool/T) (kinds text/T) (args (array/T text/T))] bool/T
   (let/* [
     (files (source-batch/read args :frames (text/= kinds "frames")))
     (start (get p start))
@@ -372,39 +372,39 @@
         (repository/batch kinds files scan (tree p list fold false))
         (variant _ None)))))
 
-(fn/private widen [(raw byte-array/T) (out units/T) (i i32/T)] text/T
+(fn widen [(raw byte-array/T) (out units/T) (i i32/T)] text/T
   (if (= i (byte-array/length raw)) (ref/cast text/T out)
     (do (units/set out i (byte-array/get raw i)) (widen raw out (+ i 1)))))
 
-(fn/private command-pattern [(start i32/T) (fold bool/T) (term text/T)] Pattern
+(fn command-pattern [(start i32/T) (fold bool/T) (term text/T)] Pattern
   (prepared start (if fold (unicode/fold-case term)
     (let raw (bytes term) (widen raw (units/repeat 0 (byte-array/length raw)) 0)))))
 
-(fn/private read-error [(cause cli/ByteReadError) (name text/T)] text/T
+(fn read-error [(cause cli/ByteReadError) (name text/T)] text/T
   (match cause
     ((InputLimit) (text/format "Search input too large: " name))
     ((Io _) (text/format "Cannot read " name))))
 
-(struct/private Query [(pattern Pattern) (list bool/T) (fold bool/T)
+(struct Query [(pattern Pattern) (list bool/T) (fold bool/T)
   (escapes (array/T byte-array/T)) (mut size i32/T) (mut width i32/T)])
 
-(fn/private label [(root repository/Root) (path text/T)] text/T
+(fn label [(root repository/Root) (path text/T)] text/T
   (repository-path/label (get root base) path))
 
 ; Holds one unpublished reply independently of the file and directory buffers.
-(memory pending 0)
+(export/memory pending 0)
 
-(fn/private room [(at i32/T) (length i32/T)] bool/T
+(fn room [(at i32/T) (length i32/T)] bool/T
   (let/* [
     (end (+ at length))
     (more (- (+ 1 (i32/>>> (- end 1) 16)) (memory/size pending)))]
     (and (>= length 0) (> end 0) (or (<= more 0) (!= (memory/grow pending more) -1)))))
 
-(fn/private escape-byte [(b i32/T)] bool/T
+(fn escape-byte [(b i32/T)] bool/T
   (or (< b 32) (= b 34) (= b 92)))
 
 ; Retain the JSON writer's spelling of escapes and omit its two quotes when copying.
-(fn/private escape-table [] (array/T byte-array/T)
+(fn escape-table [] (array/T byte-array/T)
   (let table (array/repeat (byte-array/repeat 0 0) 93)
     (do
       (iter/for-each (iter/range 0 93) (lambda [n]
@@ -414,7 +414,7 @@
 
 ; Finds the next control, double quote or backslash in a byte range of `cli/scratch`.
 ; Returns the exclusive end if no byte needs JSON escaping.
-(fn next-escape [(at i32/T) (end i32/T)] i32/T
+(export/fn next-escape [(at i32/T) (end i32/T)] i32/T
   (if (< (- end at) 16)
     (if (= at end) end
       (if (escape-byte (memory/load-byte cli/scratch at)) at (next-escape (+ at 1) end)))
@@ -425,13 +425,13 @@
       (mask (i8x16/bitmask (v128/or control escapes)))]
       (if (= mask 0) (next-escape (+ at 16) end) (+ at (i32/count-trailing-zeros mask))))))
 
-(fn/private put [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] i32/T
+(fn put [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] i32/T
   (if (= i end) at
     (do (memory/store-byte pending at (byte-array/get data i))
       (put data (+ at 1) (+ i 1) end))))
 
 ; Escapes are all ASCII so malformed sequences can be repaired when publishing the complete reply.
-(fn/private quoted-line [(table (array/T byte-array/T)) (at i32/T) (start i32/T) (end i32/T)] i32/T
+(fn quoted-line [(table (array/T byte-array/T)) (at i32/T) (start i32/T) (end i32/T)] i32/T
   (let/* [
     (stop (next-escape start end))
     (size (- stop start))
@@ -446,7 +446,7 @@
 
 ; Each later match in the file can reuse the first row's escaped path.
 ; Allow one comma, the quoted path, two colons and ten decimal digits.
-(fn/private row-start [(query Query) (root repository/Root) (path text/T) (first i32/T) (at i32/T)] i32/T
+(fn row-start [(query Query) (root repository/Root) (path text/T) (first i32/T) (at i32/T)] i32/T
   (let/* [
     (begin (if (= at 0) 0 (+ at 1)))
     (next (if (= at first)
@@ -464,7 +464,7 @@
       next)))
 
 ; The file starts beyond the initial scratch page, leaving room for a decimal line number.
-(fn/private row-end [(query Query) (next i32/T) (line i32/T) (start i32/T) (end i32/T)] i32/T
+(fn row-end [(query Query) (next i32/T) (line i32/T) (start i32/T) (end i32/T)] i32/T
   (if (or (< next 0) (get query list)) next
     (let n (- (write-number 16 line) 16)
       (do
@@ -473,7 +473,7 @@
         (memory/store-byte pending (+ next n) 58)
         (quoted-line (get query escapes) (+ (+ next n) 1) start end)))))
 
-(fn/private collector [(query Query) (root repository/Root) (path text/T)] Hit
+(fn collector [(query Query) (root repository/Root) (path text/T)] Hit
   (let first (get query size)
     (lambda [line start end]
       (let at (get query size)
@@ -481,7 +481,7 @@
           (set query size (row-end query (row-start query root path first at) line start end)))))))
 
 ; Copy a page at a time after traversal succeeds and replay up to three bytes at each cut.
-(fn/private publish [(at i32/T) (end i32/T)] unit/T
+(fn publish [(at i32/T) (end i32/T)] unit/T
   (if (= at end) ()
     (let/* [
       (left (- end at))
@@ -491,7 +491,7 @@
         (cli/write-bytes (page-bytes 0 n))
         (publish (+ at n) end)))))
 
-(fn/private collect-file [(query Query) (root repository/Root) (path text/T)] (result/T unit/T text/T)
+(fn collect-file [(query Query) (root repository/Root) (path text/T)] (result/T unit/T text/T)
   (let p (get query pattern)
     (match (read-path (get root fd) path (get p start))
       ((Err cause) (variant _ Err (read-error cause (label root path))))
@@ -499,15 +499,15 @@
         (let _ (scan-input p (get query list) (get query fold) path end :capture (collector query root path))
           (if (< (get query size) 0) (variant _ Err "Search output too large") (variant _ Ok ())))))))
 
-(fn/private collect-root [(query Query) (root repository/Root)] (result/T unit/T text/T)
+(fn collect-root [(query Query) (root repository/Root)] (result/T unit/T text/T)
   (repository/try-visit (get root fd) (get root base) (get root path)
     (lambda [path] (cli/read-directory-at (get root fd) path))
     (lambda [path _] (collect-file query root path)) :optional (get root optional)))
 
-(fn/private diagnostic [(message text/T)] unit/T
+(fn diagnostic [(message text/T)] unit/T
   (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
 
-(fn/private answer [(query Query) (roots (array/T repository/Root))] unit/T
+(fn answer [(query Query) (roots (array/T repository/Root))] unit/T
   (match (array/try-for-each roots (lambda [root] (collect-root query root)))
     ((Err message) (diagnostic message))
     ((Ok _)
@@ -516,13 +516,13 @@
         (publish 0 (get query size))
         (cli/print "]}\n")))))
 
-(fn/private session-roots [(args (array/T text/T))] (array/T repository/Root)
+(fn session-roots [(args (array/T text/T))] (array/T repository/Root)
   (match args
     ((:array) (array/literal repository/Root (new repository/Root 3 "." "." false) (new repository/Root 3 "." ".claude/skills" true)))
     (_ (repository/require-session-roots "search" args))))
 
 ; Keep the scan offset fixed for the lifetime of a session, including after memory grows.
-(fn/private session [(flags text/T) (roots (array/T repository/Root))] unit/T
+(fn session [(flags text/T) (roots (array/T repository/Root))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))
@@ -536,7 +536,7 @@
         ((Ok term)
           (answer (new Query (command-pattern start fold term) list fold escapes 0 0) roots)))))))
 
-(fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
+(fn search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))

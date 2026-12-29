@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Keep the three emitted bodies but omit the unused nominal identity type.
-(fn/private wrapped [] byte-array/T
+(fn wrapped [] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 32 4 96 4 126 126 126 126 2 126 126 95 2 126 0 126 0
     96 2 126 126 1 100 1 96 2 100 1 100 1 2 126 126
@@ -18,33 +18,33 @@
     32 8 32 3 32 6 124 32 9 172 124 11))
 
 ; Binaryen inlines both constructors and overwrites the third parameter with local.tee.
-(fn/private addition [(comparison i32/T)] byte-array/T
+(fn addition [(comparison i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 15 2 96 4 126 126 126 126 2 126 126 96 0 2 126 126
     3 2 1 0 7 9 1 5 99 104 101 99 107 0 0
     10 29 1 27 1 1 127 32 0 32 0 32 2 124 34 2 comparison
     33 4 32 2 32 4 172 32 1 32 3 124 124 11))
 
-(fn/private subtraction [(comparison i32/T)] byte-array/T
+(fn subtraction [(comparison i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 10 1 96 4 126 126 126 126 2 126 126
     3 2 1 0 7 9 1 5 99 104 101 99 107 0 0
     10 21 1 19 0 32 0 32 2 125 32 1 32 3 125 32 0 32 2 comparison 172 125 11))
 
-(fn/private load [(bytes byte-array/T)] fixture/Module
+(fn load [(bytes byte-array/T)] fixture/Module
   (match (fixture/read bytes) ((Some m) m) (_ (trap))))
 
-(fn/private expression [(bytes byte-array/T) (subtract bool/T)] text/T
+(fn expression [(bytes byte-array/T) (subtract bool/T)] text/T
   (match (arithmetic/predicate (load bytes) subtract) ((Some s) s) (_ (trap))))
 
-(fn/private change [(at i32/T) (old i32/T) (replacement i32/T)] byte-array/T
+(fn change [(at i32/T) (old i32/T) (replacement i32/T)] byte-array/T
   (let bytes (wrapped)
     (do
       (if (!= (byte-array/get bytes at) old) (trap) ())
       (byte-array/set bytes at replacement)
       bytes)))
 
-(fn/private rejected [(at i32/T) (old i32/T) (replacement i32/T)] bool/T
+(fn rejected [(at i32/T) (old i32/T) (replacement i32/T)] bool/T
   (option/is-none (arithmetic/predicate (load (change at old replacement)) false)))
 
 (test "the wrapper unpacks low words first and the specification uses independent 128-bit addition"

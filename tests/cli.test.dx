@@ -2,9 +2,9 @@
 (import std/result)
 (import std/text)
 
-(struct/private BadField [(number i32/T)])
+(struct BadField [(number i32/T)])
 
-(fn/private describe [(bad BadField)] text/T
+(fn describe [(bad BadField)] text/T
   (text/format "bad field " (get bad number)))
 
 (impl text/Display BadField (display describe))

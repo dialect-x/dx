@@ -14,21 +14,21 @@
 
 ; Infer requirements on declaration parameters, without expanding recursive applications.
 ; Each pass can discover another declaration or add a trait requirement to a parameter.
-(struct/private Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T) (required bool/T)])
+(struct Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T) (required bool/T)])
 ; Keep the first proof for each slot and trait.
 ; Each step points only to earlier proofs so recursive declarations have finite explanations.
-(struct/private Step [(trait symbol/Definition) (type signature/Type) (bound (option/T Requirement))])
-(struct/private Requirement [(slot i32/T) (trait symbol/Definition) (variables (array/T reader/Form))
+(struct Step [(trait symbol/Definition) (type signature/Type) (bound (option/T Requirement))])
+(struct Requirement [(slot i32/T) (trait symbol/Definition) (variables (array/T reader/Form))
   (field text/T) (steps (list/T Step))])
-(struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (vector/T Requirement))])
-(struct/private Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
+(struct Rule [(token reader/Form) (trait symbol/Definition) (needed (vector/T Requirement))])
+(struct Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))
   (mut dependents (list/T Schema)) (mut pending bool/T)
   (mut eager (list/T Schema)) (mut visiting bool/T) (mut checked bool/T)])
-(struct/private State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
+(struct State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))])
 
-(fn/private members [(ctx signature/Context) (item symbol/Definition) (type signature/Type)]
+(fn members [(ctx signature/Context) (item symbol/Definition) (type signature/Type)]
   (result/T (array/T Member) signature/Error)
   (let/* [
     (source (get item source))
@@ -48,12 +48,12 @@
             (match (get field presence) ((Required) true) (_ false))))))))))
 
 ; Lists the specialized fields and case payloads visited by a structural derivation.
-(fn field-types [(index symbol/T) (item symbol/Definition) (type signature/Type)]
+(export/fn field-types [(index symbol/T) (item symbol/Definition) (type signature/Type)]
   (result/T (array/T signature/Type) signature/Error)
   (let ctx (signature/context index item (get item owner))
     (variant _ Ok (array/map (try/result (members ctx item type)) (lambda [field] (get field type))))))
 
-(fn/private requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
+(fn requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
   (match (get (get item form) value)
     ((Group _ items)
       (let size (array/length items)
@@ -66,7 +66,7 @@
           (variant _ Ok (array/literal reader/Form)))))
     (_ (variant _ Ok (array/literal reader/Form)))))
 
-(fn/private standard [(trait symbol/Definition)] bool/T
+(fn standard [(trait symbol/Definition)] bool/T
   (match trait
     ({owner "std/text" token {value (Symbol "Display")}} true)
     ({owner "std/default" token {value (Symbol "T")}} true)
@@ -77,7 +77,7 @@
     ({owner "std/json" token {value (Symbol (:or "Decode" "Encode"))}} true)
     (_ false)))
 
-(fn/private check-values [(ctx signature/Context) (type signature/Type) (token reader/Form) (name text/T)]
+(fn check-values [(ctx signature/Context) (type signature/Type) (token reader/Form) (name text/T)]
   (result/T unit/T signature/Error)
   (if (! (variant/is-enum type))
     (raise (signature/error ctx token (text/format "cannot derive '" name "' on a record")))
@@ -87,7 +87,7 @@
         ((Some item) (raise (signature/error ctx (get item token)
           (text/format "cannot derive '" name "' because case '" (get item name) "' takes a payload"))))))))
 
-(fn/private schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
+(fn schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
   (let found (vector/find (get state schemas) (lambda [entry] (ref/same item (get entry item))))
     (match found
       ((Some entry) (variant _ Ok entry))
@@ -123,9 +123,9 @@
 
 ; When checking a field, variable occurrences refer to that declaration's binders.
 ; At the call site the caller's own bounds supply the evidence.
-(struct/private Target [(entry Schema) (rule Rule) (field text/T) (steps (list/T Step))])
+(struct Target [(entry Schema) (rule Rule) (field text/T) (steps (list/T Step))])
 
-(fn/private through [(target (option/T Target)) (trait symbol/Definition) (type signature/Type)
+(fn through [(target (option/T Target)) (trait symbol/Definition) (type signature/Type)
   (bound (option/T Requirement))] (option/T Target)
   (match target
     ((None) target)
@@ -134,10 +134,10 @@
 
 ; Nested applications can reuse one proof twice at each level.
 ; Reserve the outer frame before descending and mark the first omitted step.
-(struct/private Trace [(lines (vector/T text/T)) (mut remaining i32/T)])
+(struct Trace [(lines (vector/T text/T)) (mut remaining i32/T)])
 
 ; Substitute the caller’s arguments only when reporting an unmet bound.
-(fn/private explain [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
+(fn explain [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
   (bound (option/T Requirement)) (trace Trace)] unit/T
   (let/* [
     (_ (set trace remaining (- (get trace remaining) 1)))
@@ -159,7 +159,7 @@
       " for " (signature/render-in index owner type)
       (if (text/= field "") "" (text/format " (field " field ")"))))))
 
-(fn/private because [(state State) (owner text/T) (why text/T)
+(fn because [(state State) (owner text/T) (why text/T)
   (trait symbol/Definition) (type signature/Type) (reason (option/T Requirement))] (option/T text/T)
   (let out ((vector/create text/T))
     (do
@@ -168,7 +168,7 @@
       (variant _ Some (text/join (array/of-vector out) "")))))
 
 ; A container can require a different trait on each parameter or several on one.
-(fn/private mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)] bool/T
+(fn mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)] bool/T
   (match (array/find-index (get (get target entry) variables) (lambda [token] (ref/same binder token)))
     ((None) false)
     ((Some slot)
@@ -183,7 +183,7 @@
               (set state changed true)))
           true)))))
 
-(fn/private require [(state State) (owner text/T) (target (option/T Target))
+(fn require [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (raw signature/Type)] (result/T (option/T text/T) signature/Error)
   (let/* [
     (type (signature/underlying raw))
@@ -207,7 +207,7 @@
           (variant _ Ok (because state owner (try/result failure) trait type (variant _ None))))
         ((None) (derived-bound state owner target trait type)))))))
 
-(fn/private check-arguments [(state State) (owner text/T) (target (option/T Target))
+(fn check-arguments [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (type signature/Type) (bounds (array/T Requirement)) (i i32/T)]
   (result/T (option/T text/T) signature/Error)
   (if (= i (array/length bounds)) (variant _ Ok (variant _ None))
@@ -223,7 +223,7 @@
 
 ; A generic declaration can gain requirements after a field has used it.
 ; Remember the caller even for a recursive use with different arguments.
-(fn/private record-use [(caller Schema) (entry Schema) (trait symbol/Definition)] unit/T
+(fn record-use [(caller Schema) (entry Schema) (trait symbol/Definition)] unit/T
   (do
     (if (and (> (array/length (get entry variables)) 0)
       (! (list/any (get entry dependents) (lambda [other] (ref/same caller other)))))
@@ -231,7 +231,7 @@
     (if (text/= (get trait owner) "std/default")
       (set caller eager (list/prepend entry (get caller eager))) ())))
 
-(fn/private derived-bound [(state State) (owner text/T) (target (option/T Target))
+(fn derived-bound [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (type signature/Type)] (result/T (option/T text/T) signature/Error)
   (let needed (match (get type head)
     ((Named item)
@@ -255,7 +255,7 @@
 
 ; Deriving a trait also requires each parent on the same receiver.
 ; Use the current inference pass so generic bounds flow back to the right parameters.
-(fn/private check-parents [(state State) (target Target)] (result/T unit/T signature/Error)
+(fn check-parents [(state State) (target Target)] (result/T unit/T signature/Error)
   (let/* [
     (entry (get target entry))
     (item (get entry item))
@@ -269,7 +269,7 @@
           (raise (signature/problem (get item source) (get rule token)
             (text/format "deriving " (symbol/spelling (get state index) owner (get rule trait)) " requires " why)))))))))
 
-(fn/private inspect [(state State) (entry Schema)] (result/T unit/T signature/Error)
+(fn inspect [(state State) (entry Schema)] (result/T unit/T signature/Error)
   (let/* [
     (item (get entry item))
     (owner (get item owner))
@@ -307,7 +307,7 @@
 
 ; Follow only the constructors needed after generic bounds have settled.
 ; An empty collection or an absent option terminates construction.
-(fn/private check-eager [(entry Schema)] (result/T unit/T signature/Error)
+(fn check-eager [(entry Schema)] (result/T unit/T signature/Error)
   (if (get entry checked) (variant _ Ok ())
     (if (get entry visiting)
       (let item (get entry item)
@@ -319,7 +319,7 @@
         (set entry checked true)
         (variant _ Ok ())))))
 
-(fn/private settle [(state State)] (result/T unit/T signature/Error)
+(fn settle [(state State)] (result/T unit/T signature/Error)
   (do
     (set state changed false)
     ; Visit pending declarations in discovery order, leaving new entries for the next pass.
@@ -329,10 +329,10 @@
       (vector/try-for-each (get state schemas) check-eager))))
 
 ; Links a validated trait to its name in the declaration's `:derive` list.
-(struct Request [(trait symbol/Definition) (token reader/Form)])
+(export/struct Request [(trait symbol/Definition) (token reader/Form)])
 
 ; Checks requested derivations even when no call site needs the resulting implementation.
-(fn validate [(index symbol/T) (item symbol/Definition)
+(export/fn validate [(index symbol/T) (item symbol/Definition)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))]
   (result/T (array/T Request) signature/Error)
   (if (= (array/length (try/result (requested item))) 0) (variant _ Ok (array/literal Request))
@@ -342,7 +342,7 @@
       (_ (try/result (settle state)))]
       (variant _ Ok (array/map (get entry rules) (lambda [rule] (new Request (get rule trait) (get rule token))))))))
 
-(fn/private solve [(state State) (owner text/T) (trait symbol/Definition) (type signature/Type)]
+(fn solve [(state State) (owner text/T) (trait symbol/Definition) (type signature/Type)]
   (result/T (option/T text/T) signature/Error)
   (do (set state changed false)
     (let gap (try/result (require state owner (variant _ None) trait type))
@@ -352,6 +352,6 @@
 
 ; Verifies derived trait evidence.
 ; Propagates field requirements through recursive declarations and reports unmet bounds.
-(fn check [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
+(export/fn check [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))] (result/T (option/T text/T) signature/Error)
   (solve (new State index (vector/create) false accept) owner trait type))

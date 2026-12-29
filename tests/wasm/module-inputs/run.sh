@@ -1,8 +1,8 @@
 build_checker
 cp tests/wasm/module-inputs/{entry,first,last}.dx "$work/"
-printf '%s\n' '(fn read [] i32/T false)' > "$work/bad.dx"
+printf '%s\n' '(export/fn read [] i32/T false)' > "$work/bad.dx"
 missing='example.dx: not found'
-invalid='example.dx:1:19: function result expects i32/T, got bool/T'
+invalid='example.dx:1:26: function result expects i32/T, got bool/T'
 if [[ $kind == --adapter ]]; then
   # A preceding entry cannot satisfy the next module's missing import.
   cp "$work/first.dx" "$work/example.dx"

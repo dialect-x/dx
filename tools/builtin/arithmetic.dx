@@ -2,10 +2,10 @@
 ; Demonstrates arithmetic on numeric values.
 
 ; Adds two values.
-(fn example-add [(left i32/T) (right i32/T)] i32/T (i32/+ left right))
+(export/fn example-add [(left i32/T) (right i32/T)] i32/T (i32/+ left right))
 
 ; Subtracts right from left.
-(fn example-subtract [(left i32/T) (right i32/T)] i32/T (i32/- left right))
+(export/fn example-subtract [(left i32/T) (right i32/T)] i32/T (i32/- left right))
 
 ; Multiplies two values.
-(fn example-multiply [(left i32/T) (right i32/T)] i32/T (i32/* left right))
+(export/fn example-multiply [(left i32/T) (right i32/T)] i32/T (i32/* left right))

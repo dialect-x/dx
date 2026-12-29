@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Inserts both signed extremes into a repeatable sequence with duplicates.
-(fn/private value [(at i32/T)] i64/T
+(fn value [(at i32/T)] i64/T
   (match at
     (3 (i64/literal "-9223372036854775808"))
     (4 (i64/literal "9223372036854775807"))
@@ -11,7 +11,7 @@
       (i64/from-i32 (- (i32/% (+ (* i i) (* 7 i)) 97) 48))))))
 
 ; Sorts each window from scratch independently of the command's queue and bag.
-(fn/private windows [(values (array/T i64/T)) (width i32/T) (start i32/T)] unit/T
+(fn windows [(values (array/T i64/T)) (width i32/T) (start i32/T)] unit/T
   (match (array/slice values start (+ start width))
     ((None) ())
     ((Some window)
@@ -21,7 +21,7 @@
         (windows values width (+ start 1))))))
 
 ; Prints the input stream without a final newline or the expected output for one width.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let values (array/init 770 value)
     (match (cli/args)
       ((:array) (cli/print (text/join (array/map values (lambda [n] (text/format n))) "\r\n")))

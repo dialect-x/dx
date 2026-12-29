@@ -1,23 +1,23 @@
 ; Records an operand in evaluation order.
-(import/fn mark "host" "mark" [i32/T] i32/T)
+(export/import/fn mark "host" "mark" [i32/T] i32/T)
 
 ; Traps if the discarded branch is reached.
-(import/fn missing "absent" "body" [] unit/T)
+(export/import/fn missing "absent" "body" [] unit/T)
 
 ; Evaluates a conditional effect before skipping the loop body.
-(fn setup [(flag bool/T)] unit/T :effects [mark]
+(export/fn setup [(flag bool/T)] unit/T :effects [mark]
   (while (and flag (do (mark 1) false)) (missing)))
 
 ; Returns from the loop condition when the flag is set.
-(fn leave-early [(flag bool/T)] i32/T :effects [mark]
+(export/fn leave-early [(flag bool/T)] i32/T :effects [mark]
   (do (while (do (mark 2) (if flag (return (mark 3)) ()) false) (missing)) 4))
 
 ; Preserves division in a folded loop condition.
-(fn trap-test [(x i32/T)] unit/T :effects []
+(export/fn trap-test [(x i32/T)] unit/T :effects []
   (while (! (let n (i32// 9 x) true)) (missing)))
 
 ; Continues or breaks the outer loop from a nested condition.
-(fn nested [(flag bool/T)] unit/T :effects [mark]
+(export/fn nested [(flag bool/T)] unit/T :effects [mark]
   (while :outer (= (mark 6) 6)
     (do
       (while :frequency 255 (do (mark 7) (if flag (continue :outer) ()) false) (missing))
@@ -25,4 +25,4 @@
       (trap))))
 
 ; Starts the command.
-(fn main [] unit/T (setup false))
+(export/fn main [] unit/T (setup false))

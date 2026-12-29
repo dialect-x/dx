@@ -3,7 +3,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (let/* [
     (path (text/format name ".wat"))
     (bytes (match (utf8/encode source) ((Ok data) data) (_ (trap))))]
@@ -12,7 +12,7 @@
       (_ (do (cli/eprintln (text/format "Cannot create " path)) (cli/exit 1))))))
 
 ; The parent consumes a non-null child while the child also accepts a null parent.
-(fn/private emit [(name text/T) (types text/T) (setup text/T) (make text/T)] unit/T
+(fn emit [(name text/T) (types text/T) (setup text/T) (make text/T)] unit/T
   (do
     (save name (text/format "(module " types " " setup
       " (func (export \"prime\") (param (ref $a)))"
@@ -25,7 +25,7 @@
       " (import \"api\" \"produce\" (func $exact (type $child)))"
       " (func (export \"run\") (result i32) ref.null $a call $exact ref.test (ref $b)))"))))
 
-(fn/private layouts [(name text/T) (shape text/T) (make text/T) (setup text/T)] unit/T
+(fn layouts [(name text/T) (shape text/T) (make text/T) (setup text/T)] unit/T
   (let/* [
     (aliases (text/format "(type $a (sub " shape ")) (type $copy (sub " shape ")) (type $b (sub final $copy " shape "))"))
     (parent "(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))")
@@ -40,28 +40,28 @@
         (emit "func-later" (text/format "(rec " parent child " (type $a (sub (func))) (type $b (sub final $a (func))))") setup make)
         ()))))
 
-(fn/private typed [(name text/T) (types text/T)] unit/T
+(fn typed [(name text/T) (types text/T)] unit/T
   (save name (text/format "(module (rec " types ") (func (export \"run\") (type 0) unreachable))")))
 
-(fn/private hidden [(name text/T) (body text/T)] unit/T
+(fn hidden [(name text/T) (body text/T)] unit/T
   (save name (text/format "(module (type $record (struct (field i32)))"
     " (rec (type $base (sub (func))) (type (func (param (ref $record)))))"
     " (type $child (sub final $base (func))) " body ")")))
 
-(fn/private chain [(size i32/T)] unit/T
+(fn chain [(size i32/T)] unit/T
   (let entries (array/init size (lambda [i]
     (if (= i 0) "(type (sub (func)))" (text/format "(type (sub " (- i 1) " (func)))"))))
     (typed (text/format "parents-" size) (text/join entries " "))))
 
 ; The first three declarations expand to six copies of a node with 681 parameters.
-(fn/private wide [(size i32/T)] unit/T
+(fn wide [(size i32/T)] unit/T
   (let shape (text/format "(func (param " (text/repeat "i32 " 681) "))")
     (typed (text/format "width-" size) (text/format
       "(type (sub " shape ")) (type (sub 0 " shape ")) (type (sub final 1 " shape "))"
       " (type (func (param " (text/repeat "i32 " size) ")))"))))
 
 ; Generates parent chains and recursive groups with varying record and callback positions.
-(fn generate [] unit/T
+(export/fn generate [] unit/T
   (let pair "(type (sub (func))) (type (sub final 0 (func))) "
     (do
       (layouts "struct" "(struct)" "struct.new $b" "")

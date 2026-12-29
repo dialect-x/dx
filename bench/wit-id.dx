@@ -3,14 +3,14 @@
 (import std/text)
 (import std/wit-id)
 
-(fn/private check [(name text/T) (accept (-> text/T bool/T)) (s text/T) (valid bool/T)
+(fn check [(name text/T) (accept (-> text/T bool/T)) (s text/T) (valid bool/T)
   (rounds i32/T :default 16384)] unit/T
   (sample/measure-sum name rounds (if valid 1 0) (lambda [] (if (accept s) 1 0))))
 
-(fn/private package [(s text/T)] bool/T
+(fn package [(s text/T)] bool/T
   (option/is-some (wit-id/parse-package s)))
 
-(fn/private member [(s text/T)] bool/T
+(fn member [(s text/T)] bool/T
   (option/is-some (wit-id/parse s)))
 
 ; Checks identifiers, labels, resource members and exact component versions.

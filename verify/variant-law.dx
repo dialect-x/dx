@@ -7,21 +7,21 @@
 (import std/text)
 
 ; Names the constructor selected for an independent symbolic run.
-(enum Case (None) (Some) (Ok) (Err))
+(export/enum Case (None) (Some) (Ok) (Err))
 
 ; Distinguishes the original input, its opaque payload, a callback reply and freshly wrapped values.
-(enum Term (Absent) (Original) (Payload) (Fallback) (Reply) (Wrap Term)
+(export/enum Term (Absent) (Original) (Payload) (Fallback) (Reply) (Wrap Term)
   (Success Term) (Failure Term) (Truth bool/T) :derive [equal/Eq])
 
 ; Records whether a callback receives the payload, runs without arguments or stays unused.
-(enum Call (Skip) (Supply) (Apply) :derive [equal/Eq])
+(export/enum Call (Skip) (Supply) (Apply) :derive [equal/Eq])
 
 ; Holds the bindings and match arms of a declaration with a checked signature.
-(struct Definition [(name text/T) (input text/T) (parameter (option/T text/T)) (arms (array/T reader/Form))])
-(struct/private Run [(target Definition) (tag text/T) (reply Term) (mut call Call)])
+(export/struct Definition [(name text/T) (input text/T) (parameter (option/T text/T)) (arms (array/T reader/Form))])
+(struct Run [(target Definition) (tag text/T) (reply Term) (mut call Call)])
 
 ; Finds every matching declaration so that a second definition cannot be silently ignored.
-(fn declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
+(export/fn declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
   (array/filter forms (lambda [form]
     (match (get form value)
       ((Group 40 (:array {value (Symbol keyword)}
@@ -30,7 +30,7 @@
       (_ false)))))
 
 ; Compare type syntax without depending on comments or source offsets.
-(fn/private same [(a reader/Form) (b reader/Form)] bool/T
+(fn same [(a reader/Form) (b reader/Form)] bool/T
   (match (get a value)
     ((Symbol x) (match (get b value) ((Symbol y) (text/= x y)) (_ false)))
     ((Group 40 xs)
@@ -42,10 +42,10 @@
     (_ false)))
 
 ; Checks the type parameters and both constructors, allowing only an optional derive clause.
-(fn representation [(forms (array/T reader/Form)) (signature text/T)] bool/T
+(export/fn representation [(forms (array/T reader/Form)) (signature text/T)] bool/T
   (match (reader/read-roots signature)
     ((Ok (:array head left right))
-      (match (declarations forms "enum" "T")
+      (match (declarations forms "export/enum" "T")
         ((:array {value (Group 40 (:array _ header first second :rest clauses))})
           (and (same head header) (same left first) (same right second)
             (match clauses
@@ -55,12 +55,12 @@
     (_ false)))
 
 ; Requires a single direct import without a local alias or selective bindings.
-(fn direct-import [(forms (array/T reader/Form)) (path text/T)] (result/T unit/T text/T)
+(export/fn direct-import [(forms (array/T reader/Form)) (path text/T)] (result/T unit/T text/T)
   (match (declarations forms "import" path)
     ((:array {value (Group 40 (:array _ {value (Symbol name)}))}) :when (text/= path name) (variant _ Ok ()))
     (_ (raise (text/format "expected a direct import of " path)))))
 
-(fn/private second [(signature (array/T reader/Form)) (extra (array/T reader/Form)) (output reader/Form)
+(fn second [(signature (array/T reader/Form)) (extra (array/T reader/Form)) (output reader/Form)
   (input text/T) (problem text/T)] (result/T (option/T text/T) text/T)
   (match signature
     ((:array result) :when (and (= (array/length extra) 0) (same result output))
@@ -73,11 +73,11 @@
 
 ; Checks the function head, input type, optional second parameter and output type against a law statement.
 ; Fixes the second parameter name because a special form such as trap can take precedence over a local call.
-(fn definition [(forms (array/T reader/Form)) (signature text/T)] (result/T Definition text/T)
+(export/fn definition [(forms (array/T reader/Form)) (signature text/T)] (result/T Definition text/T)
   (match (reader/read-roots signature)
     ((Ok (:array (:as {value (Group 40 (:array {value (Symbol name)} :rest))} head) input-type :rest tail))
       (let problem (text/format "missing, ambiguous or unsupported signature for " name)
-        (match (declarations forms "fn" name)
+        (match (declarations forms "export/fn" name)
           ((:array {value (Group 40 (:array _ header
             {value (Group 91 (:array _ {value (Group 40 (:array {value (Symbol input)} first))} :rest extra))}
             output body))})
@@ -90,13 +90,13 @@
           (_ (raise problem)))))
     (_ (raise "invalid variant law statement"))))
 
-(fn/private parameter [(target Definition) (name text/T)] bool/T
+(fn parameter [(target Definition) (name text/T)] bool/T
   (match (get target parameter) ((Some value) (text/= name value)) (_ false)))
 
 ; Separates an early result returned by the source from a gap in the proof.
-(enum/private Stop (Return Term) (Unsupported text/T))
+(enum Stop (Return Term) (Unsupported text/T))
 
-(fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term Stop)
+(fn reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term Stop)
   (let target (get run target)
     (match (get expr value)
       ((Boolean value) (variant _ Ok (variant Term Truth value)))
@@ -137,7 +137,7 @@
             (_ (raise (variant _ Unsupported "called its callback more than once"))))))
       (_ (raise (variant _ Unsupported "used an unsupported expression"))))))
 
-(fn/private choose [(run Run) (arms (array/T reader/Form))] (result/T Term Stop)
+(fn choose [(run Run) (arms (array/T reader/Form))] (result/T Term Stop)
   (match arms
     ((:array {value (Group 40 (:array pattern :rest tail))} :rest more)
       (let/* [
@@ -160,7 +160,7 @@
     (_ (raise (variant _ Unsupported "has no supported match arm")))))
 
 ; Checks the result and the callback trace for one constructor and an arbitrary normal callback reply.
-(fn check [(target Definition) (input Case) (expected Call) (result Term) (reply Term :default (variant _ Reply))]
+(export/fn check [(target Definition) (input Case) (expected Call) (result Term) (reply Term :default (variant _ Reply))]
   (result/T unit/T text/T)
   (let/* [
     (tag (match input ((None) "None") ((Some) "Some") ((Ok) "Ok") ((Err) "Err")))

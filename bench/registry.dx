@@ -5,38 +5,38 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(path text/T)] unit/T
+(fn fail [(path text/T)] unit/T
   (do
     (cli/eprintln (text/format "Cannot create " path))
     (cli/exit 1)))
 
-(fn/private directory [(path text/T)] unit/T
+(fn directory [(path text/T)] unit/T
   (match (cli/ensure-directory path) ((Ok _) ()) (_ (fail path))))
 
-(fn/private save [(path text/T) (content text/T)] unit/T
+(fn save [(path text/T) (content text/T)] unit/T
   (let bytes (match (utf8/encode content) ((Ok data) data) (_ (trap)))
     (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
       ((Ok _) ())
       (_ (fail path)))))
 
-(fn/private name [(i i32/T)] text/T
+(fn name [(i i32/T)] text/T
   (text/format "p-" (text/slice-code-units (text/of-i32 (+ 100000 i)) 1 6)))
 
-(fn/private package [(i i32/T)] text/T
+(fn package [(i i32/T)] text/T
   (let group (text/slice-code-units (text/of-i32 (+ 100 (i32/& i 63))) 1 3)
     (text/format "stream-" (i32/& i 1) "/group " group "/" (name i))))
 
-(fn/private library [(i i32/T)] unit/T
+(fn library [(i i32/T)] unit/T
   (let dir (text/format "registry/" (package i))
     (do
       (directory dir)
       (save (text/format dir "/lib.dx") (text/format "(library \"" (name i) "\" (expose api))\n"))
-      (save (text/format dir "/api.dx") "(fn value [] i32/T 42)\n")
+      (save (text/format dir "/api.dx") "(export/fn value [] i32/T 42)\n")
       (save (text/format dir "/README.md") "More information.\n")
       (save (text/format dir "/extra.csv") "a,b\n"))))
 
 ; An odd stride selects distinct packages across the 64 groups.
-(fn/private client [(revision text/T) (size i32/T)] unit/T
+(fn client [(revision text/T) (size i32/T)] unit/T
   (let/* [
     (dir (text/format "client-" size))
     (pins (array/init size (lambda [i]
@@ -46,12 +46,12 @@
       (directory dir)
       (save (text/format dir "/lib.dx") (text/format "(library \"app\"\n" (text/join pins "\n") ")\n")))))
 
-(struct/private Package [(name text/T) (directory text/T) (source text/T)
+(struct Package [(name text/T) (directory text/T) (source text/T)
   (expose (array/T text/T)) (targets (array/T text/T))] :derive [json/Decode])
 
-(struct/private Report [(format text/T) (packages (array/T Package))] :derive [json/Decode])
+(struct Report [(format text/T) (packages (array/T Package))] :derive [json/Decode])
 
-(fn/private valid [(input text/T)] bool/T
+(fn valid [(input text/T)] bool/T
   (match ((json/read-as Report) input)
     ((Ok {format "dx-registry-v1" :packages}) :when (= (array/length packages) 4096)
       (let order (array/sorted-by (array/init 4096 (lambda [i] i)) package)

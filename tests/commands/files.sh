@@ -32,7 +32,7 @@ ln -s input ranges/link
 cat > range.dx <<'DX'
 (import std/cli)
 
-(fn/private write-range [(offset i32/T) (count i32/T)] unit/T
+(fn write-range [(offset i32/T) (count i32/T)] unit/T
   (match (cli/read-file-range "link" (i64/from-i32 offset) count)
     ((Ok bytes) (cli/write-bytes bytes))
     ((Err _) (cli/exit 1))))
@@ -104,7 +104,7 @@ grep -Fxq 'Invalid UTF-8 at byte 74099' err
 cat > write-file.dx <<'DX'
 (import std/cli)
 (import std/text)
-(fn/private fill [(data byte-array/T) (i i32/T)] byte-array/T
+(fn fill [(data byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length data)) data
     (do (byte-array/set data i (i32/& i 255)) (fill data (+ i 1)))))
 (fn main [] unit/T

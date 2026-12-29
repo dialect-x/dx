@@ -2,20 +2,20 @@
 (import std/array)
 (import std/list)
 
-(fn/private any [] coverage/Pattern (variant _ Any))
+(fn any [] coverage/Pattern (variant _ Any))
 
-(fn/private either [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
+(fn either [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
   (variant _ Or (list/of-array (array/literal coverage/Pattern a b))))
 
-(fn/private bit [(i i32/T)] coverage/Pattern
+(fn bit [(i i32/T)] coverage/Pattern
   (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true")) i (array/literal coverage/Pattern)))
 
-(fn/private names [] (array/T text/T) (array/literal text/T "Pair" "End"))
+(fn names [] (array/T text/T) (array/literal text/T "Pair" "End"))
 
-(fn/private pair [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
+(fn pair [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
   (variant _ Case "Tree" (variant _ Tags (names)) 0 (array/literal coverage/Pattern a b)))
 
-(fn/private end [] coverage/Pattern
+(fn end [] coverage/Pattern
   (variant _ Case "Tree" (variant _ Tags (names)) 1 (array/literal coverage/Pattern)))
 
 (test "coverage reports an absent whole case before a nested gap"
@@ -113,7 +113,7 @@
         ((Some {type "bool/T" name "true"}) true) (_ false)))))
 
 ; Each bit represents a concrete input in the test's finite domain.
-(struct/private Example [(pattern coverage/Pattern) (mask i32/T)])
+(struct Example [(pattern coverage/Pattern) (mask i32/T)])
 
 ; Enumerate the pairs in order 00, 01, 10, 11.
 (test "coverage agrees with truth tables for every triple of boolean pair patterns"
@@ -143,7 +143,7 @@
                 (!= (i32/| covered (get c mask)) covered)
                 (= (i32/| covered (get c mask)) covered))))))))))))
 
-(fn/private span [(low i32/T) (high i32/T)] coverage/Pattern
+(fn span [(low i32/T) (high i32/T)] coverage/Pattern
   (variant _ Interval (i64/from-i32 low) (i64/from-i32 high) false))
 
 (test "interval coverage keeps both signed endpoints and an interior gap"
@@ -194,7 +194,7 @@
       (match (coverage/missing rows "Tree" (names))
         ((Some {type "bool/T" name "true"}) true) (_ false)))))
 
-(fn/private contains [(pattern coverage/Pattern) (n i32/T)] bool/T
+(fn contains [(pattern coverage/Pattern) (n i32/T)] bool/T
   (match pattern ((Interval a b _) (and (i64/<= a (i64/from-i32 n)) (i64/<= (i64/from-i32 n) b))) (_ false)))
 
 (test "interval usefulness agrees with enumeration over all triples of five-point intervals"
@@ -249,7 +249,7 @@
 
 ; Bits enumerate [], [false], [true], [false false], ... through length three.
 ; The last length represents every length beyond the longest row.
-(fn/private sequence [(items (array/T coverage/Pattern)) (more bool/T) (mask i32/T)] Example
+(fn sequence [(items (array/T coverage/Pattern)) (more bool/T) (mask i32/T)] Example
   (new Example (variant _ Array "A" items more) mask))
 
 (test "exact and prefix array coverage agree with boolean arrays through length three"

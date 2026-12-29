@@ -14,7 +14,7 @@
 (import std/vector)
 
 ; Sends one complete reply and waits for the host to consume the bytes.
-(fn/private write [(message text/T) (error bool/T)] (result/T unit/T unit/T)
+(fn write [(message text/T) (error bool/T)] (result/T unit/T unit/T)
   (let/* [
     (bytes (try/result (utf8/encode message) :map-error (lambda [_] ())))
     ([writer reader] (wit-type/create--stream--u8))
@@ -25,7 +25,7 @@
     (if (and sent (! error)) (variant _ Ok ()) (raise ()))))
 
 ; Retains complete batches in dX so sorting can use the names before adding display suffixes.
-(fn/private collect [(data wit-type/stream--record--directory-entry) (rows (vector/T wit-type/record--directory-entry))] unit/T
+(fn collect [(data wit-type/stream--record--directory-entry) (rows (vector/T wit-type/record--directory-entry))] unit/T
   (match (wit-type/read--stream--record--directory-entry data 32)
     ((Some batch)
       (do
@@ -33,7 +33,7 @@
         (collect data rows)))
     (_ (wit-type/drop--stream--record--directory-entry data))))
 
-(fn/private listing [(dir wit-type/resource--descriptor)] (result/T text/T unit/T)
+(fn listing [(dir wit-type/resource--descriptor)] (result/T text/T unit/T)
   (let/* [
     (rows ((vector/create wit-type/record--directory-entry)))
     ([data finished] (incoming/types--descriptor--read-directory dir))
@@ -47,7 +47,7 @@
           (text/append out (text/format (get entry name) suffix "\n")))))
       (variant _ Ok (text/of-builder out)))))
 
-(fn/private read [(root wit-type/resource--descriptor) (path text/T)] (result/T text/T unit/T)
+(fn read [(root wit-type/resource--descriptor) (path text/T)] (result/T text/T unit/T)
   (if (text/= path ".") (listing root)
     (let/* [
       (dir (try/result (incoming/types--descriptor--open-at root (wit-type/empty--path-flags) path
@@ -58,7 +58,7 @@
         (wit-type/drop--descriptor dir)
         entries))))
 
-(fn/private show [(path text/T)] (result/T unit/T unit/T)
+(fn show [(path text/T)] (result/T unit/T unit/T)
   (let/* [
     (directories (incoming/preopens--get-directories))
     (root (array/find-map directories (lambda [[dir name]] (if (text/= name ".") (variant _ Some dir) (variant _ None)))))
@@ -69,7 +69,7 @@
       (_ (write (text/format "Cannot list directory: " path "\n") true)))))
 
 ; Lists one directory in name order and marks subdirectories and symlinks.
-(fn run--run [] (result/T unit/T unit/T)
+(export/fn run--run [] (result/T unit/T unit/T)
   (let/* [
     (words (match (incoming/environment--get-arguments)
       ((:array _ :rest tail) tail)

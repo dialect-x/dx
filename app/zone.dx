@@ -9,7 +9,7 @@
 (import std/tzif)
 (import std/zoned)
 
-(fn/private render [(zone tzif/T) (value text/T)] (result/T text/T text/T)
+(fn render [(zone tzif/T) (value text/T)] (result/T text/T text/T)
   (let/* [
     (t (try/result (timestamp/try-parse value) :map-error (lambda [e] (text/format value ": " e))))
     (offset (tzif/offset-seconds zone (timestamp/unix-seconds t)))]
@@ -17,16 +17,16 @@
       ((Some local) (variant _ Ok local))
       ((None) (raise "local time outside supported range")))))
 
-(fn/private policy-name [(policy zoned/Policy)] text/T
+(fn policy-name [(policy zoned/Policy)] text/T
   (match policy ((Reject) "reject") ((Earlier) "earlier") ((Later) "later") ((Compatible) "compatible")))
 
-(fn/private resolve [(zone tzif/T) (policy zoned/Policy) (value text/T)] (result/T text/T text/T)
+(fn resolve [(zone tzif/T) (policy zoned/Policy) (value text/T)] (result/T text/T text/T)
   (let/* [
     (wall (try/result (datetime/try-parse value) :map-error (lambda [e] (text/format value ": " e))))
     (t (try/result (zoned/try-resolve zone wall :policy policy) :map-error (lambda [e] (text/format value ": " e))))]
     (variant _ Ok (timestamp/format t))))
 
-(fn/private convert [(policy (option/T zoned/Policy)) (values (array/T text/T))] (result/T (array/T text/T) text/T)
+(fn convert [(policy (option/T zoned/Policy)) (values (array/T text/T))] (result/T (array/T text/T) text/T)
   (let/* [
     (data (try/result (cli/read-stdin-bytes 1048576)
       :map-error (lambda [e] (match e ((Io _) "cannot read stdin") ((InputLimit) "zone file exceeds 1 MiB")))))

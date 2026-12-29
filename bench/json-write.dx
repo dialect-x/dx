@@ -3,19 +3,19 @@
 (import std/json)
 (import std/text)
 
-(fn/private emit [(value json/T) (rounds i32/T)] text/T
+(fn emit [(value json/T) (rounds i32/T)] text/T
   (match (json/write value)
     ((Ok output) (if (= rounds 1) output (emit value (- rounds 1))))
     ((Err _) (trap))))
 
-(fn/private measure [(name text/T) (value json/T) (expected text/T) (rounds i32/T)] unit/T
+(fn measure [(name text/T) (value json/T) (expected text/T) (rounds i32/T)] unit/T
   (sample/measure-text name expected (lambda [] (emit value rounds))))
 
-(fn/private array-case [(name text/T) (value json/T) (token text/T) (count i32/T) (rounds i32/T)] unit/T
+(fn array-case [(name text/T) (value json/T) (token text/T) (count i32/T) (rounds i32/T)] unit/T
   (measure name (variant json/T Array (array/repeat value count))
     (text/format "[" (text/join (array/repeat token count) ",") "]") rounds))
 
-(fn/private nested [(value json/T) (levels i32/T)] json/T
+(fn nested [(value json/T) (levels i32/T)] json/T
   (if (= levels 0) value
     (nested (variant json/T Array (array/literal json/T value)) (- levels 1))))
 

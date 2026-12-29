@@ -2,14 +2,14 @@
 (import module)
 (import std/text)
 
-(fn/private spelling [(name text/T) (i i32/T)] bool/T
+(fn spelling [(name text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length name)) true
     (match (text/code-unit-at name i)
       ((:or (:range 65 90) (:range 97 122) (:range 48 57) 95 45 47) (spelling name (+ i 1)))
       (_ false))))
 
 ; A numeric instruction reserves only the shapes that implement it.
-(fn/private numeric [(shape text/T) (op text/T)] bool/T
+(fn numeric [(shape text/T) (op text/T)] bool/T
   (match op
     ((:or "+" "-" "=" "!=" "equal" "greater" "greater-equal" "less" "less-equal" "not-equal")
       (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i16x8" "i32" "i32x4" "i64" "i64x2" "i8x16") true) (_ false)))
@@ -82,7 +82,7 @@
     (_ false)))
 
 ; Returns the recursive array type allocated by a constructor or an empty string for other operations.
-(fn recursive-constructor [(op text/T)] text/T
+(export/fn recursive-constructor [(op text/T)] text/T
   (match op
     ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat" "recursive-array/from-elements")
       "recursive-array/T")
@@ -97,19 +97,19 @@
     (_ "")))
 
 ; Recognizes the four singleton array types with a self edge.
-(fn recursive-array [(type text/T)] bool/T
+(export/fn recursive-array [(type text/T)] bool/T
   (match type
     ((:or "recursive-array/T" "recursive-array/Required" "immutable-recursive-array/T" "immutable-recursive-array/Required") true)
     (_ false)))
 
 ; Classifies a declaration in its scope, retaining the conflicting spelling and its purpose.
-(enum Status (Valid) (Invalid) (Reserved text/T text/T))
+(export/enum Status (Valid) (Invalid) (Reserved text/T text/T))
 
 ; These operators can also be declared as namespace members.
-(fn/private member-operator [(name text/T)] bool/T
+(fn member-operator [(name text/T)] bool/T
   (match name ((:or "+" "-" "*" "=" "!=") true) (_ false)))
 
-(fn/private operation [(name text/T)] bool/T
+(fn operation [(name text/T)] bool/T
   (match name
     ((:or "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
       "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
@@ -143,14 +143,16 @@
         ((Some parts) (numeric (get parts first) (get parts second)))
         (_ false)))))))
 
-(fn/private reservation [(name text/T)] Status
+(fn reservation [(name text/T)] Status
   (match name
     ((:or "data" "elements" "enum" "export" "fn" "global" "impl" "import" "memory" "namespace" "passive-data"
-      "passive-elements" "passive-elements/private" "start" "struct" "table" "tag" "trait" "array/type" "array/type/private"
-      "enum/opaque" "enum/private" "export/values" "fn/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "import/fn"
+      "passive-elements" "start" "struct" "table" "tag" "trait" "array/type"
+      "enum/opaque" "export/values" "fn/type" "cont/type" "import/fn"
       "import/global" "import/memory" "import/table" "import/tag" "import/values" "module/exports"
-      "module/name" "struct/opaque" "struct/private" "trait/private" "type/alias" "type/alias/private"
-      "wasm/rec")
+      "module/name" "struct/opaque" "type/alias"
+      "trait/object" "trait/view" "wasm/rec")
+      (variant _ Reserved name "a module declaration"))
+    (_ :when (text/starts-with name "export/")
       (variant _ Reserved name "a module declaration"))
     ((:or "and" "apply" "as" "block" "break" "catch" "compile" "continue" "do" "get" "if" "lambda" "leave" "let" "match"
       "method" "new" "or" "raise" "rethrow" "return" "set" "throw" "try" "variant" "while" "with" "catch/all"
@@ -160,13 +162,13 @@
     (_ :when (operation name) (variant _ Reserved name "a built-in operation"))
     (_ (variant _ Valid))))
 
-(fn/private local-status [(name text/T)] Status
+(fn local-status [(name text/T)] Status
   (match (reservation name)
     ((Valid) :when (or (text/= name "") (! (spelling name 0))) (variant _ Invalid))
     ((:as _ status) status)))
 
 ; A local namespace sharing a standard name has a distinct identity.
-(fn/private member-status [(owner text/T) (name text/T)] Status
+(fn member-status [(owner text/T) (name text/T)] Status
   (match owner
     ((:or "array" "bool" "byte-array" "u16-array" "immutable-byte-array" "immutable-u16-array"
       "cont" "eq" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "f32" "f64" "i31" "i32" "i64"
@@ -177,11 +179,11 @@
 
 ; Standard and named library entries retain their qualified namespace.
 ; Ordinary entries have a leaf name or an empty owner.
-(fn/private member [(owner text/T) (entry text/T)] bool/T
+(fn member [(owner text/T) (entry text/T)] bool/T
   (or (! (text/= owner entry)) (text/contains owner "/") (module/mapped owner)))
 
 ; Checks a named Wasm declaration in both its local and qualified forms.
-(fn binding-status [(owner text/T) (entry text/T) (name text/T)] Status
+(export/fn binding-status [(owner text/T) (entry text/T) (name text/T)] Status
   (match (local-status name)
     ((Valid) :when (member owner entry)
       (if (text/contains name "/") (variant _ Invalid) (member-status owner name)))
@@ -189,7 +191,7 @@
 
 ; Checks a function name in its declaring namespace.
 ; Public members reserve their qualified spelling and private helpers keep their local spelling.
-(fn function-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
+(export/fn function-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
   (let member (member owner entry)
     (match name
       ("" (variant _ Invalid))
@@ -199,29 +201,29 @@
       (_ (local-status name)))))
 
 ; Identifies built-in types with no type arguments.
-(fn primitive [(name text/T)] bool/T
+(export/fn primitive [(name text/T)] bool/T
   (match name
     ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
       "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ (recursive-array name))))
 
 ; Checks that a type parameter cannot hide a qualified type, built-in type or reserved binder.
-(fn valid-type-parameter [(name text/T)] bool/T
+(export/fn valid-type-parameter [(name text/T)] bool/T
   (match name
     ((:or "Self" "_" "->" "FnRef" "Nullable") false)
     (_ (and (! (text/contains name "/")) (! (primitive name))))))
 
 ; Checks a type declaration before constructor resolution can hide a built-in name.
-(fn type-status [(owner text/T) (entry text/T) (tag text/T) (name text/T)] Status
+(export/fn type-status [(owner text/T) (entry text/T) (tag text/T) (private bool/T) (name text/T)] Status
   (match name
     ((:or "array/T" "immutable-array/T" "cont/T" "->" "FnRef" "Nullable") (variant _ Reserved name "a built-in type"))
     (_ :when (primitive name) (variant _ Reserved name "a built-in type"))
     (_ :when (! (text/contains name "/")) (variant _ Valid))
     (_ (match tag
-      ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") (variant _ Invalid))
-      ((:or "struct/private" "enum/private" "array/type/private") (variant _ Valid))
+      ((:or "fn/type" "cont/type" "type/alias") (variant _ Invalid))
+      ((:or "struct" "enum" "array/type") :when private (variant _ Valid))
       (_ (if (member owner entry) (variant _ Invalid) (variant _ Valid)))))))
 
 ; Checks whether a trait can use a qualified spelling in its declaring scope.
-(fn trait-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
+(export/fn trait-status [(owner text/T) (entry text/T) (private bool/T) (name text/T)] Status
   (if (or (! (text/contains name "/")) (and (! private) (! (member owner entry)))) (variant _ Valid) (variant _ Invalid)))

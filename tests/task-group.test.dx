@@ -4,27 +4,27 @@
 (import std/result)
 (import std/duration :as d)
 
-(type/alias/private Group (g/T i32/T))
-(struct/private Worker [(id g/Handle) (state Group)])
+(type/alias Group (g/T i32/T))
+(struct Worker [(id g/Handle) (state Group)])
 
-(fn/private create [(limit i32/T)] Group
+(fn create [(limit i32/T)] Group
   (match ((g/create i32/T) limit) ((Some state) state) (_ (trap))))
 
-(fn/private add [(state Group)] Worker
+(fn add [(state Group)] Worker
   (match (g/admit state)
     ((Admitted id next) (new Worker id next))
     (_ (trap))))
 
-(fn/private updated [(change (g/Update i32/T))] Group
+(fn updated [(change (g/Update i32/T))] Group
   (match change ((Updated next) next) (_ (trap))))
 
-(fn/private done [(state Group) (id g/Handle)] Group
+(fn done [(state Group) (id g/Handle)] Group
   (updated (g/complete state id (variant _ Ok ()))))
 
-(fn/private pending [(state Group)] bool/T
+(fn pending [(state Group)] bool/T
   (match (g/outcome state) ((Pending) true) (_ false)))
 
-(fn/private stale [(state Group) (id g/Handle)] bool/T
+(fn stale [(state Group) (id g/Handle)] bool/T
   (match (g/complete state id (variant _ Err 99)) ((Stale) true) (_ false)))
 
 (test "empty groups stay open until closed or cancelled and final outcomes are stable"
@@ -66,13 +66,13 @@
 
 ; Remaining workers occupy the suffix of the chosen completion order.
 ; Stop requests must target each survivor exactly once regardless of delivery order.
-(fn/private targets [(ids (array/T g/Handle)) (order (array/T g/Handle)) (at i32/T)] bool/T
+(fn targets [(ids (array/T g/Handle)) (order (array/T g/Handle)) (at i32/T)] bool/T
   (and (= (array/length ids) (- 3 at))
     (iter/all (iter/range at 3) (lambda [i]
       (array/any ids (lambda [id] (ref/same id (array/get order i))))))))
 
 ; Zero means no stop reason, minus one means caller cancellation and positive codes identify failures.
-(fn/private replay [(state Group) (order (array/T g/Handle)) (mask i32/T) (closed bool/T)
+(fn replay [(state Group) (order (array/T g/Handle)) (mask i32/T) (closed bool/T)
   (cancel-at i32/T) (at i32/T) (cause i32/T)] bool/T
   (if (= at 3)
     (let/* [
@@ -128,13 +128,13 @@
                 (and (replay state order mask false when 0 0)
                   (replay (g/close state) order mask true when 0 0))))))))))))))
 
-(fn/private timed [(budget d/T)] Group
+(fn timed [(budget d/T)] Group
   (match ((g/create i32/T) 2 :timeout budget) ((Some state) state) (_ (trap))))
 
-(fn/private untimed [(state Group)] bool/T
+(fn untimed [(state Group)] bool/T
   (match (g/maybe-remaining state (d/of-milliseconds 0)) ((None) true) (_ false)))
 
-(fn/private expired [(state Group)] bool/T
+(fn expired [(state Group)] bool/T
   (match (g/outcome state) ((TimedOut) true) (_ false)))
 
 (test "timeouts reject negative budgets and clamp elapsed time before subtracting"

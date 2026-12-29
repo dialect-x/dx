@@ -313,7 +313,7 @@ done
 cat >repeat.dx <<'DX'
 (import std/cli)
 (import std/process)
-(fn/private repeat [(n i32/T)] unit/T
+(fn repeat [(n i32/T)] unit/T
   (if (= n 0) ()
     (do
       (match (process/capture-shell "printf abc" (array/literal text/T) 2)

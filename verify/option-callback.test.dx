@@ -4,7 +4,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private coverage [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (pairs i32/T)] bool/T
+(fn coverage [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (pairs i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
@@ -27,7 +27,7 @@
         ({expected false report (None) runs (:array {calls 0 ticks 1 result 11})} true)
         (_ false))
       (match (array/get cases 37)
-        ({queries (:array (:array "5 5" type)) runs (:array {calls 2 ticks 0 result 14})
+        ({queries (:array (:array "5 12" type)) runs (:array {calls 2 ticks 0 result 14})
           diagnostics (:array "cannot verify :effects [tick]: root -> helper -> read -> env.read")}
           (text/ends-with type "i32/T :effects [tick (row 0) (row 1)])"))
         (_ false))
@@ -47,7 +47,7 @@
         ({expected false runs (:array {calls 0 ticks 1 result 0})} true) (_ false))
       (match (array/get cases 254)
         ({diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
-          queries (:array (:array "5 5" "(-> Box (-> i32/T :effects [(row (get 0 hook))]) :effects [tick])"))
+          queries (:array (:array "5 12" "(-> Box (-> i32/T :effects [(row (get 0 hook))]) :effects [tick])"))
           runs (:array {calls 1 ticks 1 result 7}) text code}
           (and (text/contains code "(ref/require-non-null (get b hook))")
             (text/contains code "(ref/nullable (ref/func read))")))
@@ -101,7 +101,7 @@
         (_ false))
       (match (array/get cases 25) ({input 0 runs (:array {calls 1} {calls 0})} true) (_ false))
       (match (array/get cases 143)
-        ({input 0 queries (:array (:array "5 5" _) (:array "7 5" signature))
+        ({input 0 queries (:array (:array "5 12" _) (:array "7 12" signature))
           runs (:array {result 7} {result 7})}
           (text/ends-with signature "i32/T :effects [(row 1) (row 2)])"))
         (_ false)))))

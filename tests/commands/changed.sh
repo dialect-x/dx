@@ -32,8 +32,8 @@ if [[ $portable == yes ]]; then
 else
   ln -s "${1:-$repo}/lib" lib
 fi
-echo '(fn value [] i32/T 42)' >example/leaf.dx
-printf '%s\n' '(import leaf)' '(fn answer [] i32/T (leaf/value))' >example/middle.dx
+echo '(export/fn value [] i32/T 42)' >example/leaf.dx
+printf '%s\n' '(import leaf)' '(export/fn answer [] i32/T (leaf/value))' >example/middle.dx
 printf '%s\n' '(import middle)' '(test "dependent" (= (middle/answer) 42))' >example/first.test.dx
 echo '(test "unrelated" true)' >example/second.test.dx
 git add -f .
@@ -74,17 +74,17 @@ if [[ $portable == yes ]]; then
   echo example/first.test.dx | cmp - "$work/default-edit"
   export DX_CACHE_DIR=$work/cache
 fi
-echo '(fn value [] i32/T false)' >|example/leaf.dx
+echo '(export/fn value [] i32/T false)' >|example/leaf.dx
 if "${changed[@]}" >"$work/type" 2>&1; then exit 1; fi
 [[ $(grep -c 'function result expects i32/T, got bool/T' "$work/type") == 1 ]]
-echo '(fn value [] i32/T 1)' >|example/leaf.dx
+echo '(export/fn value [] i32/T 1)' >|example/leaf.dx
 if "${changed[@]}" >"$work/failing" 2>&1; then exit 1; fi
 grep -qx '0 passed, 1 failed, 0 file errors' "$work/failing"
 echo '(test "new suite" true)' >example/third.test.dx
 "${changed[@]}" --explain --list >"$work/new" 2>"$work/new-reasons"
 grep -Fxq 'example/third.test.dx: missing or stale listing' "$work/new-reasons"
 printf '%s\n' example/{first,third}.test.dx | cmp - "$work/new"
-echo '(fn value [] i32/T 0)' >|example/leaf.dx
+echo '(export/fn value [] i32/T 0)' >|example/leaf.dx
 touch -t 200001010000 example/leaf.dx
 if "${changed[@]}" >"$work/bad" 2>&1; then exit 1; fi
 grep -q 'dependent' "$work/bad"

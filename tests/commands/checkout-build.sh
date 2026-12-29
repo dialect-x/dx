@@ -10,9 +10,9 @@ export DX_CACHE_DIR="$work/cache"
 printf 'build\n' >valid.requests
 printf '{"ok":true}\n' >valid.expected
 printf 'build\n' >broken.requests
-printf '{"ok":false,"diagnostic":"%s/lib.dx:1:21: function result expects i32/T, got bool/T"}\n' "$work" >broken.expected
+printf '{"ok":false,"diagnostic":"%s/lib.dx:1:28: function result expects i32/T, got bool/T"}\n' "$work" >broken.expected
 change() {
-  printf '(fn answer [] i32/T %s)\n' "$1" >lib.dx
+  printf '(export/fn answer [] i32/T %s)\n' "$1" >lib.dx
   touch -d @1 lib.dx
 }
 answer() {
@@ -43,8 +43,8 @@ exercise answer.wat --compiler "$compiler"
 # A new dependency has no inode yet and can be replaced many times before saving.
 mkdir shop
 ln -s shop alias
-printf '%s\n' '(import price)' '(fn answer [] i32/T (price/value))' >shop/quote.dx
-draft='build-import "price.dx" "(fn value [] i32/T (compile (+ 40 2)))"'
+printf '%s\n' '(import price)' '(export/fn answer [] i32/T (price/value))' >shop/quote.dx
+draft='build-import "price.dx" "(export/fn value [] i32/T (compile (+ 40 2)))"'
 ok='{"ok":true}'
 preview() {
   local output=$1
@@ -53,19 +53,19 @@ preview() {
   printf '%s\r' "$draft" >&3
   expect_line "$ok"
   answer 42
-  printf '\n%s\n' 'build-import "price.dx" "; new\n(fn value [] i32/T (compile (+ 40 3)))"' >&3
+  printf '\n%s\n' 'build-import "price.dx" "; new\n(export/fn value [] i32/T (compile (+ 40 3)))"' >&3
   expect_line "$ok"
   answer 43
   cp "$output" last
-  printf '%s\n' 'build-import "price.dx" "(fn value [] bool/T false)"' >&3
-  expect_line "{\"ok\":false,\"diagnostic\":\"$work/shop/quote.dx:2:21: function result expects i32/T, got bool/T\"}"
+  printf '%s\n' 'build-import "price.dx" "(export/fn value [] bool/T false)"' >&3
+  expect_line "{\"ok\":false,\"diagnostic\":\"$work/shop/quote.dx:2:28: function result expects i32/T, got bool/T\"}"
   printf '%s\n' "$draft -once" >&3
   expect_line '{"ok":false,"diagnostic":"unexpected text after the import source"}'
   printf 'build-import "price.dx" "\0007"\n' >&3
   expect_line '{"ok":false,"diagnostic":"expected a JSON string containing the import source"}'
   cmp last "$output"
   [[ ! -e shop/price.dx ]]
-  printf '%s\n' '(fn value [] i32/T 44)' >shop/price.dx
+  printf '%s\n' '(export/fn value [] i32/T 44)' >shop/price.dx
   printf 'build\n' >&3
   expect_line "$ok"
   answer 44
@@ -76,7 +76,7 @@ preview() {
   expect_line "$ok"
   answer 44
   stop_session
-  printf '%s\n' '(fn value [] i32/T 44)' | cmp - shop/price.dx
+  printf '%s\n' '(export/fn value [] i32/T 44)' | cmp - shop/price.dx
   rm shop/price.dx
   printf '%s\n' "$draft" | "$query_dx" build "$@" --module --stdio shop/quote.dx -o alias/price.dx >rejected
   printf '{"ok":false,"diagnostic":"Invalid output path: alias/price.dx"}\n' | cmp - rejected

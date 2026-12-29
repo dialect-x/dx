@@ -1,7 +1,7 @@
 (import std/array)
 
 ; Reads a six-bit window from two consecutive input bytes with zero extension.
-(fn/private digit [(input byte-array/T) (bit i32/T)] i32/T
+(fn digit [(input byte-array/T) (bit i32/T)] i32/T
   (let/* [
     (at (i32/div bit 8))
     (n (byte-array/length input))]
@@ -14,7 +14,7 @@
         (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" value)))))
 
 ; Produces the padded spelling by indexing individual digits independently.
-(fn encode [(input byte-array/T)] text/T
+(export/fn encode [(input byte-array/T)] text/T
   (let/* [
     (digits (i32/div (+ (* 8 (byte-array/length input)) 5) 6))
     (length (+ digits (i32/rem (- 4 (i32/rem digits 4)) 4)))

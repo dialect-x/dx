@@ -2,10 +2,10 @@
 (import constructor-preview)
 
 ; Matches a widened scalar payload in the checked constructor wrapper.
-(struct Field [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
+(export/struct Field [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
 
 ; Reads the constructor name followed by its visible fields and an optional truncation marker.
-(import/fn value "expr" "value" [] eq/T)
+(export/import/fn value "expr" "value" [] eq/T)
 
 ; Displays the active constructor with a separate text limit for each field.
 (fn main [] unit/T

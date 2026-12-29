@@ -44,7 +44,7 @@ check_order_edits() (
 (import/fn history "shop" "history" [] i32/T)
 
 ; Confirms a purchase through the imported implementation.
-(fn submit [] i32/T (order/commit))
+(export/fn submit [] i32/T (order/commit))
 
 ; Leaves one order open and confirms a second one.
 (fn main [] unit/T
@@ -66,7 +66,7 @@ DX
     printf '%s\n' "$1" >&3
     expect_line "$2" 20
   }
-  denied='{"ok":false,"diagnostic":"'"$PWD"'/order.dx:44:27: cannot verify :effects [reserve]: begin-order -> order -> purchase -> record -> shop.record"}'
+  denied='{"ok":false,"diagnostic":"'"$PWD"'/order.dx:44:34: cannot verify :effects [reserve]: begin-order -> order -> purchase -> record -> shop.record"}'
   # Changing only the delayed call changes both the imports and the shortest path to reserve.
   start_timed_session 90 "$repo/dx" check --compiler "$compiler" --stdio client.dx
   for version in original changed invalid original; do
@@ -75,8 +75,8 @@ DX
       request 'effects submit' "$denied"
       continue
     fi
-    request 'type 8 27' '{"ok":true,"type":"(-> i32/T)"}'
-    request 'definition 8 27' '{"ok":true,"definition":"'"$PWD"'/order.dx:48:5"}'
+    request 'type 8 34' '{"ok":true,"type":"(-> i32/T)"}'
+    request 'definition 8 34' '{"ok":true,"definition":"'"$PWD"'/order.dx:48:12"}'
     if [[ $version == changed ]]; then
       request 'effects submit' '{"ok":true,"effects":"(effects\n  (import/fn \"shop\" \"reserve\" (path \"submit\" \"order/commit\" \"order/reserve\")))"}'
     else
@@ -118,48 +118,48 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 print(len(source[:source.index("maybe-parse _)")].encode("utf-16-le")) // 2)' "$client")
 method='maybe-parse '
 query type --offset "$((factory + ${#method}))" 'i32/T'
-query definition --offset "$factory" "$work/api.dx:7:15"
+query definition --offset "$factory" "$work/api.dx:7:22"
 query type 60 32 '(-> (view/Cursor i32/T) (result/T (maybe/T (pair/T i32/T (view/Cursor i32/T))) bool/T))'
 query type 51 32 '(-> (view/Cursor i32/T) (maybe/T (pair/T i32/T (view/Cursor i32/T))))'
 query type 41 38 '(-> (view/Cursor i32/T) (maybe/T (view/Cursor i32/T)))'
-query definition 41 38 "$work/trail.dx:2:15"
+query definition 41 38 "$work/trail.dx:2:22"
 query type 7 8 '(c/Cursor i32/T)'
 query type 7 29 '(-> (c/Cursor i32/T) (c/Cursor i32/T))'
-query definition 7 29 "$work/api.dx:1:14"
+query definition 7 29 "$work/api.dx:1:21"
 query type 10 8 '(-> (c/Cursor i32/T))'
 query type 10 36 '(-> (c/Cursor i32/T))'
-query definition 10 36 "$work/api.dx:1:14"
+query definition 10 36 "$work/api.dx:1:21"
 query type 15 8 i32/T
 query type 15 42 '(-> i32/T i32/T)'
-query definition 15 42 "$work/api.dx:4:15"
+query definition 15 42 "$work/api.dx:4:22"
 query type 18 8 '(-> i32/T i32/T)'
 query type 18 34 '(-> i32/T i32/T)'
-query definition 18 34 "$work/api.dx:4:15"
+query definition 18 34 "$work/api.dx:4:22"
 query type 21 40 i32/T
 query type 21 35 '(-> i32/T i32/T)'
-query definition 21 35 "$work/api.dx:1:14"
+query definition 21 35 "$work/api.dx:1:21"
 query type 24 37 i32/T
 query type 24 32 '(-> i32/T i32/T i32/T)'
-query definition 24 32 "$work/api.dx:4:15"
+query definition 24 32 "$work/api.dx:4:22"
 query type 28 45 '(-> i32/T)'
 query type 28 50 i32/T
-query definition 28 45 "$work/api.dx:5:14"
+query definition 28 45 "$work/api.dx:5:21"
 
 # The grant and the call name the inherited method and resolve each argument in the client.
-query type 77 6 '(-> i32/T :effects [(call (method/ref c/Select (first i32/T bool/T) S))])'
-for site in '77 72' '78 28'; do
+query type 77 13 '(-> i32/T :effects [(call (method/ref c/Select (first i32/T bool/T) S))])'
+for site in '77 79' '78 28'; do
   read -r line column <<< "$site"
   query type "$line" "$column" '(-> i32/T bool/T i32/T)'
-  query definition "$line" "$column" "$work/api.dx:10:17"
+  query definition "$line" "$column" "$work/api.dx:10:24"
   query type "$line" "$((column + 6))" i32/T
-  query definition "$line" "$((column + 6))" "$client:71:13"
+  query definition "$line" "$((column + 6))" "$client:71:14"
   query type "$line" "$((column + 12))" bool/T
-  query definition "$line" "$((column + 12))" "$work/api.dx:9:13"
+  query definition "$line" "$((column + 12))" "$work/api.dx:9:14"
 done
 query type 81 34 '(-> i32/T i32/T)'
-query definition 81 34 "$work/api.dx:4:15"
+query definition 81 34 "$work/api.dx:4:22"
 query type 81 39 i32/T
-query definition 81 39 "$client:71:13"
+query definition 81 39 "$client:71:14"
 
 reject() {
   local file=$work/$1.dx

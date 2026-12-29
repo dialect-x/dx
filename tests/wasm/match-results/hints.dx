@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Checks that the likely and unlikely hints immediately precede their respective branches.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (wat (match (cli/read-file-text "choose.wat") ((Ok value) value) (_ (trap))))
     (tokens (array/map (array/of-iter (text/words wat)) (lambda [word] (get word value))))

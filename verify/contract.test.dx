@@ -3,7 +3,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private selection [(cases (array/T contract/Case)) (total i32/T) (rejected i32/T)] bool/T
+(fn selection [(cases (array/T contract/Case)) (total i32/T) (rejected i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
@@ -44,7 +44,7 @@
             (text/= (get c replay) (get c text)))))))))
 
 ; Both alias calls violate their respective bounds after exchanging the aliases.
-(fn/private exchanged [(denied contract/Case) (accepted contract/Case) (slot text/T) (result i32/T)] bool/T
+(fn exchanged [(denied contract/Case) (accepted contract/Case) (slot text/T) (result i32/T)] bool/T
   (and
     (get denied expected) (! (get accepted expected))
     (= (get denied calls) 2) (= (get accepted calls) 2)
@@ -63,7 +63,7 @@
           (exchanged (array/get cases (+ form 9)) (array/get cases (+ form 41)) "f" 315)
           (exchanged (array/get cases (+ form 38)) (array/get cases (+ form 6)) "g" 420)))))))
 
-(fn/private gap [(c contract/Case) (labels text/T)] bool/T
+(fn gap [(c contract/Case) (labels text/T)] bool/T
   (and
     (get c expected)
     (text/contains (get c text) (text/format ":effects [" labels "]"))

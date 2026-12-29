@@ -13,7 +13,7 @@
 (import std/vector)
 
 ; Finds model and probe sites by name, compiler path or original text in diagnostic order.
-(fn matching [(table model/Table) (term text/T)] (array/T model/Site)
+(export/fn matching [(table model/Table) (term text/T)] (array/T model/Site)
   (let/* [
     (out ((vector/create model/Site)))
     (visit (lambda [(site model/Site)]
@@ -26,12 +26,12 @@
       (array/for-each (model/probes table) visit)
       (array/of-vector out))))
 
-(struct/private Hit [(mut at i32/T) (mut count i32/T)])
-(struct/private Index [(lines line-index/T) (hits (map/T text/T Hit))])
+(struct Hit [(mut at i32/T) (mut count i32/T)])
+(struct Index [(lines line-index/T) (hits (map/T text/T Hit))])
 
 ; Skips impossible first units and only allocates a prefix array when a key matches.
 ; Counts nonoverlapping matches independently for each literal.
-(fn/private scan [(tree radix-trie/T) (starts byte-array/T) (hits (map/T text/T Hit)) (source text/T) (at i32/T)] unit/T
+(fn scan [(tree radix-trie/T) (starts byte-array/T) (hits (map/T text/T Hit)) (source text/T) (at i32/T)] unit/T
   (if (= at (text/code-unit-length source)) ()
     (do
       (if (and (!= (byte-array/get starts (text/code-unit-at source at)) 0)
@@ -44,7 +44,7 @@
             (_ ())))) ())
       (scan tree starts hits source (+ at 1)))))
 
-(fn/private build [(sites (array/T model/Site)) (file text/T) (source text/T)] Index
+(fn build [(sites (array/T model/Site)) (file text/T) (source text/T)] Index
   (let/* [
     (tree (radix-trie/create))
     (starts (byte-array/create 65536))
@@ -61,7 +61,7 @@
     (new Index (line-index/create source) hits)))
 
 ; Reads each selected file once and checks sites in diagnostic order.
-(fn check [(sites (array/T model/Site)) (read (-> text/T text/T))] (array/T (result/T text/T text/T))
+(export/fn check [(sites (array/T model/Site)) (read (-> text/T text/T))] (array/T (result/T text/T text/T))
   (let files ((map/create text/T Index))
     (array/map sites (lambda [site]
       (let/* [
@@ -77,22 +77,22 @@
             (variant _ Ok (text/format file ":" (get at line) ":" (get at column) ": " name " " (json/quote before))))
           (variant _ Err (text/format name " in " file " matched " (get hit count) " sites for " before))))))))
 
-(fn/private fail [(message text/T)] text/T
+(fn fail [(message text/T)] text/T
   (do (cli/eprintln message) (cli/exit 2) (trap)))
 
 ; Reads a registered mutation source from a compiler directory grant.
-(fn load-at [(directory i32/T) (file text/T)] text/T
+(export/fn load-at [(directory i32/T) (file text/T)] text/T
   (let path (match (text/split-once file "/") ((Some ["compiler" local]) local) (_ (trap)))
     (match (cli/read-file-text-at directory path)
       ((Err (Io code)) (fail (text/format file ": cannot read file (errno " code ")")))
       ((Err (InvalidUtf8 at)) (fail (text/format file ": invalid UTF-8 at byte " at)))
       ((Ok source) source))))
 
-(fn/private field [(label text/T) (value text/T)] text/T
+(fn field [(label text/T) (value text/T)] text/T
   (if (text/= value "") "" (text/format "\t" label "=" value)))
 
 ; Lists matching generators and their inputs in registration order without reading any files.
-(fn models [(table model/Table) (term text/T)] (array/T text/T)
+(export/fn models [(table model/Table) (term text/T)] (array/T text/T)
   (array/filter-map (get table models) (lambda [item]
     (let/* [
       (support (match (get item support)
@@ -102,13 +102,13 @@
         (field "fixture" (get item fixture)) (field "library" (get item library)) support))]
       (if (text/contains line term) (variant _ Some line) (variant _ None))))))
 
-(fn/private list-models [(table model/Table) (term text/T)] unit/T
+(fn list-models [(table model/Table) (term text/T)] unit/T
   (let lines (models table term)
     (if (= (array/length lines) 0)
       (do (cli/eprintln (text/format "No models matching " (json/quote term))) (cli/exit 1))
       (array/for-each lines (lambda [line] (cli/println line))))))
 
-(fn/private run [(quiet bool/T) (catalog bool/T) (term text/T)] unit/T
+(fn run [(quiet bool/T) (catalog bool/T) (term text/T)] unit/T
   (let/* [
     (table (model/inventory))
     (_ (match (model/check-names table)

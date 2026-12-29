@@ -39,17 +39,17 @@ exercise() (
   printf '\xff' > "$lib/host/default/build.json"
   printf '\xff' > "$lib/host/default/examples/provider.json"
   printf %s '(library "messages" (source "src") (expose api))' > "$lib/lib.dx"
-  printf %s '(import value) (fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
+  printf %s '(import value) (export/fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
   settings='src/labels 🌱.json'
   printf %s '{"message":"pinned 🙂"}' > ../data
-  printf '%s\n' '(import "labels 🌱.json" :as cfg) (fn get-message [] text/T (cfg/message))' > ../source
+  printf '%s\n' '(import "labels 🌱.json" :as cfg) (export/fn get-message [] text/T (cfg/message))' > ../source
   cp ../data "$lib/$settings"
   printf '\xff' > "$lib/src/example.json"
   cp ../source "$lib/src/value.dx"
   printf %s '(import "example.json" :as example)' > "$lib/src/unused.dx"
   printf ignored > "$lib/README"
   first=$(snapshot)
-  printf %s '(fn get-message [] text/T "new")' > "$lib/src/value.dx"
+  printf %s '(export/fn get-message [] text/T "new")' > "$lib/src/value.dx"
   second=$(snapshot)
   printf 'broken worktree' > "$lib/src/value.dx"
   printf %s '(import std/cli) (import n/api) (fn main [] unit/T (cli/println (api/message)))' > main.dx

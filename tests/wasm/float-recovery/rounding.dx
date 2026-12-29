@@ -2,16 +2,16 @@
 (import std/f32)
 (import std/f64)
 (import std/text)
-(import/fn signed32 "single" "i64s" [i64/T] f32/T)
-(import/fn unsigned32 "single" "i64u" [i64/T] f32/T)
-(import/fn signed64 "double" "i64s" [i64/T] f64/T)
-(import/fn unsigned64 "double" "i64u" [i64/T] f64/T)
+(export/import/fn signed32 "single" "i64s" [i64/T] f32/T)
+(export/import/fn unsigned32 "single" "i64u" [i64/T] f32/T)
+(export/import/fn signed64 "double" "i64s" [i64/T] f64/T)
+(export/import/fn unsigned64 "double" "i64u" [i64/T] f64/T)
 
-(fn/private power [(exponent i32/T)] i64/T
+(fn power [(exponent i32/T)] i64/T
   (i64/<< (i64/from-i32 1) (i64/from-i32 exponent)))
 
 ; Compare the imported operation and both standard library paths with the same integer reference.
-(fn/private verify [(single bool/T) (signed bool/T) (x i64/T) (bits i64/T) (exact bool/T)] unit/T
+(fn verify [(single bool/T) (signed bool/T) (x i64/T) (bits i64/T) (exact bool/T)] unit/T
   (let valid
     (if single
       (let/* [
@@ -38,7 +38,7 @@
         (cli/exit 1)))))
 
 ; Normalize the leading one to bit 63 and round the discarded bits to nearest, ties to even.
-(fn/private check [(fraction i32/T) (signed bool/T) (x i64/T)] unit/T
+(fn check [(fraction i32/T) (signed bool/T) (x i64/T)] unit/T
   (let/* [
     (zero (i64/from-i32 0))
     (one (i64/from-i32 1))
@@ -60,12 +60,12 @@
     (bits (if (i64/is-zero x) zero (i64/+ sign (i64/+ field rounded))))]
     (verify single signed x bits (i64/is-zero rest))))
 
-(fn/private sample [(fraction i32/T) (signed bool/T) (x i64/T)] unit/T
+(fn sample [(fraction i32/T) (signed bool/T) (x i64/T)] unit/T
   (do
     (check fraction signed x)
     (if signed (check fraction signed (i64/- (i64/from-i32 0) x)) ())))
 
-(fn/private neighbors [(fraction i32/T) (signed bool/T) (lower i64/T) (gap i64/T)] unit/T
+(fn neighbors [(fraction i32/T) (signed bool/T) (lower i64/T) (gap i64/T)] unit/T
   (let/* [
     (one (i64/from-i32 1))
     (mid (i64/+ lower (i64/>>> gap one)))]
@@ -76,7 +76,7 @@
       (sample fraction signed (i64/+ mid one)))))
 
 ; Check both parities and a carry across the next power of two, including unsigned wrap at 2^64.
-(fn/private boundaries [(fraction i32/T) (signed bool/T) (exponent i32/T)] unit/T
+(fn boundaries [(fraction i32/T) (signed bool/T) (exponent i32/T)] unit/T
   (if (= exponent (if signed 63 64)) ()
     (let/* [
       (base (power exponent))
@@ -87,7 +87,7 @@
         (neighbors fraction signed (i64/- (i64/+ base base) gap) gap)
         (boundaries fraction signed (+ exponent 1))))))
 
-(fn/private cases [(fraction i32/T) (signed bool/T)] unit/T
+(fn cases [(fraction i32/T) (signed bool/T)] unit/T
   (do
     (check fraction signed (i64/from-i32 0))
     (sample fraction signed (i64/from-i32 1))
@@ -99,7 +99,7 @@
     (boundaries fraction signed (+ fraction 1))))
 
 ; Checks integer conversions through the original or rebuilt modules supplied by the runner.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (cases 23 true)
     (cases 23 false)

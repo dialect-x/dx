@@ -13,33 +13,33 @@
 
 ; Represents a tagged tree with textual leaves.
 ; Keeps children in order and distinguishes tags from string data.
-(enum T (String text/T) (Node text/T (array/T T)))
+(export/enum T (String text/T) (Node text/T (array/T T)))
 ; Diagnoses an S-expression conversion failure.
 ; Distinguishes an invalid tag from excessive nesting.
-(enum Error (TooDeep) (InvalidTag text/T))
+(export/enum Error (TooDeep) (InvalidTag text/T))
 
 ; Inspects one level of a tree.
 ; Iterates over a node’s children in order or yields nothing for a string.
-(fn children [(value T)] (iter/T T)
+(export/fn children [(value T)] (iter/T T)
   (match value
     ((String _) (iter/of-array (array/literal T)))
     ((Node _ items) (iter/of-array items))))
 
 ; Visits an entire tree.
 ; Yields the root and its descendants in depth-first order.
-(fn walk [(value T)] (iter/T T) (iter/of-tree value children))
+(export/fn walk [(value T)] (iter/T T) (iter/of-tree value children))
 
-(fn/private tag-chars [(tag text/T) (at i32/T)] bool/T
+(fn tag-chars [(tag text/T) (at i32/T)] bool/T
   (if (= at (text/code-unit-length tag)) (> at 0)
     (match (text/code-unit-at tag at)
       ((:or (:range 65 90) (:range 97 122) 95) (tag-chars tag (+ at 1)))
       ((:or (:range 48 57) 45 47) (and (> at 0) (tag-chars tag (+ at 1))))
       (_ false))))
 
-(fn/private valid-tag [(tag text/T)] bool/T
+(fn valid-tag [(tag text/T)] bool/T
   (and (tag-chars tag 0) (! (or (text/= tag "true") (text/= tag "false") (text/= tag "null")))))
 
-(fn/private emit [(out text/Builder) (value T) (depth i32/T)] (result/T unit/T Error)
+(fn emit [(out text/Builder) (value T) (depth i32/T)] (result/T unit/T Error)
   (if (> depth 128) (raise (variant Error TooDeep))
     (match value
       ((String s) (variant result/T Ok (text/append out (json/quote s))))
@@ -56,17 +56,17 @@
 
 ; Serializes a tagged tree as an S-expression.
 ; Validates tags, quotes string leaves and rejects excessive nesting.
-(fn write [(value T)] (result/T text/T Error)
+(export/fn write [(value T)] (result/T text/T Error)
   (let out (text/builder)
     (do (try/result (emit out value 0))
       (variant result/T Ok (text/of-builder out)))))
 
 ; Boolean and number nodes each contain a quoted child one level deeper.
-(fn/private too-deep [(value json/T) (depth i32/T)] bool/T
+(fn too-deep [(value json/T) (depth i32/T)] bool/T
   (or (> depth 128)
     (and (= depth 128) (match value ((:or (Bool _) (Number _)) true) (_ false)))))
 
-(fn/private convert [(value json/T) (depth i32/T)] (result/T T Error)
+(fn convert [(value json/T) (depth i32/T)] (result/T T Error)
   (if (too-deep value depth) (raise (variant Error TooDeep))
     (match value
       ((Null) (variant result/T Ok (variant T Node "nil" (array/literal T))))
@@ -87,31 +87,31 @@
 
 ; Navigates JSON with tree operations.
 ; Converts objects into ordered field nodes and preserves number spellings.
-(fn of-json [(value json/T)] (result/T T Error) (convert value 0))
+(export/fn of-json [(value json/T)] (result/T T Error) (convert value 0))
 
 ; Tracks the original token while writing the generated view without an intermediate tagged tree.
-(struct/private Trace [(raw text/T) (mut at i32/T) (record (-> i32/T i32/T i32/T i32/T unit/T))])
+(struct Trace [(raw text/T) (mut at i32/T) (record (-> i32/T i32/T i32/T i32/T unit/T))])
 
 ; The JSON reader has already validated punctuation and nesting.
-(fn/private next-token [(raw text/T) (at i32/T)] i32/T
+(fn next-token [(raw text/T) (at i32/T)] i32/T
   (match (text/code-unit-at raw at)
     ((:or 9 10 13 32 44 58) (next-token raw (+ at 1)))
     (_ at)))
 
-(fn/private begin-token [(trace (option/T Trace))] i32/T
+(fn begin-token [(trace (option/T Trace))] i32/T
   (match trace
     ((Some t) (next-token (get t raw) (get t at)))
     (_ 0)))
 
-(fn/private string-end [(raw text/T) (start i32/T)] i32/T
+(fn string-end [(raw text/T) (start i32/T)] i32/T
   (match (json/try-skip-string-at raw start) ((Ok end) end) (_ (trap))))
 
-(fn/private record [(t Trace) (lo i32/T) (hi i32/T) (start i32/T) (end i32/T)] unit/T
+(fn record [(t Trace) (lo i32/T) (hi i32/T) (start i32/T) (end i32/T)] unit/T
   (do
     (set t at end)
     (let send (get t record) (send lo hi start end))))
 
-(fn/private emit-json [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
+(fn emit-json [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
   (let/* [
     (start (begin-token trace))
     (lo (text/builder-length out))
@@ -136,7 +136,7 @@
             (record t lo hi start end))))
       (_ ())))))
 
-(fn/private emit-field [(out text/Builder) (member json/Member) (depth i32/T) (trace (option/T Trace))]
+(fn emit-field [(out text/Builder) (member json/Member) (depth i32/T) (trace (option/T Trace))]
   (result/T unit/T Error)
   (let/* [
     (start (begin-token trace))
@@ -154,7 +154,7 @@
       ((Some t) (record t lo (text/builder-length out) start (get t at)))
       (_ ())))))
 
-(fn/private emit-value [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
+(fn emit-value [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
   (if (too-deep value depth) (raise (variant Error TooDeep))
     (match value
       ((Null) (variant _ Ok (text/append out "(nil)")))
@@ -183,7 +183,7 @@
 ; Preserves duplicate keys and number spellings and reports invalid JSON at its UTF-16 offset.
 ; @param locate Receives generated start and end followed by original start and end in UTF-16 units.
 ; Values, fields, keys and scalar payloads arrive in increasing end order, possibly before a depth error.
-(fn json-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
+(export/fn json-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (value (try/result (json/read source)
       :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
@@ -192,14 +192,14 @@
     (_ (try/result (emit-json out value 0 trace) :map-error (lambda [_] "tree too deep")))]
     (variant _ Ok (text/of-builder out))))
 
-(fn/private append-row [(out text/Builder) (fields csv/Row)] unit/T
+(fn append-row [(out text/Builder) (fields csv/Row)] unit/T
   (do
     (text/append out " (row")
     (array/for-each fields (lambda [value]
       (do (text/append out " ") (text/append out (json/quote value)))))
     (text/append out ")")))
 
-(fn/private append-located-row [(out text/Builder) (row csv/LocatedRow)
+(fn append-located-row [(out text/Builder) (row csv/LocatedRow)
   (send (-> i32/T i32/T i32/T i32/T unit/T))] unit/T
   (let lo (+ 1 (text/builder-length out))
     (do
@@ -217,7 +217,7 @@
 ; Preserves blank rows and unequal widths and reports syntax errors at UTF-16 offsets.
 ; @param locate Receives generated and original UTF-16 ranges for fields, rows and the whole document in closing order.
 ; Earlier rows can arrive before a later syntax error.
-(fn csv-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))]
+(export/fn csv-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))]
   (result/T text/T text/T)
   (let/* [
     (out (text/builder))
@@ -234,21 +234,21 @@
       (_ ())))]
     (variant _ Ok (text/of-builder out))))
 
-(struct/private Section [(level i32/T) (parent (Nullable Section))])
+(struct Section [(level i32/T) (parent (Nullable Section))])
 
 ; Close each heading at the next heading of equal or shallower depth.
-(fn/private close-sections [(out text/Builder) (section (Nullable Section)) (level i32/T)] (Nullable Section)
+(fn close-sections [(out text/Builder) (section (Nullable Section)) (level i32/T)] (Nullable Section)
   (match section
     ((non-null current) :when (>= (get current level) level)
       (do (text/append out ")") (close-sections out (get current parent) level)))
     (_ section)))
 
-(fn/private append-span [(out text/Builder) (span markdown/Inline)] unit/T
+(fn append-span [(out text/Builder) (span markdown/Inline)] unit/T
   (match span
     ((Plain s) (do (text/append out " ") (text/append out (json/quote s))))
     ((Code s) (do (text/append out " (code ") (text/append out (json/quote s)) (text/append out ")")))))
 
-(fn/private append-block [(out text/Builder) (section (Nullable Section)) (block markdown/Block)] (Nullable Section)
+(fn append-block [(out text/Builder) (section (Nullable Section)) (block markdown/Block)] (Nullable Section)
   (match block
     ((Heading line level parts)
       (let parent (close-sections out section level)
@@ -272,11 +272,11 @@
         (text/append out ")")
         section))))
 
-(struct/private Outline [(mut section (Nullable Section))])
+(struct Outline [(mut section (Nullable Section))])
 
 ; Renders Markdown blocks as a single S-expression with nested headings.
 ; Keeps opening line numbers, quotes all leaves and treats embedded code as text.
-(fn markdown-view [(source text/T)] text/T
+(export/fn markdown-view [(source text/T)] text/T
   (let/* [
     (out (text/builder))
     (outline (new Outline (ref/null Section)))]
@@ -288,16 +288,16 @@
       (text/append out ")")
       (text/of-builder out))))
 
-(fn/private space [(scalar i32/T)] bool/T
+(fn space [(scalar i32/T)] bool/T
   (match scalar ((:or 9 10 13 32) true) (_ false)))
 
-(fn/private tag-unit [(scalar i32/T)] bool/T
+(fn tag-unit [(scalar i32/T)] bool/T
   (match scalar
     ((:or (:range 65 90) (:range 97 122) 95 (:range 48 57) 45 47) true)
     (_ false)))
 
 ; Once a quote or opening parenthesis matches, propagate failures inside that child.
-(fn/private grammar [(self (p/T T))] (p/T T)
+(fn grammar [(self (p/T T))] (p/T T)
   (let/* [
     (ws (p/take-while space))
     (tag (p/verify (p/take-while1 "tag" tag-unit) "valid tag" valid-tag))
@@ -313,11 +313,11 @@
         (p/right (p/peek (p/literal "\"")) (p/commit leaf)))
       "a tagged tree or quoted string")))
 
-(fn/private (single A) [(source text/T) (item (p/T A))] (result/T A p/Error)
+(fn (single A) [(source text/T) (item (p/T A))] (result/T A p/Error)
   (let ws (p/take-while space)
     (p/run (p/between ws item ws) source)))
 
-(fn/private (batch A) [(source text/T) (item (p/T A))] (result/T (array/T A) p/Error)
+(fn (batch A) [(source text/T) (item (p/T A))] (result/T (array/T A) p/Error)
   (let/* [
     (ws (p/take-while space))
     (next (p/peek (p/satisfy "tree" (lambda [c] (! (space c))))))
@@ -327,19 +327,19 @@
 
 ; Parses one tagged tree or quoted leaf with optional surrounding whitespace.
 ; Uses JSON string escapes and requires whitespace before each child.
-(fn try-read [(source text/T)] (result/T T p/Error)
+(export/fn try-read [(source text/T)] (result/T T p/Error)
   (single source (p/recursive grammar)))
 
 ; Parses one value and locates its exact spelling, excluding surrounding whitespace.
-(fn try-read-located [(source text/T)] (result/T (p/Located T) p/Error)
+(export/fn try-read-located [(source text/T)] (result/T (p/Located T) p/Error)
   (single source (p/located (p/recursive grammar))))
 
 ; Parses zero or more whitespace-separated trees or quoted leaves in source order.
 ; Reports offsets in the complete input and rejects malformed trailing data.
-(fn try-read-many [(source text/T)] (result/T (array/T T) p/Error)
+(export/fn try-read-many [(source text/T)] (result/T (array/T T) p/Error)
   (batch source (p/recursive grammar)))
 
 ; Locates each top-level value in a batch, excluding whitespace between records.
 ; Rejects the entire batch on a malformed record.
-(fn try-read-many-located [(source text/T)] (result/T (array/T (p/Located T)) p/Error)
+(export/fn try-read-many-located [(source text/T)] (result/T (array/T (p/Located T)) p/Error)
   (batch source (p/located (p/recursive grammar))))

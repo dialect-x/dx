@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (immutable-array/T i64/T))
+(export/import/fn value "expr" "value" [] (immutable-array/T i64/T))
 
 ; Displays signed decimal elements from a single expression call.
 (fn main [] unit/T

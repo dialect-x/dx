@@ -3,7 +3,7 @@
 (import std/text)
 (import std/xml)
 
-(fn/private rejected [(s text/T) (at i32/T)] bool/T
+(fn rejected [(s text/T) (at i32/T)] bool/T
   (and (match (xml/tokenize s) ((Err error) (= at (get error offset))) (_ false))
     (match (xml/select s (array/literal xml/ExpandedName (new {local "a"})))
       ((Err error) (= at (get error offset)))
@@ -90,7 +90,7 @@
     (rejected "<a>&#0;</a>" 3) (rejected "<a>&#x110000;</a>" 11)
     (rejected "<a>&#9999999999;</a>" 11) (rejected "<a>&amp</a>" 7)))
 
-(fn/private prefixes [(s text/T) (at i32/T)] bool/T
+(fn prefixes [(s text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length s))
     (and (rejected (text/slice s 0 at) at) (prefixes s (+ at 1)))))
 
@@ -151,7 +151,7 @@
     (match (xml/tokenize "<!DOCTYPE r><r/>") ((Err {problem (UnsupportedDeclaration) offset 2}) true) (_ false))
     (match (xml/tokenize "<a>") ((Err {problem (UnexpectedEnd) offset 3}) true) (_ false))))
 
-(fn/private feed-name [(local text/T)] xml/ExpandedName
+(fn feed-name [(local text/T)] xml/ExpandedName
   (new xml/ExpandedName "urn:feed" local))
 
 (test "selection follows direct children by resolved name across namespace changes"

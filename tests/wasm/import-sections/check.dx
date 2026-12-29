@@ -4,12 +4,12 @@
 (import std/iter)
 (import std/text)
 
-(fn/private memory-input [(fields byte-array/T)] byte-array/T
+(fn memory-input [(fields byte-array/T)] byte-array/T
   (inspect/framed (inspect/join (array/literal _ (byte-array/literal 1 1 109 1 120 2) fields))))
 
 ; Each name unit starts with tag 0 and each limits callback starts with tag 1.
 ; Each bound contributes its low word followed by its high word, including the unused maximum.
-(fn/private flags [(mask i32/T)] unit/T
+(fn flags [(mask i32/T)] unit/T
   (let/* [
     (bounded (i32/& mask 1))
     (shared (i32/& (i32/>>> mask 1) 1))
@@ -27,10 +27,10 @@
       (array/literal _ 0 109 0 120 1 1 -1 (if wide 64 32) shared
         (if wide 1985229328 -2023406815) (if wide -19088744 0) bounded (- 0 bounded) (- 0 bounded) page))))
 
-(fn/private bad [(label text/T) (fields byte-array/T) (code i32/T) (at i32/T)] unit/T
+(fn bad [(label text/T) (fields byte-array/T) (code i32/T) (at i32/T)] unit/T
   (inspect/check label (memory-input fields) code at (array/literal i32/T)))
 
-(fn/private malformed [] unit/T
+(fn malformed [] unit/T
   (do
     (bad "Missing flags" (byte-array/literal) 1 16)
     (bad "Reserved flag" (byte-array/literal 16) 16 16)
@@ -46,7 +46,7 @@
     (bad "Unsigned page" (byte-array/literal 8 0 255 255 255 255 15) 17 18)
     (bad "Overflowing page" (byte-array/literal 8 0 128 128 128 128 16) 5 22)))
 
-(fn/private memories [] unit/T
+(fn memories [] unit/T
   (do
     (inspect/check "Unbounded memory" (memory-input (byte-array/literal 0 2)) 0 0
       (array/literal _ 0 109 0 120 1 1 -1 32 0 2 0 0 0 0 -1))
@@ -65,5 +65,5 @@
       (array/literal _ 0 109 0 120 1 1 -1 32 0 0 0 1 0 0 -1))))
 
 ; Verifies native status pairs and ordered callbacks for ordinary and compact imports.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do (memories) (compact/verify) (descriptor/verify)))

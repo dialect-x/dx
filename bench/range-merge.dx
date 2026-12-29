@@ -2,12 +2,12 @@
 (import std/array)
 (import std/range-set :as r)
 
-(fn/private spans [(size i32/T) (offset i32/T)] (r/T i32/T)
+(fn spans [(size i32/T) (offset i32/T)] (r/T i32/T)
   (r/of-array (array/init size (lambda [i]
     (let start (+ offset (* i 4))
       (new r/Range start (+ start 2)))))))
 
-(fn/private run [(name text/T) (rounds i32/T) (count i32/T) (produce (-> (r/T i32/T)))] unit/T
+(fn run [(name text/T) (rounds i32/T) (count i32/T) (produce (-> (r/T i32/T)))] unit/T
   (sample/measure-sum name rounds count (lambda [] (r/size (produce)))))
 
 ; Measures normalized interval merges with a long suffix and with interleaved endpoints.

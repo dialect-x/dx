@@ -11,19 +11,19 @@
 (import std/set)
 (import std/text)
 
-(fn/private entry [(repo text/T) (edges text/T :default "") (commit text/T :default "a")
+(fn entry [(repo text/T) (edges text/T :default "") (commit text/T :default "a")
   (extra text/T :default "") (files text/T :default "\"lib.dx\"")] text/T
   (text/format "{" extra "\"repository\":" (json/quote repo)
     ",\"commit\":\"" (text/repeat commit 40) "\",\"digest\":\"" (text/repeat "0" 64)
     "\",\"files\":[" files "],\"dependencies\":{" edges "}}"))
 
-(fn/private doc [(roots text/T) (libraries text/T)] text/T
+(fn doc [(roots text/T) (libraries text/T)] text/T
   (text/format "{\"version\":2,\"roots\":{" roots "},\"libraries\":{" libraries "}}"))
 
-(fn/private single [(item text/T)] text/T
+(fn single [(item text/T)] text/T
   (doc "\"dep\":\"library\"" (text/format "\"library\":" item)))
 
-(fn/private delta [(left text/T) (right text/T) (json bool/T :default true)] text/T
+(fn delta [(left text/T) (right text/T) (json bool/T :default true)] text/T
   (match (lock-change/report left (variant _ Some right) json) ((Ok output) output) (_ "")))
 
 (test "snapshot selection accepts only digests from a complete earlier graph"
@@ -76,7 +76,7 @@
     (right (single (entry "repo" :files "\"a.dx\",\"b.dx\",\"lib.dx\"")))]
     (text/contains (delta left right) "\"added\":[\"a.dx\",\"b.dx\"],\"removed\":[\"old.dx\"]")))
 
-(fn/private diamond [(leaf text/T) (extra text/T :default "")] text/T
+(fn diamond [(leaf text/T) (extra text/T :default "")] text/T
   (doc (text/format extra "\"z\":\"left\",\"a\":\"right\"")
     (text/format "\"left\":" (entry "first" :edges "\"data\":\"leaf\"")
       ",\"right\":" (entry "second" :edges "\"model\":\"leaf\"")
@@ -102,7 +102,7 @@
       "\n  (binding root \"z\" (before \"left\"))"
       "\n  (binding \"right\" \"model\" (before \"leaf\") (after \"left\")))"))))
 
-(fn/private rejects [(raw text/T) (why text/T)] bool/T
+(fn rejects [(raw text/T) (why text/T)] bool/T
   (match (lock-change/report raw (variant _ None) true)
     ((Err message) (and (text/starts-with message "baseline dx.lock: ") (text/contains message why)))
     (_ false)))
@@ -151,7 +151,7 @@
     (and (rejects (diamond sibling) "incompatible Git revisions")
       (text/= (delta both both false) "(lock-changes)"))))
 
-(fn/private contents [(newer bool/T)] source/Loader
+(fn contents [(newer bool/T)] source/Loader
   (lambda [(file text/T)] (result/T text/T text/T)
     (match (path/file-name file)
       ((Some "lib.dx") (variant _ Ok "(library \"library\" (expose api))"))
@@ -162,7 +162,7 @@
       ((Some "after.csv") :when newer (variant _ Ok "row\n"))
       (_ (raise "unexpected snapshot path")))))
 
-(fn/private file-lock [(newer bool/T) (commit text/T) (dir text/T :default ".")] text/T
+(fn file-lock [(newer bool/T) (commit text/T) (dir text/T :default ".")] text/T
   (let/* [
     (files (array/literal text/T "label.json" "api.dx" "lib.dx" "kept.dx" (if newer "after.csv" "before.csv")))
     (inventory (match (lock/inventory "." files (contents newer) dir) ((Ok value) value) (_ (trap))))
@@ -170,7 +170,7 @@
       (map/create) (variant _ Some dir)))]
     (match (json/write entry) ((Ok output) (single output)) (_ (trap)))))
 
-(fn/private compare-files [(baseline text/T) (read source/Loader) (json bool/T :default true)] (result/T text/T text/T)
+(fn compare-files [(baseline text/T) (read source/Loader) (json bool/T :default true)] (result/T text/T text/T)
   (let/* [
     (current (variant option/T Some (file-lock true "b")))
     (manifest (text/format "(library \"app\" (depend dep (git \"repo\" \"" (text/repeat "b" 40) "\")))"))

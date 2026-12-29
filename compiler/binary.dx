@@ -14,7 +14,7 @@
 
 ; Append canonical LEB128 directly to the instruction or section buffer.
 ; A signed terminal group has six magnitude bits and one sign bit.
-(fn/private leb [(out (vector/T i32/T)) (value i32/T) (signed bool/T)] unit/T
+(fn leb [(out (vector/T i32/T)) (value i32/T) (signed bool/T)] unit/T
   (let/* [
     (low (i32/& value 127))
     (last (if signed (and (>= value -64) (< value 64)) (= (i32/>>> value 7) 0)))]
@@ -24,74 +24,74 @@
 
 ; Encodes a Wasm count or index.
 ; Appends the unsigned LEB128 representation.
-(fn unsigned [(out (vector/T i32/T)) (value i32/T)] unit/T
+(export/fn unsigned [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value false))
 
 ; Encodes a signed immediate.
 ; Appends the signed LEB128 encoding with a terminal sign bit.
-(fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
+(export/fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value true))
 
-(fn/private append [(out (vector/T i32/T)) (data byte-array/T) (at i32/T :default 0)] unit/T
+(fn append [(out (vector/T i32/T)) (data byte-array/T) (at i32/T :default 0)] unit/T
   (if (= at (byte-array/length data)) ()
     (do (vector/push out (byte-array/get data at))
       (append out data (+ at 1)))))
 
 ; Encodes an unsigned memory limit or offset from its 64-bit representation.
-(fn unsigned64 [(out (vector/T i32/T)) (value i64/T)] unit/T
+(export/fn unsigned64 [(out (vector/T i32/T)) (value i64/T)] unit/T
   (append out (leb128/encode-u64 value)))
 
 ; Encodes a full-width i64.const operand.
 ; Appends its canonical signed LEB128 representation.
-(fn signed64 [(out (vector/T i32/T)) (value i64/T)] unit/T
+(export/fn signed64 [(out (vector/T i32/T)) (value i64/T)] unit/T
   (append out (leb128/encode-s64 value)))
 
-(fn/private sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
+(fn sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
   (do (unsigned out (vector/length data))
     (vector/append out data)))
 
-(fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
+(fn section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
 
 ; Describes Wasm storage.
 ; Distinguishes integer, floating-point and reference storage.
-(enum Value (I32) (I64) (F32) (F64) (V128) (Ref i32/T) (Nullable i32/T) (ExactRef i32/T bool/T) :derive [equal/Eq])
+(export/enum Value (I32) (I64) (F32) (F64) (V128) (Ref i32/T) (Nullable i32/T) (ExactRef i32/T bool/T) :derive [equal/Eq])
 ; Submits a lowered function to the writer.
 ; Groups parameters, results and ordered locals with instructions that omit the final end opcode.
-(struct Function [(parameters (array/T Value)) (results (array/T Value)) (locals (array/T Value))
+(export/struct Function [(parameters (array/T Value)) (results (array/T Value)) (locals (array/T Value))
   (instructions (array/T i32/T))])
 
 ; Builds a single-result function using the ordinary dX calling convention.
-(fn single-result [(parameters (array/T Value)) (result Value) (locals (array/T Value))
+(export/fn single-result [(parameters (array/T Value)) (result Value) (locals (array/T Value))
   (instructions (array/T i32/T))] Function
   (new Function parameters (array/literal _ result) locals instructions))
 
 ; Negative words reserve the high bit for function immediates.
 ; The upper half counts local slots down from -1 and the lower half counts host slots down from -1073741824.
 
-(fn/private function-word [(index i32/T)] i32/T
+(fn function-word [(index i32/T)] i32/T
   (- -1 index))
 
 ; References a defined function during lowering.
 ; Defers its unsigned immediate until the writer knows the size of the import section.
-(fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
+(export/fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (function-word index)))
 
-(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value)) (signature i32/T) (exact bool/T)])
+(struct Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value)) (signature i32/T) (exact bool/T)])
 
-(struct/private Callback [(signature i32/T) (declared bool/T)])
+(struct Callback [(signature i32/T) (declared bool/T)])
 
-(struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
+(struct TagImport [(owner text/T) (name text/T) (index i32/T)])
 
 ; Literal loads need not allocate a temporary instruction stream.
-(enum/private Deferred (Instructions (array/T i32/T)) (TextLoad i32/T i32/T i32/T i32/T) (PoolLoad i32/T i32/T) (GlobalRead i32/T))
+(enum Deferred (Instructions (array/T i32/T)) (TextLoad i32/T i32/T i32/T i32/T) (PoolLoad i32/T i32/T) (GlobalRead i32/T))
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
 
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
-(struct/opaque Heap [
+(export/struct/opaque Heap [
   (deferred (vector/T Deferred))
   (tags (vector/T i32/T))
   (tag-imports (vector/T TagImport))
@@ -115,45 +115,45 @@
 
 ; Starts a new module.
 ; Creates an empty registry for heap types.
-(fn heap [] Heap
+(export/fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
     (vector/create) (vector/create) false 0 -1 -1 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
 ; @param exact Requires the provider's dynamic function type to match the import exactly.
-(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))
+(export/fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))
   (signature i32/T :default -1) (exact bool/T :default false)] i32/T
   (let index (vector/length (get heap imports))
     (do (vector/push (get heap imports) (new Import owner name params results signature exact)) index)))
 
 ; Defers a host immediate until reachable functions have been placed in declaration order.
-(fn host-index [(out (vector/T i32/T)) (index i32/T)] unit/T
+(export/fn host-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (- -1073741824 index)))
 
 ; Identifies a retained function slot or the next declaration in another index space.
-(enum ImportSlot (Function i32/T) (Global) (Table) (Memory) (Tag))
+(export/enum ImportSlot (Function i32/T) (Global) (Table) (Memory) (Tag))
 
 ; Distinguishes host slots from local slots awaiting the final import count.
-(enum FunctionSlot (Host i32/T) (Local i32/T))
+(export/enum FunctionSlot (Host i32/T) (Local i32/T))
 
 ; Distinguishes a native start slot from a shared dX function whose unit result needs dropping.
-(enum Startup (Absent) (Native FunctionSlot) (Unit i32/T))
+(export/enum Startup (Absent) (Native FunctionSlot) (Unit i32/T))
 
-(fn/private absolute-slot [(hosts (array/T i32/T)) (slot FunctionSlot)] i32/T
+(fn absolute-slot [(hosts (array/T i32/T)) (slot FunctionSlot)] i32/T
   (match slot
     ((Host index) (array/get hosts index))
     ((Local index) (+ (array/length hosts) index))))
 
 ; Writes a function reference and declares imported targets for Wasm validation.
-(fn reference [(heap Heap) (out (vector/T i32/T)) (slot FunctionSlot)] unit/T
+(export/fn reference [(heap Heap) (out (vector/T i32/T)) (slot FunctionSlot)] unit/T
   (do (vector/push out 210)
     (match slot
       ((Host index) (do (set/insert (get heap referenced-imports) index) (host-index out index)))
       ((Local index) (function-index out index)))))
 
 ; Interns a packed array by its slot width and mutability.
-(fn packed-array-type [(heap Heap) (bits i32/T) (writable bool/T)] i32/T
+(export/fn packed-array-type [(heap Heap) (bits i32/T) (writable bool/T)] i32/T
   (let cached (if writable (match bits (8 (get heap byte-index)) (16 (get heap text-index)) (_ (trap))) -1)
     (if (>= cached 0) cached
       (let/* [
@@ -162,21 +162,21 @@
         (do (if writable (if (= bits 8) (set heap byte-index index) (set heap text-index index)) ()) index)))))
 
 ; Reserves or reuses the mutable 16-bit layout shared by text and raw code units.
-(fn text-type [(heap Heap)] i32/T
+(export/fn text-type [(heap Heap)] i32/T
   (packed-array-type heap 16 true))
 
 ; Encodes an integer array reference.
 ; Reserves or reuses the mutable 32-bit array type and returns its index.
-(fn int-array-type [(heap Heap)] i32/T
+(export/fn int-array-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 127 1)))
 
 ; Writes an exact heap type with its unsigned index.
-(fn exact-heap [(out (vector/T i32/T)) (index i32/T)] unit/T
+(export/fn exact-heap [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 98) (unsigned out index)))
 
 ; Writes a parameter, local or block type.
 ; Ordinary heap indices use signed encoding.
-(fn value [(out (vector/T i32/T)) (type Value)] unit/T
+(export/fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
     ((I64) (vector/push out 126))
@@ -189,10 +189,10 @@
 
 ; Describes one field in a WasmGC struct or the element of a WasmGC array.
 ; Pairs its storage type with its write permission.
-(struct Field [(type Value) (mutable bool/T) (width i32/T)])
+(export/struct Field [(type Value) (mutable bool/T) (width i32/T)])
 
 ; Each byte selects four scalar parameters, starting with its two most significant bits.
-(fn/private marker-bytes [(out byte-array/T) (at i32/T) (marker (array/T i32/T)) (i i32/T)] unit/T
+(fn marker-bytes [(out byte-array/T) (at i32/T) (marker (array/T i32/T)) (i i32/T)] unit/T
   (if (= i (array/length marker)) ()
     (let b (array/get marker i)
       (do
@@ -203,7 +203,7 @@
         (marker-bytes out (+ at 4) marker (+ i 1))))))
 
 ; Intern one canonical portion of a type identity.
-(fn/private identity-part [(heap Heap) (kind i32/T) (bytes (array/T i32/T)) (from i32/T) (end i32/T)
+(fn identity-part [(heap Heap) (kind i32/T) (bytes (array/T i32/T)) (from i32/T) (end i32/T)
   (headers i32/T) (children (array/T i32/T)) (first i32/T) (last i32/T) (tail i32/T)] i32/T
   (let/* [
     (out ((vector/create i32/T)))
@@ -227,13 +227,13 @@
       (vector/push out 123)
       (type-index (get heap indices) (get heap entries) (array/of-vector out)))))
 
-(fn/private identity-name-tail [(heap Heap) (bytes (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
+(fn identity-name-tail [(heap Heap) (bytes (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
   (if (<= end 24) tail
     (let first (* 24 (i32// (- end 1) 24))
       (identity-name-tail heap bytes first
         (identity-part heap 126 bytes first end -1 (array/literal i32/T) 0 0 tail)))))
 
-(fn/private identity-args-tail [(heap Heap) (args (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
+(fn identity-args-tail [(heap Heap) (args (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
   (if (<= end 24) tail
     (let first (* 24 (i32// (- end 1) 24))
       (identity-args-tail heap args first
@@ -241,7 +241,7 @@
 
 ; Interns the exact identity of a type whose arguments already have identity indices.
 ; Name and argument continuations use distinct leading scalar types.
-(fn identity-type [(heap Heap) (bytes (array/T i32/T)) (args (array/T i32/T))] i32/T
+(export/fn identity-type [(heap Heap) (bytes (array/T i32/T)) (args (array/T i32/T))] i32/T
   (let/* [
     (names (array/length bytes))
     (count (array/length args))]
@@ -250,12 +250,12 @@
 
 ; Encodes a reference to an independently interned nominal identity.
 ; The negative tag separates reference markers from flat bytes and callback codes.
-(fn identity-reference [(index i32/T)] (array/T i32/T)
+(export/fn identity-reference [(index i32/T)] (array/T i32/T)
   (array/literal _ -2 index))
 
 ; A marker adds sibling function types without changing the fields of a live object.
 ; Each marker holds up to 128 parameters, with callback markers already encoded as scalar types.
-(fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T) (callback bool/T)] unit/T
+(fn write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T) (callback bool/T)] unit/T
   (if (>= start (array/length marker)) ()
     (if (= (array/get marker 0) -2)
       (let out ((vector/create i32/T))
@@ -282,14 +282,14 @@
         (do (vector/push (get heap entries) entry)
           (write-marker heap marker end callback))))))
 
-(fn/private write-subtype [(out (vector/T i32/T)) (open bool/T) (parent (option/T i32/T))] unit/T
+(fn write-subtype [(out (vector/T i32/T)) (open bool/T) (parent (option/T i32/T))] unit/T
   ; A final root uses the short form without a subtype header.
   (match parent
     ((Some index)
       (do (vector/push out (if open 80 79)) (vector/push out 1) (unsigned out index)))
     ((None) (if open (do (vector/push out 80) (vector/push out 0)) ()))))
 
-(fn/private write-aggregate [(out (vector/T i32/T)) (fields (array/T Field))
+(fn write-aggregate [(out (vector/T i32/T)) (fields (array/T Field))
   (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))
   (describes (option/T i32/T) :default (variant _ None)) (descriptor (option/T i32/T) :default (variant _ None))] unit/T
   (do
@@ -306,14 +306,14 @@
         (_ (value out (get field type))))
         (vector/push out (if (get field mutable) 1 0)))))))
 
-(fn/private write-array [(out (vector/T i32/T)) (element Value) (writable bool/T)] unit/T
+(fn write-array [(out (vector/T i32/T)) (element Value) (writable bool/T)] unit/T
   (do (vector/push out 94)
     (value out element)
     (vector/push out (if writable 1 0))))
 
 ; Reserves an array outside a recursive group.
 ; Includes element mutability in the layout and distinguishes boolean and unit arrays with sibling signatures.
-(fn array-type [(heap Heap) (element Value) (name text/T) (writable bool/T :default true)] i32/T
+(export/fn array-type [(heap Heap) (element Value) (name text/T) (writable bool/T :default true)] i32/T
   (let/* [
     (out ((vector/create i32/T)))
     (special (match name ((:or "bool/T" "unit/T") true) (_ false)))]
@@ -337,20 +337,20 @@
 
 ; Addresses an enum across function boundaries.
 ; Keeps the base index and indicates whether the cases have distinct subtypes.
-(struct Enum [(base i32/T) (payload bool/T)])
+(export/struct Enum [(base i32/T) (payload bool/T)])
 
 ; Chooses a constructor type.
 ; Locates a case by its declaration index or reuses the base for a tag-only enum.
-(fn case-type [(group Enum) (tag i32/T)] i32/T
+(export/fn case-type [(group Enum) (tag i32/T)] i32/T
   (if (get group payload) (+ (get group base) (+ 1 tag)) (get group base)))
 
 ; Tag-only imported enums include their case count as base-four result types.
-(fn/private count-digits [(out (vector/T i32/T)) (n i32/T)] unit/T
+(fn count-digits [(out (vector/T i32/T)) (n i32/T)] unit/T
   (if (= n 0) ()
     (do (vector/push out (- 127 (i32/& n 3)))
       (count-digits out (i32/>>> n 2)))))
 
-(fn/private case-count [(n i32/T)] (array/T i32/T)
+(fn case-count [(n i32/T)] (array/T i32/T)
   (let/* [
     (digits ((vector/create i32/T)))
     (out ((vector/create i32/T)))]
@@ -362,21 +362,21 @@
 
 ; Describes a member of a recursive group.
 ; Describes an array, a record, a callback or an enum with case payloads.
-(enum Shape (Continuation i32/T bool/T (option/T i32/T)) (Native i32/T (array/T Value) bool/T (option/T i32/T)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
+(export/enum Shape (Continuation i32/T bool/T (option/T i32/T)) (Native i32/T (array/T Value) bool/T (option/T i32/T)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
 ; Stores the marker to write after all member bodies and any reciprocal descriptor indices.
-(struct Member [(shape Shape) (marker (array/T i32/T))
+(export/struct Member [(shape Shape) (marker (array/T i32/T))
   (describes (option/T i32/T) :optional) (descriptor (option/T i32/T) :optional)])
 
 ; Plans references before writing a recursive group.
 ; @returns the next available heap index.
-(fn next-index [(heap Heap)] i32/T (vector/length (get heap entries)))
+(export/fn next-index [(heap Heap)] i32/T (vector/length (get heap entries)))
 
-(fn/private has-payload [(cases (array/T (array/T Value)))] bool/T
+(fn has-payload [(cases (array/T (array/T Value)))] bool/T
   (array/any cases (lambda [parts] (> (array/length parts) 0))))
 
-(fn/private write-cases [(heap Heap) (header (vector/T i32/T)) (cases (array/T (array/T Value))) (marked bool/T)] unit/T
+(fn write-cases [(heap Heap) (header (vector/T i32/T)) (cases (array/T (array/T Value))) (marked bool/T)] unit/T
   (let/* [
     (entries (get heap entries))
     (base (next-index heap))]
@@ -399,7 +399,7 @@
 
 ; A closure code signature takes the closure itself before the user arguments.
 ; Its open base holds a reference to that signature in field zero.
-(fn/private write-closure [(heap Heap) (out (vector/T i32/T)) (parts (array/T Value))] unit/T
+(fn write-closure [(heap Heap) (out (vector/T i32/T)) (parts (array/T Value))] unit/T
   (let/* [
     (index (next-index heap))
     (base ((vector/create i32/T)))
@@ -418,7 +418,7 @@
 
 ; Stores the captured values of a lambda.
 ; Extends the callback base with immutable fields in capture order.
-(fn environment [(heap Heap) (base i32/T) (fields (array/T Value))] i32/T
+(export/fn environment [(heap Heap) (base i32/T) (fields (array/T Value))] i32/T
   (if (= (array/length fields) 0) base
     (let out ((vector/create i32/T))
       (do (vector/push out 79)
@@ -430,7 +430,7 @@
 
 ; Emits a function reference for a callback.
 ; Declares the function and assigns its recursive code signature.
-(fn declare-function [(heap Heap) (index i32/T) (signature i32/T)] unit/T
+(export/fn declare-function [(heap Heap) (index i32/T) (signature i32/T)] unit/T
   (map/put (get heap callbacks) index (new Callback signature false)))
 
 ; A recursion group occupies one section entry and one heap index per subtype.
@@ -438,7 +438,7 @@
 
 ; Emits mutually dependent heap types.
 ; Writes member definitions in planned order followed by their identity markers.
-(fn group [(heap Heap) (members (array/T Member)) (register-native bool/T :default true)] unit/T
+(export/fn group [(heap Heap) (members (array/T Member)) (register-native bool/T :default true)] unit/T
   (let/* [
     (entries (get heap entries))
     (marked (array/any members (lambda [item] (> (array/length (get item marker)) 0))))
@@ -503,7 +503,7 @@
 
 ; Encodes a record or declared array reference.
 ; Interns an unmarked field layout or emits a group carrying its nominal marker.
-(fn aggregate-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))
+(export/fn aggregate-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))
   (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] i32/T
   (if (= (array/length marker) 0)
     (let out ((vector/create i32/T))
@@ -514,12 +514,12 @@
 
 ; Exchanges tagged values between modules.
 ; Writes one recursion group containing the open base and its ordered final subtypes.
-(fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
+(export/fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
   (let base (next-index heap)
     (do (group heap (array/literal Member (new Member {shape (variant _ Cases cases) :marker})))
       (new Enum base (has-payload cases)))))
 
-(fn/private function-type [(params (array/T Value)) (results (array/T Value))] (array/T i32/T)
+(fn function-type [(params (array/T Value)) (results (array/T Value))] (array/T i32/T)
   (let out (vector/with-capacity 16 0)
     (do (vector/push out 96)
       (unsigned out (array/length params))
@@ -529,22 +529,22 @@
       (array/of-vector out))))
 
 ; Interns a standalone function type without a recursive group or identity markers.
-(fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
+(export/fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
   (let index (type-index (get heap indices) (get heap entries) (function-type params results))
     (do (and (independent-slots heap params) (independent-slots heap results)
       (set/insert (get heap isolated-signatures) index))
       index)))
 
 ; Registers a host tag with its declared function type before numbering local tags.
-(fn import-tag [(heap Heap) (owner text/T) (name text/T) (type i32/T)] unit/T
+(export/fn import-tag [(heap Heap) (owner text/T) (name text/T) (type i32/T)] unit/T
   (vector/push (get heap tag-imports) (new TagImport owner name type)))
 
 ; Registers a distinct local tag even when another tag uses the same function type.
-(fn add-tag [(heap Heap) (type i32/T)] unit/T
+(export/fn add-tag [(heap Heap) (type i32/T)] unit/T
   (vector/push (get heap tags) type))
 
 ; Encodes the result types of a handler block with no inputs.
-(fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T
+(export/fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T
   (match types
     ((:array) (vector/push out 64))
     ((:array type) (value out type))
@@ -554,13 +554,13 @@
         (array/for-each types (lambda [type] (value sig type)))
         (signed out (type-index (get heap indices) (get heap entries) (array/of-vector sig))))))))
 
-(fn/private label [(out (vector/T i32/T)) (name text/T)] unit/T
+(fn label [(out (vector/T i32/T)) (name text/T)] unit/T
   (match (utf8/encode name)
     ((Ok data) (do (unsigned out (byte-array/length data)) (append out data)))
     ((Err _) (trap))))
 
 ; Keep each payload and the module as separate chunks until all section sizes are known.
-(fn/private custom-parts [(module byte-array/T) (name text/T) (payload byte-array/T)] (array/T byte-array/T)
+(fn custom-parts [(module byte-array/T) (name text/T) (payload byte-array/T)] (array/T byte-array/T)
   (let/* [
     (label (match (utf8/encode name) ((Ok data) data) ((Err _) (trap))))
     (encoded-length (leb128/encode-u32 (byte-array/length label)))
@@ -568,17 +568,17 @@
     (array/literal _ module (byte-array/literal 0) (leb128/encode-u32 size) encoded-length label payload)))
 
 ; Concatenation checks the total length of the original chunks before copying any bytes.
-(fn/private joined [(parts (array/T byte-array/T))] byte-array/T
+(fn joined [(parts (array/T byte-array/T))] byte-array/T
   (match (byte-array/concat parts)
     ((Some bytes) bytes)
     (_ (trap))))
 
 ; Appends a named custom section without changing existing indices.
-(fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
+(export/fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
   (joined (custom-parts module name payload)))
 
 ; Appends two custom sections while copying the original module once.
-(fn with-custom-pair [(module byte-array/T) (first-name text/T) (first-data byte-array/T)
+(export/fn with-custom-pair [(module byte-array/T) (first-name text/T) (first-data byte-array/T)
   (second-name text/T) (second-data byte-array/T)] byte-array/T
   (let/* [
     (a (custom-parts module first-name first-data))
@@ -593,7 +593,7 @@
 
 ; Intern the exact wire layout, one byte per key code unit.
 ; The vector keeps first-use order independent of hash table iteration.
-(fn/private type-index [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))
+(fn type-index [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))
   (layout (array/T i32/T))] i32/T
   (let key (text/from-code-units layout 0 (array/length layout))
     (match (map/get indices key)
@@ -605,7 +605,7 @@
             index))))))
 
 ; Coalesce adjacent locals without changing local indices.
-(fn/private local-groups [(out (vector/T i32/T)) (locals (array/T Value))
+(fn local-groups [(out (vector/T i32/T)) (locals (array/T Value))
   (start i32/T) (end i32/T) (count i32/T)] i32/T
   (if (= start (array/length locals)) count
     (let type (array/get locals start)
@@ -617,73 +617,73 @@
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
 ; Pairs a surviving function slot with a predicted percentage of invocations.
-(struct Weighted [(slot FunctionSlot) (percent i32/T)])
+(export/struct Weighted [(slot FunctionSlot) (percent i32/T)])
 
 ; Delays prediction lookup until all executable references have assigned their slots.
-(fn call-targets [(heap Heap) (out (vector/T i32/T)) (resolve (-> (array/T Weighted)))] unit/T
+(export/fn call-targets [(heap Heap) (out (vector/T i32/T)) (resolve (-> (array/T Weighted)))] unit/T
   (let pending (get heap predictions)
     (do (vector/push out (+ 1073741824 (vector/length pending)))
       (vector/push pending resolve))))
 
-(enum/private Payload (Byte i32/T) (Targets (vector/T i32/T)))
-(struct/private Hint [(offset i32/T) (value Payload)])
-(type/alias/private HintTable (map/T i32/T (vector/T Hint)))
-(struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
+(enum Payload (Byte i32/T) (Targets (vector/T i32/T)))
+(struct Hint [(offset i32/T) (value Payload)])
+(type/alias HintTable (map/T i32/T (vector/T Hint)))
+(struct Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
   (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T Deferred))])
 
 ; Emits the i32 value of a completed unit expression unless the next instruction drops it.
-(fn unit [(out (vector/T i32/T))] unit/T
+(export/fn unit [(out (vector/T i32/T))] unit/T
   (vector/push out 516))
 
 ; Stores a local, deferring its encoding until the following instruction is known.
-(fn local-set [(out (vector/T i32/T)) (index i32/T)] unit/T
+(export/fn local-set [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 515) (vector/push out index)))
 
 ; Compares the complete unsigned LEB128 immediate without reading through a marker.
-(fn/private same-local [(words (array/T i32/T)) (at i32/T) (index i32/T)] bool/T
+(fn same-local [(words (array/T i32/T)) (at i32/T) (index i32/T)] bool/T
   (and (< at (array/length words))
     (if (i32/less-unsigned index 128) (= (array/get words at) index)
       (and (= (array/get words at) (i32/| 128 (i32/& index 127)))
         (same-local words (+ at 1) (i32/>>> index 7))))))
 
 ; Reserves an instruction sequence until all reachable calls or literals are known.
-(fn defer-instructions [(out (vector/T i32/T)) (index i32/T)] unit/T
+(export/fn defer-instructions [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (+ 536870912 index)))
 
 ; Defines the next deferred sequence in index order with optional source markers.
-(fn define-instructions [(heap Heap) (code (array/T i32/T))] unit/T
+(export/fn define-instructions [(heap Heap) (code (array/T i32/T))] unit/T
   (vector/push (get heap deferred) (variant _ Instructions code)))
 
 ; Defines a delayed reference to a direct global.
-(fn define-global [(heap Heap) (slot i32/T)] unit/T
+(export/fn define-global [(heap Heap) (slot i32/T)] unit/T
   (vector/push (get heap deferred) (variant _ GlobalRead slot)))
 
 ; Defines a delayed lookup in the cached text pool.
-(fn define-literal [(heap Heap) (index i32/T) (offset i32/T) (count i32/T) (helper i32/T)] unit/T
+(export/fn define-literal [(heap Heap) (index i32/T) (offset i32/T) (count i32/T) (helper i32/T)] unit/T
   (vector/push (get heap deferred) (variant _ TextLoad index offset count helper)))
 
 ; Defines a delayed lookup by index in the native test host's text pool.
-(fn define-pool-load [(heap Heap) (index i32/T) (helper i32/T)] unit/T
+(export/fn define-pool-load [(heap Heap) (index i32/T) (helper i32/T)] unit/T
   (vector/push (get heap deferred) (variant _ PoolLoad index helper)))
 
 ; Marks the following opcode with an unsigned instruction frequency byte.
-(fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
+(export/fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
   (vector/push out (+ 259 value)))
 
 ; Marks the next conditional instruction for the Wasm branch hint section.
 ; The marker stays with the opcode through capture insertion and function index encoding.
-(fn branch-hint [(out (vector/T i32/T)) (likely bool/T)] unit/T
+(export/fn branch-hint [(out (vector/T i32/T)) (likely bool/T)] unit/T
   (vector/push out (if likely 258 257)))
 
-(fn/private record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value Payload)] unit/T
+(fn record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value Payload)] unit/T
   (map/push hints index (new Hint offset value)))
 
 ; Records one reachable local function before its final import offset is known.
-(fn priority [(heap Heap) (ordinal i32/T) (values (array/T i32/T))] unit/T
+(export/fn priority [(heap Heap) (ordinal i32/T) (values (array/T i32/T))] unit/T
   (if (= (array/length values) 0) ()
     (vector/push (get heap priorities) (pair/make ordinal values))))
 
-(fn/private priority-section [(out (vector/T i32/T)) (heap Heap) (base i32/T)] unit/T
+(fn priority-section [(out (vector/T i32/T)) (heap Heap) (base i32/T)] unit/T
   (let entries (get heap priorities)
     (if (= (vector/length entries) 0) ()
       (let data ((vector/create i32/T))
@@ -700,7 +700,7 @@
                 (sized data payload)))))
           (section out 0 data))))))
 
-(fn/private hint-section [(out (vector/T i32/T)) (name text/T) (hints HintTable)] unit/T
+(fn hint-section [(out (vector/T i32/T)) (name text/T) (hints HintTable)] unit/T
   (if (= (map/size hints) 0) ()
     (let data ((vector/create i32/T))
       (do
@@ -720,7 +720,7 @@
                       ((Targets payload) (sized data payload)))))))))))
         (section out 0 data)))))
 
-(fn/private target-hint [(tables Hints) (id i32/T) (hosts (array/T i32/T)) (ordinal i32/T) (offset i32/T)] unit/T
+(fn target-hint [(tables Hints) (id i32/T) (hosts (array/T i32/T)) (ordinal i32/T) (offset i32/T)] unit/T
   (match (vector/maybe-get (get tables pending) id)
     ((Some resolve)
       (let payload ((vector/create i32/T))
@@ -734,18 +734,18 @@
             (record-hint (get tables targets) (+ (array/length hosts) ordinal) offset (variant _ Targets payload))))))
     (_ (trap))))
 
-(fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
+(fn instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
   (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)
   (hints (option/T Hints) :default (variant _ None))] unit/T
   (write-words out words hosts mapping ordinal hints (vector/length out) 0))
 
 ; Negative words encode function slots and values above 255 encode metadata or deferred instruction sequences.
-(fn/private byte-end [(words (array/T i32/T)) (at i32/T)] i32/T
+(fn byte-end [(words (array/T i32/T)) (at i32/T)] i32/T
   (if (and (< at (array/length words)) (i32/less-unsigned (array/get words at) 256))
     (byte-end words (+ at 1)) at))
 
 ; Copy each run of finished bytes before resolving the next instruction at its actual offset.
-(fn/private write-words [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
+(fn write-words [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
   (mapping (option/T line-map/T)) (ordinal i32/T) (hints (option/T Hints)) (start i32/T) (at i32/T)] unit/T
   (let/* [
     (stop (byte-end words at))
@@ -809,30 +809,30 @@
       (write-words out words hosts mapping ordinal hints start (+ stop 1)))))
 
 ; Carries a table offset and the constant expression for each initial entry.
-(struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
+(export/struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
 ; Holds the reference type and constant expressions for a passive element segment.
-(struct Passive [(type Value) (entries (array/T (array/T i32/T)))])
+(export/struct Passive [(type Value) (entries (array/T (array/T i32/T)))])
 ; Distinguishes a host table from a local constant initializer.
-(enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
-(struct/private Table [(type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)])
+(export/enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
+(struct Table [(type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)])
 
 ; Registers tables in index order so active segments can address both host and local tables.
-(fn add-table [(heap Heap) (type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)] unit/T
+(export/fn add-table [(heap Heap) (type Value) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (origin TableOrigin)] unit/T
   (vector/push (get heap tables) (new Table type wide minimum maximum origin)))
 
 ; Memories and tables share the width bit and the optional unsigned upper bound.
-(fn/private limits [(out (vector/T i32/T)) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (flags i32/T)] unit/T
+(fn limits [(out (vector/T i32/T)) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T)) (flags i32/T)] unit/T
   (let bounded (match maximum ((Some _) 1) (_ 0))
     (do
       (vector/push out (+ flags (+ bounded (if wide 4 0))))
       (unsigned64 out minimum)
       (match maximum ((Some limit) (unsigned64 out limit)) (_ ())))))
 
-(fn/private table-type [(out (vector/T i32/T)) (item Table)] unit/T
+(fn table-type [(out (vector/T i32/T)) (item Table)] unit/T
   (do (value out (get item type))
     (limits out (get item wide) (get item minimum) (get item maximum) 0)))
 
-(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T))
+(fn table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T))
   (first i32/T) (tests i32/T)] unit/T
   (let data ((vector/create i32/T))
     (do
@@ -854,7 +854,7 @@
           (unsigned data tests)) ())
       (section out 4 data))))
 
-(fn/private element-values [(data (vector/T i32/T)) (hosts (array/T i32/T)) (type Value) (entries (array/T (array/T i32/T)))] unit/T
+(fn element-values [(data (vector/T i32/T)) (hosts (array/T i32/T)) (type Value) (entries (array/T (array/T i32/T)))] unit/T
   (do (value data type)
     (unsigned data (array/length entries))
     (array/for-each entries (lambda [code]
@@ -862,7 +862,7 @@
 
 ; Exports and test table entries already declare their functions for ref.func.
 ; A command exports a wrapper in place of its last target, so that target stays private.
-(fn/private private-references [(declared (vector/T i32/T)) (size i32/T) (count i32/T)
+(fn private-references [(declared (vector/T i32/T)) (size i32/T) (count i32/T)
   (slot (-> i32/T i32/T)) (hosts (array/T i32/T)) (tests (array/T FunctionSlot))] (vector/T i32/T)
   (if (or (= (vector/length declared) 0) (and (= count 0) (= (array/length tests) 0))) declared
     (let covered (array/repeat false size)
@@ -873,7 +873,7 @@
           (do (if (array/get covered index) () (vector/push out index)) out)))))))
 
 ; With a default table initializer, a function index segment lets Wasmtime materialize just the requested test.
-(fn/private test-elements [(data (vector/T i32/T)) (hosts (array/T i32/T)) (table i32/T)
+(fn test-elements [(data (vector/T i32/T)) (hosts (array/T i32/T)) (table i32/T)
   (tests (array/T FunctionSlot))] unit/T
   (do
     (if (= table 0) (vector/push data 0)
@@ -886,7 +886,7 @@
     (unsigned data (array/length tests))
     (array/for-each tests (lambda [item] (unsigned data (absolute-slot hosts item))))))
 
-(fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (hosts (array/T i32/T))
+(fn element-section [(out (vector/T i32/T)) (active (array/T Elements)) (hosts (array/T i32/T))
   (declared (vector/T i32/T)) (passive (array/T Passive)) (table i32/T) (tests (array/T FunctionSlot))] unit/T
   (let/* [
     (data ((vector/create i32/T)))
@@ -914,14 +914,14 @@
         (section out 9 data)))))
 
 ; Keep only the finished bytes while encoding later bodies.
-(fn/private finish-body [(code (vector/T byte-array/T)) (body (vector/T i32/T))] unit/T
+(fn finish-body [(code (vector/T byte-array/T)) (body (vector/T i32/T))] unit/T
   (let/* [
     (_ (vector/push body 11))
     (bytes (byte-array/create (vector/length body)))]
     (do (vector/pack-into body bytes 0)
       (vector/push code bytes))))
 
-(fn/private function-body [(out (vector/T byte-array/T)) (item Function) (hosts (array/T i32/T))
+(fn function-body [(out (vector/T byte-array/T)) (item Function) (hosts (array/T i32/T))
   (mapping (option/T line-map/T)) (ordinal i32/T) (hints Hints)] unit/T
   (let/* [
     ; Allow for LEB expansion on short streams without scaling the extra space on large bodies.
@@ -941,28 +941,28 @@
 
 ; Describes a reachable global.
 ; Imported cells precede local constants, literals and writable text copies.
-(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T))
+(export/enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T))
   (ImportedExact text/T text/T i32/T) (Exact i32/T (array/T i32/T)))
 
 ; Shares the immutable code reference across fresh closure environments.
 ; Its global initializer declares the function, so the element section need not repeat it.
-(fn closure-slot [(heap Heap) (globals (vector/T Global)) (index i32/T) (signature i32/T)] i32/T
+(export/fn closure-slot [(heap Heap) (globals (vector/T Global)) (index i32/T) (signature i32/T)] i32/T
   (let slot (vector/length globals)
     (do (map/put (get heap callbacks) index (new Callback signature true))
       (vector/push globals (variant _ Scalar (variant _ Ref signature) false
         (array/literal i32/T 210 (function-word index))))
       slot)))
 
-(enum/private Reader (Operands Value i32/T) (Helper Function))
-(struct/private Snapshot [(name text/T) (reader Reader)])
+(enum Reader (Operands Value i32/T) (Helper Function))
+(struct Snapshot [(name text/T) (reader Reader)])
 
 ; Emits the text length reader shared by test snapshots and evaluator output.
-(fn text-length [(id i32/T)] Function
+(export/fn text-length [(id i32/T)] Function
   (single-result (array/literal Value (variant _ Ref id)) (variant _ I32) (array/literal Value)
     (array/literal i32/T 32 0 251 15)))
 
 ; Build array.len and array.get_u with the same packed text type as the prefix reader.
-(fn/private text-readers [(heap Heap) (id i32/T) (prefix Function)] unit/T
+(fn text-readers [(heap Heap) (id i32/T) (prefix Function)] unit/T
   (let/* [
     (items (get heap snapshots))
     (int (variant Value I32))
@@ -979,7 +979,7 @@
 ; Reserves a failure tag and two operands for each comparison kind in a test module.
 ; @param prefix Builds the shared prefix reader only for the first text comparison.
 ; @returns The global index of the tag, initially zero.
-(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)
+(export/fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)
   (prefix (-> Heap Function))] i32/T
   (let/* [
     (name (match type ((I32) (if boolean "bool" "i32")) ((I64) "i64") ((F32) "f32") ((F64) "f64") ((Ref _) "text") (_ (trap))))
@@ -1010,12 +1010,12 @@
           (vector/push globals (variant _ Scalar storage true zero))
           index)))))
 
-(fn/private reader-type [(item Snapshot)] (array/T i32/T)
+(fn reader-type [(item Snapshot)] (array/T i32/T)
   (match (get item reader)
     ((Operands type _) (function-type (array/literal Value) (array/literal Value (variant _ I32) type type)))
     ((Helper body) (function-type (get body parameters) (get body results)))))
 
-(fn/private snapshot-reader [(out (vector/T byte-array/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
+(fn snapshot-reader [(out (vector/T byte-array/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
   (match (get item reader)
     ((Helper body) (function-body out body hosts (variant _ None) 0 hints))
     ((Operands _ index)
@@ -1027,9 +1027,9 @@
           (finish-body out body))))))
 
 ; Each literal keeps its own global while all literals share a passive segment.
-(struct/private Segment [(slot i32/T) (text text/T)])
+(struct Segment [(slot i32/T) (text text/T)])
 
-(fn/private segments [(slots (array/T Global))] (array/T Segment)
+(fn segments [(slots (array/T Global))] (array/T Segment)
   (let out ((vector/create Segment))
     (do (array/fold slots 0 (lambda [i slot]
       (do (match slot
@@ -1039,10 +1039,10 @@
       (array/of-vector out))))
 
 ; An exact function global uses an unsigned type index after the exact heap prefix.
-(fn/private exact-global [(out (vector/T i32/T)) (index i32/T)] unit/T
+(fn exact-global [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (value out (variant _ ExactRef index false)) (vector/push out 0)))
 
-(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (hosts (array/T i32/T))
+(fn globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (hosts (array/T i32/T))
   (first i32/T)] unit/T
   (let fields ((vector/create i32/T))
     (do (unsigned fields (- (array/length slots) first))
@@ -1066,11 +1066,11 @@
       (section out 6 fields))))
 
 ; Source offsets count bytes even when the target array stores 16-bit units.
-(fn/private after-literal [(at i32/T) (literal Segment)] i32/T
+(fn after-literal [(at i32/T) (literal Segment)] i32/T
   (advance at (* 2 (text/code-unit-length (get literal text)))))
 
 ; The private helper takes a byte offset and the allocated array and returns the next byte offset.
-(fn/private fill-text [(code (vector/T byte-array/T)) (text-index i32/T) (data-index i32/T)] unit/T
+(fn fill-text [(code (vector/T byte-array/T)) (text-index i32/T) (data-index i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do
       ; Copy array.len packed units from the pool into the array at index zero.
@@ -1081,7 +1081,7 @@
       (array/for-each (array/literal i32/T 32 0 32 1 251 15 65 1 116 106) (lambda [b] (vector/push body b)))
       (finish-body code body))))
 
-(fn/private initializer [(code (vector/T byte-array/T)) (literals (array/T Segment))
+(fn initializer [(code (vector/T byte-array/T)) (literals (array/T Segment))
   (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (data-index i32/T) (helper i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
@@ -1118,20 +1118,20 @@
       (finish-body code body))))
 
 ; Encodes a user data segment before the compiler’s text pool.
-(enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
+(export/enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
 
 ; Reject an overflowing sum or a wrapped UTF-16 byte count before allocating the module.
-(fn/private advance [(at i32/T) (count i32/T)] i32/T
+(fn advance [(at i32/T) (count i32/T)] i32/T
   (let end (+ at count) (if (< end at) (trap) end)))
 
-(fn/private payload-field [(target (Nullable byte-array/T)) (at i32/T) (value i32/T)] i32/T
+(fn payload-field [(target (Nullable byte-array/T)) (at i32/T) (value i32/T)] i32/T
   (match target
     ((non-null out) (match (leb128/write-u32 out at (byte-array/length out) value)
       ((Ok next) next)
       (_ (trap))))
     (_ (advance at (leb128/size-u32 value)))))
 
-(fn/private payload-bytes [(target (Nullable byte-array/T)) (at i32/T) (bytes byte-array/T)] i32/T
+(fn payload-bytes [(target (Nullable byte-array/T)) (at i32/T) (bytes byte-array/T)] i32/T
   (let/* [
     (n (byte-array/length bytes))
     (start (payload-field target at n))]
@@ -1140,7 +1140,7 @@
       (_ ()))
       (advance start n))))
 
-(fn/private payload-words [(target (Nullable byte-array/T)) (at i32/T) (words (array/T i32/T))] i32/T
+(fn payload-words [(target (Nullable byte-array/T)) (at i32/T) (words (array/T i32/T))] i32/T
   (let n (array/length words)
     (do
       (match target
@@ -1148,7 +1148,7 @@
         (_ ()))
       (advance at n))))
 
-(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T
+(fn append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T
   (if (= i (text/code-unit-length s)) at
     (let unit (text/code-unit-at s i)
       (do
@@ -1157,11 +1157,11 @@
         (append-text out (+ at 2) s (+ i 1))))))
 
 ; Appends little-endian UTF-16 units to a premeasured segment and returns the next byte offset.
-(fn write-text [(out byte-array/T) (at i32/T) (s text/T)] i32/T
+(export/fn write-text [(out byte-array/T) (at i32/T) (s text/T)] i32/T
   (append-text out at s))
 
 ; With a null target, measure just the segment headers and lengths without visiting the bytes.
-(fn/private data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)
+(fn data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)
   (items (array/T Data)) (literals (array/T Segment)) (size i32/T)] i32/T
   (let/* [
     (first (payload-field target start count))
@@ -1180,25 +1180,25 @@
           ((non-null out) (array/fold literals pos (lambda [at literal] (append-text out at (get literal text)))))
           (_ (advance pos size)))))))
 
-(fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
+(fn index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
   (let payload ((vector/create i32/T))
     (do (unsigned payload index) (section out id payload))))
 
 ; Selects a Wasm index space for a command export.
 ; A sole TestTable export adds a fixed table after all user tables and populates it in test order.
-(enum ExternalKind (Table) (TestTable (array/T FunctionSlot)) (Global) (Tag))
+(export/enum ExternalKind (Table) (TestTable (array/T FunctionSlot)) (Global) (Tag))
 
 ; Associates a host label with a slot in the selected index space.
-(struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
+(export/struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
 
 ; Identifies the provider of a linear memory.
-(enum MemoryOrigin (Local) (Host text/T text/T))
+(export/enum MemoryOrigin (Local) (Host text/T text/T))
 
 ; Stores page limits and export names for a reachable linear memory.
-(struct Memory [(origin MemoryOrigin) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T))
+(export/struct Memory [(origin MemoryOrigin) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T))
   (shared bool/T) (page-exponent i32/T) (names (vector/T text/T))])
 
-(fn/private memory-type [(out (vector/T i32/T)) (item Memory)] unit/T
+(fn memory-type [(out (vector/T i32/T)) (item Memory)] unit/T
   (let/* [
     (power (get item page-exponent))
     (flags (+ (if (get item shared) 2 0) (if (>= power 0) 8 0)))]
@@ -1206,7 +1206,7 @@
       (limits out (get item wide) (get item minimum) (get item maximum) flags)
       (if (>= power 0) (unsigned out power) ()))))
 
-(fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory)) (first i32/T)] unit/T
+(fn memory-section [(out (vector/T i32/T)) (items (array/T Memory)) (first i32/T)] unit/T
   (let payload ((vector/create i32/T))
     (do (unsigned payload (- (array/length items) first))
       (iter/for-each (iter/range first (array/length items)) (lambda [i]
@@ -1214,7 +1214,7 @@
       (section out 5 payload))))
 
 ; The function name map uses absolute indices in the same order as imports and code.
-(fn/private debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
+(fn debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
   (functions (option/T (array/T text/T))) (heap Heap) (hosts (array/T i32/T)) (bodies i32/T)
   (initialize bool/T) (command bool/T) (shared bool/T)] unit/T
   (let custom ((vector/create i32/T))
@@ -1255,12 +1255,12 @@
       (section out 0 custom))))
 
 ; An import or failure reader can resolve to a callback with a parent or recursive siblings.
-(fn/private external-signature [(heap Heap) (out (vector/T i32/T)) (signature i32/T)] unit/T
+(fn external-signature [(heap Heap) (out (vector/T i32/T)) (signature i32/T)] unit/T
   (do (if (set/contains (get heap linked-signatures) signature) (set heap fixed-markers true) ())
     (unsigned out signature)))
 
 ; Resolve provisional function slots while each other kind advances its own cursor.
-(fn/private write-imports [(out (vector/T i32/T)) (heap Heap) (hosts (array/T i32/T)) (order (array/T ImportSlot))
+(fn write-imports [(out (vector/T i32/T)) (heap Heap) (hosts (array/T i32/T)) (order (array/T ImportSlot))
   (declared (vector/T i32/T)) (slots (array/T Global)) (memories (array/T Memory))
   (globals i32/T) (tables i32/T) (memory-count i32/T)
   (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))] unit/T
@@ -1318,31 +1318,31 @@
           (iter/for-each (iter/range 0 (array/length tags)) (lambda [_] (apply write (variant _ Tag)))))
         ()))))
 
-(struct/private ExportSlot [(mut kind i32/T) (mut index i32/T)])
+(struct ExportSlot [(mut kind i32/T) (mut index i32/T)])
 
-(fn/private write-export [(out (vector/T i32/T)) (name text/T) (kind i32/T) (index i32/T)] unit/T
+(fn write-export [(out (vector/T i32/T)) (name text/T) (kind i32/T) (index i32/T)] unit/T
   (do (label out name) (vector/push out kind) (unsigned out index)))
 
-(fn/private scalar [(value Value)] bool/T
+(fn scalar [(value Value)] bool/T
   (match value ((:or (Ref _) (Nullable _) (ExactRef _ _)) false) (_ true)))
 
 ; Standalone mutable packed arrays have stable text and byte identities across modules.
 ; A declared array with the same element width can carry its own nominal marker.
-(fn/private independent [(heap Heap) (type Value)] bool/T
+(fn independent [(heap Heap) (type Value)] bool/T
   (match type
     ((:or (Ref id) (Nullable id) (ExactRef id _))
       (and (>= id 0) (or (= id (get heap text-index)) (= id (get heap byte-index)))))
     (_ true)))
 
-(fn/private independent-slots [(heap Heap) (slots (array/T Value))] bool/T
+(fn independent-slots [(heap Heap) (slots (array/T Value))] bool/T
   (array/all slots (lambda [type] (independent heap type))))
 
-(fn/private private-reader [(heap Heap) (item Snapshot)] bool/T
+(fn private-reader [(heap Heap) (item Snapshot)] bool/T
   (match (get item reader)
     ((Operands type _) (independent heap type))
     ((Helper body) (and (independent-slots heap (get body parameters)) (independent-slots heap (get body results))))))
 
-(fn/private private-markers [(heap Heap)] bool/T
+(fn private-markers [(heap Heap)] bool/T
   (and (bool/! (get heap fixed-markers))
     (= (vector/length (get heap tag-imports)) 0)
     (vector/all (get heap snapshots) (lambda [item] (private-reader heap item)))
@@ -1351,7 +1351,7 @@
         (or (< (get item signature) 0) (set/contains (get heap isolated-signatures) (get item signature))))))))
 
 ; Only the generated test table is inaccessible to user code.
-(fn/private private-externals [(heap Heap) (items (array/T Function)) (externals (array/T External))] bool/T
+(fn private-externals [(heap Heap) (items (array/T Function)) (externals (array/T External))] bool/T
   (match externals
     ((:array) true)
     ((:array {kind (TestTable tests)})
@@ -1370,7 +1370,7 @@
 
 ; Host aliases have passed the import checks.
 ; A callback can override the declared result and recursive interning can add siblings.
-(fn/private independent-exports [(heap Heap) (items (array/T Function)) (base i32/T)
+(fn independent-exports [(heap Heap) (items (array/T Function)) (base i32/T)
   (count i32/T) (slot (-> i32/T i32/T))] bool/T
   (if (= count 0) true
     (let index (- (apply slot (- count 1)) base)
@@ -1385,7 +1385,7 @@
         (independent-exports heap items base (- count 1) slot) false))))
 
 ; Assign the same local number to each occurrence of the exact same chunk.
-(fn/private marker-id [(numbers (map/T text/T i32/T)) (entry (array/T i32/T))] i32/T
+(fn marker-id [(numbers (map/T text/T i32/T)) (entry (array/T i32/T))] i32/T
   (let key (text/from-code-units entry 1 (array/length entry))
     (match (map/get numbers key)
       ((Some n) n)
@@ -1393,19 +1393,19 @@
         (do (map/put numbers key n) n))))))
 
 ; Number each distinct private marker once in first-use order.
-(fn/private marker-numbers [(entries (vector/T (array/T i32/T)))] (array/T i32/T)
+(fn marker-numbers [(entries (vector/T (array/T i32/T)))] (array/T i32/T)
   (let numbers ((map/create text/T i32/T))
     (array/init (vector/length entries) (lambda [i]
       (let entry (vector/get entries i)
         (if (= (array/get entry 0) -1) (marker-id numbers entry) 0))))))
 
-(fn/private marker-digits [(out byte-array/T) (at i32/T) (id i32/T)] unit/T
+(fn marker-digits [(out byte-array/T) (at i32/T) (id i32/T)] unit/T
   (do (byte-array/set out at (- 127 (i32/& id 3)))
     (if (< id 4) () (marker-digits out (+ at 1) (i32/>>> id 2)))))
 
 ; Measure delayed markers before expanding them directly in the final module.
 ; Zero requests the full identity while positive local numbers select private markers.
-(fn/private type-entry [(target (Nullable byte-array/T)) (at i32/T) (entry (array/T i32/T)) (id i32/T)] i32/T
+(fn type-entry [(target (Nullable byte-array/T)) (at i32/T) (entry (array/T i32/T)) (id i32/T)] i32/T
   (if (!= (array/get entry 0) -1)
     (payload-words target at entry)
     (let/* [
@@ -1425,10 +1425,10 @@
         (advance end 1)))))
 
 ; Keep the type count and marker policy with the copied entries before resolving any body hints.
-(struct/private TypeSection [(entries (vector/T (array/T i32/T))) (mut count i32/T)
+(struct TypeSection [(entries (vector/T (array/T i32/T))) (mut count i32/T)
   (mut numbers (Nullable (array/T i32/T))) (mut first-direct i32/T) (mut end-direct i32/T)])
 
-(fn/private type-entries [(target (Nullable byte-array/T)) (at i32/T) (types TypeSection) (i i32/T)] i32/T
+(fn type-entries [(target (Nullable byte-array/T)) (at i32/T) (types TypeSection) (i i32/T)] i32/T
   (if (= i (vector/length (get types entries))) at
     (let/* [
       (id (match (get types numbers) ((non-null ids) (array/get ids i)) (_ 0)))
@@ -1437,15 +1437,15 @@
         (payload-field target (payload-field target at 78) 32) at))]
       (type-entries target (type-entry target start (vector/get (get types entries) i) id) types (+ i 1)))))
 
-(fn/private type-payload [(target (Nullable byte-array/T)) (start i32/T) (types TypeSection)] i32/T
+(fn type-payload [(target (Nullable byte-array/T)) (start i32/T) (types TypeSection)] i32/T
   (type-entries target (payload-field target start (get types count)) types 0))
 
-(fn/private code-payload [(target (Nullable byte-array/T)) (start i32/T) (bodies (vector/T byte-array/T))] i32/T
+(fn code-payload [(target (Nullable byte-array/T)) (start i32/T) (bodies (vector/T byte-array/T))] i32/T
   (vector/fold bodies (payload-field target start (vector/length bodies))
     (lambda [at body] (payload-bytes target at body))))
 
 ; Measure the type, code and data payloads before writing the complete module.
-(fn/private assemble [(types TypeSection) (prefix (vector/T i32/T)) (code (vector/T byte-array/T))
+(fn assemble [(types TypeSection) (prefix (vector/T i32/T)) (code (vector/T byte-array/T))
   (suffix (vector/T i32/T)) (count i32/T) (items (array/T Data)) (literals (array/T Segment))] byte-array/T
   (let/* [
     (header (byte-array/literal 0 97 115 109 1 0 0 0 1))
@@ -1484,7 +1484,7 @@
 ; @param indices-by-name Host or local function slots in export order, defaulting to consecutive slots.
 ; @param order Retained imports in declaration order, defaulting to independent groups by kind.
 ; @param explicit Explicit export labels in source order across all index spaces.
-(fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
+(export/fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T FunctionSlot) :default (array/literal _))

@@ -1,4 +1,4 @@
 ; Imports the first destination.
-(import/table left "env" "left" funcref 3)
+(export/import/table left "env" "left" funcref 3)
 ; Imports the second destination.
-(import/table right "env" "right" funcref 3)
+(export/import/table right "env" "right" funcref 3)

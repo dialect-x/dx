@@ -7,54 +7,54 @@
 (import std/text)
 
 ; Selects a checker-only program, an ordinary replay or an additional comparison.
-(enum Mode (Check) (Run) (Rows) (Collision) :derive [json/Encode])
+(export/enum Mode (Check) (Run) (Rows) (Collision) :derive [json/Encode])
 
 ; Identifies models with a separate report or specialization witness.
-(enum Probe (None) (Report) (Cache) :derive [json/Encode])
+(export/enum Probe (None) (Report) (Cache) :derive [json/Encode])
 
 ; Describes a replacement that must match exactly once in the unmodified compiler.
-(struct Edit [(file text/T) (before text/T) (after text/T)] :derive [json/Encode])
+(export/struct Edit [(file text/T) (before text/T) (after text/T)] :derive [json/Encode])
 
 ; Copies a fixed input alongside generated sources under its import name.
-(struct Support [(file text/T) (fixture text/T)] :derive [json/Encode])
+(export/struct Support [(file text/T) (fixture text/T)] :derive [json/Encode])
 
 ; Registers a generator, its case count and the checker edit it must detect.
-(struct T [(entry text/T) (name text/T) (module text/T) (count i32/T) (mode Mode) (probe Probe)
+(export/struct T [(entry text/T) (name text/T) (module text/T) (count i32/T) (mode Mode) (probe Probe)
   (edit Edit) (library text/T) (fixture text/T) (support (option/T Support))] :derive [json/Encode])
 
 ; Names a checker edit independently of the model that exercises it.
-(struct Site [(name text/T) (edit Edit)] :derive [json/Encode])
+(export/struct Site [(name text/T) (edit Edit)] :derive [json/Encode])
 
 ; Groups the ordered models with independent edits for the cross-checks.
-(struct Table [(models (array/T T)) (reporting Site) (shapeKey Site) (specialization Site) (rows Site)] :derive [json/Encode])
+(export/struct Table [(models (array/T T)) (reporting Site) (shapeKey Site) (specialization Site) (rows Site)] :derive [json/Encode])
 
 ; Lists the independent cross-checks in diagnostic order.
-(fn probes [(table Table)] (array/T Site)
+(export/fn probes [(table Table)] (array/T Site)
   (array/literal _ (get table reporting) (get table shapeKey) (get table specialization) (get table rows)))
 
-(fn/private selector [(entry text/T)] text/T
+(fn selector [(entry text/T)] text/T
   (let parts (text/split entry "-")
     (text/join (array/init (array/length parts) (lambda [i]
       (let part (array/get parts i)
         (if (= i 0) part (text/format (ascii/uppercase (text/slice part 0 1))
           (text/slice part 1 (text/code-unit-length part))))))) "")))
 
-(fn/private change [(before text/T) (after text/T) (file text/T :default "effect")] Edit
+(fn change [(before text/T) (after text/T) (file text/T :default "effect")] Edit
   (new Edit (text/format "compiler/" file ".dx") before after))
 
 ; Treating a reachable case as absent must expose a forbidden import.
-(fn/private exclude-payload [(name text/T)] Edit
+(fn exclude-payload [(name text/T)] Edit
   (let project "(project-slots scope expected parts (get entry slots) partial)"
     (change (text/format "((Some entry) " project ")")
       (text/format "((Some entry) (if (text/= (get expected name) \"" name
         "\") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) " project "))"))))
 
-(fn/private register [(module text/T) (entry text/T) (count i32/T) (mode Mode) (edit Edit)
+(fn register [(module text/T) (entry text/T) (count i32/T) (mode Mode) (edit Edit)
   (probe Probe :default (variant _ None))
   (library text/T :default "") (fixture text/T :default "") (support (option/T Support) :default (variant _ None))] T
   (new T entry (selector entry) (text/format "verify/" module ".dx") count mode probe edit library fixture support))
 
-(fn/private all [] (array/T T)
+(fn all [] (array/T T)
   (let/* [
     (run (variant Mode Run))
     (check (variant Mode Check))
@@ -726,7 +726,7 @@
           "(body/default-record (get item decl) receiver (array/literal declaration/Field))" :file "derivation")))))
 
 ; Returns the canonical selection order and every mutation site, including on focused runs.
-(fn inventory [] Table
+(export/fn inventory [] Table
   (new Table (all)
     (new Site "reporting" (change "(record-finding report work kind (array/literal _ module field))" "()"))
     (new Site "shape key" (change "(i32/^ mixed (i32/>>> mixed 16))" "0"))
@@ -734,14 +734,14 @@
     (new Site "row substitution" (change "(discharged index cache search work resolve)" "false"))))
 
 ; Rejects an ambiguous selector before either a focused run or the full suite.
-(fn check-names [(table Table)] (result/T unit/T text/T)
+(export/fn check-names [(table Table)] (result/T unit/T text/T)
   (let seen ((set/create text/T))
     (match (array/find (get table models) (lambda [item] (! (set/insert seen (get item name)))))
       ((Some item) (variant _ Err (text/format "Duplicate effect model " (get item name))))
       (_ (variant _ Ok ())))))
 
 ; Resolves selectors once in table order and reports unknown names in argument order.
-(fn select-models [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
+(export/fn select-models [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
   (let/* [
     (_ (try/result (check-names table)))
     (models (get table models))

@@ -49,7 +49,7 @@
         (match (sm/maybe-segment index 2147483647) ((Some {offset 10 location (None)}) true) (_ false))))
     (_ false)))
 
-(fn/private linear [(index sm/Index) (offset i32/T)] (option/T sm/Segment)
+(fn linear [(index sm/Index) (offset i32/T)] (option/T sm/Segment)
   (iter/fold (sm/segments index) (variant _ None) (lambda [last row]
     (if (<= (get row offset) offset) (variant _ Some row) last))))
 
@@ -126,7 +126,7 @@
               (text/= full "AAAA,C,C,C,C,C,C")
               (text/= empty ""))))))))
 
-(fn/private absent [(index sm/Index) (offset i32/T)] bool/T
+(fn absent [(index sm/Index) (offset i32/T)] bool/T
   (match (sm/maybe-lookup index offset) ((None) true) (_ false)))
 
 (test "mapped intervals use the last segment at each offset"

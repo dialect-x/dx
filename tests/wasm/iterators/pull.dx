@@ -4,13 +4,13 @@
 (import std/option)
 
 ; Counts the matching positions from two independent ranges.
-(fn pairs [(n i32/T)] i32/T
+(export/fn pairs [(n i32/T)] i32/T
   (let items (iter/zip-with (iter/range 0 n) (iter/range 1 (+ n 1))
     (lambda [a b] (if (= (+ a 1) b) 1 (trap))))
     (iter/fold items 0 (lambda [total item] (+ total item)))))
 
 ; Checks that each fresh row contains the next two consecutive items.
-(fn rows [(n i32/T)] i32/T
+(export/fn rows [(n i32/T)] i32/T
   (let/* [
     (items (iter/range 0 (* 2 n)))
     (rows (iter/zip-all (array/literal _ items items)))]
@@ -19,18 +19,18 @@
         (+ i 1) (trap))))))
 
 ; Checks a complete prefix and consumes the first nonmatching item separately.
-(fn prefix [(n i32/T)] i32/T
+(export/fn prefix [(n i32/T)] i32/T
   (let/* [
     (source (lookahead/of-iter (iter/range 0 (+ n 1))))
     (items (lookahead/take-while source (lambda [i] (< i n))))
     (count (iter/fold items 0 (lambda [i item] (if (= i item) (+ i 1) (trap)))))]
     (if (= (option/value-or (lookahead/next source) -1) n) count (trap))))
 
-(fn/private stop [(values (array/T i32/T))] (option/T i32/T)
+(fn stop [(values (array/T i32/T))] (option/T i32/T)
   (if (= (array/get values 0) 10) (variant _ None) (trap)))
 
 ; Keeps the exhausted iterator live while allocating the next large array.
-(fn released [] i32/T
+(export/fn released [] i32/T
   (let stream (iter/of-pull (array/repeat 10 786432) stop)
     (match (iter/next stream)
       ((None)

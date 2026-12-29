@@ -7,7 +7,7 @@ A single expression is shorthand for an exported zero-argument `main` returning 
 Alternatively, supply a module of `fn`, `struct` and `enum` declarations:
 
 ```lisp
-(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))
+(export/fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))
 ```
 
 A top-level `(module/name "daily counts")` gives the Wasm binary a debug name.
@@ -24,7 +24,7 @@ The compiler checks each dependency’s explicit exports in its own namespace.
 A dependency’s function label neither reserves the same name in the entry file nor keeps an unused function alive.
 Linked memories can still expose labels required by the host.
 The entry file selects the policy for the build.
-Command builds export a WASI `_start` that calls a local public `(fn main [] unit/T ...)` after module initialization.
+Command builds export a WASI `_start` that calls a local `(fn main [] unit/T ...)` after module initialization.
 Use a separate function for `start` in a command so the host does not run `main` twice.
 A plain module can use `(start main)`.
 
@@ -51,7 +51,7 @@ Named functions use the same locations, including private functions and generic 
 
 A function declaration has a name, a bracketed list of `(parameter type)` pairs, a result type and one body expression.
 By default, a library exports each public monomorphic function declared in the entry file under its local name.
-Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper.
+Declare a helper with `(fn twice [(x i32/T)] i32/T (+ x x))` and use [source exports](namespaces.md#source-exports) to share it with dX callers.
 The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.
 Modules also support the symbolic names described below.
@@ -62,7 +62,7 @@ Avoid special form names for local callbacks too.
 For example, `(select x y flag)` performs eager selection even if a local value is named `select`.
 A public function in a file imported as a namespace or in an inline namespace takes a local name without slashes.
 Its qualified name must be available.
-For example, `(namespace math (fn get [] i32/T 42))` makes `(math/get)` available to the caller.
+For example, `(namespace math (export/fn get [] i32/T 42))` makes `(math/get)` available to the caller.
 Parameters are scoped to their own function.
 Function names within a module and bound names within one signature must each be unique.
 Discards may repeat.

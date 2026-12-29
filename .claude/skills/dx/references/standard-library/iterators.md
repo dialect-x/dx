@@ -165,9 +165,9 @@ Other consumers can continue to use their references to that source.
 (import std/iter)
 (import std/option)
 
-(struct/private Tickets [(mut remaining i32/T)])
+(struct Tickets [(mut remaining i32/T)])
 
-(fn/private issue [(tickets Tickets)] (option/T i32/T)
+(fn issue [(tickets Tickets)] (option/T i32/T)
   (let n (get tickets remaining)
     (if (= n 0) (variant _ None)
       (do (set tickets remaining (- n 1)) (variant _ Some n)))))

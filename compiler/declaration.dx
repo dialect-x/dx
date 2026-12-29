@@ -7,58 +7,58 @@
 (import std/text)
 
 ; Registers consecutive zero-based positions until the first duplicate stops resolution.
-(fn register [(slots (map/T text/T i32/T)) (name text/T) (index i32/T)] bool/T
+(export/fn register [(slots (map/T text/T i32/T)) (name text/T) (index i32/T)] bool/T
   (do
     (map/put slots name index)
     (> (map/size slots) index)))
 
 ; Inspects a resolved enum constructor.
 ; Shares the name index with all cases of this specialization.
-(struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
+(export/struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
   (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T)) (slots (map/T text/T i32/T))])
 
 ; Distinguishes required inputs from omittable ones.
 ; Keeps the resolved default or marks a standard option that wraps supplied values.
-(enum Presence (Required) (Default reader/Form) (Wide reader/Form reader/Wide)
+(export/enum Presence (Required) (Default reader/Form) (Wide reader/Form reader/Wide)
   (CaseDefault reader/Form reader/Form Case) (NullDefault reader/Form) (Optional reader/Form))
 
 ; Identifies a resolved record field.
 ; Shares the name index with all fields of this specialization.
-(struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
+(export/struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
   (index i32/T) (mutable bool/T) (type signature/Type) (presence Presence) (json-optional bool/T) (width i32/T) (checked bool/T)
   (slots (map/T text/T i32/T))])
 
 ; Inspects a checked pattern.
 ; Associates the source form and subject type with a resolved test.
-(struct Pattern [(form reader/Form) (type signature/Type) (op PatternOp)])
+(export/struct Pattern [(form reader/Form) (type signature/Type) (op PatternOp)])
 ; Distinguishes pattern operations.
 ; Describes the test and the child patterns needed to match a value.
-(enum PatternOp (Wildcard) (Bind) (Alias Pattern reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
+(export/enum PatternOp (Wildcard) (Bind) (Alias Pattern reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
   (Record (array/T Field) (array/T Projection))
   (Array (array/T Pattern) Remainder)
   (Null) (Present Pattern) (Narrow Pattern)
   (Case reader/Form Case (array/T Case) (array/T Pattern)))
 ; Distinguishes an exact length from a prefix with an ignored or captured suffix.
-(enum Remainder (Exact) (Ignore) (Capture reader/Form))
+(export/enum Remainder (Exact) (Ignore) (Capture reader/Form))
 ; Matches a named record field.
 ; Keeps its label, resolved field and nested pattern together.
-(struct Projection [(label reader/Form) (field Field) (pattern Pattern)])
+(export/struct Projection [(label reader/Form) (field Field) (pattern Pattern)])
 ; Introduces a name from a checked pattern.
 ; Keeps the binder token and the type of its projected value.
-(struct Binding [(token reader/Form) (type signature/Type)])
+(export/struct Binding [(token reader/Form) (type signature/Type)])
 ; Inspects one choice of a disjunction.
 ; Records the pattern and the parameters it binds.
-(struct Alternative [(pattern Pattern) (parameters (array/T Binding))])
+(export/struct Alternative [(pattern Pattern) (parameters (array/T Binding))])
 
 ; Tracks a function input.
 ; Preserves the binder, resolved type, omission rule and any checked destructuring pattern.
-(struct Parameter [(token reader/Form) (type signature/Type) (presence Presence) (projection (option/T Alternative))])
+(export/struct Parameter [(token reader/Form) (type signature/Type) (presence Presence) (projection (option/T Alternative))])
 ; Inspects a function before checking its body.
 ; Groups the declaration with its bounds, parameters and result.
 ; The contracts flag records whether checking the body produced any callback obligations.
 ; The helpers flag enables local invocation analysis even in a body without contracts.
 ; The staged flag marks a body that contains build-time computations.
 ; The generic-targets field masks standard references and sets all bits for local specializations and method dispatch.
-(struct Function [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
+(export/struct Function [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
   (mut contracts bool/T) (mut helpers bool/T) (mut generic-targets i32/T) (mut staged bool/T) (priority (array/T i32/T)) (native (option/T signature/Type))])

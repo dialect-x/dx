@@ -1,18 +1,18 @@
-(trait Source (type Item) (read [Self] Item))
+(export/trait Source (type Item) (read [Self] Item))
 
-(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(export/fn (first A) [(xs (array/T A))] A (array/get xs 0))
 (impl Source array/T :params [A] (type Item A) (read first))
 
-(fn (read-value E (T (Source (Item E)))) [(x T)] E
+(export/fn (read-value E (T (Source (Item E)))) [(x T)] E
   (method Source read x))
 
-(fn/private (forward (T Source)) [(x T)] _
+(fn (forward (T Source)) [(x T)] _
   (read-value x))
 
-(fn (transform E (T (Source (Item E))) R) [(f (-> E R)) (x T)] R
+(export/fn (transform E (T (Source (Item E))) R) [(f (-> E R)) (x T)] R
   (apply f (read-value x)))
 
-(fn (deep E (T (Source (Item E))) (U (Source (Item T)))) [(xs U)] E
+(export/fn (deep E (T (Source (Item E))) (U (Source (Item T)))) [(xs U)] E
   (read-value (read-value xs)))
 
 (test "receiver supplies the result without an expected type"
@@ -33,10 +33,10 @@
   (let x (transform read-value (array/literal _ (array/literal _ true)))
     x))
 
-(trait Take
+(export/trait Take
   ((take E (T (Source (Item E)))) [Self T] E))
 
-(fn (pick A (B (Source (Item A)))) [(s i32/T) (xs B)] A
+(export/fn (pick A (B (Source (Item A)))) [(s i32/T) (xs B)] A
   (read-value xs))
 
 (impl Take i32/T (take pick))

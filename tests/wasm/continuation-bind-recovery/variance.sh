@@ -25,14 +25,14 @@ valid_bind() {
 child='(type $step (func)) (type $base (sub (cont $step))) (type $task (sub $base (cont $step)))'
 cell='(type $cell (struct (field (ref $task))))'
 record_input=('(param anyref)' '(param (ref $cell))')
-valid_bind child '\(cont/type/private [[:alnum:]_]+ \(FnRef \[\]\) :wasm/open :wasm/parent ' \
+valid_bind child '\(cont/type [[:alnum:]_]+ \(FnRef \[\]\) :wasm/open :wasm/parent ' \
   "${record_input[@]}" "$child $cell"
 valid_bind parent ':wasm/parent ' \
   '(param (ref $base)) (result (ref $task))' '(param (ref $task)) (result (ref $base))' "$child"
-valid_bind record '\(struct/private ' "${record_input[@]}" '(type $cell (struct (field i32)))'
-valid_bind named '\(cont/type/private [[:alnum:]_]+ [[:alnum:]_]+ :wasm/open\)' \
+valid_bind record '\(struct ' "${record_input[@]}" '(type $cell (struct (field i32)))'
+valid_bind named '\(cont/type [[:alnum:]_]+ [[:alnum:]_]+ :wasm/open\)' \
   "${record_input[@]}" '(type $step (sub (func))) (type $task (sub (cont $step))) '"$cell"
-valid_bind task '\(cont/type/private ' \
+valid_bind task '\(cont/type ' \
   "${record_input[@]}" '(type $step (func)) (type $task (sub (cont $step))) '"$cell"
 valid_bind leaf ':wasm/parent ' \
   '(param (ref $base)) (result (ref $leaf))' '(param (ref $leaf)) (result (ref $base))' \

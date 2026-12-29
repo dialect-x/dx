@@ -4,10 +4,10 @@
 (import std/glob)
 (import std/text)
 
-(fn/private parse [(s text/T)] glob/T
+(fn parse [(s text/T)] glob/T
   (match (glob/try-compile s) ((Ok g) g) (_ (trap))))
 
-(fn/private valid [(name text/T) (source text/T) (path text/T) (count i32/T)] unit/T
+(fn valid [(name text/T) (source text/T) (path text/T) (count i32/T)] unit/T
   (let input (array/repeat source count)
     (sample/measure name
       (lambda [] (array/map input parse))
@@ -15,7 +15,7 @@
         (and (= (array/length results) count)
           (array/all results (lambda [g] (glob/matches g path))))))))
 
-(fn/private invalid [(name text/T) (source text/T) (offset i32/T)] unit/T
+(fn invalid [(name text/T) (source text/T) (offset i32/T)] unit/T
   (let input (array/repeat source 1024)
     (sample/measure name
       (lambda [] (array/map input glob/try-compile))
@@ -24,7 +24,7 @@
           (array/all results (lambda [result]
             (match result ((Err (InvalidEscape at)) (= at offset)) (_ false)))))))))
 
-(fn/private check [(name text/T) (source text/T) (path text/T) (count i32/T) (expected bool/T)] unit/T
+(fn check [(name text/T) (source text/T) (path text/T) (count i32/T) (expected bool/T)] unit/T
   (let/* [
     (g (parse source))
     (paths (array/repeat path count))]
@@ -35,7 +35,7 @@
           (array/all results (lambda [result] (bool/= result expected))))))))
 
 ; The first name matches exactly and the next two match only the wildcard.
-(fn/private mixed [(name text/T) (source text/T) (hits i32/T)] unit/T
+(fn mixed [(name text/T) (source text/T) (hits i32/T)] unit/T
   (let/* [
     (g (parse source))
     (files (array/literal text/T

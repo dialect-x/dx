@@ -29,10 +29,10 @@ done
 # A supported group survives whole-module recovery but is absent from a selection.
 group_input complete '(rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func)))) (func (type $cb))'
 recover_edit complete
-grep -Eq '\(fn/type [a-zA-Z0-9_]+ \(FnRef \[\]\) :wasm/open\)' "$work/complete.dx"
+grep -Eq '\(export/fn/type [a-zA-Z0-9_]+ \(FnRef \[\]\) :wasm/open\)' "$work/complete.dx"
 grep -Fq '(wasm/rec [' "$work/complete.dx"
 "${engine[@]}" "$work/recover.wasm" ok <"$work/complete.wasm" >"$work/pruned.dx"
-if grep -Eq '\(fn/type |\(wasm/rec ' "$work/pruned.dx"; then exit 1; fi
+if grep -Eq '\(export/fn/type |\(wasm/rec ' "$work/pruned.dx"; then exit 1; fi
 compile_edit pruned
 for name in mixed-table mixed-parameter mixed-callback; do
   cmp "$work/pruned.dx" "$work/$name.dx"

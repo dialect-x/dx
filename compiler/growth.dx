@@ -11,23 +11,23 @@
 (import std/vector)
 
 ; Identify each type parameter by its defining namespace and binder position.
-(type/alias/private Slot (pair/T text/T i32/T))
-(struct/private Target [(slot Slot) (depth i32/T) (site signature/Type)])
-(struct/private Edge [(from Slot) (to Target)])
+(type/alias Slot (pair/T text/T i32/T))
+(struct Target [(slot Slot) (depth i32/T) (site signature/Type)])
+(struct Edge [(from Slot) (to Target)])
 
 ; Tracks parameter flow between generic record fields and enum payloads.
-(struct/opaque T [(graph (digraph/T Slot)) (wrapped (vector/T Edge))])
+(export/struct/opaque T [(graph (digraph/T Slot)) (wrapped (vector/T Edge))])
 
 ; Starts an empty graph for one program check.
-(fn create [] T
+(export/fn create [] T
   (new T (digraph/create) (vector/create)))
 
 ; Keep the target path for each sibling while descending through nested field types.
-(struct/private Pending [(type signature/Type) (depth i32/T) (targets (list/T Target)) (rest (Nullable Pending))])
+(struct Pending [(type signature/Type) (depth i32/T) (targets (list/T Target)) (rest (Nullable Pending))])
 
 ; Push arguments from right to left to preserve declaration order for diagnostics.
 ; Generic parameter names follow the constructor name at index zero.
-(fn/private children [(type signature/Type) (count i32/T) (depth i32/T)
+(fn children [(type signature/Type) (count i32/T) (depth i32/T)
   (targets (list/T Target)) (rest (Nullable Pending))] (Nullable Pending)
   (if (= count 0) rest
     (let/* [
@@ -43,7 +43,7 @@
 
 ; A variable can flow into several parameters in a nested application.
 ; Only the innermost direct argument passes it through unchanged.
-(fn/private visit [(state T) (owner text/T) (input signature/Type) (depth i32/T)
+(fn visit [(state T) (owner text/T) (input signature/Type) (depth i32/T)
   (targets (list/T Target)) (rest (Nullable Pending))] unit/T
   (let/* [
     (type (signature/underlying input))
@@ -62,12 +62,12 @@
       (_ ()))))
 
 ; Records a resolved member type after transparent aliases have been expanded.
-(fn observe [(state T) (owner text/T) (type signature/Type)] unit/T
+(export/fn observe [(state T) (owner text/T) (type signature/Type)] unit/T
   (visit state owner type 0 (list/empty) (ref/null Pending)))
 
 ; Rejects cycles that wrap a parameter on each trip through the declarations.
 ; Permutations and cycles that replace a parameter with a constant stay finite.
-(fn check [(state T)] (result/T unit/T signature/Error)
+(export/fn check [(state T)] (result/T unit/T signature/Error)
   (let/* [
     (graph (get state graph))
     (wrapped (get state wrapped))

@@ -27,7 +27,7 @@ These signatures are distinct.
 
 ```dx
 (global (mut count) i32/T 0)
-(fn/private store [(n i32/T)] unit/T (global/set count n))
+(fn store [(n i32/T)] unit/T (global/set count n))
 
 (fn answer [] i32/T
   (let/* [
@@ -53,9 +53,9 @@ If any handler returns an existing pair, the compiler preserves that reference.
 
 ```dx
 (import std/pair)
-(fn/private split [(n i32/T)] (pair/T i32/T i64/T)
+(fn split [(n i32/T)] (pair/T i32/T i64/T)
   (pair/make n (i64/literal "2")))
-(fn/private sum [(f (FnRef i32/T [i32/T i64/T]))] i32/T
+(fn sum [(f (FnRef i32/T [i32/T i64/T]))] i32/T
   (let [x y] (apply f 40)
     (+ x (i64/low-bits y))))
 (fn run [] i32/T (sum (ref/values split)))
@@ -67,7 +67,7 @@ Only `(ref/values split)` has the two-result signature required by `sum`.
 For a callback returning an ordinary integer, pass its typed function reference directly.
 
 ```dx
-(fn/private step [(n i32/T)] i32/T (+ n 1))
+(fn step [(n i32/T)] i32/T (+ n 1))
 (fn answer [] i32/T
   (let k (cont/new (ref/func step))
     (cont/resume k 41)))
@@ -94,7 +94,7 @@ For example, this function stores a continuation and resumes it with one integer
 ```dx
 (type/alias Job (cont/T i32/T i32/T))
 (table jobs (Nullable Job) 2)
-(fn/private step [(n i32/T)] i32/T (+ n 1))
+(fn step [(n i32/T)] i32/T (+ n 1))
 (fn run [] i32/T
   (do
     (table/set jobs 0 (cont/new (ref/func step)))
@@ -116,7 +116,7 @@ Here `21` fixes `A` to `i32/T`, so the continuation returns two i32 values.
 
 ```dx
 (import std/pair)
-(fn/private (duplicate A) [(x A)] (pair/T A A)
+(fn (duplicate A) [(x A)] (pair/T A A)
   (pair/make x x))
 (fn answer [] i32/T
   (let [a b] (cont/resume (cont/new (ref/values duplicate)) 21)
@@ -159,9 +159,9 @@ The callback still receives both values when resumed.
 
 ```dx
 (import std/pair)
-(fn/private (both A B) [(x A) (y B)] (pair/T A B)
+(fn (both A B) [(x A) (y B)] (pair/T A B)
   (pair/make x y))
-(fn/private begin-job [] (cont/T i64/T [i32/T i64/T])
+(fn begin-job [] (cont/T i64/T [i32/T i64/T])
   (cont/bind (cont/new (ref/values both)) 40))
 (fn answer [] i32/T
   (let [x y] (cont/resume (begin-job) (i64/literal "2"))

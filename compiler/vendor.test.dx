@@ -4,7 +4,7 @@
 (import std/result)
 (import vendor)
 
-(fn/private inputs [(name text/T) (file text/T)] (map/T text/T lock/Entry)
+(fn inputs [(name text/T) (file text/T)] (map/T text/T lock/Entry)
   (let/* [
     (entries ((map/create text/T lock/Entry)))
     (entry (new lock/Entry "repo" "commit" "abc" (array/literal _ "lib.dx" file) (map/create) (variant _ None)))]

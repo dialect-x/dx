@@ -4,14 +4,14 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private exports-function [(exports (list/T wasm/Export)) (name text/T)] bool/T
+(fn exports-function [(exports (list/T wasm/Export)) (name text/T)] bool/T
   (list/any exports (lambda [entry]
     (match (get entry kind)
       ((Function) (text/= (get entry name) name))
       (_ false)))))
 
 ; Classifies a validated compiler artifact without instantiating it.
-(fn kind [(bytes byte-array/T)] text/T
+(export/fn kind [(bytes byte-array/T)] text/T
   (match (wasm/exports bytes)
     ((Ok exports)
       (if (exports-function exports "_start") "command"

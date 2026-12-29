@@ -1,19 +1,19 @@
 (import app/tree)
 
 ; Creates the replacement node.
-(import/fn child "mutation" "child" [] tree/Node)
+(export/import/fn child "mutation" "child" [] tree/Node)
 
 ; Provides an array containing another child.
-(import/fn required "mutation" "required" [] (array/T tree/Node))
+(export/import/fn required "mutation" "required" [] (array/T tree/Node))
 
 ; Provides an array containing a null slot.
-(import/fn optional "mutation" "optional" [] (array/T (Nullable tree/Node)))
+(export/import/fn optional "mutation" "optional" [] (array/T (Nullable tree/Node)))
 
 ; Replaces the first child after narrowing the array.
-(import/fn replace "mutation" "replace" [eq/T tree/Node] tree/Node)
+(export/import/fn replace "mutation" "replace" [eq/T tree/Node] tree/Node)
 
 ; Checks both views of each slot before and after mutation in another module.
-(fn run [] bool/T
+(export/fn run [] bool/T
   (let/* [
     (n (child))
     (xs (required))

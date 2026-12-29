@@ -6,11 +6,11 @@
 (import std/result)
 (import std/text)
 
-(enum/private Selection (Key text/T) (Pointer pointer/T))
-(struct/private Query [(selection Selection) (fallback (option/T text/T))])
-(enum/private Problem (Syntax json/LinePosition) (Encoding i64/T) (Lookup i64/T pointer/Error))
+(enum Selection (Key text/T) (Pointer pointer/T))
+(struct Query [(selection Selection) (fallback (option/T text/T))])
+(enum Problem (Syntax json/LinePosition) (Encoding i64/T) (Lookup i64/T pointer/Error))
 
-(fn/private emit-field [(query Query) (previous i64/T) (line text/T)] (result/T i64/T Problem)
+(fn emit-field [(query Query) (previous i64/T) (line text/T)] (result/T i64/T Problem)
   (let/* [
     (number (i64/+ previous (i64/literal "1")))
     (value (try/result (json/read line) :map-error (lambda [at]
@@ -32,7 +32,7 @@
           ((Ok output) (do (cli/println output) (variant _ Ok number)))
           ((Err _) (raise (variant _ Encoding number))))))))
 
-(fn/private diagnostic [(problem Problem)] text/T
+(fn diagnostic [(problem Problem)] text/T
   (match problem
     ((Syntax at) (text/format at ": invalid JSON"))
     ((Lookup line error) (text/format "line " line ": " error))
@@ -40,7 +40,7 @@
 
 (impl text/Display Problem (display diagnostic))
 
-(fn/private run [(query Query)] unit/T
+(fn run [(query Query)] unit/T
   (do
     (cli/or-exit (cli/fold-stdin-lines (i64/literal "0")
       (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field query n line))))
@@ -54,12 +54,12 @@
 ;     ((Ok "[null,9007199254740993]") true)
 ;     (_ false)))
 ; ```
-(fn/private fallback [(source text/T)] (result/T text/T text/T)
+(fn fallback [(source text/T)] (result/T text/T text/T)
   (let value (try/result (json/read source)
     :map-error (lambda [at] (text/format "invalid --default JSON at UTF-16 offset " at)))
     (result/map-error (json/write value) (lambda [_] "cannot encode --default JSON"))))
 
-(fn/private choose [(pointer bool/T) (key text/T) (missing (option/T text/T))] (result/T Query text/T)
+(fn choose [(pointer bool/T) (key text/T) (missing (option/T text/T))] (result/T Query text/T)
   (let/* [
     (selection (if pointer
       (variant Selection Pointer (try/result (pointer/try-parse key)

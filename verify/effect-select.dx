@@ -10,21 +10,21 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private module-name [(item model/T)] text/T
+(fn module-name [(item model/T)] text/T
   (let file (get item module)
     (match (text/split-once file "/")
       ((Some ["verify" local]) :when (text/ends-with local ".dx")
         (text/slice-code-units local 0 (- (text/code-unit-length local) 3)))
       (_ (trap)))))
 
-(fn/private fixture [(path text/T)] text/T
+(fn fixture [(path text/T)] text/T
   (text/format "(effect-check/fixture " (json/quote path) ")"))
 
 ; Generate one writer per shared import before starting any parallel sessions.
-(fn/private setup [(items (array/T model/T))] (result/T text/T text/T)
+(fn setup [(items (array/T model/T))] (result/T text/T text/T)
   (let/* [
     (seen ((map/create text/T text/T)))
     (lines ((vector/create text/T)))
@@ -44,11 +44,11 @@
             (_ ()))
           (if (text/= library "") (variant _ Ok ())
             (add (text/format library ".dx") (text/format "(" (module-name item) "/" library ")")))))))))]
-    (variant _ Ok (text/format "(fn/private setup [] unit/T\n  (do\n"
+    (variant _ Ok (text/format "(fn setup [] unit/T\n  (do\n"
       (text/join (array/of-vector lines) "\n") "\n    ()))\n\n"))))
 
 ; Builds a typed dispatch function using only the selected generator modules.
-(fn driver [(items (array/T model/T))] (result/T text/T text/T)
+(export/fn driver [(items (array/T model/T))] (result/T text/T text/T)
   (let/* [
     (seen ((set/create text/T)))
     (modules (array/filter (array/map items module-name) (lambda [name] (set/insert seen name))))
@@ -60,11 +60,11 @@
     (variant _ Ok (text/format "(import effect-check)\n(import std/json)\n(import std/text)\n"
       (text/join imports "\n") "\n\n"
       (try/result (setup items))
-      "(fn/private generate [(name text/T)] json/T\n  (match name\n"
+      "(fn generate [(name text/T)] json/T\n  (match name\n"
       (text/join cases "\n") "\n    (_ (trap))))\n\n"
       "; Runs the selected model generators.\n(fn main [] unit/T (effect-check/run setup generate))\n"))))
 
-(fn/private schedule [(items (array/T model/T))] text/T
+(fn schedule [(items (array/T model/T))] text/T
   (text/join (array/map items (lambda [item]
     (text/format (get item name) " " (get item count) " "
       (match (get item mode)

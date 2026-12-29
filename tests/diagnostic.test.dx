@@ -34,7 +34,7 @@
       ((Ok line) (text/= line "{\"event\":\"failure\",\"phase\":\"check\",\"file\":\"a\\nb\",\"issues\":[{\"path\":[\"0\",2],\"reason\":\"bad\\nport\"}],\"truncated\":true}"))
       (_ false))))
 
-(fn/private events [(input (array/T d/Outcome)) (every i32/T)] (array/T d/T)
+(fn events [(input (array/T d/Outcome)) (every i32/T)] (array/T d/T)
   (let out ((vector/create d/T))
     (do
       (d/process "scan" (iter/of-array input) (lambda [event] (vector/push out event)) :every every)

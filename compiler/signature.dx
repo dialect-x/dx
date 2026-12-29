@@ -19,74 +19,74 @@
 
 ; Identifies a type independently of its arguments.
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
-(enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
+(export/enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ; Tracks a resolved record field or a literal immutable array position.
-(enum Step (Field declaration/Field reader/Form) (Index i32/T))
+(export/enum Step (Field declaration/Field reader/Form) (Index i32/T))
 ; Links a callback to its enclosing parameter, reversed projection path and optional case.
-(struct Dependency [(binding RowBinding) (entry reader/Form) (steps (list/T Step))])
+(export/struct Dependency [(binding RowBinding) (entry reader/Form) (steps (list/T Step))])
 ; Identifies a whole callback parameter or one case of a result parameter.
-(struct RowBinding [(slot i32/T) (tag text/T)])
+(export/struct RowBinding [(slot i32/T) (tag text/T)])
 
 ; Records fixed imports, local helper rows and dependencies on enclosing parameters.
 ; A projection selects a result case within a positional slot.
-(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))
+(export/struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))
   (projections (array/T RowBinding))])
 
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
 ; On a callback, null leaves host access unbounded and an empty row forbids host calls.
 ; A native callback or continuation can carry its declaring definition in native-id.
-(struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
+(export/struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
   (permissions (Nullable Effects)) (native-id (Nullable symbol/Definition))])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
-(fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
+(export/fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
   (new Type file token name head args (ref/null Effects) (ref/null symbol/Definition)))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
-(struct Associated [(name text/T) (type Type)])
+(export/struct Associated [(name text/T) (type Type)])
 ; Tracks a generic constraint.
 ; Associates a parameter slot and binder with the required trait declaration.
-(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (mut items (array/T Associated))])
+(export/struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (mut items (array/T Associated))])
 ; A constructor can learn its type from another branch.
 ; A generic call needs an enclosing expectation or another argument of its caller.
 
 ; Decides whether inference may retry an expression.
 ; Distinguishes invalid syntax from missing argument or sibling evidence.
-(enum Demand (Invalid) (Argument) (Sibling) (Partial reader/Form Constructor))
+(export/enum Demand (Invalid) (Argument) (Sibling) (Partial reader/Form Constructor))
 ; Reports an unsuccessful type check.
 ; Keeps the source and offending token with a message and inference demand.
-(struct Error [(source source/Source) (token reader/Form) (message text/T) (demand Demand)])
+(export/struct Error [(source source/Source) (token reader/Form) (message text/T) (demand Demand)])
 
 ; Diagnoses a failure outside a resolution context.
 ; Attaches a message to an explicit source and token.
-(fn problem [(source source/Source) (token reader/Form) (message text/T)] Error
+(export/fn problem [(source source/Source) (token reader/Form) (message text/T)] Error
   (new Error source token message (variant _ Invalid)))
 
 ; Resolves a concrete projection in a function or method.
 ; Checks the requested trait before selecting the item from its declaring trait.
-(type/alias Resolver (-> symbol/T text/T symbol/Definition symbol/Definition text/T Type (result/T (option/T Type) Error)))
+(export/type Resolver (-> symbol/T text/T symbol/Definition symbol/Definition text/T Type (result/T (option/T Type) Error)))
 
-(type/alias/private AliasNames (set/T (pair/T text/T text/T)))
+(type/alias AliasNames (set/T (pair/T text/T text/T)))
 
 ; Indexes the active prefix of a deep expansion.
 ; Older contexts retain their written path and can restore it after a sibling finishes.
-(struct/private AliasIndex [(mut members AliasNames) (mut items (list/T symbol/Definition)) (mut depth i32/T)])
-(struct/private AliasPath [(items (list/T symbol/Definition)) (depth i32/T) (native bool/T) (index (Nullable AliasIndex))])
+(struct AliasIndex [(mut members AliasNames) (mut items (list/T symbol/Definition)) (mut depth i32/T)])
+(struct AliasPath [(items (list/T symbol/Definition)) (depth i32/T) (native bool/T) (index (Nullable AliasIndex))])
 
-(fn/private empty-alias-path [] AliasPath
+(fn empty-alias-path [] AliasPath
   (new AliasPath (list/empty) 0 false (ref/null AliasIndex)))
 
-(fn/private alias-names [(items (list/T symbol/Definition))] AliasNames
+(fn alias-names [(items (list/T symbol/Definition))] AliasNames
   (let names ((set/create (pair/T text/T text/T)))
     (do
       (list/for-each items (lambda [item] (do (set/insert names (symbol/result-key item)) ())))
       names)))
 
-(fn/private trim-alias-index [(members AliasNames) (items (list/T symbol/Definition)) (count i32/T)]
+(fn trim-alias-index [(members AliasNames) (items (list/T symbol/Definition)) (count i32/T)]
   (list/T symbol/Definition)
   (if (<= count 0) items
     (match items
@@ -96,7 +96,7 @@
       (_ (trap)))))
 
 ; Normal resumption only pops a suffix from the most recently checked path.
-(fn/private align-alias-index [(index AliasIndex) (path AliasPath)] unit/T
+(fn align-alias-index [(index AliasIndex) (path AliasPath)] unit/T
   (let items (get path items)
     (if (ref/same items (get index items)) ()
       (let retained (trim-alias-index (get index members) (get index items) (- (get index depth) (get path depth)))
@@ -105,14 +105,14 @@
           (set index items items)
           (set index depth (get path depth)))))))
 
-(fn/private alias-active [(path AliasPath) (item symbol/Definition)] bool/T
+(fn alias-active [(path AliasPath) (item symbol/Definition)] bool/T
   (match (get path index)
     ((non-null index)
       (do (align-alias-index index path)
         (set/contains (get index members) (symbol/result-key item))))
     (null (contains-definition (get path items) item))))
 
-(fn/private extend-alias-path [(path AliasPath) (item symbol/Definition)] AliasPath
+(fn extend-alias-path [(path AliasPath) (item symbol/Definition)] AliasPath
   (let/* [
     (items (list/prepend item (get path items)))
     (depth (+ (get path depth) 1))
@@ -130,66 +130,66 @@
 
 ; Resolves written types within a declaration.
 ; Tracks visibility, display scope and in-scope type variables.
-(struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
+(export/struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
   (variables (map/T text/T (Nullable Type))) (aliases AliasPath) (public-interface bool/T) (can-project bool/T)
   (ambiguous (array/T text/T)) (closed bool/T)])
 
 ; Completes a checked boundary or requests another annotation before checking its wrapper.
-(enum Boundary
+(export/enum Boundary
   (Resolved Type)
   (Request reader/Form (-> Type (result/T Boundary Error)))
   (Annotation reader/Form (-> Type (result/T Boundary Error))))
 
 ; Checks a callback contract or wrapper in its defining context.
 ; Bare symbols enter the annotation reader directly.
-(type/alias CallbackBoundary (FnRef Context reader/Form bool/T (result/T Boundary Error)))
+(export/type CallbackBoundary (FnRef Context reader/Form bool/T (result/T Boundary Error)))
 
 ; Resolves an alias body where the caller can enforce a callback contract.
 ; Only a result can supply fresh callback positions beneath a standard wrapper.
-(struct Contract [(resolve CallbackBoundary) (returned bool/T)])
+(export/struct Contract [(resolve CallbackBoundary) (returned bool/T)])
 
 ; Starts checking a declaration.
 ; Prepares its resolution environment and selects the display namespace.
 ; @param can-project Enables `type/of` in a function, method or test scope.
-(fn context [(index symbol/T) (item symbol/Definition) (display text/T)
+(export/fn context [(index symbol/T) (item symbol/Definition) (display text/T)
   (can-project bool/T :default false)] Context
   (new Context index display item (map/create) (empty-alias-path) (! (get item private)) can-project (array/literal _) false))
 
 ; Resolves types inside an implementation.
 ; Relaxes public interface checks for local annotations.
-(fn for-body [(ctx Context)] Context
+(export/fn for-body [(ctx Context)] Context
   (with ctx {public-interface false}))
 
 ; Preserves shadowing when a build-time expression crosses a type parameter scope.
-(fn for-compile [(ctx Context) (item symbol/Definition)] Context
+(export/fn for-compile [(ctx Context) (item symbol/Definition)] Context
   (with ctx {item item public-interface false closed true}))
 
 ; Locates the current declaration.
 ; @returns the source associated with the active context.
-(fn source [(ctx Context)] source/Source (get (get ctx item) source))
+(export/fn source [(ctx Context)] source/Source (get (get ctx item) source))
 
 ; Diagnoses an invalid annotation.
 ; Uses the current source to anchor the supplied message at the offending token.
-(fn error [(ctx Context) (token reader/Form) (message text/T)] Error
+(export/fn error [(ctx Context) (token reader/Form) (message text/T)] Error
   (problem (source ctx) token message))
 
 ; Displays a type error.
 ; Prefixes its message with the file, line and column.
-(fn format-error [(problem Error)] text/T
+(export/fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
 ; Reports the number of type arguments at a type or method name.
-(fn arity-error [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
+(export/fn arity-error [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
   (kind text/T :default "type")] Error
   (error ctx token (text/format kind " '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))
 
-(fn/private contains-definition [(stack (list/T symbol/Definition)) (item symbol/Definition)] bool/T
+(fn contains-definition [(stack (list/T symbol/Definition)) (item symbol/Definition)] bool/T
   (match stack
     ((Empty) false)
     ((Link first rest) (or (ref/same first item) (contains-definition rest item)))))
 
 ; Validate declarations and imported specializations in the defining scope.
-(fn/private parameter-name [(ctx Context) (token reader/Form)] (result/T text/T Error)
+(fn parameter-name [(ctx Context) (token reader/Form)] (result/T text/T Error)
   (match (get token value)
     ((Symbol name) :when (! (name/valid-type-parameter name))
       (raise (error ctx token (text/format "invalid type parameter '" name "'. Choose an unqualified name that is not reserved"))))
@@ -199,11 +199,11 @@
     (_ (raise (error ctx token "unsupported generic parameter")))))
 
 ; Only a missing name can produce a null lookup.
-(fn/private bind-variable [(ctx Context) (name text/T) (type Type)] unit/T
+(fn bind-variable [(ctx Context) (name text/T) (type Type)] unit/T
   (map/put (get ctx variables) name (ref/nullable type)))
 
 ; Aliases and record fields see the defining module and its own parameters.
-(fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
+(fn instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases AliasPath) (public-interface bool/T)]
   (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface false (array/literal _) false)
@@ -215,13 +215,13 @@
       (variant _ Ok child))))
 
 ; Use declaration identities so an import alias cannot hide part of the cycle.
-(fn/private alias-name [(ctx Context) (item symbol/Definition)] text/T
+(fn alias-name [(ctx Context) (item symbol/Definition)] text/T
   (let/* [
     (owner (get item owner))
     (name (symbol/spelling (get ctx index) owner item))]
     (if (or (text/= owner "") (text/= owner (entry ctx))) name (text/format owner "/" name))))
 
-(fn/private cycle [(ctx Context) (item symbol/Definition) (stack (list/T symbol/Definition))
+(fn cycle [(ctx Context) (item symbol/Definition) (stack (list/T symbol/Definition))
   (path (list/T text/T))] text/T
   (match stack
     ((Empty) (trap))
@@ -231,24 +231,24 @@
           (cycle ctx item rest labels))))))
 
 ; Keeps a suspended alias body in its defining scope.
-(struct/private AliasRead [(context Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))])
-(enum/private HeadWork (HeadReady Head) (HeadRead AliasRead))
+(struct AliasRead [(context Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))])
+(enum HeadWork (HeadReady Head) (HeadRead AliasRead))
 
-(fn/private ready-head [(head Head)] (result/T HeadWork Error)
+(fn ready-head [(head Head)] (result/T HeadWork Error)
   (variant _ Ok (variant HeadWork HeadReady head)))
 
-(fn/private read-head [(ctx Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))]
+(fn read-head [(ctx Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))]
   (result/T HeadWork Error)
   (variant _ Ok (variant HeadWork HeadRead (new AliasRead ctx body contract finish))))
 
-(fn/private finish-head [(work HeadWork)] (result/T Head Error)
+(fn finish-head [(work HeadWork)] (result/T Head Error)
   (match work
     ((HeadReady head) (variant _ Ok head))
     ((HeadRead item)
       (variant _ Ok (apply (get item finish) (try/result (read-alias item (ref/null TypeFrame))))))))
 
 ; Only bare, parameterless aliases can forward without a substitution.
-(fn/private forward [(ctx Context) (body reader/Form) (contract (Nullable Contract))
+(fn forward [(ctx Context) (body reader/Form) (contract (Nullable Contract))
   (cache bool/T) (path (vector/T symbol/Definition))
   (finish (-> Type Head))]
   (result/T HeadWork Error)
@@ -263,7 +263,7 @@
           (_ (variant _ None))))
       (_ (variant _ None))))]
     (match next
-      ((Some (:as {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))}
+      ((Some (:as {form {value (Group 40 (:array {value (Symbol "type/alias")}
         {value (Symbol _)} (:as {value (Symbol _)} written)))}} target))
         :when (! (and (get target private) (get ctx public-interface)))
         (do
@@ -277,14 +277,14 @@
               public-interface (! (get target private))}) written contract cache path finish)))))
       (_ (read-head ctx body contract finish)))))
 
-(fn/private alias-head [(ctx Context) (token reader/Form) (item symbol/Definition) (value Type)] Head
+(fn alias-head [(ctx Context) (token reader/Form) (item symbol/Definition) (value Type)] Head
   (let base (underlying value)
     (do
       (if (restricted-input base) (report ctx token base) ())
       (variant _ Alias item value))))
 
 ; Forwarded spellings share the body while retaining their own reference reports.
-(fn/private finish-forward [(ctx Context) (path (vector/T symbol/Definition))
+(fn finish-forward [(ctx Context) (path (vector/T symbol/Definition))
   (contract (Nullable Contract)) (cache bool/T) (value Type)] unit/T
   (let base (underlying value)
     (vector/for-each path (lambda [item]
@@ -295,7 +295,7 @@
             (_ ())) ())
         (if cache (symbol/remember-alias (get ctx index) item (get ctx display-owner) contract value) ()))))))
 
-(fn/private closed-alias [(child Context) (body reader/Form) (contract (Nullable Contract))
+(fn closed-alias [(child Context) (body reader/Form) (contract (Nullable Contract))
   (parent Context) (token reader/Form) (cache bool/T)] (result/T HeadWork Error)
   (let/* [
     (path ((vector/create symbol/Definition)))]
@@ -304,7 +304,7 @@
         (finish-forward child path contract cache value)
         (alias-head parent token (get child item) value))))))
 
-(fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
+(fn expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)
   (contract (Nullable Contract))] (result/T HeadWork Error)
   (if (alias-active (get ctx aliases) item)
@@ -329,39 +329,39 @@
             (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload"))
             (read-head child body contract finish)))))))
 
-(fn/private type-params [(head reader/Form)] (array/T reader/Form)
+(fn type-params [(head reader/Form)] (array/T reader/Form)
   (match (get head value)
     ((Group 40 items) items)
     (_ (array/literal reader/Form head))))
 
 ; Validates the runtime identity of a cast target.
 ; @returns the entry namespace of the current program.
-(fn entry [(ctx Context)] text/T (symbol/entry (get ctx index)))
+(export/fn entry [(ctx Context)] text/T (symbol/entry (get ctx index)))
 
 ; Returns the symbol table used to resolve declarations in this context.
-(fn index [(ctx Context)] symbol/T (get ctx index))
+(export/fn index [(ctx Context)] symbol/T (get ctx index))
 
 ; Resolves names in the defining namespace.
 ; @returns the owner of the declaration under inspection.
-(fn owner [(ctx Context)] text/T
+(export/fn owner [(ctx Context)] text/T
   (get (get ctx item) owner))
 
 ; Identifies the namespace that determines visible spellings in resolved types.
-(fn display-owner [(ctx Context)] text/T (get ctx display-owner))
+(export/fn display-owner [(ctx Context)] text/T (get ctx display-owner))
 
 ; Specializes fields or enum payloads.
 ; Checks the argument count and binds the declaration parameters to actual types.
-(fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)
+(export/fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
   (let/* [
     (params (type-params head))
     (wanted (- (array/length params) 1))
     (actual (array/length args))]
     (if (= wanted actual)
-      (instantiate ctx item params args (empty-alias-path) public-interface)
+      (instantiate ctx item params args (empty-alias-path) (and public-interface (! (get item private))))
       (raise (arity-error ctx head (symbol/spelling (get ctx index) (get ctx display-owner) item) wanted actual)))))
 
-(fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbol/Definition Error)
+(fn lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbol/Definition Error)
   (let/* [
     (owner (get (get ctx item) owner))
     (item (try/result (symbol/lookup (get ctx index) owner (variant _ Type) name)
@@ -374,20 +374,20 @@
 
 ; Inside a native signature each named callback or continuation denotes its declaration.
 ; Its own slots are checked in the declaring namespace.
-(fn/private native-alias [(item symbol/Definition)] bool/T
+(fn native-alias [(item symbol/Definition)] bool/T
   (match (get (get item form) value)
-    ((Group 40 (:array {value (Symbol (:or "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol (:or "fn/type" "cont/type"))} :rest)) true)
     (_ false)))
 
 ; Distinguishes an explicit continuation declaration from a continuation made from a named callback.
-(fn named-continuation [(type Type)] bool/T
+(export/fn named-continuation [(type Type)] bool/T
   (match type
     ({name "cont/T" native-id (non-null {form {value (Group 40 (:array
-      {value (Symbol (:or "cont/type" "cont/type/private"))} :rest))}})} true)
+      {value (Symbol "cont/type")} :rest))}})} true)
     (_ false)))
 
 ; Keep back-edges as references when resolving the declaration's callback.
-(fn/private declared-callback [(index symbol/T) (item symbol/Definition)] (result/T Type Error)
+(fn declared-callback [(index symbol/T) (item symbol/Definition)] (result/T Type Error)
   (match (get (get item form) value)
     ((Group 40 (:array _ _ body :rest))
       (let ctx (with (context index item (get item owner)) {aliases (extend-alias-path (empty-alias-path) item)})
@@ -397,13 +397,13 @@
     (_ (trap))))
 
 ; Returns the function reference used by a concrete continuation's Wasm heap type.
-(fn continuation-callback [(index symbol/T) (type Type)] (result/T Type Error)
+(export/fn continuation-callback [(index symbol/T) (type Type)] (result/T Type Error)
   (match (get type native-id)
     ((non-null item) :when (named-continuation type) (declared-callback index item))
     (_ (variant _ Ok (with type {name "FnRef"})))))
 
 ; Both native declarations accept an optional open flag followed by an optional parent.
-(fn/private native-options [(item symbol/Definition) (forms (array/T reader/Form))] (result/T unit/T Error)
+(fn native-options [(item symbol/Definition) (forms (array/T reader/Form))] (result/T unit/T Error)
   (match forms
     ((:or (:array _ _ _)
       (:array _ _ _ {value (Keyword "wasm/open")})
@@ -419,7 +419,7 @@
       (raise (problem (get item source) extra "unexpected option after :wasm/open")))
     (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base")))))
 
-(fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
+(fn named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (Nullable Contract))] (result/T HeadWork Error)
   (let item (try/result (lookup-type ctx token name))
     (do
@@ -434,9 +434,9 @@
             (do
               (if (= wanted actual) ()
                 (raise (arity-error ctx token name wanted actual
-                  (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type")))))
+                  (match tag ("type/alias" "type alias") (_ "type")))))
               (match tag
-                ((:or "fn/type" "fn/type/private")
+                ("fn/type"
                   (match forms
                     ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body) :rest)
                       (do
@@ -449,7 +449,7 @@
                               (_ (trap)))))
                           (ready-head (variant Head Alias item (with value {native-id (ref/nullable item)}))))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
-                ((:or "cont/type" "cont/type/private")
+                ("cont/type"
                   (match forms
                     ((:array _ {value (Symbol _)} _ :rest)
                       (let/* [
@@ -459,14 +459,14 @@
                         (value (make (get item source) (get item token) "cont/T" (variant _ Builtin) slots))]
                         (ready-head (variant Head Alias item (with value {native-id (ref/nullable item)})))))
                     (_ (raise (error ctx token "cont/type expects a name and a callback type")))))
-                ((:or "type/alias" "type/alias/private")
+                ("type/alias"
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
                 (_ (ready-head (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
 ; Reports whether a declared WasmGC type allows subtypes.
-(fn open-layout [(type Type)] bool/T
+(export/fn open-layout [(type Type)] bool/T
   (match (underlying type)
     ((:as (:or {head (Named item)} {native-id (non-null item)}) base)
       (match (get (get item form) value)
@@ -476,27 +476,27 @@
     (_ false)))
 
 ; Reports whether a record or declared array uses its Wasm layout as its runtime identity.
-(fn structural-layout [(type Type)] bool/T
+(export/fn structural-layout [(type Type)] bool/T
   (match (get (underlying type) head)
-    ((Named {form {value (Group 40 (:as (:array {value (Symbol (:or "struct" "struct/private" "array/type" "array/type/private"))} _ _ _ :rest) forms))}})
+    ((Named {form {value (Group 40 (:as (:array {value (Symbol (:or "struct" "array/type"))} _ _ _ :rest) forms))}})
       (array/any forms (lambda [form] (match (get form value) ((Keyword "wasm/structural") true) (_ false)))))
     (_ false)))
 
 ; Recognizes a declared WasmGC array after alias resolution.
-(fn named-array [(type Type)] bool/T
+(export/fn named-array [(type Type)] bool/T
   (match (get type head)
-    ((Named {form {value (Group 40 (:array {value (Symbol (:or "array/type" "array/type/private"))} :rest))}}) true)
+    ((Named {form {value (Group 40 (:array {value (Symbol "array/type")} :rest))}}) true)
     (_ false)))
 
 ; Recognizes concrete Wasm array heaps, including packed storage and recursive arrays.
-(fn array-heap [(label text/T)] bool/T
+(export/fn array-heap [(label text/T)] bool/T
   (match label
     ((:or "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T") true)
     (_ (name/recursive-array label))))
 
 ; Checks whether a type can have a null value.
 ; Resolves aliases before checking for a non-null heap reference.
-(fn reference [(type Type)] bool/T
+(export/fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
     ({head (Builtin) name label} :when (array-heap label) true)
@@ -505,47 +505,47 @@
     (_ false)))
 
 ; Recognizes non-null indexed heaps whose exact type dX can preserve.
-(fn exact-target [(type Type)] bool/T
+(export/fn exact-target [(type Type)] bool/T
   (match (underlying type)
-    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"
-      "array/type" "array/type/private"))} :rest))}})} true)
+    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "struct" "struct/opaque"
+      "array/type"))} :rest))}})} true)
     ({head (Builtin) name label} (or (text/= label "FnRef") (array-heap label)))
     (_ false)))
 
 ; Preserves exact heap identity and the nullability of the written target.
-(fn exact-reference [(type Type)] Type
+(export/fn exact-reference [(type Type)] Type
   (match (underlying type)
     ((:as {head (Builtin) name "Nullable" args (:array inner)} base)
       (with base {args (array/literal Type (exact-reference inner))}))
     (_ (make (get type source) (get type token) ":wasm/exact" (variant _ Builtin) (array/literal Type type)))))
 
 ; Removes exactness for operations that use the ordinary heap layout.
-(fn ordinary-reference [(type Type)] Type
+(export/fn ordinary-reference [(type Type)] Type
   (match (underlying type)
     ({head (Builtin) name ":wasm/exact" args (:array inner)} (underlying inner))
     ((:as _ base) base)))
 
 ; Recognizes a closure or a native callback, including an exact native callback.
-(fn callable [(type Type)] bool/T
+(export/fn callable [(type Type)] bool/T
   (match (ordinary-reference type)
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
 ; Wraps a non-null heap reference.
 ; Rejects scalar types and nested nullable types.
-(fn nullable [(src source/Source) (token reader/Form) (type Type)] (result/T Type Error)
+(export/fn nullable [(src source/Source) (token reader/Form) (type Type)] (result/T Type Error)
   (if (reference type)
     (variant _ Ok (make src token "Nullable" (variant _ Builtin) (array/literal Type type)))
     (raise (problem src token (text/format "expected a GC reference, got " (render-type type))))))
 
 ; Reuses one substitution when a recursive field forwards the same argument.
 ; The enclosing type keeps the written token and the bound retains any alias.
-(fn substitution [(bound Type)] Head
+(export/fn substitution [(bound Type)] Head
   (match (get bound head)
     ((:as (Substitution _) existing) existing)
     (_ (variant _ Substitution bound))))
 
-(fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
+(fn resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (Nullable Contract))] (result/T HeadWork Error)
   (let/* [
     (count (array/length args))
@@ -585,16 +585,16 @@
 
 ; Keep only the resolved constructor and its spelling.
 ; Each use supplies fresh arguments and records its own source reference.
-(struct/private KnownHead [(owner text/T) (written text/T) (resolved text/T) (arity i32/T) (head Head)
+(struct KnownHead [(owner text/T) (written text/T) (resolved text/T) (arity i32/T) (head Head)
   (display-owner text/T) (display text/T)])
 
 ; Retains a bounded set of resolved type names for one symbol table.
-(struct/opaque Heads [(slots (array/T (Nullable KnownHead)))])
+(export/struct/opaque Heads [(slots (array/T (Nullable KnownHead)))])
 
 ; Creates an empty type name table for newly collected declarations.
-(fn heads [] Heads (new Heads (array/new-default (Nullable KnownHead) 512)))
+(export/fn heads [] Heads (new Heads (array/new-default (Nullable KnownHead) 512)))
 
-(fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
+(fn make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
   (contract (Nullable Contract)) (outer (Nullable TypeFrame)) (checked bool/T :default false)]
   (result/T Type Error)
   (let/* [
@@ -651,7 +651,7 @@
 
 ; Checks a written type without holes.
 ; Resolves names and arguments in the current scope.
-(fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
+(export/fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
   (type-form ctx form (variant _ None) (ref/null Contract)))
 
 ; Each written hole is its own binder, including repeated holes inside a single argument.
@@ -659,12 +659,12 @@
 
 ; Tracks explicit gaps in a generic call.
 ; Collects fresh type slots under the enclosing parameter name.
-(struct Holes [(parameter text/T) (slots (vector/T Type))])
+(export/struct Holes [(parameter text/T) (slots (vector/T Type))])
 
 ; Repeating a unary alias can reuse the inner application’s resolution.
 ; Nullable and exact references check the substituted argument at each application.
 ; Keep contracts and native signatures on the ordinary checking path.
-(fn/private repeatable [(type Type)] bool/T
+(fn repeatable [(type Type)] bool/T
   (match type
     ({permissions (non-null _)} false)
     ({native-id (non-null _)} false)
@@ -681,7 +681,7 @@
 
 ; Recognizes a checked unary alias whose body permits any well-formed argument.
 ; Inspect a single constructor over leaves to avoid rewalking expanded forward aliases.
-(fn unconditional-alias [(type Type)] bool/T
+(export/fn unconditional-alias [(type Type)] bool/T
   (match type
     ({head (Alias _ (:as {head (:or (Substitution _) (Builtin) (Named _)) :args} body)) args (:array _)}
       (and (array/all args (lambda [arg] (= (array/length (get arg args)) 0))) (repeatable body)))
@@ -689,7 +689,7 @@
 
 ; Rebuild the spelling and expansion with fresh occurrences in source order.
 ; A nested application binds its own rewritten argument before rebuilding its body.
-(fn/private rebind [(index symbol/T) (type Type) (bound Type)] Type
+(fn rebind [(index symbol/T) (type Type) (bound Type)] Type
   (let/* [
     (args (match (get type args)
       ((:array) (array/literal Type))
@@ -709,7 +709,7 @@
 
 ; Keep the source forms for references, alias lookup and diagnostics.
 ; A projection checks its receiver without inference holes and resumes the caller’s scope afterward.
-(enum/private TypeStep
+(enum TypeStep
   (Constructor text/T (Nullable Contract))
   (Native text/T)
   (Values reader/Form)
@@ -720,14 +720,14 @@
   (Checked Contract (-> Type (result/T Boundary Error)))
   (Member symbol/Definition symbol/Definition text/T text/T))
 
-(struct/private TypeFrame [(items (array/T reader/Form)) (step TypeStep) (holes (option/T Holes))
+(struct TypeFrame [(items (array/T reader/Form)) (step TypeStep) (holes (option/T Holes))
   (outer (Nullable TypeFrame)) (mut next i32/T) (mut args (Nullable (array/T Type)))])
 
-(fn/private native-constructor [(ctx Context) (kind text/T)] bool/T
+(fn native-constructor [(ctx Context) (kind text/T)] bool/T
   (or (text/= kind "FnRef") (text/= kind "cont/T")
     (symbol/imports (get ctx index) (owner ctx) kind "std/cont" "T")))
 
-(fn/private leaf-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
+(fn leaf-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
   (contract (Nullable Contract)) (outer (Nullable TypeFrame))] (result/T Type Error)
   (match (get form value)
     ((Symbol "_")
@@ -753,7 +753,7 @@
         (raise (error ctx form "unsupported type annotation"))))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
-(fn/private resolve-member [(ctx Context) (items (array/T reader/Form)) (decl symbol/Definition)
+(fn resolve-member [(ctx Context) (items (array/T reader/Form)) (decl symbol/Definition)
   (item symbol/Definition) (label text/T) (name text/T) (input Type)] (result/T Type Error)
   (let/* [
     (index (get ctx index))
@@ -777,7 +777,7 @@
         (report ctx member resolved)
         (variant _ Ok resolved)))))
 
-(fn/private complete-type [(ctx Context) (frame TypeFrame) (args (array/T Type))] (result/T Type Error)
+(fn complete-type [(ctx Context) (frame TypeFrame) (args (array/T Type))] (result/T Type Error)
   (let/* [
     (outer (get frame outer))
     (items (get frame items))
@@ -813,7 +813,7 @@
           (_ (make-type ctx token name args contract outer)))))))
 
 ; A bare arrow in a returned alias still checks its inputs in parameter mode.
-(fn/private read-input [(ctx Context) (form reader/Form) (boundary Contract) (outer (Nullable TypeFrame))]
+(fn read-input [(ctx Context) (form reader/Form) (boundary Contract) (outer (Nullable TypeFrame))]
   (result/T Type Error)
   (let check (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "->" "FnRef"))} :rest)) :when (get boundary returned)
@@ -829,7 +829,7 @@
         (variant _ None) check outer)))))
 
 ; The alias resolver and its enclosing checked wrapper share a single type stack.
-(fn/private read-boundary [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)
+(fn read-boundary [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)
   (outer (Nullable TypeFrame))] (result/T Type Error)
   (match work
     ((Resolved type) (accept-type ctx outer type))
@@ -841,20 +841,20 @@
           (_ (read-type ctx form holes (ref/nullable check) (ref/nullable frame))))))))
 
 ; Resolves a checked annotation while retaining the caller's inference slots.
-(fn boundary-type [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)] (result/T Type Error)
+(export/fn boundary-type [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)] (result/T Type Error)
   (read-boundary ctx work holes check (ref/null TypeFrame)))
 
-(fn/private read-alias [(item AliasRead) (outer (Nullable TypeFrame))] (result/T Type Error)
+(fn read-alias [(item AliasRead) (outer (Nullable TypeFrame))] (result/T Type Error)
   (match (get item contract)
     (null (read-type (get item context) (get item body) (variant _ None) (ref/null Contract) outer))
     ((non-null check) (read-input (get item context) (get item body) check outer))))
 
 ; Resolves plain input arrows and checks their result as an ordinary annotation.
 ; @param boundary Resolves a parameter that may introduce a callback contract.
-(fn parameter-type [(ctx Context) (form reader/Form) (boundary CallbackBoundary)] (result/T Type Error)
+(export/fn parameter-type [(ctx Context) (form reader/Form) (boundary CallbackBoundary)] (result/T Type Error)
   (read-input ctx form (new Contract boundary false) (ref/null TypeFrame)))
 
-(fn/private read-child [(ctx Context) (frame TypeFrame)] (result/T Type Error)
+(fn read-child [(ctx Context) (frame TypeFrame)] (result/T Type Error)
   (let/* [
     (items (get frame items))
     (next (get frame next))
@@ -864,14 +864,14 @@
         (read-input ctx part check (ref/nullable frame)))
       (_ (read-type ctx part (get frame holes) (ref/null Contract) (ref/nullable frame))))))
 
-(fn/private resume-alias [(ctx Context) (outer (Nullable TypeFrame)) (token reader/Form) (name text/T)
+(fn resume-alias [(ctx Context) (outer (Nullable TypeFrame)) (token reader/Form) (name text/T)
   (args (array/T Type)) (pending AliasRead)] (result/T Type Error)
   (let frame (new TypeFrame (array/literal reader/Form) (variant _ Resume ctx token name args (get pending finish))
     (variant _ None) outer 0 (ref/null (array/T Type)))
     (read-alias pending (ref/nullable frame))))
 
 ; Resolve children from left to right, using the first successful child to initialize the argument array.
-(fn/private accept-type [(ctx Context) (outer (Nullable TypeFrame)) (type Type)] (result/T Type Error)
+(fn accept-type [(ctx Context) (outer (Nullable TypeFrame)) (type Type)] (result/T Type Error)
   (match outer
     (null (variant _ Ok type))
     ((non-null {step (CheckedInput) :outer})
@@ -896,7 +896,7 @@
             (set frame next next)
             (read-child ctx frame)))))))
 
-(fn/private read-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
+(fn read-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
   (contract (Nullable Contract)) (outer (Nullable TypeFrame))] (result/T Type Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
@@ -938,12 +938,12 @@
 ; Resolves a type expression with optional holes.
 ; Expands aliases and records permitted inference slots.
 ; @param contract Checks outer alias bodies at a callback boundary when supplied.
-(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))
+(export/fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))
   (contract (Nullable Contract))] (result/T Type Error)
   (read-type ctx form holes contract (ref/null TypeFrame)))
 
 ; Locates a directly declared associated type in a trait.
-(fn associated-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
+(export/fn associated-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
   (match (get (get trait form) value)
     ((Group 40 forms)
       (array/find-map forms (lambda [part]
@@ -953,15 +953,15 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-(fn/private declares [(trait symbol/Definition) (name text/T)] bool/T
+(fn declares [(trait symbol/Definition) (name text/T)] bool/T
   (match (associated-token trait name) ((Some _) true) (_ false)))
 
-(fn/private refer-member [(ctx Context) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
+(fn refer-member [(ctx Context) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
   (match (associated-token item name)
     ((Some target) (symbol/refer (get ctx index) (source ctx) token (get item source) target))
     (_ ())))
 
-(fn/private check-order [(ctx Context) (form reader/Form)] (result/T unit/T Error)
+(fn check-order [(ctx Context) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ((Group 40 items) (array/try-for-each items (lambda [item] (check-order ctx item))))
     ((Symbol label) :when (! (map/contains (get ctx variables) label))
@@ -977,7 +977,7 @@
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
-(fn/private declaring [(ctx Context) (trait symbol/Definition) (token reader/Form) (name text/T)]
+(fn declaring [(ctx Context) (trait symbol/Definition) (token reader/Form) (name text/T)]
   (result/T symbol/Definition Error)
   (if (declares trait name) (variant _ Ok trait)
     (match (array/filter (try/result (parents (get ctx index) trait)) (lambda [item] (declares item name)))
@@ -987,7 +987,7 @@
 
 ; Resolves an associated type of a bounded parameter.
 ; Keeps the declaring trait and receiver together until a constraint determines the type.
-(fn project [(index symbol/T) (item symbol/Definition) (name text/T) (receiver Type)] Type
+(export/fn project [(index symbol/T) (item symbol/Definition) (name text/T) (receiver Type)] Type
   (let bounds (match (get receiver head) ((Variable _ bounds) bounds) (_ (trap)))
     (match (array/find-map bounds (lambda [bound]
       (if (ref/same item (get bound trait))
@@ -1000,7 +1000,7 @@
 
 ; Attach each equality to the trait that declares the item.
 ; A diamond shares a single bound for the common ancestor.
-(fn/private constrain [(ctx Context) (trait symbol/Definition) (slot i32/T)
+(fn constrain [(ctx Context) (trait symbol/Definition) (slot i32/T)
   (bounds (vector/T Bound)) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Symbol name)} token) written))
@@ -1022,7 +1022,7 @@
 
 ; Resolves a method signature in its trait namespace.
 ; Binds the receiver and its associated types for parameter and result annotations.
-(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
+(export/fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
   (let/* [
     (ctx (context index trait (get trait owner) :can-project true))
     (ambiguous ((vector/create text/T)))]
@@ -1039,7 +1039,7 @@
 
 ; Keep the resolved parent closure with each binder.
 ; Inherited names belong to the trait's namespace, even when its caller uses an alias.
-(fn/private requirements [(ctx Context) (slot i32/T) (binder reader/Form)
+(fn requirements [(ctx Context) (slot i32/T) (binder reader/Form)
   (items (array/T reader/Form)) (at i32/T) (stack (list/T symbol/Definition))
   (direct (list/T symbol/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
   (if (= at (array/length items)) (variant _ Ok ())
@@ -1081,7 +1081,7 @@
 
 ; Finds inherited method declarations and checks default function bounds.
 ; Resolves the transitive parents once in declaration order and rejects cycles.
-(fn parents [(index symbol/T) (trait symbol/Definition)] (result/T (array/T symbol/Definition) Error)
+(export/fn parents [(index symbol/T) (trait symbol/Definition)] (result/T (array/T symbol/Definition) Error)
   (match (get (get trait form) value)
     ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parts))
       (let out ((vector/create Bound))
@@ -1090,7 +1090,7 @@
           (variant _ Ok (array/map-vector out (lambda [bound] (get bound trait)))))))
     (_ (variant _ Ok (array/literal symbol/Definition)))))
 
-(fn/private variable [(ctx Context) (token reader/Form) (name text/T) (bounds (array/T Bound))]
+(fn variable [(ctx Context) (token reader/Form) (name text/T) (bounds (array/T Bound))]
   (result/T reader/Form Error)
   (do
     (bind-variable ctx name (make (get (get ctx item) source) token name
@@ -1099,7 +1099,7 @@
 
 ; Introduces generic parameters.
 ; Registers their binders and collects any allowed trait bounds.
-(fn variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
+(export/fn variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
   (result/T (array/T reader/Form) Error)
   (match (get header value)
     ((Symbol _) (variant _ Ok (array/literal reader/Form)))
@@ -1123,28 +1123,29 @@
 
 ; Inspects a declaration before specialization.
 ; Creates a child scope with its own type variables and visibility rules.
-(fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
+(export/fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (empty-alias-path) public-interface false (array/literal _) false)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (empty-alias-path)
+    (and public-interface (! (get item private))) false (array/literal _) false)
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
 ; Guides record or enum construction.
 ; Pairs the receiver type with variables left open for inference.
-(struct Constructor [(type Type) (variables (array/T reader/Form))])
+(export/struct Constructor [(type Type) (variables (array/T reader/Form))])
 
-(fn/private hole [(form reader/Form)] bool/T
+(fn hole [(form reader/Form)] bool/T
   (match (get form value) ((Symbol "_") true) (_ false)))
 
 ; Detects written inference holes at any depth in a type annotation.
-(fn has-hole [(form reader/Form)] bool/T
+(export/fn has-hole [(form reader/Form)] bool/T
   (match (get form value)
     ((Group _ args) (array/any args has-hole))
     (_ (hole form))))
 
 ; Infers a local annotation with independent holes.
 ; @returns the resolved pattern and the source token for each open slot.
-(fn open-type [(ctx Context) (form reader/Form)] (result/T Constructor Error)
+(export/fn open-type [(ctx Context) (form reader/Form)] (result/T Constructor Error)
   (let/* [
     (slots ((vector/create Type)))
     (type (try/result (type-form ctx form (variant _ Some (new Holes "_" slots)) (ref/null Contract))))]
@@ -1152,7 +1153,7 @@
 
 ; Only omitted arguments introduce inference slots.
 ; Keep the written hole as the occurrence and the declaration parameter as the binder.
-(fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))
+(fn template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))
   (contract (Nullable Contract))]
   (result/T Constructor Error)
   (let item (try/result (lookup-type ctx token name))
@@ -1189,7 +1190,7 @@
 ; Resolves a constructor annotation.
 ; Keeps inferable arguments open and validates explicit types.
 ; @param contract Checks alias declarations that can carry a callback bound.
-(fn constructor [(ctx Context) (form reader/Form)
+(export/fn constructor [(ctx Context) (form reader/Form)
   (contract (Nullable Contract))] (result/T Constructor Error)
   (match (get form value)
     ((Symbol name) :when (! (name/primitive name))
@@ -1200,20 +1201,20 @@
 
 ; Inspects the effective type.
 ; Follows outer aliases and substitutions until the head is concrete or a variable.
-(fn underlying [(type Type)] Type
+(export/fn underlying [(type Type)] Type
   (match (get type head)
     ((Alias _ value) (underlying value))
     ((Substitution value) (underlying value))
     (_ type)))
 
 ; Resolves the named function type supplied by `:wasm/type`.
-(fn named-function [(ctx Context) (token reader/Form)] (result/T Type Error)
+(export/fn named-function [(ctx Context) (token reader/Form)] (result/T Type Error)
   (match (underlying (try/result (annotation ctx token)))
     ((:as {name "FnRef" native-id (non-null _)} type) (variant _ Ok type))
     (_ (raise (error ctx token ":wasm/type expects a named fn/type")))))
 
 ; Resolves a literal FnRef or the identity of a named callback for an import or table call.
-(fn explicit-function [(ctx Context) (token reader/Form)] (result/T Type Error)
+(export/fn explicit-function [(ctx Context) (token reader/Form)] (result/T Type Error)
   (match (get token value)
     ((Group 40 (:array {value (Symbol "FnRef")} :rest))
       (match (try/result (annotation ctx token))
@@ -1223,7 +1224,7 @@
 
 ; Restores one layer of a named native signature before inspecting its slots.
 ; A reference carries its declaration alone and a complete FnRef always has a result slot.
-(fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)
+(export/fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)
   (match type
     ({native-id (non-null item) args (:array)}
       (let ctx (context index item (get item owner))
@@ -1235,12 +1236,12 @@
 
 ; Detects expressions without a normal result.
 ; Checks whether the type marks an early exit.
-(fn exits [(type Type)] bool/T
+(export/fn exits [(type Type)] bool/T
   (match (get type head) ((Exit _) true) (_ false)))
 
 ; Checks widening from an empty or concrete heap within its reference hierarchy.
 ; The caller checks nullability independently.
-(fn heap-widens [(expected Type) (actual Type)] bool/T
+(export/fn heap-widens [(expected Type) (actual Type)] bool/T
   (match (underlying actual)
     ((:as {head (Named _)} type)
       (match (underlying expected)
@@ -1279,7 +1280,7 @@
 
 ; Checks an expression against an expected type.
 ; Accepts matching types, reference widening and expressions that exit early.
-(fn accepts [(expected Type) (actual Type)] bool/T
+(export/fn accepts [(expected Type) (actual Type)] bool/T
   (or (exits actual) (same expected actual) (heap-widens expected actual)
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
@@ -1299,19 +1300,19 @@
 
 ; Narrows searches by the outer constructor, independently of arguments and local aliases.
 ; Callers must still compare the heads because declarations can share a source offset.
-(fn head-code [(type Type)] i32/T
+(export/fn head-code [(type Type)] i32/T
   (match (get type head)
     ((Named item) (get (get item token) start))
     ((Builtin) (hash/of (get type name)))
     (_ 0)))
 
-(fn/private hash-heads [(args (array/T Type)) (i i32/T) (code i32/T)] i32/T
+(fn hash-heads [(args (array/T Type)) (i i32/T) (code i32/T)] i32/T
   (if (= i (array/length args)) code
     (hash-heads args (+ i 1) (+ (* code 31) (head-code (underlying (array/get args i)))))))
 
 ; Hashes a type and its immediate argument heads after resolving aliases.
 ; Callers use full type equality to resolve collisions.
-(fn type-key [(type Type)] i32/T
+(export/fn type-key [(type Type)] i32/T
   (let base (underlying type)
     (match (get base native-id)
       ((non-null item) (get (get item token) start))
@@ -1321,14 +1322,14 @@
 
 ; Compares resolved constructors.
 ; Keeps only siblings still to visit when descending into a type argument.
-(struct/private Pending [(args (array/T Type)) (next i32/T) (rest (Nullable Pending))])
+(struct Pending [(args (array/T Type)) (next i32/T) (rest (Nullable Pending))])
 
 ; Stop at the occurrence passed by the caller even when another argument is nested inside it.
-(fn/private forwarded [(prior (array/T Type)) (type Type) (i i32/T :default 0)] bool/T
+(fn forwarded [(prior (array/T Type)) (type Type) (i i32/T :default 0)] bool/T
   (and (< i (array/length prior))
     (or (ref/same (underlying (array/get prior i)) type) (forwarded prior type (+ i 1)))))
 
-(fn/private visit-args [(args (array/T Type)) (i i32/T) (test (-> Type bool/T))
+(fn visit-args [(args (array/T Type)) (i i32/T) (test (-> Type bool/T))
   (prior (Nullable (array/T Type))) (rest (Nullable Pending))] bool/T
   (let/* [
     (part (underlying (array/get args i)))
@@ -1347,14 +1348,14 @@
 
 ; Checks the underlying type and its arguments in depth-first order.
 ; Stops at the first match and skips the written arguments of expanded aliases.
-(fn any-part [(type Type) (test (-> Type bool/T))] bool/T
+(export/fn any-part [(type Type) (test (-> Type bool/T))] bool/T
   (let base (underlying type)
     (or (test base)
       (and (> (array/length (get base args)) 0)
         (visit-args (get base args) 0 test (ref/null (array/T Type)) (ref/null Pending))))))
 
 ; Checks builtin names or declaration identities without inspecting arguments.
-(fn same-head [(a Type) (b Type)] bool/T
+(export/fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
     ((Builtin) (match (get b head)
       ((Builtin) (and (text/= (get a name) (get b name))
@@ -1368,11 +1369,11 @@
     (_ false)))
 
 ; A branch has pending siblings only when a nonfinal argument needs further comparisons.
-(struct/private Siblings [(a (array/T Type)) (b (array/T Type)) (next i32/T) (rest (Nullable Siblings))])
+(struct Siblings [(a (array/T Type)) (b (array/T Type)) (next i32/T) (rest (Nullable Siblings))])
 
 ; Returns the number of argument pairs to compare or -1 for incompatible heads or arities.
 ; A named native callback's declaration fixes every slot.
-(fn/private shared-arity [(a Type) (b Type)] i32/T
+(fn shared-arity [(a Type) (b Type)] i32/T
   (if (ref/same a b) 0
     (if (! (same-head a b)) -1
       (if (ref/is-null (get a native-id))
@@ -1381,7 +1382,7 @@
         0))))
 
 ; Walks equal-length argument arrays left to right and resumes siblings in depth-first order.
-(fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T) (rest (Nullable Siblings))] bool/T
+(fn same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T) (rest (Nullable Siblings))] bool/T
   (let/* [
     (left (underlying (array/get a i)))
     (right (underlying (array/get b i)))
@@ -1399,12 +1400,12 @@
 
 ; Compares specializations.
 ; Checks equal lengths and pairwise type equality in order.
-(fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
+(export/fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
   (let n (array/length a)
     (and (= n (array/length b)) (or (= n 0) (same-args a b 0 (ref/null Siblings))))))
 
 ; Compares types across namespace aliases.
-(fn same [(left Type) (right Type)] bool/T
+(export/fn same [(left Type) (right Type)] bool/T
   (let/* [
     (a (underlying left))
     (b (underlying right))]
@@ -1414,7 +1415,7 @@
       (_ (same-args (get a args) (get b args) 0 (ref/null Siblings))))))
 
 ; Test the child before deciding whether to skip its own descendants.
-(fn/private wraps [(previous (array/T Type)) (input Type) (argument Type)] bool/T
+(fn wraps [(previous (array/T Type)) (input Type) (argument Type)] bool/T
   (let type (underlying input)
     (and (> (array/length (get type args)) 0) (! (forwarded previous type))
       (visit-args (get type args) 0 (lambda [part] (ref/same part argument)) (ref/nullable previous) (ref/null Pending)))))
@@ -1422,37 +1423,37 @@
 ; A caller can pass one argument object to multiple slots.
 ; For (T T) becoming ((array/T T) i32/T), the wrapper may have come from the second slot.
 ; Wait for a later specialization to distinguish the slots unless every possible source grows.
-(fn/private wrapped-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
+(fn wrapped-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
   (let argument (underlying (array/get previous i))
     (and (wraps previous (array/get current i) argument)
       (iter/all (iter/range 0 (array/length previous)) (lambda [j]
         (or (= i j) (! (ref/same argument (underlying (array/get previous j))))
           (wraps previous (array/get current j) argument)))))))
 
-(fn/private growing-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
+(fn growing-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
   (and (< i (array/length previous))
     (or (wrapped-slot previous current i) (growing-slot previous current (+ i 1)))))
 
 ; Detects expanding recursion on the same declaration.
 ; Checks whether a type argument wraps its earlier value in another constructor.
-(fn expands [(previous (array/T Type)) (current (array/T Type))] bool/T
+(export/fn expands [(previous (array/T Type)) (current (array/T Type))] bool/T
   (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))
 
 ; Reuses temporary slots across the comparisons in one layout, preview or data proof.
-(struct/opaque TypeStack [(mut slots (array/T Type)) (retain bool/T)
+(export/struct/opaque TypeStack [(mut slots (array/T Type)) (retain bool/T)
   (mut visible (Nullable CompoundCounts)) (mut complete (Nullable CompoundCounts))])
 
 ; Starts an empty stack for counting constructors across related types.
 ; @param retain Reuses totals across requests whose argument arrays remain fixed.
-(fn type-stack [(retain bool/T :default false)] TypeStack
+(export/fn type-stack [(retain bool/T :default false)] TypeStack
   (new TypeStack (array/literal Type) retain (ref/null CompoundCounts) (ref/null CompoundCounts)))
 
 ; Bounds the number of visible constructor occurrences in one compound count.
-(fn compound-limit [] i32/T 65536)
+(export/fn compound-limit [] i32/T 65536)
 
 ; Count resolved constructors, ignoring the written inputs of aliases.
 ; Return -2 when the branch budget calls for a cached walk.
-(fn/private count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T)
+(fn count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T)
   (opaque bool/T) (branches i32/T)] i32/T
   (if (= i (array/length args))
     (if (= size 0) n
@@ -1473,13 +1474,13 @@
                 (do (array/copy more 0 slots 0 size) (set work slots more))))
             (count-compounds work args next (+ size 1) (+ n 1) opaque (- branches 1)))))))))
 
-(struct/private CompoundCount [(type Type) (total i32/T)])
-(type/alias/private CompoundCounts (array/T (Nullable CompoundCount)))
-(struct/private CompoundFrame [(type Type) (slot i32/T) (mut next i32/T) (mut total i32/T)
+(struct CompoundCount [(type Type) (total i32/T)])
+(type/alias CompoundCounts (array/T (Nullable CompoundCount)))
+(struct CompoundFrame [(type Type) (slot i32/T) (mut next i32/T) (mut total i32/T)
   (rest (Nullable CompoundFrame))])
 
 ; Count each occurrence while reusing its completed subtree total.
-(fn/private count-resume [(memo CompoundCounts) (opaque bool/T) (pending (Nullable CompoundFrame))
+(fn count-resume [(memo CompoundCounts) (opaque bool/T) (pending (Nullable CompoundFrame))
   (child i32/T) (remaining i32/T)] i32/T
   (match pending
     (null child)
@@ -1498,13 +1499,13 @@
             (set item total total)
             (count-shared memo opaque (underlying (array/get args i)) pending remaining)))))))
 
-(fn/private count-slot [(memo CompoundCounts) (type Type)] i32/T
+(fn count-slot [(memo CompoundCounts) (type Type)] i32/T
   (i32/& (+ (* 31 (get (get type token) start)) (array/length (get type args)))
     (- (array/length memo) 1)))
 
 ; Spend the budget on each entered constructor or the full size of a cached subtree.
 ; Only completed totals reach the memo, since a depleted budget also includes earlier occurrences.
-(fn/private count-shared [(memo CompoundCounts) (opaque bool/T) (type Type)
+(fn count-shared [(memo CompoundCounts) (opaque bool/T) (type Type)
   (pending (Nullable CompoundFrame)) (remaining i32/T)] i32/T
   (match type
     ({args (:array)} (count-resume memo opaque pending 0 remaining))
@@ -1518,7 +1519,7 @@
           (- remaining 1))))))))
 
 ; Allocate a shared cache only after measuring a large branching input.
-(fn/private count-memo [(work TypeStack) (native bool/T)] CompoundCounts
+(fn count-memo [(work TypeStack) (native bool/T)] CompoundCounts
   (match (if native (get work complete) (get work visible))
     ((non-null memo) memo)
     (_
@@ -1530,7 +1531,7 @@
 
 ; Counts visible constructors with type arguments, returning -1 above 65,536 occurrences.
 ; The growth check also inspects slots behind named native declarations.
-(fn compound-count [(work TypeStack) (input Type) (native bool/T :default false)] i32/T
+(export/fn compound-count [(work TypeStack) (input Type) (native bool/T :default false)] i32/T
   (let base (underlying input)
     (match base
       ({native-id (non-null _)} :when (! native) 0)
@@ -1553,21 +1554,21 @@
                   n)))))))))
 
 ; Keeps one resolved application and the constructor counts needed for repeated comparisons.
-(struct/opaque Specialization [(type Type) (size i32/T) (slots (array/T i32/T))])
+(export/struct/opaque Specialization [(type Type) (size i32/T) (slots (array/T i32/T))])
 
 ; Measures each argument once on entry to a recursive declaration.
-(fn specialization [(work TypeStack) (type Type)] Specialization
+(export/fn specialization [(work TypeStack) (type Type)] Specialization
   (let base (underlying type)
     (new Specialization base (compound-count work base)
       (array/map (get base args) (lambda [arg] (compound-count work arg :native true))))))
 
 ; Rules out unequal sizes before comparing the resolved arguments.
-(fn same-specialization [(previous Specialization) (current Specialization)] bool/T
+(export/fn same-specialization [(previous Specialization) (current Specialization)] bool/T
   (and (= (get previous size) (get current size)) (same (get previous type) (get current type))))
 
 ; Wrapping an argument must add at least one constructor in the same slot.
 ; Larger or unmeasured arguments still require the exact occurrence check.
-(fn/private increasing [(previous Specialization) (current Specialization) (i i32/T)] bool/T
+(fn increasing [(previous Specialization) (current Specialization) (i i32/T)] bool/T
   (if (= i (array/length (get previous slots))) false
     (let n (array/get (get current slots) i)
       (or (and (or (< n 0) (> n (array/get (get previous slots) i)))
@@ -1575,19 +1576,19 @@
         (increasing previous current (+ i 1))))))
 
 ; Detects wrapping on an active path through applications of the same declaration.
-(fn expanding [(previous Specialization) (current Specialization)] bool/T
+(export/fn expanding [(previous Specialization) (current Specialization)] bool/T
   (and (same-head (get previous type) (get current type))
     (= (array/length (get previous slots)) (array/length (get current slots)))
     (increasing previous current 0)))
 
-(fn/private flatten-results [(type Type) (slots (vector/T Type))] unit/T
+(fn flatten-results [(type Type) (slots (vector/T Type))] unit/T
   (match (underlying type)
     ({head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first rest)}
       (do (vector/push slots first) (flatten-results rest slots)))
     (_ (vector/push slots type))))
 
 ; Collects the native results along the right spine of a pair.
-(fn pair-results [(output Type) (diagnostic text/T)] (result/T (array/T Type) Error)
+(export/fn pair-results [(output Type) (diagnostic text/T)] (result/T (array/T Type) Error)
   (let/* [
     (result (underlying output))
     (slots ((vector/create Type)))]
@@ -1603,7 +1604,7 @@
       (variant _ Ok (array/of-vector slots)))))
 
 ; Converts a dX function signature to the native result convention of `ref/values`.
-(fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")
+(export/fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")
   (pair-only bool/T :default false)] (result/T (array/T Type) Error)
   (let/* [
     (last (- (array/length parts) 1))
@@ -1618,12 +1619,12 @@
       (array/set native last (with result {name "[values]" head (variant _ Builtin) args slots}))
       (variant _ Ok native))))
 
-(fn/private nest [(pair Type) (slots (array/T Type)) (i i32/T)] Type
+(fn nest [(pair Type) (slots (array/T Type)) (i i32/T)] Type
   (if (= (+ i 1) (array/length slots)) (array/get slots i)
     (with pair {args (array/literal Type (array/get slots i) (nest pair slots (+ i 1)))})))
 
 ; Reconstructs the dX result type of a native application.
-(fn packed [(index symbol/T) (output Type)] (result/T Type Error)
+(export/fn packed [(index symbol/T) (output Type)] (result/T Type Error)
   (match output
     ({head (Builtin) name "[values]" args slots}
       (if (= (array/length slots) 0) (variant _ Ok (with output {name "unit/T"}))
@@ -1635,7 +1636,7 @@
 ; Recognizes built-in values that cannot transport a callback across a call.
 ; Packed arrays contain only integer lanes even when the storage is mutable.
 ; A self-referential array can only hold null or another array with the same storage.
-(fn row-value [(type Type)] bool/T
+(export/fn row-value [(type Type)] bool/T
   (match (underlying type)
     ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array element)} (row-value element))
     ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "i31/T"
@@ -1645,7 +1646,7 @@
 
 ; Finds the trailing effect clause on a closure or native callback before checking the bound.
 ; @returns The index of the keyword or zero when the arrow has no clause.
-(fn callback-bound [(form reader/Form)] i32/T
+(export/fn callback-bound [(form reader/Form)] i32/T
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "->" "FnRef"))} :rest) parts))
       (let i (- (array/length parts) 2)
@@ -1654,7 +1655,7 @@
 
 ; Detects callback clauses before name resolution verifies the enclosing wrappers.
 ; Storage detection also checks both payloads of a possible standard result.
-(fn written-bound [(part reader/Form) (results bool/T :default false)] bool/T
+(export/fn written-bound [(part reader/Form) (results bool/T :default false)] bool/T
   (or (> (callback-bound part) 0)
     (match (get part value)
       ((Group 40 (:array _ child)) (written-bound child :results results))
@@ -1663,11 +1664,11 @@
       (_ false))))
 
 ; Resolves a standard wrapper after checking the contracts on its payloads.
-(fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
+(export/fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
   (make-type ctx token name items (ref/null Contract) (ref/null TypeFrame)))
 
 ; Returns the payload beneath consecutive standard options, preserving all other wrappers.
-(fn option-leaf [(type Type)] Type
+(export/fn option-leaf [(type Type)] Type
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (option-leaf item))
@@ -1675,14 +1676,14 @@
 
 ; Reads a result arm's callback bound beneath standard options and a possible nullable reference.
 ; A nested result has its own case identities and cannot supply a single permission list.
-(fn payload-permissions [(type Type)] (Nullable Effects)
+(export/fn payload-permissions [(type Type)] (Nullable Effects)
   (match (option-leaf type)
     ({head (Builtin) name "Nullable" args (:array item)} (get item permissions))
     ((:as _ leaf) (get leaf permissions))))
 
 ; Returns a representative bound for a checked boundary or null when unbounded.
 ; For two fixed result callbacks, check the permissions on each payload separately.
-(fn permissions [(type Type)] (Nullable Effects)
+(export/fn permissions [(type Type)] (Nullable Effects)
   (match (get type args)
     ((:array item)
       (match (get type head)
@@ -1699,13 +1700,13 @@
     (_ (get type permissions))))
 
 ; Recognizes a callback guarantee retained on a checked annotation.
-(fn bounded [(type Type)] bool/T
+(export/fn bounded [(type Type)] bool/T
   (! (ref/is-null (permissions type))))
 
-(struct/private ArrowTail [(args (array/T Type)) (next i32/T) (outer (Nullable ArrowTail))])
+(struct ArrowTail [(args (array/T Type)) (next i32/T) (outer (Nullable ArrowTail))])
 
 ; Only nested arrows can introduce further callback requirements.
-(fn/private restricted-args [(args (array/T Type)) (i i32/T) (outer (Nullable ArrowTail))] bool/T
+(fn restricted-args [(args (array/T Type)) (i i32/T) (outer (Nullable ArrowTail))] bool/T
   (if (= i (array/length args))
     (match outer
       (null false)
@@ -1720,28 +1721,28 @@
           (_ (restricted-args args (+ i 1) outer)))))))
 
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
-(fn receiver [(type Type)] bool/T
+(export/fn receiver [(type Type)] bool/T
   (match type
     ({head (Builtin) name "->" :args} (restricted-args args 0 (ref/null ArrowTail)))
     (_ false)))
 
 ; Identifies a direct bound or a nested input that needs a call-site check.
-(fn restricted-input [(type Type)] bool/T
+(export/fn restricted-input [(type Type)] bool/T
   (or (bounded type) (receiver type)))
 
-(fn/private projected [(projections (array/T RowBinding)) (slot i32/T) (tag text/T)] bool/T
+(fn projected [(projections (array/T RowBinding)) (slot i32/T) (tag text/T)] bool/T
   (array/any projections (lambda [binding]
     (and (= slot (get binding slot)) (text/= tag (get binding tag))))))
 
 ; Returns the sole permitted result case or an empty tag for a whole slot.
-(fn row-case [(bound Effects) (slot i32/T)] text/T
+(export/fn row-case [(bound Effects) (slot i32/T)] text/T
   (let/* [
     (ok (projected (get bound projections) slot "Ok"))
     (err (projected (get bound projections) slot "Err"))]
     (if ok (if err "" "Ok") (if err "Err" ""))))
 
 ; Checks whether a receiving slot promises every restriction needed by a helper.
-(fn accepts-bound [(required Type) (offered Type)] bool/T
+(export/fn accepts-bound [(required Type) (offered Type)] bool/T
   (match required
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array inner)} :when (bounded inner)
       (match (underlying offered)
@@ -1754,7 +1755,7 @@
         (_ false)))
     (_ (accepts-single-bound required offered))))
 
-(fn/private accepts-single-bound [(required Type) (offered Type)] bool/T
+(fn accepts-single-bound [(required Type) (offered Type)] bool/T
   (match (permissions required)
     (null true)
     ((non-null (:as {imports allowed slots required-slots} wanted))
@@ -1768,18 +1769,18 @@
         (_ false)))))
 
 ; Renders the permitted imports in the namespace of the caller.
-(fn effect-entries [(index symbol/T) (owner text/T) (imports (array/T symbol/Definition))] (array/T reader/Form)
+(export/fn effect-entries [(index symbol/T) (owner text/T) (imports (array/T symbol/Definition))] (array/T reader/Form)
   (array/map imports (lambda [item]
     (with (get item token) {value (variant _ Symbol (symbol/spelling index owner item))}))))
 
-(fn/private row-label [(slot i32/T) (projections (array/T RowBinding))] text/T
+(fn row-label [(slot i32/T) (projections (array/T RowBinding))] text/T
   (let err (projected projections slot "Err")
     (if (projected projections slot "Ok")
       (if err (text/format "(row " slot " Ok) (row " slot " Err)") (text/format "(row " slot " Ok)"))
       (if err (text/format "(row " slot " Err)") (text/format "(row " slot ")")))))
 
 ; Renders fixed imports followed by callback positions in parameter and case order.
-(fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))
+(export/fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))
   (projections (array/T RowBinding) :default (array/literal _))] text/T
   (let count (array/length names)
     (text/join (array/init (+ count (array/length slots)) (lambda [i]
@@ -1787,7 +1788,7 @@
 
 ; Appends projected callback paths to the fixed imports in an effect row.
 ; Marks captured inputs as calls when the same arrow also introduces local rows.
-(fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency)) (captured bool/T :default false)] (array/T text/T)
+(export/fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency)) (captured bool/T :default false)] (array/T text/T)
   (if (= (array/length paths) 0) names
     (let/* [
       (count (array/length names))
@@ -1795,7 +1796,7 @@
       (array/init (+ count (array/length paths)) (lambda [i]
         (if (< i count) (array/get names i) (projection-row (array/get paths (- i count)) kind)))))))
 
-(fn/private projection-row [(dep Dependency) (kind text/T)] text/T
+(fn projection-row [(dep Dependency) (kind text/T)] text/T
   (let/* [
     (binding (get dep binding))
     (tag (get binding tag))
@@ -1805,7 +1806,7 @@
         ((Index i) (text/format "(immutable-array/get " parent " " i ")"))))))]
     (text/format "(" kind " " path (if (text/= tag "") "" (text/format " " tag)) ")")))
 
-(fn/private suffix [(type Type) (index (Nullable symbol/T)) (owner text/T)] text/T
+(fn suffix [(type Type) (index (Nullable symbol/T)) (owner text/T)] text/T
   (match (get type permissions)
     (null ")")
     ((non-null {:imports :slots :calls :projections})
@@ -1833,16 +1834,16 @@
               (effect-labels labels rows bindings)) "])"))))))))
 
 ; A continuation built from a declared callback has its own heap type.
-(fn/private native-name [(type Type) (name text/T)] text/T
+(fn native-name [(type Type) (name text/T)] text/T
   (if (and (text/= (get type name) "cont/T") (! (named-continuation type)))
     (text/format "continuation of " name) name))
 
 ; Named native types stop expansion even when the declaration carries its complete signature.
-(fn/private atomic-name [(type Type)] bool/T
+(fn atomic-name [(type Type)] bool/T
   (or (! (ref/is-null (get type native-id)))
     (and (= (array/length (get type args)) 0) (! (text/= (get type name) "[values]")))))
 
-(fn/private display-head [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
+(fn display-head [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
   (match (get type native-id)
     ((non-null item)
       (native-name type (match index
@@ -1862,9 +1863,9 @@
             (_ (get type name))))))))
 
 ; Each open application keeps its next argument and closing text until its children finish.
-(struct/private DisplayFrame [(args (array/T Type)) (mut next i32/T) (close text/T) (outer (Nullable DisplayFrame))])
+(struct DisplayFrame [(args (array/T Type)) (mut next i32/T) (close text/T) (outer (Nullable DisplayFrame))])
 
-(fn/private open-display [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
+(fn open-display [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
   (type Type) (outer (Nullable DisplayFrame))] DisplayFrame
   (let values (text/= (get type name) "[values]")
     (do
@@ -1872,7 +1873,7 @@
         (do (vector/push out "(") (vector/push out (display-head index owner type)) (vector/push out " ")))
       (new DisplayFrame (get type args) 0 (if values "]" (suffix type index owner)) outer))))
 
-(fn/private render-arguments [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
+(fn render-arguments [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
   (frame DisplayFrame)] text/T
   (let i (get frame next)
     (if (= i (array/length (get frame args)))
@@ -1889,7 +1890,7 @@
             (do (vector/push out (display-head index owner arg)) frame)
             (open-display index owner out arg (ref/nullable frame)))))))))
 
-(fn/private display-type [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
+(fn display-type [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
   (let base (underlying type)
     (if (atomic-name base) (display-head index owner base)
       (let out ((vector/create text/T))
@@ -1897,15 +1898,15 @@
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
-(fn render-type [(type Type)] text/T
+(export/fn render-type [(type Type)] text/T
   (display-type (ref/null symbol/T) "" type))
 
 ; Formats a type with the import names visible in the querying namespace.
-(fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
+(export/fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
   (display-type (ref/nullable index) owner type))
 
 ; Records an inferred type before checking erases its written placeholder.
-(fn report [(ctx Context) (token reader/Form) (type Type)] unit/T
+(export/fn report [(ctx Context) (token reader/Form) (type Type)] unit/T
   (match (symbol/cursors-at (get ctx index) (source ctx) token false)
     ((non-null cursors) (symbol/report cursors (render-in (get ctx index) (owner ctx) type)))
     (_ ())))

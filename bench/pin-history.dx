@@ -4,12 +4,12 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private revision [(i i32/T)] text/T
+(fn revision [(i i32/T)] text/T
   (match (utf8/encode (text/of-i32 i))
     ((Ok data) (sha256/hex data))
     (_ (trap))))
 
-(fn/private field [(commit text/T)] text/T
+(fn field [(commit text/T)] text/T
   (text/format "\"commit\":\"" commit "\""))
 
 ; Expands one shipping observation into a benchmark history with 65,536 unrelated revisions.

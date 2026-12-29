@@ -13,28 +13,28 @@
 (import std/vector)
 
 ; Identifies one written token by its half-open UTF-16 range.
-(struct Span [(start i32/T) (end i32/T)])
+(export/struct Span [(start i32/T) (end i32/T)])
 
 ; Associates a snapshot-local ID with the name and location of its declaration.
-(struct Local [(id i32/T) (name text/T) (span Span) (initial (option/T reader/Form))])
+(export/struct Local [(id i32/T) (name text/T) (span Span) (initial (option/T reader/Form))])
 
 ; Links a source occurrence to the declaration selected by the checker.
-(struct Read [(id i32/T) (span Span)])
+(export/struct Read [(id i32/T) (span Span)])
 
 ; Groups declarations and reads for one checked revision of the entry file.
-(struct T [(path text/T) (revision text/T) (locals (array/T Local)) (reads (array/T Read))])
+(export/struct T [(path text/T) (revision text/T) (locals (array/T Local)) (reads (array/T Read))])
 
-(struct/private State [(tokens (map/T i32/T reader/Form)) (values (map/T i32/T reader/Form)) (ids (map/T i32/T Local))
+(struct State [(tokens (map/T i32/T reader/Form)) (values (map/T i32/T reader/Form)) (ids (map/T i32/T Local))
   (sites (set/T i32/T)) (locals (vector/T Local)) (reads (vector/T Read))])
 
-(fn/private site [(state State) (first reader/Form) (last reader/Form)] (result/T Span text/T)
+(fn site [(state State) (first reader/Form) (last reader/Form)] (result/T Span text/T)
   (let/* [
     (start (try/result (snapshot/number first)))
     (end (try/result (snapshot/number last)))]
     (if (set/insert (get state sites) start) (variant _ Ok (new Span start end))
       (raise (text/format "duplicate occurrence at " start)))))
 
-(fn/private verify [(state State) (span Span) (name text/T)] (result/T unit/T text/T)
+(fn verify [(state State) (span Span) (name text/T)] (result/T unit/T text/T)
   (match (map/get (get state tokens) (get span start))
     ((Some token) :when (and (= (get token end) (get span end))
       (match (get token value)
@@ -43,7 +43,7 @@
       (variant _ Ok ()))
     (_ (raise (text/format "source token mismatch at " (get span start))))))
 
-(fn/private collect [(state State) (row reader/Form)] (result/T unit/T text/T)
+(fn collect [(state State) (row reader/Form)] (result/T unit/T text/T)
   (match (get row value)
     ((Group 40 (:array {value (Symbol "bind")} key {value (Text name)} first last))
       (let/* [
@@ -61,7 +61,7 @@
         (variant _ Ok (vector/push (get state reads) (new Read id span)))))
     (_ (raise (text/format "invalid binding row at " (get row start))))))
 
-(fn/private remember [(values (map/T i32/T reader/Form)) (binder reader/Form) (value reader/Form)] unit/T
+(fn remember [(values (map/T i32/T reader/Form)) (binder reader/Form) (value reader/Form)] unit/T
   (match (get binder value)
     ((Symbol _) (map/put values (get binder start) value))
     ((Group 40 (:array (:as {value (Symbol _)} name) _)) (map/put values (get name start) value))
@@ -69,7 +69,7 @@
 
 ; An outer alias names the whole subject even if its child takes it apart.
 ; Inside :or the checked name comes from the first choice and another choice can bind a field.
-(fn/private aliases [(values (map/T i32/T reader/Form)) (pattern reader/Form) (subject reader/Form)] unit/T
+(fn aliases [(values (map/T i32/T reader/Form)) (pattern reader/Form) (subject reader/Form)] unit/T
   (match (get pattern value)
     ((Group 40 (:array {value (Keyword "as")} child (:as {value (Symbol _)} name)))
       (do (map/put values (get name start) subject)
@@ -78,7 +78,7 @@
 
 ; A projection does not preserve the initializer's whole value.
 ; Only a name with its own checked bind row can acquire one of these links.
-(fn/private initializers [(tokens (map/T i32/T reader/Form))] (map/T i32/T reader/Form)
+(fn initializers [(tokens (map/T i32/T reader/Form))] (map/T i32/T reader/Form)
   (let values ((map/create i32/T reader/Form))
     (do
       (array/for-each (map/entries-unsorted tokens) (lambda [[_ form]]
@@ -104,7 +104,7 @@
 
 ; Decodes a binding row set against the already verified entry of a combined report.
 ; Both the path and revision must identify the supplied token index.
-(fn try-index [(input reader/Form) (path text/T) (revision text/T) (tokens (map/T i32/T reader/Form))]
+(export/fn try-index [(input reader/Form) (path text/T) (revision text/T) (tokens (map/T i32/T reader/Form))]
   (result/T T text/T)
   (match (get input value)
     ((Group 40 (:as (:array {value (Symbol "bindings")} {value (Number "1" _)}
@@ -124,7 +124,7 @@
 
 ; Checks the source digest, row shapes, declaration identities and exact token ranges.
 ; Accepts reads before declarations and preserves the compiler's snapshot-local IDs.
-(fn try-parse [(source text/T) (report text/T)] (result/T T text/T)
+(export/fn try-parse [(source text/T) (report text/T)] (result/T T text/T)
   (let input (try/result (reader/read-one report) :map-error (lambda [_] "invalid snapshot syntax"))
     (match input
       ((Some (:as {value (Group 40 (:array _ _

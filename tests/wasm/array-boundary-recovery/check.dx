@@ -2,7 +2,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (let/* [
     (path (text/format name ".wat"))
     (bytes (match (utf8/encode source) ((Ok data) data) (_ (trap))))]
@@ -11,7 +11,7 @@
       (_ (do (cli/eprintln path) (cli/exit 1))))))
 
 ; Forwards every import except the two-result constructor.
-(fn/private provider [(name text/T) (first text/T) (second text/T)] unit/T
+(fn provider [(name text/T) (first text/T) (second text/T)] unit/T
   (save name (text/format
     "(module (type $buf (array (mut i8))) (type $words (array (mut i32)))\n"
     "  (type $a (array (mut " first "))) (type $b (array (mut " second ")))\n"
@@ -21,7 +21,7 @@
     "  (export \"swap\" (func $swap)) (export \"reset\" (func $reset)) (export \"clear\" (func $clear))\n"
     "  (func (export \"make\") (param i32) (result (ref $a) (ref $b)) unreachable))")))
 
-(fn/private exception-array [(name text/T) (slot text/T)] unit/T
+(fn exception-array [(name text/T) (slot text/T)] unit/T
   (let/* [
     (header (text/format "(module (type $a (sub (array " slot ")))\n"))]
     (do
@@ -32,7 +32,7 @@
         "  (func (export \"size\") (result i32) i32.const 7 array.new_default $a call $id array.len))")))))
 
 ; Generates providers that vary one result type and clients for both exception array layouts.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (provider "matching" "i8" "i32")
     (provider "wrong-first" "i16" "i32")

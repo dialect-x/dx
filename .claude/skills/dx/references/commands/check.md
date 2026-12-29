@@ -124,7 +124,7 @@ Use `check-source` on the named entry when module identity matters.
 For example, `try/result` inside `std/result.dx` needs the identity `std/result` even when checking an unsaved replacement.
 It never writes the revision to disk.
 
-To [try a dependency edit](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) in the same session, send `check-import "src/price.dx" "(fn price [] i32/T 8)"`.
+To [try a dependency edit](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module) in the same session, send `check-import "src/price.dx" "(export/fn price [] i32/T 8)"`.
 The first JSON string names a direct or transitive project import and the second supplies its complete source.
 Use a `.dx` path relative to the import root, without `.` or `..` components.
 By default, use the directory containing the entry.
@@ -181,7 +181,7 @@ Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits
 The [portable publisher](../../../../../docs/spec/sessions.md) supports a seed-only checkout on Linux amd64 with Bash 5 and procfs.
 For a library or plugin use `./dx build --module --stdio FILE [-o OUTPUT] [--format wasm|wat]`.
 Send `build` followed by a newline and wait for one JSON line before making the next edit.
-To build with [a proposed dependency](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module), send `build-import "src/price.dx" "(fn price [] i32/T 8)"`.
+To build with [a proposed dependency](../../../../../docs/spec/commands.md#checking-a-change-to-an-imported-module), send `build-import "src/price.dx" "(export/fn price [] i32/T 8)"`.
 Use JSON strings for the import path relative to the session’s import root and the complete source.
 The next `build` uses the saved project.
 The default output is the same as a one-shot build.

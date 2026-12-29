@@ -4,11 +4,11 @@
 (import std/text)
 (import unicode-table)
 
-(fn/private ascii [(n i32/T)] text/T
+(fn ascii [(n i32/T)] text/T
   (hex/encode (byte-array/of-array (array/literal i32/T 0 n))))
 
 ; The runtime assumes the complete ASCII range at the start of each case table.
-(fn/private fixture [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
+(fn fixture [(folding text/T) (data text/T) (special text/T) (core text/T) (normalization text/T)] text/T
   (let/* [
     (fold (array/init 26 (lambda [i]
       (text/format (ascii (+ 65 i)) "; C; " (ascii (+ 97 i)) ";\n"))))
@@ -18,8 +18,8 @@
     (unicode-table/generate (text/format (text/join fold "") folding)
       (text/format (text/join letters "") data) special core normalization)))
 
-(fn/private has-table [(output text/T) (name text/T) (expected text/T)] bool/T
-  (text/contains output (text/format "(fn/private " name " [] text/T\n  \"" expected "\")")))
+(fn has-table [(output text/T) (name text/T) (expected text/T)] bool/T
+  (text/contains output (text/format "(fn " name " [] text/T\n  \"" expected "\")")))
 
 (test "category ranges merge adjacent letters, split blocks and preserve empty blocks"
   (let/* [

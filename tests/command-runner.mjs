@@ -390,7 +390,7 @@ exit 7
   const requests = readFileSync(starts, 'utf8')
   const first = /^inspect-source (".*")\teffects root\n$/.exec(requests)
   assert.ok(first, requests)
-  assert.match(JSON.parse(first[1]), /\(fn root /)
+  assert.match(JSON.parse(first[1]), /\(export\/fn root /)
 
   // A malformed reply must fail the batch even if the child fails while closing.
   const partial = join(cwd, 'partial')

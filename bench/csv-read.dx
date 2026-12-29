@@ -4,7 +4,7 @@
 (import std/iter)
 (import std/text)
 
-(fn/private prefix [(name text/T) (input text/T) (limit i32/T) (count i32/T)] sample/Workload
+(fn prefix [(name text/T) (input text/T) (limit i32/T) (count i32/T)] sample/Workload
   (new sample/Workload name (lambda [label]
     (sample/measure label (lambda [] (csv/read-prefix input limit))
       (lambda [result]
@@ -12,7 +12,7 @@
           ((Ok rows) (= count (array/length rows)))
           (_ false)))))))
 
-(fn/private invalid [(input text/T) (expected i32/T)] sample/Workload
+(fn invalid [(input text/T) (expected i32/T)] sample/Workload
   (new sample/Workload "invalid" (lambda [label]
     (sample/measure label (lambda [] (csv/read-prefix input 1))
       (lambda [result] (match result ((Err at) (= at expected)) (_ false)))))))

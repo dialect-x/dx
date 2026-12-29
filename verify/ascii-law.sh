@@ -51,7 +51,7 @@ replay() {
 mutate() {
   local width=$1 answer a b before after
   mkdir "$work/$width"
-  ./dx select --check --source "(replace (inside (form fn/private same) (atom 26)) $width :expect 1)" \
+  ./dx select --check --source "(replace (inside (form fn same) (atom 26)) $width :expect 1)" \
     std/ascii.dx > "$work/$width/ascii.dx"
   ./dx select --source '(replace (atom std/ascii) ascii :expect 1)' "$client" > "$work/$width/client.dx"
   compile_query "$work/$width/client.dx" "$width"

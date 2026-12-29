@@ -4,25 +4,25 @@
 (import std/result)
 (import std/text)
 
-(fn/private pin [(repository text/T :default "../repo") (directory text/T :default "stable/cache")
+(fn pin [(repository text/T :default "../repo") (directory text/T :default "stable/cache")
   (commit text/T :default "a") (digest text/T :default "b") (width i32/T :default 40)] age/Pin
   (new age/Pin repository directory (text/repeat commit width) (text/repeat digest 64)))
 
-(fn/private change [(source age/Pin) (name text/T :default "cache")] (array/T age/Candidate)
+(fn change [(source age/Pin) (name text/T :default "cache")] (array/T age/Candidate)
   (array/literal _ (new age/Candidate name source)))
 
-(fn/private record [(time text/T) (source age/Pin)] text/T
+(fn record [(time text/T) (source age/Pin)] text/T
   (match (age/record time (change source)) ((Ok row) row) (_ (trap))))
 
-(fn/private first [] text/T "2026-12-31T23:00:00.5-01:00")
-(fn/private now [] text/T "2027-01-03T00:00:00.5Z")
-(fn/private review [(age text/T) (time text/T) (history text/T) (changes (array/T age/Candidate))]
+(fn first [] text/T "2026-12-31T23:00:00.5-01:00")
+(fn now [] text/T "2027-01-03T00:00:00.5Z")
+(fn review [(age text/T) (time text/T) (history text/T) (changes (array/T age/Candidate))]
   (result/T unit/T text/T)
   (age/check age time
     (text/try-lines (iter/of-array (array/literal (result/T text/T text/T) (variant _ Ok history))))
     changes))
 
-(fn/private check [(history text/T) (age text/T :default "48h") (time text/T :default "2027-01-03T00:00:00.5Z")]
+(fn check [(history text/T) (age text/T :default "48h") (time text/T :default "2027-01-03T00:00:00.5Z")]
   (result/T unit/T text/T)
   (review age time history (change (pin))))
 

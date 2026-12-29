@@ -8,7 +8,7 @@
 (import std/text)
 (import wide)
 
-(fn/private generate [] unit/T
+(fn generate [] unit/T
   (do
     (file/save "main.dx" (text/replace (text/format (division/source) "\n" (access/source)) "\n" "\r\n"))
     (file/save "math.dx" (division/helper))
@@ -16,7 +16,7 @@
     (file/save "next" (wide/source))))
 
 ; Generates arithmetic sources and checks each compiled module against its instruction listing.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "generate") (generate))
     ((:array "arithmetic")

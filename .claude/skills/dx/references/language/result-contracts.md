@@ -11,15 +11,15 @@ Forwarding the result with `try/result` preserves the dependency until invocatio
 ```dx
 (import std/result :as r)
 
-(fn/private defer [(f (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call f)]) i32/T)
+(fn defer [(f (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call f)]) i32/T)
   :effects []
   (if ready (variant _ Ok (lambda [] (f))) (variant _ Err 0)))
 
-(fn/private forward [(g (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call g)]) i32/T)
+(fn forward [(g (-> i32/T)) (ready bool/T)] (r/T (-> i32/T :effects [(call g)]) i32/T)
   :effects []
   (variant _ Ok (try/result (defer g ready))))
 
-(fn/private run [(ready bool/T)] i32/T :effects []
+(fn run [(ready bool/T)] i32/T :effects []
   (match (forward (lambda [] 42) ready)
     ((Ok task) (task))
     ((Err code) code)))
@@ -35,12 +35,12 @@ The checker verifies each case separately, including errors returned early by `t
 ```dx
 (import std/result :as r)
 
-(fn/private choose [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
+(fn choose [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
   (r/T (-> i32/T :effects [(call run)]) (-> i32/T :effects [(call recover)]))
   :effects []
   (if ready (variant _ Ok run) (variant _ Err recover)))
 
-(fn/private resolve [(ready bool/T)] i32/T :effects []
+(fn resolve [(ready bool/T)] i32/T :effects []
   (match (choose ready (lambda [] 42) (lambda [] 7))
     ((Ok task) (task))
     ((Err fallback) (fallback))))
@@ -58,13 +58,13 @@ Setup still requires permission even when the caller discards the result.
 (import std/option :as o)
 (import std/result :as r)
 
-(fn/private prepare [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
+(fn prepare [(ready bool/T) (run (-> i32/T)) (recover (-> i32/T))]
   (o/T (r/T (-> i32/T :effects [(call run)]) (-> i32/T :effects [(call recover)])))
   :effects []
   (if ready (return (variant _ Some (variant _ Ok run)))
     (variant _ Some (variant _ Err recover))))
 
-(fn/private forward [(run (-> i32/T :effects [(row A)])) (recover (-> i32/T :effects [(row B)]))]
+(fn forward [(run (-> i32/T :effects [(row A)])) (recover (-> i32/T :effects [(row B)]))]
   (o/T (r/T (-> i32/T :effects [(row A)]) (-> i32/T :effects [(row B)])))
   :effects []
   (variant _ Some (try/option (prepare false run recover))))
@@ -83,14 +83,14 @@ A missing callback can select a different fallback from the other result case.
 (import std/result :as r)
 (import std/option :as o)
 
-(fn/private schedule [(ready bool/T) (work (-> i32/T))]
+(fn schedule [(ready bool/T) (work (-> i32/T))]
   (r/T (o/T (-> i32/T :effects [(call work)])) i32/T)
   :effects []
   (if ready
     (variant _ Ok (variant _ Some work))
     (variant _ Ok (variant _ None))))
 
-(fn/private run [(ready bool/T)] i32/T :effects []
+(fn run [(ready bool/T)] i32/T :effects []
   (match (schedule ready (lambda [] 42))
     ((Ok (Some work)) (work))
     ((Ok (None)) 0)
@@ -120,13 +120,13 @@ If the mapper returns a callback, its body runs only when invoked.
 
 (type/alias Lookup (r/T i32/T (-> i32/T :effects [])))
 
-(fn/private lookup [(value (o/T i32/T))] Lookup :effects []
+(fn lookup [(value (o/T i32/T))] Lookup :effects []
   (variant _ Ok (try/option value :error (lambda [] 42))))
 
-(fn/private forward [(value (o/T i32/T))] Lookup :effects []
+(fn forward [(value (o/T i32/T))] Lookup :effects []
   (variant _ Ok (try/result (lookup value))))
 
-(fn/private resolve [(value (o/T i32/T))] i32/T :effects []
+(fn resolve [(value (o/T i32/T))] i32/T :effects []
   (match (forward value)
     ((Ok n) n)
     ((Err fallback) (fallback))))

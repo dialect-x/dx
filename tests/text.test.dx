@@ -322,12 +322,12 @@
       (match (text/last-index-of plain "b") ((None) true) (_ false)))))
 
 ; Uses each bit after the leading one to select a high or low surrogate.
-(fn/private binary-text [(bits i32/T)] text/T
+(fn binary-text [(bits i32/T)] text/T
   (if (= bits 1) ""
     (let unit (if (= (i32/& bits 1) 0) 55357 56898)
       (text/join (array/literal _ (binary-text (i32/>>> bits 1)) (ref/cast text/T (units/literal unit))) ""))))
 
-(fn/private resume [(first (-> text/T text/T (option/T i32/T))) (source text/T) (needle text/T)] bool/T
+(fn resume [(first (-> text/T text/T (option/T i32/T))) (source text/T) (needle text/T)] bool/T
   (match (first source needle)
     ((Some at) (match (text/index-of-from source needle (+ at 1)) ((Some 4) true) (_ false)))
     ((None) false)))
@@ -335,7 +335,7 @@
 (test "index-of remains a binary callback when resuming overlapping matches"
   (resume text/index-of "🙂caaaa!" "aaa"))
 
-(fn/private direct-first [(source text/T) (needle text/T) (at i32/T)] i32/T
+(fn direct-first [(source text/T) (needle text/T) (at i32/T)] i32/T
   (let end (+ at (text/code-unit-length needle))
     (if (> end (text/code-unit-length source)) -1
       (if (text/= (text/slice-code-units source at end) needle) at
@@ -372,7 +372,7 @@
       (match (text/index-of-from source needle 1) ((Some 100130) true) (_ false))
       (match (text/index-of-from source needle 100131) ((None) true) (_ false)))))
 
-(fn/private direct-last [(source text/T) (needle text/T) (at i32/T)] i32/T
+(fn direct-last [(source text/T) (needle text/T) (at i32/T)] i32/T
   (if (< at 0) -1
     (if (text/= (text/slice-code-units source at (+ at (text/code-unit-length needle))) needle) at
       (direct-last source needle (- at 1)))))
@@ -648,7 +648,7 @@
       (! (ref/same miss source)))))
 
 ; Checks each field by advancing one position at a time until the separator matches.
-(fn/private direct-fields [(source text/T) (needle text/T) (fields (array/T text/T))
+(fn direct-fields [(source text/T) (needle text/T) (fields (array/T text/T))
   (start i32/T) (index i32/T)] bool/T
   (let/* [
     (at (direct-first source needle start))
@@ -801,13 +801,13 @@
         (text/= (text/join (text/split (get fields second) ",") " / ") "α /  / β= / ")))
     (_ false)))
 
-(global greeting text/T "hello") ; Shares a literal with a later function.
-(global (mut initial) text/T "initial") ; Starts with the same literal as an ordinary load.
-(memory heap 1) ; Holds the active and passive data bytes.
+(export/global greeting text/T "hello") ; Shares a literal with a later function.
+(export/global (mut initial) text/T "initial") ; Starts with the same literal as an ordinary load.
+(export/memory heap 1) ; Holds the active and passive data bytes.
 (data heap 0 [42]) ; Initializes the first byte at startup.
-(passive-data seed [57]) ; Supplies the second byte before the test drops this segment.
+(export/passive-data seed [57]) ; Supplies the second byte before the test drops this segment.
 
-(fn/private labels [] (array/T text/T)
+(fn labels [] (array/T text/T)
   (array/literal text/T
     "aa" "ab" "ac" "ad" "ae" "af" "ag" "ah"
     "ba" "bb" "bc" "bd" "be" "bf" "bg" "bh"
@@ -816,7 +816,7 @@
     "ea" "eb" "ec" "ed" "ee" "ef" "eg" "eh"
     "🙂🌙" "hello" "initial" "same" "same" ""))
 
-(fn/private match-globals [(items (array/T text/T))] bool/T
+(fn match-globals [(items (array/T text/T))] bool/T
   (and (ref/same (array/get items 41) "hello")
     (ref/same (array/get items 42) "initial")
     (ref/same (array/get items 41) (global/get greeting))

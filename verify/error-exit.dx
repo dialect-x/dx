@@ -5,53 +5,53 @@
 (import std/text)
 
 ; Counts host calls and records the value returned for one input.
-(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+(export/struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Keeps error construction separate from calling the returned closure.
-(struct Trace [(input i32/T) (calls i32/T) (result i32/T) (ticks i32/T)] :derive [json/Encode])
+(export/struct Trace [(input i32/T) (calls i32/T) (result i32/T) (ticks i32/T)] :derive [json/Encode])
 
 ; Checks the diagnostic path and inferred row of a saved callback.
-(struct Binding [(text text/T) (replay text/T) (runs (array/T Run)) (queries (array/T (array/T text/T)))
+(export/struct Binding [(text text/T) (replay text/T) (runs (array/T Run)) (queries (array/T (array/T text/T)))
   (path (option/T (array/T text/T))) (input i32/T) (expected bool/T)] :derive [json/Encode])
 
 ; Records where the caller consumes an error callback and which input reaches it.
-(struct Exit [(text text/T) (replay text/T) (runs (array/T Trace)) (queries (array/T (array/T text/T)))
+(export/struct Exit [(text text/T) (replay text/T) (runs (array/T Trace)) (queries (array/T (array/T text/T)))
   (diagnostics (array/T text/T)) (input i32/T) (expected bool/T)] :derive [json/Encode])
 
 ; Selects a concrete input that reaches a forbidden callback when one exists.
-(struct Branch [(text text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
+(export/struct Branch [(text text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
   (input i32/T) (expected bool/T)] :derive [json/Encode])
 
 ; Distinguishes saved fallbacks, missing operands and errors from different match arms.
-(enum Case (Saved Binding) (Missing Exit) (Matched Branch))
+(export/enum Case (Saved Binding) (Missing Exit) (Matched Branch))
 
 ; Encodes predictions for the root check, type queries and executions before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T
+(export/fn encode [(cases (array/T Case))] json/T
   (variant _ Array (array/map cases (lambda [item]
     (match item
       ((Saved binding) (json/of binding))
       ((Missing exit) (json/of exit))
       ((Matched branch) (json/of branch)))))))
 
-(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+(fn bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
 
-(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+(fn target [(host bool/T)] text/T (if host "read" "local"))
 
-(fn/private header [(tick bool/T)] text/T
-  (text/format "(import std/result) (import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
-    (if tick "(import/fn tick \"env\" \"tick\" [] i32/T)\n" "")
-    "(fn local [] i32/T 3)\n"
-    "(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))\n  "))
+(fn header [(tick bool/T)] text/T
+  (text/format "(import std/result) (import std/option)\n(export/import/fn read \"env\" \"read\" [] i32/T)\n"
+    (if tick "(export/import/fn tick \"env\" \"tick\" [] i32/T)\n" "")
+    "(export/fn local [] i32/T 3)\n"
+    "(export/fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))\n  "))
 
-(fn/private value [] text/T "(if flag (variant (option/T i32/T) Some 5) (variant _ None))")
+(fn value [] text/T "(if flag (variant (option/T i32/T) Some 5) (variant _ None))")
 
 ; The returned callback always carries the parameter row, even when the factory does no work.
-(fn/private queries [(position text/T) (effects text/T)] (array/T (array/T text/T))
+(fn queries [(position text/T) (effects text/T)] (array/T (array/T text/T))
   (let marked "(-> i32/T :effects [(row 1)])"
     (array/literal _ (array/literal _ position (text/format
       "(-> (option/T i32/T) " marked " (result/T i32/T " marked ") :effects [" effects "])")))))
 
-(fn/private saved [(i i32/T)] Case
+(fn saved [(i i32/T)] Case
   (let/* [
     (style (i32// i 8))
     (name (if (= style 0) "h" "alias"))
@@ -64,7 +64,7 @@
       (if (= style 2) "\n    (h local)" "")
       (if eager (text/format "\n    (_ (" name "))") "") "]\n"
       "    (variant _ Ok (try/option v :error " name "))))\n"
-      "(fn root [(flag bool/T)] i32/T :effects []\n  (let v " (value) "\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects []\n  (let v " (value) "\n"
       "    (match (make v " (target host) ") ((Ok n) n) ((Err h) " (if use "(h)" "0") "))))"))
     (setup (if (and host eager) 1 0))
     (calls (+ setup (if (and host use) 1 0)))
@@ -73,14 +73,14 @@
     (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
       (variant _ Some (if use (array/literal _ "root" "read") (array/literal _ "root" "make" "read")))))]
     (variant _ Saved (new Binding source (text/replace source " :effects []" "") (array/literal _ missing present)
-      (queries "4 5" (if eager "(row 1)" "")) path 0 (> calls 0)))))
+      (queries "4 12" (if eager "(row 1)" "")) path 0 (> calls 0)))))
 
 ; Checks direct, aliased and shadowed fallbacks with an optional eager call.
-(fn saved-fallbacks [] (array/T Case) (array/init 24 saved))
+(export/fn saved-fallbacks [] (array/T Case) (array/init 24 saved))
 
-(enum/private Style (Fallback) (Early) (Tail))
+(enum Style (Fallback) (Early) (Tail))
 
-(fn/private missing [(i i32/T) (style Style)] Case
+(fn missing [(i i32/T) (style Style)] Case
   (let/* [
     (group (i32// i 3))
     (host (bit group 0))
@@ -95,8 +95,8 @@
     (slot (match (i32/% i 3) (0 "discard") (1 "match") (_ "invoke")))
     (consume "(match value ((Ok n) n) ((Err h) (h)))")
     (source (text/format (header true) body ")\n"
-      "(fn invoke [(value (result/T i32/T (-> i32/T)))] i32/T " consume ")\n"
-      "(fn root [(flag bool/T)] i32/T :effects [tick]\n  (let/* [\n    (v " (value) ")\n"
+      "(export/fn invoke [(value (result/T i32/T (-> i32/T)))] i32/T " consume ")\n"
+      "(export/fn root [(flag bool/T)] i32/T :effects [tick]\n  (let/* [\n    (v " (value) ")\n"
       "    (_ (make v read))\n    (value (make v " (target host) "))]\n    "
       (match slot ("discard" "0") ("invoke" "(invoke value)") (_ consume)) "))"))
     (discard (text/= slot "discard"))
@@ -105,19 +105,19 @@
     (absent (new Trace 0 (if denied 1 0) result (if setup 2 0)))
     (present (new Trace 1 0 (if discard 0 5) 0))]
     (variant _ Missing (new Exit source (text/replace source " :effects [tick]" "") (array/literal _ absent present)
-      (queries "5 5" (if setup "tick" ""))
+      (queries "5 12" (if setup "tick" ""))
       (diagnostic/call denied "tick" "read" (if (text/= slot "invoke") "invoke" "")) 0 denied))))
 
 ; Constructs an error through the fallback of a missing option.
-(fn option-fallbacks [] (array/T Case)
+(export/fn option-fallbacks [] (array/T Case)
   (array/init 36 (lambda [i] (missing i (variant _ Fallback)))))
 
 ; Raises the error inside a binding before checking the same callback in a tail arm.
-(fn raised-errors [] (array/T Case)
+(export/fn raised-errors [] (array/T Case)
   (array/init 72 (lambda [i] (missing i (if (< i 36) (variant _ Early) (variant _ Tail))))))
 
 ; The error carries a host or local callback through a direct result, a fallback or a mapper.
-(fn/private failure [(form i32/T) (host bool/T)] text/T
+(fn failure [(form i32/T) (host bool/T)] text/T
   (let callback (target host)
     (text/format "(variant _ Ok "
       (match form
@@ -126,13 +126,13 @@
         (_ (text/format "(try/result (variant (result/T i32/T i32/T) Err 2) :map-error (lambda [(x i32/T)] " callback "))")))
       ")")))
 
-(fn/private branch-header [] text/T
+(fn branch-header [] text/T
   (text/format "(import std/result) (import std/option)\n"
-    "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
-    "(fn step [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err f))\n"
-    "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T))\n"))
+    "(export/import/fn read \"env\" \"read\" [] i32/T)\n(export/fn local [] i32/T 3)\n"
+    "(export/fn step [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err f))\n"
+    "(export/fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T))\n"))
 
-(fn/private predict-branch [(source text/T) (runs (array/T Run)) (setup bool/T :default false)] Case
+(fn predict-branch [(source text/T) (runs (array/T Run)) (setup bool/T :default false)] Case
   (match (array/find runs (lambda [run] (> (get run calls) (if setup 1 0))))
     ((Some run)
       (variant _ Matched (new Branch source runs (variant _ Some (array/literal _ "root" "read")) (get run input) true)))
@@ -141,7 +141,7 @@
     (_ (variant _ Matched (new Branch source runs (variant _ None) 0 false)))))
 
 ; Discard the first result so a cached summary for the other input cannot control the invocation.
-(fn/private matched [(i i32/T)] Case
+(fn matched [(i i32/T)] Case
   (let/* [
     (mode (i32/% (i32// i 16) 3))
     (guard (i32/% (i32// i 4) 4))
@@ -157,7 +157,7 @@
       "  (match v ((Some _)" test " " left ") "
       (if (= guard 0) "" (text/format "((Some _) " right ") "))
       "((None) " right ")))\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n"
       "  (do (make " (if (= mode 1) some none) " false)\n"
       "    (match (make " choice " (= (i32/% n 2) 1)) ((Ok x) x) ((Err e) (e)))))"))
     (runs (array/init 4 (lambda [input]
@@ -169,10 +169,10 @@
     (predict-branch source runs)))
 
 ; Checks the error targets of independent branches with fixed or runtime inputs and guards.
-(fn matched-errors [] (array/T Case) (array/init 432 matched))
+(export/fn matched-errors [] (array/T Case) (array/init 432 matched))
 
 ; Each prefix either saves the option, calls the host or propagates a callback of its own.
-(fn/private prefix [(style i32/T) (tail text/T)] text/T
+(fn prefix [(style i32/T) (tail text/T)] text/T
   (let/* [
     (missing "(variant (option/T i32/T) None)")
     (error "(variant (result/T i32/T (-> i32/T)) Err read)")]
@@ -184,7 +184,7 @@
       (4 (text/format "(let copy v (do 0 (let saved copy " tail ")))"))
       (_ (text/format "(let saved v (do (try/result (if flag " error " (variant _ Ok 2))) " tail "))")))))
 
-(fn/private bound [(i i32/T)] Case
+(fn bound [(i i32/T)] Case
   (let/* [
     (style (i32// i 12))
     (mode (i32/% (i32// i 4) 3))
@@ -196,7 +196,7 @@
     (choice (match mode (0 some) (1 none) (_ (text/format "(if (= (i32/% n 2) 0) " some " " none ")"))))
     (tail (text/format "(match saved ((Some _) " (failure 0 first) ") ((None) " (failure 1 other) "))"))
     (source (text/format (branch-header) "  " (prefix style tail) ")\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n"
       "  (match (make " choice " (>= n 2)) ((Ok x) x) ((Err e) (e))))"))
     (runs (array/init 4 (lambda [input]
       (let/* [
@@ -207,10 +207,10 @@
     (predict-branch source runs :setup setup)))
 
 ; Checks branch selection through aliases without dropping earlier calls or propagations.
-(fn bound-errors [] (array/T Case) (array/init 72 bound))
+(export/fn bound-errors [] (array/T Case) (array/init 72 bound))
 
 ; Call the same helper with opposite guards before consuming its last error callback.
-(fn/private guarded [(i i32/T)] Case
+(fn guarded [(i i32/T)] Case
   (let/* [
     (mode (i32/% (i32// i 4) 3))
     (possible (bit (i32// i 12) 0))
@@ -232,7 +232,7 @@
       "  (let/* [(saved flag) (flag false)]\n"
       "    (match v ((Some _) :when " guard " " (failure 0 first) ")\n"
       "      ((Some _) " (failure 1 other) ") ((None) (variant _ Ok 9)))))\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n"
       "  (do (make " choice " true) (make " choice " false)\n"
       "    (match (make " choice " " flag ") ((Ok x) x) ((Err e) (e)))))"))
     (runs (array/init 4 (lambda [input]
@@ -244,10 +244,10 @@
     (predict-branch source runs)))
 
 ; Checks guard arguments, shadowing and short-circuit expressions on returned errors.
-(fn guarded-errors [] (array/T Case) (array/init 144 guarded))
+(export/fn guarded-errors [] (array/T Case) (array/init 144 guarded))
 
 ; Supply the constructor and the guard from one immutable flag or two independent flags.
-(fn/private paired [(i i32/T)] Case
+(fn paired [(i i32/T)] Case
   (let/* [
     (first (bit i 0))
     (other (bit i 1))
@@ -261,7 +261,7 @@
     (source (text/format (branch-header)
       "  (match v ((Some _) :when flag " (failure form first) ")\n"
       "    ((Some _) " (failure (i32/% (+ form 1) 3) other) ") ((None) (variant _ Ok 9))))\n"
-      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "(export/fn root [(n i32/T)] i32/T :effects []\n"
       "  (let/* [(present (>= n 2)) (other (= (i32/% n 2) 1))]\n"
       "    (do (make " some " false) (make " some " true)\n"
       "      (match (make " choice " " flag ") ((Ok x) x) ((Err e) (e))))))"))
@@ -274,4 +274,4 @@
     (predict-branch source runs)))
 
 ; Checks that a constructor and a guard share a condition only when their binders agree.
-(fn paired-errors [] (array/T Case) (array/init 96 paired))
+(export/fn paired-errors [] (array/T Case) (array/init 96 paired))

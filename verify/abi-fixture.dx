@@ -10,23 +10,23 @@
 (import function-identity)
 
 ; Unwraps a successful fixture operation or reports its path.
-(fn (require A E) [(input (result/T A E)) (path text/T)] A
+(export/fn (require A E) [(input (result/T A E)) (path text/T)] A
   (match input
     ((Ok value) value)
     (_ (do (cli/eprintln (text/format "Cannot process " path)) (cli/exit 1) (trap)))))
 
 ; Writes a generated source and adds its stem to the batch.
-(fn save [(name text/T) (source text/T)] unit/T
+(export/fn save [(name text/T) (source text/T)] unit/T
   (let path (text/format name ".dx")
     (do
       (require (cli/write-file path (require (utf8/encode source) path)) path)
       (cli/println name))))
 
 ; Reads a compiled fixture by its stem.
-(fn read [(name text/T)] byte-array/T
+(export/fn read [(name text/T)] byte-array/T
   (require (cli/read-file-bytes (text/format name ".wasm") 1048576) name))
 
-(fn/private escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
+(fn escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
   (if (= at (text/code-unit-length digits)) (text/of-builder out)
     (do
       (text/append out "\\")
@@ -34,33 +34,33 @@
       (escape out digits (+ at 2)))))
 
 ; Escapes bytes inside a Wasm text string.
-(fn escaped [(bytes byte-array/T)] text/T
+(export/fn escaped [(bytes byte-array/T)] text/T
   (escape (text/builder) (hex/encode bytes) 0))
 
 ; Encodes the original module bytes for a Wasmtime test script.
-(fn binary [(name text/T) (named bool/T)] text/T
+(export/fn binary [(name text/T) (named bool/T)] text/T
   (text/format "(module " (if named (text/format "$" name " ") "")
     "binary \"" (escaped (read name)) "\")"))
 
 ; Checks a compiled client and identifies it on failure.
-(fn check-identity [(name text/T) (raw bool/T)] unit/T
+(export/fn check-identity [(name text/T) (raw bool/T)] unit/T
   (if (function-identity/matches (read name) raw) ()
     (do (cli/eprintln (text/format "Inconsistent function identity in " name)) (cli/exit 1))))
 
 ; Binds a previously instantiated module to an import namespace.
-(fn register [(key text/T) (name text/T)] unit/T
+(export/fn register [(key text/T) (name text/T)] unit/T
   (cli/println (text/format "(register \"" key "\" $" name ")")))
 
 ; Requires linking to fail at the specified import.
-(fn reject [(consumer text/T) (field text/T)] unit/T
+(export/fn reject [(consumer text/T) (field text/T)] unit/T
   (cli/println (text/format "(assert_unlinkable " consumer " \"incompatible import type for \u0060" field "\u0060\")")))
 
 
 ; Measures the type section payload and the complete binary in bytes.
-(struct Size [(types i32/T) (binary i32/T)])
+(export/struct Size [(types i32/T) (binary i32/T)])
 
 ; Reads the type section size independently of the compiler.
-(fn size [(name text/T)] Size
+(export/fn size [(name text/T)] Size
   (let/* [
     (bytes (read name))
     (sections (require (wasm/sections bytes) name))]
@@ -69,12 +69,12 @@
       (_ (trap)))))
 
 ; Instantiates a fresh fixture and registers its exports for the following links.
-(fn bind [(key text/T) (name text/T)] unit/T
+(export/fn bind [(key text/T) (name text/T)] unit/T
   (do
     (cli/println (binary name false))
     (cli/println (text/format "(register \"" key "\")"))))
 
 ; Checks the identity and nullability of callback casts in one module.
-(fn check-casts [(name text/T) (fields (array/T text/T)) (nullable bool/T)] unit/T
+(export/fn check-casts [(name text/T) (fields (array/T text/T)) (nullable bool/T)] unit/T
   (if (function-identity/casts (read name) fields nullable) ()
     (do (cli/eprintln (text/format "Expected identity casts in " name)) (cli/exit 1))))

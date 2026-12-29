@@ -4,19 +4,19 @@
 (import std/json)
 (import std/text)
 
-(fn/private target [(grants (array/T text/T) :default (array/literal _))] provider/Target
+(fn target [(grants (array/T text/T) :default (array/literal _))] provider/Target
   (new provider/Target "browser" "core" (array/literal _ "function-references") grants (array/literal _)))
 
-(fn/private offer [(name text/T) (grant text/T) (signature text/T :default "() -> s32")] text/T
+(fn offer [(name text/T) (grant text/T) (signature text/T :default "() -> s32")] text/T
   (text/format "{\"name\":" (json/quote name) ",\"signature\":" (json/quote signature) ",\"grant\":" (json/quote grant) "}"))
 
-(fn/private file [(id text/T) (functions text/T)
+(fn file [(id text/T) (functions text/T)
   (module text/T :default "dx:viewport/metrics@0.1.0") (features text/T :default "[]")] provider/File
   (new provider/File (text/format id ".json")
     (text/format "{\"id\":" (json/quote id) ",\"module\":" (json/quote module)
       ",\"abi\":\"core\",\"platform\":\"browser\",\"features\":" features ",\"functions\":[" functions "]}")))
 
-(fn/private required [(name text/T)] wit/Function
+(fn required [(name text/T)] wit/Function
   (new wit/Function "dx:viewport/metrics@0.1.0" name "() -> s32"))
 
 (test "discovery requires each implementation directory to name its provider"

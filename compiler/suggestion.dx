@@ -2,17 +2,17 @@
 (import std/option)
 (import std/text)
 
-(fn/private eligible [(name text/T) (at i32/T) (remaining i32/T)] bool/T
+(fn eligible [(name text/T) (at i32/T) (remaining i32/T)] bool/T
   (or (= remaining 0)
     (match (text/scalar-at name at)
       ((Some c) (eligible name (+ at (if (> c 65535) 2 1)) (- remaining 1)))
       ((None) false))))
 
-(fn/private qualified [(name text/T) (i i32/T)] bool/T
+(fn qualified [(name text/T) (i i32/T)] bool/T
   (and (< i (text/code-unit-length name))
     (or (= (text/code-unit-at name i) 47) (qualified name (+ i 1)))))
 
-(fn/private search [(written text/T) (candidates (array/T text/T))
+(fn search [(written text/T) (candidates (array/T text/T))
   (i i32/T) (found (option/T text/T))] (option/T text/T)
   (if (= i (array/length candidates)) found
     (let candidate (array/get candidates i)
@@ -25,7 +25,7 @@
 
 ; Suggests a correction for a misspelled name.
 ; @returns a close candidate only when the spelling is eligible and unambiguous.
-(fn unique [(name text/T) (candidates (array/T text/T))] (option/T text/T)
+(export/fn unique [(name text/T) (candidates (array/T text/T))] (option/T text/T)
   (if (and (eligible name 0 3) (! (qualified name 0)))
     (search name candidates 0 (variant _ None))
     (variant _ None)))

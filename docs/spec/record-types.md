@@ -11,7 +11,7 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 
 Use `:wasm/structural` after any parent options and before `:derive` to match an external Wasm layout without a package marker.
-A concrete `struct`, `struct/private`, `array/type` or `array/type/private` can opt in.
+Any concrete `struct` or `array/type` can opt in, regardless of visibility.
 An array takes the marker last and does not accept `:derive`.
 In an explicit `wasm/rec` group every named member must opt in and its position contributes to the runtime identity.
 At least two structural records without descriptors can share a trailing [compact identity marker](../../.claude/skills/dx/references/types/recursion.md#compact-identity-markers) such as `(FnRef f64/T i64/T [])`.

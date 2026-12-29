@@ -11,25 +11,25 @@
 (import std/vector)
 
 ; Limits the total number of slots read while displaying one result.
-(fn limit [] i32/T 16)
+(export/fn limit [] i32/T 16)
 
 ; Limits each nested text value in UTF-16 code units.
-(fn text-limit [] i32/T 128)
+(export/fn text-limit [] i32/T 128)
 
 ; Describes the display type and the typed accessor group at each reachable container.
-(enum Shape
+(export/enum Shape
   (Leaf text/T) (Sequence text/T i32/T Shape) (Linked i32/T Shape)
   (Pair i32/T Shape Shape) (Indexed text/T i32/T (array/T Shape))
   (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
 
 ; Keeps the checked type of each positional payload alongside its display shape.
-(struct Constructor [(name text/T) (items (array/T Shape)) (types (array/T signature/Type))])
+(export/struct Constructor [(name text/T) (items (array/T Shape)) (types (array/T signature/Type))])
 
 ; Keeps the checked field type alongside the more general public display shape.
-(struct Member [(name text/T) (shape Shape) (type signature/Type)])
+(export/struct Member [(name text/T) (shape Shape) (type signature/Type)])
 
 ; Encodes the bounded shape for the evaluation host.
-(fn encode [(shape Shape)] text/T
+(export/fn encode [(shape Shape)] text/T
   (match shape
     ((Leaf name) (json/quote name))
     ((Sequence kind id child) (text/format "[" (json/quote kind) "," id "," (encode child) "]"))
@@ -49,29 +49,29 @@
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
-(struct Plan [(type text/T) (shape Shape) (strings bool/T) (wrapped bool/T) (names (array/T text/T)) (source text/T)])
+(export/struct Plan [(type text/T) (shape Shape) (strings bool/T) (wrapped bool/T) (names (array/T text/T)) (source text/T)])
 
-(struct/private Active [(instance signature/Specialization) (id i32/T)])
-(struct/private Hidden [(type signature/Type) (active (list/T Active))])
+(struct Active [(instance signature/Specialization) (id i32/T)])
+(struct Hidden [(type signature/Type) (active (list/T Active))])
 
-(struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
+(struct State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
   (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
   (mut active (list/T Active)) (modules (vector/T text/T)) (types signature/TypeStack)
   (mut hidden (option/T (list/T Hidden))) (direct (-> text/T Shape bool/T)) (name text/T)])
 
-(fn/private add [(state State) (name text/T) (body text/T)] unit/T
+(fn add [(state State) (name text/T) (body text/T)] unit/T
   (do
     (vector/push (get state names) name)
     (vector/push (get state functions) (text/format "(fn " (get state prefix) name " " body ")"))))
 
 ; Packs the lanes of one SIMD value in byte order for preview readers.
-(fn vector-bytes [(source text/T)] text/T
+(export/fn vector-bytes [(source text/T)] text/T
   (let lanes (array/init 16 (lambda [i]
     (text/format "(i8x16/extract-lane v " i ")")))
     (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
 
 ; Only known standard types with bounded nested display work can supply a text leaf.
-(fn formatted [(layer signature/Type)] bool/T
+(export/fn formatted [(layer signature/Type)] bool/T
   (match layer
     ({head (Builtin) name "Nullable" args (:array inner)} (formatted (signature/underlying inner)))
     ({head (Named {owner path token {value (Symbol name)} private false
@@ -86,7 +86,7 @@
 
 ; A builder or zone name can be arbitrarily long.
 ; Read one extra scalar so the host can distinguish a complete value from a clipped prefix.
-(fn/private display [(layer signature/Type) (read text/T) (outer bool/T)] text/T
+(fn display [(layer signature/Type) (read text/T) (outer bool/T)] text/T
   (match (get layer head)
     ((Named {owner "std/text"})
       (if outer (text/format "(std/text/of-builder " read ")")
@@ -96,7 +96,7 @@
     (_ (text/format "(std/text/of " read ")"))))
 
 ; Convert only the requested leaf inside Wasm and preserve null across the text boundary.
-(fn payload [(type signature/Type) (read text/T) (outer bool/T :default false) (optional bool/T :default false)] text/T
+(export/fn payload [(type signature/Type) (read text/T) (outer bool/T :default false) (optional bool/T :default false)] text/T
   (let layer (signature/underlying type)
     (if (formatted layer)
       (match layer
@@ -113,16 +113,16 @@
           (text/format name " " read))))))
 
 ; Each branch gets its own accessors even when the branches share a depth.
-(fn/private group [(state State)] i32/T
+(fn group [(state State)] i32/T
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
 ; Some collections have a fixed item type instead of a type parameter.
-(fn/private builtin-item [(layer signature/Type) (name text/T)] signature/Type
+(fn builtin-item [(layer signature/Type) (name text/T)] signature/Type
   (signature/make (get layer source) (get layer token) name (variant _ Builtin) (array/literal signature/Type)))
 
 ; Only the logical item type contributes to the preview.
-(fn/private sequence [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
+(fn sequence [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
   (item (option/T signature/Type) :optional)] (result/T Shape text/T)
   (let/* [
     (id (group state))
@@ -151,22 +151,22 @@
           (add state (text/format "item" id) (text/format arg " (i i32/T)] " body))) ())
       (variant _ Ok shape))))
 
-(fn/private use-module [(state State) (name text/T)] unit/T
+(fn use-module [(state State) (name text/T)] unit/T
   (if (vector/any (get state modules) (lambda [known] (text/= known name))) ()
     (vector/push (get state modules) name)))
 
-(fn/private use-owner [(state State) (layer signature/Type)] unit/T
+(fn use-owner [(state State) (layer signature/Type)] unit/T
   (match (get layer head)
     ((Named {owner path}) :when (text/starts-with path "std/")
       (use-module state (text/slice path 4 (text/code-unit-length path))))
     (_ ())))
 
 ; A hidden type still occurs in the accessor signature but needs no display shape.
-(fn/private use-hidden [(state State) (type signature/Type)] unit/T
+(fn use-hidden [(state State) (type signature/Type)] unit/T
   (do (signature/any-part type (lambda [part] (do (use-owner state part) false))) ()))
 
 ; Hash collections, tries and bitsets provide a bounded snapshot independently of their total size.
-(fn/private snapshot [(state State) (id i32/T) (prefix text/T) (arg text/T)
+(fn snapshot [(state State) (id i32/T) (prefix text/T) (arg text/T)
   (types (array/T signature/Type))] text/T
   (let/* [
     (key (signature/render-type (array/get types 0)))
@@ -181,7 +181,7 @@
       input)))
 
 ; Returns the public field names of a multi-column entry in display order.
-(fn entry-names [(kind text/T)] (array/T text/T)
+(export/fn entry-names [(kind text/T)] (array/T text/T)
   (match kind
     ((:or "rb-tree" "map") (array/literal _ "first" "second"))
     ("range-set" (array/literal _ "start" "end"))
@@ -189,7 +189,7 @@
     (_ (array/literal text/T))))
 
 ; Returns the checked type of each entry field, including implicit keys and both range endpoints.
-(fn entry-types [(layer signature/Type) (kind text/T)] (array/T signature/Type)
+(export/fn entry-types [(layer signature/Type) (kind text/T)] (array/T signature/Type)
   (let args (get layer args)
     (match kind
       ("bitset" (array/literal _ (builtin-item layer "i32/T")))
@@ -199,11 +199,11 @@
       (_ args))))
 
 ; Identifies collections that expose a bounded scan instead of positional access.
-(fn scanned [(kind text/T)] bool/T
+(export/fn scanned [(kind text/T)] bool/T
   (match kind ((:or "map" "set" "digraph" "bitset" "radix-trie") true) (_ false)))
 
 ; Reads one public field at a time because a nested field can exhaust the remaining slots.
-(fn/private indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)] (result/T Shape text/T)
+(fn indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)] (result/T Shape text/T)
   (let/* [
     (names (entry-names kind))
     (types (entry-types layer kind))
@@ -232,7 +232,7 @@
 
 ; Hidden children still need validation, including both alternatives of an enum.
 ; Resume them in declaration order with their own active path before numbering a visible sibling.
-(fn/private validate-hidden [(state State) (pending (list/T Hidden))] (result/T Shape text/T)
+(fn validate-hidden [(state State) (pending (list/T Hidden))] (result/T Shape text/T)
   (match pending
     ((Empty) (variant _ Ok (variant _ Cut)))
     ((Link {type type active active} rest)
@@ -246,7 +246,7 @@
           (_ (trap)))))))
 
 ; The slot budget bounds recursion only while an accessor can still be emitted.
-(fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
+(fn visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
   (if (<= depth (limit)) (inspect state type depth)
     (let child (new Hidden type (get state active))
       (match (get state hidden)
@@ -257,7 +257,7 @@
           (let result (validate-hidden state (list/prepend child (list/empty)))
             (do (set state active (get child active)) (set state hidden (variant _ None)) result)))))))
 
-(fn/private inspect [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
+(fn inspect [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
   (let/* [
     (layer (signature/underlying type))
     (_ (use-owner state layer))
@@ -345,7 +345,7 @@
         (aggregate-shape state layer depth))
       (_ (raise "cannot display evaluation result")))))
 
-(fn/private aggregate-shape [(state State) (type signature/Type) (depth i32/T)]
+(fn aggregate-shape [(state State) (type signature/Type) (depth i32/T)]
   (result/T Shape text/T)
   (let/* [
     (active (get state active))
@@ -364,7 +364,7 @@
     (do (set state active active) shape)))
 
 ; Returns the concrete storage name accepted by the shared field formatter, or an empty string for other types.
-(fn scalar-field [(item signature/Type)] text/T
+(export/fn scalar-field [(item signature/Type)] text/T
   (match (signature/underlying item)
     ({head (Builtin) name "Nullable" args (:array inner)}
       (match (signature/underlying inner)
@@ -374,7 +374,7 @@
     ({head (Builtin) name (:as (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T") name)} name)
     (_ "")))
 
-(fn/private record-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
+(fn record-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
   (let/* [
     (ctx (get state ctx))
     (unsupported "cannot display evaluation result")
@@ -397,15 +397,15 @@
       (variant _ Ok shape))))
 
 ; Only the complete outer shape can replace the general accessors.
-(fn/private accessors [(state State) (depth i32/T) (shape Shape)] bool/T
+(fn accessors [(state State) (depth i32/T) (shape Shape)] bool/T
   (and (<= depth (limit)) (or (> depth 0) (! (apply (get state direct) (get state name) shape)))))
 
 ; A negative position discards every payload for the tag query.
-(fn/private pattern [(ctor declaration/Case) (position i32/T)] text/T
+(fn pattern [(ctor declaration/Case) (position i32/T)] text/T
   (let args (array/init (array/length (get ctor payload)) (lambda [i] (if (= i position) " v" " _")))
     (text/format "(" (get ctor name) (text/join args "") ")")))
 
-(fn/private enum-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
+(fn enum-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
   (let/* [
     (ctx (get state ctx))
     (cases (try/result (variant/cases ctx type (signature/source ctx) (get type token))
@@ -430,7 +430,7 @@
             (array/for-each cases (lambda [ctor] (payloads state ctor arg fallback depth id 0))))) ())
       (variant _ Ok shape))))
 
-(fn/private payloads [(state State) (ctor declaration/Case) (arg text/T) (fallback text/T)
+(fn payloads [(state State) (ctor declaration/Case) (arg text/T) (fallback text/T)
   (depth i32/T) (id i32/T) (i i32/T)] unit/T
   (if (or (>= (+ depth i) (limit)) (= i (array/length (get ctor payload)))) ()
     (let read (text/format "(match a (" (pattern ctor i) " v)" fallback ")")
@@ -440,7 +440,7 @@
         (payloads state ctor arg fallback depth id (+ i 1))))))
 
 ; Qualifies a transitive standard module through a private alias in generated source.
-(fn qualify [(source text/T) (prefix text/T) (name text/T)] text/T
+(export/fn qualify [(source text/T) (prefix text/T) (name text/T)] text/T
   (let/* [
     (path (text/format "std/" name))
     (namespace-prefix (text/format path "/"))
@@ -451,7 +451,7 @@
 
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
 ; The direct callback can omit accessors for a fully checked outer record, pair, sequence or enum.
-(fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)
+(export/fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)
   (direct (-> text/T Shape bool/T))] (result/T Plan text/T)
   (let/* [
     (name (signature/render-type type))

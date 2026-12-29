@@ -5,9 +5,9 @@
 (import std/semver)
 (import std/text)
 
-(struct/private State [(line i64/T) (best (option/T semver/T))])
+(struct State [(line i64/T) (best (option/T semver/T))])
 
-(fn/private step [(state State) (line text/T)] (result/T State text/T)
+(fn step [(state State) (line text/T)] (result/T State text/T)
   (let number (i64/+ (get state line) (i64/literal "1"))
     (match (semver/try-parse line)
       ((Err cause) (raise (text/format "line " number ": " cause)))

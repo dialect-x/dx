@@ -12,8 +12,8 @@
   "libraries": {
     "analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "7602fec3a3d2c9012eaa1acd5d89810030e316d98291e60c2c8863324d6dba74",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "b68fbc2bc0b6775b64fc816dd9925fe1ac580912810a263aba0e23b08d96bf76",
       "files": [
         "batch.dx",
         "batch.test.dx",
@@ -34,8 +34,8 @@
     },
     "documentation": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "33600939eab5a5e288ba7535fb5af59f58aab9265d4e26c272377b31a75acf72",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "60a8422359f30da012a4d9d1f0cc2ecb133909bb65e7b7635a7927f7b69ced30",
       "files": [
         "check.dx",
         "check.test.dx",
@@ -55,10 +55,11 @@
     },
     "frame": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "842e36a56f7e6b852da1b508826ffdb2355a8f0ee32a1d2265ca123609fddc55",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "678f047c9bf00bcab4f2b8ce4d033bd8551d99ded894569457b57fb8886dec5f",
       "files": [
         "batch.dx",
+        "batch.test.dx",
         "canvas.dx",
         "canvas.test.dx",
         "lib.dx",
@@ -70,8 +71,8 @@
     },
     "html": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "6980f70509e8f49b3d6c5d5f3c388f2d954ad094fe423b3a47b49c871a72e79e",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "42d0088ccdc1c4befc3431c8e94a8e71ec5363fe3da7b41c39f7ed1528286cca",
       "files": [
         "lib.dx",
         "view.dx",
@@ -82,8 +83,8 @@
     },
     "physics": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "cf1d84056a066b59bad0c9f795267b9673cce6c8e62f7b3b0a1b3e5bed9e4aba",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "d9c0fcb2030b42cdf7518d01895e1baadfbae13e2de83beab45d0f8a36f45ca4",
       "files": [
         "lib.dx",
         "motion.dx",
@@ -94,8 +95,8 @@
     },
     "stream": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "58e15d1579d7502e6e47bdfdfd6b1c0609a4c2a62112e82125f23eab2840369d",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "d71619565432324c00c6f5efc2899fc5491f14e52d93df6488969def4dad4fc5",
       "files": [
         "chunk.dx",
         "chunk.test.dx",
@@ -106,8 +107,8 @@
     },
     "technical-analysis": {
       "repository": "https://github.com/dialect-x/pkg.git",
-      "commit": "5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a",
-      "digest": "0ed6b9ad82a712ff3435780e392ca3e278f5e747cec8bcf902d59e20d1e1438a",
+      "commit": "1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86",
+      "digest": "2fafd03798ccaf46c88542919923e226be4cd6842d4710117e12927107140fa7",
       "files": [
         "bar.dx",
         "bar.test.dx",

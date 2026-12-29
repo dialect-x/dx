@@ -3,7 +3,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private uses [] (array/T text/T)
+(fn uses [] (array/T text/T)
   (array/literal text/T
     "(import left :as l)"
     "(import right :as r)"
@@ -15,7 +15,7 @@
     "(fn make [(value i32/T)] Box (new l/T {flag false value value}))"
     "(fn unpack [(a Box)] i32/T (let {:value} a value))"))
 
-(fn/private annotations [] (array/T text/T)
+(fn annotations [] (array/T text/T)
   (array/literal text/T
     "(import left :as a)"
     "(import right :as b)"
@@ -25,28 +25,28 @@
     "    ((identity (a/T b/T)) box)))"))
 
 ; Counts nonoverlapping occurrences from zero and returns a one-based source column.
-(fn/private column [(line text/T) (name text/T) (index i32/T) (start i32/T :default 0)] i32/T
+(fn column [(line text/T) (name text/T) (index i32/T) (start i32/T :default 0)] i32/T
   (match (text/index-of-from line name start)
     ((Some at) (if (= index 0) (+ at 1)
       (column line name (- index 1) (+ at (text/code-unit-length name)))))
     ((None) (trap))))
 
-(fn/private emit [(root text/T) (line i32/T) (col i32/T) (target text/T)] unit/T
+(fn emit [(root text/T) (line i32/T) (col i32/T) (target text/T)] unit/T
   (if (text/= root "")
     (cli/println (text/format "definition " line " " col))
     (let answer (if (text/= target "") "null" (json/quote (text/format root "/" target)))
       (cli/println (text/format "{\"ok\":true,\"definition\":" answer "}")))))
 
-(fn/private references [(root text/T)] unit/T
+(fn references [(root text/T)] unit/T
   (let/* [
     (lines (uses))
     (query (lambda [(line i32/T) (name text/T) (index i32/T) (target text/T)] unit/T
       (emit root line (column (array/get lines (- line 1)) name index) target)))
-    (field "left.dx:1:21")]
+    (field "left.dx:1:28")]
     (do
-      (query 3 "l/T" 0 "left.dx:1:10")
-      (query 4 "r/T" 0 "right.dx:1:9")
-      (query 8 "l/T" 0 "left.dx:1:10")
+      (query 3 "l/T" 0 "left.dx:1:17")
+      (query 4 "r/T" 0 "right.dx:1:16")
+      (query 8 "l/T" 0 "left.dx:1:17")
       (query 3 "i32/T" 0 "")
       (query 5 "value" 0 field)
       (query 7 "value" 0 field)
@@ -58,12 +58,12 @@
       (query 9 "value" 1 "sample.dx:9:34"))))
 
 ; Queries the slash in each qualified name and the final unqualified parameter use.
-(fn/private qualified [(root text/T)] unit/T
+(fn qualified [(root text/T)] unit/T
   (let/* [
     (lines (annotations))
     (query (lambda [(line i32/T) (name text/T) (index i32/T)] unit/T
       (emit root line (+ 1 (column (array/get lines (- line 1)) name index))
-        (if (text/= name "a/T") "left.dx:1:10" "right.dx:1:9"))))]
+        (if (text/= name "a/T") "left.dx:1:17" "right.dx:1:16"))))]
     (do
       (query 4 "b/T" 0)
       (query 4 "a/T" 0)
@@ -77,20 +77,20 @@
         ((Some at) (emit root 5 (+ at 1) "sample.dx:4:12"))
         ((None) (trap))))))
 
-(fn/private traits [] (array/T text/T)
+(fn traits [] (array/T text/T)
   (array/literal text/T
     "(import left :as a)"
     "(import right :as b)"
-    "(trait/private Read (read [Self] i32/T) (make [i32/T] Self :static))"
-    "(fn/private identity [(x i32/T)] i32/T x)"
+    "(trait Read (read [Self] i32/T) (make [i32/T] Self :static))"
+    "(fn identity [(x i32/T)] i32/T x)"
     "(impl Read i32/T (read identity) (make identity))"
     "(fn run [] i32/T (method/static Read make i32/T 42))"
     "(fn (combine (T a/Read b/Read)) [(x T)] i32/T"
     "  (+ (method a/Read read x) (method b/Read read x)))"
     "(fn (constant A) [(x A)] i32/T 1)"
-    "(trait Fallback (value [Self] i32/T :default constant))"))
+    "(export/trait Fallback (value [Self] i32/T :default constant))"))
 
-(fn/private methods [(root text/T)] unit/T
+(fn methods [(root text/T)] unit/T
   (let/* [
     (lines (traits))
     (at (lambda [(line i32/T) (name text/T)] i32/T
@@ -100,24 +100,24 @@
     (imported (lambda [(name text/T) (target text/T)] unit/T
       (let method (+ (at 8 name) (+ (text/code-unit-length name) 1))
         (do
-          (emit root 7 (at 7 name) (text/format target ":8"))
-          (emit root 8 (at 8 name) (text/format target ":8"))
-          (emit root 8 method (text/format target ":14"))))))]
+          (emit root 7 (at 7 name) (text/format target ":15"))
+          (emit root 8 (at 8 name) (text/format target ":15"))
+          (emit root 8 method (text/format target ":21"))))))]
     (do
-      (local 3 "Self" "3:16")
-      (local 5 "read" "3:22")
-      (local 5 "identity" "4:13")
-      (local 6 "Read" "3:16")
-      (local 6 "make" "3:42")
+      (local 3 "Self" "3:8")
+      (local 5 "read" "3:14")
+      (local 5 "identity" "4:5")
+      (local 6 "Read" "3:8")
+      (local 6 "make" "3:34")
       (local 10 "constant" "9:6")
       (imported "a/Read" "left.dx:1")
       (imported "b/Read" "right.dx:2"))))
 
 ; Emits cross-module sources, checker requests and their expected declaration locations.
-(fn generate [(args (array/T text/T))] unit/T
+(export/fn generate [(args (array/T text/T))] unit/T
   (match args
-    ((:array "left" "source") (cli/print "(struct (T A) [(mut value A) (flag bool/T :default true)])"))
-    ((:array "right" "source") (cli/print "(struct T [(value i32/T)])"))
+    ((:array "left" "source") (cli/print "(export/struct (T A) [(mut value A) (flag bool/T :default true)])"))
+    ((:array "right" "source") (cli/print "(export/struct T [(value i32/T)])"))
     ((:array "uses" "source") (cli/print (text/join (uses) "\n")))
     ((:array "uses" "requests") (references ""))
     ((:array "uses" "expected" path) (references path))
@@ -125,8 +125,8 @@
     ((:array "annotations" "requests") (qualified ""))
     ((:array "annotations" "expected" path) (qualified path))
     ((:array "uses" "column") (cli/println (text/format (column (array/get (uses) 4) "value" 1))))
-    ((:array "traits" "left") (cli/print "(trait Read (read [Self] i32/T))"))
-    ((:array "traits" "right") (cli/print "\n(trait Read (read [Self] i32/T))"))
+    ((:array "traits" "left") (cli/print "(export/trait Read (read [Self] i32/T))"))
+    ((:array "traits" "right") (cli/print "\n(export/trait Read (read [Self] i32/T))"))
     ((:array "traits" "source") (cli/print (text/join (traits) "\n")))
     ((:array "traits" "requests") (methods ""))
     ((:array "traits" "expected" path) (methods path))

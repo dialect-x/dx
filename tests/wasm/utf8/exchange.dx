@@ -5,59 +5,59 @@
 (import std/vector)
 
 ; Streams the input scalar array.
-(import/fn from-array "reader" "from-array" [(array/T i32/T)] (iter/T i32/T))
+(export/import/fn from-array "reader" "from-array" [(array/T i32/T)] (iter/T i32/T))
 ; Reports the first invalid scalar position.
-(import/fn collect-error "reader" "collect-error" [(iter/T i32/T)] i32/T)
+(export/import/fn collect-error "reader" "collect-error" [(iter/T i32/T)] i32/T)
 ; Rebuilds the input from its scalars.
-(import/fn round-trip "reader" "round-trip" [text/T] bool/T)
+(export/import/fn round-trip "reader" "round-trip" [text/T] bool/T)
 ; Yields scalar values from a string.
-(import/fn scalars "reader" "scalars" [text/T] (iter/T i32/T))
+(export/import/fn scalars "reader" "scalars" [text/T] (iter/T i32/T))
 ; Advances the cursor or returns the exhaustion sentinel.
-(import/fn pull "reader" "pull" [(iter/T i32/T)] i32/T)
+(export/import/fn pull "reader" "pull" [(iter/T i32/T)] i32/T)
 ; Looks up a scalar by position.
-(import/fn scalar-at "reader" "scalar-at" [text/T i32/T] i32/T)
+(export/import/fn scalar-at "reader" "scalar-at" [text/T i32/T] i32/T)
 ; Creates a UTF-16 input buffer.
-(import/fn units "writer" "units" [i32/T] (array/T i32/T))
+(export/import/fn units "writer" "units" [i32/T] (array/T i32/T))
 ; Sets one code unit.
-(import/fn put-unit "writer" "put-unit" [(array/T i32/T) i32/T i32/T] unit/T :wasm/type (FnRef (array/T i32/T) i32/T i32/T unit/T))
+(export/import/fn put-unit "writer" "put-unit" [(array/T i32/T) i32/T i32/T] unit/T :wasm/type (FnRef (array/T i32/T) i32/T i32/T unit/T))
 ; Checks and packs the supplied code units.
-(import/fn text-of "writer" "text-of" [(array/T i32/T)] text/T)
+(export/import/fn text-of "writer" "text-of" [(array/T i32/T)] text/T)
 ; Counts the stored units.
-(import/fn length-of "writer" "length-of" [text/T] i32/T)
+(export/import/fn length-of "writer" "length-of" [text/T] i32/T)
 ; Reads one UTF-16 unit.
-(import/fn unit-at "writer" "unit-at" [text/T i32/T] i32/T)
+(export/import/fn unit-at "writer" "unit-at" [text/T i32/T] i32/T)
 ; Allocates packed bytes.
-(import/fn bytes-of "writer" "bytes-of" [i32/T] byte-array/T)
+(export/import/fn bytes-of "writer" "bytes-of" [i32/T] byte-array/T)
 ; Initializes a byte or overwrites a consumed chunk.
-(import/fn put-byte "writer" "put-byte" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+(export/import/fn put-byte "writer" "put-byte" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
 ; Reads one encoded byte.
-(import/fn byte-at "reader" "byte-at" [byte-array/T i32/T] i32/T)
+(export/import/fn byte-at "reader" "byte-at" [byte-array/T i32/T] i32/T)
 ; Returns the packed byte length.
-(import/fn byte-count "reader" "byte-count" [byte-array/T] i32/T)
+(export/import/fn byte-count "reader" "byte-count" [byte-array/T] i32/T)
 ; Returns the first encoding error.
-(import/fn encode-error "writer" "encode-error" [text/T] i32/T)
+(export/import/fn encode-error "writer" "encode-error" [text/T] i32/T)
 ; Returns the encoded length or a negative error position.
-(import/fn encoded-length "reader" "encoded-length" [text/T] i64/T)
+(export/import/fn encoded-length "reader" "encoded-length" [text/T] i64/T)
 ; Checks a query for malformed text.
-(import/fn query-error "reader" "query-error" [text/T] i32/T)
+(export/import/fn query-error "reader" "query-error" [text/T] i32/T)
 ; Checks a query field value for malformed text.
-(import/fn query-value-error "writer" "query-value-error" [text/T] i32/T)
+(export/import/fn query-value-error "writer" "query-value-error" [text/T] i32/T)
 ; Decodes a subrange and reports its error position.
-(import/fn range-error "reader" "range-error" [byte-array/T i32/T i32/T] i32/T)
+(export/import/fn range-error "reader" "range-error" [byte-array/T i32/T i32/T] i32/T)
 ; Counts scalars or returns a negative error position.
-(import/fn scalar-count "reader" "scalar-count" [byte-array/T] i32/T)
+(export/import/fn scalar-count "reader" "scalar-count" [byte-array/T] i32/T)
 ; Returns the first decoding error.
-(import/fn decode-error "reader" "decode-error" [byte-array/T] i32/T)
+(export/import/fn decode-error "reader" "decode-error" [byte-array/T] i32/T)
 ; Encodes a valid string.
-(import/fn encoded "writer" "encoded" [text/T] byte-array/T)
+(export/import/fn encoded "writer" "encoded" [text/T] byte-array/T)
 ; Writes the text at a byte offset and returns the next offset.
-(import/fn append "reader" "append" [text/T byte-array/T i32/T] i32/T)
+(export/import/fn append "reader" "append" [text/T byte-array/T i32/T] i32/T)
 
 ; Decodes a valid byte array.
-(import/fn decoded "reader" "decoded" [byte-array/T] text/T)
+(export/import/fn decoded "reader" "decoded" [byte-array/T] text/T)
 
 ; Emits the leading digit and then the low base-64 digits in descending place order.
-(fn/private octets [(out (vector/T i32/T)) (cp i32/T)] unit/T
+(fn octets [(out (vector/T i32/T)) (cp i32/T)] unit/T
   (if (< cp 128) (vector/push out cp)
     (let/* [
       (place (if (< cp 2048) 64 (if (< cp 65536) 4096 262144)))
@@ -68,24 +68,24 @@
         (if (> place 64) (vector/push out (+ 128 (i32/% (i32// cp 64) 64))) ())
         (vector/push out (+ 128 (i32/% cp 64)))))))
 
-(fn/private utf16 [(out (vector/T i32/T)) (cp i32/T)] unit/T
+(fn utf16 [(out (vector/T i32/T)) (cp i32/T)] unit/T
   (if (< cp 65536) (vector/push out cp)
     (let n (- cp 65536)
       (do
         (vector/push out (+ 55296 (i32// n 1024)))
         (vector/push out (+ 56320 (i32/% n 1024)))))))
 
-(fn/private input [(items (array/T i32/T))] (array/T i32/T)
+(fn input [(items (array/T i32/T))] (array/T i32/T)
   (let out (units (array/length items))
     (do
       (iter/for-each (iter/range 0 (array/length items)) (lambda [i] (put-unit out i (array/get items i))))
       out)))
 
-(fn/private matches [(expected (vector/T i32/T)) (read (-> i32/T i32/T)) (i i32/T)] bool/T
+(fn matches [(expected (vector/T i32/T)) (read (-> i32/T i32/T)) (i i32/T)] bool/T
   (if (= i (vector/length expected)) true
     (if (= (read i) (vector/get expected i)) (matches expected read (+ i 1)) false)))
 
-(fn/private sample [(points (array/T i32/T))] bool/T
+(fn sample [(points (array/T i32/T))] bool/T
   (let/* [
     (chars (vector/with-capacity (* 2 (array/length points)) 0))
     (bytes (vector/with-capacity (* 4 (array/length points)) 0))
@@ -114,16 +114,16 @@
       (matches chars (lambda [i] (unit-at result i)) 0))))
 
 ; Checks each scalar exactly once in large buffers with independent UTF-8 and UTF-16 digits.
-(fn page [(start i32/T)] bool/T
+(export/fn page [(start i32/T)] bool/T
   (sample (array/filter (array/init 8192 (lambda [i] (+ start i)))
     (lambda [cp] (or (< cp 55296) (> cp 57343))))))
 
 ; Checks the empty string and preservation of a leading BOM and embedded NUL.
-(fn samples [] bool/T
+(export/fn samples [] bool/T
   (and (sample (array/literal _)) (sample (array/literal _ 65279 0 99 97 102 233 128578))))
 
 ; Verifies independent cursors and UTF-16 indexing inside a surrogate pair.
-(fn cursors [] bool/T
+(export/fn cursors [] bool/T
   (let/* [
     (s (text-of (input (array/literal _ 55357 56898 65))))
     (a (scalars s))
@@ -136,17 +136,17 @@
           (and (= (pull cursor) 65) (= (collect-error cursor) 2) (= (pull cursor) 90))))))))
 
 ; Holds the same cursor across the two Wasmtime assertions.
-(global (mut retained) (Nullable (iter/T i32/T)) (ref/null (iter/T i32/T)))
+(export/global (mut retained) (Nullable (iter/T i32/T)) (ref/null (iter/T i32/T)))
 
 ; Reads the valid prefix before a lone high surrogate.
-(fn first [] i32/T
+(export/fn first [] i32/T
   (let cursor (scalars (ref/cast text/T (u16-array/literal 65 55296 120)))
     (do (global/set retained (ref/nullable cursor)) (pull cursor))))
 
 ; Traps when the cursor reaches the malformed unit.
-(fn malformed [] i32/T (pull (ref/require-non-null (global/get retained))))
+(export/fn malformed [] i32/T (pull (ref/require-non-null (global/get retained))))
 
-(fn/private malformed-text [(raw u16-array/T) (offset i32/T)] bool/T
+(fn malformed-text [(raw u16-array/T) (offset i32/T)] bool/T
   (let/* [
     (s (ref/cast text/T raw))
     (n (u16-array/length raw))
@@ -158,7 +158,7 @@
         (= (query-error (ref/cast text/T query)) (+ 6 offset)) (= (query-value-error s) offset)))))
 
 ; Checks malformed UTF-16 at the start and after complete code units and surrogate pairs.
-(fn invalid-text [] bool/T
+(export/fn invalid-text [] bool/T
   (and
     (malformed-text (u16-array/literal 55296) 0)
     (malformed-text (u16-array/literal 57343) 0)
@@ -167,7 +167,7 @@
     (malformed-text (u16-array/literal 120 55296 55296 57343) 1)
     (malformed-text (u16-array/literal 97 55296 57343 57343) 3)))
 
-(fn/private packed [(head byte-array/T) (tail byte-array/T)] byte-array/T
+(fn packed [(head byte-array/T) (tail byte-array/T)] byte-array/T
   (let/* [
     (n (byte-array/length head))
     (m (byte-array/length tail))
@@ -178,7 +178,7 @@
       out)))
 
 ; Checks range errors and offsets at the first byte of a damaged scalar.
-(fn invalid-bytes [] bool/T
+(export/fn invalid-bytes [] bool/T
   (let/* [
     (empty (byte-array/literal))
     (b (packed empty (byte-array/literal 255 194 162 255)))

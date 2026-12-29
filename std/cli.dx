@@ -14,76 +14,76 @@
 
 ; Reads through the raw WASI descriptor interface.
 ; Fills the supplied buffers and stores the byte count at the requested address.
-(import/fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
 
 ; Reads through the raw WASI interface without advancing the file position.
-(import/fn fd-pread "wasi_snapshot_preview1" "fd_pread" [i32/T i32/T i32/T i64/T i32/T] i32/T)
+(export/import/fn fd-pread "wasi_snapshot_preview1" "fd_pread" [i32/T i32/T i32/T i64/T i32/T] i32/T)
 
 ; Writes through the raw WASI descriptor interface.
 ; Sends the supplied buffers and stores the actual byte count in memory.
-(import/fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
 
 ; Terminates the process with the supplied status.
-(import/fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
+(export/import/fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
 
 ; Asks WASI for the argument count and total string storage.
-(import/fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
+(export/import/fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
 
 ; Accesses the raw process arguments.
 ; Fills the supplied pointer table and string buffer through WASI.
-(import/fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
+(export/import/fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
 
 ; Sizes the buffers for the granted environment.
 ; Reads the environment entry count and total byte requirement.
-(import/fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
+(export/import/fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
 
 ; Reads the raw environment from WASI.
 ; Fills the supplied address table and byte buffer.
-(import/fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
+(export/import/fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
 
 ; Obtains a host descriptor relative to a directory.
 ; Requests the supplied open flags and rights and stores the resulting descriptor in memory.
-(import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
+(export/import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
 
 ; Reads the WASI file status of a path relative to a directory descriptor.
-(import/fn path-filestat-get "wasi_snapshot_preview1" "path_filestat_get" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn path-filestat-get "wasi_snapshot_preview1" "path_filestat_get" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
 ; Creates one directory relative to a WASI descriptor.
-(import/fn path-create-directory "wasi_snapshot_preview1" "path_create_directory" [i32/T i32/T i32/T] i32/T)
+(export/import/fn path-create-directory "wasi_snapshot_preview1" "path_create_directory" [i32/T i32/T i32/T] i32/T)
 
 ; Renames a directory entry between two granted paths.
-(import/fn path-rename "wasi_snapshot_preview1" "path_rename" [i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn path-rename "wasi_snapshot_preview1" "path_rename" [i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
 
 ; Removes one file entry relative to a directory.
-(import/fn path-unlink-file "wasi_snapshot_preview1" "path_unlink_file" [i32/T i32/T i32/T] i32/T)
+(export/import/fn path-unlink-file "wasi_snapshot_preview1" "path_unlink_file" [i32/T i32/T i32/T] i32/T)
 
 ; Removes an empty directory relative to a directory descriptor.
-(import/fn path-remove-directory "wasi_snapshot_preview1" "path_remove_directory" [i32/T i32/T i32/T] i32/T)
+(export/import/fn path-remove-directory "wasi_snapshot_preview1" "path_remove_directory" [i32/T i32/T i32/T] i32/T)
 
 ; Links an existing entry into another directory without copying it.
-(import/fn path-link "wasi_snapshot_preview1" "path_link" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn path-link "wasi_snapshot_preview1" "path_link" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
 
 ; Creates a symbolic link with separate target and link path buffers.
-(import/fn path-symlink "wasi_snapshot_preview1" "path_symlink" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+(export/import/fn path-symlink "wasi_snapshot_preview1" "path_symlink" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
 ; Requests one page of directory records.
 ; Resumes at the supplied cookie and reports the number of bytes written.
-(import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
+(export/import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
 
 ; Releases a raw WASI descriptor.
 ; @returns the host error number or zero on success.
-(import/fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
+(export/import/fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
 
 ; Exchanges pointers and buffers with WASI.
 ; Reserves linear memory for the command’s host calls.
-(memory scratch 1)
+(export/memory scratch 1)
 
 ; Allows the WASI adapter to reach command buffers.
 ; Exposes the scratch memory under the standard memory export name.
 (export "memory" (memory scratch))
 
 ; Synchronous reads and writes use an iovec at 0, the result count at 8 and bytes at 16.
-(fn/private copy [(bytes byte-array/T) (at i32/T) (dest i32/T) (length i32/T)] unit/T
+(fn copy [(bytes byte-array/T) (at i32/T) (dest i32/T) (length i32/T)] unit/T
   (if (< length 4)
     (if (= length 0) ()
       (do (memory/store-byte scratch dest (byte-array/get bytes at))
@@ -96,7 +96,7 @@
       (copy bytes (+ at 4) (+ dest 4) (- length 4)))))
 
 ; Returns the WASI status for a nonempty slice and treats invalid progress as EIO.
-(fn/private flush [(fd i32/T) (at i32/T) (length i32/T)] i32/T
+(fn flush [(fd i32/T) (at i32/T) (length i32/T)] i32/T
   (do
     (memory/store-i32 scratch 0 at)
     (memory/store-i32 scratch 4 length)
@@ -108,7 +108,7 @@
               (flush fd (+ at n) (- length n)))))))))
 
 ; A full page leaves the newline for the next write.
-(fn/private chunks [(fd i32/T) (bytes byte-array/T) (at i32/T) (line bool/T :default false)] i32/T
+(fn chunks [(fd i32/T) (bytes byte-array/T) (at i32/T) (line bool/T :default false)] i32/T
   (let remaining (- (byte-array/length bytes) at)
     (if (< remaining 65520)
       (do
@@ -121,51 +121,51 @@
         (let error (flush fd 16 65520)
           (if (= error 0) (chunks fd bytes (+ at 65520) line) error))))))
 
-(fn/private write-descriptor [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] (result/T unit/T i32/T)
+(fn write-descriptor [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] (result/T unit/T i32/T)
   (let error (chunks fd bytes 0 line)
     (if (= error 0) (variant _ Ok ()) (variant _ Err error))))
 
-(fn/private write-stream [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] unit/T
+(fn write-stream [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] unit/T
   (if (= (chunks fd bytes 0 line) 0) () (exit 1)))
 
-(fn/private write [(fd i32/T) (s text/T) (line bool/T :default false)] unit/T
+(fn write [(fd i32/T) (s text/T) (line bool/T :default false)] unit/T
   (match (utf8/encode s)
     ((Ok bytes) (write-stream fd bytes line))
     ((Err _) (exit 1))))
 
 ; Writes a value to standard output without a line break.
 ; Formats the value through Display and writes its UTF-8 bytes.
-(fn (print (Item text/Display)) [(value Item)] unit/T
+(export/fn (print (Item text/Display)) [(value Item)] unit/T
   (write 1 (text/of value)))
 
 ; Prints one line of normal command output.
 ; Writes the formatted value followed by a newline.
-(fn (println (Item text/Display)) [(value Item)] unit/T
+(export/fn (println (Item text/Display)) [(value Item)] unit/T
   (write 1 (text/of value) :line true))
 
 ; Writes a diagnostic in several parts.
 ; Sends a formatted value to standard error without adding a newline.
-(fn (eprint (Item text/Display)) [(value Item)] unit/T
+(export/fn (eprint (Item text/Display)) [(value Item)] unit/T
   (write 2 (text/of value)))
 
 ; Prints one line of diagnostic output.
 ; Writes the formatted value and a newline to standard error.
-(fn (eprintln (Item text/Display)) [(value Item)] unit/T
+(export/fn (eprintln (Item text/Display)) [(value Item)] unit/T
   (write 2 (text/of value) :line true))
 
 ; Returns a successful command result or prints the error to stderr and exits with status 1.
 ; Call this at the command boundary after releasing any open resources.
-(fn (or-exit Item (E text/Display)) [(outcome (result/T Item E))] Item
+(export/fn (or-exit Item (E text/Display)) [(outcome (result/T Item E))] Item
   (match outcome
     ((Ok value) value)
     ((Err error) (do (eprintln error) (exit 1) (trap)))))
 
-(fn/private argument-length [(at i32/T) (end i32/T)] i32/T
+(fn argument-length [(at i32/T) (end i32/T)] i32/T
   (if (i32/>= at end) (trap)
     (if (= (memory/load-byte scratch at) 0) at (argument-length (+ at 1) end))))
 
 ; Split a little-endian load across four packed stores and read any tail one byte at a time.
-(fn/private copy-from-memory [(bytes byte-array/T) (start i32/T) (i i32/T)] unit/T
+(fn copy-from-memory [(bytes byte-array/T) (start i32/T) (i i32/T)] unit/T
   (if (< (- (byte-array/length bytes) i) 4)
     (if (= i (byte-array/length bytes)) ()
       (do (byte-array/set bytes i (memory/load-byte scratch start))
@@ -178,7 +178,7 @@
         (byte-array/set bytes (+ i 3) (i32/>>> word 24))
         (copy-from-memory bytes (+ start 4) (+ i 4))))))
 
-(fn/private read-scratch [(fd i32/T) (start i32/T) (capacity i32/T)] (result/T i32/T i32/T)
+(fn read-scratch [(fd i32/T) (start i32/T) (capacity i32/T)] (result/T i32/T i32/T)
   (do
     (memory/store-i32 scratch 0 start)
     (memory/store-i32 scratch 4 capacity)
@@ -187,7 +187,7 @@
         (let n (memory/load-i32 scratch 8)
           (if (i32/greater-unsigned n capacity) (trap) (variant _ Ok n)))))))
 
-(fn/private read-descriptor [(fd i32/T)] (result/T byte-array/T i32/T)
+(fn read-descriptor [(fd i32/T)] (result/T byte-array/T i32/T)
   (let/* [
     (n (try/result (read-scratch fd 16 4096)))
     (bytes (byte-array/repeat 0 n))]
@@ -195,13 +195,13 @@
 
 ; Consumes standard input incrementally.
 ; Reads up to 4096 bytes and returns an empty buffer at end of input.
-(fn read-bytes [] (result/T byte-array/T i32/T) (read-descriptor 0))
+(export/fn read-bytes [] (result/T byte-array/T i32/T) (read-descriptor 0))
 
 ; Manages a file descriptor across several reads.
 ; Tracks whether the descriptor is still open.
-(struct/opaque File [(mut fd i32/T)])
+(export/struct/opaque File [(mut fd i32/T)])
 
-(fn/private reserve [(end i32/T)] bool/T
+(fn reserve [(end i32/T)] bool/T
   (if (< end 0) false
     (let/* [
       (pages (+ 1 (i32/>>> (- end 1) 16)))
@@ -209,7 +209,7 @@
       (or (i32/<= extra 0) (!= (memory/grow scratch extra) -1)))))
 
 ; Keep the path clear of the host result area.
-(fn/private path-argument [(path text/T) (offset i32/T)] (result/T i32/T i32/T)
+(fn path-argument [(path text/T) (offset i32/T)] (result/T i32/T i32/T)
   (match (utf8/encode path)
     ((Err _) (variant _ Err 25))
     ((Ok bytes)
@@ -218,7 +218,7 @@
           (do (copy bytes 0 offset n) (variant _ Ok n)))))))
 
 ; The dX host installs its single directory at descriptor 3.
-(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1) (directory i32/T :default 3)] (result/T File i32/T)
+(fn open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1) (directory i32/T :default 3)] (result/T File i32/T)
   (let/* [
     (n (try/result (path-argument path 16)))
     (error (path-open directory lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8))]
@@ -227,7 +227,7 @@
 
 ; Describes one WASI file observation with unsigned 64-bit fields and nanosecond timestamps since the Unix epoch.
 ; The change time records metadata changes, including link count changes.
-(struct FileInfo [
+(export/struct FileInfo [
   (device i64/T)
   (id i64/T)
   (kind directory/Kind)
@@ -238,11 +238,11 @@
   (changed i64/T)])
 
 ; Compares device and file identifiers within one runtime where both identities are still valid.
-(fn same-file [(a FileInfo) (b FileInfo)] bool/T
+(export/fn same-file [(a FileInfo) (b FileInfo)] bool/T
   (and (i64/= (get a device) (get b device)) (i64/= (get a id) (get b id))))
 
 ; Leaves the 64-byte Preview 1 filestat at the start of scratch for immediate use.
-(fn/private read-stat [(directory i32/T) (path text/T) (follow bool/T)] (result/T directory/Kind i32/T)
+(fn read-stat [(directory i32/T) (path text/T) (follow bool/T)] (result/T directory/Kind i32/T)
   (let/* [
     (n (try/result (path-argument path 64)))
     (error (path-filestat-get directory (if follow 1 0) 64 n 0))]
@@ -250,7 +250,7 @@
       (variant _ Err error))))
 
 ; Inspects a path under a directory descriptor and follows a final symlink only with `:follow true`.
-(fn inspect-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
+(export/fn inspect-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
   (let kind (try/result (read-stat directory path follow))
     (variant _ Ok (new FileInfo
       (memory/load-i64 scratch 0)
@@ -263,32 +263,32 @@
       (memory/load-i64 scratch 56)))))
 
 ; Inspects a path under the first grant and reports the final symlink itself unless `:follow true`.
-(fn inspect [(path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
+(export/fn inspect [(path text/T) (follow bool/T :default false)] (result/T FileInfo i32/T)
   (inspect-at 3 path :follow follow))
 
 ; Reports the kind of a path under a directory grant without opening its contents.
 ; Returns the WASI error number when the lookup fails.
 ; @param follow Follows the final symlink when true and reports the link itself by default.
-(fn path-kind-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T directory/Kind i32/T)
+(export/fn path-kind-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T directory/Kind i32/T)
   (read-stat directory path follow))
 
 ; Creates one directory under the given descriptor and reports the WASI error if it already exists.
-(fn create-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn create-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument path 16)))
     (error (path-create-directory directory 16 n))]
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Creates one directory under the first grant, requiring its parent to exist.
-(fn create-directory [(path text/T)] (result/T unit/T i32/T)
+(export/fn create-directory [(path text/T)] (result/T unit/T i32/T)
   (create-directory-at 3 path))
 
-(fn/private check-directory [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+(fn check-directory [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
   (match (try/result (path-kind-at directory path))
     ((Directory) (variant _ Ok ()))
     (_ (raise 54))))
 
-(fn/private ensure-child [(directory i32/T) (prefix text/T) (part text/T)] (result/T text/T i32/T)
+(fn ensure-child [(directory i32/T) (prefix text/T) (part text/T)] (result/T text/T i32/T)
   (match part
     ((:or "" ".") (variant _ Ok prefix))
     (_ (let name (if (text/= prefix "") part (text/format prefix "/" part))
@@ -299,7 +299,7 @@
 
 ; Creates missing components of a relative path under a directory descriptor.
 ; Rejects parent steps before creation and checks existing components without following a final link.
-(fn ensure-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn ensure-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
   (let/* [
     (parts (text/split path "/"))
     (_ (if (or (text/= path "") (text/starts-with path "/") (text/contains path "\u0000")
@@ -308,12 +308,12 @@
     (if (text/= last "") (check-directory directory ".") (variant _ Ok ()))))
 
 ; Ensures a relative directory and its parents exist under the first grant.
-(fn ensure-directory [(path text/T)] (result/T unit/T i32/T)
+(export/fn ensure-directory [(path text/T)] (result/T unit/T i32/T)
   (ensure-directory-at 3 path))
 
 ; Renames an entry within a directory grant using the destination as the exact new path.
 ; The host may replace a file or an empty directory and returns a WASI error on failure.
-(fn rename-at [(directory i32/T) (source text/T) (destination text/T)] (result/T unit/T i32/T)
+(export/fn rename-at [(directory i32/T) (source text/T) (destination text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument source 16)))
     (offset (+ 16 n))
@@ -322,35 +322,35 @@
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Renames a file or directory under the first grant using the exact destination path.
-(fn rename [(source text/T) (destination text/T)] (result/T unit/T i32/T)
+(export/fn rename [(source text/T) (destination text/T)] (result/T unit/T i32/T)
   (rename-at 3 source destination))
 
 ; Removes a file or symbolic link relative to a granted directory.
 ; Removing a link leaves its target intact.
-(fn unlink-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn unlink-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument path 16)))
     (error (path-unlink-file directory 16 n))]
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Removes a file or symbolic link under the first grant.
-(fn unlink [(path text/T)] (result/T unit/T i32/T)
+(export/fn unlink [(path text/T)] (result/T unit/T i32/T)
   (unlink-at 3 path))
 
 ; Removes one empty directory relative to a granted directory.
 ; Returns a WASI error if any entries remain.
-(fn remove-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn remove-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument path 16)))
     (error (path-remove-directory directory 16 n))]
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Removes one empty directory under the first grant.
-(fn remove-directory [(path text/T)] (result/T unit/T i32/T)
+(export/fn remove-directory [(path text/T)] (result/T unit/T i32/T)
   (remove-directory-at 3 path))
 
 ; Creates a hard link between directory grants without following a final source symlink.
-(fn hardlink-at [(from i32/T) (source text/T) (into i32/T) (destination text/T)] (result/T unit/T i32/T)
+(export/fn hardlink-at [(from i32/T) (source text/T) (into i32/T) (destination text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument source 16)))
     (offset (+ 16 n))
@@ -359,12 +359,12 @@
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Adds another name for an entry under the first grant without replacing an existing destination.
-(fn hardlink [(source text/T) (destination text/T)] (result/T unit/T i32/T)
+(export/fn hardlink [(source text/T) (destination text/T)] (result/T unit/T i32/T)
   (hardlink-at 3 source 3 destination))
 
 ; Creates a symbolic link at `path` relative to a granted directory.
 ; Stores `target` as supplied, even when it names a missing entry.
-(fn symlink-at [(directory i32/T) (target text/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn symlink-at [(directory i32/T) (target text/T) (path text/T)] (result/T unit/T i32/T)
   (let/* [
     (n (try/result (path-argument target 16)))
     (offset (+ 16 n))
@@ -373,33 +373,33 @@
     (if (= error 0) (variant _ Ok ()) (raise error))))
 
 ; Creates a symbolic link at `path` under the first grant with the supplied target text.
-(fn symlink [(target text/T) (path text/T)] (result/T unit/T i32/T)
+(export/fn symlink [(target text/T) (path text/T)] (result/T unit/T i32/T)
   (symlink-at 3 target path))
 
 ; Controls the lifetime of a file reader.
 ; Opens a path under the granted directory and returns a handle for explicit closing.
-(fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
+(export/fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
 
 ; Fetches one chunk from an open file.
 ; Reads up to 4096 bytes and reports end of file with an empty buffer.
 ; Use `read-file-bytes` for a whole binary file with a size limit.
-(fn read-file [(file File)] (result/T byte-array/T i32/T)
+(export/fn read-file [(file File)] (result/T byte-array/T i32/T)
   (if (= (get file fd) -1) (variant result/T Err 8)
     (read-descriptor (get file fd))))
 
 ; Finishes using a file opened explicitly.
 ; Invalidates the handle and reports any descriptor close failure.
-(fn close-file [(file File)] (result/T unit/T i32/T)
+(export/fn close-file [(file File)] (result/T unit/T i32/T)
   (let fd (get file fd)
     (if (= fd -1) (variant result/T Err 8)
       (do (set file fd -1)
         (let error (fd-close fd)
           (if (= error 0) (variant result/T Ok ()) (variant result/T Err error)))))))
 
-(fn/private close-if-open [(file File)] (result/T unit/T i32/T)
+(fn close-if-open [(file File)] (result/T unit/T i32/T)
   (if (= (get file fd) -1) (variant result/T Ok ()) (close-file file)))
 
-(fn/private (scoped-file Item E) [(opened (result/T File i32/T)) (use (-> File (result/T Item E))) (io-error (-> i32/T E))] (result/T Item E)
+(fn (scoped-file Item E) [(opened (result/T File i32/T)) (use (-> File (result/T Item E))) (io-error (-> i32/T E))] (result/T Item E)
   (let/* [
     (file (try/result opened :map-error io-error))
     (value (try (use file)
@@ -410,7 +410,7 @@
       ((Ok _) (match closed ((Ok _) value) ((Err e) (variant result/T Err (io-error e))))))))
 
 ; Compare four bytes per step and finish a short read without examining stale scratch bytes.
-(fn/private matches-scratch [(bytes byte-array/T) (at i32/T) (start i32/T) (left i32/T)] bool/T
+(fn matches-scratch [(bytes byte-array/T) (at i32/T) (start i32/T) (left i32/T)] bool/T
   (if (< left 4)
     (or (= left 0)
       (and (= (byte-array/get bytes at) (memory/load-byte scratch start))
@@ -424,14 +424,14 @@
 
 ; Retains the exact contents of a file for repeated comparisons.
 ; The byte offset can exceed the length of a single array.
-(struct/opaque FileContent [(length i64/T) (compare (-> i64/T i32/T bool/T))])
+(export/struct/opaque FileContent [(length i64/T) (compare (-> i64/T i32/T bool/T))])
 
-(fn/private snapshot-tail [(bytes byte-array/T) (at i32/T)] i64/T
+(fn snapshot-tail [(bytes byte-array/T) (at i32/T)] i64/T
   (if (= at (byte-array/length bytes)) (i64/from-i32 0)
     (i64/| (i64/from-i32 (byte-array/get bytes at))
       (i64/<< (snapshot-tail bytes (+ at 1)) (i64/from-i32 8)))))
 
-(fn/private snapshot-word [(bytes byte-array/T) (at i32/T)] i64/T
+(fn snapshot-word [(bytes byte-array/T) (at i32/T)] i64/T
   (let left (- (byte-array/length bytes) at)
     (if (<= left 0) (i64/from-i32 0)
       (if (< left 8) (snapshot-tail bytes at)
@@ -439,7 +439,7 @@
 
 ; Saves the exact bytes for later comparisons with file-matches-at.
 ; Copies the bytes without retaining the caller's mutable array.
-(fn file-content [(bytes byte-array/T)] FileContent
+(export/fn file-content [(bytes byte-array/T)] FileContent
   (let/* [
     (length (byte-array/length bytes))
     (size (i32/>>> (+ length 15) 4))
@@ -450,7 +450,7 @@
 
 ; Combine differences across eight blocks before branching so equal changes cannot cancel.
 ; A short read may split a block at any byte, even when its start in scratch is unaligned.
-(fn/private matches-blocks [(blocks (array/T v128/T)) (at i32/T) (start i32/T) (left i32/T)] bool/T
+(fn matches-blocks [(blocks (array/T v128/T)) (at i32/T) (start i32/T) (left i32/T)] bool/T
   (let i (i32/>>> at 4)
     (if (and (>= left 128) (= (i32/& at 15) 0))
       (and (! (v128/any-true (v128/|
@@ -483,7 +483,7 @@
 
 ; Compare a full scratch page at a time, including the first read.
 ; One extra byte suffices to detect a longer file.
-(fn/private matches-file [(fd i32/T) (length i64/T) (compare (-> i64/T i32/T bool/T)) (offset i64/T)]
+(fn matches-file [(fd i32/T) (length i64/T) (compare (-> i64/T i32/T bool/T)) (offset i64/T)]
   (result/T bool/T i32/T)
   (let/* [
     (left (i64/- length offset))
@@ -496,7 +496,7 @@
         (matches-file fd length compare end)
         (variant _ Ok false)))))
 
-(fn/private compare-file [(directory i32/T) (path text/T) (follow bool/T) (length i64/T)
+(fn compare-file [(directory i32/T) (path text/T) (follow bool/T) (length i64/T)
   (compare (-> i64/T i32/T bool/T))] (result/T bool/T i32/T)
   (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
     (lambda [file] (matches-file (get file fd) length compare (i64/from-i32 0)))
@@ -504,7 +504,7 @@
 
 ; Compares a file under a directory grant with exact bytes, stopping at the first difference.
 ; @returns false for a length or content mismatch and Err for an I/O failure.
-(fn file-equals-at [(directory i32/T) (path text/T) (bytes byte-array/T) (follow bool/T :default true)]
+(export/fn file-equals-at [(directory i32/T) (path text/T) (bytes byte-array/T) (follow bool/T :default true)]
   (result/T bool/T i32/T)
   (compare-file directory path follow (i64/from-i32 (byte-array/length bytes))
     (lambda [at n] (matches-scratch bytes (i64/low-bits at) 16 n))))
@@ -512,16 +512,16 @@
 ; Checks that a file still holds the exact saved bytes, stopping at the first difference.
 ; Returns an I/O error if the file cannot be read or closed.
 ; Set :follow false to reject a final symlink.
-(fn file-matches-at [(directory i32/T) (path text/T) (saved FileContent) (follow bool/T :default true)]
+(export/fn file-matches-at [(directory i32/T) (path text/T) (saved FileContent) (follow bool/T :default true)]
   (result/T bool/T i32/T)
   (compare-file directory path follow (get saved length) (get saved compare)))
 
 ; Scopes file reads to a callback.
 ; Opens the file for reading and closes it after use while preserving callback errors.
-(fn (with-open-read Item) [(path text/T) (use (-> File (result/T Item i32/T)))] (result/T Item i32/T)
+(export/fn (with-open-read Item) [(path text/T) (use (-> File (result/T Item i32/T)))] (result/T Item i32/T)
   (scoped-file (open-read path) use (lambda [e] e)))
 
-(fn/private read-page [(fd i32/T) (capacity i32/T) (cookie i64/T)] (result/T directory/Page directory/Error)
+(fn read-page [(fd i32/T) (capacity i32/T) (cookie i64/T)] (result/T directory/Page directory/Error)
   (if (! (reserve (+ 16 capacity))) (variant result/T Err (variant directory/Error Io 48))
     (let error (fd-readdir fd 16 capacity cookie 8)
       (if (!= error 0) (variant result/T Err (variant directory/Error Io error))
@@ -531,7 +531,7 @@
               (do (copy-from-memory data 16 0)
                 (directory/decode-page data capacity cookie)))))))))
 
-(fn/private read-pages [(fd i32/T) (capacity i32/T) (cookie i64/T)
+(fn read-pages [(fd i32/T) (capacity i32/T) (cookie i64/T)
   (out (vector/T directory/Entry))] (result/T (array/T directory/Entry) directory/Error)
   (let page (try/result (read-page fd capacity cookie))
     (do
@@ -545,12 +545,12 @@
 
 ; Lists one directory under the granted root.
 ; Reads all pages and returns validated entries without following the final symlink.
-(fn read-directory [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+(export/fn read-directory [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (read-directory-at 3 path))
 
 ; Lists a directory relative to the supplied WASI directory descriptor.
 ; Reads all pages without following the final symlink.
-(fn read-directory-at [(directory i32/T) (path text/T)] (result/T (array/T directory/Entry) directory/Error)
+(export/fn read-directory-at [(directory i32/T) (path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (scoped-file (open-file path 2 16384 :lookup 0 :directory directory)
     (lambda [(file File)] (result/T (array/T directory/Entry) directory/Error)
       ; A resumed read can require the host to enumerate earlier names again.
@@ -559,28 +559,28 @@
     (variant/fn directory/Error Io)))
 
 ; Supplies a destination for writing byte chunks to a scoped file or standard output.
-(struct/opaque Writer [(file File)])
+(export/struct/opaque Writer [(file File)])
 
 ; Borrows standard output for fallible chunk writes.
 ; The caller can reuse the writer without closing the descriptor.
-(fn stdout [] Writer (new Writer (new File 1)))
+(export/fn stdout [] Writer (new Writer (new File 1)))
 
 ; Streams bytes to an open writer.
 ; Retries short writes until the chunk is complete or an error occurs.
 ; A prefix may already have been written when an error is returned.
-(fn write-chunk [(writer Writer) (bytes byte-array/T)] (result/T unit/T i32/T)
+(export/fn write-chunk [(writer Writer) (bytes byte-array/T)] (result/T unit/T i32/T)
   (let fd (get (get writer file) fd)
     (if (= fd -1) (variant result/T Err 8) (write-descriptor fd bytes))))
 
 ; Writes the UTF-8 display text and a newline, retrying short writes.
 ; Returns errno 25 for invalid text or a write error after a possible prefix.
-(fn (write-line (Item text/Display)) [(writer Writer) (value Item)] (result/T unit/T i32/T)
+(export/fn (write-line (Item text/Display)) [(writer Writer) (value Item)] (result/T unit/T i32/T)
   (let fd (get (get writer file) fd)
     (if (= fd -1) (raise 8)
       (let bytes (try/result (utf8/encode (text/of value)) :map-error (lambda [_] 25))
         (write-descriptor fd bytes true)))))
 
-(fn/private (with-writer Item) [(path text/T) (flags i32/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+(fn (with-writer Item) [(path text/T) (flags i32/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (scoped-file (open-file path flags 64)
     (lambda [(file File)] (result/T Item i32/T) (use (new Writer file)))
     (lambda [e] e)))
@@ -589,32 +589,32 @@
 
 ; Replaces a file incrementally.
 ; Creates or truncates the destination and closes it after the callback.
-(fn (with-open-write Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+(export/fn (with-open-write Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (with-writer path 9 use))
 
 ; Creates a file without overwriting an existing path.
 ; Requests exclusive creation and closes the writer after the callback.
-(fn (with-create-new Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+(export/fn (with-create-new Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (with-writer path 5 use))
 
 ; Saves a complete byte buffer.
 ; Creates or truncates the target and writes all supplied bytes.
-(fn write-file [(path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
+(export/fn write-file [(path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
   (with-open-write path
     (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
 
 ; Truncates an existing file under a directory grant and writes all bytes in place.
 ; Rejects a final symlink and never creates a missing destination.
 ; A write failure can leave a partial file.
-(fn overwrite-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
+(export/fn overwrite-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
   (scoped-file (open-file path 8 64 :lookup 0 :directory directory)
     (lambda [file] (write-descriptor (get file fd) bytes))
     (lambda [e] e)))
 
 ; Identifies the failed replacement step and retains both errors if cleanup fails.
-(enum ReplaceError (Create i32/T) (Save i32/T) (Rename i32/T) (Cleanup ReplaceError i32/T))
+(export/enum ReplaceError (Create i32/T) (Save i32/T) (Rename i32/T) (Cleanup ReplaceError i32/T))
 
-(fn/private display-replace-error [(problem ReplaceError)] text/T
+(fn display-replace-error [(problem ReplaceError)] text/T
   (match problem
     ((Create code) (text/format "cannot create stage (errno " code ")"))
     ((Save code) (text/format "cannot save stage (errno " code ")"))
@@ -624,9 +624,9 @@
 (impl text/Display ReplaceError (display display-replace-error))
 
 ; Identifies a replacement failure or a callback error with any failure to discard its partial output.
-(enum (OutputError E) (Io ReplaceError) (Consumer E) (Cleanup E i32/T))
+(export/enum (OutputError E) (Io ReplaceError) (Consumer E) (Cleanup E i32/T))
 
-(fn/private (display-output-error (E text/Display)) [(error (OutputError E))] text/T
+(fn (display-output-error (E text/Display)) [(error (OutputError E))] text/T
   (match error
     ((Io cause) (text/of cause))
     ((Consumer cause) (text/of cause))
@@ -634,18 +634,18 @@
 
 (impl text/Display OutputError (display display-output-error))
 
-(fn/private stage-suffix [] text/T ".dx-stage")
+(fn stage-suffix [] text/T ".dx-stage")
 
 ; Returns the sibling reserved while replacing a file in a trusted directory.
-(fn replacement-stage [(path text/T)] text/T
+(export/fn replacement-stage [(path text/T)] text/T
   (text/format path (stage-suffix)))
 
-(fn/private discard-stage [(directory i32/T) (n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
+(fn discard-stage [(directory i32/T) (n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
   (let error (path-unlink-file directory 16 n)
     (if (= error 0) (raise cause) (raise (variant _ Cleanup cause error)))))
 
 ; The target is the byte prefix before the ASCII suffix.
-(fn/private commit-stage [(directory i32/T) (n i32/T) (closed (result/T unit/T i32/T))] (result/T unit/T ReplaceError)
+(fn commit-stage [(directory i32/T) (n i32/T) (closed (result/T unit/T i32/T))] (result/T unit/T ReplaceError)
   (match closed
     ((Err e) (discard-stage directory n (variant _ Save e)))
     ((Ok _)
@@ -655,7 +655,7 @@
         (if (= error 0) (variant _ Ok ())
           (discard-stage directory n (variant _ Rename error)))))))
 
-(fn/private (publish Item E) [(directory i32/T) (path text/T) (use (-> Writer (result/T Item E)))]
+(fn (publish Item E) [(directory i32/T) (path text/T) (use (-> Writer (result/T Item E)))]
   (result/T Item (OutputError E))
   (let/* [
     (stage (replacement-stage path))
@@ -687,17 +687,17 @@
 ; Streams into a new sibling and replaces the destination only after the callback and close succeed.
 ; Propagate write errors from the callback so a failure discards the stage.
 ; Requires a trusted directory without competing writers and uses the new file's permissions.
-(fn (with-replacement Item E) [(path text/T) (use (-> Writer (result/T Item E)))] (result/T Item (OutputError E))
+(export/fn (with-replacement Item E) [(path text/T) (use (-> Writer (result/T Item E)))] (result/T Item (OutputError E))
   (publish 3 path use))
 
 ; Stages bytes in an exclusively created sibling ending in .dx-stage and renames it after close.
 ; Requires a trusted directory without competing writers and uses the new file's permissions.
-(fn replace-file [(path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
+(export/fn replace-file [(path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
   (replace-file-at 3 path bytes))
 
 ; Replaces a file by sibling rename under a trusted directory descriptor.
 ; Uses the same exclusive staging convention as `replace-file`.
-(fn replace-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
+(export/fn replace-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
   (match (publish directory path (lambda [writer] (write-chunk writer bytes)))
     ((Ok _) (variant _ Ok ()))
     ((Err (Io cause)) (raise cause))
@@ -705,12 +705,12 @@
     ((Err (Cleanup e code)) (raise (variant _ Cleanup (variant _ Save e) code)))))
 
 ; Reads the next binary chunk or returns an empty array at EOF.
-(type/alias Reader (-> (result/T byte-array/T i32/T)))
+(export/type Reader (-> (result/T byte-array/T i32/T)))
 
 ; Names the failing input and distinguishes host errors from errors returned by a consumer.
-(enum (InputError E) (Io text/T i32/T) (Consumer text/T E))
+(export/enum (InputError E) (Io text/T i32/T) (Consumer text/T E))
 
-(fn/private (display-input-error (E text/Display)) [(error (InputError E))] text/T
+(fn (display-input-error (E text/Display)) [(error (InputError E))] text/T
   (match error
     ((Io path code)
       (if (text/= path "-") (text/format "stdin error " code)
@@ -720,7 +720,7 @@
 
 (impl text/Display InputError (display display-input-error))
 
-(fn/private (with-source Item E) [(path text/T) (use (-> File (result/T Item E)))
+(fn (with-source Item E) [(path text/T) (use (-> File (result/T Item E)))
   (io-error (-> i32/T E))] (result/T Item E)
   (if (text/= path "-") (use (new File 0))
     (scoped-file (open-read path) use io-error)))
@@ -728,13 +728,13 @@
 ; Lends a chunk reader for a granted file or for stdin when the path is `-`.
 ; Closes the file after the callback, including on error or exception, and leaves stdin open.
 ; Returns open and close failures as `Io` and preserves the callback's first error as `Consumer`.
-(fn (with-input Item E) [(path text/T) (use (-> Reader (result/T Item E)))] (result/T Item (InputError E))
+(export/fn (with-input Item E) [(path text/T) (use (-> Reader (result/T Item E)))] (result/T Item (InputError E))
   (with-source path
     (lambda [file] (result/map-error (use (lambda [] (read-file file)))
       (lambda [cause] (variant (InputError E) Consumer path cause))))
     (lambda [code] (variant (InputError E) Io path code))))
 
-(fn/private (fold-chunks Acc E) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc E)))
+(fn (fold-chunks Acc E) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc E)))
   (io-error (-> i32/T E))] (result/T Acc E)
   (let chunk (try/result (read-descriptor fd) :map-error io-error)
     (if (= (byte-array/length chunk) 0) (variant result/T Ok acc)
@@ -743,19 +743,19 @@
 
 ; Processes binary standard input with bounded reads.
 ; Passes each chunk to the accumulator and stops on the first error.
-(fn (fold-stdin Acc) [(initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
+(export/fn (fold-stdin Acc) [(initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (fold-chunks 0 initial step (lambda [code] code)))
 
 ; Reduces a binary file without loading it all at once.
 ; Opens the path, folds successive chunks and closes the file.
-(fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
+(export/fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (with-open-read path (lambda [file]
     (fold-chunks (get file fd) initial step (lambda [code] code)))))
 
 ; Folds binary chunks from a granted file or from stdin for `-`.
 ; Stops at the first read or consumer error and closes the file before returning.
 ; Preserves the typed consumer error even if closing fails.
-(fn (fold-input Acc E) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc E)))]
+(export/fn (fold-input Acc E) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc E)))]
   (result/T Acc (InputError E))
   (let io-error (lambda [(code i32/T)] (InputError E) (variant _ Io path code))
     (with-source path
@@ -766,10 +766,10 @@
       io-error)))
 
 ; Distinguishes an input size limit from an operating system error.
-(enum ByteReadError (Io i32/T) (InputLimit))
+(export/enum ByteReadError (Io i32/T) (InputLimit))
 
 ; Restore full pages from newest to oldest into the prefix of the result.
-(fn/private restore-pages [(pages (list/T byte-array/T)) (out byte-array/T) (end i32/T)] byte-array/T
+(fn restore-pages [(pages (list/T byte-array/T)) (out byte-array/T) (end i32/T)] byte-array/T
   (match pages
     ((Empty) out)
     ((Link page rest)
@@ -778,13 +778,13 @@
           (byte-array/copy out start page 0 (byte-array/length page))
           (restore-pages rest out start))))))
 
-(fn/private scratch-suffix [(prefix i32/T) (size i32/T)] byte-array/T
+(fn scratch-suffix [(prefix i32/T) (size i32/T)] byte-array/T
   (let out (byte-array/repeat 0 (+ prefix size))
     (do (copy-from-memory out 16 prefix) out)))
 
 ; Keep short reads together in the first scratch page after its 16-byte header.
 ; Ask for at most one byte beyond the remaining limit to distinguish exact EOF from overflow.
-(fn/private collect-bytes [(fd i32/T) (room i32/T) (pages (list/T byte-array/T)) (saved i32/T) (used i32/T)]
+(fn collect-bytes [(fd i32/T) (room i32/T) (pages (list/T byte-array/T)) (saved i32/T) (used i32/T)]
   (result/T byte-array/T ByteReadError)
   (let/* [
     (available (- 65520 used))
@@ -799,21 +799,21 @@
 ; Collects binary stdin up to a required byte limit.
 ; Returns InputLimit for negative limits or oversized input without returning a partial buffer.
 ; Stops at the first byte beyond the limit and leaves later bytes unread.
-(fn read-stdin-bytes [(limit i32/T)] (result/T byte-array/T ByteReadError)
+(export/fn read-stdin-bytes [(limit i32/T)] (result/T byte-array/T ByteReadError)
   (if (< limit 0) (raise (variant ByteReadError InputLimit))
     (collect-bytes 0 limit (list/empty) 0 0)))
 
 ; Reads a whole binary file under the first directory grant and closes it before returning.
 ; Returns `InputLimit` for a negative limit or oversized file without returning a partial buffer.
 ; Set `:follow false` to reject a final symlink.
-(fn read-file-bytes [(path text/T) (limit i32/T) (follow bool/T :default true)]
+(export/fn read-file-bytes [(path text/T) (limit i32/T) (follow bool/T :default true)]
   (result/T byte-array/T ByteReadError)
   (read-file-bytes-at 3 path limit :follow follow))
 
 ; Reads a whole binary file relative to a directory opened by the host.
 ; @param directory WASI directory descriptor, typically 3 for the first grant.
 ; @param limit Maximum number of bytes to return, inclusive.
-(fn read-file-bytes-at [(directory i32/T) (path text/T) (limit i32/T) (follow bool/T :default true)]
+(export/fn read-file-bytes-at [(directory i32/T) (path text/T) (limit i32/T) (follow bool/T :default true)]
   (result/T byte-array/T ByteReadError)
   (if (< limit 0) (raise (variant ByteReadError InputLimit))
     (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
@@ -821,7 +821,7 @@
       (variant/fn ByteReadError Io))))
 
 ; Fill a page at an explicit offset, retrying short transfers without crossing the request boundary.
-(fn/private range-page [(fd i32/T) (offset i64/T) (limit i32/T) (used i32/T)] (result/T i32/T i32/T)
+(fn range-page [(fd i32/T) (offset i64/T) (limit i32/T) (used i32/T)] (result/T i32/T i32/T)
   (if (= used limit) (variant _ Ok used)
     (do
       (memory/store-i32 scratch 0 (+ 16 used))
@@ -832,7 +832,7 @@
             (if (i32/greater-unsigned n (- limit used)) (trap)
               (if (= n 0) (variant _ Ok used) (range-page fd offset limit (+ used n))))))))))
 
-(fn/private range-bytes [(fd i32/T) (offset i64/T) (left i32/T) (pages (list/T byte-array/T)) (saved i32/T)]
+(fn range-bytes [(fd i32/T) (offset i64/T) (left i32/T) (pages (list/T byte-array/T)) (saved i32/T)]
   (result/T byte-array/T i32/T)
   (let size (try/result (range-page fd offset (if (< left 65520) left 65520) 0))
     (if (or (< size 65520) (= size left))
@@ -844,14 +844,14 @@
 ; Retries short reads until the range is complete or EOF is reached.
 ; Closes the file even when the read fails.
 ; Set `:follow false` to reject a final symlink.
-(fn read-file-range [(path text/T) (offset i64/T) (count i32/T) (follow bool/T :default true)]
+(export/fn read-file-range [(path text/T) (offset i64/T) (count i32/T) (follow bool/T :default true)]
   (result/T byte-array/T i32/T)
   (read-file-range-at 3 path offset count :follow follow))
 
 ; Reads a byte range relative to a granted directory without reading the preceding bytes.
 ; Rejects a negative offset or count with WASI error 28.
 ; Returns error 61 if the final byte exceeds the signed 64-bit range.
-(fn read-file-range-at [(directory i32/T) (path text/T) (offset i64/T) (count i32/T) (follow bool/T :default true)]
+(export/fn read-file-range-at [(directory i32/T) (path text/T) (offset i64/T) (count i32/T) (follow bool/T :default true)]
   (result/T byte-array/T i32/T)
   (if (or (< count 0) (i64/< offset (i64/from-i32 0))) (raise 28)
     (if (and (> count 0) (i64/> offset (i64/- (i64/literal "9223372036854775807") (i64/from-i32 (- count 1)))))
@@ -863,28 +863,28 @@
 
 ; Diagnoses failures while reading text.
 ; Distinguishes a host I/O error from the byte offset of invalid UTF-8.
-(type/alias TextReadError (utf8/ReadError i32/T))
+(export/type TextReadError (utf8/ReadError i32/T))
 
 ; Describes a failed text read from standard input.
 ; Reports the host error code or the zero-based byte offset of the invalid UTF-8 sequence.
-(fn format-stdin-error [(error TextReadError)] text/T :effects []
+(export/fn format-stdin-error [(error TextReadError)] text/T :effects []
   (match error
     ((Io code) (text/format "stdin error " code))
     ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
 
-(type/alias/private Chunk (result/T text/T TextReadError))
+(type/alias Chunk (result/T text/T TextReadError))
 
-(fn/private text-chunks [(fd i32/T)] (iter/T Chunk)
+(fn text-chunks [(fd i32/T)] (iter/T Chunk)
   (utf8/read-chunks (lambda [] (read-descriptor fd))))
 
 ; Decodes standard input as a stream.
 ; Yields text chunks while preserving incomplete UTF-8 sequences across reads.
-(fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
+(export/fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))
 
 ; The mask 0x8080808080808080 checks each group of 32 bytes before widening.
 ; Leave the first mixed group intact for the UTF-8 decoder.
-(fn/private ascii-end [(at i32/T) (end i32/T)] i32/T
+(fn ascii-end [(at i32/T) (end i32/T)] i32/T
   (if (< (- end at) 32)
     (if (or (= at end) (>= (memory/load-byte scratch at) 128)) at (ascii-end (+ at 1) end))
     (let word (i64/|
@@ -894,7 +894,7 @@
         (ascii-end (+ at 32) end) at))))
 
 ; The result owns the new code units and every byte has already passed the ASCII check.
-(fn/private widen-ascii [(units u16-array/T) (start i32/T) (i i32/T)] text/T
+(fn widen-ascii [(units u16-array/T) (start i32/T) (i i32/T)] text/T
   (if (< (- (u16-array/length units) i) 4)
     (if (= i (u16-array/length units)) (ref/cast text/T units)
       (do (u16-array/set units i (memory/load-byte scratch start))
@@ -908,7 +908,7 @@
 
 ; Probe after the first mixed group and keep six clear groups together before switching back.
 ; Shorter runs stay with the decoder to avoid fragmenting dense multilingual text.
-(fn/private mixed-end [(at i32/T) (end i32/T)] i32/T
+(fn mixed-end [(at i32/T) (end i32/T)] i32/T
   (let/* [
     (start (+ at 32))
     (limit (+ start 192))]
@@ -919,7 +919,7 @@
 ; Save each read once before processing its contents in smaller pieces.
 ; A multibyte sequence cannot continue across a known ASCII run.
 ; Check for pending bytes before widening and restore skipped bytes to decoder offsets.
-(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T)
+(fn append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T)
   (save (-> i32/T unit/T)) (at i32/T :default 16) (end i32/T :default 16)] (result/T text/T TextReadError)
   (let/* [
     (refill (= at end))
@@ -948,11 +948,11 @@
                 (text/append out (widen-ascii (u16-array/repeat 0 n) start 0))
                 (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) save :at next :end limit)))))))))
 
-(fn/private collect-text [(fd i32/T)] (result/T text/T TextReadError)
+(fn collect-text [(fd i32/T)] (result/T text/T TextReadError)
   (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) (lambda [_] ())))
 
 ; Assemble bytes at a short read boundary without accessing bytes outside the read.
-(fn/private save-blocks [(blocks (array/T v128/T)) (at i32/T) (start i32/T) (left i32/T)] unit/T
+(fn save-blocks [(blocks (array/T v128/T)) (at i32/T) (start i32/T) (left i32/T)] unit/T
   (if (= left 0) ()
     (let i (i32/>>> at 4)
       (if (or (!= (i32/& at 15) 0) (< left 16))
@@ -969,10 +969,10 @@
           (save-blocks blocks (+ at 16) (+ start 16) (- left 16)))))))
 
 ; Each complete page holds 16 KiB across four full decoder reads.
-(struct/private FilePages [(mut length i64/T) (pages (vector/T (array/T v128/T))) (mut tail (array/T v128/T))])
+(struct FilePages [(mut length i64/T) (pages (vector/T (array/T v128/T))) (mut tail (array/T v128/T))])
 
 ; Grow a short page to its full capacity only if more bytes arrive.
-(fn/private page-blocks [(capture FilePages) (offset i32/T) (count i32/T)] (array/T v128/T)
+(fn page-blocks [(capture FilePages) (offset i32/T) (count i32/T)] (array/T v128/T)
   (if (= offset 0) (array/repeat (i32x4/splat 0) (i32/>>> (+ count 15) 4))
     (let tail (get capture tail)
       (if (= (array/length tail) 1024) tail
@@ -981,7 +981,7 @@
             (array/copy blocks 0 tail 0 (array/length tail))
             blocks))))))
 
-(fn/private save-page [(capture FilePages) (start i32/T) (left i32/T)] unit/T
+(fn save-page [(capture FilePages) (start i32/T) (left i32/T)] unit/T
   (if (= left 0) ()
     (let/* [
       (size (get capture length))
@@ -996,7 +996,7 @@
         (save-page capture (+ start count) (- left count))))))
 
 ; The first read is 4 KiB but a later read can cover many stored pages.
-(fn/private matches-pages [(pages (vector/T (array/T v128/T))) (at i64/T) (start i32/T) (left i32/T)] bool/T
+(fn matches-pages [(pages (vector/T (array/T v128/T))) (at i64/T) (start i32/T) (left i32/T)] bool/T
   (let/* [
     (page (i64/low-bits (i64/>>> at (i64/from-i32 14))))
     (offset (i32/& (i64/low-bits at) 16383))
@@ -1005,7 +1005,7 @@
     (and (matches-blocks (vector/get pages page) offset start count)
       (or (= left count) (matches-pages pages (i64/+ at (i64/from-i32 count)) (+ start count) (- left count))))))
 
-(fn/private saved-pages [(capture FilePages)] FileContent
+(fn saved-pages [(capture FilePages)] FileContent
   (let/* [
     (length (get capture length))
     (pages (get capture pages))]
@@ -1014,12 +1014,12 @@
       (new FileContent length (lambda [at n] (matches-pages pages at 16 n))))))
 
 ; Holds decoded text and the exact UTF-8 bytes read from the same descriptor.
-(struct FileSnapshot [(text text/T) (saved FileContent)])
+(export/struct FileSnapshot [(text text/T) (saved FileContent)])
 
 ; Reads a UTF-8 file once and saves its original bytes for file-matches-at.
 ; Reports the first malformed sequence by its byte offset.
 ; Set :follow false to reject a final symlink.
-(fn read-file-snapshot-at [(directory i32/T) (path text/T) (follow bool/T :default true)]
+(export/fn read-file-snapshot-at [(directory i32/T) (path text/T) (follow bool/T :default true)]
   (result/T FileSnapshot TextReadError)
   (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
     (lambda [(file File)] (result/T FileSnapshot TextReadError)
@@ -1032,27 +1032,27 @@
 
 ; Collects all standard input as text.
 ; Decodes UTF-8 and reports any input or decoding error.
-(fn read-stdin-text [] (result/T text/T TextReadError)
+(export/fn read-stdin-text [] (result/T text/T TextReadError)
   (collect-text 0))
 
 ; Loads a complete text file.
 ; Reads and decodes the file as UTF-8 and closes it after use.
 ; Set :follow false to reject a final symlink.
-(fn read-file-text [(path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
+(export/fn read-file-text [(path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
   (read-file-text-at 3 path :follow follow))
 
 ; Reads UTF-8 text relative to a directory opened by the host.
 ; @param directory WASI directory descriptor, typically 3 for the first grant.
-(fn read-file-text-at [(directory i32/T) (path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
+(export/fn read-file-text-at [(directory i32/T) (path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
   (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory) (lambda [(file File)] (result/T text/T TextReadError)
     (collect-text (get file fd)))
     (variant/fn TextReadError Io)))
 
 ; Identifies why line processing stopped.
 ; Separates I/O failures and invalid UTF-8 from errors returned by the consumer.
-(enum (LineError E) (Io i32/T) (InvalidUtf8 i64/T) (Consumer E))
+(export/enum (LineError E) (Io i32/T) (InvalidUtf8 i64/T) (Consumer E))
 
-(fn/private (display-line-error (E text/Display)) [(error (LineError E))] text/T
+(fn (display-line-error (E text/Display)) [(error (LineError E))] text/T
   (match error
     ((Io code) (text/format "input error " code))
     ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))
@@ -1062,16 +1062,16 @@
 
 ; Iterates over standard input one line at a time.
 ; Splits decoded chunks into lines while propagating read errors.
-(fn stdin-lines [] (iter/T (result/T text/T TextReadError))
+(export/fn stdin-lines [] (iter/T (result/T text/T TextReadError))
   (text/try-lines (stdin-chunks)))
 
 ; Reads lines lazily from the current position of an open file without closing it.
 ; Consume the iterator before closing the file and avoid other reads while it buffers data.
 ; A read or UTF-8 error is the final item.
-(fn file-lines [(file File)] (iter/T (result/T text/T TextReadError))
+(export/fn file-lines [(file File)] (iter/T (result/T text/T TextReadError))
   (text/try-lines (utf8/read-chunks (lambda [] (read-file file)))))
 
-(fn/private (fold-lines Acc E) [(lines (iter/T Chunk)) (initial Acc)
+(fn (fold-lines Acc E) [(lines (iter/T Chunk)) (initial Acc)
   (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (iter/try-fold lines initial
     (lambda [acc line]
@@ -1082,31 +1082,31 @@
 
 ; Reduces standard input by line.
 ; Applies the step to each decoded line and distinguishes consumer errors from input errors.
-(fn (fold-stdin-lines Acc E) [(initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
+(export/fn (fold-stdin-lines Acc E) [(initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (fold-lines (stdin-lines) initial step))
 
 ; Processes a text file one line at a time.
 ; Folds decoded lines and closes the file even when a step returns an error.
-(fn (fold-file-lines Acc E) [(path text/T) (initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
+(export/fn (fold-file-lines Acc E) [(path text/T) (initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (scoped-file (open-read path) (lambda [(file File)] (result/T Acc (LineError E))
     (fold-lines (file-lines file) initial step))
     (variant/fn (LineError E) Io)))
 
 ; Sends binary output through a pipe.
 ; Writes the supplied bytes to standard output without text conversion.
-(fn write-bytes [(bytes byte-array/T)] unit/T (write-stream 1 bytes))
+(export/fn write-bytes [(bytes byte-array/T)] unit/T (write-stream 1 bytes))
 
 ; Writes the supplied bytes to standard error without text conversion.
-(fn write-stderr-bytes [(bytes byte-array/T)] unit/T (write-stream 2 bytes))
+(export/fn write-stderr-bytes [(bytes byte-array/T)] unit/T (write-stream 2 bytes))
 
-(fn/private argument [(at i32/T) (base i32/T) (end i32/T)] text/T
+(fn argument [(at i32/T) (base i32/T) (end i32/T)] text/T
   (if (or (< at base) (i32/>= at end)) (trap)
     (let bytes (byte-array/repeat 0 (- (argument-length at end) at))
       (do (copy-from-memory bytes at 0)
         (match (utf8/decode bytes) ((Ok s) s) ((Err _) (trap)))))))
 
 ; Pass just the reader matching the size request so each caller needs only its own WASI imports.
-(fn/private strings [(status i32/T) (fill (FnRef i32/T i32/T i32/T)) (skip i32/T)] (array/T text/T)
+(fn strings [(status i32/T) (fill (FnRef i32/T i32/T i32/T)) (skip i32/T)] (array/T text/T)
   (if (!= status 0) (trap)
     (let/* [
       (count (memory/load-i32 scratch 0))
@@ -1124,9 +1124,9 @@
 
 ; Inspects the command line directly.
 ; @returns decoded arguments after the program name.
-(fn args [] (array/T text/T) (strings (args-sizes 0 4) (ref/func get-args) :skip 1))
+(export/fn args [] (array/T text/T) (strings (args-sizes 0 4) (ref/func get-args) :skip 1))
 
-(fn/private find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
+(fn find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
   (if (= i (array/length entries)) (variant option/T None)
     (let/* [
       (entry (array/get entries i))
@@ -1138,20 +1138,20 @@
 
 ; Reads a granted environment variable.
 ; @returns its text if present or `None` for a missing or invalid name.
-(fn env [(name text/T)] (option/T text/T)
+(export/fn env [(name text/T)] (option/T text/T)
   (let size (text/code-unit-length name)
     (if (or (= size 0) (< (text/scan-to-unit name 61) size)) (variant option/T None)
       (find-env (strings (env-sizes 0 4) (ref/func get-env) :skip 0) name 0))))
 
 ; A completion request always exits before a command handler can run.
-(fn/private completion-words [(argv (array/T text/T))] (option/T (array/T text/T))
+(fn completion-words [(argv (array/T text/T))] (option/T (array/T text/T))
   (match (array/maybe-get argv 0)
     ((Some key) :when (text/= key "--dx-complete")
       (variant option/T Some
         (array/init (- (array/length argv) 1) (lambda [i] (array/get argv (+ i 1))))))
     (_ (variant option/T None))))
 
-(fn/private (reply A) [(items (array/T text/T))] A
+(fn (reply A) [(items (array/T text/T))] A
   (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
     (do (array/for-each items
       (lambda [word]
@@ -1160,10 +1160,10 @@
       (exit 0)
       (trap))))
 
-(fn/private show-version [(name text/T) (value text/T)] unit/T
+(fn show-version [(name text/T) (value text/T)] unit/T
   (do (println (text/format name " " value)) (exit 0)))
 
-(fn/private (respond A) [(name text/T) (action (result/T (argument/Action A) argument/Error))] A
+(fn (respond A) [(name text/T) (action (result/T (argument/Action A) argument/Error))] A
   (match action
     ((Ok (Run parsed)) parsed)
     ((Ok (Version value)) (do (show-version name value) (trap)))
@@ -1173,7 +1173,7 @@
 ; Runs a command from an array of argument declarations.
 ; Exits after handling completion, help, version requests or errors.
 ; @returns parsed arguments on success.
-(fn parse [(name text/T) (summary text/T) (specs (array/T argument/Spec) :default (array/literal _))] argument/T
+(export/fn parse [(name text/T) (summary text/T) (specs (array/T argument/Spec) :default (array/literal _))] argument/T
   (let argv (args)
     (match (completion-words argv)
       ((Some words) (reply (argument/complete specs words)))
@@ -1182,7 +1182,7 @@
 ; Selects a subcommand before calling its handler.
 ; Prints the requested information or error before exiting early.
 ; @returns the selected tag and parsed arguments.
-(fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T (argument/Command A)))] (pair/T A argument/T)
+(export/fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T (argument/Command A)))] (pair/T A argument/T)
   (let argv (args)
     (match (completion-words argv)
       ((Some words) (reply (argument/complete-commands shared commands words)))
@@ -1195,18 +1195,18 @@
 
 ; Stores a handler alongside its subcommand declaration.
 ; Uses a function taking parsed arguments as the dispatch tag.
-(type/alias Command (argument/Command (-> argument/T unit/T)))
+(export/type Command (argument/Command (-> argument/T unit/T)))
 
 ; Invokes a subcommand with untyped argument lookup.
 ; Dispatches the command line and calls the selected handler with parsed arguments.
-(fn run [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T Command))] unit/T
+(export/fn run [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T Command))] unit/T
   (let selected (dispatch name summary shared commands)
     (let handler (get selected first)
       (handler (get selected second)))))
 
 ; Obtains typed arguments for a single command.
 ; Runs the parser with automatic completion, help, optional version output and error handling.
-(fn (parse-as A) [(name text/T) (summary text/T) (parser (command/Parser A))
+(export/fn (parse-as A) [(name text/T) (summary text/T) (parser (command/Parser A))
   (version (option/T text/T) :optional) (version-short text/T :default "")] A
   (let argv (args)
     (match (completion-words argv)
@@ -1215,7 +1215,7 @@
 
 ; Launches a group of typed subcommands.
 ; Parses shared arguments and invokes the selected route with the decoded shared value.
-(fn (run-with S) [(name text/T) (summary text/T) (shared (command/Parser S)) (commands (array/T (command/Route S unit/T)))
+(export/fn (run-with S) [(name text/T) (summary text/T) (shared (command/Parser S)) (commands (array/T (command/Route S unit/T)))
   (version (option/T text/T) :optional) (version-short text/T :default "")] unit/T
   (let argv (args)
     (match (completion-words argv)

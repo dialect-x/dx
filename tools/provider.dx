@@ -13,33 +13,33 @@
 (import wit)
 
 ; Describes the target and the permissions proposed by the operator.
-(struct Target [(platform text/T) (abi text/T) (features (array/T text/T)) (grants (array/T text/T))
+(export/struct Target [(platform text/T) (abi text/T) (features (array/T text/T)) (grants (array/T text/T))
   (choices (array/T text/T))]
   :derive [json/Decode json/Encode])
 
 ; Keeps each selected manifest's origin for diagnostics.
-(struct File [(path text/T) (source text/T)] :derive [json/Decode])
+(export/struct File [(path text/T) (source text/T)] :derive [json/Decode])
 
 ; Keeps the editable dependency nickname with a manifest read from that package's host directory.
-(struct ScopedFile [(owner text/T) (file File)])
+(export/struct ScopedFile [(owner text/T) (file File)])
 
 ; Declares one exact function signature and the grant required to bind it.
-(struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode json/Encode])
+(export/struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode json/Encode])
 ; Describes a local provider for one versioned interface on a target platform.
-(struct Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
+(export/struct Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
   (module text/T) (functions (array/T Offer))] :derive [json/Decode json/Encode])
 
 ; Identifies a function required from one interface in the validated component.
-(struct Function [(name text/T) (signature text/T)] :derive [json/Encode])
+(export/struct Function [(name text/T) (signature text/T)] :derive [json/Encode])
 
 ; Records incompatibilities and missing permissions independently for a local provider.
-(struct Candidate [(id text/T) (reasons (array/T text/T)) (grants (array/T text/T)) (ungranted (array/T text/T))]
+(export/struct Candidate [(id text/T) (reasons (array/T text/T)) (grants (array/T text/T)) (ungranted (array/T text/T))]
   :derive [json/Encode])
 
 ; Distinguishes support and unique selection from authorization.
-(enum Status (Unsupported) (Missing) (Incompatible) (Ambiguous) (Ungranted) (Ready))
+(export/enum Status (Unsupported) (Missing) (Incompatible) (Ambiguous) (Ungranted) (Ready))
 
-(fn/private status-name [(state Status)] text/T
+(fn status-name [(state Status)] text/T
   (match state
     ((Unsupported) "unsupported")
     ((Missing) "missing")
@@ -49,23 +49,23 @@
     ((Ready) "ready")))
 
 (impl text/Display Status (display status-name))
-(fn/private encode-status [(state Status)] json/T (json/of (status-name state)))
+(fn encode-status [(state Status)] json/T (json/of (status-name state)))
 (impl json/Encode Status (encode encode-status))
 
 ; Selects at most one provider for all the required functions of a single interface.
-(struct Binding [(module text/T) (functions (array/T Function)) (status Status)
+(export/struct Binding [(module text/T) (functions (array/T Function)) (status Status)
   (selected (option/T text/T)) (candidates (array/T Candidate))] :derive [json/Encode])
 
 ; Describes a proposed deployment without loading a provider or granting any authority.
-(struct Plan [(target Target) (ready bool/T) (bindings (array/T Binding))] :derive [json/Encode])
+(export/struct Plan [(target Target) (ready bool/T) (bindings (array/T Binding))] :derive [json/Encode])
 
-(fn/private includes [(items (array/T text/T)) (name text/T)] bool/T
+(fn includes [(items (array/T text/T)) (name text/T)] bool/T
   (array/any items (lambda [item] (text/= item name))))
 
-(fn/private unique [(items (array/T text/T))] (array/T text/T)
+(fn unique [(items (array/T text/T))] (array/T text/T)
   (set/values (set/of-iter (iter/of-array items))))
 
-(fn/private check-target [(platform text/T) (abi text/T)] (result/T unit/T text/T)
+(fn check-target [(platform text/T) (abi text/T)] (result/T unit/T text/T)
   (if (or (text/= (text/trim platform) "") (! (text/= (text/trim platform) platform)))
     (raise "expected a platform name")
     (match abi
@@ -74,7 +74,7 @@
 
 ; A derived decoder checks every required key.
 ; The exact field counts also reject duplicates and misspelled extensions.
-(fn/private read [(source text/T)] (result/T Manifest text/T)
+(fn read [(source text/T)] (result/T Manifest text/T)
   (let/* [
     (value (try/result (json/read source) :map-error (lambda [at] (text/format "invalid JSON at offset " at))))
     (data (try/result ((json/decode Manifest) value) :map-error text/of))
@@ -102,7 +102,7 @@
 ; Checks selected provider files and returns their manifests in provider ID order.
 ; Rejects repeated IDs and diagnoses malformed input at its source file.
 ; Requires package-local paths to match the declared IDs during discovery.
-(fn load [(files (array/T File)) (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
+(export/fn load [(files (array/T File)) (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
   (let/* [
     (ids ((set/create text/T)))
     (items (try/result (array/try-map files (lambda [(file File)] (result/T Manifest text/T)
@@ -114,7 +114,7 @@
             (raise (text/format (get file path) ": duplicate provider " (get data id))))))))))]
     (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
 
-(fn/private load-scoped [(files (array/T ScopedFile))] (result/T (array/T Manifest) text/T)
+(fn load-scoped [(files (array/T ScopedFile))] (result/T (array/T Manifest) text/T)
   (let ids ((set/create text/T))
     (array/try-map files (lambda [(entry ScopedFile)] (result/T Manifest text/T)
       (let/* [
@@ -131,7 +131,7 @@
           (if (set/insert ids id) (variant _ Ok (with data {id id}))
             (raise (text/format path ": duplicate provider " id)))))))))
 
-(fn/private check-signatures [(expected (array/T Function)) (actual (array/T Function))] (result/T unit/T text/T)
+(fn check-signatures [(expected (array/T Function)) (actual (array/T Function))] (result/T unit/T text/T)
   (do
     (try/result (array/try-for-each expected (lambda [(row Function)] (result/T unit/T text/T)
       (match (array/find actual (lambda [item] (text/= (get row name) (get item name))))
@@ -144,15 +144,15 @@
       (if (array/any expected (lambda [row] (text/= (get row name) (get item name)))) (variant _ Ok ())
         (raise (text/format "unexpected function " (get item name))))))))
 
-(fn/private advertised [(data Manifest)] (array/T Function)
+(fn advertised [(data Manifest)] (array/T Function)
   (array/map (get data functions) (lambda [item] (new Function (get item name) (get item signature)))))
 
-(fn/private wit-functions [(rows (array/T wit/Function))] (array/T Function)
+(fn wit-functions [(rows (array/T wit/Function))] (array/T Function)
   (array/map rows (lambda [row] (new Function (get row name) (get row signature)))))
 
 ; Checks that a component exports the interface and functions advertised by one provider.
 ; Checks type-only exports against the WIT contract when publishing an artifact.
-(fn check-component [(file File) (bytes byte-array/T) (graph json/T)
+(export/fn check-component [(file File) (bytes byte-array/T) (graph json/T)
   (contract (option/T json/T) :default (variant _ None))] (result/T unit/T text/T)
   (let/* [
     (data (try/result (read (get file source))))
@@ -170,9 +170,9 @@
       (lambda [why] (text/format "component exports differ from provider " (get data id) ": " why)))))
 
 ; Carries the graph and root package of one verified WIT selection.
-(struct Contract [(graph json/T) (info wit/Index)])
+(export/struct Contract [(graph json/T) (info wit/Index)])
 
-(fn/private check-contract [(contract Contract) (items (array/T Manifest))] (result/T unit/T text/T)
+(fn check-contract [(contract Contract) (items (array/T Manifest))] (result/T unit/T text/T)
   (let/* [
     (info (get contract info))
     (matched (array/filter items (lambda [item] (includes (get info interfaces) (get item module)))))
@@ -184,7 +184,7 @@
         (advertised item)) (lambda [why] (text/format (get item id) ": " why)))))))
 
 ; Returns the manifests whose declarations match every selected contract that owns their interface.
-(fn validate-contracts [(root Contract) (targets (array/T Contract)) (files (array/T File))
+(export/fn validate-contracts [(root Contract) (targets (array/T Contract)) (files (array/T File))
   (discovered bool/T :default false)] (result/T (array/T Manifest) text/T)
   (let/* [
     (items (try/result (load files :discovered discovered)))
@@ -197,12 +197,12 @@
     (variant _ Ok items)))
 
 ; Returns checked provider IDs independently of a guest's retained imports or runtime grants.
-(fn validate [(graph json/T) (info wit/Index) (files (array/T File))
+(export/fn validate [(graph json/T) (info wit/Index) (files (array/T File))
   (discovered bool/T :default false)] (result/T (array/T text/T) text/T)
   (result/map (validate-contracts (new Contract graph info) (array/literal _) files :discovered discovered)
     (lambda [items] (array/map items (lambda [item] (get item id))))))
 
-(fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate
+(fn compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate
   (let/* [
     (reasons ((vector/create text/T)))
     (grants ((set/create text/T)))
@@ -226,13 +226,13 @@
     (missing (array/filter all (lambda [name] (! (includes (get target grants) name)))))]
     (new Candidate (get data id) (array/of-vector reasons) all missing)))
 
-(fn/private path [(module text/T)] text/T
+(fn path [(module text/T)] text/T
   (match (text/split-once module "@")
     ((Some [prefix _]) prefix)
     (_ module)))
 
 ; Resolves explicit choices once and rejects mistakes before constructing a partial plan.
-(fn/private selections [(ids (array/T text/T)) (providers (array/T Manifest)) (modules (set/T text/T))
+(fn selections [(ids (array/T text/T)) (providers (array/T Manifest)) (modules (set/T text/T))
   (pending bool/T)]
   (result/T (map/T text/T text/T) text/T)
   (let/* [
@@ -252,7 +252,7 @@
     (variant _ Ok choices)))
 
 ; Decide compatibility before consulting grants so granting access can never select a provider.
-(fn/private bind [(target Target) (module text/T) (items (array/T wit/Function))
+(fn bind [(target Target) (module text/T) (items (array/T wit/Function))
   (providers (array/T Manifest)) (choice (option/T text/T))] Binding
   (let/* [
     (functions (array/filter-map items (lambda [item]
@@ -283,7 +283,7 @@
 ; A provider must cover every imported function on its interface with an exact signature.
 ; @param interfaces Adds named instance imports that may have no callable functions.
 ; @param pending Defers rejection of unused choices while discovering transitive component requirements.
-(fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
+(export/fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))
   (interfaces (array/T text/T) :default (array/literal _))
   (discovered bool/T :default false) (dependencies (array/T ScopedFile) :default (array/literal _))
   (pending bool/T :default false)] (result/T Plan text/T)

@@ -68,17 +68,17 @@ The method returns a function that finishes the order when called.
   (method/static Order (prepare i32/T text/T) A count))
 
 ; Previews the quantity without a store.
-(fn preview [] i32/T :effects []
+(export/fn preview [] i32/T :effects []
   (match (apply ((order Preview) 42))
     ((Ok n) n)
     ((Err _) 0)))
 
 ; Leaves the purchase unconfirmed.
-(fn begin-order [] unit/T :effects [reserve]
+(export/fn begin-order [] unit/T :effects [reserve]
   (do ((order Store) 42) ()))
 
 ; Confirms the purchase and returns its quantity.
-(fn commit [] i32/T :effects [reserve record]
+(export/fn commit [] i32/T :effects [reserve record]
   (match (apply ((order Store) 42))
     ((Ok n) n)
     ((Err _) 0)))
@@ -159,16 +159,16 @@ It records a reservation as the digit `1` and a confirmation as `2`.
 (global (mut events) i32/T 0)
 
 ; Returns the events in call order.
-(fn history [] i32/T (global/get events))
+(export/fn history [] i32/T (global/get events))
 
-(fn/private append [(event i32/T)] unit/T
+(fn append [(event i32/T)] unit/T
   (global/set events (+ (* (history) 10) event)))
 
 ; Records a reservation.
-(fn reserve [] unit/T (append 1))
+(export/fn reserve [] unit/T (append 1))
 
 ; Records a confirmation.
-(fn record [] unit/T (append 2))
+(export/fn record [] unit/T (append 2))
 ```
 
 Save this command as `verify.dx`.

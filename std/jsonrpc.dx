@@ -10,16 +10,16 @@
 
 ; Correlates a JSON-RPC response with its request.
 ; Preserves null, string and numeric identifiers as distinct cases.
-(enum Id (Null) (String text/T) (Number text/T) :derive [equal/Eq hash/Hash])
+(export/enum Id (Null) (String text/T) (Number text/T) :derive [equal/Eq hash/Hash])
 ; Represents arguments to a remote method.
 ; Chooses positional values or named object members.
-(enum Params (Positional (array/T json/T)) (Named (array/T json/Member)))
+(export/enum Params (Positional (array/T json/T)) (Named (array/T json/Member)))
 ; Describes a JSON-RPC call or notification.
 ; Supplies the method and optionally includes parameters and an identifier.
-(struct Request [(method text/T) (params (option/T Params) :optional) (id (option/T Id) :optional)])
+(export/struct Request [(method text/T) (params (option/T Params) :optional) (id (option/T Id) :optional)])
 ; Diagnoses a malformed request object.
 ; Identifies invalid protocol fields or duplicate keys.
-(enum RequestError
+(export/enum RequestError
   (ExpectedObject)
   (InvalidVersion)
   (InvalidMethod)
@@ -29,15 +29,15 @@
 
 ; Decides whether a call expects a response.
 ; Tests for an absent identifier and treats an explicit null as present.
-(fn is-notification [(request Request)] bool/T
+(export/fn is-notification [(request Request)] bool/T
   (match (get request id) ((None) true) ((Some _) false)))
 
-(fn/private valid-number [(token text/T)] bool/T
+(fn valid-number [(token text/T)] bool/T
   (match (json/read-number token)
     ((Ok n) (text/= n token))
     ((Err _) false)))
 
-(fn/private read-id [(value json/T)] (result/T Id RequestError)
+(fn read-id [(value json/T)] (result/T Id RequestError)
   (match value
     ((Null) (variant result/T Ok (variant Id Null)))
     ((String s) (variant result/T Ok (variant Id String s)))
@@ -46,13 +46,13 @@
         (raise (variant RequestError InvalidId))))
     (_ (raise (variant RequestError InvalidId)))))
 
-(fn/private read-params [(value json/T)] (result/T Params RequestError)
+(fn read-params [(value json/T)] (result/T Params RequestError)
   (match value
     ((Array items) (variant result/T Ok (variant Params Positional items)))
     ((Object fields) (variant result/T Ok (variant Params Named fields)))
     (_ (raise (variant RequestError InvalidParams)))))
 
-(fn/private read-members [(members (array/T json/Member)) (at i32/T) (version bool/T)
+(fn read-members [(members (array/T json/Member)) (at i32/T) (version bool/T)
   (name (option/T text/T)) (params (option/T Params)) (id (option/T Id))] (result/T Request RequestError)
   (if (= at (array/length members))
     (if version
@@ -89,19 +89,19 @@
 
 ; Validates a parsed JSON-RPC request.
 ; Checks its protocol fields and extracts the method, parameters and identifier.
-(fn read-request [(value json/T)] (result/T Request RequestError)
+(export/fn read-request [(value json/T)] (result/T Request RequestError)
   (match value
     ((Object members)
       (read-members members 0 false (variant option/T None) (variant option/T None) (variant option/T None)))
     (_ (raise (variant RequestError ExpectedObject)))))
 
-(fn/private id-value [(id Id)] json/T
+(fn id-value [(id Id)] json/T
   (match id
     ((Null) (variant json/T Null))
     ((String s) (variant json/T String s))
     ((Number n) (variant json/T Number n))))
 
-(fn/private params-value [(params Params)] json/T
+(fn params-value [(params Params)] json/T
   (match params
     ((Positional items) (variant json/T Array items))
     ((Named members) (variant json/T Object members))))
@@ -109,7 +109,7 @@
 (impl json/Encode Id (encode id-value))
 (impl json/Encode Params (encode params-value))
 
-(fn/private request-value [(request Request)] json/T
+(fn request-value [(request Request)] json/T
   (let fields ((vector/create json/Member))
     (do
       (vector/push fields (new json/Member "jsonrpc" (variant json/T String "2.0")))
@@ -126,19 +126,19 @@
 
 ; Sends a request through a text transport.
 ; Serializes the request and omits absent optional fields.
-(fn write-request [(request Request)] (result/T text/T json/WriteError)
+(export/fn write-request [(request Request)] (result/T text/T json/WriteError)
   (json/write request))
 
 ; Describes a JSON-RPC failure.
 ; Combines a numeric code and message with optional JSON data.
-(struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
+(export/struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
 ; Associates an outcome with a request identifier.
 ; Carries either a JSON result or a protocol error.
-(struct Response [(id Id) (outcome (result/T json/T Error))])
+(export/struct Response [(id Id) (outcome (result/T json/T Error))])
 
 ; Diagnoses a malformed response.
 ; Identifies invalid fields, missing identifiers or inconsistent outcomes.
-(enum ResponseError
+(export/enum ResponseError
   (ExpectedObject)
   (InvalidVersion)
   (MissingId)
@@ -152,7 +152,7 @@
 
 ; A present null is different from an absent field, even for result and data.
 ; Save the first index so a duplicate can fail before constructing the option.
-(fn/private scan-field [(fields (array/T json/Member)) (key text/T) (at i32/T) (found i32/T)]
+(fn scan-field [(fields (array/T json/Member)) (key text/T) (at i32/T) (found i32/T)]
   (result/T (option/T json/T) ResponseError)
   (if (= at (array/length fields))
     (variant _ Ok (if (< found 0) (variant _ None) (variant _ Some (get (array/get fields found) value))))
@@ -161,16 +161,16 @@
         (raise (variant ResponseError Duplicate key)))
       (scan-field fields key (+ at 1) found))))
 
-(fn/private unique-field [(fields (array/T json/Member)) (key text/T)] (result/T (option/T json/T) ResponseError)
+(fn unique-field [(fields (array/T json/Member)) (key text/T)] (result/T (option/T json/T) ResponseError)
   (scan-field fields key 0 -1))
 
-(fn/private read-code [(token text/T)] (result/T i32/T ResponseError)
+(fn read-code [(token text/T)] (result/T i32/T ResponseError)
   (let code (try/option (text/parse-i32 token) :error (variant ResponseError InvalidCode))
     (if (or (text/= (text/of-i32 code) token) (text/= token "-0"))
       (variant result/T Ok code)
       (raise (variant ResponseError InvalidCode)))))
 
-(fn/private read-error [(value json/T)] (result/T Error ResponseError)
+(fn read-error [(value json/T)] (result/T Error ResponseError)
   (match value
     ((Object fields)
       (let/* [
@@ -184,7 +184,7 @@
         (variant result/T Ok (new Error code message data))))
     (_ (raise (variant ResponseError InvalidError)))))
 
-(fn/private read-outcome [(fields (array/T json/Member))] (result/T (result/T json/T Error) ResponseError)
+(fn read-outcome [(fields (array/T json/Member))] (result/T (result/T json/T Error) ResponseError)
   (let/* [
     (success (try/result (unique-field fields "result")))
     (failure (try/result (unique-field fields "error")))]
@@ -200,7 +200,7 @@
 
 ; Validates a single JSON-RPC response.
 ; Requires an identifier and exactly one result or error.
-(fn read-response [(value json/T)] (result/T Response ResponseError)
+(export/fn read-response [(value json/T)] (result/T Response ResponseError)
   (match value
     ((Object fields)
       (do
@@ -216,14 +216,14 @@
     (_ (raise (variant ResponseError ExpectedObject)))))
 
 ; Distinguishes a call or notification from a response on a bidirectional connection.
-(enum Message (Request Request) (Response Response))
+(export/enum Message (Request Request) (Response Response))
 
 ; Describes a mixed envelope or preserves the error from the selected reader.
-(enum MessageError (ExpectedObject) (Ambiguous) (InvalidRequest RequestError) (InvalidResponse ResponseError))
+(export/enum MessageError (ExpectedObject) (Ambiguous) (InvalidRequest RequestError) (InvalidResponse ResponseError))
 
 ; Reads one parsed JSON-RPC object in either direction.
 ; Rejects a method paired with a result or error, even if the value is null.
-(fn read-message [(value json/T)] (result/T Message MessageError)
+(export/fn read-message [(value json/T)] (result/T Message MessageError)
   (match value
     ((Object _)
       (if (option/is-some (json/field value "method"))
@@ -237,11 +237,11 @@
 
 ; Diagnoses a rejected response batch.
 ; Distinguishes an invalid container from an empty batch or an indexed response failure.
-(enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
+(export/enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
 
 ; Validates several responses together.
 ; Decodes a nonempty array in order and reports the first failing item.
-(fn read-batch [(value json/T)] (result/T (array/T Response) BatchError)
+(export/fn read-batch [(value json/T)] (result/T (array/T Response) BatchError)
   (match value
     ((Array items)
       (if (= (array/length items) 0) (raise (variant BatchError EmptyBatch))
@@ -253,10 +253,10 @@
 
 ; Turns a handler outcome into a possible response.
 ; Copies the request identifier or returns None for a notification.
-(fn reply [(request Request) (outcome (result/T json/T Error))] (option/T Response)
+(export/fn reply [(request Request) (outcome (result/T json/T Error))] (option/T Response)
   (option/map (get request id) (lambda [id] (new Response id outcome))))
 
-(fn/private error-value [(error Error)] json/T
+(fn error-value [(error Error)] json/T
   (let/* [
     (code (new json/Member "code" (json/of (get error code))))
     (message (new json/Member "message" (json/of (get error message))))]
@@ -265,7 +265,7 @@
         ((None) (array/literal json/Member code message))
         ((Some data) (array/literal json/Member code message (new json/Member "data" data)))))))
 
-(fn/private response-value [(response Response)] json/T
+(fn response-value [(response Response)] json/T
   (variant json/T Object
     (array/literal json/Member
       (new json/Member "jsonrpc" (variant json/T String "2.0"))
@@ -279,24 +279,24 @@
 
 ; Sends a response through a text transport.
 ; Serializes the identifier and the appropriate result or error field.
-(fn write-response [(response Response)] (result/T text/T json/WriteError)
+(export/fn write-response [(response Response)] (result/T text/T json/WriteError)
   (json/write response))
 
-(fn/private rejected [(code i32/T) (message text/T)] json/T
+(fn rejected [(code i32/T) (message text/T)] json/T
   (let error (new Error {:code :message})
     (json/of (new Response (variant Id Null) (variant result/T Err error)))))
 
 ; Supplies application logic to the JSON-RPC dispatcher.
 ; Accepts a validated request and returns a JSON value or a protocol error.
-(type/alias Handler (-> Request (result/T json/T Error)))
+(export/type Handler (-> Request (result/T json/T Error)))
 
-(fn/private single [(value json/T) (handler Handler)] (option/T json/T)
+(fn single [(value json/T) (handler Handler)] (option/T json/T)
   (match (read-request value)
     ((Err _) (variant option/T Some (rejected -32600 "Invalid Request")))
     ((Ok request)
       (option/map (reply request (apply handler request)) json/of))))
 
-(fn/private batch [(items (array/T json/T)) (handler Handler)] (option/T json/T)
+(fn batch [(items (array/T json/T)) (handler Handler)] (option/T json/T)
   (if (= (array/length items) 0)
     (variant option/T Some (rejected -32600 "Invalid Request"))
     (let replies ((vector/create json/T))
@@ -310,7 +310,7 @@
 
 ; Dispatches one JSON-RPC message or batch.
 ; Parses the message, invokes the handler and omits replies to notifications.
-(fn handle [(message text/T) (handler Handler)] (result/T (option/T text/T) json/WriteError)
+(export/fn handle [(message text/T) (handler Handler)] (result/T (option/T text/T) json/WriteError)
   (let response (match (json/read message)
     ((Err _) (variant (option/T json/T) Some (rejected -32700 "Parse error")))
     ((Ok (Array items)) (batch items handler))
@@ -321,24 +321,24 @@
 
 ; Retains per-request state until replies arrive.
 ; Associates outstanding identifiers with caller-defined context.
-(struct/opaque (Pending Context) [(entries (map/T Id Context))])
+(export/struct/opaque (Pending Context) [(entries (map/T Id Context))])
 ; Diagnoses a request registration failure.
 ; Distinguishes notifications, invalid identifiers and reused identifiers.
-(enum TrackError (Notification) (InvalidId) (DuplicateId))
+(export/enum TrackError (Notification) (InvalidId) (DuplicateId))
 
 ; Begins tracking outstanding calls.
 ; Creates an empty registry for the chosen context type.
-(fn (pending Context) [] (Pending Context)
+(export/fn (pending Context) [] (Pending Context)
   (new (Pending Context) ((map/create Id Context))))
 
 ; Monitors the number of outstanding calls.
 ; Counts registered requests that have neither completed nor been canceled.
-(fn (pending-count Context) [(pending (Pending Context))] i32/T
+(export/fn (pending-count Context) [(pending (Pending Context))] i32/T
   (map/size (get pending entries)))
 
 ; Remembers the context of an outgoing request.
 ; Registers a valid identifier without replacing an outstanding entry.
-(fn (track Context) [(pending (Pending Context)) (request Request) (context Context)] (result/T unit/T TrackError)
+(export/fn (track Context) [(pending (Pending Context)) (request Request) (context Context)] (result/T unit/T TrackError)
   (let id (try/option (get request id) :error (variant TrackError Notification))
     (do
       (match id
@@ -349,10 +349,10 @@
 
 ; Abandons a pending request by identifier.
 ; Removes the entry and returns its context if present.
-(fn (cancel Context) [(pending (Pending Context)) (id Id)] (option/T Context)
+(export/fn (cancel Context) [(pending (Pending Context)) (id Id)] (option/T Context)
   (map/take (get pending entries) id))
 
 ; Retrieves the context of an incoming response.
 ; Removes the matching request or returns None for an unknown identifier.
-(fn (complete Context) [(pending (Pending Context)) (response Response)] (option/T Context)
+(export/fn (complete Context) [(pending (Pending Context)) (response Response)] (option/T Context)
   (map/take (get pending entries) (get response id)))

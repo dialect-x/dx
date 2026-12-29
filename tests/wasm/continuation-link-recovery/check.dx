@@ -1,13 +1,13 @@
 (import std/cli)
 (import std/wasm)
 
-(fn/private read [(path text/T)] byte-array/T
+(fn read [(path text/T)] byte-array/T
   (match (cli/read-file-bytes path 1048576)
     ((Ok data) data)
     (_ (do (cli/eprintln path) (trap)))))
 
 ; Verify the client still imports the tested field so the runtime has to check its signature.
-(fn/private linked [(host byte-array/T) (client byte-array/T) (name text/T)] bool/T
+(fn linked [(host byte-array/T) (client byte-array/T) (name text/T)] bool/T
   (match (wasm/exports host)
     ((Ok (Link provided (Empty)))
       (match (wasm/imports client)
@@ -29,7 +29,7 @@
     (_ false)))
 
 ; Checks that each original and rebuilt pair retains its import and export.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array host client name)
       (if (linked (read host) (read client) name) ()

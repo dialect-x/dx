@@ -3,7 +3,7 @@
 (import std/crc32 :as crc)
 (import std/utf8)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
 (test "CRC-32 matches empty input, the standard check value and binary data"
@@ -25,12 +25,12 @@
       (= (crc/update -1 (byte-array/literal)) -1))))
 
 ; Advances one byte one bit at a time independently of the table.
-(fn/private bits [(word i32/T) (left i32/T)] i32/T
+(fn bits [(word i32/T) (left i32/T)] i32/T
   (if (= left 0) word
     (let shifted (i32/>>> word 1)
       (bits (if (= (i32/& word 1) 0) shifted (i32/^ shifted -306674912)) (- left 1)))))
 
-(fn/private splits [(data byte-array/T) (at i32/T) (expected i32/T)] bool/T
+(fn splits [(data byte-array/T) (at i32/T) (expected i32/T)] bool/T
   (match (crc/update-range 0 data 3 at)
     ((None) false)
     ((Some prefix)

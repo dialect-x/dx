@@ -51,7 +51,7 @@
       ((Err message) (text/= message (text/format "Unknown effect model z?, , a?. Expected --model " first)))
       (_ false))))
 
-(fn/private changes [(edit model/Edit)] bool/T
+(fn changes [(edit model/Edit)] bool/T
   (and
     (! (text/= (get edit before) ""))
     (! (text/= (get edit before) (get edit after)))))

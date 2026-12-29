@@ -18,8 +18,8 @@ const options = {cwd: work, encoding: 'utf8'}
 async function checkModules(warm) {
   const entry = join(work, 'sample.dx')
   const source = `(module/exports explicit)
-(fn a [] i32/T 1)
-(fn b [] i32/T 2)
+(export/fn a [] i32/T 1)
+(export/fn b [] i32/T 2)
 (fn main [] unit/T ())
 (export "first" a)
 `
@@ -47,11 +47,11 @@ async function checkModules(warm) {
   }
 
   // Exercise the reader module cache independently of the launcher's WASI command cache.
-  const reader = file => [join(work, 'tools/select.mjs'), '--compiler', file, '(form fn a)', 'sample.dx']
+  const reader = file => [join(work, 'tools/select.mjs'), '--compiler', file, '(form export/fn a)', 'sample.dx']
   const select = reader(compiler)
-  assert.equal(execFileSync(process.execPath, select, options), 'sample.dx:2:1: (fn a [] i32/T 1)\n')
-  writeFileSync(entry, '(fn a [] i32/T 42)\n')
-  const selected = 'sample.dx:1:1: (fn a [] i32/T 42)\n'
+  assert.equal(execFileSync(process.execPath, select, options), 'sample.dx:2:1: (export/fn a [] i32/T 1)\n')
+  writeFileSync(entry, '(export/fn a [] i32/T 42)\n')
+  const selected = 'sample.dx:1:1: (export/fn a [] i32/T 42)\n'
   assert.equal(execFileSync(process.execPath, select, warm), selected)
 
   // An explicit seed can reuse the selected reader when the bundled seed is byte-identical.

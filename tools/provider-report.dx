@@ -17,15 +17,15 @@
 (export "copy-text" transfer/write-text) ; Copies one output page.
 
 ; Records the source position and retention of a component import.
-(struct Declaration [(module text/T) (name text/T) (retained bool/T)
+(export/struct Declaration [(module text/T) (name text/T) (retained bool/T)
   (path text/T) (line i32/T) (column i32/T)] :derive [json/Decode])
-(struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
+(struct Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])
 
 ; Recognizes operations on a stream or future, which grant no access of their own.
 ; A component can only use one that it created or that one of its functions received, and the encoder checks each name against the world.
 ; The named function supplies the type and does not have to be imported.
-(fn/private stream-operation [(item Declaration)] bool/T
+(fn stream-operation [(item Declaration)] bool/T
   (match (text/split-once (get item name) "]")
     ((Some ["[task-return" _]) (text/starts-with (get item module) "[export]"))
     ((Some ["[async-lower" path]) (array/any (array/literal _ "[stream-read-" "[stream-write-" "[future-read-" "[future-write-") (lambda [start] (text/starts-with path start))))
@@ -35,13 +35,13 @@
     (_ false)))
 
 ; Removes the marker of a call that starts without waiting, which needs the same grant as an ordinary call.
-(fn/private function-name [(name text/T)] text/T
+(fn function-name [(name text/T)] text/T
   (match (text/split-once name "]") ((Some ["[async-lower" path]) path) (_ name)))
 
 ; Requires a handle to pass through a function that needs its own provider declaration and grant.
 ; Every resource reference in a signature closes an `own` or `borrow` type.
 ; Operations on a resource exported by the component itself stay inside that component.
-(fn/private resource-operation [(item Declaration) (functions (array/T wit/Function))] bool/T
+(fn resource-operation [(item Declaration) (functions (array/T wit/Function))] bool/T
   (match (text/split-once (get item name) "]")
     ((Some [(:or "[resource-new" "[resource-rep" "[resource-drop") _]) :when (text/starts-with (get item module) "[export]") true)
     ((Some ["[resource-drop" resource])
@@ -52,7 +52,7 @@
 
 ; The component encoder can remap core names or absorb an imported resource operation.
 ; A component can also drop a resource named in the signature of one of its imported functions.
-(fn/private check-imports [(items (array/T Declaration)) (functions (array/T wit/Function)) (component bool/T)] (result/T unit/T text/T)
+(fn check-imports [(items (array/T Declaration)) (functions (array/T wit/Function)) (component bool/T)] (result/T unit/T text/T)
   (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
     (if (or (! (get item retained))
       (and component (or (stream-operation item) (resource-operation item functions)))
@@ -63,7 +63,7 @@
 
 ; A single compatible version in the selected world can silently replace a core import.
 ; Check the actual interface identity even when no provider report was requested.
-(fn/private check-versions [(items (array/T Declaration)) (names (array/T text/T))] (result/T unit/T text/T)
+(fn check-versions [(items (array/T Declaration)) (names (array/T text/T))] (result/T unit/T text/T)
   (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
     (let name (get item module)
       (if (or (! (get item retained)) (stream-operation item) (option/is-none (wit-id/parse name))
@@ -73,7 +73,7 @@
           ": no exact WIT interface for retained core import " name "#" (get item name)
           " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")")))))))
 
-(fn/private plan [(data Request) (discovered bool/T :default false)
+(fn plan [(data Request) (discovered bool/T :default false)
   (dependencies (array/T provider/ScopedFile) :default (array/literal _))
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T (option/T provider/Plan) text/T)
@@ -101,7 +101,7 @@
       (lambda [value] (variant _ Some value)))))
 
 ; Prints the same decisions alongside the component's import locations.
-(fn/private details [(value provider/Plan)] text/T
+(fn details [(value provider/Plan)] text/T
   (let/* [
     (out (text/builder))
     (target (get value target))
@@ -131,10 +131,10 @@
       (put ")")
       (text/of-builder out))))
 
-(struct/private Display [(ready bool/T) (description text/T)] :derive [json/Encode])
+(struct Display [(ready bool/T) (description text/T)] :derive [json/Encode])
 
 ; Returns the plan or a diagnostic without opening files, linking imports or executing a guest.
-(fn resolve [(input transfer/TextInput) (structured bool/T)] text/T
+(export/fn resolve [(input transfer/TextInput) (structured bool/T)] text/T
   (match (result/and-then (result/map-error ((json/read-as Request) (transfer/seal-text input)) text/of) (lambda [request] (plan request)))
     ((Err message) (text/format "{\"error\":" (json/quote message) "}"))
     ((Ok (None)) "null")
@@ -143,15 +143,15 @@
       (_ (trap))))))
 
 ; Carries a command's optional dependency report and whether all requirements were met.
-(struct Reply [(ready bool/T) (output text/T)])
+(export/struct Reply [(ready bool/T) (output text/T)])
 
-(fn/private declaration [(item Declaration)] text/T
+(fn declaration [(item Declaration)] text/T
   (text/format "\n  (import " (json/quote (get item module)) " " (json/quote (get item name))
     " (source " (json/quote (get item path)) " " (get item line) " " (get item column)
     ") (retained " (get item retained) "))"))
 
 ; Checks the encoded component and formats dependency requests in the selected representation.
-(fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
+(export/fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
   (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T) (discovered bool/T :default false)
   (dependencies (array/T provider/ScopedFile) :default (array/literal _))
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]

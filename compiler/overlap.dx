@@ -7,14 +7,14 @@
 (import std/text)
 
 ; Each side keeps its own declaration tokens, even when both use the same parameter name.
-(struct/private Binding [(token reader/Form) (type signature/Type) (mut visited i32/T)])
-(struct/private Equation [(left signature/Type) (right signature/Type)])
-(struct/private State [(mut links (list/T Binding)) (mut generation i32/T) (mut solved (list/T Equation))])
+(struct Binding [(token reader/Form) (type signature/Type) (mut visited i32/T)])
+(struct Equation [(left signature/Type) (right signature/Type)])
+(struct State [(mut links (list/T Binding)) (mut generation i32/T) (mut solved (list/T Equation))])
 
-(fn/private lookup [(state State) (token reader/Form)] (option/T Binding)
+(fn lookup [(state State) (token reader/Form)] (option/T Binding)
   (list/find (get state links) (lambda [link] (ref/same token (get link token)))))
 
-(fn/private resolve [(state State) (type signature/Type)] signature/Type
+(fn resolve [(state State) (type signature/Type)] signature/Type
   (let base (signature/underlying type)
     (match (get base head)
       ((Variable token _)
@@ -25,7 +25,7 @@
 
 ; A variable cannot denote a type containing itself.
 ; Visit a shared substitution only once for each proposed binding.
-(fn/private occurs [(state State) (token reader/Form) (type signature/Type)] bool/T
+(fn occurs [(state State) (token reader/Form) (type signature/Type)] bool/T
   (let base (signature/underlying type)
     (match (get base head)
       ((Variable other _)
@@ -37,7 +37,7 @@
             (_ false))))
       (_ (array/any (get base args) (lambda [arg] (occurs state token arg)))))))
 
-(fn/private bind [(state State) (token reader/Form) (type signature/Type)] bool/T
+(fn bind [(state State) (token reader/Form) (type signature/Type)] bool/T
   (do (set state generation (+ 1 (get state generation)))
     ; A type parameter represents one value and cannot bind a Wasm result vector.
     (if (or (text/= (get type name) "[values]") (occurs state token type)) false
@@ -45,7 +45,7 @@
 
 ; Substitutions only grow during one match, so a solved equation stays true.
 ; Compare resolved nodes by identity to avoid expanding shared children repeatedly.
-(fn/private unify-children [(state State) (a signature/Type) (b signature/Type)] bool/T
+(fn unify-children [(state State) (a signature/Type) (b signature/Type)] bool/T
   (let/* [
     (xs (get a args))
     (ys (get b args))
@@ -60,7 +60,7 @@
           (lambda [i] (unify state (array/get xs i) (array/get ys i))))
         (do (set state solved (list/prepend (new Equation a b) (get state solved))) true)))))
 
-(fn/private unify [(state State) (left signature/Type) (right signature/Type)] bool/T
+(fn unify [(state State) (left signature/Type) (right signature/Type)] bool/T
   (let/* [
     (a (resolve state left))
     (b (resolve state right))]
@@ -72,6 +72,6 @@
           (_ (and (signature/same-head a b) (unify-children state a b)))))))))
 
 ; Checks whether two implementation receivers admit a common finite type.
-(fn matches [(left signature/Type) (right signature/Type)] bool/T
+(export/fn matches [(left signature/Type) (right signature/Type)] bool/T
   (and (signature/same-head (signature/underlying left) (signature/underlying right))
     (unify (new State (list/empty) 0 (list/empty)) left right)))

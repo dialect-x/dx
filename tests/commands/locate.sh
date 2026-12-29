@@ -50,7 +50,7 @@ sed -n '2p' expected-json | cmp - out
 printf '0\tx:2147483648:1\n' | cmp - out
 
 cat > sample.dx <<'DX'
-(fn divide [(x i32/T)] i32/T (i32// 42 x))
+(export/fn divide [(x i32/T)] i32/T (i32// 42 x))
 (fn main [] unit/T
   (do
     (divide 1)

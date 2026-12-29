@@ -59,8 +59,8 @@
             (_ false))))
       (_ false))))
 
-(fn/private little [] utf16/Order (variant _ Little))
-(fn/private big [] utf16/Order (variant _ Big))
+(fn little [] utf16/Order (variant _ Little))
+(fn big [] utf16/Order (variant _ Big))
 
 (test "UTF-16 byte order is explicit and preserves a leading mark"
   (and

@@ -45,9 +45,9 @@
         (do (pq/push q 2) (option/is-none (iter/next items)))
         (match (pq/pop q) ((Some 2) true) (_ false))))))
 
-(struct/private Job [(priority i32/T) (id text/T)])
+(struct Job [(priority i32/T) (id text/T)])
 
-(fn/private priority [(job Job)] i32/T (get job priority))
+(fn priority [(job Job)] i32/T (get job priority))
 
 (test "a reversed queue owns its slots and shares each job"
   (let/* [
@@ -79,7 +79,7 @@
         (match (pq/pop q) ((Some job) (ref/same job later)) (_ false))
         (= 0 (pq/size q))))))
 
-(fn/private drain [(q (pq/T i32/T)) (expected (array/T i32/T)) (at i32/T)] bool/T
+(fn drain [(q (pq/T i32/T)) (expected (array/T i32/T)) (at i32/T)] bool/T
   (if (= at (array/length expected))
     (and (= 0 (pq/size q)) (option/is-none (pq/pop q)))
     (match (pq/pop q)
@@ -100,7 +100,7 @@
       (drain q (array/init n (lambda [i] (+ i 1))) 0))))
 
 ; Rebuild a sorted array after each insertion and remove the head on either kind of pop.
-(fn/private replay [(q (pq/T i32/T)) (expected (array/T i32/T)) (ops (array/T i32/T)) (at i32/T)] bool/T
+(fn replay [(q (pq/T i32/T)) (expected (array/T i32/T)) (ops (array/T i32/T)) (at i32/T)] bool/T
   (and
     (= (pq/size q) (array/length expected))
     (equal/same (pq/peek q) (array/maybe-get expected 0))
@@ -120,7 +120,7 @@
           (_ (do (pq/push q item) all))))]
         (replay q remaining ops (+ at 1))))))
 
-(fn/private tail [(items (array/T i32/T))] (array/T i32/T)
+(fn tail [(items (array/T i32/T))] (array/T i32/T)
   (match (array/slice items 1 (array/length items))
     ((Some rest) rest)
     (_ items)))

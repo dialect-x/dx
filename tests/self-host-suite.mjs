@@ -52,11 +52,11 @@ function checkSuites(command, cwd) {
     assert.ok(actual[i] === name || actual[i] === name + suffix, line + ' vs ' + actual[i])
   }
   console.log(summary + ' across ' + files.length + ' files in discovery order')
-  writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
+  writeFileSync(join(cwd, 'helper.dx'), '(export/fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
   writeFileSync(join(cwd, 'suite.dx'), `(import helper)
-(memory scratch 1)
+(export/memory scratch 1)
 (global (mut visits) i32/T 0)
-(fn/private fresh [] bool/T
+(fn fresh [] bool/T
   (let n (memory/load-i32 scratch 0)
     (do
       (memory/store-i32 scratch 0 1)
@@ -83,7 +83,7 @@ suite.dx:14:3 replay
   assert.match(compare(['--seed', '2', '--cases', '1', '--filter', 'replay', 'suite.dx'], 1, cwd),
     /case 1 of 1, replay with --seed 2 --cases 1/)
   mkdirSync(join(cwd, 'guide'))
-  writeFileSync(join(cwd, 'guide/helper.dx'), '(fn ok [] bool/T true)', {flag: 'wx'})
+  writeFileSync(join(cwd, 'guide/helper.dx'), '(export/fn ok [] bool/T true)', {flag: 'wx'})
   const guide = 'guide/examples.md'
   writeFileSync(join(cwd, guide), [
     '~~~dx', '(import missing)', '; (test "ignored" false)', '(unfinished', '~~~',
@@ -104,7 +104,7 @@ suite.dx:14:3 replay
   compare(['text.test.dx'], 0, cwd)
   writeFileSync(join(cwd, 'difference.dx'), `(import std/text)
 (global (mut visits) i32/T 0)
-(fn/private once [(index i32/T) (value text/T)] text/T
+(fn once [(index i32/T) (value text/T)] text/T
   (if (= (global/get visits) index)
     (do (global/set visits (+ index 1)) value)
     (trap)))
@@ -120,20 +120,20 @@ suite.dx:14:3 replay
   assert.match(differences, /expected: "a"\n    actual: ""\n  first difference at UTF-16 offset 0/)
   writeFileSync(join(cwd, 'equality.dx'), `(import std/equal :as e)
 (import std/text :as t)
-(struct Key [(id i32/T)])
-(struct Hidden [(n i32/T)] :derive [e/Eq])
-(struct Point [(x i32/T)] :derive [e/Eq t/Display])
+(export/struct Key [(id i32/T)])
+(export/struct Hidden [(n i32/T)] :derive [e/Eq])
+(export/struct Point [(x i32/T)] :derive [e/Eq t/Display])
 (global (mut step) i32/T 0)
-(fn visit [(n i32/T)] unit/T
+(export/fn visit [(n i32/T)] unit/T
   (if (= n (global/get step)) (global/set step (+ n 1)) (trap)))
-(fn make [(n i32/T)] Key (do (visit n) (new Key n)))
-(fn compare [(a Key) (b Key)] bool/T
+(export/fn make [(n i32/T)] Key (do (visit n) (new Key n)))
+(export/fn compare [(a Key) (b Key)] bool/T
   (do (visit 2) (= (get a id) (get b id))))
-(fn show [(k Key)] text/T
+(export/fn show [(k Key)] text/T
   (do (visit (+ 3 (get k id))) "key"))
 (impl e/Eq Key (equal compare))
 (impl t/Display Key (display show))
-(fn same [(a i32/T) (b i32/T)] bool/T false)
+(export/fn same [(a i32/T) (b i32/T)] bool/T false)
 (test "integer" (e/same 4 8))
 (test "wide" (e/same (i64/literal "5000000000") (i64/literal "3")))
 (test "boolean" (e/same true false))
@@ -145,7 +145,7 @@ suite.dx:14:3 replay
 (test "hidden" (e/same (new Hidden 1) (new Hidden 2)))
 (test "no bound" (e/same (array/literal _ (new Hidden 1)) (array/literal _ (new Hidden 2))))
 (test "local" (same 1 2))
-(fn value [(n i32/T)] i32/T (do (visit n) n))
+(export/fn value [(n i32/T)] i32/T (do (visit n) n))
 (test "reversed" (e/same :right (value 0) :left (value 1)))
 `, {flag: 'wx'})
   const equality = compare(['equality.dx'], 1, cwd)
@@ -185,7 +185,7 @@ function checkModules(command) {
     }
     return new WebAssembly.Instance(module).exports
   }
-  assert.deepEqual(Object.keys(check('(fn unused [] bool/T true)', [])), [])
+  assert.deepEqual(Object.keys(check('(export/fn unused [] bool/T true)', [])), [])
   const source = '(test "ordinary 🙂" false)\r\n(test "property" [x]\r   (= x -2))'
   const exports = check(source, ['false', '(= x -2)'])
   assert.ok(!Object.hasOwn(exports, 'dx.failure:prefix'))
@@ -219,8 +219,8 @@ function checkModules(command) {
   assert.equal(prefix(actual, actual, 2), 2)
   const shared = 'a'.repeat(4096)
   const different = `(text/= (read (new m/Box "${shared}🙂")) "${shared}🙃")`
-  const other = check(`(namespace words :as m (struct Box [(value text/T)]))
-(fn/private read [(box m/Box)] text/T (get box value))
+  const other = check(`(namespace words :as m (export/struct Box [(value text/T)]))
+(fn read [(box m/Box)] text/T (get box value))
 (test "different" ${different})`, [different])
   assert.equal(other['dx.test:different'](), 0)
   const [, left, right] = other['dx.failure:text']()

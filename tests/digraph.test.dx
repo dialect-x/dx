@@ -18,7 +18,7 @@
       (match (array/of-iter (digraph/reverse-breadth-first-many graph starts)) ((:array 3 1 2 4) true) (_ false))
       (= (array/length (array/of-iter (digraph/breadth-first-many graph (array/literal i32/T)))) 0))))
 
-(fn/private edits [(backward bool/T)] bool/T
+(fn edits [(backward bool/T)] bool/T
   (let/* [
     (graph ((digraph/create i32/T)))
     (edge (lambda [(a i32/T) (b i32/T)] bool/T
@@ -42,10 +42,10 @@
 (test "walks capture the starts once and read each node's edges when pulled"
   (and (edits false) (edits true)))
 
-(struct/private Key [(mut visit (-> unit/T))])
+(struct Key [(mut visit (-> unit/T))])
 
-(fn/private same [(left Key) (right Key)] bool/T (ref/same left right))
-(fn/private code [(key Key)] i32/T (do (apply (get key visit)) 0))
+(fn same [(left Key) (right Key)] bool/T (ref/same left right))
+(fn code [(key Key)] i32/T (do (apply (get key visit)) 0))
 (impl equal/Eq Key (equal same))
 (impl hash/Hash Key (hash code))
 
@@ -70,7 +70,7 @@
         (= (digraph/out-degree graph root) 2)
         (= (array/length (array/of-iter (digraph/breadth-first graph root))) 3)))))
 
-(fn/private reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
+(fn reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
   (iter/any (digraph/breadth-first graph a) (lambda [key] (= key b))))
 
 (test "node previews include isolated keys and ignore loops and repeated edges"
@@ -113,7 +113,7 @@
         (= 0 (digraph/out-degree graph 3))
         (= 2 (digraph/size graph))))))
 
-(fn/private three-nodes [(mask i32/T)] (digraph/T i32/T)
+(fn three-nodes [(mask i32/T)] (digraph/T i32/T)
   (let graph ((digraph/create i32/T))
     (do
       (iter/for-each (iter/range 0 3) (lambda [a]

@@ -20,7 +20,7 @@ See [how to inspect an effect change before saving](../../../../../docs/guide/me
 
 For semantic queries on the current file, prefer `./dx type FILE --select QUERY` or `./dx definition FILE --select QUERY`.
 The self-hosted compiler matches atoms and checks their meanings against the same snapshot.
-Use an atom query such as `(atom files)` or constrain it with `(inside (form fn/private run) (atom files))`.
+Use an atom query such as `(atom files)` or constrain it with `(inside (form fn run) (atom files))`.
 Form and enclosing queries return groups and are rejected even when they would match nothing.
 The JSON array contains `start`, `end` and either `type` or `definition` for each match in source order.
 Each range is half-open and counts UTF-16 code units from zero.
@@ -112,7 +112,7 @@ Use `dx type --sexp FILE --select QUERY` to produce one form per atom in source 
 For example, the following pipeline selects functions whose outer result is `bool/T`.
 
 ```sh
-./dx type --sexp std/text.dx --select '(name (form fn))' |
+./dx type --sexp std/text.dx --select '(name (form export/fn))' |
   ./dx select --forms '(child (clause :result bool/T) (text))' -
 ```
 

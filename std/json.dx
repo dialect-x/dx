@@ -15,12 +15,12 @@
 (import std/text)
 (import std/vector)
 
-(fn/private hex-digit [(n i32/T)] i32/T
+(fn hex-digit [(n i32/T)] i32/T
   (text/code-unit-at "0123456789abcdef" (i32/& n 15)))
 
 ; Locates the next quote, backslash, control or unmatched surrogate.
 ; A raw surrogate pair can be copied intact in either direction.
-(fn/private plain-end [(s text/T) (at i32/T)] i32/T
+(fn plain-end [(s text/T) (at i32/T)] i32/T
   (let/* [
     (n (text/code-unit-length s))
     (_ (if (= at n) (return at) ()))
@@ -45,7 +45,7 @@
       (_ (plain-end s (+ at 3))))))
 
 ; Returns the short escape letter or zero for a four-digit Unicode escape.
-(fn/private short-escape [(unit i32/T)] i32/T
+(fn short-escape [(unit i32/T)] i32/T
   (match unit
     ((:or 34 92) unit)
     (8 98) (9 116) (10 110) (12 102) (13 114)
@@ -53,13 +53,13 @@
 
 ; Counts only the extra units for each escape beyond the input and the two quotes.
 ; Each step adds at most five units so a negative size detects overflow immediately.
-(fn/private quote-size [(value text/T) (at i32/T) (size i32/T)] i32/T
+(fn quote-size [(value text/T) (at i32/T) (size i32/T)] i32/T
   (if (< size 0) (trap)
     (if (= at (text/code-unit-length value)) size
       (let extra (if (= (short-escape (text/code-unit-at value at)) 0) 5 1)
         (quote-size value (plain-end value (+ at 1)) (+ size extra))))))
 
-(fn/private write-escape [(out u16-array/T) (at i32/T) (unit i32/T)] i32/T
+(fn write-escape [(out u16-array/T) (at i32/T) (unit i32/T)] i32/T
   (let short (short-escape unit)
     (do (u16-array/set out at 92)
       (if (= short 0)
@@ -72,7 +72,7 @@
           (+ at 6))
         (do (u16-array/set out (+ at 1) short) (+ at 2))))))
 
-(fn/private write-string [(out u16-array/T) (dest i32/T) (value text/T) (start i32/T) (end i32/T)] unit/T
+(fn write-string [(out u16-array/T) (dest i32/T) (value text/T) (start i32/T) (end i32/T)] unit/T
   (let n (- end start)
     (do
       (if (= n 0) () (u16-array/copy out dest (ref/cast u16-array/T value) start n))
@@ -83,7 +83,7 @@
           (from (+ end 1))]
           (write-string out next value from (plain-end value from)))))))
 
-(fn/private quoted [(value text/T) (first i32/T)] text/T
+(fn quoted [(value text/T) (first i32/T)] text/T
   (let/* [
     (size (quote-size value first (+ (text/code-unit-length value) 2)))
     (out (u16-array/repeat 0 size))]
@@ -94,17 +94,17 @@
 
 ; Embeds arbitrary text in a JSON document.
 ; Escapes special characters and surrounds the result with double quotes.
-(fn quote [(value text/T)] text/T
+(export/fn quote [(value text/T)] text/T
   (quoted value (plain-end value 0)))
 
 ; A document builder can reuse an entire plain string without copying it.
-(fn/private append-quoted [(out text/Builder) (value text/T)] unit/T
+(fn append-quoted [(out text/Builder) (value text/T)] unit/T
   (let first (plain-end value 0)
     (if (= first (text/code-unit-length value))
       (do (text/append out "\"") (text/append out value) (text/append out "\""))
       (text/append out (quoted value first)))))
 
-(fn/private skip-space [(s text/T) (at i32/T)] i32/T
+(fn skip-space [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
       ((:or 9 10 13 32) (skip-space s (+ at 1)))
@@ -112,7 +112,7 @@
 
 ; A failing escape always has a positive source offset after the opening quote.
 ; Negate that offset to distinguish it from a decoded UTF-16 unit without boxing every escape.
-(fn/private read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] i32/T
+(fn read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] i32/T
   (if (= left 0) value
     (if (= at (text/code-unit-length s)) (- 0 at)
       (let/* [
@@ -124,7 +124,7 @@
           (_ (return (- 0 at)))))]
         (read-hex s (+ at 1) (- left 1) (+ (* value 16) digit))))))
 
-(fn/private read-escape [(s text/T) (at i32/T)] i32/T
+(fn read-escape [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) (- 0 at)
     (let code (text/code-unit-at s at)
       (match code
@@ -138,21 +138,21 @@
         (_ (- 0 at))))))
 
 ; An unmatched high surrogate precedes any later syntax failure.
-(fn/private error-offset [(pending-high i32/T) (at i32/T)] i32/T
+(fn error-offset [(pending-high i32/T) (at i32/T)] i32/T
   (if (< pending-high 0) at pending-high))
 
 ; The decoded string fits in the source length.
 ; Cap large buffers before doubling can overflow.
-(fn/private next-capacity [(s text/T) (size i32/T)] i32/T
+(fn next-capacity [(s text/T) (size i32/T)] i32/T
   (let limit (text/code-unit-length s)
     (if (< size 8) 16 (if (> size (- limit size)) limit (* 2 size)))))
 
-(fn/private copy-units [(units u16-array/T) (start i32/T) (size i32/T) (capacity i32/T)] u16-array/T
+(fn copy-units [(units u16-array/T) (start i32/T) (size i32/T) (capacity i32/T)] u16-array/T
   (let next (u16-array/repeat 0 capacity)
     (do (u16-array/copy next 0 units start size) next)))
 
 ; An empty buffer requests validation without retaining the decoded units.
-(fn/private read-body [(s text/T) (at i32/T) (units u16-array/T) (size i32/T) (pending-high i32/T)]
+(fn read-body [(s text/T) (at i32/T) (units u16-array/T) (size i32/T) (pending-high i32/T)]
   (result/T (pair/T text/T i32/T) i32/T)
   (let/* [
     (capacity (u16-array/length units))
@@ -192,36 +192,36 @@
                 (u16-array/copy out size (ref/cast u16-array/T s) at n))
               (read-body s end out count -1))))))))
 
-(fn/private plain-string [(s text/T) (start i32/T) (at i32/T)] text/T
+(fn plain-string [(s text/T) (start i32/T) (at i32/T)] text/T
   (let size (- at start)
     (ref/cast text/T (copy-units (ref/cast u16-array/T s) start size size))))
 
 ; Copy the plain prefix once up to the first escape or unmatched surrogate.
 ; An escaped high surrogate and a raw low surrogate can form a pair and vice versa.
-(fn/private string-tail [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+(fn string-tail [(s text/T) (start i32/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (match (peek-unit s at)
     ((:or 92 (:range 55296 57343))
       (let size (- at start)
         (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1)))
     (_ (raise at))))
 
-(fn/private string-prefix [(s text/T) (start i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+(fn string-prefix [(s text/T) (start i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (let at (plain-end s start)
     (if (at-quote s at)
       (variant _ Ok (pair/make (plain-string s start at) (+ at 1)))
       (string-tail s start at))))
 
-(fn/private at-quote [(s text/T) (at i32/T)] bool/T
+(fn at-quote [(s text/T) (at i32/T)] bool/T
   (and (i32/less-unsigned at (text/code-unit-length s)) (= (text/code-unit-at s at) 34)))
 
 ; Reads a JSON string starting at the opening quote and returns its value and next UTF-16 offset.
 ; Reports the failing offset without skipping whitespace or consuming following tokens.
-(fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+(export/fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (if (at-quote s at) (string-prefix s (+ at 1)) (raise at)))
 
 ; Validates one JSON string at its opening quote and returns the offset after its closing quote.
 ; Reports the same UTF-16 error offset as `try-read-string-at` without consuming following text.
-(fn try-skip-string-at [(s text/T) (at i32/T)] (result/T i32/T i32/T)
+(export/fn try-skip-string-at [(s text/T) (at i32/T)] (result/T i32/T i32/T)
   (if (! (at-quote s at)) (raise at)
     (let end (plain-end s (+ at 1))
       (if (= (peek-unit s end) 34) (variant _ Ok (+ end 1))
@@ -231,21 +231,21 @@
 
 ; Parses a complete JSON string literal.
 ; Decodes escapes and reports the UTF-16 offset of a syntax error.
-(fn read-string [(s text/T)] (result/T text/T i32/T)
+(export/fn read-string [(s text/T)] (result/T text/T i32/T)
   (let/* [
     (token (try/result (try-read-string-at s (skip-space s 0))))
     (next (skip-space s (get token second)))]
     (if (= next (text/code-unit-length s)) (variant _ Ok (get token first)) (raise next))))
 
-(fn/private peek-unit [(s text/T) (at i32/T)] i32/T
+(fn peek-unit [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at)))
 
-(fn/private skip-digits [(s text/T) (at i32/T)] i32/T
+(fn skip-digits [(s text/T) (at i32/T)] i32/T
   (match (peek-unit s at)
     ((:range 48 57) (skip-digits s (+ at 1)))
     (_ at)))
 
-(fn/private number-end [(s text/T) (start i32/T)] (result/T i32/T i32/T)
+(fn number-end [(s text/T) (start i32/T)] (result/T i32/T i32/T)
   (let/* [
     (integer (if (= (peek-unit s start) 45) (+ start 1) start))
     (after-integer (match (peek-unit s integer)
@@ -269,14 +269,14 @@
 
 ; Reads a JSON number at a UTF-16 offset and returns its exact spelling and next offset.
 ; Leaves the delimiter or any following input for the enclosing grammar.
-(fn try-read-number-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+(export/fn try-read-number-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
   (if (or (< at 0) (>= at (text/code-unit-length s))) (raise at)
     (let end (try/result (number-end s at))
       (variant _ Ok (pair/make (text/slice s at end) end)))))
 
 ; Validates a JSON number without rounding it.
 ; @returns its original token without surrounding whitespace.
-(fn read-number [(s text/T)] (result/T text/T i32/T)
+(export/fn read-number [(s text/T)] (result/T text/T i32/T)
   (let/* [
     (start (skip-space s 0))
     (end (try/result (number-end s start)))
@@ -286,28 +286,28 @@
 
 ; Represents a property of a JSON object.
 ; Pairs a text key with its JSON value.
-(struct Member [(key text/T) (value T)])
+(export/struct Member [(key text/T) (value T)])
 ; Manipulates a JSON document before choosing a target type.
 ; Represents numbers as text and objects as ordered arrays of members.
-(enum T (Null) (Bool bool/T) (String text/T) (Number text/T) (Array (array/T T)) (Object (array/T Member)))
+(export/enum T (Null) (Bool bool/T) (String text/T) (Number text/T) (Array (array/T T)) (Object (array/T Member)))
 
 ; Provides a JSON representation for a type.
 ; Implements encode to construct a JSON value.
-(trait Encode (encode [Self] T))
+(export/trait Encode (encode [Self] T))
 
 ; Obtains a JSON tree from an encodable value.
 ; Invokes the input type’s Encode implementation.
-(fn (of (Item Encode)) [(value Item)] T
+(export/fn (of (Item Encode)) [(value Item)] T
   (method Encode encode value))
 
-(fn/private encode-json [(value T)] T value)
-(fn/private encode-unit [(_ unit/T)] T (variant T Null))
-(fn/private encode-text [(value text/T)] T (variant T String value))
-(fn/private encode-bool [(value bool/T)] T (variant T Bool value))
-(fn/private encode-i32 [(value i32/T)] T (variant T Number (text/of-i32 value)))
-(fn/private encode-i64 [(value i64/T)] T (variant T Number (text/of-i64 value)))
-(fn/private encode-f32 [(value f32/T)] T (variant T Number (text/of-f32 value)))
-(fn/private encode-f64 [(value f64/T)] T (variant T Number (text/of-f64 value)))
+(fn encode-json [(value T)] T value)
+(fn encode-unit [(_ unit/T)] T (variant T Null))
+(fn encode-text [(value text/T)] T (variant T String value))
+(fn encode-bool [(value bool/T)] T (variant T Bool value))
+(fn encode-i32 [(value i32/T)] T (variant T Number (text/of-i32 value)))
+(fn encode-i64 [(value i64/T)] T (variant T Number (text/of-i64 value)))
+(fn encode-f32 [(value f32/T)] T (variant T Number (text/of-f32 value)))
+(fn encode-f64 [(value f64/T)] T (variant T Number (text/of-f64 value)))
 
 (impl Encode T (encode encode-json))
 (impl Encode unit/T (encode encode-unit))
@@ -319,27 +319,27 @@
 (impl Encode f64/T (encode encode-f64))
 
 ; Encodes a present property, retaining any explicit null produced by its payload.
-(fn (optional-member (Item Encode)) [(key text/T) (value (option/T Item))] (option/T Member)
+(export/fn (optional-member (Item Encode)) [(key text/T) (value (option/T Item))] (option/T Member)
   (match value
     ((None) (variant _ None))
     ((Some item) (variant _ Some (new Member key (of item))))))
 
 ; Builds an object in input order, skipping only absent members.
-(fn of-optional-members [(items (array/T (option/T Member)))] T
+(export/fn of-optional-members [(items (array/T (option/T Member)))] T
   (variant T Object (array/filter-map items (lambda [item] item))))
 
-(fn/private (encode-option (Item Encode)) [(value (option/T Item))] T
+(fn (encode-option (Item Encode)) [(value (option/T Item))] T
   (match value
     ((None) (variant T Null))
     ((Some item) (of item))))
 
-(fn/private (encode-array (Item Encode)) [(items (array/T Item))] T
+(fn (encode-array (Item Encode)) [(items (array/T Item))] T
   (variant T Array (array/map items of)))
 
-(fn/private (encode-list (Item Encode)) [(items (list/T Item))] T
+(fn (encode-list (Item Encode)) [(items (list/T Item))] T
   (encode-array (array/of-list items)))
 
-(fn/private (encode-vector (Item Encode)) [(items (vector/T Item))] T
+(fn (encode-vector (Item Encode)) [(items (vector/T Item))] T
   (encode-array (array/of-vector items)))
 
 (impl Encode option/T (encode encode-option))
@@ -348,14 +348,14 @@
 (impl Encode vector/T (encode encode-vector))
 
 ; Snapshot entries before running user encoders and order by key alone.
-(fn/private (encode-map (V Encode)) [(table (map/T text/T V))] T
+(fn (encode-map (V Encode)) [(table (map/T text/T V))] T
   (let entries (array/sorted-by (map/entries-unsorted table) (lambda [entry] (get entry first)))
     (variant T Object (array/map entries
       (lambda [[key item]] (new Member key (of item)))))))
 
 (impl Encode (map/T text/T V) :params [V] (encode encode-map))
 
-(fn/private first-field [(members (array/T Member)) (key text/T) (i i32/T)] (option/T T)
+(fn first-field [(members (array/T Member)) (key text/T) (i i32/T)] (option/T T)
   (if (= i (array/length members)) (variant _ None)
     (let item (array/get members i)
       (if (text/= (get item key) key)
@@ -364,25 +364,25 @@
 
 ; Inspects an optional object property.
 ; @returns the first matching value or `None` for an absent key or a non-object.
-(fn field [(value T) (key text/T)] (option/T T)
+(export/fn field [(value T) (key text/T)] (option/T T)
   (match value
     ((Object members) (first-field members key 0))
     (_ (variant _ None))))
 
 ; Each open object reuses one frame and copies its pending key into each completed member.
-(struct/private ObjectInput [
+(struct ObjectInput [
   (mut key text/T)
   (mut first (Nullable Member))
   (mut items (Nullable (vector/T Member)))])
 
-(enum/private Frames
+(enum Frames
   (Root)
   (Elements (Nullable (vector/T T)) Frames)
   (Members ObjectInput Frames)
   (Element Cursor))
 
 ; A quoted token supplies either the current member name or a complete string value.
-(fn/private accept-string [(s text/T) (at i32/T) (value text/T) (owner (Nullable ObjectInput)) (frames Frames)]
+(fn accept-string [(s text/T) (at i32/T) (value text/T) (owner (Nullable ObjectInput)) (frames Frames)]
   (result/T T i32/T)
   (match owner
     (null (accept s at (variant T String value) frames))
@@ -391,7 +391,7 @@
         (if (!= (peek-unit s colon) 58) (raise colon)
           (do (set current key value) (read-value s (+ colon 1) frames)))))))
 
-(fn/private read-quoted [(s text/T) (start i32/T) (owner (Nullable ObjectInput)) (frames Frames)] (result/T T i32/T)
+(fn read-quoted [(s text/T) (start i32/T) (owner (Nullable ObjectInput)) (frames Frames)] (result/T T i32/T)
   ; Pass a plain string directly to the parser without boxing its end offset and result.
   (let end (plain-end s start)
     (if (at-quote s end)
@@ -399,22 +399,22 @@
       (let [value next] (try/result (string-tail s start end))
         (accept-string s next value owner frames)))))
 
-(fn/private read-member [(s text/T) (at i32/T) (input ObjectInput) (frames Frames)] (result/T T i32/T)
+(fn read-member [(s text/T) (at i32/T) (input ObjectInput) (frames Frames)] (result/T T i32/T)
   (if (at-quote s at) (read-quoted s (+ at 1) (ref/nullable input) frames) (raise at)))
 
 ; The dispatch on the first letter has already matched one unit.
-(fn/private read-word [(s text/T) (at i32/T) (word text/T) (index i32/T) (value T) (frames Frames)] (result/T T i32/T)
+(fn read-word [(s text/T) (at i32/T) (word text/T) (index i32/T) (value T) (frames Frames)] (result/T T i32/T)
   (if (= index (text/code-unit-length word)) (accept s at value frames)
     (if (= (peek-unit s at) (text/code-unit-at word index))
       (read-word s (+ at 1) word (+ index 1) value frames) (raise at))))
 
 ; The final item initializes the result without growing the vector again.
-(fn/private (finish-items Item) [(items (vector/T Item)) (last Item) (start i32/T)] (array/T Item)
+(fn (finish-items Item) [(items (vector/T Item)) (last Item) (start i32/T)] (array/T Item)
   (let result (array/repeat last (+ (vector/length items) (+ start 1)))
     (do (vector/copy-into items result start) result)))
 
 ; Hold the first member in the frame and start a vector at the second comma.
-(fn/private push-member [(input ObjectInput) (value T)] unit/T
+(fn push-member [(input ObjectInput) (value T)] unit/T
   (let member (new Member (get input key) value)
     (match (get input first)
       (null (set input first (ref/nullable member)))
@@ -422,7 +422,7 @@
         (null (set input items (ref/nullable (vector/single member))))
         ((non-null items) (vector/push items member)))))))
 
-(fn/private finish-members [(input ObjectInput) (value T)] (array/T Member)
+(fn finish-members [(input ObjectInput) (value T)] (array/T Member)
   (let last (new Member (get input key) value)
     (match (get input first)
       (null (array/literal Member last))
@@ -434,12 +434,12 @@
               (do (array/set result 0 first) result))))))))
 
 ; Only the outer boundary of an element stream can yield at a comma or closing bracket.
-(fn/private accept-element [(at i32/T) (value T) (frames Frames)] (result/T T i32/T)
+(fn accept-element [(at i32/T) (value T) (frames Frames)] (result/T T i32/T)
   (match frames
     ((Element cursor) (do (set cursor at at) (variant _ Ok value)))
     (_ (raise at))))
 
-(fn/private accept [(s text/T) (at i32/T) (value T) (frames Frames)] (result/T T i32/T)
+(fn accept [(s text/T) (at i32/T) (value T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
     ((:or 9 10 13 32) (accept s (skip-space s (+ at 1)) value frames))
     (44
@@ -470,7 +470,7 @@
     (-1 (match frames ((Root) (variant _ Ok value)) (_ (raise at))))
     (_ (raise at))))
 
-(fn/private read-value [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
+(fn read-value [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
     ((:or 9 10 13 32) (read-value s (skip-space s (+ at 1)) frames))
     (110 (read-word s (+ at 1) "null" 1 (variant T Null) frames))
@@ -495,23 +495,23 @@
 
 ; Parses one complete JSON document.
 ; Preserves number spellings and reports syntax errors by UTF-16 offset.
-(fn read [(s text/T)] (result/T T i32/T)
+(export/fn read [(s text/T)] (result/T T i32/T)
   (read-value s 0 (variant Frames Root)))
 
 ; Both scanners require tokens checked by the reader or produced by the writer.
-(fn/private quoted-end [(s text/T) (at i32/T)] i32/T
+(fn quoted-end [(s text/T) (at i32/T)] i32/T
   (match (text/code-unit-at s at)
     (34 (+ at 1))
     (92 (quoted-end s (+ at 2)))
     (_ (quoted-end s (+ at 1)))))
 
-(fn/private scalar-end [(s text/T) (at i32/T)] i32/T
+(fn scalar-end [(s text/T) (at i32/T)] i32/T
   (match (peek-unit s at)
     ((:or -1 9 10 13 32 44 93 125) at)
     (_ (scalar-end s (+ at 1)))))
 
 ; Skip nested containers in validated text without counting punctuation inside strings.
-(fn/private value-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
+(fn value-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
   (let after (+ at 1)
     (match (text/code-unit-at s at)
       ((:or 91 123) (value-end s after (+ depth 1)))
@@ -521,43 +521,43 @@
           (if (= depth 0) next (value-end s next depth))))
       (_ (if (= depth 0) (scalar-end s after) (value-end s after depth))))))
 
-(struct/private Cursor [(mut at i32/T)])
+(struct Cursor [(mut at i32/T)])
 
 ; Retains one array element and its half-open UTF-16 range without surrounding whitespace.
 ; When requested, `members` locates the immediate fields of an object element in the original source.
 ; For an array element, `elements` holds its immediate children when nested array locations are requested.
 ; Unrequested or inapplicable locations are empty.
-(struct LocatedElement [(value T) (start i32/T) (end i32/T) (members (array/T LocatedMember))
+(export/struct LocatedElement [(value T) (start i32/T) (end i32/T) (members (array/T LocatedMember))
   (elements (array/T LocatedElement))])
 
 ; Retains one object member and its half-open UTF-16 ranges in the source.
 ; The key spans `[start, key-end)` including its quotes and the value spans `[value-start, end)` without surrounding whitespace.
 ; When requested, `elements` locates the immediate items of an array value and `members` the fields of an object value.
 ; Each array is empty for other values or when its locations were not requested.
-(struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T)
+(export/struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T)
   (value-start i32/T) (end i32/T) (elements (array/T LocatedElement)) (members (array/T LocatedMember))])
 
 ; Only requested object fields retain one more level of array positions.
-(fn/private immediate-members [(s text/T) (at i32/T) (value T) (none (array/T LocatedMember))
+(fn immediate-members [(s text/T) (at i32/T) (value T) (none (array/T LocatedMember))
   (arrays bool/T :default false)] (array/T LocatedMember)
   (match value
     ((Object fields) (locate-members s at fields none :arrays arrays))
     (_ none)))
 
 ; Use the closing brace after the final located field without scanning the value again.
-(fn/private end-with-members [(s text/T) (at i32/T) (members (array/T LocatedMember))] i32/T
+(fn end-with-members [(s text/T) (at i32/T) (members (array/T LocatedMember))] i32/T
   (let n (array/length members)
     (if (= n 0) (value-end s at 0)
       (+ 1 (skip-space s (get (array/get members (- n 1)) end))))))
 
-(fn/private container-end [(s text/T) (at i32/T) (members (array/T LocatedMember))
+(fn container-end [(s text/T) (at i32/T) (members (array/T LocatedMember))
   (elements (array/T LocatedElement))] i32/T
   (let n (array/length elements)
     (if (= n 0) (end-with-members s at members)
       (+ 1 (skip-space s (get (array/get elements (- n 1)) end))))))
 
 ; Each located child ends before the next separator or the closing delimiter.
-(fn/private locate-elements [(s text/T) (at i32/T) (values (array/T T)) (rows bool/T)
+(fn locate-elements [(s text/T) (at i32/T) (values (array/T T)) (rows bool/T)
   (field-arrays bool/T :default false) (nested bool/T :default false)] (array/T LocatedElement)
   (let/* [
     (cursor (new Cursor at))
@@ -575,7 +575,7 @@
           (set cursor at (skip-space s end))
           (new LocatedElement value start end members elements)))))))
 
-(fn/private locate-members [(s text/T) (at i32/T) (members (array/T Member))
+(fn locate-members [(s text/T) (at i32/T) (members (array/T Member))
   (no-members (array/T LocatedMember)) (arrays bool/T :default false) (rows bool/T :default false)
   (fields bool/T :default false) (field-arrays bool/T :default false) (nested bool/T :default false)] (array/T LocatedMember)
   (let/* [
@@ -602,7 +602,7 @@
 ; Set `:locate-rows true` to locate the immediate fields of each object element, including duplicates.
 ; Set `:locate-field-arrays true` to include row fields and their immediate array elements.
 ; Set `:locate-nested-arrays true` to locate the immediate children of array elements.
-(fn read-array [(s text/T) (locate-rows bool/T :default false)
+(export/fn read-array [(s text/T) (locate-rows bool/T :default false)
   (locate-field-arrays bool/T :default false) (locate-nested-arrays bool/T :default false)] (result/T (array/T LocatedElement) i32/T)
   (match (try/result (read s))
     ((Array values) (variant _ Ok (locate-elements s (skip-space s 0) values
@@ -617,7 +617,7 @@
 ; Set `:locate-field-arrays true` to locate object fields and the immediate elements of their array values.
 ; With `:locate-rows true`, this also includes the immediate elements of array fields in each row.
 ; Set `:locate-nested-arrays true` to locate array members’ elements and their immediate array children.
-(fn read-object [(s text/T) (locate-arrays bool/T :default false) (locate-rows bool/T :default false)
+(export/fn read-object [(s text/T) (locate-arrays bool/T :default false) (locate-rows bool/T :default false)
   (locate-fields bool/T :default false) (locate-field-arrays bool/T :default false)
   (locate-nested-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
@@ -628,38 +628,38 @@
     (_ (raise (skip-space s 0)))))
 
 ; Reports a duplicate decoded key or a container depth limit.
-(enum UniqueError (DuplicateKey text/T) (DepthLimit))
+(export/enum UniqueError (DuplicateKey text/T) (DepthLimit))
 
 ; Small objects keep one hash per visited member and check equal hashes against the original names.
 ; Wider objects use a set that grows as keys are visited.
-(enum/private SeenKeys (Codes (array/T i32/T)) (Keys (set/T text/T)))
+(enum SeenKeys (Codes (array/T i32/T)) (Keys (set/T text/T)))
 
-(fn/private key-index [(members (array/T Member))] SeenKeys
+(fn key-index [(members (array/T Member))] SeenKeys
   (let n (array/length members)
     (if (<= n 16) (variant _ Codes (array/new-default i32/T n))
       (variant _ Keys ((set/create text/T))))))
 
-(fn/private new-key [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T)
+(fn new-key [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T)
   (key text/T) (code i32/T)] bool/T
   (or (< i 0)
     (and
       (or (!= (array/get codes i) code) (! (text/= key (get (array/get members i) key))))
       (new-key members codes (- i 1) key code))))
 
-(fn/private remember [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T) (key text/T)] bool/T
+(fn remember [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T) (key text/T)] bool/T
   (let code (hash/of key)
     (do
       (array/set codes i code)
       (new-key members codes (- i 1) key code))))
 
 ; Siblings share a frame with the next index to visit in the parent.
-(enum/private KeyFrames
+(enum KeyFrames
   (Done)
   (Elements (array/T T) i32/T i32/T KeyFrames)
   (Second text/T Member i32/T i32/T KeyFrames)
   (Members (array/T Member) SeenKeys i32/T i32/T KeyFrames))
 
-(fn/private check-next [(frames KeyFrames) (index i32/T)] (result/T unit/T UniqueError)
+(fn check-next [(frames KeyFrames) (index i32/T)] (result/T unit/T UniqueError)
   (match frames
     ((Done) (variant _ Ok ()))
     ((Elements items remaining resume parent)
@@ -681,7 +681,7 @@
             (raise (variant UniqueError DuplicateKey key))))))))
 
 ; A two-member object needs one comparison after checking the first value.
-(fn/private check-item [(value T) (remaining i32/T) (frames KeyFrames) (resume i32/T)] (result/T unit/T UniqueError)
+(fn check-item [(value T) (remaining i32/T) (frames KeyFrames) (resume i32/T)] (result/T unit/T UniqueError)
   (match value
     ((Array items)
       (if (= remaining 0) (raise (variant UniqueError DepthLimit))
@@ -705,20 +705,20 @@
 ; Arrays and objects count as one level even when empty.
 ; Scalars count as zero.
 ; A negative limit rejects every value with `DepthLimit`.
-(fn check-unique [(value T) (max-depth i32/T)]
+(export/fn check-unique [(value T) (max-depth i32/T)]
   (result/T unit/T UniqueError)
   (if (< max-depth 0)
     (raise (variant UniqueError DepthLimit))
     (check-item value max-depth (variant KeyFrames Done) 0)))
 
 ; Keep one return position for each pair of containers with pending siblings.
-(enum/private EqualityFrames
+(enum EqualityFrames
   (Done)
   (Elements (array/T T) (array/T T) i32/T EqualityFrames)
   (Members (array/T Member) (array/T Member) i32/T EqualityFrames)
   (Indexed (array/T Member) (map/T text/T T) i32/T EqualityFrames))
 
-(fn/private index-suffix [(fields (array/T Member)) (i i32/T) (index (map/T text/T T))] (map/T text/T T)
+(fn index-suffix [(fields (array/T Member)) (i i32/T) (index (map/T text/T T))] (map/T text/T T)
   (if (= i (array/length fields)) index
     (let member (array/get fields i)
       (do
@@ -726,7 +726,7 @@
         (index-suffix fields (+ i 1) index)))))
 
 ; Match aligned keys directly and index the remaining fields once at the first difference.
-(fn/private equal-next [(frames EqualityFrames) (i i32/T)] bool/T
+(fn equal-next [(frames EqualityFrames) (i i32/T)] bool/T
   (match frames
     ((Done) true)
     ((Elements a b resume parent)
@@ -753,11 +753,11 @@
             ((Some value) (equal-item (get member value) value frames (+ i 1)))
             ((None) false)))))))
 
-(fn/private same-number [(a text/T) (b text/T)] bool/T
+(fn same-number [(a text/T) (b text/T)] bool/T
   (and (= (invalid-number-at a) -1)
     (or (text/= a b) (and (= (invalid-number-at b) -1) (decimal/equal a b)))))
 
-(fn/private equal-item [(left T) (right T) (frames EqualityFrames) (resume i32/T)] bool/T
+(fn equal-item [(left T) (right T) (frames EqualityFrames) (resume i32/T)] bool/T
   (match left
     ((Array a)
       (match right
@@ -789,27 +789,27 @@
 ; Checks all keys and container depths on the left and then the right with `check-unique`.
 ; Arrays stay ordered and strings compare exactly without Unicode normalization.
 ; Numbers compare without rounding and an invalid number token never compares equal.
-(fn equivalent [(left T) (right T) (max-depth i32/T)] (result/T bool/T UniqueError)
+(export/fn equivalent [(left T) (right T) (max-depth i32/T)] (result/T bool/T UniqueError)
   (do
     (try/result (check-unique left max-depth))
     (try/result (check-unique right max-depth))
     (variant _ Ok (equal-item left right (variant EqualityFrames Done) 0))))
 
 ; Identifies which input to a merge patch failed the unique key or depth check.
-(enum MergeError (Target UniqueError) (Patch UniqueError))
+(export/enum MergeError (Target UniqueError) (Patch UniqueError))
 
-(struct/private MergeObject [
+(struct MergeObject [
   (original (array/T Member))
   (edits (array/T Member))
   (pending (map/T text/T Member))
   (out (vector/T Member))])
 
 ; Remember where to append a nested result without using the call stack.
-(enum/private MergeFrames
+(enum MergeFrames
   (Root)
   (Parent MergeObject i32/T text/T MergeFrames))
 
-(fn/private merged [(value T) (frames MergeFrames)] T
+(fn merged [(value T) (frames MergeFrames)] T
   (match frames
     ((Root) value)
     ((Parent obj next key parent)
@@ -817,7 +817,7 @@
         (vector/push (get obj out) (new Member key value))
         (merge-next obj next parent)))))
 
-(fn/private merge-member [(obj MergeObject) (next i32/T) (target T) (edit Member)
+(fn merge-member [(obj MergeObject) (next i32/T) (target T) (edit Member)
   (frames MergeFrames)] T
   (match (get edit value)
     ((Null) (merge-next obj next frames))
@@ -831,7 +831,7 @@
 ; Visit the target in order, taking each change once.
 ; Copy the remaining suffix as soon as the last matching edit has been consumed.
 ; Then append any new keys in patch order.
-(fn/private merge-next [(obj MergeObject) (at i32/T) (frames MergeFrames)] T
+(fn merge-next [(obj MergeObject) (at i32/T) (frames MergeFrames)] T
   (let/* [
     (members (get obj original))
     (length (array/length members))
@@ -854,7 +854,7 @@
             (merge-member obj (+ at 1) (variant T Null) edit frames)
             (merge-next obj (+ at 1) frames)))))))
 
-(fn/private merge-object [(target T) (edits (array/T Member)) (frames MergeFrames)] T
+(fn merge-object [(target T) (edits (array/T Member)) (frames MergeFrames)] T
   (let members (match target ((Object items) items) (_ (array/literal Member)))
     (if (= (array/length edits) 0)
       (merged (variant T Object members) frames)
@@ -870,7 +870,7 @@
 ; Surviving members keep their order and new keys follow patch order.
 ; Any other patch replaces the entire value.
 ; Neither input is modified and the result can share subtrees with both.
-(fn merge-patch [(target T) (patch T) (max-depth i32/T)] (result/T T MergeError)
+(export/fn merge-patch [(target T) (patch T) (max-depth i32/T)] (result/T T MergeError)
   (do
     (try/result (check-unique target max-depth) :map-error (lambda [e] (variant _ Target e)))
     (try/result (check-unique patch max-depth) :map-error (lambda [e] (variant _ Patch e)))
@@ -879,7 +879,7 @@
         ((Object edits) (merge-object target edits (variant MergeFrames Root)))
         (_ patch)))))
 
-(fn/private newline [(out Output) (depth i32/T)] unit/T
+(fn newline [(out Output) (depth i32/T)] unit/T
   (let/* [
     (n (* 2 (if (> depth 64) 64 depth)))
     (at (reserve out (+ 1 n)))
@@ -889,13 +889,13 @@
       (u16-array/fill units (+ at 1) 32 n))))
 
 ; Copies a validated token verbatim, keeping ordinary runs in the current chunk.
-(fn/private layout-token [(out Output) (s text/T) (start i32/T) (end i32/T)] unit/T
+(fn layout-token [(out Output) (s text/T) (start i32/T) (end i32/T)] unit/T
   (let n (- end start)
     (if (> n 4096) (write-token out (text/slice-code-units s start end))
       (let at (reserve out n)
         (u16-array/copy (get out units) at (ref/cast u16-array/T s) start n)))))
 
-(fn/private layout [(s text/T) (start i32/T) (depth i32/T) (out Output)] text/T
+(fn layout [(s text/T) (start i32/T) (depth i32/T) (out Output)] text/T
   (let/* [
     (at (skip-space s start))
     (code (peek-unit s at))
@@ -921,27 +921,27 @@
         (let end (if (= code 34) (quoted-end s after) (scalar-end s after))
           (do (layout-token out s at end) (layout s end depth out)))))))
 
-(fn/private format-checked [(source text/T)] text/T
+(fn format-checked [(source text/T)] text/T
   (layout source 0 0 (new Output (text/builder) (u16-array/repeat 0 16) 0)))
 
 ; Formats one JSON document without changing token spellings or adding a final newline.
 ; Uses two spaces per level up to 64 levels and reports the same UTF-16 offsets as read.
-(fn try-format [(source text/T)] (result/T text/T i32/T)
+(export/fn try-format [(source text/T)] (result/T text/T i32/T)
   (do (try/result (read source))
     (variant _ Ok (format-checked source))))
 
 ; Diagnoses a failed JSON serialization.
 ; Distinguishes invalid number tokens from cycles in the value graph.
-(enum WriteError (InvalidNumber i32/T) (Cycle))
+(export/enum WriteError (InvalidNumber i32/T) (Cycle))
 
 ; Each container remembers where to resume in its parent.
 ; Siblings share the frame and advance a separate index.
-(enum/private OutputFrames
+(enum OutputFrames
   (Document T)
   (ArrayTail (array/T T) i32/T OutputFrames)
   (ObjectTail (array/T Member) i32/T OutputFrames))
 
-(fn/private active-container [(value T) (frames OutputFrames)] bool/T
+(fn active-container [(value T) (frames OutputFrames)] bool/T
   (match frames
     ((Document _) false)
     ((ArrayTail items _ parent)
@@ -952,15 +952,15 @@
         (active-container value parent)))))
 
 ; Check the ancestor path at powers of two to bound the total work along a deep branch.
-(fn/private cyclic [(value T) (frames OutputFrames) (depth i32/T)] bool/T
+(fn cyclic [(value T) (frames OutputFrames) (depth i32/T)] bool/T
   (and (> depth 0) (= (i32/& depth (- depth 1)) 0) (active-container value frames)))
 
 ; Pack adjacent tokens into chunks and join the chunks once.
 ; Double the buffer up to 4,096 code units or reserve room for the current run and its escape.
-(struct/private Output [(parts text/Builder) (mut units u16-array/T) (mut size i32/T)])
+(struct Output [(parts text/Builder) (mut units u16-array/T) (mut size i32/T)])
 
 ; A full buffer becomes immutable when the writer moves to the next chunk.
-(fn/private chunk [(out Output)] text/T
+(fn chunk [(out Output)] text/T
   (let/* [
     (units (get out units))
     (size (get out size))
@@ -968,7 +968,7 @@
     (ref/cast text/T exact)))
 
 ; Saves the finished chunk and reserves the start of its replacement.
-(fn/private next-chunk [(out Output) (count i32/T)] i32/T
+(fn next-chunk [(out Output) (count i32/T)] i32/T
   (let/* [
     (capacity (u16-array/length (get out units)))
     (grown (if (< capacity 2048) (* capacity 2) 4096))]
@@ -980,7 +980,7 @@
 
 ; Reserves a contiguous range and returns its start offset.
 ; The chunk and request each hold at most 4,096 plain units plus one six-unit escape.
-(fn/private reserve [(out Output) (count i32/T)] i32/T
+(fn reserve [(out Output) (count i32/T)] i32/T
   (let/* [
     (used (get out size))
     (next (+ used count))]
@@ -989,7 +989,7 @@
       (next-chunk out count))))
 
 ; Writes a single unit directly unless it starts the next chunk.
-(fn/private punctuation [(out Output) (code i32/T)] unit/T
+(fn punctuation [(out Output) (code i32/T)] unit/T
   (let/* [
     (units (get out units))
     (at (get out size))]
@@ -999,7 +999,7 @@
       (do (u16-array/set units at code) (set out size (+ at 1))))))
 
 ; Preserve long tokens intact between chunks without copying them into a larger buffer.
-(fn/private write-token [(out Output) (token text/T)] unit/T
+(fn write-token [(out Output) (token text/T)] unit/T
   (let n (text/code-unit-length token)
     (if (> n 4096)
       (do
@@ -1010,7 +1010,7 @@
       (let at (reserve out n)
         (u16-array/copy (get out units) at (ref/cast u16-array/T token) 0 n)))))
 
-(fn/private write-run [(out Output) (value text/T) (start i32/T)] unit/T
+(fn write-run [(out Output) (value text/T) (start i32/T)] unit/T
   (let/* [
     (end (plain-end value start))
     (n (- end start))
@@ -1032,21 +1032,21 @@
         (do (set out size (write-escape units after (text/code-unit-at value end)))
           (write-run out value (+ end 1)))))))
 
-(fn/private write-quoted [(out Output) (value text/T)] unit/T
+(fn write-quoted [(out Output) (value text/T)] unit/T
   (do (punctuation out 34) (write-run out value 0)))
 
-(fn/private finish-output [(out Output)] text/T
+(fn finish-output [(out Output)] text/T
   (let parts (get out parts)
     (if (= (text/builder-length parts) 0) (chunk out)
       (do (text/append parts (chunk out)) (text/of-builder parts)))))
 
 ; Returns the first invalid unit or -1 for one complete number.
-(fn/private invalid-number-at [(token text/T)] i32/T
+(fn invalid-number-at [(token text/T)] i32/T
   (match (number-end token 0)
     ((Ok n) (if (= n (text/code-unit-length token)) -1 n))
     ((Err at) at)))
 
-(fn/private write-next [(out Output) (frames OutputFrames) (index i32/T) (depth i32/T)] (result/T text/T WriteError)
+(fn write-next [(out Output) (frames OutputFrames) (index i32/T) (depth i32/T)] (result/T text/T WriteError)
   (let/* [
     (value (match frames
       ((Document root)
@@ -1088,7 +1088,7 @@
 
 ; Produces compact JSON text.
 ; Encodes the input and rejects invalid numbers or cyclic structures.
-(fn (write (Item Encode)) [(value Item)] (result/T text/T WriteError)
+(export/fn (write (Item Encode)) [(value Item)] (result/T text/T WriteError)
   ; Complete tokens and empty containers need no output buffer.
   (let encoded (of value)
     (match encoded
@@ -1103,7 +1103,7 @@
 
 ; Writes an encodable value with two spaces per level up to 64 levels.
 ; Preserves the escaping and errors of `write` and adds no trailing newline.
-(fn (write-pretty (Item Encode)) [(value Item)] (result/T text/T WriteError)
+(export/fn (write-pretty (Item Encode)) [(value Item)] (result/T text/T WriteError)
   (let source (try/result (write value))
     (variant _ Ok (match (text/code-unit-at source 0)
       ((:or 91 123) :when (> (text/code-unit-length source) 2) (format-checked source))
@@ -1111,11 +1111,11 @@
 
 ; Describes the category of a JSON value.
 ; Distinguishes null, booleans, strings, numbers, arrays and objects without retaining their contents.
-(enum Kind (Null) (Bool) (String) (Number) (Array) (Object))
+(export/enum Kind (Null) (Bool) (String) (Number) (Array) (Object))
 
 ; Inspects a value before choosing a decoder.
 ; @returns the category of the outermost JSON value.
-(fn kind [(value T)] Kind
+(export/fn kind [(value T)] Kind
   (match value
     ((Null) (variant Kind Null))
     ((Bool _) (variant Kind Bool))
@@ -1126,11 +1126,11 @@
 
 ; Identifies the requested integer precision in a diagnostic.
 ; Distinguishes signed 32-bit and 64-bit targets.
-(enum IntegerType (I32) (I64))
+(export/enum IntegerType (I32) (I64))
 
 ; Explains why valid JSON cannot be converted to a target type.
 ; Preserves field and index context around the underlying failure.
-(enum DecodeError
+(export/enum DecodeError
   (UnexpectedKind Kind Kind)
   (InvalidInteger IntegerType text/T)
   (InvalidFloat decimal/Width text/T)
@@ -1143,34 +1143,34 @@
 
 ; Passes a typed JSON conversion as an argument.
 ; Accepts a JSON value and returns the decoded item or a structured error.
-(type/alias (Decoder Item) (-> T (result/T Item DecodeError)))
+(export/type (Decoder Item) (-> T (result/T Item DecodeError)))
 
-(fn/private unexpected [(expected Kind) (value T)] DecodeError
+(fn unexpected [(expected Kind) (value T)] DecodeError
   (variant DecodeError UnexpectedKind expected (kind value)))
 
 ; Requires a JSON string.
 ; Extracts the text or reports a type mismatch.
-(fn decode-text [(value T)] (result/T text/T DecodeError)
+(export/fn decode-text [(value T)] (result/T text/T DecodeError)
   (match value
     ((String s) (variant result/T Ok s))
     (_ (variant result/T Err (unexpected (variant Kind String) value)))))
 
-(fn/private (parsed-error (E text/Display)) [(error E)] DecodeError
+(fn (parsed-error (E text/Display)) [(error E)] DecodeError
   (variant DecodeError Validation (text/of error)))
 
 ; Parses a decoded JSON string and reports parser failures as validation errors.
 ; Non-string inputs fail before the parser runs.
-(fn (decode-parsed Item (E text/Display)) [(value T) (parse (-> text/T (result/T Item E)))] (result/T Item DecodeError)
+(export/fn (decode-parsed Item (E text/Display)) [(value T) (parse (-> text/T (result/T Item E)))] (result/T Item DecodeError)
   (result/map-error (parse (try/result (decode-text value))) parsed-error))
 
 ; Requires a JSON boolean.
 ; Extracts true or false without coercing strings or numbers.
-(fn decode-bool [(value T)] (result/T bool/T DecodeError)
+(export/fn decode-bool [(value T)] (result/T bool/T DecodeError)
   (match value
     ((Bool b) (variant result/T Ok b))
     (_ (variant result/T Err (unexpected (variant Kind Bool) value)))))
 
-(fn/private (decode-integer Item) [(value T) (target IntegerType) (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
+(fn (decode-integer Item) [(value T) (target IntegerType) (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
   (match value
     ((Number token)
       ; Decimal parsers accept leading zeros.
@@ -1185,15 +1185,15 @@
 
 ; Requires a signed 32-bit integer.
 ; Checks the number token for integer syntax and range.
-(fn decode-i32 [(value T)] (result/T i32/T DecodeError)
+(export/fn decode-i32 [(value T)] (result/T i32/T DecodeError)
   (decode-integer value (variant IntegerType I32) text/parse-i32))
 
 ; Preserves full signed 64-bit integer precision.
 ; Parses the number token directly and rejects invalid or out-of-range values.
-(fn decode-i64 [(value T)] (result/T i64/T DecodeError)
+(export/fn decode-i64 [(value T)] (result/T i64/T DecodeError)
   (decode-integer value (variant IntegerType I64) text/parse-i64))
 
-(fn/private (decode-float Item) [(value T) (width decimal/Width)
+(fn (decode-float Item) [(value T) (width decimal/Width)
   (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
   (match value
     ((Number token)
@@ -1207,24 +1207,24 @@
 
 ; Reads a single-precision JSON number.
 ; Validates the complete token before converting it to a 32-bit float.
-(fn decode-f32 [(value T)] (result/T f32/T DecodeError)
+(export/fn decode-f32 [(value T)] (result/T f32/T DecodeError)
   (decode-float value (variant decimal/Width Binary32) f32/of-text))
 
 ; Reads a double-precision JSON number.
 ; Validates the complete token before converting it to a 64-bit float.
-(fn decode-f64 [(value T)] (result/T f64/T DecodeError)
+(export/fn decode-f64 [(value T)] (result/T f64/T DecodeError)
   (decode-float value (variant decimal/Width Binary64) f64/of-text))
 
 ; Inspects all members of a required object.
 ; @returns its ordered member array or a type mismatch.
-(fn decode-object [(value T)] (result/T (array/T Member) DecodeError)
+(export/fn decode-object [(value T)] (result/T (array/T Member) DecodeError)
   (match value
     ((Object members) (variant _ Ok members))
     (_ (variant _ Err (unexpected (variant Kind Object) value)))))
 
 ; Reads a required object property.
 ; Reports missing keys and attaches the field name to nested decoding errors.
-(fn (decode-field Item) [(value T) (key text/T) (decode (Decoder Item))] (result/T Item DecodeError)
+(export/fn (decode-field Item) [(value T) (key text/T) (decode (Decoder Item))] (result/T Item DecodeError)
   (match value
     ((Object _)
       (match (field value key)
@@ -1234,7 +1234,7 @@
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
 ; Decodes an absent property as None and applies the payload decoder to every present value, including null.
-(fn (decode-optional-field Item) [(value T) (key text/T) (decode (Decoder Item))]
+(export/fn (decode-optional-field Item) [(value T) (key text/T) (decode (Decoder Item))]
   (result/T (option/T Item) DecodeError)
   (match (decode-field value key decode)
     ((Err (MissingField _)) (variant _ Ok (variant _ None)))
@@ -1244,7 +1244,7 @@
 ; Decodes object fields in request order, including repeated keys.
 ; Requires each field unless missing supplies a value for that key.
 ; Calls missing once per absent selection and passes explicit nulls to the decoder.
-(fn (decode-fields Item) [(keys (array/T text/T)) (decode (Decoder Item))
+(export/fn (decode-fields Item) [(keys (array/T text/T)) (decode (Decoder Item))
   (missing (option/T (-> text/T Item)) :optional)] (Decoder (array/T Item))
   (lambda [value]
     (do
@@ -1256,7 +1256,7 @@
 
 ; Decodes a property or calls the fallback once if the key is absent.
 ; Explicit null and invalid values go through the decoder.
-(fn (decode-field-or-else Item) [(value T) (key text/T) (decode (Decoder Item)) (fallback (-> Item))]
+(export/fn (decode-field-or-else Item) [(value T) (key text/T) (decode (Decoder Item)) (fallback (-> Item))]
   (result/T Item DecodeError)
   (let decoded (decode-field value key decode)
     (match decoded
@@ -1265,7 +1265,7 @@
 
 ; Reads an element at a known array position.
 ; Checks bounds and attaches the index to nested decoding errors.
-(fn (decode-index Item) [(value T) (index i32/T) (decode (Decoder Item))] (result/T Item DecodeError)
+(export/fn (decode-index Item) [(value T) (index i32/T) (decode (Decoder Item))] (result/T Item DecodeError)
   (match value
     ((Array items)
       (if (or (< index 0) (>= index (array/length items)))
@@ -1276,7 +1276,7 @@
 
 ; Identifies a serialized enum constructor.
 ; Reads a string tag directly or from the first array element.
-(fn decode-tag [(value T)] (result/T text/T DecodeError)
+(export/fn decode-tag [(value T)] (result/T text/T DecodeError)
   (match value
     ((String tag) (variant _ Ok tag))
     ((Array _) (decode-index value 0 decode-text))
@@ -1284,7 +1284,7 @@
 
 ; Verifies the payload shape of a serialized constructor.
 ; Requires a string for zero fields or an array containing the tag and the expected fields.
-(fn check-tag-arity [(value T) (fields i32/T)] (result/T unit/T DecodeError)
+(export/fn check-tag-arity [(value T) (fields i32/T)] (result/T unit/T DecodeError)
   (if (= fields 0)
     (match value
       ((String _) (variant _ Ok ()))
@@ -1299,7 +1299,7 @@
 
 ; Builds a decoder for a homogeneous collection.
 ; Decodes elements in order and reports the first failing index.
-(fn (decode-array Item) [(decode (Decoder Item))] (Decoder (array/T Item))
+(export/fn (decode-array Item) [(decode (Decoder Item))] (Decoder (array/T Item))
   (lambda [value]
     (match value
       ((Array items)
@@ -1311,23 +1311,23 @@
 
 ; Accepts either null or a typed value.
 ; Maps null to None and wraps successfully decoded values in Some.
-(fn (decode-nullable Item) [(decode (Decoder Item))] (Decoder (option/T Item))
+(export/fn (decode-nullable Item) [(decode (Decoder Item))] (Decoder (option/T Item))
   (lambda [value]
     (match value
       ((Null) (variant result/T Ok (variant option/T None)))
       (_ (result/map (decode value) (lambda [item] (variant option/T Some item)))))))
 
-(fn/private kind-name [(kind Kind)] text/T
+(fn kind-name [(kind Kind)] text/T
   (match kind
     ((Null) "null") ((Bool) "boolean") ((String) "string")
     ((Number) "number") ((Array) "array") ((Object) "object")))
 
 (impl text/Display Kind (display kind-name))
 
-(fn/private append-key [(out text/Builder) (key text/T)] unit/T
+(fn append-key [(out text/Builder) (key text/T)] unit/T
   (do (text/append out "[") (append-quoted out key) (text/append out "]")))
 
-(fn/private append-error [(out text/Builder) (error DecodeError)] unit/T
+(fn append-error [(out text/Builder) (error DecodeError)] unit/T
   (match error
     ((AtField key cause)
       (do (append-key out key) (append-error out cause)))
@@ -1356,7 +1356,7 @@
           ((I64) ": expected a signed 64-bit integer, got ")))
         (append-quoted out token)))))
 
-(fn/private display-error [(error DecodeError)] text/T
+(fn display-error [(error DecodeError)] text/T
   (let out (text/builder)
     (do (text/append out "$") (append-error out error) (text/of-builder out))))
 
@@ -1364,32 +1364,32 @@
 
 ; Defines how a type is read from JSON.
 ; Implements the static decode method to validate and construct the target value.
-(trait Decode (decode [T] (result/T Self DecodeError) :static))
+(export/trait Decode (decode [T] (result/T Self DecodeError) :static))
 
 ; Converts a parsed tree to a specific type.
 ; Invokes the target type’s Decode implementation.
-(fn (decode (Item Decode)) [(value T)] (result/T Item DecodeError)
+(export/fn (decode (Item Decode)) [(value T)] (result/T Item DecodeError)
   (method/static Decode decode Item value))
 
 ; Diagnoses a failed typed JSON read.
 ; Distinguishes syntax offsets from errors in the requested conversion.
-(enum ReadError (Syntax i32/T) (Decode DecodeError))
+(export/enum ReadError (Syntax i32/T) (Decode DecodeError))
 
 ; Parses a complete JSON document and applies a supplied decoder.
-(fn (read-with Item) [(source text/T) (decode (Decoder Item))] (result/T Item ReadError)
+(export/fn (read-with Item) [(source text/T) (decode (Decoder Item))] (result/T Item ReadError)
   (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
     (result/map-error (decode tree) (variant/fn ReadError Decode))))
 
-(struct/private (ElementSource Item) [
+(struct (ElementSource Item) [
   (source text/T)
   (decode (Decoder Item))
   (cursor Cursor)
   (frame Frames)
   (mut index i32/T)])
 
-(struct/private (ElementCursor Item) [(mut input (Nullable (ElementSource Item)))])
+(struct (ElementCursor Item) [(mut input (Nullable (ElementSource Item)))])
 
-(fn/private (read-element Item) [(input (ElementSource Item)) (at i32/T)] (result/T Item ReadError)
+(fn (read-element Item) [(input (ElementSource Item)) (at i32/T)] (result/T Item ReadError)
   (let/* [
     (value (try/result (read-value (get input source) at (get input frame)) :map-error (variant/fn ReadError Syntax)))
     (index (get input index))]
@@ -1398,7 +1398,7 @@
       ((Ok item) (do (set input index (+ index 1)) (variant _ Ok item))))))
 
 ; A comma always requires another value, including just before a closing bracket.
-(fn/private (next-element Item) [(input (ElementSource Item))] (option/T (result/T Item ReadError))
+(fn (next-element Item) [(input (ElementSource Item))] (option/T (result/T Item ReadError))
   (let/* [
     (s (get input source))
     (at (get (get input cursor) at))]
@@ -1416,12 +1416,12 @@
         (end-elements s at)))))
 
 ; Check the document trailer on the pull after the final element.
-(fn/private (end-elements Item) [(s text/T) (at i32/T)] (option/T (result/T Item ReadError))
+(fn (end-elements Item) [(s text/T) (at i32/T)] (option/T (result/T Item ReadError))
   (let end (skip-space s (+ at 1))
     (if (= end (text/code-unit-length s)) (variant _ None)
       (variant _ Some (variant _ Err (variant _ Syntax end))))))
 
-(fn/private (pull-element Item) [(cursor (ElementCursor Item))] (option/T (result/T Item ReadError))
+(fn (pull-element Item) [(cursor (ElementCursor Item))] (option/T (result/T Item ReadError))
   (match (get cursor input)
     (null (variant _ None))
     ((non-null input)
@@ -1436,7 +1436,7 @@
 ; Checks the delimiter before invoking the decoder and adds the zero-based index to decoder errors.
 ; Yields the first error once and stops.
 ; Consume through exhaustion to check the entire document, including text after the closing bracket.
-(fn (try-elements Item) [(source text/T) (decode (Decoder Item))] (iter/T (result/T Item ReadError))
+(export/fn (try-elements Item) [(source text/T) (decode (Decoder Item))] (iter/T (result/T Item ReadError))
   (let/* [
     (cursor (new Cursor -1))
     (input (new ElementSource source decode cursor (variant Frames Element cursor) 0))]
@@ -1444,10 +1444,10 @@
 
 ; Reports a stream error, a document offset or a problem with one array element.
 ; Offsets count UTF-16 code units and element indices start at zero.
-(enum (ElementError E) (Input E) (ExpectedArray i64/T) (Syntax i64/T) (Decode i64/T DecodeError) (TooLong i64/T))
+(export/enum (ElementError E) (Input E) (ExpectedArray i64/T) (Syntax i64/T) (Decode i64/T DecodeError) (TooLong i64/T))
 
 ; Formats an array stream failure using the supplied explanation for an input error.
-(fn (format-element-error E) [(error (ElementError E)) (describe (-> E text/T))] text/T
+(export/fn (format-element-error E) [(error (ElementError E)) (describe (-> E text/T))] text/T
   (match error
     ((Input cause) (describe cause))
     ((ExpectedArray at) (text/format "expected a JSON array at UTF-16 offset " at))
@@ -1455,13 +1455,13 @@
     ((Decode index cause) (text/format "array index " index ", " cause))
     ((TooLong index) (text/format "array index " index " exceeds the element size limit"))))
 
-(enum/private ArrayPhase (Opening) (First) (More) (Closed))
+(enum ArrayPhase (Opening) (First) (More) (Closed))
 
-(struct/private (ArrayStream E) [(chunks (iter/T (result/T text/T E))) (limit i32/T)
+(struct (ArrayStream E) [(chunks (iter/T (result/T text/T E))) (limit i32/T)
   (mut part text/T) (mut base i64/T) (mut at i32/T) (mut phase ArrayPhase) (mut index i64/T)
   (delimiter Cursor) (frame Frames)])
 
-(fn/private (advance-chunk E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+(fn (advance-chunk E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
   (match (iter/next (get stream chunks))
     ((None) (variant _ Ok false))
     ((Some (Err cause)) (raise (variant _ Input cause)))
@@ -1475,7 +1475,7 @@
 
 ; Only the first position can close without a value.
 ; After the closing bracket keep pulling until the trailer and upstream status are known.
-(fn/private (element-ready E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
+(fn (element-ready E) [(stream (ArrayStream E))] (result/T bool/T (ElementError E))
   (let/* [
     (s (get stream part))
     (at (skip-space s (get stream at)))
@@ -1493,12 +1493,12 @@
           (do (set stream phase (variant _ Closed)) (set stream at (+ at 1)) (element-ready stream)))
         (_ (do (set stream at at) (variant _ Ok true)))))))
 
-(enum/private Quoting (Outside) (Inside) (Escaped))
-(struct/private Boundary [(mut depth i32/T) (mut quoting Quoting)])
+(enum Quoting (Outside) (Inside) (Escaped))
+(struct Boundary [(mut depth i32/T) (mut quoting Quoting)])
 
 ; For a split item, locate its outer delimiter without reparsing the growing prefix.
 ; The regular reader checks all syntax once the fragments have been joined.
-(fn/private boundary [(s text/T) (at i32/T) (depth i32/T) (quoting Quoting) (saved Boundary)] i32/T
+(fn boundary [(s text/T) (at i32/T) (depth i32/T) (quoting Quoting) (saved Boundary)] i32/T
   (let unit (peek-unit s at)
     (if (= unit -1)
       (do (set saved depth depth) (set saved quoting quoting) at)
@@ -1515,7 +1515,7 @@
             ((:or 93 125) (boundary s (+ at 1) (- depth 1) quoting saved))
             (_ (boundary s (+ at 1) depth quoting saved))))))))
 
-(fn/private (fragmented E) [(stream (ArrayStream E)) (start i64/T) (saved Boundary) (parts text/Builder)]
+(fn (fragmented E) [(stream (ArrayStream E)) (start i64/T) (saved Boundary) (parts text/Builder)]
   (result/T T (ElementError E))
   (let/* [
     (s (get stream part))
@@ -1534,7 +1534,7 @@
           (raise (variant _ Syntax (i64/+ start (i64/from-i32 (text/builder-length parts))))))))))
 
 ; Complete elements in the current chunk take the same path as in-memory iteration.
-(fn/private (stream-value E) [(stream (ArrayStream E))] (result/T T (ElementError E))
+(fn (stream-value E) [(stream (ArrayStream E))] (result/T T (ElementError E))
   (let/* [
     (at (get stream at))
     (s (get stream part))
@@ -1549,7 +1549,7 @@
 ; Decodes a top-level JSON array from fallible text chunks and stops after the first error.
 ; Yields each item once its comma or closing bracket arrives and checks the trailer on exhaustion.
 ; @param limit Maximum UTF-16 units per element, from its first token up to its delimiter.
-(fn (try-array-chunks Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))
+(export/fn (try-array-chunks Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))
   (limit i32/T :default 2147483647)] (iter/T (result/T Item (ElementError E)))
   (let/* [
     (delimiter (new Cursor 0))
@@ -1571,20 +1571,20 @@
 
 ; Parses JSON directly into an application type.
 ; Checks the document syntax before invoking the target decoder.
-(fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
+(export/fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
   (read-with source decode))
 
 ; Associates a typed read error with its half-open UTF-16 range in the original source.
 ; Syntax errors and missing values have an empty range.
-(struct LocatedError [(error ReadError) (start i32/T) (end i32/T)])
+(export/struct LocatedError [(error ReadError) (start i32/T) (end i32/T)])
 
 ; Moves past a validated sibling to the next token or the closing delimiter.
-(fn/private after-value [(s text/T) (at i32/T)] i32/T
+(fn after-value [(s text/T) (at i32/T)] i32/T
   (let next (skip-space s (value-end s at 0))
     (if (= (text/code-unit-at s next) 44) (skip-space s (+ next 1)) next)))
 
 ; A record decoder reads the first value and a map rejects the second key itself.
-(fn/private field-offset [(s text/T) (at i32/T) (name text/T) (duplicate bool/T) (seen bool/T)] i32/T
+(fn field-offset [(s text/T) (at i32/T) (name text/T) (duplicate bool/T) (seen bool/T)] i32/T
   (if (= (text/code-unit-at s at) 125) at
     (let/* [
       (key (match (try-read-string-at s at) ((Ok key) key) (_ (trap))))
@@ -1593,17 +1593,17 @@
       (if (and matches (or (! duplicate) seen)) (if duplicate at value)
         (field-offset s (after-value s value) name duplicate (or seen matches))))))
 
-(fn/private index-offset [(s text/T) (at i32/T) (index i32/T)] i32/T
+(fn index-offset [(s text/T) (at i32/T) (index i32/T)] i32/T
   (if (or (= index 0) (= (text/code-unit-at s at) 93)) at
     (index-offset s (after-value s at) (- index 1))))
 
-(fn/private error-range [(s text/T) (error ReadError) (at i32/T)] LocatedError
+(fn error-range [(s text/T) (error ReadError) (at i32/T)] LocatedError
   (match (text/code-unit-at s at)
     ((:or 93 125) (new LocatedError error at at))
     (_ (new LocatedError error at (value-end s at 0)))))
 
 ; Follows a single error path after parsing and skips unrelated values only once.
-(fn/private decode-range [(s text/T) (error ReadError) (at i32/T) (cause DecodeError)] LocatedError
+(fn decode-range [(s text/T) (error ReadError) (at i32/T) (cause DecodeError)] LocatedError
   (let unit (text/code-unit-at s at)
     (match cause
       ((AtField key next)
@@ -1629,7 +1629,7 @@
 ; Parses a document, runs the decoder once and locates a failure in the source.
 ; A missing child points to the closing delimiter and a duplicate map key to its second spelling.
 ; A path through a scalar stops at that value.
-(fn (read-located Item) [(source text/T) (decode (Decoder Item))] (result/T Item LocatedError)
+(export/fn (read-located Item) [(source text/T) (decode (Decoder Item))] (result/T Item LocatedError)
   (result/map-error (read-with source decode) (lambda [error]
     (match error
       ((Syntax at) (new LocatedError error at at))
@@ -1637,15 +1637,15 @@
 
 ; Gives a one-based line and Unicode scalar column for a JSON Lines syntax error.
 ; Preserves the original zero-based UTF-16 offset within that line.
-(struct LinePosition [(line i64/T) (column i32/T) (offset i32/T)])
+(export/struct LinePosition [(line i64/T) (column i32/T) (offset i32/T)])
 
 ; Locates a syntax error returned by `read` or `read-with` on a single JSON line.
 ; @param number One-based line number.
 ; @param offset Zero-based UTF-16 offset in the original line, including the end of the line.
-(fn line-position [(number i64/T) (source text/T) (offset i32/T)] LinePosition
+(export/fn line-position [(number i64/T) (source text/T) (offset i32/T)] LinePosition
   (new LinePosition number (line-index/column-at source offset) offset))
 
-(fn/private display-line-position [(at LinePosition)] text/T
+(fn display-line-position [(at LinePosition)] text/T
   (text/format "line " (get at line) ", column " (get at column)))
 
 (impl text/Display LinePosition (display display-line-position))
@@ -1653,24 +1653,24 @@
 ; Identifies the first failed JSON line and preserves upstream and decoder errors.
 ; `Input` and `Decode` carry a one-based line number and `Syntax` carries the full position.
 ; Supports `text/Display` when the input error implements it.
-(enum (LineError E) (Input i64/T E) (Syntax LinePosition) (Decode i64/T DecodeError))
+(export/enum (LineError E) (Input i64/T E) (Syntax LinePosition) (Decode i64/T DecodeError))
 
 ; Formats a JSON Lines failure with a caller-supplied description for upstream errors.
 ; Calls `describe` once for `Input` and never for syntax or decoding failures.
-(fn (format-line-error E) [(error (LineError E)) (describe (-> E text/T))] text/T
+(export/fn (format-line-error E) [(error (LineError E)) (describe (-> E text/T))] text/T
   (match error
     ((Input line cause) (text/format "line " line ": " (describe cause)))
     ((Syntax at) (text/format at ": invalid JSON"))
     ((Decode line cause) (text/format "line " line ", " cause))))
 
-(fn/private (display-line-error (E text/Display)) [(error (LineError E))] text/T
+(fn (display-line-error (E text/Display)) [(error (LineError E))] text/T
   (format-line-error error text/of))
 
 (impl text/Display LineError (display display-line-error))
 
 ; Decodes one JSON document per line from a fallible stream of text chunks.
 ; Stops after the first failure and accepts a final line without a terminator.
-(fn (try-lines Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))]
+(export/fn (try-lines Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))]
   (iter/T (result/T Item (LineError E)))
   (let lines (text/try-lines chunks)
     (iter/try-unfold (i64/literal "1")
@@ -1684,17 +1684,17 @@
               ((Err (Decode cause)) (raise (variant _ Decode number cause)))
               ((Ok item) (variant _ Ok (variant _ Some (pair/make item (i64/+ number (i64/literal "1")))))))))))))
 
-(fn/private display-read-error [(error ReadError)] text/T
+(fn display-read-error [(error ReadError)] text/T
   (match error
     ((Syntax offset) (text/format "invalid JSON at UTF-16 offset " offset))
     ((Decode cause) (text/of cause))))
 
 (impl text/Display ReadError (display display-read-error))
 
-(fn/private decode-json [(value T)] (result/T T DecodeError)
+(fn decode-json [(value T)] (result/T T DecodeError)
   (variant _ Ok value))
 
-(fn/private decode-unit [(value T)] (result/T unit/T DecodeError)
+(fn decode-unit [(value T)] (result/T unit/T DecodeError)
   (match value
     ((Null) (variant _ Ok ()))
     (_ (variant _ Err (unexpected (variant Kind Null) value)))))
@@ -1708,16 +1708,16 @@
 (impl Decode f32/T (decode decode-f32))
 (impl Decode f64/T (decode decode-f64))
 
-(fn/private (decode-option (Item Decode)) [(value T)] (result/T (option/T Item) DecodeError)
+(fn (decode-option (Item Decode)) [(value T)] (result/T (option/T Item) DecodeError)
   (apply ((decode-nullable Item) decode) value))
 
-(fn/private (decode-items (Item Decode)) [(value T)] (result/T (array/T Item) DecodeError)
+(fn (decode-items (Item Decode)) [(value T)] (result/T (array/T Item) DecodeError)
   (apply ((decode-array Item) decode) value))
 
-(fn/private (decode-list (Item Decode)) [(value T)] (result/T (list/T Item) DecodeError)
+(fn (decode-list (Item Decode)) [(value T)] (result/T (list/T Item) DecodeError)
   (variant _ Ok (list/of-array (try/result ((decode-items Item) value)))))
 
-(fn/private (decode-vector (Item Decode)) [(value T)] (result/T (vector/T Item) DecodeError)
+(fn (decode-vector (Item Decode)) [(value T)] (result/T (vector/T Item) DecodeError)
   (variant _ Ok (vector/of-iter (iter/of-array (try/result ((decode-items Item) value))))))
 
 (impl Decode option/T (decode decode-option))
@@ -1725,7 +1725,7 @@
 (impl Decode list/T (decode decode-list))
 (impl Decode vector/T (decode decode-vector))
 
-(fn/private (decode-map (V Decode)) [(value T)] (result/T (map/T text/T V) DecodeError)
+(fn (decode-map (V Decode)) [(value T)] (result/T (map/T text/T V) DecodeError)
   (let/* [
     (members (try/result (decode-object value)))
     (table ((map/create text/T V)))]

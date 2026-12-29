@@ -128,7 +128,7 @@ The totals include tests and exclude filesystem metadata, Git objects and compil
 
 | Revision | Change | Current bytes | New snapshots | New file bytes |
 | --- | --- | ---: | ---: | ---: |
-| [5028b438](https://github.com/dialect-x/pkg/commit/5028b4380a952d34022604dff61972fe7db5df29c58f508bbab8c4dbe9fcd82a) | Initial selection | 239,327 | 8 | 239,327 |
+| [5028b438](https://github.com/dialect-x/pkg/commit/1b355beef9e670dfdec206e2613199f59b961fef37a57924f7d0c952ed1b1e86) | Initial selection | 239,327 | 8 | 239,327 |
 | [a8cb7a26](https://github.com/dialect-x/pkg/commit/a8cb7a260794f4b4ff5f73a49b34f88fa9ff0df469868c7f29ce4dfb05c9b04c) | Move Layout to stable | 239,327 | 1 | 11,905 |
 | [328b60cc](https://github.com/dialect-x/pkg/commit/328b60cc465d39d37f05e96f9fb581b732e89dbc4653fc502decbebd2b564349) | Edit only the guide | 239,327 | 0 | 0 |
 | [d39f3085](https://github.com/dialect-x/pkg/commit/d39f30857b2476bcd6c2e4a7d409b6a555d2697cfd126ff0fa9eb5506faad2a3) | Add a Frame test | 240,876 | 1 | 7,617 |

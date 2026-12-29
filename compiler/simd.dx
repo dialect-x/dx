@@ -2,24 +2,24 @@
 (import std/text)
 
 ; Describes the immediate bytes following a SIMD opcode.
-(enum Immediate (Plain) (Lane i32/T) (Shuffle))
+(export/enum Immediate (Plain) (Lane i32/T) (Shuffle))
 
 ; Describes a SIMD instruction with its dynamic operand count and result.
 ; All operands before the last one are vectors.
-(struct T [(code i32/T) (count i32/T) (last text/T) (output text/T) (immediate Immediate)])
+(export/struct T [(code i32/T) (count i32/T) (last text/T) (output text/T) (immediate Immediate)])
 
-(fn/private op [(code i32/T) (count i32/T) (last text/T :default "v128/T") (output text/T :default "v128/T")]
+(fn op [(code i32/T) (count i32/T) (last text/T :default "v128/T") (output text/T :default "v128/T")]
   (option/T T)
   (variant _ Some (new T code count last output (variant _ Plain))))
 
-(fn/private extract [(code i32/T) (lanes i32/T) (type text/T)] (option/T T)
+(fn extract [(code i32/T) (lanes i32/T) (type text/T)] (option/T T)
   (variant _ Some (new T code 1 "v128/T" type (variant _ Lane lanes))))
 
-(fn/private replace [(code i32/T) (lanes i32/T) (type text/T)] (option/T T)
+(fn replace [(code i32/T) (lanes i32/T) (type text/T)] (option/T T)
   (variant _ Some (new T code 2 type "v128/T" (variant _ Lane lanes))))
 
 ; Integer shapes through i32x4 interleave signed and unsigned ordering opcodes.
-(fn/private comparison [(name text/T) (base i32/T) (unsigned bool/T)] (option/T T)
+(fn comparison [(name text/T) (base i32/T) (unsigned bool/T)] (option/T T)
   (match name
     ((:or "=" "equal") (op base 2))
     ((:or "!=" "not-equal") (op (+ base 1) 2))
@@ -34,7 +34,7 @@
     (_ (variant _ None))))
 
 ; Each integer shape starts a block of 32 opcodes at its absolute value instruction.
-(fn/private integer [(name text/T) (width i32/T) (base i32/T) (eq-code i32/T)] (option/T T)
+(fn integer [(name text/T) (width i32/T) (base i32/T) (eq-code i32/T)] (option/T T)
   (match name
     ("abs" (op base 1))
     ("neg" (op (+ base 1) 1))
@@ -67,7 +67,7 @@
     ("widen-mul-high-unsigned" :when (> width 8) (op (+ base 31) 2))
     (_ (comparison name eq-code (< width 64)))))
 
-(fn/private floating [(name text/T) (base i32/T) (eq-code i32/T)] (option/T T)
+(fn floating [(name text/T) (base i32/T) (eq-code i32/T)] (option/T T)
   (match name
     ("abs" (op base 1))
     ("neg" (op (+ base 1) 1))
@@ -83,7 +83,7 @@
     (_ (comparison name eq-code false))))
 
 ; Resolves a vector operation and its lane constraints.
-(fn maybe-find [(name text/T)] (option/T T)
+(export/fn maybe-find [(name text/T)] (option/T T)
   (if (or (< (text/code-unit-length name) 6) (!= (text/code-unit-at name 5) 47))
     (whole name)
     (let suffix (text/slice name 6 (text/code-unit-length name))
@@ -169,7 +169,7 @@
           (_ (floating suffix 236 71))))
         (_ (variant _ None))))))
 
-(fn/private whole [(name text/T)] (option/T T)
+(fn whole [(name text/T)] (option/T T)
   (match name
     ((:or "v128/not" "v128/~") (op 77 1))
     ((:or "v128/and" "v128/&") (op 78 2))

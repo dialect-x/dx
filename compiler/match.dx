@@ -13,12 +13,12 @@
 (import std/result)
 (import std/text)
 
-(fn/private names [(cases (array/T declaration/Case))] (array/T text/T)
+(fn names [(cases (array/T declaration/Case))] (array/T text/T)
   (array/map cases (lambda [item] (get item name))))
 
 ; Bindings follow source order.
 ; Coverage uses declaration order and treats omitted fields as wildcards.
-(fn/private product [(pattern declaration/Pattern) (parts (array/T coverage/Pattern))] coverage/Pattern
+(fn product [(pattern declaration/Pattern) (parts (array/T coverage/Pattern))] coverage/Pattern
   (let type (signature/render-type (get pattern type))
     (match (get pattern op)
       ((Narrow child)
@@ -58,7 +58,7 @@
                       (match (array/get fields (get field index)) ((Any) false) (_ true)))))))))))
       (_ (trap)))))
 
-(fn/private children [(op declaration/PatternOp)] (array/T declaration/Pattern)
+(fn children [(op declaration/PatternOp)] (array/T declaration/Pattern)
   (match op
     ((Null) (array/literal declaration/Pattern))
     ((:or (Present child) (Narrow child)) (array/literal declaration/Pattern child))
@@ -67,7 +67,7 @@
     (_ (trap))))
 
 ; Translate a resolved pattern into its coverage representation without local names.
-(fn/private shape [(pattern declaration/Pattern)] coverage/Pattern
+(fn shape [(pattern declaration/Pattern)] coverage/Pattern
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
@@ -82,7 +82,7 @@
       (product pattern (array/map (children op) shape)))))
 
 ; Only disjunctions require rebuilding enclosing patterns after the initial coverage test.
-(fn/private has-choice [(pattern declaration/Pattern)] bool/T
+(fn has-choice [(pattern declaration/Pattern)] bool/T
   (match (get pattern op)
     ((Or _) true)
     ((:or (Alias child _) (Present child) (Narrow child)) (has-choice child))
@@ -92,7 +92,7 @@
 
 ; Replace one choice at a time in its enclosing pattern.
 ; Other fields retain their unions, so a covered combination need not hide a whole choice.
-(fn/private inspect [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
+(fn inspect [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T unit/T signature/Error)
   (match (get pattern op)
     ((Or choices)
@@ -121,7 +121,7 @@
 
 ; Report redundant choices at their own sites, even when the whole disjunction is covered.
 ; Keep the tested row for the next choice or arm.
-(fn/private checked-row [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
+(fn checked-row [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T coverage/Pattern signature/Error)
   (let row (rebuild (shape pattern))
     (do
@@ -133,13 +133,13 @@
       (variant _ Ok row))))
 
 ; Checks earlier arms newest first and returns the coverage row for the next arm.
-(fn reachable [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))]
+(export/fn reachable [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))]
   (result/T coverage/Pattern signature/Error)
   (checked-row source pattern previous (lambda [p] p)))
 
 ; Verifies exhaustiveness from the newest-first list of retained rows.
 ; Reports any uncovered case at the supplied match site.
-(fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
+(export/fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
   (token reader/Form) (previous (list/T coverage/Pattern))] (result/T unit/T signature/Error)
   ; No arm can follow an unguarded wildcard after reachability checking.
   ; It can consume an opaque value without inspecting its cases.

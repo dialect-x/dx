@@ -5,20 +5,20 @@
 (import unicode-data :as data)
 
 ; Tests the separately emitted letter predicate.
-(import/fn letter "property" "is-letter" [i32/T] bool/T)
+(export/import/fn letter "property" "is-letter" [i32/T] bool/T)
 ; Tests the separately emitted decimal digit predicate.
-(import/fn digit "property" "is-digit" [i32/T] bool/T)
+(export/import/fn digit "property" "is-digit" [i32/T] bool/T)
 ; Tests the separately emitted whitespace predicate.
-(import/fn whitespace "property" "is-whitespace" [i32/T] bool/T)
+(export/import/fn whitespace "property" "is-whitespace" [i32/T] bool/T)
 ; Tests the separately emitted scalar predicate.
-(import/fn scalar "property" "is-scalar" [i32/T] bool/T)
+(export/import/fn scalar "property" "is-scalar" [i32/T] bool/T)
 
-(fn/private check [(name text/T) (code i32/T) (actual bool/T) (expected bool/T)] unit/T
+(fn check [(name text/T) (code i32/T) (actual bool/T) (expected bool/T)] unit/T
   (if (bool/= actual expected) ()
     (do (cli/eprintln (text/format name " mismatch at code point " code)) (cli/exit 1))))
 
 ; White_Space includes separators, the five ASCII whitespace controls and NEXT LINE.
-(fn/private scan [(at i32/T) (end i32/T) (category text/T)] unit/T
+(fn scan [(at i32/T) (end i32/T) (category text/T)] unit/T
   (if (= at end) ()
     (do
       (check "is-letter" at (letter at) (text/starts-with category "L"))
@@ -29,7 +29,7 @@
       (scan (+ at 1) end category))))
 
 ; A Last record supplies the category of the entire range after its First record.
-(fn/private row [(at i32/T) (line text/T)] i32/T
+(fn row [(at i32/T) (line text/T)] i32/T
   (if (text/= line "") at
     (let/* [
       (fields (text/split line ";"))

@@ -18,7 +18,7 @@
       (and (! (ref/same empty none)) (= (array/length none) 0)
         (= (array/get one 0) 42)))))
 
-(struct Row [(rank i32/T)])
+(export/struct Row [(rank i32/T)])
 
 (test "stable descending comparisons preserve row identity across halves"
   (let/* [
@@ -36,7 +36,7 @@
     (and (correct sorted) (ref/same (array/get rows 0) a)
       (do (array/sort-with rows descending) (correct rows)))))
 
-(fn/private stable [(keys (array/T i32/T)) (indices (array/T i32/T))] bool/T
+(fn stable [(keys (array/T i32/T)) (indices (array/T i32/T))] bool/T
   (let/* [
     (rows (array/map keys (lambda [key] (new Row key))))
     (original (array/clone rows))]
@@ -77,7 +77,7 @@
       (equal/same sorted expected)
       (do (array/sort-with items order/compare) (equal/same items expected)))))
 
-(struct Target [(value i32/T)])
+(export/struct Target [(value i32/T)])
 
 (test "descending searches compare a row with a distinct unordered key type" [seed]
   (let/* [

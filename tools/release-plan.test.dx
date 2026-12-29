@@ -2,16 +2,16 @@
 (import std/result)
 (import std/text)
 
-(fn/private roadmap [] text/T
+(fn roadmap [] text/T
   (text/format "| v0.4.0 | [Linux](one) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.4.0) |\n"
     "| v0.5.0 | [Lint](two) | [Candidate](#v050-release-milestone) |\n"
     "| v0.6.0 | [Streams](three) | [Planned](#v060-release-milestone) |\n\n"
     "## v0.5.0 release milestone\n\nCheck an external project.\n\n"
     "## v0.6.0 release milestone\n\nCheck streaming.\n"))
 
-(fn/private assets [] text/T "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")
+(fn assets [] text/T "dx-tools.tar.gz,dx-tools.tar.gz.sha256,dx.wasm,dx.wasm.sha256")
 
-(fn/private history [] text/T
+(fn history [] text/T
   (text/format "v0.4.0\ttag\n"
     "v0.4.0\tlatest\n"
     "v0.4.0\trelease\t" (assets) "\n"
@@ -19,9 +19,9 @@
     "v0.5.0\tmilestone\topen\ttwo\n"
     "v0.6.0\tmilestone\topen\tthree\n"))
 
-(fn/private notes [] text/T "# dX v0.5.0\n\nRun the linter.\n")
+(fn notes [] text/T "# dX v0.5.0\n\nRun the linter.\n")
 
-(fn/private valid [(entries text/T) (candidate text/T :default "")] bool/T
+(fn valid [(entries text/T) (candidate text/T :default "")] bool/T
   (result/is-ok (release-plan/check (roadmap) entries candidate (notes))))
 
 (test "three-part version tags exclude candidate suffixes, metadata and noncanonical versions"
@@ -132,13 +132,13 @@
     (result/is-err (release-plan/check (text/format (roadmap) "## v0.6.0 release milestone\n") (history) "" ""))
     (result/is-err (release-plan/check (roadmap) (history) "v0.7.0" (notes)))))
 
-(fn/private digits [(c text/T)] text/T (text/repeat c 64))
+(fn digits [(c text/T)] text/T (text/repeat c 64))
 
-(fn/private downloads [(tag text/T)] text/T
+(fn downloads [(tag text/T)] text/T
   (text/format tag "\tcommit\t" (digits "a") "\n"
     tag "\tdigests\t" (digits "b") "\t" (digits "c") "\t" (digits "d") "\t" (digits "e") "\n"))
 
-(fn/private saved-row [(tag text/T)] text/T
+(fn saved-row [(tag text/T)] text/T
   (text/format tag " " (digits "a") " " (digits "b") " " (digits "c") " " (digits "d") " " (digits "e")))
 
 (test "the commit, both files and both checksum files stay fixed across releases"

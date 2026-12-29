@@ -1,9 +1,9 @@
 (import std/tz-rule :as tz)
 
-(fn/private parse [(s text/T)] tz/T
+(fn parse [(s text/T)] tz/T
   (match (tz/try-parse s) ((Ok rule) rule) (_ (trap))))
 
-(fn/private change [(s text/T) (utc i32/T) (before i32/T) (after i32/T)] bool/T
+(fn change [(s text/T) (utc i32/T) (before i32/T) (after i32/T)] bool/T
   (let rule (parse s)
     (and
       (= (tz/offset-seconds rule (i64/from-i32 (- utc 1))) before)
@@ -56,7 +56,7 @@
       (= (tz/offset-seconds r (i64/literal "-10912726800")) -14400)
       (= (tz/offset-seconds r (i64/literal "14332834800")) -14400))))
 
-(fn/private invalid [(s text/T)] bool/T
+(fn invalid [(s text/T)] bool/T
   (match (tz/try-parse s) ((Err (InvalidRule _)) true) (_ false)))
 
 (test "POSIX footer parsing rejects malformed fields and unsupported rule forms"

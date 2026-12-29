@@ -3,7 +3,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private span [(form reader/Form)] text/T
+(fn span [(form reader/Form)] text/T
   (let kind (match (get form value)
     ((Group 40 _) "list")
     ((Group 91 _) "brackets")
@@ -18,7 +18,7 @@
     (text/format kind "@" (get form start) "-" (get form end))))
 
 ; Tree-sitter reads the same source and expected spans from each boundary call.
-(fn/private boundary [(source text/T) (expected text/T)] bool/T
+(fn boundary [(source text/T) (expected text/T)] bool/T
   (match (reader/read source)
     ((Ok {written forms}) (text/= (text/join (array/map forms span) " ") expected))
     (_ false)))

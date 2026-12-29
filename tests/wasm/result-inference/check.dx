@@ -6,7 +6,7 @@
 (import std/wasm)
 
 ; Imports in stripped commands must keep their original order after removing unused entries.
-(fn/private check-imports [(command bool/T)] unit/T
+(fn check-imports [(command bool/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok data) data) (_ (trap))))
     (items (match (wasm/imports bytes) ((Ok entries) entries) (_ (trap))))
@@ -19,11 +19,11 @@
         (Link {module "host" name "check" descriptor (Function _)} (Empty))) ())
       (_ (trap)))))
 
-(fn/private replace [(source text/T) (before text/T) (after text/T)] text/T
+(fn replace [(source text/T) (before text/T) (after text/T)] text/T
   (if (text/contains source before) (text/replace source before after)
     (do (cli/eprintln (text/format "Missing inferred annotation " before)) (trap))))
 
-(fn/private explicit [(name text/T) (source text/T)] text/T
+(fn explicit [(name text/T) (source text/T)] text/T
   (match name
     ("direct" (replace source " _ " " i32/T "))
     ("generic" (replace (replace source " _ (lambda" " (-> A) (lambda") " _ x)" " T x)"))
@@ -34,7 +34,7 @@
     (_ (trap))))
 
 ; Writes explicit versions of the same programs for byte comparisons.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array group :rest names)
       (do

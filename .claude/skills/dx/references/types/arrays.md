@@ -4,7 +4,7 @@
 
 Use `array/type` to give a WasmGC array a distinct dX type.
 Without options, `(array/type Values (array/T i32/T))` declares a final array without a parent.
-Use `array/type/private` for a declaration local to its namespace.
+Use `array/type` for a declaration local to its namespace.
 Use ordinary array types and aliases when you want structural compatibility.
 Two declarations with matching layouts can still share the same Wasm heap type across modules.
 

@@ -4,7 +4,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private matrix [(cases (array/T sample/Case)) (total i32/T) (denied i32/T) (silent i32/T)] bool/T
+(fn matrix [(cases (array/T sample/Case)) (total i32/T) (denied i32/T) (silent i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
@@ -19,7 +19,7 @@
             ({path (Some _) expected true runs (:array run)} (or (get c unresolved) (> (get run calls) 0)))
             (_ false))))))))
 
-(fn/private rotations [(cases (array/T sample/Case)) (suffix text/T)] bool/T
+(fn rotations [(cases (array/T sample/Case)) (suffix text/T)] bool/T
   (and
     (matrix cases 128 80 0)
     (array/all cases (lambda [c]
@@ -83,8 +83,8 @@
       (match (array/get cases 77) ({runs (:array {calls 0 result 42})} true) (_ false))
       (match (array/get cases 79) ({runs (:array {calls 1 result 7})} true) (_ false)))))
 
-(fn/private fixture [] text/T
-  "(fn root [(flag bool/T)] i32/T (+ (invoke safe) (invoke host)))")
+(fn fixture [] text/T
+  "(export/fn root [(flag bool/T)] i32/T (+ (invoke safe) (invoke host)))")
 
 (test "a collision needs exactly one root and the original pair of visits"
   (let/* [
@@ -93,11 +93,11 @@
     (original (array/get cases 0))
     (reversed (array/get cases 1))]
     (and
-      (= (array/length (sample/payloads "(fn root [(flag bool/T)] i32/T 0)")) 0)
+      (= (array/length (sample/payloads "(export/fn root [(flag bool/T)] i32/T 0)")) 0)
       (= (array/length (sample/alternatives "no root")) 0)
       (= (array/length (sample/partial (text/format source source))) 0)
-      (text/= (get original text) "(fn root [(flag bool/T)] i32/T :effects [] (+ (invoke safe) (invoke host)))")
-      (text/= (get reversed text) "(fn root [(flag bool/T)] i32/T :effects [] (+ (invoke host) (invoke safe)))")
+      (text/= (get original text) "(export/fn root [(flag bool/T)] i32/T :effects [] (+ (invoke safe) (invoke host)))")
+      (text/= (get reversed text) "(export/fn root [(flag bool/T)] i32/T :effects [] (+ (invoke host) (invoke safe)))")
       (array/all (array/literal _ original reversed) (lambda [c]
         (match c
           ({path (Some (:array "root" "invoke" "read")) runs (:array
@@ -107,7 +107,7 @@
         ((Some generated) (matrix generated 128 80 0))
         (_ false)))))
 
-(fn/private order [(cases (array/T sample/Case))] bool/T
+(fn order [(cases (array/T sample/Case))] bool/T
   (and
     (matrix cases 128 80 0)
     (match (array/get cases 0)

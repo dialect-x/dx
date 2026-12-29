@@ -5,7 +5,7 @@
 (import abi-fixture :as fixture)
 (import phantom-ring)
 
-(fn/private arguments [(a text/T)] (array/T text/T)
+(fn arguments [(a text/T)] (array/T text/T)
   (array/literal text/T
     "(FnRef extern/T)"
     "(FnRef [])"
@@ -38,7 +38,7 @@
     "(Nullable b/Read)"))
 
 ; Force the compact encoding with wide signatures and long common prefixes.
-(fn/private compact [(a text/T) (b text/T)] (array/T text/T)
+(fn compact [(a text/T) (b text/T)] (array/T text/T)
   (let/* [
     (long (text/format a "/Marker" (text/repeat "x" 64)))
     (wide (text/format "(FnRef " (text/repeat "i32/T " 72)))
@@ -47,62 +47,62 @@
       (text/format long "A") (text/format long "B")))]
     (array/map leaves (lambda [leaf] (phantom-ring/chain leaf)))))
 
-(fn/private types [(deep bool/T) (client bool/T)] (array/T text/T)
+(fn types [(deep bool/T) (client bool/T)] (array/T text/T)
   (let args (if deep
     (if client (compact "first" "second") (compact "a" "b"))
     (arguments (if client "left" "a")))
     (array/map args (lambda [arg] (text/format "(t/Tag " arg ")")))))
 
 ; Fixed-width names let negative checks change a single import without changing its type.
-(fn/private field [(i i32/T)] text/T (text/format "make" (+ 100 i)))
+(fn field [(i i32/T)] text/T (text/format "make" (+ 100 i)))
 
-(fn/private provider [(items (array/T text/T))] text/T
+(fn provider [(items (array/T text/T))] text/T
   (text/format "(import app/a) (import app/b) (import app/tag :as t)\n"
     (text/join (array/map-indexed items (lambda [i type]
-      (text/format "(fn " (field i) " [] " type " (new " type " " (+ i 10) "))"))) "\n")
-    "\n(fn value [(i i32/T)] eq/T (match i "
+      (text/format "(export/fn " (field i) " [] " type " (new " type " " (+ i 10) "))"))) "\n")
+    "\n(export/fn value [(i i32/T)] eq/T (match i "
     (text/join (array/map-indexed items (lambda [i _]
       (text/format "(" i " (eq/of-ref (" (field i) ")))"))) " ")
     " (_ (trap))))\n"))
 
-(fn/private consumer [(items (array/T text/T)) (deep bool/T)] text/T
+(fn consumer [(items (array/T text/T)) (deep bool/T)] text/T
   (text/format (if deep
-    "(import app/tag :as t) (import app/b :as second) (import app/a :as first)\n(fn pad [] (array/T bool/T) (array/literal bool/T))\n"
+    "(import app/tag :as t) (import app/b :as second) (import app/a :as first)\n(export/fn pad [] (array/T bool/T) (array/literal bool/T))\n"
     "(import app/a :as left) (import app/b) (import app/tag :as t)\n")
-    "(import/fn value \"p\" \"value\" [i32/T] eq/T)\n"
+    "(export/import/fn value \"p\" \"value\" [i32/T] eq/T)\n"
     (text/join (array/init (array/length items) (lambda [at]
       (let/* [
         (i (if deep (- (- (array/length items) 1) at) at))
         (type (array/get items i))]
-        (text/format "(import/fn factory" i " \"p\" \"" (field i) "\" [] " type ")\n"
-          "(fn " (field i) " [] " type " (factory" i "))\n"
-          "(fn read" i " [] i32/T (get (" (field i) ") value))\n"
-          "(fn check" i " [(n i32/T)] bool/T (ref/test " type " (if (= n -1) (eq/of-ref (" (field i) ")) (value n))))\n"
-          "(fn cast" i " [(n i32/T)] i32/T (get (ref/cast " type " (value n)) value))\n")))) "\n")))
+        (text/format "(export/import/fn factory" i " \"p\" \"" (field i) "\" [] " type ")\n"
+          "(export/fn " (field i) " [] " type " (factory" i "))\n"
+          "(export/fn read" i " [] i32/T (get (" (field i) ") value))\n"
+          "(export/fn check" i " [(n i32/T)] bool/T (ref/test " type " (if (= n -1) (eq/of-ref (" (field i) ")) (value n))))\n"
+          "(export/fn cast" i " [(n i32/T)] i32/T (get (ref/cast " type " (value n)) value))\n")))) "\n")))
 
-(fn/private stem [(deep bool/T)] text/T (if deep "tag-compact" "tag-reference"))
+(fn stem [(deep bool/T)] text/T (if deep "tag-compact" "tag-reference"))
 
 ; Generates independent providers and consumers whose imports use different aliases.
-(fn sources [] unit/T
+(export/fn sources [] unit/T
   (array/for-each (array/literal bool/T false true) (lambda [deep]
     (do
       (fixture/save (stem deep) (provider (types deep false)))
       (fixture/save (text/format (stem deep) "-client") (consumer (types deep true) deep))))))
 
 ; Include the namespace and both byte lengths to distinguish an import from an export.
-(fn/private encoded [(i i32/T)] text/T
+(fn encoded [(i i32/T)] text/T
   (fixture/escaped (fixture/require (utf8/encode (text/format "\u0001p\u0007" (field i))) "factory")))
 
-(fn/private mismatch [(client text/T) (i i32/T) (j i32/T)] unit/T
+(fn mismatch [(client text/T) (i i32/T) (j i32/T)] unit/T
   (match (text/split client (encoded i))
     ((:array before after)
       (fixture/reject (text/format before (encoded j) after) (text/format "p::" (field j))))
     (_ (do (cli/eprintln (text/format "Expected one import of " (field i))) (cli/exit 1)))))
 
-(fn/private expect [(call text/T) (value i32/T)] unit/T
+(fn expect [(call text/T) (value i32/T)] unit/T
   (cli/println (text/format "(assert_return (invoke " call ") (i32.const " value "))")))
 
-(fn/private check [(client text/T) (indices (array/T i32/T)) (i i32/T) (deep bool/T)] unit/T
+(fn check [(client text/T) (indices (array/T i32/T)) (i i32/T) (deep bool/T)] unit/T
   (do
     (expect (text/format "\"read" i "\"") (+ i 10))
     (expect (text/format "\"check" i "\" (i32.const -1)") 1)
@@ -119,7 +119,7 @@
                 (mismatch client i j) ())))))))))
 
 ; Checks every pair of erased tags and rejects mismatched typed factories.
-(fn matrix [(variants (array/T text/T)) (deep bool/T)] unit/T
+(export/fn matrix [(variants (array/T text/T)) (deep bool/T)] unit/T
   (let indices (array/init (array/length (types deep false)) (lambda [i] i))
     (array/for-each variants (lambda [source]
       (do

@@ -21,7 +21,7 @@ Write `:priority [compilation]` or `:priority [compilation optimization]` after 
 Use unsigned decimal integers from 0 through 4294967295 without leading zeros.
 
 ```dx
-(fn/private adjust [(value i32/T)] i32/T :effects [] :priority [1 10]
+(fn adjust [(value i32/T)] i32/T :effects [] :priority [1 10]
   (+ value 1))
 
 (fn run [] i32/T :priority [0]
@@ -45,7 +45,7 @@ A value of 32 means about once per invocation, 31 means half as often and 33 mea
 The self-hosted compiler accepts a raw decimal byte from 0 through 255 for round trips.
 
 ```dx
-(fn/private inc [(n i32/T)] i32/T (+ n 1))
+(fn inc [(n i32/T)] i32/T (+ n 1))
 
 (fn run [] i32/T :priority [2]
   (call/frequency 32 (inc (call/frequency 32 (inc 40)))))
@@ -68,8 +68,8 @@ The total can be less than 100 when some targets are unknown.
 ```dx
 (table t funcref 2)
 (elements t 0 [inc dec])
-(fn/private inc [(x i32/T)] i32/T (+ x 1))
-(fn/private dec [(x i32/T)] i32/T (- x 1))
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn dec [(x i32/T)] i32/T (- x 1))
 (fn run [(slot i32/T)] i32/T
   (call/targets [(inc 75) (dec 25)] :frequency 32
     (table/call t slot [i32/T] i32/T 41)))

@@ -3,7 +3,7 @@ build_trace
 cat >>"$work/closure-capture.dx" <<'EOF'
 
 ; Compares the identities of independent named closures.
-(fn same [] bool/T (ref/same (named) (named)))
+(export/fn same [] bool/T (ref/same (named) (named)))
 (export "same" same)
 EOF
 for name in target capture local immediate; do

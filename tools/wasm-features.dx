@@ -4,16 +4,16 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private offset [(error wasm/NameSectionError)] i32/T
+(fn offset [(error wasm/NameSectionError)] i32/T
   (match error
     ((:or (InvalidUtf8 at) (TrailingBytes at) (UnsortedIndex at)) at)
     ((Read (:or (UnexpectedEnd at) (InvalidMagic at) (UnsupportedVersion at) (LengthTooLong at)
       (LengthOverflow at) (PayloadOutOfBounds at) (UnknownSection at) (SectionOutOfOrder at))) at)))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private display [(features (array/T wasm/TargetFeature))] unit/T
+(fn display [(features (array/T wasm/TargetFeature))] unit/T
   (let out (text/builder)
     (do (text/append out "(target-features")
       (array/for-each features (lambda [feature]

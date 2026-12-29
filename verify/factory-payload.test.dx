@@ -5,7 +5,7 @@
 (import std/json)
 (import std/text)
 
-(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (ticks i32/T)] bool/T
+(fn matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (ticks i32/T)] bool/T
   (and
     (= (array/length cases) total)
     (= (array/count-if cases (lambda [c] (get c expected))) denied)
@@ -15,7 +15,7 @@
       (and
         (text/= (get c replay) (text/replace (get c text) " :effects [tick]" ""))
         (match c
-          ({runs (:array {input 0} {input 1}) queries (:array (:array "5 5" _))}
+          ({runs (:array {input 0} {input 1}) queries (:array (:array "5 12" _))}
             (bool/= (get c expected) (= (get (array/get (get c runs) (get c input)) calls) 1)))
           (_ false)))))))
 
@@ -32,7 +32,7 @@
         (_ false))
       (match (array/get cases 287)
         ({use (Invoke) expected true input 1 runs (:array {ticks 2 calls 0 result 11} {ticks 0 calls 1 result 7})
-          queries (:array (:array "5 5" query))}
+          queries (:array (:array "5 12" query))}
           (and
             (text/contains (get (array/get cases 287) text) "(return (variant _ Ok f))")
             (text/contains query "(result/T (FnRef i32/T :effects [(row 1)]) i32/T) :effects [tick]")))
@@ -77,7 +77,7 @@
       (text/contains (get (array/get cases 48) text) "(let saved (variant _ Some (lambda [] (f))) saved)")
       (text/contains (get (array/get cases 96) text) "(let h (lambda [] (f)) (variant _ Some h))")
       (text/contains (get (array/get cases 479) text) "(option/T (FnRef i32/T :effects [(call f)]))")
-      (text/contains (get (array/get cases 479) text) "(fn invoke [(v (option/T (FnRef i32/T)))]"))))
+      (text/contains (get (array/get cases 479) text) "(export/fn invoke [(v (option/T (FnRef i32/T)))]"))))
 
 (test "only the second option asks for a comparison with the previous module"
   (let cases (model/optional-results)

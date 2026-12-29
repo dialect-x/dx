@@ -5,10 +5,10 @@
 (import std/result)
 (import std/vector)
 
-(fn/private sequence [(length i32/T)] byte-array/T
+(fn sequence [(length i32/T)] byte-array/T
   (byte-array/of-array (array/init length (lambda [at] (i32/& at 255)))))
 
-(fn/private sizes [(length i32/T) (limit i32/T)] (array/T i32/T)
+(fn sizes [(length i32/T) (limit i32/T)] (array/T i32/T)
   (let/* [
     (bytes (sequence length))
     (seen ((vector/create i32/T)))
@@ -22,7 +22,7 @@
         (variant (result/T unit/T text/T) Ok ())))))]
     (if (and (result/is-ok done) (= (array/get next 0) length)) (array/of-vector seen) (trap))))
 
-(fn/private same [(left (array/T i32/T)) (right (array/T i32/T))] bool/T
+(fn same [(left (array/T i32/T)) (right (array/T i32/T))] bool/T
   (and (= (array/length left) (array/length right))
     (array/all (array/init (array/length left) (lambda [at] at)) (lambda [at] (= (array/get left at) (array/get right at))))))
 
@@ -45,13 +45,13 @@
     (and (= (array/get calls 0) 2) (match done ((Err "full") true) (_ false)))))
 
 ; Replays rows as reads and counts the calls.
-(fn/private reader [(rows (array/T (result/T (option/T byte-array/T) text/T))) (calls (array/T i32/T))]
+(fn reader [(rows (array/T (result/T (option/T byte-array/T) text/T))) (calls (array/T i32/T))]
   (-> (result/T (option/T byte-array/T) text/T))
   (lambda []
     (let at (array/get calls 0)
       (do (array/set calls 0 (+ at 1)) (array/get rows at)))))
 
-(fn/private row [(length i32/T)] (result/T (option/T byte-array/T) text/T)
+(fn row [(length i32/T)] (result/T (option/T byte-array/T) text/T)
   (variant _ Ok (variant _ Some (sequence length))))
 
 (test "reading skips empty chunks and ends at None"

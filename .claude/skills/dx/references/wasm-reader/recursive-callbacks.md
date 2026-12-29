@@ -15,11 +15,11 @@ Even a function that no instruction uses contributes to the group’s identity a
 For example, a continuation can precede its callback.
 
 ```dx
-(cont/type/private Job Step :wasm/open)
-(fn/type/private Step (FnRef (Nullable Job) i32/T))
+(cont/type Job Step :wasm/open)
+(fn/type Step (FnRef (Nullable Job) i32/T))
 (wasm/rec [Job Step])
 
-(fn/private step [(next (Nullable Job))] i32/T :wasm/type Step
+(fn step [(next (Nullable Job))] i32/T :wasm/type Step
   (match next (null 42) ((non-null job) (cont/resume job (ref/null Job)))))
 
 ; Runs the recovered callback through its declared continuation.

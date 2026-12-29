@@ -3,86 +3,86 @@
 (import std/text)
 
 ; Verifies the complete sequence of marked calls and resets the trace.
-(import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
+(export/import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Reuses the same predecessor twice at each inference step.
-(import/fn shared "siblings" "shared" [i32/T] i32/T)
+(export/import/fn shared "siblings" "shared" [i32/T] i32/T)
 ; Propagates a callback input through a chain of aliases.
-(import/fn run0 "siblings" "run0" [i32/T] i32/T)
+(export/import/fn run0 "siblings" "run0" [i32/T] i32/T)
 ; Nests untyped single bindings.
-(import/fn run1 "siblings" "run1" [i32/T] i32/T)
+(export/import/fn run1 "siblings" "run1" [i32/T] i32/T)
 ; Nests sequential binding lists.
-(import/fn run2 "siblings" "run2" [i32/T] i32/T)
+(export/import/fn run2 "siblings" "run2" [i32/T] i32/T)
 ; Nests typed single bindings.
-(import/fn run3 "siblings" "run3" [i32/T] i32/T)
+(export/import/fn run3 "siblings" "run3" [i32/T] i32/T)
 ; Wraps typed initializers in a sequence.
-(import/fn run4 "siblings" "run4" [i32/T] i32/T)
+(export/import/fn run4 "siblings" "run4" [i32/T] i32/T)
 ; Alternates explicit and inferred generic instantiations.
-(import/fn specialized "applications" "specialized" [] i32/T)
+(export/import/fn specialized "applications" "specialized" [] i32/T)
 ; Applies identity closures repeatedly.
-(import/fn plain "applications" "plain" [] i32/T)
+(export/import/fn plain "applications" "plain" [] i32/T)
 ; Captures a step and returns from alternate closures.
-(import/fn captured "applications" "captured" [i32/T] i32/T)
+(export/import/fn captured "applications" "captured" [i32/T] i32/T)
 ; Marks each direct generic call.
-(import/fn touched "annotations" "touched" [] i32/T)
+(export/import/fn touched "annotations" "touched" [] i32/T)
 ; Marks each explicit application.
-(import/fn applied "annotations" "applied" [] i32/T)
+(export/import/fn applied "annotations" "applied" [] i32/T)
 ; Marks each native function reference call.
-(import/fn native "annotations" "native" [] i32/T)
+(export/import/fn native "annotations" "native" [] i32/T)
 ; Distinguishes nested references with different targets.
-(import/fn distinct "annotations" "distinct" [] i32/T)
+(export/import/fn distinct "annotations" "distinct" [] i32/T)
 ; Destructures a sequence of explicitly typed pairs.
-(import/fn deep "annotations" "deep" [] i32/T)
+(export/import/fn deep "annotations" "deep" [] i32/T)
 ; Constructs and destructures annotated pairs.
-(import/fn nested "annotations" "nested" [] i32/T)
+(export/import/fn nested "annotations" "nested" [] i32/T)
 ; Returns before the next argument can run.
-(import/fn annotations-early "annotations" "early" [] i32/T)
+(export/import/fn annotations-early "annotations" "early" [] i32/T)
 ; Checks repeated array ascriptions.
-(import/fn ascribed "annotations" "ascribed" [] i32/T)
+(export/import/fn ascribed "annotations" "ascribed" [] i32/T)
 ; Projects the innermost value through typed pairs.
-(import/fn projected "records" "projected" [] i32/T)
+(export/import/fn projected "records" "projected" [] i32/T)
 ; Destructures explicitly typed records.
-(import/fn records "records" "records" [] i32/T)
+(export/import/fn records "records" "records" [] i32/T)
 ; Destructures inferred records.
-(import/fn inferred-records "records" "inferred-records" [] i32/T)
+(export/import/fn inferred-records "records" "inferred-records" [] i32/T)
 ; Unwraps explicitly typed variants.
-(import/fn variants "records" "variants" [] i32/T)
+(export/import/fn variants "records" "variants" [] i32/T)
 ; Unwraps inferred variants.
-(import/fn inferred "records" "inferred" [] i32/T)
+(export/import/fn inferred "records" "inferred" [] i32/T)
 ; Returns before constructing the second field.
-(import/fn records-early "records" "early" [] i32/T)
+(export/import/fn records-early "records" "early" [] i32/T)
 ; Completes a chain of field assignments.
-(import/fn run-writes "records" "run-writes" [] i32/T)
+(export/import/fn run-writes "records" "run-writes" [] i32/T)
 ; Returns before evaluating the assigned value.
-(import/fn receiver-exit "records" "receiver-exit" [] bool/T)
+(export/import/fn receiver-exit "records" "receiver-exit" [] bool/T)
 ; Returns after evaluating the receiver.
-(import/fn rhs-exit "records" "rhs-exit" [] i32/T)
+(export/import/fn rhs-exit "records" "rhs-exit" [] i32/T)
 ; Writes fields in source order.
-(import/fn ordered "records" "ordered" [] unit/T :wasm/type (FnRef unit/T))
+(export/import/fn ordered "records" "ordered" [] unit/T :wasm/type (FnRef unit/T))
 ; Interrupts a chain of nested field assignments.
-(import/fn stop "records" "stop" [] i32/T)
+(export/import/fn stop "records" "stop" [] i32/T)
 ; Counts nullable links or returns at the innermost initializer.
-(import/fn links "nullable" "run" [bool/T] i32/T)
+(export/import/fn links "nullable" "run" [bool/T] i32/T)
 
-(fn/private expect [(name text/T) (actual i32/T) (expected i32/T)] unit/T
+(fn expect [(name text/T) (actual i32/T) (expected i32/T)] unit/T
   (if (= actual expected) ()
     (do (cli/eprintln (text/format name " expected " expected ", got " actual)) (cli/exit 1))))
 
-(fn/private marked [(name text/T) (actual i32/T) (expected i32/T) (order (array/T i32/T))] unit/T
+(fn marked [(name text/T) (actual i32/T) (expected i32/T) (order (array/T i32/T))] unit/T
   (do
     (expect name actual expected)
     (expect-order name order)))
 
-(fn/private expect-order [(name text/T) (order (array/T i32/T))] unit/T
+(fn expect-order [(name text/T) (order (array/T i32/T))] unit/T
   (if (matches order) ()
     (do (cli/eprintln (text/format "Unexpected evaluation order in " name)) (cli/exit 1))))
 
-(fn/private descending [(depth i32/T)] (array/T i32/T)
+(fn descending [(depth i32/T)] (array/T i32/T)
   (array/init (+ depth 1) (lambda [i] (if (= i depth) 42 (- (- depth 1) i)))))
 
-(fn/private touches [(first i32/T)] (array/T i32/T)
+(fn touches [(first i32/T)] (array/T i32/T)
   (array/init 4001 (lambda [i] (if (= i 0) first 3))))
 
-(fn/private check-annotations [] unit/T
+(fn check-annotations [] unit/T
   (do
     (marked "touch" (touched) 5 (touches 5))
     (marked "apply" (applied) 6 (touches 6))
@@ -93,7 +93,7 @@
     (marked "annotation exit" (annotations-early) 7 (array/literal _ 7))
     (marked "ascription" (ascribed) 42 (array/literal _ 42))))
 
-(fn/private check-records [] unit/T
+(fn check-records [] unit/T
   (let order (descending 160)
     (do
       (marked "projected" (projected) 42 order)
@@ -110,7 +110,7 @@
       (marked "interrupted writes" (stop) 9 (array/literal _ 9)))))
 
 ; Checks inferred inputs, captured arguments and side effects at the default stack size.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (expect "shared" (shared 41) 42)
     (expect "aliases" (run0 41) 42)

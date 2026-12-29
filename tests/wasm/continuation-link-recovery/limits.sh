@@ -1,7 +1,7 @@
 # A public record exposes all three continuation declarations, including private ancestors.
 assemble box
 prepare box run
-test "$(grep -Fo '(cont/type ' "$work/box-1.dx" | wc -l)" -eq 3
+test "$(grep -Fo '(export/cont/type ' "$work/box-1.dx" | wc -l)" -eq 3
 assemble nested
 prepare nested run
 

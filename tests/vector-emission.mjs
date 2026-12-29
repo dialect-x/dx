@@ -187,7 +187,7 @@ export function checkVectorEmission(compile, assemble) {
     assert.ok(!cases.has(key), key)
     const params = pair ? `(x ${pair}/T) (y ${pair}/T)` : '(n i32/T)'
     const types = pair ? pair + ' ' + pair : 'i32'
-    functions.push(`(fn ${key} [${params}] ${result}/T ${body})`)
+    functions.push(`(export/fn ${key} [${params}] ${result}/T ${body})`)
     instructions.push(`(func (export "${key}") (param ${types}) (result ${result === 'bool' ? 'i32' : result}) ${wat})`)
     cases.set(key, inputs)
   }

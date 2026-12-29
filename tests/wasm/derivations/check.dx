@@ -2,30 +2,30 @@
 (import std/iter)
 
 ; Matches the uniform tag representation without deriving any operations in the client.
-(struct Tag [(index i32/T)] :wasm/open :wasm/structural)
+(export/struct Tag [(index i32/T)] :wasm/open :wasm/structural)
 ; Carries the mutable array between calls without exposing its elements.
-(type/alias Tags arrayref)
+(export/type Tags arrayref)
 
 ; Obtains a freshly allocated array of all tags.
-(import/fn values "large" "values" [] Tags)
+(export/import/fn values "large" "values" [] Tags)
 ; Reads the generated array length.
-(import/fn size "large" "size" [Tags] i32/T)
+(export/import/fn size "large" "size" [Tags] i32/T)
 ; Loads a tag from the generated array.
-(import/fn at "large" "at" [Tags i32/T] Tag)
+(export/import/fn at "large" "at" [Tags i32/T] Tag)
 ; Hashes a tag from the large enumeration.
-(import/fn code "large" "code" [Tag] i32/T)
+(export/import/fn code "large" "code" [Tag] i32/T)
 
 ; Obtains a tag from an independent allocation.
-(import/fn make "ordered" "make" [i32/T] Tag)
+(export/import/fn make "ordered" "make" [i32/T] Tag)
 ; Hashes a tag from the ordered enumeration.
-(import/fn hash "ordered" "code" [Tag] i32/T)
+(export/import/fn hash "ordered" "code" [Tag] i32/T)
 ; Checks derived structural equality.
-(import/fn same "ordered" "same" [Tag Tag] bool/T)
+(export/import/fn same "ordered" "same" [Tag Tag] bool/T)
 ; Compares two tags in declaration order.
-(import/fn compare "ordered" "compare" [Tag Tag] i32/T)
+(export/import/fn compare "ordered" "compare" [Tag Tag] i32/T)
 
 ; Checks both arrays across the fixed-array construction limit.
-(fn fresh [] bool/T
+(export/fn fresh [] bool/T
   (let/* [
     (left (values))
     (right (values))]
@@ -37,7 +37,7 @@
           (and (bool/! (ref/same a b)) (= (code a) i) (= (code b) i))))))))
 
 ; Compares every pair against its indices across the signed single-byte boundary.
-(fn pairs [] bool/T
+(export/fn pairs [] bool/T
   (let/* [
     (left (array/init 128 make))
     (right (array/init 128 make))]

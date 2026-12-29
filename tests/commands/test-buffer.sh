@@ -12,9 +12,9 @@ cd -P "$work"
 export DX_COMPILER=$compiler DX_CACHE_DIR="$PWD/cache"
 mkdir -p .input/app .input/provider
 printf '%s' '(library "numbers" (expose math))' >.input/provider/lib.dx
-printf '%s' '(fn two [] i32/T 2)' >.input/provider/math.dx
+printf '%s' '(export/fn two [] i32/T 2)' >.input/provider/math.dx
 printf '%s' '(library "app" (depend n (path "../provider")))' >.input/app/lib.dx
-printf '%s' '(fn three [] i32/T 3)' >.input/app/local.dx
+printf '%s' '(export/fn three [] i32/T 3)' >.input/app/local.dx
 file=.input/app/probe.test.dx
 args=(--workspace .input --stdin-file "$file")
 probe='(import local)
@@ -64,7 +64,7 @@ run 0 '' --workspace .input --list "$file"
 printf '%s:1:15 saved\n' "$file" | cmp - out
 
 # A dependency edit must bypass a saved listing even when the suite itself is unchanged.
-run 1 '(fn two [] i32/T 2)' --workspace .input --list --stdin-import .input/provider/math.dx "$file"
+run 1 '(export/fn two [] i32/T 2)' --workspace .input --list --stdin-import .input/provider/math.dx "$file"
 [[ ! -s out ]] || exit 1
 grep -Fq 'not an editable import' err
 check_saved_listing
@@ -75,8 +75,8 @@ cd 'nested project'
 printf '%s\n' '(library "shop" (source "src") (expose cost))' >shop/lib.dx
 module=shop/src/price.dx
 suite=./shop/tests/bill.test.dx
-printf '%s\n' '(fn base [] i32/T 41)' >"$module"
-printf '%s\n' '(import price)' '(fn total [] i32/T (+ 1 (price/base)))' >shop/src/cost.dx
+printf '%s\n' '(export/fn base [] i32/T 41)' >"$module"
+printf '%s\n' '(import price)' '(export/fn total [] i32/T (+ 1 (price/base)))' >shop/src/cost.dx
 printf '%s\n' '(import cost)' '(test "pay" (= (cost/total) 42))' '(test "pass" true)' >"$suite"
 cp "$suite" original
 saved=(--workspace . --find-library --filter pay)
@@ -86,20 +86,20 @@ success() {
 }
 run 0 '' "${saved[@]}" "$suite"
 success
-run 0 '(fn base [] i32/T (compile (+ 20 21)))' "${changed[@]}"
+run 0 '(export/fn base [] i32/T (compile (+ 20 21)))' "${changed[@]}"
 success
-run 0 '(fn base [] i32/T 44)' "${changed[@]}" --list
+run 0 '(export/fn base [] i32/T 44)' "${changed[@]}" --list
 printf '%s:2:13 pay\n' "$suite" | cmp - out
-run 1 '(fn base [] i32/T 44)' "${changed[@]}"
+run 1 '(export/fn base [] i32/T 44)' "${changed[@]}"
 printf '0 passed, 1 failed, 0 file errors\n' | cmp - out
 printf '%s\n' "$suite:2:13: FAIL pay (returned false)" '  (= (cost/total) 42)' \
   '  expected: 42' '    actual: 45' | cmp - err
 for mode in run list; do
   options=("${saved[@]}")
   if [[ $mode == list ]]; then options+=(--list); fi
-  run 1 '(fn base [] i32/T true)' "${options[@]}" --stdin-import "$module" "$suite"
+  run 1 '(export/fn base [] i32/T true)' "${options[@]}" --stdin-import "$module" "$suite"
   [[ ! -s out ]] || exit 1
-  printf '%s\n' "$PWD/$module:1:19: function result expects i32/T, got bool/T" | cmp - err
+  printf '%s\n' "$PWD/$module:1:26: function result expects i32/T, got bool/T" | cmp - err
   run 1 $'\xff' "${options[@]}" --stdin-import "$module" "$suite"
   [[ ! -s out ]] || exit 1
   printf '%s\n' '<stdin>: invalid UTF-8' | cmp - err
@@ -110,7 +110,7 @@ for mode in run list; do
 done
 run 0 '' "${saved[@]}" "$suite"
 success
-printf '%s\n' '(fn base [] i32/T 41)' | cmp - "$module"
+printf '%s\n' '(export/fn base [] i32/T 41)' | cmp - "$module"
 cmp original "$suite"
 
 # A failing documentation test must keep its physical location even in a CRLF module.
@@ -122,18 +122,18 @@ cat >examples <<'DX'
 ; (test "pay example"
 ;   (= (cost/total) 42))
 ; ```
-(fn amount [] i32/T (cost/total))
+(export/fn amount [] i32/T (cost/total))
 (test "pay ordinary" (> (amount) 0))
 DX
 while IFS= read -r line; do printf '%s\r\n' "$line"; done <examples >|"$suite"
 cp "$suite" annotated
-run 0 '(fn base [] i32/T 44)' "${changed[@]}" --list
+run 0 '(export/fn base [] i32/T 44)' "${changed[@]}" --list
 printf '%s\n' "$suite:6:5 pay example" "$suite:9:22 pay ordinary" | cmp - out
-run 1 '(fn base [] i32/T 44)' "${changed[@]}"
+run 1 '(export/fn base [] i32/T 44)' "${changed[@]}"
 printf '%s\n' "ok $suite · pay ordinary" '1 passed, 1 failed, 0 file errors' | cmp - out
 printf '%s\n' "$suite:6:5: FAIL pay example (returned false)" '  (= (cost/total) 42)' \
   '  expected: 42' '    actual: 45' | cmp - err
-run 0 '(fn base [] i32/T 41)' "${changed[@]}"
+run 0 '(export/fn base [] i32/T 41)' "${changed[@]}"
 grep -Fxq '2 passed, 0 failed, 0 file errors' out
 cmp annotated "$suite"
 
@@ -151,8 +151,8 @@ cmp annotated "$suite"
 items=shop/src/items.dx
 cat >"$items" <<'DX'
 (import price)
-(fn select [] i32/T 1)
-(fn/private amount [] i32/T (+ 1 (price/base)))
+(export/fn select [] i32/T 1)
+(fn amount [] i32/T (+ 1 (price/base)))
 (test "total" (= (amount) 42))
 DX
 named=(--workspace . --as-module)
@@ -171,7 +171,7 @@ run 0 "$draft" "${named[@]}" --list --stdin-file "$items"
 printf '%s:4:15 draft\n' "$items" | cmp - out
 run 1 "$draft" "${named[@]}" --stdin-file "$items"
 grep -Fxq "$items:4:15: FAIL draft (returned false)" err
-run 1 '(fn base [] i32/T 42)' "${named[@]}" --stdin-import "$module" "$items"
+run 1 '(export/fn base [] i32/T 42)' "${named[@]}" --stdin-import "$module" "$items"
 grep -Fxq '    actual: 43' err
 run 0 '' "${named[@]}" "$items"
 grep -Fxq "ok $items · total" out
@@ -183,7 +183,7 @@ run 2 '' --as-module shop
 
 # The example reader must leave malformed source for the compiler's byte diagnostic.
 printf '; @example\n\377' >|"$suite"
-run 1 '(fn base [] i32/T 41)' "${changed[@]}" --list
+run 1 '(export/fn base [] i32/T 41)' "${changed[@]}" --list
 printf '%s\n' 'shop/tests/bill.test.dx: invalid UTF-8 at byte 11' | cmp - err
-run 1 '(fn base [] i32/T 41)' "${changed[@]}"
+run 1 '(export/fn base [] i32/T 41)' "${changed[@]}"
 printf '%s\n' 'shop/tests/bill.test.dx: invalid UTF-8 at byte 11' | cmp - err

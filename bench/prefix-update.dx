@@ -4,7 +4,7 @@
 (import std/radix-trie :as trie)
 (import std/text)
 
-(fn/private compare [(selected (-> i32/T bool/T))] unit/T
+(fn compare [(selected (-> i32/T bool/T))] unit/T
   (let/* [
     (keys (prefix/routes 4096))
     (tree (prefix/build keys))

@@ -1,7 +1,7 @@
 (import std/array)
 (import std/text)
 
-(fn/private limb [(words (array/T i64/T)) (start i32/T) (i i32/T)] i64/T
+(fn limb [(words (array/T i64/T)) (start i32/T) (i i32/T)] i64/T
   (let word (array/get words (+ start (i32/>>> i 1)))
     (if (= (i32/& i 1) 0)
       (i64/& word (i64/literal "4294967295"))
@@ -9,7 +9,7 @@
 
 ; Four 32-bit limbs keep each intermediate exact without the unsigned comparisons under test.
 ; Arithmetic shift propagates either a carry of one or a borrow of minus one.
-(fn/private limbs [(words (array/T i64/T)) (subtract bool/T) (i i32/T) (carry i64/T)] bool/T
+(fn limbs [(words (array/T i64/T)) (subtract bool/T) (i i32/T) (carry i64/T)] bool/T
   (if (= i 4) true
     (let/* [
       (a (limb words 0 i))
@@ -21,7 +21,7 @@
 
 ; Checks that a solver model gives the correct expected value and a distinct mutant result.
 ; Words encode the inputs, mutant result and expected result in that order with low words first.
-(fn valid [(target text/T) (words (array/T i64/T))] bool/T
+(export/fn valid [(target text/T) (words (array/T i64/T))] bool/T
   (match words
     ((:array bits actual expected) :when (text/= target "signed")
       (and

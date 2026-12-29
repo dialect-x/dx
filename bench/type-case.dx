@@ -5,13 +5,13 @@
 (import std/text)
 
 ; Addresses one scalar in a written identifier by position or UTF-16 offset.
-(struct Hit [(line i32/T) (column i32/T) (offset i32/T) (expected text/T)])
+(export/struct Hit [(line i32/T) (column i32/T) (offset i32/T) (expected text/T)])
 
 ; Keeps repeated visits separate from the remaining unqueried positions.
-(struct T [(visits (array/T Hit)) (fresh (array/T Hit))])
+(export/struct T [(visits (array/T Hit)) (fresh (array/T Hit))])
 
 ; Resolves a unique fixture fragment and enumerates the scalar boundaries of its name.
-(fn locate [(source text/T) (index line-index/T) (fragment text/T) (name text/T) (expected text/T)]
+(export/fn locate [(source text/T) (index line-index/T) (fragment text/T) (name text/T) (expected text/T)]
   (result/T (array/T Hit) text/T)
   (let/* [
     (start (try/result (rename/anchor source fragment name)))
@@ -25,7 +25,7 @@
           (_ (trap)))))))))
 
 ; Selects three repeated visits and every other column in the first two names.
-(fn fixture [(source text/T) (large bool/T)] (result/T T text/T)
+(export/fn fixture [(source text/T) (large bool/T)] (result/T T text/T)
   (let/* [
     (index (line-index/create source))
     (find (lambda [(fragment text/T) (name text/T) (kind text/T)] (locate source index fragment name kind)))

@@ -10,8 +10,8 @@ check_session_layout() (
   mkdir project dep printer
   cp "$compiler" selected.wasm
   printf '%s\n' '(library "dep" (expose api))' > dep/lib.dx
-  printf '%s\n' '(fn value [] i32/T 42)' > dep/api.dx
-  printf '%s\n' '(fn answer [] i32/T 1)' > project/main.dx
+  printf '%s\n' '(export/fn value [] i32/T 42)' > dep/api.dx
+  printf '%s\n' '(export/fn answer [] i32/T 1)' > project/main.dx
   if [[ $action == build ]]; then
     flags=(--module)
     options=(--format wat -o result.wat)
@@ -34,7 +34,7 @@ check_session_layout() (
   mv project original
   request error
   mkdir project
-  printf '%s\n' '(import dep/api)' '(fn answer [] i32/T (api/value))' > project/main.dx
+  printf '%s\n' '(import dep/api)' '(export/fn answer [] i32/T (api/value))' > project/main.dx
   request error
   printf '%s\n' '(library "app" (depend dep (path "../dep")))' > project/lib.dx
   request ok
@@ -94,7 +94,7 @@ SH
   chmod +x bin/wasmtime
   export PATH="$PWD/bin:$bundle:$PATH"
   unset DX_COMPILER
-  printf '%s\n' '(fn answer [] i32/T 42)' > sample.dx
+  printf '%s\n' '(export/fn answer [] i32/T 42)' > sample.dx
   cp "$bundle/lib/dx.wasm" general.wasm
   cp "$bundle/lib/resident-compiler.wasm" companion.wasm
   coproc Resident { dx build --module --stdio sample.dx -o result.wasm; }

@@ -281,33 +281,33 @@ fixture_source data-only '
 (export "answer" (global value))'
 fixture_source explicit '
 (module/exports explicit)
-(fn hidden [] i32/T 17)
-(fn/private answer [] i32/T 42)
+(export/fn hidden [] i32/T 17)
+(fn answer [] i32/T 42)
 (export "one" answer)
 (export "two" answer)'
 
 # Exercise stack switching in Wasmtime with the proposal enabled.
 fixture_source cont '
-(fn/private identity [(x i32/T)] i32/T x)
-(struct Trace [(mut value i32/T)])
-(fn/private mark [(trace Trace) (digit i32/T)] i32/T
+(fn identity [(x i32/T)] i32/T x)
+(export/struct Trace [(mut value i32/T)])
+(fn mark [(trace Trace) (digit i32/T)] i32/T
   (do (set trace value (+ (* (get trace value) 10) digit)) digit))
-(fn order [] i32/T
+(export/fn order [] i32/T
   (let trace (new Trace 0)
     (do
       (cont/resume (do (mark trace 1) (cont/new (ref/func identity)))
         (mark trace 2))
       (get trace value))))
-(fn echo [(x i32/T)] i32/T (cont/resume (cont/new (ref/func identity)) x))
+(export/fn echo [(x i32/T)] i32/T (cont/resume (cont/new (ref/func identity)) x))
 (tag saved [(cont/T i32/T i32/T)])
 (global (mut slot) (Nullable (cont/T i32/T i32/T)) (ref/null (cont/T i32/T i32/T)))
-(fn through-global [] i32/T
+(export/fn through-global [] i32/T
   (do
     (global/set slot (ref/nullable (cont/new (ref/func identity))))
     (cont/resume (global/get slot) 42)))
-(fn/private digits [(a i32/T) (b i32/T) (c i32/T)] i32/T
+(fn digits [(a i32/T) (b i32/T) (c i32/T)] i32/T
   (+ (* a 100) (+ (* b 10) c)))
-(fn bound [] i32/T
+(export/fn bound [] i32/T
   (let trace (new Trace 0)
     (let/*
       [(k
@@ -315,49 +315,49 @@ fixture_source cont '
           (mark trace 2) (mark trace 3)))
         (ready (cont/bind k 4))]
       (+ (* (get trace value) 1000) (cont/resume ready)))))
-(fn bind-consumes [] i32/T
+(export/fn bind-consumes [] i32/T
   (let k (cont/new (ref/func identity))
     (do (cont/bind k) (cont/resume k 1))))
-(fn twice [] i32/T
+(export/fn twice [] i32/T
   (let k (cont/new (ref/func identity))
     (do (cont/resume k 1) (cont/resume k 2))))'
 fixture_source void '
 (global (mut count) i32/T 0)
-(fn/private work [(x i32/T)] unit/T (global/set count x))
+(fn work [(x i32/T)] unit/T (global/set count x))
 (global worker (FnRef i32/T []) (ref/values work))
 (table jobs (FnRef i32/T []) 1 :init (ref/values work))
 (tag pause [])
-(fn/private wait [] unit/T (do (cont/suspend pause) (global/set count 42)))
-(fn start-job [] i32/T
+(fn wait [] unit/T (do (cont/suspend pause) (global/set count 42)))
+(export/fn start-job [] i32/T
   (let k (cont/bind (cont/new (global/get worker)) 42)
     (do (cont/resume k) (global/get count))))
-(fn direct [] i32/T (do (apply (ref/values work) 42) (global/get count)))
-(fn indirect [] i32/T (do (table/call jobs 0 [i32/T] unit/T 42) (global/get count)))
-(fn handler [] i32/T
+(export/fn direct [] i32/T (do (apply (ref/values work) 42) (global/get count)))
+(export/fn indirect [] i32/T (do (table/call jobs 0 [i32/T] unit/T 42) (global/get count)))
+(export/fn handler [] i32/T
   (do (cont/resume (cont/new (ref/values wait))
     (:on pause [rest] (cont/resume rest))) (global/get count)))'
 fixture_source suspend '
 (tag pause [])
 (tag values [i32/T i64/T])
 (global (mut visits) i32/T 0)
-(fn/private step [(pause-now bool/T)] i32/T
+(fn step [(pause-now bool/T)] i32/T
   (do
     (global/set visits (+ 1 (global/get visits)))
     (if pause-now (cont/suspend pause) ())
     (global/set visits (+ 10 (global/get visits)))
     (global/get visits)))
-(fn run [(flag bool/T)] i32/T
+(export/fn run [(flag bool/T)] i32/T
   (cont/resume (cont/new (ref/func step)) flag
     (:on pause [rest] (+ (* 100 (global/get visits)) (cont/resume rest)))))
-(fn abandon [] i32/T
+(export/fn abandon [] i32/T
   (cont/resume (cont/new (ref/func step)) true
     (:on pause [_] (global/get visits))))
-(fn/private payload [] i32/T
+(fn payload [] i32/T
   (do (cont/suspend values 20 (i64/literal "21")) 1))
-(fn/private forward [] i32/T
+(fn forward [] i32/T
   (cont/resume (cont/new (ref/func payload))
     (:on pause [_] -1)))
-(fn nested [] i32/T
+(export/fn nested [] i32/T
   (cont/resume (cont/new (ref/func forward))
     (:on values [a b rest] (+ (+ a (i64/low-bits b)) (cont/resume rest)))))'
 # The peer gets the outgoing stack as its final parameter.
@@ -366,56 +366,56 @@ fixture_source switch '
 (import std/pair)
 (tag handoff [] i32/T)
 (tag unused [])
-(fn/private peer [(reply bool/T) (n i32/T) (back (cont/T i64/T i32/T))] i32/T
+(fn peer [(reply bool/T) (n i32/T) (back (cont/T i64/T i32/T))] i32/T
   (if reply (cont/resume back (i64/from-i32 n)) n))
-(fn/private work [(reply bool/T)] i32/T
+(fn work [(reply bool/T)] i32/T
   (+ 2 (i64/low-bits (cont/switch (cont/new (ref/func peer)) handoff reply 40))))
-(fn transfer [(reply bool/T)] i32/T
+(export/fn transfer [(reply bool/T)] i32/T
   (cont/resume (cont/new (ref/func work)) reply
     (:on unused [_] -1)
     (:on handoff :switch)))
-(fn/private wake [(back (Nullable (cont/T i32/T)))] i32/T (cont/resume back))
-(fn/private pause [] i32/T
+(fn wake [(back (Nullable (cont/T i32/T)))] i32/T (cont/resume back))
+(fn pause [] i32/T
   (do (cont/switch (cont/new (ref/func wake)) handoff) 9))
-(fn no-reply [] i32/T
+(export/fn no-reply [] i32/T
   (cont/resume (cont/new (ref/func pause)) (:on handoff :switch)))
-(fn/private send-three [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
+(fn send-three [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
   (cont/resume back (i64/literal "30") true 12))
-(fn/private receive [] i32/T
+(fn receive [] i32/T
   (let [a [flag b]] (cont/switch (cont/new (ref/func send-three)) handoff)
     (if flag (+ (i64/low-bits a) b) 0)))
-(fn multiple [] i32/T
+(export/fn multiple [] i32/T
   (cont/resume (cont/new (ref/func receive)) (:on handoff :switch)))
-(fn/private whole [] (pair/T i64/T (pair/T bool/T i32/T))
+(fn whole [] (pair/T i64/T (pair/T bool/T i32/T))
   (cont/switch (cont/new (ref/func send-three)) handoff))
-(fn/private suffix [] (pair/T bool/T i32/T)
+(fn suffix [] (pair/T bool/T i32/T)
   (let [_ tail] (cont/switch (cont/new (ref/func send-three)) handoff) tail))
-(fn/private keep [] i32/T
+(fn keep [] i32/T
   (let/* [([a [flag b]] (whole))
     ([ok n] (suffix))]
     (if (and flag ok (= b n)) (+ (i64/low-bits a) n) 0)))
-(fn escaping [] i32/T
+(export/fn escaping [] i32/T
   (cont/resume (cont/new (ref/func keep)) (:on handoff :switch)))'
 # Check definite initialization of a non-null reply.
 # Wasmtime 48.0.11 panics even on a minimal handwritten switch returning a typed function.
 fixture_source switch-ref '
 (import std/pair)
 (tag move [] i32/T)
-(fn/private twice [(n i32/T)] i32/T (+ n n))
-(fn/private peer [(back (cont/T (FnRef i32/T i32/T) i32/T i32/T))] i32/T
+(fn twice [(n i32/T)] i32/T (+ n n))
+(fn peer [(back (cont/T (FnRef i32/T i32/T) i32/T i32/T))] i32/T
   (cont/resume back (ref/func twice) 21))
-(fn/private receive [] i32/T
+(fn receive [] i32/T
   (let [f n] (cont/switch (cont/new (ref/func peer)) move)
     (apply f n)))
-(fn run [] i32/T
+(export/fn run [] i32/T
   (cont/resume (cont/new (ref/func receive)) (:on move :switch)))'
 fixture_source replies '
 (import std/pair)
 (tag ask [i32/T] [i64/T i32/T])
-(fn work [] i32/T
+(export/fn work [] i32/T
   (let [a b] (cont/suspend ask 40)
     (- (i64/low-bits a) b)))
-(fn run [] i32/T
+(export/fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))'
 # Both instances use the same tag.
@@ -423,179 +423,179 @@ fixture_source replies '
 fixture_source worker '
 (tag ask [i32/T] i64/T)
 (export "ask" (tag ask))
-(fn work [] i32/T
+(export/fn work [] i32/T
   (+ 1 (i64/low-bits (cont/suspend ask 40))))'
 fixture_source client '
 (import/tag request "worker" "ask" [i32/T] i64/T)
-(import/fn work "worker" "work" [] i32/T)
-(fn run [] i32/T
+(export/import/fn work "worker" "work" [] i32/T)
+(export/fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on request [n rest] (cont/resume rest (i64/from-i32 (+ n 1))))))'
 # A record holding its own continuation forms one recursive Wasm type group.
 fixture_source cont-recursive '
-(struct Frame [(k (Nullable (cont/T Frame i32/T)))])
-(fn/private step [(frame Frame)] i32/T 42)
-(fn run [] i32/T
+(export/struct Frame [(k (Nullable (cont/T Frame i32/T)))])
+(fn step [(frame Frame)] i32/T 42)
+(export/fn run [] i32/T
   (cont/resume (cont/new (ref/func step))
     (new Frame (ref/null (cont/T Frame i32/T)))))'
 fixture_source test '
 (import std/list)
 (import std/array)
 (import std/option)
-(fn shortCircuit [(c Counter)] bool/T
+(export/fn shortCircuit [(c Counter)] bool/T
   (and (and) (or (or) true (do (bump c) false))
     (if (and false (do (bump c) true)) false true)))
-(fn sliceText [(s text/T) (a i32/T) (b i32/T)] text/T (text/slice s a b))
-(fn buildText [(s (array/T i32/T)) (a i32/T) (b i32/T)] text/T (text/from-code-units s a b))
-(fn quotient [(a i32/T) (b i32/T)] i32/T (i32/div a b))
-(fn remainder [(a i32/T) (b i32/T)] i32/T (i32/rem a b))
-(fn widen [(a i32/T)] f64/T (f64/from-i32 a))
-(fn/private boxed [(n i32/T)] i31/T (i31/from-i32 n))
-(fn signed31 [(n i32/T)] i32/T (i32/from-i31 (boxed n)))
-(fn unsigned31 [(n i32/T)] i32/T (i32/from-i31-unsigned (boxed n)))
-(fn same31 [(a i32/T) (b i32/T)] bool/T (ref/same (boxed a) (boxed b)))
-(fn nullable31 [(n i32/T)] i32/T
+(export/fn sliceText [(s text/T) (a i32/T) (b i32/T)] text/T (text/slice s a b))
+(export/fn buildText [(s (array/T i32/T)) (a i32/T) (b i32/T)] text/T (text/from-code-units s a b))
+(export/fn quotient [(a i32/T) (b i32/T)] i32/T (i32/div a b))
+(export/fn remainder [(a i32/T) (b i32/T)] i32/T (i32/rem a b))
+(export/fn widen [(a i32/T)] f64/T (f64/from-i32 a))
+(fn boxed [(n i32/T)] i31/T (i31/from-i32 n))
+(export/fn signed31 [(n i32/T)] i32/T (i32/from-i31 (boxed n)))
+(export/fn unsigned31 [(n i32/T)] i32/T (i32/from-i31-unsigned (boxed n)))
+(export/fn same31 [(a i32/T) (b i32/T)] bool/T (ref/same (boxed a) (boxed b)))
+(export/fn nullable31 [(n i32/T)] i32/T
   (let values (array/new-default (Nullable i31/T) 2)
     (do
       (array/set values 1 (ref/nullable (boxed n)))
       (match (array/get values 1) (null 0) ((non-null value) (i32/from-i31 value))))))
-(fn negativeZero [] f64/T (f64/literal -0))
-(fn subnormal [] f64/T (f64/literal 5e-324))
-(fn maxFinite [] f64/T (f64/literal 1.7976931348623157e308))
-(fn overflowFloat [] f64/T (f64/literal -1e999))
-(fn roundedInteger [] f64/T (f64/literal 9007199254740993))
-(fn assembleFloat [(high i32/T) (low i32/T)] f64/T (f64/from-bits high low))
-(fn floatArray [(v f64/T)] f64/T (array/get (array/literal f64/T v) 0))
-(fn emptyText [] text/T "")
-(fn sampleText [] text/T "A\n\"\\\u0000🙂\uffff")
-(fn escapedSmile [] text/T "\ud83d\ude42")
-(fn literalSmile [] text/T "🙂")
-(fn textLength [(s text/T)] i32/T (text/code-unit-length s))
-(fn unitAt [(s text/T) (n i32/T)] i32/T (text/code-unit-at s n))
-(fn (at T) [(items (array/T T)) (i i32/T)] T (array/get items i))
-(fn numbers [(n i32/T) (v i32/T)] (array/T i32/T) (array/repeat v n))
-(fn numberAt [(items (array/T i32/T)) (i i32/T)] i32/T (at items i))
-(fn size [(items (array/T i32/T))] i32/T (array/length items))
-(fn numberOr [(xs (array/T i32/T)) (index i32/T) (fallback i32/T)] i32/T
+(export/fn negativeZero [] f64/T (f64/literal -0))
+(export/fn subnormal [] f64/T (f64/literal 5e-324))
+(export/fn maxFinite [] f64/T (f64/literal 1.7976931348623157e308))
+(export/fn overflowFloat [] f64/T (f64/literal -1e999))
+(export/fn roundedInteger [] f64/T (f64/literal 9007199254740993))
+(export/fn assembleFloat [(high i32/T) (low i32/T)] f64/T (f64/from-bits high low))
+(export/fn floatArray [(v f64/T)] f64/T (array/get (array/literal f64/T v) 0))
+(export/fn emptyText [] text/T "")
+(export/fn sampleText [] text/T "A\n\"\\\u0000🙂\uffff")
+(export/fn escapedSmile [] text/T "\ud83d\ude42")
+(export/fn literalSmile [] text/T "🙂")
+(export/fn textLength [(s text/T)] i32/T (text/code-unit-length s))
+(export/fn unitAt [(s text/T) (n i32/T)] i32/T (text/code-unit-at s n))
+(export/fn (at T) [(items (array/T T)) (i i32/T)] T (array/get items i))
+(export/fn numbers [(n i32/T) (v i32/T)] (array/T i32/T) (array/repeat v n))
+(export/fn numberAt [(items (array/T i32/T)) (i i32/T)] i32/T (at items i))
+(export/fn size [(items (array/T i32/T))] i32/T (array/length items))
+(export/fn numberOr [(xs (array/T i32/T)) (index i32/T) (fallback i32/T)] i32/T
   (option/value-or (array/maybe-get xs index) fallback))
-(fn cloneNumbers [(xs (array/T i32/T))] (array/T i32/T) (array/clone xs))
-(fn putNumber [(items (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set items i v))
-(fn fillNumbers [(items (array/T i32/T)) (start i32/T) (v i32/T) (count i32/T)] unit/T
+(export/fn cloneNumbers [(xs (array/T i32/T))] (array/T i32/T) (array/clone xs))
+(export/fn putNumber [(items (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set items i v))
+(export/fn fillNumbers [(items (array/T i32/T)) (start i32/T) (v i32/T) (count i32/T)] unit/T
   (array/fill items start v count))
-(fn moveNumbers [(xs (array/T i32/T)) (to i32/T) (from i32/T) (count i32/T)] unit/T
+(export/fn moveNumbers [(xs (array/T i32/T)) (to i32/T) (from i32/T) (count i32/T)] unit/T
   (array/copy xs to xs from count))
-(fn counterArray [(n i32/T) (value Counter)] (array/T Counter) (array/repeat value n))
-(fn counterAt [(items (array/T Counter)) (i i32/T)] Counter (at items i))
-(fn storeCounter [(items (array/T Counter)) (i i32/T) (v Counter)] unit/T (array/set items i v))
-(fn literalOrder [(c Counter)] (array/T i32/T)
+(export/fn counterArray [(n i32/T) (value Counter)] (array/T Counter) (array/repeat value n))
+(export/fn counterAt [(items (array/T Counter)) (i i32/T)] Counter (at items i))
+(export/fn storeCounter [(items (array/T Counter)) (i i32/T) (v Counter)] unit/T (array/set items i v))
+(export/fn literalOrder [(c Counter)] (array/T i32/T)
   (array/literal i32/T (do (bump c) (readCounter c)) (do (bump c) (readCounter c))))
-(fn buildList [(size i32/T) (items (list/T i32/T))] (list/T i32/T)
+(export/fn buildList [(size i32/T) (items (list/T i32/T))] (list/T i32/T)
   (if (< size 1) items (buildList (- size 1) (list/prepend size items))))
-(fn countMapped [(size i32/T)] i32/T
+(export/fn countMapped [(size i32/T)] i32/T
   (let items (buildList size ((list/empty i32/T)))
     (list/fold (list/map items (lambda [(n i32/T)] bool/T (< 0 n))) 0
       (lambda [(count i32/T) (positive bool/T)] i32/T (if positive (+ count 1) count)))))
-(fn decimalFold [] i32/T
+(export/fn decimalFold [] i32/T
   (let items (buildList 3 ((list/empty i32/T)))
     (list/fold items 9 (lambda [(acc i32/T) (digit i32/T)] i32/T (+ (* 10 acc) digit)))))
-(fn bounce [(remaining i32/T)] i32/T
+(export/fn bounce [(remaining i32/T)] i32/T
   (if (< remaining 1) 42 (apply (lambda [] i32/T (bounce (- remaining 1))))))
-(fn secondOr [(a i32/T) (b i32/T)] i32/T
+(export/fn secondOr [(a i32/T) (b i32/T)] i32/T
   (let items (list/prepend a (list/prepend b ((list/empty i32/T))))
     (option/value-or (list/head (list/tail items)) -1)))
-(fn emptyOr [] i32/T (option/value-or (list/head (list/tail ((list/empty i32/T)))) 99))
-(fn adder [(offset i32/T)] (-> i32/T i32/T)
+(export/fn emptyOr [] i32/T (option/value-or (list/head (list/tail ((list/empty i32/T)))) 99))
+(export/fn adder [(offset i32/T)] (-> i32/T i32/T)
   (lambda [(value i32/T)] i32/T (+ value offset)))
-(fn invoke [(f (-> i32/T i32/T)) (n i32/T)] i32/T (apply f n))
-(fn threeLevels [(a i32/T)] (-> i32/T (-> i32/T i32/T))
+(export/fn invoke [(f (-> i32/T i32/T)) (n i32/T)] i32/T (apply f n))
+(export/fn threeLevels [(a i32/T)] (-> i32/T (-> i32/T i32/T))
   (lambda [(b i32/T)] (-> i32/T i32/T) (lambda [(c i32/T)] i32/T (+ (+ a b) c))))
-(fn nested [] i32/T (apply (apply (threeLevels 20) 21) 1))
-(fn inferAcrossBindings [(x i32/T)] i32/T
+(export/fn nested [] i32/T (apply (apply (threeLevels 20) 21) 1))
+(export/fn inferAcrossBindings [(x i32/T)] i32/T
   (let/* [(pick (lambda [flag] (if flag x 0)))
     (x true)]
     (apply pick x)))
-(fn inferViaAlias [(x i32/T)] i32/T
+(export/fn inferViaAlias [(x i32/T)] i32/T
   (let/* [(pick (lambda [flag] (if flag x 0)))
     (step pick)
     (x true)
     (run step)]
     (run x)))
-(fn shadowClosure [(x i32/T)] i32/T
+(export/fn shadowClosure [(x i32/T)] i32/T
   (let f (let x (+ x 2) (lambda [] i32/T x))
     (let x 100 (apply f))))
-(fn mapFlags [(limit i32/T) (xs (list/T i32/T))] (list/T bool/T)
+(export/fn mapFlags [(limit i32/T) (xs (list/T i32/T))] (list/T bool/T)
   (list/map xs (lambda [(n i32/T)] bool/T (< n limit))))
-(fn mapped [] bool/T
+(export/fn mapped [] bool/T
   (let nums (list/prepend 9 (list/prepend 1 ((list/empty i32/T))))
     (let flags (mapFlags 3 nums)
       (if (option/value-or (list/head flags) true) false
         (option/value-or (list/head (list/tail flags)) false)))))
-(fn emptyMap [] bool/T
+(export/fn emptyMap [] bool/T
   (option/value-or (list/head (mapFlags 0 ((list/empty i32/T)))) true))
-(fn evaluationOrder [(c Counter)] i32/T
+(export/fn evaluationOrder [(c Counter)] i32/T
   (apply (do (set c value 10) (lambda [(n i32/T)] i32/T (+ (get c value) n)))
     (do (bump c) (get c value))))
-(trait Eq (equal [Self Self] bool/T))
+(export/trait Eq (equal [Self Self] bool/T))
 (impl Eq i32/T (equal intEq))
 (impl Eq Point (equal pointEq))
-(fn intEq [(a i32/T) (b i32/T)] bool/T (= a b))
-(fn pointEq [(a Point) (b Point)] bool/T
+(export/fn intEq [(a i32/T) (b i32/T)] bool/T (= a b))
+(export/fn pointEq [(a Point) (b Point)] bool/T
   (if (= (get a x) (get b x)) (= (get a y) (get b y)) false))
-(fn (same (T Eq)) [(a T) (b T)] bool/T (method Eq equal a b))
-(fn (bothSame (T Eq)) [(a T) (b T)] bool/T (same a b))
-(fn sameInts [(a i32/T) (b i32/T)] bool/T (bothSame a b))
-(fn samePoints [(a Point) (b Point)] bool/T (bothSame a b))
-(fn (identity T) [(x T)] T x)
-(fn (none T) [] (Option T) (variant (Option T) None))
-(fn (unwrap T) [(v (Option T)) (fallback T)] T
+(export/fn (same (T Eq)) [(a T) (b T)] bool/T (method Eq equal a b))
+(export/fn (bothSame (T Eq)) [(a T) (b T)] bool/T (same a b))
+(export/fn sameInts [(a i32/T) (b i32/T)] bool/T (bothSame a b))
+(export/fn samePoints [(a Point) (b Point)] bool/T (bothSame a b))
+(export/fn (identity T) [(x T)] T x)
+(export/fn (none T) [] (Option T) (variant (Option T) None))
+(export/fn (unwrap T) [(v (Option T)) (fallback T)] T
   (match v ((None) fallback) ((Some x) (identity x))))
-(fn fallbackInt [(x i32/T)] i32/T (unwrap ((none i32/T)) x))
-(fn actualBool [(x bool/T)] bool/T (unwrap (variant (Option bool/T) Some x) true))
-(fn (lastOr T) [(xs (List T)) (fallback T)] T
+(export/fn fallbackInt [(x i32/T)] i32/T (unwrap ((none i32/T)) x))
+(export/fn actualBool [(x bool/T)] bool/T (unwrap (variant (Option bool/T) Some x) true))
+(export/fn (lastOr T) [(xs (List T)) (fallback T)] T
   (match xs ((End) fallback) ((Link h t) (lastOr t h))))
-(fn lastInt [] i32/T
+(export/fn lastInt [] i32/T
   (lastOr (variant (List i32/T) Link 1 (variant (List i32/T) Link 42 (variant (List i32/T) End))) 0))
-(enum (Option T) (None) (Some T))
-(enum (List T) (End) (Link T (List T)))
-(fn integer [(v i32/T)] (Option i32/T) (variant (Option i32/T) Some v))
-(fn flag [(v bool/T)] (Option bool/T) (variant (Option bool/T) Some v))
-(fn unwrapInt [(v (Option i32/T))] i32/T (match v ((Some x) x) ((None) -1)))
-(fn unwrapFlag [(v (Option bool/T))] bool/T (match v ((Some x) x) ((None) false)))
-(fn optionList [] (List (Option i32/T))
+(export/enum (Option T) (None) (Some T))
+(export/enum (List T) (End) (Link T (List T)))
+(export/fn integer [(v i32/T)] (Option i32/T) (variant (Option i32/T) Some v))
+(export/fn flag [(v bool/T)] (Option bool/T) (variant (Option bool/T) Some v))
+(export/fn unwrapInt [(v (Option i32/T))] i32/T (match v ((Some x) x) ((None) -1)))
+(export/fn unwrapFlag [(v (Option bool/T))] bool/T (match v ((Some x) x) ((None) false)))
+(export/fn optionList [] (List (Option i32/T))
   (variant (List (Option i32/T)) Link (integer 17) (variant (List (Option i32/T)) End)))
-(fn sumOptions [(xs (List (Option i32/T)))] i32/T
+(export/fn sumOptions [(xs (List (Option i32/T)))] i32/T
   (match xs ((End) 0) ((Link h t) (+ (unwrapInt h) (sumOptions t)))))
-(fn bodyOnly [] i32/T
+(export/fn bodyOnly [] i32/T
   (match (variant (Option (Option bool/T)) Some (flag true))
     ((None) 0) ((Some x) (if (unwrapFlag x) 42 -1))))
-(enum IntList (Nil) (Cons i32/T IntList))
-(fn nil [] IntList (variant IntList Nil))
-(fn cons [(head i32/T) (tail IntList)] IntList (variant IntList Cons head tail))
-(fn sum [(xs IntList)] i32/T
+(export/enum IntList (Nil) (Cons i32/T IntList))
+(export/fn nil [] IntList (variant IntList Nil))
+(export/fn cons [(head i32/T) (tail IntList)] IntList (variant IntList Cons head tail))
+(export/fn sum [(xs IntList)] i32/T
   (match xs ((Cons head tail) (+ head (sum tail))) ((Nil) 0)))
-(fn inspectOnce [(c Counter) (xs IntList)] i32/T
+(export/fn inspectOnce [(c Counter) (xs IntList)] i32/T
   (match (do (bump c) xs) ((Nil) 99) ((Cons _ _) (readCounter c))))
-(struct Counter [(mut value i32/T)])
-(fn makeCounter [(start i32/T)] Counter (new Counter start))
-(fn bump [(c Counter)] unit/T (set c value (+ (get c value) 1)))
-(fn readCounter [(c Counter)] i32/T (get c value))
-(fn twice [(start i32/T)] i32/T
+(export/struct Counter [(mut value i32/T)])
+(export/fn makeCounter [(start i32/T)] Counter (new Counter start))
+(export/fn bump [(c Counter)] unit/T (set c value (+ (get c value) 1)))
+(export/fn readCounter [(c Counter)] i32/T (get c value))
+(export/fn twice [(start i32/T)] i32/T
   (let c (makeCounter start)
     (let alias c (do (bump alias) (bump c) (readCounter alias)))))
-(fn resetOrSkip [(c Counter) (reset bool/T)] unit/T (if reset (set c value 0) ()))
-(fn advance [(c Counter) (limit i32/T)] unit/T
+(export/fn resetOrSkip [(c Counter) (reset bool/T)] unit/T (if reset (set c value 0) ()))
+(export/fn advance [(c Counter) (limit i32/T)] unit/T
   (while (< (get c value) limit) (bump c)))
-(struct Line [(start Point) (end Point)])
-(struct Point [(x i32/T) (y i32/T)])
-(fn point [(x i32/T) (y i32/T)] Point (new Point x y))
-(fn y [(p Point)] i32/T (get p y))
-(fn endpoint [(end bool/T)] i32/T
+(export/struct Line [(start Point) (end Point)])
+(export/struct Point [(x i32/T) (y i32/T)])
+(export/fn point [(x i32/T) (y i32/T)] Point (new Point x y))
+(export/fn y [(p Point)] i32/T (get p y))
+(export/fn endpoint [(end bool/T)] i32/T
   (let line (new Line (point 1 2) (point 3 4))
     (y (if end (get line end) (get line start)))))
-(fn shadow [(x i32/T)] i32/T (+ (let x (- x 2) x) x))
-(fn factorial [(n i32/T)] i32/T (if (< n 2) 1 (* n (factorial (- n 1)))))
-(fn choose [(flag bool/T) (a i32/T) (b i32/T)] i32/T (if flag a b))
-(fn difference [(a i32/T) (b i32/T)] i32/T (- a b))
+(export/fn shadow [(x i32/T)] i32/T (+ (let x (- x 2) x) x))
+(export/fn factorial [(n i32/T)] i32/T (if (< n 2) 1 (* n (factorial (- n 1)))))
+(export/fn choose [(flag bool/T) (a i32/T) (b i32/T)] i32/T (if flag a b))
+(export/fn difference [(a i32/T) (b i32/T)] i32/T (- a b))
 '
 
 # Decode the complete batch in the private fixture directory before loading any module.

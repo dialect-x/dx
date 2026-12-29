@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     entry = root / page
     entry.parent.mkdir()
     helper = entry.with_name('helper.dx')
-    helper.write_bytes(b'(fn n [] i32/T 42)')
+    helper.write_bytes(b'(export/fn n [] i32/T 42)')
     entry.write_bytes(source.encode())
     assert run(1, 'test', 'guide') == ('', 'No tests found\n')
     assert run(0, 'test', '--jobs', '2', '--list', page) == (
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='dx docs ') as directory:
     fixed = source.replace('(+ 4 seed)', '4')
     entry.write_bytes(fixed.encode())
     assert '2 passed' in run(0, 'test', page)[0]
-    helper.write_bytes(b'(fn n [] i32/T 41)')
+    helper.write_bytes(b'(export/fn n [] i32/T 41)')
     out, error = run(1, 'test', page)
     assert f'{page}:19:3: FAIL same' in error, error
     assert '1 passed, 1 failed, 0 file errors' in out, out

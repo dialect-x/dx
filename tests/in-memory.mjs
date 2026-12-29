@@ -21,8 +21,8 @@ assert.throws(() => createCompiler(emptyModule), /Rebuild compiler\/adapter\.dx/
 new WebAssembly.Instance(emptyModule)
 
 const files = {
-  [entry]: '(import helper) (fn answer [] i32/T (helper/value)) (fn twice [] i32/T (* 2 (answer)))',
-  'helper.dx': '(fn value [] i32/T 21)',
+  [entry]: '(import helper) (export/fn answer [] i32/T (helper/value)) (export/fn twice [] i32/T (* 2 (answer)))',
+  'helper.dx': '(export/fn value [] i32/T 21)',
 }
 const original = compiler.snapshot(files)
 const checked = original.check(entry)
@@ -37,35 +37,35 @@ original.definitionAt(entry, 99, 1)
 assert.notEqual(original.typeAt(entry, 99, 1), firstMiss)
 assert.equal(original.check(entry), checked)
 assert.deepEqual(original.typeAt(entry, 0, 5), {ok: false, diagnostic: 'expected a positive line and column'})
-assert.deepEqual(original.typeAt('helper.dx', 1, 5), {ok: true, type: '(-> i32/T)'})
-assert.deepEqual(original.definitionAt('helper.dx', 1, 5), {ok: true, definition: 'helper.dx:1:5'})
-assert.deepEqual(original.definitionAt(entry, 1, 21), {ok: true, definition: 'app.dx:1:21'})
+assert.deepEqual(original.typeAt('helper.dx', 1, 12), {ok: true, type: '(-> i32/T)'})
+assert.deepEqual(original.definitionAt('helper.dx', 1, 12), {ok: true, definition: 'helper.dx:1:12'})
+assert.deepEqual(original.definitionAt(entry, 1, 28), {ok: true, definition: 'app.dx:1:28'})
 const report = original.effects(entry, 'answer')
 assert.deepEqual(report, {ok: true, effects: '(effects)'})
 assert.ok(Object.isFrozen(report))
 assert.equal(original.effects(entry, ['answer']), report)
 assert.deepEqual(compiler.effects(files, entry, 'answer'), report)
-const declaration = '(form fn answer)'
+const declaration = '(form export/fn answer)'
 assert.deepEqual(compiler.selectEffects(files, entry, declaration), {
   ok: true, effects: '(reports\n  (report "answer" (effects)))',
 })
-assert.deepEqual(original.selectEffects(entry, '(form fn absent)'), {ok: true, effects: '(reports)'})
+assert.deepEqual(original.selectEffects(entry, '(form export/fn absent)'), {ok: true, effects: '(reports)'})
 assert.deepEqual(original.effects(entry, declaration), {ok: false, diagnostic: 'unknown function ' + declaration})
 assert.throws(() => original.selectEffects(entry, [declaration]), TypeError)
 for (const names of [[], new Array(1), ['answer', null], 1]) assert.throws(() => original.effects(entry, names), TypeError)
 
-const line = '(fn run [] i32/T (do "🙂" (helper/value)))'
+const line = '(export/fn run [] i32/T (do "🙂" (helper/value)))'
 const column = [...line.slice(0, line.indexOf('helper/value'))].length + 1
 const edited = {...files, [entry]: '(import helper)\r\n' + line}
 assert.deepEqual(compiler.typeAt(edited, entry, 2, column), {ok: true, type: '(-> i32/T)'})
-assert.deepEqual(compiler.definitionAt(edited, entry, 2, column), {ok: true, definition: 'helper.dx:1:5'})
+assert.deepEqual(compiler.definitionAt(edited, entry, 2, column), {ok: true, definition: 'helper.dx:1:12'})
 const offset = edited[entry].indexOf('helper/value')
 assert.deepEqual(compiler.typeAtOffset(edited, entry, offset), compiler.typeAt(edited, entry, 2, column))
 assert.deepEqual(compiler.definitionAtOffset(edited, entry, offset), compiler.definitionAt(edited, entry, 2, column))
 const hits = [offset + 1, 0, offset]
 assert.deepEqual(compiler.typesAtOffsets(edited, entry, hits), {ok: true, types: ['(-> i32/T)', null, '(-> i32/T)']})
 assert.deepEqual(compiler.definitionsAtOffsets(edited, entry, hits),
-  {ok: true, definitions: ['helper.dx:1:5', null, 'helper.dx:1:5']})
+  {ok: true, definitions: ['helper.dx:1:12', null, 'helper.dx:1:12']})
 const selector = '(atom helper/value)'
 const selected = compiler.snapshot(edited)
 const match = {start: offset, end: offset + 'helper/value'.length}
@@ -74,8 +74,8 @@ assert.deepEqual(types, {ok: true, matches: [{...match, type: '(-> i32/T)'}]})
 assert.ok(Object.isFrozen(types.matches) && Object.isFrozen(types.matches[0]))
 assert.equal(selected.selectTypes(entry, selector), types)
 assert.deepEqual(compiler.selectDefinitions(edited, entry, selector),
-  {ok: true, matches: [{...match, definition: 'helper.dx:1:5'}]})
-const detail = {type: '(-> i32/T)', definition: 'helper.dx:1:5'}
+  {ok: true, matches: [{...match, definition: 'helper.dx:1:12'}]})
+const detail = {type: '(-> i32/T)', definition: 'helper.dx:1:12'}
 const details = selected.detailsAtOffsets(entry, hits)
 assert.deepEqual(details, {ok: true, matches: [detail, {type: null, definition: null}, detail]})
 assert.equal(selected.detailsAtOffsets(entry, [...hits]), details)
@@ -105,9 +105,9 @@ assert.equal(original.typesAtOffsets(entry, [4, 0]), cached)
 assert.throws(() => original.typesAtOffsets(entry, []), TypeError)
 // Cover complete tokens and the gaps between them in reverse source order.
 for (const source of [
-  '(memory heap 1) (global value i32/T 7) (fn size [] i32/T (+ (memory/size heap) (global/get value)))',
-  '(struct Point [(x i32/T) (y i32/T)]) (fn shift [(p Point)] Point (let x 1 (with p {:x})))',
-  '(import/fn log "env" "log" [i32/T] unit/T) (fn use [(n i32/T)] unit/T (let f log (f n)))',
+  '(export/memory heap 1) (export/global value i32/T 7) (export/fn size [] i32/T (+ (memory/size heap) (global/get value)))',
+  '(export/struct Point [(x i32/T) (y i32/T)]) (export/fn shift [(p Point)] Point (let x 1 (with p {:x})))',
+  '(export/import/fn log "env" "log" [i32/T] unit/T) (export/fn use [(n i32/T)] unit/T (let f log (f n)))',
 ]) {
   const snapshot = compiler.snapshot({[entry]: source})
   const positions = Array.from({length: source.length + 1}, (_, i) => source.length - i)
@@ -141,7 +141,7 @@ for (const invalid of [-1, 0, 1.5, 2 ** 32 + 1, NaN, '1']) {
   assert.deepEqual(original.definitionAt(entry, 1, invalid), expected)
 }
 for (const [source, diagnostic] of [
-  ['(fn/private unused [] i32/T false)', 'app.dx:1:29: function result expects i32/T, got bool/T'],
+  ['(fn unused [] i32/T false)', 'app.dx:1:21: function result expects i32/T, got bool/T'],
   ['(export "ghost" missing)', 'app.dx:1:17: unknown function missing'],
   ['(test "bad" 42)', 'app.dx:1:13: test expects bool/T, got i32/T'],
   ['(import helper)', 'app.dx:1:1: helper.dx: not found'],
@@ -161,11 +161,11 @@ assert.equal(pair.twice(), 42)
 assert.equal(pair.answer(), 21)
 
 const compile = () => compiler.compile(files, entry, 'answer')
-files['helper.dx'] = '(fn value [] i32/T false)'
+files['helper.dx'] = '(export/fn value [] i32/T false)'
 assert.match(compile().error, /helper\.dx:.*expects i32\/T, got bool\/T/)
 delete files['helper.dx']
 assert.match(compile().error, /helper\.dx: not found/)
-files['helper.dx'] = '(fn value [] i32/T 43)'
+files['helper.dx'] = '(export/fn value [] i32/T 43)'
 assert.equal(instantiate(compile()).answer(), 43)
 assert.equal(instantiate(original.compile(entry, 'answer')).answer(), 21)
 assert.match(original.compile(entry, []).error, /expected at least one name/)
@@ -175,12 +175,12 @@ assert.match(original.compile(entry, ['answer', 'answer']).error, /duplicate exp
 const plain = {
   [entry]: `(module/exports explicit)
 (import helper)
-(import/fn input "env" "input" [] i32/T)
-(fn/private add [] i32/T (+ (helper/value) (input)))
-(fn unused [] i32/T 0)
+(export/import/fn input "env" "input" [] i32/T)
+(fn add [] i32/T (+ (helper/value) (input)))
+(export/fn unused [] i32/T 0)
 (export "renamed" add)
 (export "read" helper/value)`,
-  'helper.dx': '(fn value [] i32/T 21)',
+  'helper.dx': '(export/fn value [] i32/T 21)',
 }
 const expected = compiler.compile(plain, entry)
 assert.ifError(expected.error)
@@ -194,11 +194,11 @@ assert.match(compiler.compile({...plain, [entry]: plain[entry] + '\n(export "rea
 assert.deepEqual(compiler.snapshot(plain).compile(entry).bytes, expected.bytes)
 assert.equal(instantiate(compiler.compile(files, entry)).twice(), 86)
 
-const library = {'std/sample.dx': '(fn value [] i32/T 7)'}
+const library = {'std/sample.dx': '(export/fn value [] i32/T 7)'}
 const withLibrary = createCompiler(module, library)
-const caller = {[entry]: '(import std/sample) (fn run [] i32/T (sample/value))'}
+const caller = {[entry]: '(import std/sample) (export/fn run [] i32/T (sample/value))'}
 const call = caller[entry].indexOf('sample/value') + 1
-assert.deepEqual(withLibrary.definitionAt(caller, entry, 1, call), {ok: true, definition: 'std/sample.dx:1:5'})
+assert.deepEqual(withLibrary.definitionAt(caller, entry, 1, call), {ok: true, definition: 'std/sample.dx:1:12'})
 const project = withLibrary.snapshot(caller)
 const unavailable = project.check(entry, false)
 assert.equal(unavailable.ok, false)
@@ -242,14 +242,14 @@ for (const invalid of ['(export "missing" ghost)', '(test "invalid" 1)']) {
 const testSource = '(test "local" (let x true x))'
 assert.deepEqual(compiler.renameAtOffset({[entry]: testSource}, entry, testSource.indexOf('x'), 'flag'),
   {ok: true, source: testSource.replaceAll('x', 'flag')})
-const badExport = compiler.snapshot({[entry]: '(fn answer [] i32/T 42) (export "answer" answer)'})
-assert.deepEqual(badExport.typeAt(entry, 1, 5), {ok: true, type: '(-> i32/T)'})
-assert.deepEqual(badExport.definitionAt(entry, 1, 5), {ok: true, definition: 'app.dx:1:5'})
-assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'app.dx:1:33: duplicate export answer'})
+const badExport = compiler.snapshot({[entry]: '(export/fn answer [] i32/T 42) (export "answer" answer)'})
+assert.deepEqual(badExport.typeAt(entry, 1, 12), {ok: true, type: '(-> i32/T)'})
+assert.deepEqual(badExport.definitionAt(entry, 1, 12), {ok: true, definition: 'app.dx:1:12'})
+assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'app.dx:1:40: duplicate export answer'})
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)
 
 // Each trusted adapter starts from the sealed library, even if the host changes its source object.
-library['std/sample.dx'] = '(fn value [] i32/T 9)'
+library['std/sample.dx'] = '(export/fn value [] i32/T 9)'
 const other = createCompiler(module, library)
 const fresh = withLibrary.withAdapter(module)
 assert.equal(instantiate(other.withAdapter(module).compile(caller, entry)).run(), 9)
@@ -262,7 +262,7 @@ assert.equal(compiler.unpack(compiler.pack('a🙂λ')), 'a🙂λ')
 
 // Inputs validate complete strings even when a surrogate pair straddles a transfer boundary.
 // Foreign text can contain an unpaired code unit that unpack must preserve verbatim.
-const raw = instantiate(compiler.compile({[entry]: `(fn raw [(n i32/T)] text/T
+const raw = instantiate(compiler.compile({[entry]: `(export/fn raw [(n i32/T)] text/T
   (let units (u16-array/repeat 65 n)
     (do (u16-array/set units (- n 1) 55296)
       (ref/cast text/T units))))`}, entry)).raw
@@ -279,7 +279,7 @@ for (const end of [8192, words, 2 * words, 4 * words]) {
 
 // A host cannot overwrite a packed source through its former input handle or the text reference.
 {
-  const source = '(fn value [] i32/T 42)'
+  const source = '(export/fn value [] i32/T 42)'
   const input = adapter.units(source.length)
   const page = new DataView(memory.buffer)
   for (let i = 0; i < source.length; i++) page.setUint16(i * 2, source.charCodeAt(i), true)
@@ -303,7 +303,7 @@ for (const end of [8192, words, 2 * words, 4 * words]) {
 }
 
 // Retain offsets wider than 16 bits and a signed invalid coordinate on the next page.
-const wide = ';'.padEnd(65536) + '\n(fn run [] i32/T 1)'
+const wide = ';'.padEnd(65536) + '\n(export/fn run [] i32/T 1)'
 const batch = compiler.snapshot({[entry]: wide})
 const atRun = wide.indexOf('run')
 const positions = Array.from({length: words + 1}, (_, i) => i % 2 ? 0 : atRun)
@@ -318,7 +318,7 @@ assert.deepEqual(compiler.check({[entry]: `(fn run [] i32/T ${missing})`}, entry
 
 // Compare declared and selected exports across several full pages and a partial final page.
 const payload = 'λ🙂'.repeat(2 * words)
-const large = compiler.snapshot({[entry]: `(fn content [] text/T "${payload}") (fn count [] i32/T 42)`})
+const large = compiler.snapshot({[entry]: `(export/fn content [] text/T "${payload}") (export/fn count [] i32/T 42)`})
 const emitted = large.compile(entry)
 assert.ifError(emitted.error)
 assert.equal(emitted.bytes.constructor, Uint8Array)
@@ -328,9 +328,9 @@ assert.equal(compiler.unpack(instantiate(emitted).content()), payload)
 
 // A command starts from main and explicit exports, while a plain module retains all public functions.
 const script = {
-  [entry]: `(import/fn unused "host" "side-effect" [] unit/T)
-(fn unreachable [] unit/T (unused))
-(fn answer [] i32/T 42)
+  [entry]: `(export/import/fn unused "host" "side-effect" [] unit/T)
+(export/fn unreachable [] unit/T (unused))
+(export/fn answer [] i32/T 42)
 (export "value" answer)
 (fn main [] unit/T ())`,
 }
@@ -346,10 +346,10 @@ assert.equal(api.value(), 42)
 assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(saved.compile(entry).bytes)),
   [{module: 'host', name: 'side-effect', kind: 'function'}])
 for (const [source, diagnostic] of [
-  ['(fn other [] unit/T ())', /unknown function main/],
-  ['(fn/private main [] unit/T ())', /private function main/],
-  ['(fn main [] i32/T 0)', /a command requires/],
-  ['(fn main [(x i32/T)] unit/T ())', /a command requires/],
+  ['(export/fn other [] unit/T ())', /unknown function main/],
+  ['(namespace inner (fn main [] unit/T ()))', /unknown function main/],
+  ['(export/fn main [] i32/T 0)', /a command requires/],
+  ['(export/fn main [(x i32/T)] unit/T ())', /a command requires/],
   ['(fn main [] unit/T ()) (export "_start" main)', /duplicate export _start/],
 ]) {
   script[entry] = source
@@ -358,6 +358,10 @@ for (const [source, diagnostic] of [
 assert.deepEqual(saved.buildCommand(entry), portable)
 script[entry] = '(fn main [] unit/T ())'
 assert.equal(instantiate(compiler.buildCommand(script, entry))._start(), undefined)
+assert.deepEqual(Object.keys(instantiate(compiler.compile(script, entry))), [])
+script[entry] = '(export/fn main [] unit/T ())'
+assert.equal(instantiate(compiler.buildCommand(script, entry))._start(), undefined)
+assert.deepEqual(Object.keys(instantiate(compiler.compile(script, entry))), ['main'])
 
 if (process.argv[3]) {
   const standard = moduleSnapshot('std')

@@ -14,15 +14,15 @@
 
 ; Tracks a written call argument.
 ; Keeps its destination slot and optional label beside the original expression.
-(struct Input [(slot i32/T) (label (Nullable reader/Form)) (value reader/Form)])
+(export/struct Input [(slot i32/T) (label (Nullable reader/Form)) (value reader/Form)])
 ; Separates evaluation order from parameter order.
 ; Lists supplied expressions and omitted slots separately.
-(struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
+(export/struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
 
-(fn/private required [(parameter declaration/Parameter)] bool/T
+(fn required [(parameter declaration/Parameter)] bool/T
   (match (get parameter presence) ((Required) true) (_ false)))
 
-(fn/private fill-inputs [(items (array/T reader/Form)) (start i32/T) (out (array/T Input)) (slot i32/T)] (array/T Input)
+(fn fill-inputs [(items (array/T reader/Form)) (start i32/T) (out (array/T Input)) (slot i32/T)] (array/T Input)
   (if (= slot (array/length out)) out
     (do
       (array/set out slot (new Input slot (ref/null reader/Form) (array/get items (+ start slot))))
@@ -30,13 +30,13 @@
 
 ; Assigns consecutive parameter slots to the remaining forms of a positional call.
 ; @param start Skips the callee and any explicit application marker.
-(fn positional-inputs [(items (array/T reader/Form)) (start i32/T)] (array/T Input)
+(export/fn positional-inputs [(items (array/T reader/Form)) (start i32/T)] (array/T Input)
   (let count (- (array/length items) start)
     (if (= count 0) (array/literal Input)
       (let first (new Input 0 (ref/null reader/Form) (array/get items start))
         (fill-inputs items start (array/repeat first count) 1)))))
 
-(fn/private positional [(source source/Source) (token reader/Form) (name text/T)
+(fn positional [(source source/Source) (token reader/Form) (name text/T)
   (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (total (array/length params))
@@ -51,21 +51,21 @@
           (if (= minimum total) "" (text/format minimum " to ")) total
           (if (and (= minimum 1) (= total 1)) " argument, got " " arguments, got ") given)))))))
 
-(struct/private Call [(source source/Source) (name text/T) (items (array/T reader/Form))
+(struct Call [(source source/Source) (name text/T) (items (array/T reader/Form))
   (labels (map/T text/T i32/T)) (seen (array/T bool/T)) (inputs (vector/T Input))])
 
-(fn/private error [(call Call) (token reader/Form) (message text/T)] signature/Error
+(fn error [(call Call) (token reader/Form) (message text/T)] signature/Error
   (signature/problem (get call source) token (text/format "'" (get call name) "': " message)))
 
-(fn/private keyword [(form reader/Form)] bool/T
+(fn keyword [(form reader/Form)] bool/T
   (match (get form value) ((Keyword _) true) (_ false)))
 
-(fn/private has-label [(items (array/T reader/Form)) (at i32/T)] bool/T
+(fn has-label [(items (array/T reader/Form)) (at i32/T)] bool/T
   (and (< at (array/length items))
     (or (keyword (array/get items at)) (has-label items (+ at 1)))))
 
 ; A positional value after a label must occupy the next slot, even when the label moved backwards and that slot was already filled.
-(fn/private scan [(call Call) (at i32/T) (cursor i32/T)] (result/T unit/T signature/Error)
+(fn scan [(call Call) (at i32/T) (cursor i32/T)] (result/T unit/T signature/Error)
   (let items (get call items)
     (if (= at (array/length items)) (variant _ Ok ())
       (let/* [
@@ -90,7 +90,7 @@
           (vector/push (get call inputs) input)
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
-(fn/private labeled [(source source/Source) (token reader/Form) (name text/T)
+(fn labeled [(source source/Source) (token reader/Form) (name text/T)
   (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (indices (array/init (array/length params) (lambda [i] i)))
@@ -117,7 +117,7 @@
 
 ; Validates a positional or labeled call.
 ; Matches written arguments to parameters and identifies omissions.
-(fn plan [(source source/Source) (token reader/Form) (name text/T)
+(export/fn plan [(source source/Source) (token reader/Form) (name text/T)
   (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (if (has-label items 0)
     (labeled source token name params items)

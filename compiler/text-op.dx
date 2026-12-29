@@ -5,17 +5,17 @@
 
 ; The module writer appends the final end instruction.
 ; Each helper is shared by all its call sites, with type indices assigned on first use.
-(fn/private append [(out (vector/T i32/T)) (bytes (array/T i32/T))] unit/T
+(fn append [(out (vector/T i32/T)) (bytes (array/T i32/T))] unit/T
   (array/for-each bytes (lambda [b] (vector/push out b))))
 
-(fn/private array-op [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
+(fn array-op [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
   (do (vector/push out 251)
     (vector/push out opcode)
     (binary/unsigned out type)))
 
 ; Parameters 0..2 hold source, start, end.
 ; Locals 3..6 hold the result, the source index, the current code unit and the pending high surrogate flag.
-(fn/private copy [(source i32/T) (target i32/T) (packed bool/T)] binary/Function
+(fn copy [(source i32/T) (target i32/T) (packed bool/T)] binary/Function
   (let/* [
     (text (variant binary/Value Ref target))
     (int (variant binary/Value I32))
@@ -55,18 +55,18 @@
 
 ; Emits text slicing support.
 ; Builds a Wasm helper that validates bounds and copies a well-formed UTF-16 range.
-(fn slice [(heap binary/Heap)] binary/Function
+(export/fn slice [(heap binary/Heap)] binary/Function
   (let text (binary/text-type heap)
     (copy text text true)))
 
 ; Constructs text from integer arrays.
 ; Builds a Wasm helper that validates the selected units before packing them.
-(fn from-code-units [(heap binary/Heap)] binary/Function
+(export/fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
 ; Builds the import-free evaluator reader with the fixed output page of std/transfer.
 ; The transfer preserves every UTF-16 unit, including unpaired surrogates.
-(fn text-reader [] byte-array/T
+(export/fn text-reader [] byte-array/T
   (let/* [
     (heap (binary/heap))
     (type (binary/text-type heap))
@@ -94,17 +94,17 @@
         heap :memories (array/literal binary/Memory page)))))
 
 ; Compares text by identity, length and code units.
-(fn equal [(heap binary/Heap)] binary/Function
+(export/fn equal [(heap binary/Heap)] binary/Function
   (compare heap false))
 
 ; Builds a test reader that returns the number of matching leading UTF-16 units.
 ; Callers pass the shorter length as the limit.
-(fn common-prefix [(heap binary/Heap)] binary/Function
+(export/fn common-prefix [(heap binary/Heap)] binary/Function
   (compare heap true))
 
 ; Equality stores the common length in local 2 and the prefix reader receives its limit there.
 ; Both loops use local 3 for the cursor.
-(fn/private compare [(heap binary/Heap) (prefix bool/T)] binary/Function
+(fn compare [(heap binary/Heap) (prefix bool/T)] binary/Function
   (let/* [
     (type (binary/text-type heap))
     (text (variant binary/Value Ref type))
@@ -134,13 +134,13 @@
         (array/of-vector out)))))
 
 ; Decrements the remaining length before loading the last unchecked unit.
-(fn/private previous-unit [(out (vector/T i32/T)) (type i32/T)] unit/T
+(fn previous-unit [(out (vector/T i32/T)) (type i32/T)] unit/T
   (do (append out (array/literal i32/T 32 0 32 1 65 1 107 34 1))
     (array-op out 13 type)))
 
 ; Checks the joined UTF-16 units across fragment boundaries and returns the same array.
 ; Scan backwards so the remaining length also serves as the loop condition.
-(fn validate [(heap binary/Heap)] binary/Function
+(export/fn validate [(heap binary/Heap)] binary/Function
   (let/* [
     (type (binary/text-type heap))
     (text (variant binary/Value Ref type))
@@ -163,14 +163,14 @@
         (array/literal binary/Value int int) (array/of-vector out)))))
 
 ; Test the full quotient before branching because a wide quotient can have zero low bits.
-(fn/private divide-ten [(out (vector/T i32/T)) (wide bool/T) (slot i32/T)] unit/T
+(fn divide-ten [(out (vector/T i32/T)) (wide bool/T) (slot i32/T)] unit/T
   (do (append out (array/literal i32/T 32 slot (if wide 66 65) 10 (if wide 127 109) 34 slot))
     (if wide (append out (array/literal i32/T 80 69)) ())
     (append out (array/literal i32/T 13 0 11))))
 
 ; Reserves space for a decimal integer.
 ; Counts the sign and at least one digit with signed division toward zero.
-(fn decimal-length [(wide bool/T)] binary/Function
+(export/fn decimal-length [(wide bool/T)] binary/Function
   (let/* [
     (int (variant binary/Value I32))
     (out ((vector/create i32/T)))]
@@ -184,7 +184,7 @@
 
 ; Fills a measured decimal field.
 ; Writes digits backwards into the packed output and returns the field start.
-(fn write-decimal [(heap binary/Heap) (wide bool/T)] binary/Function
+(export/fn write-decimal [(heap binary/Heap) (wide bool/T)] binary/Function
   (let/* [
     (type (binary/text-type heap))
     (text (variant binary/Value Ref type))
@@ -213,7 +213,7 @@
 
 ; Reads UTF-16 units from the native test host's private memory on a cache miss.
 ; Local one is the byte offset, two is the remaining length and three holds the array.
-(fn/private load-pool [(out (vector/T i32/T)) (text i32/T)] unit/T
+(fn load-pool [(out (vector/T i32/T)) (text i32/T)] unit/T
   (do
     (append out (array/literal i32/T
       32 0 65 2 116 34 2 40 2 0 33 1     ; Load the start from directory[index].
@@ -227,7 +227,7 @@
     (append out (array/literal i32/T 12 0 11 11 32 3))))
 
 ; Reads one expected value from a comparison table without indexing the literal cache.
-(fn expected [(heap binary/Heap)] binary/Function
+(export/fn expected [(heap binary/Heap)] binary/Function
   (let/* [
     (text (binary/text-type heap))
     (out ((vector/create i32/T)))
@@ -239,7 +239,7 @@
 ; Caches one text reference per index on first use in an instance.
 ; The native host can supply a directory of byte offsets in private memory.
 ; With a passive segment, the caller also passes the byte offset and UTF-16 length.
-(fn literal [(heap binary/Heap) (globals (vector/T binary/Global)) (data (option/T i32/T)) (size i32/T)] binary/Function
+(export/fn literal [(heap binary/Heap) (globals (vector/T binary/Global)) (data (option/T i32/T)) (size i32/T)] binary/Function
   (let/* [
     (text (binary/text-type heap))
     (cache (binary/array-type heap (variant _ Nullable text) "text/T"))

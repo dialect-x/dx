@@ -6,10 +6,10 @@
 (import std/hex)
 (import std/text)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
 
-(fn/private batch [(name text/T) (count i32/T) (source text/T) (expected byte-array/T)] unit/T
+(fn batch [(name text/T) (count i32/T) (source text/T) (expected byte-array/T)] unit/T
   (let/* [
     (inputs (array/repeat (bytes source) count))
     (limit (byte-array/length expected))]

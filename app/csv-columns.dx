@@ -9,7 +9,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private select-columns [(fields csv/Row) (columns (array/T i32/T))] text/T
+(fn select-columns [(fields csv/Row) (columns (array/T i32/T))] text/T
   (let items (array/map columns
     (lambda [index]
       (match (array/maybe-get fields index)
@@ -17,12 +17,12 @@
         ((Some value) (json/quote value)))))
     (text/format "[" (text/join items ",") "]")))
 
-(fn/private project [(out input/Output) (rows csv-input/Rows) (columns (array/T i32/T))] (result/T unit/T text/T)
+(fn project [(out input/Output) (rows csv-input/Rows) (columns (array/T i32/T))] (result/T unit/T text/T)
   (iter/try-for-each rows (lambda [row] (input/line out (select-columns (try/result row) columns)))))
 
-(enum/private Selection (Indices (array/T i32/T)) (Names (array/T text/T)))
+(enum Selection (Indices (array/T i32/T)) (Names (array/T text/T)))
 
-(fn/private selection [(columns (array/T i32/T)) (names (array/T text/T))] (result/T Selection text/T)
+(fn selection [(columns (array/T i32/T)) (names (array/T text/T))] (result/T Selection text/T)
   (if (= (array/length columns) 0)
     (if (= (array/length names) 0)
       (raise "expected --column or --name")
@@ -31,7 +31,7 @@
       (variant _ Ok (variant _ Indices columns))
       (raise "cannot combine --column and --name"))))
 
-(fn/private run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (selection Selection)] (result/T unit/T text/T)
+(fn run [(out input/Output) (rows csv-input/Rows) (limit input/Limit) (selection Selection)] (result/T unit/T text/T)
   (match selection
     ((Indices columns) (project out (input/records limit rows) columns))
     ((Names names)

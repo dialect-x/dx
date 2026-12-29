@@ -10,9 +10,9 @@
 (import std/validation :as v)
 (import std/vector)
 
-(struct/private Change [(path text/T) (output text/T)])
+(struct Change [(path text/T) (output text/T)])
 
-(fn/private save [(item Change)] d/Outcome
+(fn save [(item Change)] d/Outcome
   (let path (get item path)
     (match (utf8/encode (get item output))
       ((Err _) (variant _ Failed path (v/root-error "cannot encode output")))
@@ -21,7 +21,7 @@
           ((Ok _) (variant _ Success))
           ((Err cause) (variant _ Failed path (v/root-error (text/of cause)))))))))
 
-(fn/private gather [(changes (vector/T Change)) (check bool/T) (path text/T)
+(fn gather [(changes (vector/T Change)) (check bool/T) (path text/T)
   (edit (-> text/T (result/T text/T text/T)))] (result/T unit/T v/Error)
   (let/* [
     (source (try/result (json-file/read-text path) :map-error v/root-error))
@@ -30,17 +30,17 @@
       (vector/push changes (new Change path (if check "" output)))))))
 
 ; Chooses a preview, a check without contents or staged file replacement.
-(enum Mode (Preview) (Check) (Write))
+(export/enum Mode (Preview) (Check) (Write))
 
-(fn/private mode [(write bool/T) (check bool/T)] (result/T Mode text/T)
+(fn mode [(write bool/T) (check bool/T)] (result/T Mode text/T)
   (if (and write check) (raise "--check and --write cannot be combined")
     (variant _ Ok (if write (variant _ Write) (if check (variant _ Check) (variant _ Preview))))))
 
 ; Holds the action, reporting flags and directory for a batch of edits.
-(struct Options [(action Mode) (settings json-file/Options) (root text/T)])
+(export/struct Options [(action Mode) (settings json-file/Options) (root text/T)])
 
 ; Parses shared editing flags and an optional directory after any required arguments.
-(fn options [] (command/Parser Options)
+(export/fn options [] (command/Parser Options)
   (command/combine3
     (command/validate (command/combine
       (command/flag "write" "w" "Replace changed files with new inodes and default permissions.")
@@ -52,7 +52,7 @@
 
 ; Validates every selected file before publishing a preview or replacing the first file.
 ; Stops at the first write error and leaves earlier successful replacements in place.
-(fn run [(options Options) (edit (-> text/T (result/T text/T text/T)))] unit/T
+(export/fn run [(options Options) (edit (-> text/T (result/T text/T text/T)))] unit/T
   (let/* [
     (action (get options action))
     (settings (get options settings))

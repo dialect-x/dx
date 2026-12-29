@@ -7,7 +7,7 @@
 (import std/utf8)
 
 ; Earlier diagnostic lines can contain names from the expression module.
-(fn/private failure [(message text/T)] text/T
+(fn failure [(message text/T)] text/T
   (let/* [
     (lines (text/split (text/trim-end message) "\n"))
     (last (text/trim-start (array/get lines (- (array/length lines) 1))))
@@ -24,7 +24,7 @@
       (_ "expected an import-free compile-time module with a matching value export"))))
 
 ; The ordinary constant decoder checks the remaining units and integer widths.
-(fn/private value [(kind text/T) (output text/T)] (result/T text/T text/T)
+(fn value [(kind text/T) (output text/T)] (result/T text/T text/T)
   (let/* [
     (invalid "invalid compile-time result")
     (lines (text/split output "\n"))
@@ -41,7 +41,7 @@
     (variant _ Ok (text/format "[" (text/join units ",") "]"))))
 
 ; Binds one bounded engine response to the expression and its source snapshot.
-(fn read [(request compile-request/Request) (line text/T)] (result/T compile-request/Reply text/T)
+(export/fn read [(request compile-request/Request) (line text/T)] (result/T compile-request/Reply text/T)
   (let invalid "invalid compile-time reply"
     (match (text/split line " ")
       ((:array "DXRESULT2" id snapshot status payload)

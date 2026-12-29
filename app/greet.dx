@@ -5,12 +5,12 @@
 
 ; Constrains greeting choices at the command line.
 ; Represents English and French as enumerable alternatives.
-(enum Language (English) (French) :derive [enum/Values equal/Eq])
+(export/enum Language (English) (French) :derive [enum/Values equal/Eq])
 
-(fn/private code [(language Language)] text/T
+(fn code [(language Language)] text/T
   (match language ((English) "en") ((French) "fr")))
 
-(fn/private greet [(loud bool/T) (language Language)] unit/T
+(fn greet [(loud bool/T) (language Language)] unit/T
   (cli/println
     (match language
       ((English) (if loud "HELLO" "Hello"))

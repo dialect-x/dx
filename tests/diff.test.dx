@@ -31,9 +31,9 @@
       ((:array (Right 5) (Both [4 "a"] 4) (Left [4 "b"]) (Right 2) (Left [1 "c"])) true)
       (_ false))))
 
-(struct/private Source [(mut pulls i32/T) (mut offset i32/T) (end i32/T)])
+(struct Source [(mut pulls i32/T) (mut offset i32/T) (end i32/T)])
 
-(fn/private pull [(source Source)] (option/T i32/T)
+(fn pull [(source Source)] (option/T i32/T)
   (let value (get source offset)
     (do
       (set source pulls (+ 1 (get source pulls)))
@@ -59,10 +59,10 @@
       (match (iter/next rows) ((None) true) (_ false))
       (= 6 (get left pulls)) (= 2 (get right pulls)))))
 
-(fn/private counts [(items (array/T i32/T)) (key i32/T)] i32/T
+(fn counts [(items (array/T i32/T)) (key i32/T)] i32/T
   (array/fold items 0 (lambda [n item] (if (= item key) (+ n 1) n))))
 
-(fn/private model [(a (array/T i32/T)) (b (array/T i32/T))] (array/T (diff/T i32/T i32/T))
+(fn model [(a (array/T i32/T)) (b (array/T i32/T))] (array/T (diff/T i32/T i32/T))
   (array/of-iter (iter/flat-map (iter/range 0 8) (lambda [key]
     (let/* [
       (left (counts a key))

@@ -10,7 +10,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private rows [(root text/T) (read directory/Reader)] (result/T (array/T text/T) directory/WalkError)
+(fn rows [(root text/T) (read directory/Reader)] (result/T (array/T text/T) directory/WalkError)
   (let/* [
     (increment (lambda [(n i64/T)] (i64/+ n (i64/from-i32 1))))
     (counts (try/result (iter/fold-results (directory/walk root read) ((map/create text/T i64/T))

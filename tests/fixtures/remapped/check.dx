@@ -5,12 +5,12 @@
 (import std/utf8)
 (import std/wasm)
 
-(fn/private load [(name text/T)] byte-array/T
+(fn load [(name text/T)] byte-array/T
   (match (cli/read-file-bytes name 1048576) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private example [(name text/T) (body text/T)] unit/T
+(fn example [(name text/T) (body text/T)] unit/T
   (match (utf8/encode (text/format
-    "(fn (identity A) [(x A)] A x)\n(fn increment [(x i32/T)] i32/T (+ x 1))\n(fn answer [] i32/T "
+    "(export/fn (identity A) [(x A)] A x)\n(export/fn increment [(x i32/T)] i32/T (+ x 1))\n(export/fn answer [] i32/T "
     body
     ")\n(export \"answer\" answer)\n(fn main [] unit/T ())"))
     ((Ok bytes)
@@ -19,7 +19,7 @@
         (_ (trap))))
     (_ (trap))))
 
-(fn/private aliases [] unit/T
+(fn aliases [] unit/T
   (do
     (example "applied" "(apply increment (apply identity 41))")
     (example "direct" "(increment (identity 41))")
@@ -31,7 +31,7 @@
     (example "closure" "(let/* [(f increment) (g (lambda [] (f 41)))] (g))")))
 
 ; Checks the compact interface and generates equivalent calls through known aliases.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (exports (match (wasm/exports (load "local.wasm")) ((Ok items) items) (_ (trap))))
     (imports (match (wasm/imports (load "imports.wasm")) ((Ok items) items) (_ (trap))))

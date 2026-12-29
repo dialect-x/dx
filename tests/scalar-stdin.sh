@@ -18,25 +18,25 @@ fi
 dx=$root/dx
 "$dx" build --module - > constant.wasm <<'DX'
 (import std/text)
-(fn/private compute [] i32/T (* 6 7))
-(fn value [] i32/T (compile (compute)))
-(fn enabled [] bool/T (compile (> 21 5)))
-(fn large [] i64/T (compile (i64/literal "-9007199254740993")))
-(fn label [] text/T (compile (text/format "🌍" (compile (+ 40 2)))))
+(fn compute [] i32/T (* 6 7))
+(export/fn value [] i32/T (compile (compute)))
+(export/fn enabled [] bool/T (compile (> 21 5)))
+(export/fn large [] i64/T (compile (i64/literal "-9007199254740993")))
+(export/fn label [] text/T (compile (text/format "🌍" (compile (+ 40 2)))))
 DX
 "$dx" build --module - > literal.wasm <<'DX'
-(fn value [] i32/T 42)
-(fn enabled [] bool/T true)
-(fn large [] i64/T (i64/literal "-9007199254740993"))
-(fn label [] text/T "🌍42")
+(export/fn value [] i32/T 42)
+(export/fn enabled [] bool/T true)
+(export/fn large [] i64/T (i64/literal "-9007199254740993"))
+(export/fn label [] text/T "🌍42")
 DX
 cmp constant.wasm literal.wasm
 
 # A dependency can request evaluation even when the input has no compile form.
-printf '%s\n' '(fn result [] i32/T (compile (+ 40 2)))' > prior.dx
-printf '%s\n' '(import prior) (fn value [] i32/T (prior/result))' > entry
+printf '%s\n' '(export/fn result [] i32/T (compile (+ 40 2)))' > prior.dx
+printf '%s\n' '(import prior) (export/fn value [] i32/T (prior/result))' > entry
 "$dx" build --workspace . --module - < entry > imported.wasm
-printf '%s\n' '(fn result [] i32/T 42)' >| prior.dx
+printf '%s\n' '(export/fn result [] i32/T 42)' >| prior.dx
 "$dx" build --workspace . --module - < entry > direct.wasm
 cmp imported.wasm direct.wasm
 "$dx" build - > command.wasm <<'DX'
@@ -53,7 +53,7 @@ reject() {
 }
 reject trap '1:17: compile-time expression trapped' <<< '(fn a [] i32/T (compile (i32/div 1 0)))'
 reject fuel '2:22: compile-time fuel exhausted' <<'DX'
-(fn/private spin [] i32/T (spin))
+(fn spin [] i32/T (spin))
 (fn answer [] i32/T (compile (spin)))
 DX
 

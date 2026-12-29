@@ -3,15 +3,15 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private bytes [(s text/T)] byte-array/T
+(fn bytes [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok data) data) (_ (trap))))
 
-(fn/private strict [(data byte-array/T) (rounds i32/T)] text/T
+(fn strict [(data byte-array/T) (rounds i32/T)] text/T
   (match (utf8/decode data)
     ((Ok s) (if (= rounds 1) s (strict data (- rounds 1))))
     (_ (trap))))
 
-(fn/private valid [(name text/T) (s text/T) (scalars i32/T)] unit/T
+(fn valid [(name text/T) (s text/T) (scalars i32/T)] unit/T
   (let data (bytes s)
     (do
       (sample/measure-text (text/format name "-decode") s (lambda [] (strict data 1)))

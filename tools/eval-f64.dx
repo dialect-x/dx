@@ -3,7 +3,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] f64/T)
+(export/import/fn value "expr" "value" [] f64/T)
 
 ; Displays the result with its shortest round-trip decimal representation.
 (fn main [] unit/T

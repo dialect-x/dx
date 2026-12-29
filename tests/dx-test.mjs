@@ -163,9 +163,9 @@ function prepareSessionLibrary() {
   mkdirSync(join(cwd, '.input/app'))
   mkdirSync(join(cwd, '.input/provider'))
   write('.input/provider/lib.dx', '(library "numbers" (expose math))')
-  write('.input/provider/math.dx', '(fn two [] i32/T 2)')
+  write('.input/provider/math.dx', '(export/fn two [] i32/T 2)')
   write('.input/app/lib.dx', '(library "app" (depend n (path "../provider")))')
-  write('.input/app/local.dx', '(fn three [] i32/T 3)')
+  write('.input/app/local.dx', '(export/fn three [] i32/T 3)')
   const path = '.input/app/probe.test.dx'
   write(path, '(test "saved" true)')
   const savedRun = general(0, '--workspace', '.input', path)
@@ -376,7 +376,7 @@ function compareBatch(compiler, module, files, blocks, queries = ['tests', 'test
 async function moduleBatch(compiler, module) {
   const files = ['first.dx', 'broken λ.dx', 'third model.dx']
   const paths = files.map(file => join(cwd, file))
-  const value = n => `(fn value [] i32/T ${n}) (fn main [] unit/T (if (= (value) 0) () (trap)))`
+  const value = n => `(export/fn value [] i32/T ${n}) (fn main [] unit/T (if (= (value) 0) () (trap)))`
   for (const [i, file] of paths.entries()) writeFileSync(file, value(i === 1 ? 'false' : i), {flag: 'wx'})
   compareBatch(compiler, module, files, undefined, ['module-inputs', 'module', 'build'])
   // A failed request must leave the next sibling available.
@@ -409,7 +409,7 @@ async function moduleBatch(compiler, module) {
   assert.deepEqual(await read(), [0, 1, 3])
   const helper = join(cwd, 'tool-input.dx')
   writeFileSync(helper, value(4), {flag: 'wx'})
-  write(files[2], '(import tool-input) (fn value [] i32/T (tool-input/value))')
+  write(files[2], '(import tool-input) (export/fn value [] i32/T (tool-input/value))')
   await withToolModules(compiler, workerHeap, async load => {
     const current = async () => new WebAssembly.Instance(await load(paths[2])).exports.value()
     assert.equal(await current(), 4)
@@ -420,7 +420,7 @@ async function moduleBatch(compiler, module) {
 function changingImport(compiler, module) {
   const file = 'changing.test.dx', dependency = 'changing.dx'
   writeFileSync(join(cwd, file), '(import changing) (test "value" (= (changing/value) 1))', {flag: 'wx'})
-  const revisions = ['1', '2', 'x', '3'].map(value => `(fn value [] i32/T ${value})`)
+  const revisions = ['1', '2', 'x', '3'].map(value => `(export/fn value [] i32/T ${value})`)
   const expected = revisions.map((source, i) => {
     writeFileSync(join(cwd, dependency), source, {flag: i ? 'w' : 'wx'})
     let bytes
@@ -465,11 +465,11 @@ function checkSuites() {
   assert.throws(() => sourceLayout(join(missing, 'nested', 'suite.test.dx')),
     {code: 'ENOENT', path: missing, syscall: 'lstat'})
   checkFilterArtifacts()
-  write('helper.dx', '(fn ok [] bool/T true) (test "dependency" false)')
+  write('helper.dx', '(export/fn ok [] bool/T true) (test "dependency" false)')
   write('a.test.dx', `(import helper)
 (module/exports explicit)
 (global (mut n) i32/T 0)
-(fn/private fresh [] bool/T (= (global/get n) 0))
+(fn fresh [] bool/T (= (global/get n) 0))
 (test "change state" (do (global/set n 1) (! (fresh))))
 (test "fresh state" (and (fresh) (helper/ok)))`)
   write('nested/b.test.dx', '(test "broken 🙂"\r\n  (= 1 2) ; ignored )\r\n)\r\n(test "trap" (trap))\r\n(test "after" true)')
@@ -535,7 +535,7 @@ function checkSuites() {
   assert.equal(readArtifact(record).bytes.length, 0)
   assert.equal(run(0, '--jobs', '1', 'a.test.dx').stdout, pass.stdout)
   const stamp = statSync(join(cwd, 'helper.dx')).mtime
-  write('helper.dx', '(fn ok [] bool/T false) (test "dependency" true)')
+  write('helper.dx', '(export/fn ok [] bool/T false) (test "dependency" true)')
   utimesSync(join(cwd, 'helper.dx'), stamp, stamp)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
   assert.match(run(1, 'a.test.dx').stderr, /FAIL fresh state/)
@@ -574,22 +574,22 @@ function checkSuites() {
   write('a.test.dx', `(import std/text)
 (import std/u16-array :as units)
 (global (mut n) i32/T 0)
-(fn/private step [(before i32/T)] i32/T
+(fn step [(before i32/T)] i32/T
   (if (= (global/get n) before)
     (do (global/set n (+ before 1)) (global/get n))
     (trap)))
 (test "order" (= (step 0) (step 1)))
 (test "text" (text/= "λ🙂" "a\\nb"))
-(fn/private prefix [] text/T "${'a'.repeat(4096)}🙂${'b'.repeat(79)}")
-(fn/private longer [] text/T "${'a'.repeat(4096)}🙂${'b'.repeat(79)}c${'d'.repeat(78)}🙂e")
+(fn prefix [] text/T "${'a'.repeat(4096)}🙂${'b'.repeat(79)}")
+(fn longer [] text/T "${'a'.repeat(4096)}🙂${'b'.repeat(79)}c${'d'.repeat(78)}🙂e")
 (test "long text" (text/= (prefix) (longer)))
 (test "emoji" (text/= "a🙂" "a🙃"))
-(fn/private damaged [(last i32/T)] text/T
+(fn damaged [(last i32/T)] text/T
   (ref/cast text/T (units/literal 55296 last)))
 (test "lone high" (text/= (damaged 97) (damaged 98)))
 (test "only expected pairs" (text/= (damaged 97) (damaged 56320)))
 (test "only actual pairs" (text/= (damaged 56320) (damaged 98)))
-(fn/private edges [(middle text/T)] text/T
+(fn edges [(middle text/T)] text/T
   (let low (ref/cast text/T (units/literal 56320))
     (text/join (array/literal _ "p" low "${'b'.repeat(79)}" middle "${'d'.repeat(79)}" low "q") "")))
 (test "lone low at excerpt edges" (text/= (edges "x") (edges "y")))
@@ -635,11 +635,11 @@ function checkSuites() {
     write('diagnostics.dx', `(import std/validation :as check)
 (import std/text :as t)
 (global (mut seen) i32/T 0)
-(fn/private once [] (array/T i32/T)
+(fn once [] (array/T i32/T)
   (if (= (global/get seen) 0)
     (do (global/set seen 1) (array/literal _ 0 2 3 4))
     (trap)))
-(fn/private diagnostics [] text/T "local")
+(fn diagnostics [] text/T "local")
 (test "nested" [seed]
   (let/* [
     (bit (check/between 0 1 "bit"))
@@ -662,11 +662,11 @@ function checkSuites() {
   }
   write('helper.dx', `(import std/equal :as e)
 (import std/text :as t)
-(struct/opaque T [(id i32/T)])
-(fn make [(id i32/T)] T (new T id))
-(fn/private same [(x T) (y T)] bool/T
+(export/struct/opaque T [(id i32/T)])
+(export/fn make [(id i32/T)] T (new T id))
+(fn same [(x T) (y T)] bool/T
   (or (= (get x id) 0) (= (get x id) (get y id))))
-(fn/private show [(x T)] text/T
+(fn show [(x T)] text/T
   (match (get x id)
     (0 (trap))
     (1 "hidden")
@@ -676,9 +676,9 @@ function checkSuites() {
 (impl t/Display T (display show))`)
   write('a.test.dx', `(import std/equal :as compare)
 (import helper :as ticket)
-(struct Key [(n i32/T)] :derive [compare/Eq])
+(export/struct Key [(n i32/T)] :derive [compare/Eq])
 (global (mut count) i32/T 0)
-(fn/private next [(n i32/T)] ticket/T
+(fn next [(n i32/T)] ticket/T
   (if (= (global/get count) n)
     (do (global/set count (+ n 1)) (ticket/make (+ n 3)))
     (trap)))
@@ -747,11 +747,11 @@ ${fillers.join('\n')}
 (export "dx.test:memory" (memory heap))
 (table slots funcref 1)
 (elements slots 0 [fresh])
-(fn/private initialize [] unit/T (global/set n 41))
+(fn initialize [] unit/T (global/set n 41))
 (start initialize)
-(fn/private depth [(n i32/T)] i32/T
+(fn depth [(n i32/T)] i32/T
   (if (= n 0) 0 (+ 1 (depth (- n 1)))))
-(fn/private fresh [] bool/T
+(fn fresh [] bool/T
   (let value (memory/load-i32 heap 0)
     (do (memory/store-i32 heap 0 42)
       (global/set n (+ 1 (global/get n)))
@@ -817,9 +817,9 @@ async function checkBatches() {
     await moduleBatch(compiler, module)
     const files = ['first.test.dx', 'second λ.test.dx', 'third suite.test.dx']
     const bodies = [
-      '(fn/private local [] bool/T true) (test "first" (local))',
+      '(fn local [] bool/T true) (test "first" (local))',
       '(test "error" 0)',
-      '(fn/private local [] i32/T 3) (test "third" (= (local) 3))',
+      '(fn local [] i32/T 3) (test "third" (= (local) 3))',
     ]
     for (const [i, file] of files.entries()) writeFileSync(join(cwd, file), bodies[i], {flag: 'wx'})
     compareBatch(compiler, module, files)
@@ -836,7 +836,7 @@ async function checkBatches() {
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))
-  writeFileSync(join(cwd, 'batch/shared.dx'), '(fn ok [] bool/T true)', {flag: 'wx'})
+  writeFileSync(join(cwd, 'batch/shared.dx'), '(export/fn ok [] bool/T true)', {flag: 'wx'})
   const batch = Array.from({length: 35}, (_, i) => 'batch/' + String(i).padStart(2, '0') + '.test.dx')
   try {
     for (const [i, file] of batch.entries()) {
@@ -890,7 +890,7 @@ async function checkBatches() {
         const results = []
         for await (const {result} of compileTests(entries, list, jobs, {compiler}, 'absent')) {
           if (!results.length) {
-            write('batch/shared.dx', '(fn ok [] bool/T 1234)')
+            write('batch/shared.dx', '(export/fn ok [] bool/T 1234)')
             write(batch[2], '(import shared) (test "case 2" other)')
           }
           results.push(result)
@@ -899,7 +899,7 @@ async function checkBatches() {
         assert.equal(results[0].tests[0][0], 'case 0')
         assert.equal(results[1].source, '(import shared) (test "case 2" false)')
         assert.match(results.at(-1).error, /shared\.dx/)
-        write('batch/shared.dx', '(fn ok [] bool/T true)')
+        write('batch/shared.dx', '(export/fn ok [] bool/T true)')
         write(batch[2], results[1].source)
       }
     }

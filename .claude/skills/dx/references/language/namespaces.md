@@ -23,14 +23,14 @@ If the first row is `code,label`, `(fruit/code)` returns an `(immutable-array/T 
 Write `(namespace app/math :as m ...)` at file scope to define a namespace and import it in the same place.
 Without `:as m`, the last path segment gives the local name `math`.
 Define functions and types with local names.
-Call them through the prefix from outside.
+Call exported functions and name exported types through the prefix from outside.
 The body has its own scope and must import its dependencies.
 It cannot capture the enclosing file's declarations.
 
 ```dx
 (namespace app/math :as m
-  (fn/private twice [(x i32/T)] i32/T (+ x x))
-  (fn answer [] i32/T (twice 21)))
+  (export/fn twice [(x i32/T)] i32/T (+ x x))
+  (export/fn answer [] i32/T (twice 21)))
 
 (test "call an inline namespace" (= (m/answer) 42))
 ```
@@ -40,7 +40,7 @@ Keep the test and other callers unchanged.
 The compiler uses the same owner, visibility, type identities and qualified exports in either form.
 Source queries and source maps follow the physical file.
 Put client tests outside the wrapper.
-Keep shared state local with [`global/private`](../../../../../docs/spec/globals.md#private-globals) and expose functions that operate on it.
+Keep shared state local with [`global`](../../../../../docs/spec/globals.md#private-globals) and expose functions that operate on it.
 As with imported files, tests inside the namespace do not become tests of the importing file.
 
 Declare inline namespaces at the top level of a physical file.
@@ -70,6 +70,62 @@ Bundled standard-library names take precedence.
 Unreachable sources are skipped.
 Imported files accept declarations and imports.
 
+## Source exports
+
+Declarations are private to their namespace by default.
+Write `export/fn` on a function that a dX caller can use.
+Keep helpers as `fn`, including a command's `main`.
+
+```dx
+(namespace price
+  (fn cents [(n i32/T)] i32/T (* n 100))
+
+  ; Adds the handling fee to a whole number of dollars.
+  (export/fn total [(dollars i32/T)] i32/T (+ (cents dollars) 25)))
+
+(test "a caller uses the published price" (= (price/total 3) 325))
+```
+
+The caller can use `price/total`.
+Only the owner can call `cents`.
+The same rule applies when the namespace lives in `price.dx`.
+
+Use `(export (fn ...))` to wrap one declaration or `export/*` to publish a group of declarations.
+The group publishes only its children and introduces no new scope.
+A test inside the group remains a test.
+For a separate list of names, put `(export total)` before or after a declaration in the same namespace.
+The name must identify exactly one declaration.
+If a type and a function have the same name, publish the intended declaration directly.
+An unknown name or a repeated export is an error.
+
+```dx
+(namespace distance
+  (export/*
+    ; Names a distance measured in metres.
+    (type/alias Metres i32/T)
+
+    ; Doubles a distance.
+    (fn twice [(n Metres)] Metres (+ n n)))
+
+  ; Returns a standard lap length.
+  (fn lap [] Metres 400)
+  (export lap))
+
+(test "an exported alias works in a caller's annotation"
+  (= (distance/twice (as distance/Metres (distance/lap))) 800))
+```
+
+Use `export/type` as shorthand for an exported `type/alias`.
+Other declarations take the `export/` prefix on their usual name, such as `export/struct`, `export/enum`, `export/trait` and `export/global`.
+A public signature must use publicly accessible types.
+Choose `export/struct/opaque` or `export/enum/opaque` to share a type while keeping its representation private.
+
+A library's [`expose` list](#local-libraries) selects the modules reachable by another package.
+Each selected module controls its own declarations.
+To offer a smaller [component interface](../../../../../docs/guide/library.md), implement its public functions in `wasm.dx` and generate or check the WIT world.
+Ordinary dX exports in other modules stay out of that world.
+For a core Wasm module, see [quoted host labels](../wasm-interop/exports.md) and [explicit module exports](functions.md).
+
 ## Local libraries
 
 Place a data-only `lib.dx` next to the entry file.
@@ -91,7 +147,7 @@ In `numbers/lib.dx`, expose one namespace.
 Put the implementation in `numbers/src/math.dx`.
 
 ```lisp
-(fn twice [(x i32/T)] i32/T (+ x x))
+(export/fn twice [(x i32/T)] i32/T (+ x x))
 ```
 
 In `calculator/lib.dx`, choose the prefix `numbers` and point it at the directory containing the provider manifest.
@@ -182,8 +238,8 @@ Each module declares its aliases with local names.
 After `(import data/numbers :as n)`, use `n/Count` wherever a dX value-type annotation accepts the underlying type.
 A public alias can expose an opaque type and preserves its construction and field-access restrictions.
 Its target must be visible in a public signature.
-Use `type/alias/private` for a file-local alias.
-For example, `(type/alias/private (Local A) (Box A))` can name a private record and serve as the return type of a private helper.
+Use `type/alias` for a file-local alias.
+For example, `(type/alias (Local A) (Box A))` can name a private record and serve as the return type of a private helper.
 Public signatures must spell the type using publicly accessible names.
 
 Host imports, indirect calls, globals and exception tags accept aliases in their value-type annotations.
@@ -193,10 +249,10 @@ A single-result function or indirect call can use a unit alias for an empty Wasm
 For multiple native results, `import/values` and `table/call-values` accept aliases for right-nested pairs of supported Wasm value types.
 
 An imported module declares records, opaque records and enums with local names.
-For example, `std/pair` declares `(struct (T A B) [(first A) (second B)])`.
+For example, `std/pair` declares `(export/struct (T A B) [(first A) (second B)])`.
 Clients can construct `(pair/T i32/T bool/T)` and read its fields.
 Clients of `std/map` use `(map/T K V)` through functions such as `map/get` because its record is opaque.
-For example, `std/option` declares `(enum (T Item) (None) (Some Item))`.
+For example, `std/option` declares `(export/enum (T Item) (None) (Some Item))`.
 Its own functions use `(T i32/T)`, and clients use `(option/T i32/T)`.
 A generic parameter named `T` shadows the bare enum name within its declaration.
 Use `T` for the primary type when its name would repeat the module name.

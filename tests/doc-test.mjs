@@ -42,7 +42,7 @@ try {
 
   mkdirSync(join(cwd, 'guide'))
   const helper = join(cwd, 'guide/helper.dx')
-  writeFileSync(helper, '(fn n [] i32/T 42)')
+  writeFileSync(helper, '(export/fn n [] i32/T 42)')
   writeFileSync(entry, source, {flag: 'wx'})
   // Inspect the general runner’s per-fence cache independently of installed native helpers.
   const general = (status, ...args) => {

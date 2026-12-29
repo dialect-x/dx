@@ -73,9 +73,9 @@ check_witness() {
   printf '%s at %s on U+%04X U+%04X returned %s then %s\n' "$name" "$offset" "$left" "$right" "$before" "$after"
 }
 
-check_witness pair 56319 57343 1 '(replace (inside (form fn/private paired-low) (atom 1024)) 1023 :expect 2)'
-check_witness crlf 13 10 1 '(replace (inside (form fn is-editor-boundary) (atom 10)) 13 :expect 1)'
-check_witness negative 13 10 -1 '(replace (inside (form fn is-editor-boundary) (atom i32/less-unsigned)) < :expect 1)'
+check_witness pair 56319 57343 1 '(replace (inside (form fn paired-low) (atom 1024)) 1023 :expect 2)'
+check_witness crlf 13 10 1 '(replace (inside (form export/fn is-editor-boundary) (atom 10)) 13 :expect 1)'
+check_witness negative 13 10 -1 '(replace (inside (form export/fn is-editor-boundary) (atom i32/less-unsigned)) < :expect 1)'
 
 reject_editor_test() {
   local label=$1 passes=$2 failures=$3 status=0
@@ -87,13 +87,13 @@ reject_editor_test() {
 }
 
 # The inverse search is absent from the boundary fixture and must fail the separate cursor model.
-mutate_boundary inverse '(replace (inside (form fn/private extra-units) (atom <=)) < :expect 1)'
+mutate_boundary inverse '(replace (inside (form fn extra-units) (atom <=)) < :expect 1)'
 cmp "$work/original.wasm" "$work/inverse.wasm"
 reject_editor_test inverse 0 8 --filter 'UTF-16 offsets round trip' "$work/inverse/client.test.dx"
 echo 'Detected an inverse-only change in the cursor model'
 
 # Let the smallest high surrogate incorrectly pass the splice guard.
-./dx select --check --source '(replace (inside (form fn/private can-join) (atom 55296)) 55297 :expect 1)' \
+./dx select --check --source '(replace (inside (form fn can-join) (atom 55296)) 55297 :expect 1)' \
   std/text-change.dx > "$work/text-change.dx"
 ./dx select --source '(replace (atom std/text-change) text-change :expect 1)' "$edits" > "$work/edits.test.dx"
 reject_editor_test edits 4 2 --filter 'sequential UTF-16' "$work/edits.test.dx"

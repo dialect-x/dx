@@ -11,7 +11,7 @@ cat > options.dx <<'DX'
 (import std/command)
 (import std/duration)
 (import std/text)
-(fn run [(limit duration/T) (delay duration/T) (samples (array/T duration/T))] unit/T
+(export/fn run [(limit duration/T) (delay duration/T) (samples (array/T duration/T))] unit/T
   (cli/println (text/format limit " " delay " " (array/length samples))))
 (fn main [] unit/T
   (cli/parse-as "demo" "Read durations."
@@ -47,7 +47,7 @@ cat > positional.dx <<'DX'
 (import std/option)
 (import std/text)
 
-(fn/private show [(start duration/T) (step duration/T) (end (option/T duration/T)) (tail (array/T duration/T))] unit/T
+(fn show [(start duration/T) (step duration/T) (end (option/T duration/T)) (tail (array/T duration/T))] unit/T
   (cli/println (text/format start "," step "," (option/value-or end (duration/of-milliseconds 0)) "," (array/length tail))))
 
 (fn main [] unit/T

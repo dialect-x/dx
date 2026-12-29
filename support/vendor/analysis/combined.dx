@@ -10,15 +10,15 @@
 (import std/text)
 
 ; Pairs a labeled local report with compiler-relative flow diagnostics.
-(struct T [(locals lint/Report) (flow diagnostic/T)])
+(export/struct T [(locals lint/Report) (flow diagnostic/T)])
 
 ; Writes the three rule results in one record using the flow entry revision.
-(fn write [(label text/T) (unused (array/T lint/Finding)) (report diagnostic/T)] text/T
+(export/fn write [(label text/T) (unused (array/T lint/Finding)) (report diagnostic/T)] text/T
   (let entry (array/get (get report files) 0)
     (text/format "(all 1 " (lint/write (get entry revision) label unused) " " (diagnostic/write report) ")")))
 
 ; Verifies both nested reports against the flow sources and requires both flow rules.
-(fn try-parse [(sources (map/T text/T text/T)) (line text/T)] (result/T T text/T)
+(export/fn try-parse [(sources (map/T text/T text/T)) (line text/T)] (result/T T text/T)
   (match (try/result (reader/read-one line) :map-error (lambda [_] "invalid combined report syntax"))
     ((Some {value (Group 40 (:array {value (Symbol "all")} {value (Number "1" _)}
       {start a end b} {start c end d}))})

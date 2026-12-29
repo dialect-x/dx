@@ -2,14 +2,14 @@
 (import std/text)
 (import query-file :as file)
 
-(fn/private json-hit [(start i32/T) (end i32/T) (body text/T) (head text/T)
+(fn json-hit [(start i32/T) (end i32/T) (body text/T) (head text/T)
   (from i32/T) (until i32/T)] text/T
   (text/format "[{\"path\":\"value.json#sexp\",\"line\":1,\"column\":" (+ start 1)
     ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body) ",\"head\":" (json/quote head)
     ",\"original\":{\"path\":\"value.json\",\"start\":" from ",\"end\":" until "}}]"))
 
 ; Writes equal-length number edits, two bad revisions and the recovery value.
-(fn numbers [] unit/T
+(export/fn numbers [] unit/T
   (do
     (file/save "first-json" "{\"x\":9007199254740993}")
     (file/save "second-json" "{\"x\":9007199254740992}")
@@ -23,15 +23,15 @@
     (file/line "json-syntax" "{\"ok\":false,\"diagnostic\":\"value.json: invalid JSON at UTF-16 offset 6\"}")
     (file/line "json-depth" "{\"ok\":false,\"diagnostic\":\"value.json: tree too deep\"}")))
 
-(fn/private guide [(level text/T) (body text/T)] text/T
+(fn guide [(level text/T) (body text/T)] text/T
   (text/format "# Read `this` 🍋\r\n" level " Nested\n~~~dx\n(" body ")\n~~~\n# Other\n~~~dx\n(ok)\n~~~"))
 
-(fn/private fence [(body text/T)] text/T
+(fn fence [(body text/T)] text/T
   (text/format "[{\"path\":\"handbook.md#sexp\",\"line\":1,\"column\":68,\"start\":68,\"end\":95,\"text\":"
     (json/quote (text/format "(fence \"dx\" \"3\" \"(" body ")\\n\")")) ",\"head\":\"fence\"}]"))
 
 ; Writes Markdown revisions that change the fence body or move its enclosing heading.
-(fn markdown [] unit/T
+(export/fn markdown [] unit/T
   (do
     (file/save "guide" (guide "###" "trap"))
     (file/save "edited" (guide "###" "next"))
@@ -40,7 +40,7 @@
     (file/line "edited-fence" (fence "next"))
     (file/line "empty" "[]")))
 
-(fn/private csv-hit [(start i32/T) (end i32/T) (body text/T) (row bool/T)
+(fn csv-hit [(start i32/T) (end i32/T) (body text/T) (row bool/T)
   (from i32/T) (until i32/T)] text/T
   (text/format "[{\"path\":\"values.csv#sexp\",\"line\":1,\"column\":" (+ start 1)
     ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body)
@@ -48,7 +48,7 @@
     ",\"original\":{\"path\":\"values.csv\",\"start\":" from ",\"end\":" until "}}]"))
 
 ; Writes CSV revisions and both projected and original spans for rows and cells.
-(fn csv [] unit/T
+(export/fn csv [] unit/T
   (do
     (file/save "table" "id,name\r\n0012,\"a,b\"\r\n")
     (file/save "malformed" "🍋\"")

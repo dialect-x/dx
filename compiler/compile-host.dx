@@ -9,14 +9,14 @@
 (import std/result)
 (import std/text)
 
-(type/alias/private Lines (iter/T (result/T text/T cli/TextReadError)))
+(type/alias Lines (iter/T (result/T text/T cli/TextReadError)))
 
 ; Holds only the answers and input of one compiler invocation.
-(struct/opaque T [(mode text/T) (answers (array/T json/T)) (mut used i32/T) (mut sent bool/T)
+(export/struct/opaque T [(mode text/T) (answers (array/T json/T)) (mut used i32/T) (mut sent bool/T)
   (mut source (option/T text/T)) (lines (option/T Lines))])
 
 ; Selects the private host protocol only when the launcher explicitly grants it.
-(fn open [(session bool/T)] (option/T T)
+(export/fn open [(session bool/T)] (option/T T)
   (match (cli/env "DX_SCALAR_HOST")
     ((Some (:as (:or "session" "binary") mode)) :when session
       (variant _ Some (new T mode (array/literal _) 0 false (variant _ None) (variant _ Some (cli/stdin-lines)))))
@@ -36,7 +36,7 @@
     (_ (variant _ None))))
 
 ; Retains a consumed stream for the first request so retries never reopen standard input.
-(fn source [(state (option/T T))] (result/T text/T cli/TextReadError)
+(export/fn source [(state (option/T T))] (result/T text/T cli/TextReadError)
   (match state
     ((Some {source (Some code)}) (variant _ Ok code))
     ; A binary worker needs standard input for the evaluator's replies.
@@ -46,13 +46,13 @@
     (_ (cli/read-stdin-text))))
 
 ; Shares the session iterator so a read that buffers a second line does not lose that reply.
-(fn lines [(state (option/T T))] (iter/T (result/T text/T cli/TextReadError))
+(export/fn lines [(state (option/T T))] (iter/T (result/T text/T cli/TextReadError))
   (match state
     ((Some {lines (Some input)}) input)
     (_ (cli/stdin-lines))))
 
 ; An exact shape prevents duplicate fields and an answer never crosses a source revision.
-(fn/private answer [(item compile-request/Request) (reply json/T)] (result/T compile-request/Reply text/T)
+(fn answer [(item compile-request/Request) (reply json/T)] (result/T compile-request/Reply text/T)
   (match reply
     ((Object (:array {key "id" value (String id)} {key "snapshot" value (String snapshot)}
       {key (:as (:or "value" "error") field) value (String value)}))
@@ -62,7 +62,7 @@
     (_ (raise "invalid compile-time reply"))))
 
 ; The binary host keeps private evaluator replies separate from public build requests.
-(fn/private binary [(item compile-request/Request) (input Lines)] (result/T compile-request/Reply text/T)
+(fn binary [(item compile-request/Request) (input Lines)] (result/T compile-request/Reply text/T)
   (do
     (cli/println (text/format "DXSCALAR2 " (get item id) " " (get item snapshot) " " (get item kind) " "
       (byte-array/length (get item wasm))))
@@ -71,12 +71,12 @@
       ((Some (Ok line)) (scalar-response/read item line))
       (_ (raise "cannot read compile-time reply")))))
 
-(fn/private evaluate [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
+(fn evaluate [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
   (match (get host lines)
     ((Some input) :when (text/= (get host mode) "binary") (binary item input))
     (_ (evaluate-json host item))))
 
-(fn/private evaluate-json [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
+(fn evaluate-json [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
   (match (array/maybe-get (get host answers) (get host used))
     ((Some reply) (do (set host used (+ (get host used) 1)) (answer item reply)))
     (_ (do
@@ -93,13 +93,13 @@
         ((None) (do (set host sent true) (variant _ Ok (variant _ Queued)))))))))
 
 ; Installs an evaluator only on an opted-in emission pass.
-(fn evaluator [(state (option/T T))] (option/T compile-request/Evaluator)
+(export/fn evaluator [(state (option/T T))] (option/T compile-request/Evaluator)
   (match state
     ((Some host) (variant _ Some (lambda [item] (evaluate host item))))
     (_ (variant _ None))))
 
 ; Refuses to publish an artifact if a changed input removed a request while retrying.
-(fn (finish Item) [(state (option/T T)) (result (result/T Item text/T))] (result/T Item text/T)
+(export/fn (finish Item) [(state (option/T T)) (result (result/T Item text/T))] (result/T Item text/T)
   (match state
     ; Return only request frames until every constant needed by the next pass is available.
     ((Some {sent true}) (do (cli/exit 4) (trap)))

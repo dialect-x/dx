@@ -12,7 +12,7 @@ Use `_` to discard a binding.
 
 ```dx
 (tag yield [i32/T])
-(fn/private work [] i32/T
+(fn work [] i32/T
   (do (cont/suspend yield 40) 2))
 (fn answer [] i32/T
   (cont/resume (cont/new (ref/func work))
@@ -36,8 +36,8 @@ This also applies to `(_ Type)` when discarding the continuation.
 
 ```dx
 (tag request [] non-null-funcref)
-(fn/private answer [] i32/T 42)
-(fn/private work [] i32/T
+(fn answer [] i32/T 42)
+(fn work [] i32/T
   (apply (ref/cast (FnRef i32/T) (cont/suspend request))))
 
 (fn run [] i32/T
@@ -60,7 +60,7 @@ That argument becomes the value of `cont/suspend` when execution continues.
 
 ```dx
 (tag ask [i32/T] i64/T)
-(fn/private work [] i32/T
+(fn work [] i32/T
   (+ 1 (i64/low-bits (cont/suspend ask 40))))
 (fn answer [] i32/T
   (cont/resume (cont/new (ref/func work))
@@ -120,9 +120,9 @@ The clause can appear alongside ordinary suspension handlers.
 
 ```dx
 (tag handoff [] i32/T)
-(fn/private peer [(back (cont/T i64/T i32/T))] i32/T
+(fn peer [(back (cont/T i64/T i32/T))] i32/T
   (cont/resume back (i64/literal "40")))
-(fn/private work [] i32/T
+(fn work [] i32/T
   (+ 2 (i64/low-bits (cont/switch (cont/new (ref/func peer)) handoff))))
 (fn answer [] i32/T
   (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))

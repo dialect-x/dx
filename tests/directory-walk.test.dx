@@ -7,10 +7,10 @@
 (import std/result)
 (import std/text)
 
-(global (mut reads) i32/T 0)
-(global (mut decisions) i32/T 0)
+(export/global (mut reads) i32/T 0)
+(export/global (mut decisions) i32/T 0)
 
-(fn/private read-tree [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+(fn read-tree [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
   (do
     (global/set reads (+ (global/get reads) 1))
     (match path
@@ -26,12 +26,12 @@
       ("blocked" (variant result/T Err (variant dir/Error Io 2)))
       (_ (trap)))))
 
-(fn/private keep [(item dir/Visit)] bool/T
+(fn keep [(item dir/Visit)] bool/T
   (do
     (global/set decisions (+ (global/get decisions) 1))
     (! (text/= (get item name) "blocked"))))
 
-(fn/private name [(step dir/Step)] text/T
+(fn name [(step dir/Step)] text/T
   (match step
     ((Ok item) (get item path))
     ((Err error) (text/format "!" (get error path)))))
@@ -83,7 +83,7 @@
     (and (equal/same (array/of-iter (iter/map items name)) (array/literal _ "a" "z"))
       (text/= (get (array/get entries 0) name) "z"))))
 
-(fn/private nested [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+(fn nested [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
   (match path
     ("." (variant _ Ok (array/literal dir/Entry
       (new dir/Entry "z" (variant _ File))
@@ -104,7 +104,7 @@
         (array/literal _ "a" "a/broken" "!a/broken" "a/empty" "a/last" "a/last/leaf" "z"))
       (option/is-none (iter/next items)))))
 
-(fn/private deep [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+(fn deep [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
   (if (>= (text/code-unit-length path) 1024)
     (variant result/T Ok (array/literal dir/Entry))
     (variant result/T Ok (array/literal dir/Entry (new dir/Entry "d" (variant dir/Kind Directory))))))
@@ -112,7 +112,7 @@
 (test "a deep chain exhausts its pending siblings"
   (= (iter/fold (dir/walk "r" deep) 0 (lambda [count _] (+ count 1))) 512))
 
-(fn/private listing [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+(fn listing [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
   (match path
     ("." (variant _ Ok (array/literal dir/Entry
       (new dir/Entry "z.json" (variant _ File))
@@ -127,7 +127,7 @@
     ("bad" (variant _ Err (variant _ Io 7)))
     (_ (trap))))
 
-(fn/private read [(path text/T)] (result/T i32/T text/T)
+(fn read [(path text/T)] (result/T i32/T text/T)
   (match path
     ("a/1.json" (variant _ Ok 1))
     ("a/2.json" (variant _ Err "unreadable"))
@@ -155,9 +155,9 @@
       ((Some {path "a/1.json" result (Ok 42)}) true)
       (_ false))))
 
-(struct/private Service [(port i32/T)] :derive [json/Decode])
+(struct Service [(port i32/T)] :derive [json/Decode])
 
-(fn/private service [(path text/T)] (result/T Service json/ReadError)
+(fn service [(path text/T)] (result/T Service json/ReadError)
   ((json/read-as Service) (match path
     ("a/1.json" "{")
     ("a/2.json" "{\"port\":null}")

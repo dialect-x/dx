@@ -16,9 +16,9 @@ mkdir -p "$work/client/pins" "$work/origin/examples/nested/src" "$work/origin/pa
   cd "$work/origin"
   fixture_git init -q
   printf '%s\n' '(library "drawing" (source "src") (expose panel))' >examples/nested/lib.dx
-  printf '%s\n' '; Returns the panel width.' '(fn width [] i32/T 42)' >examples/nested/src/panel.dx
+  printf '%s\n' '; Returns the panel width.' '(export/fn width [] i32/T 42)' >examples/nested/src/panel.dx
   printf '%s\n' '(library "palette" (expose color))' >palette/lib.dx
-  printf '%s\n' '; Returns the ink color.' '(fn ink [] i32/T 1)' >palette/color.dx
+  printf '%s\n' '; Returns the ink color.' '(export/fn ink [] i32/T 1)' >palette/color.dx
   fixture_git add .
   fixture_git commit -qm Source
 )
@@ -40,8 +40,8 @@ diff -r ../origin/palette vendor/palette
 # Change both libraries upstream and review only the new palette.
 mv vendor ../prior
 cp pins/dx.lock ../accepted.lock
-printf '%s\n' '; Returns the panel width.' '(fn width [] i32/T 99)' >../origin/examples/nested/src/panel.dx
-printf '%s\n' '; Returns the ink color.' '(fn ink [] i32/T 2)' >../origin/palette/color.dx
+printf '%s\n' '; Returns the panel width.' '(export/fn width [] i32/T 99)' >../origin/examples/nested/src/panel.dx
+printf '%s\n' '; Returns the ink color.' '(export/fn ink [] i32/T 2)' >../origin/palette/color.dx
 fixture_git -C ../origin commit -qam Update
 pin_palette "$(git -C ../origin rev-parse HEAD)"
 check 0 fetch --print-lock pins

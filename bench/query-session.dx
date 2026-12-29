@@ -13,22 +13,22 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Series [(name text/T) (mut answer text/T) (times (array/T i64/T))])
-(struct/private Session [(lines (iter/T (result/T text/T cli/TextReadError))) (source text/T)])
+(struct Series [(name text/T) (mut answer text/T) (times (array/T i64/T))])
+(struct Session [(lines (iter/T (result/T text/T cli/TextReadError))) (source text/T)])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private (require A) [(value (result/T A text/T))] A
+(fn (require A) [(value (result/T A text/T))] A
   (match value ((Ok x) x) ((Err why) (do (fail why) (trap)))))
 
-(fn/private encode [(s text/T)] byte-array/T
+(fn encode [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private series [(name text/T)] Series
+(fn series [(name text/T)] Series
   (new Series name "" (array/repeat (i64/from-i32 0) 11)))
 
-(fn/private measure [(session Session) (item cases/T) (row Series) (round i32/T) (launch bool/T) (distinct bool/T)] unit/T
+(fn measure [(session Session) (item cases/T) (row Series) (round i32/T) (launch bool/T) (distinct bool/T)] unit/T
   (let/* [
     (query (get item query))
     (source (get session source))
@@ -47,7 +47,7 @@
         (if (text/= line (get row answer)) () (fail (text/format "Changed reply for " query))))
       (array/set (get row times) round elapsed))))
 
-(fn/private fresh [(dx text/T) (entry text/T) (source text/T) (row Series)] text/T
+(fn fresh [(dx text/T) (entry text/T) (source text/T) (row Series)] text/T
   (let/* [
     (file (text/= source ""))
     (reply (match (json/read (get row answer)) ((Ok value) value) (_ (trap))))
@@ -68,7 +68,7 @@
       ",\"fresh_ms\":[" (text/join (array/map times sample/milliseconds) ",")
       "],\"fresh_median_ms\":" (sample/milliseconds (array/get (array/sorted times) 1)))))
 
-(fn/private report [(row Series) (extra text/T)] text/T
+(fn report [(row Series) (extra text/T)] text/T
   (let/* [
     (times (get row times))
     (warm (array/init 10 (lambda [i] (array/get times (+ i 1)))))]
@@ -76,7 +76,7 @@
       ",\"median_ms\":" (sample/middle-ms warm) ",\"samples_ms\":["
       (text/join (array/map warm sample/milliseconds) ",") "]" extra "}")))
 
-(fn/private patches [(session Session)] text/T
+(fn patches [(session Session)] text/T
   (let row (series "distinct body patches")
     (do
       (iter/for-each (iter/range 0 11) (lambda [i]

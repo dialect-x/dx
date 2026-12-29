@@ -4,18 +4,18 @@
 (import std/option)
 (import std/wasm)
 
-(fn/private read [(file text/T)] byte-array/T
+(fn read [(file text/T)] byte-array/T
   (match (cli/read-file-bytes file 1048576) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private exports [(bytes byte-array/T)] (list/T wasm/Export)
+(fn exports [(bytes byte-array/T)] (list/T wasm/Export)
   (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
 
-(fn/private find [(items (list/T wasm/Export)) (name text/T)] wasm/Export
+(fn find [(items (list/T wasm/Export)) (name text/T)] wasm/Export
   (match (list/find items (lambda [item] (text/= (get item name) name)))
     ((Some item) item)
     (_ (trap))))
 
-(fn/private same [(a wasm/Export) (b wasm/Export)] bool/T
+(fn same [(a wasm/Export) (b wasm/Export)] bool/T
   (and (text/= (get a name) (get b name))
     (match (get a kind)
       ((Function) (match (get b kind) ((Function) true) (_ false)))
@@ -25,7 +25,7 @@
       (_ false))))
 
 ; A direct re-export must point at the imported function itself.
-(fn/private provider [(bytes byte-array/T) (index i32/T) (module text/T) (name text/T)] bool/T
+(fn provider [(bytes byte-array/T) (index i32/T) (module text/T) (name text/T)] bool/T
   (let/* [
     (imports (match (wasm/imports bytes) ((Ok entries) entries) (_ (trap))))
     (functions (list/filter imports (lambda [item] (match (get item descriptor) ((Function _) true) (_ false)))))]
@@ -33,7 +33,7 @@
       ((Link imported _) (and (text/= (get imported name) name) (text/= (get imported module) module)))
       (_ false))))
 
-(fn/private identity [(bytes byte-array/T) (items (list/T wasm/Export)) (name text/T) (stored bool/T)] bool/T
+(fn identity [(bytes byte-array/T) (items (list/T wasm/Export)) (name text/T) (stored bool/T)] bool/T
   (let index (get (find items "again") index)
     (and (provider bytes index (if (text/= name "step") "api" "lib") name)
       (if stored
@@ -47,7 +47,7 @@
         true))))
 
 ; The sole imported function occupies index zero and has no code body.
-(fn/private direct [(bytes byte-array/T)] bool/T
+(fn direct [(bytes byte-array/T)] bool/T
   (let/* [
     (index (get (find (exports bytes) "run") index))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))]
@@ -56,7 +56,7 @@
       (_ false))))
 
 ; Verifies ordered exports, direct calls and callback identities.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let ok (match (cli/args)
     ((:array "provider" file module alias name)
       (let bytes (read file) (provider bytes (get (find (exports bytes) alias) index) module name)))

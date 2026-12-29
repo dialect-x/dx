@@ -18,25 +18,25 @@
 (import std/text)
 (import std/vector)
 
-(struct/private State [
+(struct State [
   (files (set/T text/T))
   (directories (set/T text/T))
   (pages (map/T text/T link/Page))
   (mut failed bool/T)])
 
-(struct/private Counts [(mut files i32/T) (mut links i32/T) (mut fragments i32/T)])
+(struct Counts [(mut files i32/T) (mut links i32/T) (mut fragments i32/T)])
 
-(fn/private fail [(state State) (message text/T)] unit/T
+(fn fail [(state State) (message text/T)] unit/T
   (do (set state failed true) (cli/eprintln message)))
 
-(fn/private descend [(item directory/Visit)] bool/T
+(fn descend [(item directory/Visit)] bool/T
   (match (get item name)
     ((:or ".claude" ".github") true)
     ((:or "_build" "target" "node_modules" "__pycache__") false)
     (_ (! (text/starts-with (get item name) ".")))))
 
 ; Every source and target must occur in the inventory, which excludes symlinks.
-(fn/private inventory [(state State)] unit/T
+(fn inventory [(state State)] unit/T
   (do
     (set/insert (get state directories) ".")
     (iter/for-each (directory/walk "." cli/read-directory :descend descend) (lambda [step]
@@ -47,11 +47,11 @@
         ((Ok {kind (File) :path}) (do (set/insert (get state files) path) ()))
         (_ ()))))))
 
-(fn/private read [(state State) (file text/T)] (result/T text/T text/T)
+(fn read [(state State) (file text/T)] (result/T text/T text/T)
   (if (! (set/contains (get state files) file)) (raise (text/format "missing file " file))
     (result/map-error (cli/read-file-text file :follow false) (lambda [_] (text/format "cannot read " file)))))
 
-(fn/private page [(state State) (file text/T)] (result/T link/Page text/T)
+(fn page [(state State) (file text/T)] (result/T link/Page text/T)
   (match (map/get (get state pages) file)
     ((Some cached) (variant _ Ok cached))
     (_ (let parsed (link/read file (try/result (read state file)))
@@ -59,7 +59,7 @@
 
 ; A release body has no repository directory for resolving a relative link.
 ; Resolve this tag's source URLs locally and keep other URLs outside the check.
-(fn/private release-page [(file text/T) (source text/T) (tag text/T)] link/Page
+(fn release-page [(file text/T) (source text/T) (tag text/T)] link/Page
   (let prefixes (array/literal text/T
     (text/format "https://github.com/dialect-x/dx/blob/" tag "/")
     (text/format "https://github.com/dialect-x/dx/tree/" tag "/")
@@ -72,13 +72,13 @@
         (_ :when (or (text/contains name ":") (text/starts-with name "//")) (variant _ None))
         (_ (variant _ Some "")))))))
 
-(fn/private missing-heading [(file text/T) (doc link/Page) (fragment text/T)] text/T
+(fn missing-heading [(file text/T) (doc link/Page) (fragment text/T)] text/T
   (let candidates (array/filter (set/values (get doc headings)) (lambda [name] (text/one-edit-apart name fragment)))
     (match candidates
       ((:array name) (text/format "missing heading in " file " (did you mean #" name "?)"))
       (_ (text/format "missing heading in " file)))))
 
-(fn/private check [(state State) (item link/T) (counts Counts)] (result/T unit/T text/T)
+(fn check [(state State) (item link/T) (counts Counts)] (result/T unit/T text/T)
   (let/* [
     (target (get item path))
     (_ (if (text/= target "") (raise "use a full URL for release notes") ()))
@@ -95,7 +95,7 @@
               (if (set/contains (get doc headings) fragment) (variant _ Ok ()) (raise (missing-heading file doc fragment))))
             (if (link/has-line (try/result (read state file)) fragment) (variant _ Ok ()) (raise "invalid source line"))))))))
 
-(fn/private inspect [(state State) (file text/T) (counts Counts)] unit/T
+(fn inspect [(state State) (file text/T) (counts Counts)] unit/T
   (do
     (set counts files (+ 1 (get counts files)))
     (match (page state file)
@@ -108,27 +108,27 @@
               ((Err message) (fail state (text/format file ":" (get item line) ": " (get item destination) ": " message)))
               (_ ())))))))))
 
-(fn/private validate-paths [(state State) (paths (array/T text/T))] unit/T
+(fn validate-paths [(state State) (paths (array/T text/T))] unit/T
   (array/for-each paths (lambda [name]
     (if (or (set/contains (get state directories) name)
       (and (text/ends-with name ".md") (set/contains (get state files) name))) ()
       (fail state (text/format name ": expected a Markdown file or directory"))))))
 
-(fn/private selected [(file text/T) (paths (array/T text/T))] bool/T
+(fn selected [(file text/T) (paths (array/T text/T))] bool/T
   (or (= (array/length paths) 0)
     (array/any paths (lambda [name]
       (or (text/= name ".") (text/= name file) (text/starts-with file (text/format name "/")))))))
 
-(fn/private count [(n i32/T) (noun text/T)] text/T
+(fn count [(n i32/T) (noun text/T)] text/T
   (text/format n " " noun (if (= n 1) "" "s")))
 
-(fn/private page-name [(state State) (target text/T)] (option/T text/T)
+(fn page-name [(state State) (target text/T)] (option/T text/T)
   (let file (if (set/contains (get state directories) target) (path/resolve target "README.md") target)
     (if (and (text/ends-with file ".md") (set/contains (get state files) file))
       (variant _ Some file)
       (variant _ None))))
 
-(fn/private routes [(state State) (start text/T) (limit (option/T i32/T)) (files (array/T text/T))] unit/T
+(fn routes [(state State) (start text/T) (limit (option/T i32/T)) (files (array/T text/T))] unit/T
   (match (page-name state (path/normalize start))
     ((None) (fail state (text/format start ": expected a Markdown index")))
     ((Some index)
@@ -147,16 +147,16 @@
                   (fail state (text/format name ": " (count n "link") " from " index " (maximum " max ")")))
                 (_ ()))))))))))
 
-(fn/private report [(state State) (counts Counts)] unit/T
+(fn report [(state State) (counts Counts)] unit/T
   (if (get state failed) (cli/exit 1)
     (cli/println (text/format (count (get counts links) "local link") ", " (count (get counts fragments) "fragment")
       " in " (count (get counts files) "Markdown file")))))
 
-(fn/private check-depth [(start (option/T text/T)) (limit (option/T i32/T))] unit/T
+(fn check-depth [(start (option/T text/T)) (limit (option/T i32/T))] unit/T
   (if (and (option/is-none start) (option/is-some limit))
     (do (cli/eprintln "--depth requires --from") (cli/exit 1)) ()))
 
-(fn/private run [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T)) (paths (array/T text/T))] unit/T
+(fn run [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T)) (paths (array/T text/T))] unit/T
   (let/* [
     (state (new State (set/create) (set/create) (map/create) false))
     (_ (if all-first () (check-depth start limit)))
@@ -185,7 +185,7 @@
         (_ ()))
       (report state inside))))
 
-(fn/private release [(tag text/T)] unit/T
+(fn release [(tag text/T)] unit/T
   (let/* [
     (_ (if (and (text/starts-with tag "v")
       (result/is-ok (semver/try-parse (text/slice-code-units tag 1 (text/code-unit-length tag))))) ()
@@ -203,7 +203,7 @@
             (inspect state file counts))))
       (report state counts))))
 
-(fn/private dispatch [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T))
+(fn dispatch [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T))
   (selection (pair/T (option/T text/T) (array/T text/T)))] unit/T
   (match selection
     ([(None) paths] (run all-first start limit paths))

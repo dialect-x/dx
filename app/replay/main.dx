@@ -7,17 +7,17 @@
 (import std/command)
 (import std/text)
 
-(fn/private point [(index i32/T)] motion/Body
+(fn point [(index i32/T)] motion/Body
   (new motion/Body (f32/from-i32 (- index 128)) (f32/from-i32 (i32/% index 13))
     (f32/from-i32 (- (i32/% index 7) 3)) (f32/from-i32 (- (i32/% index 11) 5))))
 
-(fn/private mix [(hash i32/T) (value f32/T)] i32/T
+(fn mix [(hash i32/T) (value f32/T)] i32/T
   (* (i32/^ hash (i32/reinterpret-f32 value)) 16777619))
 
-(fn/private checksum [(hash i32/T) (body motion/Body)] i32/T
+(fn checksum [(hash i32/T) (body motion/Body)] i32/T
   (mix (mix (mix (mix hash (get body x)) (get body y)) (get body vx)) (get body vy)))
 
-(fn/private advance [(state motion/T) (ticks i32/T)] unit/T
+(fn advance [(state motion/T) (ticks i32/T)] unit/T
   (if (= ticks 0) ()
     (do (motion/step state) (advance state (- ticks 1)))))
 

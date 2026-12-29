@@ -2,17 +2,17 @@
 
 (namespace status
   (import std/equal :as e)
-  (enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq])
-  (fn make [(ready bool/T)] (T i32/T)
+  (export/enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq])
+  (export/fn make [(ready bool/T)] (T i32/T)
     (if ready (variant _ Ready) (variant _ Done))))
 
 (test "opaque generic equality compares cases across separate allocations"
   (and (equal/same (status/make true) (status/make true))
     (! (equal/same (status/make true) (status/make false)))))
 
-(enum Single (Only) :derive [equal/Eq])
+(export/enum Single (Only) :derive [equal/Eq])
 
-(fn/private record [(trace (array/T i32/T)) (digit i32/T)] Single
+(fn record [(trace (array/T i32/T)) (digit i32/T)] Single
   (do (array/set trace 0 (+ (* 10 (array/get trace 0)) digit))
     (variant _ Only)))
 
@@ -21,7 +21,7 @@
     (and (equal/same (record trace 1) (record trace 2))
       (= (array/get trace 0) 12))))
 
-(enum Setting (Off) (Level i32/T) :derive [equal/Eq])
+(export/enum Setting (Off) (Level i32/T) :derive [equal/Eq])
 
 (test "empty first cases retain equal values and separate allocations"
   (let/* [
@@ -36,8 +36,8 @@
   (and (equal/same (variant Setting Level 1) (variant Setting Level 1))
     (! (equal/same (variant Setting Level 1) (variant Setting Level 2)))))
 
-(enum Spelling (Lower) (Upper))
-(fn/private equivalent [(a Spelling) (b Spelling)] bool/T true)
+(export/enum Spelling (Lower) (Upper))
+(fn equivalent [(a Spelling) (b Spelling)] bool/T true)
 (impl equal/Eq Spelling (equal equivalent))
 
 (test "handwritten equality can identify different cases"

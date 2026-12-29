@@ -4,32 +4,32 @@
 (import std/array)
 (import std/text)
 
-(struct/private Arithmetic [(name text/T) (op text/T)])
+(struct Arithmetic [(name text/T) (op text/T)])
 
-(fn/private operations [] (array/T Arithmetic)
+(fn operations [] (array/T Arithmetic)
   (array/literal Arithmetic
     (new Arithmetic "/" "div_s")
     (new Arithmetic "%" "rem_s")
     (new Arithmetic "div-unsigned" "div_u")
     (new Arithmetic "rem-unsigned" "rem_u")))
 
-(fn/private functions [(width text/T)] text/T
+(fn functions [(width text/T)] text/T
   (let type (text/format width "/T")
     (text/join (array/map (operations) (lambda [item]
       (let label (text/format width "-" (get item op))
-        (text/format "(fn " label " [(x " type ") (y " type ")] " type "\n"
+        (text/format "(export/fn " label " [(x " type ") (y " type ")] " type "\n"
           "  (do \"🙂\" (  " width "/" (get item name) " x y)))\n"
           "(export \"" label "\" " label ")")))) "\n")))
 
 ; Supplies the capturing remainder operation from a CRLF dependency.
-(fn helper [] text/T
+(export/fn helper [] text/T
   (text/join (array/literal text/T
-    "(fn make [(y i32/T)] (-> i32/T i32/T)"
+    "(export/fn make [(y i32/T)] (-> i32/T i32/T)"
     "  (lambda [x]"
     "    (+ 1 (i32/rem x y))))") "\r\n"))
 
 ; Keeps both widths and all conversions in the same module as the nested traps.
-(fn source [] text/T
+(export/fn source [] text/T
   (text/join (array/literal text/T
     "(import math)"
     "(fn main [] unit/T ())"
@@ -40,23 +40,23 @@
     (conversion/source "i32")
     (functions "i64")
     (conversion/source "i64")
-    "(fn nested [(x i32/T) (y i32/T) (z i32/T)] i32/T"
+    "(export/fn nested [(x i32/T) (y i32/T) (z i32/T)] i32/T"
     "  (do \"🙂\" (i32/div x"
     "    (i32// y z))))"
     "(export \"nested\" nested)"
-    "(fn mixed [(x f64/T)] i32/T"
+    "(export/fn mixed [(x f64/T)] i32/T"
     "  (i32// 42"
     "    (i32/truncate-f64 x)))"
     "(export \"mixed\" mixed)"
-    "(fn apply-rem [(y i32/T)] i32/T (let f (math/make y) (f 5)))"
+    "(export/fn apply-rem [(y i32/T)] i32/T (let f (math/make y) (f 5)))"
     "(export \"apply-rem\" apply-rem)") "\n"))
 
-(fn/private simple [(run e/T) (width text/T) (item Arithmetic)] unit/T
+(fn simple [(run e/T) (width text/T) (item Arithmetic)] unit/T
   (let/* [
     (op (get item op))
     (label (text/format width "-" op))
     (min (if (text/= width "i32") "-2147483648" "-9223372036854775808"))
-    (line (+ 1 (e/line run (text/format "(fn " label " "))))
+    (line (+ 1 (e/line run (text/format "(export/fn " label " "))))
     (offset (e/instruction run label (text/format width "." op)))]
     (do
       (e/position run offset line (e/column run line "(  "))
@@ -69,12 +69,12 @@
         (_ ())))))
 
 ; Verifies signed overflow, nested traps with no intervening instruction and the captured divisor.
-(fn verify [(run e/T)] unit/T
+(export/fn verify [(run e/T)] unit/T
   (let/* [
-    (mixed (+ (e/line run "(fn mixed ") 1))
+    (mixed (+ (e/line run "(export/fn mixed ") 1))
     (conversion (e/instruction run "mixed" "i32.trunc_f64_s"))
     (division (e/instruction run "mixed" "i32.div_s"))
-    (outer-line (+ (e/line run "(fn nested ") 1))
+    (outer-line (+ (e/line run "(export/fn nested ") 1))
     (inner (e/instruction run "nested" "i32.div_s"))
     (outer (e/instruction run "nested" "i32.div_s" :which 1))
     (dep (helper))

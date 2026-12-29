@@ -3,14 +3,14 @@
 (import std/text)
 (import abi-fixture :as fixture)
 
-(fn/private template [(file text/T)] text/T
+(fn template [(file text/T)] text/T
   (fixture/require (cli/read-file-text file) file))
 
-(fn/private expect [(call text/T) (value i32/T)] unit/T
+(fn expect [(call text/T) (value i32/T)] unit/T
   (cli/println (text/format "(assert_return (invoke " call ") (i32.const " value ") (i64.const 9007199254740993))")))
 
 ; Link the same client against the provider's two mismatches and its own reexport.
-(fn/private relink [(client text/T) (adapter text/T)] unit/T
+(fn relink [(client text/T) (adapter text/T)] unit/T
   (do
     (array/for-each (array/literal text/T "ints" "other") (lambda [name]
       (do
@@ -21,7 +21,7 @@
     (cli/println client)
     (expect "\"alias\" (i32.const 1) (i32.const -7)" -7)))
 
-(fn/private exchange [(client text/T) (integer text/T) (provider text/T) (adapter text/T)] unit/T
+(fn exchange [(client text/T) (integer text/T) (provider text/T) (adapter text/T)] unit/T
   (do
     (fixture/register "provider" provider)
     (fixture/register "p" provider)
@@ -36,7 +36,7 @@
     (relink client adapter)))
 
 ; Checks boolean markers, native result widths and table mutation across independent builds.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let/* [
     (host (template "split-host.wast"))
     (adapter (template "split-adapter.wast"))]

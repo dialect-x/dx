@@ -12,7 +12,7 @@
 (import std/text)
 (import std/vector)
 
-(fn/private index-of [(input text/T)] symbol/T
+(fn index-of [(input text/T)] symbol/T
   (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
@@ -20,7 +20,7 @@
         ((Err _) (trap))
         ((Ok index) index)))))
 
-(fn/private signature [(index symbol/T) (name text/T)] declaration/Function
+(fn signature [(index symbol/T) (name text/T)] declaration/Function
   (match (symbol/lookup index "" (variant _ Function) name)
     ((Err _) (trap))
     ((Ok item)
@@ -28,7 +28,7 @@
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
-(fn/private reports [(input text/T) (expected text/T) (located bool/T :default false)] bool/T
+(fn reports [(input text/T) (expected text/T) (located bool/T :default false)] bool/T
   (let index (index-of input)
     (match (body/check index (signature index "f"))
       ((Err problem) (text/= (if located (signature/format-error problem) (get problem message)) expected))
@@ -45,8 +45,8 @@
 (test "compositions blame the conflicting callback in written argument order"
   (let check (lambda [(params text/T) (args text/T) (problem text/T)]
     (reports (text/format
-      "(fn positive [(n i32/T)] bool/T (> n 0))\n"
-      "(fn f [] bool/T\n"
+      "(export/fn positive [(n i32/T)] bool/T (> n 0))\n"
+      "(export/fn f [] bool/T\n"
       "  (let pipe (lambda [" params "] (g (f x)))\n"
       "    (do (pipe " args ") (pipe " args "))))") problem true))
     (and
@@ -58,26 +58,26 @@
 (test "unused generic compositions check repeated and captured callbacks at the call site"
   (and
     (reports (text/format
-      "(fn (f T) [(step (-> T bool/T)) (x T)] bool/T\n"
+      "(export/fn (f T) [(step (-> T bool/T)) (x T)] bool/T\n"
       "  (let twice (lambda [f x] (f (f x)))\n"
       "    (twice step x)))")
       "input.dx:3:12: argument 1 of 'twice' expects (-> T T), got (-> T bool/T)" true)
     (reports (text/format
-      "(fn (f T) [(g (-> i32/T T)) (h (-> T bool/T))] (-> T T)\n"
+      "(export/fn (f T) [(g (-> i32/T T)) (h (-> T bool/T))] (-> T T)\n"
       "  (let compose (lambda [g h] (lambda [x] (g (h x))))\n"
       "    (compose g h)))")
       "input.dx:3:16: argument 2 of 'compose' expects (-> T i32/T), got (-> T bool/T)" true)))
 
 (test "an unannotated lambda cannot infer its result from a trap alone"
-  (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
+  (reports "(export/fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
     "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))
 
-(fn/private returned-local [(body text/T)] text/T
+(fn returned-local [(body text/T)] text/T
   (text/format
-    "(enum (Step A B) (Seed A) (Next (-> A B))) "
-    "(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
-    "(struct Box [(g (Step i32/T i32/T))]) "
-    "(fn f [] (Step i32/T i32/T) " body ")"))
+    "(export/enum (Step A B) (Seed A) (Next (-> A B))) "
+    "(export/fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
+    "(export/struct Box [(g (Step i32/T i32/T))]) "
+    "(export/fn f [] (Step i32/T i32/T) " body ")"))
 
 (test "a later field label leaves the result binding visible"
   (let index (index-of (returned-local
@@ -105,23 +105,23 @@
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] (do 0 g))")
         missing)
       (reports (returned-local "(let g (next (lambda [x] x)) (do (let g (variant Step Seed 7) g)))") missing)
-      (reports "(fn f [] (-> i32/T i32/T) (let (g (-> _ bool/T)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
-        "input.dx:1:71: lambda result expects bool/T, got i32/T" true)
-      (reports "(fn f [] (-> i32/T i32/T) (let (g (-> bool/T _)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
+      (reports "(export/fn f [] (-> i32/T i32/T) (let (g (-> _ bool/T)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
+        "input.dx:1:78: lambda result expects bool/T, got i32/T" true)
+      (reports "(export/fn f [] (-> i32/T i32/T) (let (g (-> bool/T _)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
         "function result expects (-> i32/T i32/T), got (-> bool/T bool/T)"))))
 
-(fn/private returned-choice [(annotation text/T) (reverse bool/T) (ascribed bool/T :default false)] text/T
+(fn returned-choice [(annotation text/T) (reverse bool/T) (ascribed bool/T :default false)] text/T
   (let/* [
     (seed "(variant Step Seed 42)")
     (factory (if ascribed
       (text/format "(as " annotation " (next (lambda [x] x)))")
       (text/format "(let (g " annotation ") (next (lambda [x] x)) g)")))]
     (text/format
-      "(enum (Step A B) (Seed A) (Next (-> A B))) "
-      "(type/alias (Flip B A) (Step A B)) "
-      "(type/alias (Extra X A B) (Step A B)) "
-      "(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
-      "(fn f [(flag bool/T)] i32/T (let step (if flag\n"
+      "(export/enum (Step A B) (Seed A) (Next (-> A B))) "
+      "(export/type (Flip B A) (Step A B)) "
+      "(export/type (Extra X A B) (Step A B)) "
+      "(export/fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
+      "(export/fn f [(flag bool/T)] i32/T (let step (if flag\n"
       (if reverse seed factory) "\n" (if reverse factory seed)
       ") (match step ((Seed n) n) ((Next call) (call 42)))))")))
 
@@ -139,13 +139,13 @@
       (reports (returned-choice "(Step bool/T _)" true) mismatch)
       (reports (returned-choice "(Extra _ i32/T _)" false)
         "input.dx:2:16: cannot infer '_' in the type of local 'g'" true)
-      (reports "(fn f [] i32/T\n  (let x (let (g (array/T _)) (array/literal _) g) 0))"
+      (reports "(export/fn f [] i32/T\n  (let x (let (g (array/T _)) (array/literal _) g) 0))"
         "input.dx:2:27: cannot infer '_' in the type of local 'g'" true))))
 
 (test "a delayed callback keeps its partial type through a sequence"
   (let/* [
     (code (lambda [(expr text/T)] (text/format
-      "(fn f [(flag bool/T)] i32/T\n  (let step (lambda [x] x)\n    " expr "))")))
+      "(export/fn f [(flag bool/T)] i32/T\n  (let step (lambda [x] x)\n    " expr "))")))
     (partial "(as (-> _ _) (do step))")
     (known "(lambda [(y i32/T)] 42)")
     (accepts (lambda [(left text/T) (right text/T)]
@@ -175,33 +175,33 @@
       "ascription expects (array/T bool/T), got (array/T i32/T)")))
 
 (test "a factory without a seed still needs a callback input"
-  (reports "(enum (Step A B) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
+  (reports "(export/enum (Step A B) (Next (-> A B))) (export/fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (export/fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
     "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
 
 (test "a factory callback annotation must agree with the sibling seed"
-  (reports "(enum (Step A B) (Seed A) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
+  (reports "(export/enum (Step A B) (Seed A) (Next (-> A B))) (export/fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (export/fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
     "argument 1 of 'Seed' expects bool/T, got i32/T"))
 
 (test "unresolved sibling callbacks stop without inventing an input type"
-  (reports "(enum (Step A B) (Next (-> A B)) (Back (-> B A))) (fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [x] x)) (variant Step Back (lambda [x] x))) 0))"
+  (reports "(export/enum (Step A B) (Next (-> A B)) (Back (-> B A))) (export/fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [x] x)) (variant Step Back (lambda [x] x))) 0))"
     "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
 
 (test "an inferred sibling input cannot replace a conflicting seed"
-  (reports "(enum (Step A B) (Next (-> A B)) (Seed A)) (fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
+  (reports "(export/enum (Step A B) (Next (-> A B)) (Seed A)) (export/fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
     "argument 1 of 'Seed' expects bool/T, got i32/T"))
 
 (test "partial callbacks keep the earliest known parameter type"
   (and
-    (reports "(fn f [] i32/T (let make (if true (lambda [(n i32/T)] (return (array/literal _)))\r\n  (lambda [(n bool/T)] (array/literal _ n))) 0))"
+    (reports "(export/fn f [] i32/T (let make (if true (lambda [(n i32/T)] (return (array/literal _)))\r\n  (lambda [(n bool/T)] (array/literal _ n))) 0))"
       "input.dx:2:15: expected i32/T for lambda parameter 1, got bool/T" true)
-    (reports "(fn f [] i32/T (let make (if true (do 1 (lambda [(n bool/T)] (array/literal _)))\n  (lambda [(n i32/T)] (array/literal _))) 0))"
+    (reports "(export/fn f [] i32/T (let make (if true (do 1 (lambda [(n bool/T)] (array/literal _)))\n  (lambda [(n i32/T)] (array/literal _))) 0))"
       "input.dx:2:15: expected bool/T for lambda parameter 1, got i32/T" true)))
 
 (test "empty arrays identify the parameter hole that supplies the element through an alias"
   (let check (lambda [(target text/T) (literal text/T)]
     (reports (text/format
-      "(type/alias (Pick A B) " target ")\n"
-      "(fn f [] unit/T\n"
+      "(export/type (Pick A B) " target ")\n"
+      "(export/fn f [] unit/T\n"
       "  (apply (lambda [(_ (Pick _ _))] ()) (" literal " _)))")
       "input.dx:3:30: cannot infer '_' in lambda parameter type. Replace it with an explicit type" true))
     (and
@@ -212,9 +212,9 @@
 (test "partial lambda inputs distinguish caller arguments from types fixed by an alias"
   (let check (lambda [(decl text/T) (written text/T) (problem text/T)]
     (reports (text/format
-      "(struct (Pair X Y) [(first X) (second Y)])\n"
-      "(type/alias " decl ")\n"
-      "(fn f [] unit/T\n"
+      "(export/struct (Pair X Y) [(first X) (second Y)])\n"
+      "(export/type " decl ")\n"
+      "(export/fn f [] unit/T\n"
       "  (apply (lambda [(_ " written ")] ()) (new Pair true 1)))")
       (text/format "input.dx:4:" problem) true))
     (and
@@ -223,79 +223,79 @@
 
 (test "a declared lambda input blames the conflicting argument at its call"
   (and
-    (reports "(fn f [] i32/T (let g (lambda [x (y i32/T)] x) (g 1\n  false)))"
+    (reports "(export/fn f [] i32/T (let g (lambda [x (y i32/T)] x) (g 1\n  false)))"
       "input.dx:2:3: argument 2 of 'g' expects i32/T, got bool/T" true)
-    (reports "(fn f [] i32/T (let g (lambda [x (y i32/T)] x) (apply g 1\n  false)))"
+    (reports "(export/fn f [] i32/T (let g (lambda [x (y i32/T)] x) (apply g 1\n  false)))"
       "input.dx:2:3: argument 2 of 'apply' expects i32/T, got bool/T" true)
-    (reports "(fn f [] i32/T (apply (lambda [(x i32/T)] x)\n  false))"
+    (reports "(export/fn f [] i32/T (apply (lambda [(x i32/T)] x)\n  false))"
       "input.dx:2:3: argument 1 of 'apply' expects i32/T, got bool/T" true)))
 
 (test "nested callback conflicts point to the written second parameter even without a result"
-  (reports "(fn f [] i32/T (let make (if true (lambda [(x bool/T) (n i32/T)] (array/literal _)) (let/* [(a 1) (b a)] (do b (let c b\n  (lambda [(x bool/T) (n bool/T)] (array/literal _)))))) 0))"
+  (reports "(export/fn f [] i32/T (let make (if true (lambda [(x bool/T) (n i32/T)] (array/literal _)) (let/* [(a 1) (b a)] (do b (let c b\n  (lambda [(x bool/T) (n bool/T)] (array/literal _)))))) 0))"
     "input.dx:2:26: expected i32/T for lambda parameter 2, got bool/T" true))
 
 (test "copy points at the conflicting destination element"
-  (reports "(fn f [] i32/T (let copy (lambda [src (dst (array/T _))] (array/copy dst 0 src 0 1)) (do (copy (array/literal _ true) (array/literal _\n   1)) 1)))"
+  (reports "(export/fn f [] i32/T (let copy (lambda [src (dst (array/T _))] (array/copy dst 0 src 0 1)) (do (copy (array/literal _ true) (array/literal _\n   1)) 1)))"
     "input.dx:2:4: in array element 1, expected bool/T, got i32/T" true))
 
 (test "malformed destructuring takes precedence over initializer errors"
   (and
-    (reports "(fn f [] i32/T (let {x [a b c]} missing 0))"
+    (reports "(export/fn f [] i32/T (let {x [a b c]} missing 0))"
       "pair pattern expects two entries, got 3. Use [left right]")
-    (reports "(fn f [] i32/T (let/* [({x n :n} missing)] n))" "duplicate binding 'n'")
-    (reports "(fn f [] i32/T (let [a :b] missing 0))"
+    (reports "(export/fn f [] i32/T (let/* [({x n :n} missing)] n))" "duplicate binding 'n'")
+    (reports "(export/fn f [] i32/T (let [a :b] missing 0))"
       "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern")))
 
 (test "binding aliases validate names and reject refutable patterns before checking the initializer"
   (and
-    (reports "(fn f [] i32/T (let (:as {:x}\n  x) missing x))"
+    (reports "(export/fn f [] i32/T (let (:as {:x}\n  x) missing x))"
       "input.dx:2:3: duplicate binding 'x'" true)
-    (reports "(fn f [] i32/T (let/* [((:as [a b] b) missing)] b))" "duplicate binding 'b'")
-    (reports "(fn f [] i32/T (let (:as _) missing 0))" "expected (:as pattern name)")
-    (reports "(fn f [] i32/T (let (:as _ 1) missing 0))" "expected (:as pattern name)")
-    (reports "(fn f [] i32/T (let (:as (Some n) item) missing n))"
+    (reports "(export/fn f [] i32/T (let/* [((:as [a b] b) missing)] b))" "duplicate binding 'b'")
+    (reports "(export/fn f [] i32/T (let (:as _) missing 0))" "expected (:as pattern name)")
+    (reports "(export/fn f [] i32/T (let (:as _ 1) missing 0))" "expected (:as pattern name)")
+    (reports "(export/fn f [] i32/T (let (:as (Some n) item) missing n))"
       "expected an irrefutable binding. Use 'if/let' or 'match' for a pattern that can fail")))
 
 (test "local suggestions use the innermost visible binding before filtering calls"
   (and
-    (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))"
+    (reports "(export/fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))"
       "unbound name 'cont'")
-    (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] cont))"
+    (reports "(export/fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] cont))"
       "unbound name 'cont'. Did you mean 'count'?")
-    (reports "(fn f [(count (FnRef i32/T)) (court i32/T)] i32/T (coust))"
+    (reports "(export/fn f [(count (FnRef i32/T)) (court i32/T)] i32/T (coust))"
       "unbound name 'coust'. Did you mean 'count'?")
-    (reports "(fn f [(count (FnRef i32/T)) (court i32/T)] i32/T coust)"
+    (reports "(export/fn f [(count (FnRef i32/T)) (court i32/T)] i32/T coust)"
       "unbound name 'coust'")))
 
 (test "record access helps only with a readable field of the visible local"
   (and
-    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T p.x)"
-      "input.dx:1:44: unbound name 'p.x'. Use (get p x) to read the field" true)
-    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T p.missing)"
+    (reports "(export/struct R [(x i32/T)]) (export/fn f [(p R)] i32/T p.x)"
+      "input.dx:1:58: unbound name 'p.x'. Use (get p x) to read the field" true)
+    (reports "(export/struct R [(x i32/T)]) (export/fn f [(p R)] i32/T p.missing)"
       "unbound name 'p.missing'")
-    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T (let p 2 p.x))"
+    (reports "(export/struct R [(x i32/T)]) (export/fn f [(p R)] i32/T (let p 2 p.x))"
       "unbound name 'p.x'")
-    (reports "(namespace n (struct/opaque R [(x i32/T)])) (fn f [(p n/R)] i32/T p.x)"
+    (reports "(namespace n (export/struct/opaque R [(x i32/T)])) (export/fn f [(p n/R)] i32/T p.x)"
       "unbound name 'p.x'")
-    (reports "(struct R [(x i32/T)]) (fn f [(p R)] i32/T (p.x))"
+    (reports "(export/struct R [(x i32/T)]) (export/fn f [(p R)] i32/T (p.x))"
       "unbound name 'p.x'")
-    (reports "(struct R [(x i32/T)]) (fn f [(p R) (p-x i32/T)] i32/T p.x)"
+    (reports "(export/struct R [(x i32/T)]) (export/fn f [(p R) (p-x i32/T)] i32/T p.x)"
       "unbound name 'p.x'. Did you mean 'p-x'?")))
 
 (test "explicit type arguments restrict suggestions to generic aliases"
   (and
-    (reports "(fn f [(count (-> i32/T))] i32/T ((cont i32/T)))" "unbound name 'cont'")
-    (reports "(fn (id A) [(x A)] A x) (fn f [] i32/T (let identity id ((identty i32/T) 42)))"
+    (reports "(export/fn f [(count (-> i32/T))] i32/T ((cont i32/T)))" "unbound name 'cont'")
+    (reports "(export/fn (id A) [(x A)] A x) (export/fn f [] i32/T (let identity id ((identty i32/T) 42)))"
       "unbound name 'identty'. Did you mean 'identity'?")))
 
 (test "scalar folding distinguishes zero and negative values from an unknown result"
   (let/* [
     (index (index-of (text/format
-      "(fn low [] i32/T (let x -2147483648 x)) "
-      "(fn zero [] i32/T (let/* [(x 0) (read (lambda [] x)) (x -1)] (read))) "
-      "(fn no [] bool/T (= 42 7)) "
-      "(fn dynamic [(x i32/T)] i32/T (let y x y)) "
-      "(fn outside [] i32/T (text/code-unit-at \"\" 0))")))
+      "(export/fn low [] i32/T (let x -2147483648 x)) "
+      "(export/fn zero [] i32/T (let/* [(x 0) (read (lambda [] x)) (x -1)] (read))) "
+      "(export/fn no [] bool/T (= 42 7)) "
+      "(export/fn dynamic [(x i32/T)] i32/T (let y x y)) "
+      "(export/fn outside [] i32/T (text/code-unit-at \"\" 0))")))
     (scalar (lambda [(name text/T)]
       (match (body/check index (signature index name))
         ((Ok expr) (fold/scalar expr))
@@ -308,7 +308,7 @@
       (ref/is-null (scalar "outside")))))
 
 (test "scalar folding identifies a local by its binder token"
-  (let index (index-of "(fn f [] i32/T (let x -1 x))")
+  (let index (index-of "(export/fn f [] i32/T (let x -1 x))")
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let items (:as {op (Local token)} use))} expr))
         (let/* [
@@ -320,7 +320,7 @@
       (_ false))))
 
 (test "named scalar operators lower to the same primitive as symbolic calls"
-  (let index (index-of "(fn f [(x i64/T)] i64/T (i64/mul x x))")
+  (let index (index-of "(export/fn f [(x i64/T)] i64/T (i64/mul x x))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Primitive "i64/*" (:array _ _))}) true)
       (_ false))))
@@ -332,18 +332,18 @@
       (_ false))))
 
 (test "a local namespace can supply its own named and symbolic operators"
-  (let index (index-of "(namespace math :as i64 (fn mul [] i32/T 20) (fn * [] i32/T 22)) (fn f [] i32/T (+ (i64/mul) (i64/*)))")
+  (let index (index-of "(namespace math :as i64 (export/fn mul [] i32/T 20) (export/fn * [] i32/T 22)) (export/fn f [] i32/T (+ (i64/mul) (i64/*)))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "an unavailable namespace member does not fall back to a numeric primitive"
-  (let index (index-of "(namespace math :as i64 (fn x [] i32/T 1)) (fn f [] i32/T (i64/low-bits (trap)))")
+  (let index (index-of "(namespace math :as i64 (export/fn x [] i32/T 1)) (export/fn f [] i32/T (i64/low-bits (trap)))")
     (match (body/check index (signature index "f"))
       ((Err {message "unbound name 'i64/low-bits'"}) true)
       (_ false))))
 
 (test "repeated local reads keep distinct occurrences of the same binding"
   (let/* [
-    (index (index-of "(fn f [(x i32/T)] i32/T (+ x x))"))
+    (index (index-of "(export/fn f [(x i32/T)] i32/T (+ x x))"))
     (sig (signature index "f"))
     (param (array/get (get sig parameters) 0))]
     (match (body/check index sig)
@@ -375,9 +375,9 @@
 (test "local values keep delayed and declared callbacks through repeated uses"
   (let/* [
     (code (text/format
-      "(fn (id A) [(v A)] A v) (fn step [] i32/T 0)\n"
-      "(fn use [(f (-> i32/T i32/T)) (v i32/T)] i32/T (f v))\n"
-      "(fn f [(v i32/T)] i32/T\n"
+      "(export/fn (id A) [(v A)] A v) (export/fn step [] i32/T 0)\n"
+      "(export/fn use [(f (-> i32/T i32/T)) (v i32/T)] i32/T (f v))\n"
+      "(export/fn f [(v i32/T)] i32/T\n"
       "  (let/* [(alias id) (step (lambda [x] (alias x))) (first (use step (use alias v)))]\n"
       "    (use step first)))"))
     (index (index-of code))]
@@ -388,7 +388,7 @@
 
 (test "each shadowing initializer refers to the previous binder"
   (let/* [
-    (index (index-of "(fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))
+    (index (index-of "(export/fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Let (:array {token first value {op (Local param)}} {token second value {op (Local from-first)}}) {op (Local final)})})
@@ -417,10 +417,10 @@
 (test "fixed arguments keep the lambda hint and check each helper against its own input"
   (let/* [
     (code (text/format
-      "(fn run [(thunk (-> i32/T :effects []))] i32/T (thunk)) "
-      "(fn use [(helper (-> (-> i32/T :effects []) i32/T)) (step (-> i32/T i32/T))] i32/T "
+      "(export/fn run [(thunk (-> i32/T :effects []))] i32/T (thunk)) "
+      "(export/fn use [(helper (-> (-> i32/T :effects []) i32/T)) (step (-> i32/T i32/T))] i32/T "
       "  (step (helper (lambda [] 1)))) "
-      "(fn f [] i32/T (use :step (lambda [x] x) :helper run))"))
+      "(export/fn f [] i32/T (use :step (lambda [x] x) :helper run))"))
     (index (index-of code))]
     (and
       (match (body/check index (signature index "f"))
@@ -437,10 +437,10 @@
     (bounded "(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)")
     (forwarder (text/format "(-> " bounded " i32/T)"))
     (code (lambda [(call text/T)] (text/format
-      "(fn bad [(r " plain ")] i32/T 0)\n"
-      "(fn pass [(r " bounded ")] i32/T 0)\n"
-      "(fn relay [(f " forwarder ")] i32/T 0)\n"
-      "(fn f [(invoke (-> " forwarder " i32/T))] i32/T\n  (" call "))")))
+      "(export/fn bad [(r " plain ")] i32/T 0)\n"
+      "(export/fn pass [(r " bounded ")] i32/T 0)\n"
+      "(export/fn relay [(f " forwarder ")] i32/T 0)\n"
+      "(export/fn f [(invoke (-> " forwarder " i32/T))] i32/T\n  (" call "))")))
     (index (index-of (code "do (relay :f pass) (invoke pass)")))
     (problem (text/format ": callback input 0 must accept " bounded " but declares " plain))]
     (and
@@ -451,7 +451,7 @@
 
 (test "a recursive call retains the function definition and typed argument"
   (let/* [
-    (index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
+    (index (index-of "(export/fn f [(x i32/T)] i32/T (if true x (f 42)))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item (:array))} (:array {slot 0 value {op (Int 42) type arg}}))})})
@@ -459,11 +459,11 @@
       (_ false))))
 
 (test "equally spelled generic variables in different functions have distinct identities"
-  (let index (index-of "(fn (f T) [(x T)] T x) (fn (g T) [(x T)] T x)")
+  (let index (index-of "(export/fn (f T) [(x T)] T x) (export/fn (g T) [(x T)] T x)")
     (! (signature/same (get (signature index "f") result) (get (signature index "g") result)))))
 
 (test "two calls share a declaration and retain independent specializations"
-  (let index (index-of "(fn (id A) [(x A)] A x) (fn f [] bool/T (do (id 1) (id true)))")
+  (let index (index-of "(export/fn (id A) [(x A)] A x) (export/fn f [] bool/T (do (id 1) (id true)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {type left op (Call {op (Function a (:array {name "i32/T"}))} _)}
@@ -475,7 +475,7 @@
 
 (test "substitution keeps the caller binder when names coincide"
   (let/* [
-    (index (index-of "(fn (id T) [(x T)] T x) (fn (f T) [(x T)] T (id x))"))
+    (index (index-of "(export/fn (id T) [(x T)] T x) (export/fn (f T) [(x T)] T (id x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Call {type {args (:array param result)} op (Function _ (:array arg))} _)})
@@ -486,7 +486,7 @@
 
 (test "a nested lambda captures the nearest binder even when all three have the same type"
   (let/* [
-    (index (index-of "(fn f [(x i32/T)] (-> i32/T (-> i32/T i32/T)) (lambda [x] (lambda [y] (+ x y))))"))
+    (index (index-of "(export/fn f [(x i32/T)] (-> i32/T (-> i32/T i32/T)) (lambda [x] (lambda [y] (+ x y))))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Lambda (:array {token outer})
@@ -501,7 +501,7 @@
 (test "an early array return guides the final element unless the lambda fixes its type"
   (let check (lambda [(annotation text/T) (expected text/T)]
     (reports (text/format
-      "(fn f [] unit/T\n"
+      "(export/fn f [] unit/T\n"
       "  (let make (lambda [(flag bool/T)]" annotation "\n"
       "    (if flag (return (array/literal _ true)) (array/literal _ 42)))\n"
       "    ()))")
@@ -515,7 +515,7 @@
   (let/* [
     (check (lambda [(annotation text/T) (tail text/T) (expected text/T)]
       (reports (text/format
-        "(fn f [] unit/T\n"
+        "(export/fn f [] unit/T\n"
         "  (let g (lambda [(flag bool/T)]" annotation "\n"
         "    (if flag (return (array/literal _)) " tail "))\n"
         "    ()))")
@@ -535,8 +535,8 @@
       "(lambda [flag]" annotation "\n"
       "      (if flag (return (array/literal _)) (array/literal _" item ")))")
       (reports (text/format
-        "(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
-        "(fn f [] unit/T\n"
+        "(export/fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
+        "(export/fn f [] unit/T\n"
         "  (let xs (run\n"
         (if reverse (text/format "    :fallback " fallback "\n    :get " callback)
           (text/format "    " callback "\n    " fallback))
@@ -553,7 +553,7 @@
       (check "" "" "42" false "5:25: expected i32/T, got an array literal"))))
 
 (test "an inferred lambda result specializes its enclosing generic call"
-  (let index (index-of "(fn (g A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
+  (let index (index-of "(export/fn (g A B) [(x A) (h (-> A B))] B (h x)) (export/fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array input output))}
         (:array _ {value {op (Lambda (:array {type param}) {type result})}}))}}) _)})
@@ -564,7 +564,7 @@
 
 (test "lambda annotations resolve in the enclosing type scope and retain their own tokens"
   (let/* [
-    (index (index-of "(struct T []) (fn (f T) [] (-> T T) (lambda [(x T)] T x))"))
+    (index (index-of "(export/struct T []) (export/fn (f T) [] (-> T T) (lambda [(x T)] T x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Lambda (:array {type arg}) {type value}) type {args (:array _ result)}})
@@ -579,7 +579,7 @@
       (_ false))))
 
 (test "repeated field reads retain distinct uses and the same mutable field declaration"
-  (let index (index-of "(struct S [(padding bool/T) (mut n i32/T :packed 8)]) (fn f [(s S)] i32/T (+ (get s n) (get s n)))")
+  (let index (index-of "(export/struct S [(padding bool/T) (mut n i32/T :packed 8)]) (export/fn f [(s S)] i32/T (+ (get s n) (get s n)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Primitive "+" (:array
         {op (Get _ first {token a index 1 mutable true})}
@@ -589,7 +589,7 @@
 
 (test "a generic field keeps its declaration through nested specializations"
   (let/* [
-    (index (index-of "(struct (Box T) [(item T)]) (fn (f T) [(b (Box (Box T)))] T (get (get b item) item))"))
+    (index (index-of "(export/struct (Box T) [(item T)]) (export/fn (f T) [(b (Box (Box T)))] T (get (get b item) item))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {type outer op (Get {type inner op (Get _ _ {token a})} _ {token b})})
@@ -598,13 +598,13 @@
       (_ false))))
 
 (test "opaque records never suggest a hidden field"
-  (let index (index-of "(namespace secret (struct/opaque T [(balance i32/T)])) (fn f [(x secret/T)] i32/T (get x balanc))")
+  (let index (index-of "(namespace secret (export/struct/opaque T [(balance i32/T)])) (export/fn f [(x secret/T)] i32/T (get x balanc))")
     (match (body/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque record 'secret/T'"))
       (_ false))))
 
 (test "positional initialization and a later projection share the specialized declaration"
-  (let index (index-of "(struct (Pair A B) [(x A) (y B)]) (fn f [] bool/T (get (new Pair 1 true) y))")
+  (let index (index-of "(export/struct (Pair A B) [(x A) (y B)]) (export/fn f [] bool/T (get (new Pair 1 true) y))")
     (match (body/check index (signature index "f"))
       ((Ok {type projected op (Get {type receiver op (New (:array
         {field {index 0 type first} value {op (Int 1)}}
@@ -615,7 +615,7 @@
       (_ false))))
 
 (test "positional construction keeps independent type arguments for the same record"
-  (let index (index-of "(struct (Box T) [(item T)]) (fn f [] bool/T (let a (new Box 1) (get (new Box (= 1 (get a item))) item)))")
+  (let index (index-of "(export/struct (Box T) [(item T)]) (export/fn f [] bool/T (let a (new Box 1) (get (new Box (= 1 (get a item))) item)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {type a}}) {op (Get {type b} _ _)})})
         (and (text/= (signature/render-type a) "(Box i32/T)")
@@ -626,8 +626,8 @@
   (let/* [
     (check (lambda [(child text/T)]
       (let index (index-of (text/format
-        "(enum (E T) (Empty)) (struct Job [(arg (Nullable (E i32/T)))]) "
-        "(fn f [] Job (new Job (ref/nullable " child ")))"))
+        "(export/enum (E T) (Empty)) (export/struct Job [(arg (Nullable (E i32/T)))]) "
+        "(export/fn f [] Job (new Job (ref/nullable " child ")))"))
         (match (body/check index (signature index "f"))
           ((Ok {op (New (:array {value {type outer op (Primitive "ref/nullable" (:array {type inner}))}}))})
             (and (text/= (signature/render-type outer) "(Nullable (E i32/T))")
@@ -643,7 +643,7 @@
     "input.dx:3:46: field 'field' of record '(Box i32/T)' expects i32/T, got bool/T" true))
 
 (test "explicit initializers keep source order and omitted defaults follow them"
-  (let index (index-of "(struct S [(n i32/T :default 1) (x bool/T) (y i32/T)]) (fn f [(x bool/T)] S (new S {y 2 :x}))")
+  (let index (index-of "(export/struct S [(n i32/T :default 1) (x bool/T) (y i32/T)]) (export/fn f [(x bool/T)] S (new S {y 2 :x}))")
     (match (body/check index (signature index "f"))
       ((Ok {op (New (:array
         {field {index 2} label (Some y) value {op (Int 2)}}
@@ -653,13 +653,13 @@
       (_ false))))
 
 (test "with retains its base and only stores written replacements"
-  (let index (index-of "(struct S [(count i32/T :default 1) (x bool/T)]) (fn f [(s S)] S (with s {x true}))")
+  (let index (index-of "(export/struct S [(count i32/T :default 1) (x bool/T)]) (export/fn f [(s S)] S (with s {x true}))")
     (match (body/check index (signature index "f"))
       ((Ok {op (With {op (Local _)} (:array {field {index 1} value {op (Bool true)}}))}) true)
       (_ false))))
 
 (test "a callback checked after its sibling stays first in the typed record"
-  (let index (index-of "(struct (R A) [(input A) (run (-> A bool/T))]) (fn f [] i32/T (get (new R {run (lambda [n] (< n 1)) input 2}) input))")
+  (let index (index-of "(export/struct (R A) [(input A) (run (-> A bool/T))]) (export/fn f [] i32/T (get (new R {run (lambda [n] (< n 1)) input 2}) input))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Get {op (New (:array
         {field {index 1} value {op (Lambda (:array {type param}) _)}}
@@ -671,8 +671,8 @@
   (let/* [
     (program (source/load "main.dx" (lambda [path]
       (match path
-        ("main.dx" (variant _ Ok "(import std/option :as o) (struct S [(n (o/T i32/T) :optional)]) (fn f [(x (o/T i32/T))] S (do (new S {n 1}) (new S {}) (with (new S x) {n x})))"))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("main.dx" (variant _ Ok "(import std/option :as o) (export/struct S [(n (o/T i32/T) :optional)]) (export/fn f [(x (o/T i32/T))] S (do (new S {n 1}) (new S {}) (with (new S x) {n x})))"))
+        ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
       ((Ok tree) (match (symbol/collect tree trait/resolve-item) ((Ok found) found) (_ (trap))))
@@ -688,7 +688,7 @@
       (_ false))))
 
 (test "variants retain case declaration identity, use tokens and specialized payloads"
-  (let index (index-of "(enum (E A) (None) (Some A)) (fn f [] (E bool/T) (do (variant E Some 1) (variant _ Some true)))")
+  (let index (index-of "(export/enum (E A) (None) (Some A)) (export/fn f [] (E bool/T) (do (variant E Some 1) (variant _ Some true)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {op (Variant x {token a index 1 payload (:array first)} (:array {type i}))}
@@ -698,21 +698,21 @@
       (_ false))))
 
 (test "an imported opaque enum default is resolved in its record's namespace"
-  (let index (index-of "(namespace n (enum/opaque E (A) (B)) (struct S [(e E :default (variant _ B))])) (fn f [] n/S (new n/S {}))")
+  (let index (index-of "(namespace n (export/enum/opaque E (A) (B)) (export/struct S [(e E :default (variant _ B))])) (export/fn f [] n/S (new n/S {}))")
     (match (body/check index (signature index "f"))
       ((Ok {op (New (:array {value {op (Variant use {definition {owner "n"} token declaration index 1} (:array))}}))})
         (< (get declaration start) (get use start)))
       (_ false))))
 
 (test "opaque enums never suggest inaccessible cases"
-  (let index (index-of "(namespace n (enum/opaque E (Secret))) (fn f [] n/E (variant _ Secre))")
+  (let index (index-of "(namespace n (export/enum/opaque E (Secret))) (export/fn f [] n/E (variant _ Secre))")
     (match (body/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque enum 'n/E'"))
       (_ false))))
 
 (test "a guard and its arm share a binder while the fallback sees the outer parameter"
   (let/* [
-    (index (index-of "(enum (E A) (X A)) (fn f [(v (E bool/T)) (x bool/T)] bool/T (match v ((X x) :when x x) (_ x)))"))
+    (index (index-of "(export/enum (E A) (X A)) (export/fn f [(v (E bool/T)) (x bool/T)] bool/T (match v ((X x) :when x x) (_ x)))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Match _ (:array
@@ -727,7 +727,7 @@
 
 (test "arms share the outer constructors while nested payloads keep their own specialization"
   (let index (index-of (text/format
-    "(enum (E A) (Some A) (None)) (fn f [(v (E (E i32/T)))] i32/T "
+    "(export/enum (E A) (Some A) (None)) (export/fn f [(v (E (E i32/T)))] i32/T "
     "(match v ((Some (Some n)) n) ((Some (None)) 0) ((None) 1)))"))
     (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
@@ -739,7 +739,7 @@
 
 (test "nested match patterns preserve case identity and the specialized payload type"
   (let/* [
-    (index (index-of "(enum (E A) (Some A) (None)) (fn (f T) [(v (E (E T))) (x T)] T (match v ((Some (Some n)) n) (_ x)))"))
+    (index (index-of "(export/enum (E A) (Some A) (None)) (export/fn (f T) [(v (E (E T))) (x T)] T (match v ((Some (Some n)) n) (_ x)))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Match _ (:array
@@ -751,7 +751,7 @@
       (_ false))))
 
 (test "an alias binds the complete value alongside its payload"
-  (let index (index-of "(enum E (X bool/T)) (fn f [(v E)] E (match v ((:as (X b) whole) :when b whole) (_ v)))")
+  (let index (index-of "(export/enum E (X bool/T)) (export/fn f [(v E)] E (match v ((:as (X b) whole) :when b whole) (_ v)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Alias {op (Case _ _ _ (:array {form child}))} whole)}
@@ -760,7 +760,7 @@
       (_ false))))
 
 (test "alternative patterns keep distinct tokens and share guard and body bindings"
-  (let index (index-of "(enum E (A bool/T i32/T) (B i32/T bool/T)) (fn f [(e E)] i32/T (match e ((:or (A ok n) (B n ok)) :when ok n) (_ 0)))")
+  (let index (index-of "(export/enum E (A bool/T i32/T) (B i32/T bool/T)) (export/fn f [(e E)] i32/T (match e ((:or (A ok n) (B n ok)) :when ok n) (_ 0)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Or (:array
@@ -774,7 +774,7 @@
       (_ false))))
 
 (test "adjacent alternative groups share one ordered set of binder tokens"
-  (let index (index-of "(enum E (A i32/T) (B i32/T) (C i32/T)) (fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x)) (C x)) x)))")
+  (let index (index-of "(export/enum E (A i32/T) (B i32/T) (C i32/T)) (export/fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x)) (C x)) x)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Or (:array {parameters (:array {token first})} _ _))}
@@ -784,36 +784,36 @@
 
 (test "alternative diagnostics identify the inner group or offending leaf"
   (and
-    (reports "(fn f [(n i32/T)] bool/T (match n ((:or 0\n  (:or 1)) true) (_ false)))"
+    (reports "(export/fn f [(n i32/T)] bool/T (match n ((:or 0\n  (:or 1)) true) (_ false)))"
       "input.dx:2:3: expected at least two alternatives" true)
-    (reports "(fn f [(n i32/T)] bool/T (match n ((:or 0 (:or 1\n  0)) true) (_ false)))"
+    (reports "(export/fn f [(n i32/T)] bool/T (match n ((:or 0 (:or 1\n  0)) true) (_ false)))"
       "input.dx:2:3: unreachable match pattern" true)
-    (reports "(enum E (A i32/T) (B i32/T) (C bool/T)) (fn f [(v E)] i32/T (match v ((:or (A x) (:or (B x)\n  (C x))) x)))"
+    (reports "(export/enum E (A i32/T) (B i32/T) (C bool/T)) (export/fn f [(v E)] i32/T (match v ((:or (A x) (:or (B x)\n  (C x))) x)))"
       "input.dx:2:6: pattern binding 'x' has type bool/T, expected i32/T from the first alternative" true)
-    (reports "(enum E (A i32/T) (B i32/T) (C i32/T)) (fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x))\n  (C _)) x)))"
+    (reports "(export/enum E (A i32/T) (B i32/T) (C i32/T)) (export/fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x))\n  (C _)) x)))"
       "input.dx:2:3: alternative does not bind 'x'" true)))
 
 (test "alternatives require at least two concrete choices"
   (let rejects (lambda [(input text/T)] bool/T
-    (let index (index-of (text/format "(fn f [(b bool/T)] i32/T (match b (" input " 1)))"))
+    (let index (index-of (text/format "(export/fn f [(b bool/T)] i32/T (match b (" input " 1)))"))
       (match (body/check index (signature index "f")) ((Err _) true) (_ false))))
     (and (rejects "(:or)") (rejects "(:or (:as _ x))")
       (rejects "(:or true _)") (rejects "(:or (:or true false) false)"))))
 
 (test "the canonical format name still requires a matching standard import"
   (and
-    (reports "(fn f [] text/T (text/format 42))" "unbound name 'text/format'")
-    (reports "(import std/text :as fmt) (fn f [] text/T (text/format 42))" "unbound name 'text/format'")))
+    (reports "(export/fn f [] text/T (text/format 42))" "unbound name 'text/format'")
+    (reports "(import std/text :as fmt) (export/fn f [] text/T (text/format 42))" "unbound name 'text/format'")))
 
 (test "format follows the standard text import even when another namespace is called text"
-  (let index (index-of "(import std/text :as t) (namespace custom :as text (fn format [] i32/T 1)) (fn f [] text/T (t/format (text/format) true))")
+  (let index (index-of "(import std/text :as t) (namespace custom :as text (export/fn format [] i32/T 1)) (export/fn f [] text/T (t/format (text/format) true))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Primitive "text/format" (:array {op (Call _ _)} {op (Bool true)}))}) true)
       (_ false))))
 
 (test "an empty array literal keeps the caller binder and its argument position"
   (let/* [
-    (index (index-of "(fn (pick T) [(xs (array/T T)) (x T)] T x) (fn (f T) [(x T)] T (pick (array/literal _) x))"))
+    (index (index-of "(export/fn (pick T) [(xs (array/T T)) (x T)] T x) (export/fn (f T) [(x T)] T (pick (array/literal _) x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Call {op (Function _ (:array element))} (:array
@@ -825,22 +825,22 @@
       (_ false))))
 
 (test "array writes keep receiver index and stored value in source order"
-  (let index (index-of "(fn f [(x bool/T)] unit/T (array/set (array/repeat x 3) 1 false))")
+  (let index (index-of "(export/fn f [(x bool/T)] unit/T (array/set (array/repeat x 3) 1 false))")
     (match (body/check index (signature index "f"))
       ((Ok {type {name "unit/T"} op (Primitive "array/set" (:array
         {type {args (:array {name "bool/T"})} op (Primitive "array/repeat" (:array {op (Local _)} {op (Int 3)}))}
         {op (Int 1)} {op (Bool false)}))}) true)
       (_ false))))
 
-(struct/private Fixture [(index symbol/T) (sig declaration/Function)])
+(struct Fixture [(index symbol/T) (sig declaration/Function)])
 
-(fn/private propagation-fixture [(input text/T)] Fixture
+(fn propagation-fixture [(input text/T)] Fixture
   (let/* [
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (match path
         ("main.dx" (variant _ Ok (text/format "(import std/result :as r) (import std/option :as o) " input)))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        ("std/result.dx" (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
+        ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
+        ("std/result.dx" (variant _ Ok "(export/enum (T A E) (Ok A) (Err E))"))
         (_ (raise path)))))
     (program (match (source/load "main.dx" load true) ((Ok p) p) (_ (trap))))
     (index (match (symbol/collect program trait/resolve-item) ((Ok table) table) (_ (trap))))
@@ -848,7 +848,7 @@
     (match (function/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
 (test "propagation keeps the source success type and the lambda return target"
-  (let fixture (propagation-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
+  (let fixture (propagation-fixture "(export/fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
     (match (body/check (get fixture index) (get fixture sig))
       ((Ok {op (Lambda _ {op (Do (:array
         {type success op (TryResult destination {op (Local token)} (None))}
@@ -862,7 +862,7 @@
       (_ false))))
 
 (test "option propagation retains the fallback expression and the enclosing result type"
-  (let fixture (propagation-fixture "(fn f [(v (o/T i32/T))] (r/T bool/T i32/T) (let n (try/option v :error 42) (variant _ Ok (> n 1))))")
+  (let fixture (propagation-fixture "(export/fn f [(v (o/T i32/T))] (r/T bool/T i32/T) (let n (try/option v :error 42) (variant _ Ok (> n 1))))")
     (match (body/check (get fixture index) (get fixture sig))
       ((Ok {op (Let (:array {value {type item op (TryOption target {op (Local _)} (Some {op (Int 42)}))}}) _)})
         (and (text/= (signature/render-type item) "i32/T")
@@ -870,20 +870,20 @@
       (_ false))))
 
 (test "an identically shaped enum outside std/option cannot propagate absence"
-  (let index (index-of "(namespace o (enum (T A) (None) (Some A))) (fn f [(v (o/T i32/T))] (o/T i32/T) (variant _ Some (try/option v)))")
+  (let index (index-of "(namespace o (export/enum (T A) (None) (Some A))) (export/fn f [(v (o/T i32/T))] (o/T i32/T) (variant _ Some (try/option v)))")
     (match (body/check index (signature index "f"))
       ((Err _) true)
       (_ false))))
 
 (test "an identically shaped enum outside std/result cannot receive propagated errors"
-  (let index (index-of "(namespace r (enum (T A E) (Ok A) (Err E))) (fn f [] (r/T i32/T bool/T) (raise false))")
+  (let index (index-of "(namespace r (export/enum (T A E) (Ok A) (Err E))) (export/fn f [] (r/T i32/T bool/T) (raise false))")
     (match (body/check index (signature index "f"))
       ((Err {message text}) (text/contains text "returning result/T"))
       (_ false))))
 
 (test "explicit calls retain the declaration and the caller's written type occurrence"
   (let/* [
-    (index (index-of "(fn (id A) [(x A)] A x) (fn (f A) [(x A)] A ((id A) x))"))
+    (index (index-of "(export/fn (id A) [(x A)] A x) (export/fn (f A) [(x A)] A ((id A) x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {form {value (Group _ (:array {value (Group _ (:array name token))} _))}
@@ -895,20 +895,20 @@
       (_ false))))
 
 (test "explicit arguments keep independent holes in a single callback type"
-  (let index (index-of "(fn (id A) [(x A)] A x) (fn f [(g (-> bool/T i32/T))] (-> bool/T i32/T) ((id (-> _ _)) g))")
+  (let index (index-of "(export/fn (id A) [(x A)] A x) (export/fn f [(g (-> bool/T i32/T))] (-> bool/T i32/T) ((id (-> _ _)) g))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Call {op (Function _ (:array {name "->" args (:array {name "bool/T"} {name "i32/T"})}))} _)}) true)
       (_ false))))
 
 (test "an early loop exit uses the function result and leaves no value in the loop body"
-  (let index (index-of "(fn f [(b bool/T)] i64/T (do (while b (return (i64/from-i32 7))) (i64/from-i32 0)))")
+  (let index (index-of "(export/fn f [(b bool/T)] i64/T (do (while b (return (i64/from-i32 7))) (i64/from-i32 0)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array {type {name "unit/T"} op (While {type {name "bool/T"}}
         {type {head (Exit _)} op (Return {type {name "i64/T"}})})} _))}) true)
       (_ false))))
 
 (test "a method retains the trait declaration and the bounded receiver before specialization"
-  (let index (index-of "(trait Key (value [Self] i32/T)) (fn (f (T Key)) [(x T)] i32/T (method Key value x))")
+  (let index (index-of "(export/trait Key (value [Self] i32/T)) (export/fn (f (T Key)) [(x T)] i32/T (method Key value x))")
     (let sig (signature index "f")
       (match (body/check index sig)
         ((Ok {op (Method decl "value" receiver (:array) _ (:array {type input}))})
@@ -917,7 +917,7 @@
         (_ false)))))
 
 (test "a bound method captures its receiver and forwards distinct arguments"
-  (let index (index-of "(trait Mix (mix [Self i32/T i32/T] Self)) (fn (f (T Mix)) [(x T)] (-> i32/T i32/T T) (method/bind Mix mix x))")
+  (let index (index-of "(export/trait Mix (mix [Self i32/T i32/T] Self)) (export/fn (f (T Mix)) [(x T)] (-> i32/T i32/T T) (method/bind Mix mix x))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {token captured}) {op (Lambda (:array a b) {op (Method _ "mix" _ _ _
         (:array {op (Local receiver)} {op (Local left)} {op (Local right)}))})})})
@@ -928,14 +928,14 @@
       (_ false))))
 
 (test "immediately applying a bound method infers the method argument without a closure"
-  (let index (index-of "(trait Keep ((keep A) [Self A] A)) (fn (f (T Keep)) [(x T)] i32/T (apply (method/bind Keep keep x) 42))")
+  (let index (index-of "(export/trait Keep ((keep A) [Self A] A)) (export/fn (f (T Keep)) [(x T)] i32/T (apply (method/bind Keep keep x) 42))")
     (match (body/check index (signature index "f"))
       ((Ok {type result op (Method _ "keep" receiver (:array item) _ (:array {type input} {op (Int 42)}))})
         (and (signature/same receiver input) (signature/same item result)))
       (_ false))))
 
 (test "a method reference forwards its receiver without capturing one"
-  (let index (index-of "(trait Mix (mix [Self i32/T] Self)) (fn (f (T Mix)) [] (-> T i32/T T) (method/ref Mix mix T))")
+  (let index (index-of "(export/trait Mix (mix [Self i32/T] Self)) (export/fn (f (T Mix)) [] (-> T i32/T T) (method/ref Mix mix T))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Lambda (:array a b) {op (Method _ "mix" receiver _ _
         (:array {op (Local first)} {op (Local second)}))})})
@@ -945,14 +945,14 @@
       (_ false))))
 
 (test "immediate method references specialize to direct calls with all arguments"
-  (let index (index-of "(trait Keep ((keep A) [Self A] A)) (fn (f (T Keep)) [(x T)] i32/T (apply (method/ref Keep keep T) x 42))")
+  (let index (index-of "(export/trait Keep ((keep A) [Self A] A)) (export/fn (f (T Keep)) [(x T)] i32/T (apply (method/ref Keep keep T) x 42))")
     (match (body/check index (signature index "f"))
       ((Ok {type result op (Method _ "keep" receiver (:array item) _ (:array {type input} {op (Int 42)}))})
         (and (signature/same receiver input) (signature/same item result)))
       (_ false))))
 
 (test "an inferred method receiver uses the callback input and preserves its binder"
-  (let index (index-of "(trait Step (step [Self] Self)) (fn (f (A Step)) [] (-> A A) (method/ref Step step _))")
+  (let index (index-of "(export/trait Step (step [Self] Self)) (export/fn (f (A Step)) [] (-> A A) (method/ref Step step _))")
     (let sig (signature index "f")
       (match (body/check index sig)
         ((Ok {type type op (Lambda (:array arg) {op (Method _ "step" receiver _ _ (:array {op (Local token)}))})})
@@ -962,7 +962,7 @@
         (_ false)))))
 
 (test "a static method has a receiver type without a runtime receiver"
-  (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
+  (let index (index-of "(export/trait Make (zero [] Self :static)) (export/fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")
       (match (body/check index sig)
         ((Ok {op (Method _ "zero" receiver (:array) (:array) (:array))})
@@ -970,13 +970,13 @@
         (_ false)))))
 
 (test "signed i64 constants retain all 64 bits"
-  (let index (index-of "(fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
+  (let index (index-of "(export/fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Int64 value)}) (i64/= value (i64/literal "9223372036854775807")))
       (_ false))))
 
 (test "set and get share the mutable declaration and keep distinct label occurrences"
-  (let index (index-of "(struct (Box A) [(mut item A)]) (fn (f A) [(b (Box A)) (x A)] A (do (set b item x) (get b item)))")
+  (let index (index-of "(export/struct (Box A) [(mut item A)]) (export/fn (f A) [(b (Box A)) (x A)] A (do (set b item x) (get b item)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {type {name "unit/T"} op (Set _ write {token a mutable true type slot} {type value})}
@@ -987,8 +987,8 @@
 (test "a delayed projection reports its shared signature at the conflicting record field"
   (let check (lambda [(body text/T) (column i32/T)]
     (reports (text/format
-      "(struct Box [(step i32/T)])\n"
-      "(fn f [] Box\n"
+      "(export/struct Box [(step i32/T)])\n"
+      "(export/fn f [] Box\n"
       "  (let step (lambda [x] x)\n"
       "    " body "))")
       (text/format "input.dx:4:" column ": field 'step' of record 'Box' expects i32/T, got (-> T0 T0)") true))
@@ -1002,8 +1002,8 @@
 (test "a delayed callback mismatch needs independent evidence about the field"
   (let source (lambda [(fields text/T) (args text/T)]
     (text/format
-      "(struct (Box A) [(step A)" fields "])\n"
-      "(fn f [] unit/T\n"
+      "(export/struct (Box A) [(step A)" fields "])\n"
+      "(export/fn f [] unit/T\n"
       "  (let step (lambda [x] x)\n"
       "    (do (new Box {:step" args "}) ())))"))
     (and
@@ -1017,8 +1017,8 @@
 (test "record diagnostics distinguish shadowed values, missing signatures and invalid callback bodies"
   (let check (lambda [(field text/T) (body text/T) (value text/T) (expected text/T)]
     (reports (text/format
-      "(struct Box [(step " field ")])\n"
-      "(fn f [] Box\n"
+      "(export/struct Box [(step " field ")])\n"
+      "(export/fn f [] Box\n"
       "  (let step (lambda [x] " body ")\n"
       "    " value "))") expected true))
     (and
@@ -1030,7 +1030,7 @@
         "input.dx:3:28: argument 1 of '!' expects bool/T, got i32/T"))))
 
 (test "a deferred call preserves the original operand error"
-  (reports "(fn f [] bool/T (let keep (lambda [n] n) (= (keep (+ 40 false)) 42)))"
+  (reports "(export/fn f [] bool/T (let keep (lambda [n] n) (= (keep (+ 40 false)) 42)))"
     "argument 2 of '+' expects i32/T, got bool/T"))
 
 (test "aliases and circular uses cannot supply missing callback inputs"
@@ -1043,12 +1043,12 @@
     "(do (step (do (return 7) 41)) 0)"
     "(do (step (if true (trap) (return 7))) 0)")
     (lambda [body]
-      (reports (text/format "(fn f [] i32/T (let step (lambda [x] (do x)) " body "))")
+      (reports (text/format "(export/fn f [] i32/T (let step (lambda [x] (do x)) " body "))")
         "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))))
 
 (test "special forms cannot supply arguments to a shadowed callback"
   (let check (lambda [(name text/T) (args text/T)]
-    (reports (text/format "(fn f [] i32/T (let " name " (lambda [x y z] z) (" name " " args ")))")
+    (reports (text/format "(export/fn f [] i32/T (let " name " (lambda [x y z] z) (" name " " args ")))")
       "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
     (and
       (check "if" "true 42 0")
@@ -1057,7 +1057,7 @@
       (check "select" "42 0 true"))))
 
 (test "record shorthand keeps written order and distinct labels, declarations and binders"
-  (let index (index-of "(struct Row [(ok bool/T) (n i32/T)]) (fn f [(r Row)] i32/T (match r ({:n :ok} :when ok n) ({} 0)))")
+  (let index (index-of "(export/struct Row [(ok bool/T) (n i32/T)]) (export/fn f [(r Row)] i32/T (match r ({:n :ok} :when ok n) ({} 0)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Record _ (:array
@@ -1069,13 +1069,13 @@
       (_ false))))
 
 (test "a concrete implementation must also supply the inherited trait"
-  (let index (index-of "(trait Parent (p [Self] bool/T)) (trait Child :extends Parent (c [Self] bool/T)) (fn test-child [(x i32/T)] bool/T true) (impl Child i32/T (c test-child)) (fn (id (A Child)) [(x A)] A x) (fn f [] i32/T (id 1))")
+  (let index (index-of "(export/trait Parent (p [Self] bool/T)) (export/trait Child :extends Parent (c [Self] bool/T)) (export/fn test-child [(x i32/T)] bool/T true) (impl Child i32/T (c test-child)) (export/fn (id (A Child)) [(x A)] A x) (export/fn f [] i32/T (id 1))")
     (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "implement Parent"))
       (_ false))))
 
 (test "a bound on a different caller parameter cannot satisfy a call"
-  (let index (index-of "(trait A (a [Self] bool/T)) (fn (id (X A)) [(x X)] X x) (fn (f (X A) Y) [(x X) (y Y)] Y (id y))")
+  (let index (index-of "(export/trait A (a [Self] bool/T)) (export/fn (id (X A)) [(x X)] X x) (export/fn (f (X A) Y) [(x X) (y Y)] Y (id y))")
     (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "requires Y to implement A"))
       (_ false))))
@@ -1083,9 +1083,9 @@
 (test "bounded callback arguments keep their contracts across reordering and omission"
   (let/* [
     (direct (index-of (text/format
-      "(fn use [(plain (-> i32/T)) (safe (-> i32/T :effects [])) (n i32/T :default 3)] i32/T (+ (safe) n)) "
-      "(fn f [] i32/T (use :safe (lambda [] 1) :plain (lambda [] 2)))")))
-    (local (index-of "(fn f [(run (-> (-> i32/T :effects []) i32/T))] i32/T (run (lambda [] 42)))"))]
+      "(export/fn use [(plain (-> i32/T)) (safe (-> i32/T :effects [])) (n i32/T :default 3)] i32/T (+ (safe) n)) "
+      "(export/fn f [] i32/T (use :safe (lambda [] 1) :plain (lambda [] 2)))")))
+    (local (index-of "(export/fn f [(run (-> (-> i32/T :effects []) i32/T))] i32/T (run (lambda [] 42)))"))]
     (and
       (match (body/check direct (signature direct "f"))
         ((Ok {op (Call _ (:array
@@ -1102,8 +1102,8 @@
 (test "strict operations and named calls keep the first exit in written order"
   (let/* [
     (code (lambda [(value text/T)] (text/format
-      "(fn pair [(x i32/T) (y i32/T) (z i32/T :default 0)] i32/T (+ x y))\n"
-      "(fn f [] i32/T " value ")")))
+      "(export/fn pair [(x i32/T) (y i32/T) (z i32/T :default 0)] i32/T (+ x y))\n"
+      "(export/fn f [] i32/T " value ")")))
     (check (lambda [(value text/T)]
       (let index (index-of (code value))
         (body/check index (signature index "f")))))]
@@ -1125,7 +1125,7 @@
 
 (test "call arguments keep written order and point to the declared default"
   (let/* [
-    (index (index-of "(fn g [(x i32/T) (y bool/T :default true) (z i32/T :default 0)] i32/T x) (fn f [] i32/T (g :z 3 :x 1))"))
+    (index (index-of "(export/fn g [(x i32/T) (y bool/T :default true) (z i32/T :default 0)] i32/T x) (export/fn f [] i32/T (g :z 3 :x 1))"))
     (target (signature index "g"))]
     (match (body/check index (signature index "f"))
       ((Ok {op (Call _ (:array
@@ -1139,7 +1139,7 @@
 
 (test "omitted arrays specialize from a label and preserve the caller variable"
   (let/* [
-    (index (index-of "(fn (g A) [(x A) (xs (array/T A) :default (array/literal _))] (array/T A) xs) (fn (f X) [(x X)] (array/T X) (g :x x))"))
+    (index (index-of "(export/fn (g A) [(x A) (xs (array/T A) :default (array/literal _))] (array/T A) xs) (export/fn (f X) [(x X)] (array/T X) (g :x x))"))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Call _ (:array {slot 0 value {type item}} {slot 1 value {op (Default) type (:as {args (:array element)} xs)}}))})
@@ -1150,8 +1150,8 @@
   (let/* [
     (program (source/load "main.dx" (lambda [path]
       (match path
-        ("main.dx" (variant _ Ok "(import std/option :as o) (fn (g A) [(x (o/T A) :optional)] (o/T A) x) (fn f [(item (o/T bool/T))] (o/T bool/T) (do (g :x true) ((g bool/T)) (apply g item)))"))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("main.dx" (variant _ Ok "(import std/option :as o) (export/fn (g A) [(x (o/T A) :optional)] (o/T A) x) (export/fn f [(item (o/T bool/T))] (o/T bool/T) (do (g :x true) ((g bool/T)) (apply g item)))"))
+        ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
       ((Ok tree) (match (symbol/collect tree trait/resolve-item) ((Ok found) found) (_ (trap))))
@@ -1166,9 +1166,9 @@
         (and (signature/same a b) (signature/same b c) (signature/same c (get sig result))))
       (_ false))))
 
-(fn/private shadowed-arm [(choice text/T)] bool/T
+(fn shadowed-arm [(choice text/T)] bool/T
   (let/* [
-    (index (index-of (text/format "(enum E (A i32/T) (B)) (fn f [(x E)] E (let y " choice " y))")))
+    (index (index-of (text/format "(export/enum E (A i32/T) (B)) (export/fn f [(x E)] E (let y " choice " y))")))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Let (:array {value {op (Match _ (:array
@@ -1192,24 +1192,24 @@
 
 (test "guarded if/let checks the marker, arity and guard type"
   (and
-    (reports "(fn f [] i32/T (if/let true false :when true 42))" "'if/let' expects 6 arguments, got 5")
-    (reports "(fn f [] i32/T (if/let true false\n  :if true 42 0))"
+    (reports "(export/fn f [] i32/T (if/let true false :when true 42))" "'if/let' expects 6 arguments, got 5")
+    (reports "(export/fn f [] i32/T (if/let true false\n  :if true 42 0))"
       "input.dx:2:3: expected ':when' before guard in 'if/let'" true)
-    (reports "(fn f [] i32/T (if/let _ true :when\n  1 42 0))"
+    (reports "(export/fn f [] i32/T (if/let _ true :when\n  1 42 0))"
       "input.dx:2:3: :when guard expects bool/T, got i32/T" true)))
 
 (test "if/let diagnoses arity, coverage and scope at the written forms"
   (and
-    (reports "(fn f [] i32/T (if/let true false 42))" "'if/let' expects 4 arguments, got 3")
-    (reports "(fn f [] i32/T (if/let (:or true false) true 0\n  1))"
+    (reports "(export/fn f [] i32/T (if/let true false 42))" "'if/let' expects 4 arguments, got 3")
+    (reports "(export/fn f [] i32/T (if/let (:or true false) true 0\n  1))"
       "input.dx:2:3: unreachable else branch of 'if/let'" true)
-    (reports "(fn f [] i32/T (if/let true false 42\n  false))"
+    (reports "(export/fn f [] i32/T (if/let true false 42\n  false))"
       "input.dx:2:3: else branch of 'if/let' expects i32/T, got bool/T" true)
-    (reports "(fn f [] i32/T (if/let (:array x) (array/literal _ 1) x\n  x))"
+    (reports "(export/fn f [] i32/T (if/let (:array x) (array/literal _ 1) x\n  x))"
       "input.dx:2:3: unbound name 'x'" true)))
 
 (test "a callback learns its enum owner from the signature and element from a later payload"
-  (let index (index-of "(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) (fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))")
+  (let index (index-of "(export/enum (E A) (Some A) (None)) (export/fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) (export/fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array _ inferred))}
         (:array _ {value {op (Lambda _ {op (If _ {type a} {type b})})}}))}}) _)})
@@ -1217,15 +1217,15 @@
       (_ false))))
 
 (test "a later generic argument refines an already known enum shape"
-  (let index (index-of "(enum (Step A B) (Seed A) (Next (-> A B))) (fn (pick T) [(a T) (b T)] T a) (fn f [] i32/T (let step (pick (variant Step Next (lambda [x] x)) (variant Step Seed 42)) 0))")
+  (let index (index-of "(export/enum (Step A B) (Seed A) (Next (-> A B))) (export/fn (pick T) [(a T) (b T)] T a) (export/fn f [] i32/T (let step (pick (variant Step Next (lambda [x] x)) (variant Step Seed 42)) 0))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "generic argument retries keep the conflicting seed diagnostic"
-  (reports "(enum (Step A B) (Seed A) (Next (-> A B))) (fn (pick T) [(a T) (b T)] T a) (fn f [] i32/T (let step (pick (variant Step Next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
+  (reports "(export/enum (Step A B) (Seed A) (Next (-> A B))) (export/fn (pick T) [(a T) (b T)] T a) (export/fn f [] i32/T (let step (pick (variant Step Next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
     "argument 1 of 'Seed' expects bool/T, got i32/T"))
 
 (test "delayed generic calls preserve original argument order and specialize once"
-  (let index (index-of "(fn (empty A) [] (array/T A) (array/literal _)) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) (let x (pick (empty) (array/literal _ 1)) x))")
+  (let index (index-of "(export/fn (empty A) [] (array/T A) (array/literal _)) (export/fn (pick A) [(x A) (y A)] A x) (export/fn f [] (array/T i32/T) (let x (pick (empty) (array/literal _ 1)) x))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call _ (:array
         {slot 0 value {type a op (Call {op (Function _ (:array {name "i32/T"}))} (:array))}}
@@ -1234,7 +1234,7 @@
       (_ false))))
 
 (test "typed let and let/* supply the expected type to generic initializers"
-  (let index (index-of "(fn (empty A) [] (array/T A) (array/literal _)) (fn f [] i32/T (let (xs (array/T i32/T)) (empty) (let/* [((ys (array/T bool/T)) (empty))] (+ (array/length xs) (array/length ys)))))")
+  (let index (index-of "(export/fn (empty A) [] (array/T A) (array/literal _)) (export/fn f [] i32/T (let (xs (array/T i32/T)) (empty) (let/* [((ys (array/T bool/T)) (empty))] (+ (array/length xs) (array/length ys)))))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {type a}}) {op (Let (:array {value {type b}}) _)})})
         (and (text/= (signature/render-type a) "(array/T i32/T)") (text/= (signature/render-type b) "(array/T bool/T)")))
@@ -1242,8 +1242,8 @@
 
 (test "structural walks keep discarded operands and calls in dead branches"
   (let index (index-of (text/format
-    "(fn (id A) [(x A)] A x) "
-    "(fn f [(x i32/T) (y i32/T)] i32/T (do (+ x 1) (if true 3 (id y))))"))
+    "(export/fn (id A) [(x A)] A x) "
+    "(export/fn f [(x i32/T) (y i32/T)] i32/T (do (+ x 1) (if true 3 (id y))))"))
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Do (:array {op (Primitive "+" (:array {op (Local first)} _))}
         {op (If _ _ {form site op (Call _ (:array {value {op (Local second)}}))})}))} expr))
@@ -1271,8 +1271,8 @@
 
 (test "structural inspection visits terminal operands once in stack order"
   (let index (index-of (text/format
-    "(fn id [(n i32/T)] i32/T n) "
-    "(fn f [(x i32/T)] i32/T (+ (+ x 7) (id (text/code-unit-length \"abc\"))))"))
+    "(export/fn id [(n i32/T)] i32/T n) "
+    "(export/fn f [(x i32/T)] i32/T (+ (+ x 7) (id (text/code-unit-length \"abc\"))))"))
     (match (body/check index (signature index "f"))
       ((Ok expr)
         (let trace (lambda [(defer bool/T)] text/T
@@ -1294,7 +1294,7 @@
       (_ false))))
 
 (test "a factory defers only stored callbacks even when generated expressions share a form"
-  (let index (index-of "(fn f [] (-> i32/T) (lambda [] 42))")
+  (let index (index-of "(export/fn f [] (-> i32/T) (lambda [] 42))")
     (match (body/check index (signature index "f"))
       ((Ok first)
         (let/* [
@@ -1308,7 +1308,7 @@
       (_ false))))
 
 (test "generated bindings sharing a position retain independent reads"
-  (let index (index-of "(fn f [(x i32/T)] i32/T x)")
+  (let index (index-of "(export/fn f [(x i32/T)] i32/T x)")
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Local first)} left))
         (let/* [
@@ -1322,7 +1322,7 @@
       (_ false))))
 
 (test "discarding aliases preserves the declaration captured before shadowing"
-  (let index (index-of "(fn f [] i32/T (let/* [(x 42) (alias x) (read (lambda [] i32/T alias)) (x 1) (dead x)] (do dead (read))))")
+  (let index (index-of "(export/fn f [] i32/T (let/* [(x 42) (alias x) (read (lambda [] i32/T alias)) (x 1) (dead x)] (do dead (read))))")
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token first} {token alias} {token read} {token second} {token dead}) _)} expr))
         (let live (demand/analyze expr (lambda [_] false))
@@ -1332,7 +1332,7 @@
 
 (test "a local lambda retains a closure slot when its alias escapes after a call"
   (let index (index-of (text/format
-    "(fn f [(n i32/T)] (-> i32/T i32/T) "
+    "(export/fn f [(n i32/T)] (-> i32/T i32/T) "
     "(let/* [(add (lambda [(x i32/T)] (+ n x))) (g add)] (do (i32/div 1 (g 2)) g)))"))
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token add} {token alias}) _)} expr))
@@ -1341,7 +1341,7 @@
       (_ false))))
 
 (test "calls through aliases need no local slots but escaping values do"
-  (let index (index-of "(fn inc [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (let/* [(a inc) (b a) (c inc)] (if (ref/same c c) (apply b 41) (c 0))))")
+  (let index (index-of "(export/fn inc [(x i32/T)] i32/T (+ x 1)) (export/fn f [] i32/T (let/* [(a inc) (b a) (c inc)] (if (ref/same c c) (apply b 41) (c 0))))")
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token first} {token second} {token escaped}) _)} expr))
         (let live (demand/analyze expr (lambda [_] false))
@@ -1349,17 +1349,17 @@
       (_ false))))
 
 (test "a later initializer can shadow a preceding value without changing its scope"
-  (let index (index-of "(fn f [] i32/T (let/* [(x true) ((x _) (do () (let x (if x 42 0) x)))] (let y x y)))")
+  (let index (index-of "(export/fn f [] i32/T (let/* [(x true) ((x _) (do () (let x (if x 42 0) x)))] (let y x y)))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "nested annotations check the innermost binding before its body"
-  (reports "(fn f [] i32/T (let (x i32/T) (do () (let (y bool/T) (do () 42) missing)) x))"
+  (reports "(export/fn f [] i32/T (let (x i32/T) (do () (let (y bool/T) (do () 42) missing)) x))"
     "initializer for 'y' expects bool/T, got i32/T"))
 
 (test "sequential binding syntax is checked before any initializer"
-  (and (reports "(fn f [] i32/T (let/* [(x missing) (y)] 0))"
+  (and (reports "(export/fn f [] i32/T (let/* [(x missing) (y)] 0))"
     "let/* entry expects a binding and a value. Use (name value)")
-    (reports "(fn f [] i32/T (let/* [(:x missing) (y)] 0))"
+    (reports "(export/fn f [] i32/T (let/* [(:x missing) (y)] 0))"
       "expected a name, (name type) or a destructuring pattern in let/*")))
 
 (test "a binding list passed to let suggests sequential bindings"
@@ -1406,95 +1406,95 @@
       (result/is-ok (body/check index (signature index "f"))))))
 
 (test "a typed discard still checks its initializer"
-  (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
+  (let index (index-of "(export/fn f [] bool/T (let (_ i32/T) true false))")
     (match (body/check index (signature index "f"))
       ((Err _) true)
       (_ false))))
 
 (test "a nominal factory can learn its argument from a sibling"
-  (let index (index-of "(struct (Box T) [(x T)]) (fn (make T) [] (Box T) (trap)) (fn f [(v (Box i32/T))] i32/T (let item (if false (make) v) (get item x)))")
+  (let index (index-of "(export/struct (Box T) [(x T)]) (export/fn (make T) [] (Box T) (trap)) (export/fn f [(v (Box i32/T))] i32/T (let item (if false (make) v) (get item x)))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "a sibling alone cannot specialize a factory with a bare result variable"
-  (reports "(fn (make T) [] T (trap)) (fn f [] i32/T (let item (if false (make) 3) (+ item 1)))"
+  (reports "(export/fn (make T) [] T (trap)) (export/fn f [] i32/T (let item (if false (make) 3) (+ item 1)))"
     "cannot infer type argument 'T' for 'make'"))
 
 (test "a directly returned binding supplies the enclosing type to a factory"
-  (let index (index-of "(fn (make T) [] T (trap)) (fn f [] i32/T (let item (if false (make) 3) item))")
+  (let index (index-of "(export/fn (make T) [] T (trap)) (export/fn f [] i32/T (let item (if false (make) 3) item))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "a returned function alias remains generic at earlier calls"
-  (let index (index-of "(fn (identity A) [(x A)] A x) (fn f [] (-> i32/T i32/T) (let/* [(id identity) (flag (id true))] id))")
+  (let index (index-of "(export/fn (identity A) [(x A)] A x) (export/fn f [] (-> i32/T i32/T) (let/* [(id identity) (flag (id true))] id))")
     (result/is-ok (body/check index (signature index "f")))))
 
 (test "loop labels are visible only inside the current function and loop body"
   (and
-    (reports "(fn f [] unit/T (break))" "'break' outside a loop")
-    (reports "(fn f [] unit/T (while true (break 1)))" "expected a loop label")
-    (reports "(fn f [] unit/T (while :out (do (break :out) true) ()))" "unknown loop label :out")
-    (reports "(fn f [] unit/T (while :out true (apply (lambda [] unit/T (continue :out)))))"
+    (reports "(export/fn f [] unit/T (break))" "'break' outside a loop")
+    (reports "(export/fn f [] unit/T (while true (break 1)))" "expected a loop label")
+    (reports "(export/fn f [] unit/T (while :out (do (break :out) true) ()))" "unknown loop label :out")
+    (reports "(export/fn f [] unit/T (while :out true (apply (lambda [] unit/T (continue :out)))))"
       "unknown loop label :out")
-    (reports "(fn f [] unit/T (block :done unit/T (break :done)))" "unknown loop label :done")))
+    (reports "(export/fn f [] unit/T (block :done unit/T (break :done)))" "unknown loop label :done")))
 
 (test "while/let checks arity, pattern scope and the unit body"
   (and
-    (reports "(fn f [] unit/T (while/let))" "'while/let' expects 3 arguments, got 0")
-    (reports "(fn f [] unit/T (while/let true false :when true))" "'while/let' expects 5 arguments, got 4")
-    (reports "(fn f [] unit/T (while/let true false :if true ()))" "expected ':when' before guard in 'while/let'")
-    (reports "(fn f [] unit/T (while/let (:array x) x ()))" "unbound name 'x'")
-    (reports "(fn f [] unit/T (do (while/let (:array x) (array/literal _ 1) (break)) x))" "unbound name 'x'")
-    (reports "(fn f [] unit/T (while/let true false :when 0 ()))" ":when guard expects bool/T, got i32/T")
-    (reports "(fn f [] unit/T (while/let :loop true false\n  42))"
+    (reports "(export/fn f [] unit/T (while/let))" "'while/let' expects 3 arguments, got 0")
+    (reports "(export/fn f [] unit/T (while/let true false :when true))" "'while/let' expects 5 arguments, got 4")
+    (reports "(export/fn f [] unit/T (while/let true false :if true ()))" "expected ':when' before guard in 'while/let'")
+    (reports "(export/fn f [] unit/T (while/let (:array x) x ()))" "unbound name 'x'")
+    (reports "(export/fn f [] unit/T (do (while/let (:array x) (array/literal _ 1) (break)) x))" "unbound name 'x'")
+    (reports "(export/fn f [] unit/T (while/let true false :when 0 ()))" ":when guard expects bool/T, got i32/T")
+    (reports "(export/fn f [] unit/T (while/let :loop true false\n  42))"
       "input.dx:2:3: argument 4 of 'while/let' expects unit/T, got i32/T" true)))
 
 (test "while/let excludes its subject and nested functions from the loop label scope"
   (and
-    (reports "(fn f [] unit/T (while/let :out true (do (break :out) true) ()))" "unknown loop label :out")
-    (reports "(fn f [] unit/T (while/let :out true true (apply (lambda [] unit/T (continue :out)))))"
+    (reports "(export/fn f [] unit/T (while/let :out true (do (break :out) true) ()))" "unknown loop label :out")
+    (reports "(export/fn f [] unit/T (while/let :out true true (apply (lambda [] unit/T (continue :out)))))"
       "unknown loop label :out")))
 
 (test "a loop label counts toward the argument position"
   (and
-    (reports "(fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
-    (reports "(fn f [] unit/T (while :loop true 0))" "argument 3 of 'while' expects unit/T, got i32/T")))
+    (reports "(export/fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
+    (reports "(export/fn f [] unit/T (while :loop true 0))" "argument 3 of 'while' expects unit/T, got i32/T")))
 
 (test "handler patterns share names with the other payloads and the exception reference"
   (and
-    (reports "(struct R [(n i32/T)]) (tag a [i32/T R]) (fn f [] i32/T (try 0 (catch a [x {n\n  x}] x)))"
+    (reports "(export/struct R [(n i32/T)]) (tag a [i32/T R]) (export/fn f [] i32/T (try 0 (catch a [x {n\n  x}] x)))"
       "input.dx:2:3: duplicate binding 'x'" true)
-    (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch/ref a [{:n} n] n)))"
+    (reports "(export/struct R [(n i32/T)]) (tag a [R]) (export/fn f [] i32/T (try 0 (catch/ref a [{:n} n] n)))"
       "duplicate binding 'n'")
-    (reports "(tag a []) (fn f [] i32/T (try 0 (catch/ref a [{:n}] n)))"
+    (reports "(tag a []) (export/fn f [] i32/T (try 0 (catch/ref a [{:n}] n)))"
       "expected a name or '_' for the final handler binding")
-    (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch a [{:n}] n) (catch/all n)))"
+    (reports "(export/struct R [(n i32/T)]) (tag a [R]) (export/fn f [] i32/T (try 0 (catch a [{:n}] n) (catch/all n)))"
       "unbound name 'n'")
-    (reports "(tag a [i32/T]) (fn f [] i32/T (try 0 (catch a [[x y]] x)))"
+    (reports "(tag a [i32/T]) (export/fn f [] i32/T (try 0 (catch a [[x y]] x)))"
       "pattern expects pair/T, got i32/T")))
 
 (test "block and try initializers report the protected body before a handler or later binding"
   (and
-    (reports "(tag a []) (fn f [] i32/T (let/* [(x (block :b i32/T (try missing (catch a [] other)))) (y bad)] x))"
+    (reports "(tag a []) (export/fn f [] i32/T (let/* [(x (block :b i32/T (try missing (catch a [] other)))) (y bad)] x))"
       "unbound name 'missing'")
-    (reports "(tag a []) (fn f [] i32/T (let (x i32/T) (try (block :b i32/T 3) (catch a [] other)) bad))"
+    (reports "(tag a []) (export/fn f [] i32/T (let (x i32/T) (try (block :b i32/T 3) (catch a [] other)) bad))"
       "unbound name 'other'")
-    (reports "(fn f [] i32/T (let x (block :b i32/T 3) (leave :b x)))"
+    (reports "(export/fn f [] i32/T (let x (block :b i32/T 3) (leave :b x)))"
       "unknown block label :b")))
 
 (test "catch/all is final and each handler owns its bindings"
   (and
-    (reports "(fn f [] i32/T (try 1 (catch/all 2) (catch/all 3)))"
+    (reports "(export/fn f [] i32/T (try 1 (catch/all 2) (catch/all 3)))"
       "catch/all must be the last handler")
-    (reports "(tag a []) (fn f [] i32/T (try 1 (catch/all [e] 2) (catch a [] 3)))"
+    (reports "(tag a []) (export/fn f [] i32/T (try 1 (catch/all [e] 2) (catch a [] 3)))"
       "catch/all must be the last handler")
-    (reports "(tag a [i32/T]) (fn f [] i32/T (try 1 (catch a [x] x) (catch/ref a [x x] x)))"
+    (reports "(tag a [i32/T]) (export/fn f [] i32/T (try 1 (catch a [x] x) (catch/ref a [x x] x)))"
       "duplicate binding 'x'")
-    (reports "(tag a []) (fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
+    (reports "(tag a []) (export/fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
       "catch/all handler expects i32/T, got bool/T")))
 
-(fn/private sibling-error [(value text/T) (expected text/T)] bool/T
+(fn sibling-error [(value text/T) (expected text/T)] bool/T
   (reports (text/format
-    "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
-    "(fn f [(flag bool/T)] i32/T\n"
+    "(export/fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+    "(export/fn f [(flag bool/T)] i32/T\n"
     "  (let step (lambda [n] (+ n 1))\n"
     "    (through " value " step)))")
     (text/format "input.dx:" expected) true))
@@ -1517,7 +1517,7 @@
 (test "repeated calls through aliases report the written argument or label"
   (let conflict (lambda [(calls text/T) (expected text/T)]
     (reports (text/format
-      "(fn f [] i32/T\n"
+      "(export/fn f [] i32/T\n"
       "  (let/* [\n"
       "    (step (lambda [x] (do x)))\n"
       "    (next step)]\n"
@@ -1527,9 +1527,9 @@
       (conflict "(step 1)\n      (next false)" "13: argument 1 of 'next' expects i32/T, got bool/T")
       (conflict "(next 1)\n      (apply step false)" "19: argument 1 of 'apply' expects i32/T, got bool/T")
       (reports (text/format
-        "(fn count [(step (-> i32/T i32/T))] i32/T (step 42))\n"
-        "(fn flag [(step (-> bool/T i32/T))] i32/T (step true))\n"
-        "(fn f [] i32/T\n"
+        "(export/fn count [(step (-> i32/T i32/T))] i32/T (step 42))\n"
+        "(export/fn flag [(step (-> bool/T i32/T))] i32/T (step true))\n"
+        "(export/fn f [] i32/T\n"
         "  (let/* [\n"
         "    (act (lambda [x] 21))\n"
         "    (g act)]\n"
@@ -1538,43 +1538,43 @@
 
 (test "repeated callbacks check the innermost argument at its written call"
   (and
-    (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (apply g true)))"
+    (reports "(export/fn f [(g (-> i32/T i32/T))] i32/T (g (apply g true)))"
       "argument 1 of 'apply' expects i32/T, got bool/T")
-    (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (g true)))"
+    (reports "(export/fn f [(g (-> i32/T i32/T))] i32/T (g (g true)))"
       "argument 1 of 'g' expects i32/T, got bool/T")))
 
 (test "named callbacks retain distinct names in type errors"
-  (reports (text/format "(fn/type Read (FnRef i32/T)) (fn/type Other (FnRef i32/T)) "
-    "(wasm/rec [Read Other]) (fn f [(value Other)] Read value)")
+  (reports (text/format "(export/fn/type Read (FnRef i32/T)) (export/fn/type Other (FnRef i32/T)) "
+    "(wasm/rec [Read Other]) (export/fn f [(value Other)] Read value)")
     "function result expects Read, got Other"))
 
 (test "the continuation of a named callback is distinct from the callback"
-  (reports "(fn/type Read (FnRef i32/T)) (fn f [(value Read)] Read (as Read (cont/new value)))"
+  (reports "(export/fn/type Read (FnRef i32/T)) (export/fn f [(value Read)] Read (as Read (cont/new value)))"
     "ascription expects Read, got continuation of Read"))
 
 (test "a continuation cannot widen to its callback's declared parent"
-  (reports (text/format "(fn/type Base (FnRef i32/T) :wasm/open) "
-    "(fn/type Step (FnRef i32/T) :wasm/parent Base) "
-    "(fn f [(x Step)] Base (as Base (cont/new x)))")
+  (reports (text/format "(export/fn/type Base (FnRef i32/T) :wasm/open) "
+    "(export/fn/type Step (FnRef i32/T) :wasm/parent Base) "
+    "(export/fn f [(x Step)] Base (as Base (cont/new x)))")
     "ascription expects Base, got continuation of Step"))
 
 (test "binding arguments changes a continuation's signature even when the callback was named"
-  (reports (text/format "(fn/type Step (FnRef i32/T i32/T)) "
-    "(fn f [(x Step)] i32/T (cont/resume (cont/bind (cont/new x) 41) 1))")
+  (reports (text/format "(export/fn/type Step (FnRef i32/T i32/T)) "
+    "(export/fn f [(x Step)] i32/T (cont/resume (cont/bind (cont/new x) 41) 1))")
     "'cont/resume' expects 0 arguments, got 1"))
 
 (test "joining function references cannot recover an erased signature or drop nullability"
   (and
-    (reports "(fn f [(a (FnRef i32/T)) (b (FnRef i64/T))] (FnRef i32/T) (if true a b))"
+    (reports "(export/fn f [(a (FnRef i32/T)) (b (FnRef i64/T))] (FnRef i32/T) (if true a b))"
       "function result expects (FnRef i32/T), got non-null-funcref")
-    (reports "(fn f [(a (FnRef i32/T)) (b (Nullable (FnRef i64/T)))] non-null-funcref (select a b true))"
+    (reports "(export/fn f [(a (FnRef i32/T)) (b (Nullable (FnRef i64/T)))] non-null-funcref (select a b true))"
       "function result expects non-null-funcref, got funcref")
-    (reports "(fn f [(a (FnRef i32/T)) (b (-> i32/T))] funcref (if true a b))"
+    (reports "(export/fn f [(a (FnRef i32/T)) (b (-> i32/T))] funcref (if true a b))"
       "argument 3 of 'if' expects (FnRef i32/T), got (-> i32/T)")))
 
 (test "an alias checks its own arity and result against earlier callback constraints"
   (let alias (lambda [type]
-    (text/format "(fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    ((run "
+    (text/format "(export/fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    ((run "
       type ") step)]\n    (run 41)))"))
     (and
       (reports (alias "(-> _ bool/T)") "input.dx:5:17: expected bool/T in type argument, got i32/T" true)
@@ -1584,9 +1584,9 @@
 (test "a partial declaration reference cannot infer a type containing itself"
   (let source (lambda [body]
     (text/format
-      "(fn (grow X) [(x X)] (array/T X) (array/literal _ x))\n"
-      "(fn (need T) [(f (-> T T)) (g (-> T T))] bool/T true)\n"
-      "(fn f [] bool/T\n  " body ")"))
+      "(export/fn (grow X) [(x X)] (array/T X) (array/literal _ x))\n"
+      "(export/fn (need T) [(f (-> T T)) (g (-> T T))] bool/T true)\n"
+      "(export/fn f [] bool/T\n  " body ")"))
     (and
       (reports (source "(need grow grow)") "input.dx:4:9: cannot infer type argument 'X' for 'grow'" true)
       (reports (source "(let (step (-> _ _)) grow (need step grow))")
@@ -1594,7 +1594,7 @@
 
 (test "a partial declaration reference requires one consistent signature"
   (let source (lambda [body]
-    (text/format "(fn (keep A) [(x A)] A x)\n(fn f [] i32/T\n  (let (same (-> _ _)) keep\n    " body "))"))
+    (text/format "(export/fn (keep A) [(x A)] A x)\n(export/fn f [] i32/T\n  (let (same (-> _ _)) keep\n    " body "))"))
     (and
       (reports (source "(if (same false) (same 42) 0)")
         "input.dx:4:28: argument 1 of 'same' expects bool/T, got i32/T" true)
@@ -1602,19 +1602,19 @@
         "input.dx:4:32: argument 1 of 'same' expects i32/T, got bool/T" true)
       (reports (source "42") "input.dx:3:24: cannot infer type argument 'A' for 'keep'" true)
       (reports (source "(same same)") "input.dx:3:24: cannot infer type argument 'A' for 'keep'" true)
-      (reports (text/format "(type/alias (Fn A B) (-> A A))\n(fn (keep A) [(x A)] A x)\n"
-        "(fn f [] i32/T\n  (let (same (Fn _ _)) keep\n    (same 42)))")
+      (reports (text/format "(export/type (Fn A B) (-> A A))\n(export/fn (keep A) [(x A)] A x)\n"
+        "(export/fn f [] i32/T\n  (let (same (Fn _ _)) keep\n    (same 42)))")
         "input.dx:4:20: cannot infer '_' in the type of local 'same'" true)
-      (reports "(fn (ok A) [(_ A)] bool/T true)\n(fn f [] i32/T\n  (let (same (-> _ i32/T)) ok\n    (same 42)))"
+      (reports "(export/fn (ok A) [(_ A)] bool/T true)\n(export/fn f [] i32/T\n  (let (same (-> _ i32/T)) ok\n    (same 42)))"
         "input.dx:3:20: expected i32/T in type argument, got bool/T" true))))
 
 (test "missing slots identify the binding that introduced the annotation"
   (and
-    (reports "(type/alias (Fn A B) (-> A A))\n(fn f [] i32/T\n  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))"
+    (reports "(export/type (Fn A B) (-> A A))\n(export/fn f [] i32/T\n  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))"
       "input.dx:3:20: cannot infer '_' in the type of local 'pass'" true)
-    (reports "(fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    (run step)]\n    (run (trap))))"
+    (reports "(export/fn f [] i32/T\n  (let/* [\n    (keep (lambda [x] x))\n    ((step (-> _ i32/T)) keep)\n    (run step)]\n    (run (trap))))"
       "input.dx:4:16: cannot infer '_' in the type of local 'step'" true)
-    (reports "(fn f [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) (trap)))"
+    (reports "(export/fn f [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) (trap)))"
       "input.dx:2:18: cannot infer '_' in type ascription" true)))
 
 (test "conflicting labeled arguments fix the generic type in written order"
@@ -1628,8 +1628,8 @@
 
 (test "a labeled call fixes a callback at its first written use through an alias"
   (let source (lambda [body]
-    (text/format "(fn run [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))\n"
-      "(fn f [] i32/T (let/* [(step (lambda [x] i32/T 42)) (g step)]\n    " body "))"))
+    (text/format "(export/fn run [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))\n"
+      "(export/fn f [] i32/T (let/* [(step (lambda [x] i32/T 42)) (g step)]\n    " body "))"))
     (and
       (reports (source "(run :n (g true) :action step)")
         "input.dx:3:30: argument :action of 'run' expects (-> i32/T i32/T), got (-> bool/T i32/T)" true)
@@ -1642,8 +1642,8 @@
 
 (test "fixed arguments retry unresolved references in written order after the first pass"
   (let source (lambda [args]
-    (text/format "(fn run [(a i32/T) (b bool/T) (first (-> i32/T i32/T)) (last (-> bool/T i32/T))] i32/T\n"
-      "  (+ (first a) (last b)))\n(fn f [] i32/T\n  (let/* [\n"
+    (text/format "(export/fn run [(a i32/T) (b bool/T) (first (-> i32/T i32/T)) (last (-> bool/T i32/T))] i32/T\n"
+      "  (+ (first a) (last b)))\n(export/fn f [] i32/T\n  (let/* [\n"
       "    (p (lambda [x] i32/T 42))\n    (q (lambda [y] i32/T 17))]\n    (run " args ")))"))
     (and
       (reports (source "p q p q")
@@ -1658,7 +1658,7 @@
   (let/* [
     (receiver "(lambda [(x i32/T) (f (-> i32/T i32/T))] (f x))")
     (source (lambda [call]
-      (text/format "(fn f [] i32/T\n  (let/* [\n    (step (lambda [n] i32/T 42))\n"
+      (text/format "(export/fn f [] i32/T\n  (let/* [\n    (step (lambda [n] i32/T 42))\n"
         "    (run " receiver ")\n    (use run)\n    (run 0)]\n    (" call " step step)))")))]
     (and
       (reports (source "use")
@@ -1670,14 +1670,14 @@
 
 (test "literal match guards preserve diagnostics in unreachable arms"
   (and
-    (reports "(fn f [(flag bool/T)] i32/T (match flag (_ :when false (missing)) (_ 3)))"
+    (reports "(export/fn f [(flag bool/T)] i32/T (match flag (_ :when false (missing)) (_ 3)))"
       "unbound name 'missing'")
-    (reports "(fn f [(flag bool/T)] i32/T (match flag (_ :when true 3) (_ \"bad\")))"
+    (reports "(export/fn f [(flag bool/T)] i32/T (match flag (_ :when true 3) (_ \"bad\")))"
       "match arm 2 expects i32/T, got text/T")))
 
-(fn/private local-cell [(access text/T)] bool/T
+(fn local-cell [(access text/T)] bool/T
   (let index (index-of (text/format
-    "(fn f [(i i32/T)] i32/T (let x (array/literal i32/T 7) " access "))"))
+    "(export/fn f [(i i32/T)] i32/T (let x (array/literal i32/T 7) " access "))"))
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token token}) _)} expr))
         (let live (demand/analyze expr (lambda [_] false))
@@ -1696,7 +1696,7 @@
 
 (test "demand distinguishes generated bindings at the same source offset"
   (let index (index-of (text/format
-    "(fn f [] i32/T (let/* [(x (array/literal i32/T 7)) (y (lambda [] i32/T 9))] "
+    "(export/fn f [] i32/T (let/* [(x (array/literal i32/T 7)) (y (lambda [] i32/T 9))] "
     "(array/get x 0)))"))
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array (:as {token x} first) (:as {token y} second)) value)} expr))
@@ -1713,7 +1713,7 @@
 
 (test "a closure can replace its own singleton while capturing the outer array"
   (let index (index-of (text/format
-    "(fn f [] (-> i32/T) (let x (array/literal i32/T 7) "
+    "(export/fn f [] (-> i32/T) (let x (array/literal i32/T 7) "
     "  (lambda [] i32/T (let y (array/literal i32/T (array/get x 0)) (array/get y 0)))))"))
     (match (body/check index (signature index "f"))
       ((Ok (:as {op (Let (:array {token x}) {op (Lambda _ {op (Let (:array {token y}) _)})})} expr))
@@ -1723,7 +1723,7 @@
 
 (test "demand resumes pending arms and earlier bindings after a closure"
   (let index (index-of (text/format
-    "(fn f [(flag bool/T)] (-> i32/T) (let/* ["
+    "(export/fn f [(flag bool/T)] (-> i32/T) (let/* ["
     "(seed 42) (ignored 0) (local (array/literal i32/T 1)) "
     "(captured (array/literal i32/T seed)) (unused (lambda [] i32/T ignored))] "
     "(if flag (lambda [] i32/T (array/get captured 0)) "
@@ -1740,7 +1740,7 @@
 (test "command matches ignore dead guards and retain subject and live arm reads"
   (let/* [
     (source (text/format
-      "(fn f [(input bool/T)] i32/T "
+      "(export/fn f [(input bool/T)] i32/T "
       "  (let/* [(flag input) (skipped 1) (kept 2) (later 3)] "
       "    (match flag (_ :when false skipped) ((:as _ value) :when true kept) (_ later))))"))
     (index (index-of source))]
@@ -1760,7 +1760,7 @@
 
 (test "command guard pruning keeps setup reads inside possible patterns"
   (let index (index-of (text/format
-    "(fn f [(flag bool/T) (mark (-> i32/T i32/T))] i32/T "
+    "(export/fn f [(flag bool/T) (mark (-> i32/T i32/T))] i32/T "
     "  (let/* [(early 1) (late 2) (skipped 3) (kept 4) (fallback 5)] "
     "    (match flag "
     "      (true :when (do (mark early) false) skipped) "
@@ -1781,7 +1781,7 @@
   (let/* [
     (check (lambda [arms needed]
       (let index (index-of (text/format
-        "(fn f [(flag bool/T) (n i32/T)] i32/T\n"
+        "(export/fn f [(flag bool/T) (n i32/T)] i32/T\n"
         "  (let/* [\n    (condition flag)\n    (dead 9)\n    (divisor n)]\n"
         "    (do (if condition " arms ") 42)))"))
         (match (body/check index (signature index "f"))
@@ -1801,19 +1801,19 @@
     (depth 2048)
     (repeat (lambda [(s text/T)] (text/repeat s depth)))
     (check (lambda [(prefix text/T) (suffix text/T)]
-      (reports (text/format "(fn f [(flag bool/T)] i32/T " (repeat prefix)
+      (reports (text/format "(export/fn f [(flag bool/T)] i32/T " (repeat prefix)
         "\n  (if 0 missing other)" (repeat suffix) ")")
         "input.dx:2:7: argument 1 of 'if' expects bool/T, got i32/T" true)))]
     (and (check "(if flag " " 0)") (check "(if flag 0 " ")") (check "(if " " 1 0)"))))
 
-(fn/private choice-error [(expr text/T) (expected text/T)] bool/T
+(fn choice-error [(expr text/T) (expected text/T)] bool/T
   (reports (text/format
-    "(enum (R A E) (Ok A) (Err E))\n"
-    "(type/alias (Outcome E A) (R A E))\n"
-    "(fn (bad A E) [(e E)] (Outcome E A) (variant R Err e))\n"
-    "(fn (good T E) [(x T)] (R T E) (variant R Ok x))\n"
-    "(struct (Tagged V Tag) [(value V)])\n"
-    "(fn f [(b bool/T)] i32/T\n"
+    "(export/enum (R A E) (Ok A) (Err E))\n"
+    "(export/type (Outcome E A) (R A E))\n"
+    "(export/fn (bad A E) [(e E)] (Outcome E A) (variant R Err e))\n"
+    "(export/fn (good T E) [(x T)] (R T E) (variant R Ok x))\n"
+    "(export/struct (Tagged V Tag) [(value V)])\n"
+    "(export/fn f [(b bool/T)] i32/T\n"
     "  (let x " expr " 0))")
     (text/format "input.dx:7:" expected) true))
 

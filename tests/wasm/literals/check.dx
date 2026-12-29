@@ -4,9 +4,9 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Case [(expression text/T) (expected text/T)])
+(struct Case [(expression text/T) (expected text/T)])
 
-(fn/private cases [] (array/T Case)
+(fn cases [] (array/T Case)
   (array/literal Case
     (new Case "(= -2147483648 -2147483648)" "true")
     (new Case "(!= 2147483647 2147483647)" "false")
@@ -40,7 +40,7 @@
     (new Case "(text/= \"A🙂\" \"\\u0041\\ud83d\\ude42\")" "true")
     (new Case "(text/= \"é\" \"e\\u0301\")" "false")))
 
-(fn/private save [(name text/T) (source text/T)] unit/T
+(fn save [(name text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes)
       (match (cli/write-file (text/format name ".dx") bytes)
@@ -48,28 +48,28 @@
         (_ (trap))))
     (_ (trap))))
 
-(fn/private source [(items (array/T Case)) (command bool/T) (constants bool/T)] text/T
+(fn source [(items (array/T Case)) (command bool/T) (constants bool/T)] text/T
   (let functions (array/init (array/length items) (lambda [i]
     (let/* [
       (item (array/get items i))
       (value (get item expected))
       (type (match value ((:or "true" "false") "bool/T") (_ "i32/T")))]
-      (text/format "(fn probe" i " [] " type " " (if constants value (get item expression)) ")\n"
+      (text/format "(export/fn probe" i " [] " type " " (if constants value (get item expression)) ")\n"
         (if command (text/format "(export \"probe" i "\" probe" i ")\n") "")))))
     (text/format
-      (if constants "" "(import/fn unused \"absent\" \"unused\" [] i32/T)\n")
+      (if constants "" "(export/import/fn unused \"absent\" \"unused\" [] i32/T)\n")
       (text/join functions "")
       (if command "(fn main [] unit/T ())" ""))))
 
 ; Exhausting the constant evaluation budget must preserve the result.
-(fn/private aliases [(command bool/T)] text/T
+(fn aliases [(command bool/T)] text/T
   (let steps (array/init 128 (lambda [i] (text/format "    (s" (+ i 1) " s" i ")")))
-    (text/format "(fn length [] i32/T\n  (let/* [\n    (s0 \"A🙂\")\n"
+    (text/format "(export/fn length [] i32/T\n  (let/* [\n    (s0 \"A🙂\")\n"
       (text/join steps "\n") "]\n    (text/code-unit-length s128)))\n"
       (if command "(export \"length\" length)\n(fn main [] unit/T ())" ""))))
 
 ; Generates the literal programs and an independent assertion for every exported result.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (command (match (cli/args) ((:array "literal-command") true) (_ false)))
     (items (cases))]

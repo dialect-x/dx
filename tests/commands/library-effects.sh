@@ -36,10 +36,10 @@ reject_effect() {
 }
 
 printf '%s' '(import std/iter)
-(fn sum [] i32/T :effects []
+(export/fn sum [] i32/T :effects []
   (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))' >range.dx
 printf '%s' '(import std/iter)
-(fn sum [] i32/T :effects []
+(export/fn sum [] i32/T :effects []
   (let items (iter/scan (iter/range 1 5) 0 (lambda [total n] (+ total n)))
     (iter/fold items 0 (lambda [total n] (+ total n)))))' >scan.dx
 (cd "$repo" && ./dx build --compiler "$compiler" tests/fixtures/function-imports.dx -o "$work/imports.wasm")
@@ -75,8 +75,8 @@ check_output 3 run ordered.dx
 '
   cat ordered.dx
   printf '%s' '
-(struct Item [(value i32/T)] :derive [equal/Eq])
-(import/fn signal "host" "signal" [] unit/T)
+(export/struct Item [(value i32/T)] :derive [equal/Eq])
+(export/import/fn signal "host" "signal" [] unit/T)
 (fn compare [(a Item) (b Item)] order/T
   (do (signal) (order/compare (get a value) (get b value))))
 (impl order/Ord Item (compare compare))
@@ -100,7 +100,7 @@ check_output 42 run delegation.dx
 compare_builds delegation
 
 printf '%s' '(import std/cli)
-(struct (Hooks A) [(run (-> A A)) (unused (-> A A))])
+(export/struct (Hooks A) [(run (-> A A)) (unused (-> A A))])
 (fn (invoke A) [(h (Hooks A)) (x A)] A :effects [(call (get h run))]
   (apply (get h run) x))
 (fn inc [(n i32/T)] i32/T (+ n 1))
@@ -124,7 +124,7 @@ reject_effect forward 6:20 "edit -> forward -> invoke -> read -> $read_path" che
 
 printf '%s' '(import std/cli)
 (import std/text)
-(trait Edit (edit [Self] text/T))
+(export/trait Edit (edit [Self] text/T))
 (impl Edit text/T (edit change))
 (fn change [(s text/T)] text/T (text/replace s "a" "b"))
 (fn run [(s text/T)] text/T :effects [] (method Edit edit s))

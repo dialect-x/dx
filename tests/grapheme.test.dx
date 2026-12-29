@@ -5,10 +5,10 @@
 (import std/text)
 (import std/u16-array :as units)
 
-(fn/private offsets [(s text/T) (expected (array/T i32/T))] bool/T
+(fn offsets [(s text/T) (expected (array/T i32/T))] bool/T
   (equal/same (array/of-iter (grapheme/boundaries s)) expected))
 
-(fn/private parts [(s text/T) (expected (array/T text/T))] bool/T
+(fn parts [(s text/T) (expected (array/T text/T))] bool/T
   (equal/same (array/of-iter (iter/map (grapheme/clusters s) (lambda [c] (get c value)))) expected))
 
 (test "empty input has a single boundary and no clusters"

@@ -5,9 +5,9 @@
 (import std/iter)
 (import std/order)
 
-(struct/private Job [(priority i32/T) (name text/T) (id i32/T)])
+(struct Job [(priority i32/T) (name text/T) (id i32/T)])
 
-(fn/private schedule [] (-> Job Job order/T)
+(fn schedule [] (-> Job Job order/T)
   (order/then
     (order/reverse (order/by (lambda [job] (get job priority))))
     (order/by (lambda [job] (get job name)))))

@@ -547,7 +547,7 @@
           (if (and (= value (+ i 3)) (= (array/get trimmed i) value)) (+ i 1) (trap)))) n))))))
 
 ; Each callback erases the current slot and prepares the next one.
-(fn/private visit-filter [(items (array/T i32/T)) (calls (array/T i32/T)) (value i32/T)] bool/T
+(fn visit-filter [(items (array/T i32/T)) (calls (array/T i32/T)) (value i32/T)] bool/T
   (let next (+ value 1)
     (do
       (if (= (array/get calls 0) value) () (trap))

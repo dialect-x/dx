@@ -35,9 +35,9 @@
       (match (la/next input) ((Some (Some 7)) true) (_ false))
       (match (la/next input) ((None) true) (_ false)))))
 
-(struct/private Item [(value i32/T)])
+(struct Item [(value i32/T)])
 
-(fn/private positive [(item Item)] bool/T
+(fn positive [(item Item)] bool/T
   (> (get item value) 0))
 
 (test "record predicates leave the iterator after the deciding item"
@@ -46,7 +46,7 @@
       (match (cursor/next items) ((Some {value 2}) true) (_ false))
       (cursor/all (cursor/map (cursor/range 1 4) (lambda [n] (new Item n))) positive))))
 
-(fn/private step [(sum i64/T) (n i32/T)] (result/T i64/T text/T)
+(fn step [(sum i64/T) (n i32/T)] (result/T i64/T text/T)
   (if (< n 0) (variant _ Err "negative") (variant _ Ok (i64/+ sum (i64/from-i32 n)))))
 
 (test "a named fold step infers a wider accumulator and a text error"

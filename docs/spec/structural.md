@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-Use `(name (form fn))` to query public function name atoms in one pass, including generic declarations.
+Use `(name (form export/fn))` to query public function name atoms in one pass, including generic declarations.
 The outer `name` selector accepts queries that return groups, including enclosing scopes.
 It shares name extraction with named form matches and the CLI’s structural metadata.
 [Unsaved checker queries](../../tests/check-session.mjs) preserve the original atom offsets and checked patches change only the selected tokens.
@@ -45,7 +45,7 @@ Use `--against-module` and `--test-module` when a caller needs its own library i
 Repeat the options to check more callers with the same patch.
 
 [Structural queries](../../.claude/skills/dx/references/commands/select.md) accept `any` at one step, including the scope of an enclosing query.
-Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.
+Use `./dx select --forms '(any (form fn nested-use) (form fn stores-input))' compiler/effect.dx` to inspect related declarations together.
 A patch edits each matched span once and semantic queries accept alternatives that all return atoms.
 The [selector tests](../../tests/selector.test.dx) compare generated choices with independent queries and exercise deeply nested alternatives.
 

@@ -1,11 +1,11 @@
-(type/alias Step (-> i32/T i32/T))
+(export/type Step (-> i32/T i32/T))
 
-(fn/private make [(state (array/T i32/T))] Step
+(fn make [(state (array/T i32/T))] Step
   (lambda [n]
     (let next (+ n (array/get state 0))
       (do (array/set state 0 next) next))))
 
-(fn/private run [(value (Nullable eq/T)) (allow bool/T)] i32/T
+(fn run [(value (Nullable eq/T)) (allow bool/T)] i32/T
   (match value
     ((:is Step step) :when allow (step 2))
     ((:is (-> i32/T i32/T) step) (step 1))
@@ -36,9 +36,9 @@
       (ref/is-null (ref/cast (Nullable Step) value))
       (= (run value true) -2))))
 
-(enum Event (First eq/T) (Second eq/T))
+(export/enum Event (First eq/T) (Second eq/T))
 
-(fn/private dispatch [(event Event)] i32/T
+(fn dispatch [(event Event)] i32/T
   (match event
     ((:or (First (:is Step f)) (Second (:is Step f))) (f 1))
     (_ -1)))

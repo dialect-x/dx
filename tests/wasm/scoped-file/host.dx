@@ -2,12 +2,12 @@
 (import std/utf8)
 
 ; Dispatches calls from the shared WASI fixture.
-(import/table callbacks "test" "calls" funcref 11)
+(export/import/table callbacks "test" "calls" funcref 11)
 ; Exposes the provider's actual path and I/O buffers.
-(import/memory scratch "provider" "memory" 1)
+(export/import/memory scratch "provider" "memory" 1)
 
 ; Tracks a single operation, including its expected calls and short transfers.
-(struct/opaque Request [
+(export/struct/opaque Request [
   (events text/T) (counts (array/T i32/T)) (mode text/T)
   (opening i32/T) (closing i32/T) (data (Nullable byte-array/T))
   (callback i32/T) (throwing bool/T) (flags i32/T) (dir i32/T)
@@ -15,18 +15,18 @@
   (mut event i32/T) (mut transfer i32/T) (mut offset i32/T)])
 
 ; Holds the current request only while its provider runs.
-(global (mut active) (Nullable Request) (ref/null Request))
+(export/global (mut active) (Nullable Request) (ref/null Request))
 ; Carries the original request through the provider's finalizer.
-(tag interrupted [Request i32/T])
+(export/tag interrupted [Request i32/T])
 
 ; Rejects an unexpected result or call.
-(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+(export/fn expect [(ok bool/T)] unit/T (if ok () (trap)))
 
 ; Encodes the expected path or file contents.
-(fn bytes [(s text/T)] byte-array/T (match (utf8/encode s) ((Ok b) b) (_ (trap))))
+(export/fn bytes [(s text/T)] byte-array/T (match (utf8/encode s) ((Ok b) b) (_ (trap))))
 
 ; Installs the expected sequence of opens, reads, writes, callbacks, closes, renames and unlinks.
-(fn begin [(events text/T) (counts (array/T i32/T)) (mode text/T :default "read")
+(export/fn begin [(events text/T) (counts (array/T i32/T)) (mode text/T :default "read")
   (opening i32/T :default 0) (closing i32/T :default 0)
   (data (Nullable byte-array/T) :default (ref/null _))
   (callback i32/T :default 42) (throwing bool/T :default false)
@@ -37,21 +37,21 @@
     (global/set active (ref/nullable (new Request events counts mode opening closing data
       callback throwing flags dir rename-error cleanup-error limit 0 0 0)))))
 
-(fn/private current [] Request (ref/require-non-null (global/get active)))
+(fn current [] Request (ref/require-non-null (global/get active)))
 
-(fn/private event [(kind text/T)] Request
+(fn event [(kind text/T)] Request
   (let r (current)
     (do
       (expect (= (text/code-unit-at (get r events) (get r event)) (text/code-unit-at kind 0)))
       (set r event (+ (get r event) 1))
       r)))
 
-(fn/private next [(r Request)] i32/T
+(fn next [(r Request)] i32/T
   (let i (get r transfer)
     (do (set r transfer (+ i 1)) (array/get (get r counts) i))))
 
 ; Checks that every call and transfer occurred before disabling the host.
-(fn finish [] unit/T
+(export/fn finish [] unit/T
   (let r (current)
     (do
       (expect (= (get r event) (text/code-unit-length (get r events))))
@@ -59,21 +59,21 @@
       (global/set active (ref/null Request)))))
 
 ; Requires the callback exception to retain its original reference and status.
-(fn throws [(action (-> i32/T))] unit/T
+(export/fn throws [(action (-> i32/T))] unit/T
   (expect (try (do (action) false)
     (catch interrupted [r n] (and (ref/same r (current)) (= n 123))))))
 
-(fn/private callback [] i32/T
+(fn callback [] i32/T
   (let r (event "b")
     (if (get r throwing) (throw interrupted r 123) (get r callback))))
 
-(fn/private path [(ptr i32/T) (length i32/T) (name text/T)] unit/T
+(fn path [(ptr i32/T) (length i32/T) (name text/T)] unit/T
   (let b (bytes name)
     (expect (and (= length (byte-array/length b))
       (iter/all (iter/range 0 length) (lambda [i]
         (= (memory/load-byte scratch (+ ptr i)) (byte-array/get b i))))))))
 
-(fn/private open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
+(fn open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
   (rights i64/T) (inherited i64/T) (fdflags i32/T) (out i32/T)] i32/T
   (let/* [
     (r (event "o"))
@@ -92,10 +92,10 @@
       (if (= (get r opening) 0) (memory/store-i32 scratch out 4) ())
       (get r opening))))
 
-(fn/private close [(fd i32/T)] i32/T
+(fn close [(fd i32/T)] i32/T
   (do (expect (= fd 4)) (get (event "c") closing)))
 
-(fn/private rename [(dir i32/T) (ptr i32/T) (length i32/T) (dest i32/T) (name i32/T) (size i32/T)] i32/T
+(fn rename [(dir i32/T) (ptr i32/T) (length i32/T) (dest i32/T) (name i32/T) (size i32/T)] i32/T
   (let r (event "n")
     (do
       (expect (and (= dir (get r dir)) (= dest dir)))
@@ -103,14 +103,14 @@
       (path name size "sub/δ")
       (get r rename-error))))
 
-(fn/private unlink [(dir i32/T) (ptr i32/T) (length i32/T)] i32/T
+(fn unlink [(dir i32/T) (ptr i32/T) (length i32/T)] i32/T
   (let r (event "u")
     (do
       (expect (= dir (get r dir)))
       (path ptr length "sub/δ.dx-stage")
       (get r cleanup-error))))
 
-(fn/private transfer [(r Request) (fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+(fn transfer [(r Request) (fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
   (let/* [
     (n (next r))
     (ptr (memory/load-i32 scratch iov))
@@ -129,10 +129,10 @@
           (memory/store-i32 scratch out n)
           0)))))
 
-(fn/private read [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+(fn read [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
   (transfer (event "r") fd iov count out))
 
-(fn/private pread [(fd i32/T) (iov i32/T) (count i32/T) (offset i64/T) (out i32/T)] i32/T
+(fn pread [(fd i32/T) (iov i32/T) (count i32/T) (offset i64/T) (out i32/T)] i32/T
   (let/* [
     (r (event "p"))
     (at (get r offset))
@@ -143,7 +143,7 @@
       (expect (and (> capacity 0) (<= capacity left) (<= capacity 65520)))
       (transfer r fd iov count out))))
 
-(fn/private write [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+(fn write [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
   (let/* [
     (r (event "w"))
     (ptr (memory/load-i32 scratch iov))

@@ -4,12 +4,12 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private reference [(ops (list/T wasm/Instruction)) (target i32/T)] bool/T
+(fn reference [(ops (list/T wasm/Instruction)) (target i32/T)] bool/T
   (match ops
     ((Link (RefFunc index) (Link (End) (Empty))) (= index target))
     (_ false)))
 
-(fn/private slot [(bytes byte-array/T) (target i32/T)] bool/T
+(fn slot [(bytes byte-array/T) (target i32/T)] bool/T
   (let segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (trap)))
     (match (list/filter segments (lambda [segment]
       (match (get segment mode) ((Active _ _) true) (_ false))))
@@ -22,7 +22,7 @@
             (_ false))))
       (_ false))))
 
-(fn/private identity [(bytes byte-array/T) (name text/T)] bool/T
+(fn identity [(bytes byte-array/T) (name text/T)] bool/T
   (let/* [
     (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
     (entry (list/find exports (lambda [item] (text/= (get item name) name))))]
@@ -40,7 +40,7 @@
       ((Some {kind (Table) index i}) (and (text/= name "slots") (= i 0) (slot bytes 0)))
       (_ false))))
 
-(fn/private check [(file text/T) (name text/T) (host text/T)] unit/T
+(fn check [(file text/T) (name text/T) (host text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (valid (match (wasm/imports bytes)
@@ -50,20 +50,20 @@
     (if valid () (do (cli/eprintln (text/format "Unexpected " name " reference in " file)) (cli/exit 1)))))
 
 ; Neither a cast nor a local tee changes which function is on the stack.
-(fn/private unchanged [(ops (list/T wasm/Instruction))] bool/T
+(fn unchanged [(ops (list/T wasm/Instruction))] bool/T
   (match ops
     ((Link (End) (Empty)) true)
     ((Link (:or (LocalTee _) (RefCast _)) rest) (unchanged rest))
     (_ false)))
 
-(fn/private function-index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+(fn function-index [(exports (list/T wasm/Export)) (name text/T)] i32/T
   (match (list/find exports (lambda [item] (text/= (get item name) name)))
     ((Some {kind (Function) index i}) i)
     (_ (trap))))
 
 ; The observer links every function and distinguishes the returned references by signature.
 ; An additional function of the same type would make that test ambiguous.
-(fn/private inventory [(file text/T) (reader bool/T)] unit/T
+(fn inventory [(file text/T) (reader bool/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (bodies (match (wasm/code-bodies bytes) ((Ok items) (array/length items)) (_ (trap))))
@@ -76,7 +76,7 @@
       (_ false)))]
     (if valid () (do (cli/eprintln (text/format "Unexpected function inventory in " file)) (cli/exit 1)))))
 
-(fn/private casts [(file text/T)] unit/T
+(fn casts [(file text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (imports (match (wasm/imports bytes)
@@ -99,7 +99,7 @@
       (do (cli/eprintln (text/format "Unexpected cast result identity in " file)) (cli/exit 1)))))
 
 ; A tail call must use its argument even when another instance exports the same type.
-(fn/private cycle [(file text/T) (mutual bool/T) (selected bool/T)] unit/T
+(fn cycle [(file text/T) (mutual bool/T) (selected bool/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
@@ -126,7 +126,7 @@
     (if (and tail links) ()
       (do (cli/eprintln (text/format "Unexpected recursive callback identity in " file)) (cli/exit 1)))))
 
-(fn/private cycles [(name text/T) (mutual bool/T)] unit/T
+(fn cycles [(name text/T) (mutual bool/T)] unit/T
   (array/for-each (array/literal text/T "" "-all" "-again")
     (lambda [suffix]
       (do
@@ -134,7 +134,7 @@
         (cycle (text/format name suffix "-run.wasm") mutual true)))))
 
 ; The selected and whole keep functions must return the incoming reference unchanged.
-(fn/private sibling [(file text/T)] unit/T
+(fn sibling [(file text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
@@ -147,7 +147,7 @@
     (if ok () (do (cli/eprintln (text/format "Unexpected keep body in " file)) (cli/exit 1)))))
 
 ; The saved factory must be the incoming one and make must return its result unchanged.
-(fn/private nested [(file text/T) (name text/T)] unit/T
+(fn nested [(file text/T) (name text/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes file 1048576) ((Ok data) data) (_ (trap))))
     (_ (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap))))
@@ -175,7 +175,7 @@
       (_ false)))]
     (if ok () (do (cli/eprintln (text/format "Unexpected " name " body in " file)) (cli/exit 1)))))
 
-(fn/private signature [(file text/T) (factory bool/T)] unit/T
+(fn signature [(file text/T) (factory bool/T)] unit/T
   (let/* [
     (source (match (cli/read-file-text file) ((Ok data) data) (_ (trap))))
     (leaf "(Nullable (FnRef i64/T i32/T i64/T))")
@@ -185,7 +185,7 @@
       (do (cli/eprintln (text/format "Unexpected nested signature in " file)) (cli/exit 1)))))
 
 ; Verifies that entries, casts and recursive calls preserve function identity.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (check "mark.wasm" "seed" "mark")
     (check "mark-all.wasm" "seed" "mark")

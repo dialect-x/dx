@@ -11,7 +11,7 @@ prepare_references() {
     expect_failure "$name" 'unsupported function signature or mismatched tail call results' outside
   done
   recover_source refs refs-all
-  count_forms refs-all '(struct ' "${#references[@]}"
+  count_forms refs-all '(export/struct ' "${#references[@]}"
   for name in "${references[@]}"; do
     queue_recovery refs "$name-one" "keep_$name"
   done
@@ -20,7 +20,7 @@ prepare_references() {
   queue_recovery positions make-one make
   queue_recovery disconnected disconnected-one outside
   recover_queued
-  grep -Fq '(fn/type ' "$work/disconnected-one.dx"
+  grep -Fq '(export/fn/type ' "$work/disconnected-one.dx"
   grep -Fq '(wasm/rec ' "$work/disconnected-one.dx"
   queue_recovery ordered ordered-one sum
   queue_recovery ordered ordered-all

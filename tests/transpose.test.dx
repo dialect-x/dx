@@ -3,10 +3,10 @@
 (import std/option)
 (import std/result)
 
-(type/alias Input (option/T (result/T i32/T text/T)))
-(type/alias Output (result/T (option/T i32/T) text/T))
+(export/type Input (option/T (result/T i32/T text/T)))
+(export/type Output (result/T (option/T i32/T) text/T))
 
-(fn/private corresponds [(input Input) (output Output)] bool/T
+(fn corresponds [(input Input) (output Output)] bool/T
   (and (equal/same (option/transpose input) output)
     (equal/same (result/transpose output) input)))
 

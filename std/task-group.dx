@@ -11,28 +11,28 @@
 (import std/result)
 
 ; Identifies one worker even after another worker reuses its slot.
-(struct/opaque Handle [(slot i32/T)])
+(export/struct/opaque Handle [(slot i32/T)])
 
-(enum/private (Phase E) (Open) (Closing) (Cancelling) (Expiring) (Failing E))
+(enum (Phase E) (Open) (Closing) (Cancelling) (Expiring) (Failing E))
 
 ; Tracks live handles and the first reason for stopping the group.
-(struct/opaque (T E) [(limit i32/T) (live (tree/T i32/T Handle)) (free (list/T i32/T))
+(export/struct/opaque (T E) [(limit i32/T) (live (tree/T i32/T Handle)) (free (list/T i32/T))
   (phase (Phase E)) (timeout (option/T duration/T))])
 
 ; Reserves a worker slot or reports why admission failed.
-(enum (Admission E) (Admitted Handle (T E)) (Full) (Closed))
+(export/enum (Admission E) (Admitted Handle (T E)) (Full) (Closed))
 
 ; Carries the next snapshot and any new stop requests.
 ; Stale leaves the current snapshot unchanged.
-(enum (Update E) (Updated (T E)) (Stop (array/T Handle) (T E)) (Stale))
+(export/enum (Update E) (Updated (T E)) (Stop (array/T Handle) (T E)) (Stale))
 
 ; Reports a final outcome only after admission ends and every worker acknowledges termination.
-(enum (Outcome E) (Pending) (Succeeded) (Failed E) (Cancelled) (TimedOut))
+(export/enum (Outcome E) (Pending) (Succeeded) (Failed E) (Cancelled) (TimedOut))
 
 ; Creates a group without allocating slots up front.
 ; @param timeout Optional total time budget shared by all workers, including later admissions.
 ; @returns None for a nonpositive concurrency limit or negative budget.
-(fn (create E) [(limit i32/T) (timeout (option/T duration/T) :optional)] (option/T (T E))
+(export/fn (create E) [(limit i32/T) (timeout (option/T duration/T) :optional)] (option/T (T E))
   (if (<= limit 0) (variant _ None)
     (let phase (match timeout
       ((Some budget) :when (i64/< (duration/nanoseconds budget) (i64/from-i32 0)) (return (variant _ None)))
@@ -41,14 +41,14 @@
       (variant _ Some (new T limit (tree/empty) (list/empty) phase timeout)))))
 
 ; Counts workers that still owe an acknowledgement, including workers asked to stop.
-(fn (active E) [(group (T E))] i32/T
+(export/fn (active E) [(group (T E))] i32/T
   (tree/size (get group live)))
 
 ; Locates the worker in a caller-owned table indexed from zero to the limit minus one.
 ; Compare handles by identity when delivering delayed events because slots are reused.
-(fn slot [(handle Handle)] i32/T (get handle slot))
+(export/fn slot [(handle Handle)] i32/T (get handle slot))
 
-(fn/private (reserve E) [(group (T E)) (index i32/T) (free (list/T i32/T))] (Admission E)
+(fn (reserve E) [(group (T E)) (index i32/T) (free (list/T i32/T))] (Admission E)
   (let handle (new Handle index)
     (variant _ Admitted handle (with group {
       live (tree/put (get group live) index handle)
@@ -56,7 +56,7 @@
 
 ; Reserves a slot before launching a worker.
 ; A failed launch must still complete its handle with the launch error.
-(fn (admit E) [(group (T E))] (Admission E)
+(export/fn (admit E) [(group (T E))] (Admission E)
   (match (get group phase)
     ((Open)
       (match (get group free)
@@ -67,13 +67,13 @@
     (_ (variant _ Closed))))
 
 ; Ends admission and lets outstanding workers finish normally.
-(fn (close E) [(group (T E))] (T E)
+(export/fn (close E) [(group (T E))] (T E)
   (match (get group phase)
     ((Open) (with group {phase (variant _ Closing)}))
     (_ group)))
 
 ; Only the first stop cause sends requests to live workers.
-(fn/private (stop E) [(group (T E)) (reason (Phase E))] (Update E)
+(fn (stop E) [(group (T E)) (reason (Phase E))] (Update E)
   (match (get group phase)
     ((Cancelling) (variant _ Updated group))
     ((Failing _) (variant _ Updated group))
@@ -83,27 +83,27 @@
         (if (= (active next) 0) (variant _ Updated next)
           (variant _ Stop (array/map (tree/entries (get next live)) (lambda [entry] (get entry second))) next))))))
 
-(fn/private (can-stop E) [(group (T E))] bool/T
+(fn (can-stop E) [(group (T E))] bool/T
   (match (get group phase)
     ((Open) true)
     ((Closing) (> (active group) 0))
     (_ false)))
 
 ; Requests cancellation of every live worker unless the group has already stopped.
-(fn (cancel E) [(group (T E))] (Update E)
+(export/fn (cancel E) [(group (T E))] (Update E)
   (if (can-stop group) (stop group (variant _ Cancelling)) (variant _ Updated group)))
 
 ; Computes the time until the next deadline check without reading a clock.
 ; @param elapsed Total time since group creation, with negative readings treated as zero.
 ; @returns None when no timer is needed or a nonnegative duration with zero meaning due now.
-(fn (maybe-remaining E) [(group (T E)) (elapsed duration/T)] (option/T duration/T)
+(export/fn (maybe-remaining E) [(group (T E)) (elapsed duration/T)] (option/T duration/T)
   (if (! (can-stop group)) (variant _ None)
     (let budget (try/option (get group timeout))
       (variant _ Some (duration/remaining budget elapsed)))))
 
 ; Requests a stop at or after the deadline and waits for cleanup before reporting TimedOut.
 ; At a tie, process the deadline before completion to give the timeout priority.
-(fn (check-deadline E) [(group (T E)) (elapsed duration/T)] (Update E)
+(export/fn (check-deadline E) [(group (T E)) (elapsed duration/T)] (Update E)
   (match (maybe-remaining group elapsed)
     ((Some left) :when (i64/= (duration/nanoseconds left) (i64/from-i32 0))
       (stop group (variant _ Expiring)))
@@ -111,7 +111,7 @@
 
 ; Acknowledges termination and asks surviving workers to stop on the first failure.
 ; @returns Stale for a duplicate, foreign or superseded handle.
-(fn (complete E) [(group (T E)) (handle Handle) (result (result/T unit/T E))] (Update E)
+(export/fn (complete E) [(group (T E)) (handle Handle) (result (result/T unit/T E))] (Update E)
   (match (tree/get (get group live) (slot handle))
     ((Some current) :when (ref/same current handle)
       (let/* [
@@ -124,7 +124,7 @@
     (_ (variant _ Stale))))
 
 ; Reports Pending while admission is open or any worker has yet to terminate.
-(fn (outcome E) [(group (T E))] (Outcome E)
+(export/fn (outcome E) [(group (T E))] (Outcome E)
   (if (> (active group) 0) (variant _ Pending)
     (match (get group phase)
       ((Open) (variant _ Pending))

@@ -6,7 +6,7 @@
 (import std/text)
 
 ; An inline declaration starts each pair and carries an explicit false comparison flag.
-(fn/private paired [(cases (array/T bound/Case)) (size i32/T)] bool/T
+(fn paired [(cases (array/T bound/Case)) (size i32/T)] bool/T
   (match (bound/encode cases)
     ((Array encoded)
       (and (= (array/length encoded) size)
@@ -17,10 +17,10 @@
             (_ false))))))
     (_ false)))
 
-(fn/private result-case [(item bound/Case)] bound/ResultCase
+(fn result-case [(item bound/Case)] bound/ResultCase
   (match item ((Result r) r) (_ (trap))))
 
-(fn/private guard-case [(item bound/Case)] bound/GuardCase
+(fn guard-case [(item bound/Case)] bound/GuardCase
   (match item ((Guard g) g) (_ (trap))))
 
 (test "an absent callback can perform setup even when the result is ignored"
@@ -74,8 +74,8 @@
     (guard (bound/guard))]
     (and
       (= (array/length (text/split task "\n")) 30)
-      (text/contains task "(type/alias (ErrNative A) (r/T i32/T (FnRef A :effects [read])))")
-      (text/contains task "(fn ignore-err-native-unchecked [(f (r/T i32/T (FnRef i32/T)))] i32/T 0)")
+      (text/contains task "(export/type (ErrNative A) (r/T i32/T (FnRef A :effects [read])))")
+      (text/contains task "(export/fn ignore-err-native-unchecked [(f (r/T i32/T (FnRef i32/T)))] i32/T 0)")
       (= (array/length (text/split guard "\n")) 22)
-      (text/contains guard "(fn defer-closure-alias [(f (o/T (Hook i32/T)) :optional)] (-> i32/T :effects [read]) :effects []")
-      (text/ends-with guard "(type/alias (Native A) (o/T (FnRef A :effects [read])))"))))
+      (text/contains guard "(export/fn defer-closure-alias [(f (o/T (Hook i32/T)) :optional)] (-> i32/T :effects [read]) :effects []")
+      (text/ends-with guard "(export/type (Native A) (o/T (FnRef A :effects [read])))"))))

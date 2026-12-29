@@ -6,40 +6,40 @@
 
 ; A star repeats at its own level, over either scalars or whole components.
 ; One consumes a single scalar for ? or a whole component for a lone *.
-(enum/private (Step A) (Many) (One) (Match A))
-(type/alias/private Component (array/T (Step text/T)))
-(type/alias/private Parts (vector/T (Step text/T)))
-(type/alias/private Steps (array/T (Step Component)))
+(enum (Step A) (Many) (One) (Match A))
+(type/alias Component (array/T (Step text/T)))
+(type/alias Parts (vector/T (Step text/T)))
+(type/alias Steps (array/T (Step Component)))
 
 ; Stores a compiled pattern for repeated case-sensitive path matches.
-(enum/opaque T (Literal text/T) (Pattern text/T Steps))
+(export/enum/opaque T (Literal text/T) (Pattern text/T Steps))
 
 ; Identifies an invalid escape or unpaired surrogate by its zero-based UTF-16 offset.
-(enum Error (InvalidEscape i32/T) (InvalidText i32/T))
+(export/enum Error (InvalidEscape i32/T) (InvalidText i32/T))
 
-(fn/private push-literal [(s text/T) (first i32/T) (end i32/T) (out Parts)] unit/T
+(fn push-literal [(s text/T) (first i32/T) (end i32/T) (out Parts)] unit/T
   (if (= first end) () (vector/push out (variant _ Match (text/slice-code-units s first end)))))
 
 ; Treats the end of the pattern as one final slash.
-(fn/private peek [(s text/T) (at i32/T)] i32/T
+(fn peek [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) 47 (text/code-unit-at s at)))
 
 ; Consecutive stars inside a component represent a single wildcard.
-(fn/private star-end [(s text/T) (at i32/T)] i32/T
+(fn star-end [(s text/T) (at i32/T)] i32/T
   (if (and (< at (text/code-unit-length s)) (= (text/code-unit-at s at) 42)) (star-end s (+ at 1)) at))
 
-(fn/private literal-parts [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts))] Parts
+(fn literal-parts [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts))] Parts
   (let out (match pending ((non-null parts) parts) (_ ((vector/create (Step text/T)))))
     (do (push-literal s first at out) out)))
 
 ; A slash cannot be escaped, so it always starts another component.
-(fn/private count-components [(s text/T) (at i32/T) (count i32/T)] i32/T
+(fn count-components [(s text/T) (at i32/T) (count i32/T)] i32/T
   (if (= at (text/code-unit-length s)) count
     (count-components s (+ at 1) (+ count (if (= (text/code-unit-at s at) 47) 1 0)))))
 
 ; The first completed component fixes the size of the result.
 ; A trailing slash adds one last empty component.
-(fn/private finish [(s text/T) (at i32/T) (steps (Nullable Steps)) (index i32/T) (step (Step Component))] (result/T Steps Error)
+(fn finish [(s text/T) (at i32/T) (steps (Nullable Steps)) (index i32/T) (step (Step Component))] (result/T Steps Error)
   (let items (match steps
     (null (if (= at (text/code-unit-length s)) (array/literal _ step)
       (array/repeat step (count-components s (+ at 1) 2))))
@@ -49,7 +49,7 @@
 
 ; Reads each literal while looking for the next slash.
 ; Only escapes and wildcards need a list of intermediate steps.
-(fn/private parse [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts)) (steps (Nullable Steps)) (index i32/T)]
+(fn parse [(s text/T) (first i32/T) (at i32/T) (pending (Nullable Parts)) (steps (Nullable Steps)) (index i32/T)]
   (result/T Steps Error)
   (let unit (if (= at (text/code-unit-length s)) 47 (text/code-unit-at s at))
     (match unit
@@ -84,7 +84,7 @@
       (_ (parse s first (+ at 1) pending steps index)))))
 
 ; A literal prefix includes its last slash and stops before the first wildcard or escape.
-(fn/private scan-prefix [(s text/T) (first i32/T) (at i32/T)] (result/T T Error)
+(fn scan-prefix [(s text/T) (first i32/T) (at i32/T)] (result/T T Error)
   (if (= at (text/code-unit-length s))
     (variant _ Ok (variant _ Literal (text/slice-code-units s 0 at)))
     (match (text/code-unit-at s at)
@@ -100,12 +100,12 @@
 ; Compiles a slash-separated pattern with ?, * and whole-component ** wildcards.
 ; A backslash quotes a question mark, star or backslash.
 ; Reports the first invalid escape or unpaired surrogate.
-(fn try-compile [(source text/T)] (result/T T Error)
+(export/fn try-compile [(source text/T)] (result/T T Error)
   (scan-prefix source 0 0))
 
 ; Matchers walk half-open ranges in the original path.
 ; A successful step returns the new boundary and a mismatch returns -1.
-(trait/private Item
+(trait Item
   (next [text/T i32/T] i32/T :static)
   (previous [text/T i32/T] i32/T :static)
   (forward [Self text/T i32/T i32/T] i32/T)
@@ -116,14 +116,14 @@
   (forward advance-component) (backward retreat-component))
 
 ; A virtual final slash preserves the last component, including an empty one.
-(fn/private next-component [(s text/T) (at i32/T)] i32/T
+(fn next-component [(s text/T) (at i32/T)] i32/T
   (+ (text/scan-to-unit s 47 at) 1))
 
-(fn/private previous-component [(s text/T) (after i32/T)] i32/T
+(fn previous-component [(s text/T) (after i32/T)] i32/T
   (text/scan-back-to-unit s 47 (- after 1)))
 
 ; Count isolated units separately until a candidate match needs validation.
-(fn/private pair-at [(s text/T) (at i32/T)] bool/T
+(fn pair-at [(s text/T) (at i32/T)] bool/T
   (and (>= at 0) (< (+ at 1) (text/code-unit-length s))
     (match (text/code-unit-at s at)
       ((:range 55296 56319)
@@ -132,16 +132,16 @@
           (_ false)))
       (_ false))))
 
-(fn/private next-scalar [(s text/T) (at i32/T)] i32/T
+(fn next-scalar [(s text/T) (at i32/T)] i32/T
   (+ at (if (pair-at s at) 2 1)))
 
-(fn/private previous-scalar [(s text/T) (after i32/T)] i32/T
+(fn previous-scalar [(s text/T) (after i32/T)] i32/T
   (- after (if (pair-at s (- after 2)) 2 1)))
 
 ; A star starts empty and grows by one item when the following steps fail.
 ; Keep only the latest star because it can absorb any shift of an earlier match.
 ; Before the first star, retry equals end so a mismatch stops immediately.
-(fn/private (prefix (A Item)) [(steps (array/T (Step A))) (s text/T)
+(fn (prefix (A Item)) [(steps (array/T (Step A))) (s text/T)
   (i i32/T) (stop i32/T) (at i32/T) (end i32/T) (restart i32/T) (retry i32/T)] bool/T
   (if (= i stop) true
     (match (array/get steps i)
@@ -161,7 +161,7 @@
 
 ; Match the fixed suffix just once from the end.
 ; The final star absorbs the gap between the prefix and suffix.
-(fn/private (suffix (A Item)) [(steps (array/T (Step A))) (s text/T)
+(fn (suffix (A Item)) [(steps (array/T (Step A))) (s text/T)
   (n i32/T) (at i32/T) (end i32/T)] bool/T
   (if (= n 0) (= at end)
     (match (array/get steps (- n 1))
@@ -174,25 +174,25 @@
             (and (>= start 0)
               (suffix steps s (- n 1) at start))))))))
 
-(fn/private advance [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn advance [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
   (let width (text/code-unit-length run)
     (if (and (<= width (- end at)) (text/matches-at s run at)) (+ at width) -1)))
 
-(fn/private retreat [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn retreat [(run text/T) (s text/T) (at i32/T) (end i32/T)] i32/T
   (let start (- end (text/code-unit-length run))
     (if (and (>= start at) (text/matches-at s run start)) start -1)))
 
-(fn/private advance-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn advance-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
   (let after (next-component s at)
     (if (suffix steps s (array/length steps) at (- after 1)) after -1)))
 
-(fn/private retreat-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
+(fn retreat-component [(steps Component) (s text/T) (at i32/T) (end i32/T)] i32/T
   (let start (previous-component s end)
     (if (suffix steps s (array/length steps) start (- end 1)) start -1)))
 
 ; Matches the entire path without normalizing separators or excluding hidden names.
 ; Returns false if the path contains an unpaired surrogate.
-(fn matches [(pattern T) (path text/T)] bool/T
+(export/fn matches [(pattern T) (path text/T)] bool/T
   (match pattern
     ((Literal s) (text/= s path))
     ((Pattern prefix steps)

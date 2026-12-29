@@ -5,7 +5,7 @@
 (import std/wasm)
 
 ; Checks the four flattened result slots of the nested tree.
-(fn/private layout [(types wasm/TypeSection) (block wasm/BlockType)] bool/T
+(fn layout [(types wasm/TypeSection) (block wasm/BlockType)] bool/T
   (match block
     ((TypeIndex i)
       (match (wasm/function-type-at types i)
@@ -14,7 +14,7 @@
     (_ false)))
 
 ; Visits every operand even after finding a matching block.
-(fn/private scan [(types wasm/TypeSection) (ops (list/T wasm/Instruction))] bool/T
+(fn scan [(types wasm/TypeSection) (ops (list/T wasm/Instruction))] bool/T
   (list/fold ops false (lambda [found op]
     (match op
       ((:or (StructNew _) (StructNewDefault _) (StructNewDesc _) (StructNewDefaultDesc _)
@@ -29,7 +29,7 @@
           (or (match no ((Some body) (scan types body)) (_ false)) (or first found))))
       (_ found)))))
 
-(fn/private check [(name text/T) (tree bool/T)] unit/T
+(fn check [(name text/T) (tree bool/T)] unit/T
   (let/* [
     (bytes (match (cli/read-file-bytes name 1048576) ((Ok data) data) (_ (trap))))
     (types (match (wasm/type-section bytes) ((Ok section) section) (_ (trap))))
@@ -43,7 +43,7 @@
       ())))
 
 ; Checks scalarization in the compiled fixtures.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (do
     (check "sum.wasm" false)
     (check "aggregate-record.wasm" false)

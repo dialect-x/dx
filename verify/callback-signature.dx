@@ -4,10 +4,10 @@
 (import abi-fixture :as fixture)
 
 ; Describes a scalar callback and its expected Wasm signature marker.
-(struct Sample [(name text/T) (param text/T) (result text/T) (arg text/T) (body text/T) (expected i32/T) (marker text/T)])
+(export/struct Sample [(name text/T) (param text/T) (result text/T) (arg text/T) (body text/T) (expected i32/T) (marker text/T)])
 
 ; Returns distinct source signatures that share one machine representation.
-(fn samples [] (array/T Sample)
+(export/fn samples [] (array/T Sample)
   (array/literal Sample
     (new Sample "ii" "i32/T" "i32/T" "3" "42" 42 "")
     (new Sample "bb" "bool/T" "bool/T" "true" "true" 1 "i64 i64")
@@ -16,10 +16,10 @@
     (new Sample "ui" "unit/T" "i32/T" "()" "23" 23 "f32 i32")
     (new Sample "iu" "i32/T" "unit/T" "3" "()" 0 "i32 f32")))
 
-(fn/private erased [(c Sample)] bool/T
+(fn erased [(c Sample)] bool/T
   (and (! (text/= (get c param) "unit/T")) (! (text/= (get c result) "unit/T"))))
 
-(fn/private generate [(c Sample)] unit/T
+(fn generate [(c Sample)] unit/T
   (let/* [
     (name (get c name))
     (p (get c param))
@@ -30,46 +30,46 @@
     (table (text/format "(table/call slots 0 [" p "] " r " " arg ")"))]
     (do
       ; Only the external observer takes a reference to this export.
-      (fixture/save (text/format "sig-direct-" name) (text/format "(fn direct" direct))
+      (fixture/save (text/format "sig-direct-" name) (text/format "(export/fn direct" direct))
       (fixture/save (text/format "sig-provider-" name) (text/format
-        "(fn/private compute" direct
-        "(fn factory [] " f " (ref/func compute))\n"
-        "(fn inferred [] " f " (let cb (ref/func compute) cb))\n"
-        "(table slots (Nullable " f ") 1)\n"
-        "(fn/private populate [] unit/T (table/set slots 0 (ref/nullable (ref/func compute))))\n"
+        "(fn compute" direct
+        "(export/fn factory [] " f " (ref/func compute))\n"
+        "(export/fn inferred [] " f " (let cb (ref/func compute) cb))\n"
+        "(export/table slots (Nullable " f ") 1)\n"
+        "(fn populate [] unit/T (table/set slots 0 (ref/nullable (ref/func compute))))\n"
         "(start populate)\n"
         "(export \"slots\" (table slots))\n"))
       (fixture/save (text/format "sig-client-" name) (text/format
-        "(import/fn factory \"p\" \"factory\" [] " f ")\n"
-        "(import/table slots \"t\" \"slots\" (Nullable " f ") 1)\n"
-        "(fn use [(cb " f ")] " r " (apply cb " arg "))\n"
-        "(fn accepts [(v funcref)] bool/T (ref/test " f " v))\n"
-        "(fn accepts-null [(v funcref)] bool/T (ref/test (Nullable " f ") v))\n"
-        "(fn optional [(v funcref)] (Nullable " f ") (ref/cast (Nullable " f ") v))\n"
-        "(fn recover [(v funcref)] " f " (ref/cast " f " v))\n"
-        "(fn invoke [(v funcref)] " r " (apply (ref/cast " f " v) " arg "))\n"
-        "(fn read [] " r " (apply (factory) " arg "))\n"
-        "(fn tab [] " r " " table ")\n"))
+        "(export/import/fn factory \"p\" \"factory\" [] " f ")\n"
+        "(export/import/table slots \"t\" \"slots\" (Nullable " f ") 1)\n"
+        "(export/fn use [(cb " f ")] " r " (apply cb " arg "))\n"
+        "(export/fn accepts [(v funcref)] bool/T (ref/test " f " v))\n"
+        "(export/fn accepts-null [(v funcref)] bool/T (ref/test (Nullable " f ") v))\n"
+        "(export/fn optional [(v funcref)] (Nullable " f ") (ref/cast (Nullable " f ") v))\n"
+        "(export/fn recover [(v funcref)] " f " (ref/cast " f " v))\n"
+        "(export/fn invoke [(v funcref)] " r " (apply (ref/cast " f " v) " arg "))\n"
+        "(export/fn read [] " r " (apply (factory) " arg "))\n"
+        "(export/fn tab [] " r " " table ")\n"))
       (if (erased c)
         (fixture/save (text/format "sig-erased-" name) (text/format
-          "(table slots funcref 1)\n"
+          "(export/table slots funcref 1)\n"
           "(export \"slots\" (table slots))\n"
-          "(fn invoke [] " r " " table ")\n")) ()))))
+          "(export/fn invoke [] " r " " table ")\n")) ()))))
 
 ; Generates providers and consumers for all six scalar callback signatures.
-(fn sources [] unit/T (array/for-each (samples) generate))
+(export/fn sources [] unit/T (array/for-each (samples) generate))
 
-(fn/private marked [(name text/T) (param text/T) (marker text/T)] text/T
+(fn marked [(name text/T) (param text/T) (marker text/T)] text/T
   (let type (text/format "(type $" name " (func (param " param ") (result i32)))")
     (if (text/= marker "") type (text/format "(rec " type " (type (func (param " marker "))))"))))
 
-(fn/private template [(path text/T)] text/T
+(fn template [(path text/T)] text/T
   (fixture/require (cli/read-file-text path) path))
 
-(fn/private expect [(name text/T) (c Sample)] unit/T
+(fn expect [(name text/T) (c Sample)] unit/T
   (cli/println (text/format "(assert_return (invoke \"" name "\") (i32.const " (get c expected) "))")))
 
-(fn/private links [(client text/T) (provider text/T) (other text/T)] unit/T
+(fn links [(client text/T) (provider text/T) (other text/T)] unit/T
   (do
     (fixture/register "p" other)
     (fixture/reject client "p::factory")
@@ -78,7 +78,7 @@
     (fixture/reject client "t::slots")
     (fixture/register "t" provider)))
 
-(fn/private check [(expected Sample) (actual Sample) (source text/T) (target text/T)
+(fn check [(expected Sample) (actual Sample) (source text/T) (target text/T)
   (provider text/T) (client text/T) (observe text/T) (use text/T)] unit/T
   (let/* [
     (table (text/format "$" target "sig-erased-" (get expected name)))
@@ -111,7 +111,7 @@
           (fixture/reject typed "client::use")
           (links client provider (text/format source "sig-provider-" (get actual name))))))))
 
-(fn/private run [(c Sample) (all (array/T Sample)) (variants (array/T text/T)) (target text/T)] unit/T
+(fn run [(c Sample) (all (array/T Sample)) (variants (array/T text/T)) (target text/T)] unit/T
   (let/* [
     (name (get c name))
     (stem (text/format target "sig-client-" name))
@@ -146,7 +146,7 @@
                 (check c actual source target provider client observe use))))))))))))
 
 ; Checks clients with the selected result against every provider in both build directions.
-(fn matrix [(variants (array/T text/T)) (result text/T)] unit/T
+(export/fn matrix [(variants (array/T text/T)) (result text/T)] unit/T
   (let all (samples)
     (do
       (array/for-each variants (lambda [prefix]

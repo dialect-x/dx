@@ -5,36 +5,36 @@
 (import std/cli)
 
 ; Runs a callback against a borrowed file.
-(import/fn run "provider" "run" [] i32/T)
+(export/import/fn run "provider" "run" [] i32/T)
 ; Closes a file inside its callback.
-(import/fn early-close "provider" "early-close" [] i32/T)
+(export/import/fn early-close "provider" "early-close" [] i32/T)
 ; Returns a file after its scope exits.
-(import/fn alias "provider" "alias" [] cli/File)
+(export/import/fn alias "provider" "alias" [] cli/File)
 ; Attempts a read through an escaped alias.
-(import/fn read-status "provider" "read-status" [cli/File] i32/T)
+(export/import/fn read-status "provider" "read-status" [cli/File] i32/T)
 ; Reads a file up to the supplied limit.
-(import/fn whole "provider" "whole" [i32/T] i32/T)
+(export/import/fn whole "provider" "whole" [i32/T] i32/T)
 ; Reads an asset with an exact limit.
-(import/fn exact "provider" "exact" [] i32/T)
+(export/import/fn exact "provider" "exact" [] i32/T)
 ; Reads a range without following the final symlink.
-(import/fn range-length "provider" "range-length" [i64/T i32/T] i32/T)
+(export/import/fn range-length "provider" "range-length" [i64/T i32/T] i32/T)
 ; Accumulates the lengths of successive reads.
-(import/fn fold "provider" "fold" [] i64/T)
+(export/import/fn fold "provider" "fold" [] i64/T)
 ; Folds chunks with a separate type for consumer errors.
-(import/fn typed "provider" "typed" [] i32/T)
+(export/import/fn typed "provider" "typed" [] i32/T)
 ; Reads an escaped reader after close.
-(import/fn escaped "provider" "escaped" [] i32/T)
+(export/import/fn escaped "provider" "escaped" [] i32/T)
 ; Processes the first chunk of an input.
-(import/fn first "provider" "first" [] i32/T)
+(export/import/fn first "provider" "first" [] i32/T)
 
-(fn/private bounded [(limit i32/T) (events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
+(fn bounded [(limit i32/T) (events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
   (do
     (h/begin events counts :closing close)
     (h/expect (= (whole limit) expected))
     (h/finish)))
 
 ; Checks callback exits, close errors and escaped aliases.
-(fn lifetime [] bool/T
+(export/fn lifetime [] bool/T
   (do
     (h/begin "o" (array/literal _) :opening 44)
     (h/expect (= (run) -44))
@@ -59,7 +59,7 @@
     true))
 
 ; Checks exact and exceeded limits, including close failures.
-(fn limits [] bool/T
+(export/fn limits [] bool/T
   (do
     (h/begin "orrrc" (array/literal _ 4096 1 0) :mode "exact")
     (h/expect (= (exact) 4097))
@@ -76,7 +76,7 @@
     (bounded 10 "orrc" (array/literal _ 1 0) 29 -29)
     true))
 
-(fn/private expect-range [(n i32/T) (events text/T) (reads (array/T i32/T)) (expected i32/T)
+(fn expect-range [(n i32/T) (events text/T) (reads (array/T i32/T)) (expected i32/T)
   (opening i32/T :default 0) (closing i32/T :default 0)] unit/T
   (do
     (h/begin events reads :mode "range" :limit n :opening opening :closing closing)
@@ -84,7 +84,7 @@
     (h/finish)))
 
 ; Checks 64-bit offsets across short reads, EOF and the end of a scratch page.
-(fn ranges [] bool/T
+(export/fn ranges [] bool/T
   (do
     (h/expect (= (range-length (i64/from-i32 -1) 1) -28))
     (h/expect (= (range-length (i64/from-i32 0) -1) -28))
@@ -106,7 +106,7 @@
     true))
 
 ; Checks termination at the first error or end of input.
-(fn folds [] bool/T
+(export/fn folds [] bool/T
   (do
     (h/begin "orbrbrc" (array/literal _ 2 3 0))
     (h/expect (i64/= (fold) (i64/from-i32 123)))
@@ -150,25 +150,25 @@
     true))
 
 ; Runs the comparisons checks.
-(fn comparisons [] bool/T
+(export/fn comparisons [] bool/T
   (do
     (reader/comparisons)
     true))
 
 ; Runs the snapshots checks.
-(fn snapshots [] bool/T
+(export/fn snapshots [] bool/T
   (do
     (reader/snapshots)
     true))
 
 ; Runs the writers checks.
-(fn writers [] bool/T
+(export/fn writers [] bool/T
   (do
     (writer/writers)
     true))
 
 ; Runs the replacements checks.
-(fn replacements [] bool/T
+(export/fn replacements [] bool/T
   (do
     (writer/replacements)
     true))

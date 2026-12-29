@@ -11,10 +11,22 @@ If a tracked helper changes, regenerate it with `--write`, repeat the check and 
 After an emitter change, run [the portable checkout check](../../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
 The seed can emit different bytes on its first pass, so compare the checkout compiler’s own build with the [verified bootstrap](../../../../tools/bootstrap.sh).
 
-For a source syntax transition, build the compiler that accepts both generations before migrating its own sources.
+For a syntax transition, build the compiler that reads the new syntax while its own sources still build with the pinned seed.
+If a spelling changes meaning, test the same input with both compilers and keep any translation confined to the [bootstrap](../../../../tools/bootstrap.sh) copy.
 Use it as `lib/dx.wasm` in a disposable checkout and run [the formatter](../../../../docs/spec/formatting.md) with a fresh cache.
 Even with `DX_COMPILER` set, the launcher can use the checkout seed to build `tools/preview.dx`.
 Compare both compiler interfaces and every helper before and after converting the sources.
+
+Separate declarations from embedded input before splitting a migration among workers.
+For a generator that emits both dX and WAT, identify each output by its consumer and compile one of each before applying the change across fixtures.
+Check a command entry and a module export independently because both can use a function named `main`.
+Before assigning [edit tests](../../../../tests/check-session.mjs), identify the input that changes and the assertion that observes it.
+Check that replacements still change the fixture and that selectors match the intended declarations after migration.
+For a [generator that emits type queries](../../../../verify/effect.sh), compare each position with the original token in the generated source before running the model.
+The same line and column can refer to a declaration in one model and a call in another.
+For a structural query, check the original spelling separately from [record field lookup](../../dx/references/commands/search.md), which also resolves grouped exports.
+If an upgrade changes a [recorded composition plan](../../../../docs/spec/providers.md#verifying-a-recorded-composition-plan), run `dx deps --compare-plan` before changing the expectation.
+Import columns are part of the plan, so a separate source export can preserve both the plan and the guest when the imports should stay private.
 
 ## Declaration visibility
 

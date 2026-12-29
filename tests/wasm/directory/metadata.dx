@@ -2,7 +2,7 @@
 (import std/directory)
 
 ; Reports the file type or lookup failure.
-(fn run [(mode i32/T)] i32/T
+(export/fn run [(mode i32/T)] i32/T
   (let path (match mode
     (2 (ref/cast text/T (u16-array/repeat 97 70000)))
     (3 (ref/cast text/T (u16-array/literal 55296)))
@@ -15,7 +15,7 @@
       ((Err code) (- 0 code)))))
 
 ; Checks every 64-bit field against a distinct host value with the high bit set.
-(fn details [] bool/T
+(export/fn details [] bool/T
   (match (cli/inspect-at 7 "sub/🙂" :follow true)
     ((Err _) false)
     ((Ok data)

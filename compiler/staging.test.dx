@@ -5,17 +5,17 @@
 (import std/result)
 (import std/text)
 
-(fn/private positions [(code text/T)] (result/T (array/T (array/T i32/T)) text/T)
+(fn positions [(code text/T)] (result/T (array/T (array/T i32/T)) text/T)
   (let/* [
     (files (adapter/files))
     (library (adapter/files))
     (_ (adapter/put files "app.dx" code))
     (_ (adapter/put library "std/equal.dx" (text/format
-      "(trait Eq (equal [Self Self] bool/T)) "
-      "(fn (same (A Eq)) [(a A) (b A)] bool/T (method Eq equal a b))")))
+      "(export/trait Eq (equal [Self Self] bool/T)) "
+      "(export/fn (same (A Eq)) [(a A) (b A)] bool/T (method Eq equal a b))")))
     (_ (adapter/put library "std/default.dx" (text/format
-      "(trait T (value [] Self :static)) "
-      "(fn (value (A T)) [] A (method/static T value A))")))
+      "(export/trait T (value [] Self :static)) "
+      "(export/fn (value (A T)) [] A (method/static T value A))")))
     (input (try/result (adapter/open "app.dx" (adapter/loader files library) true)))
     (checked (try/result (program/check (get input graph) (get input index)) :map-error signature/format-error))]
     (variant _ Ok (array/map (get checked computations) (lambda [group]
@@ -25,32 +25,32 @@
 (test "compile orders both generated methods of one receiver before their caller"
   (match (positions (text/format
     "(import std/equal) (import std/default) "
-    "(struct Leaf [(n i32/T)]) (struct Box [(leaf Leaf)] :derive [equal/Eq default/T]) "
+    "(export/struct Leaf [(n i32/T)]) (export/struct Box [(leaf Leaf)] :derive [equal/Eq default/T]) "
     "(impl equal/Eq Leaf (equal same)) (impl default/T Leaf (value make)) "
-    "(fn value [] bool/T (compile (equal/same ((default/value Box)) ((default/value Box))))) "
-    "(fn same [(a Leaf) (b Leaf)] bool/T (compile true)) "
-    "(fn make [] Leaf (new Leaf (compile 42)))"))
+    "(export/fn value [] bool/T (compile (equal/same ((default/value Box)) ((default/value Box))))) "
+    "(export/fn same [(a Leaf) (b Leaf)] bool/T (compile true)) "
+    "(export/fn make [] Leaf (new Leaf (compile 42)))"))
     ((Ok (:array (:array first second) (:array outer))) (and (> first outer) (> second outer) (!= first second)))
     (_ false)))
 
 (test "a shared dependency starts one pass and later siblings stay in evaluation order"
   (match (positions (text/format
-    "(fn left [] i32/T (compile (leaf))) "
-    "(fn right [] i32/T (compile (leaf))) "
-    "(fn leaf [] i32/T (compile 20)) "
-    "(fn separate [] i32/T (compile 5))"))
+    "(export/fn left [] i32/T (compile (leaf))) "
+    "(export/fn right [] i32/T (compile (leaf))) "
+    "(export/fn leaf [] i32/T (compile 20)) "
+    "(export/fn separate [] i32/T (compile 5))"))
     ((Ok (:array (:array leaf) (:array left right separate)))
       (and (< left right) (< right leaf) (< leaf separate)))
     (_ false)))
 
 (test "independent compile sites keep source order in operands and reordered constant fields"
   (match (positions (text/format
-    "(struct Pair [(a i32/T) (b i32/T)]) "
-    "(global named Pair (new Pair {b (compile 1) a (compile 2)})) "
-    "(global plain Pair (new Pair (compile 3) (compile 4))) "
-    "(global array (array/T i32/T) (array/literal i32/T (compile 5) (compile 6))) "
-    "(global bits f64/T (f64/from-bits (compile 7) (compile 8))) "
-    "(fn f [] i32/T (+ (compile 9) (compile 10)))"))
+    "(export/struct Pair [(a i32/T) (b i32/T)]) "
+    "(export/global named Pair (new Pair {b (compile 1) a (compile 2)})) "
+    "(export/global plain Pair (new Pair (compile 3) (compile 4))) "
+    "(export/global array (array/T i32/T) (array/literal i32/T (compile 5) (compile 6))) "
+    "(export/global bits f64/T (f64/from-bits (compile 7) (compile 8))) "
+    "(export/fn f [] i32/T (+ (compile 9) (compile 10)))"))
     ((Ok (:array (:array b a first second left right high low x y)))
       (and (< b a) (< a first) (< first second) (< second left) (< left right)
         (< right high) (< high low) (< low x) (< x y)))
@@ -58,29 +58,29 @@
 
 (test "a nested computation follows its inputs and precedes the next independent site"
   (match (positions (text/format
-    "(global result i32/T (+ (compile (+ (compile 1) (compile 2))) (compile 3))) "
-    "(fn later [] i32/T (compile 4))"))
+    "(export/global result i32/T (+ (compile (+ (compile 1) (compile 2))) (compile 3))) "
+    "(export/fn later [] i32/T (compile 4))"))
     ((Ok (:array (:array left right) (:array sum next later)))
       (and (< sum left) (< left right) (< right next) (< next later)))
     (_ false)))
 
 (test "global computations keep their place between ordinary functions and wait for their own dependencies"
   (match (positions (text/format
-    "(fn first [] i32/T (compile 1)) "
-    "(global unused i32/T (compile (leaf))) "
-    "(fn next [] bool/T (compile true)) "
-    "(fn leaf [] i32/T (compile 42))"))
+    "(export/fn first [] i32/T (compile 1)) "
+    "(export/global unused i32/T (compile (leaf))) "
+    "(export/fn next [] bool/T (compile true)) "
+    "(export/fn leaf [] i32/T (compile 42))"))
     ((Ok (:array (:array first leaf) (:array cell next)))
       (and (< first cell) (< cell next) (< next leaf)))
     (_ false)))
 
-(fn/private recursive [(body text/T)] (result/T (array/T (array/T i32/T)) text/T)
+(fn recursive [(body text/T)] (result/T (array/T (array/T i32/T)) text/T)
   (positions (text/format
-    "(import std/equal) (global (mut g) bool/T true) "
-    "(struct Leaf [(n i32/T)]) (enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
+    "(import std/equal) (export/global (mut g) bool/T true) "
+    "(export/struct Leaf [(n i32/T)]) (export/enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
     "(impl equal/Eq Leaf (equal same)) "
-    "(fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End)))) "
-    "(fn same [(a Leaf) (b Leaf)] bool/T " body ")")))
+    "(export/fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End)))) "
+    "(export/fn same [(a Leaf) (b Leaf)] bool/T " body ")")))
 
 (test "compile follows every payload of recursive derived equality"
   (and
@@ -94,40 +94,40 @@
       ((Err error) (text/contains error "compile cannot depend on runtime globals"))
       (_ false))))
 
-(fn/private rejects [(code text/T) (message text/T)] bool/T
+(fn rejects [(code text/T) (message text/T)] bool/T
   (match (positions code)
     ((Err error) (text/contains error message))
     (_ false)))
 
 (test "closed compile values can call through mutable fields while written bounds still apply"
   (let/* [
-    (cell "(struct Cell [(mut run (-> i32/T))]) ")
+    (cell "(export/struct Cell [(mut run (-> i32/T))]) ")
     (call "(let cell (new Cell (lambda [] 42)) (apply (get cell run)))")
-    (value "(fn answer [] i32/T (compile (work)))")
-    (program (lambda [bound] (text/format cell "(fn work [] i32/T " bound call ") " value)))]
+    (value "(export/fn answer [] i32/T (compile (work)))")
+    (program (lambda [bound] (text/format cell "(export/fn work [] i32/T " bound call ") " value)))]
     (and
       (result/is-ok (positions (program "")))
       (rejects (program ":effects [] ") "cannot verify :effects []: work -> indirect call")
       (rejects (text/format cell
-        "(fn apply-pure [(f (-> i32/T :effects []))] i32/T (f)) "
-        "(fn answer [] i32/T (compile (let cell (new Cell (lambda [] 42)) (apply-pure (get cell run)))))")
+        "(export/fn apply-pure [(f (-> i32/T :effects []))] i32/T (f)) "
+        "(export/fn answer [] i32/T (compile (let cell (new Cell (lambda [] 42)) (apply-pure (get cell run)))))")
         "callback argument 'f' must be host-independent"))))
 
 (test "compile rejects host references stored in closures, dropped arguments and derived methods"
-  (let blocked (lambda [code] (rejects (text/format "(import/fn read \"host\" \"read\" [] i32/T) " code)
+  (let blocked (lambda [code] (rejects (text/format "(export/import/fn read \"host\" \"read\" [] i32/T) " code)
     "compile cannot depend on a host import"))
     (and
       (blocked (text/format
-        "(struct Cell [(mut run (-> i32/T))]) "
-        "(fn value [] i32/T (compile (let c (new Cell (lambda [] 42)) (do (set c run read) (apply (get c run))))))"))
+        "(export/struct Cell [(mut run (-> i32/T))]) "
+        "(export/fn value [] i32/T (compile (let c (new Cell (lambda [] 42)) (do (set c run read) (apply (get c run))))))"))
       (blocked (text/format
-        "(struct Cell [(mut run (-> i32/T))]) "
-        "(fn value [] i32/T (compile (let c (new Cell read) (do (set c run (lambda [] 42)) (apply (get c run))))))"))
+        "(export/struct Cell [(mut run (-> i32/T))]) "
+        "(export/fn value [] i32/T (compile (let c (new Cell read) (do (set c run (lambda [] 42)) (apply (get c run))))))"))
       (blocked (text/format
-        "(fn ignore [(f (-> i32/T))] i32/T 42) "
-        "(fn value [] i32/T (compile (ignore (lambda [] (read)))))"))
+        "(export/fn ignore [(f (-> i32/T))] i32/T 42) "
+        "(export/fn value [] i32/T (compile (ignore (lambda [] (read)))))"))
       (blocked (text/format
-        "(import std/equal) (struct Leaf [(n i32/T)]) "
-        "(enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
-        "(impl equal/Eq Leaf (equal same)) (fn same [(a Leaf) (b Leaf)] bool/T (= (read) 1)) "
-        "(fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End))))")))))
+        "(import std/equal) (export/struct Leaf [(n i32/T)]) "
+        "(export/enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
+        "(impl equal/Eq Leaf (equal same)) (export/fn same [(a Leaf) (b Leaf)] bool/T (= (read) 1)) "
+        "(export/fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End))))")))))

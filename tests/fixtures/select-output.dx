@@ -5,7 +5,7 @@
 (import query-file :as file)
 
 ; Counts UTF-16 units from the literal source instead of querying the selector.
-(fn/private listings [(name text/T) (broken text/T) (absolute text/T)] unit/T
+(fn listings [(name text/T) (broken text/T) (absolute text/T)] unit/T
   (let/* [
     (form "(f ; 🙂\r\n  x)")
     (count 8193)
@@ -24,7 +24,7 @@
       (file/line "both" (text/format spans "(span " (json/quote broken) " 0 3)")))))
 
 ; Splits a supplementary character across the first two query transfer pages.
-(fn/private sources [(path text/T)] unit/T
+(fn sources [(path text/T)] unit/T
   (do
     (file/save "code.dx" " (f [🙂 x]) ; gap\n ()")
     (file/save "argument" (text/format ";" (text/repeat "." 32766) "🙂\n(atom x)"))
@@ -39,16 +39,16 @@
     (file/save "large.dx" (text/format ";" (text/repeat "🙂" 20000) "\n(fn name [] unit/T ())"))
     (file/save "long" (text/format "(g \"" (text/repeat "🙂" 17000) "\")"))))
 
-(fn/private match-row [(source text/T) (column i32/T) (start i32/T) (end i32/T) (name text/T)] text/T
+(fn match-row [(source text/T) (column i32/T) (start i32/T) (end i32/T) (name text/T)] text/T
   (text/format "{\"path\":\"code.dx\",\"line\":3,\"column\":" column ",\"start\":" start ",\"end\":" end
     ",\"text\":" (json/quote (text/slice-code-units source start end)) ",\"head\":\"g\",\"name\":" (json/quote name) "}"))
 
-(fn/private documents [] unit/T
+(fn documents [] unit/T
   (let source (text/join (array/literal text/T
     "; (fn f (g x))"
     "(fn (f T) [(x T)] T"
     "  (do \"(g 🙂)\" (g (g x))))"
-    "(fn/private h [] i32/T (g 1))"
+    "(fn h [] i32/T (g 1))"
     "") "\r\n")
     (do
       (file/save "nested" source)
@@ -60,7 +60,7 @@
         "{\"path\":\"code.dx\",\"line\":1,\"column\":3,\"start\":2,\"end\":3,\"text\":\"y\",\"replacement\":\"x\"}")))))
 
 ; Writes selector inputs and expected output for page boundaries and projected documents.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array name broken path absolute)
       (do

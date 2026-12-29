@@ -29,13 +29,13 @@ Run `./dx test std/comment.dx` separately to check its examples.
 
 ## Finding and editing code
 
-Use `./dx type --with-definition std/option.dx --select '(name (form fn))'` to inspect public functions in one check.
+Use `./dx type --with-definition std/option.dx --select '(name (form export/fn))'` to inspect public functions in one check.
 The selector picks the name of each function, including generic functions, without matching calls in its body.
 
 To find public functions that return a boolean, pipe the checked types into a second selector.
 
 ```sh
-./dx type --sexp std/text.dx --select '(name (form fn))' |
+./dx type --sexp std/text.dx --select '(name (form export/fn))' |
   ./dx select --forms '(child (clause :result bool/T) (text))' -
 ```
 
@@ -69,9 +69,9 @@ The compiler selects and resolves names in one snapshot, even if the file change
 Each result includes the original UTF-16 span and the inferred type or definition location.
 
 ```sh
-./dx type tools/find-files.dx --select '(inside (form fn/private show) (atom path))'
+./dx type tools/find-files.dx --select '(inside (form fn show) (atom path))'
 # [{"start":292,"end":296,"type":"text/T"},{"start":353,"end":357,"type":"text/T"}]
-./dx definition tools/find-files.dx --select '(inside (form fn/private show) (atom path))'
+./dx definition tools/find-files.dx --select '(inside (form fn show) (atom path))'
 ```
 
 ## Trace uses and preview a rename
@@ -133,7 +133,7 @@ Use `any` to inspect several names in one pass.
 Each occurrence appears once in source order, even when it matches multiple alternatives.
 
 ```sh
-./dx select --forms '(any (form fn map) (form fn scan))' std/iter.dx
+./dx select --forms '(any (form export/fn map) (form export/fn scan))' std/iter.dx
 ./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
 ```
 
@@ -184,7 +184,7 @@ mkdir -p shop/src shop/tests
 printf '%s\n' '(library "shop" (source "src") (expose cart))' >shop/lib.dx
 cat >shop/src/price.dx <<'DX'
 ; Returns the unit price for this order.
-(fn unit-price [(count i32/T)] i32/T (if (> count 4) 8 10))
+(export/fn unit-price [(count i32/T)] i32/T (if (> count 4) 8 10))
 
 (test "fifth item qualifies" (= (unit-price 5) 8))
 DX
@@ -192,7 +192,7 @@ cat >shop/src/cart.dx <<'DX'
 (import price)
 
 ; Returns the total after applying the quantity discount.
-(fn total [(count i32/T)] i32/T (* count (price/unit-price count)))
+(export/fn total [(count i32/T)] i32/T (* count (price/unit-price count)))
 
 (test "six discounted items" (= (total 6) 48))
 DX
@@ -273,7 +273,7 @@ Use `--prefix std` to give those files their `std/` names and `--direct` to limi
 ```sh
 ./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
 ./dx run --read-dir tests compiler/dependency.dx --reverse '"fixtures/settings.json"'
-./dx select '(inside (file "websocket.dx") (form fn advance))' std
+./dx select '(inside (file "websocket.dx") (form export/fn advance))' std
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```
 

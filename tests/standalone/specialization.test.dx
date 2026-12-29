@@ -1,11 +1,11 @@
 (namespace helper
   ; Preserves the input type and value.
-  (fn (identity T) [(x T)] T x))
+  (export/fn (identity T) [(x T)] T x))
 
 (namespace api
   (import helper :as h)
   ; Supplies an identity operation unless the implementation overrides it.
-  (trait Copy (copy [Self] Self :default h/identity)))
+  (export/trait Copy (copy [Self] Self :default h/identity)))
 
 (impl api/Copy i32/T)
 (impl api/Copy bool/T)
@@ -13,14 +13,14 @@
 (test "a default method specializes a generic function in the declaring namespace"
   (and (= (method api/Copy copy 42) 42) (method api/Copy copy true)))
 
-(trait/private Branch (count-leaves [Self i32/T] i32/T :default split))
-(struct/private (Box T) [(item T)])
+(trait Branch (count-leaves [Self i32/T] i32/T :default split))
+(struct (Box T) [(item T)])
 (impl Branch bool/T)
 (impl Branch i32/T)
 (impl Branch Box)
 
 ; The only receivers after the first call are i32/T and (Box i32/T).
-(fn/private (split (T Branch)) [(x T) (n i32/T)] i32/T
+(fn (split (T Branch)) [(x T) (n i32/T)] i32/T
   (if (= n 0) 1
     (let y 0
       (+ (method Branch count-leaves y (- n 1))
@@ -29,10 +29,10 @@
 (test "recursive default methods can reset a receiver to a constant and its wrapper"
   (= (method Branch count-leaves true 5) 32))
 
-(type/alias/private (Parcel A) (Box A))
-(enum/private (Slot A) (Stored A) (Empty))
+(type/alias (Parcel A) (Box A))
+(enum (Slot A) (Stored A) (Empty))
 
-(fn/private (unpack A) [(input A) (store bool/T)] A
+(fn (unpack A) [(input A) (store bool/T)] A
   (let/* [
     (box (new (Parcel A) input))
     (slot (if store (variant (Slot A) Stored (get box item)) (variant _ Empty)))
@@ -51,7 +51,7 @@
       (ref/same (unpack xs true) xs)
       (ref/same (unpack box false) box))))
 
-(struct/private (Duo A B) [(left A) (right B)])
+(struct (Duo A B) [(left A) (right B)])
 
 (test "a nested layout can wrap a value shared with an earlier argument"
   (let/* [
@@ -63,10 +63,10 @@
       (= (get pair left) (array/get (get inner left) 0))
       (ref/same xs (get inner right)))))
 
-(type/alias/private SharedInt i32/T)
-(enum/private (Fixed T) (End) (Next (Fixed (array/T SharedInt))))
+(type/alias SharedInt i32/T)
+(enum (Fixed T) (End) (Next (Fixed (array/T SharedInt))))
 
-(fn/private read-fixed [(input (Duo SharedInt (Fixed SharedInt)))] bool/T
+(fn read-fixed [(input (Duo SharedInt (Fixed SharedInt)))] bool/T
   (match (get input right)
     ((Next (End)) (= (get input left) 42))
     (_ false)))
@@ -75,30 +75,30 @@
   (read-fixed (new Duo 42 (variant (Fixed SharedInt) Next (variant _ End)))))
 
 ; The second slot resets to a constant after the first call.
-(fn/private (reset A B) [(left A) (right B) (steps i32/T)] i32/T
+(fn (reset A B) [(left A) (right B) (steps i32/T)] i32/T
   (if (= steps 0) 42
     (reset (array/literal B right) 0 (- steps 1))))
 
-(fn/private (repeat T) [(x T)] i32/T
+(fn (repeat T) [(x T)] i32/T
   (reset x x 3))
 
 (test "shared arguments can separate and converge during recursion"
   (= (repeat true) 42))
 
-(fn/private (shift A B C) [(x A) (y B) (z C) (steps i32/T)] i32/T
+(fn (shift A B C) [(x A) (y B) (z C) (steps i32/T)] i32/T
   (if (= steps 0) 42
     (shift y (array/literal C z) 0 (- steps 1))))
 
-(fn/private (start-shift T) [(x T)] i32/T
+(fn (start-shift T) [(x T)] i32/T
   (shift x x x 4))
 
 (test "moving a wrapper between slots can converge after a reset"
   (= (start-shift false) 42))
 
-(enum/private (Chain A B) (End) (Next A (Chain (array/T B) i32/T)))
-(struct/private (Root T) [(node (Chain T T))])
+(enum (Chain A B) (End) (Next A (Chain (array/T B) i32/T)))
+(struct (Root T) [(node (Chain T T))])
 
-(fn/private read [(root (Root bool/T))] bool/T
+(fn read [(root (Root bool/T))] bool/T
   (match (get root node)
     ((Next true (Next (:array false) (Next (:array 42) (End)))) true)
     (_ false)))
@@ -109,9 +109,9 @@
       (variant _ Next (array/literal bool/T false)
         (variant _ Next (array/literal i32/T 42) (variant _ End)))))))
 
-(enum/private (Swap A B) (End) (Next A (Swap B A)))
+(enum (Swap A B) (End) (Next A (Swap B A)))
 
-(fn/private (count A B) [(xs (Swap A B))] i32/T
+(fn (count A B) [(xs (Swap A B))] i32/T
   (match xs
     ((End) 0)
     ((Next _ tail) (+ 1 (count tail)))))
@@ -120,19 +120,19 @@
   (= (count (variant (Swap bool/T i32/T) Next true
     (variant _ Next 42 (variant _ Next false (variant _ End))))) 3))
 
-(trait/private Read (read-value [Self] bool/T) (copy [Self] Self))
-(trait/private Keep (keep [Self] Self))
-(enum/private (Choice A) (None) (Some A))
+(trait Read (read-value [Self] bool/T) (copy [Self] Self))
+(trait Keep (keep [Self] Self))
+(enum (Choice A) (None) (Some A))
 
 (impl Read (Choice bool/T) (copy copy-choice) (read-value read-choice))
 (impl Keep (Choice bool/T) (keep copy-choice))
 
-(fn/private copy-choice [(value (Choice bool/T))] (Choice bool/T) value)
+(fn copy-choice [(value (Choice bool/T))] (Choice bool/T) value)
 
-(fn/private read-choice [(value (Choice bool/T))] bool/T
+(fn read-choice [(value (Choice bool/T))] bool/T
   (match value ((None) false) ((Some x) x)))
 
-(fn/private (check (T Read Keep)) [(value T)] bool/T
+(fn (check (T Read Keep)) [(value T)] bool/T
   (method Read read-value (method Read copy (method Keep keep value))))
 
 (test "separate bounds select methods by name on a concrete enum specialization"
@@ -140,15 +140,15 @@
     (! (check (variant (Choice bool/T) None)))))
 
 (namespace vault
-  (struct/private (Cell T) [(item T)])
-  (struct/opaque (Box T) [(cell (Cell T))])
+  (struct (Cell T) [(item T)])
+  (export/struct/opaque (Box T) [(cell (Cell T))])
 
   ; Wraps a value in private storage.
-  (fn (make T) [(value T)] (Box T)
+  (export/fn (make T) [(value T)] (Box T)
     (new (Box T) (new (Cell T) value)))
 
   ; Reads a value without exposing the storage type.
-  (fn (read T) [(box (Box T))] T
+  (export/fn (read T) [(box (Box T))] T
     (get (get box cell) item)))
 
 (test "opaque records infer different private layouts for boolean and wide fields"
@@ -156,18 +156,18 @@
     (vault/read (vault/make true))
     (i64/= (vault/read (vault/make (i64/literal "9007199254740993"))) (i64/from-bits 2097152 1))))
 
-(struct/private Snapshot [(number i32/T)])
+(struct Snapshot [(number i32/T)])
 
-(trait/object&private Counter :type Packed :pack pack
+(trait/object Counter :type Packed :pack pack
   (current [Self] i32/T)
   (next [Self] Self)
   (snapshot [Self] Snapshot :default capture))
 
-(fn/private (capture (A Counter)) [(x A)] Snapshot
+(fn (capture (A Counter)) [(x A)] Snapshot
   (new Snapshot (method Counter current x)))
 
-(fn/private number [(x i32/T)] i32/T x)
-(fn/private increment [(x i32/T)] i32/T (+ x 1))
+(fn number [(x i32/T)] i32/T x)
+(fn increment [(x i32/T)] i32/T (+ x 1))
 (impl Counter i32/T (current number) (next increment))
 
 (test "a packed successor retains its methods and a default returns a fixed record type"
@@ -178,9 +178,9 @@
       (= (current after) 42)
       (= (get (snapshot after) number) 42))))
 
-(trait/private Step (advance [Self] Self) (value [Self] i32/T))
+(trait Step (advance [Self] Self) (value [Self] i32/T))
 (impl Step i32/T (advance increment) (value number))
-(trait/private&view Cursor :of Step :pack cursor)
+(trait/view Cursor :of Step :pack cursor)
 
 (test "a view wraps a returned receiver in the same nominal view"
   (let (updated Cursor) (method Step advance (cursor 41))

@@ -9,11 +9,11 @@
 (import std/wasm)
 (import test-capture)
 
-(fn/private (require A E) [(value (result/T A E))] A
+(fn (require A E) [(value (result/T A E))] A
   (match value ((Ok item) item) (_ (do (cli/exit 2) (trap)))))
 
 ; Encode every byte so neither a test name nor a binary can change the WAT syntax.
-(fn/private escape [(bytes byte-array/T) (out byte-array/T) (at i32/T)] byte-array/T
+(fn escape [(bytes byte-array/T) (out byte-array/T) (at i32/T)] byte-array/T
   (if (= at (byte-array/length bytes)) out
     (let/* [
       (byte (byte-array/get bytes at))
@@ -24,18 +24,18 @@
         (byte-array/set out (+ i 2) (text/code-unit-at digits (i32/& byte 15)))
         (escape bytes out (+ at 1))))))
 
-(fn/private literal [(bytes byte-array/T)] byte-array/T
+(fn literal [(bytes byte-array/T)] byte-array/T
   (escape bytes (byte-array/repeat 92 (* 3 (byte-array/length bytes))) 0))
 
 ; Returns a WAT string body with one escape per UTF-8 byte of the export name.
-(fn table-name [(name text/T)] text/T
+(export/fn table-name [(name text/T)] text/T
   (match (utf8/encode name)
     ((Ok bytes) (match (utf8/decode (literal bytes)) ((Ok escaped) escaped) (_ (trap))))
     (_ (trap))))
 
 ; The case returns zero for success and one for an unannotated failure.
 ; Tags two through six carry numeric operands and tags seven and eight carry text and validation failures.
-(fn/private reader [(imports text/Builder) (body text/Builder) (kind text/T) (tag i32/T)] unit/T
+(fn reader [(imports text/Builder) (body text/Builder) (kind text/T) (tag i32/T)] unit/T
   (let/* [
     (type (match kind ("bool" "i32") ("text" "(ref null $text)") (_ kind)))
     (convert (match kind
@@ -51,7 +51,7 @@
         "i32.const " tag (if (text/= kind "text") " local.get $tag i32.add" "") "\n"
         "local.get $a" kind " " convert "\nlocal.get $b" kind " " convert "\nreturn end\n")))))
 
-(fn/private wrapper [(template text/T) (exports (list/T wasm/Export))] text/T
+(fn wrapper [(template text/T) (exports (list/T wasm/Export))] text/T
   (let/* [
     (imports (text/builder))
     (body (text/builder))
@@ -67,7 +67,7 @@
       (text/replace (text/replace (text/replace template "dx.test:" name)
         ";; Readers." (text/of-builder imports)) ";; Comparisons." (text/of-builder body)))))
 
-(fn/private locations [(dir text/T) (bytes byte-array/T)] i32/T
+(fn locations [(dir text/T) (bytes byte-array/T)] i32/T
   (match (require (wasm/custom-sections bytes "dx.test-list"))
     ((:array data)
       (do
@@ -77,7 +77,7 @@
     (_ (trap))))
 
 ; Keep missing imports in the report stream so later suites can run.
-(fn/private prepare [(dir text/T) (bytes byte-array/T) (items (list/T wasm/Import))] text/T
+(fn prepare [(dir text/T) (bytes byte-array/T) (items (list/T wasm/Import))] text/T
   (match items
     ((Empty) "")
     (_
@@ -92,7 +92,7 @@
             (_ (do (cli/exit 2) ""))))))))
 
 ; The resident compiler retains its own locations and sends only a nonempty table.
-(fn/private prepare-table [(dir text/T) (template text/T) (resident bool/T)] unit/T
+(fn prepare-table [(dir text/T) (template text/T) (resident bool/T)] unit/T
   (let/* [
     (bytes (require (cli/read-file-bytes (text/format dir "suite.wasm") 67108864)))
     (count (if resident -1 (locations dir bytes)))
@@ -110,13 +110,13 @@
               ()))))
       (cli/println (text/format count mode)))))
 
-(fn/private integer [(arg text/T)] i32/T
+(fn integer [(arg text/T)] i32/T
   (match (text/parse-i32 arg)
     ((Some n) n)
     (_ (trap))))
 
 ; Keep each invocation private while sharing compilation of the two definitions.
-(fn/private assertions [(out text/Builder) (argument i32/T) (count i32/T)] text/T
+(fn assertions [(out text/Builder) (argument i32/T) (count i32/T)] text/T
   (if (= count 0) (text/of-builder out)
     (do
       (text/append out (text/format
@@ -128,7 +128,7 @@
 ; A script retains every instance, including tables and linear memory.
 ; The compiler appends one fixed test table after all user tables.
 ; A fixed single page has count, flags, minimum and maximum all one.
-(fn/private small-instance [(bytes byte-array/T)] bool/T
+(fn small-instance [(bytes byte-array/T)] bool/T
   (list/all (require (wasm/sections bytes)) (lambda [section]
     (match (get section id)
       (4 (and (> (get section length) 0) (= (byte-array/get bytes (get section payload-offset)) 1)))
@@ -139,7 +139,7 @@
 ; Reuse the exact callback types and escaped table name of the single-case adapter.
 ; A property fixes the slot and varies the seed.
 ; Ordinary calls check the listing size and use the argument as the slot.
-(fn/private script [(writer cli/Writer) (bytes byte-array/T) (template text/T)
+(fn script [(writer cli/Writer) (bytes byte-array/T) (template text/T)
   (property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] (result/T unit/T i32/T)
   (let/* [
     (prefix (match (text/split-once template ";; Results.")
@@ -157,7 +157,7 @@
         "(func (export \"check\") (param i32) (result i32)\n" call "))\n"
         (assertions (text/builder) first count))))))))
 
-(fn/private batch [(property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] unit/T
+(fn batch [(property bool/T) (slot-or-size i32/T) (first i32/T) (count i32/T)] unit/T
   (let bytes (require (cli/read-file-bytes "suite.wasm" 4194304))
     (if (or (< count 1) (> count 128) (! (small-instance bytes))) (trap)
       (require (script (cli/stdout) bytes (require (cli/read-stdin-text)) property slot-or-size first count)))))

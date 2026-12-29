@@ -9,7 +9,7 @@
 (import std/vector)
 
 ; Collecting declarations must leave associated types to the checker.
-(fn/private collect [(program source/Program) (previous (option/T symbol/T) :default (variant _ None))]
+(fn collect [(program source/Program) (previous (option/T symbol/T) :default (variant _ None))]
   (result/T symbol/T symbol/Error)
   (symbol/collect program (lambda [_ _ _ _ _ _] (trap)) previous))
 
@@ -29,7 +29,7 @@
       (result/is-ok (parse data))
       (result/is-err (parse (text/format data " (import missing)")))
       (result/is-err (parse "(library \"std\")"))
-      (match (parse "(fn answer [] i32/T 42)")
+      (match (parse "(export/fn answer [] i32/T 42)")
         ((Ok {units (:array {body {declarations (:array _)}})}) true)
         (_ false))
       (result/is-ok (parse data)))))
@@ -44,8 +44,8 @@
   (let/* [
     (cache (source/cache))
     (parse (lambda [code] (source/single (source/create "eval.dx" code) :reuse (variant _ Some cache))))
-    (before "(import std/demo) (fn value [] i32/T 1) (fn read [] i32/T (value))")
-    (after "(import std/demo) (fn value [] i32/T 2) (fn read [] i32/T (value))")]
+    (before "(import std/demo) (export/fn value [] i32/T 1) (export/fn read [] i32/T (value))")
+    (after "(import std/demo) (export/fn value [] i32/T 2) (export/fn read [] i32/T (value))")]
     (match (parse before)
       ((Ok {document {roots (:array _ a b)}})
         (and
@@ -63,7 +63,7 @@
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("dep.dx" (variant _ Ok "(import std/text)"))
-        ("std/text.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        ("std/text.dx" (variant _ Ok "(export/fn value [] i32/T 42)"))
         (_ (raise file)))))]
     (match (source/single entry :read load)
       ((Ok {entry "" document {written (:array {value (Symbol "import")} {value (Symbol "dep")} :rest)}
@@ -74,10 +74,10 @@
   (let load (lambda [(file text/T)] (result/T text/T text/T)
     (match file
       ("main.dx" (variant _ Ok "(import dep)"))
-      ("dep.dx" (variant _ Ok "(fn value [] i32/T 1) ] ("))
+      ("dep.dx" (variant _ Ok "(export/fn value [] i32/T 1) ] ("))
       (_ (raise file))))
     (match (source/load "main.dx" load)
-      ((Err (Read {path "dep.dx"} (UnexpectedClose 22 93))) true)
+      ((Err (Read {path "dep.dx"} (UnexpectedClose 29 93))) true)
       (_ false))))
 
 (test "dependency reads keep repeated symbols at their own positions"
@@ -86,21 +86,21 @@
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (match path
         ("main.dx" (variant _ Ok "(import dep)"))
-        ("dep.dx" (variant _ Ok (text/format "(fn x [] i32/T x)" spaces)))
+        ("dep.dx" (variant _ Ok (text/format "(export/fn x [] i32/T x)" spaces)))
         (_ (raise path)))))]
     (match (source/load "main.dx" load)
       ((Ok {units (:array _ {roots (:array {value (Group 40 (:array _
-        (:as {start 4 end 5 value (Symbol "x")} name) _ _
-        (:as {start 15 end 16 value (Symbol "x")} body)))})})})
+        (:as {start 11 end 12 value (Symbol "x")} name) _ _
+        (:as {start 22 end 23 value (Symbol "x")} body)))})})})
         (! (ref/same name body)))
       (_ false))))
 
 (test "an entry overlay keeps the module owner and reads only its dependencies"
   (let/* [
-    (code "(import dep) (fn answer [] i32/T (dep/value))")
+    (code "(import dep) (export/fn answer [] i32/T (dep/value))")
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
-        ("dir/dep.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        ("dir/dep.dx" (variant _ Ok "(export/fn value [] i32/T 42)"))
         (_ (raise file)))))
     (program (source/load-entry "dir/main.dx" load false (variant _ None) (variant _ None)
       :overlay (variant _ Some code)))]
@@ -116,15 +116,15 @@
       (match file
         ("app/main.dx" (variant _ Ok "(import middle)"))
         ("app/middle.dx" (variant _ Ok "(import price)"))
-        ("app/price.dx" (variant _ Ok "(fn value [] i32/T 40)"))
-        ("app/tax.dx" (variant _ Ok "(fn value [] i32/T 2)"))
+        ("app/price.dx" (variant _ Ok "(export/fn value [] i32/T 40)"))
+        ("app/tax.dx" (variant _ Ok "(export/fn value [] i32/T 2)"))
         (_ (raise file)))))
     (load (lambda [(edit (option/T source/Source))]
       (source/load-entry "app/main.dx" read false (variant _ None) (variant _ None)
         :reuse (variant _ Some cache) :import-source edit)))
     (saved (lambda []
       (match (apply load (variant _ None))
-        ((Ok {units (:array _ _ {source {path "app/price.dx" text "(fn value [] i32/T 40)"}})}) true)
+        ((Ok {units (:array _ _ {source {path "app/price.dx" text "(export/fn value [] i32/T 40)"}})}) true)
         (_ false))))
     (edit (lambda [(name text/T) (code text/T)] (apply load (variant _ Some (source/create name code)))))]
     (and
@@ -145,23 +145,23 @@
 
 (test "an import buffer only replaces a project file read by the resolver"
   (let/* [
-    (edit (variant option/T Some (source/create "std/text.dx" "(fn revised [] i32/T 1)")))
+    (edit (variant option/T Some (source/create "std/text.dx" "(export/fn revised [] i32/T 1)")))
     (read (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("./std/main.dx" (variant _ Ok "(import text) (import std/text :as standard)"))
-        ("std/text.dx" (variant _ Ok "(fn original [] i32/T 2)"))
+        ("std/text.dx" (variant _ Ok "(export/fn original [] i32/T 2)"))
         ("main.dx" (variant _ Ok "(import text)"))
         (_ (raise file)))))
     (locked (new source/Resolver
       (lambda [_ _ _] (variant _ Ok "pkg/text"))
       (lambda [_] "std/text.dx")
-      (lambda [_ _ _] (variant _ Ok "(fn pinned [] i32/T 3)"))))]
+      (lambda [_ _ _] (variant _ Ok "(export/fn pinned [] i32/T 3)"))))]
     (and
       (match (source/load-entry "std/main.dx" read true (variant _ None) (variant _ None)
         :workspace-entry true :import-source edit)
         ((Ok {units (:array _
-          {source {path "./std/text.dx" text "(fn revised [] i32/T 1)"}}
-          {source {path "std/text.dx" text "(fn original [] i32/T 2)"}})}) true)
+          {source {path "./std/text.dx" text "(export/fn revised [] i32/T 1)"}}
+          {source {path "std/text.dx" text "(export/fn original [] i32/T 2)"}})}) true)
         (_ false))
       (match (source/load-entry "main.dx" read true (variant _ None) (variant _ Some locked) :import-source edit)
         ((Err (Unavailable "std/text.dx" "not an editable import of main.dx")) true)
@@ -170,11 +170,11 @@
 (test "entry overlays reuse unchanged imports and restore the saved source"
   (let/* [
     (cache (source/cache))
-    (saved "(fn disk [] i32/T 0)")
+    (saved "(export/fn disk [] i32/T 0)")
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("main.dx" (variant _ Ok saved))
-        ("dep.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+        ("dep.dx" (variant _ Ok "(export/fn value [] i32/T 42)"))
         (_ (raise file)))))
     (parse (lambda [(cache source/Cache) (overlay (option/T text/T)) (expected text/T) (reads i32/T)]
       (match (source/load-entry "main.dx" load false (variant _ None) (variant _ None)
@@ -182,8 +182,8 @@
         ((Ok {units (:array {source {text code}} :rest)})
           (and (text/= code expected) (= (source/parse-count cache) reads)))
         (_ false))))
-    (first "(import dep) (fn f [] i32/T 1)")
-    (other "(import dep) (fn f [] i32/T 2)")]
+    (first "(import dep) (export/fn f [] i32/T 1)")
+    (other "(import dep) (export/fn f [] i32/T 2)")]
     (and
       (parse cache (variant _ None) saved 1)
       (parse cache (variant _ Some first) first 2)
@@ -197,9 +197,9 @@
   (let load (lambda [(entry text/T)]
     (source/load entry (lambda [file]
       (match file
-        ("bin/tool" (variant _ Ok "#!/usr/bin/env dx\n(import tool) (fn main [] unit/T (tool/run))"))
-        ("bin/tool.dx" (variant _ Ok "(fn run [] unit/T ())"))
-        ("bin/plain" (variant _ Ok "(fn main [] unit/T ())"))
+        ("bin/tool" (variant _ Ok "#!/usr/bin/env dx\n(import tool) (export/fn main [] unit/T (tool/run))"))
+        ("bin/tool.dx" (variant _ Ok "(export/fn run [] unit/T ())"))
+        ("bin/plain" (variant _ Ok "(export/fn main [] unit/T ())"))
         (_ (variant _ Err file))))))
     (and
       (match (load "bin/tool")
@@ -216,7 +216,7 @@
         (match path
           ("src/app.dx" (variant _ Ok "(import a) (import b) (import a) (import std/text)"))
           ("src/a.dx" (variant _ Ok "(import nested/c)"))
-          ("src/nested/c.dx" (variant _ Ok "(import a) (import app) (fn f [] i32/T 42)"))
+          ("src/nested/c.dx" (variant _ Ok "(import a) (import app) (export/fn f [] i32/T 42)"))
           ("src/b.dx" (variant _ Ok "(import nested/c :as x)"))
           (_ (raise path))))))]
     (match (source/load "src/app.dx" load)
@@ -247,7 +247,7 @@
   (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import n) (namespace n (import leaf))"))
-      ("leaf.dx" (variant _ Ok "(fn f [] i32/T 1)"))
+      ("leaf.dx" (variant _ Ok "(export/fn f [] i32/T 1)"))
       (_ (variant _ Err path)))))
     ((Ok {units (:array {source first} {source second body {owner "n"}} {body {owner "leaf"}})})
       (ref/same first second))
@@ -270,16 +270,27 @@
         ((Err (Module _ _)) true)
         (_ false)))))
 
+(test "documentation discovers tests introduced by an export group"
+  (let block (text/format "(export/*\n"
+    "  (test \"first\" (= (one) 1))\n  (fn one [] i32/T 1))")
+    (match (source/load-block "sample.dx" (lambda [_] (trap)) false block)
+      ((Ok input)
+        (match (get (get (array/get (get input units) 0) body) declarations)
+          ((:array {value (Group 40 (:array {value (Symbol "test")} :rest))}
+            {value (Group 40 (:array {value (Symbol "fn")} :rest))}) true)
+          (_ false)))
+      (_ false))))
+
 (test "documentation checks only top-level test heads"
   (and (reader/has-test "( ; note\r\n ,test \"name\" true)")
     (reader/has-test "(test \"unfinished\"")
-    (! (reader/has-test "; (test commented)\n(fn test [] bool/T true)"))
-    (! (reader/has-test "(fn f [] bool/T (test nested))"))
+    (! (reader/has-test "; (test commented)\n(export/fn test [] bool/T true)"))
+    (! (reader/has-test "(export/fn f [] bool/T (test nested))"))
     (reader/has-test "(test)")
-    (! (reader/has-test "(fn unfinished"))
+    (! (reader/has-test "(export/fn unfinished"))
     (! (reader/has-test "[test] (test-data true) \"(test quoted)\""))))
 
-(fn/private revision [(cache source/Cache) (target text/T) (body text/T)] (result/T source/Program source/Error)
+(fn revision [(cache source/Cache) (target text/T) (body text/T)] (result/T source/Program source/Error)
   (let/* [
     (resolver (new source/Resolver
       (lambda [_ _ _] (variant _ Ok target))
@@ -294,7 +305,7 @@
   (let/* [
     (cache (source/cache))
     (code "(import dep) (test \"ok\" true)")
-    (dependency (text/format "(fn get [(x i32/T)] i32/T x)" (text/from-code-units (array/repeat 32 1024) 0 1024)))
+    (dependency (text/format "(export/fn get [(x i32/T)] i32/T x)" (text/from-code-units (array/repeat 32 1024) 0 1024)))
     (load (lambda [(entry text/T) (block (option/T text/T))]
       (match (source/load-entry entry (lambda [file]
         (variant _ Ok (if (text/= file "main.dx") code dependency)))
@@ -310,13 +321,13 @@
       (ref/same (array/get (get app units) 1) (array/get (get dep units) 0))
       (= (source/parse-count cache) 0)
       (match (get (get dep document) written)
-        ((:array _ {start 4 end 7 value (Symbol "get")} (:as {start 10 value (Symbol "x")} binder)
-          _ _ _ _ (:as {start 26 value (Symbol "x")} use) _)
+        ((:array _ {start 11 end 14 value (Symbol "get")} (:as {start 17 value (Symbol "x")} binder)
+          _ _ _ _ (:as {start 33 value (Symbol "x")} use) _)
           (and (! (ref/same binder use))
             (ref/same (get binder value) (get use value))))
         (_ false))
       (match (collect dep (variant _ Some index))
-        ((Err (ReservedName {path "dep.dx"} 4 "get" _)) true)
+        ((Err (ReservedName {path "dep.dx"} 11 "get" _)) true)
         (_ false)))))
 
 (test "switching to a custom resolver and back rebinds unchanged dependencies"
@@ -344,11 +355,11 @@
       (match (revision cache "dep" code)
         ((Ok {units (:array _ {source file})}) file)
         (_ (trap)))))
-    (first (load " (fn value [] i32/T 1)"))
+    (first (load " (export/fn value [] i32/T 1)"))
     (fresh (match (get first lines) ((None) true) (_ false)))
     (before (source/location first 5))
-    (same (load " (fn value [] i32/T 1)"))
-    (edited (load "\n(fn value [] i32/T 1)"))]
+    (same (load " (export/fn value [] i32/T 1)"))
+    (edited (load "\n(export/fn value [] i32/T 1)"))]
     (and fresh
       (text/= before "dep.dx:1:6")
       (ref/same (source/lines first) (source/lines same))
@@ -390,7 +401,7 @@
 (test "reused syntax follows the new resolver and forgets files dropped from the graph"
   (let/* [
     (cache (source/cache))
-    (body "(fn value [] i32/T 1)")
+    (body "(export/fn value [] i32/T 1)")
     (first (revision cache "left" body))
     (second (revision cache "right" body))
     (third (revision cache "left" body))]
@@ -408,11 +419,11 @@
 (test "failed loads preserve the last complete graph and same-length edits replace syntax"
   (let/* [
     (cache (source/cache))
-    (body "(fn value [] i32/T 1)")
+    (body "(export/fn value [] i32/T 1)")
     (first (revision cache "dep" body))
     (broken (revision cache "dep" "("))
     (restored (revision cache "dep" body))
-    (changed (revision cache "dep" "(fn value [] i32/T 2)"))]
+    (changed (revision cache "dep" "(export/fn value [] i32/T 2)"))]
     (match broken
       ((Err (Read {path "dep.dx"} _))
         (match first
@@ -428,13 +439,13 @@
       (_ false))))
 
 ; Checks the same declaration in the entry file and in a dependency.
-(fn/private rejects-name [(declaration text/T) (diagnostic text/T)] bool/T
+(fn rejects-name [(declaration text/T) (diagnostic text/T)] bool/T
   (array/all (array/literal text/T "app.dx" "other.dx")
     (lambda [owner]
       (match (source/load "app.dx" (lambda [path]
         (if (text/= owner path)
-          (variant _ Ok (text/format declaration " (fn value [] i32/T 42)"))
-          (variant _ Ok "(import other) (fn run [] i32/T (other/value))"))))
+          (variant _ Ok (text/format declaration " (export/fn value [] i32/T 42)"))
+          (variant _ Ok "(import other) (export/fn run [] i32/T (other/value))"))))
         ((Err error) (text/= (source/format-error error) (text/format owner ":1:" diagnostic)))
         (_ false)))))
 
@@ -450,7 +461,7 @@
     (cache (source/cache))
     (load (lambda [(value text/T)]
       (match (revision cache "dep"
-        (text/format "(fn first [] i32/T 1) (fn value [] i32/T " value ") (fn last [] i32/T 3)"))
+        (text/format "(export/fn first [] i32/T 1) (export/fn value [] i32/T " value ") (export/fn last [] i32/T 3)"))
         ((Ok graph) graph)
         (_ (trap)))))
     (first (load "2"))

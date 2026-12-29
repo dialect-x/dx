@@ -2,7 +2,7 @@
 (import std/json-pointer :as pointer)
 (import std/text)
 
-(fn/private parse [(label text/T) (s text/T) (count i32/T) (last text/T) (rounds i32/T)] unit/T
+(fn parse [(label text/T) (s text/T) (count i32/T) (last text/T) (rounds i32/T)] unit/T
   (sample/measure-sum label rounds 1
     (lambda []
       (match (pointer/try-parse s)
@@ -14,7 +14,7 @@
             0))
         (_ (trap))))))
 
-(fn/private reject [(s text/T)] unit/T
+(fn reject [(s text/T)] unit/T
   (sample/measure-sum "bad-tail" 8192 3
     (lambda []
       (match (pointer/try-parse s)

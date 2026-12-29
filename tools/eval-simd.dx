@@ -2,7 +2,7 @@
 (import array-preview)
 
 ; Reads the checked SIMD value directly from the expression module.
-(import/fn value "expr" "value" [] v128/T)
+(export/import/fn value "expr" "value" [] v128/T)
 
 ; Extracts the 16 bytes in lane order without interpreting the original lane type.
 (fn main [] unit/T

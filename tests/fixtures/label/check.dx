@@ -4,33 +4,33 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private constant [(n i32/T)] text/T (text/format " (i32.const " n ")"))
+(fn constant [(n i32/T)] text/T (text/format " (i32.const " n ")"))
 
-(fn/private emit [(module text/T) (name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+(fn emit [(module text/T) (name text/T) (args (array/T i32/T)) (result text/T)] unit/T
   (let invoke (text/format "(invoke $" module " \"" name "\"" (text/join (array/map args constant) "") ")")
     (cli/println
       (if (text/= result "trap") (text/format "(assert_trap " invoke " \"unreachable\")")
         (text/format "(assert_return " invoke result ")")))))
 
-(fn/private call [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+(fn call [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
   (emit "label" name args result))
 
-(fn/private page [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
+(fn page [(name text/T) (args (array/T i32/T)) (result text/T)] unit/T
   (emit "page" name args result))
 
-(fn/private reserve [(size i32/T) (offset i32/T)] unit/T
+(fn reserve [(size i32/T) (offset i32/T)] unit/T
   (call "cabi_realloc" (array/literal _ 0 0 1 size) (constant offset)))
 
-(fn/private lower [(data byte-array/T) (offset i32/T)] unit/T
+(fn lower [(data byte-array/T) (offset i32/T)] unit/T
   (do
     (reserve (byte-array/length data) offset)
     (iter/for-each (iter/range 0 (byte-array/length data))
       (lambda [i] (page "put" (array/literal _ (+ offset i) (byte-array/get data i)) "")))))
 
-(fn/private bytes [(source text/T)] byte-array/T
+(fn bytes [(source text/T)] byte-array/T
   (match (utf8/encode source) ((Ok data) data) (_ (trap))))
 
-(fn/private invalid [(fresh text/T)] unit/T
+(fn invalid [(fresh text/T)] unit/T
   (do
     (array/for-each
       (array/literal _
@@ -74,7 +74,7 @@
         (array/literal _ 0 4 4 3))
       (lambda [args] (do (cli/print fresh) (lower (bytes "🙂🙂") 0) (call "starts-with" args "trap"))))))
 
-(fn/private verify [(expected byte-array/T)] unit/T
+(fn verify [(expected byte-array/T)] unit/T
   (do
     (page "word" (array/literal _ 4) (constant 0))
     (page "word" (array/literal _ 8) (constant (byte-array/length expected)))
@@ -82,7 +82,7 @@
       (lambda [i] (page "byte" (array/literal _ i) (constant (byte-array/get expected i)))))))
 
 ; A returned string must remain intact until its own post-return hook runs.
-(fn/private initial [(input text/T) (first text/T) (full bool/T :default false)] unit/T
+(fn initial [(input text/T) (first text/T) (full bool/T :default false)] unit/T
   (let/* [
     (data (bytes input))
     (size (if full 65536 (byte-array/length data)))
@@ -111,7 +111,7 @@
       (reserve 65536 0)
       (call "measure" (array/literal _ 0 0) (constant 0)))))
 
-(fn/private inspect [(data byte-array/T) (tag i32/T) (payload i32/T)] unit/T
+(fn inspect [(data byte-array/T) (tag i32/T) (payload i32/T)] unit/T
   (let size (byte-array/length data)
     (do
       (if (= size 65536) (do (reserve size 0) (page "clear" (array/literal _) "")) (lower data 0))
@@ -124,12 +124,12 @@
       (call "cabi_post_inspect" (array/literal _ 4) "trap"))))
 
 ; Compares UTF-8 bytes independently of the guest's text predicate.
-(fn/private prefix [(label byte-array/T) (other byte-array/T) (at i32/T)] i32/T
+(fn prefix [(label byte-array/T) (other byte-array/T) (at i32/T)] i32/T
   (if (= at (byte-array/length other)) 1
     (if (or (= at (byte-array/length label)) (!= (byte-array/get label at) (byte-array/get other at))) 0
       (prefix label other (+ at 1)))))
 
-(fn/private pairs [] unit/T
+(fn pairs [] unit/T
   (let/* [
     (labels (array/literal _ "" "a" "a\u0000" "a\u0000é" "e" "é" "e\u0301" "🙂" "🙂木" "木🙂"))
     (counts (array/literal _ 0 1 2 3 1 1 2 1 2 2))
@@ -157,7 +157,7 @@
             (call "measure" (array/literal _ 0 n) (constant (array/get counts i)))))))))
 
 ; Emits WAST assertions using the supplied module and memory probe for each fresh instance.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let fresh (match (cli/read-stdin-text) ((Ok source) source) (_ (trap)))
     (do
       (invalid fresh)

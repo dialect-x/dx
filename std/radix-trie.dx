@@ -9,38 +9,38 @@
 ; Each incoming edge spans the parent's end through this node's end in its label.
 ; Splitting an edge shares the key and only introduces a new boundary.
 ; Child edges end past their parent, so branch lookups use the parent to signal a miss.
-(struct/private Node [
+(struct Node [
   (mut key text/T)
   (end i32/T)
   (mut terminal bool/T)
   (mut children (option/T (map/T i32/T Node)))])
 
 ; Indexes distinct text keys in a mutable compressed prefix tree.
-(struct/opaque T [(root Node) (mut count i32/T)])
+(export/struct/opaque T [(root Node) (mut count i32/T)])
 
 ; Creates an empty index with no stored prefixes.
-(fn create [] T
+(export/fn create [] T
   (new T (new Node "" 0 false (variant _ None)) 0))
 
 ; Counts distinct stored keys including the empty key.
-(fn size [(tree T)] i32/T (get tree count))
+(export/fn size [(tree T)] i32/T (get tree count))
 
 ; A valid surrogate pair is one branch even if another key shares its high unit.
 ; An isolated surrogate from host text can only match the same isolated unit.
-(fn/private symbol [(s text/T) (at i32/T)] i32/T
+(fn symbol [(s text/T) (at i32/T)] i32/T
   (let unit (text/code-unit-at s at)
     (match unit
       ((:range 55296 56319) (option/value-or (text/scalar-at s at) unit))
       (_ unit))))
 
-(fn/private common [(key text/T) (query text/T) (offset i32/T) (at i32/T) (stop i32/T)] i32/T
+(fn common [(key text/T) (query text/T) (offset i32/T) (at i32/T) (stop i32/T)] i32/T
   (if (and (< at stop) (= (text/code-unit-at key at) (text/code-unit-at query (+ offset at))))
     (common key query offset (+ at 1) stop)
     at))
 
 ; The branch lookup matched the first scalar of this edge.
 ; Equal UTF-16 units can end halfway through a pair in either string.
-(fn/private matched [(child Node) (query text/T) (offset i32/T) (at i32/T) (c i32/T)] i32/T
+(fn matched [(child Node) (query text/T) (offset i32/T) (at i32/T) (c i32/T)] i32/T
   (let/* [
     (start (+ at (if (> c 65535) 2 1)))
     (end (get child end))
@@ -55,14 +55,14 @@
           ((:range 55296 56319) :when (!= (symbol key last) (symbol query (+ offset last))) last)
           (_ n))))))
 
-(fn/private branches [(node Node)] (map/T i32/T Node)
+(fn branches [(node Node)] (map/T i32/T Node)
   (match (get node children)
     ((Some table) table)
     ((None)
       (let table ((map/create i32/T Node))
         (do (set node children (variant _ Some table)) table)))))
 
-(fn/private add [(parent Node) (key text/T)] bool/T
+(fn add [(parent Node) (key text/T)] bool/T
   (let at (get parent end)
     (if (= at (text/code-unit-length key))
       (if (get parent terminal) false
@@ -82,14 +82,14 @@
                   (add split key))))))))))
 
 ; Inserts a key and returns true only when the number of stored keys increases.
-(fn insert [(tree T) (key text/T)] bool/T
+(export/fn insert [(tree T) (key text/T)] bool/T
   (if (add (get tree root) key)
     (do (set tree count (+ (get tree count) 1)) true)
     false))
 
 ; Only the root and stored keys may have a single child.
 ; Use a complete snapshot for the last child because a sparse map can have an empty preview.
-(fn/private compress [(parent Node) (node Node) (table (map/T i32/T Node))] unit/T
+(fn compress [(parent Node) (node Node) (table (map/T i32/T Node))] unit/T
   (match (map/size table)
     (0 (set node children (variant _ None)))
     (1 :when (and (> (get node end) 0) (! (get node terminal)))
@@ -99,7 +99,7 @@
 
 ; Inserting a key creates at most one split that borrows it.
 ; Trim only the label sharing the stored key, even when several have the same length.
-(fn/private release [(node Node) (key text/T)] unit/T
+(fn release [(node Node) (key text/T)] unit/T
   (let at (get node end)
     (if (= at (text/code-unit-length key)) ()
       (if (ref/same (eq/of-ref (get node key)) (eq/of-ref key))
@@ -110,7 +110,7 @@
 
 ; Track the first split that could borrow the requested key.
 ; A failed lookup leaves the entire path unchanged.
-(fn/private erase [(parent Node) (node Node) (key text/T) (first (Nullable Node))] bool/T
+(fn erase [(parent Node) (node Node) (key text/T) (first (Nullable Node))] bool/T
   (let/* [
     (table (match (get node children) ((Some items) items) ((None) (return false))))
     (at (get node end))
@@ -135,7 +135,7 @@
 
 ; Removes an exact key and returns true only when it was present.
 ; Keeps its prefixes and extensions in the index.
-(fn remove [(tree T) (key text/T)] bool/T
+(export/fn remove [(tree T) (key text/T)] bool/T
   (let root (get tree root)
     (and
       (if (= (text/code-unit-length key) 0)
@@ -144,12 +144,12 @@
       (do (set tree count (- (get tree count) 1)) true))))
 
 ; Builds an index by consuming a stream of keys.
-(fn of-iter [(keys (iter/T text/T))] T
+(export/fn of-iter [(keys (iter/T text/T))] T
   (let tree (create)
     (do (iter/for-each keys (lambda [key] (do (insert tree key) ()))) tree)))
 
 ; Charge each node when it enters the stack so pending siblings share the same bound.
-(fn/private collect-preview [(pending (list/T Node)) (room i32/T) (limit i32/T) (out (vector/T text/T))] unit/T
+(fn collect-preview [(pending (list/T Node)) (room i32/T) (limit i32/T) (out (vector/T text/T))] unit/T
   (match pending
     ((Empty) ())
     ((Link node rest)
@@ -170,7 +170,7 @@
 ; Visits at most `max(64, limit)` nodes and uses `map/preview-values` to bound each branch scan.
 ; Deep or sparse branches can yield fewer keys or none.
 ; A nonpositive limit gives an empty array.
-(fn preview [(tree T) (limit i32/T)] (array/T text/T)
+(export/fn preview [(tree T) (limit i32/T)] (array/T text/T)
   (if (or (<= limit 0) (= (size tree) 0)) (array/literal text/T)
     (let/* [
       (out ((vector/create text/T)))
@@ -179,14 +179,14 @@
         (collect-preview (list/prepend (get tree root) (list/empty)) (- bound 1) limit out)
         (array/of-vector out)))))
 
-(fn/private boundary [(s text/T) (at i32/T)] bool/T
+(fn boundary [(s text/T) (at i32/T)] bool/T
   (or (= at 0)
     (and (i32/less-equal-unsigned at (text/code-unit-length s))
       (<= (symbol s (- at 1)) 65535))))
 
-(enum/private Mode (Shortest) (Longest) (All (vector/T text/T)))
+(enum Mode (Shortest) (Longest) (All (vector/T text/T)))
 
-(fn/private walk [(node Node) (query text/T) (offset i32/T) (mode Mode) (best (Nullable Node))] (Nullable Node)
+(fn walk [(node Node) (query text/T) (offset i32/T) (mode Mode) (best (Nullable Node))] (Nullable Node)
   (let/* [
     (found (if (get node terminal)
       (do
@@ -207,38 +207,38 @@
       (walk child query offset mode found)
       found)))
 
-(fn/private lookup [(tree T) (query text/T) (offset i32/T) (mode Mode)] (Nullable Node)
+(fn lookup [(tree T) (query text/T) (offset i32/T) (mode Mode)] (Nullable Node)
   (if (boundary query offset)
     (walk (get tree root) query offset mode (ref/null Node))
     (ref/null Node)))
 
-(fn/private key-of [(match-node (Nullable Node))] (option/T text/T)
+(fn key-of [(match-node (Nullable Node))] (option/T text/T)
   (match match-node
     ((non-null node) (variant _ Some (get node key)))
     (null (variant _ None))))
 
 ; Returns the shortest stored key starting at the given UTF-16 offset or None.
-(fn maybe-shortest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
+(export/fn maybe-shortest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
   (key-of (lookup tree query offset (variant Mode Shortest))))
 
 ; Returns the longest stored key starting at the given UTF-16 offset or None.
-(fn maybe-longest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
+(export/fn maybe-longest-prefix [(tree T) (query text/T) (offset i32/T :default 0)] (option/T text/T)
   (key-of (lookup tree query offset (variant Mode Longest))))
 
 ; Tests exact membership of the suffix starting at the given UTF-16 offset.
-(fn contains [(tree T) (key text/T) (offset i32/T :default 0)] bool/T
+(export/fn contains [(tree T) (key text/T) (offset i32/T :default 0)] bool/T
   (match (lookup tree key offset (variant Mode Longest))
     ((non-null node) (= (get node end) (- (text/code-unit-length key) offset)))
     (null false)))
 
 ; Returns all stored prefixes starting at the given UTF-16 offset from shortest to longest.
 ; An offset outside the query or inside a surrogate pair has no matches.
-(fn prefixes [(tree T) (query text/T) (offset i32/T :default 0)] (array/T text/T)
+(export/fn prefixes [(tree T) (query text/T) (offset i32/T :default 0)] (array/T text/T)
   (let out ((vector/create text/T))
     (do (lookup tree query offset (variant Mode All out)) (array/of-vector out))))
 
 ; A prefix can finish between the endpoints of a compressed edge.
-(fn/private subtree [(node Node) (prefix text/T)] (option/T Node)
+(fn subtree [(node Node) (prefix text/T)] (option/T Node)
   (let/* [
     (at (get node end))
     (length (text/code-unit-length prefix))]
@@ -256,7 +256,7 @@
                   (variant _ None))))))))))
 
 ; Every child has at least one stored key, so later siblings cannot fit in the remaining results.
-(fn/private schedule [(table (map/T i32/T Node)) (keys (array/T i32/T)) (n i32/T)
+(fn schedule [(table (map/T i32/T Node)) (keys (array/T i32/T)) (n i32/T)
   (pending (list/T Node))] (list/T Node)
   (if (= n 0) pending
     (let i (- n 1)
@@ -265,7 +265,7 @@
         ((None) (trap))))))
 
 ; Push siblings in reverse order so a stored prefix precedes every extension.
-(fn/private collect-keys [(pending (list/T Node)) (limit i32/T) (out (vector/T text/T))] unit/T
+(fn collect-keys [(pending (list/T Node)) (limit i32/T) (out (vector/T text/T))] unit/T
   (match pending
     ((Empty) ())
     ((Link node rest)
@@ -286,7 +286,7 @@
 ; An isolated surrogate sorts by its own code unit and never matches part of a scalar.
 ; An empty prefix selects every key and a nonpositive limit returns an empty array.
 ; Each visited branch sorts its children before descending.
-(fn completions [(tree T) (prefix text/T) (limit i32/T)] (array/T text/T)
+(export/fn completions [(tree T) (prefix text/T) (limit i32/T)] (array/T text/T)
   (if (<= limit 0) (array/literal text/T)
     (match (subtree (get tree root) prefix)
       ((None) (array/literal text/T))

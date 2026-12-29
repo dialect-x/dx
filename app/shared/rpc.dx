@@ -8,34 +8,34 @@
 (import std/text)
 (import std/vector)
 
-(fn/private invalid [(message text/T)] rpc/Error
+(fn invalid [(message text/T)] rpc/Error
   (new rpc/Error {code -32602 message message}))
 
 ; Return offsets so nested matches never duplicate the source in the reply.
-(fn/private spans [(forms (array/T reader/Form))] json/T
+(fn spans [(forms (array/T reader/Form))] json/T
   (variant json/T Array (array/map forms (lambda [form]
     (variant json/T Array (array/literal json/T
       (variant json/T Number (text/of (get form start)))
       (variant json/T Number (text/of (get form end)))))))))
 
 ; Send the validated form once even when a selector matches thousands of tokens.
-(fn/private preview [(patch selector/Patch)] json/T
+(fn preview [(patch selector/Patch)] json/T
   (variant json/T Object (array/literal json/Member
     (new json/Member "spans" (spans (get patch matches)))
     (new json/Member "replacement" (variant json/T String (get patch replacement))))))
 
-(fn/private document [(source text/T)] (result/T selector/Document rpc/Error)
+(fn document [(source text/T)] (result/T selector/Document rpc/Error)
   (if (> (text/code-unit-length source) 65536) (raise (invalid "Source too long"))
     (result/map-error (selector/try-read "<source>" source) invalid)))
 
-(fn/private compile-query [(query text/T)] (result/T selector/T rpc/Error)
+(fn compile-query [(query text/T)] (result/T selector/T rpc/Error)
   (if (> (text/code-unit-length query) 1024) (raise (invalid "Selector too long"))
     (result/map-error (selector/try-parse query) invalid)))
 
 ; Keep one budget per request, including repeated queries.
-(struct/private Budget [(mut units i32/T) (mut hits i32/T)])
+(struct Budget [(mut units i32/T) (mut hits i32/T)])
 
-(fn/private select-many [(queries (array/T json/T)) (source text/T)] (result/T json/T rpc/Error)
+(fn select-many [(queries (array/T json/T)) (source text/T)] (result/T json/T rpc/Error)
   (if (> (array/length queries) 32) (raise (invalid "Too many selectors"))
     (let/* [
       (budget (new Budget 4096 65536))
@@ -57,14 +57,14 @@
               (variant _ Ok (spans matches)))))))))]
       (variant _ Ok (variant json/T Array answers)))))
 
-(fn/private edit-offsets [(form reader/Form) (slot i32/T)] json/T
+(fn edit-offsets [(form reader/Form) (slot i32/T)] json/T
   (variant json/T Array (array/literal json/T
     (variant json/T Number (text/of (get form start)))
     (variant json/T Number (text/of (get form end)))
     (variant json/T Number (text/of slot)))))
 
 ; Keep one slot per rule and append later rewrite results in source order.
-(fn/private patch-preview [(expression text/T) (source text/T)] (result/T json/T rpc/Error)
+(fn patch-preview [(expression text/T) (source text/T)] (result/T json/T rpc/Error)
   (if (> (text/code-unit-length expression) 4096) (raise (invalid "Patch too long"))
     (let/* [
       (rules (try/result (selector/try-parse-patch expression :max-rules 32 :max-selector 1024) :map-error invalid))
@@ -94,7 +94,7 @@
         (new json/Member "replacements" (variant json/T Array values))
         (new json/Member "edits" (variant json/T Array edits))))))))
 
-(fn/private structural [(query text/T) (source text/T) (replacement (option/T text/T) :optional)]
+(fn structural [(query text/T) (source text/T) (replacement (option/T text/T) :optional)]
   (result/T json/T rpc/Error)
   (let/* [
     (pattern (try/result (compile-query query)))
@@ -106,7 +106,7 @@
           (let patch (try/result (selector/try-replace pattern doc value :limit 65536) :map-error invalid)
             (variant _ Ok (preview patch))))))))
 
-(fn/private invoke [(request rpc/Request)] (result/T json/T rpc/Error)
+(fn invoke [(request rpc/Request)] (result/T json/T rpc/Error)
   (match (get request method)
     ("dx/select"
       (match (get request params)
@@ -130,5 +130,5 @@
     (_ (raise (new rpc/Error {code -32601 message "Method not found"})))))
 
 ; Handles a complete JSON-RPC document without reading or writing its transport.
-(fn handle [(message text/T)] (result/T (option/T text/T) json/WriteError)
+(export/fn handle [(message text/T)] (result/T (option/T text/T) json/WriteError)
   (rpc/handle message invoke))

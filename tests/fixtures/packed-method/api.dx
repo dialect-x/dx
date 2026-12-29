@@ -1,11 +1,11 @@
-(trait Step (step [Self] Self)) ; Returns a successor of the same type.
-(trait Read :extends Step (type Item) (read [Self] Item)) ; Reads an item from a stepper.
-(trait/view (Cursor A) :of (Read (Item A)) :pack cursor) ; Packs a reader with a fixed item type.
-(trait Keep ((keep A) [Self A] A)) ; Returns a caller-supplied value.
-(trait Make (make [] Self :static)) ; Creates a value without a receiver.
+(export/trait Step (step [Self] Self)) ; Returns a successor of the same type.
+(export/trait Read :extends Step (type Item) (read [Self] Item)) ; Reads an item from a stepper.
+(export/trait/view (Cursor A) :of (Read (Item A)) :pack cursor) ; Packs a reader with a fixed item type.
+(export/trait Keep ((keep A) [Self A] A)) ; Returns a caller-supplied value.
+(export/trait Make (make [] Self :static)) ; Creates a value without a receiver.
 (import std/option :as o)
-(trait Parse (maybe-parse [i32/T] (o/T Self) :static)) ; Tries to construct a value from an integer.
-(trait Child :extends Parse) ; Inherits the static parser.
-(type/alias Count bool/T) ; Shadows the client's numeric alias.
-(trait Select ((first A B) [A B] A :static)) ; Picks the first of two values.
-(trait Choose :extends Select) ; Inherits the generic static method.
+(export/trait Parse (maybe-parse [i32/T] (o/T Self) :static)) ; Tries to construct a value from an integer.
+(export/trait Child :extends Parse) ; Inherits the static parser.
+(export/type Count bool/T) ; Shadows the client's numeric alias.
+(export/trait Select ((first A B) [A B] A :static)) ; Picks the first of two values.
+(export/trait Choose :extends Select) ; Inherits the generic static method.

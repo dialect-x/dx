@@ -9,68 +9,68 @@
 (import std/wasm)
 
 ; Keeps both function and signature indices wide after tree shaking and type interning.
-(fn/private padding [(i i32/T)] text/T
+(fn padding [(i i32/T)] text/T
   (let fields (array/init 7 (lambda [bit]
     (text/format "(p" bit (if (= (i32/& i (i32/<< 1 bit)) 0) " i32/T)" " i64/T)"))))
-    (text/format "(table pad" i " funcref 0)\n(struct R" i " [(n i32/T) " (text/join fields " ") "])\n"
-      "(fn f" i " [(r R" i ")] i32/T (get r n)) (export \"f" i "\" f" i ")")))
+    (text/format "(export/table pad" i " funcref 0)\n(export/struct R" i " [(n i32/T) " (text/join fields " ") "])\n"
+      "(export/fn f" i " [(r R" i ")] i32/T (get r n)) (export \"f" i "\" f" i ")")))
 
-(fn/private chain [(prefix text/T)] text/T
+(fn chain [(prefix text/T)] text/T
   (text/format "  (+ 1 " (text/repeat prefix 12) "x" (text/repeat ")" 14)))
 
 ; Generates a second entry at the same path with wide indices and repeated calls.
-(fn source [] text/T
+(export/fn source [] text/T
   (text/join (array/literal text/T
     "(import std/pair)"
-    "(fn unused [] i32/T 0)"
+    "(export/fn unused [] i32/T 0)"
     (text/join (array/init 128 padding) "\n")
-    "(fn divide [(x i32/T)] i32/T (i32// 42 x))"
+    "(export/fn divide [(x i32/T)] i32/T (i32// 42 x))"
     "(export \"divide\" divide)"
-    "(fn caller [(x i32/T)] i32/T"
+    "(export/fn caller [(x i32/T)] i32/T"
     "  (+ 1 (divide x)))"
     "(export \"caller\" caller)"
-    "(fn make [(n i32/T)] (-> i32/T i32/T) (lambda [x] (i32// n x)))"
-    "(fn twice [(a i32/T) (b i32/T)] i32/T"
+    "(export/fn make [(n i32/T)] (-> i32/T i32/T) (lambda [x] (i32// n x)))"
+    "(export/fn twice [(a i32/T) (b i32/T)] i32/T"
     "  (let f (make 42)"
     "    (+ (f a) (apply f b))))"
     "(export \"twice\" twice)"
-    "(fn native [(x i32/T)] i32/T"
+    "(export/fn native [(x i32/T)] i32/T"
     "  (+ 1 (apply (ref/func divide) x)))"
     "(export \"native\" native)"
-    "(fn lifted [(n i32/T)] i32/T"
+    "(export/fn lifted [(n i32/T)] i32/T"
     "  (let f (lambda [(x i32/T)] i32/T (i32// n x))"
     "    (+ (f 2) (apply f 0))))"
     "(export \"lifted\" lifted)"
-    "(table slots funcref 3)"
-    "(fn wrong [] i32/T 12)"
+    "(export/table slots funcref 3)"
+    "(export/fn wrong [] i32/T 12)"
     "(elements slots 0 [divide wrong])"
-    "(fn dispatch [(i i32/T) (n i32/T)] i32/T"
+    "(export/fn dispatch [(i i32/T) (n i32/T)] i32/T"
     "  (+ 1 (table/call slots i [i32/T] i32/T n)))"
     "(export \"dispatch\" dispatch)"
-    "(fn tail [(i i32/T)] i32/T"
+    "(export/fn tail [(i i32/T)] i32/T"
     "  (do 0 (table/call slots i [i32/T] i32/T 2)))"
     "(export \"tail\" tail)"
-    "(fn split [] (pair/T i32/T i64/T)"
+    "(export/fn split [] (pair/T i32/T i64/T)"
     "  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))"
     "(export/values \"split\" split)"
     "(fn main [] unit/T ())"
-    "(fn/private down [(x i32/T)] i32/T (if (= x 0) (trap) (- x 1)))"
-    "(fn/private repeat [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T"
+    "(fn down [(x i32/T)] i32/T (if (= x 0) (trap) (- x 1)))"
+    "(fn repeat [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T"
     (chain "(apply f ")
-    "(fn chain [(x i32/T)] i32/T (repeat (ref/func down) x))"
+    "(export/fn chain [(x i32/T)] i32/T (repeat (ref/func down) x))"
     "(export \"chain\" chain)"
-    "(fn named [(x i32/T)] i32/T"
+    "(export/fn named [(x i32/T)] i32/T"
     (chain "(apply (ref/func down) ")
     "(export \"named\" named)"
-    "(fn move [(count i32/T)] unit/T"
+    "(export/fn move [(count i32/T)] unit/T"
     "  (let xs (array/literal R127)"
     "    (array/copy xs 0 xs 0 count)))"
     "(export \"move\" move)") "\n"))
 
-(struct/private Queries [(offsets (vector/T text/T)) (sites (vector/T text/T))])
+(struct Queries [(offsets (vector/T text/T)) (sites (vector/T text/T))])
 
 ; Compares every byte of the instruction and the next mapping with the locator.
-(fn/private span [(run e/T) (out Queries) (offset i32/T) (width i32/T) (body i32/T)
+(fn span [(run e/T) (out Queries) (offset i32/T) (width i32/T) (body i32/T)
   (line i32/T) (column i32/T) (hex bool/T)] unit/T
   (iter/for-each (iter/range 0 (+ width 1)) (lambda [i]
     (let/* [
@@ -83,7 +83,7 @@
         (vector/push (get out offsets) (if (and hex (! next)) (e/hex at) (text/of-i32 at)))
         (vector/push (get out sites) (text/format "main.dx:" (+ row 1) ":" (+ col 1))))))))
 
-(fn/private copy [(run e/T) (out Queries)] unit/T
+(fn copy [(run e/T) (out Queries)] unit/T
   (let/* [
     (at (e/instruction run "move" "array.copy"))
     (bytes (get run bytes))
@@ -100,7 +100,7 @@
       (span run out at 6 (- line 1) line 4 false))))
 
 ; Checks the index width and the retained table number without assuming the type order.
-(fn/private call [(run e/T) (out Queries) (name text/T) (opcode i32/T)
+(fn call [(run e/T) (out Queries) (name text/T) (opcode i32/T)
   (label text/T) (column i32/T) (which i32/T :default 0) (inside-let bool/T :default false)] i32/T
   (let/* [
     (op (match opcode (16 "call") (17 "call_indirect") (19 "return_call_indirect") (20 "call_ref") (_ (trap))))
@@ -116,7 +116,7 @@
       (span run out at (if table (+ width 1) width) (if inside-let (- line 1) line) line column true)
       at)))
 
-(fn/private direct [(run e/T) (out Queries)] unit/T
+(fn direct [(run e/T) (out Queries)] unit/T
   (let/* [
     (at (call run out "caller" 16 "  (+ 1 (divide " 7))
     (exports (match (wasm/exports (get run bytes)) ((Ok values) values) (_ (trap))))
@@ -137,7 +137,7 @@
       (e/failure run "native 0" (call run out "native" 20 "  (+ 1 (apply (ref/func divide)" 7) :frame 1 :callee callee)
       (e/failure run "lifted 42" (call run out "lifted" 16 "    (+ (f 2)" 13 :which 1 :inside-let true) :frame 1))))
 
-(fn/private dispatch [(run e/T) (out Queries)] unit/T
+(fn dispatch [(run e/T) (out Queries)] unit/T
   (let/* [
     (indirect (call run out "dispatch" 17 "  (+ 1 (table/call " 7))
     (tail (call run out "tail" 19 "  (do 0 (table/call " 8))
@@ -154,7 +154,7 @@
           (e/failure run (text/format "tail " i) tail))))
       (e/failure run "split" split))))
 
-(fn/private repeated [(run e/T) (name text/T) (function text/T) (prefix text/T)] unit/T
+(fn repeated [(run e/T) (name text/T) (function text/T) (prefix text/T)] unit/T
   (let/* [
     (line (e/line run (text/format "  (+ 1 " prefix)))
     (inner (e/instruction run function "call_ref"))
@@ -169,7 +169,7 @@
         (e/failure run (text/format name " " i) (if (= i 11) outer inner) :frame 1))))))
 
 ; Checks call and copy spans, including the caller frames of two repeated applications.
-(fn verify [(run e/T)] unit/T
+(export/fn verify [(run e/T)] unit/T
   (let out (new Queries (vector/create) (vector/create))
     (do
       (repeated run "chain" "repeat" "(apply f ")

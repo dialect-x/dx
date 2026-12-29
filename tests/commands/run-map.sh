@@ -47,10 +47,10 @@ locations() {
   tail -c "$(wc -c <../expected)" ../err | cmp ../expected -
 }
 
-printf %s '(fn divide [(n i32/T)] i32/T
+printf %s '(export/fn divide [(n i32/T)] i32/T
   (+ 1
     (i32// 42 n)))
-(fn make [(n i32/T)] (-> i32/T i32/T)
+(export/fn make [(n i32/T)] (-> i32/T i32/T)
   (lambda [x]
     (i32// n x)))' >../math
 cp ../math math.dx

@@ -9,9 +9,9 @@
 (import std/source-map :as sm)
 (import std/text)
 
-(struct/private Sidecar [(version i32/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
+(struct Sidecar [(version i32/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
 
-(fn/private hex [(s text/T) (at i32/T) (n i32/T)] (result/T i32/T text/T)
+(fn hex [(s text/T) (at i32/T) (n i32/T)] (result/T i32/T text/T)
   (if (= at (text/code-unit-length s))
     (if (= at 2) (variant _ Err s) (variant _ Ok n))
     (let/* [
@@ -25,20 +25,20 @@
         (hex s (+ at 1) (+ (* n 16) digit))))))
 
 ; Parses a decimal or hexadecimal module offset that fits in a signed 32-bit integer.
-(fn parse-offset [(s text/T)] (result/T i32/T text/T)
+(export/fn parse-offset [(s text/T)] (result/T i32/T text/T)
   (if (or (text/starts-with s "0x") (text/starts-with s "0X"))
     (hex s 2 0)
     (match (text/parse-i32 s)
       ((Some n) :when (>= n 0) (variant _ Ok n))
       (_ (variant _ Err s)))))
 
-(fn/private one-based [(n i32/T)] i64/T
+(fn one-based [(n i32/T)] i64/T
   (i64/+ (i64/from-i32 n) (i64/literal "1")))
 
 ; Selects point lookups, all segments or the effective offsets for a one-based source line.
-(enum Query (Points (array/T i32/T)) (Segments) (Source text/T i64/T))
+(export/enum Query (Points (array/T i32/T)) (Segments) (Source text/T i64/T))
 
-(fn/private forward [(segments bool/T) (args (array/T text/T))] (result/T Query text/T)
+(fn forward [(segments bool/T) (args (array/T text/T))] (result/T Query text/T)
   (if segments
     (if (= (array/length args) 0) (variant _ Ok (variant _ Segments))
       (raise "cannot combine --segments with offsets"))
@@ -47,7 +47,7 @@
         :map-error (lambda [arg] (text/format "invalid offset " arg)))
         (variant _ Ok (variant _ Points offsets))))))
 
-(fn/private query [(segments bool/T) (source (option/T text/T)) (args (array/T text/T))] (result/T Query text/T)
+(fn query [(segments bool/T) (source (option/T text/T)) (args (array/T text/T))] (result/T Query text/T)
   (match source
     ((None) (forward segments args))
     ((Some path)
@@ -60,7 +60,7 @@
               (_ (raise (text/format "invalid source line " number)))))
           (_ (raise "expected --source URL LINE")))))))
 
-(fn/private display [(sources (array/T text/T)) (offset i32/T) (location (option/T sm/Location))
+(fn display [(sources (array/T text/T)) (offset i32/T) (location (option/T sm/Location))
   (machine bool/T) (listing bool/T)] (result/T text/T text/T)
   (let position (match location
     ((None) (if machine "\"source\":null,\"line\":null,\"column\":null" "unmapped"))
@@ -74,7 +74,7 @@
       (if machine (text/format "{\"offset\":" offset "," position "}")
         (if listing (text/format offset "\t" position) position)))))
 
-(fn/private reverse [(index sm/Index) (sources (array/T text/T)) (path text/T) (target i64/T)
+(fn reverse [(index sm/Index) (sources (array/T text/T)) (path text/T) (target i64/T)
   (machine bool/T)] (result/T (array/T text/T) text/T)
   ; Validate even the rows hidden by a later marker at the same byte.
   (match (iter/find-map (sm/segments index) (lambda [s]
@@ -92,7 +92,7 @@
           (display sources (get s offset) (get s location) machine true))))))))
 
 ; Resolves a complete source map request before returning any output lines.
-(fn resolve [(input text/T) (request Query) (machine bool/T :default false)] (result/T (array/T text/T) text/T)
+(export/fn resolve [(input text/T) (request Query) (machine bool/T :default false)] (result/T (array/T text/T) text/T)
   (let map (try/result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
     (if (!= (get map version) 3) (variant _ Err "expected source map version 3")
       (match (sm/try-decode (get map mappings))
@@ -110,7 +110,7 @@
                 (array/try-of-iter (iter/map (sm/segments index) (lambda [segment]
                   (display sources (get segment offset) (get segment location) machine true))))))))))))
 
-(fn/private fail [(message text/T) (code i32/T)] unit/T
+(fn fail [(message text/T) (code i32/T)] unit/T
   (do (cli/eprintln (text/format "locate: " message)) (cli/exit code)))
 
 ; Resolves byte offsets or lists the segments of a dX source map read from stdin.

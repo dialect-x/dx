@@ -4,7 +4,7 @@
 (import std/directory)
 (import std/text)
 
-(fn/private display [(entry directory/Entry)] unit/T
+(fn display [(entry directory/Entry)] unit/T
   (let suffix (match (get entry kind) ((Directory) "/") ((Symlink) "@") (_ ""))
     (cli/println (text/format (get entry name) suffix))))
 

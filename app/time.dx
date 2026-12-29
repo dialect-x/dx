@@ -6,7 +6,7 @@
 (import std/process)
 (import std/text)
 
-(fn/private run [(limit (option/T duration/T)) (program text/T) (arguments (array/T text/T))] unit/T
+(fn run [(limit (option/T duration/T)) (program text/T) (arguments (array/T text/T))] unit/T
   (let/* [
     (start (clock/now))
     (outcome (process/run program arguments))

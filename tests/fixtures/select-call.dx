@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Uses independently specified UTF-16 boundaries and scalar columns.
-(fn/private hit [(source text/T) (line i32/T) (column i32/T) (start i32/T) (end i32/T)
+(fn hit [(source text/T) (line i32/T) (column i32/T) (start i32/T) (end i32/T)
   (head text/T :default "") (name text/T :default "") (replacement text/T :default "")] text/T
   (text/format "{\"path\":\"code.dx\",\"line\":" line ",\"column\":" column
     ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote (text/slice-code-units source start end))
@@ -12,7 +12,7 @@
     (if (text/= name "") "" (text/format ",\"name\":" (json/quote name)))
     (if (text/= replacement "") "" (text/format ",\"replacement\":" (json/quote replacement))) "}\n"))
 
-(fn/private fields [] unit/T
+(fn fields [] unit/T
   (let/* [
     (fields (example/source "fields"))
     (heads (example/source "heads"))]
@@ -31,7 +31,7 @@
         (hit heads 1 62 61 69 :head "f" :name "🙂"))))))
 
 ; Writes the expected source after each edit and the exact JSON Lines for each query.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let/* [
     (source (example/source "calls"))
     (edited (text/replace source "(g (g x))" "(z (z x))"))
@@ -44,9 +44,9 @@
       (file/save "parameter" (hit source 2 13 28 29))
       (file/save "outer" (hit source 3 15 52 61 :head "g" :name "g"))
       (file/save "argument" (hit source 3 21 58 59))
-      (file/save "private" (hit source 4 24 88 93 :head "g" :name "1"))
+      (file/save "exported" (hit source 4 23 87 92 :head "g" :name "1"))
       (file/save "binding" (hit source 2 12 27 32 :head "x" :name "T"))
       (file/save "preview" (text/format
         (hit source 3 16 53 54 :replacement "z")
         (hit source 3 19 56 57 :replacement "z")))
-      (file/save "remaining" (hit literal 4 25 89 90)))))
+      (file/save "remaining" (hit literal 4 24 88 89)))))

@@ -7,30 +7,30 @@
 (import std/result)
 (import std/text)
 
-(fn/private (require A E) [(value (result/T A E)) (name text/T)] A
+(fn (require A E) [(value (result/T A E)) (name text/T)] A
   (match value
     ((Ok item) item)
     (_ (do (cli/eprintln (text/format "Cannot decode " name)) (cli/exit 1) (trap)))))
 
-(fn/private read [(name text/T)] text/T
+(fn read [(name text/T)] text/T
   (require (cli/read-file-text name) name))
 
-(fn/private check [(ok bool/T) (name text/T)] unit/T
+(fn check [(ok bool/T) (name text/T)] unit/T
   (if ok () (do (cli/eprintln (text/format "Unexpected output for " name "\n" (read name))) (cli/exit 1))))
 
-(fn/private exact [(name text/T) (expected text/T)] unit/T
+(fn exact [(name text/T) (expected text/T)] unit/T
   (check (text/= (read name) expected) name))
 
-(fn/private contains [(name text/T) (part text/T)] unit/T
+(fn contains [(name text/T) (part text/T)] unit/T
   (check (text/contains (read name) part) name))
 
-(fn/private excludes [(name text/T) (part text/T)] unit/T
+(fn excludes [(name text/T) (part text/T)] unit/T
   (check (! (text/contains (read name) part)) name))
 
-(fn/private lines [(name text/T)] (array/T text/T)
+(fn lines [(name text/T)] (array/T text/T)
   (text/split (text/trim-end (read name)) "\n"))
 
-(fn/private inventory [] unit/T
+(fn inventory [] unit/T
   (let/* [
     (names (array/sorted (lines "names")))
     (adapter (array/filter names (lambda [name]
@@ -39,13 +39,13 @@
       (check (text/= (text/join names "\n") (text/join (array/sorted (lines "command")) "\n")) "command")
       (check (text/= (text/join adapter "\n") (text/join (array/sorted (lines "adapter")) "\n")) "adapter"))))
 
-(fn/private protocol [(line text/T)] text/T
+(fn protocol [(line text/T)] text/T
   (let/* [
     (row (require (json/read line) "selection"))
     (source (require (json/decode-field row "text" json/decode-text) "text"))]
     (require (json/decode-text (require (json/read source) "source")) "name")))
 
-(fn/private catalog [] unit/T
+(fn catalog [] unit/T
   (let/* [
     (names (text/format (text/join (array/map (lines "selection") protocol) "\n") "\n"))
     (header "name,area,coverage\n")
@@ -65,7 +65,7 @@
       (exact "description" "CSV records, fields and streams\n")
       (exact "override" (read "description")))))
 
-(fn/private help [] unit/T
+(fn help [] unit/T
   (do
     (exact "greet" "greet 1.0\n")
     (exact "version" "test-report 0.1.0\n")
@@ -85,7 +85,7 @@
     (exact "complete-list" "protocols\u0000")
     (exact "complete-show" "jsonrpc\u0000")))
 
-(fn/private errors [] unit/T
+(fn errors [] unit/T
   (do
     (contains "greet-short" "unknown option '-V'")
     (contains "greet-typo" "Did you mean '--help'?")

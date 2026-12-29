@@ -8,10 +8,10 @@
 (import std/markdown)
 (import std/text)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private page [(path text/T) (term text/T)] unit/T
+(fn page [(path text/T) (term text/T)] unit/T
   (match (cli/read-file-text path :follow false)
     ((Err _) (fail (text/format "Cannot read guide: " path)))
     ((Ok source)

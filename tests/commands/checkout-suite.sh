@@ -27,7 +27,7 @@ cat >suite.test.dx <<'DX'
 (test "runtime" (= (dep/value) 42))
 DX
 change() {
-  printf '(fn value [] i32/T %s)' "$1" >dep.dx
+  printf '(export/fn value [] i32/T %s)' "$1" >dep.dx
   touch -t 200001010000 dep.dx
 }
 passes() {
@@ -88,7 +88,7 @@ unset DX_COMPILER
 example() {
   printf '%s\r\n' '; Doubles a number.' '; @example' '; ```dx' \
     "; (test \"double\" (= (twice $1) 42))" '; ```' \
-    '(fn twice [(x i32/T)] i32/T (+ x x))' '(test "ordinary" true)' >example.dx
+    '(export/fn twice [(x i32/T)] i32/T (+ x x))' '(test "ordinary" true)' >example.dx
   touch -t 200001010000 example.dx
 }
 both=$'ok example.dx · double\nok example.dx · ordinary\n2 passed, 0 failed, 0 file errors\n'
@@ -252,7 +252,7 @@ results=
 set -C
 {
   echo '(global (mut seen) i32/T 0)'
-  echo '(fn/private once [] bool/T (do (global/set seen (+ (global/get seen) 1)) (= (global/get seen) 1)))'
+  echo '(fn once [] bool/T (do (global/set seen (+ (global/get seen) 1)) (= (global/get seen) 1)))'
   for ((i=0; i<137; i++)); do
     printf '(test "case %d" (once))\n' "$i"
     results+="ok singles.test.dx · case $i"$'\n'

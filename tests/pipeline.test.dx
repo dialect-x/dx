@@ -8,18 +8,18 @@
 (import std/result)
 (import std/text :as t)
 
-(fn/private (id A) [(value A)] A value)
+(fn (id A) [(value A)] A value)
 
-(fn/private plus [(n i32/T) (amount i32/T :default 1)] i32/T
+(fn plus [(n i32/T) (amount i32/T :default 1)] i32/T
   (+ n amount))
 
-(fn/private (mark Phantom) [(value i32/T)] i32/T value)
+(fn (mark Phantom) [(value i32/T)] i32/T value)
 
 (test "repeated generic stages preserve a downstream constructor hint"
   (let (value (option/T i32/T)) (|> (variant _ None) id (id) id)
     (match value ((None) true) (_ false))))
 
-(fn/private value-present [(item (option/T i32/T))] bool/T
+(fn value-present [(item (option/T i32/T))] bool/T
   (match item ((Some _) true) (_ false)))
 
 (test "a mixed pipeline supplies an initial constructor hint and preserves captured values"
@@ -68,15 +68,15 @@
   (let twice (lambda [(x i32/T)] (* x 2))
     (= (|> 22 (- 1) twice id) 42)))
 
-(struct/private Log [(mut n i32/T)])
+(struct Log [(mut n i32/T)])
 
-(fn/private note [(log Log) (digit i32/T)] i32/T
+(fn note [(log Log) (digit i32/T)] i32/T
   (do (set log n (+ (* (get log n) 10) digit)) digit))
 
-(fn/private add [(a i32/T) (b i32/T) (log Log)] i32/T
+(fn add [(a i32/T) (b i32/T) (log Log)] i32/T
   (do (note log 3) (+ a b)))
 
-(fn/private make-adder [(n i32/T)] (-> i32/T i32/T)
+(fn make-adder [(n i32/T)] (-> i32/T i32/T)
   (lambda [x] (+ n x)))
 
 (test "apply stages call the incoming value with zero or more written arguments"
@@ -152,7 +152,7 @@
     (n (|> (array/literal i32/T (note log 1) 0 42) (array/get (note log 2))))]
     (and (= n 42) (= (get log n) 12))))
 
-(fn/private increment [(input (result/T i32/T i32/T)) (log Log)] (result/T i32/T i32/T)
+(fn increment [(input (result/T i32/T i32/T)) (log Log)] (result/T i32/T i32/T)
   (variant _ Ok (|> input try/result (add (note log 2) log))))
 
 (test "result propagation stops before later arguments and calls"
@@ -170,7 +170,7 @@
       (match (step (variant _ None)) ((None) true) (_ false))
       (match (step (variant _ Some 41)) ((Some 42) true) (_ false)))))
 
-(fn/private unpack [(input (result/T (option/T i32/T) bool/T)) (log Log)] (result/T i32/T i32/T)
+(fn unpack [(input (result/T (option/T i32/T) bool/T)) (log Log)] (result/T i32/T i32/T)
   (variant _ Ok (|> input
     (try/result :map-error (lambda [flag] (note log (if flag 1 2))))
     (try/option :error (note log 3))
@@ -186,7 +186,7 @@
       (match (unpack (variant _ Ok (variant _ None)) log) ((Err 3) true) (_ false))
       (= (get log n) 13))))
 
-(fn/private exit [(log Log)] i32/T
+(fn exit [(log Log)] i32/T
   (|> (return 42) (add (note log 1) log) plus))
 
 (test "return in the input skips all stages and later arguments"

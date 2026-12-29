@@ -1,24 +1,24 @@
 (import std/serial :as s)
 (import std/array)
 
-(type/alias/private Work (s/T i32/T))
-(struct/private Entry [(ticket s/Ticket) (state Work)])
-(struct/private Run [(lease s/Lease) (item i32/T) (state Work)])
+(type/alias Work (s/T i32/T))
+(struct Entry [(ticket s/Ticket) (state Work)])
+(struct Run [(lease s/Lease) (item i32/T) (state Work)])
 
-(fn/private create [(limit i32/T)] Work
+(fn create [(limit i32/T)] Work
   (match ((s/create i32/T) limit) ((Some work) work) (_ (trap))))
 
-(fn/private add [(work Work) (item i32/T)] Entry
+(fn add [(work Work) (item i32/T)] Entry
   (match (s/submit work item)
     ((Accepted ticket state) (new Entry ticket state))
     (_ (trap))))
 
-(fn/private begin-job [(work Work)] Run
+(fn begin-job [(work Work)] Run
   (match (s/dispatch work)
     ((Start lease item state) (new Run lease item state))
     (_ (trap))))
 
-(fn/private finish [(run Run)] Work
+(fn finish [(run Run)] Work
   (match (s/complete (get run state) (get run lease))
     ((Completed state) state)
     (_ (trap))))

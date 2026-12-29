@@ -8,10 +8,10 @@
 
 ; Identifies one WIT interface or world by its qualified path and exact version.
 ; The path includes the namespace and package but excludes the `@` and version.
-(struct T [(path text/T) (version semver/T)])
+(export/struct T [(path text/T) (version semver/T)])
 
 ; Case 0 starts a word, 1 requires lowercase and 2 requires uppercase.
-(fn/private scan [(s text/T) (i i32/T) (case i32/T) (allow-upper bool/T)] bool/T
+(fn scan [(s text/T) (i i32/T) (case i32/T) (allow-upper bool/T)] bool/T
   (if (= i (text/code-unit-length s)) (> case 0)
     (match (text/code-unit-at s i)
       ((:range 97 122) (and (!= case 2) (scan s (+ i 1) 1 allow-upper)))
@@ -21,16 +21,16 @@
       (_ false))))
 
 ; Checks a lowercase identifier with hyphen-separated words that start with a letter.
-(fn is-identifier [(name text/T)] bool/T
+(export/fn is-identifier [(name text/T)] bool/T
   (scan name 0 0 false))
 
 ; Checks a WIT label for a type, field, case or function, such as `status-code` or `DNS-error`.
 ; Each hyphen-separated word is entirely lowercase or entirely uppercase and starts with a letter.
-(fn is-label [(name text/T)] bool/T
+(export/fn is-label [(name text/T)] bool/T
   (scan name 0 0 true))
 
 ; Checks a WIT function name, including resource names such as `[method]file.read` and `[constructor]file`.
-(fn is-function-name [(name text/T)] bool/T
+(export/fn is-function-name [(name text/T)] bool/T
   (if (text/starts-with name "[")
     (match (text/split-once name "]")
       ((Some ["[constructor" resource]) (is-label resource))
@@ -42,22 +42,22 @@
     (is-label name)))
 
 ; Identifies a WIT package by its namespace, name and exact semantic version.
-(struct Package [(path text/T) (version semver/T)])
+(export/struct Package [(path text/T) (version semver/T)])
 
-(fn/private package-path [(path text/T)] bool/T
+(fn package-path [(path text/T)] bool/T
   (match (text/split-once path ":")
     ((Some [ns lib]) (and (is-identifier ns) (is-identifier lib)))
     (_ false)))
 
 ; Rejects a second version separator before validating the path or parsing the version.
-(fn/private versioned [(id text/T)] (option/T (pair/T text/T text/T))
+(fn versioned [(id text/T)] (option/T (pair/T text/T text/T))
   (let parts (text/split-once id "@")
     (match parts
       ((Some [_ version]) :when (text/contains version "@") (variant _ None))
       (_ parts))))
 
 ; Parses a complete `namespace:package@version` without accepting a member path.
-(fn parse-package [(id text/T)] (option/T Package)
+(export/fn parse-package [(id text/T)] (option/T Package)
   (match (versioned id)
     ((Some [path version]) :when (package-path path)
       (match (semver/try-parse version)
@@ -66,7 +66,7 @@
     (_ (variant _ None))))
 
 ; Parses a complete `namespace:package/name@version` without normalizing the version.
-(fn parse [(id text/T)] (option/T T)
+(export/fn parse [(id text/T)] (option/T T)
   (match (versioned id)
     ((Some [path version])
       (match (text/split-once path "/")
@@ -77,7 +77,7 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-(fn/private display [(id T)] text/T
+(fn display [(id T)] text/T
   (text/format (get id path) "@" (get id version)))
 
 (impl text/Display T (display display))

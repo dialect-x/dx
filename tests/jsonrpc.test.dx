@@ -1,7 +1,7 @@
 (import std/json)
 (import std/jsonrpc :as rpc)
 
-(fn/private parse [(source text/T)] json/T
+(fn parse [(source text/T)] json/T
   (match (json/read source) ((Ok value) value) (_ (trap))))
 
 (test "read-message wraps calls and notifications without changing exact IDs"

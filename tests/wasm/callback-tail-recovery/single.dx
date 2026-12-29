@@ -2,7 +2,7 @@
 (import std/array)
 (import std/text)
 
-(fn/private aggregate [(name text/T) (type text/T) (body text/T) (result text/T)] unit/T
+(fn aggregate [(name text/T) (type text/T) (body text/T) (result text/T)] unit/T
   (fixture/emit name
     (text/format
       "(module\n"
@@ -18,13 +18,13 @@
       "  (func (export \"missing\") (result i32) call $run ref.is_null))\n"
       "(assert_return (invoke \"missing\") (i32.const 0))")))
 
-(fn/private expect [(name text/T) (value i32/T)] text/T
+(fn expect [(name text/T) (value i32/T)] text/T
   (if (= value 0)
     (text/format "(assert_trap (invoke \"" name "\") \"null\")\n")
     (text/format "(assert_return (invoke \"" name "\") (i32.const " value "))\n")))
 
 ; An alternate provider distinguishes a static call from a call through the parameter.
-(fn/private observe [(actual text/T) (caller text/T) (mode text/T)] text/T
+(fn observe [(actual text/T) (caller text/T) (mode text/T)] text/T
   (let/* [
     (direct (text/= mode "known"))
     (dynamic (text/= mode "local"))]
@@ -42,7 +42,7 @@
       (expect "other" (if direct 12 (if dynamic 37 0)))
       (expect "empty" (if direct 12 0)))))
 
-(fn/private generate-case [(mode text/T) (kind text/T) (actual text/T) (caller text/T) (valid bool/T)] unit/T
+(fn generate-case [(mode text/T) (kind text/T) (actual text/T) (caller text/T) (valid bool/T)] unit/T
   (let/* [
     (callee (match mode
       ("known" "ref.func $get")
@@ -62,7 +62,7 @@
       (if valid opcode "invalid") "" (if valid (observe actual caller mode) ""))))
 
 ; Generates single-result tail calls with widened, narrowed and unrelated reference types.
-(fn generate [] unit/T
+(export/fn generate [] unit/T
   (do
     (aggregate "record" "(struct (field i32))" "i32.const 12 struct.new $item" "structref")
     (aggregate "array" "(array (mut i32))" "i32.const 2 array.new_default $item" "arrayref")

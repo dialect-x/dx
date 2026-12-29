@@ -11,13 +11,13 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Entry [(token reader/Form) (id i32/T)])
-(struct/private State [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T))
+(struct Entry [(token reader/Form) (id i32/T)])
+(struct State [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T))
   (locals (map/T i32/T Entry)) (rows (vector/T text/T))])
 
 ; Prepend tokens in document order so the last occurrence at each start wins.
 ; The token count marks the end of each chain.
-(fn/private index [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
+(fn index [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
   (if (= i (array/length tokens)) ()
     (let slot (i32/rem-unsigned (get (array/get tokens i) start) (array/length heads))
       (do
@@ -27,7 +27,7 @@
 
 ; Record shorthand expands a keyword into distinct field and local tokens.
 ; Accept that exact expansion for provenance and still resolve reads by binder identity.
-(fn/private corresponds [(original reader/Form) (token reader/Form)] bool/T
+(fn corresponds [(original reader/Form) (token reader/Form)] bool/T
   (or (ref/same original token)
     (and (= (get original end) (get token end))
       (match (get original value)
@@ -35,18 +35,18 @@
           (match (get token value) ((Symbol local) (text/= local name)) (_ false)))
         (_ false)))))
 
-(fn/private written-in [(state State) (token reader/Form) (i i32/T)] bool/T
+(fn written-in [(state State) (token reader/Form) (i i32/T)] bool/T
   (let tokens (get state tokens)
     (if (= i (array/length tokens)) false
       (let original (array/get tokens i)
         (if (= (get original start) (get token start)) (corresponds original token)
           (written-in state token (array/get (get state next) i)))))))
 
-(fn/private written [(state State) (token reader/Form)] bool/T
+(fn written [(state State) (token reader/Form)] bool/T
   (let heads (get state heads)
     (written-in state token (array/get heads (i32/rem-unsigned (get token start) (array/length heads))))))
 
-(fn/private declare [(state State) (token reader/Form)] unit/T
+(fn declare [(state State) (token reader/Form)] unit/T
   (match (get token value)
     ((Symbol name) :when (and (! (text/= name "_")) (written state token))
       (let/* [
@@ -59,7 +59,7 @@
             (vector/push (get state rows) (text/format " (bind " id " " (json/quote name) " " at " " (get token end) ")"))))))
     (_ ())))
 
-(fn/private project [(state State) (p declaration/Pattern)] unit/T
+(fn project [(state State) (p declaration/Pattern)] unit/T
   (let visit (lambda [(child declaration/Pattern)] unit/T (project state child))
     (match (get p op)
       ((Bind) (declare state (get p form)))
@@ -74,10 +74,10 @@
       ((Or items) (apply visit (get (array/get items 0) pattern)))
       (_ ()))))
 
-(fn/private parameters [(state State) (params (array/T declaration/Parameter))] unit/T
+(fn parameters [(state State) (params (array/T declaration/Parameter))] unit/T
   (array/for-each params (lambda [param] (declare state (get param token)))))
 
-(fn/private inspect [(state State) (expr body/Expr)] unit/T
+(fn inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Lambda params _) (parameters state params))
     ((Let bindings _) (array/for-each bindings (lambda [b] (declare state (get b token)))))
@@ -95,7 +95,7 @@
 ; The optional observer follows `demand/inspect` order in checked entry bodies and tests.
 ; The observer must leave checked bodies unchanged.
 ; The written token index reflects the document at the start of the walk.
-(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
+(export/fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
   (observe (option/T (-> body/Expr unit/T)) :optional)]
   (result/T text/T text/T)
   (let/* [

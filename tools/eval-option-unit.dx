@@ -3,7 +3,7 @@
 (import std/option)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T unit/T))
+(export/import/fn value "expr" "value" [] (option/T unit/T))
 
 ; Displays the constructor even though its payload has only one possible value.
 (fn main [] unit/T

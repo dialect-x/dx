@@ -80,7 +80,7 @@ Each instance allocates inline segment elements once and repeated reads create f
 
 ## Private element segments
 
-Use `(passive-elements/private seed Row [(new Row 42)])` to keep a segment in its declaring namespace.
+Use `(passive-elements seed Row [(new Row 42)])` to keep a segment in its declaring namespace.
 The owner can use a private element type and initialize tables or arrays from the segment.
 Other namespaces can call a public function that reads the entries but cannot access or drop the segment directly.
 Public and private segments share one set of names within each namespace.

@@ -12,14 +12,14 @@
     ((x (p/T _ bool/T)) (new {first (step x) second true}))]
     (and (= (get x first) 42) (get x second))))
 
-(type/alias (Outcome E A) (r/T A E))
+(export/type (Outcome E A) (r/T A E))
 
 (test "a fixed error type guides both branches of a local initializer"
   (let (value (Outcome text/T _))
     (if true (variant r/T Ok 42) (variant r/T Ok 0))
     (= (r/value-or value 0) 42)))
 
-(fn/private (pack A) [(item A)] (p/T A bool/T)
+(fn (pack A) [(item A)] (p/T A bool/T)
   (let (pair (p/T A _)) (p/make item true) pair))
 
 (test "a partial local keeps the enclosing type parameter"
@@ -35,7 +35,7 @@
   (and (= (let (inc (-> _ i32/T)) (lambda [x] (+ x 1)) (inc 41)) 42)
     (let (keep _) (lambda [x] x) (apply keep true))))
 
-(fn/private (run A) [(value A)] A
+(fn (run A) [(value A)] A
   (let (take (-> (p/T bool/T _) _))
     (lambda [[ok item]] (if ok item value))
     (take (p/make true value))))
@@ -43,7 +43,7 @@
 (test "a nested binding hole can refer to the surrounding type parameter"
   (and (run true) (= (run 42) 42)))
 
-(type/alias (Transform Out In) (-> In Out))
+(export/type (Transform Out In) (-> In Out))
 
 (test "a reversed callback alias guides a partially known result"
   (let value
@@ -84,9 +84,9 @@
         (p/make (+ n 1) true)))]
     (and second (= n 42) (= (array/get count 0) 1))))
 
-(type/alias (Reversed B A) (p/T A B))
+(export/type (Reversed B A) (p/T A B))
 
-(fn/private (collect A) [(x A)] i32/T
+(fn (collect A) [(x A)] i32/T
   (let/* [
     (([n items] (Reversed (array/T A) _))
       (p/make 42 (array/literal _)))
@@ -101,7 +101,7 @@
     (nested (array/literal _) 42 true)
     (and (get row second) (= (get (get row first) second) 42))))
 
-(fn/private (nested A B C) [(x A) (y B) (z C)] (p/T (p/T A B) C)
+(fn (nested A B C) [(x A) (y B) (z C)] (p/T (p/T A B) C)
   (p/make (p/make x y) z))
 
 (test "a generic result forwards a nested pattern annotation"
@@ -109,7 +109,7 @@
     (p/make (p/make (array/literal _) 42) true)
     (and ok (= (+ (array/length xs) n) 42))))
 
-(fn/private (duplicate A) [(x A)] (p/T A A)
+(fn (duplicate A) [(x A)] (p/T A A)
   (p/make x x))
 
 (test "repeated result parameters combine complementary alias hints"
@@ -122,7 +122,7 @@
     ((p/make (Reversed (array/T bool/T) _) _) (p/make (array/literal _) (array/literal _)) 42)
     (= (+ (+ (array/length xs) (array/length ys)) n) 42)))
 
-(fn/private mark [(counter (array/T i32/T)) (digit i32/T)] i32/T
+(fn mark [(counter (array/T i32/T)) (digit i32/T)] i32/T
   (do
     (array/set counter 0 (+ (* 10 (array/get counter 0)) digit))
     (array/get counter 0)))
@@ -136,10 +136,10 @@
           :first (do (mark counter 3) (array/literal _)))))]
     (and (= start 1) (= n 12) (= (array/length xs) 0) (= (array/get counter 0) 123))))
 
-(fn/private (first A B) [(row (Reversed B A))] A
+(fn (first A B) [(row (Reversed B A))] A
   (get row first))
 
-(fn/private (empty A) [(seed A)] (array/T A)
+(fn (empty A) [(seed A)] (array/T A)
   (first (p/make (array/literal _) seed)))
 
 (test "a compound argument keeps a known type while inferring its sibling"
@@ -153,14 +153,14 @@
     (first (p/make (p/make (array/literal _) 42) true))
     (= (+ (array/length xs) n) 42)))
 
-(struct (Row A B) [(value (p/T A B)) (seed A)])
+(export/struct (Row A B) [(value (p/T A B)) (seed A)])
 
 (test "a compound field guides a generic call before all record types are known"
   (let (row (Row (array/T i32/T) _))
     (new Row (p/make (array/literal _) 42) (array/literal _))
     (= (get (get row value) second) 42)))
 
-(fn/private (pick A B) [(row (p/T A B)) (stamp i32/T)] A
+(fn (pick A B) [(row (p/T A B)) (stamp i32/T)] A
   (get row first))
 
 (test "compound argument hints preserve labeled evaluation order"
@@ -172,7 +172,7 @@
           :first (do (mark counter 3) (array/literal _)))))]
     (and (= (array/length xs) 0) (= (array/get counter 0) 123))))
 
-(fn/private (choose A B) [(row (Reversed B A)) (fallback A)] A
+(fn (choose A B) [(row (Reversed B A)) (fallback A)] A
   (get row first))
 
 (test "a later argument supplies an earlier call's missing component"
@@ -183,7 +183,7 @@
   (let row (new Row (p/make (array/literal _) true) (array/literal _ 42))
     (and (get (get row value) second) (= (array/length (get (get row value) first)) 0))))
 
-(fn/private (cross A B) [(left (p/T A B)) (right (p/T A B))] (p/T A B)
+(fn (cross A B) [(left (p/T A B)) (right (p/T A B))] (p/T A B)
   (p/make (get left first) (get right second)))
 
 (test "two unfinished calls supply complementary argument types"
@@ -207,7 +207,7 @@
       :row (p/make (array/literal _) (mark count 4))))]
     (and (= (array/length xs) 0) (= (array/length ys) 0) (= (array/get count 0) 1234))))
 
-(fn/private stop [(count (array/T i32/T))] i32/T
+(fn stop [(count (array/T i32/T))] i32/T
   (let xs (choose ((p/make _ i32/T) (array/literal _) (return (mark count 1)))
     (array/literal _ (mark count 2)))
     (array/length xs)))
@@ -216,8 +216,8 @@
   (let count (array/literal _ 0)
     (and (= (stop count) 1) (= (array/get count 0) 1))))
 
-(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])
-(type/alias (Flipped B A) (Rows A B))
+(export/struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])
+(export/type (Flipped B A) (Rows A B))
 
 (test "two calls in positional fields supply complementary types"
   (let rows (new Rows
@@ -239,7 +239,7 @@
       (= (array/get (get (get rows left) first) 0) 123)
       (array/get (get (get rows right) second) 0))))
 
-(fn/private choose-step [(count (array/T i32/T)) (flag bool/T)] (-> i32/T i32/T)
+(fn choose-step [(count (array/T i32/T)) (flag bool/T)] (-> i32/T i32/T)
   (let/* [
     ((step (-> _ _)) (do (mark count 1)
       (if flag (lambda [x] (+ x 1)) (lambda [x] (- x 1)))))
@@ -253,7 +253,7 @@
     (down (choose-step count false))]
     (and (= (up 41) 42) (= (down 43) 42) (= (array/get count 0) 12341234))))
 
-(fn/private stop-before-name [(count (array/T i32/T))] (array/T bool/T)
+(fn stop-before-name [(count (array/T i32/T))] (array/T bool/T)
   (let numbers (array/literal _ (mark count 1))
     (do (return (array/literal _ (= (mark count 2) 12))) numbers)))
 
@@ -268,7 +268,7 @@
       (mark count 3)) (array/literal _ (mark count 4))))]
     (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
 
-(fn/private stop-in-prefix [(count (array/T i32/T))] i32/T
+(fn stop-in-prefix [(count (array/T i32/T))] i32/T
   (let xs (choose
     (p/make (do (return (mark count 1)) (mark count 2) (array/literal _)) true)
     (array/literal _ (mark count 3)))
@@ -310,7 +310,7 @@
       (false (array/literal _))))]
     (and (= (array/get xs 0) 42) (array/get ys 0))))
 
-(fn/private stop-in-arm [(count (array/T i32/T)) (stop bool/T)] i32/T
+(fn stop-in-arm [(count (array/T i32/T)) (stop bool/T)] i32/T
   (let xs (choose
     (p/make (if stop
       (do (return (mark count 1)) (array/literal _ false))
@@ -330,13 +330,13 @@
     (false (array/literal _))) true) (array/literal _ 42))
     (= (array/length (get (get row value) first)) 0)))
 
-(fn/private (values A) [(flag bool/T) (x A)] (array/T _)
+(fn (values A) [(flag bool/T) (x A)] (array/T _)
   (if flag (return (array/literal _)) (array/literal _ x)))
 
-(fn/private reversed-values [(flag bool/T)] _
+(fn reversed-values [(flag bool/T)] _
   (if flag (return (array/literal _ true)) (array/literal _)))
 
-(fn/private selected-values [(flag bool/T)] (array/T _)
+(fn selected-values [(flag bool/T)] (array/T _)
   (if flag
     (select (array/literal _) (array/literal _) flag)
     (array/literal _ 42)))

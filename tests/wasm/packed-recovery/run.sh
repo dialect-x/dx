@@ -11,7 +11,7 @@ done
 recover_source fields both both
 recover_source cast known known
 recover_source cast read read
-count_forms fields-all '\(struct(/private)? ' 4 -E
+count_forms fields-all '\((export/)?struct ' 4 -E
 for width in 8 16; do
   grep -Fq "(mut field0 i32/T :packed $width)" "$work/fields-all.dx"
 done

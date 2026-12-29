@@ -13,34 +13,34 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Run [(once text/T) (args (array/T text/T)) (leaf text/T) (unsaved bool/T)
+(struct Run [(once text/T) (args (array/T text/T)) (leaf text/T) (unsaved bool/T)
   (lines (iter/T (result/T text/T cli/TextReadError))) (rows (array/T sample/T))])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private (require A) [(value (result/T A text/T))] A
+(fn (require A) [(value (result/T A text/T))] A
   (match value ((Ok x) x) ((Err why) (do (fail why) (trap)))))
 
-(fn/private encode [(s text/T)] byte-array/T
+(fn encode [(s text/T)] byte-array/T
   (match (utf8/encode s) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private save [(name text/T) (s text/T)] unit/T
+(fn save [(name text/T) (s text/T)] unit/T
   (match (cli/write-file name (encode s))
     ((Ok _) ())
     (_ (fail (text/format "Cannot write " name)))))
 
-(fn/private input [(name text/T) (leaf text/T)] text/T
+(fn input [(name text/T) (leaf text/T)] text/T
   (if (text/= name "import-chain")
     (do
-      (save "main.dx" "(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))")
+      (save "main.dx" "(import std/text) (import step63) (export/fn main [] text/T (text/of-i32 (step63/value)))")
       (import-chain/create save)
       "")
     (match (cli/read-file-text leaf)
       ((Ok s) s)
       (_ (do (fail (text/format "Cannot read " leaf)) (trap))))))
 
-(fn/private single [(run Run) (source text/T) (invalid bool/T)] text/T
+(fn single [(run Run) (source text/T) (invalid bool/T)] text/T
   (let/* [
     (stdin (if (get run unsaved) (encode source) (byte-array/literal)))
     (output (process/capture-input (get run once) (get run args) stdin 16777216))
@@ -55,7 +55,7 @@
           (_ (do (fail "Invalid diagnostic text") (trap)))))
       (_ (do (fail "Unexpected one-shot checker result") (trap))))))
 
-(fn/private resident [(run Run) (target text/T) (source text/T) (invalid bool/T)] text/T
+(fn resident [(run Run) (target text/T) (source text/T) (invalid bool/T)] text/T
   (do
     (cli/println (text/format target " "
       (if (get run unsaved) (text/format "check-source " (json/quote source)) "check")))
@@ -63,7 +63,7 @@
       ((Some (Ok line)) (require (cases/diagnostic line invalid)))
       (_ (do (fail (text/format "Missing reply from " target)) (trap))))))
 
-(fn/private timed [(run Run) (row sample/T) (source text/T) (invalid bool/T) (at i32/T) (repeat bool/T)] text/T
+(fn timed [(run Run) (row sample/T) (source text/T) (invalid bool/T) (at i32/T) (repeat bool/T)] text/T
   (let/* [
     (name (get row name))
     (start (clock/now))
@@ -73,7 +73,7 @@
       (if (< at 0) () (array/set (if repeat (get row repeats) (get row edits)) at ns))
       answer)))
 
-(fn/private compare [(run Run) (source text/T) (i i32/T)] unit/T
+(fn compare [(run Run) (source text/T) (i i32/T)] unit/T
   (let/* [
     (rows (get run rows))
     (n (array/length rows))

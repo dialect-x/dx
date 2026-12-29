@@ -20,39 +20,39 @@
 (import std/wasm)
 
 ; Holds a checked expression and the selected native helper or an empty name for ordinary evaluation.
-(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (helper text/T) (pool (option/T byte-array/T))])
+(export/struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (helper text/T) (pool (option/T byte-array/T))])
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
-(enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
+(export/enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
-(fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
+(fn fresh-prefix [(expression text/T) (prefix text/T)] text/T
   (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
 
 ; Keeps one prepared standard library graph per evaluator session.
-(struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))])
+(export/struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))])
 
-(struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
+(struct Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
   (wrappers source/Cache) (mut aggregate (option/T Aggregate))])
 
 ; Each snapshot retains at most one checked constructor wrapper with its selected helper.
-(struct/private Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan) (helper text/T)])
+(struct Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan) (helper text/T)])
 
 ; Creates an empty cache for a new evaluator session.
-(fn cache [] Cache (new Cache (source/cache) (variant _ None)))
+(export/fn cache [] Cache (new Cache (source/cache) (variant _ None)))
 
 ; Supplies the standard sources and cache for one expression.
-(struct Imports [(names (array/T text/T)) (load source/Loader) (cache Cache)])
+(export/struct Imports [(names (array/T text/T)) (load source/Loader) (cache Cache)])
 
 ; Each namespace must be a single standard module name before it enters generated source.
-(fn/private standard-name [(name text/T) (i i32/T)] bool/T
+(fn standard-name [(name text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length name)) (> i 4)
     (match (text/code-unit-at name i)
       ((:range 97 122) (standard-name name (+ i 1)))
       ((:or 45 (:range 48 57)) :when (> i 4) (standard-name name (+ i 1)))
       (_ false))))
 
-(fn/private import-header [(imports Imports)] (result/T text/T text/T)
+(fn import-header [(imports Imports)] (result/T text/T text/T)
   (let lines (try/result (array/try-map (get imports names) (lambda [name] (result/T text/T text/T)
     (if (and (text/starts-with name "std/") (standard-name name 4))
       (variant _ Ok (text/format "(import " name ")\n"))
@@ -60,13 +60,13 @@
     (variant _ Ok (text/join lines ""))))
 
 ; Limits source retention and literal tracking in native evaluation streams.
-(fn short-expression [(source text/T)] bool/T (<= (text/code-unit-length source) 4096))
+(export/fn short-expression [(source text/T)] bool/T (<= (text/code-unit-length source) 4096))
 
 ; Holds the masked source of the last retained request in a native stream.
-(struct LiteralPattern [(mut value text/T)])
+(export/struct LiteralPattern [(mut value text/T)])
 
 ; Mask written strings and numbers before checking which operands survive lowering.
-(fn/private literal-pattern [(source text/T) (forms (array/T reader/Form))] text/T
+(fn literal-pattern [(source text/T) (forms (array/T reader/Form))] text/T
   (let/* [
     (out (text/builder))
     (end (array/fold forms 0 (lambda [at form]
@@ -84,7 +84,7 @@
         (text/of-builder out)))))
 
 ; The previous pattern is only a hint and the host still compares the entire module.
-(fn/private literal-edit [(prior LiteralPattern) (source text/T) (forms (array/T reader/Form))] bool/T
+(fn literal-edit [(prior LiteralPattern) (source text/T) (forms (array/T reader/Form))] bool/T
   (let/* [
     (before (get prior value))
     (after (literal-pattern source forms))]
@@ -93,7 +93,7 @@
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
 ; @param pooled Allows a separate literal pool for a native request.
 ; @param pattern Predicts pool reuse from the last short expression in a native stream.
-(fn evaluate [(expression text/T) (type-only bool/T :default false)
+(export/fn evaluate [(expression text/T) (type-only bool/T :default false)
   (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)
   (pattern (option/T LiteralPattern) :default (variant _ None))]
   (result/T T text/T)
@@ -110,7 +110,7 @@
       ((Err error) (raise (reader/format-error "<eval>" expression error))))))
 
 ; Checks a complete expression and reports empty or incomplete input as a diagnostic.
-(fn type [(expression text/T) (imports (option/T Imports) :default (variant _ None))]
+(export/fn type [(expression text/T) (imports (option/T Imports) :default (variant _ None))]
   (result/T text/T text/T)
   (match (try/result (evaluate expression :type-only true :imports imports))
     ((Typed type) (variant _ Ok type))
@@ -119,15 +119,15 @@
     ((Compiled _ _ _) (trap))))
 
 ; Preserves the checked module and the display information needed by its runtime.
-(enum Execution (Pooled byte-array/T Execution) (Scalar text/T byte-array/T) (Helper text/T text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
+(export/enum Execution (Pooled byte-array/T Execution) (Scalar text/T byte-array/T) (Helper text/T text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
 
 ; Checks the full type because the preview shape omits reference nullability.
-(fn/private array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
+(fn array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
   (if (text/= type (text/format "(array/T " element ")")) suffix
     (if (text/= type (text/format "(immutable-array/T " element ")"))
       (text/format "immutable-" suffix) "")))
 
-(fn/private reference-array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
+(fn reference-array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
   (let direct (array-helper type element suffix)
     (if (text/= direct "")
       (array-helper type (text/format "(Nullable " element ")") (text/format "nullable-" suffix))
@@ -135,14 +135,14 @@
 
 ; A preview leaf can hide nullability or a display conversion.
 ; Require each payload to store the corresponding type parameter directly.
-(fn/private direct-payload [(form reader/Form) (name text/T) (param text/T)] bool/T
+(fn direct-payload [(form reader/Form) (name text/T) (param text/T)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol tag)} {value (Symbol payload)}))
       (and (text/= tag name) (text/= payload param)))
     (_ false)))
 
 ; Pair previews read fields by name but the typed helper relies on their physical order.
-(fn/private pair-layout [(item signature/Type)] bool/T
+(fn pair-layout [(item signature/Type)] bool/T
   (match item
     ({head (Named {owner "std/pair" form {value (Group 40 (:as (:array
       {value (Symbol "struct")}
@@ -156,18 +156,18 @@
           (_ false))))
     (_ false)))
 
-(fn/private direct-pair [(item signature/Type)] bool/T
+(fn direct-pair [(item signature/Type)] bool/T
   (and (pair-layout item) (array/all (get item args) direct-field)))
 
-(fn/private direct-field [(item signature/Type)] bool/T
+(fn direct-field [(item signature/Type)] bool/T
   (! (text/= (preview/scalar-field item) "")))
 
-(fn/private constructor-field [(item signature/Type)] text/T
+(fn constructor-field [(item signature/Type)] text/T
   (match (signature/underlying item)
     ({head (Builtin) name (:as (:or "byte-array/T" "immutable-byte-array/T") name)} name)
     (_ (preview/scalar-field item))))
 
-(fn/private direct-payloads [(result signature/Type)] bool/T
+(fn direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/option" form {value (Group 40 (:array
       {value (Symbol "enum")}
@@ -185,12 +185,12 @@
         (! (text/= (constructor-field success) "")) (! (text/= (constructor-field failure) ""))))
     (_ false)))
 
-(fn/private list-type [(type text/T) (item text/T)] bool/T
+(fn list-type [(type text/T) (item text/T)] bool/T
   (or (text/= type (text/format "(list/T " item ")"))
     (text/= type (text/format "(std/list/T " item ")"))))
 
 ; The linked helper matches tags and reads a recursive tail by position.
-(fn/private list-layout [(result signature/Type)] bool/T
+(fn list-layout [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/list" form {value (Group 40 (:array
       {value (Symbol "enum")}
@@ -202,7 +202,7 @@
       (and (text/= param head) (text/= param tail)))
     (_ false)))
 
-(fn/private direct-list [(result signature/Type) (element text/T) (nullable bool/T)] bool/T
+(fn direct-list [(result signature/Type) (element text/T) (nullable bool/T)] bool/T
   (and (list-layout result)
     (match (signature/underlying (array/get (get (signature/underlying result) args) 0))
       ({head (Builtin) name "Nullable" args (:array inner)}
@@ -213,7 +213,7 @@
       (_ false))))
 
 ; Widen each selected value into the shared formatter's structural fields.
-(fn/private field-payload [(type text/T) (value text/T :default "n")] text/T
+(fn field-payload [(type text/T) (value text/T :default "n")] text/T
   (match type
     ((:or "(Nullable text/T)" "(Nullable i31/T)")
       (text/format (if (text/= type "(Nullable text/T)") "4" "5")
@@ -231,33 +231,33 @@
     ("f64/T" (text/format "1 (i64/from-i32 0) " value " (ref/null eq/T)"))
     (_ (trap))))
 
-(fn/private pair-type [(result signature/Type) (optional bool/T)] signature/Type
+(fn pair-type [(result signature/Type) (optional bool/T)] signature/Type
   (let outer (signature/underlying result)
     (if optional (signature/underlying (array/get (get outer args) 0)) outer)))
 
 ; The preview shape omits nullability, so recover it from the checked field.
-(fn/private field-type [(container signature/Type) (index i32/T) (leaf text/T)] text/T
+(fn field-type [(container signature/Type) (index i32/T) (leaf text/T)] text/T
   (let item (array/get (get container args) index)
     (if (text/= (get (signature/underlying item) name) "Nullable")
       (text/format "(Nullable " leaf ")") leaf)))
 
-(fn/private pair-declaration [(fields text/T)] text/T
+(fn pair-declaration [(fields text/T)] text/T
   (text/format "(struct " fields
     " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))"
     " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)\n"))
 
-(fn/private field-declaration [(field text/T)] text/T
+(fn field-declaration [(field text/T)] text/T
   (text/format "(struct " field
     " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"))
 
 ; Only genuine arrays with scalar leaves can use the recursive array snapshot.
-(fn/private scalar-arrays [(type signature/Type)] bool/T
+(fn scalar-arrays [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
     (_ (direct-field type))))
 
 ; Nullable wrappers disappear from the display shape, so also check every declared type.
-(fn/private tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
+(fn tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
   (do
     (match (signature/underlying type)
       ({head (Builtin) name "Nullable" args (:array inner)} (return (tree-ready inner shape)))
@@ -291,14 +291,14 @@
           (_ false)))
       (_ false))))
 
-(fn/private tree-payloads [(types (array/T signature/Type)) (shapes (array/T preview/Shape)) (at i32/T)] bool/T
+(fn tree-payloads [(types (array/T signature/Type)) (shapes (array/T preview/Shape)) (at i32/T)] bool/T
   (or (= at (array/length types))
     (and (tree-ready (array/get types at) (array/get shapes at)) (tree-payloads types shapes (+ at 1)))))
 
 ; A back edge calls its enclosing visitor with the same remaining budget.
-(struct/private Tree [(prefix text/T) (functions (vector/T text/T)) (modules (vector/T text/T))])
+(struct Tree [(prefix text/T) (functions (vector/T text/T)) (modules (vector/T text/T))])
 
-(fn/private tree-value [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
+(fn tree-value [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
   (let prefix (get state prefix)
     (match shape
       ((Ancestor id) (text/format "(" prefix "visit" id " " read " budget)"))
@@ -339,7 +339,7 @@
         (sequence-row state type shape depth read))))))
 
 ; A visible null uses a real member so the renderer never mistakes it for a clipped field.
-(fn/private tree-reference [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
+(fn tree-reference [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)} :when (! (direct-field type))
       (text/format "(match " read " (null (eq/of-ref (new " (get state prefix)
@@ -348,7 +348,7 @@
     (_ (text/format "(eq/of-ref " (tree-value state type shape depth read) ")"))))
 
 ; A null entry marks a clipped field, distinct from a widened nullable value.
-(fn/private tree-field [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T)
+(fn tree-field [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T)
   (read text/T) (label text/T :default "")] text/T
   (let/* [
     (prefix (get state prefix))
@@ -358,12 +358,12 @@
     (text/format "(if (> (array/get budget 0) 0) (do (array/set budget 0 (- (array/get budget 0) 1)) "
       "(ref/nullable " item ")) (ref/null eq/T))")))
 
-(fn/private tree-node [(prefix text/T) (name text/T) (count i32/T) (items (array/T text/T))] text/T
+(fn tree-node [(prefix text/T) (name text/T) (count i32/T) (items (array/T text/T))] text/T
   (text/format "(new " prefix "node (eq/of-ref " (json/quote name) ") " count
     " (eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") ")) 0)"))
 
 ; A pair has two independent placeholders even if neither field fits.
-(fn/private tree-pair [(state Tree) (args (array/T signature/Type)) (first preview/Shape) (second preview/Shape)
+(fn tree-pair [(state Tree) (args (array/T signature/Type)) (first preview/Shape) (second preview/Shape)
   (depth i32/T)] text/T
   (let/* [
     (left (if (< depth (preview/limit))
@@ -374,7 +374,7 @@
       "(eq/of-ref (array/literal (Nullable eq/T) " left " " right ")) 1)")))
 
 ; Read only the tag at the boundary and count one missing item for a nonempty suffix.
-(fn/private tree-list [(state Tree) (name text/T) (signature text/T) (item signature/Type)
+(fn tree-list [(state Tree) (name text/T) (signature text/T) (item signature/Type)
   (shape preview/Shape) (depth i32/T)] text/T
   (let/* [
     (fill (text/format name "fill"))
@@ -389,7 +389,7 @@
       (text/format "(let items (array/new-default (Nullable eq/T) (array/get budget 0)) "
         "(new " (get state prefix) "node (eq/of-ref \"list\") (" fill " input budget items 0) (eq/of-ref items) 0))"))))
 
-(fn/private tree-aggregate [(state Tree) (shape preview/Shape) (read text/T) (depth i32/T)] text/T
+(fn tree-aggregate [(state Tree) (shape preview/Shape) (read text/T) (depth i32/T)] text/T
   (let/* [
     (limit (- (preview/limit) depth))
     (prefix (get state prefix))]
@@ -415,7 +415,7 @@
       (_ (trap)))))
 
 ; Charge fields in display order and keep a placeholder for every clipped column.
-(fn/private tree-entry [(state Tree) (layer signature/Type) (shape preview/Shape) (depth i32/T)
+(fn tree-entry [(state Tree) (layer signature/Type) (shape preview/Shape) (depth i32/T)
   (element text/T)] text/T
   (match shape
     ((Indexed kind _ fields)
@@ -432,7 +432,7 @@
     (_ (trap))))
 
 ; Every visible element spends a slot before a child row can read its own elements.
-(fn/private sequence-row [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
+(fn sequence-row [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
   (let/* [
     (layer (signature/underlying type))
     (name (get layer name))
@@ -492,7 +492,7 @@
       "(" cursor " (array/literal i32/T 0))] (do " loop
       "(new " prefix "row " length " " at " (eq/of-ref " out ") (eq/of-ref " (json/quote label) "))))")))
 
-(fn/private tree-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+(fn tree-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (state (new Tree prefix (vector/create) (vector/create)))
     (shape (get plan shape))
@@ -513,7 +513,7 @@
     (new preview/Plan (get plan type) shape false true (array/literal text/T) qualified)))
 
 ; A null slot represents a clipped field, even when a visible field can itself hold null.
-(fn/private ordered-entry [(fields text/T) (names (array/T text/T)) (key text/T) (value text/T)] text/T
+(fn ordered-entry [(fields text/T) (names (array/T text/T)) (key text/T) (value text/T)] text/T
   (let/* [
     (width (array/length names))
     (remainder (i32/% (preview/limit) width))
@@ -528,7 +528,7 @@
     (text/format "(eq/of-ref (array/literal (Nullable eq/T) " (text/join columns " ") "))")))
 
 ; Capture the collection once and widen only the entries in its bounded snapshot.
-(fn/private snapshot-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+(fn snapshot-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (args (get (signature/underlying result) args))
     (module (match (get plan shape) ((Indexed kind 0 _) kind) ((Sequence kind 0 _) kind) (_ (trap))))
@@ -571,7 +571,7 @@
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Evaluate the pair once and represent an absent pair with a null record.
-(fn/private pair-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+(fn pair-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (shape (get plan shape))
     (optional (match shape ((Enum _ _) true) (_ false)))
@@ -593,11 +593,11 @@
       "(fn " prefix "preview [] " body ")"))]
     (new preview/Plan (get plan type) shape false true (array/literal text/T) source)))
 
-(fn/private option-type [(type text/T) (item text/T)] bool/T
+(fn option-type [(type text/T) (item text/T)] bool/T
   (or (text/= type (text/format "(option/T " item ")"))
     (text/= type (text/format "(std/option/T " item ")"))))
 
-(fn/private pair-helper [(type text/T) (result signature/Type) (a text/T) (b text/T) (optional bool/T)] text/T
+(fn pair-helper [(type text/T) (result signature/Type) (a text/T) (b text/T) (optional bool/T)] text/T
   (let/* [
     (pair (pair-type result optional))
     (left (field-type pair 0 a))
@@ -612,7 +612,7 @@
       "")))
 
 ; Preserve the outer constructor and evaluate the expression only once.
-(fn/private result-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+(fn result-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (type (signature/underlying result))
     (fields (text/format prefix "fields"))
@@ -624,7 +624,7 @@
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Capture the value once and leave any fields outside the display budget unread.
-(fn/private record-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+(fn record-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
   (match (get plan shape)
     ((Record 0 fields)
       (let/* [
@@ -646,7 +646,7 @@
     (_ (trap))))
 
 ; Bind only the visible payloads and leave one null marker for an omitted suffix.
-(fn/private enum-arm [(ctor preview/Constructor) (field text/T)] text/T
+(fn enum-arm [(ctor preview/Constructor) (field text/T)] text/T
   (let/* [
     (name (get ctor name))
     (types (array/map (get ctor types) preview/scalar-field))
@@ -661,7 +661,7 @@
       "(ref/nullable (eq/of-ref " (json/quote name) ")) " (text/join items " ") ")))")))
 
 ; Match the expression once so only the selected constructor builds a display array.
-(fn/private enum-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+(fn enum-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
   (match (get plan shape)
     ((Enum 0 choices)
       (let/* [
@@ -673,7 +673,7 @@
     (_ (trap))))
 
 ; The vector helper casts the opaque record only when its backing fields match.
-(fn/private direct-vector [(result signature/Type)] bool/T
+(fn direct-vector [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/vector" form {value (Group 40 (:array
       {value (Symbol "struct/opaque")}
@@ -686,7 +686,7 @@
     (_ false)))
 
 ; Only exact top-level shapes can use a typed helper.
-(fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
+(fn helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
     ((Sequence (:or "line-index" "bag" "sorted-array") 0 _) :when (match (signature/underlying result)
       ({head (Named {owner "std/line-index"}) args (:array)} true)
@@ -838,28 +838,28 @@
         (_ "")))
     (_ "")))
 
-(fn/private advertised [(available text/T) (name text/T)] bool/T
+(fn advertised [(available text/T) (name text/T)] bool/T
   (and (! (text/= name "")) (text/contains (text/format " " available " ") (text/format " " name " "))))
 
-(fn/private select-helper [(available text/T) (type text/T) (shape preview/Shape) (result signature/Type)] text/T
+(fn select-helper [(available text/T) (type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (if (text/= available "") ""
     (let name (helper type shape result)
       (if (advertised available name) name ""))))
 
 ; Compiles a complete expression for the selected runtime.
-(fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
+(export/fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
   (helpers text/T :default "")]
   (result/T Execution text/T)
   (execution-of (try/result (evaluate expression :imports imports :helpers helpers))))
 
 ; Only scalar and display helper requests can use the native pool protocol.
-(fn/private native-scalar [(type text/T) (shape preview/Shape)] bool/T
+(fn native-scalar [(type text/T) (shape preview/Shape)] bool/T
   (match shape
     ((Leaf (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") name)) (text/= type name))
     (_ false)))
 
 ; Selects a runtime for a checked expression without parsing or compiling the input again.
-(fn execution-of [(checked T)] (result/T Execution text/T)
+(export/fn execution-of [(checked T)] (result/T Execution text/T)
   (match checked
     ((Compiled type shape module)
       (let/* [
@@ -881,11 +881,11 @@
     ((Typed _) (trap))))
 
 ; Formats the signed result of a successful Wasm call using the original dX type.
-(fn display-scalar [(type text/T) (value i64/T)] text/T
+(export/fn display-scalar [(type text/T) (value i64/T)] text/T
   (text/format (scalar-value type value) " : " type))
 
 ; Checks whether a display helper reports truncation without a sequence length.
-(fn constructor-helper [(name text/T)] bool/T
+(export/fn constructor-helper [(name text/T)] bool/T
   (match name
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
       "i31-list" "nullable-i31-list" "nullable-text-list"
@@ -896,15 +896,15 @@
     (_ false)))
 
 ; Identifies helpers that display bounded collection snapshots.
-(fn snapshot-helper [(name text/T)] bool/T
+(export/fn snapshot-helper [(name text/T)] bool/T
   (or (text/= name "map") (text/= name "members")))
 
 ; Checks whether a selected helper reports the original sequence length.
-(fn sequence-helper [(name text/T)] bool/T
+(export/fn sequence-helper [(name text/T)] bool/T
   (or (text/= name "simd") (snapshot-helper name) (text/= name "vector") (text/ends-with name "-array")))
 
 ; Removes the checked type label from a one-line display helper result.
-(fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
+(export/fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
   (let/* [
     (suffix (text/format " : " type))
     (end (- (text/code-unit-length line) (text/code-unit-length suffix)))]
@@ -913,13 +913,13 @@
       (raise "invalid display helper result"))))
 
 ; Renders a signed scalar reply without its type label.
-(fn scalar-value [(type text/T) (value i64/T)] text/T
+(export/fn scalar-value [(type text/T) (value i64/T)] text/T
   (match type
     ("unit/T" "()")
     ("bool/T" (if (i64/= value (i64/literal "0")) "false" "true"))
     (_ (text/of-i64 value))))
 
-(fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
+(fn unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]
     (let file (get unit source)
       (or (text/= (get file path) "eval.dx")
@@ -928,7 +928,7 @@
           (_ false)))))))
 
 ; Checks the import names and every dependency of the last prepared evaluation snapshot.
-(fn current [(sources Imports)] bool/T
+(export/fn current [(sources Imports)] bool/T
   (match (get (get sources cache) previous)
     ((Some snapshot)
       (match (import-header sources)
@@ -939,7 +939,7 @@
 
 ; Generated imports, functions and structural records cannot change library trait views.
 ; Rebuild its declarations and all inference tables while retaining the expanded library units.
-(fn/private replace-expression [(prior pipeline/Prepared) (wrapper text/T) (name text/T)
+(fn replace-expression [(prior pipeline/Prepared) (wrapper text/T) (name text/T)
   (reuse (option/T source/Cache))] (result/T pipeline/Prepared text/T)
   (let/* [
     (graph (get prior graph))
@@ -953,7 +953,7 @@
     (variant _ Ok (with prior {graph updated index index}))))
 
 ; Accessors belong to the same request and must see exactly the sources used to infer the type.
-(fn/private evaluation-input [(sources Imports) (declarations text/T) (wrapper text/T)
+(fn evaluation-input [(sources Imports) (declarations text/T) (wrapper text/T)
   (name text/T) (same-request bool/T) (hint (option/T Aggregate))] (result/T pipeline/Prepared text/T)
   (let/* [
     (cache (get sources cache))
@@ -978,7 +978,7 @@
       (variant _ Ok prepared))))
 
 ; A previous wrapper is a syntax hint until the library and the new result type have both been checked.
-(fn/private predict [(imports (option/T Imports)) (prefix text/T) (available text/T)] (option/T Aggregate)
+(fn predict [(imports (option/T Imports)) (prefix text/T) (available text/T)] (option/T Aggregate)
   (let/* [
     (sources (try/option imports))
     (snapshot (try/option (get (get sources cache) previous)))
@@ -988,7 +988,7 @@
 
 ; The synthetic value function has no dX callers and the helper imports a non-null eq/T.
 ; Widen its checked result for emission without parsing another source module.
-(fn/private sequence-export [(checked graph/Checked) (target symbol/Definition)] graph/Checked
+(fn sequence-export [(checked graph/Checked) (target symbol/Definition)] graph/Checked
   (let functions (array/map (get checked functions) (lambda [item]
     (let sig (get item signature)
       (if (! (ref/same (get sig definition) target)) item
@@ -1002,12 +1002,12 @@
     (with checked {functions functions})))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
+(fn compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
   (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false) (retry bool/T :default false)] (result/T T text/T)
   (let/* [
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
     (name (text/format prefix "value"))
-    (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
+    (header (text/format declarations "(fn " name " [] _ :effects []\n"))
     (hint (if (or retry type-only (option/is-some planned) (! pooled) (! (short-expression expression))) (variant _ None)
       (predict imports prefix available)))
     (helpers (match planned ((Some plan) (get plan source)) (_ "")))
@@ -1025,8 +1025,11 @@
       ((Some sources) (evaluation-input sources declarations wrapper name (or retry (! (text/= helpers ""))) hint)))))
     (owner (get (get prepared graph) entry))
     (index (get prepared index))
-    (target (try/result (symbol/lookup index owner (variant _ Function) name)
-      :map-error (lambda [error] (pipeline/explain "function" name error))))
+    ; The expression and its generated accessors are private to this evaluation.
+    (generated (lambda [(label text/T)]
+      (result/map-error (symbol/lookup index owner (variant _ Function) label)
+        (lambda [error] (pipeline/explain "function" label error)))))
+    (target (try/result (generated name)))
     (sig (try/result (body/resolve index target) :map-error report))
     (snapshot (match imports
       ((Some sources) (get (get sources cache) previous))
@@ -1093,11 +1096,11 @@
     (exports ((vector/create graph/Export)))]
     (do
       (vector/push exports (new graph/Export "value"
-        (if (get plan wrapped) (try/result (pipeline/export-target index owner (text/format prefix "preview"))) target) false))
+        (if (get plan wrapped) (try/result (generated (text/format prefix "preview"))) target) false))
       (if general
         (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
           (variant _ Ok (vector/push exports (new graph/Export label
-            (try/result (pipeline/export-target index owner (text/format prefix label))) false)))))) ())
+            (try/result (generated (text/format prefix label))) false)))))) ())
       ; Reuse local reads only for checked library bodies already retained by this snapshot.
       (let/* [
         (reuse (option/map dependencies graph/evaluation-emission))

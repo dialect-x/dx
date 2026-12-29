@@ -1,9 +1,9 @@
 (import std/immutable-byte-array :as octets)
 (import std/immutable-u16-array :as words)
 
-(type/alias Buffer words/T)
+(export/type Buffer words/T)
 
-(fn/private transfer [(xs Buffer)] u16-array/T
+(fn transfer [(xs Buffer)] u16-array/T
   (let ys (u16-array/repeat 0 (u16-array/length xs))
     (do (u16-array/copy ys 0 xs 0 (words/length xs)) ys)))
 
@@ -44,7 +44,7 @@
       (= (u16-array/get ys 1) 42)
       (= (u16-array/get-signed ys 2) -32768))))
 
-(fn/private classify [(xs Buffer)] i32/T
+(fn classify [(xs Buffer)] i32/T
   (match xs
     ((:u16) -1)
     ((:u16 (:range 0 32767) :rest _) 0)
@@ -81,7 +81,7 @@
     ((:u16 65535 next :rest) (= next 32768))
     (_ false)))
 
-(fn/private packed-read [(n i32/T)] bool/T
+(fn packed-read [(n i32/T)] bool/T
   (and (= (byte-array/get (byte-array/literal n) 0) 128)
     (= (immutable-byte-array/get-signed (immutable-byte-array/literal n) 0) -128)
     (= (immutable-u16-array/get (immutable-u16-array/literal n) 0) 32896)

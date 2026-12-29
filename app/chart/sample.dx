@@ -4,7 +4,7 @@
 (import std/array)
 (import ta/bar)
 
-(fn/private price [(path (array/T i32/T)) (minute i32/T)] i32/T
+(fn price [(path (array/T i32/T)) (minute i32/T)] i32/T
   (let/* [
     (index (i32// minute 5))
     (offset (i32/% minute 5))
@@ -13,7 +13,7 @@
     (if (= offset 0) start
       (+ (+ start (i32// (* (- end start) offset) 5)) (- (i32/% (* minute 17) 21) 10)))))
 
-(fn/private row [(path (array/T i32/T)) (i i32/T)] bar/T
+(fn row [(path (array/T i32/T)) (i i32/T)] bar/T
   (let/* [
     (open (price path i))
     (close (price path (+ i 1)))
@@ -25,7 +25,7 @@
 
 ; Resamples 233 one-minute observations from 09:30 UTC into 47 nonempty buckets.
 ; The 10:55 interval is absent and the last interval has only three observations.
-(fn buckets [] (array/T bar/Bucket)
+(export/fn buckets [] (array/T bar/Bucket)
   (let/* [
     (path (array/literal i32/T
       10024 10058 10027 10039 9970 9983 9936 9980 10062 10012 10013 10054

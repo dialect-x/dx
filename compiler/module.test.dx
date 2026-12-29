@@ -5,7 +5,7 @@
 (import std/result)
 
 (test "declaration selections follow replacements and keep invalid exports and trait modifiers"
-  (match (reader/read "(export) (fn f [] unit/T :effects [] ()) (trait/bad&view) (import/values) (export/values) (fn g [] unit/T ())")
+  (match (reader/read "(export) (export/fn f [] unit/T :effects [] ()) (trait/bad&view) (import/values) (export/values) (export/fn g [] unit/T ())")
     ((Ok doc)
       (match (module/collect "root" (get doc roots))
         ((Ok {:entry})
@@ -38,7 +38,7 @@
         (_ false)))))
 
 (test "comments and nested expressions do not declare imports or module options"
-  (match (reader/read "; (import a)\n(fn f [] unit/T (import b)) (test \"x\" (module/name 1))")
+  (match (reader/read "; (import a)\n(export/fn f [] unit/T (import b)) (test \"x\" (module/name 1))")
     ((Err _) false)
     ((Ok doc)
       (match (module/collect "root" (get doc roots))

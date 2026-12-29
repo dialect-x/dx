@@ -3,39 +3,39 @@
 (import std/cli)
 
 ; Returns a borrowed standard output writer.
-(import/fn stdout "provider" "stdout" [] cli/Writer)
+(export/import/fn stdout "provider" "stdout" [] cli/Writer)
 ; Sends the two-page payload to an existing writer.
-(import/fn send "provider" "send" [cli/Writer] i32/T)
+(export/import/fn send "provider" "send" [cli/Writer] i32/T)
 ; Sends the payload through an owned file writer.
-(import/fn write "provider" "write" [] i32/T)
+(export/import/fn write "provider" "write" [] i32/T)
 ; Stages and publishes the payload in the selected directory.
-(import/fn replace "provider" "replace" [i32/T] i32/T)
+(export/import/fn replace "provider" "replace" [i32/T] i32/T)
 ; Writes two lines and calls back before publishing.
-(import/fn publish "provider" "publish" [] i32/T)
+(export/import/fn publish "provider" "publish" [] i32/T)
 ; Reports a failed line write without touching the host.
-(import/fn line-error "provider" "line-error" [cli/Writer bool/T] i32/T)
+(export/import/fn line-error "provider" "line-error" [cli/Writer bool/T] i32/T)
 ; Returns an alias after its scope has closed the writer.
-(import/fn writer-alias "provider" "writer-alias" [] cli/Writer)
+(export/import/fn writer-alias "provider" "writer-alias" [] cli/Writer)
 ; Attempts to write an empty chunk.
-(import/fn empty-write "provider" "empty-write" [cli/Writer] i32/T)
+(export/import/fn empty-write "provider" "empty-write" [cli/Writer] i32/T)
 ; Writes two chunks and calls back before closing a truncated file.
-(import/fn parts "provider" "parts" [] i32/T)
+(export/import/fn parts "provider" "parts" [] i32/T)
 ; Writes the same chunks to an exclusively created file.
-(import/fn create "provider" "create" [] i32/T)
+(export/import/fn create "provider" "create" [] i32/T)
 
-(fn/private borrowed [(out cli/Writer) (events text/T) (counts (array/T i32/T)) (expected i32/T)] unit/T
+(fn borrowed [(out cli/Writer) (events text/T) (counts (array/T i32/T)) (expected i32/T)] unit/T
   (do
     (h/begin events counts :mode "stdout")
     (h/expect (= (send out) expected))
     (h/finish)))
 
-(fn/private owned [(events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
+(fn owned [(events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
   (do
     (h/begin events counts :mode "write" :closing close)
     (h/expect (= (write) expected))
     (h/finish)))
 
-(fn/private scoped [(run (-> i32/T)) (flags i32/T)] unit/T
+(fn scoped [(run (-> i32/T)) (flags i32/T)] unit/T
   (do
     (h/begin "o" (array/literal _) :mode "parts" :flags flags :opening 20)
     (h/expect (= (run) -20))
@@ -53,7 +53,7 @@
         (h/finish))))))
 
 ; Checks partial writes, borrowed writer reuse and the lifetime of owned writers.
-(fn writers [] unit/T
+(export/fn writers [] unit/T
   (let/* [
     (page (- 65536 16))
     (out (stdout))]
@@ -83,7 +83,7 @@
       (scoped parts 9)
       (scoped create 5))))
 
-(fn/private stage [(events text/T) (counts (array/T i32/T)) (close i32/T)
+(fn stage [(events text/T) (counts (array/T i32/T)) (close i32/T)
   (rename i32/T) (cleanup i32/T) (expected i32/T)] unit/T
   (array/for-each (array/literal i32/T 3 9) (lambda [dir]
     (do
@@ -92,7 +92,7 @@
       (h/expect (= (replace dir) expected))
       (h/finish)))))
 
-(fn/private report [(events text/T) (counts (array/T i32/T)) (expected i32/T)
+(fn report [(events text/T) (counts (array/T i32/T)) (expected i32/T)
   (opening i32/T :default 0) (closing i32/T :default 0) (callback i32/T :default 42)
   (rename i32/T :default 0) (cleanup i32/T :default 0) (throwing bool/T :default false)] unit/T
   (do
@@ -102,7 +102,7 @@
     (if throwing (h/throws publish) (h/expect (= (publish) expected)))
     (h/finish)))
 
-(fn/private reports [] unit/T
+(fn reports [] unit/T
   (let both (array/literal i32/T 4 3)
     (do
       (report "o" (array/literal _) 120 :opening 20)
@@ -117,7 +117,7 @@
       (report "owwbcu" both 0 :throwing true :closing 5 :cleanup 29))))
 
 ; Checks publication and cleanup after creation, write, close and rename failures.
-(fn replacements [] unit/T
+(export/fn replacements [] unit/T
   (let page (- 65536 16)
     (do
       (h/begin "o" (array/literal _) :mode "replace" :flags 5 :opening 20)

@@ -3,19 +3,19 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private write [(path text/T) (content text/T)] unit/T
+(fn write [(path text/T) (content text/T)] unit/T
   (match (utf8/encode content)
     ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
     (_ (trap))))
 
-(fn/private example [(id i32/T) (prefix text/T) (extra text/T) (expected text/T)] unit/T
+(fn example [(id i32/T) (prefix text/T) (extra text/T) (expected text/T)] unit/T
   (do
     (write (text/format id ".dx") (text/format prefix extra))
     (write (text/format id ".err") expected)
     (cli/println (text/format id))))
 
 ; Generates declaration checks and rejected builds with their exact source locations.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (let command (text/= (array/get (cli/args) 0) "build")
     (if command
       (let source (match (cli/read-file-text "command.dx") ((Ok source) source) (_ (trap)))
@@ -39,7 +39,7 @@
           (example 24 source "(export \"_start\" twice)"
             "main.dx:63:9: duplicate export _start\n")
           (example 25 source "(export/values \"bad\" twice)"
-            "main.dx:24:31: export/values requires unit/T or a result pair\n")
+            "main.dx:24:23: export/values requires unit/T or a result pair\n")
           (example 26 source "(export/values \"alias\" main)"
             "main.dx:63:16: duplicate export alias\n")
           (example 27 source "(export \"alias\" main)"
@@ -70,7 +70,7 @@
             "main.dx:63:15: invalid export\n")))
       (let source (text/format
         "(import helper :as h)\n"
-        "(fn/private value [] i32/T 42)\n"
+        "(fn value [] i32/T 42)\n"
         "(memory buffer 1)\n"
         "(export \"_start\" value)\n"
         "(export \"\" value)\n"
@@ -83,9 +83,9 @@
             "")
           (example 2 source "(export \"answer\" h/value)"
             "")
-          (example 3 source "(fn public [] i32/T 42) (export \"public\" value)"
-            "main.dx:10:33: duplicate export public\n")
-          (example 4 source "(fn/private local [] i32/T 42) (export \"local\" local)"
+          (example 3 source "(export/fn public [] i32/T 42) (export \"public\" value)"
+            "main.dx:10:40: duplicate export public\n")
+          (example 4 source "(fn local [] i32/T 42) (export \"local\" local)"
             "")
           (example 5 source "(module/exports explicit) (fn local [] i32/T 42) (export \"local\" local)"
             "")
@@ -108,4 +108,4 @@
           (example 14 source "(export \"x\" (tag missing))"
             "main.dx:10:18: unknown tag missing\n")
           (example 15 source "(export/values \"x\" value)"
-            "main.dx:2:22: export/values requires unit/T or a result pair\n"))))))
+            "main.dx:2:14: export/values requires unit/T or a result pair\n"))))))

@@ -2,15 +2,15 @@
 (import std/result)
 (import std/pair)
 
-(type/alias (Outcome E A) (result/T A E))
+(export/type (Outcome E A) (result/T A E))
 
-(fn/private (bad A E) [(e E)] (Outcome E A) (variant result/T Err e))
+(fn (bad A E) [(e E)] (Outcome E A) (variant result/T Err e))
 
-(fn/private (good T E) [(n T)] (result/T T E) (variant result/T Ok n))
+(fn (good T E) [(n T)] (result/T T E) (variant result/T Ok n))
 
-(fn/private (absent T) [] (option/T T) (variant option/T None))
+(fn (absent T) [] (option/T T) (variant option/T None))
 
-(fn/private (first T) [(a T) (b T)] T a)
+(fn (first T) [(a T) (b T)] T a)
 
 (test "select infers complementary payloads without an expected type"
   (let/* [
@@ -24,7 +24,7 @@
       (match c ((Ok n) (= n 7)) (_ false))
       (match d ((Err e) e) (_ false)))))
 
-(fn/private guarded [(item (option/T i32/T)) (flag bool/T)] i32/T
+(fn guarded [(item (option/T i32/T)) (flag bool/T)] i32/T
   (match
     (match item
       ((Some n) :when (> n 0) (let k (+ n 1) (good k)))
@@ -40,7 +40,7 @@
     (= (guarded (variant _ Some -1) true) 1)
     (= (guarded (variant _ None) true) 2)))
 
-(fn/private nested [(a bool/T) (b bool/T)] i32/T
+(fn nested [(a bool/T) (b bool/T)] i32/T
   (match
     (if/unlikely a
       (match b
@@ -53,9 +53,9 @@
 (test "an outer sibling resolves nested empty alternatives"
   (and (= (nested true true) 0) (= (nested true false) 0) (= (nested false true) 42)))
 
-(struct/private (Tagged V Tag) [(value V)])
+(struct (Tagged V Tag) [(value V)])
 
-(struct/private (Named V Tag) [(wrapped (Tagged V Tag)) (v V) (tag Tag)])
+(struct (Named V Tag) [(wrapped (Tagged V Tag)) (v V) (tag Tag)])
 
 (test "sibling records and later fields supply phantom arguments"
   (let/* [
@@ -68,15 +68,15 @@
     (and (= (get a value) 1) (= (get b value) 2) (= (get c value) 3)
       (= (get d value) 4) (= (get (get e wrapped) value) 5) (get e tag))))
 
-(type/alias (Mapper A B) (-> A B))
+(export/type (Mapper A B) (-> A B))
 
-(fn/private (invoke A B) [(f (Mapper A B)) (x A)] B (f x))
+(fn (invoke A B) [(f (Mapper A B)) (x A)] B (f x))
 
-(fn/private (id T) [(item T)] T item)
+(fn (id T) [(item T)] T item)
 
-(fn/private (compose A B C) [(g (FnRef B C)) (f (FnRef A B)) (x A)] C (g (f x)))
+(fn (compose A B C) [(g (FnRef B C)) (f (FnRef A B)) (x A)] C (g (f x)))
 
-(struct/private (Example A B) [(callback (FnRef A B)) (item A)])
+(struct (Example A B) [(callback (FnRef A B)) (item A)])
 
 (test "later arguments resolve nested calls and destructured callbacks"
   (let/* [
@@ -92,9 +92,9 @@
     (e (new Example (ref/func id) 42))]
     (and flag (= (apply (get e callback) (get e item)) 42))))
 
-(enum/private (Part A B) (Empty) (Callback (-> A B)) (Seed A))
+(enum (Part A B) (Empty) (Callback (-> A B)) (Seed A))
 
-(fn/private evaluate [(a bool/T) (b bool/T)] i32/T
+(fn evaluate [(a bool/T) (b bool/T)] i32/T
   (match (if a (variant Part Empty)
     (if b (variant Part Callback id) (variant Part Seed 42)))
     ((Empty) 0)

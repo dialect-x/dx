@@ -8,24 +8,24 @@
 (import std/vector)
 
 ; Provides an element type without a default implementation.
-(struct Token [])
+(export/struct Token [])
 ; Tracks the independence of values created by the same default.
-(struct Counter [(mut count i32/T)])
+(export/struct Counter [(mut count i32/T)])
 
 ; Counts invocations of the counter default.
-(global (mut calls) i32/T 0)
+(export/global (mut calls) i32/T 0)
 
-(fn/private counter [] Counter
+(fn counter [] Counter
   (do
     (global/set calls (+ (global/get calls) 1))
     (new Counter 21)))
 (impl d/T Counter (value counter))
 
-(fn/private (initial (Item d/T)) [] Item
+(fn (initial (Item d/T)) [] Item
   :effects [(call (method/ref d/T value Item))]
   (d/value))
 
-(fn/private two-defaults [] i32/T :effects []
+(fn two-defaults [] i32/T :effects []
   (let make initial (+ ((make i32/T)) (get ((make Counter)) count))))
 
 (test "a method effect specializes each use of an imported default independently"

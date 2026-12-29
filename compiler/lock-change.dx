@@ -17,15 +17,15 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Graph [(doc lock/Document) (paths (map/T text/T (list/T text/T)))])
+(struct Graph [(doc lock/Document) (paths (map/T text/T (list/T text/T)))])
 
-(fn/private inventory [(files (array/T text/T))] bool/T
+(fn inventory [(files (array/T text/T))] bool/T
   (and (array/any files (lambda [file] (text/= file "lib.dx")))
     (result/is-ok (array/try-fold files "" (lambda [(previous text/T) (file text/T)] (result/T text/T unit/T)
       (if (lock/valid-file previous file) (variant _ Ok file) (variant _ Err ())))))))
 
 ; Checks the identities and inventories a lock can describe without access to old snapshots.
-(fn/private check-entries [(doc lock/Document)] (result/T unit/T text/T)
+(fn check-entries [(doc lock/Document)] (result/T unit/T text/T)
   (let/* [
     (libraries (get doc libraries))
     (allowed ((map/create text/T (set/T text/T))))
@@ -54,7 +54,7 @@
 
 ; Visit root nicknames first and each owner's outgoing nicknames in ascending order.
 ; Sharing the reversed paths avoids copying every prefix in a chain.
-(fn/private walk [(graph Graph) (edges (digraph/T text/T)) (queue (vector/T text/T)) (index i32/T)]
+(fn walk [(graph Graph) (edges (digraph/T text/T)) (queue (vector/T text/T)) (index i32/T)]
   (result/T unit/T text/T)
   (match (vector/maybe-get queue index)
     ((None) (variant _ Ok ()))
@@ -80,7 +80,7 @@
                 (variant result/T Ok ())))))))]
         (walk graph edges queue (+ index 1))))))
 
-(fn/private read [(input text/T)] (result/T Graph text/T)
+(fn read [(input text/T)] (result/T Graph text/T)
   (let/* [
     (doc (try/result (lock/read input)))
     (_ (try/result (check-entries doc)))
@@ -95,49 +95,49 @@
       (raise "library dependency cycle")))]
     (variant _ Ok graph)))
 
-(fn/private read-baseline [(input text/T)] (result/T Graph text/T)
+(fn read-baseline [(input text/T)] (result/T Graph text/T)
   (result/map-error (read input) (lambda [why] (text/format "baseline dx.lock: " why))))
 
 ; Lists the snapshot digests named by a valid earlier graph without opening any of its files.
-(fn snapshot-digests [(input text/T)] (result/T (set/T text/T) text/T)
+(export/fn snapshot-digests [(input text/T)] (result/T (set/T text/T) text/T)
   (let/* [
     (graph (try/result (read-baseline input)))
     (packages (map/entries-unsorted (get (get graph doc) libraries)))]
     (variant _ Ok (set/of-iter (iter/map (iter/of-array packages) (lambda [[_ entry]] (get entry digest)))))))
 
-(struct/private Pin [(repository text/T) (directory text/T) (commit text/T) (digest text/T)
+(struct Pin [(repository text/T) (directory text/T) (commit text/T) (digest text/T)
   (path (array/T text/T))] :derive [json/Encode])
 
-(struct/private Package [(name text/T) (before (option/T Pin)) (after (option/T Pin))
+(struct Package [(name text/T) (before (option/T Pin)) (after (option/T Pin))
   (added (array/T text/T)) (removed (array/T text/T))
   (modified (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
 
-(struct/private Binding [(owner (option/T text/T)) (nickname text/T)
+(struct Binding [(owner (option/T text/T)) (nickname text/T)
   (before (option/T text/T)) (after (option/T text/T))] :derive [json/Encode])
 
-(struct/private Report [(format text/T) (packages (array/T Package))
+(struct Report [(format text/T) (packages (array/T Package))
   (bindings (array/T Binding))] :derive [json/Encode])
 
-(fn/private (names V) [(left (map/T text/T V)) (right (map/T text/T V))] (array/T text/T)
+(fn (names V) [(left (map/T text/T V)) (right (map/T text/T V))] (array/T text/T)
   (let all (set/of-iter (iter/of-array (map/keys-unsorted left)))
     (do
       (array/for-each (map/keys-unsorted right) (lambda [key] (do (set/insert all key) ())))
       (set/values all))))
 
-(fn/private pin [(graph Graph) (name text/T) (entry (option/T lock/Entry))] (option/T Pin)
+(fn pin [(graph Graph) (name text/T) (entry (option/T lock/Entry))] (option/T Pin)
   (option/map entry (lambda [item]
     (new Pin (get item repository) (lock/package-directory item) (get item commit) (get item digest)
       (array/of-list (list/reverse (map/get-or (get graph paths) name (list/empty))))))))
 
-(fn/private files [(entry (option/T lock/Entry))] (array/T text/T)
+(fn files [(entry (option/T lock/Entry))] (array/T text/T)
   (match entry ((Some item) (get item files)) (_ (array/literal text/T))))
 
-(fn/private same-files [(left (array/T text/T)) (right (array/T text/T)) (index i32/T)] bool/T
+(fn same-files [(left (array/T text/T)) (right (array/T text/T)) (index i32/T)] bool/T
   (if (= index (array/length left)) (= index (array/length right))
     (and (< index (array/length right)) (text/= (array/get left index) (array/get right index))
       (same-files left right (+ index 1)))))
 
-(fn/private unchanged [(before (option/T lock/Entry)) (after (option/T lock/Entry))] bool/T
+(fn unchanged [(before (option/T lock/Entry)) (after (option/T lock/Entry))] bool/T
   (match before
     ((Some left)
       (match after
@@ -149,20 +149,20 @@
         (_ false)))
     (_ false)))
 
-(fn/private additional [(left (option/T lock/Entry)) (right (option/T lock/Entry))] (array/T text/T)
+(fn additional [(left (option/T lock/Entry)) (right (option/T lock/Entry))] (array/T text/T)
   (let known (set/of-iter (iter/of-array (files right)))
     (array/filter (files left) (lambda [file] (! (set/contains known file))))))
 
-(fn/private bindings [(changes (vector/T Binding)) (owner (option/T text/T))
+(fn bindings [(changes (vector/T Binding)) (owner (option/T text/T))
   (left (map/T text/T text/T)) (right (map/T text/T text/T))] unit/T
   (array/for-each (names left right) (lambda [nickname]
     (if (text/= (map/get-or left nickname "") (map/get-or right nickname "")) ()
       (vector/push changes (new Binding owner nickname (map/get left nickname) (map/get right nickname)))))))
 
-(fn/private dependencies [(entry (option/T lock/Entry))] (map/T text/T text/T)
+(fn dependencies [(entry (option/T lock/Entry))] (map/T text/T text/T)
   (match entry ((Some value) (get value dependencies)) (_ (map/create))))
 
-(fn/private compare [(baseline Graph) (current Graph)] Report
+(fn compare [(baseline Graph) (current Graph)] Report
   (let/* [
     (left (get baseline doc))
     (right (get current doc))
@@ -179,10 +179,10 @@
     (new Report "dx-lock-changes-v1" packages (array/of-vector changes))))
 
 ; Gives an offline file comparison access to the candidate graph and the baseline cache.
-(struct FileReview [(cache text/T) (workspace text/T) (graph library/Graph) (load source/Loader)])
+(export/struct FileReview [(cache text/T) (workspace text/T) (graph library/Graph) (load source/Loader)])
 
 ; Uses the already verified candidate text and holds at most one old package at a time.
-(fn/private modified [(review FileReview) (name text/T) (before lock/Entry) (after Pin)]
+(fn modified [(review FileReview) (name text/T) (before lock/Entry) (after Pin)]
   (result/T (array/T text/T) text/T)
   (let/* [
     (cache (get review cache))
@@ -202,7 +202,7 @@
         ((Some value) (! (text/= value (map/get-or (get old sources) (path/join left file) ""))))
         (_ false)))))))
 
-(fn/private with-files [(changes Report) (baseline Graph) (review FileReview)] (result/T Report text/T)
+(fn with-files [(changes Report) (baseline Graph) (review FileReview)] (result/T Report text/T)
   (let packages (try/result (array/try-map (get changes packages)
     (lambda [(change Package)] (result/T Package text/T)
       (let/* [
@@ -217,11 +217,11 @@
         (variant _ Ok (with change {modified (variant _ Some files)}))))))
     (variant _ Ok (with changes {format "dx-lock-file-changes-v1" packages packages}))))
 
-(fn/private group [(label text/T) (items (array/T text/T))] text/T
+(fn group [(label text/T) (items (array/T text/T))] text/T
   (if (= (array/length items) 0) ""
     (text/format "\n    (" label " " (text/join (array/map items json/quote) " ") ")")))
 
-(fn/private describe-pin [(label text/T) (item (option/T Pin))] text/T
+(fn describe-pin [(label text/T) (item (option/T Pin))] text/T
   (match item
     ((Some pin)
       (text/format "\n    (" label " " (json/quote (get pin repository)) " " (json/quote (get pin directory))
@@ -230,24 +230,24 @@
         "\n      (via " (text/join (array/map (get pin path) json/quote) " ") "))"))
     (_ "")))
 
-(fn/private describe-package [(change Package)] text/T
+(fn describe-package [(change Package)] text/T
   (text/format "\n  (package " (json/quote (get change name))
     (describe-pin "before" (get change before)) (describe-pin "after" (get change after))
     (group "added" (get change added)) (group "removed" (get change removed))
     (match (get change modified) ((Some paths) (group "modified" paths)) (_ "")) ")"))
 
-(fn/private target [(label text/T) (name (option/T text/T))] text/T
+(fn target [(label text/T) (name (option/T text/T))] text/T
   (match name ((Some value) (text/format " (" label " " (json/quote value) ")")) (_ "")))
 
-(fn/private describe-binding [(change Binding)] text/T
+(fn describe-binding [(change Binding)] text/T
   (text/format "\n  (binding " (match (get change owner) ((Some name) (json/quote name)) (_ "root"))
     " " (json/quote (get change nickname))
     (target "before" (get change before)) (target "after" (get change after)) ")"))
 
 ; Chooses a normal comparison, a timestamped observation or a minimum age check.
-(enum Review (Compare) (Observe text/T) (Minimum text/T text/T))
+(export/enum Review (Compare) (Observe text/T) (Minimum text/T text/T))
 
-(fn/private candidates [(changes Report)] (array/T observation/Candidate)
+(fn candidates [(changes Report)] (array/T observation/Candidate)
   (array/filter-map (get changes packages) (lambda [change]
     (match (get change after)
       ((Some pin)
@@ -257,7 +257,7 @@
 
 ; Compares a supplied baseline with the same lock bytes used to resolve the project offline.
 ; A current project without Git dependencies has an empty graph.
-(fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)
+(export/fn report [(baseline text/T) (input (option/T text/T)) (json bool/T)
   (review Review :default (variant _ Compare))
   (history (option/T (iter/T (result/T text/T text/T))) :optional)
   (files (option/T FileReview) :default (variant _ None))]

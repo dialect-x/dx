@@ -12,22 +12,22 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-(fn/private (required Value Error) [(input (result/T Value Error))] Value
+(fn (required Value Error) [(input (result/T Value Error))] Value
   (match input
     ((Ok value) value)
     (_ (do (cli/exit 4) (trap)))))
 
 ; Restricts library entries to standard module names.
-(fn/private ordinary [(name text/T) (i i32/T)] bool/T
+(fn ordinary [(name text/T) (i i32/T)] bool/T
   (if (= i (text/code-unit-length name)) (> i 0)
     (let c (text/code-unit-at name i)
       (and (or (and (>= c 97) (<= c 122)) (and (> i 0) (or (= c 45) (ascii/is-digit c))))
         (ordinary name (+ i 1))))))
 
-(fn/private module-name [(entry directory/Entry)] (option/T text/T)
+(fn module-name [(entry directory/Entry)] (option/T text/T)
   (let path (get entry name)
     (if (or (! (text/ends-with path ".dx")) (text/ends-with path ".test.dx")) (variant _ None)
       (let name (text/slice path 0 (- (text/code-unit-length path) 3))
@@ -36,11 +36,11 @@
           (_ (do (cli/exit 4) (trap))))))))
 
 ; Adds built-in examples in declaration order.
-(fn add-examples [(page catalog/Page) (examples (array/T text/T))] unit/T
+(export/fn add-examples [(page catalog/Page) (examples (array/T text/T))] unit/T
   (array/for-each examples (lambda [example] (catalog/operations page example))))
 
 ; Read numbered examples in the distributor's order up to the first gap.
-(fn/private operations [(page catalog/Page) (examples (array/T directory/Entry)) (name text/T) (index i32/T)] unit/T
+(fn operations [(page catalog/Page) (examples (array/T directory/Entry)) (name text/T) (index i32/T)] unit/T
   (let path (text/format name "-" index ".dx")
     (match (array/find examples (lambda [entry] (text/= (get entry name) path)))
       ((Some {kind (File)})
@@ -51,7 +51,7 @@
       (_ (cli/exit 4)))))
 
 ; Reads all pages before printing so a host retry cannot duplicate earlier matches.
-(fn library [(format text/T) (term text/T) (add (-> catalog/Page text/T unit/T))] unit/T
+(export/fn library [(format text/T) (term text/T) (add (-> catalog/Page text/T unit/T))] unit/T
   (let/* [
     (modules (array/filter-map (required (cli/read-directory ".")) module-name))
     (structured (text/= format "sexp"))
@@ -68,7 +68,7 @@
       (array/for-each answers cli/println))))
 
 ; Shows a library's exposed modules without traversing its imports.
-(fn exposed [(format text/T) (term text/T)] unit/T
+(export/fn exposed [(format text/T) (term text/T)] unit/T
   (match (cli/read-stdin-text)
     ((Ok "") (cli/exit 2))
     ((Ok input)
@@ -78,7 +78,7 @@
     (_ (fail "Cannot read library sources."))))
 
 ; Reads a single source from stdin and renders its declarations and examples.
-(fn show [(format text/T) (kind text/T) (path text/T) (query text/T) (examples (array/T text/T))] unit/T
+(export/fn show [(format text/T) (kind text/T) (path text/T) (query text/T) (examples (array/T text/T))] unit/T
   (let/* [
     (local (! (text/= kind "module")))
     (search (text/= kind "search"))

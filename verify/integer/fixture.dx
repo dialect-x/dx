@@ -4,11 +4,11 @@
 (import std/wasm)
 
 ; Collects the declarations and bodies of a validated, import-free proof fixture.
-(struct Module [(source byte-array/T) (types wasm/TypeSection) (functions (array/T wasm/DefinedFunction)) (entry i32/T)])
+(export/struct Module [(source byte-array/T) (types wasm/TypeSection) (functions (array/T wasm/DefinedFunction)) (entry i32/T)])
 
 ; Accepts a single function export and only the sections needed to interpret it.
 ; The caller validates the Wasm binary before submitting it for verification.
-(fn read [(source byte-array/T)] (option/T Module)
+(export/fn read [(source byte-array/T)] (option/T Module)
   (let sections (try/option (option/of-result (wasm/sections source)))
     (if (list/all sections (lambda [s]
       (match (get s id) ((:or 0 1 3 7 10) true) (_ false))))

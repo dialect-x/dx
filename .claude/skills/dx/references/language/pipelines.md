@@ -9,8 +9,8 @@ A caller can appear earlier in the file.
 Call arguments and expected results at use sites cannot supply missing information.
 
 ```dx
-(fn/private twice [(x i32/T)] _ (increment (increment x)))
-(fn/private increment [(x i32/T)] _ (+ x 1))
+(fn twice [(x i32/T)] _ (increment (increment x)))
+(fn increment [(x i32/T)] _ (+ x 1))
 
 (test "forward calls use inferred results"
   (= (twice 40) 42))
@@ -23,7 +23,7 @@ The payload of `Some` supplies the missing item type for both the early return a
 ```dx
 (import std/option)
 
-(fn/private (keep-if A) [(keep bool/T) (item A)] (option/T _)
+(fn (keep-if A) [(keep bool/T) (item A)] (option/T _)
   (if keep (variant _ Some item) (return (variant _ None))))
 
 (test "the item type comes from the helper body"
@@ -36,7 +36,7 @@ This works with both `_` and `(array/T _)` as the private result.
 If every exit produces an empty array with an unknown element type, write the type on the result or one literal.
 
 ```dx
-(fn/private (collect-if A) [(keep bool/T) (item A)] (array/T _)
+(fn (collect-if A) [(keep bool/T) (item A)] (array/T _)
   (if keep (return (array/literal _ item)) (array/literal _)))
 
 (test "an early return determines the empty array type"
@@ -99,7 +99,7 @@ A bare `apply` calls a function with no arguments.
 Use `dx type` on the `apply` keyword to inspect the checked function signature.
 
 ```dx
-(fn/private adder [(n i32/T)] (-> i32/T i32/T)
+(fn adder [(n i32/T)] (-> i32/T i32/T)
   (lambda [x] (+ n x)))
 
 (test "call the result of a pipeline stage"
@@ -163,7 +163,7 @@ Only the failing stage evaluates its error expression.
 (import std/array)
 (import std/result)
 
-(fn/private first-score [(scores (array/T i32/T))] (result/T i32/T text/T)
+(fn first-score [(scores (array/T i32/T))] (result/T i32/T text/T)
   (variant _ Ok (|> scores
     (array/maybe-get 0)
     (try/option :error "no scores")

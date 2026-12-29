@@ -77,7 +77,7 @@ done
 printf 'y x' | cmp - code.dx
 
 cp nested code.dx
-success '(g 1)' --forms '(nth (form fn/private h) -1)' code.dx
+success '(g 1)' --forms '(nth (form fn h) -1)' code.dx
 success "$(<matches)" --json '(inside (child (form fn f) (form do)) (form g))' code.dx
 cmp nested code.dx
 

@@ -5,27 +5,27 @@
 
 ; Indexes a text snapshot for repeated lookups by UTF-16 offset or Unicode scalar position.
 ; Stores one start per line and one extra offset per supplementary character.
-(struct/opaque T [(input text/T) (starts (array/T i32/T)) (low (array/T i32/T))
+(export/struct/opaque T [(input text/T) (starts (array/T i32/T)) (low (array/T i32/T))
   (mut row i32/T) (mut before i32/T) (mut after i32/T)])
 
 ; Identifies a line and column in the coordinate system of the producing function.
-(struct Position [(line i32/T) (column i32/T)])
+(export/struct Position [(line i32/T) (column i32/T)])
 
-(fn/private paired-low [(s text/T) (at i32/T)] bool/T
+(fn paired-low [(s text/T) (at i32/T)] bool/T
   (and (> at 0)
     (i32/less-unsigned (- (text/code-unit-at s at) 56320) 1024)
     (i32/less-unsigned (- (text/code-unit-at s (- at 1)) 55296) 1024)))
 
 ; Checks whether a UTF-16 offset is a valid editor boundary, including either end of the text.
 ; An unpaired surrogate occupies one unit and CRLF is a single line break.
-(fn is-editor-boundary [(source text/T) (at i32/T)] bool/T
+(export/fn is-editor-boundary [(source text/T) (at i32/T)] bool/T
   (or (= at 0) (= at (text/code-unit-length source))
     (and (i32/less-unsigned at (text/code-unit-length source))
       (! (paired-low source at))
       (! (and (= (text/code-unit-at source at) 10) (= (text/code-unit-at source (- at 1)) 13))))))
 
 ; Only a low surrogate can belong to a pair with the preceding unit.
-(fn/private column-before [(s text/T) (end i32/T) (column i32/T)] i32/T
+(fn column-before [(s text/T) (end i32/T) (column i32/T)] i32/T
   (if (= end 0) column
     (let at (- end 1)
       (match (text/code-unit-at s at)
@@ -37,10 +37,10 @@
 ; Returns the one-based Unicode scalar column without building an index.
 ; Scans back to the start of the line and counts each unpaired surrogate once.
 ; @param at UTF-16 offset from zero through the length of the text.
-(fn column-at [(source text/T) (at i32/T)] i32/T
+(export/fn column-at [(source text/T) (at i32/T)] i32/T
   (column-before source at 1))
 
-(fn/private scan [(s text/T) (i i32/T) (starts (vector/T i32/T)) (low (vector/T i32/T))] unit/T
+(fn scan [(s text/T) (i i32/T) (starts (vector/T i32/T)) (low (vector/T i32/T))] unit/T
   (if (>= i (text/code-unit-length s)) ()
     (let next (+ i 1)
       (match (text/code-unit-at s i)
@@ -55,7 +55,7 @@
 ; Builds the index in one pass, counting CRLF, CR and LF as single line breaks.
 ; A final break starts an empty line at the end of the text.
 ; Each unpaired surrogate in foreign text occupies one column.
-(fn create [(input text/T)] T
+(export/fn create [(input text/T)] T
   (let/* [
     (starts (vector/single 0))
     (low ((vector/create i32/T)))
@@ -64,36 +64,36 @@
 
 ; Counts indexed lines, including the empty line after a final break.
 ; An empty input has one line.
-(fn size [(index T)] i32/T :effects []
+(export/fn size [(index T)] i32/T :effects []
   (array/length (get index starts)))
 
 ; Returns the starting UTF-16 offset of a zero-based line or None if the line is out of range.
-(fn maybe-at [(index T) (line i32/T)] (option/T i32/T) :effects []
+(export/fn maybe-at [(index T) (line i32/T)] (option/T i32/T) :effects []
   (array/maybe-get (get index starts) line))
 
 ; Nearby queries often reuse the preceding result or advance just one slot.
 ; Check both neighbors before falling back to binary search for an arbitrary offset.
-(fn/private upper [(items (array/T i32/T)) (key i32/T) (hint i32/T)] i32/T
+(fn upper [(items (array/T i32/T)) (key i32/T) (hint i32/T)] i32/T
   (let size (array/length items)
     (if (or (and (> hint 0) (> (array/get items (- hint 1)) key))
       (and (< (+ hint 1) size) (<= (array/get items (+ hint 1)) key)))
       (array/upper-bound items key)
       (if (and (< hint size) (<= (array/get items hint) key)) (+ hint 1) hint))))
 
-(fn/private row-at [(index T) (at i32/T)] i32/T
+(fn row-at [(index T) (at i32/T)] i32/T
   (let next (upper (get index starts) at (get index row))
     (do (set index row next) (- next 1))))
 
 ; Returns the zero-based line and UTF-16 column used by source maps.
 ; @param at UTF-16 offset from zero through the length of the text.
-(fn utf16-position [(index T) (at i32/T)] Position
+(export/fn utf16-position [(index T) (at i32/T)] Position
   (let line (row-at index at)
     (new Position line (- at (array/get (get index starts) line)))))
 
 ; Returns the one-based line and Unicode scalar column used by dX diagnostics.
 ; The offset between CR and LF belongs to the start of the following line.
 ; @param at UTF-16 offset from zero through the length of the text.
-(fn position [(index T) (at i32/T)] Position
+(export/fn position [(index T) (at i32/T)] Position
   (let/* [
     (s (get index input))
     (end (if (and (> at 0) (< at (text/code-unit-length s))
@@ -111,14 +111,14 @@
       (new Position (+ row 1) (+ 1 (- width (- after before)))))))
 
 ; Subtracting the number of earlier low surrogates yields a scalar boundary.
-(fn/private extra-units [(low (array/T i32/T)) (scalar i32/T) (lo i32/T) (hi i32/T)] i32/T
+(fn extra-units [(low (array/T i32/T)) (scalar i32/T) (lo i32/T) (hi i32/T)] i32/T
   (if (= lo hi) lo
     (let mid (+ lo (i32// (- hi lo) 2))
       (if (<= (- (array/get low mid) mid) scalar)
         (extra-units low scalar (+ mid 1) hi)
         (extra-units low scalar lo mid)))))
 
-(fn/private line-end [(index T) (next-line i32/T)] i32/T
+(fn line-end [(index T) (next-line i32/T)] i32/T
   (let/* [
     (s (get index input))
     (starts (get index starts))]
@@ -128,7 +128,7 @@
           (- next 2) (- next 1))))))
 
 ; Resolves a zero-based editor position without splitting a character or line break.
-(fn maybe-utf16-offset [(index T) (point Position)] (option/T i32/T)
+(export/fn maybe-utf16-offset [(index T) (point Position)] (option/T i32/T)
   (let/* [
     (line (get point line))
     (column (get point column))
@@ -144,7 +144,7 @@
 
 ; Converts a one-based line and Unicode scalar column to a UTF-16 offset.
 ; Accepts the position just after the last character on a line and rejects larger columns.
-(fn maybe-offset [(index T) (line i32/T) (column i32/T)] (option/T i32/T)
+(export/fn maybe-offset [(index T) (line i32/T) (column i32/T)] (option/T i32/T)
   (let/* [
     (starts (get index starts))
     (_ (if (or (< line 1) (> line (array/length starts)) (< column 1)) (return (variant _ None)) ()))

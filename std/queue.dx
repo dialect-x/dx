@@ -7,45 +7,45 @@
 (import std/result)
 
 ; Stores a persistent sequence in first-in, first-out order.
-(enum/opaque (T Item)
+(export/enum/opaque (T Item)
   (Empty)
   (Ready Item (list/T Item) (list/T Item)))
 
 ; Initializes a queue with no pending work.
 ; @returns an empty queue of the requested item type.
-(fn (empty Item) [] (T Item)
+(export/fn (empty Item) [] (T Item)
   (variant T Empty))
 
 ; Schedules an item after all pending items.
 ; @returns a new queue with the item at the back.
-(fn (push Item) [(queue (T Item)) (value Item)] (T Item)
+(export/fn (push Item) [(queue (T Item)) (value Item)] (T Item)
   (match queue
     ((Empty) (let tail ((list/empty Item)) (variant T Ready value tail tail)))
     ((Ready first front rear) (variant T Ready first front (list/prepend value rear)))))
 
 ; Shares the list's head and remaining items with a new queue in constant time.
-(fn (of-list Item) [(items (list/T Item))] (T Item)
+(export/fn (of-list Item) [(items (list/T Item))] (T Item)
   (match items
     ((Empty) (empty))
     ((Link head tail) (variant T Ready head tail (list/empty)))))
 
 ; Enqueues an entire stream.
 ; Consumes the iterator and preserves arrival order.
-(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+(export/fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (of-list (list/of-iter items)))
 
 ; Enqueues successful items in arrival order or stops at the first error.
-(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+(export/fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
   (variant _ Ok (of-list (try/result (list/try-of-iter items)))))
 
 ; Inspects the oldest item without advancing.
 ; @returns the front item or `None` for an empty queue.
-(fn (peek Item) [(queue (T Item))] (option/T Item)
+(export/fn (peek Item) [(queue (T Item))] (option/T Item)
   (match queue
     ((Empty) (variant option/T None))
     ((Ready first _ _) (variant option/T Some first))))
 
-(fn/private (advance Item) [(front (list/T Item)) (rear (list/T Item))] (T Item)
+(fn (advance Item) [(front (list/T Item)) (rear (list/T Item))] (T Item)
   (match front
     ((Link head tail) (variant T Ready head tail rear))
     ((Empty)
@@ -55,14 +55,14 @@
 
 ; Retrieves the oldest item and advances.
 ; @returns the item paired with the remaining queue or `None` if empty.
-(fn (pop Item) [(queue (T Item))] (option/T (pair/T Item (T Item)))
+(export/fn (pop Item) [(queue (T Item))] (option/T (pair/T Item (T Item)))
   (match queue
     ((Empty) (variant option/T None))
     ((Ready first front rear)
       (variant option/T Some (pair/make first (advance front rear))))))
 
 ; Visits items in arrival order without consuming the queue.
-(fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+(export/fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (match items
     ((Empty) initial)
     ((Ready first front rear)
@@ -72,7 +72,7 @@
           (_ (list/fold (list/reverse rear) acc step)))))))
 
 ; Folds in arrival order and stops at the first error.
-(fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))]
+(export/fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))]
   (result/T Acc E)
   (match items
     ((Empty) (variant _ Ok initial))
@@ -85,7 +85,7 @@
           (_ (let acc (try/result next)
             (list/try-fold (list/reverse rear) acc step))))))))
 
-(fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
+(fn (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
   (match left
     ((Empty) (match right ((Empty) true) (_ false)))
     ((Ready a front-a rear-a)
@@ -98,7 +98,7 @@
 
 (impl equal/Eq T (equal same))
 
-(fn/private (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
+(fn (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
   (match left
     ((Empty)
       (match right

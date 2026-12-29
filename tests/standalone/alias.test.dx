@@ -1,26 +1,26 @@
-(type/alias/private Ref Cell)
-(struct/private Cell [(value i32/T)])
+(type/alias Ref Cell)
+(struct Cell [(value i32/T)])
 
-(fn/private (read-value Cell) [(x Ref) (unused Cell)] i32/T
+(fn (read-value Cell) [(x Ref) (unused Cell)] i32/T
   (get x value))
 
 (test "a caller type parameter cannot capture the record named by an alias"
   (= (read-value (new Ref 42) true) 42))
 
-(type/alias/private (Id A) A)
-(enum/private (Tree T) (Leaf T) (Branch (Tree (Id T))))
+(type/alias (Id A) A)
+(enum (Tree T) (Leaf T) (Branch (Tree (Id T))))
 
 (test "an identity alias preserves the recursive enum layout"
   (match (variant (Tree i32/T) Branch (variant _ Leaf 42))
     ((Branch (Leaf value)) (= value 42))
     (_ false)))
 
-(type/alias/private (Step A) (FnRef A A))
-(type/alias/private (Relay A) (FnRef (Step A) (Step A)))
+(type/alias (Step A) (FnRef A A))
+(type/alias (Relay A) (FnRef (Step A) (Step A)))
 
-(fn/private (identity T) [(x T)] T x)
+(fn (identity T) [(x T)] T x)
 
-(fn/private (through A) [(relay (Relay A)) (step (Step A)) (x A)] A
+(fn (through A) [(relay (Relay A)) (step (Step A)) (x A)] A
   (apply (relay step) x))
 
 (test "later operands specialize both levels of an aliased native reference"
@@ -30,12 +30,12 @@
 (import std/hash :as h)
 (import std/order :as o)
 
-(struct/private Marker [])
-(struct/private (Row A B) [(child (Nest A B))] :derive [h/Hash o/Ord e/Eq])
-(type/alias/private (Nest X Y) (Inner Y X))
-(enum/private (Inner Tag Value) (Empty) (Item Value) :derive [o/Ord e/Eq h/Hash])
+(struct Marker [])
+(struct (Row A B) [(child (Nest A B))] :derive [h/Hash o/Ord e/Eq])
+(type/alias (Nest X Y) (Inner Y X))
+(enum (Inner Tag Value) (Empty) (Item Value) :derive [o/Ord e/Eq h/Hash])
 
-(fn/private row [(value i32/T)] (Row i32/T Marker)
+(fn row [(value i32/T)] (Row i32/T Marker)
   (new (Row i32/T Marker) (variant _ Item value)))
 
 (test "derived operations follow reordered alias arguments and ignore phantom markers"
@@ -50,14 +50,14 @@
 (namespace key
   (import std/equal :as eq)
   (import std/hash :as hash)
-  (struct/opaque T [(state State)] :derive [hash/Hash])
-  (enum/opaque State (Hidden Secret) :derive [eq/Eq hash/Hash])
-  (struct/private Secret [(id i32/T)] :derive [eq/Eq hash/Hash])
-  (fn/private same [(x T) (y T)] bool/T (eq/same (get x state) (get y state)))
+  (export/struct/opaque T [(state State)] :derive [hash/Hash])
+  (export/enum/opaque State (Hidden Secret) :derive [eq/Eq hash/Hash])
+  (struct Secret [(id i32/T)] :derive [eq/Eq hash/Hash])
+  (fn same [(x T) (y T)] bool/T (eq/same (get x state) (get y state)))
   (impl eq/Eq T (equal same))
 
   ; Wraps an identifier in a key.
-  (fn make [(id i32/T)] T (new T (variant _ Hidden (new Secret id)))))
+  (export/fn make [(id i32/T)] T (new T (variant _ Hidden (new Secret id)))))
 
 (test "opaque keys derive hashing through private fields and handwritten equality"
   (let x (key/make 9)

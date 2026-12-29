@@ -4,12 +4,12 @@
 (test "the command entry follows only unreachable functions"
   (and
     (text/= (emission/program "command" 1) "(fn main [] unit/T ())")
-    (text/= (emission/program "command" 2) "(fn f0 [] i32/T -1)\n(fn main [] unit/T ())")))
+    (text/= (emission/program "command" 2) "(export/fn f0 [] i32/T -1)\n(fn main [] unit/T ())")))
 
 (test "direct and tail calls alternate along the generated chain"
   (text/= (emission/program "calls" 3)
-    "(fn f0 [] i32/T -1)\n(fn f1 [] i32/T (f0))\n(fn f2 [] i32/T (i32/+ 1 (f1)))"))
+    "(export/fn f0 [] i32/T -1)\n(export/fn f1 [] i32/T (f0))\n(export/fn f2 [] i32/T (i32/+ 1 (f1)))"))
 
 (test "the mixed fixture alternates nullary and unary functions"
   (text/= (emission/program "mixed" 2)
-    "(fn f0 [] i32/T -1)\n(fn f1 [(x i32/T)] i32/T x)"))
+    "(export/fn f0 [] i32/T -1)\n(export/fn f1 [(x i32/T)] i32/T x)"))

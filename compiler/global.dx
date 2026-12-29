@@ -7,16 +7,16 @@
 (import std/text)
 
 ; Distinguishes a local initializer from the host binding that supplies an imported cell.
-(enum Origin (Local reader/Form) (Host text/T text/T))
-(struct/private Header [(token reader/Form) (annotation reader/Form) (origin Origin) (exact bool/T)])
+(export/enum Origin (Local reader/Form) (Host text/T text/T))
+(struct Header [(token reader/Form) (annotation reader/Form) (origin Origin) (exact bool/T)])
 
 ; Resolves a global before checking its initializer.
 ; Retains the declaration and its mutability across references from different functions.
-(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (origin Origin) (exact bool/T)])
+(export/struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (origin Origin) (exact bool/T)])
 
 ; Reads a global declaration in its defining scope.
 ; Resolves type aliases and rejects unsupported value types.
-(fn lookup [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
+(export/fn lookup [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
   (result/T T signature/Error)
   (let/* [
     (name (match (get token value)
@@ -26,9 +26,9 @@
       :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Global) name)))))
     (ctx (signature/context index item (get item owner)))
     (parts (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol (:or "global" "global/private"))} header annotation init))
+      ((Group 40 (:array {value (Symbol "global")} header annotation init))
         (new Header header annotation (variant Origin Local init) false))
-      ((Group 40 (:array {value (Symbol (:or "global" "global/private"))} header annotation init {value (Keyword "wasm/exact")}))
+      ((Group 40 (:array {value (Symbol "global")} header annotation init {value (Keyword "wasm/exact")}))
         (new Header header annotation (variant Origin Local init) true))
       ((Group 40 (:array {value (Symbol "import/global")} header {value (Text module)} {value (Text field)} annotation))
         (new Header header annotation (variant Origin Host module field) false))
@@ -75,7 +75,7 @@
 
 ; Checks a global even when no reachable code accesses it.
 ; Finds its name in either an immutable or mutable declaration.
-(fn declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
+(export/fn declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
   (result/T T signature/Error)
   (match (get form value)
     ((Group 40 (:array _ (:as {value (Symbol _)} token) :rest)) (lookup index owner source token))

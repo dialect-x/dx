@@ -6,7 +6,7 @@
 (import std/sexp)
 (import std/text)
 
-(fn/private round-trip [(input text/T) (expected text/T)] bool/T
+(fn round-trip [(input text/T) (expected text/T)] bool/T
   (match (sexp/try-read input)
     ((Ok tree)
       (match (sexp/write tree)
@@ -14,7 +14,7 @@
         (_ false)))
     (_ false)))
 
-(fn/private rejects [(input text/T)] bool/T
+(fn rejects [(input text/T)] bool/T
   (match (sexp/try-read input) ((Err _) true) (_ false)))
 
 (test "Markdown headings contain their sections and keep repeated titles distinct"
@@ -89,7 +89,7 @@
       ((Err "tree too deep") true)
       (_ false))))
 
-(fn/private same-json-view [(source text/T)] bool/T
+(fn same-json-view [(source text/T)] bool/T
   (let/* [
     (value (match (json/read source) ((Ok parsed) parsed) (_ (trap))))
     (view (sexp/json-view source))]
@@ -151,7 +151,7 @@
           (and (= a 7) (text/= (text/slice source a b) node)))
         (_ false)))))
 
-(fn/private (same-error A B) [(plain (result/T A parser/Error)) (located (result/T B parser/Error))] bool/T
+(fn (same-error A B) [(plain (result/T A parser/Error)) (located (result/T B parser/Error))] bool/T
   (match plain
     ((Err a)
       (match located

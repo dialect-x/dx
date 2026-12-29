@@ -1,12 +1,12 @@
 (import std/set)
 
-(fn/private insert [(items (set/T i32/T)) (i i32/T) (end i32/T)] unit/T
+(fn insert [(items (set/T i32/T)) (i i32/T) (end i32/T)] unit/T
   (if (= i end) ()
     (do
       (set/insert items i)
       (insert items (+ i 1) end))))
 
-(fn/private check [(items (set/T i32/T)) (limit i32/T) (expected i32/T) (last i32/T) (rounds i32/T)] bool/T
+(fn check [(items (set/T i32/T)) (limit i32/T) (expected i32/T) (last i32/T) (rounds i32/T)] bool/T
   (or (= rounds 0)
     (let result (set/preview items limit)
       (and (= (array/length result) expected)
@@ -14,14 +14,14 @@
         (check items limit expected last (- rounds 1))))))
 
 ; Reads all keys without keeping a second copy of their entries.
-(fn dense [] bool/T
+(export/fn dense [] bool/T
   (let items ((set/create i32/T))
     (do
       (insert items 0 8192)
       (check items 8192 8192 8191 20))))
 
 ; Repeats a large request with just one member in the scanned buckets.
-(fn sparse [] bool/T
+(export/fn sparse [] bool/T
   (let items ((set/create i32/T))
     (do
       (set/insert items 0)
@@ -29,25 +29,25 @@
       (check items 16384 1 0 128))))
 
 ; Reaches just one member after skipping the first 63 buckets of each scan.
-(fn last-bucket [] bool/T
+(export/fn last-bucket [] bool/T
   (let items ((set/create i32/T))
     (do
       (insert items 63 512)
       (check items 64 1 63 8192))))
 
-(fn/private trim [(items (set/T i32/T)) (i i32/T) (keep i32/T)] unit/T
+(fn trim [(items (set/T i32/T)) (i i32/T) (keep i32/T)] unit/T
   (if (< i 0) ()
     (do
       (if (= i keep) () (do (set/remove items i) ()))
       (trim items (- i 1) keep))))
 
-(fn/private copies [(items (set/T i32/T)) (empty (set/T i32/T)) (keep i32/T) (n i32/T)] bool/T
+(fn copies [(items (set/T i32/T)) (empty (set/T i32/T)) (keep i32/T) (n i32/T)] bool/T
   (or (= n 0)
     (let copy (set/union items empty)
       (and (= (set/size copy) 1) (set/remove copy keep)
         (copies items empty keep (- n 1))))))
 
-(fn/private copy-at [(keep i32/T)] bool/T
+(fn copy-at [(keep i32/T)] bool/T
   (let items ((set/create i32/T))
     (do
       (insert items 0 8192)
@@ -55,4 +55,4 @@
       (copies items ((set/create i32/T)) keep 64))))
 
 ; Copies one live member repeatedly at either end of a large set of buckets.
-(fn sparse-union [] bool/T (and (copy-at 0) (copy-at 8191)))
+(export/fn sparse-union [] bool/T (and (copy-at 0) (copy-at 8191)))

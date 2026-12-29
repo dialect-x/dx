@@ -7,7 +7,7 @@
 (import std/text)
 
 ; Checks the imported function and the start of its call path.
-(fn/private writes [(source text/T)] bool/T
+(fn writes [(source text/T)] bool/T
   (match (reader/read-one source)
     ((Ok (Some {value (Group 40 (:array {value (Symbol "effects")} :rest calls))}))
       (array/any calls (lambda [call]
@@ -19,7 +19,7 @@
     (_ false)))
 
 ; The checker may emit object members in either order.
-(fn/private reply [(lines (array/T text/T)) (index i32/T) (key text/T) (expected text/T)]
+(fn reply [(lines (array/T text/T)) (index i32/T) (key text/T) (expected text/T)]
   (result/T unit/T text/T)
   (let/* [
     (line (array/get lines index))
@@ -38,10 +38,10 @@
       (raise (text/format "Unexpected checker reply " number " for " (if (text/= key "") "check" key) ": " line)))))
 
 ; Checks the installed project's ordered replies, including recovery from a failed overlay.
-(fn validate [(root text/T) (batch text/T)] (result/T unit/T text/T)
+(export/fn validate [(root text/T) (batch text/T)] (result/T unit/T text/T)
   (let/* [
     (lines (text/lines batch))
-    (location (text/format root "/answer.dx:2:5"))
+    (location (text/format root "/answer.dx:2:12"))
     (_ (if (= (array/length lines) 7) ()
       (raise (text/format "Expected 7 checker replies, got " (array/length lines)))))
     (_ (try/result (reply lines 0 "" "")))

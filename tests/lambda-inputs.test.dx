@@ -2,13 +2,13 @@
 (import std/pair)
 (import std/result)
 
-(fn/private step [] (-> (option/T i32/T) i32/T)
+(fn step [] (-> (option/T i32/T) i32/T)
   (lambda [(x (option/T _))] (option/value-or x 0)))
 
 (test "a callback signature fills a nested parameter type"
   (= (apply (step) (variant _ Some 42)) 42))
 
-(fn/private offsetter [(amount i32/T)] (-> i32/T i32/T)
+(fn offsetter [(amount i32/T)] (-> i32/T i32/T)
   (lambda [x] (+ x amount)))
 
 (test "shared callback code preserves fresh closures and independent captures"
@@ -35,9 +35,9 @@
   (= (apply (lambda [(_ _) (_ (option/T _)) (n _)] n)
     true (variant _ Some false) 42) 42))
 
-(fn/private (invoke A B) [(f (-> A B)) (x A)] B (f x))
+(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
 
-(fn/private guarded-input [(input (option/T i32/T)) (enabled bool/T)] i32/T
+(fn guarded-input [(input (option/T i32/T)) (enabled bool/T)] i32/T
   (let step (lambda [n] (if enabled (+ n 1) 0))
     (invoke :x (match input
       ((Some enabled) :when (> enabled 0) enabled)
@@ -52,7 +52,7 @@
     (= (guarded-input (variant _ Some 0) true) 7)
     (= (guarded-input (variant _ None) false) 7)))
 
-(fn/private (run-result A) [(f (-> i32/T (result/T A text/T))) (n i32/T)] (result/T A text/T)
+(fn (run-result A) [(f (-> i32/T (result/T A text/T))) (n i32/T)] (result/T A text/T)
   (f n))
 
 (test "two calls through a callback alias share a partially inferred result"
@@ -130,8 +130,8 @@
     (and (= result 42) (= (array/get state 0) 2))))
 
 (namespace custom
-  (fn + [(x i32/T) (y i32/T)] bool/T (< x y))
-  (fn answer [] bool/T
+  (export/fn + [(x i32/T) (y i32/T)] bool/T (< x y))
+  (export/fn answer [] bool/T
     (let keep (lambda [n] n)
       (and (keep (+ 1 2)) true))))
 
@@ -165,14 +165,14 @@
       (if ok (+ n offset) (option/value-or fallback 0))))]
     (apply read (pair/make true 41) (variant _ Some 0))) 42))
 
-(fn/private (run-local A) [(item A)] A
+(fn (run-local A) [(item A)] A
   (let keep (lambda [x] x)
     (keep item)))
 
 (test "local calls keep the enclosing type parameter"
   (and (run-local true) (= (run-local 42) 42)))
 
-(fn/private local-result [] (option/T i32/T)
+(fn local-result [] (option/T i32/T)
   (let wrap (lambda [ok] (if ok (variant _ Some 1) (variant _ None)))
     (wrap false)))
 
@@ -186,7 +186,7 @@
 (test "return inside an inferred local lambda exits only the lambda"
   (= (+ 1 (let pick (lambda [x] (return x)) (apply pick 41))) 42))
 
-(fn/private exit-before-body [] i32/T
+(fn exit-before-body [] i32/T
   (+ 100 (let skip (lambda [x (y i32/T)] (+ x y))
     (skip 1 (return 42)))))
 
@@ -238,7 +238,7 @@
     ((run (-> (array/T i32/T) _)) size)]
     (apply run (array/literal _))) 0))
 
-(fn/private invoke-offset [(n i32/T) (f (-> i32/T i32/T)) (extra i32/T)] i32/T
+(fn invoke-offset [(n i32/T) (f (-> i32/T i32/T)) (extra i32/T)] i32/T
   (+ extra (f n)))
 
 (test "a named callback uses the definition scope and labeled arguments"
@@ -362,7 +362,7 @@
     (advance next)]
     (= (advance (apply next 40)) 42)))
 
-(fn/private call-step [(step (-> i32/T i32/T)) (x i32/T) (offset i32/T :default 0)] i32/T
+(fn call-step [(step (-> i32/T i32/T)) (x i32/T) (offset i32/T :default 0)] i32/T
   (+ (step x) offset))
 
 (test "repeated callback calls preserve written argument order and capture effects"
@@ -388,7 +388,7 @@
   (let add (lambda [x] (+ x 1))
     (= (invoke add (add 40)) 42)))
 
-(fn/private (from-flag A) [(action (-> A i32/T)) (seed A)] i32/T
+(fn (from-flag A) [(action (-> A i32/T)) (seed A)] i32/T
   (action seed))
 
 (test "explicit generic callback arguments work with aliases and later locals"
@@ -398,10 +398,10 @@
     (flag true)]
     (= (+ ((from-flag bool/T) pick flag) (from-flag other flag)) 42)))
 
-(fn/private unwrap [(wrap (-> i32/T (option/T i32/T))) (n i32/T)] i32/T
+(fn unwrap [(wrap (-> i32/T (option/T i32/T))) (n i32/T)] i32/T
   (option/value-or (wrap n) 0))
 
-(fn/private at-41 [(f (-> i32/T i32/T))] i32/T (f 41))
+(fn at-41 [(f (-> i32/T i32/T))] i32/T (f 41))
 
 (test "a later local receiver supplies a callback input"
   (let step (lambda [n] (+ n 1))
@@ -504,7 +504,7 @@
   (let positive (lambda [x] (> x 0))
     (and (invoke positive 1) (! (invoke positive 0)))))
 
-(fn/private delayed [(wrap (-> i32/T (option/T i32/T)))] (-> i32/T i32/T)
+(fn delayed [(wrap (-> i32/T (option/T i32/T)))] (-> i32/T i32/T)
   (lambda [(n i32/T)] (unwrap wrap n)))
 
 (test "callback results flow through an expression in callee position"
@@ -529,14 +529,14 @@
       (pick true 0)
       (= (pick 42 false) 42))))
 
-(fn/private (project A) [(value A)] A
+(fn (project A) [(value A)] A
   (let keep (lambda [x] x)
     (if (keep true) (keep value) value)))
 
 (test "local projection specializes inside generic functions"
   (and (project true) (= (project 42) 42)))
 
-(struct/private ProjectionPair [(ok bool/T) (n i32/T)])
+(struct ProjectionPair [(ok bool/T) (n i32/T)])
 
 (test "local projection calls inside a constructor preserve argument order"
   (let/* [
@@ -560,7 +560,7 @@
       (= (first (array/get state 0) (array/set state 0 42)) 41)
       (= (array/get state 0) 42))))
 
-(fn/private (apply-after A) [(x A) (f (-> A A))] A (f x))
+(fn (apply-after A) [(x A) (f (-> A A))] A (f x))
 
 (test "local projection callbacks specialize before or after their input"
   (let/* [
@@ -584,9 +584,9 @@
   (let keep (lambda [x] x)
     (and (invoke keep true) (apply-after true keep) (ref/same keep keep))))
 
-(type/alias (Project A B) (-> A B B))
+(export/type (Project A B) (-> A B B))
 
-(fn/private (project-last A B) [(f (Project A B)) (a A) (b B)] B
+(fn (project-last A B) [(f (Project A B)) (a A) (b B)] B
   (f a b))
 
 (test "a projection callback can select a later input through a type alias"
@@ -602,8 +602,8 @@
       (= (invoke keep 42) 42)
       (= (run (lambda [n] (+ n 1))) 42))))
 
-(fn/private read-flag [(f (-> bool/T bool/T))] bool/T (f true))
-(fn/private read-number [(f (-> i32/T i32/T))] i32/T (f 42))
+(fn read-flag [(f (-> bool/T bool/T))] bool/T (f true))
+(fn read-number [(f (-> i32/T i32/T))] i32/T (f 42))
 
 (test "fixed receivers specialize a projection at each argument"
   (let keep (lambda [x] x)
@@ -630,7 +630,7 @@
     (flag read-number)]
     (and (apply again keep) (= (apply flag keep) 42))))
 
-(fn/private run-both [(left (-> (-> bool/T bool/T) bool/T))
+(fn run-both [(left (-> (-> bool/T bool/T) bool/T))
   (right (-> (-> i32/T i32/T) i32/T))] bool/T
   (let keep (lambda [x] x)
     (and (left keep) (= (right keep) 42))))
@@ -646,7 +646,7 @@
       (read-flag keep)
       (ref/same keep (array/get stored 0)))))
 
-(fn/private receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
+(fn receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
 
 (test "returning a projection preserves identity per binding and signature"
   (let/* [
@@ -675,10 +675,10 @@
     (and (ref/same (pick false) (pick true))
       (ref/same (pick true) (receive keep)))))
 
-(fn/private wrap-number [(f (-> i32/T (option/T i32/T)))] i32/T
+(fn wrap-number [(f (-> i32/T (option/T i32/T)))] i32/T
   (option/value-or (f 42) 0))
 
-(fn/private wrap-flag [(f (-> bool/T (option/T bool/T)))] (-> bool/T (option/T bool/T))
+(fn wrap-flag [(f (-> bool/T (option/T bool/T)))] (-> bool/T (option/T bool/T))
   f)
 
 (test "local enum constructors specialize in either call order"
@@ -705,7 +705,7 @@
       (! (ref/same (wrap-flag wrap) (wrap-flag other)))
       (= (wrap-number other) 42))))
 
-(enum/private (Entry K V W) (Item K V W))
+(enum (Entry K V W) (Item K V W))
 
 (test "local enum constructors preserve payload order"
   (let/* [
@@ -717,9 +717,9 @@
       (match second
         ((Item ok n tag) (and ok (= n 42) (i64/= tag (i64/from-i32 7))))))))
 
-(struct/private (Cell A) [(mut value A)])
+(struct (Cell A) [(mut value A)])
 
-(fn/private (keep-maker A) [(make (-> A (Cell A))) (sample A)] (-> A (Cell A))
+(fn (keep-maker A) [(make (-> A (Cell A))) (sample A)] (-> A (Cell A))
   make)
 
 (test "local record constructors allocate fresh cells through an alias"
@@ -736,7 +736,7 @@
         (get flag value)
         (ref/same number (keep-maker wrap 1))))))
 
-(struct/private (Row B C A) [(last C) (first A) (middle B)])
+(struct (Row B C A) [(last C) (first A) (middle B)])
 
 (test "local record constructors distinguish field, argument and type order"
   (let/* [
@@ -765,7 +765,7 @@
       (get two middle)
       (! (get two last)))))
 
-(struct/private (Batch A) [(items (array/T A))])
+(struct (Batch A) [(items (array/T A))])
 
 (test "local record constructors infer nested array elements"
   (let/* [
@@ -775,9 +775,9 @@
     (and (= (array/get (get numbers items) 0) 42)
       (array/get (get flags items) 0))))
 
-(type/alias (Flipped A B) (pair/T B A))
-(type/alias (Rows X Y) (array/T (Flipped X Y)))
-(enum/private (Page A B) (Loaded (Rows A B)))
+(export/type (Flipped A B) (pair/T B A))
+(export/type (Rows X Y) (array/T (Flipped X Y)))
+(enum (Page A B) (Loaded (Rows A B)))
 
 (test "local enum constructors follow reordered aliases through callbacks"
   (let/* [
@@ -790,7 +790,7 @@
       (match right
         ((Loaded rows) (let [n flag] (array/get rows 0) (and flag (= n 42))))))))
 
-(struct/private (Transform A B) [(run (-> A B))])
+(struct (Transform A B) [(run (-> A B))])
 
 (test "local record constructors infer callback inputs and results"
   (let/* [
@@ -799,7 +799,7 @@
     (number (wrap (lambda [(flag bool/T)] (if flag 42 0))))]
     (apply (get check run) (apply (get number run) true))))
 
-(type/alias/private (Wrapper Item) (Cell Item))
+(type/alias (Wrapper Item) (Cell Item))
 
 (test "record alias constructors specialize at direct and callback uses"
   (let/* [
@@ -809,8 +809,8 @@
     (n (make 42))]
     (and (get flag value) (= (get n value) 42))))
 
-(type/alias/private (Rotated X Y Z) (Row Z X Y))
-(type/alias/private (Columns A B C) (Rotated A B C))
+(type/alias (Rotated X Y Z) (Row Z X Y))
+(type/alias (Columns A B C) (Rotated A B C))
 
 (test "local constructors respect alias and field order independently"
   (let/* [
@@ -824,8 +824,8 @@
       (i64/= (get right middle) (i64/from-i32 8))
       (= (get right last) 41))))
 
-(type/alias (Reply Value) (result/T Value bool/T))
-(type/alias (Numbered Value) (result/T Value i32/T))
+(export/type (Reply Value) (result/T Value bool/T))
+(export/type (Numbered Value) (result/T Value i32/T))
 
 (test "local enum aliases keep different fixed arguments at equal input types"
   (let/* [
@@ -838,7 +838,7 @@
       (match (reply true) ((Ok flag) flag) ((Err flag) (! flag)))
       (match (apply numbered true) ((Ok flag) flag) ((Err n) (= n 0))))))
 
-(fn/private (partial-row E) [(seed E)] bool/T
+(fn (partial-row E) [(seed E)] bool/T
   (let/* [
     (row (lambda [x y z] (new (Row E _ _) {middle y last z first x})))
     (a (row 42 seed false))
@@ -858,7 +858,7 @@
     (and (= (result/value-or (ok 42) 0) 42)
       (result/value-or (apply ok true) false))))
 
-(type/alias/private (Outcome Error Item) (result/T Item Error))
+(type/alias (Outcome Error Item) (result/T Item Error))
 
 (test "an expected result supplies the missing error type through an alias"
   (let/* [
@@ -870,7 +870,7 @@
       (result/value-or flag false)
       (= (result/value-or other 0) 7))))
 
-(struct/private (Noted A B) [(value A) (note (option/T B) :optional)])
+(struct (Noted A B) [(value A) (note (option/T B) :optional)])
 
 (test "a record result fixes the omitted optional field type per call"
   (let/* [
@@ -881,9 +881,9 @@
       (match (get a note) ((None) true) (_ false))
       (match (get b note) ((None) true) (_ false)))))
 
-(type/alias/private (Ignore A B) (array/T A))
-(type/alias/private (Fixed X) (Ignore i32/T X))
-(struct/private (Hidden A) [(items (Fixed A))])
+(type/alias (Ignore A B) (array/T A))
+(type/alias (Fixed X) (Ignore i32/T X))
+(struct (Hidden A) [(items (Fixed A))])
 
 (test "a record result can supply a type discarded by a field alias"
   (let/* [
@@ -901,7 +901,7 @@
     (and (= (option/value-or n 42) 42)
       (option/value-or flag true))))
 
-(struct/private (Twice A) [(left A) (right A)])
+(struct (Twice A) [(left A) (right A)])
 
 (test "repeated constructor parameters evaluate each argument once"
   (let/* [
@@ -929,7 +929,7 @@
       (get b last)
       (get b middle))))
 
-(enum/private (Copies A B C) (Triple B A C))
+(enum (Copies A B C) (Triple B A C))
 
 (test "repeated constructor parameters constrain nested enum payloads"
   (let/* [
@@ -941,7 +941,7 @@
       (match b
         ((Triple first flag last) (and flag (= (array/get first 0) 7) (ref/same first last)))))))
 
-(fn/private (keep-getter A) [(f (-> (Cell A) A)) (item (Cell A))] (-> (Cell A) A) f)
+(fn (keep-getter A) [(f (-> (Cell A) A)) (item (Cell A))] (-> (Cell A) A) f)
 
 (test "local field getters read current values at each specialization"
   (let/* [
@@ -957,7 +957,7 @@
         (= (get-number number) 42)
         (ref/same get-number (keep-getter read number))))))
 
-(type/alias/private (Swapped X Y) (Row bool/T Y X))
+(type/alias (Swapped X Y) (Row bool/T Y X))
 
 (test "local field getters follow aliases and distinguish fields"
   (let/* [
@@ -970,7 +970,7 @@
       (last a)
       (= (apply last b) 42))))
 
-(fn/private (get-fixed T) [(sample T)] bool/T
+(fn (get-fixed T) [(sample T)] bool/T
   (let/* [
     (read (lambda [(row (Row T _ _))] (get row first)))
     (a (new (Row T bool/T i32/T) false 42 sample))
@@ -988,13 +988,13 @@
     (and (= (array/get (read numbers) 0) 42)
       (array/get (invoke read flags) 0))))
 
-(fn/private (write-with A) [(put (-> (Cell A) A unit/T)) (cell (Cell A)) (x A)] unit/T
+(fn (write-with A) [(put (-> (Cell A) A unit/T)) (cell (Cell A)) (x A)] unit/T
   (put cell x))
 
-(fn/private (put-with A) [(put (-> A (Cell A) unit/T)) (x A) (cell (Cell A))] unit/T
+(fn (put-with A) [(put (-> A (Cell A) unit/T)) (x A) (cell (Cell A))] unit/T
   (put x cell))
 
-(fn/private (note A) [(log (Cell i32/T)) (digit i32/T) (x A)] A
+(fn (note A) [(log (Cell i32/T)) (digit i32/T) (x A)] A
   (do (set log value (+ (* 10 (get log value)) digit)) x))
 
 (test "local field setters preserve caller order and evaluate each argument once"
@@ -1039,8 +1039,8 @@
       (and (ref/same xs (get n value))
         (array/get (get b value) 0)))))
 
-(fn/private positive [(n i32/T)] bool/T (> n 0))
-(fn/private score [(b bool/T)] i32/T (if b 42 0))
+(fn positive [(n i32/T)] bool/T (> n 0))
+(fn score [(b bool/T)] i32/T (if b 42 0))
 
 (test "local invocation infers independent callback inputs and results"
   (let call (lambda [f x] (apply f x))
@@ -1054,8 +1054,8 @@
     (and (= (call 2 add) 42)
       (apply call false (lambda [flag] (! flag))))))
 
-(fn/private subtract [(a i32/T) (b i32/T)] i32/T (- a b))
-(fn/private when-set [(b bool/T) (n i32/T)] i32/T (if b n 0))
+(fn subtract [(a i32/T) (b i32/T)] i32/T (- a b))
+(fn when-set [(b bool/T) (n i32/T)] i32/T (if b n 0))
 
 (test "local invocation reorders operands after evaluating arguments left to right"
   (let/* [
@@ -1079,7 +1079,7 @@
     (and (= (run (lambda [] 42)) 42)
       (run (lambda [] true)))))
 
-(fn/private (via A B) [(relay (-> (-> A B) A B)) (f (-> A B)) (x A)] B
+(fn (via A B) [(relay (-> (-> A B) A B)) (f (-> A B)) (x A)] B
   (relay f x))
 
 (test "local invocation can itself serve as a typed callback"
@@ -1156,15 +1156,15 @@
     (= (run 0 (lambda [x] (+ x 1)) (lambda [y] (> y 0))
       (lambda [b] (if b 42 0))) 42)))
 
-(fn/private composed-once [] i32/T
+(fn composed-once [] i32/T
   (let pipe (lambda [x f g] (g (f x)))
     (pipe 42 (lambda [n] (> n 0)) (lambda [b] (if b 42 0)))))
 
 (test "local composition guides inline callbacks in a single final call"
   (= (composed-once) 42))
 
-(fn/private inc [(x i32/T)] i32/T (+ x 1))
-(fn/private flip [(x bool/T)] bool/T (! x))
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn flip [(x bool/T)] bool/T (! x))
 
 (test "repeated callback calls specialize at independent types"
   (let twice (lambda [f x] (f (apply f x)))
@@ -1265,7 +1265,7 @@
     (flag (later flip true))]
     (and (= (step 40) 42) (same true) (= (number) 42) (flag))))
 
-(fn/private (use-factory A) [(factory (-> (-> A A) (-> A A))) (op (-> A A)) (v A)] A
+(fn (use-factory A) [(factory (-> (-> A A) (-> A A))) (op (-> A A)) (v A)] A
   (apply (factory op) v))
 
 (test "returned composition can specialize as a callback"
@@ -1309,7 +1309,7 @@
     (pick (lambda [a b] a))]
     (and (= (last false 42) 42) (pick true 0))))
 
-(fn/private run-step [(action (-> i32/T i32/T)) (n i32/T :default 41)] i32/T
+(fn run-step [(action (-> i32/T i32/T)) (n i32/T :default 41)] i32/T
   (action n))
 
 (test "a captured callback shares its environment across fixed and generic calls"

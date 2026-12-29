@@ -5,69 +5,69 @@
 
 ; Represents a value that may be absent.
 ; Wraps a present value in Some or signals absence with None.
-(enum (T Item) (None) (Some Item) :derive [equal/Eq hash/Hash order/Ord])
+(export/enum (T Item) (None) (Some Item) :derive [equal/Eq hash/Hash order/Ord])
 
 ; Checks whether the option contains a value, even if that value is itself absent.
-(fn (is-some Item) [(value (T Item))] bool/T
+(export/fn (is-some Item) [(value (T Item))] bool/T
   (match value ((Some _) true) ((None) false)))
 
 ; Checks whether the option is empty.
-(fn (is-none Item) [(value (T Item))] bool/T
+(export/fn (is-none Item) [(value (T Item))] bool/T
   (match value ((Some _) false) ((None) true)))
 
 ; Supplies a ready default for an optional value.
 ; @returns the wrapped item or the fallback when absent.
-(fn (value-or Item) [(value (T Item)) (fallback Item)] Item
+(export/fn (value-or Item) [(value (T Item)) (fallback Item)] Item
   (match value ((None) fallback) ((Some item) item)))
 
 ; Computes a default only when needed.
 ; Invokes the fallback only for None.
-(fn (value-or-else Item) [(value (T Item)) (fallback (-> Item))] Item
+(export/fn (value-or-else Item) [(value (T Item)) (fallback (-> Item))] Item
   (match value ((Some item) item) ((None) (fallback))))
 
 ; Tries another optional source when the first is empty.
 ; Keeps Some unchanged or returns the fallback’s option.
-(fn (or-else Item) [(value (T Item)) (fallback (-> (T Item)))] (T Item)
+(export/fn (or-else Item) [(value (T Item)) (fallback (-> (T Item)))] (T Item)
   (match value ((Some _) value) ((None) (fallback))))
 
 ; Transforms a value only when present.
 ; Wraps the transformed item in Some and preserves None.
-(fn (map Item U) [(value (T Item)) (transform (-> Item U))] (T U)
+(export/fn (map Item U) [(value (T Item)) (transform (-> Item U))] (T U)
   (match value
     ((Some item) (variant T Some (transform item)))
     ((None) (variant T None))))
 
 ; Applies a fallible transformation once to a present item and preserves its error.
 ; Returns Ok None without calling the transformation when the item is absent.
-(fn (try-map Item U E) [(value (T Item)) (transform (-> Item (result/T U E)))] (result/T (T U) E)
+(export/fn (try-map Item U E) [(value (T Item)) (transform (-> Item (result/T U E)))] (result/T (T U) E)
   (match value
     ((Some item) (variant result/T Ok (variant T Some (try/result (transform item)))))
     ((None) (variant result/T Ok (variant T None)))))
 
 ; Discards a present item that fails a test.
 ; Keeps Some only if its item satisfies the predicate.
-(fn (filter Item) [(value (T Item)) (keep (-> Item bool/T))] (T Item)
+(export/fn (filter Item) [(value (T Item)) (keep (-> Item bool/T))] (T Item)
   (match value
     ((Some item) :when (keep item) value)
     (_ (variant T None))))
 
 ; Chains operations that can return None.
 ; Passes the item to next only when present.
-(fn (and-then Item U) [(value (T Item)) (next (-> Item (T U)))] (T U)
+(export/fn (and-then Item U) [(value (T Item)) (next (-> Item (T U)))] (T U)
   (match value
     ((Some item) (next item))
     ((None) (variant T None))))
 
 ; Moves the result outside an optional value without losing errors.
 ; Converts None to Ok None and propagates a present error unchanged.
-(fn (transpose Item E) [(value (T (result/T Item E)))] (result/T (T Item) E)
+(export/fn (transpose Item E) [(value (T (result/T Item E)))] (result/T (T Item) E)
   (match value
     ((None) (variant _ Ok (variant _ None)))
     ((Some item) (variant _ Ok (variant _ Some (try/result item))))))
 
 ; Keeps successful values when the error is irrelevant.
 ; Converts Ok to Some and Err to None.
-(fn (of-result Item E) [(value (result/T Item E))] (T Item)
+(export/fn (of-result Item E) [(value (result/T Item E))] (T Item)
   (match value
     ((Ok item) (variant T Some item))
     ((Err _) (variant T None))))

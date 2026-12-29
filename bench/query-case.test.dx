@@ -3,11 +3,11 @@
 (import std/json)
 (import std/text)
 
-(fn/private reply [(item cases/T) (line text/T)] bool/T
+(fn reply [(item cases/T) (line text/T)] bool/T
   (match (json/read line) ((Ok value) (cases/valid item value)) (_ false)))
 
-(fn/private fixture [] text/T
-  "; 🙂\r\n(fn/private total [(batch Batch)] (get batch payments))\n(total batch)")
+(fn fixture [] text/T
+  "; 🙂\r\n(fn total [(batch Batch)] (get batch payments))\n(total batch)")
 
 (test "query fixture uses one-based coordinates and distinct UTF-16 spans after an emoji and CRLF"
   (match (cases/queries "file.dx" (fixture) true)
@@ -15,13 +15,13 @@
       (let/* [
         (definition (array/get items 2))
         (pair (array/get items 4))
-        (matches "{\"ok\":true,\"matches\":[{\"start\":18,\"end\":23,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:13\"},{\"start\":63,\"end\":68,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:13\"}]}")]
+        (matches "{\"ok\":true,\"matches\":[{\"start\":10,\"end\":15,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:5\"},{\"start\":55,\"end\":60,\"type\":\"(-> Batch i64/T)\",\"definition\":\"file.dx:2:5\"}]}")]
         (and
-          (text/= (get (array/get items 1) query) "type 2 14")
-          (reply definition "{\"ok\":true,\"definition\":\"file.dx:2:13\"}")
-          (! (reply definition "{\"ok\":true,\"definition\":\"file.dx:1:13\"}"))
+          (text/= (get (array/get items 1) query) "type 2 6")
+          (reply definition "{\"ok\":true,\"definition\":\"file.dx:2:5\"}")
+          (! (reply definition "{\"ok\":true,\"definition\":\"file.dx:1:5\"}"))
           (reply pair matches)
-          (! (reply pair (text/replace (text/replace matches "63" "18") "68" "23")))
+          (! (reply pair (text/replace (text/replace matches "55" "10") "60" "15")))
           (! (reply pair (text/replace matches "true" "false"))))))
     (_ false)))
 

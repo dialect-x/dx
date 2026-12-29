@@ -35,7 +35,7 @@ matches parameter '(nth (form fn f) 2 0 0)'
 empty '(child (form fn f) (form g))'
 matches outer '(child (form fn f) (form do) (form g))'
 matches argument '(inside (form fn f) (child (form g) (atom x)))'
-matches private '(inside (form fn/private h) (form g))'
+matches exported '(inside (form export/fn h) (form g))'
 empty '(inside (form fn f) (atom list))'
 matches binding '(child (form fn f) (form) (form x))'
 
@@ -50,8 +50,8 @@ reject calls 'Invalid selector: (unknown g)' '(unknown g)'
 reject calls '--write requires a patch' --write '(form fn)'
 matches preview --write "$change"
 cmp edited code.dx
-invoke 0 $'code.dx:4:27: 1 => "🙂"\n' /dev/null select --compiler "$compiler" --write \
-  '(replace (inside (form fn/private h) (atom 1)) "🙂")' code.dx
+invoke 0 $'code.dx:4:26: 1 => "🙂"\n' /dev/null select --compiler "$compiler" --write \
+  '(replace (inside (form export/fn h) (atom 1)) "🙂")' code.dx
 [[ ! -s err ]]
 cmp literal code.dx
 reject literal 'Expected one selector or patch' '(form fn) (form g)'

@@ -295,7 +295,7 @@ Deriving on an opaque record intentionally exposes its fields in the JSON output
 
 (struct User [(name text/T) (internal-id i32/T)])
 
-(fn/private encode-user [(u User)] j/T
+(fn encode-user [(u User)] j/T
   (variant j/T Object
     (array/literal j/Member
       (new j/Member "displayName" (j/of (get u name))))))

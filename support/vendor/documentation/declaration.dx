@@ -6,20 +6,21 @@
 (import location)
 (import std/array)
 (import std/comment)
+(import std/declaration :as visibility)
 (import std/text)
 (import std/vector)
 
 ; Describes one public declaration with one-based source and documentation lines.
 ; Zero-based UTF-16 offsets point to the opening parenthesis and the name token.
-(struct T [(name text/T) (signature text/T) (offset i32/T) (name-offset i32/T) (line i32/T)
+(export/struct T [(name text/T) (signature text/T) (offset i32/T) (name-offset i32/T) (line i32/T)
   (markdown text/T) (doc-line i32/T) (tail text/T)])
 
-(fn/private value [(s text/T) (field comment/Field)] text/T
+(fn value [(s text/T) (field comment/Field)] text/T
   (text/slice s (get field start) (get field end)))
 
 ; Lists public functions, host imports, memories, data types, aliases and traits in source order.
 ; Reads complete top-level forms without type checking or following imports.
-(fn entries [(source text/T)] (array/T T)
+(export/fn entries [(source text/T)] (array/T T)
   (let/* [
     (cursor (location/create source))
     (out ((vector/create T)))]
@@ -28,6 +29,7 @@
         (let/* [
           (at (get form start))
           (items (array/map fields (lambda [field] (value source field))))
+          (_ (array/set items 0 (visibility/exported-tag (array/get items 0))))
           (signature (text/format "(" (text/join items " ") ")"))
           (leading (get form leading))
           (markdown (match leading ((Some b) (get b markdown)) (_ "")))

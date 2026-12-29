@@ -4,7 +4,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (result/T text/T i32/T))
+(export/import/fn value "expr" "value" [] (result/T text/T i32/T))
 
 ; Quotes successful text and prints signed integer errors.
 (fn main [] unit/T

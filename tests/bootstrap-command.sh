@@ -57,7 +57,11 @@ reject() {
   local expected=$1
   shift
   if tools/bootstrap.sh "$@" >| "$work/out" 2>| "$work/error"; then exit 1; fi
-  grep -Fq "$expected" "$work/error"
+  if ! grep -Fq "$expected" "$work/error"; then
+    printf 'Missing bootstrap diagnostic %s\n' "$expected" >&2
+    cat "$work/error" >&2
+    exit 1
+  fi
 }
 reject 'Usage:' --command
 reject 'Usage:' --check-package

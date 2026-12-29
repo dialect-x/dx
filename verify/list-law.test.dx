@@ -2,14 +2,14 @@
 (import std/text)
 
 ; Value parameters and pattern bindings deliberately differ from the library.
-(fn/private source [(type text/T) (extra text/T :default "")] text/T
+(fn source [(type text/T) (extra text/T :default "")] text/T
   (text/format
     "(import std/option)\n"
-    "(enum (T Item) (Empty) (Link Item (T Item)))\n"
-    "(fn (prepend Item) [(x Item) (xs (T Item))] (T Item) (variant (T Item) Link x xs))\n"
-    "(fn (head Item) [(ys (T Item))] (option/T Item)\n"
+    "(export/enum (T Item) (Empty) (Link Item (T Item)))\n"
+    "(export/fn (prepend Item) [(x Item) (xs (T Item))] (T Item) (variant (T Item) Link x xs))\n"
+    "(export/fn (head Item) [(ys (T Item))] (option/T Item)\n"
     "  (match ys ((Link y _) (variant (option/T Item) Some y)) (_ (variant (option/T Item) None))))\n"
-    "(fn (tail Item) [(xs " type ")] " type " (match xs ((Empty) xs) ((Link _ xs) xs)))\n"
+    "(export/fn (tail Item) [(xs " type ")] " type " (match xs ((Empty) xs) ((Link _ xs) xs)))\n"
     extra))
 
 (test "the constructor laws follow lexical bindings after value parameters are renamed"
@@ -24,6 +24,6 @@
 
 (test "a second declaration cannot hide behind the first matching body"
   (match (list-law/prove (source "(T Item)"
-    :extra "(fn (tail Item) [(xs (T Item))] (T Item) xs)"))
+    :extra "(export/fn (tail Item) [(xs (T Item))] (T Item) xs)"))
     ((Err "missing, ambiguous or unsupported signature for tail") true)
     (_ false)))

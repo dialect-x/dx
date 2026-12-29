@@ -5,7 +5,7 @@
 (import function-identity)
 
 ; Exercises indirect tail calls, evaluation order and typed callback exchange.
-(fn matrix [(variants (array/T text/T))] unit/T
+(export/fn matrix [(variants (array/T text/T))] unit/T
   (let/* [
     (order (fixture/require (cli/read-file-text "dispatch-order.wast") "dispatch-order"))
     (calls (fixture/require (cli/read-file-text "dispatch-use.wast") "dispatch-use"))]

@@ -25,7 +25,7 @@ cmp expected-fmt 'source dir/format me.dx'
 "${fmt[@]}" 'source dir/format me.dx'
 cmp expected-fmt 'source dir/format me.dx'
 cat > 'source dir/helper.dx' <<'DX'
-(fn suffix [] text/T "🙂")
+(export/fn suffix [] text/T "🙂")
 DX
 cat > 'source dir/script.dx' <<'DX'
 (module/exports explicit)
@@ -157,7 +157,7 @@ cat > 'source dir/use-pattern.dx' <<'DX'
 DX
 check_match_diagnostic() {
   local expression=$1 expected=$2
-  printf '(fn probe [] i32/T\n  %s)\n' "$expression" > 'source dir/pattern.dx'
+  printf '(export/fn probe [] i32/T\n  %s)\n' "$expression" > 'source dir/pattern.dx'
   if "$repo/dx" build 'source dir/use-pattern.dx' > out 2> err; then exit 1; fi
   [[ ! -s out ]] || exit 1
   grep -Fxq "$work/source dir/pattern.dx:$expected" err

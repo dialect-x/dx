@@ -9,7 +9,7 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private encode [(message text/T)] (result/T byte-array/T text/T)
+(fn encode [(message text/T)] (result/T byte-array/T text/T)
   (let/* [
     (request (new rpc/Request {method "echo"
       params (variant rpc/Params Positional (array/literal json/T (variant json/T String message)))
@@ -17,7 +17,7 @@
     (wire (try/result (rpc/write-request request) :map-error (lambda [_] "invalid request")))]
     (variant _ Ok (try/result (utf8/encode wire) :map-error (lambda [_] "invalid request text")))))
 
-(fn/private decode [(data byte-array/T)] (result/T text/T text/T)
+(fn decode [(data byte-array/T)] (result/T text/T text/T)
   (let/* [
     (wire (try/result (utf8/decode data) :map-error (lambda [_] "invalid UTF-8 reply")))
     (value (try/result (json/read wire) :map-error (lambda [_] "invalid JSON reply")))
@@ -27,7 +27,7 @@
       ({id (Number "1") outcome (Err error)} (raise (get error message)))
       (_ (raise "unexpected reply ID or result")))))
 
-(fn/private describe [(port i32/T) (error tcp/Error)] text/T
+(fn describe [(port i32/T) (error tcp/Error)] text/T
   (match error
     ((Denied) (text/format "requires --allow-connect 127.0.0.1:" port))
     ((InvalidArgument) "invalid port or timeout")
@@ -37,14 +37,14 @@
     ((Disconnected) "peer disconnected")
     ((Host n) (text/format "TCP error " n))))
 
-(fn/private post [(port i32/T) (body byte-array/T)] (result/T byte-array/T text/T)
+(fn post [(port i32/T) (body byte-array/T)] (result/T byte-array/T text/T)
   (let fields (array/literal http/Header
     (new http/Header "Host" (text/format "127.0.0.1:" port))
     (new http/Header "Content-Type" "application/json"))
     (result/map-error (http/write-request (new http/Request "POST" "/rpc" fields body))
       (lambda [_] "cannot encode HTTP request"))))
 
-(fn/private json-body [(reply http/Response)] (result/T text/T text/T)
+(fn json-body [(reply http/Response)] (result/T text/T text/T)
   (match (json-http/check reply)
     ((Ok _) (decode (get reply body)))
     ((Err (Missing)) (raise "missing HTTP Content-Type"))
@@ -53,13 +53,13 @@
     ((Err (WrongCharset)) (raise "expected UTF-8 JSON"))
     ((Err (WrongType)) (raise "expected application/json"))))
 
-(fn/private response [(data byte-array/T)] (result/T text/T text/T)
+(fn response [(data byte-array/T)] (result/T text/T text/T)
   (match (http/read-response "POST" data)
     ((Err _) (raise "invalid HTTP reply"))
     ((Ok (:as {status 200} reply)) (json-body reply))
     ((Ok {:status}) (raise (text/format "HTTP status " status)))))
 
-(fn/private request [(port i32/T) (message text/T) (timeout i32/T) (over-http bool/T)] (result/T text/T text/T)
+(fn request [(port i32/T) (message text/T) (timeout i32/T) (over-http bool/T)] (result/T text/T text/T)
   (let/* [
     (body (try/result (encode message)))
     (data (if over-http (try/result (post port body)) body))

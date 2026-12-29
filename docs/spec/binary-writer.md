@@ -59,6 +59,6 @@ It follows the invocation when recovery resolves a known callback to a direct ca
 The compiler computes offsets after emitting locals, argument spills and final indices.
 The checker preserves partial generic results through the annotation.
 
-The self-hosted compiler supports [function priorities](../../.claude/skills/dx/references/wasm-interop/hints.md#function-priorities) on `fn` and `fn/private`.
+The self-hosted compiler supports [function priorities](../../.claude/skills/dx/references/wasm-interop/hints.md#function-priorities) on `fn` and `export/fn`.
 Recovery preserves both priority words and recomputes function indices after selection.
 Unreachable functions contribute no priority metadata.

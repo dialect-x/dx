@@ -2,7 +2,7 @@
 (import std/byte-array)
 (import std/text)
 
-(fn/private entry [(length i32/T) (size i32/T)] byte-array/T
+(fn entry [(length i32/T) (size i32/T)] byte-array/T
   (let data (byte-array/repeat 97 length)
     (do
       (byte-array/write-i64-le data 0 (i64/from-i32 3))
@@ -36,7 +36,7 @@
     ((Ok page) (match (get page next) ((Grow 32) true) (_ false)))
     (_ false)))
 
-(fn/private malformed [(data byte-array/T)] bool/T
+(fn malformed [(data byte-array/T)] bool/T
   (match (dir/decode-page data 4096 (i64/from-i32 0))
     ((Err (Malformed _)) true)
     (_ false)))

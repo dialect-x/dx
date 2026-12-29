@@ -4,13 +4,13 @@
 (import std/result)
 (import std/text)
 
-(fn/private dir [(name text/T)] directory/Entry
+(fn dir [(name text/T)] directory/Entry
   (new directory/Entry name (variant _ Directory)))
 
-(fn/private manifest [] directory/Entry
+(fn manifest [] directory/Entry
   (new directory/Entry "lib.dx" (variant _ File)))
 
-(fn/private scan [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+(fn scan [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (variant _ Ok (match path
     ("." (array/literal _ (dir "β") (dir ".git") (dir "node_modules") (dir "one two")
       (dir "_build") (dir ".other") (manifest)
@@ -20,7 +20,7 @@
     ("one two/v2" (array/literal _ (manifest)))
     (_ (trap)))))
 
-(fn/private load [(file text/T)] (result/T text/T text/T)
+(fn load [(file text/T)] (result/T text/T text/T)
   (variant _ Ok (match file
     ("lib.dx" "(fn answer [] i32/T 42)")
     ("β/lib.dx" "(library \"same\" (depend missing (path \"../other\")))")
@@ -50,7 +50,7 @@
     ((Ok "(registry)") true)
     (_ false)))
 
-(fn/private rejects [(file text/T) (input (result/T text/T text/T))] bool/T
+(fn rejects [(file text/T) (input (result/T text/T text/T))] bool/T
   (match (registry/report "." scan (lambda [name] (if (text/= name file) input (load name))) (variant _ Json))
     ((Err message) (text/starts-with message (text/format file ":")))
     (_ false)))
@@ -67,7 +67,7 @@
     ((Err "one two: cannot list directory") true)
     (_ false)))
 
-(fn/private tagged [(file text/T)] (result/T text/T text/T)
+(fn tagged [(file text/T)] (result/T text/T text/T)
   (if (text/= file "one two/v2/lib.dx")
     (variant _ Ok (text/format "; @module\r\n; Handles local shapes.\r\n; @subject web\r\n; @subject ui\r\n"
       "; @subject ui\r\n; ```dx\r\n; @subject example\r\n; ```\r\n\r\n"
@@ -132,12 +132,12 @@
       ((Err why) (text/starts-with why "β/lib.dx:"))
       (_ false))))
 
-(fn/private shelves [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+(fn shelves [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (variant _ Ok (match path
     ("." (array/literal _ (dir "view") (dir "base") (dir "also") (dir "other") (dir "both") (dir "app")))
     (_ (array/literal _ (manifest))))))
 
-(fn/private declarations [(file text/T)] (result/T text/T text/T)
+(fn declarations [(file text/T)] (result/T text/T text/T)
   (variant _ Ok (match file
     ("base/lib.dx" "(library \"same\")")
     ("other/lib.dx" "(library \"same\")")
@@ -147,7 +147,7 @@
     ("app/lib.dx" "(library \"app\" (depend layout (path \"../both\")))")
     (_ (trap)))))
 
-(fn/private selection [(roots (array/T text/T)) (expected text/T)] bool/T
+(fn selection [(roots (array/T text/T)) (expected text/T)] bool/T
   (match (registry/report "." shelves declarations (variant _ Paths) :filter (variant _ Affected roots))
     ((Ok paths) (text/= paths expected))
     (_ false)))

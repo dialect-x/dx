@@ -5,12 +5,12 @@
 (import std/wasm)
 
 ; Records the upper bits tested by the emitted reverse scan.
-(struct/opaque T [(surrogate i32/T) (low i32/T) (high i32/T)])
+(export/struct/opaque T [(surrogate i32/T) (low i32/T) (high i32/T)])
 
-(type/alias/private Code (list/T wasm/Instruction))
+(type/alias Code (list/T wasm/Instruction))
 
 ; A surrogate must be low and the preceding unit must exist before the second load.
-(fn/private pair [(ops Code) (surrogate i32/T)] (option/T T)
+(fn pair [(ops Code) (surrogate i32/T)] (option/T T)
   (match (array/of-list ops)
     ((:array (LocalGet 2) (I32Const 10) (I32ShrU) (I32Const low) (I32Ne)
       (LocalGet 1) (I32Eqz) (I32Or)
@@ -21,7 +21,7 @@
       (variant _ Some (new T surrogate low high)))
     (_ (variant _ None))))
 
-(fn/private step [(ops Code)] (option/T T)
+(fn step [(ops Code)] (option/T T)
   (match (array/of-list ops)
     ((:array (LocalGet 0) (LocalGet 1) (I32Const 1) (I32Sub) (LocalTee 1) (ArrayGetU 0)
       (LocalTee 2) (I32Const 11) (I32ShrU) (I32Const surrogate) (I32Eq)
@@ -30,7 +30,7 @@
     (_ (variant _ None))))
 
 ; Checks that the validator skips an empty array, counts down and returns the same input.
-(fn read [(ops (list/T wasm/Instruction))] (option/T T)
+(export/fn read [(ops (list/T wasm/Instruction))] (option/T T)
   (match (array/of-list ops)
     ((:array (Block (Empty) body) (LocalGet 0) (End))
       (match (array/of-list body)
@@ -40,14 +40,14 @@
     (_ (variant _ None))))
 
 ; Checks the five-bit surrogate prefix and both six-bit tags without a solver.
-(fn expected [(tags T)] bool/T
+(export/fn expected [(tags T)] bool/T
   (and (= (get tags surrogate) 27) (= (get tags low) 55) (= (get tags high) 54)))
 
-(fn/private word [(value i32/T)] text/T
+(fn word [(value i32/T)] text/T
   (text/format "(_ bv" (i64/from-i32-unsigned value) " 32)"))
 
 ; Asks for an unsafe read, a wrong rejection or a step that fails to consume one scalar.
-(fn query [(tags T)] text/T
+(export/fn query [(tags T)] text/T
   (text/format
     "(set-logic QF_BV)\n"
     "(define-sort W () (_ BitVec 32))\n(define-sort U () (_ BitVec 16))\n"

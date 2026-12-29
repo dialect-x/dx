@@ -15,7 +15,7 @@
       (match (list/compare-length xs 0) ((Equal) true) (_ false))
       (match (list/compare-length xs 1) ((Less) true) (_ false)))))
 
-(struct Item [])
+(export/struct Item [])
 
 (test "vector snapshots skip spare capacity and retain repeated references"
   (let/* [

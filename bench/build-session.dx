@@ -12,13 +12,13 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Run [(dx text/T) (args (array/T text/T)) (label text/T) (mode text/T) (rounds i32/T)
+(struct Run [(dx text/T) (args (array/T text/T)) (label text/T) (mode text/T) (rounds i32/T)
   (replies (iter/T (result/T text/T cli/TextReadError))) (targets (array/T text/T))])
 
-(fn/private fail [(why text/T)] unit/T
+(fn fail [(why text/T)] unit/T
   (do (cli/eprintln why) (cli/exit 1)))
 
-(fn/private save [(file text/T) (source text/T)] unit/T
+(fn save [(file text/T) (source text/T)] unit/T
   (match (utf8/encode source)
     ((Ok bytes) (match (cli/write-file file bytes)
       ((Ok _) ())
@@ -26,18 +26,18 @@
     (_ (trap))))
 
 ; Generates one arithmetic or printing dependency for the given revision.
-(fn leaf [(kind text/T) (round i32/T)] text/T
+(export/fn leaf [(kind text/T) (round i32/T)] text/T
   (if (text/= kind "arithmetic")
-    (text/format "(fn go [] unit/T (let _ (i32// 7 " (+ round 1) ") ()))")
-    (text/format "(import std/cli) (fn go [] unit/T (cli/println \"hello " round "\"))")))
+    (text/format "(export/fn go [] unit/T (let _ (i32// 7 " (+ round 1) ") ()))")
+    (text/format "(import std/cli) (export/fn go [] unit/T (cli/println \"hello " round "\"))")))
 
 ; Accepts only the acknowledgement of a successful publication.
-(fn accepted [(reply text/T)] bool/T
+(export/fn accepted [(reply text/T)] bool/T
   (match (json/read reply)
     ((Ok (Object (:array {key "ok" value (Bool true)}))) true)
     (_ false)))
 
-(fn/private build [(run Run) (target text/T)] i64/T
+(fn build [(run Run) (target text/T)] i64/T
   (let start (clock/now)
     (do
       (if (text/= target "single")
@@ -51,9 +51,9 @@
             (_ (fail (text/format "Missing " target " reply"))))))
       (duration/nanoseconds (clock/since start)))))
 
-(struct/private Revision [(mut bytes byte-array/T)])
+(struct Revision [(mut bytes byte-array/T)])
 
-(fn/private verify [(run Run) (kind text/T) (round i32/T) (previous Revision)] unit/T
+(fn verify [(run Run) (kind text/T) (round i32/T) (previous Revision)] unit/T
   (let expected (match (cli/read-file-bytes "single.wasm" 16777216)
     ((Ok bytes) :when (> (byte-array/length bytes) 8) bytes)
     (_ (do (fail "Missing one-shot command") (trap))))
@@ -68,10 +68,10 @@
             (_ (fail (text/format target " disagrees with one-shot " (get run mode) " for " kind " revision " round))))))))))
 
 ; Alternates whole rounds including the untimed warmup.
-(fn index [(width i32/T) (round i32/T) (at i32/T)] i32/T
+(export/fn index [(width i32/T) (round i32/T) (at i32/T)] i32/T
   (if (= (i32/& round 1) 1) at (- (- width 1) at)))
 
-(fn/private measure [(run Run) (kind text/T)] text/T
+(fn measure [(run Run) (kind text/T)] text/T
   (let/* [
     (rounds (get run rounds))
     (names (get run targets))

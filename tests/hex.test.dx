@@ -25,7 +25,7 @@
         (text/= upper "0123456789ABCDEF")
         (text/= (hex/encode data) "ff23456789abcdef")))))
 
-(fn/private digit-agrees [(code i32/T)] bool/T
+(fn digit-agrees [(code i32/T)] bool/T
   (let expected (if (> code 127) -1
     (let ch (text/from-code-units (array/literal i32/T code) 0 1)
       (match (text/index-of "0123456789abcdef0123456789ABCDEF" ch)
@@ -37,7 +37,7 @@
         ((Some value) (= value expected))
         ((None) (= expected -1))))))
 
-(fn/private digits [(code i32/T)] bool/T
+(fn digits [(code i32/T)] bool/T
   (if (= code 65536) true
     (if (digit-agrees code) (digits (+ code 1)) false)))
 
@@ -70,7 +70,7 @@
             ((Ok value) (i64/= value bits))
             (_ false))))))))
 
-(fn/private all-bytes [(s text/T)] bool/T
+(fn all-bytes [(s text/T)] bool/T
   (match (hex/decode s)
     ((Ok data)
       (and (= (byte-array/length data) 256)
@@ -82,7 +82,7 @@
   (let data (byte-array/of-array (array/init 256 (lambda [i] i)))
     (and (all-bytes (hex/encode data)) (all-bytes (hex/encode data :uppercase true)))))
 
-(fn/private invalid [(s text/T) (pos i32/T)] bool/T
+(fn invalid [(s text/T) (pos i32/T)] bool/T
   (match (hex/decode s)
     ((Err (InvalidCharacter at)) (i64/= at (i64/from-i32 pos)))
     (_ false)))
@@ -99,7 +99,7 @@
     (invalid "ffg" 2)
     (match (hex/decode "ff0") ((Err (UnexpectedEnd (i64/literal "3"))) true) (_ false))))
 
-(fn/private split [(s text/T) (at i32/T)] bool/T
+(fn split [(s text/T) (at i32/T)] bool/T
   (let/* [
     (d (hex/decoder))
     (left (hex/decode-chunk d (text/slice s 0 at)))

@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='dx external script ') as directory:
     mapped = '''(import std/array)
 (import std/text)
 (import std/cli)
-(enum Mode (Change bool/T) (Keep))
+(export/enum Mode (Change bool/T) (Keep))
 (fn clean [(s text/T)] text/T (text/replace s "a" "b"))
 (fn keep [(s text/T)] text/T s)
 (fn edit [(items (array/T text/T)) (mode Mode) (flag bool/T)] (array/T text/T) :effects []

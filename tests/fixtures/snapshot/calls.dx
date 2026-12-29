@@ -4,35 +4,35 @@
 (import std/reader)
 (import std/text)
 
-(fn/private local [] text/T "(fn wait [(id i32/T)] i32/T id)")
+(fn local [] text/T "(export/fn wait [(id i32/T)] i32/T id)")
 
-(fn/private imported [] text/T
-  "(fn wait [(id i32/T) (delay i32/T) (limit i32/T :default 7)] i32/T delay)")
+(fn imported [] text/T
+  "(export/fn wait [(id i32/T) (delay i32/T) (limit i32/T :default 7)] i32/T delay)")
 
-(fn/private schedule [] text/T
+(fn schedule [] text/T
   (text/format "; 🙂\r\n(import timer :as t)\r\n" (local)
-    "\r\n(fn use [] i32/T (+ (t/wait :delay (wait 5) :id 3) (t/wait 0 2 7)))"
-    "\r\n(fn alias [(f (-> i32/T i32/T))] i32/T (let/* [(a t/wait) (b a) (a f)] (+ (b 1 2 3) (a 8))))"
-    "\r\n(fn shadow [(wait (-> i32/T i32/T))] i32/T (wait 9))"))
+    "\r\n(export/fn use [] i32/T (+ (t/wait :delay (wait 5) :id 3) (t/wait 0 2 7)))"
+    "\r\n(export/fn alias [(f (-> i32/T i32/T))] i32/T (let/* [(a t/wait) (b a) (a f)] (+ (b 1 2 3) (a 8))))"
+    "\r\n(export/fn shadow [(wait (-> i32/T i32/T))] i32/T (wait 9))"))
 
-; Both declarations start at offset 28 and both names start at 32.
-(fn/private timer [] text/T
+; Both declarations start at offset 28 and both names start at 39.
+(fn timer [] text/T
   (text/format ";" (text/repeat " " 26) "\n" (imported)))
 
-(fn/private written [(source text/T) (form reader/Form)] text/T
+(fn written [(source text/T) (form reader/Form)] text/T
   (text/slice-code-units source (get form start) (get form end)))
 
-(fn/private target [(source text/T) (callee call/Target)] text/T
+(fn target [(source text/T) (callee call/Target)] text/T
   (match callee
     ((Indirect form) (written source form))
     ((Direct {file {id owner path path} form form name name})
       (let content (if (= owner 0) source (timer))
-        (if (and (= (get form start) 28) (= (get name start) 32)
+        (if (and (= (get form start) 28) (= (get name start) 39)
           (text/= (written content name) "wait")
           (text/= (written content form) (if (= owner 0) (local) (imported))))
           path (trap))))))
 
-(fn/private describe [(source text/T) (site call/Site)] text/T
+(fn describe [(source text/T) (site call/Site)] text/T
   (let inputs (array/map (get site inputs) (lambda [input]
     (match (get input value)
       ((Some form) (text/format (get input slot) "=" (written source form)))
@@ -40,7 +40,7 @@
     (text/format (written source (get site form)) " -> " (target source (get site target))
       " " (text/join inputs " "))))
 
-(fn/private check [(report text/T)] unit/T
+(fn check [(report text/T)] unit/T
   (let/* [
     (source (schedule))
     (facts (match (call/try-load report (lambda [id path]
@@ -73,7 +73,7 @@
           (do (cli/eprintln (text/format "Missing call " row)) (cli/exit 1))))))))
 
 ; Emits either fixture file or checks the compiler’s complete call snapshot on stdin.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array "schedule") (cli/print (schedule)))
     ((:array "timer") (cli/print (timer)))

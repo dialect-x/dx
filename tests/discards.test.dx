@@ -2,11 +2,11 @@
 (import std/pair)
 (import std/result :as r)
 
-(fn/private (keep A B) [(_ A) (_ B) (value A)] A value)
+(fn (keep A B) [(_ A) (_ B) (value A)] A value)
 
-(global (mut seen) i32/T 0)
+(export/global (mut seen) i32/T 0)
 
-(fn/private mark [(n i32/T)] i32/T
+(fn mark [(n i32/T)] i32/T
   (do (global/set seen (+ (* (global/get seen) 10) n)) n))
 
 (test "discarded parameters keep argument order and the slot of the named value"
@@ -14,7 +14,7 @@
     (and (= (keep (mark 1) (mark 2) :value (mark 3)) 3)
       (= (global/get seen) 123))))
 
-(fn/private combine [(x i32/T) (y i32/T :default 4) (z i32/T :default 5)] i32/T
+(fn combine [(x i32/T) (y i32/T :default 4) (z i32/T :default 5)] i32/T
   (+ (* x 100) (+ (* y 10) z)))
 
 (test "skipping a default never reorders supplied argument effects"
@@ -24,7 +24,7 @@
       (= (combine :z (mark 3) :x (mark 4)) 443)
       (= (global/get seen) 1234))))
 
-(fn/private stop [] i32/T
+(fn stop [] i32/T
   ((keep i32/T bool/T) (mark 1) (return 42) (mark 3)))
 
 (test "an exit from a discarded argument skips later arguments"
@@ -49,7 +49,7 @@
       ((_ i32/T) (mark 2))]
       (= (global/get seen) 12))))
 
-(fn/private early [] i32/T
+(fn early [] i32/T
   (let _ (return 42) (mark 9)))
 
 (test "an exit from a discarded initializer skips the body"

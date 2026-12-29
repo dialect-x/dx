@@ -2,14 +2,14 @@
 (import lint)
 (import std/text)
 
-(fn/private sample [] text/T
+(fn sample [] text/T
   "; 🙂\n(import std/cli)\n(fn sample [(x i32/T)] i32/T\n  (let/* [\n    (log (cli/println \"observed\"))\n    (f (lambda [] i32/T x))\n    (x 9)]\n    (f)))\n")
 
 ; Captured from dx bindings on the exact source above.
-(fn/private report [] text/T
+(fn report [] text/T
   "(bindings 1 (file \"sample.dx\" \"sha256:ae7771188587d5bbdf398c13571cdf6eaae14eb53623901da4b347bda644a24d\") (bind 0 \"x\" 35 36) (bind 1 \"log\" 67 70) (bind 2 \"f\" 102 103) (bind 3 \"x\" 130 131) (read 2 141 142) (read 0 121 122))")
 
-(fn/private rejects [(before text/T) (after text/T)] bool/T
+(fn rejects [(before text/T) (after text/T)] bool/T
   (match (binding/try-parse (sample) (text/replace (report) before after))
     ((Err _) true)
     (_ false)))
@@ -72,12 +72,12 @@
           " (warning unused-local (at 130 131) \"No read of 'x' in this snapshot.\"))")))
     (_ false)))
 
-(fn/private warnings [] text/T
+(fn warnings [] text/T
   (match (binding/try-parse (sample) (report))
     ((Ok facts) (lint/write (get facts revision) "a λ.dx" (lint/unused facts)))
     (_ (trap))))
 
-(fn/private invalid [(before text/T) (after text/T)] bool/T
+(fn invalid [(before text/T) (after text/T)] bool/T
   (match (lint/try-parse (sample) (text/replace (warnings) before after))
     ((Err _) true)
     (_ false)))

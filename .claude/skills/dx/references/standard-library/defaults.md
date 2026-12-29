@@ -11,7 +11,7 @@ Pass `default/value` as a callback to construct a fallback only when needed.
 (import std/option)
 
 (struct Retry [(attempts i32/T)])
-(fn/private retry [] Retry (new Retry 3))
+(fn retry [] Retry (new Retry 3))
 (impl default/T Retry (value retry))
 
 (test "missing settings use the retry policy"

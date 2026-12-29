@@ -3,7 +3,7 @@
 (import std/glob :as pattern)
 (import std/text)
 
-(fn/private hit [(source text/T) (path text/T)] bool/T
+(fn hit [(source text/T) (path text/T)] bool/T
   (match (pattern/try-compile source)
     ((Ok compiled) (pattern/matches compiled path))
     (_ false)))
@@ -177,7 +177,7 @@
     (! (hit "*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))))
 
 ; Exhaustively try both choices for each star on short ASCII inputs.
-(fn/private slow [(p text/T) (s text/T) (i i32/T) (j i32/T)] bool/T
+(fn slow [(p text/T) (s text/T) (i i32/T) (j i32/T)] bool/T
   (let end (= j (text/code-unit-length s))
     (if (= i (text/code-unit-length p)) end
       (let c (text/code-unit-at p i)

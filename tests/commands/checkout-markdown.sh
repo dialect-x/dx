@@ -71,7 +71,7 @@ for (( i=0; i<18; i++ )); do
   # Only the final fence needs the scalar evaluator.
   expr='(answer)'
   if (( i == 17 )); then expr='(compile (answer))'; fi
-  printf '~~~dx\n(fn/private answer [] i32/T %s)\n(test "item %s" (= %s %s))\n~~~\n' "$i" "$i" "$expr" "$i"
+  printf '~~~dx\n(fn answer [] i32/T %s)\n(test "item %s" (= %s %s))\n~~~\n' "$i" "$i" "$expr" "$i"
   many+="ok pages/many.md · item $i"$'\n'
 done >pages/many.md
 set +C
@@ -91,7 +91,7 @@ expected=
 for side in a b; do
   value=1
   if [[ $side == b ]]; then value=2; fi
-  echo "(fn value [] i32/T $value)" >"tree/$side/local.dx"
+  echo "(export/fn value [] i32/T $value)" >"tree/$side/local.dx"
   printf 'No tests.\n' >"tree/$side/note.md"
   for leaf in first last; do
     printf '~~~dx\n(import local)\n(test "%s" (= (local/value) %s))\n~~~\n' "$leaf" "$value"

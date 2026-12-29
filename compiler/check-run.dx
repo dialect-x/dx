@@ -18,7 +18,7 @@
 (import std/vector)
 
 ; Describes literals, a dynamic read or a checked call with reusable inputs.
-(enum Input (Literal) (Read reader/Form)
+(export/enum Input (Literal) (Read reader/Form)
   (Closure reader/Form reader/Form (array/T body/Argument))
   (Invoke reader/Form symbol/Definition (array/T signature/Type) (array/T body/Argument)))
 
@@ -26,13 +26,13 @@
 ; A dynamic left operand still executes on every iteration.
 ; Text arguments index the distinct input literals in order of first use.
 ; For text comparisons each row ends with a placeholder for its expected string index.
-(struct T [(first reader/Form) (operator reader/Form) (input Input)
+(export/struct T [(first reader/Form) (operator reader/Form) (input Input)
   (rows (vector/T i32/T)) (texts (vector/T reader/Form)) (expected (vector/T text/T)) (mut count i32/T)])
 
 ; Direct calls can also supply text literals and fixed local reads.
 ; Local function calls and optional payloads accept only integer literals.
 ; Omitted arguments have their own declaration forms and never consume input words.
-(fn/private inputs [(forms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (j i32/T)
+(fn inputs [(forms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (j i32/T)
   (direct bool/T)] bool/T
   (if (= i (array/length args)) (= j (array/length forms))
     (let arg (array/get args i)
@@ -52,7 +52,7 @@
               (_ false))
             (inputs forms args (+ i 1) (+ at 1) direct)))))))
 
-(fn/private input [(left body/Expr) (lhs reader/Form)] (option/T Input)
+(fn input [(left body/Expr) (lhs reader/Form)] (option/T Input)
   (match (get left op)
     ((Int _) :when (match (get lhs value) ((Number _ _) true) (_ false)) (variant _ Some (variant _ Literal)))
     ((:or (GlobalGet _) (Local _)) (variant _ Some (variant _ Read lhs)))
@@ -74,7 +74,7 @@
     (_ (variant _ None))))
 
 ; Across validated revisions a declaration can move without changing its binding.
-(fn/private same-target [(a symbol/Definition) (b symbol/Definition)] bool/T
+(fn same-target [(a symbol/Definition) (b symbol/Definition)] bool/T
   (or (ref/same a b)
     (and (text/= (get (get a source) path) (get (get b source) path)) (text/= (get a owner) (get b owner))
       (match (get (get a token) value)
@@ -82,7 +82,7 @@
         (_ false)))))
 
 ; Local arguments keep their lexical bindings and consume no words.
-(fn/private same-argument [(before source/Unit) (a body/Argument) (after source/Unit) (b body/Argument)] bool/T
+(fn same-argument [(before source/Unit) (a body/Argument) (after source/Unit) (b body/Argument)] bool/T
   (if (or (get a omitted) (get b omitted)) (bool/= (get a omitted) (get b omitted))
     (let/* [
       (left (get a value))
@@ -99,7 +99,7 @@
         (_ false)))))
 
 ; Checks the callee, specialization and omission pattern before reusing parameter slots.
-(fn compatible [(before source/Unit) (a Input) (after source/Unit) (b Input)] bool/T
+(export/fn compatible [(before source/Unit) (a Input) (after source/Unit) (b Input)] bool/T
   (match a
     ((Literal) (match b ((Literal) true) (_ false)))
     ((Read lhs) (match b ((Read rhs) (revision/same-written before lhs after rhs)) (_ false)))
@@ -121,7 +121,7 @@
               (same-argument before (array/get args i) after (array/get params i))))))
         (_ false)))))
 
-(fn/private append [(run T) (source Input) (left body/Expr) (indices (map/T text/T (pair/T T i32/T)))] unit/T
+(fn append [(run T) (source Input) (left body/Expr) (indices (map/T text/T (pair/T T i32/T)))] unit/T
   (let rows (get run rows)
     (match source
       ((Literal) (match (get left op) ((Int n) (vector/push rows n)) (_ (trap))))
@@ -144,7 +144,7 @@
 
 ; Groups only direct comparisons in the same conjunction and lexical scope.
 ; A different operator, call or binding always starts a new run.
-(fn/private collect [(unit source/Unit) (out (map/T i32/T T)) (args (array/T body/Expr))
+(fn collect [(unit source/Unit) (out (map/T i32/T T)) (args (array/T body/Expr))
   (indices (map/T text/T (pair/T T i32/T)))] unit/T
   (do (array/fold args (variant (option/T T) None) (lambda [prior arg]
     (match arg
@@ -179,7 +179,7 @@
 
 ; Finds runs in the checked bodies of selected tests only.
 ; The written comparison must be the actual child of the source conjunction.
-(fn index [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T))] (map/T i32/T T)
+(export/fn index [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T))] (map/T i32/T T)
   (let/* [
     (selected (set/of-iter (iter/of-array names)))
     (indices ((map/create text/T (pair/T T i32/T))))

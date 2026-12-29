@@ -149,12 +149,12 @@ check_copied_hosts() (
   for host in build-host test-host read-host; do cp "$work/bin/node" "$checkout/lib/$host"; done
   mkdir "$work/copied"
   cd "$work/copied"
-  printf '%s\n' '(import price)' '(fn total [] i32/T (price/value))' >cart.dx
-  draft='-import "price.dx" "(fn value [] i32/T 43)"'
+  printf '%s\n' '(import price)' '(export/fn total [] i32/T (price/value))' >cart.dx
+  draft='-import "price.dx" "(export/fn value [] i32/T 43)"'
   [[ $("$dx" check --stdio cart.dx <<<"check$draft") == '{"ok":true}' ]] || exit 1
   [[ $("$dx" build --module --stdio cart.dx -o cart.wasm <<<"build$draft") == '{"ok":true}' ]] || exit 1
   [[ $(wasmtime run --invoke total cart.wasm 2>cart.err) == 43 ]] || exit 1
-  printf '%s\n' '(fn value [] i32/T (compile (+ 40 3)))' >draft.dx
+  printf '%s\n' '(export/fn value [] i32/T (compile (+ 40 3)))' >draft.dx
   "$dx" build --module --stdin-import price.dx cart.dx -o single.wasm <draft.dx
   cmp cart.wasm single.wasm
   printf '%s\n' '(import price)' '(test "fee" (= (price/value) 43))' >amount.test.dx
@@ -182,7 +182,7 @@ if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
     mkdir 'file proofs'
     cd -P 'file proofs'
     export DX_CACHE_DIR="$work/file cache"
-    printf '%s\n' '(fn answer [] i32/T 42)' >value.dx
+    printf '%s\n' '(export/fn answer [] i32/T 42)' >value.dx
     printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' >client.dx
     "$dx" check client.dx
     "$dx" build client.dx -o first.wasm
@@ -198,7 +198,7 @@ if type -P sha256sum >/dev/null && type -P wasm-tools >/dev/null; then
     "$dx" build --compiler "$plain" client.dx -o restored.wasm
     cmp first.wasm restored.wasm
     cp -p value.dx saved
-    printf '%s\n' '(fn answer [] i32/T 43)' >|value.dx
+    printf '%s\n' '(export/fn answer [] i32/T 43)' >|value.dx
     touch -r saved value.dx
     expect 43 "$dx" run --compiler "$plain" client.dx
 
@@ -244,7 +244,7 @@ SH
     cd 'seed project'
     printf '%s\n' '(library "answers" (expose client))' >lib.dx
     printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' >client.dx
-    printf '%s\n' '(fn answer [] i32/T 42)' >value.dx
+    printf '%s\n' '(export/fn answer [] i32/T 42)' >value.dx
     "$dx" check client.dx
     expect 42 "$dx" run client.dx
     export DX_PROOF_READERS=$work/readers
@@ -255,7 +255,7 @@ SH
     grep -Fxq 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' grant.err
     [[ $(<"$DX_PROOF_READERS") == $'check\nrun\nrun' ]] || exit 1
     cp -p value.dx saved
-    printf '%s\n' '(fn answer [] i32/T 43)' >|value.dx
+    printf '%s\n' '(export/fn answer [] i32/T 43)' >|value.dx
     touch -r saved value.dx
     "$dx" check client.dx
     expect 43 "$dx" run client.dx
@@ -285,7 +285,7 @@ SH
   rm "$work/bin/wasmtime"
 fi
 # A checkout query may build its own tools after a build has primed the command cache.
-printf '%s\n' '(fn answer [] i32/T 42)' > answer.dx
+printf '%s\n' '(export/fn answer [] i32/T 42)' > answer.dx
 "$dx" build --module answer.dx -o answer.wasm
 if [[ $OSTYPE == darwin* ]]; then
   export DX_ENGINE
@@ -339,12 +339,12 @@ SH
   if type -P wasm-tools >/dev/null; then export DX_QUERY_BUILDS=$work/query-builds; fi
 fi
 [[ $("$dx" search -l answer answer.dx) == answer.dx ]] || exit 1
-[[ $("$dx" type answer.dx 1 5) == '(-> i32/T)' ]] || exit 1
-[[ $("$dx" select --forms '(form fn answer)' answer.dx) == '(fn answer [] i32/T 42)' ]] || exit 1
+[[ $("$dx" type answer.dx 1 12) == '(-> i32/T)' ]] || exit 1
+[[ $("$dx" select --forms '(form export/fn answer)' answer.dx) == '(export/fn answer [] i32/T 42)' ]] || exit 1
 "$dx" recover answer.wasm > recovered.dx
 grep -Fq '(export "answer"' recovered.dx
 "$dx" select --check --write '(replace (atom 42) 43)' answer.dx > edit
-grep -Fxq '(fn answer [] i32/T 43)' answer.dx
+grep -Fxq '(export/fn answer [] i32/T 43)' answer.dx
 if [[ -n ${DX_QUERY_BUILDS-} ]]; then
   # Point the search hint at a different helper so the first proof reads the compiler and fails.
   # Retrying with the canonical key must still avoid a build.
@@ -360,11 +360,11 @@ if [[ -n ${DX_QUERY_BUILDS-} ]]; then
   cp -p "$dependency" saved-dependency
   sed 's/--check requires a patch/--check requires a PATCH/' saved-dependency >| "$dependency"
   touch -r saved-dependency "$dependency"
-  expect_status 2 "$dx" select --check '(form fn answer)' answer.dx > invalid.out 2> invalid.err
+  expect_status 2 "$dx" select --check '(form export/fn answer)' answer.dx > invalid.out 2> invalid.err
   grep -Fq -- '--check requires a PATCH' invalid.err
   [[ ! -s invalid.out ]] || exit 1
   cp -p saved-dependency "$dependency"
-  expect_status 2 "$dx" select --check '(form fn answer)' answer.dx >| invalid.out 2>| invalid.err
+  expect_status 2 "$dx" select --check '(form export/fn answer)' answer.dx >| invalid.out 2>| invalid.err
   grep -Fq -- '--check requires a patch' invalid.err
   printf '%s\n' search.dx select.dx recover.dx select.dx select.dx | cmp - "$DX_QUERY_BUILDS"
   # A custom section keeps the alternate compiler distinct even if the seed is current.
@@ -652,11 +652,11 @@ printf '%s\n' '(library "portable"
   (target api (component "answer.dx") (world "dx:portable/reply@0.1.0" (path "."))))' > lib.dx
 # Evaluate the component through the portable relay and keep its last good output on a trap.
 cp -p answer.dx literal.dx
-printf '%s\n' '(fn answer [] i32/T (compile (+ 40 2)))' >| answer.dx
+printf '%s\n' '(export/fn answer [] i32/T (compile (+ 40 2)))' >| answer.dx
 "$dx" build --module --target api -o computed.wasm
 [[ $(wasmtime run --invoke answer computed.wasm 2>computed.err) == 42 ]] || exit 1
 ln computed.wasm previous.wasm
-printf '%s\n' '(fn answer [] i32/T (compile (i32// 1 0)))' >| answer.dx
+printf '%s\n' '(export/fn answer [] i32/T (compile (i32// 1 0)))' >| answer.dx
 status=0
 "$dx" build --module --target api -o computed.wasm >| out 2>| error || status=$?
 [[ $status == 1 && ! -s out && previous.wasm -ef computed.wasm ]] || exit 1

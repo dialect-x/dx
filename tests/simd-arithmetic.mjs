@@ -34,7 +34,7 @@ export function checkSimdArithmetic(compile) {
       if ((op === 'mul' && shape === 'i8x16') || (op === 'div' && !floating)) continue
       const name = shape + '-' + op
       source += `
-(fn ${name} [] unit/T
+(export/fn ${name} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${symbol} (memory/load-v128 m 0) (memory/load-v128 m 16))))`
       cases.push({name, View, floating, calculate})
@@ -85,7 +85,7 @@ export function checkSimdComparisons(compile) {
         const op = unsigned ? name + '-unsigned' : symbol
         const fn = shape + '-' + name + (unsigned ? '-unsigned' : '')
         source += `
-(fn ${fn} [] unit/T
+(export/fn ${fn} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${op} (memory/load-v128 m 0) (memory/load-v128 m 16))))`
         cases.push({fn, View, unsigned, predicate})
@@ -130,11 +130,11 @@ export function checkSimdShifts(compile) {
   let source = '(memory m 1) (export "page" (memory m))'
   for (const [shape] of integers) {
     source += `
-(fn ${shape}-mask [] i32/T (${shape}/bitmask (memory/load-v128 m 0)))
-(fn ${shape}-all [] bool/T (${shape}/all-true (memory/load-v128 m 0)))`
+(export/fn ${shape}-mask [] i32/T (${shape}/bitmask (memory/load-v128 m 0)))
+(export/fn ${shape}-all [] bool/T (${shape}/all-true (memory/load-v128 m 0)))`
     for (const [name, symbol] of shifts) {
       source += `
-(fn ${shape}-${name} [(n i32/T)] unit/T
+(export/fn ${shape}-${name} [(n i32/T)] unit/T
   (memory/store-v128 m 16 (${shape}/${symbol} (memory/load-v128 m 0) n)))`
     }
   }
@@ -181,7 +181,7 @@ export function checkSimdBits(compile) {
   for (const [name, op] of cases) {
     const second = name === 'not' ? '' : ' (memory/load-v128 m 16)'
     source += `
-(fn ${name}-bits [] unit/T
+(export/fn ${name}-bits [] unit/T
   (memory/store-v128 m 32
     (v128/${op} (memory/load-v128 m 0)${second})))`
   }
@@ -204,14 +204,14 @@ export function checkBytePermutations(compile) {
   const source = `
 (memory m 1)
 (export "page" (memory m))
-(fn shuffle [] unit/T
+(export/fn shuffle [] unit/T
   (memory/store-v128 m 32
     (i8x16/shuffle (memory/load-v128 m 0) (memory/load-v128 m 16)
       [${lanes.join(' ')}])))
-(fn swizzle [] unit/T
+(export/fn swizzle [] unit/T
   (memory/store-v128 m 32
     (i8x16/swizzle (memory/load-v128 m 0) (memory/load-v128 m 16))))
-(fn relaxedSwizzle [] unit/T
+(export/fn relaxedSwizzle [] unit/T
   (memory/store-v128 m 32
     (i8x16/relaxed-swizzle (memory/load-v128 m 0) (memory/load-v128 m 16))))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
@@ -240,7 +240,7 @@ export function checkRelaxedLaneSelect(compile) {
   let source = '(memory m 1) (export "page" (memory m))'
   for (const [shape] of widths) {
     source += `
-(fn pick-${shape} [] unit/T
+(export/fn pick-${shape} [] unit/T
   (memory/store-v128 m 48
     (${shape}/relaxed-lane-select
       (memory/load-v128 m 0)
@@ -287,7 +287,7 @@ export function checkSaturatingArithmetic(compile) {
     for (const [member, signed, calculate] of operations) {
       const name = shape + '-' + member
       source += `
-(fn ${name} [] unit/T
+(export/fn ${name} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${member} (memory/load-v128 m 0) (memory/load-v128 m 16))))`
       cases.push({name, View: signed ? Signed : Unsigned, signed, calculate})
@@ -317,7 +317,7 @@ export function checkNarrowVectorLoads(compile) {
   const cases = []
   function loadCase(name, bytesRead, expected) {
     source += `
-(fn ${name} [(p i32/T)] unit/T
+(export/fn ${name} [(p i32/T)] unit/T
   (memory/store-v128 out 0 (memory/${name} input p)))`
     cases.push({name, bytesRead, expected})
   }
@@ -367,10 +367,10 @@ export function checkVectorMemoryLanes(compile) {
     for (let lane = 0; lane < 16 / width; lane++) {
       const suffix = `${width * 8}-${lane}`
       source += `
-(fn read${suffix} [(p i32/T)] unit/T
+(export/fn read${suffix} [(p i32/T)] unit/T
   (memory/store-v128 scratch 16
     (memory/load${width * 8}-lane source-bytes p (memory/load-v128 scratch 0) ${lane})))
-(fn write${suffix} [(p i32/T)] unit/T
+(export/fn write${suffix} [(p i32/T)] unit/T
   (memory/store${width * 8}-lane source-bytes p (memory/load-v128 scratch 0) ${lane}))`
       cases.push({width, lane, suffix})
     }
@@ -416,7 +416,7 @@ export function checkVectorWidening(compile) {
           const name = shape + '-' + op.join('-')
           const rhs = multiply ? ' (memory/load-v128 m 16)' : ''
           source += `
-(fn ${name} [] unit/T
+(export/fn ${name} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${op.join('-')} (memory/load-v128 m 0)${rhs})))`
           cases.push({Input, Output, high, unsigned, multiply, name})
@@ -459,7 +459,7 @@ export function checkVectorNarrowing(compile) {
   for (const [shape] of cases) {
     for (const suffix of ['', '-unsigned']) {
       source += `
-(fn ${shape}${suffix} [] unit/T
+(export/fn ${shape}${suffix} [] unit/T
   (memory/store-v128 m 32
     (${shape}/narrow${suffix} (memory/load-v128 m 0) (memory/load-v128 m 16))))`
     }
@@ -495,7 +495,7 @@ export function checkVectorPairSums(compile) {
   for (const [shape, op] of cases) {
     const right = op === 'dot' ? ' (memory/load-v128 m 16)' : ''
     source += `
-(fn ${shape}-${op} [] unit/T
+(export/fn ${shape}-${op} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${op} (memory/load-v128 m 0)${right})))`
   }
@@ -528,7 +528,7 @@ export function checkFloatUnary(compile) {
   for (const [shape] of floats) {
     for (const op of Object.keys(operations)) {
       source += `
-(fn ${shape}-${op} [] unit/T
+(export/fn ${shape}-${op} [] unit/T
   (memory/store-v128 m 16 (${shape}/${op} (memory/load-v128 m 0))))`
     }
   }
@@ -555,7 +555,7 @@ export function checkFloatMinMax(compile) {
   for (const [shape] of floats) {
     for (const op of ops) {
       source += `
-(fn ${shape}-${op} [] unit/T
+(export/fn ${shape}-${op} [] unit/T
   (memory/store-v128 m 32
     (${shape}/${op} (memory/load-v128 m 0) (memory/load-v128 m 16))))`
     }
@@ -610,7 +610,7 @@ export function checkRelaxedMultiplyAdd(compile) {
   for (const [shape] of floats) {
     for (const op of ops) {
       source += `
-(fn ${shape}-${op} [] unit/T
+(export/fn ${shape}-${op} [] unit/T
   (memory/store-v128 m 48
     (${shape}/${op}
       (memory/load-v128 m 0)
@@ -655,7 +655,7 @@ export function checkIntegerUnary(compile) {
     const ops = name === 'i8x16' ? ['abs', 'neg', 'count-ones'] : ['abs', 'neg']
     for (const op of ops) {
       source += `
-(fn ${name}-${op} [] unit/T
+(export/fn ${name}-${op} [] unit/T
   (memory/store-v128 m 16 (${name}/${op} (memory/load-v128 m 0))))`
     }
   }
@@ -714,7 +714,7 @@ export function checkVectorConversions(compile) {
   let source = '(memory m 1) (export "page" (memory m))'
   for (const [index, [op]] of cases.entries()) {
     source += `
-(fn convert${index} [] unit/T
+(export/fn convert${index} [] unit/T
   (memory/store-v128 m 16 (${op} (memory/load-v128 m 0))))`
   }
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
@@ -746,7 +746,7 @@ export function checkRelaxedTruncation(compile) {
       const dx = 'i32x4/relaxed-truncate-' + shape + (unsigned ? '-unsigned' : '') + (zero ? '-zero' : '')
       const wasm = 'i32x4.relaxed_trunc_' + shape + (unsigned ? '_u' : '_s') + (zero ? '_zero' : '')
       source += `
-(fn ${name} [] unit/T
+(export/fn ${name} [] unit/T
   (memory/store-v128 page 16 (${dx} (memory/load-v128 page 0))))`
       reference += ` (func (export "${name}") (v128.store (i32.const 16)
         (${wasm} (v128.load (i32.const 0)))))`
@@ -787,13 +787,13 @@ export function checkRelaxedProducts(compile) {
   const source = `
 (memory m 1)
 (export "page" (memory m))
-(fn q15 [] unit/T
+(export/fn q15 [] unit/T
   (memory/store-v128 m 48
     (i16x8/relaxed-mul-q15-rounded (memory/load-v128 m 0) (memory/load-v128 m 16))))
-(fn dot [] unit/T
+(export/fn dot [] unit/T
   (memory/store-v128 m 48
     (i16x8/relaxed-dot (memory/load-v128 m 0) (memory/load-v128 m 16))))
-(fn dotAdd [] unit/T
+(export/fn dotAdd [] unit/T
   (memory/store-v128 m 48
     (i32x4/relaxed-dot-add
       (memory/load-v128 m 0) (memory/load-v128 m 16) (memory/load-v128 m 32))))`

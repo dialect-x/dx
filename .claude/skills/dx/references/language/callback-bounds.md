@@ -6,7 +6,7 @@ Put `:effects []` inside a required callback parameter’s arrow when the helper
 The outer `:effects []` checks the helper’s own body.
 
 ```dx
-(fn/private (twice A) [(f (-> A A :effects [])) (x A)] A :effects []
+(fn (twice A) [(f (-> A A :effects [])) (x A)] A :effects []
   (f (f x)))
 
 (fn add-offset [(offset i32/T)] i32/T :effects []
@@ -24,7 +24,7 @@ To let a callback use specific imports, list them on its arrow.
 ```dx
 (import/fn read "env" "read" [] i32/T)
 
-(fn/private invoke [(f (-> i32/T :effects [read]))] i32/T :effects [read]
+(fn invoke [(f (-> i32/T :effects [read]))] i32/T :effects [read]
   (f))
 
 (fn from-host [] i32/T :effects [read]
@@ -46,7 +46,7 @@ Use `FnRef` for a typed native callback and `ref/func` to supply a named functio
 ```dx
 (import/fn read "env" "read" [] i32/T)
 
-(fn/private invoke [(f (FnRef i32/T :effects [read]))] i32/T :effects [read]
+(fn invoke [(f (FnRef i32/T :effects [read]))] i32/T :effects [read]
   (apply f))
 
 (fn local [] i32/T 42)
@@ -67,12 +67,12 @@ The alias can name the callback or the whole nullable type.
 ```dx
 (type/alias Pure (-> i32/T :effects []))
 
-(fn/private run [(f (Nullable Pure) :default (ref/null _))] i32/T :effects []
+(fn run [(f (Nullable Pure) :default (ref/null _))] i32/T :effects []
   (match f
     ((non-null task) (task))
     (null 0)))
 
-(fn/private answer [] i32/T 42)
+(fn answer [] i32/T 42)
 
 (test "a nullable callback with a fixed bound accepts a local function or null"
   (and (= (run (ref/nullable answer)) 42)
@@ -92,7 +92,7 @@ For a callback that can be absent, put the bound on the callback inside the stan
 (import std/option)
 (import/fn read "env" "read" [] i32/T)
 
-(fn/private use [(callback (option/T (-> i32/T :effects [read])) :optional)] i32/T :effects [read]
+(fn use [(callback (option/T (-> i32/T :effects [read])) :optional)] i32/T :effects [read]
   (match callback
     ((Some f) (f))
     ((None) 0)))
@@ -120,7 +120,7 @@ An `apply` call takes the full nested value.
 
 (type/alias Hook (o/T (o/T (-> i32/T :effects []))))
 
-(fn/private choose [(hook Hook :optional)] i32/T :effects []
+(fn choose [(hook Hook :optional)] i32/T :effects []
   (match hook
     ((None) 10)
     ((Some (None)) 0)
@@ -142,7 +142,7 @@ Constructing the data case needs no callback proof, though its own host calls st
 
 (type/alias (Task A) (r/T (-> A :effects []) i32/T))
 
-(fn/private resolve [(task (Task i32/T))] i32/T :effects []
+(fn resolve [(task (Task i32/T))] i32/T :effects []
   (match task
     ((Ok run) (run))
     ((Err code) code)))
@@ -163,9 +163,9 @@ The caller still checks every possible value before passing or storing it.
 
 (type/alias Task (r/T (-> i32/T :effects []) (FnRef i32/T :effects [])))
 
-(fn/private backup [] i32/T 7)
+(fn backup [] i32/T 7)
 
-(fn/private choose [(task (o/T Task) :optional)] i32/T :effects []
+(fn choose [(task (o/T Task) :optional)] i32/T :effects []
   (match task
     ((None) 0)
     ((Some (Ok run)) (run))

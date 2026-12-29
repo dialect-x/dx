@@ -6,7 +6,7 @@
 (import std/pair)
 (import std/vector)
 
-(fn/private (answer (Source (l/Lookup (Key text/T) (Value i32/T)))) [(source Source)] bool/T
+(fn (answer (Source (l/Lookup (Key text/T) (Value i32/T)))) [(source Source)] bool/T
   (and
     (match (l/get source "answer") ((Some 42) true) (_ false))
     (match (l/get source "absent") ((None) true) (_ false))))
@@ -23,7 +23,7 @@
         (= (get (array/get entries 2) second) 0)
         (match (list/head items) ((Some item) (= (get item second) 1)) (_ false))))))
 
-(fn/private (optional (S (l/Lookup (Key i32/T) (Value (option/T bool/T))))) [(store S)] bool/T
+(fn (optional (S (l/Lookup (Key i32/T) (Value (option/T bool/T))))) [(store S)] bool/T
   (and
     (match (l/get store 1) ((Some (None)) true) (_ false))
     (match (l/get store 2) ((None) true) (_ false))))
@@ -39,9 +39,9 @@
       (map/put table 1 (variant _ None))
       (and (optional entries) (optional (list/of-array entries)) (optional table)))))
 
-(struct Key [(id i32/T) (stop bool/T)])
+(export/struct Key [(id i32/T) (stop bool/T)])
 
-(fn/private same [(left Key) (right Key)] bool/T
+(fn same [(left Key) (right Key)] bool/T
   (if (or (get left stop) (get right stop))
     (trap)
     (= (get left id) (get right id))))
@@ -77,9 +77,9 @@
       (do (map/remove table "answer")
         (match (l/get items "answer") ((Some 0) true) (_ false))))))
 
-(struct Unreachable [])
+(export/struct Unreachable [])
 
-(fn/private unexpected [(_ Unreachable) (_ i32/T)] (option/T (option/T bool/T))
+(fn unexpected [(_ Unreachable) (_ i32/T)] (option/T (option/T bool/T))
   (trap))
 
 (impl l/Lookup Unreachable

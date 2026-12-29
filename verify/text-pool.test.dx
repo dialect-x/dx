@@ -4,7 +4,7 @@
 
 ; Two arrays hold A and a surrogate pair after a user segment.
 ; The user startup function is imported at index zero.
-(fn/private inline [(offset i32/T :default 2) (units i32/T :default 2) (slot i32/T :default 1)
+(fn inline [(offset i32/T :default 2) (units i32/T :default 2) (slot i32/T :default 1)
   (segment i32/T :default 1) (release i32/T :default 1) (storage i32/T :default 119)] byte-array/T
   (byte-array/of-array (array/literal _
     0 97 115 109 1 0 0 0
@@ -39,7 +39,7 @@
         (! (text-pool/verified (inline :release 0) 0))))))
 
 ; A two-call instance of the helper checks the same step without requiring eight arrays.
-(fn/private shared [(first i32/T :default 1) (last i32/T :default 1) (shift i32/T :default 1)
+(fn shared [(first i32/T :default 1) (last i32/T :default 1) (shift i32/T :default 1)
   (advance i32/T :default 106) (parameter i32/T :default 100)] byte-array/T
   (byte-array/of-array (array/literal _
     0 97 115 109 1 0 0 0

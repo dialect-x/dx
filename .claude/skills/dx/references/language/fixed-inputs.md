@@ -17,11 +17,11 @@ The fallback can use the imports supplied by its caller.
 (type/alias Cached (result/T (-> i32/T :effects []) text/T))
 (type/alias Load (-> Cached (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
 
-(fn/private resolve [(load Load) (hit bool/T) (fetch (-> i32/T :effects [(row F)]))] i32/T
+(fn resolve [(load Load) (hit bool/T) (fetch (-> i32/T :effects [(row F)]))] i32/T
   :effects [(row F)]
   (load (if hit (variant _ Ok (lambda [] 42)) (variant _ Err "miss")) fetch))
 
-(fn/private choose [(cached (result/T (-> i32/T) text/T)) (fallback (-> i32/T))] i32/T
+(fn choose [(cached (result/T (-> i32/T) text/T)) (fallback (-> i32/T))] i32/T
   (match cached
     ((Ok value) (value))
     ((Err _) (fallback))))
@@ -47,7 +47,7 @@ The parameter type supplies the expected result type for each `(variant _ ...)` 
 
 (type/alias Lookup (result/T (Nullable (-> i32/T :effects [])) text/T))
 
-(fn/private value [(entry Lookup) (fetch (-> i32/T :effects [(row E)]))] (result/T i32/T text/T)
+(fn value [(entry Lookup) (fetch (-> i32/T :effects [(row E)]))] (result/T i32/T text/T)
   :effects [(row E)]
   (match entry
     ((Ok (non-null hit)) (variant _ Ok (hit)))
@@ -71,12 +71,12 @@ The empty bound on the reference still applies when the cache is wrapped in one 
 (type/alias Cached (Nullable (FnRef i32/T :effects [])))
 (type/alias Load (-> Cached (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
 
-(fn/private answer [] i32/T 42)
+(fn answer [] i32/T 42)
 
-(fn/private resolve [(load Load) (hit bool/T) (fetch (-> i32/T))] i32/T :effects [(call fetch)]
+(fn resolve [(load Load) (hit bool/T) (fetch (-> i32/T))] i32/T :effects [(call fetch)]
   (load (if hit (ref/nullable (ref/func answer)) (ref/null _)) fetch))
 
-(fn/private choose [(cached (Nullable (FnRef i32/T))) (fallback (-> i32/T))] i32/T
+(fn choose [(cached (Nullable (FnRef i32/T))) (fallback (-> i32/T))] i32/T
   (match cached
     ((non-null value) (apply value))
     (null (fallback))))

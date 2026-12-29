@@ -7,7 +7,7 @@
 (import std/text-change :as change)
 
 ; Find each endpoint independently by walking complete symbols from the first row.
-(fn/private locate [(s text/T) (p line-index/Position) (at i32/T) (row i32/T) (column i32/T)] i32/T
+(fn locate [(s text/T) (p line-index/Position) (at i32/T) (row i32/T) (column i32/T)] i32/T
   (if (and (= row (get p line)) (= column (get p column))) at
     (if (= at (text/code-unit-length s)) -1
       (let/* [
@@ -19,7 +19,7 @@
         (locate s p (+ at width) (if newline (+ row 1) row) (if newline 0 (+ column width)))))))
 
 ; Rebuild the whole text after each valid range, preserving isolated units at the joins.
-(fn/private model [(s text/T) (batch (array/T change/T)) (i i32/T)] (result/T text/T i32/T)
+(fn model [(s text/T) (batch (array/T change/T)) (i i32/T)] (result/T text/T i32/T)
   (if (= i (array/length batch)) (variant _ Ok s)
     (match (array/get batch i)
       ((Replace value) (model value batch (+ i 1)))
@@ -33,32 +33,32 @@
               (suffix (text/slice-code-units s b (text/code-unit-length s)))]
               (model (text/join (array/literal _ prefix value suffix) "") batch (+ i 1)))))))))
 
-(fn/private agrees [(s text/T) (batch (array/T change/T))] bool/T
+(fn agrees [(s text/T) (batch (array/T change/T))] bool/T
   (equal/same (model s batch 0) (change/try-apply s batch)))
 
-(fn/private alphabet [] (array/T text/T)
+(fn alphabet [] (array/T text/T)
   (array/literal _ "x" "\r" "\n"
     (ref/cast text/T (u16-array/literal 55296))
     (ref/cast text/T (u16-array/literal 57343))))
 
-(fn/private words [(prefix text/T) (left i32/T) (visit (-> text/T bool/T))] bool/T
+(fn words [(prefix text/T) (left i32/T) (visit (-> text/T bool/T))] bool/T
   (and (visit prefix)
     (or (= left 0)
       (array/all (alphabet) (lambda [unit]
         (words (text/join (array/literal _ prefix unit) "") (- left 1) visit))))))
 
 ; Every position in a text of n units has row + column at most n.
-(fn/private positions [(n i32/T) (visit (-> line-index/Position bool/T))] bool/T
+(fn positions [(n i32/T) (visit (-> line-index/Position bool/T))] bool/T
   (iter/all (iter/range 0 (+ n 1)) (lambda [row]
     (iter/all (iter/range 0 (+ (- n row) 1)) (lambda [col]
       (visit (new line-index/Position row col)))))))
 
-(fn/private changes [(n i32/T) (value text/T) (visit (-> change/T bool/T))] bool/T
+(fn changes [(n i32/T) (value text/T) (visit (-> change/T bool/T))] bool/T
   (and (visit (variant _ Replace value))
     (positions n (lambda [a]
       (positions n (lambda [b] (visit (variant _ Edit a b value))))))))
 
-(fn/private pairs [(value text/T)] bool/T
+(fn pairs [(value text/T)] bool/T
   (words "" 2 (lambda [s]
     (changes 2 value (lambda [first]
       (changes 3 "!" (lambda [second]

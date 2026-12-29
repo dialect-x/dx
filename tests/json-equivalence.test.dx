@@ -4,13 +4,13 @@
 (import std/json)
 (import std/text)
 
-(fn/private read [(source text/T)] json/T
+(fn read [(source text/T)] json/T
   (match (json/read source) ((Ok value) value) (_ (trap))))
 
-(fn/private same [(a json/T) (b json/T)] bool/T
+(fn same [(a json/T) (b json/T)] bool/T
   (match (json/equivalent a b 32) ((Ok answer) answer) (_ (trap))))
 
-(fn/private compares [(left text/T) (right text/T) (expected bool/T)] bool/T
+(fn compares [(left text/T) (right text/T) (expected bool/T)] bool/T
   (let/* [
     (a (read left))
     (b (read right))]

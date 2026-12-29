@@ -9,15 +9,15 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Change [(number i32/T) (label text/T)])
-(struct/private Worker [(mut key (option/T (bus/Subscription Change)))])
+(struct Change [(number i32/T) (label text/T)])
+(struct Worker [(mut key (option/T (bus/Subscription Change)))])
 
 ; Holds independent subscriptions for the lint and test workers.
-(struct/opaque T [(mut state (bus/T Change)) (mut last i32/T) (lint Worker) (test Worker)])
+(export/struct/opaque T [(mut state (bus/T Change)) (mut last i32/T) (lint Worker) (test Worker)])
 
-(type/alias/private Reply (result/T byte-array/T text/T))
+(type/alias Reply (result/T byte-array/T text/T))
 
-(fn/private reply [(method text/T) (status i32/T) (label text/T :default "")
+(fn reply [(method text/T) (status i32/T) (label text/T :default "")
   (id text/T :default "") (allow text/T :default "") (blocked text/T :default "")] Reply
   (let/* [
     (body (try/result (utf8/encode label) :map-error (lambda [_] "cannot encode label")))
@@ -32,7 +32,7 @@
       (lambda [_] "cannot encode response"))))
 
 ; A second PUT must preserve a pending change.
-(fn/private join [(feed T) (worker Worker)] unit/T
+(fn join [(feed T) (worker Worker)] unit/T
   (match (get worker key)
     ((Some _) ())
     ((None)
@@ -41,18 +41,18 @@
         (_ (trap))))))
 
 ; Only the fixed worker routes belong in a publisher reply.
-(fn/private blocks [(feed T) (worker Worker)] bool/T
+(fn blocks [(feed T) (worker Worker)] bool/T
   (match (get worker key)
     ((Some key) (bus/blocks-publication (get feed state) key))
     ((None) false)))
 
-(fn/private blocked-by [(feed T)] text/T
+(fn blocked-by [(feed T)] text/T
   (let/* [
     (lint (blocks feed (get feed lint)))
     (test (blocks feed (get feed test)))]
     (if lint (if test "/lint, /test" "/lint") (if test "/test" ""))))
 
-(fn/private publish [(feed T) (request http/Request)] Reply
+(fn publish [(feed T) (request http/Request)] Reply
   (let/* [
     (method (get request method))
     (body (get request body))
@@ -69,10 +69,10 @@
       ((Full _ _) (reply method 503 :blocked (blocked-by feed)))
       (_ (reply method 503)))))
 
-(fn/private delivery-id [(request http/Request) (change Change)] text/T
+(fn delivery-id [(request http/Request) (change Change)] text/T
   (text/format (get request target) "/" (get change number)))
 
-(fn/private cancel [(feed T) (worker Worker)] Reply
+(fn cancel [(feed T) (worker Worker)] Reply
   (do
     (match (get worker key)
       ((Some key) (do (set feed state (bus/cancel (get feed state) key)) (set worker key (variant _ None))))
@@ -80,7 +80,7 @@
     (reply "DELETE" 204)))
 
 ; Only a DELETE without a Change-Id may discard a subscription unconditionally.
-(fn/private confirm [(feed T) (worker Worker) (request http/Request)] Reply
+(fn confirm [(feed T) (worker Worker) (request http/Request)] Reply
   (let/* [
     (method (get request method))
     (leaving (text/= method "DELETE"))
@@ -98,7 +98,7 @@
           (_ (reply method 409))))
       (_ (reply method 400)))))
 
-(fn/private control [(feed T) (worker Worker) (request http/Request)] Reply
+(fn control [(feed T) (worker Worker) (request http/Request)] Reply
   (let method (get request method)
     (match method
       ((:or "GET" "POST" "PUT" "DELETE") :when (> (byte-array/length (get request body)) 0)
@@ -115,7 +115,7 @@
       (_ (reply method 405 :allow "GET, POST, PUT, DELETE")))))
 
 ; Creates an independent feed with a one-event queue for each worker.
-(fn create [] T :effects []
+(export/fn create [] T :effects []
   (let feed (new T (bus/create) 0 (new Worker (variant _ None)) (new Worker (variant _ None)))
     (do
       (join feed (get feed lint))
@@ -123,7 +123,7 @@
       feed)))
 
 ; Handles a complete HTTP request and keeps each delivery queued until acknowledgement or cancellation.
-(fn handle [(feed T) (request http/Request)] (result/T byte-array/T text/T) :effects []
+(export/fn handle [(feed T) (request http/Request)] (result/T byte-array/T text/T) :effects []
   (match (get request target)
     ("/changes" (publish feed request))
     ("/lint" (control feed (get feed lint) request))

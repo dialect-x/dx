@@ -6,7 +6,7 @@
       (match (batch-recovery/argument-end args 0) ((Some 6) true) (_ false))
       (match (batch-recovery/argument-end args 6) ((Some 9) true) (_ false)))))
 
-(fn/private invalid [(args (array/T text/T)) (at i32/T)] bool/T
+(fn invalid [(args (array/T text/T)) (at i32/T)] bool/T
   (match (batch-recovery/argument-end args at) ((None) true) (_ false)))
 
 (test "missing and overflowing counts cannot consume a later recovery"

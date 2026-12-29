@@ -14,42 +14,42 @@
 
 ; Elaborate a view into an opaque record of closures and ordinary implementations.
 ; Brackets keep synthetic identifiers outside the source identifier grammar.
-(type/alias/private Form reader/Form)
-(type/alias/private Forms (array/T Form))
-(type/alias/private Names (map/T text/T Form))
+(type/alias Form reader/Form)
+(type/alias Forms (array/T Form))
+(type/alias Names (map/T text/T Form))
 
-(fn/private atom [(site Form) (name text/T)] Form
+(fn atom [(site Form) (name text/T)] Form
   (with site {value (variant _ Symbol name)}))
 
-(fn/private join [(a Forms) (b Forms)] Forms
+(fn join [(a Forms) (b Forms)] Forms
   (let n (array/length a)
     (array/init (+ n (array/length b)) (lambda [i]
       (if (< i n) (array/get a i) (array/get b (- i n)))))))
 
-(fn/private call [(head Form) (args Forms)] Form
+(fn call [(head Form) (args Forms)] Form
   (with head {value (variant _ Group 40 (join (array/literal Form head) args))}))
 
-(fn/private header [(name Form) (params Forms)] Form
+(fn header [(name Form) (params Forms)] Form
   (if (= (array/length params) 0) name (call name params)))
 
-(fn/private bracket [(site Form) (args Forms)] Form
+(fn bracket [(site Form) (args Forms)] Form
   (with site {value (variant _ Group 91 (join (array/literal Form (atom site "list")) args))}))
 
-(fn/private members [(item symbol/Definition)] Forms
+(fn members [(item symbol/Definition)] Forms
   (match (get (get item form) value)
     ((Group _ parts) (array/filter parts (lambda [part]
       (match (get part value) ((Group 40 _) true) (_ false)))))
     (_ (array/literal Form))))
 
-(type/alias/private Imports (vector/T module/Binding))
+(type/alias Imports (vector/T module/Binding))
 
-(struct/private View [(imports Imports) (index symbol/T) (owner text/T) (file source/Source)
+(struct View [(imports Imports) (index symbol/T) (owner text/T) (file source/Source)
   (name Form) (params Forms) (type Form) (pack Form) (fixed Names)
-  (fields (vector/T Form)) (closures (vector/T Form)) (out (vector/T Form))])
+  (fields (vector/T Form)) (closures (vector/T Form)) (out (vector/T Form)) (published (set/T i32/T))])
 
 ; A parent or a method type may be visible only from the imported trait.
 ; Give generated references an unspellable alias without opening the namespace to source code.
-(fn/private qualify [(v View) (kind symbol/Kind) (item symbol/Definition)] text/T
+(fn qualify [(v View) (kind symbol/Kind) (item symbol/Definition)] text/T
   (let/* [
     (index (get v index))
     (owner (get v owner))
@@ -67,7 +67,7 @@
         (label (match (get (get item token) value) ((Symbol n) n) (_ (trap))))]
         (text/format alias "/" label))))))
 
-(fn/private specialize [(v View) (trait symbol/Definition) (items Names) (part Form)]
+(fn specialize [(v View) (trait symbol/Definition) (items Names) (part Form)]
   (result/T Form signature/Error)
   (match (get part value)
     ((Symbol "Self") (raise (signature/problem (get trait source) part
@@ -84,10 +84,10 @@
         (variant _ Ok (with part {value (variant _ Group c args)}))))
     (_ (variant _ Ok part))))
 
-(enum/private Packing (Plain) (Direct) (Wrapped Form text/T text/T) (Step Form Form (option/T Form)))
+(enum Packing (Plain) (Direct) (Wrapped Form text/T text/T) (Step Form Form (option/T Form)))
 
 ; Resolve each constructor in the declaring trait before qualifying it for the view.
-(fn/private standard [(v View) (trait symbol/Definition) (head Form) (owner text/T)] (option/T Form)
+(fn standard [(v View) (trait symbol/Definition) (head Form) (owner text/T)] (option/T Form)
   (match (get head value)
     ((Symbol name)
       (match (symbol/lookup (get v index) (get trait owner) (variant _ Type) name)
@@ -98,7 +98,7 @@
 
 ; Only the successor may hide the concrete receiver in an unfold step.
 ; The yielded item and any error still follow the ordinary rules for nested Self.
-(fn/private packing [(v View) (trait symbol/Definition) (items Names) (result Form)] (result/T Packing signature/Error)
+(fn packing [(v View) (trait symbol/Definition) (items Names) (result Form)] (result/T Packing signature/Error)
   (match (get result value)
     ((Symbol "Self") (variant _ Ok (variant _ Direct)))
     ((Group 40 (:array head {value (Symbol "Self")}))
@@ -132,7 +132,7 @@
         (variant _ Ok (variant _ Step (call outer (array/literal Form entry)) entry (variant _ None)))))
     (_ (variant _ Ok (variant _ Plain)))))
 
-(fn/private forward [(v View) (trait symbol/Definition) (target Form) (items Names)
+(fn forward [(v View) (trait symbol/Definition) (target Form) (items Names)
   (label Form) (params Forms) (result Form) (named bool/T) (private bool/T)] (result/T Form signature/Error)
   (let/* [
     (s (lambda [(name text/T)] Form (atom label name)))
@@ -190,11 +190,12 @@
     (do
       (vector/push (get v fields) (call field (array/literal Form fn-type)))
       (vector/push (get v closures) closure)
-      (vector/push (get v out) (call (s (if (and named (! private)) "fn" "fn/private")) (array/literal Form
+      (if (and named (! private)) (do (set/insert (get v published) (get label start)) ()) ())
+      (vector/push (get v out) (call (s "fn") (array/literal Form
         (header wrapper (get v params)) (bracket label (join (array/literal Form self) bindings)) ret body)))
       (variant _ Ok (call label (array/literal Form wrapper))))))
 
-(fn/private implement [(v View) (trait symbol/Definition) (seen Names)
+(fn implement [(v View) (trait symbol/Definition) (seen Names)
   (named bool/T) (private bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (site (get v name))
@@ -240,7 +241,7 @@
       (variant _ Ok (vector/push (get v out) (call (atom site "impl")
         (join (array/literal Form target site) (join args (array/of-vector entries)))))))))
 
-(fn/private rename [(part Form) (names Names) (used Names)] Form
+(fn rename [(part Form) (names Names) (used Names)] Form
   (match (get part value)
     ((Symbol key)
       (match (map/get names key)
@@ -249,7 +250,7 @@
     ((Group c parts) (with part {value (variant _ Group c (array/map parts (lambda [p] (rename p names used))))}))
     (_ part)))
 
-(fn/private expand-one [(index symbol/T) (unit source/Unit) (out (vector/T Form)) (imports Imports) (private bool/T)
+(fn expand-one [(index symbol/T) (unit source/Unit) (out (vector/T Form)) (imports Imports) (private bool/T)
   (head Form) (bound Form) (pack Form) (object bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (file (get unit source))
@@ -270,7 +271,8 @@
           (_ (raise (signature/problem file token "expected a distinct view parameter")))))))))
     (type (header name params))
     (pack-type (call pack (join params (array/literal Form (atom name "[concrete]")))))
-    (v (new View imports index owner file name params type pack-type fixed (vector/create) (vector/create) out))
+    (published (get (get unit body) published))
+    (v (new View imports index owner file name params type pack-type fixed (vector/create) (vector/create) out published))
     (constraints (match (get bound value) ((Group 40 (:as (:array _ _ :rest) terms)) terms) (_ (array/literal Form bound))))
     (target (array/get constraints 0))
     (trait (match (get target value)
@@ -306,98 +308,103 @@
     (argument (call (atom name "[receiver]") (array/literal Form receiver)))
     (body (call (atom name "new") (join (array/literal Form type) (array/of-vector (get v closures)))))]
     (do
-      (vector/push out (call (atom name (if private "struct/private" "struct/opaque"))
+      (if private ()
+        (do
+          (set/insert published (get name start))
+          (set/insert published (get pack start))
+          ()))
+      (vector/push out (call (atom name (if private "struct" "struct/opaque"))
         (array/literal Form type (bracket name (array/of-vector (get v fields))))))
-      (vector/push out (call (atom pack (if private "fn/private" "fn"))
+      (vector/push out (call (atom pack "fn")
         (array/literal Form (call pack (join params (array/literal Form requirement)))
           (bracket pack (array/literal Form argument)) type body)))
       (variant _ Ok ()))))
 
-(fn/private is-object [(form Form)] bool/T
+(fn is-object [(form Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "trait/object" "trait/object&private" "trait/private&object"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol "trait/object")} :rest)) true)
     (_ false)))
 
 ; Register the trait and the packed type before resolving parents across namespaces.
-(fn/private headers-in [(unit source/Unit)] source/Unit
+(fn headers-in [(unit source/Unit)] source/Unit
   (let body (get unit body)
     (if (! (array/any (get (module/selection body) traits) is-object)) unit
       (let out ((vector/create Form))
         (do
           (array/for-each (get body declarations) (lambda [form]
             (match (get form value)
-              ((Group 40 (:as (:array (:as {value (Symbol tag)} token) bound _ name _ _ _ :rest) parts)) :when (is-object form)
+              ((Group 40 (:as (:array {value (Symbol _)} bound _ name _ _ _ :rest) parts)) :when (is-object form)
                 (let/* [
-                  (private (! (text/= tag "trait/object")))
                   (members (array/init (- (array/length parts) 6) (lambda [i] (array/get parts (+ i 6)))))]
                   (do
-                    (vector/push out (call (atom token (if private "trait/private" "trait"))
+                    (vector/push out (call (atom form "trait")
                       (join (array/literal Form bound) members)))
-                    (vector/push out (call (atom token (if private "trait/private&view" "trait/view"))
+                    (vector/push out (call (atom form "trait/view")
                       (array/literal Form name))))))
               (_ (vector/push out form)))))
           (with unit {body (with body {declarations (array/of-vector out)})}))))))
 
 ; Exposes object headers to the first symbol pass before building their method closures.
-(fn headers [(input source/Program)] source/Program
+(export/fn headers [(input source/Program)] source/Program
   (with input {units (array/map (get input units) headers-in)}))
 
-(fn/private view-tag [(tag text/T)] bool/T
-  (match tag
-    ((:or "trait/view" "trait/private&view" "trait/view&private") true)
-    (_ false)))
+(fn view-tag [(tag text/T)] bool/T
+  (text/= tag "trait/view"))
 
 ; Only malformed combinations reach this path.
-(fn/private modifier-error [(tag text/T)] text/T
+(fn modifier-error [(tag text/T)] text/T
   (let/* [
     (flags (text/split (text/slice tag 6 (text/code-unit-length tag)) "&"))
     (seen ((set/create text/T)))]
     (option/value-or (array/find-map flags (lambda [flag]
       (match flag
-        ((:or "private" "view" "object")
+        ((:or "view" "object")
           (if (set/insert seen flag) (variant _ None)
             (variant _ Some (text/format "repeated trait modifier '" flag "'"))))
         (_ (variant _ Some (text/format "unknown trait modifier '" flag "'"))))))
       "trait/view and trait/object cannot be combined")))
 
-(fn/private is-packed [(form Form)] bool/T
+(fn is-packed [(form Form)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol tag)} :rest))
       (and (text/starts-with tag "trait/")
         (or (view-tag tag) (is-object form) (text/contains tag "&"))))
     (_ false)))
 
-(fn/private expand-unit [(index symbol/T) (unit source/Unit)] (result/T source/Unit signature/Error)
+(fn expand-unit [(index symbol/T) (unit source/Unit)] (result/T source/Unit signature/Error)
   (let/* [
     (body (get unit body))
     (forms (get body declarations))
     (imports ((vector/create module/Binding)))
     (out ((vector/create Form)))]
     (if (! (array/any (get (module/selection body) traits) is-packed)) (variant _ Ok unit)
-      (do
-        (array/for-each (get body imports) (lambda [binding] (vector/push imports binding)))
-        (try/result (array/try-for-each forms (lambda [form]
-          (if (! (is-packed form)) (variant _ Ok (vector/push out form))
-            (match (get form value)
-              ((Group 40 (:array {value (Symbol tag)} (:as {value (Symbol _)} bound)
-                {value (Keyword "type")} (:as {value (Symbol _)} head) {value (Keyword "pack")}
-                (:as {value (Symbol _)} pack) _ :rest)) :when (is-object form)
-                (expand-one index unit out imports (! (text/= tag "trait/object")) head bound pack true))
-              (_ :when (is-object form) (raise (signature/problem (get unit source) form
-                "expected :type and :pack names and at least one method")))
-              ((Group 40 (:array (:as {value (Symbol tag)} token) :rest))
-                :when (! (view-tag tag))
-                (raise (signature/problem (get unit source) token (modifier-error tag))))
-              ((Group 40 (:array {value (Symbol tag)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
-                (expand-one index unit out imports (! (text/= tag "trait/view")) head bound pack false))
-              (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
-        (variant _ Ok (with unit {body (with body {imports (array/of-vector imports) declarations (array/of-vector out)})}))))))
+      (let/* [
+        (expanded (with body {published (set/clone (get body published))}))
+        (target (with unit {body expanded}))]
+        (do
+          (array/for-each (get body imports) (lambda [binding] (vector/push imports binding)))
+          (try/result (array/try-for-each forms (lambda [form]
+            (if (! (is-packed form)) (variant _ Ok (vector/push out form))
+              (match (get form value)
+                ((Group 40 (:array {value (Symbol tag)} (:as {value (Symbol _)} bound)
+                  {value (Keyword "type")} (:as {value (Symbol _)} head) {value (Keyword "pack")}
+                  (:as {value (Symbol _)} pack) _ :rest)) :when (is-object form)
+                  (expand-one index target out imports (! (module/published body form)) head bound pack true))
+                (_ :when (is-object form) (raise (signature/problem (get unit source) form
+                  "expected :type and :pack names and at least one method")))
+                ((Group 40 (:array (:as {value (Symbol tag)} token) :rest))
+                  :when (! (view-tag tag))
+                  (raise (signature/problem (get unit source) token (modifier-error tag))))
+                ((Group 40 (:array {value (Symbol tag)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
+                  (expand-one index target out imports (! (module/published body form)) head bound pack false))
+                (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
+          (variant _ Ok (with unit {body (with expanded {imports (array/of-vector imports) declarations (array/of-vector out)})})))))))
 
 ; Checks whether any declaration requires a preliminary header index.
-(fn needs-expansion [(input source/Program)] bool/T
+(export/fn needs-expansion [(input source/Program)] bool/T
   (array/any (get input units) (lambda [unit] (array/any (get (module/selection (get unit body)) traits) is-packed))))
 
 ; Lowers packed traits after resolving the original declarations and object headers.
-(fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)
+(export/fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)
   (let units (try/result (array/try-map (get input units) (lambda [unit] (expand-unit index unit))))
     (variant _ Ok (with input {units units}))))

@@ -13,13 +13,13 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Change [(kind text/T) (pointer text/T)
+(struct Change [(kind text/T) (pointer text/T)
   (before (option/T json/T) :json/optional) (after (option/T json/T) :json/optional)] :derive [json/Encode])
 
-(struct/private Report [(format text/T) (changes (array/T Change))] :derive [json/Encode])
+(struct Report [(format text/T) (changes (array/T Change))] :derive [json/Encode])
 
 ; Checks even subtrees that occur on only one side before indexing by field name.
-(fn/private check [(value json/T) (depth i32/T)] (result/T unit/T text/T)
+(fn check [(value json/T) (depth i32/T)] (result/T unit/T text/T)
   (if (> depth 64) (raise "Composition plan exceeds 64 levels")
     (match value
       ((Object fields)
@@ -30,18 +30,18 @@
       ((Array items) (array/try-for-each items (lambda [item] (check item (+ depth 1)))))
       (_ (variant _ Ok ())))))
 
-(fn/private index [(fields (array/T json/Member))] (map/T text/T json/T)
+(fn index [(fields (array/T json/Member))] (map/T text/T json/T)
   (map/of-iter (iter/map (iter/of-array fields) (lambda [{:key :value}] (pair/make key value)))))
 
 ; A replacement at a known file location is the only change classified as a path.
-(fn/private local-path [(tokens (array/T text/T))] bool/T
+(fn local-path [(tokens (array/T text/T))] bool/T
   (match tokens
     ((:or (:array "entry") (:array "imports" _ "path")
       (:array "artifacts" _ "inventory") (:array "artifacts" _ "files" _ "path")
       (:array "composition" (:or "edges" "typeBindings") _ "artifact")) true)
     (_ false)))
 
-(fn/private collect [(out (vector/T Change)) (path (list/T text/T))
+(fn collect [(out (vector/T Change)) (path (list/T text/T))
   (before (option/T json/T)) (after (option/T json/T))] (result/T unit/T text/T)
   (match (pair/make before after)
     ([(Some (Object a)) (Some (Object b))]
@@ -66,19 +66,19 @@
           (_ "value")))]
         (variant _ Ok (vector/push out (new Change kind (text/of pointer) before after)))))))
 
-(fn/private display [(value (option/T json/T))] (result/T text/T text/T)
+(fn display [(value (option/T json/T))] (result/T text/T text/T)
   (match value
     ((Some item) (result/map-error (json/write item) (lambda [_] "Cannot print composition plan value")))
     (_ (variant _ Ok "<absent>"))))
 
-(fn/private render [(changes (array/T Change))] (result/T text/T text/T)
+(fn render [(changes (array/T Change))] (result/T text/T text/T)
   (if (= (array/length changes) 0) (variant _ Ok "No composition plan changes.")
     (let lines (try/result (array/try-map changes (lambda [{:kind :pointer :before :after}] (result/T text/T text/T)
       (variant _ Ok (text/format kind " " (json/quote pointer) " " (try/result (display before)) " -> " (try/result (display after)))))))
       (variant _ Ok (text/join lines "\n")))))
 
 ; Compares two saved deployment reports by field name and array position without opening any referenced file.
-(fn compare [(before json/T) (after json/T) (structured bool/T)] (result/T text/T text/T)
+(export/fn compare [(before json/T) (after json/T) (structured bool/T)] (result/T text/T text/T)
   (let/* [
     (_ (try/result (check before 0)))
     (_ (try/result (check after 0)))

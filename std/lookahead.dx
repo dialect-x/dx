@@ -1,19 +1,19 @@
 (import std/iter)
 (import std/option)
 
-(enum/private (Buffer Item) (Unread) (Cached (option/T Item)))
+(enum (Buffer Item) (Unread) (Cached (option/T Item)))
 ; Inspects an upcoming item without losing it.
 ; Buffers one item or the end of the stream.
-(struct/opaque (T Item) [(source (iter/T Item)) (mut buffer (Buffer Item))])
+(export/struct/opaque (T Item) [(source (iter/T Item)) (mut buffer (Buffer Item))])
 
 ; Adds lookahead to an existing iterator.
 ; Shares the underlying stream and starts with an empty buffer.
-(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+(export/fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (new T items (variant Buffer Unread)))
 
 ; Inspects the next item before deciding whether to consume it.
 ; Caches the result so repeated peeks return the same value.
-(fn (peek Item) [(cursor (T Item))] (option/T Item)
+(export/fn (peek Item) [(cursor (T Item))] (option/T Item)
   (match (get cursor buffer)
     ((Cached value) value)
     ((Unread)
@@ -24,7 +24,7 @@
 
 ; Consumes the upcoming item.
 ; @returns the buffered item first or `None` at exhaustion.
-(fn (next Item) [(cursor (T Item))] (option/T Item)
+(export/fn (next Item) [(cursor (T Item))] (option/T Item)
   (let value (peek cursor)
     (do
       (match value
@@ -34,7 +34,7 @@
 
 ; Consumes one item only when it matches.
 ; Leaves a rejected item buffered and returns None.
-(fn (next-if Item) [(cursor (T Item)) (accept (-> Item bool/T))] (option/T Item)
+(export/fn (next-if Item) [(cursor (T Item)) (accept (-> Item bool/T))] (option/T Item)
   (let value (peek cursor)
     (match value
       ((Some item)
@@ -49,11 +49,11 @@
 
 ; Discards a matching prefix while keeping the delimiter.
 ; Stops with the first rejected item still buffered.
-(fn (skip-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] unit/T
+(export/fn (skip-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] unit/T
   (while (match (next-if cursor accept) ((Some _) true) ((None) false))
     ()))
 
 ; Reads a matching prefix while keeping the delimiter.
 ; Yields matching items lazily and leaves the first rejected item buffered.
-(fn (take-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] (iter/T Item)
+(export/fn (take-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] (iter/T Item)
   (iter/of-pull cursor (lambda [c] (next-if c accept))))

@@ -7,32 +7,32 @@
 (import std/set)
 (import std/text)
 
-(fn/private count-matches [(cases (array/T receiver/Case))] (-> text/T i32/T)
+(fn count-matches [(cases (array/T receiver/Case))] (-> text/T i32/T)
   (lambda [pattern]
     (array/count-if cases (lambda [item] (text/contains (get item text) pattern)))))
 
-(fn/private ordinary [(program text/T)] text/T
+(fn ordinary [(program text/T)] text/T
   (text/replace (text/replace program " :effects []" "") " :effects [read]" ""))
 
-(fn/private declared [(line text/T)] text/T
+(fn declared [(line text/T)] text/T
   (if (text/contains line "(row 0) (row 1)") "(row 0) (row 1)"
     (if (text/contains line "(row 0)") "(row 0)" "(row 1)")))
 
 ; Rewrite only the annotation on a particular source line.
-(fn/private update [(lines (array/T text/T)) (index i32/T) (target text/T)] unit/T
+(fn update [(lines (array/T text/T)) (index i32/T) (target text/T)] unit/T
   (let line (array/get lines index)
     (array/set lines index (text/replace line (declared line) target))))
 
 ; Reconstruct repairs from the original contracts independently of the predicted diagnostic.
-(fn/private repaired [(item receiver/Case)] bool/T
+(fn repaired [(item receiver/Case)] bool/T
   (let/* [
     (source (get item text))
     (lines (text/split (ordinary source) "\n"))
     (both "(row 0) (row 1)")
     (required (if (text/contains source "(x))") "(row 0)" "(row 1)"))
-    (relay (text/contains source "(fn/private relay"))
+    (relay (text/contains source "(fn relay"))
     (alias (text/contains source "(let (forward "))
-    (pass (text/contains source "(fn/private pass"))
+    (pass (text/contains source "(fn pass"))
     (at (if (and pass (text/contains source "(let (safe ")) 5 2))
     (offered (declared (array/get lines at)))
     (middle (if (or relay alias) (declared (array/get lines (if relay 4 5))) required))
@@ -44,13 +44,13 @@
         ())
       (text/= (text/join lines "\n") (get item unbounded)))))
 
-(fn/private execution [(item receiver/Case)] bool/T
+(fn execution [(item receiver/Case)] bool/T
   (let/* [
     (source (get item text))
     (first (text/contains source "(k read local)"))
     (read (if (text/contains source "(x))") first (! first)))
-    (relay (text/contains source "(fn/private relay"))
-    (pass (text/contains source "(fn/private pass"))]
+    (relay (text/contains source "(fn relay"))
+    (pass (text/contains source "(fn pass"))]
     (match item
       ({calls 0 result 3 path (None)} (! read))
       ({calls 1 result 7 path (Some (:array "root" "use" "read"))} (and read (! pass)))
@@ -58,7 +58,7 @@
       ({calls 1 result 7 path (Some (:array "root" "relay" "pass" "use" "read"))} (and read relay))
       (_ false))))
 
-(fn/private matrix [(cases (array/T receiver/Case)) (count i32/T) (rejected i32/T) (repairs i32/T)] bool/T
+(fn matrix [(cases (array/T receiver/Case)) (count i32/T) (rejected i32/T) (repairs i32/T)] bool/T
   (let/* [
     (seen ((set/create text/T)))
     (changed (array/filter cases (lambda [item] (! (text/= (ordinary (get item text)) (get item unbounded))))))]
@@ -90,10 +90,10 @@
     (match (get item queries)
       ((:array (:array at type))
         (and (text/= at (if (text/contains (get item text) "(apply f use)") "6 10" "6 4"))
-          (text/contains (get item replay) (text/format "(fn/private relay [(f " type ")]"))))
+          (text/contains (get item replay) (text/format "(fn relay [(f " type ")]"))))
       (_ false)))))
 
-(fn/private messages [(cases (array/T receiver/Case))] bool/T
+(fn messages [(cases (array/T receiver/Case))] bool/T
   (match (json/read (writer/write (receiver/encode cases)))
     ((Ok (Array items))
       (and
@@ -114,7 +114,7 @@
     (messages (receiver/relay-rows))
     (messages (receiver/receiver-rows))))
 
-(fn/private reports [(item receiver/Case) (message text/T)] bool/T
+(fn reports [(item receiver/Case) (message text/T)] bool/T
   (match (get item diagnostics) ((:array actual) (text/= actual message)) (_ false)))
 
 ; In case six both contracts disagree and the selected callback also reads the host.
@@ -148,7 +148,7 @@
             (and (text/= binder call) (! (text/= binder original))))
           (_ false)))))))
 
-(fn/private application [(item receiver/Case) (calls i32/T) (result i32/T) (route text/T)] bool/T
+(fn application [(item receiver/Case) (calls i32/T) (result i32/T) (route text/T)] bool/T
   (let/* [
     (source (get item text))
     (bound (if (text/contains source "i32/T :effects []") "i32/T :effects []" "i32/T :effects [read]"))
@@ -183,7 +183,7 @@
           (and
             (set/insert seen source)
             (match (get item reports) ((None) true) (_ false))
-            (if (text/contains source "(fn make")
+            (if (text/contains source "(export/fn make")
               (and (application item 1 7 "root -> read") (= (array/length (get item queries)) 0))
               (let/* [
                 (named (text/contains source "((use i32/T) invoke "))
@@ -194,7 +194,7 @@
                   (application item calls (+ 1 (+ (if first 7 3) (if second 7 3)))
                     (if named "root -> use -> invoke -> read" "root -> use -> read"))
                   (match (get item queries)
-                    ((:array (:array "5 14" generic) (:array "7 11" flag) (:array "8 9" x) (:array "9 9" y))
+                    ((:array (:array "5 6" generic) (:array "7 11" flag) (:array "8 9" x) (:array "9 9" y))
                       (and (text/= x y) (text/= x (text/replace generic " A" " i32/T"))
                         (text/= flag (text/replace generic " A" " bool/T"))))
                     (_ false))))))))))))
@@ -246,7 +246,7 @@
               (if direct "root -> use -> read" "root -> read"))
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "4 14" type))
+              ((:array (:array "4 6" type))
                 (text/contains type (if first "bool/T (-> (-> i32/T :effects [(row 0)])"
                   "bool/T (-> (-> i32/T) (-> i32/T :effects [(row 1)])")))
               (_ false)))))))))
@@ -276,7 +276,7 @@
             (application item (if reads 1 0) (if twice 10 (if reads 7 3)) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "4 14" type))
+              ((:array (:array "4 6" type))
                 (text/contains type (if right "(Nullable (-> (-> i32/T) (-> i32/T :effects [(row 1)])"
                   "(Nullable (-> (-> i32/T :effects [(row 0)])")))
               (_ false)))))))))
@@ -312,7 +312,7 @@
             (application item calls result "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "5 14" type))
+              ((:array (:array "5 6" type))
                 (and
                   (bool/= caller (text/contains type "(call 1)"))
                   (bool/= (text/contains source "(Nullable ") (text/contains type "(o/T (o/T (Nullable "))
@@ -320,7 +320,7 @@
                     "(-> (-> i32/T :effects [(row 0)])"))))
               (_ false)))))))))
 
-(fn/private result-calls [(cases (array/T receiver/Case))] bool/T
+(fn result-calls [(cases (array/T receiver/Case))] bool/T
   (let seen ((set/create text/T))
     (array/all cases (lambda [item]
       (let/* [
@@ -338,7 +338,7 @@
           (application item calls (+ (* times 6) (* calls 4)) "root -> read")
           (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
           (match (get item queries)
-            ((:array (:array "5 14" type))
+            ((:array (:array "5 6" type))
               (and (text/contains type "(r/T ")
                 (text/contains type (if (text/contains source "(upper) (x)") "(call 1) (row 0)" "(call 1) (row 1)"))
                 (text/contains type (if (text/contains source "(lower) (x)") "(call 2) (row 0)" "(call 2) (row 1)"))))
@@ -403,11 +403,11 @@
             (application item calls (+ local (* 4 calls)) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "4 14" type))
+              ((:array (:array "4 6" type))
                 (and (text/contains type "(o/T ") (bool/= (text/contains type "(call 1)") (text/contains s "(seed)"))))
               (_ false)))))))))
 
-(fn/private branch-cases [(cases (array/T receiver/Case)) (fallback text/T) (outer text/T)] bool/T
+(fn branch-cases [(cases (array/T receiver/Case)) (fallback text/T) (outer text/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) 128)
@@ -425,7 +425,7 @@
             (application item (if read 1 0) (if read 7 3) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "4 14" type)) (text/contains type outer))
+              ((:array (:array "4 6" type)) (text/contains type outer))
               (_ false)))))))))
 
 (test "a nested optional helper distinguishes two fallbacks even when the outer flag is unknown"
@@ -434,7 +434,7 @@
 (test "a nullable helper distinguishes a present null from a missing option"
   (branch-cases (receiver/nullable-branches) "((Some null) (read))" "(o/T (Nullable "))
 
-(fn/private paired-branches [(cases (array/T receiver/Case)) (first text/T) (second text/T)] bool/T
+(fn paired-branches [(cases (array/T receiver/Case)) (first text/T) (second text/T)] bool/T
   (let group (lambda [(start i32/T)] (array/init 128 (lambda [i] (array/get cases (+ start i)))))
     (and
       (= (array/length cases) 512)
@@ -459,8 +459,8 @@
     (and
       (= (array/length cases) 192)
       (= (array/count-if cases (lambda [item] (get item expected))) 48)
-      (= (count "(type/alias Forward Plan)") 64)
-      (= (count "(type/alias (Plan A)") 64)
+      (= (count "(export/type Forward Plan)") 64)
+      (= (count "(export/type (Plan A)") 64)
       (= (count "(Some (Err (Some h)))") 24)
       (= (count "(Some (Ok (non-null h)))") 24)
       (array/all cases (lambda [item]
@@ -477,13 +477,13 @@
             (application item (if reads 1 0) (if reads 7 3) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "5 14" type))
+              ((:array (:array "5 6" type))
                 (and (! (text/contains type "Plan")) (! (text/contains type "Forward"))
                   (text/contains type (if first-right "(row 1)" "(row 0)"))))
               (_ false)))))))))
 
 ; Recover the call counts from the printed source independently of the generator's bit positions.
-(fn/private returned-calls [(item receiver/Case) (seen (set/T text/T)) (rows bool/T)] bool/T
+(fn returned-calls [(item receiver/Case) (seen (set/T text/T)) (rows bool/T)] bool/T
   (let/* [
     (source (get item text))
     (twice (text/contains source "(+ (g "))
@@ -505,9 +505,9 @@
         (+ bonus (+ (if twice 6 3) (* 4 (+ first second))))
         (if (and setup (! captured) (! selected)) "root -> use -> read" "root -> read"))
       (match (get item queries)
-        ((:array (:array "3 15" type)) :when rows
+        ((:array (:array "3 7" type)) :when rows
           (text/contains type (if right "(call 0) (row 1)" "(call 0) (row 0)")))
-        ((:array (:array "3 13" type))
+        ((:array (:array "3 5" type))
           (and (! rows) (text/= type "(-> (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")))
         (_ false)))))
 
@@ -541,7 +541,7 @@
       (= (array/count-if cases (lambda [item] (text/contains (get item text) "(g (lambda []"))) 64)
       (array/all cases (lambda [item] (returned-calls item seen false))))))
 
-(fn/private opposite-flags [(cases (array/T receiver/Case)) (choice text/T) (sets i32/T)] bool/T
+(fn opposite-flags [(cases (array/T receiver/Case)) (choice text/T) (sets i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) (* sets 256))
@@ -566,7 +566,7 @@
             (set/insert seen original)
             (application item (+ calls (if seed 1 0)) (+ (if both 6 3) (* 4 calls)) "root -> read")
             (match (get item queries)
-              ((:array (:array "3 13" type)) (text/starts-with type "(-> bool/T (-> i32/T)"))
+              ((:array (:array "3 5" type)) (text/starts-with type "(-> bool/T (-> i32/T)"))
               (_ false)))))))))
 
 (test "returned closures keep separate callback targets for opposite flags in the same caller"
@@ -627,6 +627,6 @@
               (+ (if discard 0 (if x 7 3)) (if y 7 3)) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")) (! nullable))
-              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (Nullable (-> A :effects [(row 0)])) :effects [])")) nullable)
+              ((:array (:array "3 6" "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")) (! nullable))
+              ((:array (:array "3 6" "(-> (-> A :effects [(row 0)]) (Nullable (-> A :effects [(row 0)])) :effects [])")) nullable)
               (_ false)))))))))

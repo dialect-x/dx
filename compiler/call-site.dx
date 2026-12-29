@@ -16,12 +16,12 @@
 (import std/text)
 (import std/vector)
 
-(struct/private Target [(token reader/Form) (id i32/T)])
-(struct/private Alias [(token reader/Form) (item symbol/Definition)])
-(struct/private State [(aliases (map/T i32/T (list/T Alias))) (files (vector/T source/Source)) (paths (map/T text/T i32/T))
+(struct Target [(token reader/Form) (id i32/T)])
+(struct Alias [(token reader/Form) (item symbol/Definition)])
+(struct State [(aliases (map/T i32/T (list/T Alias))) (files (vector/T source/Source)) (paths (map/T text/T i32/T))
   (targets (map/T i32/T (list/T Target))) (declarations (vector/T symbol/Definition)) (calls (vector/T text/T))])
 
-(fn/private file-id [(state State) (file source/Source)] i32/T
+(fn file-id [(state State) (file source/Source)] i32/T
   (match (map/get (get state paths) (get file path))
     ((Some id) id)
     (_ (let id (vector/length (get state files))
@@ -29,11 +29,11 @@
         (vector/push (get state files) file)
         id)))))
 
-(fn/private span [(form reader/Form)] text/T
+(fn span [(form reader/Form)] text/T
   (text/format (get form start) " " (get form end)))
 
 ; Use the offset to find candidates and token identity to distinguish declarations across files.
-(fn/private declaration [(state State) (item symbol/Definition)] i32/T
+(fn declaration [(state State) (item symbol/Definition)] i32/T
   (let/* [
     (token (get item token))
     (table (get state targets))
@@ -48,7 +48,7 @@
             id))))))
 
 ; A verified edit preserves each target's owner and name, but can move it or change its file digest.
-(fn/private row [(state State) (id i32/T) (refresh (option/T symbol/T))] (result/T text/T text/T)
+(fn row [(state State) (id i32/T) (refresh (option/T symbol/T))] (result/T text/T text/T)
   (let/* [
     (item (vector/get (get state declarations) id))
     (target (match refresh
@@ -61,13 +61,13 @@
     (file (file-id state (get target source)))]
     (variant _ Ok (text/format " (decl " id " " file " " (span (get target form)) " " (span (get target token)) ")"))))
 
-(fn/private argument [(arg body/Argument)] text/T
+(fn argument [(arg body/Argument)] text/T
   (if (get arg omitted) (text/format " (omitted " (get arg slot) ")")
     (text/format " (arg " (get arg slot) " " (span (get (get arg value) form)) ")")))
 
 ; An immutable alias inherits a single checked function identity.
 ; Calls through choices, parameters and computed values stay indirect.
-(fn/private resolve [(state State) (expr body/Expr)] (option/T symbol/Definition)
+(fn resolve [(state State) (expr body/Expr)] (option/T symbol/Definition)
   (match (get expr op)
     ((:or (Function item _) (Native item _)) (variant _ Some item))
     ((Local token)
@@ -77,7 +77,7 @@
     (_ (variant _ None))))
 
 ; Read initializers in binding order so chains have constant lookup depth.
-(fn/private learn [(state State) (binding body/Binding)] unit/T
+(fn learn [(state State) (binding body/Binding)] unit/T
   (match (resolve state (get binding value))
     ((Some item)
       (let/* [
@@ -88,7 +88,7 @@
         (map/put table at (list/prepend (new Alias token item) bucket))))
     (_ ())))
 
-(fn/private inspect [(state State) (expr body/Expr)] unit/T
+(fn inspect [(state State) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Let entries _) (array/for-each entries (lambda [entry] (learn state entry))))
     ((Call target args)
@@ -104,7 +104,7 @@
 ; Reports one result span per checked invocation and one declaration per resolved target.
 ; File zero is the entry and every referenced file has its own UTF-8 source digest.
 ; @param refresh Supplies the current index after verified body edits outside an unchanged entry.
-(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
+(export/fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
   (locals bool/T) (refresh (option/T symbol/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))

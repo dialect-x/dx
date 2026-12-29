@@ -4,25 +4,25 @@
 (import std/text)
 (import query-file :as file)
 
-(fn/private make-location [(path text/T)] text/T
+(fn make-location [(path text/T)] text/T
   (match (cli/read-stdin-text)
     ((Ok contents)
-      (match (array/find-index (text/split contents "\n") (lambda [line] (text/starts-with line "(fn (make ")))
-        ((Some i) (text/format path ":" (+ i 1) ":6"))
+      (match (array/find-index (text/split contents "\n") (lambda [line] (text/starts-with line "(export/fn (make ")))
+        ((Some i) (text/format path ":" (+ i 1) ":13"))
         ((None) (trap))))
     (_ (trap))))
 
-(fn/private forms [(name text/T) (rows (array/T text/T))] unit/T
+(fn forms [(name text/T) (rows (array/T text/T))] unit/T
   (let report (text/join rows "\n")
     (do
       (file/line name report)
       (file/line (text/format name "-json") (json/quote report)))))
 
-(fn/private imported [(span text/T) (target text/T)] text/T
+(fn imported [(span text/T) (target text/T)] text/T
   (text/format "(type \"p/make\" (span " span ") :type (-> i32/T bool/T (p/T i32/T bool/T))"
     " :result (p/T i32/T bool/T) :definition " target ")"))
 
-(fn/private records [] unit/T
+(fn records [] unit/T
   (do
     (file/save "records" (text/join (array/literal text/T
       "(struct Data [(count i32/T)])"
@@ -38,13 +38,13 @@
       "(type \"run\" (span 259 262) :type (-> Data (-> Data i32/T :effects [(row 1)]) i32/T :effects [(row 1)]) :result i32/T)") "\n"))))
 
 ; Pairs a checker request with its exact JSON response.
-(struct Query [(request text/T) (reply text/T)])
+(export/struct Query [(request text/T) (reply text/T)])
 
-(fn/private query [(mode text/T) (position text/T) (answer text/T)] Query
+(fn query [(mode text/T) (position text/T) (answer text/T)] Query
   (new Query (text/format mode " " position)
     (text/format "{\"ok\":true,\"" mode "\":" (json/quote answer) "}")))
 
-(fn/private positions [(path text/T)] unit/T
+(fn positions [(path text/T)] unit/T
   (let items (array/literal Query
     (query "type" "2 14" "i32/T")
     (query "type" "3 14" "(-> i32/T i32/T)")
@@ -68,7 +68,7 @@
       (file/line "sample.expected" (text/join (array/map items (lambda [item] (get item reply))) "\n")))))
 
 ; Writes exact source spans, inferred effects and definition paths for the report checks.
-(fn main [] unit/T
+(export/fn main [] unit/T
   (match (cli/args)
     ((:array root pair)
       (let/* [

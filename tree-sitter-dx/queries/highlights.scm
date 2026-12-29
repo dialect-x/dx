@@ -31,7 +31,7 @@
 ((list head: (symbol) @keyword)
   (#any-of? @keyword "if" "if/likely" "if/unlikely" "match" "do" "let" "let/*"
     "lambda" "loop" "recur" "return" "raise" "try/result" "try/option" "new"
-    "with" "get" "variant" "impl" "namespace" "import/fn" "export" "test"))
+    "with" "get" "variant" "impl" "namespace" "import/fn" "export/import/fn" "export" "export/*" "test"))
 
 ((list head: (symbol) @keyword
   . (brackets (list head: (symbol) @variable)))
@@ -44,11 +44,11 @@
 ((list head: (symbol) @keyword.type
   . [(symbol) @type (list head: (symbol) @type)]
   . (brackets (list head: (symbol) @property)*)?)
-  (#match? @keyword.type "^struct(/|$)"))
+  (#match? @keyword.type "^(export/)?struct(/|$)"))
 
 ((list head: (symbol) @keyword.type
   . [(symbol) @type (list head: (symbol) @type)])
-  (#match? @keyword.type "^(enum|trait|type/alias)(/|$)"))
+  (#match? @keyword.type "^((export/)?(enum|trait)|type/alias|export/type)(/|$)"))
 
 ((list head: (symbol) @keyword.function . (brackets (symbol) @variable.parameter))
   (#eq? @keyword.function "lambda"))
@@ -56,7 +56,7 @@
 ((list head: (symbol) @keyword.function
   . [(symbol) @function (list head: (symbol) @function)]
   . (brackets (list head: (symbol) @variable.parameter)*)?)
-  (#any-of? @keyword.function "fn" "fn/private"))
+  (#any-of? @keyword.function "fn" "export/fn"))
 
 ((list head: (symbol) @keyword.import . (symbol) @module)
   (#eq? @keyword.import "import"))

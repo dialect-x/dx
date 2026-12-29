@@ -10,7 +10,7 @@
 (import std/iter)
 (import std/text)
 
-(fn/private check [(library text/T) (entry text/T)] declaration/Function
+(fn check [(library text/T) (entry text/T)] declaration/Function
   (let/* [
     (graph (match (source/load "main.dx" (lambda [path]
       (variant _ Ok (if (text/= path "main.dx") entry library))) :standard true)
@@ -22,10 +22,10 @@
 
 (test "standard owner separators apply to nested records, enums, function types and continuations"
   (let/* [
-    (library (text/format "(struct T []) (enum E (Tag)) (struct (B A) []) "
-      "(fn/type F (FnRef i32/T)) (cont/type K F)"))
+    (library (text/format "(export/struct T []) (export/enum E (Tag)) (export/struct (B A) []) "
+      "(export/fn/type F (FnRef i32/T)) (export/cont/type K F)"))
     (entry (text/format "(import std/μ :as s) (import μ :as u) "
-      "(fn f [(a s/T) (b u/T) (c (u/B s/T)) (d (u/B s/E)) "
+      "(export/fn f [(a s/T) (b u/T) (c (u/B s/T)) (d (u/B s/E)) "
       "(e (u/B s/F)) (g (s/B u/K)) (h (s/B s/K))] unit/T ())"))
     (sig (check library entry))
     (owner (get (get sig definition) owner))
@@ -42,23 +42,23 @@
 
 (test "marker components resume UTF-8 encoding after an ASCII prefix"
   (let/* [
-    (sig (check "(struct T🙂z [])" (text/format
+    (sig (check "(export/struct T🙂z [])" (text/format
       "(import std/pkgμ :as s) (import pkgμ :as u) "
-      "(fn f [(x s/T🙂z) (y u/T🙂z)] unit/T ())")))
+      "(export/fn f [(x s/T🙂z) (y u/T🙂z)] unit/T ())")))
     (owner (get (get sig definition) owner))
     (bytes (lambda [(i i32/T)] (identity/marker owner (get (array/get (get sig parameters) i) type))))]
     (and
       (match (bytes 0) ((:array 112 107 103 206 188 253 84 240 159 153 130 122) true) (_ false))
       (match (bytes 1) ((:array 112 107 103 206 188 255 84 240 159 153 130 122) true) (_ false)))))
 
-(fn/private nest [(shell signature/Type) (inner signature/Type) (last signature/Type) (depth i32/T)] signature/Type
+(fn nest [(shell signature/Type) (inner signature/Type) (last signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) inner
     (nest shell (with shell {args (array/literal _ inner last)}) last (- depth 1))))
 
 (test "deep markers resume later arguments and discard the whole identity on a late local type"
   (let/* [
-    (sig (check "(struct (T A B) [])" (text/format "(import std/p) (struct Local []) (type/alias N i32/T) "
-      "(fn f [(x (p/T N bool/T)) (y (FnRef N bool/T)) (z Local)] unit/T ())")))
+    (sig (check "(export/struct (T A B) [])" (text/format "(import std/p) (export/struct Local []) (export/type N i32/T) "
+      "(export/fn f [(x (p/T N bool/T)) (y (FnRef N bool/T)) (z Local)] unit/T ())")))
     (owner (get (get sig definition) owner))
     (parameter (lambda [(i i32/T)] (get (array/get (get sig parameters) i) type)))
     (pair (parameter 0))
@@ -85,8 +85,8 @@
 
 (test "large nominal markers reuse exact argument identities before assigning the layout"
   (let/* [
-    (sig (check "(struct (T A B) [])" (text/format "(import std/p) (struct Local []) "
-      "(fn f [(x (p/T i32/T bool/T)) (z Local)] unit/T ())")))
+    (sig (check "(export/struct (T A B) [])" (text/format "(import std/p) (export/struct Local []) "
+      "(export/fn f [(x (p/T i32/T bool/T)) (z Local)] unit/T ())")))
     (owner (get (get sig definition) owner))
     (template (get (array/get (get sig parameters) 0) type))
     (local (get (array/get (get sig parameters) 1) type))

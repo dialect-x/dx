@@ -31,12 +31,12 @@ cat > translate.dx <<'DX'
 (import std/option)
 (import std/text)
 
-(enum Language (French) (English) (Spanish) :derive [enum/Values equal/Eq])
+(export/enum Language (French) (English) (Spanish) :derive [enum/Values equal/Eq])
 
-(fn code [(language Language)] text/T
+(export/fn code [(language Language)] text/T
   (match language ((English) "en") ((French) "fr") ((Spanish) "es")))
 
-(fn show [(target Language) (source (option/T Language))] unit/T
+(export/fn show [(target Language) (source (option/T Language))] unit/T
   (cli/println (text/format (option/value-or (option/map source code) "auto") "->" (code target))))
 
 (fn main [] unit/T

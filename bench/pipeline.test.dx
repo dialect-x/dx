@@ -3,10 +3,10 @@
 
 (test "nested calls and unary pipelines preserve the same mixed stage order"
   (and
-    (text/ends-with (cases/fixture "mixed" 3) "(fn run [] bool/T (|> 42 f g f))")
-    (text/ends-with (cases/fixture "mixed" 3 :nested true) "(fn run [] bool/T (f (g (f 42))))")
+    (text/ends-with (cases/fixture "mixed" 3) "(export/fn run [] bool/T (|> 42 f g f))")
+    (text/ends-with (cases/fixture "mixed" 3 :nested true) "(export/fn run [] bool/T (f (g (f 42))))")
     (text/ends-with (cases/fixture "mixed" 3 :wrapped true :initial "true")
-      "(fn run [] bool/T (|> true (f) (g) (f)))")
+      "(export/fn run [] bool/T (|> true (f) (g) (f)))")
     (text/contains (cases/fixture "pairs" 5) "(|> 42 f f g g f)")
     (text/contains (cases/fixture "lifted" 5 :nested true) "(f (g (g (f (f 42)))))")))
 

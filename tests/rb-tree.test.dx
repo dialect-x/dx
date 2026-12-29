@@ -3,9 +3,9 @@
 (import std/pair)
 (import std/rb-tree :as rb)
 
-(type/alias/private Tree (rb/T i32/T i32/T))
+(type/alias Tree (rb/T i32/T i32/T))
 
-(fn/private counted [(tree Tree) (key i32/T) (value i32/T) (count i32/T)] Tree
+(fn counted [(tree Tree) (key i32/T) (value i32/T) (count i32/T)] Tree
   (match (rb/maybe-put-count tree key value count)
     ((Some updated) updated)
     (_ (trap))))
@@ -80,15 +80,15 @@
       (match (rb/maybe-at same 2147483647) ((None) true) (_ false)))))
 
 ; Parallel arrays store the latest value and multiplicity at each key.
-(struct/private Model [(counts (array/T i32/T)) (values (array/T i32/T))])
+(struct Model [(counts (array/T i32/T)) (values (array/T i32/T))])
 
-(fn/private occurrences [(tree Tree) (key i32/T) (value i32/T) (start i32/T) (end i32/T)] bool/T
+(fn occurrences [(tree Tree) (key i32/T) (value i32/T) (start i32/T) (end i32/T)] bool/T
   (if (= start end) true
     (match (rb/maybe-at tree start)
       ((Some [k v]) (and (= k key) (= v value) (occurrences tree key value (+ start 1) end)))
       (_ false))))
 
-(fn/private check-key [(tree Tree) (model Model) (items (array/T (pair/T i32/T i32/T)))
+(fn check-key [(tree Tree) (model Model) (items (array/T (pair/T i32/T i32/T)))
   (key i32/T) (index i32/T) (rank i32/T)] bool/T
   (if (= key (array/length (get model counts)))
     (and
@@ -117,14 +117,14 @@
             (occurrences tree key v rank end)
             (check-key tree model items (+ key 1) (+ index 1) end)))))))
 
-(fn/private agrees [(tree Tree) (model Model)] bool/T
+(fn agrees [(tree Tree) (model Model)] bool/T
   (and
     (rb/is-valid tree)
     (match (rb/maybe-at tree -1) ((None) true) (_ false))
     (check-key tree model (rb/entries tree) 0 0 0)))
 
 ; A bounded deterministic trace interleaves replacement, removal and count changes.
-(fn/private trace [(tree Tree) (model Model) (state i32/T) (left i32/T)] bool/T
+(fn trace [(tree Tree) (model Model) (state i32/T) (left i32/T)] bool/T
   (if (= left 0) true
     (let/* [
       (next (i32/& (+ (* state 25173) 13849) 65535))
@@ -144,7 +144,7 @@
   (let model (new Model (array/new-default i32/T 23) (array/new-default i32/T 23))
     (trace ((rb/empty i32/T i32/T)) model 137 512)))
 
-(fn/private drain [(tree Tree) (lo i32/T) (hi i32/T)] bool/T
+(fn drain [(tree Tree) (lo i32/T) (hi i32/T)] bool/T
   (and
     (rb/is-valid tree)
     (= (rb/size tree) (- hi lo))
@@ -153,7 +153,7 @@
         (and (rb/contains tree lo) (drain (rb/remove tree lo) (+ lo 1) hi))
         (and (rb/contains tree (- hi 1)) (drain (rb/remove tree (- hi 1)) lo (- hi 1)))))))
 
-(fn/private ordered [(tree Tree) (length i32/T) (descending bool/T)] bool/T
+(fn ordered [(tree Tree) (length i32/T) (descending bool/T)] bool/T
   (and
     (rb/is-valid tree)
     (if (= length 128)

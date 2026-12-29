@@ -5,7 +5,7 @@
 (import std/text)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (option/T (pair/T text/T text/T)))
+(export/import/fn value "expr" "value" [] (option/T (pair/T text/T text/T)))
 
 ; Quotes each side of a present pair with its own UTF-16 limit.
 (fn main [] unit/T

@@ -10,7 +10,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private run [(file text/T) (label text/T) (sexp bool/T) (multiple bool/T)] (result/T bool/T text/T)
+(fn run [(file text/T) (label text/T) (sexp bool/T) (multiple bool/T)] (result/T bool/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
     (report (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))

@@ -3,7 +3,7 @@
 (import std/pair)
 
 ; Evaluates the checked expression supplied by the launcher.
-(import/fn value "expr" "value" [] (pair/T text/T text/T))
+(export/import/fn value "expr" "value" [] (pair/T text/T text/T))
 
 ; Quotes the two text fields with independent UTF-16 limits.
 (fn main [] unit/T

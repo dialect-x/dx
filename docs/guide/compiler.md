@@ -33,6 +33,28 @@ For an offline build, pass a new directory and a trusted WASI compiler command.
 tools/bootstrap.sh verified /path/to/seed.wasm
 ```
 
+### Update an existing checkout
+
+The pinned v0.25.0 binary predates [source exports](../../.claude/skills/dx/references/language/namespaces.md#source-exports).
+If your existing `lib/dx.wasm` is that binary, use it to build a reader for the current sources.
+The following commands keep the original under a separate name.
+Run them once from the repository root with no builds in progress.
+
+```sh
+set -eu
+unset DX_COMPILER
+link lib/dx.wasm lib/dx-v0.25.0.wasm
+tools/bootstrap.sh --command lib/next.wasm lib/dx-v0.25.0.wasm
+mv lib/next.wasm lib/dx.wasm
+./dx check app/hello.dx
+```
+
+The [bootstrap](../../tools/bootstrap.sh) recognizes the exact release digest and builds an intermediate reader from a temporary copy of the compiler and standard library.
+The reader then compiles the checkout sources with their actual declarations.
+A fresh `tools/seed.sh` installation performs this step automatically.
+Pass an explicit output path to `tools/seed.sh` to save the original release binary for offline use.
+For existing projects see [upgrading the source](../../releases/v0.26.0.md#upgrading-from-v0250).
+
 ### Select a checkout compiler
 
 To start from a compiler alone, install wasm-tools and run these commands from the root of a fresh checkout.
@@ -46,7 +68,7 @@ tools/seed.sh
 
 The two runs print `checkout` and `pinned`.
 Leave `DX_COMPILER` unset to try changes under `compiler/` with `./dx check`, `./dx run`, `./dx build`, `./dx test` or `./dx eval`.
-Use `--compiler lib/dx.wasm` to compare the same program with the downloaded seed after a change.
+Use `--compiler lib/dx.wasm` to compare the same program with the installed checkout reader after a change.
 Both selections work without Node on Linux amd64, Linux ARM64 with Bash 5 and Apple Silicon macOS.
 The [portable checkout checks](../../tests/checkout-portable.sh) run on [native Linux ARM64 and Apple Silicon runners](../spec/self-checks.md#release-checks).
 The full integration suite uses Node for independent comparisons.
@@ -144,7 +166,8 @@ The check leaves the extracted directory and the checkout's `lib` directory unch
 
 To build just one compiler from a trusted WASI command, add `--command` or `--module` and choose a new output file.
 These modes run the seed with a private copy of the compiler and standard library sources.
-With a local command seed they need only Bash, core utilities and Wasmtime.
+With a local command seed they need Bash, core utilities, a SHA-256 utility and Wasmtime.
+The v0.25.0 transition also uses sed.
 If wasm-tools is unavailable, the seed builds a [dX interface reader](../../tools/bootstrap-interface.dx) and Wasmtime validates the new compiler without executing it.
 Omit the final seed argument to download the pinned command.
 Each build validates the result and checks the expected exports before creating the destination.

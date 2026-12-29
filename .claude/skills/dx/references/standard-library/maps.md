@@ -180,8 +180,8 @@ This example lets separately constructed user IDs address the same entry.
 (import std/map)
 
 (struct UserId [(number i32/T)])
-(fn/private same [(a UserId) (b UserId)] bool/T (= (get a number) (get b number)))
-(fn/private code [(id UserId)] i32/T (hash/of (get id number)))
+(fn same [(a UserId) (b UserId)] bool/T (= (get a number) (get b number)))
+(fn code [(id UserId)] i32/T (hash/of (get id number)))
 (impl equal/Eq UserId (equal same))
 (impl hash/Hash UserId (hash code))
 

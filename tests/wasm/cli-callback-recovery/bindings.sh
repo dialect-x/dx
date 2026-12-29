@@ -51,7 +51,7 @@ WAT
   for pass in 0 1 2; do
     if [[ $pass != 0 ]]; then
       if [[ $scenario == array ]]; then
-        grep -Eq '\(type/alias/private [^ ]+ \(array/T i32/T\)\)' "$work/$scenario-$pass.dx"
+        grep -Eq '\(type/alias [^ ]+ \(array/T i32/T\)\)' "$work/$scenario-$pass.dx"
       fi
       check_unboxed "$scenario-$pass"
     fi

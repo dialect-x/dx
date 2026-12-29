@@ -9,7 +9,7 @@
 (import std/text)
 (import std/wasm)
 
-(fn/private problem [(error wasm/ReadError)] text/T
+(fn problem [(error wasm/ReadError)] text/T
   (match error
     ((UnexpectedEnd at) (text/format "unexpected end at byte " at))
     ((InvalidMagic at) (text/format "invalid Wasm magic at byte " at))
@@ -19,7 +19,7 @@
     ((UnknownSection at) (text/format "unknown section at byte " at))
     ((SectionOutOfOrder at) (text/format "section out of order at byte " at))))
 
-(fn/private row [(bytes byte-array/T) (section wasm/Section) (labels (array/T text/T)) (machine bool/T)]
+(fn row [(bytes byte-array/T) (section wasm/Section) (labels (array/T text/T)) (machine bool/T)]
   (result/T text/T text/T)
   (let/* [
     (id (get section id))
@@ -37,7 +37,7 @@
         (text/format id "\t" kind "\t" header "\t" payload "\t" size "\t" name)))))
 
 ; Reports top-level section boundaries in binary order without instantiating the input.
-(fn report [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
+(export/fn report [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (component (match bytes ((:bytes 0 97 115 109 13 0 1 0 :rest) true) (_ false)))
     (directory (try/result (if component (wasm/component-sections bytes) (wasm/sections bytes))
@@ -50,7 +50,7 @@
     (array/try-map (array/of-list directory) (lambda [s] (row bytes s labels machine)))))
 
 ; Lists locally defined functions in module index order, counting only function imports.
-(fn functions [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
+(export/fn functions [(bytes byte-array/T) (machine bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (definitions (try/result (wasm/defined-functions bytes) :map-error (lambda [error]
       (match error
@@ -75,7 +75,7 @@
             ",\"bytes\":" size ",\"name\":" name "}")
           (text/format index "\t" signature "\t" offset "\t" size "\t" name))))))))
 
-(fn/private fail [(message text/T)] unit/T
+(fn fail [(message text/T)] unit/T
   (do (cli/eprintln (text/format "size: " message)) (cli/exit 1)))
 
 ; Prints a tab-separated table or one JSON object per row.

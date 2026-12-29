@@ -1,0 +1,35 @@
+(import batch)
+(import rectangle)
+(import std/array)
+
+(test "the list descriptor precedes two consecutive five-word rectangles"
+  (let/* [
+    (first (new rectangle/T -7 6 0 5 (rectangle/rgba 1 0 0 128)))
+    (second (new rectangle/T 11 -12 13 0 17))
+    (address (batch/encode (array/literal _ first second)))
+    (words (array/init 12 (lambda [index] (memory/load-i32 batch/output (+ address (* 4 index))))))]
+    (match words
+      ((:array 8 2 -7 6 0 5 -2147483647 11 -12 13 0 17) (= address 0))
+      (_ false))))
+
+(test "an empty frame replaces the previous list length"
+  (let/* [
+    (before (batch/encode (array/literal _ (new rectangle/T 1 2 3 4 5))))
+    (count (memory/load-i32 batch/output :offset 4 before))
+    (after (batch/encode (array/literal rectangle/T)))]
+    (and (= count 1) (= after 0)
+      (= (memory/load-i32 batch/output after) 8)
+      (= (memory/load-i32 batch/output :offset 4 after) 0))))
+
+(test "the largest frame fits in one page with eight spare bytes"
+  (let/* [
+    (items (array/init 3276 (lambda [index] (new rectangle/T index 1 2 3 (- 0 index)))))
+    (_ (memory/store-i32 batch/output 65528 12345))
+    (_ (memory/store-i32 batch/output 65532 67890))
+    (address (batch/encode items))]
+    (and (= (memory/size batch/output) 1)
+      (= (memory/load-i32 batch/output :offset 4 address) 3276)
+      (= (memory/load-i32 batch/output 65508) 3275)
+      (= (memory/load-i32 batch/output 65524) -3275)
+      (= (memory/load-i32 batch/output 65528) 12345)
+      (= (memory/load-i32 batch/output 65532) 67890))))

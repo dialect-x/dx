@@ -16,7 +16,7 @@ echo 'unknown export absent' | cmp - "$work/missing.err"
 
 recover_module shared shared-rebuilt two uno one two
 inspect shared.wasm shared-rebuilt.wasm two uno one
-count_forms shared-rebuilt '(fn/private ' 4
+count_forms shared-rebuilt '(fn ' 4
 count_forms shared-rebuilt '(global (mut ' 1
 for module in shared shared-rebuilt; do
   inspect aliases "$module.wasm"

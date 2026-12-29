@@ -8,7 +8,7 @@
 (import std/wasm :as w)
 
 ; Encodes a UTF-8 URL as a sourceMappingURL custom section.
-(fn url-section [(url text/T)] byte-array/T
+(export/fn url-section [(url text/T)] byte-array/T
   (let payload (match (w/encode-name url) ((Ok data) data) (_ (trap)))
     (match (w/encode-custom-section "sourceMappingURL" payload)
       ((Ok bytes) bytes)
@@ -16,11 +16,11 @@
 
 ; Records a position relative to the first instruction of a defined function.
 ; A negative source restores the first position of the function.
-(struct Marker [(ordinal i32/T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)])
+(export/struct Marker [(ordinal i32/T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)])
 
-(struct/private Input [(bytes byte-array/T) (mut at i32/T)])
+(struct Input [(bytes byte-array/T) (mut at i32/T)])
 
-(fn/private word [(input Input)] i32/T
+(fn word [(input Input)] i32/T
   (let bytes (get input bytes)
     (match (leb128/read-u32 bytes (get input at) (byte-array/length bytes))
       ((Ok {:value :end}) :when (>= value 0) (do (set input at end) value))
@@ -28,7 +28,7 @@
 
 ; Decodes the trusted compiler's ordered marker stream.
 ; Source numbers start at one and zero omits both coordinates.
-(fn rows [(bytes byte-array/T)] (array/T Marker)
+(export/fn rows [(bytes byte-array/T)] (array/T Marker)
   (let/* [
     (input (new Input bytes 0))
     (count (word input))
@@ -42,9 +42,9 @@
           (new Marker ordinal offset source (word input) (word input)))))))]
     (if (= (get input at) (byte-array/length bytes)) items (trap))))
 
-(struct/private Builder [(rows (array/T Marker)) (record (-> i32/T i32/T bool/T)) (mut previous i32/T)])
+(struct Builder [(rows (array/T Marker)) (record (-> i32/T i32/T bool/T)) (mut previous i32/T)])
 
-(fn/private emit [(builder Builder) (first i32/T) (i i32/T) (start i32/T) (end i32/T)] (result/T i32/T text/T)
+(fn emit [(builder Builder) (first i32/T) (i i32/T) (start i32/T) (end i32/T)] (result/T i32/T text/T)
   (let/* [
     (rows (get builder rows))
     (row (array/get rows i))
@@ -66,7 +66,7 @@
               (set builder previous offset)))))
       (if more (emit builder first next start end) (variant _ Ok next)))))
 
-(fn/private bodies [(b byte-array/T) (xs (array/T w/CodeBody)) (builder Builder) (i i32/T)] (result/T unit/T text/T)
+(fn bodies [(b byte-array/T) (xs (array/T w/CodeBody)) (builder Builder) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length (get builder rows)))
     (variant _ Ok ())
     (let/* [
@@ -81,7 +81,7 @@
         (bodies b xs builder next)))))
 
 ; Visits each mapped byte range and marks gaps with a negative row index.
-(fn/private visit [(data byte-array/T) (rows (array/T Marker)) (record (-> i32/T i32/T bool/T))] (result/T unit/T text/T)
+(fn visit [(data byte-array/T) (rows (array/T Marker)) (record (-> i32/T i32/T bool/T))] (result/T unit/T text/T)
   (match (w/code-bodies data)
     ((Ok xs) (bodies data xs (new Builder rows record 0) 0))
     (_ (trap))))
@@ -89,7 +89,7 @@
 ; Maps the ordered markers to module offsets and returns the encoded mappings field.
 ; Requires a validated Wasm module and matching body ordinals.
 ; Asks for a source index only for rows that contribute to the result.
-(fn instructions [(data byte-array/T) (rows (array/T Marker)) (source (-> i32/T i32/T))] (result/T text/T text/T)
+(export/fn instructions [(data byte-array/T) (rows (array/T Marker)) (source (-> i32/T i32/T))] (result/T text/T text/T)
   (let/* [
     (segments (sm/create))
     (_ (try/result (visit data rows (lambda [offset at]
@@ -99,12 +99,12 @@
             (sm/try-map segments offset (source (get point source)) (get point line) (get point column)))))))))]
     (variant _ Ok (sm/mappings segments))))
 
-(struct/private Frame [(number i32/T) (offset i32/T) (mut row i32/T)])
-(struct/private Cursor [(frames (array/T Frame)) (mut next i32/T) (mut row i32/T)])
+(struct Frame [(number i32/T) (offset i32/T) (mut row i32/T)])
+(struct Cursor [(frames (array/T Frame)) (mut next i32/T) (mut row i32/T)])
 
 ; A boundary closes the preceding half-open range.
 ; Requests exactly on the boundary belong to the new row or gap.
-(fn/private assign [(cursor Cursor) (offset i32/T) (row i32/T)] bool/T
+(fn assign [(cursor Cursor) (offset i32/T) (row i32/T)] bool/T
   (let/* [
     (frames (get cursor frames))
     (next (get cursor next))]
@@ -115,13 +115,13 @@
         (set cursor next (+ next 1))
         (assign cursor offset row)))))
 
-(fn/private one-based [(n i32/T)] i64/T
+(fn one-based [(n i32/T)] i64/T
   (i64/+ (i64/from-i32 n) (i64/literal "1")))
 
 ; Resolves one decimal byte offset per line against ordered compiler markers.
 ; Requires a validated Wasm module and matching body ordinals.
 ; Keeps frame numbers in their original order and omits invalid or unmapped offsets.
-(fn locations [(data byte-array/T) (rows (array/T Marker)) (frames text/T) (path (-> i32/T text/T))] (result/T text/T text/T)
+(export/fn locations [(data byte-array/T) (rows (array/T Marker)) (frames text/T) (path (-> i32/T text/T))] (result/T text/T text/T)
   (let/* [
     (entries (text/lines frames))
     (requests (array/map-indexed entries (lambda [i entry]

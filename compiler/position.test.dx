@@ -10,7 +10,7 @@
 (import std/selector)
 (import std/text)
 
-(fn/private at [(code text/T) (line i32/T) (column i32/T) (expected text/T) (definition bool/T :default true)] bool/T
+(fn at [(code text/T) (line i32/T) (column i32/T) (expected text/T) (definition bool/T :default true)] bool/T
   (match (source/single (source/create "sample.dx" code))
     ((Err _) false)
     ((Ok input)
@@ -281,10 +281,10 @@
 
 (test "a local array namespace keeps its own length function in a pipeline"
   (let code (text/format
-    "(namespace custom :as array (fn length [(n i32/T)] i32/T n))\n"
+    "(namespace custom :as array (export/fn length [(n i32/T)] i32/T n))\n"
     "(fn f [] i32/T (|> 42 array/length))")
     (and
-      (at code 2 23 "sample.dx:1:33")
+      (at code 2 23 "sample.dx:1:40")
       (at code 2 23 "(-> i32/T i32/T)" false))))
 
 (test "record pipeline labels navigate to the generic field with its specialized type"
@@ -315,17 +315,17 @@
 (test "private type annotations resolve through an inline namespace alias"
   (let code (text/format
     "(namespace lib :as m\n"
-    "  (enum (T E) (Some E) (None)))\n"
-    "(type/alias/private (Maybe A) (m/T A))\n"
-    "(struct/private Hidden [(v (Maybe i32/T))])\n"
-    "(fn/private read [(r Hidden)] (Maybe i32/T) (get r v))")
+    "  (export/enum (T E) (Some E) (None)))\n"
+    "(type/alias (Maybe A) (m/T A))\n"
+    "(struct Hidden [(v (Maybe i32/T))])\n"
+    "(fn read [(r Hidden)] (Maybe i32/T) (get r v))")
     (and
-      (at code 2 21 "sample.dx:2:12")
-      (at code 3 32 "sample.dx:2:10")
-      (at code 3 36 "sample.dx:3:28")
-      (at code 4 29 "sample.dx:3:22")
-      (at code 5 22 "sample.dx:4:17")
-      (at code 5 32 "sample.dx:3:22"))))
+      (at code 2 28 "sample.dx:2:19")
+      (at code 3 24 "sample.dx:2:17")
+      (at code 3 28 "sample.dx:3:20")
+      (at code 4 21 "sample.dx:3:14")
+      (at code 5 14 "sample.dx:4:9")
+      (at code 5 24 "sample.dx:3:14"))))
 
 (test "selector offsets resolve the same binding across CRLF and supplementary characters"
   (let/* [
@@ -421,7 +421,7 @@
         ((Err "UTF-16 offset outside source") true)
         (_ false)))))
 
-(fn/private compare-positions [(code text/T) (offsets (array/T i32/T)) (definition bool/T)
+(fn compare-positions [(code text/T) (offsets (array/T i32/T)) (definition bool/T)
   (expected (array/T text/T))] bool/T
   (let/* [
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
@@ -435,7 +435,7 @@
           (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
         (_ false))))))
 
-(fn/private reference-groups [(code text/T) (groups (array/T (array/T i32/T)))] bool/T
+(fn reference-groups [(code text/T) (groups (array/T (array/T i32/T)))] bool/T
   (let/* [
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
@@ -492,18 +492,18 @@
 
 (test "start and host export targets share the private function binding and ignore string labels"
   (let/* [
-    (code (text/format "(fn/private boot [] unit/T ())\n(start boot)\n"
+    (code (text/format "(fn boot [] unit/T ())\n(start boot)\n"
       "(export \"boot\" boot)\n(export/values \"raw\" boot)"))
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
-    (sites (array/literal i32/T 86 38 53 59 12))
-    (location "sample.dx:1:13")
+    (sites (array/literal i32/T 78 30 45 51 4))
+    (location "sample.dx:1:5")
     (type "(-> unit/T)")]
     (and
       (compare-positions code sites true (array/literal text/T location location "" location location))
       (compare-positions code sites false (array/literal text/T type type "" type type))
-      (match (position/references-at input index 86)
-        ((Ok {definition "sample.dx:1:13" forms (:array {start 12} {start 38} {start 59} {start 86})}) true)
+      (match (position/references-at input index 78)
+        ((Ok {definition "sample.dx:1:5" forms (:array {start 4} {start 30} {start 51} {start 78})}) true)
         (_ false)))))
 
 (test "editor queries share checked bodies across type and definition requests but never across graphs"
@@ -1355,7 +1355,7 @@
     (graph (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok code))
-        ("dep.dx" (variant _ Ok "(trait Base (type Item))"))
+        ("dep.dx" (variant _ Ok "(export/trait Base (type Item))"))
         (_ (variant _ Err path))))))
     (input (match graph ((Ok value) value) (_ (trap))))
     (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))]
@@ -1378,7 +1378,7 @@
     (code (text/format
       "(trait Read (type Item) (get [Self] Item))\n"
       "(trait First :extends Read)\n"
-      "(fn/private (pick (T First)\n"
+      "(fn (pick (T First)\n"
       "    (U (Read (Item (type/of First Item T))))\n"
       "    (V (Read (Item (type/of Read Item U)))))\n"
       "  [(x T) (y U) (z V)] _\n"
@@ -1404,9 +1404,9 @@
       (at code 2 42 ""))))
 
 (test "inference preserves the written annotation positions"
-  (let code "(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn items [] (array/T i32/T) (array/literal _ (value)))\n(fn run [] i32/T (let (x _) (value) x))\n(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"
-    (and (at code 2 22 "i32/T" false)
-      (at code 2 29 "i32/T" false)
+  (let code "(fn (id A) [(x A)] A x)\n(fn value [] _ ((id _) 42))\n(fn items [] (array/T i32/T) (array/literal _ (value)))\n(fn run [] i32/T (let (x _) (value) x))\n(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"
+    (and (at code 2 14 "i32/T" false)
+      (at code 2 21 "i32/T" false)
       (at code 3 45 "i32/T" false)
       (at code 4 26 "i32/T" false)
       (at code 5 41 "i32/T" false)
@@ -1554,11 +1554,11 @@
 (test "constrained aliases retain the original signature and navigate each link"
   (let/* [
     (code (text/format
-      "(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))\n"
+      "(fn invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))\n"
       "(fn local [] i32/T 42)\n(fn run [] i32/T :effects []\n"
       "  (let/* [\n    (first invoke)\n    (second first)]\n    (apply second local)))"))
     (type "(-> (-> i32/T :effects []) i32/T)")]
-    (and (at code 5 12 "sample.dx:1:13")
+    (and (at code 5 12 "sample.dx:1:5")
       (at code 6 13 "sample.dx:5:6")
       (at code 7 12 "sample.dx:6:6")
       (at code 5 6 type false)
@@ -1584,8 +1584,8 @@
 (test "helper calls retain nested callback requirements in type and definition queries"
   (let/* [
     (type "(-> (-> i32/T :effects []) i32/T)")
-    (code (text/format "(fn local [] i32/T 42)\n(fn/private pass [(k " type ")] i32/T\n  (apply k local))"))]
-    (and (at code 3 10 type false) (at code 3 10 "sample.dx:2:20"))))
+    (code (text/format "(fn local [] i32/T 42)\n(fn pass [(k " type ")] i32/T\n  (apply k local))"))]
+    (and (at code 3 10 type false) (at code 3 10 "sample.dx:2:12"))))
 
 (test "host permission queries resolve projections even inside records and aliases"
   (let code (text/format
@@ -1626,16 +1626,16 @@
       "(-> i32/T) i32/T :effects [log (row 1) (row 2)])"))]
     (at code 2 5 expected false)))
 
-(fn/private wrapper-query [(code text/T)] (-> i32/T i32/T text/T)
+(fn wrapper-query [(code text/T)] (-> i32/T i32/T text/T)
   (let/* [
     (loaded (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok code))
         ((:or "std/array.dx" "std/i64.dx") (variant _ Ok ""))
-        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
-        ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))
+        ("std/pair.dx" (variant _ Ok "(export/struct (T A B) [(first A) (second B)])"))
+        ("std/option.dx" (variant _ Ok "(export/enum (T A) (None) (Some A))"))
+        ("std/result.dx" (variant _ Ok "(export/enum (T A B) (Ok A) (Err B))"))
+        ("std/list.dx" (variant _ Ok "(export/enum (T A) (Empty) (Link A (T A))) (export/fn (empty A) [] (T A) (variant _ Empty))"))
         (_ (variant _ Err path)))) :standard true))
     (input (match loaded ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
@@ -1946,7 +1946,7 @@
       (text/= (positional 4 8) "(-> (o/T A) (Entry A))")
       (text/= (positional 4 36) "(o/T A)"))))
 
-(fn/private optional-rows [(marker text/T)] bool/T
+(fn optional-rows [(marker text/T)] bool/T
   (let/* [
     (code (text/format
       "(import std/option :as o)\n"
@@ -2105,7 +2105,7 @@
     (query (wrapper-query code))]
     (text/= (query 2 5) "(-> (o/T (-> i32/T :effects [(row 0)])) (-> i32/T :effects [(row 0)]) :effects [])")))
 
-(fn/private enum-row [(cases text/T) (expected text/T)] bool/T
+(fn enum-row [(cases text/T) (expected text/T)] bool/T
   (let/* [
     (code (text/format
       "(import std/option :as o)\n"
@@ -2192,7 +2192,7 @@
       (accepts "(o/T (-> unit/T))" "(value i32/T)" false)
       (accepts "(-> unit/T)" "(value i32/T)" false))))
 
-(fn/private nested-row [(decl text/T) (eligible bool/T)] bool/T
+(fn nested-row [(decl text/T) (eligible bool/T)] bool/T
   (let/* [
     (code (text/format
       "(import std/option :as o)\n"
@@ -2223,7 +2223,7 @@
           (text/format "(struct N" i " [(left " child ") (right " child ")])")))) " ")))
     (and (nested-row (chain 127) true) (nested-row (chain 128) false))))
 
-(fn/private restricted-enum [(argument text/T) (extra text/T)] bool/T
+(fn restricted-enum [(argument text/T) (extra text/T)] bool/T
   (let/* [
     (event (text/format "(Event " argument ")"))
     (code (text/format
@@ -2392,13 +2392,13 @@
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"
     "(fn local [] i32/T 3)\n"
-    "(fn/private (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] f)\n"
+    "(fn (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] f)\n"
     "(fn root [] i32/T :effects [read]\n"
     "  (+ (apply (keep local)) (apply (keep read))))")
     (and
-      (at code 3 57 "sample.dx:3:24")
-      (at code 3 57 "(-> A)" false)
-      (at code 3 14 "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])" false)
+      (at code 3 49 "sample.dx:3:16")
+      (at code 3 49 "(-> A)" false)
+      (at code 3 6 "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])" false)
       (at code 5 14 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])" false))))
 
 (test "host rows infer the union of reachable result callbacks independently of construction"
@@ -2618,20 +2618,20 @@
 (test "record projections follow aliases beyond a recursive field and respect the query namespace"
   (let code (text/format
     "(namespace lib :as m\n"
-    "  (type/alias Task (-> i32/T))\n"
-    "  (struct/opaque Jobs [(next Jobs) (mut count i32/T) (run Task)])\n"
-    "  (fn invoke [(jobs Jobs)] i32/T (apply (get (get jobs next) run))))\n"
+    "  (export/type Task (-> i32/T))\n"
+    "  (export/struct/opaque Jobs [(next Jobs) (mut count i32/T) (run Task)])\n"
+    "  (export/fn invoke [(jobs Jobs)] i32/T (apply (get (get jobs next) run))))\n"
     "(fn use [(jobs m/Jobs)] i32/T (m/invoke jobs))")
     (and
-      (at code 4 7 "(-> Jobs i32/T :effects [(row (get (get 0 next) run))])" false)
+      (at code 4 14 "(-> Jobs i32/T :effects [(row (get (get 0 next) run))])" false)
       (at code 5 5 "(-> m/Jobs i32/T)" false)
       (at code 5 32 "(-> m/Jobs i32/T)" false))))
 
-(fn/private editor [(history pipeline/History) (code text/T)] pipeline/Prepared
+(fn editor [(history pipeline/History) (code text/T)] pipeline/Prepared
   (let input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
     (match (pipeline/prepare-edit history input "function" "") ((Ok prepared) prepared) (_ (trap)))))
 
-(fn/private display [(prepared pipeline/Prepared) (line i32/T) (column i32/T) (expected text/T)] bool/T
+(fn display [(prepared pipeline/Prepared) (line i32/T) (column i32/T) (expected text/T)] bool/T
   (match (pipeline/query prepared line column false)
     ((Ok actual) (text/= actual expected))
     (_ false)))
@@ -2653,16 +2653,16 @@
   (let/* [
     (prepared (editor (pipeline/history) (text/format
       "(namespace lib :as m\n"
-      "  (type/alias Task (-> i32/T))\n"
-      "  (struct/opaque Jobs [(run Task)])\n"
-      "  (fn invoke [(jobs Jobs) (f Task)] i32/T (do (f) (apply (get jobs run)))))\n"
+      "  (export/type Task (-> i32/T))\n"
+      "  (export/struct/opaque Jobs [(run Task)])\n"
+      "  (export/fn invoke [(jobs Jobs) (f Task)] i32/T (do (f) (apply (get jobs run)))))\n"
       "(fn use [(jobs m/Jobs)] i32/T (m/invoke jobs (lambda [] 0)))")))
     (local "(-> Jobs (-> i32/T :effects [(row 1)]) i32/T :effects [(row (get 0 run)) (row 1)])")
     (outer "(-> m/Jobs (-> i32/T) i32/T)")]
     (and
-      (display prepared 4 7 local)
+      (display prepared 4 14 local)
       (display prepared 5 32 outer)
-      (display prepared 4 8 local))))
+      (display prepared 4 15 local))))
 
 (test "recursive helpers reuse display rows across calls and discard them after edits"
   (let/* [

@@ -18,11 +18,11 @@
 (import std/vector)
 
 ; Records the exact revision, dependency bindings and file inventory of a pinned provider.
-(struct Entry [(repository text/T) (commit text/T) (digest text/T) (files (array/T text/T))
+(export/struct Entry [(repository text/T) (commit text/T) (digest text/T) (files (array/T text/T))
   (dependencies (map/T text/T text/T)) (directory (option/T text/T) :optional)])
 
 ; Keeps the lock wire format buildable by seeds predating the JSON optional field modifier.
-(fn/private encode-entry [(entry Entry)] json/T
+(fn encode-entry [(entry Entry)] json/T
   (json/of-optional-members (array/literal _
     (variant _ Some (new json/Member "repository" (json/of (get entry repository))))
     (variant _ Some (new json/Member "commit" (json/of (get entry commit))))
@@ -31,7 +31,7 @@
     (variant _ Some (new json/Member "dependencies" (json/of (get entry dependencies))))
     (json/optional-member "directory" (get entry directory)))))
 
-(fn/private decode-entry [(value json/T)] (result/T Entry json/DecodeError)
+(fn decode-entry [(value json/T)] (result/T Entry json/DecodeError)
   (variant _ Ok (new Entry
     (try/result (json/decode-field value "repository" json/decode-text))
     (try/result (json/decode-field value "commit" json/decode-text))
@@ -44,26 +44,26 @@
 (impl json/Decode Entry (decode decode-entry))
 
 ; Identifies a directory in a repository independently of its local nickname.
-(fn package-key [(repository text/T) (directory text/T)] text/T
+(export/fn package-key [(repository text/T) (directory text/T)] text/T
   (text/format repository "\u0000" directory))
 
 ; Returns the selected directory, with the repository root implicit in older lockfiles.
-(fn package-directory [(entry Entry)] text/T
+(export/fn package-directory [(entry Entry)] text/T
   (option/value-or (get entry directory) "."))
 
 ; Checks the four source identity fields shared by lock comparisons and pin observations.
-(fn valid-source [(repository text/T) (directory text/T) (commit text/T) (digest text/T)] bool/T
+(export/fn valid-source [(repository text/T) (directory text/T) (commit text/T) (digest text/T)] bool/T
   (and (manifest/git-repository repository) (manifest/git-directory directory)
     (or (manifest/valid-hex commit 40) (manifest/valid-hex commit 64))
     (manifest/valid-hex digest 64)))
 
 ; Maps root aliases and all reachable provider names in a versioned lockfile.
-(struct Document [(version i32/T) (roots (map/T text/T text/T))
+(export/struct Document [(version i32/T) (roots (map/T text/T text/T))
   (libraries (map/T text/T Entry))] :derive [json/Decode json/Encode])
 
 ; Checks a successfully decoded version 2 document for extra or repeated fields.
 ; The decoder requires every other field and already rejects repeated map keys.
-(fn/private exact-fields [(value json/T)] bool/T
+(fn exact-fields [(value json/T)] bool/T
   (match value
     ((Object fields) :when (= (array/length fields) 3)
       (match (json/field value "libraries")
@@ -77,7 +77,7 @@
     (_ false)))
 
 ; Decodes a version 2 lock with exactly the defined document and library fields.
-(fn read [(input text/T)] (result/T Document text/T)
+(export/fn read [(input text/T)] (result/T Document text/T)
   (let/* [
     (value (try/result (json/read input) :map-error (lambda [_] "invalid JSON")))
     (doc (try/result ((json/decode Document) value) :map-error (lambda [_] "invalid lockfile")))
@@ -85,27 +85,27 @@
     (if (exact-fields value) (variant _ Ok doc) (raise "extra or repeated lockfile field"))))
 
 ; Retains the verified sources and manifest for a single compilation.
-(struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
+(export/struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
 
 ; Resolves Git edges to cached directories before the ordinary namespace walk.
-(struct Plan [(directory text/T) (root manifest/T) (snapshots (map/T text/T Snapshot))])
+(export/struct Plan [(directory text/T) (root manifest/T) (snapshots (map/T text/T Snapshot))])
 
-(fn/private hash [(text text/T)] (result/T text/T text/T)
+(fn hash [(text text/T)] (result/T text/T text/T)
   (let data (try/result (utf8/encode text) :map-error (lambda [at] (text/format "invalid Unicode at offset " at)))
     (variant _ Ok (sha256/hex data))))
 
 ; Checks that one staged file is eligible and strictly follows its predecessor.
-(fn valid-file [(previous text/T) (file text/T)] bool/T
+(export/fn valid-file [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
     (module/valid-path file) (or (git-tree/source-path file) (module/data-path file) (text/ends-with file ".wit"))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Lists staged files in lock order with the digest of their UTF-8 inventory.
-(struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
+(export/struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
 
 ; Encodes one directory of WIT filenames and digests from a verified snapshot for the launcher.
 ; The directory in the output is relative to the launcher while the base identifies stored source keys.
-(fn snapshot-wit [(snapshot Snapshot) (base text/T) (directory text/T) (nickname text/T)
+(export/fn snapshot-wit [(snapshot Snapshot) (base text/T) (directory text/T) (nickname text/T)
   (local text/T :default "wit")] (result/T text/T text/T)
   (let/* [
     (files (array/filter (get (get snapshot entry) files) (lambda [file]
@@ -121,7 +121,7 @@
     (variant _ Ok (text/format ":pin:" directory ":" (text/join items ":")))))
 
 ; Encodes the verified WIT filenames and their digests for a single launcher argument.
-(fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
+(export/fn wit-package [(plan Plan) (dep manifest/WitPackage)] (result/T text/T text/T)
   (match dep
     ((Local dir) (variant _ Ok dir))
     ((Named name local)
@@ -132,7 +132,7 @@
           ((Some snapshot) (snapshot-wit snapshot base dir name :local local))
           (_ (variant _ Ok dir)))))))
 
-(fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
+(fn fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
   (sources (option/T (map/T text/T text/T))) (directory text/T)] (result/T text/T text/T)
   (let/* [
     (lines ((vector/create text/T)))
@@ -150,7 +150,7 @@
 
 ; Computes a candidate inventory without changing the input order or retaining file contents.
 ; A non-root package directory is included in the inventory digest.
-(fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader) (directory text/T :default ".")] (result/T Inventory text/T)
+(export/fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader) (directory text/T :default ".")] (result/T Inventory text/T)
   (let/* [
     (_ (if (manifest/git-directory directory) () (raise "invalid Git package directory")))
     (files (array/sorted names))
@@ -159,7 +159,7 @@
     (variant _ Ok (new Inventory files digest))))
 
 ; Verifies the entire inventory before interpreting any provider declarations.
-(fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
+(export/fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
   (result/T Snapshot text/T)
   (let/* [
     (package (package-directory entry))
@@ -183,14 +183,14 @@
           (raise (text/format file ": undeclared WIT directory in Git inventory"))
           (variant _ Ok (new Snapshot entry (with data {git pins dependencies (array/literal manifest/Dependency)}) sources)))))))
 
-(struct/private State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
+(struct State [(file text/T) (cache text/T) (load source/Loader) (workspace text/T)
   (entries (map/T text/T Entry))
   (allowed Permissions) (repositories (map/T text/T text/T)) (packages (set/T text/T)) (seen (set/T text/T))
   (snapshots (map/T text/T Snapshot))])
 
-(struct/private Pending [(dir text/T) (name text/T) (entry Entry)])
+(struct Pending [(dir text/T) (name text/T) (entry Entry)])
 
-(fn/private edge [(state State) (owner text/T) (pin manifest/Pin) (edges (map/T text/T text/T))]
+(fn edge [(state State) (owner text/T) (pin manifest/Pin) (edges (map/T text/T text/T))]
   (result/T Pending text/T)
   (let/* [
     (repo (get pin repository))
@@ -207,9 +207,9 @@
         (variant _ Ok (new Pending (path/join (get state cache) (get entry digest)) name entry)))
       (_ (raise stale)))))
 
-(struct/private Bound [(data manifest/T) (pending (list/T Pending))])
+(struct Bound [(data manifest/T) (pending (list/T Pending))])
 
-(fn/private enqueue [(state State) (item Pending) (stack (list/T Pending))]
+(fn enqueue [(state State) (item Pending) (stack (list/T Pending))]
   (result/T (list/T Pending) text/T)
   (if (! (set/insert (get state seen) (get item name))) (variant _ Ok stack)
     (let/* [
@@ -224,19 +224,19 @@
       (do (map/put (get state repositories) repo commit)
         (variant _ Ok (list/prepend item stack))))))
 
-(fn/private dependency-directory [(data manifest/T) (name text/T)] text/T
+(fn dependency-directory [(data manifest/T) (name text/T)] text/T
   (match (array/find (get data dependencies) (lambda [edge] (text/= (get edge nickname) name)))
     ((Some edge) (get edge directory))
     (_ (trap))))
 
 ; Returns a package directory relative to a manifest whose Git edges have been bound.
-(fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
+(export/fn wit-path [(data manifest/T) (dep manifest/WitPackage)] text/T
   (match dep
     ((Local dir) dir)
     ((Named name local) (path/resolve (dependency-directory data name) local))))
 
 ; Different nicknames or a literal path can select the same locked package.
-(fn/private distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)
+(fn distinct-wit [(data manifest/T) (file text/T) (workspace text/T)] (result/T unit/T text/T)
   (let base (path/resolve workspace (path/parent file))
     (array/try-for-each (get data targets) (lambda [(target manifest/Target)] (result/T unit/T text/T)
       (match (get target world)
@@ -247,12 +247,12 @@
               (variant _ Ok ())
               (raise (text/format file ": duplicate WIT directory"))))))))))
 
-(fn/private repository-at [(directory text/T) (pin manifest/Pin)] text/T
+(fn repository-at [(directory text/T) (pin manifest/Pin)] text/T
   (let repo (get pin repository)
     (if (text/starts-with repo "https://") repo (path/resolve directory repo))))
 
 ; A path library can use a verified root pin under a different local nickname.
-(fn/private direct [(plan Plan) (file text/T) (pin manifest/Pin)] (result/T manifest/Dependency text/T)
+(fn direct [(plan Plan) (file text/T) (pin manifest/Pin)] (result/T manifest/Dependency text/T)
   (let/* [
     (owner (path/parent file))
     (repo (repository-at owner pin))
@@ -271,7 +271,7 @@
     (variant _ Ok (new manifest/Dependency key relative))))
 
 ; Binds the Git dependencies of an editable library to direct pins in the verified root plan.
-(fn bind-editable [(plan Plan) (file text/T) (data manifest/T) (workspace text/T)] (result/T manifest/T text/T)
+(export/fn bind-editable [(plan Plan) (file text/T) (data manifest/T) (workspace text/T)] (result/T manifest/T text/T)
   (let/* [
     (_ (if (> (array/length (get data allowed)) 0)
       (raise (text/format file ": only the root library can declare allow-git")) ()))
@@ -283,7 +283,7 @@
     (_ (try/result (distinct-wit bound file workspace)))]
     (variant _ Ok bound)))
 
-(fn/private bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
+(fn bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
   (root bool/T) (pending (list/T Pending))] (result/T Bound text/T)
   (let/* [
     (pins (get data git))
@@ -302,7 +302,7 @@
         (try/result (distinct-wit bound file (get state workspace)))
         (variant _ Ok (new Bound bound next))))))
 
-(fn/private visit [(state State) (pending (list/T Pending))] (result/T unit/T text/T)
+(fn visit [(state State) (pending (list/T Pending))] (result/T unit/T text/T)
   (match pending
     ((Empty)
       (if (= (set/size (get state seen)) (map/size (get state entries))) (variant _ Ok ())
@@ -322,17 +322,17 @@
           (visit state (get bound pending)))))))
 
 ; Maps every root grant to its explicitly pinned commits, with an empty set for a grant alone.
-(type/alias Permissions (map/T text/T (set/T text/T)))
+(export/type Permissions (map/T text/T (set/T text/T)))
 
 ; Records a revision selected directly by the root.
-(fn allow-revision [(allowed Permissions) (repo text/T) (commit text/T)] unit/T
+(export/fn allow-revision [(allowed Permissions) (repo text/T) (commit text/T)] unit/T
   (let commits (match (map/get allowed repo)
     ((Some known) known)
     (_ (let fresh ((set/create text/T)) (do (map/put allowed repo fresh) fresh))))
     (do (set/insert commits commit) ())))
 
 ; Collects the authorized repositories and revisions before visiting any transitive edges.
-(fn permissions [(root manifest/T)] Permissions
+(export/fn permissions [(root manifest/T)] Permissions
   (let allowed ((map/create text/T (set/T text/T)))
     (do
       (array/for-each (get root allowed) (lambda [repo] (map/put allowed repo (set/create))))
@@ -341,7 +341,7 @@
       allowed)))
 
 ; Accepts distinct revisions in one repository only when the root explicitly selects both.
-(fn compatible-revisions [(allowed Permissions) (repo text/T) (first text/T) (next text/T)] bool/T
+(export/fn compatible-revisions [(allowed Permissions) (repo text/T) (first text/T) (next text/T)] bool/T
   (or (text/= first next)
     (match (map/get allowed repo)
       ((Some commits) (and (set/contains commits first) (set/contains commits next)))
@@ -349,7 +349,7 @@
 
 ; Checks every reachable Git edge against the root grants and the version 2 lockfile.
 ; @returns verified snapshots keyed by their workspace directories.
-(fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)
+(export/fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)
   (workspace text/T :default ".")] (result/T Plan text/T)
   (let/* [
     (file (path/resolve dir "dx.lock"))
