@@ -16,6 +16,14 @@ On Linux amd64 a checkout with `lib/dx.wasm` prepares the reader and built-in ex
 Later requests reuse them while the inputs match.
 Before seed installation, [offline help](../../../../../docs/spec/documentation.md) needs Wasmtime for declaration queries and only Bash for the module list.
 
+Use `./dx help --library DIR [--search TERM]` to [inspect a library](../../../../../docs/spec/documentation.md#library-help) with the compiler installed.
+The reader uses the library name from `lib.dx` and follows only its exposed module paths.
+To see the caller's names, use `./dx help --library DIR --dependency NAME` with a direct nickname from `DIR/lib.dx`.
+Add `--workspace ROOT` after the name for a sibling library.
+For a Git dependency, [fetch the locked snapshots](dependencies.md) before requesting help.
+Append `--search TERM` to search those qualified names and their documentation.
+Add `--sexp` before `--library` for signatures with full Markdown and stable qualified names.
+
 Use `./dx help --file FILE [SYMBOL | --search TERM]` to inspect public top-level declarations without checking the source, loading imports or running the module.
 Pass `-` for stdin, including unsaved edits.
 A module summary shows the first line of each declaration’s documentation.
@@ -43,6 +51,8 @@ A name can appear on a later line than its declaration.
 
 ```sh
 ./dx help --file support/catalog.dx catalog
+./dx help --library app/limits --search overlaps
+./dx help --library app/viewer --dependency limits --workspace . --search overlaps
 ./dx help --sexp --file - --search 'structured local' < support/catalog.dx | ./dx select --forms '(form location)' -
 ./dx help --sexp --file support/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
 ./dx help --sexp --file - < support/catalog.dx | ./dx select --forms '(form fn)' -

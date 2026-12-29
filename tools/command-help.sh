@@ -13,6 +13,8 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --check-component FILE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--target NAME] --export DEST [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export DEST --docs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
@@ -139,6 +141,8 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.' \
       'Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.' \
       'Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.' \
+      'Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.' \
+      'For a generated target, add --docs after DEST to verify the selected contract and include function summaries.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
       'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
@@ -202,6 +206,11 @@ list_modules() {
   exit
 }
 
+library_help_usage() {
+  echo 'Usage: dx help [--sexp] --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]' >&2
+  exit 2
+}
+
 # Reject invalid requests before building the reader or opening stdin.
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
@@ -214,6 +223,29 @@ module_help() {
     --search)
       [[ $# == 2 && -n $2 ]] || unknown_topic
       kind=library ;;
+    --library)
+      if [[ -z ${2-} || $2 == -* ]]; then library_help_usage; fi
+      kind=exposed path=$2 name= symbol=
+      dx_help_paths=("$path")
+      shift 2
+      if [[ ${1-} == --dependency ]]; then
+        [[ -n ${2-} && $2 != -* ]] || library_help_usage
+        name=$2
+        shift 2
+        if [[ ${1-} == --workspace ]]; then
+          [[ -n ${2-} && $2 != -* ]] || library_help_usage
+          dx_help_paths=(--workspace "$2" "$path")
+          shift 2
+        fi
+      fi
+      if (( $# )); then
+        [[ $# == 2 && $1 == --search && -n $2 ]] || library_help_usage
+        symbol=$2
+      fi
+      if [[ $path == *::* || ! -f $path/lib.dx || -L $path/lib.dx ]]; then
+        printf '%s: expected a regular lib.dx\n' "$path" >&2
+        exit 2
+      fi ;;
     --file)
       if [[ $# == 4 && -n $2 && $3 == --search && -n $4 ]]; then
         kind=search symbol=$4
@@ -257,7 +289,7 @@ module_help() {
         [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
       fi ;;
     *)
-      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}' >&2
+      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]}' >&2
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
@@ -287,6 +319,10 @@ module_help() {
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
     [[ -d $operations && ! -L $operations && -r $operations && -x $operations ]] || return 0
     reader=(--dir "$operations::operation" "$help_command")
+  fi
+  if [[ $kind == exposed ]]; then
+    dx_help_reader=$help_command dx_help_format=$format dx_help_dependency=$name dx_help_term=$symbol
+    return
   fi
   if [[ $kind == library ]]; then
     [[ -d $repo/std && ! -L $repo/std && -r $repo/std && -x $repo/std ]] || return 0
@@ -381,8 +417,10 @@ describe() {
   for form in "$@"; do printf '%s\n\n' "$form"; done
   command_forms
   syntax+=('dx upgrade [--check] [--release vX.Y.Z [--sha256 HEX [--archive FILE]]]  (quick installs only)'
-    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}]
+    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]}]
 Use --file - to read source from stdin.\
+ Use --library DIR to list modules exposed by lib.dx.\
+ Add --dependency NAME for a direct dependency under its import prefix.\
  Local help reads declarations without resolving imports.")
   print_command_forms "$topic" ''
   exit 0
@@ -493,6 +531,8 @@ The --wit report lists the selected WIT package and does not require the guest s
 Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions.
 Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace.
 Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.
+Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.
+For a generated target, add --docs after DEST to verify the selected contract and include function summaries.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.
@@ -572,4 +612,4 @@ The next plain dx upgrade follows the latest release again.'
 describe help 'Browse commands, standard library documentation and local modules.'
 
 [[ -z $topic ]] || unknown_topic
-printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --search TERM\ndx help --sexp std\n'
+printf '\ndx --version [--compiler FILE.wasm]\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]\ndx help --search TERM\ndx help --sexp std\n'

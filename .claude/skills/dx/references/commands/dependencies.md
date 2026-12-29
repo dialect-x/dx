@@ -135,6 +135,8 @@ Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
+Add `--export DEST` to [copy the selected WIT package](../../../../../docs/spec/components.md#exporting-a-wit-package) and its declared dependencies into a new directory for other WIT tools.
+For a generated target, `--export DEST --docs` checks the local contract against `wasm.dx` and adds function summaries to the exported copy.
 Use `--wit --target NAME --check-component FILE` to [check a built replacement](../../../../../docs/spec/components.md#checking-a-replacement-component) without executing it.
 Use [`dx compose CLIENT.wasm --with PROVIDER.wasm -o linked.wasm`](../../../../../docs/spec/components.md#linking-component-files) to link it to a compiled client.
 When the library owns the WIT package, [preview its contract](../../../../../docs/spec/components.md#generating-wit-from-dx) with `dx deps --wit --target NAME --print-contract`.

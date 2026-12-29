@@ -270,19 +270,24 @@ stream_arguments() {
   fi
   [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]
 }
+dx_help_reader=
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
-    std|std/*|--file|--search|--sexp)
+    std|std/*|--file|--library|--search|--sexp)
       if stream_arguments "$@"; then
         source "$repo/tools/command-help.sh" module "$@"
       fi
-      if ! type -P wasmtime >/dev/null; then echo 'Module help requires Wasmtime.' >&2
-      else printf 'Cannot read documentation for %s.\n' "$*" >&2; fi
-      exit 2 ;;
+      if [[ -n ${dx_help_reader-} ]]; then
+        # Resolve the requested modules with the same compiler and workspace as dx deps.
+        set -- deps "${dx_help_paths[@]}"
+      else
+        if ! type -P wasmtime >/dev/null; then echo 'Module help requires Wasmtime.' >&2
+        else printf 'Cannot read documentation for %s.\n' "$*" >&2; fi
+        exit 2
+      fi ;;
+    *) source "$repo/tools/command-help.sh" help "$@"; exit ;;
   esac
-  source "$repo/tools/command-help.sh" help "$@"
-  exit
 fi
 [[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select || ${1-} == locate || ${1-} == size ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
@@ -2472,12 +2477,17 @@ dependencies() {
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     selection=("$1" "$2" --)
     shift 2
-  elif [[ $query == wit && -n $name && ${1-} == --check-component ]]; then
+  elif [[ $query == wit && ( ${1-} == --export || ( -n $name && ${1-} == --check-component ) ) ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
-    local component_path=$2
-    [[ $component_path == /* ]] || component_path=$PWD/$component_path
-    selection=("$1" "$component_path" --)
-    shift 2
+    local artifact_path=$2
+    [[ $artifact_path == /* ]] || artifact_path=$PWD/$artifact_path
+    if [[ $1 == --export && -n $name && ${3-} == --docs ]]; then
+      selection=("$1" "$artifact_path" "$3" --)
+      shift 3
+    else
+      selection=("$1" "$artifact_path" --)
+      shift 2
+    fi
   elif [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2
@@ -2586,6 +2596,14 @@ dependencies() {
     workspace=$root
   fi
   resolve_library_directory "${1-.}"
+  if [[ -n $dx_help_reader ]]; then
+    (
+      set -o pipefail
+      provider_dependency_query "$compiler" "$root" "$dir" --help-sources "$dx_help_dependency" |
+        "${plain_compiler[@]}" "$dx_help_reader" exposed "$dx_help_format" "$dx_help_term"
+    ) || exit 2
+    exit
+  fi
   if [[ $query == package-index ]]; then
     package_index_command "$compiler" "$root" "$dir"
     exit

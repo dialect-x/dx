@@ -77,3 +77,31 @@
         "  (array/from-elements steps offset n))"))
       (text/= (catalog/render page) (text/format "Built-in operation (no import required)\n\n"
         "(array/from-elements steps offset n)  (-> i32/T i32/T (array/T (FnRef i32/T i32/T)))\n\nReads callbacks.")))))
+
+(fn/private pages [] text/T
+  (text/format "{\"library\":\"tiles\",\"modules\":["
+    "{\"name\":\"paint\",\"source\":\"(fn draw [] unit/T (hidden)) ; Draws a shape.\"},"
+    "{\"name\":\"shape/rect\",\"source\":\"(import absent)\\n(fn/private hidden [] unit/T ())\\n"
+    "; A rectangle.\\n(struct/opaque T [(secret i32/T)])\"}]}"))
+
+(test "library pages show exposed paths without layouts or bodies"
+  (match (catalog/exposed (pages) "" false)
+    ((Ok (:array first last))
+      (and
+        (text/= first "(import tiles/paint)\n\n(fn draw [] unit/T)\n  Draws a shape.")
+        (text/= last "(import tiles/shape/rect)\n\n(struct/opaque T)\n  A rectangle.")))
+    (_ false)))
+
+(test "library search selects a qualified name and retains its documentation"
+  (match (catalog/exposed (pages) "SHAPE/RECT" true)
+    ((Ok (:array page))
+      (text/= page (text/format "(module \"tiles/shape/rect\"\n  (member \"tiles/shape/rect/T\"\n"
+        "    (struct/opaque T)\n    (doc \"A rectangle.\")))")))
+    (_ false)))
+
+(test "library help distinguishes an empty API from a missed search"
+  (and
+    (match (catalog/exposed "{\"library\":\"tiles\",\"modules\":[]}" "" false)
+      ((Ok (:array)) true) (_ false))
+    (match (catalog/exposed (pages) "hidden" false)
+      ((Err "No documentation in tiles matches hidden.") true) (_ false))))

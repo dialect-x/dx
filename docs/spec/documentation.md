@@ -45,6 +45,35 @@ The [snapshot builder](../../tools/offline-help.sh) rebuilds the current compile
 The release workflow checks its bytes before packaging.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
+## Library help
+
+With an installed compiler or a seeded checkout, use `dx help --library DIR` to list the dX declarations in the modules exposed by `DIR/lib.dx`.
+The [dependency reporter](../../compiler/dependency-report.dx) reads the library manifest without resolving dependencies or building the project.
+The catalog reads each exposed namespace under the declared source directory in name order.
+Each page shows the import using the declared library name.
+A component target adds no dX names on its own.
+
+From a client, run `dx help --library DIR --dependency NAME` with a nickname from the client's `lib.dx`.
+This form resolves the same [dependency graph](dependencies.md) as `dx deps DIR` and uses the nickname in the displayed imports.
+It accepts direct dependencies only.
+Add `--workspace ROOT` after the nickname for an editable dependency outside the caller's directory.
+For a Git dependency, run `dx fetch` in the client first.
+Help uses only the verified sources in the lock, without network access or a second read of the files.
+A file added to the cache outside the lock cannot supply a missing module.
+
+Append `--search TERM` to either command to match qualified names and documentation.
+Add `--sexp` before `--library` to obtain one module form per matching page with full Markdown and signatures independent of the checkout path.
+Use [file help](../../.claude/skills/dx/references/commands/scripts.md) for locations or to read one source before installing a compiler.
+Both views show complete top-level declarations without type checking.
+Run `dx check` on a caller to verify its imports.
+
+A library with no exposed modules prints nothing.
+A search with no matches exits with status 2.
+The manifest and exposed modules must be regular UTF-8 files.
+A missing module or a symbolic link in its relative path fails the request before any page is printed.
+
+## Reading declarations
+
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
 The [documentation checker](../../support/vendor/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
 The [signature reader](../../support/vendor/documentation/declaration.dx) and [help catalog](../../support/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.

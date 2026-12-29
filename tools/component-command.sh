@@ -69,6 +69,26 @@ component_package() {
   if (( ${#files[@]} )); then sources+=("${files[@]}"); fi
 }
 
+# Publish only the WIT files already read by the package checker.
+# Keep the export reservation separate from the component command's scratch directory.
+component_export_wit() (
+  local export_target export_stage package parent
+  prepare_directory_export "$1" WIT
+  # Compare directory identities so aliases cannot place the output inside an input.
+  parent=${export_target%/*}
+  while [[ -n $parent ]]; do
+    for package in "${packages[@]}" "$PWD/_build/dx-deps"; do
+      if [[ $parent -ef $package ]]; then
+        echo "Choose a WIT destination outside the input packages and dependency cache: $1" >&2
+        exit 1
+      fi
+    done
+    parent=${parent%/*}
+  done
+  cp -R -- "$work/wit/." "$export_stage/"
+  publish_directory_export
+)
+
 # Replace staged paths in diagnostics, matching longer dependency indices first.
 component_tool() {
   local message i staged=$work/wit pattern
@@ -345,6 +365,10 @@ component_adapter_location() {
 component_contract_source() {
   local file=${root%/}/$entry wit=$work/wit/$contract_file
   file=${file%/*}/wasm.dx
+  if [[ $1 == --document-contract ]] && { [[ ! -f $wit ]] || ! component_generated_contract "$wit"; }; then
+    echo "Expected a generated WIT contract: ${packages[0]}/$contract_file" >&2
+    return 1
+  fi
   if [[ -L $file || ! -f $file || ! -r $file || $(cd -P -- "${file%/*}" && pwd -P) != "${file%/*}" ]]; then
     echo "Expected a readable wasm.dx beside the component entry: $file" >&2
     return 1
@@ -357,7 +381,12 @@ component_contract_source() {
       "${compiler_runner[@]}" "$run_module" --check-generated "$world" "$file" "${packages[0]}/$contract_file"
     return
   fi
-  "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$file" >"$work/generated.wit"
+  if [[ $1 == --document-contract ]]; then
+    { cat "$wit"; printf '\0'; cat "$file"; } |
+      "${compiler_runner[@]}" "$decoder" "$1" "$world" "$file" "${packages[0]}/$contract_file" >"$work/generated.wit"
+  else
+    "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$file" >"$work/generated.wit"
+  fi
   if [[ -f $wit ]]; then mv -- "$wit" "$work/previous.wit"; fi
   mv -- "$work/generated.wit" "$wit"
 }
@@ -792,6 +821,8 @@ component_command() (
   shift 2
   if [[ $artifact == wit ]]; then
     case ${selection[0]-} in
+      --export)
+        if [[ ${selection[2]-} == --docs ]]; then contract_action=--document-contract; fi ;;
       --print-contract|--write-contract|--check-contract)
         contract_action=${selection[0]}
         if [[ ${selection[1]-} == --docs ]]; then
@@ -847,13 +878,16 @@ component_command() (
   prepare_component_reader "$tool" "$compiler"
   decoder=$run_module
   case ${selection[0]-} in
-    --import-declarations|--export-stubs|--type-declarations|--export-adapters|--write-adapters|--check-adapters|--print-contract|--write-contract|--check-contract)
+    --import-declarations|--export-stubs|--type-declarations|--export-adapters|--write-adapters|--check-adapters)
       component_adapter_location ;;
   esac
-  if [[ -n $contract_action ]]; then component_contract_source "$contract_action"; fi
+  if [[ -n $contract_action ]]; then
+    component_adapter_location
+    component_contract_source "$contract_action"
+  fi
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
-    local dir delivery= inventory_copy= reviewed= component_path=
+    local dir delivery= inventory_copy= reviewed= component_path= wit_export=
     local -a plan=() pin=() inventories=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -887,7 +921,10 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --check-component ]]; then
+    if [[ ${selection[0]-} == --export ]]; then
+      wit_export=${selection[1]}
+      selection=()
+    elif [[ ${selection[0]-} == --check-component ]]; then
       component_path=${selection[1]}
       selection=()
     elif [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --export-stubs || ${selection[0]-} == --type-declarations ]]; then
@@ -1002,9 +1039,13 @@ component_command() (
       else
         component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
       fi
-    elif [[ -n $component_path ]]; then
-      # Require the selected world in the root package before checking the candidate against it.
+    elif [[ -n $wit_export || -n $component_path ]]; then
+      # Check package ownership before using or exporting the selected world.
       "${compiler_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" <"$work/graph" >/dev/null
+      if [[ -n $wit_export ]]; then
+        component_export_wit "$wit_export"
+        exit
+      fi
       if [[ -L $component_path || ! -f $component_path || ! -r $component_path ]]; then
         echo "Expected a readable regular component file: $component_path" >&2
         exit 1

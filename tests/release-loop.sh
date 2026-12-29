@@ -359,6 +359,16 @@ check_interval_provider() (
   dx check --target provider
   dx deps --wit --target provider --check-adapters wasm
   dx build --target provider -o rebuilt.wasm
+  # Share the old contract before any explicit refresh of the project.
+  dx deps --wit --target provider --export 'published interface'
+  cmp original.wit 'published interface/lib.wit'
+  wasm-tools component targets --world provider 'published interface' original.wasm
+  wasm-tools component targets --world provider 'published interface' rebuilt.wasm
+  dx deps --wit --target provider --export 'documented interface' --docs
+  dx deps --wit --target provider --print-contract --docs >documented.wit
+  cmp documented.wit 'documented interface/lib.wit'
+  grep -Fxq '  /// Checks whether the value is inside the half-open interval.' documented.wit
+  wasm-tools component wit --no-docs original.wit | cmp - <(wasm-tools component wit --no-docs documented.wit)
   cmp original.wit wit/lib.wit
   wasm-tools component wit rebuilt.wasm | cmp - interface.wit
   dx compose ../outside.wasm --with rebuilt.wasm -o linked.wasm
@@ -2016,6 +2026,10 @@ check_package_transfer() (
   printf '%s\n' '#!/bin/sh' 'echo git >> "${0%/*}/calls"' 'exit 92' > blocked/git
   chmod +x blocked/git
   export PATH="$PWD/blocked:$PATH"
+  # Both names refer to the same locked package from before the upgrade.
+  expect 'billing/quote/amount  Returns the shipping fee.' dx help --library shop --dependency billing --search amount
+  expect 'preview/quote/amount  Returns the shipping fee.' dx help --library shop --dependency preview --search amount
+  dx help --sexp --library shop --dependency billing > review/interface
   # The original shop still holds both revisions, while pending has only the candidate.
   dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --files shop > review/file-changes
   grep -F '(modified ' review/file-changes | sed 's/))*$/)/' > review/modified
@@ -2062,6 +2076,9 @@ check_package_transfer() (
   cp replay/{lib.dx,dx.lock,main.dx} combined/
   dx fetch --locked --from original --from changed combined | cmp - second
   diff -r fresh/_build/dx-deps combined/_build/dx-deps
+  dx help --sexp --library combined --dependency billing | cmp - review/interface
+  cmp review/accepted.lock shop/dx.lock
+  cmp review/accepted.lock combined/dx.lock
   echo edited >| "update/_build/dx-deps/${1#changed/}/table.dx"
   rm -rf -- original changed
   dx build combined/main.dx -o combined/shop.wasm

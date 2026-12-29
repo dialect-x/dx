@@ -415,6 +415,67 @@
       (result/map-error chunk (lambda [why] (input-error "pin observation history" (get tail start) why)))))))]
     (variant _ Ok (new LockReview baseline candidate files review lines))))
 
+(struct/private ModuleSource [(name text/T) (source text/T)] :derive [json/Encode])
+
+(struct/private Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Encode])
+
+(fn/private pages [(name text/T) (data manifest/T) (load source/Loader)] (result/T text/T text/T)
+  (let modules (try/result (array/try-map (array/sorted (get data exposed)) (lambda [path] (result/T ModuleSource text/T)
+    (let source (try/result (apply load path))
+      (variant _ Ok (new ModuleSource path source))))))
+    (result/map-error (json/write (new Pages name modules)) (lambda [_] "Cannot encode library sources."))))
+
+; Reads the root library alone or follows one direct nickname through the caller's resolved graph.
+; A locked module comes from the same verified snapshot used by imports.
+(fn help-sources [(dir text/T) (workspace text/T) (nickname text/T) (load source/Loader)
+  (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
+  (if (text/= nickname "")
+    (let/* [
+      (file (path/resolve dir "lib.dx"))
+      (input (try/result (apply load file)))
+      (data (try/result (manifest/read input :directory (path/resolve workspace dir))
+        :map-error (lambda [why] (manifest/diagnostic file why))))
+      (base (path/resolve dir (get data source)))]
+      (pages (get data name) data (lambda [name] (apply load (path/resolve base (module/source-path name))))))
+    (let/* [
+      (graph (try/result (library/resolve dir load locked workspace)))
+      (edge (try/option (array/find (get (library/root-manifest graph) dependencies)
+        (lambda [dep] (text/= nickname (get dep nickname))))
+        :error (text/format "Expected a direct dependency named " nickname ".")))
+      (base (path/resolve dir (get edge directory)))
+      (owner (try/option (array/find (library/packages graph) (lambda [item] (text/= (get item directory) base)))
+        :error (text/format "Cannot resolve dependency " nickname ".")))
+      (resolver (library/resolver graph))]
+      (pages nickname (get owner manifest) (lambda [name]
+        (let id (text/format (get owner name) "/" name)
+          (result/map-error (apply (get resolver read) id (apply (get resolver file) id) load)
+            (lambda [why] (text/format nickname "/" name ": " why)))))))))
+
+; Checks each parent of a path from the manifest before opening the file.
+(fn/private directory-path [(name text/T)] bool/T
+  (match name
+    ("." true)
+    ("/" false)
+    (_ (and (directory-path (path/parent name))
+      (match (cli/path-kind-at 3 name) ((Ok (Directory)) true) (_ false))))))
+
+(fn/private module-source [(file text/T)] (result/T text/T text/T)
+  (let message (text/format file ": expected a regular module file")
+    (if (directory-path (path/parent file))
+      (match (cli/path-kind-at 3 file)
+        ((Ok (File))
+          (match (cli/read-file-text file :follow false)
+            ((Ok input) (variant _ Ok input))
+            ((Err (InvalidUtf8 _)) (raise (text/format file ": invalid UTF-8")))
+            (_ (raise (text/format file ": cannot read module")))))
+        (_ (raise message)))
+      (raise message))))
+
+; Supplies the catalog with source text from regular files under the workspace grant.
+(fn help-input [(dir text/T) (workspace text/T) (nickname text/T)] (result/T text/T text/T)
+  (let lock (if (text/= nickname "") (variant _ None) (try/result (lockfile (path/resolve dir "dx.lock"))))
+    (help-sources dir workspace nickname module-source :locked lock)))
+
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (fn report [(dir text/T) (workspace text/T) (query text/T)
   (filter registry/Filter :default (variant _ All)) (options (array/T text/T) :default (array/literal _))]

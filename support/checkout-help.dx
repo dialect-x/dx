@@ -7,6 +7,7 @@
 ; Reads checkout documentation with the live operation templates for each module.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "exposed" format term) (help/exposed format term))
     ((:array "library" format term)
       (help/library format term (lambda [page name]
         (help/add-examples page (operation/examples 4 name)))))

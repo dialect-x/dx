@@ -124,11 +124,11 @@
       "global/private" "type/alias/private"))} :rest)) (variant _ Ok ()))
     (_ (raise (problem source form "Only public functions can define WIT exports")))))
 
-(fn/private write-members [(out text/Builder) (items (vector/T Member)) (prefix text/T)] unit/T
+(fn/private write-members [(out text/Builder) (items (vector/T Member)) (prefix text/T) (docs bool/T)] unit/T
   (let ordered (array/sorted-by (array/of-vector items) (lambda [item] (get item signature)))
     (array/for-each ordered (lambda [item]
       (do
-        (if (text/= (get item summary) "") ()
+        (if (or (! docs) (text/= (get item summary) "")) ()
           (text/append out (text/format "  /// " (get item summary) "\n")))
         (text/append out (text/format "  " prefix (get item signature) "\n")))))))
 
@@ -149,10 +149,10 @@
           (text/append exports (text/format "\nworld " (label name) " {\n"))
           (array/for-each (map/entries groups) (lambda [[prefix items]]
             (if (text/= prefix "root")
-              (write-members exports items "export ")
+              (write-members exports items "export " docs)
               (do
                 (text/append package (text/format "\ninterface " (label prefix) " {\n"))
-                (write-members package items "")
+                (write-members package items "" docs)
                 (text/append package "}\n")
                 (text/append exports (text/format "  export " (label prefix) ";\n"))))))
           (text/format (text/of-builder package) (text/of-builder exports) "}\n")))
@@ -160,7 +160,9 @@
 
 ; Generates the component package for one versioned world from the public signatures in wasm.dx.
 ; With `docs`, includes function summaries and omits the local regeneration marker.
-(fn generate [(world text/T) (path text/T) (text text/T) (docs bool/T :default false)] (result/T text/T text/T)
+; When given the path and bytes of a checked-in contract, verifies it against the same signatures first.
+(fn generate [(world text/T) (path text/T) (text text/T) (docs bool/T :default false)
+  (against (option/T (pair/T text/T text/T)) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse world) "Expected a versioned WIT world")))
     (source (new Source path text (map/create) (if docs (wit-doc/of-source text) (map/create))))
@@ -172,4 +174,9 @@
     (_ (try/result (array/try-for-each declarations (lambda [form] (declaration source out form)))))]
     (if (= (set/size (get out names)) 0)
       (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))
-      (variant _ Ok (render id out docs)))))
+      (do
+        (match against
+          ((Some [file expected])
+            (if (text/= expected (render id out false)) () (raise (text/format "Outdated WIT contract: " file))))
+          (_ ()))
+        (variant _ Ok (render id out docs))))))

@@ -225,9 +225,10 @@ Copy the library and its client with `dx example limits demo` and [try both impl
 [Link an existing client](docs/spec/components.md#linking-component-files) with `dx compose client.wasm --with other.wasm -o linked.wasm` and repeat `--with` for additional providers.
 Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source API and WIT world without the original repository.
 
-The [v0.26.0 milestone](docs/spec/milestones.md#v0260-release-milestone) will show dX callers the declarations they can import and give another implementer a documented WIT package.
-In a development checkout, [share WIT summaries](docs/spec/components.md#sharing-wit-with-an-implementer) with `--print-contract --docs` and keep them when starting a replacement with `--export-stubs`.
-Check the shared package by building a C replacement and running it with an unchanged client.
+The [v0.26.0 milestone](docs/spec/milestones.md#v0260-release-milestone) covers inspecting and sharing both interfaces.
+In a development checkout, [list the dX declarations](docs/spec/documentation.md#library-help) with `./dx help --library demo/limits` or see them from the client with `./dx help --library demo/viewer --dependency limits --workspace demo`.
+[Share WIT summaries](docs/spec/components.md#sharing-wit-with-an-implementer) with `--print-contract --docs` and keep them when starting a replacement with `--export-stubs`.
+[Export the WIT package](docs/spec/components.md#exporting-a-wit-package) with `--wit --target provider --export DIR --docs` and [build a C replacement](docs/guide/library.md#try-an-implementation-in-c) for the unchanged client.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

@@ -19,6 +19,8 @@
   (match (cli/args)
     ((:array root dir "--target" name)
       (print-lines (library-input/target-lines name root :dir dir)))
+    ((:array root dir "--help-sources" nickname)
+      (print-report (library-input/help-input dir root nickname)))
     ((:array root dir "--root-wit")
       (print-lines (library-input/root-wit-lines dir root)))
     ((:array root dir "--package-index" nickname)

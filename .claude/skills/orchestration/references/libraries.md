@@ -56,6 +56,10 @@ Pass the module name relative to the declared source root to `--write-adapters` 
 For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
 
+For a change to [generated documentation](../../../../docs/spec/components.md#sharing-wit-with-an-implementer), check existing marked files with the previous release as well as the new generator.
+Compare canonical text from `wasm-tools component wit --no-docs` to check that only documentation changed.
+The JSON output of wasm-tools 1.264.0 retains documentation even with that option.
+
 During a syntax migration, keep the generated modules separate from the editable implementation.
 The first two comment lines identify a generated module for `--write-adapters`.
 Regenerate bindings with that command and run `--check-adapters` and a named build.
@@ -91,6 +95,11 @@ For lists of tuples, vary both fields and the order of the elements.
 Break the reader and writer separately so matching mistakes cannot cancel out.
 For [canonical byte transfers](../../../../tests/commands/component.sh), compare each direction with a known pattern at the end of memory and check the bytes around the destination.
 For a named byte list, compile a C assignment from a nested element to the alias because structs with identical fields can be incompatible.
+
+When a visitor and resource cleanup can both fail, give each failure a distinct code in the test.
+Repeat the same cleanup failure with a successful visitor.
+Check that the caller can close the owner immediately after each case.
+Reverse the error order and skip cleanup separately to verify that the test detects both mistakes.
 
 For a command that writes variable-length results, exercise the [WASI write limit](../../../../app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.
 Compare the complete output including its newline and reopen any persisted value with an independent client.

@@ -57,6 +57,40 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
+## Exporting a WIT package
+
+Run `dx deps --wit [--target NAME] --export DEST [DIR]` to give another tool the WIT package selected by the [index](#indexing-a-wit-package).
+The command validates the package and the selected world without compiling or running the implementation.
+It copies the checked files into a new directory and prints nothing on success.
+
+For example, from a checkout root, export the [WASI 0.3 line counter](../../app/line-count-p3/lib.dx) with its CLI and filesystem dependencies.
+
+```sh
+dx deps --workspace . --wit --target command --export counter-wit app/line-count-p3
+wasm-tools component wit counter-wit
+```
+
+The root contains the original `.wit` files, including comments, generation markers and any other worlds in the same package.
+The declared dependencies go under `deps/0`, `deps/1` and so on in resolution order.
+Only the staged WIT files travel.
+A receiver can [generate bindings in another language](../guide/library.md#try-an-implementation-in-c) with just this directory and the world name.
+Keep the original dX dependencies for a dX project because dX resolves imported packages through `lib.dx`.
+
+Use an existing parent directory and a new name outside the input WIT directories and the project's dependency cache.
+Relative destinations start at the caller’s working directory.
+A failed check leaves the destination absent and an existing path stays untouched.
+For a locked Git package, the export uses the verified snapshots even if the original checkout is unavailable.
+
+The plain export copies the WIT on disk.
+For a generated package run [`--check-contract`](#generating-wit-from-dx) first to compare it with `wasm.dx`.
+
+To share [function summaries](#sharing-wit-with-an-implementer) with the package, use `dx deps --wit --target NAME --export DEST --docs [DIR]`.
+This requires a generated contract in the library’s own `wit/` directory.
+It checks the selected file byte for byte against `wasm.dx` before adding summaries to the exported copy and removing its generation marker.
+Sibling files and dependencies retain their original bytes.
+A missing or stale contract leaves the destination absent.
+Use [`--print-contract --docs`](#sharing-wit-with-an-implementer) to share a single generated world with summaries.
+
 ## Checking a replacement component
 
 Run `dx deps --wit --target NAME --check-component FILE [DIR]` to check a built component against the target's WIT world.

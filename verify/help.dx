@@ -330,6 +330,8 @@
         "Use --wit --target NAME --import-declarations to generate dX imports for supported WIT functions."
         "Use --wit --target NAME --export-stubs to print dX functions for an existing WIT world with trap bodies to replace."
         "Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it."
+        "Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory."
+        "For a generated target, add --docs after DEST to verify the selected contract and include function summaries."
         "Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module."
         "Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters."
         "Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry."
@@ -358,7 +360,7 @@
         "bad-search" "bad-module")
         (lambda [name] (require (text/= (page name :error true) "Unknown help topic. Try dx help.\n") name)))
       (require (text/= (page "bad-format" :error true)
-        "Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}\n") "bad format")
+        "Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM] | --library DIR [--dependency NAME [--workspace DIR]] [--search TERM]}\n") "bad format")
       (require (text/= (page "bad-file" :error true)
         "Usage: dx help [--sexp] --file FILE [SYMBOL | --search TERM]\n") "bad file")
       (require (text/= (page "missing-module" :error true)

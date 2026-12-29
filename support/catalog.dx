@@ -5,6 +5,7 @@
 (import std/array)
 (import std/comment)
 (import std/json)
+(import std/result)
 (import std/text)
 (import std/unicode)
 (import std/vector)
@@ -131,3 +132,21 @@
       (_ (text/format (if (get page local) (get page name) (text/format "(import " (get page name) ")"))
         "\n" (if (text/= header "") "" (text/format "\n" header "\n"))
         (if empty "" "\n") body)))))
+
+(struct/private ModuleSource [(name text/T) (source text/T)] :derive [json/Decode])
+
+(struct/private Pages [(library text/T) (modules (array/T ModuleSource))] :derive [json/Decode])
+
+; Renders the source modules exposed to the caller under their import names.
+(fn exposed [(input text/T) (term text/T) (structured bool/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (pages (try/result ((json/read-as Pages) input) :map-error text/of))
+    (name (get pages library))
+    (matches (array/filter-map (get pages modules) (lambda [item]
+      (let/* [
+        (module (text/format name "/" (get item name)))
+        (output (render (catalog (get item source) module "" term structured false)))]
+        (if (text/= output "") (variant _ None) (variant _ Some output))))))]
+    (if (and (! (text/= term "")) (= (array/length matches) 0))
+      (raise (text/format "No documentation in " name " matches " term "."))
+      (variant _ Ok matches))))

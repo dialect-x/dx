@@ -102,6 +102,53 @@ cmp - "$stdout" <<'DX'
 DX
 deps 0 "${granted[@]}" --json --registry "$PWD"
 expect_stdout '{"format":"dx-registry-v1","packages":[{"name":"same","directory":"Z","source":".","expose":[],"targets":[]},{"name":"same","directory":"one two/v2","source":"src","expose":["a/b","z"],"targets":["tool"]}]}'
+# The documentation view uses the declared source path and never opens a dependency.
+(
+  export DX_COMPILER=$seed
+  invoke 2 help --library .
+  expect_text "$stderr" 'expected (library'
+  invoke 2 help --library empty
+  expect_text "$stderr" 'regular lib.dx'
+  invoke 0 help --library Z
+  cmp /dev/null "$stdout"
+  cmp /dev/null "$stderr"
+  lib='one two/v2'
+  mkdir -p "$lib/src/a"
+  write "$registry/$lib/src/a/b.dx" '(fn value [] i32/T 1) ; Returns one.'
+  invoke 2 help --library "$lib"
+  expect_text "$stderr" 'src/z.dx'
+  invoke 2 help --library "$lib" --search value
+  expect_text "$stderr" 'src/z.dx'
+  ln -s a/b.dx "$lib/src/z.dx"
+  invoke 2 help --library "$lib"
+  expect_text "$stderr" 'regular module file'
+  rm "$lib/src/z.dx"
+  (set -C; printf '\377' >"$lib/src/z.dx")
+  invoke 2 help --library "$lib"
+  expect_text "$stderr" 'src/z.dx: invalid UTF-8'
+  mv "$lib/src/z.dx" "$lib/src/unexposed.dx"
+  write "$registry/$lib/src/z.dx" '(fn/private hidden [] unit/T ())'
+  invoke 0 help --library "$lib" --search VALUE
+  expect_stdout 'same/a/b/value  Returns one.'
+  mkdir .consumer
+  write "$registry/.consumer/lib.dx" '(library "screen" (depend ui (path "../one two/v2")))'
+  invoke 2 help --library .consumer --dependency ui
+  expect_text "$stderr" 'outside the granted directory'
+  invoke 0 help --library .consumer --dependency ui --workspace . --search VALUE
+  expect_stdout 'ui/a/b/value  Returns one.'
+  invoke 2 help --library .consumer --dependency same --workspace .
+  expect_text "$stderr" 'Expected a direct dependency named same.'
+  invoke 2 help --library .consumer --dependency ui --workspace . --search hidden
+  expect_text "$stderr" 'No documentation in ui matches hidden.'
+  invoke 2 help --library .consumer --dependency ui --workspace
+  expect_text "$stderr" 'Usage: dx help'
+  invoke 2 help --library "$lib" --search hidden
+  expect_text "$stderr" 'No documentation in same matches hidden.'
+  mv "$lib/src/a" "$lib/src/other"
+  ln -s other "$lib/src/a"
+  invoke 2 help --library "$lib"
+  expect_text "$stderr" 'src/a/b.dx'
+)
 # Keep the package directory as one argument even if the display name is repeated.
 deps 0 "${granted[@]}" --print0 --registry "$PWD"
 printf '%s\0' Z 'one two/v2' | cmp - "$stdout"

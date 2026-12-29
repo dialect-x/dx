@@ -132,3 +132,33 @@
     (match (library-input/target-plan input "api" "/src/app" (lambda [_] (trap)))
       ((Err why) (text/contains why "duplicate WIT directory"))
       (_ false))))
+
+(fn/private documentation [(file text/T)] (result/T text/T text/T)
+  (match file
+    ("kit/lib.dx" (variant _ Ok "(library \"tiles\" (expose shape/rect paint) (source \"src\"))"))
+    ("kit/src/paint.dx" (variant _ Ok "Paint."))
+    ("kit/src/shape/rect.dx" (variant _ Ok "Rectangle."))
+    ("app/lib.dx" (variant _ Ok "(library \"view\" (depend render (path \"../kit\")))"))
+    ("alone/lib.dx" (variant _ Ok "(library \"alone\" (depend missing (path \"../absent\")))"))
+    ("bad/lib.dx" (variant _ Ok "(library \"bad\" (expose missing))"))
+    (_ (raise file))))
+
+(fn/private expected [(name text/T)] text/T
+  (text/format "{\"library\":\"" name "\",\"modules\":[{\"name\":\"paint\",\"source\":\"Paint.\"},"
+    "{\"name\":\"shape/rect\",\"source\":\"Rectangle.\"}]}"))
+
+(test "a library and a direct dependency expose the same modules under their own names"
+  (and
+    (match (library-input/help-sources "kit" "/repo" "" documentation)
+      ((Ok input) (text/= input (expected "tiles"))) (_ false))
+    (match (library-input/help-sources "app" "/repo" "render" documentation)
+      ((Ok input) (text/= input (expected "render"))) (_ false))
+    (match (library-input/help-sources "app" "/repo" "tiles" documentation)
+      ((Err "Expected a direct dependency named tiles.") true) (_ false))))
+
+(test "local library help ignores missing dependencies but requires every exposed module"
+  (and
+    (match (library-input/help-sources "alone" "/repo" "" documentation)
+      ((Ok "{\"library\":\"alone\",\"modules\":[]}") true) (_ false))
+    (match (library-input/help-sources "bad" "/repo" "" documentation)
+      ((Err "bad/missing.dx") true) (_ false))))

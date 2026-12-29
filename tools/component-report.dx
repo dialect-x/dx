@@ -917,6 +917,13 @@
   (required (option/T wit/Imports) :default (variant _ None)) (pending bool/T :default false)]
   (result/T provider-report/Reply text/T)
   (match args
+    ((:array "--document-contract" world file destination)
+      (match (text/split source "\u0000")
+        ((:array contract implementation)
+          (let package (try/result (wit-contract/generate world file implementation
+            :docs true :against (variant _ Some (pair/make destination contract))))
+            (variant _ Ok (new provider-report/Reply true package))))
+        (_ (raise "Invalid generated WIT contract input"))))
     ((:array "--check-generated" world file destination)
       (let/* [
         (invalid "Invalid generated WIT contract input")
@@ -1106,7 +1113,7 @@
         ((Ok {:ready :output})
           (do
             (match args
-              ((:array (:or "--provider-build-frame" "--adapters" "--import-declarations" "--export-stubs" "--export-adapters" "--type-declarations") :rest _)
+              ((:array (:or "--provider-build-frame" "--adapters" "--document-contract" "--import-declarations" "--export-stubs" "--export-adapters" "--type-declarations") :rest _)
                 (cli/print output))
               (_ (if (text/= output "") () (cli/println output))))
             (if ready () (cli/exit 1))))

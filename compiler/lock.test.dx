@@ -1,4 +1,5 @@
 (import library)
+(import library-input)
 (import lock)
 (import manifest)
 (import restore)
@@ -33,17 +34,20 @@
       "01a49dc4c6b1cc5b9166c9663a7714d8891653c88705907f2519ef770551b570")
     "\",\"files\":[\"api.dx\",\"lib.dx\"]}}}"))
 
+(fn/private project-reader [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T)] source/Loader
+  (lambda [(path text/T)] (result/T text/T text/T)
+    (do (vector/push reads path)
+      (match path
+        ("lib.dx" (variant _ Ok "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"))
+        ("main.dx" (variant _ Ok entry))
+        (_ :when (text/ends-with path "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))"))
+        (_ :when (text/ends-with path "/api.dx")
+          (variant _ Ok (if missing-data "(import \"site.json\" :as cfg)\n" "(fn version [] i32/T 7)\n")))
+        (_ (raise "unlisted read"))))))
+
 (fn/private project [(entry text/T) (reads (vector/T text/T)) (missing-data bool/T :default false)] (result/T source/Program text/T)
   (let/* [
-    (load (lambda [(path text/T)] (result/T text/T text/T)
-      (do (vector/push reads path)
-        (match path
-          ("lib.dx" (variant _ Ok "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"))
-          ("main.dx" (variant _ Ok entry))
-          (_ :when (text/ends-with path "/lib.dx") (variant _ Ok "(library \"lib\" (expose api other))"))
-          (_ :when (text/ends-with path "/api.dx")
-            (variant _ Ok (if missing-data "(import \"site.json\" :as cfg)\n" "(fn version [] i32/T 7)\n")))
-          (_ (raise "unlisted read"))))))
+    (load (project-reader entry reads missing-data))
     (graph (try/result (library/resolve "." load (variant _ Some (document missing-data)))))]
     (result/map-error (source/load-library "main.dx" load false (variant _ None) (library/resolver graph)) source/format-error)))
 
@@ -235,6 +239,13 @@
   (let reads ((vector/create text/T))
     (match (project "(import dep/other)" reads)
       ((Err why) (and (text/contains why "namespace is missing from dx.lock") (= (vector/length reads) 4)))
+      (_ false))))
+
+(test "dependency help uses only verified sources and reports missing modules by their import name"
+  (let reads ((vector/create text/T))
+    (match (library-input/help-sources "." "." "dep" (project-reader "" reads false)
+      :locked (variant _ Some (document false)))
+      ((Err "dep/other: namespace is missing from dx.lock") (= (vector/length reads) 3))
       (_ false))))
 
 (test "an older lock cannot supply settings outside its verified inventory"

@@ -86,6 +86,18 @@ cmp sender/dx.lock receiver/dx.lock
 The commands print `overlap` and `true` and leave the reviewed lock unchanged.
 The consumer can import `limits/span` but importing `limits/wasm` fails because the library exposes only `span`.
 
+In a development checkout, inspect the [source interface](../spec/documentation.md#library-help) from either client.
+
+```sh
+dx help --library viewer --dependency limits --workspace . --search overlaps
+dx help --library receiver --dependency limits --search overlaps
+```
+
+Both commands show `limits/span/overlaps`.
+The first reads an editable sibling.
+The second reads the verified snapshot without contacting Git.
+If the client names this same dependency `geometry`, use `--dependency geometry` and look for `geometry/span/overlaps`.
+
 ## Expose a dX module
 
 To build the library from scratch, start in a different empty directory.
@@ -125,6 +137,18 @@ Create `span.dx` with the source API.
 Run `dx test span.dx` to check the boundary before adding a component.
 A project that names this dependency `limits` can import `limits/span` and use all three declarations.
 Only `span` appears in `expose`, so the implementation modules stay internal.
+
+In a development checkout, [inspect the dX interface](../spec/documentation.md#library-help) from this directory.
+
+```sh
+dx help --library .
+dx help --library . --search overlaps
+dx help --sexp --library . | dx select --forms '(form fn)' -
+```
+
+The first command lists `Range`, `contains` and `overlaps` under `(import limits/span)`.
+The last command prints both function signatures.
+Adding the Wasm entry points below leaves these results unchanged.
 
 ## Choose a Wasm interface
 
@@ -235,3 +259,52 @@ wasmtime run --invoke 'contains(-3,6,5)' other.wasm
 Both components now export `example:limits/bounds@1.0.0`.
 A [component client](../spec/providers.md#composing-a-guest) that imports this interface can use either provider.
 Check behavior with the same inputs because a matching WIT signature cannot guarantee equal results.
+
+## Try an implementation in C
+
+Start in `demo` after [building the client](#try-both-implementations).
+Use a development checkout of dX for [package export](../spec/components.md#exporting-a-wit-package).
+These steps use wit-bindgen 0.64.1 and Zig 0.17.1.
+
+```sh
+mkdir c-provider
+dx deps --wit --target provider --export c-provider/wit --docs limits
+cd c-provider
+wit-bindgen c --world provider wit
+```
+
+The C author needs only the exported directory and the name `provider`.
+The export checks the provider contract against `wasm.dx` and includes the interval rule in `wit/lib.wit`.
+The package also contains the client's `viewer` world.
+The header declares the function to implement.
+Save this as `interval.c`.
+
+```c
+#include "provider.h"
+
+/** Checks whether a signed point lies in a half-open interval. */
+bool exports_example_limits_bounds_contains(int32_t lower, int32_t upper, int32_t x) {
+  return lower <= x && x < upper;
+}
+```
+
+Build the component and check it against the exported package.
+
+```sh
+zig cc -target wasm32-wasi -mexec-model=reactor -Os provider.c interval.c provider_component_type.o -o core.wasm
+wasm-tools component new core.wasm -o c.wasm
+wasm-tools component targets --world provider wit c.wasm
+```
+
+Back in `demo`, check the returned component against the original package and link it with the existing client.
+
+```sh
+cd ..
+dx deps --wit --target provider --check-component c-provider/c.wasm limits
+dx compose client.wasm --with c-provider/c.wasm -o c-linked.wasm
+for point in -4 -3 5 6; do
+  wasmtime run -W gc=y,function-references=y,tail-call=y --invoke "allowed($point)" c-linked.wasm
+done
+```
+
+This prints the same four answers as the dX provider.

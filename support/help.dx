@@ -67,6 +67,16 @@
       (fail (text/format "No standard library documentation matches " term "."))
       (array/for-each answers cli/println))))
 
+; Shows a library's exposed modules without traversing its imports.
+(fn exposed [(format text/T) (term text/T)] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok "") (cli/exit 2))
+    ((Ok input)
+      (match (catalog/exposed input term (text/= format "sexp"))
+        ((Ok pages) (array/for-each pages cli/println))
+        ((Err message) (fail message))))
+    (_ (fail "Cannot read library sources."))))
+
 ; Reads a single source from stdin and renders its declarations and examples.
 (fn show [(format text/T) (kind text/T) (path text/T) (query text/T) (examples (array/T text/T))] unit/T
   (let/* [
@@ -93,6 +103,7 @@
 ; Searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "exposed" format term) (exposed format term))
     ((:array "library" format term)
       (let examples (required (cli/read-directory-at 4 "."))
         (library format term (lambda [page name] (operations page examples name 0)))))
