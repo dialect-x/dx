@@ -38,6 +38,7 @@ Search the selected reference for the affected command or data type and include 
 | Standard library | [Collections, ranges and sharing](references/libraries.md) or [malformed UTF-16](references/libraries.md#text-builders-and-malformed-utf-16), then [check the compiled help reader](references/compiler.md#command-help-and-self-hosting) |
 | Compiler or command | [Command help and self-hosting](references/compiler.md#command-help-and-self-hosting), [host imports](references/compiler.md#branch-elimination-and-host-imports) or [module inputs](references/compiler.md#module-names-inputs-and-entry-points) |
 | Git snapshot transfer | [Pin and digest changes](references/launcher.md#checking-repeat-transfers) |
+| Native WIT bindings | [Package roots, retained methods and resource lifetimes](references/libraries.md#wit-interfaces) |
 | Provider transfer | [Inventory selection and delivery checks](references/launcher.md#reviewing-provider-transfers) |
 | Launcher | [Bash, macOS and native runners](references/launcher.md) or [paths and grants](references/launcher.md#paths-and-grants) |
 | Sessions or test execution | [Unsaved input, caches and isolation](references/sessions.md) or [timeouts](references/sessions.md#timeouts-and-shutdown) |
@@ -57,6 +58,7 @@ Before assigning an API review, [verify checker availability](references/thin.md
 
 ### Prepare a thin assignment
 
+Keep a short fixture local if supplying a complete example and checking the answer would repeat most of the implementation.
 Before a [thin assignment](references/thin.md), check the selected paths and run the named test by filename.
 Check `thin dx` before overriding `DX` because the launcher path affects whether thin can reuse its cached engine.
 For a [named session](references/thin.md#measure-a-handoff), check the `flock` result from `thin doctor --json` even when the command succeeds.
