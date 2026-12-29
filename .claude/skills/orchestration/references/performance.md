@@ -23,6 +23,9 @@ If system CPU time rises while a command waits for input, sample the process and
 If an unchanged workload appears to regress, include a second copy of the original build with its own warm cache.
 Rotate the three builds through all six orders and compare the measured change with the spread between identical builds.
 
+When both the compiler and its [library inputs](../../../../docs/spec/elimination.md) change, build the same consumer from each library revision with each compiler.
+Compare the two outputs for a fixed compiler and then the two for a fixed library to isolate the source of a size change.
+
 When comparing incremental updates with a rebuild, measure a small edit, half the collection and a large batch.
 State whether the caller already knows the survivors and check every surviving value outside the timer.
 

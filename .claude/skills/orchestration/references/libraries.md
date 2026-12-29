@@ -41,6 +41,10 @@ Check the [builder proof](../../../../verify/builder-prefix.md) with `bash verif
 For [malformed UTF-16 tests](../../../../tests/semver.test.dx), assemble the input with packed units or `text/join` and assert the raw unit at the expected offset.
 Using `text/format` on an isolated surrogate can trap before the call under test.
 
+When checking [JSON strings](../../dx/references/standard-library/json.md) against Python, require decoded keys and values to encode as strict UTF-8.
+Python can accept isolated surrogate escapes that dX rejects.
+For a lazy array reader, compare the emitted prefix as well as the final error, including a value followed by a missing delimiter.
+
 When a decoder reads several ASCII units at once, try a non-ASCII unit with a valid low byte in each position.
 For [Base64](../../../../tests/base64.test.dx), narrowing `Ł` to `A` must fail the test even after a valid prefix.
 Check the emitted bytes and error offset across [chunk splits](../../../../tests/wasm/base64/check.dx) and [time inputs on both sides of the shortcut](../../../../bench/workloads.md#base64-decoding).
