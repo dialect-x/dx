@@ -124,6 +124,25 @@
     ((Err (Rename e)) (+ 300 e))
     ((Err (Cleanup (Rename e) code)) (+ (* e 100) code))
     (_ (trap))))
+(fn/private lines [(w cli/Writer)] (result/T i32/T i32/T)
+  (do
+    (try/result (cli/write-line w "δx"))
+    (try/result (cli/write-line w 42))
+    (let n (callback)
+      (if (< n 0) (raise (- 0 n)) (variant _ Ok n)))))
+
+; Reports the callback result separately from publishing and cleanup errors.
+(fn publish [] i32/T
+  (match (cli/with-replacement "sub/δ" lines)
+    ((Ok value) value)
+    ((Err (Consumer e)) (- 0 e))
+    ((Err (Cleanup e code)) (- 0 (+ (* e 100) code)))
+    ((Err (Io (Create e))) (+ 100 e))
+    ((Err (Io (Save e))) (+ 200 e))
+    ((Err (Io (Rename e))) (+ 300 e))
+    ((Err (Io (Cleanup (Save e) code))) (+ (* e 100) code))
+    (_ (trap))))
+
 ; Returns the borrowed output writer.
 (fn stdout [] cli/Writer (cli/stdout))
 ; Writes the payload through an existing writer.
@@ -142,6 +161,10 @@
     (try/result (cli/write-chunk w (byte-array/repeat 66 3)))
     (let n (callback)
       (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n)))))
+; Checks invalid input and expired writers without calling the host.
+(fn line-error [(w cli/Writer) (invalid bool/T)] i32/T
+  (match (cli/write-line w (if invalid (text/slice-code-units "🙂" 0 1) "valid"))
+    ((Ok _) 0) ((Err code) code)))
 ; Writes chunks before invoking the callback on a truncated file.
 (fn parts [] i32/T
   (match (cli/with-open-write "file" write-parts) ((Ok n) n) ((Err e) (- 0 e))))

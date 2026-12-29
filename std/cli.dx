@@ -121,8 +121,8 @@
         (let error (flush fd 16 65520)
           (if (= error 0) (chunks fd bytes (+ at 65520) line) error))))))
 
-(fn/private write-descriptor [(fd i32/T) (bytes byte-array/T)] (result/T unit/T i32/T)
-  (let error (chunks fd bytes 0)
+(fn/private write-descriptor [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] (result/T unit/T i32/T)
+  (let error (chunks fd bytes 0 line)
     (if (= error 0) (variant _ Ok ()) (variant _ Err error))))
 
 (fn/private write-stream [(fd i32/T) (bytes byte-array/T) (line bool/T :default false)] unit/T
@@ -572,6 +572,14 @@
   (let fd (get (get writer file) fd)
     (if (= fd -1) (variant result/T Err 8) (write-descriptor fd bytes))))
 
+; Writes the UTF-8 display text and a newline, retrying short writes.
+; Returns errno 25 for invalid text or a write error after a possible prefix.
+(fn (write-line (Item text/Display)) [(writer Writer) (value Item)] (result/T unit/T i32/T)
+  (let fd (get (get writer file) fd)
+    (if (= fd -1) (raise 8)
+      (let bytes (try/result (utf8/encode (text/of value)) :map-error (lambda [_] 25))
+        (write-descriptor fd bytes true)))))
+
 (fn/private (with-writer Item) [(path text/T) (flags i32/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (scoped-file (open-file path flags 64)
     (lambda [(file File)] (result/T Item i32/T) (use (new Writer file)))
@@ -615,9 +623,72 @@
 
 (impl text/Display ReplaceError (display display-replace-error))
 
+; Identifies a replacement failure or a callback error with any failure to discard its partial output.
+(enum (OutputError E) (Io ReplaceError) (Consumer E) (Cleanup E i32/T))
+
+(fn/private (display-output-error (E text/Display)) [(error (OutputError E))] text/T
+  (match error
+    ((Io cause) (text/of cause))
+    ((Consumer cause) (text/of cause))
+    ((Cleanup cause code) (text/format cause ", cannot remove stage (errno " code ")"))))
+
+(impl text/Display OutputError (display display-output-error))
+
+(fn/private stage-suffix [] text/T ".dx-stage")
+
+; Returns the sibling reserved while replacing a file in a trusted directory.
+(fn replacement-stage [(path text/T)] text/T
+  (text/format path (stage-suffix)))
+
 (fn/private discard-stage [(directory i32/T) (n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
   (let error (path-unlink-file directory 16 n)
     (if (= error 0) (raise cause) (raise (variant _ Cleanup cause error)))))
+
+; The target is the byte prefix before the ASCII suffix.
+(fn/private commit-stage [(directory i32/T) (n i32/T) (closed (result/T unit/T i32/T))] (result/T unit/T ReplaceError)
+  (match closed
+    ((Err e) (discard-stage directory n (variant _ Save e)))
+    ((Ok _)
+      (let/* [
+        (target (- n (text/code-unit-length (stage-suffix))))
+        (error (path-rename directory 16 n directory 16 target))]
+        (if (= error 0) (variant _ Ok ())
+          (discard-stage directory n (variant _ Rename error)))))))
+
+(fn/private (publish Item E) [(directory i32/T) (path text/T) (use (-> Writer (result/T Item E)))]
+  (result/T Item (OutputError E))
+  (let/* [
+    (stage (replacement-stage path))
+    (name (try/result (utf8/encode stage) :map-error (lambda [_] (variant (OutputError E) Io (variant _ Create 25)))))
+    (n (byte-array/length name))
+    (file (try/result (open-file stage 5 64 :lookup 0 :directory directory)
+      :map-error (lambda [e] (variant (OutputError E) Io (variant _ Create e)))))
+    (saved (try (use (new Writer file))
+      (catch/all [caught]
+        (do
+          (close-file file)
+          (copy name 0 16 n)
+          (path-unlink-file directory 16 n)
+          (rethrow caught)))))
+    (closed (close-file file))]
+    ; Restore the name after the callback used scratch for other paths or data.
+    (do
+      (copy name 0 16 n)
+      (match saved
+        ((Err cause)
+          (let error (path-unlink-file directory 16 n)
+            (if (= error 0) (raise (variant _ Consumer cause))
+              (raise (variant _ Cleanup cause error)))))
+        ((Ok value)
+          (do
+            (try/result (commit-stage directory n closed) :map-error (variant/fn (OutputError E) Io))
+            (variant _ Ok value)))))))
+
+; Streams into a new sibling and replaces the destination only after the callback and close succeed.
+; Propagate write errors from the callback so a failure discards the stage.
+; Requires a trusted directory without competing writers and uses the new file's permissions.
+(fn (with-replacement Item E) [(path text/T) (use (-> Writer (result/T Item E)))] (result/T Item (OutputError E))
+  (publish 3 path use))
 
 ; Stages bytes in an exclusively created sibling ending in .dx-stage and renames it after close.
 ; Requires a trusted directory without competing writers and uses the new file's permissions.
@@ -627,28 +698,11 @@
 ; Replaces a file by sibling rename under a trusted directory descriptor.
 ; Uses the same exclusive staging convention as `replace-file`.
 (fn replace-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
-  (let/* [
-    (suffix ".dx-stage")
-    (stage (text/format path suffix))
-    (name (try/result (utf8/encode stage) :map-error (lambda [_] (variant ReplaceError Create 25))))
-    (n (byte-array/length name))
-    (target (- n (text/code-unit-length suffix)))
-    (file (try/result (open-file stage 5 64 :lookup 0 :directory directory) :map-error (variant/fn ReplaceError Create)))
-    (saved (write-descriptor (get file fd) bytes))
-    (closed (close-file file))]
-    ; Restore the path after writes reused scratch memory.
-    ; The target is the byte prefix before the ASCII suffix.
-    (do
-      (copy name 0 16 n)
-      (match saved
-        ((Err e) (discard-stage directory n (variant _ Save e)))
-        ((Ok _)
-          (match closed
-            ((Err e) (discard-stage directory n (variant _ Save e)))
-            ((Ok _)
-              (let error (path-rename directory 16 n directory 16 target)
-                (if (= error 0) (variant _ Ok ())
-                  (discard-stage directory n (variant _ Rename error)))))))))))
+  (match (publish directory path (lambda [writer] (write-chunk writer bytes)))
+    ((Ok _) (variant _ Ok ()))
+    ((Err (Io cause)) (raise cause))
+    ((Err (Consumer e)) (raise (variant _ Save e)))
+    ((Err (Cleanup e code)) (raise (variant _ Cleanup (variant _ Save e) code)))))
 
 ; Reads the next binary chunk or returns an empty array at EOF.
 (type/alias Reader (-> (result/T byte-array/T i32/T)))

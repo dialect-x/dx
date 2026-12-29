@@ -149,16 +149,21 @@
     (ptr (memory/load-i32 scratch iov))
     (size (memory/load-i32 scratch (+ iov 4)))
     (at (get r offset))
+    (data (get r data))
     (parts (text/= (get r mode) "parts"))
     (n (if parts size (next r)))]
     (do
       (expect (and (= fd (if (text/= (get r mode) "stdout") 1 4)) (= count 1)))
       (if parts
         (expect (or (and (= at 0) (= size 2)) (and (= at 2) (= size 3))))
-        (let start (if (< at 65520) 0 65520)
+        (let/* [
+          (lines (! (ref/is-null data)))
+          (boundary (if lines 4 65520))
+          (start (if (< at boundary) 0 boundary))
+          (end (if (= start 0) boundary (if lines 7 65527)))]
           (do
             (expect (= ptr (+ 16 (- at start))))
-            (expect (= size (- (if (= start 0) 65520 65527) at))))))
+            (expect (= size (- end at))))))
       ; A count of -1 represents the unsigned WASI result 0xffffffff.
       (if (= n -51) 51
         (do
@@ -166,7 +171,9 @@
             (do
               (iter/for-each (iter/range 0 n) (lambda [i]
                 (expect (= (memory/load-byte scratch (+ ptr i))
-                  (if parts (if (= at 0) 65 66) (i32/& (+ at i) 255))))))
+                  (if (ref/is-null data)
+                    (if parts (if (= at 0) 65 66) (i32/& (+ at i) 255))
+                    (byte-array/get (ref/require-non-null data) (+ at i)))))))
               (set r offset (+ at n))) ())
           (memory/store-i32 scratch out n)
           0)))))

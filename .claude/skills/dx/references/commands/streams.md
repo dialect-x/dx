@@ -184,6 +184,41 @@ There is no file or directory sync for crash durability.
 An interrupted process can leave a sibling behind.
 Inspect it before removing it or retrying.
 
+## Publish a stream after success
+
+Use `(cli/with-replacement path callback)` for the same sibling rename when the data arrives in pieces.
+The callback borrows a `cli/Writer` and returns `(result/T Item E)`.
+Return any input or output error from the callback so the writer closes and the partial file is discarded.
+Call `cli/or-exit` only after the scope returns.
+Calling `cli/exit` inside it bypasses cleanup.
+
+```dx
+(import std/cli)
+(import std/result)
+(import std/text)
+
+; Writes both lines or leaves the previous report intact.
+(fn main [] unit/T
+  (cli/or-exit (cli/with-replacement "report.csv" (lambda [(out cli/Writer)] (result/T unit/T text/T)
+    (do
+      (try/result (cli/write-line out "name,total") :map-error (lambda [e] (text/format "header error " e)))
+      (result/map-error (cli/write-line out "Ada,42") (lambda [e] (text/format "row error " e))))))))
+```
+
+`cli/write-line` writes a display value as UTF-8 followed by LF and retries short writes.
+Use `cli/write-chunk` for raw bytes.
+Both return a result with an integer error code and also work with `(cli/stdout)`.
+
+On success the callback's value becomes available after the rename.
+A failure returns `(cli/OutputError E)`.
+`Io` carries a `cli/ReplaceError` for creation, close or rename.
+`Consumer` preserves the callback's error even if closing also failed.
+`Cleanup` retains both the callback error and the error code from removing the sibling.
+An exception closes the writer and attempts removal before propagating the original exception.
+Keep the path returned by `(cli/replacement-stage path)` out of the inputs while the writer is open.
+
+## Stream to an open file
+
 Use `(cli/with-open-write path callback)` to create or truncate a file once and pass a `cli/Writer` to the callback.
 Call `(cli/write-chunk writer bytes)` for each chunk in order.
 An empty chunk succeeds while the writer is open.

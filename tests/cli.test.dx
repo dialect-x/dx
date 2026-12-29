@@ -30,6 +30,14 @@
     (text/= (text/of (variant (cli/InputError text/T) Io "-" 5)) "stdin error 5")
     (text/= (text/of (variant (cli/InputError text/T) Io "a" 7)) "a: input error 7")))
 
+(test "a failed replacement preserves the callback diagnostic and cleanup failure"
+  (and
+    (text/= (text/of (variant (cli/OutputError BadField) Consumer (new BadField 5))) "bad field 5")
+    (text/= (text/of (variant (cli/OutputError BadField) Cleanup (new BadField 5) 8))
+      "bad field 5, cannot remove stage (errno 8)")
+    (text/= (text/of (variant (cli/OutputError BadField) Io (variant cli/ReplaceError Rename 7)))
+      "cannot rename stage (errno 7)")))
+
 (test "a line decoding error keeps its full byte offset"
   (text/= (text/of (variant (cli/LineError text/T) InvalidUtf8 (i64/literal "4294967297")))
     "invalid UTF-8 at byte 4294967297"))
