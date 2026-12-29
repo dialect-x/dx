@@ -23,6 +23,16 @@
         (byte-array/set data 16 65)
         (match (gzip/decode data 2) ((Err (HeaderChecksumMismatch)) true) (_ false))))))
 
+(test "gzip skips long names and comments and requires both terminators"
+  (let/* [
+    (name (join (array/literal byte-array/T (bytes "1f8b08180000000002ff") (byte-array/repeat 65 19))))
+    (comment (join (array/literal byte-array/T name (byte-array/literal 0) (byte-array/repeat 66 33))))
+    (data (join (array/literal byte-array/T comment (bytes "0003000000000000000000"))))]
+    (and
+      (match (gzip/decode name 0) ((Err (Incomplete)) true) (_ false))
+      (match (gzip/decode comment 0) ((Err (Incomplete)) true) (_ false))
+      (match (gzip/decode data 0) ((Ok (:bytes)) true) (_ false)))))
+
 (test "gzip enforces a cumulative limit across members including empty members"
   (let data (join (array/literal byte-array/T (empty) (member) (empty) (member) (empty)))
     (and

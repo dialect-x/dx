@@ -394,15 +394,11 @@
       ((Some (Array rows)) (verified-source entry true rows :examples false))
       (_ (variant _ None)))))
 
-(fn/private report-end [(data byte-array/T) (at i32/T)] (option/T i32/T)
-  (if (>= at (byte-array/length data)) (variant _ None)
-    (if (= (byte-array/get data at) 10) (variant _ Some at) (report-end data (+ at 1)))))
-
 ; Checks every source before returning a publication frame or a portable command.
 (fn/private saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
   (let/* [
     (data (try/option (option/of-result (cli/read-stdin-bytes 16777216))))
-    (end (try/option (report-end data 64)))
+    (end (try/option (byte-array/index-of data 10 64)))
     (frame (try/option (byte-array/slice data (+ end 1) (byte-array/length data))))
     (proof (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 64))))))
     (report (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 64 end))))))
