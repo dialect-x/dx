@@ -217,10 +217,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.27.0 milestone](docs/spec/milestones.md#v0270-release-milestone) lets a client review a library update before accepting its lock.
-Start with a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) from `dx fetch --print-lock`.
-Extend the [locked library example](docs/guide/library.md#try-a-locked-copy) to inspect the proposed dX catalog and check a caller while the old lock stays in place.
-Use the same proposal to export a documented WIT package and check the existing component.
-Compare the results after offline acceptance and across an [installed upgrade](docs/spec/self-checks.md#release-checks).
+Follow the [library update example](docs/guide/library.md#review-a-proposed-update) with a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) from `dx fetch --print-lock`.
+Put `--candidate FILE` after the dependency name in `dx help --library DIR` and `dx deps --wit` to inspect both interfaces offline.
+[Check a caller](docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate FILE main.dx` before accepting the proposal.
+Next, verify the same catalogs, WIT packages and diagnostics across an [installed upgrade](docs/spec/self-checks.md#release-checks) on all three native hosts.
 
 In [v0.26.0](releases/v0.26.0.md), declarations are private by default.
 [Publish dX names](.claude/skills/dx/references/language/namespaces.md#source-exports) with `export/fn`, `export/type` or `export/*` and generate a separate [WIT contract](docs/spec/components.md#generating-wit-from-dx) from `wasm.dx`.

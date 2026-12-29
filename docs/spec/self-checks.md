@@ -161,7 +161,9 @@ For the [widget walkthrough](../guide/deployment.md), check the five path change
 The original and edited guests agree at 50 pixels and differ at 400.
 Check the [generic order module](../guide/method-effects.md) at the same path with the same cache on both sides of the upgrade.
 Run the [shipping example](../guide/package-updates.md) before upgrading and check that the fee changes from `5 CHF` to `7 CHF`.
+Before accepting the new lock, [check the caller](commands.md#checking-a-caller-before-accepting-a-lock) and inspect the catalog through both import names with Git blocked.
 Verify the accepted lock, the offline transfer and the fresh build after the upgrade.
+In the [component example](../guide/library.md#review-a-proposed-update), compare the documented WIT files and the diagnostic for an invalid call before and after acceptance.
 The [installed project check](../../tests/release-project.sh) compares the [v0.25.0 source converter’s](../../releases/v0.26.0.md#upgrading-from-v0250) output with the release example and checks that only the intended entry can be imported.
 The [outbox example](../../releases/v0.15.0.md) checks an unsaved change to the effect report and calls the original module with a local host that records saves and deliveries.
 Omit `--from-seed` to use only local packages and fixtures.

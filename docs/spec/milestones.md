@@ -479,8 +479,8 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
 [Review a library update before accepting its lock](https://github.com/dialect-x/dx/milestone/36) from an existing client with two import names for one package.
 
 - Keep the installed lock intact while [preparing a proposal](dependencies.md#preparing-a-candidate-lock) and comparing changed files.
-  Inspect the proposed dX signatures and documentation under the client's import names with Git offline.
-- Check a saved caller against the proposed dependencies without using or updating a check record for the installed lock.
+  [Inspect the proposed dX signatures and documentation](../guide/library.md#review-a-proposed-update) under the client's import names with Git offline.
+- [Check a saved caller](commands.md#checking-a-caller-before-accepting-a-lock) against the proposed dependencies without using or updating a check record for the installed lock.
   Report a changed name or signature at the source location that would fail after acceptance.
 - Export a [documented WIT package](components.md#exporting-a-wit-package) from the same proposal and check a replacement component.
   Keep a new source-only declaration out of the WIT contract.
