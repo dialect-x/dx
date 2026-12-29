@@ -179,6 +179,9 @@ test ! -e elsewhere/lib.wit
 cmp elsewhere/viewer.wit viewer.wit
 rm limits/wit
 mkdir limits/wit
+contract --print-contract | cmp - expected.wit
+reject 'Missing WIT contract' contract --check-contract
+test ! -e limits/wit/lib.wit
 contract --write-contract
 cmp expected.wit limits/wit/lib.wit
 rm limits/wasm.dx
