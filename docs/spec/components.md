@@ -57,6 +57,25 @@ The target form additionally requires the selected world to occur in the root li
 
 Repeat [`--provider FILE`](providers.md#checking-a-provider) to check complete implementations against the indexed interfaces.
 
+## Checking a replacement component
+
+Run `dx deps --wit --target NAME --check-component FILE [DIR]` to check a built component against the target's WIT world.
+For example, [try two implementations](../guide/library.md#try-both-implementations) of the same bounds check.
+Use the same command for a component built in another language.
+
+The launcher resolves `FILE` from the caller's working directory.
+It accepts a readable regular file and rejects a symbolic link.
+It resolves the world and its declared dependencies from `DIR` as for the [WIT index](#indexing-a-wit-package), including workspace grants and locked Git packages.
+It verifies that the selected world belongs to the root package and passes the staged WIT and candidate bytes to `wasm-tools component targets`.
+The check uses the WIT on disk without regenerating bindings, compiling the project's dX sources or running the candidate.
+It writes nothing to standard output on success and reports a mismatch on standard error.
+
+The component must provide the required exports and can offer more.
+It may use fewer imports than the world allows.
+An additional required import, a missing export or an incompatible type fails the check.
+A function that returns `s32` cannot replace one that returns `bool` even though both results use a core `i32`.
+Run the same behavioral tests against both implementations after checking the types.
+
 ## Generating WIT from dX
 
 Use this route when a dX project owns the component contract.

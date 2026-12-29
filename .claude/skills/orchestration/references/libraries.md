@@ -49,6 +49,10 @@ Pass the module name relative to the declared source root to `--write-adapters` 
 For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
 
+During a syntax migration, keep the generated modules separate from the editable implementation.
+The first two comment lines identify a generated module for `--write-adapters`.
+Regenerate bindings with that command and run `--check-adapters` and a named build.
+
 For [implementation stubs](../../../../docs/spec/components.md#starting-from-an-existing-wit-world), compile the client before creating the new implementation.
 Keep the original WIT because dX signatures can lose distinctions such as signedness.
 Include a resource method and a destructor to distinguish a handle from its state.
@@ -56,7 +60,8 @@ Include a resource method and a destructor to distinguish a handle from its stat
 For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
 Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.
 Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.
-Composition must fail before any guest call.
+Run `--check-component` on each replacement and require both the check and composition to reject the wrong result before any guest call.
+Give one replacement an extra export and another an extra required import to test compatibility in both directions.
 
 For a [native provider](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/tools/test-host.sh), generate the host and [guest adapters](../../../../docs/spec/components.md#generating-all-adapter-modules) from the same contract.
 Run an independent command through the host, then inspect `wasm-tools component wit app.wasm`.

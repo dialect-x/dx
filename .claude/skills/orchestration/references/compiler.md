@@ -11,6 +11,11 @@ If a tracked helper changes, regenerate it with `--write`, repeat the check and 
 After an emitter change, run [the portable checkout check](../../../../tests/checkout-portable.sh) with `--compiler lib/dx.wasm` from the pinned release.
 The seed can emit different bytes on its first pass, so compare the checkout compiler’s own build with the [verified bootstrap](../../../../tools/bootstrap.sh).
 
+For a source syntax transition, build the compiler that accepts both generations before migrating its own sources.
+Use it as `lib/dx.wasm` in a disposable checkout and run [the formatter](../../../../docs/spec/formatting.md) with a fresh cache.
+Even with `DX_COMPILER` set, the launcher can use the checkout seed to build `tools/preview.dx`.
+Compare both compiler interfaces and every helper before and after converting the sources.
+
 ## Branch elimination and host imports
 
 For branch elimination, compare [diagnostics in unreachable arms and effects in discarded results](../../dx-compiler/references/backend/lowering.md) as well as the code for a returned value.

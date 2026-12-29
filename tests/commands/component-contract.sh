@@ -111,6 +111,7 @@ chmod +x blocked/git
   reject "namespace 'limits/wasm' is not exposed" "$dx" check hidden.dx
   "$dx" deps --wit --target viewer --check-adapters logic
   "$dx" build --target viewer -o ../client.wasm
+  "$dx" deps --wit --target viewer --check-component ../client.wasm
 )
 test ! -e blocked/calls
 cmp sender/dx.lock receiver/dx.lock
@@ -126,7 +127,11 @@ check_client() {
 }
 cp client.wasm original.wasm
 if [[ -n ${3-} ]]; then cp "$3" previous.wasm; fi
+check_provider() {
+  "$dx" deps --wit --target provider --check-component "$1" limits
+}
 for implementation in limits other; do
+  check_provider "$implementation.wasm" | cmp - /dev/null
   wasmtime run -W "$features" --invoke 'contains(-3,6,5)' "$implementation.wasm" | cmp - <(printf 'true\n')
   check_client "$implementation" client.wasm allowed true false
   # Only the client built before the upgrade exports the inverse operation.
@@ -138,9 +143,41 @@ if [[ -n ${3-} ]]; then cmp "$3" previous.wasm; fi
 sed 's/ -> bool;/ -> s32;/' expected.wit >wrong.wit
 wasm-tools component embed --world provider wrong.wit limits/other.wat -o wrong-core.wasm
 wasm-tools component new wrong-core.wasm -o wrong.wasm
+reject 'example:limits/bounds' check_provider wrong.wasm
+reject 'does not satisfy WIT world example:limits/provider@1.0.0' check_provider limits/other-core.wasm
+reject 'does not satisfy WIT world example:limits/provider@1.0.0' check_provider client.wasm
+reject 'readable regular component file' check_provider missing.wasm
+ln -s other.wasm linked.wasm
+reject 'readable regular component file' check_provider linked.wasm
 if wasm-tools compose --no-imports -d wrong.wasm client.wasm -o wrong-linked.wasm 2>wrong.log; then exit 1; fi
 grep -Fq 'example:limits/bounds' wrong.log
 test ! -e wrong-linked.wasm
+
+# A replacement can offer more exports but cannot require an extra import.
+sed 's/world provider {/world provider { export extra: func();/' expected.wit >more.wit
+sed 's/^(module$/(module (func (export "extra"))/' limits/other.wat >more.wat
+sed 's/world provider {/world provider { import clock: func();/' expected.wit >less.wit
+sed 's/^(module$/(module (import "$root" "clock" (func))/' limits/other.wat >less.wat
+for variant in more less; do
+  wasm-tools component embed --world provider "$variant.wit" "$variant.wat" -o "$variant-core.wasm"
+  wasm-tools component new "$variant-core.wasm" -o "$variant provider.wasm"
+done
+check_provider 'more provider.wasm' | cmp - /dev/null
+reject 'clock' check_provider 'less provider.wasm'
+cmp expected.wit limits/wit/lib.wit
+
+# An included world can supply a contract without becoming a member of the root package.
+mkdir -p facade/wit
+cat >facade/lib.dx <<'DX'
+(library "facade"
+  (depend api (path "../limits"))
+  (target local (component "entry.dx") (world "example:facade/local@1.0.0" (depend api)))
+  (target foreign (component "entry.dx") (world "example:limits/provider@1.0.0" (depend api))))
+DX
+printf 'package example:facade@1.0.0;\nworld local { include example:limits/provider@1.0.0; }\n' >facade/wit/main.wit
+"$dx" deps --workspace . --wit --target local --check-component other.wasm facade
+reject 'in example:facade@1.0.0' "$dx" deps --workspace . --wit --target foreign --check-component other.wasm facade
+test ! -e facade/entry.dx
 
 # Separate contract drift, binding drift and errors in the function body.
 cp limits/wasm.dx original.dx

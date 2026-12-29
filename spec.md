@@ -226,6 +226,7 @@ Run [`--write-contract`](docs/spec/components.md#generating-wit-from-dx) once to
 Start with existing WIT by [printing the functions to implement](docs/spec/components.md#starting-from-an-existing-wit-world) with `./dx deps --wit --target provider --export-stubs`.
 For [several local worlds](docs/spec/components.md#several-worlds-in-one-library), give each its own `wasm.dx` and generate `wit/world-NAME.wit` in either order.
 Copy the library and its client with `./dx example limits demo` and [try both implementations](docs/guide/library.md#try-both-implementations).
+[Check a replacement](docs/spec/components.md#checking-a-replacement-component) against the selected WIT world with `dx deps --wit --target provider --check-component other.wasm limits` before invoking it.
 Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source API and WIT world without the original repository.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

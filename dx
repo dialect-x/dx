@@ -2467,6 +2467,12 @@ dependencies() {
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     selection=("$1" "$2" --)
     shift 2
+  elif [[ $query == wit && -n $name && ${1-} == --check-component ]]; then
+    [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+    local component_path=$2
+    [[ $component_path == /* ]] || component_path=$PWD/$component_path
+    selection=("$1" "$component_path" --)
+    shift 2
   elif [[ $query == wit-json && -z $name && ${1-} == --provider-dependency ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     provider_dependency=$2

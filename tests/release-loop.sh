@@ -368,6 +368,7 @@ check_interval_provider() (
   expect true wasmtime run -W "$features" --invoke 'outside(6)' linked.wasm
   dx deps --wit --target provider --write-contract
   dx deps --wit --target provider --check-contract
+  dx deps --wit --target provider --check-component original.wasm
   dx build --target provider -o refreshed.wasm
   cmp rebuilt.wasm refreshed.wasm
 )

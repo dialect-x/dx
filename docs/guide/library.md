@@ -39,6 +39,7 @@ Build the independent [Wasm implementation](../../app/limits/other.wat) and link
 wasm-tools component embed --world provider limits/wit limits/other.wat -o core.wasm
 wasm-tools component new core.wasm -o other.wasm
 for name in limits other; do
+  dx deps --wit --target provider --check-component "$name.wasm" limits
   wasm-tools compose --no-imports -d "$name.wasm" client.wasm -o "$name-linked.wasm"
   for point in -4 -3 5 6; do
     wasmtime run -W gc=y,function-references=y,tail-call=y --invoke "allowed($point)" "$name-linked.wasm"
@@ -47,8 +48,9 @@ done
 ```
 
 Each run prints `false`, `true`, `true` and `false` on separate lines.
-Changing the WIT result from `bool` to `s32` in the second provider would make composition fail before the first call.
-Both use a core `i32` but the client requires a Boolean.
+The [component check](../spec/components.md#checking-a-replacement-component) is silent on success.
+Changing the WIT result from `bool` to `s32` in the second provider would fail that check before composition.
+Both results use a core `i32` and the client requires a Boolean.
 
 ## Try a locked copy
 

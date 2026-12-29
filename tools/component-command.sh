@@ -849,7 +849,7 @@ component_command() (
   if [[ -n $contract_action ]]; then component_contract_source "$contract_action"; fi
   if [[ $artifact == wit* ]]; then
     local header action=--index adapters= candidate= publish= builder= id= build_dir= index_fd=
-    local dir delivery= inventory_copy= reviewed=
+    local dir delivery= inventory_copy= reviewed= component_path=
     local -a plan=() pin=() inventories=()
     if [[ ${selection[0]-} == --check-provider-artifacts || ${selection[0]-} == --publish-provider ]]; then
       if [[ ${selection[0]} == --publish-provider ]]; then
@@ -883,7 +883,10 @@ component_command() (
       plan=("$target" "${selection[1]}" "${selection[2]}")
       component_discover
     fi
-    if [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --export-stubs || ${selection[0]-} == --type-declarations ]]; then
+    if [[ ${selection[0]-} == --check-component ]]; then
+      component_path=${selection[1]}
+      selection=()
+    elif [[ ${selection[0]-} == --import-declarations || ${selection[0]-} == --export-stubs || ${selection[0]-} == --type-declarations ]]; then
       action=${selection[0]}
       plan=("$prefix")
       selection=()
@@ -994,6 +997,17 @@ component_command() (
         component_publish "$candidate" "$work/report" "$publish" "$decoder" "$work/contract-frame"
       else
         component_artifacts "$candidate" "$work/report" "$decoder" "" "" "" "$work/contract-frame"
+      fi
+    elif [[ -n $component_path ]]; then
+      # Require the selected world in the root package before checking the candidate against it.
+      "${compiler_runner[@]}" "$decoder" --index "$artifact" "$header" "$world" <"$work/graph" >/dev/null
+      if [[ -L $component_path || ! -f $component_path || ! -r $component_path ]]; then
+        echo "Expected a readable regular component file: $component_path" >&2
+        exit 1
+      fi
+      if ! component_tool component targets --world "$world" "$work/wit" - <"$component_path"; then
+        echo "Component $component_path does not satisfy WIT world $world" >&2
+        exit 1
       fi
     elif [[ -n $adapters ]]; then
       "${compiler_runner[@]}" "$decoder" "$action" "$artifact" "$header" "$world" "${plan[@]}" <"$work/graph" >"$work/adapters"
