@@ -13,6 +13,8 @@ app/format-json.dx json-directory formats
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
+app/json-patch.dx formats
+app/json-total.dx formats
 app/label/lib.dx component-string
 app/label/label.dx component-string
 app/latest-event.dx codec
@@ -46,6 +48,7 @@ app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
 app/shared/json-file.dx json-directory formats
+app/shared/json-input.dx formats csv-json locate size
 app/time.dx clock
 app/uuid.dx codec
 app/viewport/build-metrics.sh provider

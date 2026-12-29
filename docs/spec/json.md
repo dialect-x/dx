@@ -79,6 +79,10 @@ Only an addition can create the final member or append at the array length or `-
 Removing the root leaves no document.
 Other successful edits return a document and share unchanged branches with the input.
 The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds, sharing and deep traversal.
+
+[`std/json-patch`](../../.claude/skills/dx/references/standard-library/json-pointer.md#apply-a-json-patch) decodes the six [JSON Patch operations](https://www.rfc-editor.org/rfc/rfc6902.html#section-4) before applying the sequence.
+The [patch tests](../../tests/json-patch.test.dx) cover movement after removal, root absence, duplicate fields, nesting limits and exact tests.
+The [filter](../guide/filters.md#edit-a-document-or-a-stream-of-records) edits one document or reuses the plan for an array or JSON Lines.
 The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
 The [JSON Lines filter](../../app/json-field.dx) parses its pointer and compacts an optional [default value](../guide/filters.md#stream-json-lines-and-csv) once before reading stdin.

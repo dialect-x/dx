@@ -331,6 +331,53 @@ A syntax error gives the UTF-16 offset in the document.
 If the input fails, earlier rows stay in the output and the command exits with status 1.
 Check the exit status before using the file as a complete export.
 
+## Edit a document or a stream of records
+
+The [JSON Patch filter](../../app/json-patch.dx) reads one document from stdin.
+Supply a [patch](../../.claude/skills/dx/references/standard-library/json-pointer.md#apply-a-json-patch) as a JSON array of operations.
+Use `test` before editing to ensure that the input still contains the value you expect.
+
+```sh
+printf '%s\n' '{"id":9007199254740993,"tags":["new"]}' |
+  ./dx run app/json-patch.dx '[
+    {"op":"test","path":"/id","value":9007199254740993.0},
+    {"op":"add","path":"/tags/-","value":"paid"}
+  ]'
+```
+
+```json
+{"id":9007199254740993,"tags":["new","paid"]}
+```
+
+A failed operation reports its zero-based index on stderr and produces no result for that document.
+Removing the root with `"path":""` produces no line.
+Replacing it with `null` produces a line containing `null`.
+
+Pass `--lines` to process JSON Lines or `--array` to edit each element of one array.
+Each resulting document occupies one output line, so the next filter can start before the array ends.
+Here the first item moves into its own column before the rest of the list is discarded.
+
+```sh
+printf '%s\n' '[{"order":9007199254740993,"items":["mug","tea"],"price":1.50},{"order":8,"items":["book"],"price":12}]' |
+  ./dx run app/json-patch.dx --array '[
+    {"op":"move","from":"/items/0","path":"/first"},
+    {"op":"remove","path":"/items"}
+  ]' |
+  ./dx run app/json-csv.dx order first price
+```
+
+```csv
+order,first,price
+9007199254740993,mug,1.50
+8,book,12
+```
+
+Use `set -o pipefail` in Bash to catch a failure in any stage.
+The first error stops processing and leaves earlier rows in the output.
+The default limit is 256 nested arrays or objects per document.
+Use `--max-depth N` to adjust it.
+Choose patches with care because repeated copies can increase the output size even at shallow depths.
+
 ## Process numbers
 
 The [rolling median](../../app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.

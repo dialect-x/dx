@@ -325,6 +325,45 @@ printf '%s' '{"x":23}]' >&3
 expect_line 23
 stop_session
 
+check_json_patch() {
+  local status=0
+  "$@" --help > out
+  grep -Fq 'Usage: json-patch [OPTIONS] <patch>' out
+  printf '{"id":9007199254740993,"tags":["a","b"]}' |
+    "$@" '[{"op":"test","path":"/id","value":9007199254740993.0},{"op":"move","from":"/tags/0","path":"/tags/1"}]' > out
+  printf '%s\n' '{"id":9007199254740993,"tags":["b","a"]}' | cmp - out
+  printf '[{"v":true},{"v":false}]' |
+    "$@" --array '[{"op":"copy","from":"/v","path":"/done"},{"op":"remove","path":"/v"}]' > out
+  printf '%s\n' '{"done":true}' '{"done":false}' | cmp - out
+  printf 'null' | "$@" '[{"op":"remove","path":""}]' | cmp - /dev/null
+  printf '{"id":9007199254740993}' |
+    "$@" '[{"op":"add","path":"/x","value":1},{"op":"test","path":"/id","value":9007199254740992}]' > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fq 'operation 1: test failed' err
+  status=0
+  printf '%s\n' '{"a":1}' '{"b":2}' '{"a":3}' |
+    "$@" --lines '[{"op":"remove","path":"/a"}]' > out 2> err || status=$?
+  [[ $status == 1 ]] || exit 1
+  printf '{}\n' | cmp - out
+  grep -Fq 'line 2, $: validation failed: "operation 0: path: missing field at token 1"' err
+  status=0
+  printf 'false' | "$@" --max-depth 0 '[{"op":"replace","path":"","value":[]}]' > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]] || exit 1
+  grep -Fq 'operation 0: JSON nesting limit exceeded' err
+  status=0
+  "$@" '[{"op":"remove","path":"bad"}]' < /dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'invalid patch: $[0]["path"]' err
+  status=0
+  "$@" --array --lines '[]' < /dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]] || exit 1
+  grep -Fq 'choose either --array or --lines' err
+}
+patch_script="$repo/app/json-patch.dx"
+check_json_patch "$repo/dx" run "$patch_script"
+"$repo/dx" build "$patch_script" -o json-patch.wasm
+check_json_patch wasmtime run -W gc=y,function-references=y,tail-call=y json-patch.wasm
+
 check_json_total() {
   local status=0
   "$@" --help > out

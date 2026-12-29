@@ -1,8 +1,8 @@
+(import shared/json-input)
 (import std/array)
 (import std/cli)
 (import std/command)
 (import std/csv)
-(import std/iter)
 (import std/json)
 (import std/json-pointer :as pointer)
 (import std/option)
@@ -46,23 +46,11 @@
       ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
       (variant _ Ok (new Projection keys decode)))))
 
-(fn/private (write-rows E) [(rows (iter/T (result/T csv/Row E))) (describe (-> E text/T))] unit/T
-  (iter/for-each rows (lambda [row]
-    (match row
-      ((Ok fields) (cli/println (csv/write-row fields)))
-      ((Err error) (do (cli/eprintln (describe error)) (cli/exit 1)))))))
-
 (fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T)] unit/T
-  (let/* [
-    (chunks (cli/stdin-chunks))
-    (decode (get projection decode))]
-    (do
-      (if omit-header () (cli/println (csv/write-row (get projection header))))
-      (if from-array
-        (write-rows (json/try-array-chunks chunks decode) (lambda [error]
-          (json/format-element-error error cli/format-stdin-error)))
-        (write-rows (json/try-lines chunks decode) (lambda [error]
-          (json/format-line-error error cli/format-stdin-error)))))))
+  (do
+    (if omit-header () (cli/println (csv/write-row (get projection header))))
+    (json-input/each (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
+      (lambda [fields] (cli/println (csv/write-row fields))))))
 
 ; Writes selected fields from JSON Lines or a JSON array as CSV with an optional header.
 ; Requires each key by default and writes null as an empty cell.
