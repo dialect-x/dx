@@ -30,6 +30,26 @@ Check the explicit memory export in the [declaring namespace](../../../../docs/s
 For a SQLite transaction helper, check the stored rows and [autocommit state](https://www.sqlite.org/c3ref/get_autocommit.html) after each failure.
 Exercise cleanup both when a savepoint is still active and when SQLite has already rolled back the transaction.
 
+### WIT interfaces
+
+Check the [declared package dependencies](../../../../docs/spec/components.md#declaring-wit-dependencies) from the project root and from a parent workspace.
+Select the target's own WIT package and let the resolver find its imports.
+Listing a dependency as an extra root can hide a missing edge.
+Compare `dx deps --wit` with `dx deps --wit --target app` when both commands select the same package and dependencies.
+
+For a [native provider](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/tools/test-host.sh), generate the host and [guest adapters](../../../../docs/spec/components.md#generating-all-adapter-modules) from the same contract.
+Run an independent command through the host, then inspect `wasm-tools component wit app.wasm`.
+For a full interface test, match retained methods by resource and name because two resources can both define `close`.
+Check runtime effects separately because the component can retain an unexecuted call.
+When composing providers, build a guest that uses both in one run and check which import fails when each is omitted.
+
+For a command that writes variable-length results, exercise the [WASI write limit](../../../../app/line-count/main.dx) with a multibyte character crossing the 4,096-byte boundary.
+Compare the complete output including its newline and reopen any persisted value with an independent client.
+
+Test early owner drops, explicit close errors and teardown after a trap.
+Run both a normal optimized host and a sanitizer build.
+A zero-initialized result slot in the [Wasmtime C caller](https://github.com/dialect-x/pkg/blob/bfa95df4c998953e651df2944c18643fb22f8f194ad2cc94e4dbcf70ee3a1f6e/incubator/tooling/wit-c/native/wit-command.c) avoids relying on a particular stack layout.
+
 ## Text builders and malformed UTF-16
 
 Before splitting a helper in [verified code](../../../../verify/README.md), check which source patterns and Wasm instructions the proof driver recognizes.
