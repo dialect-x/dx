@@ -18,6 +18,25 @@
       (match (trie/maybe-shortest-prefix tree "carpool") ((Some "ca") true) (_ false))
       (match (trie/maybe-longest-prefix tree "carp") ((Some "car") true) (_ false)))))
 
+(test "removal distinguishes complete keys from partial edges and split points"
+  (let tree (trie/of-iter (iter/of-array (array/literal _ "" "car" "carpet" "carpool" "dog")))
+    (and
+      (! (trie/remove tree "ca"))
+      (! (trie/remove tree "carp"))
+      (! (trie/remove tree "cargo"))
+      (trie/remove tree "car")
+      (! (trie/remove tree "car"))
+      (= (trie/size tree) 4)
+      (match (trie/completions tree "car" 4)
+        ((:array "carpet" "carpool") true)
+        (_ false))
+      (trie/remove tree "")
+      (trie/remove tree "carpet")
+      (trie/contains tree "carpool")
+      (trie/insert tree "car")
+      (trie/remove tree "dog")
+      (match (trie/prefixes tree "carpooling") ((:array "car" "carpool") true) (_ false)))))
+
 (test "the empty key is a prefix only at valid boundaries"
   (let tree (trie/create)
     (and
@@ -105,6 +124,51 @@
       (equal/same (trie/prefixes tree wrapped 2) matches)
       (equal/same (trie/maybe-shortest-prefix tree query) (array/maybe-get matches 0))
       (equal/same (trie/maybe-longest-prefix tree query) (array/maybe-get matches (- (array/length matches) 1))))))
+
+(test "removing internal keys and side branches restores one compressed edge"
+  (let/* [
+    (prefixes (array/init 90 (lambda [i] (text/repeat "a" (+ i 1)))))
+    (sides (array/map prefixes (lambda [s] (text/format s "z"))))
+    (key (text/repeat "a" 91))]
+    (array/all (array/literal _ prefixes sides) (lambda [keys]
+      (let tree (trie/of-iter (iter/of-array keys))
+        (and
+          (trie/insert tree key)
+          (array/all keys (lambda [k] (trie/remove tree k)))
+          (equal/same (trie/preview tree 1) (array/literal _ key))
+          (trie/remove tree key)
+          (= (trie/size tree) 0)
+          (trie/insert tree "")
+          (trie/remove tree "")))))))
+
+(test "a sparse branch keeps its last child when the split disappears"
+  (let/* [
+    (keys (array/init 512 (lambda [i] (ref/cast text/T (u16-array/literal 120 (+ 256 i))))))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (last (array/get keys 511))]
+    (and
+      (iter/all (iter/range 0 511) (lambda [i] (trie/remove tree (array/get keys i))))
+      (= (trie/size tree) 1)
+      (trie/contains tree last)
+      (equal/same (trie/completions tree "x" 1) (array/literal _ last)))))
+
+(test "mixed changes agree with a set and linear prefix scans after every operation" [seed]
+  (let/* [
+    (keys (array/literal _ "" "a" "an" "and" "ant" "antenna" "b" "ba" "🍋" "🍋a" "🍊" "中"))
+    (steps (gen/sample (gen/repeat (gen/both (gen/choose keys) (gen/choose (array/literal _ true false))) 40) seed))
+    (model ((set/create text/T)))
+    (tree (trie/create))]
+    (array/all steps (lambda [step]
+      (let/* [
+        ([key add] step)
+        (changed (if add (trie/insert tree key) (trie/remove tree key)))
+        (expected (if add (set/insert model key) (set/remove model key)))
+        (sorted (set/values model))]
+        (and
+          (equal/same changed expected)
+          (= (trie/size tree) (set/size model))
+          (equal/same (trie/completions tree "" 32) sorted)
+          (agrees tree sorted key)))))))
 
 (test "key previews visit stored prefixes before extensions and never expose split nodes"
   (let/* [
