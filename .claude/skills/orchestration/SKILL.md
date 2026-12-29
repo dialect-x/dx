@@ -91,6 +91,9 @@ For a `match` arm that needs the original value, include a [catch-all binding](.
 
 When changing a traversal, give the worker both visit orders and one syntax example.
 Ask for the smallest input with [different first errors](../../../compiler/program.test.dx) and check both predictions with separate builds.
+For a self-contained dependency graph, give the worker the edge order and propagation rule with file access and tools disabled.
+Ask for the first result that changes if propagation stops after one edge.
+Replay the existing tests and the [new case](../../../tests/wasm/calls/callback.dx) on the original implementation and a copy that stops early.
 Keep short tests that combine mutations and nested ranges local.
 For a proposed sequence of mutations, check each call’s return type and trace the expected state after each write.
 For range writes, vary the destination offset independently and check untouched bytes on both sides.
