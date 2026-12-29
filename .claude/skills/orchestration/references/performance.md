@@ -23,6 +23,9 @@ If system CPU time rises while a command waits for input, sample the process and
 If an unchanged workload appears to regress, include a second copy of the original build with its own warm cache.
 Rotate the three builds through all six orders and compare the measured change with the spread between identical builds.
 
+When comparing incremental updates with a rebuild, measure a small edit, half the collection and a large batch.
+State whether the caller already knows the survivors and check every surviving value outside the timer.
+
 For [benchmarks with expected sizes](../../../../bench/workloads.md#utf-8-encoding), type-check the driver and calculate the expected counts independently.
 Change one expectation at a time and verify that the run fails at the corresponding row.
 
@@ -33,6 +36,12 @@ Swap the launchers and time plain scripts separately from `--grants` because a p
 
 For [reader allocation checks](../../../../bench/workloads.md#wasm-exports-and-sections) and [checks for intermediate copies](../../../../tests/wasm/arrays/small-heap.dx), run each case in a fresh instance with collection disabled.
 Use the same fixture and compiler for both library revisions and confirm that the extra allocation fails at the chosen limit and succeeds when the heap grows.
+
+For retained storage, keep collection enabled in [`run_fixed_heap`](../../../../tests/wasm/group.sh).
+Keep the data structure reachable while removing entries that share large buffers, such as [trie labels](../../../../std/radix-trie.dx).
+Disable the release step and check that only the modified version exhausts the small heap.
+Run both versions again with a larger heap and verify that both pass.
+If the [adapter driver fails to link](../../dx-compiler/references/backend/aggregates.md), check its seed before adjusting the heap.
 
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
