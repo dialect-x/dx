@@ -83,3 +83,17 @@
 (fn fan-out [(x i32/T)] i32/T
   (+ (+ (advance x increment) (observed x increment))
     (+ (combined x increment) (backwards x))))
+
+(fn/private cycle-start [(step (-> i32/T i32/T)) (x i32/T) (n i32/T)] i32/T
+  (if (> n 0) (cycle-branch step x (- n 1)) (visit (step x))))
+
+(fn/private cycle-branch [(step (-> i32/T i32/T)) (x i32/T) (n i32/T)] i32/T
+  (if (> n 1) (cycle-start step x (- n 1))
+    (if (= n 1) (cycle-exit step x 0) (visit (step x)))))
+
+(fn/private cycle-exit [(step (-> i32/T i32/T)) (x i32/T) (n i32/T)] i32/T
+  (if (> n 0) (cycle-start decrement x 2) (visit (step x))))
+
+; Reaches the last callback through two forwarding edges after the first target changes.
+(fn cycle [(x i32/T)] i32/T
+  (+ (+ (cycle-start increment x 0) (cycle-branch increment x 2)) (cycle-exit increment x 1)))
