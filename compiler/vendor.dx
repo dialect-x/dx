@@ -108,7 +108,7 @@
       (if (= (map/size snapshots) 1) " library and " " libraries and ")
       (map/size files) (if (= (map/size files) 1) " file" " files")))))
 
-; Checks and exports read the vendor tree. Only staging reads the installed cache.
+; Checks or exports vendored packages or stages a vendor tree from installed snapshots.
 (fn main [] unit/T
   (let mode (match (cli/args)
     ((:array "check") (variant Mode Check))

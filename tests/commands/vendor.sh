@@ -75,8 +75,7 @@ reject_vendor export 'Git dependency content differs from dx.lock'
 [[ ! -e export ]]
 mv ../original.dx vendor/drawing/src/panel.dx
 
-# Only vendored bytes and pins remain. Compare with the locked export,
-# then restore the nested source tree for an offline consumer.
+# Compare the vendored files with the locked export before restoring the nested source tree offline.
 cp -R pins ../inputs
 verify . export
 diff -r ../expected export

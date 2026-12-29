@@ -21,9 +21,8 @@ Run `./dx test support` from the checkout root.
 
 ## Sharing a vendored copy
 
-To prepare an [offline export](../docs/spec/dependencies.md#exporting-reviewed-snapshots)
-without Git or a populated cache, copy just the pins and vendor tree
-into a private directory. Run the exporter from this checkout.
+To prepare an [offline export](../docs/spec/dependencies.md#exporting-reviewed-snapshots) without Git or a populated cache, copy the pins and vendor tree into a private directory.
+Run the exporter from this checkout.
 
 ```sh
 work=$(mktemp -d)
@@ -34,10 +33,10 @@ cp -R support/vendor "$work/"
 ./dx fetch --locked --from "$work/export" "$work/pins"
 ```
 
-The exporter applies the same checks as `check`, then writes the
-verified sources to a new `export` directory grouped by digest.
-It refuses to reuse an existing directory. Share only a successful
-export. Each recipient verifies it against their own manifest and lock.
+The exporter runs the same checks as `check` and writes the verified sources to a new `export` directory grouped by digest.
+It refuses to reuse an existing directory.
+A failed write can leave a partial directory, so share the export only after the command succeeds.
+Each recipient verifies the files against their own manifest and lock.
 
 ## Updating offline packages
 
