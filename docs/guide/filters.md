@@ -331,6 +331,38 @@ A syntax error gives the UTF-16 offset in the document.
 If the input fails, earlier rows stay in the output and the command exits with status 1.
 Check the exit status before using the file as a complete export.
 
+## Combine files and stdin
+
+With a current checkout, repeat `--input FILE` or `-i FILE` to process files in argument order.
+The [JSON to CSV](../../app/json-csv.dx) and [JSON Patch](../../app/json-patch.dx) commands read stdin when no inputs are listed.
+Use `-i -` once to insert stdin between files.
+Each file gets its own parser and the CSV header appears once.
+
+The following Bash example reads an array from each source.
+The directory grant applies only to files inside the temporary directory.
+
+```bash
+logs=$(mktemp -d)
+printf '%s' '[{"id":1,"name":"east"}]' > "$logs/first.json"
+printf '%s' '[{"id":3,"name":"west"}]' > "$logs/last.json"
+printf '%s' '[{"id":2,"name":"desk,1"}]' |
+  ./dx run --read-dir "$logs" app/json-csv.dx --array \
+    -i first.json -i - -i last.json id name
+```
+
+```csv
+id,name
+1,east
+2,"desk,1"
+3,west
+```
+
+Each input can end without a newline.
+Line numbers, array indices and byte offsets start over for each source.
+A failed file is named on stderr and the command exits with status 1 after closing it.
+Earlier output remains available and later inputs stay unopened.
+Listing stdin twice is a usage error with status 2 before any output.
+
 ## Edit a document or a stream of records
 
 The [JSON Patch filter](../../app/json-patch.dx) reads one document from stdin.

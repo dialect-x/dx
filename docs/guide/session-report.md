@@ -62,6 +62,7 @@ The printed list still includes all three pins.
 ## Rebuild after disconnecting
 
 The program passes raw bytes from stdin to the reader.
+With a current checkout, [`cli/fold-input`](../../.claude/skills/dx/references/commands/streams.md#read-a-file-or-stdin) returns a read or parser error to `main`, where `cli/or-exit` reports it once.
 It writes the CSV header once and sends each usage update to stdout as soon as the message is complete.
 The reader accepts a final record without a newline and reports malformed input with a line number.
 
@@ -69,23 +70,13 @@ The reader accepts a final record without a newline and reports malformed input 
 cat > publisher/main.dx <<'DX'
 (import meter/report)
 (import std/cli)
-(import std/result)
-(import std/text)
-
-(fn/private (require T) [(outcome (result/T T text/T))] T
-  (match outcome
-    ((Ok value) value)
-    ((Err message) (do (cli/eprintln message) (cli/exit 1) (trap)))))
 
 ; Prints one CSV record per session usage update.
 (fn main [] unit/T
-  (let stream (require (report/create cli/println))
+  (let stream (cli/or-exit (report/create cli/println))
     (do
-      (require (result/map-error
-        (cli/fold-stdin () (lambda [_ bytes]
-          (do (require (report/feed stream bytes)) (variant _ Ok ()))))
-        (lambda [code] (text/format "cannot read stdin (errno " code ")"))))
-      (require (report/finish stream)))))
+      (cli/or-exit (cli/fold-input "-" () (lambda [_ bytes] (report/feed stream bytes))))
+      (cli/or-exit (report/finish stream)))))
 DX
 "$root/dx" build publisher/main.dx -o expected.wasm
 cp publisher/{lib.dx,main.dx,dx.lock} receiver/

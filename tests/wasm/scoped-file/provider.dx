@@ -1,5 +1,6 @@
 (import std/cli)
 (import std/result)
+(import std/text)
 ; Supplies the callback result or throws through the finalizer.
 (import/fn callback "test" "callback" [] i32/T)
 (fn/private use [(f cli/File)] (result/T i32/T i32/T)
@@ -44,6 +45,33 @@
 (fn fold [] i64/T
   (match (cli/fold-file "file" (i64/from-i32 1) step)
     ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
+(fn/private count [(n i32/T) (bytes byte-array/T)] (result/T i32/T text/T)
+  (if (< (callback) 0) (raise "stop")
+    (variant _ Ok (+ n (byte-array/length bytes)))))
+
+; Separates typed consumer failures from host errors during the fold.
+(fn typed [] i32/T
+  (match (cli/fold-input "file" 0 count)
+    ((Ok n) n)
+    ((Err (Io "file" code)) (- 0 code))
+    ((Err (Consumer "file" "stop")) -1000)
+    (_ (trap))))
+
+; Checks that the borrowed reader cannot reach a descriptor after the scope ends.
+(fn escaped [] i32/T
+  (match (cli/with-input "file" (lambda [read] (variant (result/T cli/Reader text/T) Ok read)))
+    ((Ok read) (match (read) ((Err code) code) (_ (trap))))
+    (_ (trap))))
+
+; Reads one chunk without pulling a second chunk or waiting for EOF.
+(fn first [] i32/T
+  (match (cli/with-input "file" (lambda [read]
+    (let chunk (try/result (read)) (variant _ Ok (byte-array/length chunk)))))
+    ((Ok n) n)
+    ((Err (Io "file" code)) (- 0 code))
+    ((Err (Consumer "file" code)) (- -1000 code))
+    (_ (trap))))
+
 (fn/private fill [(bytes byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length bytes)) bytes
     (do (byte-array/set bytes i i) (fill bytes (+ i 1)))))

@@ -27,6 +27,8 @@
   :wasm/type (FnRef text/T bool/T unit/T))
 ; Folds lines from standard input.
 (import/fn run "provider" "run" [] i64/T)
+; Folds binary input with a typed stop condition.
+(import/fn typed "provider" "typed" [] i32/T)
 ; Folds lines from a file.
 (import/fn file "provider" "file" [] i64/T)
 ; Reads binary input up to the supplied limit.
@@ -220,6 +222,15 @@
     (n (byte-array/length bytes))
     (empty (byte-array/literal))]
     (do
+      (h/begin (array/literal _ (part "a") (part "bc") (eof)) empty)
+      (h/expect (= (typed) 3))
+      (h/finish)
+      (h/begin (array/literal _ (part "a") (error 5)) empty)
+      (h/expect (= (typed) -5))
+      (h/finish)
+      (h/begin (array/literal _ (raw (byte-array/literal 0 1))) empty)
+      (h/expect (= (typed) -1000))
+      (h/finish)
       (fold (array/literal _ (eof)) 0 empty)
       (iter/for-each (iter/range 1 n) (lambda [i]
         (fold (append (split bytes i) (eof)) 5 (normalized))))

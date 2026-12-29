@@ -364,6 +364,55 @@ check_json_patch "$repo/dx" run "$patch_script"
 "$repo/dx" build "$patch_script" -o json-patch.wasm
 check_json_patch wasmtime run -W gc=y,function-references=y,tail-call=y json-patch.wasm
 
+# Each file has its own decoder, record numbers and end of input.
+mkdir json-inputs
+printf '%s' '{"x":9007199254740993}' > json-inputs/first
+printf '%s\r' '{"x":"red,🙂"}' > 'json-inputs/other file'
+printf '{"x":4}\n\377' > json-inputs/broken
+printf '%s' '[{"x":7}]' > json-inputs/array
+printf '%s' '[{"x":8},{}]' > json-inputs/bad-array
+check_file_projection() {
+  local status=0
+  printf '%s' '{"x":1.000}' | "$@" -i first --input - --input 'other file' x > out
+  printf '%s\n' x 9007199254740993 1.000 '"red,🙂"' | cmp - out
+  "$@" --array -i array -i array x </dev/null > out
+  printf 'x\n7\n7\n' | cmp - out
+  "$@" --array -i array -i bad-array -i missing x </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'x\n7\n8\n' | cmp - out
+  printf '%s\n' 'bad-array: array index 1, $["x"]: missing field' | cmp - err
+  status=0
+  "$@" -i first -i broken -i missing x </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'x\n9007199254740993\n4\n' | cmp - out
+  printf 'broken: line 2: invalid UTF-8 at byte 8\n' | cmp - err
+  status=0
+  "$@" -i first -i - -i - x </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'json-csv: only one input can be stdin' err
+}
+check_file_patch() {
+  local status=0
+  printf '%s' '{"x":5}' | "$@" -i first -i - '[{"op":"move","from":"/x","path":"/y"}]' > out
+  printf '%s\n' '{"y":9007199254740993}' '{"y":5}' | cmp - out
+  "$@" --lines -i first -i broken '[]' </dev/null > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '%s\n' '{"x":9007199254740993}' '{"x":4}' | cmp - out
+  printf 'broken: line 2: invalid UTF-8 at byte 8\n' | cmp - err
+}
+grant=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir json-inputs::.)
+check_file_projection "${grant[@]}" json-csv.wasm
+check_file_patch "${grant[@]}" json-patch.wasm
+status=0
+wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y json-csv.wasm -i first --no-header x </dev/null > out 2> err || status=$?
+[[ $status == 1 && ! -s out ]]
+grep -Eq '^first: input error [0-9]+$' err
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build --read-dir json-inputs "$projection" --format native -o files-to-csv
+  check_file_projection env -i PATH=/nonexistent ./files-to-csv
+  check_file_patch "$repo/dx" run --read-dir json-inputs "$patch_script"
+fi
+
 check_json_total() {
   local status=0
   "$@" --help > out

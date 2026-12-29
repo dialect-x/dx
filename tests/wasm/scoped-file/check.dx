@@ -20,6 +20,12 @@
 (import/fn range-length "provider" "range-length" [i64/T i32/T] i32/T)
 ; Accumulates the lengths of successive reads.
 (import/fn fold "provider" "fold" [] i64/T)
+; Folds chunks with a separate type for consumer errors.
+(import/fn typed "provider" "typed" [] i32/T)
+; Reads an escaped reader after close.
+(import/fn escaped "provider" "escaped" [] i32/T)
+; Processes the first chunk of an input.
+(import/fn first "provider" "first" [] i32/T)
 
 (fn/private bounded [(limit i32/T) (events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
   (do
@@ -113,6 +119,33 @@
     (h/finish)
     (h/begin "orbc" (array/literal _ 1) :closing 29 :callback -17)
     (h/expect (i64/= (fold) (i64/from-i32 -17)))
+    (h/finish)
+    (h/begin "o" (array/literal _) :opening 44)
+    (h/expect (= (typed) -44))
+    (h/finish)
+    (h/begin "orbrbrc" (array/literal _ 2 3 0))
+    (h/expect (= (typed) 5))
+    (h/finish)
+    (h/begin "orc" (array/literal _ 0) :closing 29)
+    (h/expect (= (typed) -29))
+    (h/finish)
+    (h/begin "orc" (array/literal _ -5) :closing 29)
+    (h/expect (= (typed) -5))
+    (h/finish)
+    (h/begin "orbc" (array/literal _ 1) :closing 29 :callback -17)
+    (h/expect (= (typed) -1000))
+    (h/finish)
+    (h/begin "orbc" (array/literal _ 1) :closing 29 :throwing true)
+    (h/throws typed)
+    (h/finish)
+    (h/begin "orc" (array/literal _ 3))
+    (h/expect (= (first) 3))
+    (h/finish)
+    (h/begin "orc" (array/literal _ -5) :closing 29)
+    (h/expect (= (first) -1005))
+    (h/finish)
+    (h/begin "oc" (array/literal _))
+    (h/expect (= (escaped) 8))
     (h/finish)
     true))
 

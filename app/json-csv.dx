@@ -46,22 +46,23 @@
       ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
       (variant _ Ok (new Projection keys decode)))))
 
-(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T)] unit/T
+(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files (array/T text/T))] unit/T
   (do
     (if omit-header () (cli/println (csv/write-row (get projection header))))
-    (json-input/each (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
-      (lambda [fields] (cli/println (csv/write-row fields))))))
+    (json-input/each files (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
+      (lambda [fields] (variant _ Ok (cli/println (csv/write-row fields)))))))
 
 ; Writes selected fields from JSON Lines or a JSON array as CSV with an optional header.
 ; Requires each key by default and writes null as an empty cell.
 (fn main [] unit/T
-  (cli/parse-as "json-csv" "Convert JSON values on stdin to CSV. Null becomes an empty cell."
-    (command/combine3
+  (cli/parse-as "json-csv" "Convert JSON from stdin or files to CSV. Null becomes an empty cell."
+    (command/combine4
       (command/validate (command/combine3
         (command/rest "key" "Scalar field, in output order." :required true)
         (command/option "missing" :help "Use this text for absent fields. By default every field is required.")
         (command/flag "pointer" :help "Interpret each column as a JSON Pointer and keep its spelling in the header.")
         choose))
       (command/flag "no-header" :help "Write only data rows.")
-      (command/flag "array" :help "Read a single JSON array instead of JSON Lines.")
+      (command/flag "array" :help "Read a JSON array per input instead of JSON Lines.")
+      (json-input/inputs)
       run)))

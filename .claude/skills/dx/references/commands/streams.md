@@ -41,6 +41,29 @@ File reads use the directory grant and close the descriptor before returning.
 A failed close replaces a successful read.
 An earlier read or decoding error takes precedence.
 
+## Read a file or stdin
+
+Use `(cli/fold-input path initial step)` to process binary chunks with a typed consumer error.
+Pass `"-"` for stdin or a path relative to the granted directory for a file.
+Use `"./-"` for a file named `-`.
+The callback receives the accumulator and up to 4096 bytes per step.
+An empty input returns the initial value without calling the step.
+
+A step returning `(result/T Acc E)` gives the fold type `(result/T Acc (cli/InputError E))`.
+Match `(Io path code)` for an open, read or close failure or `(Consumer path cause)` for the first step error.
+The file closes on success, error or exception and stdin stays open.
+An earlier failure takes precedence over a close failure.
+When `E` implements `text/Display`, `cli/or-exit` includes the file name and keeps the original message for stdin.
+See the [session report](../../../../../docs/guide/session-report.md#rebuild-after-disconnecting) for a binary parser that can reject a chunk.
+
+For a pull parser, use `(cli/with-input path use)` and consume the input inside the callback.
+The supplied `cli/Reader` takes no arguments and returns `(result/T byte-array/T i32/T)`.
+An empty array marks EOF.
+The [JSON filters](../../../../../app/shared/json-input.dx) pass this reader to `utf8/read-chunks`.
+They can stop after a decoding error without reading the rest of the file.
+In `with-input`, `Io` covers opening and closing, while `Consumer` carries any callback error, including a read failure the callback returns.
+An escaped file reader returns error 8 after the callback ends.
+
 Use `(cli/fold-stdin initial step)` to process binary stdin in chunks.
 Each successful step supplies the accumulator for the next chunk.
 EOF returns the last accumulator, including the initial value for empty input.

@@ -1,4 +1,5 @@
 (import shared/json-input)
+(import std/array)
 (import std/cli)
 (import std/command)
 (import std/json)
@@ -22,28 +23,29 @@
   (if (and lines items) (raise "choose either --array or --lines")
     (variant _ Ok (if lines (variant _ Lines) (if items (variant _ Array) (variant _ Document))))))
 
-(fn/private run [(plan patch/T) (source json-input/Mode) (depth i32/T)] unit/T
-  (json-input/each source
+(fn/private run [(plan patch/T) (source json-input/Mode) (depth i32/T) (files (array/T text/T))] unit/T
+  (json-input/each files source
     (lambda [value]
       (result/map-error (patch/edit plan value depth)
         (lambda [error] (variant json/DecodeError Validation (text/of error)))))
     (lambda [output]
       (match output
-        ((None) ())
+        ((None) (variant _ Ok ()))
         ((Some value)
           (match (json/write value)
-            ((Ok s) (cli/println s))
-            ((Err _) (do (cli/eprintln "could not encode the edited document") (cli/exit 1)))))))))
+            ((Ok s) (variant _ Ok (cli/println s)))
+            ((Err _) (raise "could not encode the edited document"))))))))
 
 ; Applies one JSON Patch to a document or independently to each input record.
 ; Writes one line per resulting document and skips removed roots.
 (fn main [] unit/T
-  (cli/parse-as "json-patch" "Apply a JSON Patch to stdin and print each result as one JSON line."
-    (command/combine3
+  (cli/parse-as "json-patch" "Apply a JSON Patch to stdin or files and print each result as one JSON line."
+    (command/combine4
       (operations)
       (command/validate (command/combine
         (command/flag "lines" :help "Edit one JSON document per line.")
         (command/flag "array" :help "Edit each element of a top-level array.")
         mode))
       (depth-limit)
+      (json-input/inputs)
       run)))

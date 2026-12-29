@@ -650,22 +650,66 @@
                 (if (= error 0) (variant _ Ok ())
                   (discard-stage directory n (variant _ Rename error)))))))))))
 
-(fn/private (fold-chunks Acc) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
-  (let chunk (try/result (read-descriptor fd))
+; Reads the next binary chunk or returns an empty array at EOF.
+(type/alias Reader (-> (result/T byte-array/T i32/T)))
+
+; Names the failing input and distinguishes host errors from errors returned by a consumer.
+(enum (InputError E) (Io text/T i32/T) (Consumer text/T E))
+
+(fn/private (display-input-error (E text/Display)) [(error (InputError E))] text/T
+  (match error
+    ((Io path code)
+      (if (text/= path "-") (text/format "stdin error " code)
+        (text/format path ": input error " code)))
+    ((Consumer path cause)
+      (if (text/= path "-") (text/of cause) (text/format path ": " cause)))))
+
+(impl text/Display InputError (display display-input-error))
+
+(fn/private (with-source Item E) [(path text/T) (use (-> File (result/T Item E)))
+  (io-error (-> i32/T E))] (result/T Item E)
+  (if (text/= path "-") (use (new File 0))
+    (scoped-file (open-read path) use io-error)))
+
+; Lends a chunk reader for a granted file or for stdin when the path is `-`.
+; Closes the file after the callback, including on error or exception, and leaves stdin open.
+; Returns open and close failures as `Io` and preserves the callback's first error as `Consumer`.
+(fn (with-input Item E) [(path text/T) (use (-> Reader (result/T Item E)))] (result/T Item (InputError E))
+  (with-source path
+    (lambda [file] (result/map-error (use (lambda [] (read-file file)))
+      (lambda [cause] (variant (InputError E) Consumer path cause))))
+    (lambda [code] (variant (InputError E) Io path code))))
+
+(fn/private (fold-chunks Acc E) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc E)))
+  (io-error (-> i32/T E))] (result/T Acc E)
+  (let chunk (try/result (read-descriptor fd) :map-error io-error)
     (if (= (byte-array/length chunk) 0) (variant result/T Ok acc)
       (let next (try/result (step acc chunk))
-        (fold-chunks fd next step)))))
+        (fold-chunks fd next step io-error)))))
 
 ; Processes binary standard input with bounded reads.
 ; Passes each chunk to the accumulator and stops on the first error.
 (fn (fold-stdin Acc) [(initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
-  (fold-chunks 0 initial step))
+  (fold-chunks 0 initial step (lambda [code] code)))
 
 ; Reduces a binary file without loading it all at once.
 ; Opens the path, folds successive chunks and closes the file.
 (fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
-  (with-open-read path (lambda [(file File)] (result/T Acc i32/T)
-    (fold-chunks (get file fd) initial step))))
+  (with-open-read path (lambda [file]
+    (fold-chunks (get file fd) initial step (lambda [code] code)))))
+
+; Folds binary chunks from a granted file or from stdin for `-`.
+; Stops at the first read or consumer error and closes the file before returning.
+; Preserves the typed consumer error even if closing fails.
+(fn (fold-input Acc E) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc E)))]
+  (result/T Acc (InputError E))
+  (let io-error (lambda [(code i32/T)] (InputError E) (variant _ Io path code))
+    (with-source path
+      (lambda [file]
+        (fold-chunks (get file fd) initial (lambda [acc chunk]
+          (result/map-error (step acc chunk) (lambda [cause] (variant (InputError E) Consumer path cause))))
+          io-error))
+      io-error)))
 
 ; Distinguishes an input size limit from an operating system error.
 (enum ByteReadError (Io i32/T) (InputLimit))

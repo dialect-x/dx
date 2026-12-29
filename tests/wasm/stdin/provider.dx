@@ -59,6 +59,18 @@
 ; Folds standard input until an error, a stop request or EOF.
 (fn run [] i64/T (status (cli/fold-stdin-lines 0 step)))
 
+(fn/private count [(total i32/T) (bytes byte-array/T)] (result/T i32/T text/T)
+  (if (= (byte-array/get bytes 0) 0) (raise "stop")
+    (variant _ Ok (+ total (byte-array/length bytes)))))
+
+; Stops before any further read when a chunk starts with zero.
+(fn typed [] i32/T
+  (match (cli/fold-input "-" 0 count)
+    ((Ok n) n)
+    ((Err (Io "-" code)) (- 0 code))
+    ((Err (Consumer "-" "stop")) -1000)
+    (_ (trap))))
+
 ; Folds lines from a named file.
 (fn file [] i64/T (status (cli/fold-file-lines "lines" 0 step)))
 

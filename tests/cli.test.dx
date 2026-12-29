@@ -18,6 +18,18 @@
 (test "a line read error includes the host code"
   (text/= (text/of (variant (cli/LineError text/T) Io 8)) "input error 8"))
 
+(test "a file failure keeps its path and the consumer's exact wording"
+  (text/= (text/of (variant (cli/InputError BadField) Consumer "day 2" (new BadField 3)))
+    "day 2: bad field 3"))
+
+(test "a stdin consumer supplies the entire diagnostic"
+  (text/= (text/of (variant (cli/InputError BadField) Consumer "-" (new BadField 4))) "bad field 4"))
+
+(test "a read failure names the input and host code"
+  (and
+    (text/= (text/of (variant (cli/InputError text/T) Io "-" 5)) "stdin error 5")
+    (text/= (text/of (variant (cli/InputError text/T) Io "a" 7)) "a: input error 7")))
+
 (test "a line decoding error keeps its full byte offset"
   (text/= (text/of (variant (cli/LineError text/T) InvalidUtf8 (i64/literal "4294967297")))
     "invalid UTF-8 at byte 4294967297"))
