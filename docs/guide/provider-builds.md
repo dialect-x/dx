@@ -6,7 +6,7 @@ A warehouse builds a label printer for three Linux targets.
 The packing station needs only the ARM64 build for glibc and the x86-64 build for musl.
 Send three small inventories first, check both requests together and transfer the two chosen builds against the same source lock.
 
-Use the development checkout of dX and Clang with the x86-64 and AArch64 targets.
+Use [dX v0.21.0](../../releases/v0.21.0.md) or later and Clang with the x86-64 and AArch64 targets.
 Start in an empty directory and follow [Prepare the provider](../../releases/v0.19.0.md#prepare-the-provider) and [Record the warehouse build](../../releases/v0.19.0.md#record-the-warehouse-build) from the printer example.
 Stop in `warehouse/office` after building `expected.wasm`.
 Continue here in the same Bash shell.

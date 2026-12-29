@@ -349,7 +349,7 @@ It leaves the project’s lock and snapshots unchanged.
 
 #### Skipping snapshots the receiver already has
 
-With a current checkout, add `--since-lock FILE` after the export destination to [send just the new snapshots](../guide/package-updates.md#send-only-new-snapshots).
+With dX v0.21.0 or later, add `--since-lock FILE` after the export destination to [send just the new snapshots](../guide/package-updates.md#send-only-new-snapshots).
 Pass the receiver's earlier `dx.lock` relative to the calling directory or use `-` to read it from stdin.
 The [baseline reader](../../compiler/lock-change.dx) checks the earlier document, inventories and dependency graph as it would for a lock comparison.
 It does not read the earlier snapshots.

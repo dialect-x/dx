@@ -45,7 +45,7 @@ After review, `dx fetch --accept-lock FILE` [rechecks and installs the reviewed 
 Use `dx deps --compare-lock FILE [DIR]` to [review changed Git pins and nickname bindings](docs/spec/dependencies.md#comparing-git-locks) against an earlier lock offline.
 With v0.20.0 or later, add `--observe-at TIME` to record changed Git pins or `--min-age 48h --as-of TIME --observations FILE` to [check how long the consumer has known each one](docs/spec/dependencies.md#checking-the-age-of-git-pins).
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
-With a current checkout, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
+With dX v0.21.0 or later, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
@@ -216,7 +216,7 @@ The [v0.20.0 release](https://github.com/dialect-x/dx/releases/tag/v0.20.0) lets
 Try the [box office example](releases/v0.20.0.md) or the [shipping walkthrough](docs/guide/package-updates.md) for indirect dependencies and offline acceptance.
 
 For [v0.21.0](docs/spec/milestones.md#v0210-release-milestone), [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
-Export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
+Follow the [release example](releases/v0.21.0.md) to export inventories separately, review exact triples and profiles together and check the original inventory on both export and import.
 Keep the source lock unchanged and refuse a changed publication or delivery.
 Verify the workflow with an upgrade from v0.20.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
