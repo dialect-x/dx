@@ -226,6 +226,9 @@ Run `tests/run-wasm.sh trait-objects` to check [packed dispatch](../../tests/was
 The [diamond fixture](../../tests/wasm/trait-objects/diamond/main.dx) mutates a shared receiver and reads it through both inherited methods.
 
 The [continuation checks](../../tests/signatures.mjs) exercise partial binding, imported tags, aliased reply types and native reply destructuring.
+Run `tests/commands.sh continuations-emission` to validate the generated modules and check their return values and traps.
+When ARM64 Wasmtime reports that its compiler lacks stack switching, the runner cross-compiles those modules for x86-64 and reports how many went unexecuted.
+Run the same group on x86-64 for execution coverage.
 The [program tests](../../compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.
 
 The [import tests](../../tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
