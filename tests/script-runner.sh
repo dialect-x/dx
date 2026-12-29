@@ -666,7 +666,18 @@ all first script tests/first.sh --native
 all second script tests/second.sh
 all model script tests/flags.sh --compiler
 native extra bash extra.sh
+linux-amd64 local-host bash extra.sh
 GROUPS
+# A named Linux group stays in Bash only on a supported host.
+status=0
+calls="$work/local-calls" bash "$runner" "${selected[@]}" local-host --native > local-output || status=$?
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  [[ $status == 0 && ! -e local-calls ]] || exit 1
+  printf '%s\n' extra 'dX command checks passed' | cmp - local-output
+else
+  [[ $status == 39 && ! -s local-output ]] || exit 1
+  printf '%s\n' "${runner%.sh}.mjs" "${selected[@]}" local-host --native | cmp - local-calls
+fi
 bash "$runner" --scripts --native "${selected[@]}" --jobs 2 > scripts
 printf '%s\n' "$candidate" --native second --compiler "$candidate" 'dX command checks passed' | cmp - scripts
 # An attempted fallback must fail this run even if a script ignores the error.

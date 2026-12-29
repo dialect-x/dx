@@ -55,11 +55,12 @@ try {
   assert.ok(available.includes('run-map'))
   for (const name of Object.keys(standaloneEditGroups)) assert.ok(available.includes(name), name)
   for (const name of emissionGroups) assert.ok(available.includes(name + '-emission'), name)
-  const native = ['process-host', 'capabilities']
-  if (process.platform === 'linux' && process.arch === 'x64') native.push('check-session', 'eval-terminal')
-  for (const group of native) {
-    assert.ok(!available.includes(group))
-    assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
+  const native = run(...selected, '--native', '--list').stdout.trim().split('\n')
+  const linuxAmd64 = process.platform === 'linux' && process.arch === 'x64'
+  const linuxGroups = ['checkout-commands', 'eval-terminal', 'check-session', 'test-host', 'tcp', 'listener', 'capabilities']
+  for (const group of ['component-host', 'process-host', ...linuxGroups]) {
+    assert.ok(!available.includes(group), group)
+    assert.equal(native.includes(group), linuxAmd64 || !linuxGroups.includes(group), group)
   }
   assert.deepEqual(listing.stdout.trim().split('\n'), available)
   assert.equal(run('self-host').status, 2)
@@ -108,19 +109,24 @@ try {
   assert.equal(exportsRun.status, 0, exportsRun.stderr)
   assert.deepEqual(JSON.parse(exportsRun.stdout.split('\n')[0]), ['--exports', '--compiler', compiler, '--jobs', '3'])
   copyFileSync(new URL('run-wasm.sh', import.meta.url), join(cwd, 'tests/run-wasm.sh'))
-  if (native.includes('check-session')) {
-    copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/build-session.mjs'), constants.COPYFILE_EXCL)
+  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/build-session.mjs'), constants.COPYFILE_EXCL)
+  if (linuxAmd64) {
     const split = run(...selected, '--native', '--jobs', '1', 'check-session', 'build-session')
     assert.equal(split.status, 0, split.stderr)
     assert.deepEqual(split.stdout.trim().split('\n'), [
       JSON.stringify(['--compiler', compiler, '--native-check', '1']),
       JSON.stringify(['--compiler', compiler, '--native', '1']), 'dX command checks passed',
     ])
+    copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/test-host.mjs'), constants.COPYFILE_EXCL)
+    const host = run(...selected, '--native', '--jobs', '2', '--timings', 'test-host')
+    assert.equal(host.status, 0, host.stderr)
+    assert.deepEqual(JSON.parse(host.stdout.split('\n')[0]), ['--timings', '--jobs', '2'])
+  } else {
+    const build = run(...selected, '--native', '--jobs', '2', 'build-session')
+    assert.equal(build.status, 0, build.stderr)
+    assert.deepEqual(JSON.parse(build.stdout.split('\n')[0]), ['--compiler', compiler, '--native', '2'])
+    assert.equal(run(...selected, '--native', 'test-host').status, 2)
   }
-  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/test-host.mjs'), constants.COPYFILE_EXCL)
-  const host = run(...selected, '--native', '--jobs', '2', '--timings', 'test-host')
-  assert.equal(host.status, 0, host.stderr)
-  assert.deepEqual(JSON.parse(host.stdout.split('\n')[0]), ['--timings', '--jobs', '2'])
   function wasm(...args) {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }

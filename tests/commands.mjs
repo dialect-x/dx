@@ -84,7 +84,7 @@ if (!Number.isSafeInteger(jobs) || jobs < 1) {
 }
 if (values.jobs !== undefined) groups.get('command-exports').push('--jobs', String(jobs))
 if (values.native && values.jobs !== undefined) {
-  groups.get('test-host').push('--jobs', String(jobs))
+  groups.get('test-host')?.push('--jobs', String(jobs))
   groups.get('check-session')?.push(String(jobs))
   groups.get('build-session').push(String(jobs))
 }
