@@ -1,7 +1,7 @@
 # Applications
 
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
-Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
+Build the [text extension](extension.dx) with `./dx build --module app/extension.dx` and [edit a series of documents](../docs/guide/wasm.md#edit-several-documents) in one host process.
 The [Dusk scene](dusk/harbor.dx) paints an animated harbor as [ordered rectangle batches](../wit/README.md#frame).
 Build [one offline HTML file](../host/README.md#offline-scene-player) to play, pause and inspect its frames.
 

@@ -36,7 +36,7 @@ Check the trap reason so a failed instance cannot satisfy a later input rejectio
 ## Embedded text extension
 
 Build [extension.dx](../../../../../app/extension.dx) with `./dx build --module` using the self-hosted compiler.
-The [example host](../../../../../app/extension-host.c) runs one request per process.
+The [example host](../../../../../app/extension-host.c) runs one request or a [session](../../../../../docs/guide/wasm.md#edit-several-documents) with `--stdio`.
 It accepts a core Wasm module up to 1 MiB with no imports and exactly two exports.
 
 | Export | Contract |
@@ -53,7 +53,8 @@ It emits no partial document on a guest failure.
 Check the interface before instantiation because a start function can run during that step.
 The host allows one instance, one memory and no tables.
 The store limit of 16 MiB accommodates GC allocations separately from the fixed I/O page.
-A single budget of 100 million Wasmtime fuel units covers startup and the exported call.
+For each document a single budget of 100 million Wasmtime fuel units covers startup and the exported call.
+Reuse the compiled module and create a fresh store for every request to isolate globals and guest memory even after traps.
 Fuel measures guest execution only.
 Use separate process limits and deadlines for compilation, total resident memory and blocking I/O when handling untrusted workloads.
 

@@ -1,10 +1,10 @@
-// Runs one UTF-8 transformation in a fresh process with no host imports.
+// Runs UTF-8 transformations in fresh stores without host imports.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wasmtime.h>
 
-enum { PAGE = 65536, MODULE_LIMIT = 1024 * 1024, FUEL = 100000000 };
+enum { PAGE = 65536, LIMIT = 1024 * 1024, FUEL = 100000000 };
 
 static void fail(const char *message) {
   fprintf(stderr, "%s\n", message);
@@ -53,14 +53,19 @@ static void inspect(wasmtime_module_t *module) {
   if (!buffer) fail("Expected one fixed memory page");
 }
 
-static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
-  if (error) fail("Extension runtime error");
-  if (trap) {
-    wasmtime_trap_code_t code;
-    if (wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_OUT_OF_FUEL)
-      fail("Extension exhausted fuel");
-    fail("Extension trapped");
+// A trap or a runtime error belongs to this document only.
+static const char *failure(wasmtime_error_t *error, wasm_trap_t *trap) {
+  if (error) {
+    wasmtime_error_delete(error);
+    return "Extension runtime error";
   }
+  if (!trap) return NULL;
+  wasmtime_trap_code_t code;
+  const char *message = "Extension trapped";
+  if (wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_OUT_OF_FUEL)
+    message = "Extension exhausted fuel";
+  wasm_trap_delete(trap);
+  return message;
 }
 
 // Check the input and output bytes directly because some decoders replace malformed sequences.
@@ -81,13 +86,84 @@ static bool valid_utf8(const uint8_t *bytes, size_t length) {
   return true;
 }
 
+// Share the compiled code and discard all mutable guest state after each call.
+static const char *transform(wasm_engine_t *engine, wasmtime_module_t *module, uint8_t *bytes, size_t *size) {
+  if (*size > PAGE) return "Invalid input length";
+  if (!valid_utf8(bytes, *size)) return "Invalid UTF-8 input";
+
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  // This limit also applies to the GC heap, independently of the fixed I/O page.
+  wasmtime_store_limiter(store, 16 * 1024 * 1024, 0, 1, 0, 1);
+  wasmtime_context_t *ctx = wasmtime_store_context(store);
+  const char *message = failure(wasmtime_context_set_fuel(ctx, FUEL), NULL);
+  if (message) goto done;
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = wasmtime_instance_new(ctx, module, NULL, 0, &instance, &trap);
+  message = failure(error, trap);
+  if (message) goto done;
+
+  wasmtime_extern_t memory, entry;
+  message = "Missing extension export";
+  if (!wasmtime_instance_export_get(ctx, &instance, "memory", 6, &memory)) goto done;
+  if (!wasmtime_instance_export_get(ctx, &instance, "transform", 9, &entry)) goto release;
+  uint8_t *data = wasmtime_memory_data(ctx, &memory.of.memory);
+  memcpy(data, bytes, *size);
+  wasmtime_val_t arg = {.kind = WASMTIME_I32, .of.i32 = (int32_t)*size}, result;
+  error = wasmtime_func_call(ctx, &entry.of.func, &arg, 1, &result, 1, &trap);
+  message = failure(error, trap);
+  if (!message) {
+    int32_t length = result.of.i32;
+    if (length < 0 || length > PAGE) message = "Invalid output length";
+    else if (!valid_utf8(data, length)) message = "Invalid UTF-8 output";
+    else {
+      *size = (size_t)length;
+      memcpy(bytes, data, *size);
+    }
+  }
+  wasmtime_extern_delete(&entry);
+release:
+  wasmtime_extern_delete(&memory);
+done:
+  wasmtime_store_delete(store);
+  return message;
+}
+
+static void output(const uint8_t *bytes, size_t size) {
+  if (fwrite(bytes, 1, size, stdout) != size || fflush(stdout)) fail("Output failed");
+}
+
+// A decimal byte count and LF delimit even empty documents and embedded newlines.
+static bool read_document(uint8_t *bytes, size_t *size, size_t number) {
+  int c = getchar();
+  if (c == EOF && !ferror(stdin)) return false;
+  size_t count = 0, digits = 0;
+  while (c >= '0' && c <= '9') {
+    if (++digits > 7) break;
+    count = count * 10 + (size_t)(c - '0');
+    c = getchar();
+  }
+  // Consume a bounded oversized document so the next request can still succeed.
+  if (c != '\n' || !digits || count > LIMIT) {
+    fprintf(stderr, "Document %zu: invalid frame length\n", number);
+    exit(1);
+  }
+  if (fread(bytes, 1, count, stdin) != count) {
+    fprintf(stderr, "Document %zu: incomplete frame\n", number);
+    exit(1);
+  }
+  *size = count;
+  return true;
+}
+
 int main(int argc, char **argv) {
-  if (argc != 2) fail("Usage: extension-host FILE.wasm");
-  FILE *file = fopen(argv[1], "rb");
+  bool session = argc >= 2 && !strcmp(argv[1], "--stdio");
+  if (argc != (session ? 3 : 2)) fail("Usage: extension-host [--stdio] FILE.wasm");
+  FILE *file = fopen(argv[argc - 1], "rb");
   if (!file) fail("Cannot open extension");
-  static uint8_t bytes[MODULE_LIMIT + 1];
+  static uint8_t bytes[LIMIT + 1];
   size_t size = fread(bytes, 1, sizeof bytes, file);
-  if (ferror(file) || size > MODULE_LIMIT) fail("Invalid extension size");
+  if (ferror(file) || size > LIMIT) fail("Invalid extension size");
   fclose(file);
 
   wasm_config_t *config = wasm_config_new();
@@ -97,38 +173,31 @@ int main(int argc, char **argv) {
   wasmtime_config_consume_fuel_set(config, true);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   wasmtime_module_t *module;
-  if (wasmtime_module_new(engine, bytes, size, &module)) fail("Invalid Wasm module");
+  wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &module);
+  if (error) {
+    wasmtime_error_delete(error);
+    fail("Invalid Wasm module");
+  }
   inspect(module);
 
-  size_t count = fread(bytes, 1, PAGE + 1, stdin);
-  if (ferror(stdin) || count > PAGE) fail("Invalid input length");
-  if (!valid_utf8(bytes, count)) fail("Invalid UTF-8 input");
-
-  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
-  // This limit also applies to the GC heap, independently of the fixed I/O page.
-  wasmtime_store_limiter(store, 16 * 1024 * 1024, 0, 1, 0, 1);
-  wasmtime_context_t *ctx = wasmtime_store_context(store);
-  check(wasmtime_context_set_fuel(ctx, FUEL), NULL);
-  wasmtime_instance_t instance;
-  wasm_trap_t *trap = NULL;
-  wasmtime_error_t *error = wasmtime_instance_new(ctx, module, NULL, 0, &instance, &trap);
-  check(error, trap);
-  wasmtime_extern_t memory, transform;
-  if (!wasmtime_instance_export_get(ctx, &instance, "memory", 6, &memory)
-      || !wasmtime_instance_export_get(ctx, &instance, "transform", 9, &transform))
-    fail("Missing extension export");
-  uint8_t *data = wasmtime_memory_data(ctx, &memory.of.memory);
-  memcpy(data, bytes, count);
-  wasmtime_val_t arg = {.kind = WASMTIME_I32, .of.i32 = (int32_t)count}, result;
-  error = wasmtime_func_call(ctx, &transform.of.func, &arg, 1, &result, 1, &trap);
-  check(error, trap);
-  int32_t length = result.of.i32;
-  if (length < 0 || length > PAGE) fail("Invalid output length");
-  if (!valid_utf8(data, length)) fail("Invalid UTF-8 output");
-  if (fwrite(data, 1, length, stdout) != (size_t)length || fflush(stdout)) fail("Output failed");
-  wasmtime_extern_delete(&transform);
-  wasmtime_extern_delete(&memory);
-  wasmtime_store_delete(store);
+  size_t count;
+  if (session) {
+    for (size_t i = 1; read_document(bytes, &count, i); ++i) {
+      const char *message = transform(engine, module, bytes, &count);
+      if (message) {
+        if (printf("%zu error %s\n", i, message) < 0 || fflush(stdout)) fail("Output failed");
+      } else {
+        if (printf("%zu ok %zu\n", i, count) < 0) fail("Output failed");
+        output(bytes, count);
+      }
+    }
+  } else {
+    count = fread(bytes, 1, PAGE + 1, stdin);
+    if (ferror(stdin)) fail("Invalid input length");
+    const char *message = transform(engine, module, bytes, &count);
+    if (message) fail(message);
+    output(bytes, count);
+  }
   wasmtime_module_delete(module);
   wasm_engine_delete(engine);
   return 0;

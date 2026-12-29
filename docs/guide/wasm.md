@@ -133,7 +133,7 @@ The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 docu
 The [example host](../../app/extension-host.c) passes the document through one fixed page of Wasm memory.
 The extension receives no file handles, network access or other host imports.
 
-Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Apple Silicon macOS or Linux x86-64.
+Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Apple Silicon macOS, Linux amd64 or Linux ARM64.
 
 ```sh
 (
@@ -145,13 +145,39 @@ Try it with the standalone compiler and the [native build tools](scripts.md#nati
   cc -O2 -I"$sdk/include" app/extension-host.c "-L$sdk/lib" -lwasmtime \
     -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
   printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
+  printf '5\na->b\n1\n\3775\nc->d\n' | "$scratch/host" --stdio "$scratch/edit.wasm"
 )
 ```
 
-The result is `draft → review → publish`.
+The first command prints `draft → review → publish`.
 Both input and output must fit in 65,536 bytes.
 Each replacement needs one extra byte.
 
 The compiler checks `:effects []` on the dX entry point.
 The host independently checks the compiled interface before instantiation and meters execution from startup through the call.
+### Edit several documents
+
+The second command sends three documents to one host.
+The first and third contain arrows and end in newlines.
+The middle document is a single invalid byte.
+The host reports the error for document 2 and processes document 3 with a fresh memory and execution budget.
+
+```text
+1 ok 6
+a→b
+2 error Invalid UTF-8 input
+3 ok 6
+c→d
+```
+
+For each document write its decimal UTF-8 byte count, a line feed and exactly that many bytes.
+The line feed in `a->b\n` counts toward the five input bytes.
+The arrow in the result occupies three bytes.
+
+Read the reply header through its line feed.
+After `N ok SIZE`, read exactly `SIZE` bytes, including any zero bytes and line endings.
+After `N error MESSAGE`, the header is the entire reply.
+Wait for a reply before sending the next request on a pair of pipes so neither side fills its output buffer.
+Close the input between documents to end the [session](../spec/network.md#embedded-text-extension).
+
 See the [extension contract and limits](../../.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension) before adapting this example.

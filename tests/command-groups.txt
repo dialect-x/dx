@@ -5,6 +5,7 @@ all frame-page node --test host/gpu/web/frame.test.mjs
 all component-imports script tests/commands/component-imports.sh
 all component-boolean script tests/commands/component-boolean.sh
 all component-string script tests/commands/component-string.sh --native
+all extension script tests/commands/extension.sh --native
 all line-count script tests/commands/line-count.sh
 all web-echo script tests/commands/web-echo.sh
 all web-fetch script tests/commands/web-fetch.sh
@@ -185,7 +186,6 @@ linux-amd64 eval-terminal bash tests/eval-terminal.sh
 linux-amd64 check-session node tests/build-session.mjs --compiler @compiler --native-check
 native test-host node tests/test-host.mjs @timings
 native component-host node tests/component-host.mjs
-native extension node tests/extension.mjs
 native tcp node tests/tcp.mjs
 native listener node tests/listener.mjs
 native process-host bash tests/process-host.sh

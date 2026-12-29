@@ -41,4 +41,23 @@ Run `tests/commands.sh codec` for command examples and `tests/commands.sh --nati
 
 The [text extension](../../app/extension.dx) applies a host-independent edit to a UTF-8 document.
 The [example host](../../app/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](../../.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension).
-Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
+Without options it reads one document through EOF and reports a failure on standard error with status 1.
+
+In a current checkout, [`--stdio`](../guide/wasm.md#edit-several-documents) compiles and inspects the module once before reading any documents.
+Every request gets a new store, instance, memory, globals and fuel budget.
+The host copies the complete result before releasing the store.
+It flushes a numbered reply after every document and retains no earlier result.
+
+Each request starts with one to seven decimal digits and LF followed by the specified number of bytes.
+A zero count sends an empty document.
+The input and result each admit at most 65,536 valid UTF-8 bytes.
+For lengths from 65,537 through 1,048,576 bytes the host consumes the payload, reports the error and continues with the next request.
+An invalid header, a length over 1 MiB or a truncated payload ends the session with the one-based document number on standard error and status 1.
+
+A successful reply is `N ok SIZE` and LF followed by exactly `SIZE` bytes.
+A document failure is `N error MESSAGE` and LF with no payload.
+In both cases `N` counts from 1.
+A complete session ends at EOF between documents with status 0 even if an individual document failed.
+
+Run `tests/commands.sh extension` to check the [guest](../../app/extension.test.dx) and its declared effects.
+Run `tests/commands.sh --native extension` to compare separate processes and one session, including [state after traps](../../tests/fixtures/extension-state.wat).

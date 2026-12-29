@@ -1,0 +1,36 @@
+(import extension)
+
+(test "the extension accepts an empty document"
+  (= (extension/transform 0) 0))
+
+(test "arrows expand by one byte and preserve an embedded NUL"
+  (do
+    (memory/store-byte extension/buffer 0 45)
+    (memory/store-byte extension/buffer 1 62)
+    (memory/store-byte extension/buffer 2 0)
+    (memory/store-byte extension/buffer 3 97)
+    (and (= (extension/transform 4) 5)
+      (= (memory/load-byte extension/buffer 0) 226)
+      (= (memory/load-byte extension/buffer 1) 134)
+      (= (memory/load-byte extension/buffer 2) 146)
+      (= (memory/load-byte extension/buffer 3) 0)
+      (= (memory/load-byte extension/buffer 4) 97))))
+
+(test "only the bytes in the current document take part in an edit"
+  (do
+    (memory/store-byte extension/buffer 0 45)
+    (memory/store-byte extension/buffer 1 62)
+    (and (= (extension/transform 1) 1)
+      (= (memory/load-byte extension/buffer 0) 45))))
+
+(test "the extension reports a split character before writing"
+  (do
+    (memory/store-byte extension/buffer 0 226)
+    (memory/store-byte extension/buffer 1 134)
+    (and (= (extension/transform 2) -2)
+      (= (memory/load-byte extension/buffer 0) 226)
+      (= (memory/load-byte extension/buffer 1) 134))))
+
+(test "the extension rejects lengths outside its fixed page"
+  (and (= (extension/transform -1) -1)
+    (= (extension/transform 65537) -1)))

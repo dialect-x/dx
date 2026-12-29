@@ -8,6 +8,9 @@ app/csv-columns.dx formats packaging
 app/csv-json.dx csv-json packaging
 app/csv-row.dx formats
 app/deflate.dx compression
+app/extension-host.c extension
+app/extension.dx extension
+app/extension.test.dx extension
 app/file-summary.dx directory
 app/format-json.dx json-directory formats
 app/inflate.dx compression
@@ -171,6 +174,7 @@ tests/fixtures/default.dx derived-traits
 tests/fixtures/directory-entries.dx directory-entries
 tests/fixtures/environment/empty.wast environment
 tests/fixtures/environment/wasi.wast environment
+tests/fixtures/extension-state.wat extension
 tests/fixtures/function-imports.dx library-effects script component-imports component-boolean
 tests/fixtures/imported-definitions.dx local-definitions
 tests/fixtures/label/check.dx component-string
@@ -282,7 +286,7 @@ tests/median.dx median
 tests/release-loop.sh checkout-portable lint packed-view
 tests/select.mjs select
 tests/step-inference.test.dx local-inference
-tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json formats http libraries local-definitions packed-view paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
+tests/stdio-session.sh checkout-build checkout-check checkout-session compile-session csv-json extension formats http libraries local-definitions packed-view paste position-queries repository-queries search select-data select-directory select-resident select-session type-query type-reports
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
