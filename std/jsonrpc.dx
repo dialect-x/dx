@@ -215,6 +215,26 @@
           (variant result/T Ok (new Response id outcome)))))
     (_ (raise (variant ResponseError ExpectedObject)))))
 
+; Distinguishes a call or notification from a response on a bidirectional connection.
+(enum Message (Request Request) (Response Response))
+
+; Describes a mixed envelope or preserves the error from the selected reader.
+(enum MessageError (ExpectedObject) (Ambiguous) (InvalidRequest RequestError) (InvalidResponse ResponseError))
+
+; Reads one parsed JSON-RPC object in either direction.
+; Rejects a method paired with a result or error, even if the value is null.
+(fn read-message [(value json/T)] (result/T Message MessageError)
+  (match value
+    ((Object _)
+      (if (option/is-some (json/field value "method"))
+        (if (or (option/is-some (json/field value "result")) (option/is-some (json/field value "error")))
+          (raise (variant MessageError Ambiguous))
+          (let call (try/result (read-request value) :map-error (lambda [e] (variant MessageError InvalidRequest e)))
+            (variant result/T Ok (variant Message Request call))))
+        (let reply (try/result (read-response value) :map-error (lambda [e] (variant MessageError InvalidResponse e)))
+          (variant result/T Ok (variant Message Response reply)))))
+    (_ (raise (variant MessageError ExpectedObject)))))
+
 ; Diagnoses a rejected response batch.
 ; Distinguishes an invalid container from an empty batch or an indexed response failure.
 (enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
