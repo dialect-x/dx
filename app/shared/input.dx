@@ -1,6 +1,8 @@
 (import std/array)
 (import std/cli)
 (import std/command)
+(import std/iter)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -10,11 +12,62 @@
       (raise "only one input can be stdin")
       (variant _ Ok inputs))))
 
+; Describes the input order and optional record limit for one command invocation.
+(struct/opaque Plan [(files (array/T text/T)) (count i32/T)])
+
+; Shares the remaining number of data records across the current command's inputs.
+(struct/opaque Limit [(mut remaining i32/T)])
+
 ; Collects file names in order and defaults to a single pass over stdin.
-(fn files [] (command/Parser (array/T text/T))
-  (command/try-map
-    (command/options "input" "i" "FILE" "Read a file or - for stdin. Repeat to process inputs in order.")
-    paths))
+(fn files [] (command/Parser Plan)
+  (command/combine
+    (command/try-map
+      (command/options "input" "i" "FILE" "Read a file or - for stdin. Repeat to process inputs in order.")
+      paths)
+    (command/integer "limit" :min 0 :help "Process at most N data records across all inputs.")
+    (lambda [files count] (new Plan files (option/value-or count -1)))))
+
+; Starts the next input only while the command still needs records.
+(fn each [(plan Plan) (use (-> text/T Limit (result/T unit/T (cli/InputError text/T))))] unit/T
+  (let limit (new Limit (get plan count))
+    (cli/or-exit (array/try-for-each (get plan files) (lambda [path]
+      (if (= (get limit remaining) 0) (variant _ Ok ()) (use path limit)))))))
+
+; Counts one complete document or record when a limit is active.
+(fn consume [(limit Limit)] unit/T
+  (let n (get limit remaining)
+    (if (> n 0) (set limit remaining (- n 1)) ())))
+
+; Stops a cursor before pulling a record past the shared limit.
+; @example
+; ```dx
+; (test "an empty source spends nothing and interleaved cursors never pull past the shared limit"
+;   (let/* [
+;     (limit (new Limit 2))
+;     (first (iter/range 10 12))
+;     (second (iter/range 20 22))
+;     (a (records limit first))
+;     (b (records limit second))]
+;     (and
+;       (match (iter/next (records limit (iter/range 0 0))) ((None) true) (_ false))
+;       (match (iter/next a) ((Some 10) true) (_ false))
+;       (match (iter/next b) ((Some 20) true) (_ false))
+;       (match (iter/next a) ((None) true) (_ false))
+;       (match (iter/next b) ((None) true) (_ false))
+;       (match (iter/next first) ((Some 11) true) (_ false))
+;       (match (iter/next second) ((Some 21) true) (_ false)))))
+; ```
+(fn (records Item) [(limit Limit) (items (iter/T Item))] (iter/T Item)
+  (if (< (get limit remaining) 0)
+    items
+    (iter/of-pull items (lambda [source]
+      (let n (get limit remaining)
+        (if (<= n 0)
+          (variant _ None)
+          (let item (iter/next source)
+            (match item
+              ((None) (variant _ None))
+              ((Some _) (do (consume limit) item))))))))))
 
 (fn/private file-error [(error cli/TextReadError)] text/T
   (match error

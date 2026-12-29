@@ -1,5 +1,4 @@
 (import shared/input)
-(import std/array)
 (import std/cli)
 (import std/iter)
 (import std/json)
@@ -12,10 +11,10 @@
 
 (type/alias/private Outcome (result/T unit/T text/T))
 
-(fn/private (deliver Item E) [(rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item Outcome))] Outcome
-  (iter/try-for-each rows (lambda [row] (send (try/result row :map-error describe)))))
+(fn/private (deliver Item E) [(limit input/Limit) (rows (iter/T (result/T Item E))) (describe (-> E text/T)) (send (-> Item Outcome))] Outcome
+  (iter/try-for-each (input/records limit rows) (lambda [row] (send (try/result row :map-error describe)))))
 
-(fn/private (process Item) [(path text/T) (mode Mode) (decode (json/Decoder Item)) (send (-> Item Outcome))]
+(fn/private (process Item) [(path text/T) (limit input/Limit) (mode Mode) (decode (json/Decoder Item)) (send (-> Item Outcome))]
   (result/T unit/T (cli/InputError text/T))
   (let/* [
     (stdin (text/= path "-"))
@@ -26,19 +25,20 @@
           (input (if stdin (cli/read-stdin-text) (cli/read-file-text path)))
           (source (try/result input :map-error (lambda [e] (variant _ Consumer path (describe e)))))
           (value (try/result (json/read-with source decode) :map-error (lambda [e] (variant _ Consumer path (text/of e)))))]
-          (result/map-error (send value) (lambda [e] (variant _ Consumer path e)))))
+          (do (input/consume limit)
+            (result/map-error (send value) (lambda [e] (variant _ Consumer path e))))))
       (_
         (cli/with-input path (lambda [read]
           (let chunks (utf8/read-chunks read)
             (match mode
               ((Array)
-                (deliver (json/try-array-chunks chunks decode)
+                (deliver limit (json/try-array-chunks chunks decode)
                   (lambda [error] (json/format-element-error error describe)) send))
               (_
-                (deliver (json/try-lines chunks decode)
+                (deliver limit (json/try-lines chunks decode)
                   (lambda [error] (json/format-line-error error describe)) send))))))))))
 
 ; Decodes each input separately, closing the current file before handling the first error.
-(fn (each Item) [(files (array/T text/T)) (mode Mode) (decode (json/Decoder Item))
+(fn (each Item) [(files input/Plan) (mode Mode) (decode (json/Decoder Item))
   (send (-> Item (result/T unit/T text/T)))] unit/T
-  (cli/or-exit (array/try-for-each files (lambda [path] (process path mode decode send)))))
+  (input/each files (lambda [path limit] (process path limit mode decode send))))

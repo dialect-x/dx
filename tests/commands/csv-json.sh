@@ -68,6 +68,16 @@ check_file_rows() {
   local status=0
   printf 'name,id\nJo,2' | "$@" -i first --input - -i last > out
   printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"name":"Jo","id":"2"}' '{"name":"Mi\nra","id":"3"}' | cmp - out
+  "$@" --limit 0 -i missing </dev/null > out
+  [[ ! -s out ]]
+  "$@" --limit 2 -i first -i broken -i missing </dev/null > out
+  printf '%s\n' '{"id":"0012","name":"Lee, Jo"}' '{"id":"4","name":"valid"}' | cmp - out
+  "$@" --limit 1 -i one -i two id name </dev/null > out
+  printf '%s\n' '{"id":"01","name":"a,b"}' | cmp - out
+  "$@" --limit -1 -i first </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fq "invalid --limit '-1'" err
+  status=0
   "$@" -i one -i two id name </dev/null > out
   printf '%s\n' '{"id":"01","name":"a,b"}' '{"id":"02","name":"c"}' | cmp - out
   "$@" -i first -i broken -i missing </dev/null > out 2> err || status=$?
@@ -91,6 +101,14 @@ wasmtime run filter.wasm id name note < records |
 start_session wasmtime run filter.wasm
 printf 'x\n42\n' >&3
 expect_line '{"x":"42"}'
+stop_session
+
+# A header consumes no allowance and the last data row can contain a quoted newline.
+start_timed_session 15 wasmtime run filter.wasm --limit 1
+printf 'id,value\n1,"a\nb"\n' >&3
+expect_line '{"id":"1","value":"a\nb"}'
+cat <&4 > end-of-preview
+[[ ! -s end-of-preview ]]
 stop_session
 
 if [[ ${1-} == --native ]]; then

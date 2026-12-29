@@ -52,7 +52,7 @@
 (fn/private describe [(problem Problem)] text/T
   (text/format (get problem at) ": " (get problem message)))
 
-(fn/private run [(rows csv-input/Rows) (explicit (option/T csv/Row))] (result/T unit/T text/T)
+(fn/private run [(rows csv-input/Rows) (limit input/Limit) (explicit (option/T csv/Row))] (result/T unit/T text/T)
   (let/* [
     (names (match explicit
       ((Some values) values)
@@ -62,7 +62,7 @@
           ((Some header) (try/result (keys (try/result header)) :map-error describe))))))
     (start (match explicit ((Some _) 1) ((None) 2)))]
     (do
-      (try/result (iter/try-fold rows (i64/from-i32 start) (lambda [n row]
+      (try/result (iter/try-fold (input/records limit rows) (i64/from-i32 start) (lambda [n row]
         (result/map-error (emit names n (try/result row)) describe))))
       (variant _ Ok ()))))
 
@@ -74,4 +74,4 @@
         (command/rest "name" "Column names for headerless input, in field order.")
         supplied))
       (input/files)
-      (lambda [names paths] (csv-input/each paths (lambda [rows] (run rows names)))))))
+      (lambda [names paths] (csv-input/each paths (lambda [rows limit] (run rows limit names)))))))

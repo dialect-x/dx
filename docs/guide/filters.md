@@ -382,6 +382,28 @@ A failed file is named on stderr and the command exits with status 1 after closi
 Earlier output remains available and later inputs stay unopened.
 Listing stdin twice is a usage error with status 2 before any output.
 
+### Preview a few records
+
+Add `--limit N` to stop after N data records across all inputs.
+The command closes the active file and leaves later files unopened.
+A pipe can stay open while the filter exits.
+For example, the first row here is enough for a preview.
+
+```sh
+printf '%s\n' '{"id":1}' 'bad data' | ./dx run app/json-csv.dx --limit 1 id
+# id
+# 1
+```
+
+A preview skips validation of later records and can finish before an array's closing bracket.
+Use the command without a limit to validate the entire input.
+A decoder may already have buffered more of the current chunk.
+
+A CSV header used for names does not count.
+Index selection and explicit names treat every row as data.
+An array element, a JSON line or a complete document counts once, even if a patch removes the root.
+A limit of zero opens no inputs and `json-csv` still prints its header unless you add `--no-header`.
+
 ## Edit a document or a stream of records
 
 The [JSON Patch filter](../../app/json-patch.dx) reads one document from stdin.

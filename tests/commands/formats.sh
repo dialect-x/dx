@@ -101,6 +101,10 @@ check_named_files() {
   local status=0
   "$@" -i day1 -i day2 -nid -nname </dev/null > out
   printf '%s\n' '["1","Ada"]' '["02","B,C"]' | cmp - out
+  "$@" --limit 1 -i day1 -i duplicate -nid </dev/null > out
+  printf '["1"]\n' | cmp - out
+  "$@" --limit 1 -i day1 -c0 </dev/null > out
+  printf '["id"]\n' | cmp - out
   "$@" -i day1 -i day2 -c0 </dev/null > out
   printf '%s\n' '["id"]' '["1"]' '["name"]' '["B,C"]' | cmp - out
   "$@" -i day1 -i duplicate -i day2 -nid </dev/null > out 2> err || status=$?
@@ -351,6 +355,14 @@ printf '%s' '{"x":23}]' >&3
 expect_line 23
 stop_session
 
+# A preview must finish while the writer still holds the rest of the array open.
+start_timed_session 15 wasmtime run json-csv.wasm --array --limit 1 --no-header x
+printf '%s' '[{"x":17},' >&3
+expect_line 17
+cat <&4 > end-of-preview
+[[ ! -s end-of-preview ]]
+stop_session
+
 check_json_patch() {
   local status=0
   "$@" --help > out
@@ -401,6 +413,12 @@ check_file_projection() {
   local status=0
   printf '%s' '{"x":1.000}' | "$@" -i first --input - --input 'other file' x > out
   printf '%s\n' x 9007199254740993 1.000 '"red,🙂"' | cmp - out
+  "$@" --limit 0 -i missing x </dev/null > out
+  printf 'x\n' | cmp - out
+  "$@" --limit 2 -i first -i broken -i missing x </dev/null > out
+  printf 'x\n9007199254740993\n4\n' | cmp - out
+  "$@" --array --limit 2 -i array -i bad-array -i missing x </dev/null > out
+  printf 'x\n7\n8\n' | cmp - out
   "$@" --array -i array -i array x </dev/null > out
   printf 'x\n7\n7\n' | cmp - out
   "$@" --array -i array -i bad-array -i missing x </dev/null > out 2> err || status=$?
@@ -421,6 +439,10 @@ check_file_patch() {
   local status=0
   printf '%s' '{"x":5}' | "$@" -i first -i - '[{"op":"move","from":"/x","path":"/y"}]' > out
   printf '%s\n' '{"y":9007199254740993}' '{"y":5}' | cmp - out
+  "$@" --limit 1 -i first -i missing '[]' </dev/null > out
+  printf '%s\n' '{"x":9007199254740993}' | cmp - out
+  printf '1\nmalformed\n' | "$@" --limit 1 --lines '[{"op":"remove","path":""}]' > out
+  [[ ! -s out ]]
   "$@" --lines -i first -i broken '[]' </dev/null > out 2> err || status=$?
   [[ $status == 1 ]]
   printf '%s\n' '{"x":9007199254740993}' '{"x":4}' | cmp - out

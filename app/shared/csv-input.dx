@@ -1,5 +1,4 @@
 (import shared/input)
-(import std/array)
 (import std/cli)
 (import std/csv)
 (import std/iter)
@@ -19,6 +18,6 @@
           ((Syntax at offset) (text/format at ": invalid CSV at UTF-16 offset " offset)))))))))
 
 ; Creates a fresh CSV parser per input and closes each file before moving on.
-(fn each [(files (array/T text/T)) (use (-> Rows (result/T unit/T text/T)))] unit/T
-  (cli/or-exit (array/try-for-each files (lambda [path]
-    (cli/with-input path (lambda [read] (use (rows path read))))))))
+(fn each [(plan input/Plan) (use (-> Rows input/Limit (result/T unit/T text/T)))] unit/T
+  (input/each plan (lambda [path limit]
+    (cli/with-input path (lambda [read] (use (rows path read) limit))))))

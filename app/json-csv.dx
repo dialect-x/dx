@@ -47,7 +47,7 @@
       ((Some value) (json/decode-fields keys cell :missing (lambda [_] value))))
       (variant _ Ok (new Projection keys decode)))))
 
-(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files (array/T text/T))] unit/T
+(fn/private run [(projection Projection) (omit-header bool/T) (from-array bool/T) (files input/Plan)] unit/T
   (do
     (if omit-header () (cli/println (csv/write-row (get projection header))))
     (json-input/each files (if from-array (variant _ Array) (variant _ Lines)) (get projection decode)
