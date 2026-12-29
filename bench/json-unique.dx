@@ -1,0 +1,24 @@
+(import sample)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private run [(label text/T) (prefix text/T) (width i32/T) (count i32/T)] unit/T
+  (let row (variant json/T Object (array/init width (lambda [i]
+    (new json/Member (text/format prefix i) (variant json/T Null)))))
+    (sample/measure-sum label count 1
+      (lambda []
+        (match (json/check-unique row 1)
+          ((Ok _) 1)
+          (_ (trap)))))))
+
+; Measures duplicate key checks on decoded records with shared key prefixes.
+(fn main [] unit/T
+  (do
+    (run "one" "item-field-" 1 4096)
+    (run "two-short" "k" 2 2048)
+    (run "two" "item-field-" 2 2048)
+    (run "two-long" (text/repeat "prefix" 96) 2 128)
+    (run "three" "item-field-" 3 1365)
+    (run "eight" "item-field-" 8 512)
+    (run "wide" "item-field-" 2048 1)))

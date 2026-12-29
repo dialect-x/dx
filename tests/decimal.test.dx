@@ -24,6 +24,68 @@
     (array/all (array/literal text/T "-9223372036854775809" "9223372036854775808" "+1" "-")
       (lambda [digits] (match (text/parse-i64 digits) ((None) true) (_ false))))))
 
+(test "exact decimal equality compares values across spellings"
+  (and
+    (decimal/equal "0" "-0.000e+9987")
+    (decimal/equal "+000.5" "5.e-1")
+    (decimal/equal "-100.000" "-.001e5")
+    (decimal/equal "001234.5000e-2" "+12.34500")
+    (decimal/equal "9007199254740993" "90071992547409930E-1")
+    (! (decimal/equal "9007199254740992" "9007199254740993"))
+    (! (decimal/equal "1" "10"))
+    (! (decimal/equal "10000000000" "1e0"))
+    (! (decimal/equal "1" "1.0000000000000001"))
+    (! (decimal/equal "0" "1e-9999"))
+    (! (decimal/equal "-12." "+12"))
+    (! (decimal/equal "1.2" "1.02"))))
+
+(test "invalid decimal strings never compare equal"
+  (array/all (array/literal _ "" "--2" "." "-." "1.2.3" "1e" "1e--1" " NaN" "inf" " 0" "1 " "１")
+    (lambda [s]
+      (and (! (decimal/equal s s)) (! (decimal/equal s "0")) (! (decimal/equal "0" s))))))
+
+(test "late digits and trailing zeroes keep their significance"
+  (let/* [
+    (zeros (text/repeat "0" 4096))
+    (long (text/format "1" zeros "1"))]
+    (and
+      (decimal/equal long (text/format "1." zeros "100e4097"))
+      (! (decimal/equal long (text/format "1" zeros "2")))
+      (decimal/equal (text/format "1" zeros) "1e4096")
+      (decimal/equal "1" (text/format "0." zeros "1e4097")))))
+
+(test "moving the decimal point preserves generated values" [seed]
+  (let/* [
+    ([n exp] (gen/sample (gen/both (gen/integer 1 2147483647) (gen/integer -4096 4096)) seed))
+    (digits (text/of n))
+    (source (text/format digits "e" exp))
+    (shift (text/format "0." digits "0E" (+ exp (text/code-unit-length digits))))]
+    (and
+      (decimal/equal source shift)
+      (decimal/equal shift source)
+      (! (decimal/equal source (text/format digits "e" (+ 1 exp)))))))
+
+(test "exact equality across 4096-digit exponent carries and borrows"
+  (let/* [
+    (nines (text/repeat "9" 4096))
+    (zeros (text/repeat "0" 4096))
+    (higher (text/format "1" zeros))
+    (next (text/format "1" (text/repeat "0" 4095) "1"))
+    (pos (text/format "7.3e+" higher))
+    (neg (text/format "7.3e-" nines))]
+    (and
+      (decimal/equal pos (text/format "73e" nines))
+      (decimal/equal neg (text/format "73e-" higher))
+      (decimal/equal (text/format "-0.420e" higher)
+        (text/format "-4.2e+" nines))
+      (decimal/equal (text/format "+0.560e-" nines)
+        (text/format "5.6e-" higher))
+      (! (decimal/equal pos (text/format "74e" nines)))
+      (! (decimal/equal neg (text/format "-73e-" higher)))
+      (! (decimal/equal pos (text/format "0.73e" nines)))
+      (! (decimal/equal neg (text/format "73e-" next)))
+      (! (decimal/equal pos (text/format "7.3e" next))))))
+
 (test "integrality depends on the last nonzero digit and the decimal exponent"
   (and
     (array/all (array/literal text/T "0" "-0.0" "1." "+.5e1" "10e-1" "0001200.00E-2"

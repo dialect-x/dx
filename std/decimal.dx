@@ -1,4 +1,5 @@
 (import std/ascii)
+(import std/bool)
 (import std/option)
 
 ; Unsigned little-endian base 2^15.
@@ -179,6 +180,62 @@
       (let zeroes (trailing-zeroes source start (- end 1) 0)
         (or (= count zeroes)
           (i64/>= (get d power) (i64/from-i32 (- places zeroes))))))))
+
+; Counts significant digits after the scanner has skipped leading zeroes.
+(fn/private significant [(s text/T) (d Scanner)] i32/T
+  (- (get d digits) (trailing-zeroes s (get d first) (- (get d at) 1) 0)))
+
+(fn/private same-digits [(a text/T) (i i32/T) (b text/T) (j i32/T) (left i32/T)] bool/T
+  (if (= left 0) true
+    (let/* [
+      (x (if (= (text/code-unit-at a i) 46) (+ i 1) i))
+      (y (if (= (text/code-unit-at b j) 46) (+ j 1) j))]
+      (and (= (text/code-unit-at a x) (text/code-unit-at b y))
+        (same-digits a (+ x 1) b (+ y 1) (- left 1))))))
+
+; Reads one signed digit to the right of the exponent marker.
+; The sign and all positions to its left contribute zero.
+(fn/private power-digit [(s text/T) (d Scanner) (i i32/T)] i32/T
+  (if (<= i (get d at)) 0
+    (match (text/code-unit-at s i)
+      ((:as (:range 48 57) c)
+        (if (i64/< (get d power) (i64/from-i32 0)) (- 48 c) (- c 48)))
+      (_ 0))))
+
+; The scanner caps exponent magnitudes, so subtract the original digits from right to left.
+; Start with the difference in point positions and require every decimal remainder to vanish.
+(fn/private same-power [(a text/T) (x Scanner) (i i32/T) (b text/T) (y Scanner) (j i32/T) (carry i64/T)] bool/T
+  (if (and (<= i (get x at)) (<= j (get y at))) (i64/= carry (i64/from-i32 0))
+    (let/* [
+      (delta (- (power-digit a x i) (power-digit b y j)))
+      (n (i64/+ carry (i64/from-i32 delta)))
+      (ten (i64/from-i32 10))]
+      (and (i64/= (i64/% n ten) (i64/from-i32 0))
+        (same-power a x (- i 1) b y (- j 1) (i64// n ten))))))
+
+(fn/private scanner [(s text/T)] Scanner
+  (let start (match (peek s 0) ((:or 43 45) 1) (_ 0))
+    (new Scanner start 0 0 (i64/from-i32 0) (i64/from-i32 0) false)))
+
+; Compares decimal text by exact value without rounding or expanding the exponent.
+; Accepts the decimal syntax of `parse-bits` and treats both signs of zero as equal.
+; Returns false if either input is malformed.
+(fn equal [(a text/T) (b text/T)] bool/T
+  (let/* [
+    (x (scanner a))
+    (px (match (scan x a) ((Some n) n) (_ (return false))))
+    (y (scanner b))
+    (py (match (scan y b) ((Some n) n) (_ (return false))))
+    (nx (get x digits))
+    (ny (get y digits))]
+    (if (or (= nx 0) (= ny 0)) (= nx ny)
+      (let count (significant a x)
+        (and
+          (bool/= (= (peek a 0) 45) (= (peek b 0) 45))
+          (= count (significant b y))
+          (same-digits a (get x first) b (get y first) count)
+          (same-power a x (- (text/code-unit-length a) 1) b y (- (text/code-unit-length b) 1)
+            (i64/- (i64/from-i32 (- nx px)) (i64/from-i32 (- ny py)))))))))
 
 ; The normalized integer has at most 20 digits.
 ; Skip the point, supply any trailing zeroes and check the cutoff before each multiply.
