@@ -47,15 +47,17 @@ With v0.20.0 or later, add `--observe-at TIME` to record changed Git pins or `--
 Use `dx fetch --locked --export SNAPSHOTS [DIR]` to [export the verified packages](docs/spec/dependencies.md#exporting-reviewed-snapshots) to a new directory.
 With dX v0.21.0 or later, add `--since-lock FILE` after the export destination to [send only new snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to a project that retained an earlier lock and cache.
 Use `dx fetch --locked --from SNAPSHOTS [DIR]` to [restore missing packages](docs/guide/package-updates.md#restore-from-another-project) offline.
+With dX v0.22.0 or later, [plan a shared transfer](docs/spec/dependencies.md#planning-a-snapshot-transfer) with `dx fetch --locked --plan DIR...` and export those snapshots once.
+[Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
 The compiler tools and examples use [pinned offline copies](support/README.md#offline-packages).
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
 Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.21.0](https://github.com/dialect-x/dx/releases/tag/v0.21.0).
-The public compiler rebuilds itself byte for byte at `e4c5fd82`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52457282986) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.22.0](https://github.com/dialect-x/dx/releases/tag/v0.22.0).
+The public compiler rebuilds itself byte for byte at `08f9bd6d`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52478284496) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -212,15 +214,14 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.21.0 release](https://github.com/dialect-x/dx/releases/tag/v0.21.0) lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
-Try the [printer example](releases/v0.21.0.md) to check the same reviewed inventory on export and import.
+The [v0.22.0 release](https://github.com/dialect-x/dx/releases/tag/v0.22.0) shares package snapshots across projects and [builds a CSV report offline](releases/v0.22.0.md).
+The [portable launcher](docs/spec/launcher.md#library-commands) reuses the report between runs while checking its locked dependencies and applying the current grants.
 
-The [v0.22.0 candidate](https://github.com/dialect-x/dx/actions/runs/52476027676) at `08f9bd6d` lets several projects share a single transfer.
-Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
-[Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
-Try the [session report](docs/guide/session-report.md) to turn a JSON array into CSV with exact counters and optional costs.
-The [portable launcher](docs/spec/launcher.md#library-commands) can reuse the report between runs while checking its locked dependencies and applying the current grants.
-Verify the [milestone](docs/spec/milestones.md#v0220-release-milestone) with an upgrade from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+For [v0.23.0](docs/spec/milestones.md#v0230-release-milestone), build a streaming report from several files and a pipe.
+In a current checkout, [repeat `--input`](docs/guide/filters.md#combine-files-and-stdin) on the CSV and JSON filters to process each source with its own header and record numbers.
+Use [`--limit N`](docs/guide/filters.md#preview-a-few-records) to preview data without waiting for the end of a pipe.
+The [session report](docs/guide/session-report.md) uses `cli/fold-input` and `cli/or-exit` to report typed errors after the input closes.
+Next, save a streamed report by sibling rename so a late failure leaves the previous file intact.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

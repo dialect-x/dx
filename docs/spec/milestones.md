@@ -36,7 +36,9 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.19.0 | [Review component deployments across projects](https://github.com/dialect-x/dx/milestone/28) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.19.0) |
 | v0.20.0 | [Review Git updates before replacing the lock](https://github.com/dialect-x/dx/milestone/29) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.20.0) |
 | v0.21.0 | [Choose provider builds before transferring files](https://github.com/dialect-x/dx/milestone/30) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.21.0) |
-| v0.22.0 | [Share verified package snapshots across projects](https://github.com/dialect-x/dx/milestone/31) | [Next release](#v0220-release-milestone) |
+| v0.22.0 | [Share verified package snapshots across projects](https://github.com/dialect-x/dx/milestone/31) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.22.0) |
+| v0.23.0 | [Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) | [Next release](#v0230-release-milestone) |
+| v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Planned](#v0240-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -389,6 +391,39 @@ Start with two working projects that share one package and use different revisio
   Check exact numbers, failed preconditions and input larger than the working heap.
   [Apply a patch across files](../../app/README.md#patch-several-json-files) and verify that one failed precondition prevents writes to the entire selection.
 - Check both Git object formats and upgrades from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52476027676) at `08f9bd6d` passed on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+The [release](https://github.com/dialect-x/dx/actions/runs/52478284496) passed on Linux amd64 and Apple Silicon macOS at the same commit.
+The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.22.0) reproduced both compiler interfaces, all 70 evaluation helpers, the tool archive and both checksums byte for byte.
+
+## v0.23.0 release milestone
+
+[Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) and publish it only when the inputs succeed.
+
+- [Combine CSV and JSON inputs](../guide/filters.md#combine-files-and-stdin) in argument order.
+  Check independent headers, quoted line endings, exact JSON numbers and a missing final newline.
+- [Preview the first N records](../guide/filters.md#preview-a-few-records) without waiting for EOF or opening later files.
+  Verify that a header consumes no allowance and an empty input cannot skip a record in the next one.
+- [Propagate typed failures](../../.claude/skills/dx/references/commands/streams.md#read-a-file-or-stdin) and name the failing file and record.
+  Keep earlier output on stdout and close every opened file, even on a callback error.
+- Offer file output through a sibling stage in a trusted directory.
+  Preserve an existing report after a late parse, write or close failure.
+  Check a denied grant, an occupied staging path and failed cleanup.
+- Run the installed filters on input larger than the working heap and compare their output with an independent reader.
+  Measure command size and edit and launch times.
+  Check upgrades from v0.22.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
+
+## v0.24.0 release milestone
+
+[Run one dX extension over several documents](https://github.com/dialect-x/dx/milestone/33) with a bounded host interface.
+
+- Compile the [text extension](../guide/wasm.md#embed-a-text-extension) once and isolate mutable state between documents.
+  Compare the results with independent single-document runs.
+- Check declared effects and reject unsupported imports before consuming any documents.
+- Bound input, output, memory and execution per document.
+  Identify the failing document on a limit, cancellation or trap and verify clean recovery for the next one.
+- Compare startup and repeated processing time with the single-document host.
+  Check the installed host example and upgrades from v0.23.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
 
