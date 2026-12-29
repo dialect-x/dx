@@ -215,12 +215,12 @@ Older hosts reject a second scope with `InvalidArgument`.
 The [v0.21.0 release](https://github.com/dialect-x/dx/releases/tag/v0.21.0) lets you [choose provider builds for several targets](docs/guide/provider-builds.md) before transferring their files.
 Try the [printer example](releases/v0.21.0.md) to check the same reviewed inventory on export and import.
 
-For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified package snapshots across projects.
+The [v0.22.0 candidate](https://github.com/dialect-x/dx/actions/runs/52476027676) at `08f9bd6d` lets several projects share a single transfer.
 Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
 [Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
 Try the [session report](docs/guide/session-report.md) to turn a JSON array into CSV with exact counters and optional costs.
 The [portable launcher](docs/spec/launcher.md#library-commands) can reuse the report between runs while checking its locked dependencies and applying the current grants.
-Next, check the offline workflow and upgrades from v0.21.0 with installed tools across all three platforms.
+Verify the [milestone](docs/spec/milestones.md#v0220-release-milestone) with an upgrade from v0.21.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

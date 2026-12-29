@@ -101,7 +101,7 @@ We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-ch
 Syntax and APIs are still evolving.
 The [latest release](https://github.com/dialect-x/dx/releases/latest) is v0.21.0.
 Try the [printer example](releases/v0.21.0.md) to [choose builds for several targets](docs/guide/provider-builds.md) before transferring files.
-The [box office example](releases/v0.20.0.md) shows how to review a Git package update before replacing the lock.
+With a current checkout or the [v0.22.0 candidate](https://github.com/dialect-x/dx/tree/v0.22.0-rc.1), [turn a JSON array into a CSV report offline](docs/guide/session-report.md).
 See the [language reference](spec.md) and the [release roadmap](docs/spec/milestones.md#release-roadmap) for changes by version.
 
 ## Quick start
