@@ -2460,8 +2460,13 @@ dependencies() {
   if [[ $query == wit && -n $name &&
       ( ${1-} == --import-declarations || ${1-} == --export-stubs || ${1-} == --type-declarations ||
         ${1-} == --print-contract || ${1-} == --write-contract || ${1-} == --check-contract ) ]]; then
-    selection=("$1" --)
-    shift
+    if [[ $1 == --print-contract && ${2-} == --docs ]]; then
+      selection=("$1" "$2" --)
+      shift 2
+    else
+      selection=("$1" --)
+      shift
+    fi
   elif [[ $query == wit && -n $name &&
       ( ${1-} == --export-adapters || ${1-} == --write-adapters || ${1-} == --check-adapters ) ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }

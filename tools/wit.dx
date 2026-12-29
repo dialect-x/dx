@@ -1,4 +1,5 @@
 (import wit-binding)
+(import wit-doc)
 (import std/array)
 (import std/iter)
 (import std/json)
@@ -484,8 +485,11 @@
     (_ (if (wit-id/is-identifier prefix) () (raise "invalid WIT function name")))
     (params (try/result (adapter-parameters graph defined item)))
     (result (try/result (adapter-result graph defined item)))
-    (asynchronous (try/result (is-async (field item "kind"))))]
-    (variant _ Ok (new wit-binding/Function module label prefix local params (parameter-names item) result asynchronous))))
+    (asynchronous (try/result (is-async (field item "kind"))))
+    (summary (match (field (field item "docs") "contents")
+      ((String markdown) (wit-doc/summary markdown))
+      (_ "")))]
+    (variant _ Ok (new wit-binding/Function module label prefix local params (parameter-names item) result asynchronous summary))))
 
 (fn/private add-adapter [(graph Graph) (defined Defined) (rows (vector/T wit-binding/Function)) (module text/T) (prefix text/T) (item json/T)]
   (result/T unit/T text/T)

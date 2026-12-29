@@ -226,6 +226,7 @@ Copy the library and its client with `dx example limits demo` and [try both impl
 Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source API and WIT world without the original repository.
 
 The [v0.26.0 milestone](docs/spec/milestones.md#v0260-release-milestone) will show dX callers the declarations they can import and give another implementer a documented WIT package.
+In a development checkout, [share WIT summaries](docs/spec/components.md#sharing-wit-with-an-implementer) with `--print-contract --docs` and keep them when starting a replacement with `--export-stubs`.
 Check the shared package by building a C replacement and running it with an unchanged client.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

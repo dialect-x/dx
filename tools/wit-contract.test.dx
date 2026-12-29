@@ -2,8 +2,8 @@
 (import std/result)
 (import std/text)
 
-(fn/private generate [(source text/T)] (result/T text/T text/T)
-  (wit-contract/generate "example:layout/provider@1.0.0" "wasm.dx" source))
+(fn/private generate [(source text/T) (docs bool/T :default false)] (result/T text/T text/T)
+  (wit-contract/generate "example:layout/provider@1.0.0" "wasm.dx" source :docs docs))
 
 (fn/private rejected [(source text/T) (location text/T) (message text/T)] bool/T
   (match (generate source)
@@ -22,6 +22,20 @@
     (and
       (match (generate (text/format private width hit clear)) ((Ok source) (text/= expected source)) (_ false))
       (match (generate (text/format clear hit width)) ((Ok source) (text/= expected source)) (_ false)))))
+
+(test "summaries follow the function after sorting and omit private, detached and example comments"
+  (let/* [
+    (a "; Z first.\r\n; Second sentence.\r\n; @param x Value.\r\n(fn value--add [(x i32/T)] i32/T x)\r\n")
+    (z "(fn value--zero [] i32/T 0) ; A last.\n")
+    (hidden "; Secret.\n(fn/private helper [] i32/T 5)\n; Detached.\n\n(fn value--middle [] i32/T 1)\n")
+    (root "; Resets 🎯.\n(fn root--reset [] unit/T ())\n; @example\n(fn root--other [] i32/T 0)\n")
+    (expected (text/format "package example:layout@1.0.0;\n"
+      "\ninterface value {\n  /// Z first.\n  add: func(x: s32) -> s32;\n  middle: func() -> s32;\n"
+      "  /// A last.\n  zero: func() -> s32;\n}\n\nworld provider {\n  export other: func() -> s32;\n"
+      "  /// Resets 🎯.\n  export reset: func();\n  export value;\n}\n"))]
+    (and
+      (match (generate (text/format a hidden z root) :docs true) ((Ok actual) (text/= actual expected)) (_ false))
+      (match (generate (text/format root z hidden a) :docs true) ((Ok actual) (text/= actual expected)) (_ false)))))
 
 (test "WIT labels and package names escape keywords and keep the selected version"
   (match (wit-contract/generate "type:world/use@2.1.0-rc.1+local" "wasm.dx"

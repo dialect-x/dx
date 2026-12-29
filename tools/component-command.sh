@@ -357,7 +357,7 @@ component_contract_source() {
       "${compiler_runner[@]}" "$run_module" --check-generated "$world" "$file" "${packages[0]}/$contract_file"
     return
   fi
-  "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" <"$file" >"$work/generated.wit"
+  "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$file" >"$work/generated.wit"
   if [[ -f $wit ]]; then mv -- "$wit" "$work/previous.wit"; fi
   mv -- "$work/generated.wit" "$wit"
 }
@@ -744,7 +744,7 @@ component_command() (
   shopt -s nullglob dotglob
   local compiler=$1 root entry=$3 owner=. output=$4 artifact=$5 target=$6 world resolved dest path
   local work stage= run_module decoder hosts bundle= published_triple= published_profile= invocation=
-  local plan_file= report_plan=0 contract_action= allow_empty= prefix= contract_file=lib.wit
+  local plan_file= report_plan=0 contract_action= contract_format=plain allow_empty= prefix= contract_file=lib.wit
   local -a composition_plan=()
   if [[ $artifact == compose-plan ]]; then
     report_plan=1
@@ -793,7 +793,11 @@ component_command() (
   if [[ $artifact == wit ]]; then
     case ${selection[0]-} in
       --print-contract|--write-contract|--check-contract)
-        contract_action=${selection[0]} ;;
+        contract_action=${selection[0]}
+        if [[ ${selection[1]-} == --docs ]]; then
+          contract_format=docs
+          selection=("$contract_action")
+        fi ;;
     esac
   fi
   create_work || exit 1

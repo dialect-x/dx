@@ -1,0 +1,25 @@
+; @module
+; Carries a function summary between dX documentation and a WIT contract.
+
+(import std/array)
+(import std/comment)
+(import std/map)
+(import std/text)
+
+; Keeps the first line of prose and leaves tags and examples in the original language.
+(fn summary [(markdown text/T)] text/T
+  (let line (text/trim (text/slice-code-units markdown 0 (text/line-end markdown 0)))
+    (if (or (text/starts-with line "@") (text/starts-with line "```") (text/starts-with line "~~~")) "" line)))
+
+; Indexes summaries by opening delimiter so a private helper cannot shift another function's comment.
+(fn of-source [(source text/T)] (map/T i32/T text/T)
+  (let out ((map/create i32/T text/T))
+    (do
+      (array/for-each (comment/declarations source) (lambda [form]
+        (let line (match (get form leading)
+          ((Some block) (summary (get block markdown)))
+          (_ ""))
+          (match (get form tail)
+            ((Some block) :when (text/= line "") (map/put out (get form start) (summary (get block markdown))))
+            (_ (if (text/= line "") () (map/put out (get form start) line)))))))
+      out)))

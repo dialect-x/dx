@@ -74,6 +74,26 @@
       (result/is-err (wit/import-declarations graph world :prefix "../"))
       (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
 
+(test "stubs keep one summary line and fall back to the export name for documentation tags"
+  (let/* [
+    (source (text/format
+      "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"imports\":{},\"exports\":{"
+      "\"read\":{\"function\":{\"name\":\"read\",\"kind\":\"freestanding\",\"params\":[],"
+      "\"docs\":{\"contents\":\"Reads a line.\\r(fn other [] unit/T ())\"}}},"
+      "\"send\":{\"function\":{\"name\":\"send\",\"kind\":\"freestanding\",\"params\":[],"
+      "\"docs\":{\"contents\":\"@example\\nSkipped.\"}}}}}],"
+      "\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"interfaces\":[],\"types\":[]}"))
+    (graph (match (json/read source) ((Ok value) value) (_ (trap))))]
+    (match (wit/export-stubs graph "demo:fixture/guest@1.0.0")
+      ((Ok stubs)
+        (and
+          (text/contains stubs "; Reads a line.\n(fn root--read ")
+          (text/contains stubs "; Implements the WIT export ")
+          (text/contains stubs "(fn root--send ")
+          (! (text/contains stubs "other"))
+          (! (text/contains stubs "@example"))))
+      (_ false))))
+
 (test "export stubs use the declared names and nested types without exposing imports"
   (let/* [
     (graph (variant-contract (text/format

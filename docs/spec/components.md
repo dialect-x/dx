@@ -137,6 +137,25 @@ An ordinary check or build accepts that placement when the rest of the contract 
 The explicit `--check-contract` command compares the current generator's output byte for byte.
 Run `--write-contract` once with the new tools to refresh the marker before committing the updated file.
 
+### Sharing WIT with an implementer
+
+In a development checkout, add `--docs` to `--print-contract` to publish the selected world with a summary above each documented function.
+For [the Limits example](../guide/library.md#replace-the-implementation), run this command from the directory that contains `limits`.
+
+```sh
+(set -C && dx deps --wit --target provider --print-contract --docs limits > bounds.wit)
+```
+
+The result contains the selected world's interface declarations and root functions.
+It omits the local generation marker, so `--write-contract` will treat a copy placed in another project as handwritten WIT.
+The command checks the same package and bindings as the normal preview and leaves the project's generated file unchanged.
+Keep using `--check-contract` to verify the local file byte for byte.
+
+The [summary reader](../../tools/wit-doc.dx) takes the first line of the [documentation comment](../../.claude/skills/dx/references/language/syntax.md#documentation-comments) or a short comment after the function.
+It skips lines starting with a documentation tag or a code fence.
+The implementation, private helpers and longer remarks stay in dX.
+Review the summaries before distribution and spell out choices that a signature cannot convey, such as whether a bound is inclusive.
+
 ### Several worlds in one library
 
 When targets in `lib.dx` select one distinct world from the local `wit/` directory, the generator uses `wit/lib.wit`.
@@ -248,6 +267,8 @@ dx deps --wit --target provider --write-adapters wasm
 ```
 
 Replace each `(trap)` with the implementation and run `dx check --target provider`.
+In a development checkout, the stubs use the [first line of WIT documentation](#sharing-wit-with-an-implementer) as the dX function summary when available.
+Otherwise the comment identifies the original WIT export.
 An exported function such as `read: func(value: option<u32>) -> u32` in the `store` interface starts as follows.
 
 ```lisp

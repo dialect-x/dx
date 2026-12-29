@@ -135,7 +135,7 @@ Use `root--NAME` for a function exported directly by the world.
 ```dx
 (import span)
 
-; Checks a number against two bounds supplied by the host.
+; Returns true when lower ≤ x < upper.
 (fn bounds--contains [(lower i32/T) (upper i32/T) (x i32/T)] bool/T
   (span/contains (new span/Range lower upper) x))
 ```
@@ -203,6 +203,11 @@ When another project already owns the WIT contract, start with its files and run
 ## Replace the implementation
 
 A second implementation can share the same WIT package without using dX.
+With the development tools, run `dx deps --wit --target provider --print-contract --docs` in the library directory to [share the function summaries](../spec/components.md#sharing-wit-with-an-implementer).
+In this example the summary tells the implementer that `lower ≤ x < upper`.
+The signature alone leaves both endpoints ambiguous.
+The command prints an independent WIT file and leaves `wit/lib.wit` unchanged.
+
 To go in the other direction, point a dX component target at an existing WIT world.
 Run [`dx deps --wit --target provider --export-stubs`](../spec/components.md#starting-from-an-existing-wit-world) to see the dX functions to implement.
 Keep the original WIT and replace each trap in the new implementation.

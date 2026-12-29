@@ -44,7 +44,7 @@
 ; Identifies a WIT function and its typed dX adapter signature.
 ; The ABI field keeps the bracketed resource names that the dX label replaces.
 (struct Function [(module text/T) (field text/T) (prefix text/T) (label text/T) (params (array/T Value))
-  (names (array/T text/T)) (result Value) (asynchronous bool/T)])
+  (names (array/T text/T)) (result Value) (asynchronous bool/T) (summary text/T)])
 
 ; Describes a WIT option with the given payload.
 (fn optional [(some Value)] Value
@@ -830,8 +830,10 @@
       (do
         (array/for-each (get item params) (lambda [value] (stub-type imports value)))
         (stub-type imports (get item result))
-        (text/append out (text/format "\n; Implements the WIT export `" (external-name item) "`.\n(fn " label
-          " [" (bindings item :named true) "] " (typed-type (get item result)) "\n  (trap))\n"))))))
+        (let summary (if (text/= (get item summary) "")
+          (text/format "Implements the WIT export `" (external-name item) "`.") (get item summary))
+          (text/append out (text/format "\n; " summary "\n(fn " label
+            " [" (bindings item :named true) "] " (typed-type (get item result)) "\n  (trap))\n")))))))
 
 ; Prints editable dX functions with the same local names and types the export adapters call.
 (fn stubs [(world text/T) (items (array/T Function)) (prefix text/T)] text/T
@@ -910,7 +912,7 @@
     ((Defined _ field)
       (new Function module (text/format "[dtor]" field) prefix (text/format field "--destructor")
         (array/literal _ (variant Value Handle (variant _ Own) resource)) (array/literal text/T)
-        (variant Value Primitive "unit") false))
+        (variant Value Primitive "unit") false ""))
     (_ (trap))))
 
 (fn/private write-export [(output ExportOutput) (item Function) (label text/T) (track-inputs bool/T)] unit/T
