@@ -33,6 +33,45 @@ Source checkouts and manually unpacked bundles are managed separately.
 You can [link the launcher](../spec/launcher.md) from either one into a directory on your search path.
 Keep its compiler, library and tools together in the original directory.
 
+## Run an installed example
+
+A current development build includes four filters with their source files.
+Use `./dx` from a checkout or `dx` from an installation of that build.
+The v0.22.0 archive predates this option.
+
+```bash
+dx run --list-examples
+printf 'id,name\n7,"Lee, Jo"\n' | dx run --example csv-json
+```
+
+The first command lists `csv-columns`, `csv-json`, `json-csv` and `json-patch`.
+The second prints `{"id":"7","name":"Lee, Jo"}`.
+Use `dx run --example csv-json --help` to read a filter's options.
+
+To share a standalone command, give the build an explicit output path.
+
+```bash
+dx build --example json-csv -o report.wasm
+printf '%s\n' '{"id":7,"name":"Lee, Jo"}' | wasmtime report.wasm id name
+```
+
+This writes a header and the row `7,"Lee, Jo"`.
+The generated Wasm uses the same sources as the [checkout examples](../../app/README.md).
+
+The example receives no access to local files by default.
+With the [native build tools](scripts.md#native-build-tools), put a grant before `--example` and filter options after the name.
+
+```bash
+reports=$(mktemp -d)
+printf 'name,id\nAda,7\n' > "$reports/today.csv"
+dx run --write-dir "$reports" --example csv-json -i today.csv -o today.jsonl
+cat "$reports/today.jsonl"
+```
+
+The [output file](filters.md#save-a-report-after-success) contains `{"name":"Ada","id":"7"}`.
+The first `-o` in a `dx build` command names a program.
+The `-o` after the name in `dx run --example` names the report.
+
 ## Check for a different release
 
 In a managed installation from v0.13.0 onward, run `dx upgrade --check` to compare the recorded archive digest with the latest release.

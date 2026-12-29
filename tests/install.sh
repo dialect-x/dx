@@ -146,6 +146,7 @@ check_seed_upgrade() (
   dx upgrade --check
   dx check order.dx
   run_projects after "$next"
+  work=$HOME/after check_filter_examples
   work=$HOME/before check_package_transfer
   bash "$repo/tests/deployment.sh" transfer "$HOME/before/deployment"
   expect "dX $seed sha256:$compiler" "$current" --version

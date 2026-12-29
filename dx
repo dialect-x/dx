@@ -224,6 +224,12 @@ has_shebang() {
 if [[ ${1-} != -* && ( ${1-} == */* || ${1-} == *.dx ) ]] && has_shebang "$1"; then
   set -- run "$@"
 fi
+# Listing packaged sources needs no compiler or guest runtime.
+if [[ ${1-} == run && ${2-} == --list-examples ]]; then
+  [[ $# == 2 ]] || { usage; exit 2; }
+  while IFS= read -r name; do printf '%s\n' "$name"; done < "$repo/tools/examples.txt"
+  exit
+fi
 # Only dedicated help flags bypass compiler selection.
 # For example, "dx search --help" searches for a literal string.
 if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
@@ -2757,6 +2763,23 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   fi
   shift 2
 done
+# Resolve only the sources shipped with the tools and keep the caller's grants.
+example_entry=
+if [[ ( $mode == run || $mode == build ) && ${1-} == --example ]]; then
+  [[ $# -ge 2 && -z $workspace ]] || { usage; exit 2; }
+  while IFS= read -r name; do
+    if [[ $name == "$2" && $name =~ ^[a-z][a-z0-9-]*$ ]]; then
+      example_entry=$repo/app/$name.dx
+      break
+    fi
+  done < "$repo/tools/examples.txt"
+  if [[ -z $example_entry ]]; then
+    echo 'Unknown example. Use dx run --list-examples to see the available names.' >&2
+    exit 2
+  fi
+  shift 2
+  set -- "$example_entry" "$@"
+fi
 # Resolve and check together until the library cache can supply a saved result.
 check_command_target() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
@@ -3341,6 +3364,10 @@ case $mode in
       esac
       shift 2
     done
+    if [[ -n $example_entry && -z $output ]]; then
+      echo 'Use -o OUTPUT to build an example outside the installation.' >&2
+      exit 2
+    fi
     if (( ${#component[@]} )); then
       if [[ $format != wasm || ${#map_flags[@]} != 0 ]]; then
         echo 'Component targets produce Wasm without a source map.' >&2

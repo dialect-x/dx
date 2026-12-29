@@ -24,6 +24,7 @@ You can also use `dx check greet` and `dx build greet`.
 
 ## Run a command or build an artifact
 
+Use `dx run --list-examples` to find [installed scripts](installation.md#run-an-installed-example) in a development build and `dx build --example NAME -o FILE` to compile one.
 The [hello script](../../app/hello.dx) prints its first argument and has a greeting for the no-argument case.
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.

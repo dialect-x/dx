@@ -39,6 +39,9 @@ command_forms() {
     'dx check [--compiler FILE.wasm] [--workspace DIR] [--find-library | --as-module] ([--stdio] FILE | --stdin-file FILE.dx | --stdin-import MODULE.dx ENTRY | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
+    'dx run --list-examples'
+    'dx run [--compiler FILE.wasm] [GRANT ...] --example NAME [ARG ...]'
+    'dx build [--compiler FILE.wasm] [GRANT ...] --example NAME -o OUTPUT [--format wasm|wat|native]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --target NAME --out-dir DIR'
     'dx run [--compiler FILE.wasm [--workspace DIR]] --target NAME --compose-providers PLATFORM TRIPLE PROFILE [--feature NAME]... [--discover-providers] [--provider-dependency NAME]... [--provider-target NAME TARGET]... [--select-provider ID]... [--grant NAME]... [--verify-plan FILE] --invoke CALL'
@@ -370,12 +373,14 @@ Use --file - to read source from stdin.\
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.
+Use --list-examples to list installed scripts and --example NAME to run one with the same grants.
 Use --target NAME --compose-providers PLATFORM TRIPLE PROFILE with --invoke CALL to run a composed component export.
 Use --bundle DIR --invoke CALL to verify and run a published composed bundle.
 Use --verify-plan FILE to check the staged components against a recorded composition plan before running.
 Use --provider-dependency NAME and --provider-target NAME TARGET to use a published dependency provider.'
 describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
 "Use - for command source or --module - for module source on stdin.
+Use --example NAME -o OUTPUT to compile a script from dx run --list-examples.
 Use --stdin-file FILE.dx to resolve stdin beside a named entry without saving it.
 Use --stdin-import MODULE.dx ENTRY to build a saved entry with one revised dependency from stdin.
 With --stdio FILE, send build for the saved project or build-import PATH_JSON SOURCE_JSON for one draft.

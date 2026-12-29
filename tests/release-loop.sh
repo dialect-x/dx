@@ -300,6 +300,33 @@ check_custom_build() (
   grep -Fxq 'Unsupported native command imports' error
 )
 
+# Use the installed commands from a project with broken local namesakes.
+check_filter_examples() (
+  mkdir -p "$work/filter example/app/shared"
+  cd "$work/filter example"
+  printf 'unrelated project\n' > app/json-csv.dx
+  printf 'syntax error\n' > app/shared/input.dx
+  dx run --list-examples > names
+  for name in csv-columns csv-json json-csv json-patch; do
+    grep -Fxq "$name" names
+  done
+  printf '%s\n' '{"id":9007199254740993,"name":"Desk,1"}' > events
+  printf 'id,name\n9007199254740993,"Desk,1"\n' > expected
+  dx run --example json-csv id name < events | cmp - expected
+  dx run --example csv-columns -nid < expected | cmp - <(printf '["9007199254740993"]\n')
+  dx run --example csv-json < expected | dx run --example json-patch --lines '[]' > back
+  printf '%s\n' '{"id":"9007199254740993","name":"Desk,1"}' | cmp - back
+  dx build --example json-csv -o report.wasm
+  wasmtime run --dir . report.wasm -i events -o saved id name </dev/null > out
+  [[ ! -s out && ! -e saved.dx-stage ]] || exit 1
+  cmp expected saved
+  printf '%s\n' '{"id":1}' > missing
+  expect_status 1 wasmtime run --dir . report.wasm -i events -i missing -o saved id name </dev/null > rejected 2> error
+  [[ ! -s rejected && ! -e saved.dx-stage ]] || exit 1
+  grep -Fq 'missing: line 1' error
+  cmp expected saved
+)
+
 # Check the repeated script example before and after a dependency edit.
 check_script_example() (
   local page=${BASH_SOURCE[0]%/*}/../docs/guide/installation.md

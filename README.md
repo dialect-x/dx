@@ -29,6 +29,7 @@ Run [`dx --version`](docs/guide/installation.md#identify-the-compiler) to print 
 Search with `dx help --search map` and open a function’s signature and documentation with `dx help std/array/map`.
 Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list public function signatures.
 Use `dx help run` for command options.
+In a current checkout, `./dx run --list-examples` lists the [CSV and JSON filters](docs/guide/installation.md#run-an-installed-example) included in development archives.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 
 With a managed launcher from v0.13.0 onward, use [`dx upgrade --check`](docs/guide/installation.md#check-for-a-different-release) to compare the installed archive with the latest release.

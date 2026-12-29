@@ -2,6 +2,9 @@
 
 [Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
 
+To try the four CSV and JSON filters outside a checkout, [run an installed example](installation.md#run-an-installed-example) from a current development build.
+Replace `./dx run app/json-csv.dx` with `dx run --example json-csv` and put any directory grant before `--example`.
+
 ## Select a semantic version
 
 To select the highest [semantic version](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) from a stream, pass one version per line to [latest](../../app/latest.dx).

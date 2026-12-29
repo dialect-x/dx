@@ -222,7 +222,8 @@ In a current checkout, [repeat `--input`](docs/guide/filters.md#combine-files-an
 Use [`--limit N`](docs/guide/filters.md#preview-a-few-records) to preview data without waiting for the end of a pipe.
 The [session report](docs/guide/session-report.md) uses `cli/fold-input` and `cli/or-exit` to report typed errors after the input closes.
 Use [`--output FILE`](docs/guide/filters.md#save-a-report-after-success) for a sibling rename after all selected records succeed.
-Next, measure the installed filters on inputs larger than the working heap and check a late failure against an existing report.
+[Run the same examples](docs/guide/installation.md#run-an-installed-example) from the development archive with `dx run --example NAME`.
+Next, check the upgrade from v0.22.0 on all three native platforms.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

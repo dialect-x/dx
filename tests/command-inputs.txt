@@ -4,16 +4,16 @@ app/batch-plan.test.dx batch-plan
 app/check-config.dx codec json-directory
 app/check-directory.dx json-directory
 app/checksum.dx compression
-app/csv-columns.dx formats
-app/csv-json.dx csv-json
+app/csv-columns.dx formats packaging
+app/csv-json.dx csv-json packaging
 app/csv-row.dx formats
 app/deflate.dx compression
 app/file-summary.dx directory
 app/format-json.dx json-directory formats
 app/inflate.dx compression
-app/json-csv.dx formats csv-json locate size
+app/json-csv.dx formats csv-json locate size packaging
 app/json-field.dx formats
-app/json-patch.dx formats json-directory
+app/json-patch.dx formats json-directory packaging
 app/json-total.dx formats
 app/label/lib.dx component-string
 app/label/label.dx component-string
@@ -51,10 +51,10 @@ app/query.dx codec
 app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
-app/shared/csv-input.dx formats csv-json
-app/shared/input.dx formats csv-json locate size json-directory
+app/shared/csv-input.dx formats csv-json packaging
+app/shared/input.dx formats csv-json locate size json-directory packaging
 app/shared/json-file.dx json-directory formats
-app/shared/json-input.dx formats csv-json locate size json-directory
+app/shared/json-input.dx formats csv-json locate size json-directory packaging
 app/shared/json-update.dx json-directory formats
 app/time.dx clock
 app/uuid.dx codec
@@ -286,6 +286,7 @@ tests/stdio-session.sh checkout-build checkout-check checkout-session compile-se
 tests/wasm/group.sh script-runner
 tests/wasm/recovery.sh script-runner
 tools/check-docs.sh documentation
+tools/examples.txt offline-help packaging
 tools/monotonic-clock.wat clock checkout-portable
 tools/provider-matrix.dx provider
 tools/release-example.dx checkout-portable lint packed-view

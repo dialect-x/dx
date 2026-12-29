@@ -36,7 +36,7 @@ fi
   index=$work/'fresh checkout'
   mkdir -p "$index"/{tools,std,bin}
   cp "$root/dx" "$index/"
-  cp "$root/tools/command-help.sh" "$index/tools/"
+  cp "$root/tools/command-help.sh" "$root/tools/examples.txt" "$index/tools/"
   ln -s "$BASH" "$index/bin/bash"
   touch "$index"/std/{byte,byte-array,byte-array-get,byte.test,byte2,extra.test}.dx
   printf '%s\n' 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.' '' \
@@ -44,6 +44,8 @@ fi
   PATH=$index/bin "$index/dx" help std > "$work/names" 2> "$work/names.err"
   [[ ! -s $work/names.err ]] || exit 1
   cmp "$work/expected" "$work/names"
+  PATH=$index/bin DX_COMPILER=missing "$index/dx" run --list-examples > "$work/examples"
+  cmp "$root/tools/examples.txt" "$work/examples"
   # Editing help must work before the checkout has a compiler or Wasmtime.
   for command in check build select; do
     PATH=$index/bin DX_COMPILER=missing "$index/dx" "$command" --help > "$work/$command" 2> "$work/$command.err"

@@ -423,6 +423,13 @@ Its median repeats stayed within one millisecond of the previous build for all t
 
 ## Loose scripts
 
+The [published examples](../guide/installation.md#run-an-installed-example) share the loose script path.
+`dx run --list-examples` reads the [inventory](../../tools/examples.txt) without selecting a compiler.
+For `run` and `build`, `--example NAME` selects the corresponding `app/NAME.dx` relative to the resolved launcher.
+Only an exact inventory name is accepted and `--workspace` is unavailable for this form.
+The command uses the ordinary runtime grants and the caller’s working directory.
+A build requires `-o OUTPUT` to avoid writing beside the packaged source by default.
+
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
 The [native runner](../../tools/native-command.c) receives the current permissions on every invocation.
 

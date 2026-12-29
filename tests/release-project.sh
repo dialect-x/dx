@@ -55,6 +55,7 @@ if "$portable"; then
     expect 'Mapped traps match disassembled instruction offsets' bash "$tests/commands/arithmetic-map.sh" "$bundle"
     check_mapping_example "$bundle/lib/dx.wasm"
     check_archive_example "$bundle/lib/dx.wasm"
+    check_filter_examples
     check_custom_build "$bundle/lib/dx.wasm"
     check_portable_example
     check_nested_library dx

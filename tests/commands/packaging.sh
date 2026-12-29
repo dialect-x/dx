@@ -63,7 +63,35 @@ cmp named.wasm cached-named.wasm
 wasm-tools print named.wasm > named.wat
 grep -Fq '(module $named' named.wat
 cmp portable.wasm roundtrip.wasm
+# Resolve each packaged name at the toolchain root while keeping output in this project.
+"$repo/dx" run --list-examples > examples
+cmp "$repo/tools/examples.txt" examples
+while IFS= read -r name; do
+  "$repo/dx" build --example "$name" -o "example $name.wasm"
+  "$repo/dx" build "$repo/app/$name.dx" -o "source $name.wasm"
+  cmp "example $name.wasm" "source $name.wasm"
+done < examples
+reject_example() {
+  local status=0
+  "$repo/dx" "$@" </dev/null > out 2> error || status=$?
+  [[ $status == 2 && ! -s out && -s error ]] || exit 1
+}
+reject_example run --list-examples extra
+reject_example run --example
+reject_example run --example hello
+reject_example run --example ../app/json-csv
+reject_example run --example json-csv.dx
+reject_example run --workspace . --example json-csv
+reject_example build --example csv-columns
+grep -Fq 'Use -o OUTPUT' error
+printf 'name\nAda\n' | "$repo/dx" run --example csv-json -o - | cmp - <(printf '%s\n' '{"name":"Ada"}')
+"$repo/dx" run --example csv-json --help | grep -F 'Usage: csv-json' > example-help
 if [[ ${1-} == --native ]]; then
+  "$repo/dx" build --example csv-json --format native -o 'csv tool'
+  printf 'id\n42\n' | env -i PATH=/nonexistent './csv tool' | cmp - <(printf '%s\n' '{"id":"42"}')
+  printf 'name\nAda\n' > people
+  "$repo/dx" run --write-dir . --example csv-json -i people -o rows </dev/null
+  printf '%s\n' '{"name":"Ada"}' | cmp - rows
   "$repo/dx" build 'source dir/script.dx' --format native -o packaged
   check env -i PATH=/nonexistent ./packaged
   # Start with a private cache and no tools on the recipient's path.

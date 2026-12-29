@@ -409,7 +409,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.22.0) repr
 - [Save a report](../guide/filters.md#save-a-report-after-success) through a sibling stage in a trusted directory.
   Preserve an existing report after a late parse, write or close failure.
   Check a denied grant, an occupied staging path and failed cleanup.
-- Run the installed filters on input larger than the working heap and compare their output with an independent reader.
+- Run the [installed filters](../guide/installation.md#run-an-installed-example) on input larger than the working heap and compare their output with an independent reader.
   Measure command size and edit and launch times.
   Check upgrades from v0.22.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 

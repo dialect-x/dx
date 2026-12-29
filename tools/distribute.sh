@@ -26,7 +26,7 @@ for file in "$repo"/std/*.dx; do
 done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
-  fetch.sh version.txt
+  fetch.sh version.txt examples.txt
   host-import.dx locate.dx size.dx provider.dx provider-report.dx wit.dx wit-binding.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt scalar-exchange.sh scalar-stream.sh eval-helpers.txt
@@ -37,6 +37,20 @@ tools=(
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
 cp -- "${sources[@]}" "$out/tools/"
+
+# Ship the same loose sources and import root as the checkout.
+mkdir -p "$out/app/shared"
+cp -- "$repo"/app/shared/{csv-input,input,json-input}.dx "$out/app/shared/"
+previous=
+while IFS= read -r name; do
+  if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then
+    echo 'Invalid example list' >&2
+    exit 1
+  fi
+  cp -- "$repo/app/$name.dx" "$out/app/"
+  previous=$name
+done < "$out/tools/examples.txt"
+if [[ -n $name || -z $previous ]]; then echo 'Invalid example list' >&2; exit 1; fi
 
 # Pass the source directory and standard library separately, as for a loose-file build.
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
