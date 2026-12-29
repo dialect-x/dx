@@ -36,12 +36,7 @@
     (width (cli/parse-as "median" "Print the lower median of each sliding window."
       (command/required-integer "width" "Number of consecutive input lines." :min 1)))
     (initial (new Window (queue/empty) (bag/empty) (i64/from-i32 0)))]
-    (match (cli/fold-stdin-lines initial (lambda [(w Window) (s text/T)] (result/T Window text/T) (step width w s)))
-      ((Ok _) ())
-      ((Err e)
-        (do
-          (cli/eprintln (match e
-            ((Consumer message) message)
-            ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))
-            ((Io code) (text/format "stdin error " code))))
-          (cli/exit 1))))))
+    (do
+      (cli/or-exit (cli/fold-stdin-lines initial
+        (lambda [(w Window) (s text/T)] (result/T Window text/T) (step width w s))))
+      ())))

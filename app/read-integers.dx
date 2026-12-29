@@ -5,6 +5,13 @@
 
 (struct/private InvalidInteger [(line i64/T) (word text/Word)])
 
+(fn/private diagnostic [(problem InvalidInteger)] text/T
+  (let word (get problem word)
+    (text/format "line " (get problem line)
+      ", column " (+ (get word start) 1) ": invalid integer: " (get word value))))
+
+(impl text/Display InvalidInteger (display diagnostic))
+
 (fn/private scan-line [(previous i64/T) (line text/T)] (result/T i64/T InvalidInteger)
   (let number (i64/+ previous (i64/literal "1"))
     (do
@@ -18,14 +25,4 @@
 ; Validates a stream of whitespace-separated integers.
 ; Prints each parsed integer and reports the position of the first invalid word.
 (fn main [] unit/T
-  (match (cli/fold-stdin-lines (i64/literal "0") scan-line)
-    ((Ok _) ())
-    ((Err (Consumer problem))
-      (let word (get problem word)
-        (do
-          (cli/eprintln (text/format "line " (get problem line)
-            ", column " (+ (get word start) 1) ": invalid integer: " (get word value)))
-          (cli/exit 1))))
-    ((Err (InvalidUtf8 at))
-      (do (cli/eprintln (text/format "invalid UTF-8 at byte " at)) (cli/exit 1)))
-    ((Err (Io _)) (do (cli/eprint "could not read stdin\n") (cli/exit 1)))))
+  (do (cli/or-exit (cli/fold-stdin-lines (i64/literal "0") scan-line)) ()))

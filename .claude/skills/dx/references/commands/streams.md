@@ -73,6 +73,13 @@ Completed lines reach the consumer before a later decoding error, even in the sa
 A consumer error takes precedence over any pending error and prevents further reads.
 The decoder may already have processed more bytes from the current read.
 
+At the command boundary, use `(cli/or-exit (cli/fold-stdin-lines initial step))` when the consumer error implements `text/Display`.
+It returns the final accumulator on success.
+On failure it writes one diagnostic line to stderr and exits with status 1.
+The diagnostic keeps the consumer's message, the invalid UTF-8 byte offset or the host code in `input error CODE`.
+The [integer reader](../../../../../app/read-integers.dx) formats a typed error with the offending word, line and column.
+Propagate errors through callbacks and finish cleanup before calling `cli/or-exit`.
+
 Use `(cli/fold-file-lines path initial step)` for a file under a granted directory.
 It has the same UTF-8 and line-ending rules as stdin.
 The file closes after the fold, including on a consumer exception.

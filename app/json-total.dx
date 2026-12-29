@@ -29,12 +29,5 @@
 (fn main [] unit/T
   (do
     (cli/parse-as "json-total" "Sum paid cents in each JSON object's payments array." (command/empty))
-    (match (cli/fold-stdin-lines (i64/literal "0") process-line)
-      ((Ok _) ())
-      ((Err error)
-        (do
-          (match error
-            ((Consumer message) (cli/eprintln message))
-            ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
-            ((Io _) (cli/eprintln "could not read stdin")))
-          (cli/exit 1))))))
+    (cli/or-exit (cli/fold-stdin-lines (i64/literal "0") process-line))
+    ()))

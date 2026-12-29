@@ -56,9 +56,7 @@
       window))
     ((Err message) (fail 2 message))
     ((Ok w)
-      (match (cli/fold-stdin-lines (i64/literal "0")
-        (lambda [(n i64/T) (line text/T)] (result/T i64/T text/T) (step w n line)))
-        ((Ok _) ())
-        ((Err (Consumer message)) (fail 1 message))
-        ((Err (InvalidUtf8 at)) (fail 1 (text/format "invalid UTF-8 at byte " at)))
-        ((Err (Io code)) (fail 1 (text/format "stdin error " code)))))))
+      (do
+        (cli/or-exit (cli/fold-stdin-lines (i64/literal "0")
+          (lambda [(n i64/T) (line text/T)] (result/T i64/T text/T) (step w n line))))
+        ()))))

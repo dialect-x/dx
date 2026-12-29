@@ -18,6 +18,7 @@ app/json-total.dx formats
 app/label/lib.dx component-string
 app/label/label.dx component-string
 app/latest-event.dx codec
+app/latest.dx formats
 app/line-count-p3/adapter.dx line-count
 app/line-count-p3/incoming.dx line-count
 app/line-count-p3/lib.dx line-count
@@ -39,6 +40,7 @@ app/list-directory-p3/main.dx directory
 app/list-directory-p3/wit-type.dx directory
 app/list-directory-p3/wit/command.wit directory
 app/list-directory.dx directory
+app/log-filter.dx calendar
 app/median.dx median
 app/motion/lib.dx component motion provider
 app/motion/motion.dx component motion provider
@@ -46,6 +48,7 @@ app/number-lines.dx lines
 app/patch-directory.dx json-directory
 app/patch-directory.test.dx json-directory
 app/query.dx codec
+app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
@@ -92,6 +95,7 @@ app/web-fetch/lib.dx web-fetch
 app/web-fetch/main.dx web-fetch
 app/web-fetch/wit-type.dx web-fetch
 app/web-fetch/wit/command.wit web-fetch
+app/zone.dx calendar
 docs/guide/component.md component-guide
 docs/guide/installation.md checkout-portable
 docs/guide/method-effects.md packed-view
@@ -133,6 +137,7 @@ plugins/dx-language/plugin.json guide-examples
 plugins/dx-language/skills/dx/SKILL.md guide-examples
 releases/v0.5.0.md lint
 releases/v0.15.0.md packed-view
+tests/calendar-zone.dx calendar
 tests/clock-check.dx clock
 tests/clock-imports.dx clock
 tests/clock-source.dx clock

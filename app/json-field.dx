@@ -32,23 +32,19 @@
           ((Ok output) (do (cli/println output) (variant _ Ok number)))
           ((Err _) (raise (variant _ Encoding number))))))))
 
+(fn/private diagnostic [(problem Problem)] text/T
+  (match problem
+    ((Syntax at) (text/format at ": invalid JSON"))
+    ((Lookup line error) (text/format "line " line ": " error))
+    ((Encoding line) (text/format "could not encode field on line " line))))
+
+(impl text/Display Problem (display diagnostic))
+
 (fn/private run [(query Query)] unit/T
-  (match (cli/fold-stdin-lines (i64/literal "0")
-    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field query n line)))
-    ((Ok _) ())
-    ((Err error)
-      (do
-        (match error
-          ((Consumer (Syntax at))
-            (do (cli/eprint at) (cli/eprintln ": invalid JSON")))
-          ((Consumer (Lookup line error))
-            (do (cli/eprint "line ") (cli/eprint line) (cli/eprint ": ") (cli/eprintln error)))
-          ((Consumer (Encoding line))
-            (do (cli/eprint "could not encode field on line ") (cli/eprintln line)))
-          ((InvalidUtf8 at)
-            (do (cli/eprint "invalid UTF-8 at byte ") (cli/eprintln at)))
-          ((Io _) (cli/eprintln "could not read stdin")))
-        (cli/exit 1)))))
+  (do
+    (cli/or-exit (cli/fold-stdin-lines (i64/literal "0")
+      (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field query n line))))
+    ()))
 
 ; Prepares a single output line once for every missing selection.
 ; @example

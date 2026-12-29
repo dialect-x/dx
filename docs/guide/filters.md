@@ -402,3 +402,7 @@ To read a file, run `./dx run --read-dir . app/number-lines.dx README.md`.
 To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run app/read-integers.dx`.
 The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
 A column counts Unicode scalar values.
+
+In a current checkout, [the integer reader](../../app/read-integers.dx) returns a typed error and uses `cli/or-exit` to print it and exit with status 1.
+Run `printf '8 bad 9\n' | ./dx run app/read-integers.dx` to see `8` on stdout and `line 1, column 3: invalid integer: bad` on stderr.
+Use [the same pattern](../../.claude/skills/dx/references/commands/streams.md) after a file fold so the file closes before the command exits.
