@@ -434,6 +434,23 @@ The `find` case also checks the returned value.
 | `long` | 65,536 | 1 | Last |
 | `through` | 65,536 | 1 | Absent |
 
+## Iterator pulls
+
+Run `./dx run --allow-clock bench/iterator-pull.dx` for [paired ranges, complete rows and matching prefixes](iterator-pull.dx).
+Each call creates fresh iterators and consumes them to exhaustion.
+The paired cases add corresponding numbers in two consecutive ranges beginning at zero and one.
+The prefix case reads the same number of items from the first range and rejects one more.
+The driver checks each batch sum and reports the median milliseconds over 15 samples after four warmups.
+
+| Case | Items per call | Calls per sample |
+| --- | ---: | ---: |
+| `empty` | 0 | 8,192 |
+| `short` | 8 | 2,048 |
+| `long` | 32,768 | 1 |
+
+To compare with a revision without this driver, copy only the driver into its `bench` directory.
+Use the same compiler, Wasmtime settings and input sizes for both runs.
+
 ## Iterator and array visits
 
 Run `./dx run --allow-clock bench/iterator-visit.dx` for the [visit benchmark](iterator-visit.dx).

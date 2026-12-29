@@ -116,6 +116,10 @@ For generated test matrices, trace assertion calls by kind in the original runne
 When batching requests, compare successful and failing calls in one ordered trace.
 Check side effects separately from return values, including memory that must remain untouched.
 
+When changing how a lazy iterator holds callbacks, compare `./dx effects` for a local function and a host import before timing the change.
+Moving a captured input into mutable state can leave a call unresolved even when the iterator returns the same values.
+Run `verify/effect.sh --model nestedPulls --mutate` for the [nested pull checks](../../../verify/traversals.md#lazy-and-saved-iterator-pulls).
+
 Check the original cases separately from new coverage and use a negative control to show the checks detect a regression.
 When a regression test should return false on an earlier implementation, run the unchanged test with the same [test session](../dx/references/commands/tests.md#test-sessions) tools on both revisions.
 Send `results` and require `false` on the intended label and `pass` after the fix.

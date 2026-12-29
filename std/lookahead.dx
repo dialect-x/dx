@@ -1,6 +1,5 @@
 (import std/iter)
 (import std/option)
-(import std/pair)
 
 (enum/private (Buffer Item) (Unread) (Cached (option/T Item)))
 ; Inspects an upcoming item without losing it.
@@ -57,6 +56,4 @@
 ; Reads a matching prefix while keeping the delimiter.
 ; Yields matching items lazily and leaves the first rejected item buffered.
 (fn (take-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] (iter/T Item)
-  (iter/unfold cursor
-    (lambda [c]
-      (option/map (next-if c accept) (lambda [item] (pair/make item c))))))
+  (iter/of-pull cursor (lambda [c] (next-if c accept))))

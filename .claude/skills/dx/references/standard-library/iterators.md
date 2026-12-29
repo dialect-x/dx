@@ -155,6 +155,34 @@ Each pull reads current membership above the last index it returned.
 An insertion behind the cursor stays unseen, and after the first `None` even later insertions leave the cursor exhausted.
 Create a new cursor to start over.
 
+Use `(iter/of-pull source read)` when the source already advances in place and `read` returns an optional item.
+Each pull calls `read` on the same source.
+Construction makes no calls.
+After the first `None`, the iterator drops its source and never calls `read` again.
+Other consumers can continue to use their references to that source.
+
+```dx
+(import std/iter)
+(import std/option)
+
+(struct/private Tickets [(mut remaining i32/T)])
+
+(fn/private issue [(tickets Tickets)] (option/T i32/T)
+  (let n (get tickets remaining)
+    (if (= n 0) (variant _ None)
+      (do (set tickets remaining (- n 1)) (variant _ Some n)))))
+
+(test "an exhausted iterator leaves later tickets available"
+  (let/* [
+    (tickets (new Tickets 1))
+    (stream (iter/of-pull tickets issue))]
+    (and
+      (match (iter/next stream) ((Some 1) true) (_ false))
+      (option/is-none (iter/next stream))
+      (do (set tickets remaining 2) (option/is-none (iter/next stream)))
+      (= (get tickets remaining) 2))))
+```
+
 To build a pull iterator from state, use `(iter/unfold initial step)`.
 Each pull invokes `step` with the current state.
 Returning `Some (pair/make item next-state)` yields one item and saves the next state.

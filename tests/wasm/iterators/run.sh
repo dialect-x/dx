@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/wasm/iterators/{host,provider,vector,fold-result,bitset,map,channel,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,fold-result,pull,bitset,map,channel,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"
@@ -25,6 +25,20 @@ check_heap_i32 vector try-visit 1048576 196608 196608
 compile_fixture fold-result.dx std/*.dx >"$work/fold-result.wasm"
 binary_module fold-result >"$work/fold-result.wast" || exit 1
 check_heap_i32 fold-result sum 1048576 40960 40960
+
+# Each result fits with its inputs if a pull carries no new state pair.
+compile_fixture pull.dx std/*.dx >"$work/pull.wasm"
+binary_module pull >"$work/pull.wast" || exit 1
+check_heap_i32 pull pairs 1048576 16384 16384
+check_heap_i32 pull rows 1048576 12288 12288
+check_heap_i32 pull prefix 1048576 16384 16384
+
+# The exhausted iterator stays live while the second three MiB source is allocated.
+{
+  cat "$work/pull.wast"
+  echo '(assert_return (invoke "released") (i32.const 42))'
+} >"$work/pull-released.wast"
+run_fixed_heap pull-released 5242880 -C collector=drc
 
 # The bitset and dense snapshot fit without allocating an option for every member.
 compile_fixture bitset.dx std/*.dx >"$work/bitset.wasm"
