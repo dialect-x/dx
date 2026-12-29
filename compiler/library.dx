@@ -54,7 +54,7 @@
       (vector/push paths dir)
       (let owner (path/parent dir)
         (match (map/get (get graph directories) owner)
-          ((Some lib) :when (text/= (path/join owner "wit") dir)
+          ((Some lib) :when (text/= (option/value-or (path/file-name dir) "") "wit")
             (let data (get lib manifest)
               (array/for-each (get data wit-dependencies) (lambda [name]
                 (match (array/find (get data dependencies) (lambda [edge] (text/= name (get edge nickname))))

@@ -60,6 +60,27 @@
         (text/ends-with message ": duplicate WIT directory")))
       (_ false))))
 
+(test "component targets inherit declared WIT dependencies at the workspace root"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("lib.dx" (variant _ Ok "(library \"app\" (wit (depend api)) (depend api (path \"vendor\")))"))
+      ("vendor/lib.dx" (variant _ Ok "(library \"api\" (wit (depend io)) (depend io (path \"io\")))"))
+      ("vendor/io/lib.dx" (variant _ Ok "(library \"io\")"))
+      (_ (raise file))))
+    (match (library/resolve "." load)
+      ((Ok graph)
+        (and
+          (match (library/wit-paths graph (array/literal _ "wit"))
+            ((:array "wit" "vendor/wit" "vendor/io/wit") true)
+            (_ false))
+          (match (library/wit-paths graph (array/literal _ "./wit"))
+            ((:array "./wit" "vendor/wit" "vendor/io/wit") true)
+            (_ false))
+          (match (library/wit-paths graph (array/literal _ "other-wit"))
+            ((:array "other-wit") true)
+            (_ false))))
+      (_ false))))
+
 (test "a diamond reads each manifest once in declaration order and reports sorted paths"
   (let/* [
     (reads ((vector/create text/T)))
