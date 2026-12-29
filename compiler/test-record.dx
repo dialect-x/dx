@@ -398,7 +398,7 @@
   (if (>= at (byte-array/length data)) (variant _ None)
     (if (= (byte-array/get data at) 10) (variant _ Some at) (report-end data (+ at 1)))))
 
-; Return the original source paths with the module so output aliases are checked again.
+; Checks every source before returning a publication frame or a portable command.
 (fn/private saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
   (let/* [
     (data (try/option (option/of-result (cli/read-stdin-bytes 16777216))))
@@ -525,9 +525,9 @@
           (restore-libraries (new Libraries cwd workspace standard compiler filter (root workspace 3) (root standard 4) (map/create))
             (text/split plan "\u0000") 0))
         (_ (cli/exit 2))))
-    ((:array "--load-build" entry key)
+    ((:array (:as (:or "--load-build" "--load-run") action) entry key)
       (match (saved-build entry key)
-        ((Some frame) (do (cli/write-bytes frame) (cli/print "\n")))
+        ((Some frame) (do (cli/write-bytes frame) (if (text/= action "--load-build") (cli/print "\n") ())))
         (_ (cli/exit 2))))
     ((:array "--check-library" entry dir standard compiler)
       (match (checked entry dir standard compiler) ((Some _) ()) (_ (cli/exit 2))))

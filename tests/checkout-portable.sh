@@ -224,12 +224,51 @@ if [[ $OSTYPE == linux* ]]; then
   DX_ENGINE=$(type -P wasmtime)
   cat > "$work/bin/wasmtime" <<'SH'
 #!/bin/bash
+if [[ -n ${DX_PROOF_READERS-} ]]; then
+  case " $* " in
+    *' --check-library '*) echo check >> "$DX_PROOF_READERS" ;;
+    *' --load-run '*) echo run >> "$DX_PROOF_READERS" ;;
+    *' --entry client.dx '*) echo compiler >> "$DX_PROOF_READERS" ;;
+  esac
+fi
 if [[ $1 == run && $2 == -W && $3 == *shared-memory=y* ]]; then
   printf '%s\n' "$3" > "$DX_FEATURES"
 fi
 exec "$DX_ENGINE" "$@"
 SH
   chmod +x "$work/bin/wasmtime"
+  # A Linux checkout can reuse package results with only the seed installed.
+  check_package_proofs() (
+    type -P sha256sum >/dev/null || exit 0
+    mkdir 'seed project'
+    cd 'seed project'
+    printf '%s\n' '(library "answers" (expose client))' >lib.dx
+    printf '%s\n' '(import value)' '(import std/cli)' '(fn main [] unit/T (cli/println (value/answer)))' >client.dx
+    printf '%s\n' '(fn answer [] i32/T 42)' >value.dx
+    "$dx" check client.dx
+    expect 42 "$dx" run client.dx
+    export DX_PROOF_READERS=$work/readers
+    "$dx" check client.dx
+    expect 42 "$dx" run client.dx
+    # A grant switches to the embedded runner even when the command is cached.
+    WASMTIME_C_API=$work/missing-sdk expect_status 2 "$dx" run --read-dir . client.dx 2>grant.err
+    grep -Fxq 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' grant.err
+    [[ $(<"$DX_PROOF_READERS") == $'check\nrun\nrun' ]] || exit 1
+    cp -p value.dx saved
+    printf '%s\n' '(fn answer [] i32/T 43)' >|value.dx
+    touch -r saved value.dx
+    "$dx" check client.dx
+    expect 43 "$dx" run client.dx
+    # The checkout can keep a private copy even if it cannot publish anything.
+    DX_CACHE_DIR="$work/initial.wasm/unavailable" "$dx" check client.dx
+    DX_CACHE_DIR="$work/initial.wasm/unavailable" expect 43 "$dx" run client.dx
+    printf '%s\n' 'broken' >dx.lock
+    expect_status 1 "$dx" check client.dx 2>check.err
+    expect_status 1 "$dx" run client.dx 2>run.err
+    grep -Fq dx.lock check.err
+    cmp check.err run.err
+  )
+  check_package_proofs
   machines=(aarch64-unknown-linux-gnu arm64-apple-darwin24)
   if [[ $HOSTTYPE == x86_64 ]]; then machines+=(x86_64-pc-linux-gnu); fi
   for machine in "${machines[@]}"; do

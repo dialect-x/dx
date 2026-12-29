@@ -753,8 +753,7 @@ bootstrap_session() {
       ! mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" 2>/dev/null ||
       ! stream_work "$cache/.bootstrap-XXXXXXXX"; then
     # Only a caller holding a copy or an open descriptor can outlive private staging.
-    [[ ${2-} == --private ]] && native_build_host &&
-      stream_work || return 2
+    [[ ${2-} == --private ]] && stream_work || return 2
     cache=
   fi
   local DX_CACHE_DIR=$work standalone=$repo/lib/dx.wasm run_module=$work/command.wasm snapshot
@@ -3090,6 +3089,13 @@ reuse_file() {
   fi
   return 1
 }
+# Use the selected checkout compiler to verify a reader without installing the native tools.
+checkout_record_reader() {
+  local run_module
+  [[ -n $local_seed && -d /proc/self/fd ]] && can_cache_tool &&
+    prepare_compiler_tool /proc/self/fd/3 test-record 3<"$1" || return 1
+  reader=$run_module
+}
 # Verify library inputs under the same separate directory grants used for compilation.
 check_file() (
   local label=$entry compiler=$standalone session_image=$standalone dir heap work= digest key record=
@@ -3103,16 +3109,19 @@ check_file() (
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
   if (( find_library )); then cache+=-${library_option#--}; fi
   if [[ -n ${DX_TARGET_LIBRARY-} ]]; then cache+=-target; fi
-  if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
+  if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* &&
+        ( ( -f $reader && ! -L $reader ) || ( -n $local_seed && -d /proc/self/fd ) ) && -f $entry && ! -L $entry ]] &&
       can_cache_tool && digest=$(sha256sum <"$session_image") &&
       key=$({ printf '%s\0%s' "$dir" "$entry"; if [[ -n ${DX_TARGET_LIBRARY-} ]]; then printf '\0%s' "${source[4]}"; fi; } | sha256sum); then
     digest=${digest%% *}
     record=$cache/${key%% *}
     if [[ -f $record && ! -L $record ]] &&
+        { [[ -f $reader && ! -L $reader ]] ||
+          { stream_work "$cache/.check-XXXXXXXX" && checkout_record_reader "$session_image" </dev/null 2>/dev/null; }; } &&
         "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$reader" \
           --check-library "${source[1]}" "$dir" "$repo" "$digest" 2>/dev/null <"$record" >/dev/null; then exit 0
     fi
-    if ! mkdir -p -- "$cache" 2>/dev/null || ! stream_work "$cache/.check-XXXXXXXX"; then record=; fi
+    if [[ -z $work ]] && { ! mkdir -p -- "$cache" 2>/dev/null || ! stream_work "$cache/.check-XXXXXXXX"; }; then record=; fi
   fi
   if [[ -n $record ]]; then
     # Keep the compiler digest paired with the exact bytes used to produce the proof.
@@ -3809,10 +3818,51 @@ native_destination() {
        ( ${path##*/} != dx.lock || ! ${path%/*} -ef $dir ) ]] || return 1
   fi
 }
+# Bind portable library runs to the compiler bytes, entry and both directory grants.
+library_run_key() {
+  local script_reader=$repo/lib/test-record.wasm key
+  local -a sum=(portable_digest)
+  [[ $cache == /* && $cache != */../* && ! -L $cache && ! -L $repo/std &&
+     -f $entry && ! -L $entry && ! -L ${entry%/*}/lib.dx ]] || return 1
+  if can_cache_tool; then sum=(sha256sum); fi
+  if [[ -n $local_seed ]]; then
+    # The verified checkout record already includes the digest of the private compiler.
+    [[ ${snapshot%% *} =~ ^[0-9a-f]{64}$ && -d /proc/self/fd ]] && can_cache_tool || return 1
+    key=$(printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" "${snapshot%% *}" | sha256sum) || return 1
+  else
+    [[ -f $script_reader && ! -L $script_reader ]] || return 1
+    cp -- "$compiler" "$work/selected.wasm" || return 1
+    compiler=$work/selected.wasm
+    key=$(set -o pipefail; {
+      printf '%s\0' dx-library-run-v1 "$dir" "$entry" "$repo" && cat "$compiler"
+    } | "${sum[@]}") || return 1
+  fi
+  key=${key%% *}
+  [[ $key =~ ^[0-9a-f]{64}$ ]] || return 1
+  run_key=$key
+}
+# Never reopen a cached module after checking its inputs.
+restore_library_run() {
+  local record=$cache/$run_key reader=$repo/lib/test-record.wasm
+  [[ -f $record && ! -L $record ]] || return 1
+  if [[ -n $local_seed ]]; then checkout_record_reader "$compiler" || return 1; fi
+  "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$reader" \
+    --load-run "${source[1]}" "$run_key" <"$record" >"$run_module" &&
+    core_binary <"$run_module"
+}
+# Publish the proof, input report and validated command as a single record.
+save_library_run() (
+  local cache=${run_record%/*} stage
+  mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.run-XXXXXXXX") || exit 1
+  cleanup_on_exit "$stage"
+  { printf '%s\n' "$run_report" && cat "$run_module"; } >"$stage/record" &&
+    rename_output "$stage/record" "$run_record"
+)
+run_record= run_report=
 # Only execution and native packaging require the launcher's own host imports.
 compile_source() {
   local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host protocol=--native
-  local query=build
+  local query=build cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-run-v1 run_key= snapshot=
   local -a source=() input=() relay=()
   [[ ! -L $repo/tools ]] || return 1
   if native_build_host; then
@@ -3834,7 +3884,14 @@ compile_source() {
     inspection_file "$workspace" --skip-size || return 1
     if [[ -n $local_seed && -z $target_name ]]; then
       compiler=$work/dx.wasm
-      prepare_checkout "$compiler" || return 1
+      if [[ $mode == run && ${source[2]-} == --library ]]; then prepare_checkout "$compiler" --capture || return 1
+      else prepare_checkout "$compiler" || return 1
+      fi
+    fi
+    if [[ $mode == run && $compiler_choice == default && ${#source[@]} == 3 && ${source[2]} == --library ]] &&
+       library_run_key </dev/null 2>/dev/null; then
+      if restore_library_run 2>/dev/null; then script_features ""; return 0; fi
+      input=(--env "DX_RUN_KEY=$run_key")
     fi
     # A Wasm or WAT file can import functions supplied later by a different host.
     if (( ${#module_flags[@]} )) || [[ $mode == build && $format != native && -f $entry && ! -L $entry ]]; then
@@ -3854,6 +3911,11 @@ compile_source() {
     return 1
   fi
   tag=$(< "$work/error")
+  if [[ -n $run_key && $tag == 'dx-run-v1 '* ]]; then
+    run_record=$cache/$run_key
+    run_report=${tag#* }
+    tag=dx-run-v1
+  fi
   if [[ $protocol == --buffer && -z $tag ]]; then script_features ""; return 0; fi
   if [[ $tag == dx-run-v1 ]]; then script_features ""; return 0; fi
   for kind in "${script_kinds[@]:1}"; do
@@ -3902,6 +3964,7 @@ elif [[ -n $native_once && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry
   imports=$command_imports
 elif portable_tools && (( ! ${#map_flags[@]} )) && check_destination && compile_source; then
   validate_private_core "$run_module"
+  if [[ -n $run_record ]]; then save_library_run 2>/dev/null || :; fi
   compiler_format=run
   imports=$command_imports
 else

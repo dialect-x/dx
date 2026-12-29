@@ -293,6 +293,11 @@ The [reader checks](../../tests/reader-emission.mjs) replay the shared scanner a
 They compare UTF-16 token spans for valid input, decoded leaf values, binary64 bits and the first diagnostic for malformed input.
 The [dX tests](../../tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
 
+Use `tests/commands.sh checkout-portable` for [library runs and checks](launcher.md#library-commands) with the checkout seed.
+The Linux check counts reader calls, changes a file without advancing its timestamp, adds a stale lock and exercises an unavailable cache.
+Run `bash tests/portable-cache.sh DIR` on an unpacked tools directory to check repeated script and library commands without Node or GNU checksums.
+It compares the output, diagnostics and exit status with explicit compilation after changing the source, manifest or saved record.
+
 The [frontend suite](../../tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.
 It checks all six reader errors, scalar columns at UTF-16 offsets, declaration locations, visibility and invalid names.
 The [reader tests](../../tests/reader.test.dx) also cover synthetic collection heads, escaped strings and numeric spellings.

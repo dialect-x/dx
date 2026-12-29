@@ -78,7 +78,7 @@
 (fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
   (text-digest (text/format entry "\u0000" dir "\u0000" standard "\u0000" compiler "\u0000" report)))
 
-; Binds a validated publication frame and its input report to one compiler, layout and build mode.
+; Binds a publication frame or portable command and its input report to a compiler, layout and mode.
 (fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
   (text-digest (text/format key "\u0000" report "\u0000" (sha256/hex frame))))
 

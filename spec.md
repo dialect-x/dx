@@ -219,6 +219,7 @@ For [v0.22.0](docs/spec/milestones.md#v0220-release-milestone), share verified p
 Use [`dx fetch --locked --plan`](docs/spec/dependencies.md#planning-a-snapshot-transfer) to count distinct files and bytes across projects and `--locked --export` to copy those snapshots once.
 [Restore a clean project](docs/guide/package-updates.md#start-a-new-project-from-both-transfers) with `--locked --from ORIGINAL --from UPDATE` and build it after removing both transfers.
 Try the [session report](docs/guide/session-report.md) to turn a JSON array into CSV with exact counters and optional costs.
+The [portable launcher](docs/spec/launcher.md#library-commands) can reuse the report between runs while checking its locked dependencies and applying the current grants.
 Next, check the offline workflow and upgrades from v0.21.0 with installed tools across all three platforms.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.

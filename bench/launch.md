@@ -27,6 +27,31 @@ Build timings include reading the output file and exclude the byte comparison.
 The driver clears each destination before starting its timer so an old artifact cannot satisfy a later check.
 Treat stage times as independent observations because some of the work overlaps.
 
+### Repeated library commands
+
+The [session report](../docs/guide/session-report.md) reads three pinned packages from a restored project.
+To compare launchers, give each a separate empty `DX_CACHE_DIR` and use the same absolute path to `receiver/main.dx`.
+Leave `DX_COMPILER` unset and omit `--compiler` to exercise default selection.
+Run the command with three usage updates on stdin, compare the complete CSV output and check the same entry.
+Repeat twice to warm both caches.
+Alternate launcher order over 21 more rounds and record wall time including process startup.
+
+These measurements used Linux amd64 on a Ryzen 9 7950X3D with Wasmtime 48.0.11.
+The baseline was `ec1c1dd22`.
+The checkout had only the seed and the unpacked archive used its bundled reader.
+Times are in milliseconds.
+
+| Command | First before | First after | Median before | Median after |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout run | 817 | 840 | 108.4 | 50.6 |
+| Checkout check | 83 | 97 | 84.2 | 44.8 |
+| Installed run | 103 | 122 | 101.0 | 37.3 |
+| Installed check | 90 | 93 | 23.9 | 23.9 |
+
+The first run includes recording inputs and the first checkout run builds the compiler.
+Installed checks already reused verified input reports.
+A [library command](../docs/spec/launcher.md#library-commands) can now reuse the module while verifying its inputs on every launch.
+
 ### Streaming selectors
 
 Run `bench/warm-run.sh --streams 9` to include CSV column selection and JSON Lines field selection.

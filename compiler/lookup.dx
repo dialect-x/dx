@@ -431,6 +431,7 @@
   (compare-plan bool/T :default false)
   (fetch-options (array/T text/T) :default (array/literal _))
   (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
+  (run-key (option/T text/T) :default (variant _ None))
   (rename-format RenameFormat :default (variant _ QuotedSource))
   (test-filter text/T :default "")
   (group (option/T suite/Group) :optional)
@@ -530,6 +531,7 @@
       ((Some file) (variant option/T Some (source/create file (try/result (stream-source request)))))
       ((None) (variant _ None))))
     (original (try/result (program request (match query
+      ((Build) :when (option/is-some run-key) (variant _ Some files))
       ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped) (MappedModule)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay :example example :import-source import-source)))
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
@@ -695,9 +697,16 @@
                 (text/format "dx-build-v1 " (sha256/hex bytes)))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
-        (variant _ Ok (variant _ Bytes (try/result (match command-hosts
+        (let bytes (try/result (match command-hosts
           ((Some hosts) (build/command input index :hosts hosts))
-          (_ (build/command input index)))))))
+          (_ (build/command input index))))
+          ; Only a plain WASI command can be replayed without a separate host feature record.
+          (match run-key
+            ((Some key) :when (match command-hosts ((Some hosts) (standard-hosts hosts)) (_ false))
+              (let report (try/result (source-inputs original files))
+                (variant _ Ok (variant _ WithProof bytes
+                  (text/format "dx-run-v1 " (cache-record/build-proof key report bytes) report)))))
+            (_ (variant _ Ok (variant _ Bytes bytes))))))
       ((Emit)
         (variant _ Ok (variant _ Bytes (try/result (build/selected input index start names)))))
       (_ (variant _ Ok (variant _ Lines
@@ -2039,8 +2048,10 @@
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
     (hosts ((vector/create emit/HostFunction)))
+    (key (if (and native (get entry library) (! buffer) (option/is-none import-file))
+      (cli/env "DX_RUN_KEY") (variant _ None)))
     (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T)
-      :command-hosts hosts :buffer buffer :import-file import-file))
+      :command-hosts hosts :run-key key :buffer buffer :import-file import-file))
     (locate (locations root repo (or (option/is-some import-file) (option/is-none (get entry entry)))))]
     (if native
       (binary-reply entry locate (match reply

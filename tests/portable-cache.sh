@@ -26,7 +26,7 @@ cat > bin/wasmtime <<'SH'
 #!/usr/bin/env bash
 set -eu
 case " $* " in
-  *' --load-command '*) echo reader >> "$DX_CACHE_CALLS" ;;
+  *' --load-command '*|*' --load-run '*) echo reader >> "$DX_CACHE_CALLS" ;;
   *' --entry '*) echo compiler >> "$DX_CACHE_CALLS" ;;
 esac
 exec "$DX_TEST_ENGINE" "$@"
@@ -106,6 +106,21 @@ invoke check '' reader
 printf '%s\n' '(library "tools" (expose main))' > lib.dx
 invoke run 44 compiler compare
 invoke check '' compiler compare
+invoke run 44 reader
+# A damaged package record or a same-size source edit must trigger compilation.
+printf 'corrupt' >| "$DX_CACHE_DIR"/dx-library-run-v1/*
+invoke run 44 "$changed" compare
+invoke run 44 reader
+change 47
+invoke run 48 "$changed" compare
+invoke run 48 reader
+change xx
+invoke run fail "$changed" compare
+change 43
+invoke run 44 "$changed" compare
+printf '%s\n' '(library "other" (expose main))' >| lib.dx
+invoke run 44 "$changed" compare
+invoke run 44 reader
 rm lib.dx
 invoke run 44 reader
 invoke check '' reader

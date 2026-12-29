@@ -354,7 +354,7 @@ A library build also protects its manifest and lockfile path while the publisher
 
 ## Library commands
 
-On Linux amd64, `dx run` and `dx build` share the verified command record for a local or workspace library.
+On Linux amd64 with the native build host, `dx run` and `dx build` share the verified command record for a local or workspace library.
 The compiler selects the plain runner for commands that import only WASI Preview 1 functions.
 The record identifies commands that additionally import the monotonic clock, child processes or both.
 The launcher checks `--allow-clock` before starting a command that reads the clock and passes the current `--allow-run` list to the process runner.
@@ -362,6 +362,17 @@ Unused declarations do not affect this decision.
 The publisher checks the marker on fresh and saved modules before staging the guest.
 Other imports redirect the request to the general runner before execution.
 The launcher keeps guest stdin separate from compiler input and applies the current environment and directory grants for each invocation.
+
+With the portable launcher, an installed `dx run FILE` can reuse a library command that imports only WASI Preview 1 functions.
+The default compiler path saves the validated module and input report together under `dx-library-run-v1`.
+The [reader](../../compiler/test-record.dx) checks the compiler identity, directory grants, entry, module bytes and every recorded input before returning a private copy.
+This includes the lockfile or its absence and files verified as part of a Git snapshot.
+A miss compiles the command again.
+The launcher validates the module and applies the current arguments, stdin and grants even on a hit.
+
+A Linux checkout with only the seed can [reuse library runs and checks](../../bench/launch.md#repeated-library-commands) with `sha256sum` and `/proc/self/fd`.
+It builds the reader on demand with the selected checkout compiler.
+If the cache is unavailable the launcher can still keep the compiler in a temporary directory for this invocation.
 
 ## Repeating a script or check
 
