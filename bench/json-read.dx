@@ -17,23 +17,30 @@
 (fn/private compact [(name text/T) (source text/T) (rounds i32/T)] unit/T
   (measure name source rounds source))
 
-(fn/private rows [(name text/T) (row text/T) (count i32/T)] unit/T
-  (compact name (text/format "[" (text/join (array/repeat row count) ",") "]") 1))
+(fn/private rows [(name text/T) (row text/T) (count i32/T)] sample/Workload
+  (new sample/Workload name (lambda [label]
+    (compact label (text/format "[" (text/join (array/repeat row count) ",") "]") 1))))
 
 (fn/private skip [(source text/T) (rounds i32/T)] i32/T
   (match (json/try-skip-string-at source 0)
     ((Ok end) (if (= rounds 1) end (skip source (- rounds 1))))
     ((Err _) (trap))))
 
-(fn/private skip-string [(name text/T) (body text/T) (rounds i32/T)] unit/T
-  (let source (text/format "\"" body "\"")
-    (sample/measure name (lambda [] (skip source rounds))
-      (lambda [end] (= end (text/code-unit-length source))))))
+(fn/private skip-string [(name text/T) (body text/T) (count i32/T) (rounds i32/T)] sample/Workload
+  (new sample/Workload name (lambda [label]
+    (let source (text/format "\"" (text/repeat body count) "\"")
+      (sample/measure label (lambda [] (skip source rounds))
+        (lambda [end] (= end (text/code-unit-length source))))))))
 
-; Times JSON parsing and string validation and checks the results outside the timed interval.
+(fn/private members [(name text/T) (rounds i32/T)] sample/Workload
+  (new sample/Workload name
+    (lambda [label]
+      (compact label (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") rounds))))
+
+; Runs the selected JSON parsing and string validation workloads.
 (fn main [] unit/T
-  (do
-    (compact "short" "{\"key\":null,\"items\":[true,null]}" 4096)
+  (sample/run "JSON read" (array/literal sample/Workload
+    (new sample/Workload "short" (lambda [label] (compact label "{\"key\":null,\"items\":[true,null]}" 4096)))
     (rows "singletons" "[1]" 16384)
     (rows "pairs" "[true,null]" 16384)
     (rows "triples" "[1,2,3]" 8192)
@@ -42,14 +49,20 @@
     (rows "nulls" "null" 32768)
     (rows "numbers" "123.45e-1" 16384)
     (rows "strings" "\"a\\nb\"" 16384)
-    (compact "members" (text/format "{" (text/join (array/repeat "\"key\":null" 16384) ",") "}") 1)
-    (measure "spaces" (text/format "[ " (text/join (array/repeat " { \"a\" : 1 , \"b\" : true } " 4096) ",\r\n\t") " ]") 1
-      (text/format "[" (text/join (array/repeat "{\"a\":1,\"b\":true}" 4096) ",") "]"))
+    (members "members" 1)
+    (new sample/Workload "spaces"
+      (lambda [label]
+        (measure label (text/format "[ " (text/join (array/repeat " { \"a\" : 1 , \"b\" : true } " 4096) ",\r\n\t") " ]") 1
+          (text/format "[" (text/join (array/repeat "{\"a\":1,\"b\":true}" 4096) ",") "]"))))
     (rows "empty" "[]" 32768)
-    (skip-string "skip-prose" (text/repeat "A quick brown fox 2026. örn! " 4096) 4)
-    (skip-string "skip-pairs" (text/repeat "🙂" 65536) 4)
-    (skip-string "skip-short" "x\\ny" 32768)
-    (skip-string "skip-dense" (text/repeat "\\n" 65536) 4)
-    (skip-string "skip-chunks" (text/repeat "a\\t🙂\\n" 16384) 4)
-    (compact "nested" (text/format (text/repeat "[" 8192) "null" (text/repeat "]" 8192)) 1)
-    (compact "mixed-depth" (text/format (text/repeat "[{\"x\":" 4096) "42" (text/repeat "}]" 4096)) 1)))
+    (skip-string "skip-prose" "A quick brown fox 2026. örn! " 4096 4)
+    (skip-string "skip-pairs" "🙂" 65536 4)
+    (skip-string "skip-short" "x\\ny" 1 32768)
+    (skip-string "skip-dense" "\\n" 65536 4)
+    (skip-string "skip-chunks" "a\\t🙂\\n" 16384 4)
+    (new sample/Workload "nested" (lambda [label]
+      (compact label (text/format (text/repeat "[" 8192) "null" (text/repeat "]" 8192)) 1)))
+    (new sample/Workload "mixed-depth" (lambda [label]
+      (compact label (text/format (text/repeat "[{\"x\":" 4096) "42" (text/repeat "}]" 4096)) 1)))
+    (members "members-five" 5)
+    (rows "plain" "\"abcdefghijklmnopqrstuvz0123456789\"" 8192))))

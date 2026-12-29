@@ -174,10 +174,14 @@ The sixteen-member and seventeen-member records straddle the switch from cached 
 
 ## JSON reading
 
-Run `./dx run bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).
-The [driver](json-read.dx) prepares all input text before timing.
-It parses the short document 4,096 times per sample and each larger document once.
-The wide cases include repeated keys, escaped strings and numbers with exponents.
+Run `./dx run --allow-clock bench/json-read.dx` to measure the [JSON parser](../docs/spec/json.md).
+Pass case names in the desired order to run just those cases.
+Run `./dx run --allow-clock bench/json-read.dx members` and `./dx run --allow-clock bench/json-read.dx members-five` separately to start each with a fresh heap.
+Both read an object with 16,384 identical keys and null values.
+The first parses it once per sample and the second parses it five times.
+The [driver](json-read.dx) prepares each selected input before timing.
+It parses the short document 4,096 times per sample and the remaining larger documents once each.
+The wide cases include plain strings, escaped strings and numbers with exponents.
 The deepest inputs contain 8,192 arrays or 4,096 alternating pairs of arrays and objects.
 The [sample helper](sample.dx) reports the median of 15 samples in milliseconds after four warmups.
 After each parse sample the driver serializes the final tree and compares the entire compact document outside the timed interval.

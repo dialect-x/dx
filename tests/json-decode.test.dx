@@ -342,6 +342,30 @@
         (_ false)))
     (_ false)))
 
+(test "a parent key survives nested members and later siblings at every depth"
+  (let/* [
+    (depth 4096)
+    (prefix "{\"a\":\"x\",\"\\u0062\":")
+    (suffix ",\"a\":\"z\"}")
+    (input (text/format (text/repeat prefix depth) "\"🙂\"" (text/repeat suffix depth)))
+    (expected (text/format (text/repeat "{\"a\":\"x\",\"b\":" depth) "\"🙂\"" (text/repeat suffix depth)))]
+    (match (json/read input)
+      ((Ok tree) (match (json/write tree) ((Ok output) (text/= output expected)) (_ false)))
+      (_ false))))
+
+(test "a malformed key or string value after several members keeps its original offset"
+  (let/* [
+    (prefix "{\"a\":1,\"b\":{},\"🙂\":\"x\",")
+    (key (text/format prefix "\"abc🙂"))
+    (value (text/format key "\":\"1234🙂"))]
+    (and
+      (match (json/read (text/format key "\\q\":0}"))
+        ((Err at) (= at (+ (text/code-unit-length key) 1)))
+        (_ false))
+      (match (json/read (text/format value "\n\"}"))
+        ((Err at) (= at (text/code-unit-length value)))
+        (_ false)))))
+
 (test "JSON delimiters and literal errors retain the first offending UTF-16 offset"
   (and
     (match (json/read " \ttrue , false") ((Err 7) true) (_ false))

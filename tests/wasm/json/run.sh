@@ -8,6 +8,9 @@ check_heap_i32 json write-size 3145728 327681 65536
 # A chain of singleton arrays needs no vectors for earlier siblings.
 check_heap_i32 json read-depth 5242880 65536 65536
 
+# Plain strings need no boxed token and sibling keys share one object frame.
+check_heap_i32 json string-members 2621440 16384 16384
+
 # The source and first item fit without collection.
 check_heap_i32 json first-number 1048576 1 65536
 # The same heap can scan all 65,537 numbers if earlier items become collectible.
