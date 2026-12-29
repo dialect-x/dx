@@ -1,5 +1,12 @@
 AUTHORS.md
 LICENSE
+app/csv-columns.dx
+app/csv-json.dx
+app/json-csv.dx
+app/json-patch.dx
+app/shared/csv-input.dx
+app/shared/input.dx
+app/shared/json-input.dx
 compiler/cache-record.dx
 compiler/test-import.dx
 compiler/test-output.dx
@@ -44,6 +51,7 @@ tools/dx-completion.fish
 tools/dx-completion.zsh
 tools/eval-command.sh
 tools/eval-helpers.txt
+tools/examples.txt
 tools/fetch.sh
 tools/host-import.dx
 tools/locate.dx

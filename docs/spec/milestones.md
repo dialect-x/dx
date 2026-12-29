@@ -410,7 +410,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.22.0) repr
   Preserve an existing report after a late parse, write or close failure.
   Check a denied grant, an occupied staging path and failed cleanup.
 - Run the [installed filters](../guide/installation.md#run-an-installed-example) on input larger than the working heap and compare their output with an independent reader.
-  Measure command size and edit and launch times.
+  Measure [command size and edit and launch times](../../bench/launch.md#installed-csv-and-json-filters).
   Check upgrades from v0.22.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.24.0 release milestone

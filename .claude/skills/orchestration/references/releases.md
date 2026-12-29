@@ -20,6 +20,10 @@ Run `tools/check-docs.sh --links --release TAG` in that checkout because relativ
 
 ## Packaging and public downloads
 
+When changing the archive layout, update the [file inventory](../../../../tests/release-files.txt) and the [directory list](../../../../tests/release-downloads.sh) together.
+Run `bash tests/release-downloads.sh PACKAGE --checkout` against the staged archive before starting the full integration.
+An example can execute correctly even when its files are absent from the expected inventory.
+
 For [concurrent packaging](../../../../tools/distribute.sh), pause one build until the other finishes and check that the destination is still absent.
 Let each build fail in turn and verify cleanup waits for the other one.
 

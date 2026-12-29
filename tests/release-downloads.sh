@@ -12,7 +12,7 @@ cd "$work"
 # Compare every archive member, including duplicate paths and directory entries.
 expected_members() {
   local file name
-  printf '%s\n' dx-tools/{,compiler/,lib/,std/,tools/,tools/operation/}
+  printf '%s\n' dx-tools/{,app/,app/shared/,compiler/,lib/,std/,tools/,tools/operation/}
   sed 's|^|dx-tools/|' "$repo/tests/release-files.txt"
   for file in "$repo"/std/*.dx; do
     [[ $file == *.test.dx || ! -f $file || -L $file ]] || printf 'dx-tools/std/%s\n' "${file##*/}"

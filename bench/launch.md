@@ -84,6 +84,67 @@ A new timestamp per temporary executable prevented reuse across launches.
 Giving the temporary runner the linked SDK library’s timestamp lets Wasmtime reuse compiled guest code.
 The timestamp plays no role in validating dX sources or selecting the compiler.
 
+## Installed CSV and JSON filters
+
+At [`830c938f`](https://github.com/dialect-x/dx/commit/830c938f42a1ad31e087b6ef2da8431a47024e52cb51e83d44e77e8d6c3165a6), the [four filters](../docs/guide/installation.md#run-an-installed-example) and their shared modules ship as dX source.
+The development archive was 3,164,747 bytes, up 9,137 bytes from v0.22.0.
+The following sizes are separate default Wasm builds in bytes.
+
+| Command | v0.22.0 | With file inputs, limits and staged output |
+| --- | ---: | ---: |
+| `csv-columns` | 39,335 | 51,647 |
+| `csv-json` | 35,411 | 50,392 |
+| `json-csv` | 55,492 | 70,329 |
+| `json-patch` | 71,292 | 84,271 |
+
+### Launch and edit times
+
+The measurements used Wasmtime 48.0.11 on Linux x86-64 with an AMD Ryzen 9 7950X3D and CPUs 2 through 5.
+Each measurement started a new launcher process in an unrelated directory.
+Both versions used their own unpacked archives, standard libraries, matching application sources and separate absolute `DX_CACHE_DIR` directories.
+Each case ran once to warm the cache, followed by 15 measured rounds in alternating version order.
+Each run had to reproduce the entire CSV and leave stderr empty.
+
+| Median time for `json-csv` | v0.22.0 | Development archive |
+| --- | ---: | ---: |
+| Run a warm source file | 17.55 ms | 17.84 ms |
+| Run a warm installed example | Unavailable | 18.05 ms |
+| Run after changing the source | 144.51 ms | 165.27 ms |
+
+For the source cases, copy `app/json-csv.dx` and its imports from the corresponding revision.
+Pass the absolute script path to `dx run` followed by `id name`.
+For the installed example, use `dx run --example json-csv id name`.
+Send `{"id":9007199254740993,"name":null}` and a newline on stdin.
+The second row must preserve the integer and end in a comma.
+For each edit, change the empty string in the `Null` case of `scalar` to a fresh string such as `missing-01` before starting the timer.
+Require that exact value in the second column.
+These times include launching, checking inputs, compiling on a miss and running the filter.
+
+### Streaming beyond the heap
+
+Run the built filters with fixed [GC heap settings](heap.md#script-heap-sizing).
+The limit bounds the WasmGC heap, while code, linear memory and the runtime need additional space.
+
+```bash
+dx build --example json-csv -o report.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+  -O gc-heap-initial-size=4194304,gc-heap-reservation=4194304,gc-heap-reservation-for-growth=0,gc-heap-may-move=n \
+  --dir . report.wasm -i chain.jsonl -o chain.csv id name amount
+```
+
+Each filter ran in a separate process with those settings.
+The JSON input consisted of three arrays of 120,000 objects each with the middle array on stdin.
+For zero-based row `i`, `id` started at 9007199254740993 and increased by one, `amount` was `i` followed by `.7000` and `place` was `east` on multiples of seven and `λ,🙂` elsewhere.
+`json-patch --array` moved `/place` to `/name` and wrote 22,054,603 bytes of JSON Lines.
+The command above produced 13,671,760 bytes identical to an independent Python CSV writer.
+Appending an input whose second object lacked `name` left the existing report and its inode intact.
+
+For the reverse direction, three CSV files of 140,000 records each used different column orders, embedded quotes, line breaks and multibyte text.
+The middle file again came from stdin.
+`csv-json` wrote 23,513,890 bytes of JSON objects.
+`csv-columns -nid -nname -namount` wrote 14,693,890 bytes of JSON arrays.
+Python’s `csv` and `json` readers confirmed every output record and both stream lengths.
+
 ## Cached repository search
 
 Run the [dX benchmark](search.dx) from the repository root with the clock and process hosts installed.
