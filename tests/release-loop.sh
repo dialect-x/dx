@@ -2026,7 +2026,7 @@ check_package_transfer() (
 
   # Propose the same update with the upgraded compiler while keeping the first lock in place.
   mkdir pending
-  cp review/dx.lock replay/lib.dx pending/
+  cp review/dx.lock replay/lib.dx replay/main.dx pending/
   dx fetch --print-lock pending > review/candidate.lock
   cmp review/accepted.lock review/candidate.lock
   cmp review/dx.lock pending/dx.lock
@@ -2040,6 +2040,15 @@ check_package_transfer() (
   expect 'billing/quote/amount  Returns the shipping fee.' dx help --library shop --dependency billing --search amount
   expect 'preview/quote/amount  Returns the shipping fee.' dx help --library shop --dependency preview --search amount
   dx help --sexp --library shop --dependency billing > review/interface
+  # Resolve the proposed catalog and caller without replacing the first lock.
+  dx help --sexp --library pending --dependency billing --candidate review/candidate.lock | cmp - review/interface
+  expect 'preview/quote/amount  Returns the shipping fee.' dx help --library pending --dependency preview \
+    --candidate - --search amount < review/candidate.lock
+  dx check --candidate review/candidate.lock pending/main.dx
+  expect_status 1 dx check pending/main.dx > review/stale.out 2> review/stale.err
+  cmp /dev/null review/stale.out
+  grep -Fq 'stale Git dependency' review/stale.err
+  cmp review/dx.lock pending/dx.lock
   # The original shop still holds both revisions, while pending has only the candidate.
   dx deps --compare-lock review/dx.lock --candidate review/candidate.lock --files shop > review/file-changes
   grep -F '(modified ' review/file-changes | sed 's/))*$/)/' > review/modified
@@ -2127,6 +2136,8 @@ check_package_transfer() (
   [[ ! -s installed ]] || exit 1
   cmp ../review/accepted.lock ../review/candidate.lock
   cmp ../review/accepted.lock ../pending/dx.lock
+  dx check ../pending/main.dx
+  dx help --sexp --library ../pending --dependency billing | cmp - ../review/interface
   cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results
   grep -Fxq '1 passed, 0 failed, 0 file errors' results

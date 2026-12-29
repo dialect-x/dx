@@ -396,6 +396,7 @@
       (contains "topic-build" (array/literal _ "--stdin-import MODULE.dx ENTRY" "wasm|wat|native]"))
       (contains "topic-build" (array/literal _ "-o FILE" "-o -" "stdout"))
       (includes "topic-check" "--stdin-file FILE.dx")
+      (contains "topic-check" (array/literal _ "--candidate LOCK FILE.dx" "offline" "without installing it"))
       (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
       (contains "topic-check" (array/literal _ "check-import" "two JSON strings" "proposed source"))
       (contains "topic-check" (array/literal _ "import root" "--workspace"))

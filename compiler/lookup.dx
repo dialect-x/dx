@@ -117,7 +117,8 @@
   (or (text/= path "lib.dx") (text/ends-with path "/lib.dx")))
 
 (fn libraries [(entry text/T) (files (option/T (vector/T InputFile))) (ancestors bool/T :default false)
-  (owner (option/T text/T) :default (variant _ None))]
+  (owner (option/T text/T) :default (variant _ None))
+  (candidate (option/T text/T) :default (variant _ None))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
     (dir (path/parent entry))
@@ -136,13 +137,14 @@
     (match owner
       ((Some root)
         (if (or (text/= root ".") (and (module/valid-path root) (text/starts-with entry (text/format root "/"))))
-          (library-input/load root "." record)
+          (library-input/load root "." record :candidate candidate)
           (raise "expected an entry inside --library-root")))
-      ((None) :when ancestors (library-input/discover (if own-manifest (path/parent dir) dir) record))
-      (_ (library-input/load dir "." record)))))
+      ((None) :when ancestors
+        (library-input/discover (if own-manifest (path/parent dir) dir) record :candidate candidate))
+      (_ (library-input/load dir "." record :candidate candidate)))))
 
 (struct Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))
-  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T)])
+  (find-library bool/T) (library-root (option/T text/T)) (as-module bool/T) (candidate (option/T text/T))])
 
 ; Listings report decoding errors against the stream even when imports have a named entry.
 (fn stream-source [(input Input)] (result/T text/T text/T)
@@ -198,9 +200,13 @@
         (declaration (and manifest (match (option/or-else block (lambda [] buffer))
           ((Some text) (library-input/declaration path text))
           (_ false))))
+        (candidate (get input candidate))
         (graph (if (and (! declaration) (or (get input library) find (option/is-some owner)) (module/valid-path path))
-          (try/result (libraries path files find owner))
+          (try/result (libraries path files find owner :candidate candidate)
+            :map-error (lambda [why] (if (option/is-some candidate) (text/format "candidate lock: " why) why)))
           (variant _ None)))
+        (_ (if (and (option/is-some candidate) (option/is-none graph))
+          (raise (text/format path ": --candidate requires a source file in a library")) ()))
         (name (if (get input as-module)
           (match graph
             ((Some context) (try/result (library/module-name context path)))
@@ -1632,12 +1638,17 @@
         (match query ((CheckInputs) true) (_ false)))
       (library-check entry root standard compiler false))
     ; A silent compiler cannot certify a successful check, even for a file without functions.
-    ((:array "--status" root standard)
+    ((:array (:as (:or "--status" "--candidate") mode) root standard)
       :when (and (option/is-some (get entry entry)) (match query ((Check) true) (_ false)))
-      (do
-        (try/result (show-diagnostic entry (locations root standard false)
-          (batch entry owner query (array/literal text/T))))
-        (variant _ Ok (variant _ Lines (array/literal text/T "ok")))))
+      (let request (if (text/= mode "--candidate")
+        (if (and (get entry library) (get entry separate) (! (get entry block)) (option/is-none owner))
+          (with entry {candidate (variant _ Some (try/result (library-input/read-candidate)))})
+          (raise "--candidate requires a named library source check"))
+        entry)
+        (do
+          (try/result (show-diagnostic request (locations root standard false)
+            (batch request owner query (array/literal text/T))))
+          (variant _ Ok (variant _ Lines (array/literal text/T "ok"))))))
     ; Only a loader that reached the selected file can confirm a check against an unsaved import.
     ((:array "--import-buffer" file root standard)
       :when (and (accepts-import entry owner) (match query ((:or (Check) (Build) (Plain)) true) (_ false)))
@@ -2323,7 +2334,7 @@
         (match (match options ((:array "--library-root" _ :rest names) names) (_ options))
           ((:array "session" (:as (:or "inspect" "publish") mode) root standard)
             (session (new Input (variant _ Some entry) true true false library false (variant _ None)
-              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false)
+              (if (text/= mode "publish") (compile-host/open true) (variant _ None)) false owner false (variant _ None))
               (array/literal text/T mode root standard)))
           (_ (cli/exit 2)))))
     (_ (cli/exit 2))))
@@ -2341,7 +2352,7 @@
             (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
             (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
             (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false
-              (variant _ None) (variant _ None) false (variant _ None) false)))
+              (variant _ None) (variant _ None) false (variant _ None) false (variant _ None))))
           (command/flag "as-module" :help "Resolve the entry under its library import name.")
           (lambda [input named] (with input {as-module named})))
         (command/flag "library" :help "Resolve imports through lib.dx beside the entry.")

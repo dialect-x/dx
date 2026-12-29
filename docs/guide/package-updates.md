@@ -138,6 +138,18 @@ git -C ../registry diff "$first" "$second" -- stable
 diff -u ../review/lib.dx lib.dx || test "$?" = 1
 ```
 
+With the development compiler, you can also check the caller before accepting the update.
+Use the shop's import name to inspect the declaration and then check the whole program against the same proposal.
+
+```sh
+dx help --library . --dependency billing --candidate ../review/candidate.lock --search amount
+dx check --candidate ../review/candidate.lock main.dx
+cmp dx.lock ../review/dx.lock
+```
+
+The catalog still lists `billing/quote/amount`.
+The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock) includes the new `rates` snapshot through the shipping library and keeps the installed lock intact.
+
 ## Try a consumer waiting period
 
 Both Git dates on the new commit say 2001.

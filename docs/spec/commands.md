@@ -153,6 +153,28 @@ check
 EOF
 ```
 
+### Checking a caller before accepting a lock
+
+Use `dx check --candidate LOCK FILE.dx` with a saved source file in a library.
+For example, after [fetching a proposal](dependencies.md#preparing-a-candidate-lock) in the client, check the entry and one nested module.
+
+```sh
+dx check --candidate proposed.lock client/main.dx
+dx check --workspace client --as-module --candidate - client/src/cart.dx < proposed.lock
+```
+
+The lock path is relative to the calling directory.
+Use `-` for the lock to read it from standard input.
+Put `--workspace` and any `--find-library` or `--as-module` option before `--candidate`.
+The normal directory grants still apply.
+A loose file or the library declaration itself cannot serve as the caller.
+
+The checker resolves the current manifest against the proposed snapshots and reports errors at the caller's usual source locations.
+It does a fresh check without reading or saving a successful check record.
+It leaves the project lock untouched, even when the lock is absent.
+A missing or stale proposal fails the check even when an ordinary check succeeds.
+Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [accept the lock](dependencies.md#accepting-a-reviewed-lock) separately.
+
 ### Checking a change to an imported module
 
 Use `dx check --stdin-import MODULE.dx ENTRY` to type-check a saved program against one proposed dependency.

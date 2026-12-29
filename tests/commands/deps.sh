@@ -342,6 +342,14 @@ for file in "$baseline" "$history"; do
 done
 candidate="$checks/candidate lock"
 cp "$baseline" "$candidate"
+invoke 2 check "${compiler[@]}" --candidate "$candidate"
+invoke 2 check "${compiler[@]}" --candidate "$candidate" -
+invoke 2 check "${compiler[@]}" --candidate "$candidate" --stdio lib.dx
+invoke 2 check "${compiler[@]}" --candidate "$candidate" --target share
+invoke 1 check "${compiler[@]}" --candidate "$checks/missing" lib.dx
+expect_text "$stderr" 'readable --candidate file'
+invoke 1 check "${compiler[@]}" --candidate "$candidate" lib.dx
+expect_text "$stderr" '--candidate requires a source file in a library'
 for file in "$baseline" "$candidate" "$history"; do
   PATH="$checks/reader:$PATH" FAIL_AFTER=$file deps 61 "${compiler[@]}" --compare-lock "$baseline" \
     --candidate "$candidate" --min-age 1h --as-of "$at" --observations "$history"

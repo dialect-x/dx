@@ -113,6 +113,8 @@ Use the same candidate when recording or checking observations and take at most 
 To [review both interfaces](../../../../../docs/guide/library.md#review-a-proposed-update), pass `--candidate FILE` after `--dependency NAME` in `dx help --library DIR` and `dx deps --wit`.
 The WIT index, exported package and component check all use the proposed lock offline.
 Use `-` for stdin.
+[Check the caller](../../../../../docs/spec/commands.md#checking-a-caller-before-accepting-a-lock) with `dx check --candidate LOCK FILE.dx` before installing the lock.
+Use `--find-library` before `--candidate` for a nested file or `--as-module` to check it under its import name.
 
 Add [`--files`](../../../../../docs/spec/dependencies.md#finding-modified-files) after the optional candidate to compare retained files in the two verified snapshots.
 Use the original project because a fresh locked fetch normally lacks the old files.

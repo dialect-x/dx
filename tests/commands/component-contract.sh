@@ -178,6 +178,12 @@ chmod +x blocked/git
   "$dx" fetch --print-lock client >'candidate lock'
   mv limits offline
   export PATH="$work/blocked:$PATH"
+  cp ../sender/overlap.dx client/
+  "$dx" check --candidate 'candidate lock' client/overlap.dx
+  sed 's/span\/overlaps/span\/width/g' client/overlap.dx >client/broken.dx
+  reject 'broken.dx:' "$dx" check --candidate 'candidate lock' client/broken.dx
+  cp "$work/error" proposed-diagnostic
+  reject 'stale Git dependency' "$dx" check client/overlap.dx
   "$dx" help --library client --dependency limits --candidate 'candidate lock' --search width | cmp - <(
     printf '%s\n' 'limits/span/width  Returns the span width.'
   )
@@ -197,6 +203,7 @@ chmod +x blocked/git
   test "$code" = 2
   test ! -s out
   grep -Fq 'candidate dx.lock: invalid UTF-8 at byte 0' err
+  reject 'candidate dx.lock: invalid UTF-8 at byte 0' "$dx" check --candidate broken client/overlap.dx
   sibling=$(find client/_build/dx-deps -name viewer.wit -type f)
   cp "$sibling" original
   printf '\n// changed\n' >>"$sibling"
@@ -206,6 +213,10 @@ chmod +x blocked/git
   mv original "$sibling"
   "$dx" fetch --accept-lock 'candidate lock' client >/dev/null
   cmp 'candidate lock' client/dx.lock
+  "$dx" check client/overlap.dx
+  reject 'candidate lock' "$dx" check --candidate ../sender/dx.lock client/overlap.dx
+  reject 'broken.dx:' "$dx" check client/broken.dx
+  cmp "$work/error" proposed-diagnostic
   "$dx" help --sexp --library client --dependency limits | cmp - catalog
   "$dx" deps --wit --dependency limits --target provider --export accepted --docs client
   diff -r docs accepted

@@ -37,14 +37,22 @@
 (fn read [(path text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text path) read-error))
 
+; Reads the proposed lock without granting the compiler access to its parent directory.
+(export/fn read-candidate [] (result/T text/T text/T)
+  (result/map-error (cli/read-stdin-text) (lambda [why]
+    (text/format "candidate dx.lock: " (read-error why)))))
+
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
+; A one-shot review supplies the proposed lock and never records it as a project input.
 (export/fn load [(dir text/T) (workspace text/T) (record (-> text/T (option/T text/T) unit/T))
-  (manifest (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
+  (manifest (option/T text/T) :default (variant _ None))
+  (candidate (option/T text/T) :default (variant _ None))] (result/T (option/T library/Graph) text/T)
   (let/* [
     (declaration (path/resolve dir "lib.dx"))
     (file (path/resolve dir "dx.lock"))
-    (input (try/result (lockfile file)))
-    (_ (apply record file input))]
+    (input (match candidate
+      ((Some _) candidate)
+      (_ (let current (try/result (lockfile file)) (do (apply record file current) current)))))]
     (library/discover-root dir (lambda [(path text/T)] (result/T text/T text/T)
       (let data (match manifest
         ((Some content) :when (text/= path declaration) content)
@@ -59,7 +67,8 @@
 
 ; Finds the closest library declaration without reading above the workspace preopen.
 ; Records missing candidates and ordinary modules as discovery inputs.
-(export/fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))]
+(export/fn discover [(dir text/T) (record (-> text/T (option/T text/T) unit/T))
+  (candidate (option/T text/T) :default (variant _ None))]
   (result/T (option/T library/Graph) text/T)
   (let/* [
     (file (path/resolve dir "lib.dx"))
@@ -73,11 +82,11 @@
           (let doc (try/result (reader/read input) :map-error
             (lambda [err] (manifest/diagnostic file (reader/format-error "manifest" input err))))
             (if (source/declaration file doc)
-              (return (load dir "." record :manifest content)) ())))
+              (return (load dir "." record :manifest content :candidate candidate)) ())))
         (_ ()))
       (apply record file content)
       (if (text/= dir ".") (variant _ Ok (variant _ None))
-        (discover (path/parent dir) record)))))
+        (discover (path/parent dir) record :candidate candidate)))))
 
 (fn report-graph [(dir text/T) (workspace text/T) (load (-> text/T (result/T text/T text/T)))]
   (result/T library/Graph text/T)
@@ -508,8 +517,7 @@
   (match options
     ((:array) (apply inspect (try/result (lockfile (path/resolve dir "dx.lock")))))
     ((:array "--candidate")
-      (let input (try/result (cli/read-stdin-text) :map-error (lambda [why]
-        (text/format "candidate dx.lock: " (read-error why))))
+      (let input (try/result (read-candidate))
         (result/map-error (apply inspect (variant _ Some input)) (lambda [why] (text/format "candidate lock: " why)))))
     (_ (raise "Expected only --candidate after the dependency request."))))
 

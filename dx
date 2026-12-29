@@ -2735,6 +2735,17 @@ if [[ ( $mode == check && ${1-} == --as-module ) ||
   enable_library_search "$1"
   shift
 fi
+check_candidate=
+if [[ $mode == check && ${1-} == --candidate ]]; then
+  [[ $# == 3 && -n $2 && ( $2 != -* || $2 == - ) && -n $3 && $3 != -* ]] || { usage; exit 2; }
+  check_candidate=$2
+  if [[ $check_candidate != - && ( ! -f $check_candidate || ! -r $check_candidate ) ]]; then
+    echo 'Expected a readable --candidate file or - for stdin.' >&2
+    exit 1
+  fi
+  if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
+  shift 2
+fi
 module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
@@ -3085,7 +3096,7 @@ can_cache_file() {
     commands_available sha256sum wasm-tools perl; }
 }
 format=wasm
-if [[ ( $mode == check || $mode == run ) && $entry != - && ${#map_flags[@]} == 0 ]]; then
+if [[ ( $mode == check || $mode == run ) && $entry != - && ${#map_flags[@]} == 0 && -z $check_candidate ]]; then
   if can_cache_file && proof_layout; then
     format=$mode
   elif [[ $compiler_choice == default && ! -f $repo/tools/bootstrap.sh && -z $local_seed &&
@@ -3191,6 +3202,16 @@ check_file() (
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" || exit 2
   workspace_entry --skip-size || exit 2
   if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
+  # A candidate must pass a fresh check and cannot certify the installed dependencies.
+  if [[ -n $check_candidate ]]; then
+    local reply
+    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+    if [[ $check_candidate != - ]]; then exec < "$check_candidate" || exit 1; fi
+    reply=$("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen \
+      "${source[@]}" check -- --candidate "$dir" "$repo") || exit 1
+    [[ $reply == ok ]] || exit 2
+    exit 0
+  fi
   if (( find_library )); then cache+=-${library_option#--}; fi
   if [[ -n ${DX_TARGET_LIBRARY-} ]]; then cache+=-target; fi
   if [[ ${source[2]-} == --library && $cache == /* && $cache != */../* &&
@@ -3376,6 +3397,13 @@ if [[ $mode == check ]]; then
       exit 1
     fi
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
+  fi
+  if [[ -n $check_candidate ]]; then
+    if check_file; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
+    fi
+    echo "Cannot prepare candidate check: $entry" >&2
+    exit 1
   fi
   runner+=("" "$workspace" "$entry" "" "$format")
   if [[ $entry != - ]] && { (( find_library )) || [[ -n ${DX_TARGET_LIBRARY-} || -f ${entry%/*}/lib.dx ]]; }; then
