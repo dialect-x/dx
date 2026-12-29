@@ -12,9 +12,9 @@ command_forms() {
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --json --package-index [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --import-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-stubs [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --check-component FILE [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--target NAME] --export DEST [DIR]'
-    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export DEST --docs [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] --target NAME --check-component FILE [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] [--target NAME] --export DEST [DIR]'
+    'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit [--dependency NICKNAME] --target NAME --export DEST --docs [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --export-adapters MODULE [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME --type-declarations [DIR]'
     'dx deps [--compiler FILE.wasm] [--workspace DIR] --wit --target NAME (--print-contract [--docs] | --write-contract | --check-contract) [DIR]'
@@ -143,6 +143,7 @@ if [[ $1 == direct || $1 == synopsis ]]; then
       'Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.' \
       'Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.' \
       'For a generated target, add --docs after DEST to verify the selected contract and include function summaries.' \
+      'To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.' \
       'Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.' \
       'Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.' \
       'Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.' \
@@ -533,6 +534,7 @@ Use --wit --target NAME --export-stubs to print dX functions for an existing WIT
 Use --wit --target NAME --check-component FILE to check an existing component against the selected world without running it.
 Use --wit [--target NAME] --export DEST to copy the checked WIT package and its declared dependencies into a new directory.
 For a generated target, add --docs after DEST to verify the selected contract and include function summaries.
+To inspect, export or check the WIT contract of a direct dependency, add --dependency NICKNAME immediately after --wit.
 Use --wit --target NAME --export-adapters MODULE to generate WIT exports backed by a dX module.
 Use --wit --target NAME --type-declarations to generate the shared dX types used by WIT adapters.
 Use --wit --target NAME --print-contract to preview the WIT generated from wasm.dx beside the component entry.

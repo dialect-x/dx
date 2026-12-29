@@ -133,6 +133,34 @@
       ((Err why) (text/contains why "duplicate WIT directory"))
       (_ false))))
 
+(fn/private dependency-files [(file text/T)] (result/T text/T text/T)
+  (match file
+    ("app/lib.dx" (variant _ Ok "(library \"app\" (depend render (path \"../kit\")))"))
+    ("kit/lib.dx" (variant _ Ok (text/format
+      "(library \"tiles\" (source \"src\") (depend color (path \"../ink\")) "
+      "(target render (component \"src/main.dx\") (world \"demo:kit/paint@1.0.0\" (depend color))) "
+      "(target read (component \"src/read/main.dx\") (world \"demo:kit/read@1.0.0\")))")))
+    ("ink/lib.dx" (variant _ Ok "(library \"ink\")"))
+    ("kit/src/wasm.dx" (variant _ Ok "; Draws.\n(fn root--draw [] unit/T ())\n"))
+    (_ (raise file))))
+
+(test "a client can inspect a direct dependency world and its own WIT dependencies"
+  (and
+    (match (library-input/dependency-wit "app" "/repo" "render" "render" true dependency-files)
+      ((Ok response) (text/= response (text/format
+        "demo:kit/paint@1.0.0\nworld-paint.wit\nsrc/wasm.dx\n../kit/wit\n../ink/wit\n\n"
+        "; Draws.\n(fn root--draw [] unit/T ())\n")))
+      (_ false))
+    (match (library-input/dependency-wit "app" "/repo" "render" "read" false dependency-files)
+      ((Ok response) (text/= response "demo:kit/read@1.0.0\n\n\n../kit/wit\n\n"))
+      (_ false))
+    (match (library-input/dependency-wit "app" "/repo" "render" "" false dependency-files)
+      ((Ok response) (text/= response "\n\n\n../kit/wit\n\n"))
+      (_ false))
+    (match (library-input/dependency-wit "app" "/repo" "color" "" false dependency-files)
+      ((Err "Expected a direct dependency named color.") true)
+      (_ false))))
+
 (fn/private documentation [(file text/T)] (result/T text/T text/T)
   (match file
     ("kit/lib.dx" (variant _ Ok "(library \"tiles\" (expose shape/rect paint) (source \"src\"))"))

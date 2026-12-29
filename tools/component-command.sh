@@ -369,7 +369,11 @@ component_contract_source() {
     echo "Expected a generated WIT contract: ${packages[0]}/$contract_file" >&2
     return 1
   fi
-  if [[ -L $file || ! -f $file || ! -r $file || $(cd -P -- "${file%/*}" && pwd -P) != "${file%/*}" ]]; then
+  local input=$file
+  if [[ -n ${contract_snapshot-} ]]; then
+    input=$contract_snapshot
+    file=$dependency_label
+  elif [[ -L $file || ! -f $file || ! -r $file || $(cd -P -- "${file%/*}" && pwd -P) != "${file%/*}" ]]; then
     echo "Expected a readable wasm.dx beside the component entry: $file" >&2
     return 1
   fi
@@ -382,7 +386,7 @@ component_contract_source() {
     return
   fi
   if [[ $1 == --document-contract ]]; then
-    { cat "$wit"; printf '\0'; cat "$file"; } |
+    { cat "$wit"; printf '\0'; cat "$input"; } |
       "${compiler_runner[@]}" "$decoder" "$1" "$world" "$file" "${packages[0]}/$contract_file" >"$work/generated.wit"
   else
     "${compiler_runner[@]}" "$decoder" --generate-contract "$world" "$file" "$contract_format" <"$file" >"$work/generated.wit"
@@ -832,6 +836,26 @@ component_command() (
     esac
   fi
   create_work || exit 1
+  local contract_snapshot= dependency_label=
+  if [[ $artifact == wit* && $world == --dependency ]]; then
+    local nickname=$1 detail=plain
+    local -a inputs=()
+    if [[ $contract_action == --document-contract ]]; then
+      detail=docs
+      contract_snapshot=$work/wasm.dx
+    fi
+    provider_dependency_query "$compiler" "$root" "$PWD" --dependency-wit "$nickname" "$target" "$detail" >"$work/dependency-wit"
+    {
+      IFS= read -r world && IFS= read -r contract_file && IFS= read -r dependency_label || exit 1
+      while IFS= read -r path && [[ -n $path ]]; do inputs+=("$path"); done
+      if [[ -n $contract_snapshot ]]; then
+        dependency_label=$nickname/$dependency_label
+        cat >"$contract_snapshot"
+      fi
+    } <"$work/dependency-wit"
+    (( ${#inputs[@]} )) || exit 1
+    set -- "${inputs[@]}"
+  fi
   if [[ -n $plan_file ]]; then
     if [[ -L $plan_file || ! -f $plan_file || ! -r $plan_file ]]; then
       echo "Expected a readable regular composition plan: $plan_file" >&2
@@ -855,7 +879,7 @@ component_command() (
       dest=$work/wit
     fi
     allow_empty=
-    if [[ -n $contract_action && $dest == "$work/wit" ]]; then
+    if [[ -n $contract_action && -z $contract_snapshot && $dest == "$work/wit" ]]; then
       if [[ $resolved != "${PWD%/}/wit" ]] || (( ${#locked[@]} )); then
         echo 'Generate a contract only for the selected library’s own wit/ directory.' >&2
         exit 1
@@ -882,7 +906,7 @@ component_command() (
       component_adapter_location ;;
   esac
   if [[ -n $contract_action ]]; then
-    component_adapter_location
+    if [[ -z $contract_snapshot ]]; then component_adapter_location; fi
     component_contract_source "$contract_action"
   fi
   if [[ $artifact == wit* ]]; then

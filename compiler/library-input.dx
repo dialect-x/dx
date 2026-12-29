@@ -122,9 +122,9 @@
         (array/any (get data dependencies) (lambda [edge]
           (text/= wit (path/resolve (get edge directory) "wit"))))))))
 
-(fn/private world-wit-arguments [(graph library/Graph) (dir text/T) (bound manifest/T) (world manifest/World)]
-  (result/T (array/T text/T) text/T)
-  (wit-arguments graph dir (array/map (get world packages)
+(fn/private world-wit-arguments [(graph library/Graph) (dir text/T) (bound manifest/T) (world manifest/World)
+  (relative-to text/T)] (result/T (array/T text/T) text/T)
+  (wit-arguments graph relative-to (array/map (get world packages)
     (lambda [dep] (path/resolve dir (lock/wit-path bound dep))))))
 
 ; Computes target arguments and resolves package WIT edges within the granted workspace.
@@ -134,7 +134,7 @@
     (input (try/result (read file) :map-error (lambda [why] (text/format file ": " why))))]
     (target-plan input name (path/resolve workspace dir) (lambda [world]
       (let graph (try/result (report-graph dir workspace read-local))
-        (world-wit-arguments graph dir (library/root-manifest graph) world))))))
+        (world-wit-arguments graph dir (library/root-manifest graph) world dir))))))
 
 ; Locates the dX modules under the source root and the generated contract inside wit/.
 (struct AdapterLocation [(prefix text/T) (contract text/T)])
@@ -268,7 +268,7 @@
         (data (get snapshot manifest))
         ([world wit] (match (array/find (get data targets) (lambda [item] (text/= (get item name) target)))
           ((Some {world (Some selected)})
-            (pair/make (get selected id) (try/result (world-wit-arguments graph base data selected))))
+            (pair/make (get selected id) (try/result (world-wit-arguments graph base data selected base))))
           ((Some _) (raise (text/format "Provider build target '" target "' must declare a component world")))
           (_ (pair/make "" (try/result (wit-arguments graph base (array/literal text/T (path/join base "wit"))))))))
         (rows (try/result (locked-provider-rows (new LockedProvider base snapshot) nickname)))
@@ -313,7 +313,7 @@
     (rows (try/result (array/try-map targets (lambda [target] (result/T text/T text/T)
       (match (get target world)
         ((Some world)
-          (let wit (try/result (world-wit-arguments graph (get package directory) data world))
+          (let wit (try/result (world-wit-arguments graph (get package directory) data world (get package directory)))
             (variant _ Ok (text/format (json/quote (get target name)) "\u0000" (get world id) "\u0000"
               (text/join wit "\n") "\u0000"))))
         (_ (variant _ Ok "")))))))]
@@ -425,6 +425,43 @@
       (variant _ Ok (new ModuleSource path source))))))
     (result/map-error (json/write (new Pages name modules)) (lambda [_] "Cannot encode library sources."))))
 
+(fn/private direct-package [(graph library/Graph) (dir text/T) (nickname text/T)] (result/T library/Package text/T)
+  (let/* [
+    (edge (try/option (array/find (get (library/root-manifest graph) dependencies)
+      (lambda [dep] (text/= nickname (get dep nickname))))
+      :error (text/format "Expected a direct dependency named " nickname ".")))
+    (base (path/resolve dir (get edge directory)))]
+    (result/of-option (array/find (library/packages graph) (lambda [item] (text/= (get item directory) base)))
+      (text/format "Cannot resolve dependency " nickname "."))))
+
+; Resolves the selected package from the client's graph without opening a second lock.
+; The first three lines identify the world, generated contract and source label.
+; A blank line ends the WIT path list before the optional implementation text.
+(fn dependency-wit [(dir text/T) (workspace text/T) (nickname text/T) (name text/T) (docs bool/T)
+  (load source/Loader) (locked (option/T text/T) :default (variant _ None))] (result/T text/T text/T)
+  (let/* [
+    (graph (try/result (library/resolve dir load locked workspace)))
+    (package (try/result (direct-package graph dir nickname)))
+    (base (get package directory))
+    (data (get package manifest))
+    (_ (if (text/= name "")
+      (let packages (try/result (wit-arguments graph dir (array/literal text/T (path/join base "wit"))))
+        (return (variant _ Ok (text/format "\n\n\n" (text/join packages "\n") "\n\n")))) ()))
+    (target (try/option (array/find (get data targets) (lambda [item] (text/= name (get item name))))
+      :error (text/format nickname ": unknown target '" name "'")))
+    (world (try/option (get target world) :error (text/format nickname ": expected a component target '" name "'")))
+    (paths (try/result (world-wit-arguments graph base data world dir)))
+    (inputs (text/format (text/join paths "\n") "\n\n"))
+    (_ (if docs () (return (variant _ Ok (text/format (get world id) "\n\n\n" inputs)))))
+    (directory (path/resolve workspace base))
+    (_ (if (option/is-some (local-contract target directory)) ()
+      (raise "Generate a contract only for the selected library’s own wit/ directory.")))
+    (contract (try/result (contract-name data target directory)))
+    (file (path/resolve (path/parent (get target entry)) "wasm.dx"))
+    (source (try/result (apply (get (library/resolver graph) read) (get package name)
+      (path/resolve base file) load) :map-error (lambda [why] (text/format nickname "/" file ": " why))))]
+    (variant _ Ok (text/format (get world id) "\n" contract "\n" file "\n" inputs source))))
+
 ; Reads the root library alone or follows one direct nickname through the caller's resolved graph.
 ; A locked module comes from the same verified snapshot used by imports.
 (fn help-sources [(dir text/T) (workspace text/T) (nickname text/T) (load source/Loader)
@@ -439,12 +476,7 @@
       (pages (get data name) data (lambda [name] (apply load (path/resolve base (module/source-path name))))))
     (let/* [
       (graph (try/result (library/resolve dir load locked workspace)))
-      (edge (try/option (array/find (get (library/root-manifest graph) dependencies)
-        (lambda [dep] (text/= nickname (get dep nickname))))
-        :error (text/format "Expected a direct dependency named " nickname ".")))
-      (base (path/resolve dir (get edge directory)))
-      (owner (try/option (array/find (library/packages graph) (lambda [item] (text/= (get item directory) base)))
-        :error (text/format "Cannot resolve dependency " nickname ".")))
+      (owner (try/result (direct-package graph dir nickname)))
       (resolver (library/resolver graph))]
       (pages nickname (get owner manifest) (lambda [name]
         (let id (text/format (get owner name) "/" name)
@@ -475,6 +507,12 @@
 (fn help-input [(dir text/T) (workspace text/T) (nickname text/T)] (result/T text/T text/T)
   (let lock (if (text/= nickname "") (variant _ None) (try/result (lockfile (path/resolve dir "dx.lock"))))
     (help-sources dir workspace nickname module-source :locked lock)))
+
+; Reads WIT inputs for a dependency using the same workspace and lock as library help.
+(fn dependency-wit-input [(dir text/T) (workspace text/T) (nickname text/T) (target text/T) (docs bool/T)]
+  (result/T text/T text/T)
+  (let lock (try/result (lockfile (path/resolve dir "dx.lock")))
+    (dependency-wit dir workspace nickname target docs module-source :locked lock)))
 
 ; Lists packages, reports a resolved graph or compares its verified Git pins with a baseline on stdin.
 (fn report [(dir text/T) (workspace text/T) (query text/T)

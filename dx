@@ -2346,9 +2346,15 @@ dependencies() {
     query=deps-json
     shift
   fi
+  local wit_dependency=
   if [[ $mode == deps && ${1-} == --wit ]]; then
     query=wit${query#deps}
     shift
+    if [[ ${1-} == --dependency ]]; then
+      [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      wit_dependency=$2
+      shift 2
+    fi
   elif [[ $mode == deps && ${1-} == --compare-lock ]]; then
     [[ -n ${2-} && ( $2 == - || $2 != -* ) ]] || { usage; exit 2; }
     query=compare-lock${query#deps}
@@ -2458,6 +2464,10 @@ dependencies() {
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
     name=$2
     shift 2
+  fi
+  if [[ -n $wit_dependency && ${1-} == -* && $1 != --export && $1 != --check-component ]]; then
+    usage
+    exit 2
   fi
   local provider_dependency=
   local -a selection=(--) provider_dependencies=()
@@ -2609,6 +2619,11 @@ dependencies() {
   fi
   if [[ -n $provider_dependency ]]; then
     package_index_command "$compiler" "$root" "$dir" "$provider_dependency"
+    exit
+  fi
+  if [[ -n $wit_dependency ]]; then
+    cd -P -- "$dir"
+    component_target "$compiler" "$root" "" "" "$query" "$name" "${selection[@]}" --dependency "$wit_dependency"
     exit
   fi
   if [[ $query == wit* && -z $name ]]; then

@@ -45,6 +45,13 @@ Only the files listed in the lock can contribute WIT definitions from a pinned l
 
 ## Indexing a WIT package
 
+From a client, put `--dependency NICKNAME` immediately after `--wit` to select a direct dependency by its local name.
+The index, `--export` and `--check-component` then use the dependency's targets, WIT packages and declared WIT dependencies.
+The client's workspace and lock still apply.
+For a generated contract, `--export DEST --docs` reads the matching `wasm.dx` from the same resolved package, including a verified Git snapshot.
+This does not expose that module to dX imports.
+The command refuses requests to update a dependency's contract or adapters.
+
 The [WIT index](../../.claude/skills/dx/references/commands/dependencies.md#wit-package-index) reads regular `.wit` files in `DIR/wit/` with `dx deps --wit [DIR]`.
 For a directory with a library declaration, it also stages the root package's declared WIT dependencies.
 With `--target NAME`, it uses the selected world’s package and declared dependencies, including pinned snapshots.

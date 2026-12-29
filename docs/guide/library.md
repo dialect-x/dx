@@ -98,6 +98,16 @@ The first reads an editable sibling.
 The second reads the verified snapshot without contacting Git.
 If the client names this same dependency `geometry`, use `--dependency geometry` and look for `geometry/span/overlaps`.
 
+To give an implementer the component interface that the receiver actually uses, run these commands from the same directory.
+
+```sh
+dx deps --wit --dependency limits --target provider receiver
+dx deps --wit --dependency limits --target provider --export receiver-wit --docs receiver
+```
+
+The receiver's lock selects the WIT files and the function summaries.
+The exported directory can go to a Rust or C implementer without any dX source.
+
 ## Expose a dX module
 
 To build the library from scratch, start in a different empty directory.

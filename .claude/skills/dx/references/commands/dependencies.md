@@ -132,6 +132,8 @@ Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit
 
 ## WIT package index
 
+For an index, export or component check from a client, put `--dependency NICKNAME` immediately after `--wit` to use the direct dependency's targets with the client's lock.
+
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.

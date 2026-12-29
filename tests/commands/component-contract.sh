@@ -134,6 +134,16 @@ fi
 )
 wasm-tools component wit limits.wasm >public.wit
 wasm-tools component wit other.wasm | cmp - public.wit
+"$dx" deps --workspace . --wit --dependency limits --target provider --export local-wit --docs viewer
+diff -r 'with summaries' local-wit
+"$dx" deps --workspace . --json --wit --dependency limits --target provider viewer |
+  cmp - <("$dx" deps --json --wit --target provider limits)
+reject 'Expected a direct dependency' "$dx" deps --workspace . --wit --dependency missing viewer
+reject "unknown target 'other'" "$dx" deps --workspace . --wit --dependency limits --target other viewer
+code=0
+"$dx" deps --workspace . --wit --dependency limits --target provider --write-contract viewer >|output 2>|error || code=$?
+test "$code" = 2
+cmp expected.wit limits/wit/lib.wit
 # Freeze the library and give a clean receiver only its own sources, lock and exported files.
 git init --quiet --template= limits
 git -C limits add lib.dx span.dx wasm.dx adapter.dx wit other.wat
@@ -164,6 +174,12 @@ chmod +x blocked/git
   "$dx" build --target viewer -o ../client.wasm
   "$dx" deps --wit --target viewer --check-component ../client.wasm
   "$dx" help --sexp --library . --dependency limits | cmp - ../api
+  "$dx" deps --wit --dependency limits --export '../dependency wit'
+  diff -r '../shared wit' '../dependency wit'
+  "$dx" deps --wit --dependency limits --target provider --export '../locked docs' --docs
+  diff -r '../with summaries' '../locked docs'
+  "$dx" deps --wit --dependency limits --target provider --check-component ../other.wasm
+  reject 'does not satisfy WIT world' "$dx" deps --wit --dependency limits --target provider --check-component ../client.wasm
   "$dx" deps --wit --target viewer --export '../from lock'
   diff -r '../shared wit' '../from lock'
   wasm-tools component targets --world viewer '../from lock' ../client.wasm
@@ -173,6 +189,8 @@ chmod +x blocked/git
   test ! -e "${saved%/*}/../extra"
   printf '\n// changed\n' >>"$saved"
   reject 'dx.lock' "$dx" deps --wit --target viewer --export ../corrupt
+  reject 'dx.lock' "$dx" deps --wit --dependency limits --target provider --export ../broken --docs
+  test ! -e ../broken
   code=0
   "$dx" help --library . --dependency limits >|out 2>|err || code=$?
   test "$code" = 2
