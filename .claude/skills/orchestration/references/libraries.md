@@ -60,6 +60,10 @@ Pass the module name relative to the declared source root to `--write-adapters` 
 For a [nested entry](../../../../tests/commands/component-contract.sh), put different `wit-type.dx` and `wit-state.dx` files at the source root to detect imports that lose the directory prefix.
 Checking the entry as a loose file can resolve different imports.
 
+When combining [WIT adapter passes](../../../../tools/wit.test.dx), compare the generated modules with each standalone operation on the same world.
+Put a bad function signature and a malformed world entry in one graph and check the first error from each operation.
+Separate failures can hide changes in validation order.
+
 For a change to [generated documentation](../../../../docs/spec/components.md#sharing-wit-with-an-implementer), check existing marked files with the previous release as well as the new generator.
 Compare canonical text from `wasm-tools component wit --no-docs` to check that only documentation changed.
 The JSON output of wasm-tools 1.264.0 retains documentation even with that option.

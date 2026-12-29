@@ -74,6 +74,40 @@
       (result/is-err (wit/import-declarations graph world :prefix "../"))
       (result/is-err (wit/export-adapters graph world "logic" :prefix "a b/")))))
 
+(test "combined adapters preserve each module and the first use of a shared stream"
+  (let/* [
+    (graph (variant-contract (text/format
+      "{\"kind\":{\"stream\":\"u8\"}},{\"kind\":{\"tuple\":{\"types\":[0,3]}}},"
+      "{\"kind\":{\"list\":0}},{\"kind\":{\"future\":\"string\"}}")))
+    (world "demo:fixture/guest@1.0.0")
+    (prefix "api/v1/")]
+    (match (wit/adapters graph world "entry.dx" "implementation" :prefix prefix)
+      ((Ok (:array {first "wit-type.dx" second types} {first "incoming.dx" second imports} {first "entry.dx" second exports}))
+        (match (array/literal _ (wit/type-declarations graph world :prefix prefix)
+          (wit/import-declarations graph world :prefix prefix)
+          (wit/export-adapters graph world "implementation" :prefix prefix))
+          ((:array (Ok shared) (Ok incoming) (Ok entry))
+            (and (text/= types shared) (text/= imports incoming) (text/= exports entry)
+              (text/contains types "\"$root\" \"[async-lower][stream-read-0]load\"")
+              (text/contains types "\"[export]$root\" \"[async-lower][future-read-1]save\"")))
+          (_ false)))
+      (_ false))))
+
+(test "adapter diagnostics prioritize the requested part of a malformed world"
+  (let/* [
+    (world "demo:fixture/guest@1.0.0")
+    (source (text/format
+      "{\"worlds\":[{\"name\":\"guest\",\"package\":0,\"exports\":{},\"imports\":{"
+      "\"read\":{\"function\":{\"name\":\"read\",\"kind\":\"bad\",\"params\":[{}],\"result\":0}},\"broken\":{}}}],"
+      "\"interfaces\":[],\"packages\":[{\"name\":\"demo:fixture@1.0.0\"}],\"types\":[]}"))]
+    (match (json/read source)
+      ((Ok graph)
+        (match (array/literal _ (wit/import-declarations graph world) (wit/type-declarations graph world)
+          (wit/export-adapters graph world "implementation"))
+          ((:array (Err "$root#read: unsupported WIT function kind") (Err "WIT index out of range") (Err "unsupported WIT import")) true)
+          (_ false)))
+      (_ false))))
+
 (test "stubs keep one summary line and fall back to the export name for documentation tags"
   (let/* [
     (source (text/format
