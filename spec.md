@@ -55,9 +55,9 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.txt) is [dX v0.23.0](https://github.com/dialect-x/dx/releases/tag/v0.23.0).
-The public compiler rebuilds itself byte for byte at `0a29a292`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/52505144371) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.txt) is [dX v0.24.0](https://github.com/dialect-x/dx/releases/tag/v0.24.0).
+The public compiler rebuilds itself byte for byte at `d12f23bb`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/52530672267) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [release roadmap](docs/spec/milestones.md#release-roadmap) links each version to its GitHub milestone and verification requirements.
@@ -214,18 +214,12 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.23.0 release](https://github.com/dialect-x/dx/releases/tag/v0.23.0) builds a [streaming report](releases/v0.23.0.md) from several files and a pipe.
-[Repeat `--input`](docs/guide/filters.md#combine-files-and-stdin) to process each source with its own header and record numbers.
-Use [`--limit N`](docs/guide/filters.md#preview-a-few-records) to preview data without waiting for the end of a pipe and [`--output FILE`](docs/guide/filters.md#save-a-report-after-success) to publish after all selected records succeed.
-Run the [installed examples](docs/guide/installation.md#run-an-installed-example) with `dx run --example NAME`.
-
-The [v0.24.0 milestone](docs/spec/milestones.md#v0240-release-milestone) runs one [text extension](docs/guide/wasm.md#embed-a-text-extension) over several documents.
-Copy the source, tests and host to a fresh directory with [`dx example extension edit`](docs/guide/installation.md#copy-an-example-to-edit) in a development build.
-The host compiles the extension once and isolates each document, including after a trap or cancellation.
+The [v0.24.0 release](https://github.com/dialect-x/dx/releases/tag/v0.24.0) runs one [text extension](docs/guide/wasm.md#embed-a-text-extension) over several documents.
+Copy the source, tests and host to a fresh directory with [`dx example extension edit`](docs/guide/installation.md#copy-an-example-to-edit).
+The [host](releases/v0.24.0.md) compiles the extension once and isolates each document, including after a trap or cancellation.
 [Measure startup, batch time and peak memory](bench/launch.md#editing-several-documents) with the same compiled extension in both modes.
-The [v0.24.0 candidate](releases/v0.24.0.md) includes the host example and checks upgrades from v0.23.0 on all three native platforms.
 
-The [following milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
+The [v0.25.0 milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
 In a current checkout, [generate and check a WIT contract](docs/guide/library.md) from `wasm.dx` beside a component entry.
 For [several local worlds](docs/spec/components.md#several-worlds-in-one-library), give each its own `wasm.dx` and generate `wit/world-NAME.wit` in either order.
 Copy the library and its client with `./dx example limits demo` and [try both implementations](docs/guide/library.md#try-both-implementations).

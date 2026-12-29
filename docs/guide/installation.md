@@ -73,7 +73,7 @@ The `-o` after the name in `dx run --example` names the report.
 
 ## Copy an example to edit
 
-With a current checkout on your `PATH` or a development archive, use `dx example` to start from a working project.
+With [dX v0.24.0](../../releases/v0.24.0.md) or later, use `dx example` to start from a working project.
 The command works offline before selecting a compiler.
 Choose a new directory so your edits stay separate from the installed files.
 
@@ -85,7 +85,8 @@ dx test extension.test.dx
 dx build --module extension.dx -o edit.wasm
 ```
 
-The list includes the four scripts, the [text extension](wasm.md#embed-a-text-extension) and a [library with two implementations](library.md#try-both-implementations).
+The list includes the four scripts and the [text extension](wasm.md#embed-a-text-extension).
+The development tools also include a [library with two implementations](library.md#try-both-implementations).
 The extension comes with five tests and a C host.
 With the [native build tools](scripts.md#native-build-tools), run these commands from `edit`.
 

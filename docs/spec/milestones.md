@@ -38,8 +38,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.21.0 | [Choose provider builds before transferring files](https://github.com/dialect-x/dx/milestone/30) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.21.0) |
 | v0.22.0 | [Share verified package snapshots across projects](https://github.com/dialect-x/dx/milestone/31) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.22.0) |
 | v0.23.0 | [Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.23.0) |
-| v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Next release](#v0240-release-milestone) |
-| v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Planned](#v0250-release-milestone) |
+| v0.24.0 | [Run an extension over several documents](https://github.com/dialect-x/dx/milestone/33) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.24.0) |
+| v0.25.0 | [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) | [Next release](#v0250-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -431,6 +431,9 @@ Try the [installed host](../../releases/v0.24.0.md) with three documents, includ
 - Compare startup and repeated processing time with the single-document host.
   Check the installed host example and upgrades from v0.23.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52522665991) and the [release](https://github.com/dialect-x/dx/actions/runs/52530672267) passed at `d12f23bb`.
+The public compiler reproduced all 73 Wasm files and the four release files byte for byte.
+
 ## v0.25.0 release milestone
 
 [Publish a library with a swappable Wasm interface](https://github.com/dialect-x/dx/milestone/34) and a richer API for dX callers.
@@ -438,10 +441,12 @@ Try the [installed host](../../releases/v0.24.0.md) with three documents, includ
 - Import the library's [exposed modules](dependencies.md) directly from a dX project.
   Keep source-only functions and types out of its component contract.
 - [Generate a versioned WIT package](../guide/library.md) from a small `wasm.dx` adapter and check it for drift.
+  Generate [several worlds](components.md#several-worlds-in-one-library) in either order without changing a sibling contract.
   Preserve handwritten sibling files and check [projects starting from WIT](components.md#generating-all-adapter-modules) too.
 - Run one compiled client with a dX component and an independent implementation of the same contract.
   Reject incompatible implementations before the first call.
 - Repeat the example with an installed toolchain and a locked consumer.
+  Keep a client built with v0.24.0 and run it against both implementations after the upgrade.
   Check upgrades from v0.24.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 ## v0.5.1 release milestone
