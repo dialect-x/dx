@@ -74,6 +74,51 @@ write() (
   printf '%s' "$2" >"$workspace/$1"
 )
 
+# Compare help with a client that imports types and mutable state from the same declaration list.
+(
+  export DX_COMPILER=$seed
+  cd "$checks"
+  mkdir api client
+  set -C
+  echo '(library "widgets" (expose work))' >api/lib.dx
+  echo '(library "demo" (depend svc (path "../api")))' >client/lib.dx
+  cat >api/work.dx <<'DX'
+(array/type Row (array/T i32/T)) ; Stores one row.
+(fn/type Emit (FnRef i32/T unit/T)) ; Receives a value.
+(cont/type Pause Emit) ; Suspends an emitter.
+(global (mut count) i32/T 73) ; Counts calls.
+(import/global (mut ready) "host" "ready" i32/T) ; Tracks readiness.
+(tag trouble [i32/T]) ; Reports an error.
+(import/tag fault "host" "fault" []) ; Receives an error.
+(fn/private tick [(_ i32/T)] unit/T ())
+(table slots (FnRef i32/T unit/T) 1 :init (ref/func tick)) ; Stores one emitter.
+(import/table saved "host" "saved" funcref 1) ; Holds existing functions.
+(memory heap 1) ; Holds bytes.
+(import/memory store "host" "store" 1) ; Reuses memory.
+(data heap 0 [42])
+(data live heap 1 [72]) ; Names the active segment.
+(passive-data initial [11 12]) ; Names the passive bytes.
+(passive-elements hooks (FnRef i32/T unit/T) [tick]) ; Contains callbacks.
+(passive-elements erased [tick]) ; Holds untyped functions.
+(fn/private internal [] unit/T ())
+(global/private (mut total) i32/T 7)
+DX
+  cat >client/check.dx <<'DX'
+(import svc/work)
+(fn keep [(r work/Row) (k work/Pause) (f work/Emit)] i32/T (global/get work/count))
+DX
+  set +C
+  invoke 0 check api/work.dx
+  invoke 0 check --workspace . client/check.dx
+  invoke 0 help --sexp --library client --dependency svc --workspace .
+  grep -F '(member "' "$stdout" | sed 's/^.*(member "//;s/".*$//' | cmp - <(
+    printf 'svc/work/%s\n' Row Emit Pause count ready trouble fault slots saved heap store live initial hooks erased
+  )
+  if grep -E 'tick|internal|total|:init|\[11 12\]|\[72\]' "$stdout"; then exit 1; fi
+  invoke 0 help --library client --dependency svc --workspace . --search count
+  expect_stdout 'svc/work/count  Counts calls.'
+)
+
 # List unrelated libraries without loading imports or descending into packages.
 registry='any shelf'
 mkdir -p "$workspace/$registry"/{Z/fixture,'one two'/v2,_build,empty,.hidden,node_modules}

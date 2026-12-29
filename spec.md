@@ -227,6 +227,7 @@ Use a [locked copy](docs/guide/library.md#try-a-locked-copy) to check the source
 
 The [v0.26.0 milestone](docs/spec/milestones.md#v0260-release-milestone) covers inspecting and sharing both interfaces.
 In a development checkout, [list the dX declarations](docs/spec/documentation.md#library-help) with `./dx help --library demo/limits` or see them from the client with `./dx help --library demo/viewer --dependency limits --workspace demo`.
+The [signature reader](docs/spec/documentation.md#reading-declarations) includes named array, callback and continuation types and omits initializers and segment contents.
 [Share WIT summaries](docs/spec/components.md#sharing-wit-with-an-implementer) with `--print-contract --docs` and keep them when starting a replacement with `--export-stubs`.
 [Export the WIT package](docs/spec/components.md#exporting-a-wit-package) with `--wit --target provider --export DIR --docs` and [build a C replacement](docs/guide/library.md#try-an-implementation-in-c) for the unchanged client.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.

@@ -224,7 +224,8 @@ Use the default when you need the entire group checked.
 
 Use `comment/for-each-public` to read public signatures in source order without checking types or following imports.
 The visitor receives a `Declaration`, the bare name as a `Field` and an array of signature fields.
-The fields omit function bodies and opaque layouts.
+The fields omit function bodies, opaque layouts, initializers and segment contents.
+For `(global (mut count) i32/T 0)`, the name is `count` and the signature fields are `global`, `(mut count)` and `i32/T`.
 Filter by name or leading Markdown before formatting.
 Pass fields from the same source to `comment/compact-fields` to remove comments and normalize the spacing between tokens.
 Add parentheses if you want to display the whole signature.

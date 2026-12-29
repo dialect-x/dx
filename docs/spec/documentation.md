@@ -78,6 +78,12 @@ Use `(comment/fields source start :limit 3)` to read a function's head, name and
 The [documentation checker](../../support/vendor/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
 The [signature reader](../../support/vendor/documentation/declaration.dx) and [help catalog](../../support/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.
 The visitor receives the complete declaration, bare name token and visible signature fields in source order.
+The [compiler’s named types](../../compiler/symbol.dx) include `array/type`, `fn/type` and `cont/type`.
+The reader also shows globals, tags, tables, memories, host imports and named segments.
+For `(global (mut count) i32/T 0)`, look up `count` to see `(global (mut count) i32/T)`.
+Global and table initializers stay out of signatures.
+For a named segment, the signature keeps its name and any declared element type and omits the payload and placement.
+An anonymous active segment adds no name.
 The catalog calls `comment/compact-fields` only for matching signatures to preserve token spelling while removing comments and normalizing the spacing between fields.
 A limited read validates only the requested fields.
 The [field tests](../../tests/comment.test.dx) distinguish an unfinished field from an unread suffix.

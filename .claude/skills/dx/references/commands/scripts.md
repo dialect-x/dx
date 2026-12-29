@@ -30,7 +30,7 @@ A module summary shows the first line of each declaration’s documentation.
 A symbol lookup shows the full Markdown.
 Search matches public names and full Markdown case-insensitively and prints a summary for each match.
 Add `--sexp` before `--file` to keep signatures, documentation and original locations for matching declarations.
-The reader omits function bodies, private declarations and opaque layouts.
+The reader omits function bodies, private declarations, opaque layouts, initializers and segment contents.
 Use `./dx check` separately to validate the program.
 
 Add `--sexp` before the library topic or `--search` to get one `(module "std/NAME" ...)` form per matching module.

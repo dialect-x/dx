@@ -248,12 +248,20 @@
       (if (= close -1) (array/literal _)
         (read-fields source (+ at 1) close limit (vector/create))))))
 
-(fn/private symbol-field [(s text/T) (field Field)] Field
+(fn/private field-text [(s text/T) (field Field)] text/T
+  (text/slice s (get field start) (get field end)))
+
+(fn/private symbol-field [(s text/T) (kind text/T) (field Field)] Field
   (let at (get field start)
     (if (!= (text/code-unit-at s at) 40) field
-      (match (array/maybe-get (fields s at :limit 1) 0)
-        ((Some first) first)
+      (match (fields s at :limit 2)
+        ((:array first name) :when (and (or (text/= kind "global") (text/= kind "import/global"))
+          (text/= (field-text s first) "mut")) name)
+        ((:array first :rest) first)
         (_ (new Field at at))))))
+
+(fn/private prefix [(items (array/T Field)) (length i32/T)] (array/T Field)
+  (match (array/slice items 0 length) ((Some result) result) (_ (trap))))
 
 (fn/private inspect-public [(s text/T) (form Declaration)
   (visit (-> Declaration Field (array/T Field) unit/T))] unit/T
@@ -261,23 +269,42 @@
     (at (get form start))
     ; The enclosing form is complete, so decide visibility before reading its body again.
     (kind (match (fields s at :limit 1)
-      ((:array head) (text/slice s (get head start) (get head end)))
+      ((:array head) (field-text s head))
       (_ (return ()))))
-    (items (match kind
-      ((:or "struct/opaque" "enum/opaque") (fields s at :limit 2))
-      ((:or "fn" "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory")
+    (signature (match kind
+      ((:or "struct/opaque" "enum/opaque" "passive-data") (fields s at :limit 2))
+      ((:or "fn" "passive-elements")
+        (let/* [
+          (items (fields s at))
+          (size (array/length items))]
+          (if (< size (if (text/= kind "fn") 4 3)) (return ()) (prefix items (- size 1)))))
+      ("global"
+        (match (fields s at)
+          ((:array tag name annotation _) (array/literal _ tag name annotation))
+          ((:array tag name annotation _ flag) :when (text/= (field-text s flag) ":wasm/exact")
+            (array/literal _ tag name annotation flag))
+          (_ (return ()))))
+      ("table"
+        (let items (fields s at)
+          (match (array/find-index items (lambda [field] (text/= (field-text s field) ":init")))
+            ((Some end) (prefix items end))
+            (_ items))))
+      ; An anonymous data segment starts with the memory it initializes.
+      ("data"
+        (match (fields s at)
+          ((:array tag name _ _ _) (array/literal _ tag name))
+          (_ (return ()))))
+      ((:or "struct" "enum" "array/type" "fn/type" "cont/type" "type/alias" "trait" "trait/view" "tag" "memory"
+        "import/fn" "import/values" "import/tag" "import/table" "import/memory" "import/global")
         (fields s at))
-      (_ (return ()))))
-    (size (array/length items))
-    (signature (if (text/= kind "fn")
-      (if (< size 4) (return ())
-        (match (array/slice items 0 (- size 1)) ((Some prefix) prefix) (_ (trap))))
-      items))]
-    (if (< size 2) () (visit form (symbol-field s (array/get items 1)) signature))))
+      (_ (return ()))))]
+    (if (< (array/length signature) 2) ()
+      (visit form (symbol-field s kind (array/get signature 1)) signature))))
 
 ; Visits complete public declarations in source order without checking types or following imports.
 ; Passes the whole declaration, the name token without generic parameters and the signature fields.
-; Function signatures omit the body and opaque types expose only their kind and name.
+; Omits function bodies, opaque layouts, initializers and segment contents.
+; A mutable global uses its binding name and an unnamed data segment has no entry.
 ; Stops at the first unbalanced form or bare token, like `declarations`.
 (fn for-each-public [(source text/T) (visit (-> Declaration Field (array/T Field) unit/T))] unit/T
   (array/for-each (declarations source) (lambda [form] (inspect-public source form visit))))

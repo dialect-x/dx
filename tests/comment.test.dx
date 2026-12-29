@@ -213,6 +213,26 @@
         "copy:fn (copy T) [(x T)] T:Copies a value.\n"
         "Handle:struct/opaque Handle:\nPlain:struct Plain [(value i32/T)]:\n")))))
 
+(test "public state keeps types and names without initializers or stored values"
+  (let/* [
+    (source (text/format "(global (mut cells) Row (new Row 8))\n"
+      "(global saved (FnRef [i32/T i64/T]) (ref/values fetch) :wasm/exact)\n"
+      "(import/global (mut ready) \"vm\" \"ok\" i32/T)\n(global/private (mut missing) i32/T 4)\n"
+      "(table slots funcref 1 2 :init (ref/func helper)) (table names funcref 3)\n"
+      "(data heap 0 [11]) (data used heap (global/get where) [22]) (passive-data bytes [33])\n"
+      "(passive-elements typed Step [helper]) (passive-elements others [helper])\n"
+      "(passive-elements/private hidden [helper])"))
+    (seen (text/builder))]
+    (do
+      (comment/for-each-public source (lambda [_ name fields]
+        (text/append seen (text/format (text/slice source (get name start) (get name end))
+          ":" (comment/compact-fields source fields) "\n"))))
+      (text/= (text/of-builder seen)
+        (text/format "cells:global (mut cells) Row\nsaved:global saved (FnRef [i32/T i64/T]) :wasm/exact\n"
+          "ready:import/global (mut ready) \"vm\" \"ok\" i32/T\n"
+          "slots:table slots funcref 1 2\nnames:table names funcref 3\n"
+          "used:data used\nbytes:passive-data bytes\ntyped:passive-elements typed Step\nothers:passive-elements others\n")))))
+
 (test "compacted fields preserve nested groups, escaped strings and original tokens"
   (let s "(shape , [ (value  text/T ; skip the rest of the line\r\n :default \"a  ; [ ] \\\"b\\\"\") ] { item , (+ 007 ; skip\n 2) })"
     (text/= (comment/compact-fields s (comment/fields s 0))
