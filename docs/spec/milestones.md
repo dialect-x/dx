@@ -399,6 +399,7 @@ The [public compiler](https://github.com/dialect-x/dx/releases/tag/v0.22.0) repr
 ## v0.23.0 release milestone
 
 [Build a report from files and a pipe](https://github.com/dialect-x/dx/milestone/32) and publish it only when the inputs succeed.
+Run the [installed example](../../releases/v0.23.0.md) to check the preview and the saved report from an empty directory.
 
 - [Combine CSV and JSON inputs](../guide/filters.md#combine-files-and-stdin) in argument order.
   Check independent headers, quoted line endings, exact JSON numbers and a missing final newline.

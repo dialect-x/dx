@@ -215,6 +215,9 @@ test_request() {
   fi
   discover=1 label=.
 }
+# Keep Node's experimental WASI notice out of guest diagnostics and session replies.
+test_reference=(node --disable-warning=ExperimentalWarning "$repo/tools/test.mjs")
+
 # A source checkout can retry with the general runner.
 test_fallback() {
   if [[ ${unsaved-} == import ]]; then
@@ -226,7 +229,7 @@ test_fallback() {
     exit 1
   fi
   # Bash 3 treats an empty array as unset under nounset.
-  if [[ -z $test_inputs0 && -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" ${test_args[@]+"${test_args[@]}"}; fi
+  if [[ -z $test_inputs0 && -f $repo/tools/test.mjs ]]; then exec "${test_reference[@]}" ${test_args[@]+"${test_args[@]}"}; fi
   if [[ ! -f $test_compiler ]]; then
     printf 'Missing test compiler: %s\n' "$test_compiler" >&2
   elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
@@ -374,7 +377,7 @@ run_input_snapshot() (
   fi
   # Older compilers and suites with host imports must receive the same test source.
   if [[ $unsaved != import ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
-    node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
+    "${test_reference[@]}" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2
   fi
 )
@@ -650,7 +653,7 @@ session_test() {
   if (( resident )); then
     host+=(--stdio)
     if [[ -f $repo/tools/test.mjs ]]; then
-      helper=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
+      helper=("${test_reference[@]}" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
         --seed "$first_seed" --cases "$cases" "$label")
     fi
   else
@@ -1109,7 +1112,7 @@ page_request() (
   process_page || status=$?
   # Retry with the complete page if the host cannot prepare a fence.
   if (( ! find_library )) && [[ $status == 2 && -n $page_input && -f $repo/tools/test.mjs ]]; then
-    node "$repo/tools/test.mjs" "${test_args[@]}" <"$page_input" || exit 1
+    "${test_reference[@]}" "${test_args[@]}" <"$page_input" || exit 1
     exit 0
   fi
   exit "$status"

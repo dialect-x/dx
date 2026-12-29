@@ -8,7 +8,8 @@ unset DX_COMPILER
 : >lib/test-host
 cat >bin/node <<'NODE'
 #!/bin/sh
-case $1 in */tools/test.mjs) shift ;; *) exit 92 ;; esac
+[ "$1" = --disable-warning=ExperimentalWarning ] || exit 92
+case $2 in */tools/test.mjs) shift 2 ;; *) exit 92 ;; esac
 echo "$#"
 for arg do printf '<%s>\n' "$arg"; done
 NODE
