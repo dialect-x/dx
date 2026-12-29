@@ -353,7 +353,8 @@
 (enum/private Frames
   (Root)
   (Elements (Nullable (vector/T T)) Frames)
-  (Members (Nullable (vector/T Member)) text/T Frames))
+  (Members (Nullable (vector/T Member)) text/T Frames)
+  (Element Cursor))
 
 (fn/private read-member [(s text/T) (at i32/T) (items (Nullable (vector/T Member))) (parent Frames)] (result/T T i32/T)
   (let/* [
@@ -377,6 +378,12 @@
       (let result (array/repeat last (+ (vector/length items) 1))
         (do (vector/copy-into items result 0) result)))))
 
+; Only the outer boundary of an element stream can yield at a comma or closing bracket.
+(fn/private accept-element [(at i32/T) (value T) (frames Frames)] (result/T T i32/T)
+  (match frames
+    ((Element cursor) (do (set cursor at at) (variant _ Ok value)))
+    (_ (raise at))))
+
 (fn/private accept [(s text/T) (at i32/T) (value T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
     ((:or 9 10 13 32) (accept s (skip-space s (+ at 1)) value frames))
@@ -394,11 +401,11 @@
               (null (ref/nullable (vector/single member)))
               ((non-null prefix) (do (vector/push prefix member) items))))]
             (read-member s (skip-space s (+ at 1)) next parent)))
-        ((Root) (raise at))))
+        (_ (accept-element at value frames))))
     (93
       (match frames
         ((Elements items parent) (accept s (+ at 1) (variant T Array (finish-items items value)) parent))
-        (_ (raise at))))
+        (_ (accept-element at value frames))))
     (125
       (match frames
         ((Members items key parent)
@@ -1199,6 +1206,68 @@
 (fn (read-with Item) [(source text/T) (decode (Decoder Item))] (result/T Item ReadError)
   (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
     (result/map-error (decode tree) (variant/fn ReadError Decode))))
+
+(struct/private (ElementSource Item) [
+  (source text/T)
+  (decode (Decoder Item))
+  (cursor Cursor)
+  (frame Frames)
+  (mut index i32/T)])
+
+(struct/private (ElementCursor Item) [(mut input (Nullable (ElementSource Item)))])
+
+(fn/private (read-element Item) [(input (ElementSource Item)) (at i32/T)] (result/T Item ReadError)
+  (let/* [
+    (value (try/result (read-value (get input source) at (get input frame)) :map-error (variant/fn ReadError Syntax)))
+    (index (get input index))]
+    (match (apply (get input decode) value)
+      ((Err cause) (raise (variant _ Decode (variant _ AtIndex index cause))))
+      ((Ok item) (do (set input index (+ index 1)) (variant _ Ok item))))))
+
+; A comma always requires another value, including just before a closing bracket.
+(fn/private (next-element Item) [(input (ElementSource Item))] (option/T (result/T Item ReadError))
+  (let/* [
+    (s (get input source))
+    (at (get (get input cursor) at))]
+    (if (< at 0)
+      (let open (skip-space s 0)
+        (if (= (peek-unit s open) 91)
+          (let first (skip-space s (+ open 1))
+            (if (= (peek-unit s first) 93) (end-elements s first)
+              (variant _ Some (read-element input first))))
+          (match (read s)
+            ((Err pos) (variant _ Some (variant _ Err (variant _ Syntax pos))))
+            ((Ok other) (variant _ Some (variant _ Err (variant _ Decode (unexpected (variant Kind Array) other))))))))
+      (if (= (peek-unit s at) 44)
+        (variant _ Some (read-element input (+ at 1)))
+        (end-elements s at)))))
+
+; Check the document trailer on the pull after the final element.
+(fn/private (end-elements Item) [(s text/T) (at i32/T)] (option/T (result/T Item ReadError))
+  (let end (skip-space s (+ at 1))
+    (if (= end (text/code-unit-length s)) (variant _ None)
+      (variant _ Some (variant _ Err (variant _ Syntax end))))))
+
+(fn/private (pull-element Item) [(cursor (ElementCursor Item))] (option/T (result/T Item ReadError))
+  (match (get cursor input)
+    (null (variant _ None))
+    ((non-null input)
+      (let item (next-element input)
+        (do
+          (match item ((Some (Ok _)) ()) (_ (set cursor input (ref/null _))))
+          item)))))
+
+(impl iter/Cursor ElementCursor :params [A] (type Item (result/T A ReadError)) (next pull-element))
+
+; Decodes a top-level array one element per pull without retaining earlier elements.
+; Checks the delimiter before invoking the decoder and adds the zero-based index to decoder errors.
+; Yields the first error once and stops.
+; Consume through exhaustion to check the entire document, including text after the closing bracket.
+(fn (try-elements Item) [(source text/T) (decode (Decoder Item))] (iter/T (result/T Item ReadError))
+  (let/* [
+    (cursor (new Cursor -1))
+    (input (new ElementSource source decode cursor (variant Frames Element cursor) 0))]
+    (iter/of-cursor (new ElementCursor (ref/nullable input)))))
 
 ; Parses JSON directly into an application type.
 ; Checks the document syntax before invoking the target decoder.

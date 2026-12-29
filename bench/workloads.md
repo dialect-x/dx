@@ -175,6 +175,13 @@ The string validation cases check the offset after the closing quote.
 Each sample skips a short escaped string 32,768 times or a long string four times.
 The long strings contain mixed text without escapes, raw surrogate pairs, consecutive escapes or escapes interleaved with plain text.
 
+Run `./dx run --allow-clock bench/json-elements.dx` to compare [array decoding](json-elements.dx) with a lazy scan.
+Both use the same source text for 32,768 numbers or 8,192 objects, prepared before timing.
+The sum cases decode all values, either into an array or one at a time.
+The first-item cases decode just one value after parsing the entire document or the first element.
+Divide the `scan-first-4096` time by 4,096 for the cost of one query.
+Stopping early leaves the remaining syntax unchecked.
+
 Run `tests/run-wasm.sh json` for the [fixed heap checks](../tests/wasm/json/provider.dx) with 65,536 singleton arrays in 5 MiB and 65,536 escaped backslashes in 384 KiB.
 Both checks disable garbage collection.
 

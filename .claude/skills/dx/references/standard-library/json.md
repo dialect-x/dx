@@ -121,7 +121,8 @@ This leaves top-level arrays and objects inside array fields unexpanded.
       (_ false))))
 ```
 
-Use `(json/read-array source)` for the corresponding array elements.
+Use [`json/try-elements`](decoding.md#reading-one-array-element-at-a-time) to decode the elements of a top-level array one at a time.
+Use `(json/read-array source)` for all the array elements with their locations.
 It returns `(result/T (array/T json/LocatedElement) i32/T)` in source order.
 Each element has a decoded `value` and a half-open range from `start` to `end` in UTF-16 code units.
 The range covers the complete value, including the delimiters of any nested container.

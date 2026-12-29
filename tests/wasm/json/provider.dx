@@ -1,4 +1,5 @@
 (import std/array)
+(import std/iter)
 (import std/json :as j)
 (import std/text)
 
@@ -122,3 +123,18 @@
     (match (j/read source)
       ((Ok tree) (count tree 0))
       ((Err _) (trap)))))
+
+(fn/private numbers [(n i32/T)] text/T
+  (text/format "[" (text/repeat "1," n) "2]"))
+
+; Reads only the first number of a wide array.
+(fn first-number [(n i32/T)] i32/T
+  (match (iter/next (j/try-elements (numbers n) j/decode-i32))
+    ((Some (Ok item)) item)
+    (_ (trap))))
+
+; Includes the final number in the sum without retaining earlier elements.
+(fn sum-numbers [(n i32/T)] i32/T
+  (match (iter/fold-results (j/try-elements (numbers n) j/decode-i32) 0 (lambda [a b] (+ a b)))
+    ((Ok sum) sum)
+    (_ (trap))))
