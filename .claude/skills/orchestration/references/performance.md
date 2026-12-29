@@ -38,6 +38,7 @@ For [reader allocation checks](../../../../bench/workloads.md#wasm-exports-and-s
 Use the same fixture and compiler for both library revisions and confirm that the extra allocation fails at the chosen limit and succeeds when the heap grows.
 
 For retained storage, keep collection enabled in [`run_fixed_heap`](../../../../tests/wasm/group.sh).
+Choose the collector explicitly and verify that a single large item fits before testing reuse.
 Keep the data structure reachable while removing entries that share large buffers, such as [trie labels](../../../../std/radix-trie.dx).
 Disable the release step and check that only the modified version exhausts the small heap.
 Run both versions again with a larger heap and verify that both pass.
@@ -45,6 +46,8 @@ If the [adapter driver fails to link](../../dx-compiler/references/backend/aggre
 
 For functions that adapt a callback signature, test each public entry alone and [both in one program](../../../../tests/wasm/arrays/small-heap.dx).
 Check the emitted calls since a second caller can force indirect dispatch in a shared loop.
+When both entry points [forward the same named function](../../../../docs/spec/elimination.md), reverse their order and compare the call instructions again.
+Keep unrelated callbacks out of modules with [a check for indirect calls across the whole fixture](../../../../tests/wasm/arrays/projection-check.dx).
 
 When [timing traversal methods](../../../../bench/workloads.md#vector-visits), match the number of callbacks for each loop.
 A generic helper in the same benchmark can add a second callback to just one method.
