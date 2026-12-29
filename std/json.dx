@@ -3,6 +3,7 @@
 (import std/decimal)
 (import std/f32)
 (import std/f64)
+(import std/hash)
 (import std/iter)
 (import std/line-index)
 (import std/list)
@@ -575,12 +576,34 @@
 ; Reports a duplicate decoded key or a container depth limit.
 (enum UniqueError (DuplicateKey text/T) (DepthLimit))
 
+; Small objects keep one hash per visited member and check equal hashes against the original names.
+; Wider objects use a set that grows as keys are visited.
+(enum/private SeenKeys (Codes (array/T i32/T)) (Keys (set/T text/T)))
+
+(fn/private key-index [(members (array/T Member))] SeenKeys
+  (let n (array/length members)
+    (if (<= n 16) (variant _ Codes (array/new-default i32/T n))
+      (variant _ Keys ((set/create text/T))))))
+
+(fn/private new-key [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T)
+  (key text/T) (code i32/T)] bool/T
+  (or (< i 0)
+    (and
+      (or (!= (array/get codes i) code) (! (text/= key (get (array/get members i) key))))
+      (new-key members codes (- i 1) key code))))
+
+(fn/private remember [(members (array/T Member)) (codes (array/T i32/T)) (i i32/T) (key text/T)] bool/T
+  (let code (hash/of key)
+    (do
+      (array/set codes i code)
+      (new-key members codes (- i 1) key code))))
+
 ; Siblings share a frame with the next index to visit in the parent.
 (enum/private KeyFrames
   (Done)
   (Elements (array/T T) i32/T i32/T KeyFrames)
   (Second text/T Member i32/T i32/T KeyFrames)
-  (Members (array/T Member) (set/T text/T) i32/T i32/T KeyFrames))
+  (Members (array/T Member) SeenKeys i32/T i32/T KeyFrames))
 
 (fn/private check-next [(frames KeyFrames) (index i32/T)] (result/T unit/T UniqueError)
   (match frames
@@ -593,10 +616,15 @@
         (check-item (get member value) remaining parent resume)))
     ((Members members seen remaining resume parent)
       (if (= index (array/length members)) (check-next parent resume)
-        (let member (array/get members index)
-          (if (set/insert seen (get member key))
+        (let/* [
+          (member (array/get members index))
+          (key (get member key))
+          (fresh (match seen
+            ((Keys keys) (set/insert keys key))
+            ((Codes codes) (remember members codes index key))))]
+          (if fresh
             (check-item (get member value) remaining frames (+ index 1))
-            (raise (variant UniqueError DuplicateKey (get member key)))))))))
+            (raise (variant UniqueError DuplicateKey key))))))))
 
 ; A two-member object needs one comparison after checking the first value.
 (fn/private check-item [(value T) (remaining i32/T) (frames KeyFrames) (resume i32/T)] (result/T unit/T UniqueError)
@@ -615,7 +643,7 @@
           ((:array first second)
             (let frame (variant KeyFrames Second (get first key) second (- remaining 1) resume frames)
               (check-item (get first value) (- remaining 1) frame 0)))
-          (_ (check-next (variant KeyFrames Members members ((set/create text/T)) (- remaining 1) resume frames) 0)))))
+          (_ (check-next (variant KeyFrames Members members (key-index members) (- remaining 1) resume frames) 0)))))
     (_ (check-next frames resume))))
 
 ; Checks every object for duplicate keys without changing the tree.

@@ -21,4 +21,7 @@
     (run "two-long" (text/repeat "prefix" 96) 2 128)
     (run "three" "item-field-" 3 1365)
     (run "eight" "item-field-" 8 512)
+    (run "eight-long" (text/repeat "prefix" 96) 8 32)
+    (run "sixteen" "item-field-" 16 256)
+    (run "seventeen" "item-field-" 17 241)
     (run "wide" "item-field-" 2048 1)))
