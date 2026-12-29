@@ -308,6 +308,17 @@ DX
   peer --write-contract
   cmp first/world-use.wit wit/world-use.wit
   cmp original.wit wit/lib.wit
+
+  # Import aliases change the implementation without changing the types in its contract.
+  sed -e 's|^[(]import std/array[)]$|(import std/array :as items)|' \
+    -e 's|^[(]import std/option[)]$|(import std/option :as maybe)|' \
+    -e 's|^[(]import std/result[)]$|(import std/result :as response)|' \
+    -e 's|array/T (pair/T|items/T (pair/T|g' -e 's|array/length|items/length|g' \
+    -e 's|option/T|maybe/T|g' -e 's|result/T|response/T|g' src/server/wasm.dx >renamed.dx
+  mv renamed.dx src/server/wasm.dx
+  grep -Fq '(response/T (maybe/T bool/T) text/T)' src/server/wasm.dx
+  api --print-contract | cmp - first/world-use.wit
+  api --check-contract
   for name in entry wit-type incoming; do
     reject 'that file is generated' api --write-adapters "server/$name"
   done

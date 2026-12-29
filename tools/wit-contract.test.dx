@@ -88,6 +88,29 @@
     (result/is-ok (generate "(import other/array :as values)\n(fn root--f [] bool/T :effects [] true)"))
     (result/is-ok (generate "(import std/array :as array)\n(fn root--f [] (array/T bool/T) (trap))"))))
 
+(test "a standard type alias keeps the same contract throughout a signature"
+  (let/* [
+    (normal (text/format "(fn root--send [(xs (array/T (pair/T bool/T byte-array/T)))] "
+      "(result/T unit/T (option/T text/T)) (trap))\n(fn root--drop [] unit/T ())"))
+    (renamed (text/format "(fn root--send [(xs (items/T (both/T flag/T bytes/T)))] "
+      "(response/T nothing/T (maybe/T line/T)) (trap))\n(fn root--drop [] nothing/T ())\n"
+      "(import std/array :as items)\n(import std/pair :as both)\n(import std/bool :as flag)\n"
+      "(import std/byte-array :as bytes)\n(import std/result :as response)\n"
+      "(import std/unit :as nothing)\n(import std/option :as maybe)\n(import std/text :as line)"))]
+    (match (generate normal)
+      ((Ok expected) (match (generate renamed) ((Ok actual) (text/= expected actual)) (_ false)))
+      (_ false))))
+
+(test "only the exact imported standard module supplies a portable alias"
+  (and
+    (rejected "(import 3)\n(fn root--f [] i32/T 0)" "1:1" "Expected a module import")
+    (rejected "(import \"std/text\" :as s)\n(fn root--f [] s/T (trap))" "2:16" "Unsupported WIT type")
+    (rejected "(import vendor/array :as a)\n(fn root--f [] (a/T i32/T) (trap))" "2:16" "Unsupported WIT type")
+    (rejected "(import std/array :as a)\n(fn root--f [] (a/Other i32/T) (trap))" "2:16" "Unsupported WIT type")
+    (rejected "(import std/text :as s)\n(import std/i32 :as s)\n(fn root--f [] s/T (trap))" "2:1" "Conflicting")
+    (rejected "(import std/array :as a)\n(import other :as a)\n(fn root--f [] bool/T true)" "2:1" "Conflicting")
+    (rejected "(import std/unit :as u)\n(fn root--f [(x u/T)] unit/T ())" "2:17" "Unsupported WIT type")))
+
 (test "an excessively nested list fails with a located error"
   (match (generate (text/format "(fn root--f []\n  " (text/repeat "(array/T " 66) "i32/T" (text/repeat ")" 66) " (trap))"))
     ((Err error) (and (text/starts-with error "wasm.dx:2:") (text/contains error "WIT type nesting")))

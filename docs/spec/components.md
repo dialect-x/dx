@@ -109,6 +109,8 @@ To use a separately maintained contract or a world from a dependency, start with
 
 Use explicit parameter names and types.
 The default mapping uses signed integers and reserves the spelling of each standard type for its standard module.
+An import alias such as `(import std/array :as items)` gives `(items/T i32/T)` the same WIT type as `(array/T i32/T)`.
+A module with the same last path segment, such as `model/array`, cannot supply a portable type.
 
 | dX signature | WIT |
 | --- | --- |

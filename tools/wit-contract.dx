@@ -20,35 +20,49 @@
       (text/format "%" name))
     (_ name)))
 
-(struct/private Source [(path text/T) (text text/T)])
+(struct/private Source [(path text/T) (text text/T) (imports (map/T text/T text/T))])
 
 (fn/private problem [(source Source) (form reader/Form) (message text/T)] text/T
   (reader/diagnostic (get source path) (get source text) (get form start) message))
+
+; Resolves only the T member of the imported module, including imports after a signature.
+(fn/private type-module [(source Source) (form reader/Form)] text/T
+  (match (get form value)
+    ((Symbol name)
+      (match (text/split-once name "/")
+        ((Some [alias "T"]) (map/get-or (get source imports) alias (text/format "std/" alias)))
+        (_ "")))
+    (_ "")))
 
 ; Mirrors the portable subset of the types accepted by the WIT binding generator.
 (fn/private value [(source Source) (form reader/Form) (depth i32/T :default 0)] (result/T text/T text/T)
   (if (> depth 64) (raise (problem source form "WIT type nesting too deep"))
     (variant _ Ok (match (get form value)
-      ((Symbol "bool/T") "bool")
-      ((Symbol "i32/T") "s32")
-      ((Symbol "i64/T") "s64")
-      ((Symbol "f32/T") "f32")
-      ((Symbol "f64/T") "f64")
-      ((Symbol "text/T") "string")
-      ((Symbol "byte-array/T") "list<u8>")
-      ((Group 40 (:array {value (Symbol (:as (:or "array/T" "option/T") name))} item))
-        (text/format (if (text/= name "array/T") "list" "option") "<" (try/result (value source item (+ depth 1))) ">"))
-      ((Group 40 (:array {value (Symbol "pair/T")} left right))
+      ((Group 40 (:array head item))
+        (let kind (match (type-module source head)
+          ("std/array" "list")
+          ("std/option" "option")
+          (_ (raise (problem source form "Unsupported WIT type in public function"))))
+          (text/format kind "<" (try/result (value source item (+ depth 1))) ">")))
+      ((Group 40 (:array head left right)) :when (text/= (type-module source head) "std/pair")
         (text/format "tuple<" (try/result (value source left (+ depth 1))) ", "
           (try/result (value source right (+ depth 1))) ">"))
-      ((Group 40 (:array {value (Symbol "result/T")} ok err))
-        (match (pair/make (get ok value) (get err value))
-          ([(Symbol "unit/T") (Symbol "unit/T")] "result")
-          ([(Symbol "unit/T") _] (text/format "result<_, " (try/result (value source err (+ depth 1))) ">"))
-          ([_ (Symbol "unit/T")] (text/format "result<" (try/result (value source ok (+ depth 1))) ">"))
+      ((Group 40 (:array head ok err)) :when (text/= (type-module source head) "std/result")
+        (match (pair/make (type-module source ok) (type-module source err))
+          (["std/unit" "std/unit"] "result")
+          (["std/unit" _] (text/format "result<_, " (try/result (value source err (+ depth 1))) ">"))
+          ([_ "std/unit"] (text/format "result<" (try/result (value source ok (+ depth 1))) ">"))
           (_ (text/format "result<" (try/result (value source ok (+ depth 1))) ", "
             (try/result (value source err (+ depth 1))) ">"))))
-      (_ (raise (problem source form "Unsupported WIT type in public function")))))))
+      (_ (match (type-module source form)
+        ("std/bool" "bool")
+        ("std/i32" "s32")
+        ("std/i64" "s64")
+        ("std/f32" "f32")
+        ("std/f64" "f64")
+        ("std/text" "string")
+        ("std/byte-array" "list<u8>")
+        (_ (raise (problem source form "Unsupported WIT type in public function")))))))))
 
 (fn/private parameter [(source Source) (seen (set/T text/T)) (form reader/Form)] (result/T text/T text/T)
   (match (get form value)
@@ -59,23 +73,33 @@
         (variant _ Ok (text/format (label name) ": " (try/result (value source type))))))
     (_ (raise (problem source form "Expected a required named parameter with a type")))))
 
-(fn/private check-import [(source Source) (form reader/Form) (name text/T) (alias text/T)]
-  (result/T unit/T text/T)
-  (match alias
-    ((:or "array" "bool" "byte-array" "f32" "f64" "i32" "i64" "option" "pair" "result" "text" "unit")
-      (let original (text/format "std/" alias)
-        (if (text/= name original) (variant _ Ok ())
-          (raise (problem source form (text/format "WIT signatures reserve " alias " for " original))))))
-    (_ (variant _ Ok ()))))
+(fn/private bind [(source Source) (form reader/Form) (name text/T) (alias text/T)] (result/T unit/T text/T)
+  (do
+    (match alias
+      ((:or "array" "bool" "byte-array" "f32" "f64" "i32" "i64" "option" "pair" "result" "text" "unit")
+        (let original (text/format "std/" alias)
+          (if (text/= name original) ()
+            (raise (problem source form (text/format "WIT signatures reserve " alias " for " original))))))
+      (_ ()))
+    (match (map/get (get source imports) alias)
+      ((Some old) :when (! (text/= old name))
+        (raise (problem source form (text/format "Conflicting imports for " alias))))
+      (_ (variant _ Ok (map/put (get source imports) alias name))))))
+
+(fn/private collect-import [(source Source) (form reader/Form)] (result/T unit/T text/T)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)}))
+      (bind source form name (option/value-or (path/file-name name) "")))
+    ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)}))
+      (bind source form name alias))
+    ((Group 40 (:array {value (Symbol "import")} {value (Text name)} {value (Keyword "as")} {value (Symbol alias)}))
+      (bind source form (text/format name ":file") alias))
+    (_ (raise (problem source form "Expected a module import")))))
 
 (struct/private Exports [(names (set/T text/T)) (groups (map/T text/T (vector/T text/T)))])
 
 (fn/private declaration [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)}))
-      (check-import source form name (option/value-or (path/file-name name) "")))
-    ((Group 40 (:array {value (Symbol "import")} {value (:or (Symbol name) (Text name))} {value (Keyword "as")} {value (Symbol alias)}))
-      (check-import source form name alias))
     ((Group 40 (:array {value (Symbol "fn")} (:as {value (Symbol name)} token)
       {value (Group _ (:array {value (Symbol "list")} :rest args))} result :rest body))
       :when (match body ((:or (:array _) (:array {value (Keyword "effects")} {value (Group 91 _)} _)) true) (_ false))
@@ -85,8 +109,8 @@
             (_ (if (set/insert (get out names) name) () (raise (problem source token "Duplicate WIT function"))))
             (seen ((set/create text/T)))
             (params (try/result (array/try-map args (lambda [arg] (parameter source seen arg)))))
-            (returns (match (get result value)
-              ((Symbol "unit/T") "")
+            (returns (match (type-module source result)
+              ("std/unit" "")
               (_ (text/format " -> " (try/result (value source result))))))]
             (variant _ Ok (map/push (get out groups) prefix
               (text/format (label member) ": func(" (text/join params ", ") ")" returns ";")))))
@@ -126,10 +150,13 @@
 (fn generate [(world text/T) (path text/T) (text text/T)] (result/T text/T text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse world) "Expected a versioned WIT world")))
-    (source (new Source path text))
+    (source (new Source path text (map/create)))
     (forms (try/result (reader/read-roots text) :map-error (lambda [error] (reader/format-error path text error))))
+    ([imports declarations] (array/partition forms (lambda [form]
+      (match (get form value) ((Group 40 (:array {value (Symbol "import")} :rest)) true) (_ false)))))
+    (_ (try/result (array/try-for-each imports (lambda [form] (collect-import source form)))))
     (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T text/T)))))
-    (_ (try/result (array/try-for-each forms (lambda [form] (declaration source out form)))))]
+    (_ (try/result (array/try-for-each declarations (lambda [form] (declaration source out form)))))]
     (if (= (set/size (get out names)) 0)
       (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))
       (variant _ Ok (render id out)))))
