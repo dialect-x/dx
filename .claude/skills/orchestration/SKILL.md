@@ -17,6 +17,7 @@ The primary agent owns design decisions, review, integration and publication.
 | Test one pure call against a fixed example | `gpt-6-luna` | `low` | Start with one request and no tools. Break the targeted case and check the failing label. |
 | Implement a bounded fast path with existing helpers | `gpt-6.1-terra` | `medium` | Run model checks and time both the shortcut and the path that still does all the work. |
 | Design independent tests for boundary behavior | `gpt-6.2-sol` | `medium` | Remove duplicate coverage and break each new case independently. |
+| Check an invariant across updates | `gpt-6.2-sol` | `medium` | Give a small model including deletion and reinsertion. Check the claim after mixed updates and break it in a disposable copy. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
 | Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
 | Find a counterexample for a dependency or cache rule | `gpt-6.2-sol` | `medium` | Reproduce the sequence in the real tool and show which wrong result the case detects. |
