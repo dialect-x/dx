@@ -135,6 +135,8 @@ Use [`(wit (depend NAME))`](../../../../../docs/spec/components.md#declaring-wit
 Run `dx deps --wit [DIR]` to list the package in `DIR/wit/`.
 This form needs only the WIT files and wasm-tools.
 Add `--target NAME` to use a [component target](targets.md#named-components) from `DIR/lib.dx` and its declared WIT dependencies.
+When the library owns the WIT package, [preview its contract](../../../../../docs/spec/components.md#generating-wit-from-dx) with `dx deps --wit --target NAME --print-contract`.
+Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-contract` to verify the file without writing.
 Use `--write-adapters MODULE` after `--wit --target NAME` to [write all generated modules](../../../../../docs/spec/components.md#generating-all-adapter-modules) beside the target entry and `--check-adapters MODULE` to verify them without writing.
 Add `--import-declarations` after `--wit --target NAME` to [generate dX imports](../../../../../docs/spec/components.md#generating-import-declarations) from that world.
 Use `--export-adapters MODULE` in the same position to [generate exports](../../../../../docs/spec/components.md#generating-export-adapters) backed by a dX implementation.

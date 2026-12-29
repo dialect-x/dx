@@ -223,6 +223,7 @@ The [v0.24.0 milestone](docs/spec/milestones.md#v0240-release-milestone) runs on
 The checkout host compiles the extension once and isolates each document, including after a trap or cancellation.
 Compare startup, repeated edits and resource use with the single-document host and verify the installed example on all three native platforms.
 The [following milestone](docs/spec/milestones.md#v0250-release-milestone) pairs a rich dX library with a smaller, replaceable Wasm interface.
+In a current checkout, [generate and check a WIT contract](docs/guide/library.md) from `wasm.dx` beside a component entry.
 Keep the [portable checkout and installation checks](releases/v0.14.0.md) running with Node blocked.
 Leave fixed-length lists and maps until the pinned Wasmtime accepts them without an extra option.
 Keep the exact import runtime checks on V8 while Wasmtime lacks custom descriptors.

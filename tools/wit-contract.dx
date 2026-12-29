@@ -1,0 +1,127 @@
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/path)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+(import std/wit-id)
+
+; Preserves the name of a WIT declaration even when it is also a keyword.
+(fn/private label [(name text/T)] text/T
+  (match name
+    ((:or "use" "type" "func" "u8" "u16" "u32" "u64" "s8" "s16" "s32" "s64" "f32" "f64"
+      "char" "resource" "own" "borrow" "record" "flags" "variant" "enum" "bool" "string"
+      "option" "result" "future" "stream" "error-context" "list" "map" "as" "from" "static"
+      "interface" "tuple" "world" "import" "export" "package" "constructor" "include" "with" "async")
+      (text/format "%" name))
+    (_ name)))
+
+(struct/private Source [(path text/T) (text text/T)])
+
+(fn/private problem [(source Source) (form reader/Form) (message text/T)] text/T
+  (reader/diagnostic (get source path) (get source text) (get form start) message))
+
+; Mirrors the portable subset of the types accepted by the WIT binding generator.
+(fn/private value [(source Source) (form reader/Form) (depth i32/T :default 0)] (result/T text/T text/T)
+  (if (> depth 64) (raise (problem source form "WIT type nesting too deep"))
+    (variant _ Ok (match (get form value)
+      ((Symbol "bool/T") "bool")
+      ((Symbol "i32/T") "s32")
+      ((Symbol "i64/T") "s64")
+      ((Symbol "f32/T") "f32")
+      ((Symbol "f64/T") "f64")
+      ((Symbol "text/T") "string")
+      ((Symbol "byte-array/T") "list<u8>")
+      ((Group 40 (:array {value (Symbol (:as (:or "array/T" "option/T") name))} item))
+        (text/format (if (text/= name "array/T") "list" "option") "<" (try/result (value source item (+ depth 1))) ">"))
+      ((Group 40 (:array {value (Symbol (:as (:or "pair/T" "result/T") name))} left right))
+        (text/format (if (text/= name "pair/T") "tuple" "result") "<"
+          (try/result (value source left (+ depth 1))) ", " (try/result (value source right (+ depth 1))) ">"))
+      (_ (raise (problem source form "Unsupported WIT type in public function")))))))
+
+(fn/private parameter [(source Source) (seen (set/T text/T)) (form reader/Form)] (result/T text/T text/T)
+  (match (get form value)
+    ((Group 40 (:array (:as {value (Symbol name)} token) type))
+      (do
+        (if (wit-id/is-label name) () (raise (problem source token "Expected a WIT parameter name")))
+        (if (set/insert seen name) () (raise (problem source token "Duplicate WIT parameter")))
+        (variant _ Ok (text/format (label name) ": " (try/result (value source type))))))
+    (_ (raise (problem source form "Expected a required named parameter with a type")))))
+
+(fn/private check-import [(source Source) (form reader/Form) (name text/T) (alias text/T)]
+  (result/T unit/T text/T)
+  (match alias
+    ((:or "array" "bool" "byte-array" "f32" "f64" "i32" "i64" "option" "pair" "result" "text" "unit")
+      (let original (text/format "std/" alias)
+        (if (text/= name original) (variant _ Ok ())
+          (raise (problem source form (text/format "WIT signatures reserve " alias " for " original))))))
+    (_ (variant _ Ok ()))))
+
+(struct/private Exports [(names (set/T text/T)) (groups (map/T text/T (vector/T text/T)))])
+
+(fn/private declaration [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)}))
+      (check-import source form name (option/value-or (path/file-name name) "")))
+    ((Group 40 (:array {value (Symbol "import")} {value (:or (Symbol name) (Text name))} {value (Keyword "as")} {value (Symbol alias)}))
+      (check-import source form name alias))
+    ((Group 40 (:array {value (Symbol "fn")} (:as {value (Symbol name)} token)
+      {value (Group _ (:array {value (Symbol "list")} :rest args))} result :rest body))
+      :when (match body ((:or (:array _) (:array {value (Keyword "effects")} {value (Group 91 _)} _)) true) (_ false))
+      (match (text/split-once name "--")
+        ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (wit-id/is-label member))
+          (let/* [
+            (_ (if (set/insert (get out names) name) () (raise (problem source token "Duplicate WIT function"))))
+            (seen ((set/create text/T)))
+            (params (try/result (array/try-map args (lambda [arg] (parameter source seen arg)))))
+            (returns (match (get result value)
+              ((Symbol "unit/T") "")
+              (_ (text/format " -> " (try/result (value source result))))))]
+            (variant _ Ok (map/push (get out groups) prefix
+              (text/format (label member) ": func(" (text/join params ", ") ")" returns ";")))))
+        (_ (raise (problem source token "Expected interface--function or root--function")))))
+    ((Group 40 (:array {value (Symbol "fn")} token :rest))
+      (raise (problem source token "Expected a non-generic public function with an explicit signature")))
+    ((Group 40 (:array {value (Symbol (:or "fn/private" "test" "struct/private" "enum/private"
+      "global/private" "type/alias/private"))} :rest)) (variant _ Ok ()))
+    (_ (raise (problem source form "Only public functions can define WIT exports")))))
+
+(fn/private render [(world wit-id/T) (out Exports)] text/T
+  (let/* [
+    (package (text/builder))
+    (exports (text/builder))
+    (groups (get out groups))]
+    (match (text/split-once (get world path) "/")
+      ((Some [path name])
+        (do
+          (match (text/split-once path ":")
+            ((Some [ns id])
+              (text/append package (text/format "// Generated by dX from wasm.dx.\npackage "
+                (label ns) ":" (label id) "@" (get world version) ";\n")))
+            (_ (trap)))
+          (text/append exports (text/format "\nworld " (label name) " {\n"))
+          (array/for-each (map/entries groups) (lambda [[prefix items]]
+            (let lines (array/sorted (array/of-vector items))
+              (if (text/= prefix "root")
+                (array/for-each lines (lambda [line] (text/append exports (text/format "  export " line "\n"))))
+                (do
+                  (text/append package (text/format "\ninterface " (label prefix) " {\n  " (text/join lines "\n  ") "\n}\n"))
+                  (text/append exports (text/format "  export " (label prefix) ";\n")))))))
+          (text/format (text/of-builder package) (text/of-builder exports) "}\n")))
+      (_ (trap)))))
+
+; Generates the component package for one versioned world from the public signatures in wasm.dx.
+(fn generate [(world text/T) (path text/T) (text text/T)] (result/T text/T text/T)
+  (let/* [
+    (id (try/result (result/of-option (wit-id/parse world) "Expected a versioned WIT world")))
+    (source (new Source path text))
+    (forms (try/result (reader/read-roots text) :map-error (lambda [error] (reader/format-error path text error))))
+    (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T text/T)))))
+    (_ (try/result (array/try-for-each forms (lambda [form] (declaration source out form)))))]
+    (if (= (set/size (get out names)) 0)
+      (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))
+      (variant _ Ok (render id out)))))

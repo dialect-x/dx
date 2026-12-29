@@ -128,7 +128,9 @@ try {
   const embedded = join(stage, 'embedded.wasm')
   const component = join(stage, 'component.wasm')
   writeFileSync(core, bytes, {flag: 'wx'})
-  tool(['component', 'embed', '--world', world, work, core, '-o', embedded])
+  // The world selector also parses each name as a WIT identifier.
+  const qualified = '%' + world.replace(':', ':%').replace('/', '/%')
+  tool(['component', 'embed', '--world', qualified, work, core, '-o', embedded])
   // A world can list compatible versions while the core uses only the older one.
   tool(['component', 'new', '--merge-imports-based-on-semver=false', embedded, '-o', component])
   tool(['validate', component])

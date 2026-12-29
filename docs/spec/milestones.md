@@ -436,7 +436,7 @@ The downloaded compiler reproduced both compiler interfaces, all 70 evaluation h
 
 - Import the library's [exposed modules](dependencies.md) directly from a dX project.
   Keep source-only functions and types out of its component contract.
-- Generate a versioned WIT package from a small `wasm.dx` adapter and check it for drift.
+- [Generate a versioned WIT package](../guide/library.md) from a small `wasm.dx` adapter and check it for drift.
   Preserve handwritten sibling files and check [projects starting from WIT](components.md#generating-all-adapter-modules) too.
 - Run one compiled client with a dX component and an independent implementation of the same contract.
   Reject incompatible implementations before the first call.
