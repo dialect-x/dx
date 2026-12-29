@@ -1,0 +1,42 @@
+(import prefix)
+(import sample)
+(import std/array)
+(import std/equal)
+(import std/radix-trie :as trie)
+(import std/text)
+
+(fn measure [(name text/T) (tree trie/T) (sorted (array/T text/T)) (stem text/T)
+  (limit i32/T) (rounds i32/T)] unit/T
+  (let expected (array/init limit (lambda [i] (array/get sorted i)))
+    (do
+      (if (equal/same expected (trie/completions tree stem limit)) () (trap))
+      (sample/measure-sum (text/format name "-" limit) rounds limit
+        (lambda [] (array/length (trie/completions tree stem limit)))))))
+
+; Each step visits distinct BMP keys below the first surrogate.
+(fn wide [(width i32/T) (step i32/T) (rounds i32/T)] unit/T
+  (let/* [
+    (keys (array/init width (lambda [i]
+      (ref/cast text/T (u16-array/literal 120 (+ 8192 (i32/% (* i step) 45056)))))))
+    (tree (prefix/build keys))
+    (sorted (array/sorted keys))
+    (name (text/format (if (= step 1) "ordered-" "mixed-") width))]
+    (do
+      (measure name tree sorted "x" 5 rounds)
+      (measure name tree sorted "x" 32 rounds)
+      (measure name tree sorted "x" width rounds))))
+
+; Compares short and complete result lists on wide branches and numbered routes.
+(fn main [] unit/T
+  (let/* [
+    (keys (prefix/routes 4096))
+    (tree (prefix/build keys))
+    (sorted (array/sorted keys))]
+    (do
+      (wide 64 4051 200)
+      (wide 512 4051 24)
+      (wide 4096 4051 4)
+      (wide 4096 1 4)
+      (measure "routes" tree sorted "ser" 5 300)
+      (measure "routes" tree sorted "service/" 16 100)
+      (measure "routes" tree sorted "service/" 4097 1))))

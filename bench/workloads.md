@@ -862,6 +862,13 @@ The [sample helper](sample.dx) reports milliseconds rounded to three decimal pla
 Recheck both strategies on the intended host because the native command runtime and the earlier Node harness can give different crossover points.
 Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.
 
+Run `./dx run --allow-clock bench/prefix-completion.dx` to time [limited completions](prefix-completion.dx).
+The driver requests five keys, 32 keys and every key from a single branch with 64, 512 or 4,096 children.
+For mixed keys it steps through the available code units by 4,051 and for the ordered control it uses consecutive code units.
+The batches use 200, 24 and four lookups respectively.
+The numbered route cases make 300 requests for five results, 100 for 16 and one for all 4,097.
+The driver compares every selected key with a sorted reference before timing and checks the total result count after each batch.
+
 Run `./dx run bench/prefix-update.dx` to compare [incremental removal](prefix-update.dx) with rebuilding a trie of 4,097 routes after deleting 64, 2,048 or 3,072 keys.
 Both paths start with the keys to remove and the survivors already selected.
 Rebuilding can be faster for large batches if the caller already has the survivors.

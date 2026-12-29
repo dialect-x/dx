@@ -22,6 +22,15 @@ When the largest right key is strictly smaller than the smallest left key, the t
 Otherwise the merge reads the saved left half and the original right half, taking the left item first on ties.
 The [fixed heap test](../../tests/wasm/arrays/small-heap.dx) limits the temporary storage and the [sorting benchmark](../../bench/workloads.md#array-sorting) checks each result.
 
+[`array/partial-sort-with`](../../.claude/skills/dx/references/standard-library/ordering.md) selects the first `k` items of a stable sort in place.
+Selection can reverse an initial strictly decreasing run because there are no ties inside it.
+For a short prefix it keeps the best `k` items sorted and stages up to `k` later candidates in the following slots.
+An item that compares equal to the current cutoff already has `k` earlier items ahead of it.
+Swapping each better item into the next free slot preserves candidate order and leaves unread items untouched.
+Each batch reuses the same merge buffer and the sorter skips the already ordered prefix.
+Small arrays use binary insertion and a large limit uses the ordinary sort when its merge buffer fits in `k` slots.
+For positive limits the worst case takes O(n log(k + 1)) comparisons and at most `k` temporary array slots.
+
 The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.
 

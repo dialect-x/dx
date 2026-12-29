@@ -484,6 +484,67 @@
         (if (= ordered length) ()
           (sort-range items (array/repeat (array/get items 0) (i32/>>> length 1)) compare 0 length ordered))))))
 
+; A strictly decreasing run contains no ties, so reversing it preserves stability.
+(fn (reverse-prefix T) [(items (array/T T)) (left i32/T) (right i32/T)] unit/T
+  (if (>= left right) ()
+    (let item (array/get items left)
+      (do
+        (array/set items left (array/get items right))
+        (array/set items right item)
+        (reverse-prefix items (+ left 1) (- right 1))))))
+
+(fn (descending-prefix T) [(items (array/T T)) (compare (-> T T order/T)) (i i32/T)] i32/T
+  (if (= i (array/length items)) i
+    (match (compare (array/get items (- i 1)) (array/get items i))
+      ((Greater) (descending-prefix items compare (+ i 1)))
+      (_ i))))
+
+; The ordinary prefix scan already compared the first pair.
+(fn (selection-prefix T) [(items (array/T T)) (compare (-> T T order/T))] i32/T
+  (let ordered (ordered-prefix items compare 1)
+    (if (> ordered 1) ordered
+      (let end (descending-prefix items compare 2)
+        (do (reverse-prefix items 0 (- end 1)) end)))))
+
+; Keep the first k items sorted and collect up to k smaller items in their original order.
+; Every rejected item already has k earlier items ahead of it, including ties.
+(fn (select-batch T) [(items (array/T T)) (saved (array/T T)) (compare (-> T T order/T))
+  (at i32/T) (next i32/T)] unit/T
+  (let k (array/length saved)
+    (if (= at (array/length items))
+      (if (> next k) (sort-range items saved compare 0 next k) ())
+      (let item (array/get items at)
+        (match (compare (array/get items (- k 1)) item)
+          ((Greater)
+            (do
+              (array/set items at (array/get items next))
+              (array/set items next item)
+              (if (= (+ next 1) (+ k k))
+                (do
+                  (sort-range items saved compare 0 (+ next 1) k)
+                  (select-batch items saved compare (+ at 1) k))
+                (select-batch items saved compare (+ at 1) (+ next 1)))))
+          (_ (select-batch items saved compare (+ at 1) next)))))))
+
+; Puts the first `limit` items of a stable sort at the start of the array.
+; Preserves every item but leaves the order of the remaining items unspecified.
+; Nonpositive limits leave the array unchanged and limits at least its length sort the entire array.
+(export/fn (partial-sort-with T) [(items (array/T T)) (limit i32/T) (compare (-> T T order/T))] unit/T
+  (let n (array/length items)
+    (if (<= limit 0) ()
+      (if (or (<= n (insertion-limit)) (>= limit (i32/>>> n 1))) (sort-with items compare)
+        (let ordered (selection-prefix items compare)
+          (if (= n ordered) ()
+            (let saved (array/repeat (array/get items 0) limit)
+              (do
+                (if (< ordered limit) (sort-range items saved compare 0 limit ordered) ())
+                (select-batch items saved compare (if (> ordered limit) ordered limit) limit)))))))))
+
+; Moves the least `limit` items to the front in ascending order with the same ties as `sort`.
+; Leaves the other items in unspecified order and does nothing for nonpositive limits.
+(export/fn (partial-sort (T order/Ord)) [(items (array/T T)) (limit i32/T)] unit/T
+  (partial-sort-with items limit order/compare))
+
 ; Sorts a shallow copy with the supplied comparator.
 ; @returns a fresh array with equal items in their original order.
 (export/fn (sorted-with T) [(items (array/T T)) (compare (-> T T order/T))] (array/T T)

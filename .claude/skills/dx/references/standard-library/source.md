@@ -61,7 +61,8 @@ The prefix may end inside a compressed edge.
 An exact match comes first, followed by its extensions in Unicode scalar order.
 An isolated surrogate sorts by its code unit and matches only the same isolated unit.
 An empty prefix starts at the root and a nonpositive limit gives an empty array.
-The limit bounds the result count, but a visited branch can sort more child keys than the result needs.
+Each visited branch scans all its child keys.
+For a short result, [partial sorting](ordering.md) selects the earliest branches before descending.
 
 Use `(trie/preview routes limit)` to inspect up to `limit` distinct keys without querying a specific path.
 The snapshot lists stored prefixes before their extensions and leaves sibling order unspecified.

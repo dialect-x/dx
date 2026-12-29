@@ -233,6 +233,9 @@ Alternate the two standalone [decoders](../../../../app/inflate.dx) on identical
 When sharing a byte writer between compression and decompression, compare a standalone [encoder](../../../../app/deflate.dx) against its parent build and time it if the bytes change.
 Check a byte-aligned end code with a second stream immediately after it and truncate a literal with the output buffer already full.
 
+For [partial sorting](../../../../tests/sort.test.dx), ask for the original positions of tied items on both sides of the cutoff.
+Check that the example reaches the intended branch after any small array shortcut and that the remaining slots preserve every other item once.
+
 For [sorting benchmarks](../../../../bench/workloads.md#array-sorting), shuffle each small input independently before timing and repeat the comparison with text keys that share a long prefix.
 Repeating one permutation can hide the cost of an extra comparison.
 For an ordered prefix, also time `last-low` and count comparisons to catch a scan that restarts at the beginning.

@@ -27,6 +27,23 @@ The comparator takes two items and returns `Less`, `Equal` or `Greater` from `st
 Keep the ordering consistent and leave the array and sort keys unchanged during comparisons.
 Items need no `order/Ord` implementation, so a [bound method](../../../../../tests/fixtures/bound-method.dx) can choose the ordering for each call.
 
+Use `(array/partial-sort items k)` to put the least `k` items at the front in ascending order.
+Use `(array/partial-sort-with items k compare)` to supply a comparator.
+The first `k` slots match a full stable sort, even when a tie spans the cutoff.
+The remaining items stay in the array in unspecified order.
+A nonpositive limit leaves the array unchanged and a limit at least as large as the array sorts all of it.
+
+```dx
+(import std/array)
+(import std/order)
+
+(test "put the two largest values first"
+  (let values (array/literal _ 3 9 1 6 2 4 8)
+    (do
+      (array/partial-sort-with values 2 (order/reverse order/compare))
+      (and (= (array/get values 0) 9) (= (array/get values 1) 8)))))
+```
+
 Use `order/by` to compare a projected key or `order/by-with` to supply a custom key comparator.
 `order/reverse` reverses the result while preserving operand order, even when the two arguments have different types.
 `order/then` calls its second comparator only on ties.

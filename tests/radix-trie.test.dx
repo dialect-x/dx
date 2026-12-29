@@ -154,6 +154,17 @@
       (equal/same (trie/completions tree "🍋" 2) (array/literal _ "🍋" "🍋a"))
       (equal/same (trie/completions tree "" 2147483647) (array/literal _ "" "a" bmp "🍊" "🍋" "🍋a")))))
 
+(test "limited completions find the first branches even when they share a hash bucket"
+  (let/* [
+    (keys (array/init 97 (lambda [i] (ref/cast text/T (u16-array/literal 120 (+ 256 (* i 256)))))))
+    (tree (trie/of-iter (iter/of-array keys)))]
+    (and
+      (trie/insert tree "x")
+      (array/all (array/literal _ 1 2 4 17 49 98)
+        (lambda [n]
+          (equal/same (trie/completions tree "x" n)
+            (array/init n (lambda [i] (if (= i 0) "x" (array/get keys (- i 1)))))))))))
+
 (test "completion follows a deep branch even when the answer is beyond the preview budget"
   (let/* [
     (keys (array/init 95 (lambda [i] (text/format (text/repeat "a" i) "z"))))
