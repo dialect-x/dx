@@ -63,10 +63,15 @@ A missing key, absent array element or traversal through a scalar uses the defau
 Explicit nulls pass through unchanged.
 Invalid index syntax and ambiguous pointer matches still fail at the offending line.
 
+[`json/write-pretty`](../../.claude/skills/dx/references/standard-library/json.md#write-indented-json) uses the token spellings and errors of `json/write` without reparsing its output.
+It preserves repeated members and indents the contents of nonempty containers by two spaces per level, up to 64 levels.
+Both formatting paths copy spans of tokens into the writer’s packed output chunks.
+The [lock generator](../../compiler/fetch-graph.dx) validates its serialized text with `json/try-format` because a lock must be readable again.
+
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.
-Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec` for the pure operation and command checks.
+Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec json-directory` for the pure operation and command checks.
 
 `json/decode-parsed` lifts a string parser into typed JSON decoding.
 UUIDs, calendar dates, local date-times and timestamps support both JSON traits.

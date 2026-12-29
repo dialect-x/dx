@@ -436,7 +436,7 @@
 (fn read [(s text/T)] (result/T T i32/T)
   (read-value s 0 (variant Frames Root)))
 
-; Both scanners assume that read has already validated every token and escape.
+; Both scanners require tokens checked by the reader or produced by the writer.
 (fn/private quoted-end [(s text/T) (at i32/T)] i32/T
   (match (text/code-unit-at s at)
     (34 (+ at 1))
@@ -699,45 +699,56 @@
         ((Object edits) (merge-object target edits (variant MergeFrames Root)))
         (_ patch)))))
 
-(fn/private pad [(out text/Builder) (levels i32/T)] unit/T
-  (if (>= levels 8)
-    (do (text/append out "                ") (pad out (- levels 8)))
-    (if (> levels 0) (do (text/append out "  ") (pad out (- levels 1))) ())))
+(fn/private newline [(out Output) (depth i32/T)] unit/T
+  (let/* [
+    (n (* 2 (if (> depth 64) 64 depth)))
+    (at (reserve out (+ 1 n)))
+    (units (get out units))]
+    (do
+      (u16-array/set units at 10)
+      (u16-array/fill units (+ at 1) 32 n))))
 
-(fn/private newline [(out text/Builder) (depth i32/T)] unit/T
-  (do (text/append out "\n") (pad out (if (> depth 64) 64 depth))))
+; Copies a validated token verbatim, keeping ordinary runs in the current chunk.
+(fn/private layout-token [(out Output) (s text/T) (start i32/T) (end i32/T)] unit/T
+  (let n (- end start)
+    (if (> n 4096) (write-token out (text/slice-code-units s start end))
+      (let at (reserve out n)
+        (u16-array/copy (get out units) at (ref/cast u16-array/T s) start n)))))
 
-(fn/private layout [(s text/T) (start i32/T) (depth i32/T) (out text/Builder)] text/T
+(fn/private layout [(s text/T) (start i32/T) (depth i32/T) (out Output)] text/T
   (let/* [
     (at (skip-space s start))
     (code (peek-unit s at))
     (after (+ at 1))]
     (match code
-      (-1 (text/of-builder out))
+      (-1 (finish-output out))
       ((:or 91 123)
         (let next (skip-space s after)
           (do
-            (text/append out (if (= code 91) "[" "{"))
+            (punctuation out code)
             (match (peek-unit s next)
-              ((:or 93 125)
-                (do (text/append out (if (= code 91) "]" "}"))
+              ((:as (:or 93 125) close)
+                (do (punctuation out close)
                   (layout s (+ next 1) depth out)))
               (_ (do (newline out (+ depth 1)) (layout s next (+ depth 1) out)))))))
       ((:or 93 125)
         (do (newline out (- depth 1))
-          (text/append out (if (= code 93) "]" "}"))
+          (punctuation out code)
           (layout s after (- depth 1) out)))
-      (44 (do (text/append out ",") (newline out depth) (layout s after depth out)))
-      (58 (do (text/append out ": ") (layout s after depth out)))
+      (44 (do (punctuation out 44) (newline out depth) (layout s after depth out)))
+      (58 (do (punctuation out 58) (punctuation out 32) (layout s after depth out)))
       (_
         (let end (if (= code 34) (quoted-end s after) (scalar-end s after))
-          (do (text/append out (text/slice s at end)) (layout s end depth out)))))))
+          (do (layout-token out s at end) (layout s end depth out)))))))
+
+(fn/private format-checked [(source text/T)] text/T
+  (layout source 0 0 (new Output (text/builder) (u16-array/repeat 0 16) 0)))
 
 ; Formats one JSON document without changing token spellings or adding a final newline.
 ; Uses two spaces per level up to 64 levels and reports the same UTF-16 offsets as read.
 (fn try-format [(source text/T)] (result/T text/T i32/T)
   (do (try/result (read source))
-    (variant _ Ok (layout source 0 0 (text/builder)))))
+    (variant _ Ok (format-checked source))))
 
 ; Diagnoses a failed JSON serialization.
 ; Distinguishes invalid number tokens from cycles in the value graph.
@@ -909,6 +920,14 @@
       ((Array (:array)) (variant _ Ok "[]"))
       ((Object (:array)) (variant _ Ok "{}"))
       (_ (write-next (new Output (text/builder) (u16-array/repeat 0 16) 0) (variant OutputFrames Document encoded) 0 0)))))
+
+; Writes an encodable value with two spaces per level up to 64 levels.
+; Preserves the escaping and errors of `write` and adds no trailing newline.
+(fn (write-pretty (Item Encode)) [(value Item)] (result/T text/T WriteError)
+  (let source (try/result (write value))
+    (variant _ Ok (match (text/code-unit-at source 0)
+      ((:or 91 123) :when (> (text/code-unit-length source) 2) (format-checked source))
+      (_ source)))))
 
 ; Describes the category of a JSON value.
 ; Distinguishes null, booleans, strings, numbers, arrays and objects without retaining their contents.

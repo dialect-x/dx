@@ -9,6 +9,49 @@
         (match (json/try-format output) ((Ok again) (text/= output again)) (_ false))))
     (_ false)))
 
+(fn/private (writes (Item json/Encode)) [(value Item) (expected text/T)] bool/T
+  (match (json/write-pretty value)
+    ((Ok output) (text/= output expected))
+    (_ false)))
+
+(test "indented values keep duplicate keys, exact numbers and empty children"
+  (let/* [
+    (members (array/literal _
+      (new json/Member "x" (variant json/T Number "-0.00E+03"))
+      (new json/Member "x" (json/of (array/literal text/T)))
+      (new json/Member "x" (variant json/T Object (array/literal json/Member)))))
+    (obj (variant json/T Object members))
+    (block "  {\n    \"x\": -0.00E+03,\n    \"x\": [],\n    \"x\": {}\n  }")]
+    (and
+      (writes (array/literal _ obj obj) (text/format "[\n" block ",\n" block "\n]"))
+      (writes "a\nb" "\"a\\nb\"")
+      (writes (array/literal i32/T) "[]"))))
+
+(test "pretty writing preserves host escapes that a strict JSON reader would reject"
+  (let/* [
+    (raw (ref/cast text/T (u16-array/literal 55296 34 92 44 93 56320)))
+    (expected "[\n  \"\\ud800\\\"\\\\,]\\udc00\"\n]")]
+    (and (writes (array/literal _ raw) expected)
+      (match (json/try-format expected) ((Err _) true) (_ false)))))
+
+(test "formatting preserves long tokens on either side of a chunk boundary"
+  (array/all (array/literal _ 4095 4096 4097) (lambda [n]
+    (let/* [
+      (number (text/repeat "7" n))
+      (key (text/repeat "x" (- n 2)))
+      (tree (variant json/T Object (array/literal _ (new json/Member key (variant json/T Number number)))))
+      (expected (text/format "{\n  \"" key "\": " number "\n}"))]
+      (and (formats (text/format "{\"" key "\":" number "}") expected)
+        (writes tree expected))))))
+
+(test "pretty writing preserves invalid number offsets and cycle errors"
+  (let/* [
+    (items (array/literal json/T (variant json/T Number "1e-")))
+    (root (variant json/T Array items))]
+    (and (match (json/write-pretty root) ((Err (InvalidNumber 3)) true) (_ false))
+      (do (array/set items 0 root)
+        (match (json/write-pretty root) ((Err (Cycle)) true) (_ false))))))
+
 (test "pretty JSON preserves duplicate keys, numeric tokens and quoted punctuation"
   (formats
     " \r\n{\"x\":-0,\"x\":1.00e+02, \"\\u0078\" :[{}, [  ],\"🍋\\\"\\\\, : } ]\\/\\n\",true,false,null]} "
@@ -39,6 +82,7 @@
           (! (text/contains value (text/format spaces " ")))
           (formats value value)
           (match (json/read value)
-            ((Ok tree) (match (json/write tree) ((Ok s) (text/= source s)) (_ false)))
+            ((Ok tree) (and (writes tree value)
+              (match (json/write tree) ((Ok s) (text/= source s)) (_ false))))
             (_ false))))
       (_ false))))
