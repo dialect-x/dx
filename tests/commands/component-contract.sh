@@ -181,6 +181,10 @@ chmod +x blocked/git
   export PATH="$work/blocked:$PATH"
   cp ../sender/overlap.dx client/
   "$dx" check --candidate 'candidate lock' client/overlap.dx
+  "$dx" test --list --candidate 'candidate lock' client/overlap.dx >proposed-list
+  "$dx" test --candidate - client/overlap.dx <'candidate lock' >proposed-results
+  grep -Fq 'the source API can compare ranges' proposed-list
+  grep -Fxq '1 passed, 0 failed, 0 file errors' proposed-results
   for record in "$DX_CACHE_DIR"/dx-library-check-v1/*; do [[ ! -f $record ]]; done
   sed 's/span\/overlaps/span\/width/g' client/overlap.dx >client/broken.dx
   reject 'broken.dx:' "$dx" check --candidate 'candidate lock' client/broken.dx
@@ -225,6 +229,9 @@ chmod +x blocked/git
     "$dx" check --candidate - client/overlap.dx <'candidate lock'
   fi
   reject 'candidate lock' "$dx" check --candidate ../sender/dx.lock client/overlap.dx
+  "$dx" test --list client/overlap.dx | cmp - proposed-list
+  "$dx" test client/overlap.dx | cmp - proposed-results
+  reject 'candidate lock' "$dx" test --candidate ../sender/dx.lock client/overlap.dx
   if [[ -f ordinary ]]; then [[ ordinary -ef ${records[0]} ]]; cmp saved ordinary; fi
   reject 'broken.dx:' "$dx" check client/broken.dx
   cmp "$work/error" proposed-diagnostic

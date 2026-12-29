@@ -1979,6 +1979,8 @@ DX
   # Read the dX examples as data without running shell text from the guide.
   release_example "$guide" sh 1 > libraries
   release_example "$guide" sh 2 > client
+  release_example "$guide" sh 5 | sed -n '/^cat >> quote\.test\.dx /,/^DX$/p' | sed '1d;$d' > review/fee.dx
+  [[ -s review/fee.dx ]] || exit 1
   for file in shipping/quote.dx rates/table.test.dx shipping/quote.test.dx currency/label.test.dx; do
     awk -v file="$file" '
       $1 == "cat" && $2 == ">" && $3 == file { copy = 1; next }
@@ -2027,6 +2029,7 @@ check_package_transfer() (
   # Propose the same update with the upgraded compiler while keeping the first lock in place.
   mkdir pending
   cp review/dx.lock replay/lib.dx replay/main.dx pending/
+  cat replay/quote.test.dx review/fee.dx > pending/quote.test.dx
   dx fetch --print-lock pending > review/candidate.lock
   cmp review/accepted.lock review/candidate.lock
   cmp review/dx.lock pending/dx.lock
@@ -2045,6 +2048,9 @@ check_package_transfer() (
   expect 'preview/quote/amount  Returns the shipping fee.' dx help --library pending --dependency preview \
     --candidate - --search amount < review/candidate.lock
   dx check --candidate review/candidate.lock pending/main.dx
+  (cd pending && dx test --candidate ../review/candidate.lock quote.test.dx) > review/trial
+  grep -Fxq 'ok quote.test.dx · shipping costs seven' review/trial
+  grep -Fxq '2 passed, 0 failed, 0 file errors' review/trial
   expect_status 1 dx check pending/main.dx > review/stale.out 2> review/stale.err
   cmp /dev/null review/stale.out
   grep -Fq 'stale Git dependency' review/stale.err
@@ -2137,6 +2143,7 @@ check_package_transfer() (
   cmp ../review/accepted.lock ../review/candidate.lock
   cmp ../review/accepted.lock ../pending/dx.lock
   dx check ../pending/main.dx
+  (cd ../pending && dx test quote.test.dx) | cmp - ../review/trial
   dx help --sexp --library ../pending --dependency billing | cmp - ../review/interface
   cmp ../review/accepted.lock dx.lock
   dx test quote.test.dx > results

@@ -141,12 +141,14 @@ dx deps --wit --dependency limits --candidate proposed.lock --target provider --
 grep 'Tests whether' proposed-wit/lib.wit
 dx deps --wit --dependency limits --candidate proposed.lock --target provider --check-component other.wasm sender
 dx check --candidate proposed.lock sender/overlap.dx
+dx test --candidate proposed.lock sender/overlap.dx
 cmp sender/dx.lock receiver/dx.lock
 ```
 
 Only the dX catalog gains `limits/span/empty`.
 The WIT comment changes and the existing Wasm implementation still satisfies the contract.
 The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock) shows that the source program still type-checks against the new version.
+The [test](../spec/tests.md#testing-a-proposed-lock) also checks how the new library handles touching and empty intervals.
 The sender and receiver still have identical locks.
 
 If you approve the change, install the reviewed file and compare the exported interfaces.

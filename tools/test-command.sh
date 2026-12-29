@@ -71,7 +71,7 @@ test_request() {
     if [[ $test_compiler != /* ]]; then test_compiler=$PWD/${test_compiler#./}; fi
     shift 2
   fi
-  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= find_library=0 library_option=
+  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved= buffer_import= test_candidate= find_library=0 library_option=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   test_roots=() test_grants=() test_selection=() stdin_page=0 test_inputs0=
   while (( $# )); do
@@ -94,6 +94,9 @@ test_request() {
         esac
         shift ;;
       -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
+      --candidate)
+        [[ -z $unsaved && -n ${2-} && ( $2 != -* || $2 == - ) && ${3-} == *.dx && $3 != -* ]] || test_usage
+        unsaved=candidate; test_candidate=$2; label=$3; shift 2 ;;
       --stdin-import)
         [[ -z $unsaved && ${2-} == *.dx && $2 != -* && ${3-} == *.dx && $3 != -* ]] || test_usage
         unsaved=import; buffer_import=$2; label=$3; shift 2 ;;
@@ -132,13 +135,14 @@ test_request() {
       for path in ${test_roots[@]+"${test_roots[@]}"}; do
         [[ $path == *.dx && ! -d $path ]] || test_usage
       done
-    elif [[ $unsaved != block && $unsaved != import ]]; then test_usage
+    elif [[ $unsaved != block && $unsaved != import && $unsaved != candidate ]]; then test_usage
     fi
   fi
-  if [[ $unsaved == import ]] && (( ${#test_selection[@]} )); then test_usage; fi
+  if [[ $unsaved == import || $unsaved == candidate ]] && (( ${#test_selection[@]} )); then test_usage; fi
   test_workspace=$workspace discovery_workspace=$workspace
   if [[ -n $unsaved ]]; then
     (( ! resident && ! ${#test_roots[@]} )) || test_usage
+    if [[ $unsaved == candidate ]]; then readable_candidate "$test_candidate" || exit 1; fi
   elif (( resident )); then
     [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
   fi
@@ -220,6 +224,10 @@ test_reference=(node --disable-warning=ExperimentalWarning "$repo/tools/test.mjs
 
 # A source checkout can retry with the general runner.
 test_fallback() {
+  if [[ ${unsaved-} == candidate ]]; then
+    echo 'Cannot prepare tests for --candidate with the selected compiler and test host.' >&2
+    exit 1
+  fi
   if [[ ${unsaved-} == import ]]; then
     echo 'Cannot prepare tests for --stdin-import with the selected compiler and test host.' >&2
     exit 1
@@ -329,16 +337,27 @@ prepare_test_helpers() {
   portable_image=$image
 }
 
+# A change to the dependencies keeps the suite's own path, contents and workspace.
+test_change_layout() {
+  if [[ $unsaved == import ]]; then
+    import_layout "$label"
+    change=(--import-buffer "$buffer_import")
+  else
+    workspace_entry --saved-test "$label: " || { echo "Cannot read entry: $label" >&2; exit 1; }
+    [[ ${source[2]-} == --library ]] || { echo 'Expected a library source file for --candidate.' >&2; exit 1; }
+    change=(--candidate)
+    if [[ $test_candidate != - ]]; then exec <"$test_candidate" || exit 1; fi
+  fi
+  workspace=$dir
+}
 # Resolve usage errors before entering the host where status 2 requests a fallback.
 run_input_test() {
   local compiler=$test_compiler workspace=$test_workspace dir entry heap suite_snapshot=input
   local -a source=() change=()
   [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || return 2
-  if [[ $unsaved == import ]]; then
-    import_layout "$label"
-    change=(--import-buffer "$buffer_import")
+  if [[ $unsaved == import || $unsaved == candidate ]]; then
+    test_change_layout
     suite_snapshot=suite
-    workspace=$dir
   elif [[ $unsaved == block ]]; then
     workspace_entry --test-block || return 2
     source+=(--test-block)
@@ -376,7 +395,7 @@ run_input_snapshot() (
     fi
   fi
   # Older compilers and suites with host imports must receive the same test source.
-  if [[ $unsaved != import ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
+  if [[ $suite_snapshot != suite ]] && (( ! find_library )) && [[ -f $repo/tools/test.mjs ]]; then
     "${test_reference[@]}" "${test_args[@]}" <"$work/source" || exit 1
   else exit 2
   fi
@@ -775,10 +794,8 @@ list_workspace() (
 list_input() {
   local work root probe compiler=$test_compiler status=0 dir entry heap
   local -a source=() change=()
-  if [[ $listing == import ]]; then
-    import_layout "$label"
-    change=(--import-buffer "$buffer_import")
-    workspace=$dir
+  if [[ $listing == import || $listing == candidate ]]; then
+    test_change_layout
   elif [[ $listing == block ]]; then
     stream_arguments "$workspace" && workspace_entry --test-block || return 0
     source+=(--test-block)

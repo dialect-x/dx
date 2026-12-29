@@ -361,6 +361,12 @@ if [[ $mode == locate || $mode == size ]]; then
     set -- "$reader" "$@"
   fi
 fi
+# Validate the explicit input before selecting a host or opening stdin.
+readable_candidate() {
+  [[ $1 == - || ( -f $1 && -r $1 ) ]] && return 0
+  echo 'Expected a readable --candidate file or - for stdin.' >&2
+  return 1
+}
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
 runtime_features() {
   # Wasmtime 48 rejects stack switching on ARM64 even for ordinary commands.
@@ -2366,8 +2372,7 @@ dependencies() {
     [[ -n ${2-} && ( $2 != -* || ( $2 == - && $baseline != - ) ) ]] || { usage; exit 2; }
     candidate=$2
     shift 2
-    if [[ $candidate != - && ( ! -f $candidate || ! -r $candidate ) ]]; then
-      echo 'Expected a readable --candidate file or - for stdin.' >&2
+    if ! readable_candidate "$candidate"; then
       if [[ -n $dx_help_reader ]]; then exit 2; fi
       exit 1
     fi
@@ -2739,10 +2744,7 @@ check_candidate=
 if [[ $mode == check && ${1-} == --candidate ]]; then
   [[ $# == 3 && -n $2 && ( $2 != -* || $2 == - ) && -n $3 && $3 != -* ]] || { usage; exit 2; }
   check_candidate=$2
-  if [[ $check_candidate != - && ( ! -f $check_candidate || ! -r $check_candidate ) ]]; then
-    echo 'Expected a readable --candidate file or - for stdin.' >&2
-    exit 1
-  fi
+  readable_candidate "$check_candidate" || exit 1
   if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
   shift 2
 fi

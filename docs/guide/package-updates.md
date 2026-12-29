@@ -139,16 +139,23 @@ diff -u ../review/lib.dx lib.dx || test "$?" = 1
 ```
 
 With the development compiler, you can also check the caller before accepting the update.
-Use the shop's import name to inspect the declaration and then check the whole program against the same proposal.
+The fee changes without a change to the function's name or type.
+Check the program and add a test for the price the shop expects to charge.
 
 ```sh
 dx help --library . --dependency billing --candidate ../review/candidate.lock --search amount
 dx check --candidate ../review/candidate.lock main.dx
+cat >> quote.test.dx <<'DX'
+(test "shipping costs seven" (= (quote/amount) 7))
+DX
+dx test --candidate ../review/candidate.lock quote.test.dx
 cmp dx.lock ../review/dx.lock
 ```
 
 The catalog still lists `billing/quote/amount`.
-The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock) includes the new `rates` snapshot through the shipping library and keeps the installed lock intact.
+The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock) follows the shipping library to the new `rates` snapshot.
+The [tests](../spec/tests.md#testing-a-proposed-lock) confirm that both nicknames quote the same price and that the new fee is seven.
+The installed lock still records the original fee's revision.
 
 ## Try a consumer waiting period
 

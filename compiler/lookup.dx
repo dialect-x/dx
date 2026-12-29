@@ -509,17 +509,18 @@
             (_ (variant _ Lines (array/literal text/T report))))))))
       (_ ())))
     (files ((vector/create InputFile)))
+    (saved-suite (or (option/is-some import-file) (option/is-some (get request candidate))))
     (overlay (match query
       ; Named buffers keep the entry path and resolve imports from the granted workspace.
       (_ :when buffer
         (try/result (entry-buffer (try/result (stream-source request)))))
       ; Failure excerpts use offsets in this saved suite, independently of the revised dependency.
-      ((Tests) :when (option/is-some import-file)
+      ((Tests) :when saved-suite
         (variant option/T Some (try/result (cli/read-file-text-at 5 "suite" :follow false)
           :map-error (lambda [why]
             (text/format (option/value-or (get request entry) "") ": " (library-input/read-error why))))))
-      ; Listings receive the proposed dependency on stdin and read the saved suite under the project grant.
-      ((TestList) :when (option/is-some import-file)
+      ; Listings read the saved suite under the project grant when stdin carries the proposed change.
+      ((TestList) :when saved-suite
         (let/* [
           (file (option/value-or (get request entry) ""))
           (code (try/result (read false file)
@@ -1535,7 +1536,14 @@
 (fn accepts-import [(entry Input) (owner (option/T text/T))] bool/T
   (and (option/is-some (get entry entry)) (get entry separate) (! (get entry block)) (option/is-none owner)))
 
-; Unsaved listings read the suite directly unless stdin carries an imported module instead.
+; A one-shot check or test reads the lock through its input stream without a wider project grant.
+(fn proposed-input [(entry Input) (owner (option/T text/T))] (result/T Input text/T)
+  (if (and (get entry library) (accepts-import entry owner))
+    (let lock (try/result (library-input/candidate-text (compile-host/source (get entry host))))
+      (variant _ Ok (with entry {candidate (variant _ Some lock)})))
+    (raise "--candidate requires a named library source check or test")))
+
+; Listings read the suite directly unless the stream carries a change to its dependencies.
 (fn display-tests [(request Input) (owner (option/T text/T)) (filter text/T) (change (option/T text/T))]
   (result/T Output text/T)
   (let block (if (or (get request block) (option/is-none (get request entry)))
@@ -1589,10 +1597,14 @@
         (match options
           ((:array) true)
           ((:array "--import-buffer" _) (accepts-import entry owner))
+          ((:array "--candidate") true)
           (_ false)))
       (let/* [
+        (input (match options
+          ((:array "--candidate") (try/result (proposed-input entry owner)))
+          (_ entry)))
         (change (match options ((:array _ file) (variant option/T Some file)) (_ (variant _ None))))
-        (reply (display-tests (with entry {test-label (variant _ Some label)}) owner filter change))]
+        (reply (display-tests (with input {test-label (variant _ Some label)}) owner filter change))]
         (do
           (match reply
             ((Ok (Lines (:array))) (do (cli/eprintln (no-tests filter)) (cli/exit 3)))
@@ -1641,9 +1653,7 @@
     ((:array (:as (:or "--status" "--candidate") mode) root standard)
       :when (and (option/is-some (get entry entry)) (match query ((Check) true) (_ false)))
       (let request (if (text/= mode "--candidate")
-        (if (and (get entry library) (get entry separate) (! (get entry block)) (option/is-none owner))
-          (with entry {candidate (variant _ Some (try/result (library-input/read-candidate)))})
-          (raise "--candidate requires a named library source check"))
+        (try/result (proposed-input entry owner))
         entry)
         (do
           (try/result (show-diagnostic request (locations root standard false)
@@ -2169,6 +2179,7 @@
       (option/is-none owner)
       (match names
         ((:array "--stream" _ _ _ "--import-buffer" _) (accepts-import entry owner))
+        ((:array "--stream" _ _ _ "--candidate") (and (get entry library) (accepts-import entry owner)))
         ((:array "--stream" _ _ _) (if (get entry block) (option/is-some (get entry entry))
           (and (option/is-none (get entry entry)) (! (get entry library)))))
         ((:array "--stream" _ _ _ "--save-library" _ _ _)
@@ -2181,9 +2192,13 @@
         (locate (locations (array/get names 1) (array/get names 2) true))
         (input (with entry {host (compile-host/open true) test-label (variant _ Some "<stdin>")}))
         (filter (array/get names 3))
-        ; A buffered dependency belongs only to this invocation and never receives a saved suite proof.
-        (change (if (= (array/length names) 6) (variant option/T Some (array/get names 5)) (variant _ None)))
-        (reply (batch input owner query (array/literal text/T) :test-filter filter :import-file change))
+        ; A proposed lock or buffered dependency belongs only to this invocation.
+        (reply (match names
+          ((:array _ _ _ _ "--candidate")
+            (result/and-then (proposed-input input owner) (lambda [review]
+              (batch review owner query (array/literal text/T) :test-filter filter))))
+          (_ (let change (if (= (array/length names) 6) (variant option/T Some (array/get names 5)) (variant _ None))
+            (batch input owner query (array/literal text/T) :test-filter filter :import-file change)))))
         (framed (match reply
           ((Ok (Bytes data)) :when (= (array/length names) 8)
             (variant _ Ok (variant _ WithProof data

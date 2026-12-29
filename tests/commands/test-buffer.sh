@@ -69,6 +69,19 @@ run 1 '(export/fn two [] i32/T 2)' --workspace .input --list --stdin-import .inp
 grep -Fq 'not an editable import' err
 check_saved_listing
 
+# Neither listing nor running a proposal may trust a saved result or fall back to the installed lock.
+run 1 '' --workspace .input --list --candidate - "$file"
+[[ ! -s out ]]
+printf '%s\n' 'candidate lock: app/dx.lock: remove stale dx.lock after removing the last Git dependency' | cmp - err
+run 1 $'\xff' --workspace .input --candidate - "$file"
+[[ ! -s out ]]
+printf '%s\n' 'candidate dx.lock: invalid UTF-8 at byte 0' | cmp - err
+run 2 '' --candidate - "$file" --stdio
+run 2 '' --candidate - "$file" --stdin-file "$file"
+run 2 '' --candidate - "$file" --files0-from -
+run 2 '' --candidate - "$file" "$file"
+check_saved_listing
+
 # Test a transitive revision under the saved suite's library and keep both buffers independent.
 mkdir -p 'nested project/shop'/{src,tests}
 cd 'nested project'

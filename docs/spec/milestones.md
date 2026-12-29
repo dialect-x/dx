@@ -482,6 +482,7 @@ The public compiler reproduced all 73 Wasm files and the four release files byte
   [Inspect the proposed dX signatures and documentation](../guide/library.md#review-a-proposed-update) under the client's import names with Git offline.
 - [Check a saved caller](commands.md#checking-a-caller-before-accepting-a-lock) against the proposed dependencies without using or updating a check record for the installed lock.
   Report a changed name or signature at the source location that would fail after acceptance.
+  [Test a change in behavior](tests.md#testing-a-proposed-lock) that keeps the same signature and compare the failure with the accepted version.
 - Export a [documented WIT package](components.md#exporting-a-wit-package) from the same proposal and check a replacement component.
   Keep a new source-only declaration out of the WIT contract.
 - Reject stale pins and damaged snapshots before producing output.

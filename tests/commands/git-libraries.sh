@@ -72,6 +72,11 @@ exercise() (
   cp main.dx nested/main.dx
   check 0 check --workspace .. --find-library --candidate - nested/main.dx < "../candidate-$format"
   check 0 check --as-module --candidate "../candidate-$format" nested/main.dx
+  cp app.test.dx nested/pin.dx
+  check 0 test --workspace .. --find-library --list --candidate - nested/pin.dx < "../candidate-$format"
+  grep -Eq '^nested/pin\.dx:1:[0-9]+ pin$' ../out
+  check 0 test --as-module --filter pin --candidate "../candidate-$format" nested/pin.dx
+  grep -Fxq '1 passed, 0 failed, 0 file errors' ../out
   [[ ! -e dx.lock && ! -e dx.lock.dx-stage ]] || exit 1
   # Acceptance must preserve the reviewed bytes even when the lock is new.
   { printf '\r\n'; cat "../candidate-$format"; printf '\t'; } > "../reviewed-$format"
@@ -194,6 +199,8 @@ PY
   printf changed > "$cached/wit/api.wit"
   reject 'differs from dx.lock' "${index[@]}"
   reject 'differs from dx.lock' check --candidate "../candidate-$format" "$entry"
+  reject 'differs from dx.lock' test --candidate "../candidate-$format" app.test.dx
+  cmp /dev/null ../out
   reject 'differs from dx.lock' check "$entry"
   cp "$lib.offline/wit/api.wit" "$cached/wit/api.wit"
   rm "$cached/wit/app.wit"
@@ -246,11 +253,21 @@ PY
   check 0 fetch --print-lock
   mv ../out "../second-$format"
   check 0 check --candidate "../second-$format" "$entry"
+  # The signature still checks but the caller expects the earlier behavior.
+  check 1 test --candidate - app.test.dx < "../second-$format"
+  grep -Fq 'FAIL pin (returned false)' ../err
+  cp ../out ../proposed-out
+  cp ../err ../proposed-failure
   reject 'stale Git dependency' check "$entry"
   cmp ../original dx.lock
   check 0 fetch
   check 0 check "$entry"
   reject 'candidate lock' check --candidate "../candidate-$format" "$entry"
+  check 1 test app.test.dx
+  cmp ../out ../proposed-out
+  cmp ../err ../proposed-failure
+  reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx
+  cmp /dev/null ../out
   check 0 run "$entry"
   printf 'new\n' | cmp - ../out
   cp dx.lock ../updated

@@ -1,6 +1,7 @@
 (import library-input)
 (import std/array)
 (import std/cli)
+(import std/i64)
 (import std/iter)
 (import std/option)
 (import std/result)
@@ -8,6 +9,15 @@
 
 (fn parts [(values (array/T text/T))] (iter/T (result/T text/T cli/TextReadError))
   (iter/map (iter/of-array values) (lambda [value] (variant result/T Ok value))))
+
+(test "an empty proposal stays present and a decoding error names the proposed lock"
+  (and
+    (match (library-input/candidate-text (variant _ Ok ""))
+      ((Ok "") true)
+      (_ false))
+    (match (library-input/candidate-text (variant _ Err (variant _ InvalidUtf8 (i64/literal "4294967297"))))
+      ((Err "candidate dx.lock: invalid UTF-8 at byte 4294967297") true)
+      (_ false))))
 
 (fn check-age [] (array/T text/T)
   (array/literal _ "--candidate" "--min-age" "2d" "--as-of" "2026-12-30T12:00:00Z"))

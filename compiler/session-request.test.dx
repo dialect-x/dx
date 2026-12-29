@@ -172,6 +172,8 @@
         ((Some "/root/other/lib.dx:2:3: unknown field") true) (_ false))
       (match (inspect "dx.lock: decoding failed: invalid field")
         ((Some "dx.lock: decoding failed: invalid field") true) (_ false))
+      (match (inspect "candidate lock: dx.lock: invalid JSON")
+        ((Some "candidate lock: dx.lock: invalid JSON") true) (_ false))
       (match (inspect "<unknown>:2:3: bad") ((None) true) (_ false))
       (match (inspect "Invalid selector: (broken)")
         ((Some "Invalid selector: (broken)") true) (_ false))

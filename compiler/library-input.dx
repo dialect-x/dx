@@ -37,10 +37,9 @@
 (fn read [(path text/T)] (result/T text/T text/T)
   (result/map-error (cli/read-file-text path) read-error))
 
-; Reads the proposed lock without granting the compiler access to its parent directory.
-(export/fn read-candidate [] (result/T text/T text/T)
-  (result/map-error (cli/read-stdin-text) (lambda [why]
-    (text/format "candidate dx.lock: " (read-error why)))))
+; Identifies a proposed lock on either the command input or a test worker's input stream.
+(export/fn candidate-text [(input (result/T text/T cli/TextReadError))] (result/T text/T text/T)
+  (result/map-error input (lambda [why] (text/format "candidate dx.lock: " (read-error why)))))
 
 ; Records discovery inputs even when a sibling lib.dx contains ordinary source.
 ; A one-shot review supplies the proposed lock and never records it as a project input.
@@ -517,7 +516,7 @@
   (match options
     ((:array) (apply inspect (try/result (lockfile (path/resolve dir "dx.lock")))))
     ((:array "--candidate")
-      (let input (try/result (read-candidate))
+      (let input (try/result (candidate-text (cli/read-stdin-text)))
         (result/map-error (apply inspect (variant _ Some input)) (lambda [why] (text/format "candidate lock: " why)))))
     (_ (raise "Expected only --candidate after the dependency request."))))
 

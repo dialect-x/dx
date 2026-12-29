@@ -173,6 +173,7 @@ The checker resolves the current manifest against the proposed snapshots and rep
 It does a fresh check without reading or saving a successful check record.
 It leaves the project lock untouched, even when the lock is absent.
 A missing or stale proposal fails the check even when an ordinary check succeeds.
+Use [`dx test --candidate LOCK SUITE.dx`](tests.md#testing-a-proposed-lock) to exercise the caller's behavior against the same proposal.
 Review the [two interfaces](../guide/library.md#review-a-proposed-update) and [accept the lock](dependencies.md#accepting-a-reviewed-lock) separately.
 
 ### Checking a change to an imported module

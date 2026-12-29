@@ -228,6 +228,29 @@ For saved and unsaved pages the [diagnostic formatter](../../tools/test-files.dx
 It replaces only a leading location for the compiler entry and preserves paths quoted in the message.
 An error in a sibling module retains the module location after the page label, as in `guide/notes.md: helper.dx:4:7: message`.
 
+### Testing a proposed lock
+
+Use `dx test --candidate LOCK SUITE.dx` to run a saved library suite against a [proposed lock](dependencies.md#preparing-a-candidate-lock).
+Check behavior that a [type check](commands.md#checking-a-caller-before-accepting-a-lock) alone cannot verify.
+For example, a [shipping fee](../guide/package-updates.md#see-the-effect-of-one-edit) can change without changing the function's signature.
+
+```sh
+dx test --list --candidate proposed.lock shop/quote.test.dx
+dx test --filter shipping --candidate - shop/quote.test.dx < proposed.lock
+```
+
+Use a file relative to the calling directory or `-` for standard input.
+The runner resolves the current manifest against the proposed snapshots and leaves `dx.lock` untouched.
+A missing or damaged snapshot fails the request even when a saved result exists.
+Listing and running both skip saved test records.
+The suite can include marked `@example` tests and use the usual filter, seed and case count.
+Use `--workspace DIR` and `--find-library` or `--as-module` as for a [saved caller](commands.md#checking-a-caller-before-accepting-a-lock).
+
+Each request takes one saved dX suite.
+It cannot combine a proposed lock with discovery, an unsaved input or a resident session.
+Use `--list` to check the imports and inspect test names before running the suite.
+[Accept the reviewed lock](dependencies.md#accepting-a-reviewed-lock) separately.
+
 ## Portable test execution
 
 On Apple Silicon macOS, an installed command can reuse a compiled test module for a single loose file.
