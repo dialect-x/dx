@@ -346,6 +346,10 @@ Keep approval separate from these checks.
 
 ## Measure a handoff
 
+For a single ChatGPT request, set `THIN_TOOLS=off` and `THIN_MAX_REQUESTS=1`.
+The [output token and cost limits](https://github.com/mirek/thin/blob/main/docs/sessions.md#limits-and-failure-handling) apply only to the HTTP provider.
+If [the provider check fails while the budget check passes](https://github.com/mirek/thin/issues/53), compare `thin doctor --json` with and without `THIN_MAX_OUTPUT_TOKENS` and `THIN_MAX_COST_USD` before changing credentials.
+
 If you need a retrospective for a single turn, give `thin ask` a session name and keep its private state directory through review.
 A standalone event stream lacks the journal that `thin retro` reads.
 Run `thin doctor --json` with the worker’s environment and inspect the `state` and `flock` checks before choosing a name.
