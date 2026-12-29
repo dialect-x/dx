@@ -14,6 +14,19 @@
       (match (la/next input) ((Some 255) true) (_ false))
       (match (la/peek input) ((None) true) (_ false)))))
 
+(test "taking a prefix stops at the first rejection even if the source later advances"
+  (let/* [
+    (input (la/of-iter (cursor/range 0 4)))
+    (prefix (la/take-while input (lambda [n] (!= n 2))))]
+    (and
+      (match (la/peek input) ((Some 0) true) (_ false))
+      (match (cursor/next prefix) ((Some 0) true) (_ false))
+      (match (cursor/next prefix) ((Some 1) true) (_ false))
+      (option/is-none (cursor/next prefix))
+      (match (la/next input) ((Some 2) true) (_ false))
+      (option/is-none (cursor/next prefix))
+      (match (la/next input) ((Some 3) true) (_ false)))))
+
 (test "lookahead distinguishes an absent item from exhaustion"
   (let input (la/of-iter (cursor/of-array (array/literal (option/T i32/T) (variant _ None) (variant _ Some 7))))
     (and

@@ -6,6 +6,26 @@
 (struct/private Failure [(position i32/T)])
 (struct/private Counter [(mut calls i32/T)])
 
+(test "a pull iterator calls its source lazily and never resumes after an empty pull"
+  (let/* [
+    (count (new Counter 0))
+    (items (iter/of-pull count
+      (lambda [c] (option/T (option/T i32/T))
+        (do
+          (set c calls (+ (get c calls) 1))
+          (match (get c calls)
+            (1 (variant _ Some (variant _ None)))
+            (2 (variant _ None))
+            (_ (variant _ Some (variant _ Some 99))))))))]
+    (and
+      (= (get count calls) 0)
+      (match (iter/next items) ((Some (None)) true) (_ false))
+      (= (get count calls) 1)
+      (option/is-none (iter/next items))
+      (= (get count calls) 2)
+      (option/is-none (iter/next items))
+      (= (get count calls) 2))))
+
 (fn/private stream [(counter Counter) (start i32/T) (fail bool/T)] (iter/T (result/T i32/T Failure))
   (iter/try-unfold start
     (lambda [(n i32/T)] (result/T (option/T (pair/T i32/T i32/T)) Failure)

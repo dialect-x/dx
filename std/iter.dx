@@ -32,6 +32,20 @@
 
 (struct/private (UnfoldState State) [(mut remaining (option/T State))])
 
+; Creates a lazy iterator whose pull function advances the same source each time.
+; Calls `read` until it returns `None`, then releases the source and stays exhausted.
+(fn (of-pull Source Item) [(source Source) (read (-> Source (option/T Item)))] (T Item)
+  (let cursor (new (UnfoldState Source) (variant _ Some source))
+    (new T
+      (lambda []
+        (match (get cursor remaining)
+          ((None) (variant _ None))
+          ((Some current)
+            (let item (read current)
+              (match item
+                ((None) (do (set cursor remaining (variant _ None)) item))
+                (_ item)))))))))
+
 ; Generates items from a changing state.
 ; Yields each item with the supplied next state and stops permanently on None.
 (fn (unfold State Item) [(initial State) (step (-> State (option/T (pair/T Item State))))] (T Item)
@@ -199,12 +213,13 @@
 ; Combines corresponding items from two streams.
 ; Pulls left before right and stops when either stream ends.
 (fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
-  (unfold ()
+  ; Keep the inputs in the closure so effect analysis can follow both pull functions.
+  (of-pull ()
     (lambda [_]
       (let/* [
         (a (try/option (next left)))
         (b (try/option (next right)))]
-        (variant option/T Some (pair/make (combine a b) ()))))))
+        (variant option/T Some (combine a b))))))
 
 ; Pairs items at matching positions.
 ; Stops at the shorter input and consumes one extra left item if the right ends first.
@@ -268,14 +283,13 @@
 ; Stops at the first exhausted cursor and consumes any earlier items in that round.
 ; An empty array of cursors yields no rows.
 (fn (zip-all A) [(streams (array/T (T A)))] (T (array/T A))
-  (let sources (array/clone streams)
-    (unfold () (lambda [_]
-      (if (= (array/length sources) 0) (variant _ None)
-        (let/* [
-          (first (try/option (next (array/get sources 0))))
-          (row (array/repeat first (array/length sources)))]
-          (if (fill-row sources row 1) (variant _ Some (pair/make row ()))
-            (variant _ None))))))))
+  (of-pull (array/clone streams) (lambda [sources]
+    (if (= (array/length sources) 0) (variant _ None)
+      (let/* [
+        (first (try/option (next (array/get sources 0))))
+        (row (array/repeat first (array/length sources)))]
+        (if (fill-row sources row 1) (variant _ Some row)
+          (variant _ None)))))))
 
 ; Alternates items from all cursors in array order until one runs out.
 ; Buffers one complete round before yielding its first item.

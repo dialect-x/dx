@@ -26,6 +26,37 @@
         ((Ok _) true)
         (_ false)))))
 
+(test "zip-with stops at the left end before reading another right item"
+  (let/* [
+    (left (iter/of-array (array/literal _ "a" "b")))
+    (right (iter/range 1 5))
+    (rows (iter/zip-with left right (lambda [a b] (text/format a b))))]
+    (and
+      (match (iter/next right) ((Some 1) true) (_ false))
+      (match (iter/next rows) ((Some "a2") true) (_ false))
+      (match (iter/next rows) ((Some "b3") true) (_ false))
+      (option/is-none (iter/next rows))
+      (option/is-none (iter/next rows))
+      (match (iter/next right) ((Some 4) true) (_ false)))))
+
+(test "zip consumes one unmatched left item when the right side ends"
+  (let/* [
+    (left (iter/range 0 4))
+    (rows (iter/zip left (iter/range 9 10)))]
+    (and
+      (match (iter/next rows) ((Some [0 9]) true) (_ false))
+      (option/is-none (iter/next rows))
+      (option/is-none (iter/next rows))
+      (match (iter/next left) ((Some 2) true) (_ false)))))
+
+(test "zip-with pulls a shared stream from left to right and combines only full pairs"
+  (let/* [
+    (xs (iter/range 1 6))
+    (rows (iter/zip-with xs xs (lambda [a b] (+ (* a 10) b))))]
+    (and
+      (match (array/of-iter rows) ((:array 12 34) true) (_ false))
+      (option/is-none (iter/next xs)))))
+
 (test "zip-longest preserves optional items separately from missing positions"
   (let/* [
     (items (array/literal (option/T i32/T) (variant _ None) (variant _ Some 4)))

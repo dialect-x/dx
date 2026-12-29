@@ -78,6 +78,7 @@ The [early performance baseline](https://github.com/dialect-x/dx/blob/0c1eacb/be
 - [Range sets](workloads.md#range-sets) compare interleaved, touching and uneven inputs for set operations.
 - [Queue collection](workloads.md#queue-collection) compares first access with repeated visits and starting from an existing list.
 - [List and iterator predicates](workloads.md#list-and-iterator-predicates) measure early matches and full traversals.
+- [Iterator pulls](workloads.md#iterator-pulls) compare paired ranges, complete rows and matching prefixes.
 - [Iterator and array visits](workloads.md#iterator-and-array-visits) check actions and result folds at different stopping points.
 - [Channel selection](workloads.md#channel-selection) measures circular scans over idle, closed and buffered inputs.
 - [Vector visits](workloads.md#vector-visits) compare direct actions and maps with folds, array copies and iterators.
