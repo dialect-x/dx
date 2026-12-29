@@ -323,6 +323,45 @@
 (export/fn for-each-declaration [(source text/T) (visit (-> Declaration unit/T))] unit/T
   (annotated source (declarations source) visit))
 
+(fn visit-public [(source text/T) (forms (array/T Declaration)) (visible (array/T reader/Form))
+  (visit (-> Declaration Field (array/T Field) unit/T))] unit/T
+  (let surface ((map/create i32/T text/T))
+    (do
+      (array/for-each visible (lambda [item]
+        (match (get item value)
+          ((Group 40 (:array {value (Symbol tag)} :rest)) (map/put surface (get item start) tag))
+          (_ ()))))
+      (annotated source forms (lambda [form]
+        (match (map/get surface (get form start))
+          ((Some kind) (inspect-public source form visit kind))
+          (_ ())))))))
+
+(struct Public [(form Declaration) (name Field) (fields (array/T Field))])
+
+; Visits the same public signatures as `for-each-public` after reading the entire module.
+; Reports reader errors, invalid exports and missing signatures before calling the visitor.
+; Does not type-check the declarations or resolve imports.
+(export/fn try-for-each-public [(source text/T) (visit (-> Declaration Field (array/T Field) unit/T))
+  (label text/T :default "<input>")] (result/T unit/T text/T)
+  (let/* [
+    (roots (try/result (reader/read-roots source)
+      :map-error (lambda [why] (reader/format-error label source why))))
+    (visible (try/result (declaration/visible roots)
+      :map-error (lambda [err] (reader/diagnostic label source (get err at) (get err why)))))
+    (required (array/filter visible (lambda [item]
+      (match (get item value)
+        ((Group 40 (:array {value (Symbol "import")} :rest)) false)
+        (_ true)))))
+    (pending ((map/create i32/T Public)))
+    (_ (visit-public source (declarations source) required (lambda [form name fields]
+      (map/put pending (get form start) (new Public form name fields)))))
+    (entries (try/result (array/try-map required (lambda [item]
+      (match (map/get pending (get item start))
+        ((Some value) (variant _ Ok value))
+        (_ (raise (reader/diagnostic label source (get item start) "expected a public signature"))))))))]
+    (variant _ Ok (array/for-each entries (lambda [entry]
+      (apply visit (get entry form) (get entry name) (get entry fields)))))))
+
 ; Visits complete public declarations in source order without checking types or following imports.
 ; Passes the whole declaration, the name token without generic parameters and the signature fields.
 ; Omits function bodies, opaque layouts, initializers and segment contents.
@@ -335,17 +374,8 @@
         (last (array/get forms (- (array/length forms) 1)))
         (prefix (text/slice-code-units source 0 (get last end)))
         (roots (match (reader/read-roots prefix) ((Ok items) items) (_ (return ()))))
-        (visible (match (declaration/visible roots) ((Ok items) items) (_ (return ()))))
-        (surface ((map/create i32/T text/T)))]
-        (do
-          (array/for-each visible (lambda [item]
-            (match (get item value)
-              ((Group 40 (:array {value (Symbol tag)} :rest)) (map/put surface (get item start) tag))
-              (_ ()))))
-          (annotated source forms (lambda [form]
-            (match (map/get surface (get form start))
-              ((Some kind) (inspect-public source form visit kind))
-              (_ ())))))))))
+        (visible (match (declaration/visible roots) ((Ok items) items) (_ (return ()))))]
+        (visit-public source forms visible visit)))))
 
 (fn append-fields [(out text/Builder) (s text/T) (items (array/T Field)) (i i32/T)] unit/T
   (if (= i (array/length items)) ()

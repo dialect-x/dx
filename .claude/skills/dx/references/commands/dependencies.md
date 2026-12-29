@@ -121,6 +121,11 @@ Add [`--files`](../../../../../docs/spec/dependencies.md#finding-modified-files)
 Use the original project because a fresh locked fetch normally lacks the old files.
 Check `modified` alongside `added` and `removed` in the `dx-lock-file-changes-v1` report.
 
+Use [`--api`](../../../../../docs/spec/dependencies.md#comparing-public-dx-declarations) in place of `--files` to see which public dX signatures changed.
+In `dx-lock-api-changes-v1`, check each package’s `api.exposed`, `api.hidden` and `api.members` alongside the file changes.
+Keep both snapshots even when the proposal removes the last dependency.
+Check callers separately because a written signature can keep the same name after an imported type changes.
+
 For an [optional waiting period](../../../../../docs/spec/dependencies.md#checking-the-age-of-git-pins), use `--compare-lock FILE --observe-at TIME` to record one verified observation.
 Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to require a matching observation before printing the comparison.
 Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.

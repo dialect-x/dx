@@ -407,6 +407,9 @@ PY
   check 1 deps --compare-lock ../original --candidate - --files < '../proposed lock'
   cmp /dev/null ../out
   grep -Fq 'baseline snapshot for "common"' ../err
+  check 1 deps --json --compare-lock ../original --candidate - --api < '../proposed lock'
+  cmp /dev/null ../out
+  grep -Fq 'baseline snapshot for "common"' ../err
   check 0 deps --json --compare-lock ../original --candidate '../proposed lock'
   cmp ../out ../proposed-changes
   mv ../missing-baseline "$cache/$digest"

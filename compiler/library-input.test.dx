@@ -50,10 +50,19 @@
   (and
     (match (library-input/review-input (parts (array/literal _ "old\u0000new\u0000rows"))
       (array/literal _ "--candidate" "--files" "--min-age" "1h" "--as-of" "at"))
-      ((Ok {candidate (Some "new") files true review (Minimum "1h" "at")}) true)
+      ((Ok {candidate (Some "new") detail (Some (Files)) review (Minimum "1h" "at")}) true)
       (_ false))
     (result/is-err (library-input/review-input (parts (array/literal _ "old"))
       (array/literal _ "--files" "--observe-at" "at")))))
+
+(test "API review accepts a proposal but cannot be recorded as an observation"
+  (and
+    (match (library-input/review-input (parts (array/literal _ "old\u0000new")) (array/literal _ "--candidate" "--api"))
+      ((Ok {baseline "old" candidate (Some "new") detail (Some (Api)) review (Compare)}) true)
+      (_ false))
+    (result/is-err (library-input/review-input (parts (array/literal _ "old"))
+      (array/literal _ "--api" "--observe-at" "time")))
+    (result/is-err (library-input/review-input (parts (array/literal _ "old")) (array/literal _ "--files" "--api")))))
 
 (test "a truncated review cannot silently select the project lock"
   (and

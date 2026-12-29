@@ -255,6 +255,16 @@ PY
   check 0 fetch --print-lock
   mv ../out "../second-$format"
   check 0 check --candidate "../second-$format" "$entry"
+  # Only the exposed namespace in src contributes to the API, even when an internal export changes.
+  check 0 deps --json --compare-lock ../original --candidate - --api < "../second-$format"
+  grep -Fq '"modified":["src/value.dx"],"api":{"exposed":[],"hidden":[],"members":[]}' ../out
+  cp ../out ../api-review
+  printf '%s\n' '{"version":2,"roots":{},"libraries":{}}' |
+    check 0 deps --compare-lock - --candidate "../second-$format" --api
+  grep -Fq '(exposed "api")' ../out
+  grep -Fq '(member "api/message"' ../out
+  grep -Fq '(after (fn message [] text/T))' ../out
+  if grep -Fq 'get-message' ../out; then exit 1; fi
   # The signature still checks but the caller expects the earlier behavior.
   check 1 test --candidate - app.test.dx < "../second-$format"
   grep -Fq 'FAIL pin (returned false)' ../err
@@ -268,6 +278,8 @@ PY
   check 1 test app.test.dx
   cmp ../out ../proposed-out
   cmp ../err ../proposed-failure
+  check 0 deps --json --compare-lock ../original --api
+  cmp ../api-review ../out
   reject 'candidate lock: dx.lock: stale Git dependency' test --list --candidate "../candidate-$format" app.test.dx
   cmp /dev/null ../out
   check 0 run "$entry"
@@ -279,6 +291,24 @@ assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
     "src/api.dx", "src/unused.dx", "src/value.dx", "wit/api.wit", "wit/app.wit"]' < dx.lock
   printf %s '(library "app")' > lib.dx
   reject 'stale dx.lock' deps
+  mv dx.lock "../last-$format"
+  check 0 deps --compare-lock "../last-$format" --api
+  grep -Fq '(hidden "api")' ../out
+  grep -Fq '(member "api/message"' ../out
+  grep -Fq '(before (fn message [] text/T))' ../out
+  [[ ! -e dx.lock ]] || exit 1
+  mv "../last-$format" dx.lock
+  # A well-formed lock can still point to a module with an invalid source export.
+  cp "$lib/src/api.dx" "../public-$format"
+  printf '%s\n' '(export/fn message [] text/T "ok")' '(export missing)' > "$lib/src/api.dx"
+  revision=$(snapshot)
+  plan "$revision"
+  check 0 fetch --print-lock
+  mv ../out "../invalid-$format"
+  reject 'unknown export missing' deps --json --compare-lock dx.lock --candidate "../invalid-$format" --api
+  cmp /dev/null ../out
+  cmp ../updated dx.lock
+  mv "../public-$format" "$lib/src/api.dx"
   cp ../source "$lib/src/value.dx"
   rm "$lib/$settings"
   revision=$(snapshot)

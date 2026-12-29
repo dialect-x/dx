@@ -2390,12 +2390,12 @@ dependencies() {
     fi
   fi
   if [[ -n $baseline ]]; then
-    if [[ ${1-} == --files ]]; then
-      report_options=(--files)
+    if [[ ${1-} == --files || ${1-} == --api ]]; then
+      report_options=("$1")
       shift
     fi
     if [[ ${1-} == --observe-at ]]; then
-      [[ ${report_options[0]-} != --files && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+      [[ -z ${report_options[0]-} && -n ${2-} && $2 != -* ]] || { usage; exit 2; }
       report_options=(--observe-at "$2")
       shift 2
     elif [[ ${1-} == --min-age ]]; then

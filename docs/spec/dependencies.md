@@ -560,11 +560,48 @@ The compiler reuses the current graph’s verified files.
 For each changed package present on both sides, it verifies the baseline files under the project’s `_build/dx-deps` before comparing their contents.
 An identical directory, digest and file list let it use the current snapshot for both versions.
 If a required old snapshot is missing or damaged, the command fails without printing a report.
-Omit `--files` to compare the locks without old snapshots.
+Omit both `--files` and `--api` to compare the locks without old snapshots.
 No comparison fetches files or changes the cache.
 
 Use `--files` before `--min-age` to include file details after the [waiting period](#checking-the-age-of-git-pins).
-The `--observe-at` command only records observations and does not accept `--files`.
+The `--observe-at` command only records observations and does not accept `--files` or `--api`.
+
+### Comparing public dX declarations
+
+Use `--api` after the optional candidate to [review a library update](../guide/library.md#review-a-proposed-update) offline.
+It includes the [file changes](#finding-modified-files) and compares the dX modules in each package’s `expose` list.
+
+```sh
+dx deps --json --compare-lock dx.lock --candidate ../review/candidate.lock --api
+```
+
+In the [interval example](../guide/library.md#review-a-proposed-update), the new function appears under `span/empty` in the `limits` package.
+Its `before` array is empty and its `after` array contains `(fn empty [(span Range)] bool/T)`.
+Changing just the function body or a documentation comment leaves that member out of the comparison.
+
+The `dx-lock-api-changes-v1` JSON report adds an `api` object to every changed package.
+
+| Field | Meaning |
+| --- | --- |
+| `exposed` | Module names added to the public surface, including empty modules. |
+| `hidden` | Module names removed from the public surface. |
+| `members` | Changed names qualified by module, each with the sorted signatures `before` and `after` the update. |
+
+Names are sorted within each list.
+A type and a value can share a name, so each side keeps all signatures for that name.
+The text report starts with `lock-api-changes` and groups declarations under `(api ...)` in each package.
+An empty `(api)` means that the visible declarations stayed the same.
+
+The comparison uses the [public signatures](documentation.md#reading-declarations) shown by library help.
+It ignores private names, opaque layouts, comments, formatting and declaration order.
+It preserves written type names and parameter names.
+A new or removed package is compared with an empty set of modules.
+The command needs the old snapshot even for a removed package.
+Missing exposed files, reader errors or invalid source exports stop the comparison before it prints a report.
+
+This review does not resolve imported types, check callers or compare a [component world](components.md#checking-a-replacement-component).
+[Check the caller](commands.md#checking-a-caller-before-accepting-a-lock) and [run its tests](tests.md#testing-a-proposed-lock) even if every `api` group is empty.
+Use `--api` in place of `--files` before an optional `--min-age` check.
 
 ### Checking the age of Git pins
 

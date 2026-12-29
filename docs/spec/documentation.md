@@ -83,6 +83,11 @@ Use `(comment/fields source start :limit 3)` to read a function's head, name and
 The [documentation checker](../../support/vendor/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
 The [signature reader](../../support/vendor/documentation/declaration.dx) and [help catalog](../../support/catalog.dx) use `comment/for-each-public` to skip private bodies and opaque layouts.
 The visitor receives the complete declaration, bare name token and visible signature fields in source order.
+Use `comment/try-for-each-public` for a [lock comparison](dependencies.md#comparing-public-dx-declarations) or another operation that needs the whole module.
+It reports reader errors, invalid exports and missing signatures before visiting any names.
+Use `comment/for-each-public` to show complete declarations while a user is still typing.
+Neither visitor resolves imports or checks types.
+
 The [declaration reader](../../std/declaration.dx) resolves inline, grouped and named exports within one namespace.
 Help presents public signatures with their ordinary declaration heads, so select `(form fn)` in help output and `(form export/fn)` for that spelling in source.
 The [compiler’s named types](../../compiler/symbol.dx) include `array/type`, `fn/type` and `cont/type`.

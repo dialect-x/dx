@@ -217,8 +217,9 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.28.0 milestone](docs/spec/milestones.md#v0280-release-milestone) compares changes to the public dX declarations and the selected WIT world of a library independently.
-Start with the [file comparison](docs/spec/dependencies.md#finding-modified-files) and show which exposed declarations a proposal adds, removes or changes.
-Check a source-only addition and a WIT-only change with the same [client](docs/guide/library.md#review-a-proposed-update).
+Use [`dx deps --compare-lock dx.lock --candidate proposed.lock --api`](docs/spec/dependencies.md#comparing-public-dx-declarations) to see changes to the exposed dX declarations alongside the file edits.
+Next, compare the imports, exports and public types of one WIT world and confirm that an edit to another world leaves the result unchanged.
+Use the same [client](docs/guide/library.md#review-a-proposed-update) before and after accepting the proposal.
 
 With [v0.27.0](releases/v0.27.0.md), inspect a [proposed lock](docs/spec/dependencies.md#preparing-a-candidate-lock) before accepting it.
 Put `--candidate FILE` after the dependency name in `dx help --library DIR` and `dx deps --wit` to inspect both interfaces offline.

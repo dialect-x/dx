@@ -1,6 +1,7 @@
 (import library)
 (import lock)
 (import manifest)
+(import public-api :as api)
 (import pin-observation :as observation)
 (import source)
 (import std/array)
@@ -110,7 +111,8 @@
 
 (struct Package [(name text/T) (before (option/T Pin)) (after (option/T Pin))
   (added (array/T text/T)) (removed (array/T text/T))
-  (modified (option/T (array/T text/T)) :json/optional)] :derive [json/Encode])
+  (modified (option/T (array/T text/T)) :json/optional)
+  (api (option/T api/Changes) :json/optional)] :derive [json/Encode])
 
 (struct Binding [(owner (option/T text/T)) (nickname text/T)
   (before (option/T text/T)) (after (option/T text/T))] :derive [json/Encode])
@@ -175,47 +177,96 @@
         (_ (bindings changes (variant _ Some name) (dependencies before) (dependencies after)))]
         (if (unchanged before after) (variant option/T None)
           (variant _ Some (new Package name (pin baseline name before) (pin current name after)
-            (additional after before) (additional before after) (variant _ None))))))))]
+            (additional after before) (additional before after) (variant _ None) (variant _ None))))))))]
     (new Report "dx-lock-changes-v1" packages (array/of-vector changes))))
 
-; Gives an offline file comparison access to the candidate graph and the baseline cache.
-(export/struct FileReview [(cache text/T) (workspace text/T) (graph library/Graph) (load source/Loader)])
+; Chooses which details to add to the inventory of changed files.
+(export/enum Detail (Files) (Api))
 
-; Uses the already verified candidate text and holds at most one old package at a time.
-(fn modified [(review FileReview) (name text/T) (before lock/Entry) (after Pin)]
-  (result/T (array/T text/T) text/T)
+; Gives an offline comparison access to the candidate graph and the baseline cache.
+(export/struct FileReview [(cache text/T) (workspace text/T) (graph library/Graph) (load source/Loader) (detail Detail)])
+
+(fn base [(review FileReview) (entry lock/Entry)] text/T
+  (path/join (get review cache) (get entry digest)))
+
+(fn current-snapshot [(review FileReview) (change Package)] (result/T (option/T lock/Snapshot) text/T)
+  (match (get change after)
+    ((Some after)
+      (match (library/snapshot (get review graph) (path/join (get review cache) (get after digest)))
+        ((Some snapshot) (variant _ Ok (variant _ Some snapshot)))
+        (_ (raise "missing verified current snapshot"))))
+    (_ (variant _ Ok (variant _ None)))))
+
+; A commit-only update can share the current snapshot, including its parsed manifest.
+(fn previous-snapshot [(review FileReview) (baseline Graph) (name text/T) (current (option/T lock/Snapshot))]
+  (result/T (option/T lock/Snapshot) text/T)
   (let/* [
-    (cache (get review cache))
-    (left (path/join cache (get before digest)))
-    (right (path/join cache (get after digest)))
-    (current (match (library/snapshot (get review graph) right)
-      ((Some snapshot) snapshot)
-      (_ (raise "missing verified current snapshot"))))
-    (entry (get current entry))
-    (_ (if (and (text/= left right) (text/= (lock/package-directory before) (lock/package-directory entry))
-      (same-files (get before files) (get entry files) 0))
-      (return (variant _ Ok (array/literal text/T))) ()))
-    (old (try/result (lock/verify left before (get review load) (get review workspace))))
-    (_ (if (text/= (get (get old manifest) name) name) () (raise "baseline library name differs from dx.lock")))]
-    (variant _ Ok (array/filter (get before files) (lambda [file]
-      (match (map/get (get current sources) (path/join right file))
-        ((Some value) (! (text/= value (map/get-or (get old sources) (path/join left file) ""))))
-        (_ false)))))))
+    (before (match (map/get (get (get baseline doc) libraries) name)
+      ((Some entry) entry)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (_ (match current
+      ((Some {entry after})
+        (if (and (text/= (get before digest) (get after digest))
+          (text/= (lock/package-directory before) (lock/package-directory after))
+          (same-files (get before files) (get after files) 0))
+          (return (variant _ Ok current)) ()))
+      ; A file-only review can list removed files without opening the old library.
+      (_ (match (get review detail) ((Files) (return (variant _ Ok (variant _ None)))) (_ ())))))
+    (old (try/result (lock/verify (base review before) before (get review load) (get review workspace))))]
+    (if (text/= (get (get old manifest) name) name) (variant _ Ok (variant _ Some old))
+      (raise "baseline library name differs from dx.lock"))))
+
+(fn modified [(review FileReview) (before (option/T lock/Snapshot)) (after (option/T lock/Snapshot))]
+  (array/T text/T)
+  (let/* [
+    (old (match before ((Some snapshot) snapshot) (_ (return (array/literal text/T)))))
+    (current (match after ((Some snapshot) snapshot) (_ (return (array/literal text/T)))))
+    (left (base review (get old entry)))
+    (right (base review (get current entry)))]
+    (if (text/= left right) (array/literal text/T)
+      (array/filter (get (get old entry) files) (lambda [file]
+        (match (map/get (get current sources) (path/join right file))
+          ((Some value) (! (text/= value (map/get-or (get old sources) (path/join left file) ""))))
+          (_ false)))))))
+
+(fn surface [(review FileReview) (snapshot (option/T lock/Snapshot))] (result/T api/Surface text/T)
+  (match snapshot
+    ((None) (variant _ Ok (api/empty)))
+    ((Some item)
+      (let/* [
+        (data (get item manifest))
+        (dir (base review (get item entry)))]
+        (api/read (get data exposed) (lambda [file]
+          (result/of-option (map/get (get item sources) (path/join dir file))
+            (text/format "missing exposed module " (json/quote file)))) :directory (get data source))))))
+
+(fn review-package [(review FileReview) (baseline Graph) (change Package)] (result/T Package text/T)
+  (let/* [
+    (name (get change name))
+    (current (try/result (current-snapshot review change)))
+    (previous (try/result (previous-snapshot review baseline name current)
+      :map-error (lambda [why] (text/format "baseline snapshot for " (json/quote name) ": " why))))
+    (files (modified review previous current))
+    (report (match (get review detail)
+      ((Files) (variant option/T None))
+      ((Api)
+        (let/* [
+          (left (try/result (surface review previous)
+            :map-error (lambda [why] (text/format "baseline API for " (json/quote name) ": " why))))
+          (right (if (ref/same previous current) left
+            (try/result (surface review current)
+              :map-error (lambda [why] (text/format "current API for " (json/quote name) ": " why)))))]
+          (variant _ Some (api/compare left right))))))]
+    (variant _ Ok (with change {modified (variant _ Some files) api report}))))
 
 (fn with-files [(changes Report) (baseline Graph) (review FileReview)] (result/T Report text/T)
-  (let packages (try/result (array/try-map (get changes packages)
-    (lambda [(change Package)] (result/T Package text/T)
-      (let/* [
-        (name (get change name))
-        (files (match (map/get (get (get baseline doc) libraries) name)
-          ((Some before)
-            (match (get change after)
-              ((Some after) (try/result (modified review name before after)
-                :map-error (lambda [why] (text/format "baseline snapshot for " (json/quote name) ": " why))))
-              (_ (array/literal text/T))))
-          (_ (array/literal text/T))))]
-        (variant _ Ok (with change {modified (variant _ Some files)}))))))
-    (variant _ Ok (with changes {format "dx-lock-file-changes-v1" packages packages}))))
+  (let/* [
+    (packages (try/result (array/try-map (get changes packages) (lambda [item]
+      (review-package review baseline item)))))
+    (format (match (get review detail)
+      ((Files) "dx-lock-file-changes-v1")
+      ((Api) "dx-lock-api-changes-v1")))]
+    (variant _ Ok (with changes {format format packages packages}))))
 
 (fn group [(label text/T) (items (array/T text/T))] text/T
   (if (= (array/length items) 0) ""
@@ -234,7 +285,8 @@
   (text/format "\n  (package " (json/quote (get change name))
     (describe-pin "before" (get change before)) (describe-pin "after" (get change after))
     (group "added" (get change added)) (group "removed" (get change removed))
-    (match (get change modified) ((Some paths) (group "modified" paths)) (_ "")) ")"))
+    (match (get change modified) ((Some paths) (group "modified" paths)) (_ ""))
+    (match (get change api) ((Some view) (api/describe view)) (_ "")) ")"))
 
 (fn target [(label text/T) (name (option/T text/T))] text/T
   (match name ((Some value) (text/format " (" label " " (json/quote value) ")")) (_ "")))
@@ -279,6 +331,9 @@
           (_ (raise "missing pin observation history"))))
       ((Compare) ())))]
     (if json (result/map-error (json/write changes) (lambda [_] "Cannot encode lock comparison"))
-      (variant _ Ok (text/format (if (option/is-some files) "(lock-file-changes" "(lock-changes")
+      (variant _ Ok (text/format (match files
+        ((Some {detail (Api)}) "(lock-api-changes")
+        ((Some _) "(lock-file-changes")
+        (_ "(lock-changes"))
         (text/join (array/map (get changes packages) describe-package) "")
         (text/join (array/map (get changes bindings) describe-binding) "") ")")))))

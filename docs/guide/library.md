@@ -151,6 +151,10 @@ The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock
 The [test](../spec/tests.md#testing-a-proposed-lock) also checks how the new library handles touching and empty intervals.
 The sender and receiver still have identical locks.
 
+With a development checkout, run `dx deps --compare-lock sender/dx.lock --candidate proposed.lock --api sender` to see the [public dX changes](../spec/dependencies.md#comparing-public-dx-declarations) alongside the file edits.
+The `limits` package gains `span/empty` with the signature `(fn empty [(span Range)] bool/T)`.
+The documentation edit in `wasm.dx` appears only in the file list.
+
 If you approve the change, install the reviewed file and compare the exported interfaces.
 
 ```sh

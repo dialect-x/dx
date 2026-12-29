@@ -1,0 +1,61 @@
+(import public-api :as api)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn catalog [(source text/T)] api/Surface
+  (match (api/read (array/literal _ "src/rate") (lambda [_] (variant _ Ok source)))
+    ((Ok value) value)
+    (_ (trap))))
+
+(test "private helpers, opaque fields, documentation and function bodies do not change the public signatures"
+  (let/* [
+    (before (catalog (text/format "(export/struct/opaque T [(n i32/T)])\n"
+      "; Original.\n(export/fn base [(x T)] i32/T (get x n))\n(fn helper [] i32/T 3)")))
+    (after (catalog (text/format "(fn helper [] bool/T false)\n(fn base [ (x ; Parameter.\n T)] i32/T 0)\n"
+      "(export base)\n(export/* (struct/opaque T [(ready bool/T)]))")))]
+    (text/= (api/describe (api/compare before after)) "\n    (api)")))
+
+(test "a module reports additions, removals and changed signatures in qualified name order"
+  (let/* [
+    (before (catalog "(export/* (fn stale [] bool/T true) (fn fee [] i32/T 1))"))
+    (after (catalog "(export/fn fee [] i64/T 1L) (export/fn (first A) [(x A)] A x)"))]
+    (match (api/compare before after)
+      ({exposed (:array) hidden (:array) members (:array
+        {name "src/rate/fee" before (:array "(fn fee [] i32/T)") after (:array "(fn fee [] i64/T)")}
+        {name "src/rate/first" before (:array) after (:array "(fn (first A) [(x A)] A)")}
+        {name "src/rate/stale" before (:array "(fn stale [] bool/T)") after (:array)})} true)
+      (_ false))))
+
+(test "an exposed module can have no members and a hidden module loses all its exports"
+  (let before (catalog "(export/type Value i32/T)")
+    (match (api/read (array/literal _ "z" "empty") (lambda [_] (variant _ Ok "(fn hidden [] i32/T 1)")))
+      ((Ok after)
+        (match (api/compare before after)
+          ({exposed (:array "empty" "z") hidden (:array "src/rate") members (:array
+            {name "src/rate/Value" before (:array "(type/alias Value i32/T)") after (:array)})} true)
+          (_ false)))
+      (_ false))))
+
+(test "unreadable or incomplete sources never look like empty modules"
+  (and
+    (match (api/read (array/literal _ "z" "a") (lambda [name] (variant _ Err (text/format "missing " name))))
+      ((Err "missing a.dx") true)
+      (_ false))
+    (match (api/read (array/literal _ "rate") (lambda [_] (variant _ Ok "(export/fn fee [] i32/T 1) (export bad)")) :directory "src")
+      ((Err message) (and (text/starts-with message "src/rate.dx:1:") (text/contains message "unknown export bad")))
+      (_ false))))
+
+(test "multiple signatures under one name survive reordering and encode as a single change"
+  (let/* [
+    (a "(export/struct Tag [])")
+    (b "(export/fn Tag [] bool/T true)")
+    (left (catalog (text/format a b)))
+    (right (catalog (text/format b a)))]
+    (and
+      (text/= (api/describe (api/compare left right)) "\n    (api)")
+      (match (json/write (api/compare left (api/empty)))
+        ((Ok output) (text/= output (text/format "{\"exposed\":[],\"hidden\":[\"src/rate\"],\"members\":["
+          "{\"name\":\"src/rate/Tag\",\"before\":[\"(fn Tag [] bool/T)\",\"(struct Tag [])\"],\"after\":[]}]}")))
+        (_ false)))))

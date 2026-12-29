@@ -1,0 +1,86 @@
+(import module)
+(import std/array)
+(import std/comment)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Stores visible module names and the declarations that a library publishes under each name.
+(export/struct/opaque Surface [(modules (set/T text/T)) (signatures (map/T text/T (vector/T text/T)))])
+
+; Groups signatures under a module-qualified name so one declaration cannot overwrite another.
+(export/struct Member [(name text/T) (before (array/T text/T)) (after (array/T text/T))] :derive [json/Encode])
+
+; Describes changes to exposed modules and their visible dX signatures in name order.
+(export/struct Changes [(exposed (array/T text/T)) (hidden (array/T text/T))
+  (members (array/T Member))] :derive [json/Encode])
+
+; Represents an absent library or one that exposes no dX modules.
+(export/fn empty [] Surface (new Surface (set/create) (map/create)))
+
+(fn record [(surface Surface) (name text/T) (signature text/T)] unit/T
+  (let table (get surface signatures)
+    (match (map/get table name)
+      ((Some values) (vector/push values signature))
+      (_ (let values ((vector/create text/T))
+        (do (vector/push values signature) (map/put table name values)))))))
+
+; Reads the same signatures as library help and rejects an incomplete module or invalid export.
+; Loads paths relative to the package root, including a declared source directory.
+(export/fn read [(modules (array/T text/T)) (load (-> text/T (result/T text/T text/T)))
+  (directory text/T :default ".")] (result/T Surface text/T)
+  (let result (empty)
+    (do
+      (try/result (array/try-for-each (array/sorted modules) (lambda [name]
+        (let/* [
+          (file (path/resolve directory (module/source-path name)))
+          (source (try/result (apply load file)))]
+          (do
+            (set/insert (get result modules) name)
+            (comment/try-for-each-public source (lambda [_ token fields]
+              (record result (text/format name "/" (text/slice source (get token start) (get token end)))
+                (text/format "(" (comment/compact-signature source fields) ")"))) :label file))))))
+      (variant _ Ok result))))
+
+(fn names [(surface Surface)] (set/T text/T)
+  (set/of-iter (iter/of-array (map/keys-unsorted (get surface signatures)))))
+
+(fn signatures [(surface Surface) (name text/T)] (array/T text/T)
+  (match (map/get (get surface signatures) name)
+    ((Some values) (array/sorted (array/of-vector values)))
+    (_ (array/literal text/T))))
+
+; Compares written declarations independently of their source order, bodies and comments.
+(export/fn compare [(before Surface) (after Surface)] Changes
+  (let/* [
+    (added (set/difference (get after modules) (get before modules)))
+    (removed (set/difference (get before modules) (get after modules)))
+    (all (set/values (set/union (names before) (names after))))
+    (changes (array/filter-map all (lambda [name]
+      (let left (signatures before name)
+        (let right (signatures after name)
+          (if (equal/same left right) (variant option/T None)
+            (variant _ Some (new Member name left right))))))))]
+    (new Changes (set/values added) (set/values removed) changes)))
+
+(fn group [(label text/T) (values (array/T text/T)) (indent text/T :default "      ")] text/T
+  (if (= (array/length values) 0) ""
+    (text/format "\n" indent "(" label " " (text/join values " ") ")")))
+
+(fn describe-member [(change Member)] text/T
+  (text/format "\n      (member " (json/quote (get change name))
+    (group "before" (get change before) "        ") (group "after" (get change after) "        ") ")"))
+
+; Renders queryable declaration forms within a package comparison.
+(export/fn describe [(changes Changes)] text/T
+  (text/format "\n    (api"
+    (group "exposed" (array/map (get changes exposed) json/quote))
+    (group "hidden" (array/map (get changes hidden) json/quote))
+    (text/join (array/map (get changes members) describe-member) "") ")"))

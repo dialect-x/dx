@@ -389,6 +389,14 @@ deps 1 "${compiler[@]}" --json --compare-lock "$baseline" --candidate "$candidat
 expect_text "$stderr" 'remove stale dx.lock'
 deps 0 "${compiler[@]}" --json --compare-lock "$baseline" --files
 expect_stdout '{"format":"dx-lock-file-changes-v1","packages":[],"bindings":[]}'
+deps 0 "${compiler[@]}" --compare-lock "$baseline" --api
+expect_stdout '(lock-api-changes)'
+deps 0 "${compiler[@]}" --json --compare-lock "$baseline" --api
+expect_stdout '{"format":"dx-lock-api-changes-v1","packages":[],"bindings":[]}'
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --files
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --api
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --observe-at "$at"
+deps 2 "${compiler[@]}" --compare-lock "$baseline" --api --candidate "$candidate"
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --observe-at "$at"
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --files
 deps 2 "${compiler[@]}" --compare-lock "$baseline" --files --candidate "$candidate"

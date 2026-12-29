@@ -155,7 +155,7 @@
   (lambda [(file text/T)] (result/T text/T text/T)
     (match (path/file-name file)
       ((Some "lib.dx") (variant _ Ok "(library \"library\" (expose api))"))
-      ((Some "api.dx") (variant _ Ok (if newer "x\n" "x\r\n")))
+      ((Some "api.dx") (variant _ Ok (if newer "(export/fn base [] i32/T 1)\n" "(export/fn base [] i32/T 1)\r\n")))
       ((Some "label.json") (variant _ Ok (if newer "\"a\"" "\"λ\"")))
       ((Some "kept.dx") (variant _ Ok ""))
       ((Some "before.csv") :when (! newer) (variant _ Ok "row\n"))
@@ -170,12 +170,13 @@
       (map/create) (variant _ Some dir)))]
     (match (json/write entry) ((Ok output) (single output)) (_ (trap)))))
 
-(fn compare-files [(baseline text/T) (read source/Loader) (json bool/T :default true)] (result/T text/T text/T)
+(fn compare-files [(baseline text/T) (read source/Loader) (json bool/T :default true)
+  (detail lock-change/Detail :default (variant _ Files))] (result/T text/T text/T)
   (let/* [
     (current (variant option/T Some (file-lock true "b")))
     (manifest (text/format "(library \"app\" (depend dep (git \"repo\" \"" (text/repeat "b" 40) "\")))"))
     (graph (try/result (library/resolve "." (lambda [_] (variant _ Ok manifest)) current :pinned (contents true))))
-    (review (new lock-change/FileReview "_build/dx-deps" "." graph read))]
+    (review (new lock-change/FileReview "_build/dx-deps" "." graph read detail))]
     (lock-change/report baseline current json :files (variant _ Some review))))
 
 (test "file review separates added and removed paths from edits to retained names"
@@ -198,6 +199,31 @@
 (test "a new commit with an identical inventory reuses the verified snapshot"
   (match (compare-files (file-lock true "a") (lambda [_] (trap)))
     ((Ok output) (text/contains output "\"modified\":[]"))
+    (_ false)))
+
+(fn removed [(baseline text/T) (read source/Loader) (detail lock-change/Detail)] (result/T text/T text/T)
+  (let/* [
+    (current (variant (option/T text/T) None))
+    (graph (try/result (library/resolve "." (lambda [_] (variant _ Ok "(library \"app\")")) current)))
+    (review (new lock-change/FileReview "_build/dx-deps" "." graph read detail))]
+    (lock-change/report baseline current true :files (variant _ Some review))))
+
+(test "reviewing a deleted API verifies the old module even when no current package remains"
+  (let before (file-lock false "a")
+    (and
+      (match (removed before (contents false) (variant _ Api))
+        ((Ok output)
+          (text/contains output (text/format "\"api\":{\"exposed\":[],\"hidden\":[\"api\"],\"members\":["
+            "{\"name\":\"api/base\",\"before\":[\"(fn base [] i32/T)\"],\"after\":[]}]}")))
+        (_ false))
+      (match (removed before (lambda [_] (variant _ Err "not available")) (variant _ Api))
+        ((Err why) (and (text/contains why "baseline snapshot") (text/contains why "not available")))
+        (_ false))
+      (result/is-ok (removed before (lambda [_] (trap)) (variant _ Files))))))
+
+(test "an API comparison reuses the current snapshot on a commit-only change"
+  (match (compare-files (file-lock true "a") (lambda [_] (trap)) :detail (variant _ Api))
+    ((Ok output) (text/contains output "\"api\":{\"exposed\":[],\"hidden\":[],\"members\":[]}"))
     (_ false)))
 
 (test "a missing or altered baseline file prevents a partial comparison"

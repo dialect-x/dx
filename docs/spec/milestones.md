@@ -499,7 +499,7 @@ Follow the [release example](../../releases/v0.27.0.md) to try the review from a
 
 [Review changes to both public interfaces](https://github.com/dialect-x/dx/milestone/37) before accepting a library update.
 
-- Compare the public modules and dX signatures in two verified snapshots alongside their [file changes](dependencies.md#finding-modified-files).
+- [Compare the public modules and dX signatures](dependencies.md#comparing-public-dx-declarations) in two verified snapshots alongside their [file changes](dependencies.md#finding-modified-files).
   Distinguish additions, removals and changes to generic declarations while ignoring private helpers, opaque layouts and function bodies.
 - Compare the selected [component world](components.md#indexing-a-wit-package) independently.
   Include imports, exports and public types even if no function mentions them.
