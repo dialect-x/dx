@@ -205,7 +205,7 @@ Use `--format native -o NEW` for a native command and supply any grants required
 For instance, use `dx build --allow-clock --candidate ../proposal main.dx --format native -o preview` if the new implementation reads the clock.
 Previews run once without a source map.
 
-In the development checkout, use a named component target from the project directory to preview a complete component or its validated core.
+With dX v0.35.0 or later, use a named component target from the project directory to preview a complete component or its validated core.
 
 ```sh
 dx build --candidate ../proposal --target viewer -o preview.wasm

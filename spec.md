@@ -216,12 +216,14 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.35.0 milestone](docs/spec/milestones.md#v0350-release-milestone) takes a package update from selected revisions to a working installation.
-In the development checkout, use `dx fetch --prepare-update DIR --pin NAME COMMIT` to [propose a revision](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while the project keeps its working manifest and lock.
+Use `dx fetch --prepare-update DIR --pin NAME COMMIT` to [propose a revision](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while the project keeps its working manifest and lock.
 Review `dx fetch --plan --candidate DIR` before running `dx fetch --resolve-update DIR`.
 Compare the result with `dx deps --compare-lock --candidate DIR --api` and [check the age of each new pin](docs/spec/dependencies.md#checking-the-age-of-git-pins) against your own observations.
 Use `dx build --candidate DIR --target NAME -o NEW` to [preview a component](docs/spec/commands.md#building-a-caller-before-accepting-a-lock), including a target declared only in the proposed manifest.
 After testing the caller, pause project access and use `dx fetch --accept-update DIR` to install both files offline.
 In [the shop example](docs/guide/package-updates.md#send-only-new-snapshots), a second project needs only the changed rates snapshot to reproduce both previews after acceptance.
+When [upgrading from v0.34.0](docs/guide/installation.md#upgrading-from-v0340), start from a new update directory and keep its baseline intact.
+[Try the timetable](releases/v0.35.0.md) with a local Git repository and generated WIT.
 Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.34.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
 [Share a library's types](releases/v0.34.0.md) with a replaceable Wasm component in [v0.34.0](https://github.com/dialect-x/dx/releases/tag/v0.34.0).

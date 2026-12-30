@@ -143,7 +143,7 @@ Use `--compare-lock FILE --min-age 48h --as-of TIME --observations HISTORY` to r
 Supply the accepted lock, observation history and RFC 3339 times from trusted sources outside the proposed checkout.
 Check the status before using the output.
 
-In the development checkout, start a [paired update](../../../../../docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) with `dx fetch --prepare-update DIR`.
+With dX v0.35.0 or later, start a [paired update](../../../../../docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) with `dx fetch --prepare-update DIR`.
 Repeat `--pin NICKNAME COMMIT` after the directory to update one or more direct Git dependencies.
 The command changes every alias of each selected package and preserves unrelated packages at the same revision.
 For other edits, change `DIR/lib.dx` and keep `DIR/base` intact.

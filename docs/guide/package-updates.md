@@ -7,11 +7,11 @@ The fee changes in a dependency of the shipping library.
 Update that library while keeping the currency at its original commit.
 Review exactly what changed, try a waiting period and reproduce both a command and a Wasm component on a second machine.
 
-Use a [development checkout](compiler.md#select-a-checkout-compiler) with Wasmtime, wasm-tools, Git and Bash.
+Use [dX v0.35.0](../../releases/v0.35.0.md) or later with Wasmtime, wasm-tools, Git and Bash.
 For dX v0.33.0 or v0.34.0, follow the [earlier walkthrough](https://github.com/dialect-x/dx/blob/v0.34.0/docs/guide/package-updates.md).
 Run the blocks in order in the same shell with `dx` on your path.
 For a lock comparison on an older compiler, see the [invoice example](../../releases/v0.17.0.md).
-Run `export PATH="$PWD:$PATH"` from the checkout root first.
+To use a [development checkout](compiler.md#select-a-checkout-compiler), run `export PATH="$PWD:$PATH"` from its root first.
 The example creates a temporary directory and uses local repositories only.
 
 ## Create a registry

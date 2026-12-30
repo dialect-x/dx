@@ -230,6 +230,16 @@ You can also look up the archive digest in the third column of the [download rec
 The installer verifies the local bytes even if the same version is already installed.
 The next plain `dx upgrade` contacts GitHub again.
 
+## Upgrading from v0.34.0
+
+Keep existing manifests, locks, WIT packages and dependency caches.
+Upgrade the launcher and compiler together and restart open sessions.
+[Try a separate update](../../releases/v0.35.0.md) with `dx fetch --prepare-update DIR` before changing a package revision.
+If you have a proposal made by hand, prepare a fresh directory, copy your proposed manifest into it and keep `DIR/base` unchanged.
+Review the requests, resolve the draft and [test it offline](package-updates.md#see-the-effect-of-one-edit).
+Pause other readers and writers while accepting the pair.
+Continue to use `dx fetch --accept-lock FILE` for a lock-only change.
+
 ## Upgrading from v0.33.0
 
 Keep your existing manifests, locks and WIT files.

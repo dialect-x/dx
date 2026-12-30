@@ -641,6 +641,7 @@ Both public download routes matched and the public compiler reproduced the toolc
 
 [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44).
 Choose new revisions, review the proposed graph and install the approved files while retaining an independent copy of the original project inputs.
+[Try the timetable](../../releases/v0.35.0.md) in one project or [pass the reviewed shipping fee](../guide/package-updates.md#send-only-new-snapshots) to an offline shop.
 
 - Prepare a review from the live manifest and optional lock.
   Change selected Git pins without disturbing unrelated revisions, comments or paths.

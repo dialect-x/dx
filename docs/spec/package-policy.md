@@ -41,7 +41,7 @@ The declaring project controls which additional repositories a transitive depend
 Local path dependencies remain editable.
 Pinning an application’s dependencies does not freeze the application or its editable neighbors.
 
-In the development checkout, [try the new shipping fee](../guide/package-updates.md) in a command and a component while the live builds still use the original pins.
+With dX v0.35.0 or later, [try the new shipping fee](../guide/package-updates.md) in a command and a component while the live builds still use the original pins.
 Use `--prepare-update`, `--resolve-update` and `--accept-update` with the same proposal directory.
 Pause access to the project while installing the two files.
 

@@ -326,7 +326,7 @@ A [minimum age](#checking-the-age-of-git-pins) applies to the new digest even th
 
 #### Keeping the current project usable
 
-In the development checkout, [prepare an update](#accepting-a-manifest-and-lock-together) to save a baseline and select revisions by nickname.
+With dX v0.35.0 or later, [prepare an update](#accepting-a-manifest-and-lock-together) to save a baseline and select revisions by nickname.
 
 With dX v0.33.0 or later, you can also make a directory for the proposal and put the proposed root declaration in its `lib.dx`.
 Leave the project's `lib.dx` and `dx.lock` together so ordinary commands can still build and test the accepted graph.
@@ -379,7 +379,7 @@ dx test --candidate ../proposal quote.test.dx
 Use the same directory with [pin age checks](#checking-the-age-of-git-pins) or [WIT inspection](components.md#previewing-a-clients-wit-dependencies).
 The client, local dependencies, WIT packages and cache retain their original locations.
 [Build a separate command](commands.md#building-a-caller-before-accepting-a-lock) with `dx build --candidate ../proposal main.dx -o preview.wasm`.
-In the development checkout, [preview a named component](components.md#previewing-a-clients-wit-dependencies) with `dx build --candidate ../proposal --target viewer -o viewer.wasm`.
+With dX v0.35.0 or later, [preview a named component](components.md#previewing-a-clients-wit-dependencies) with `dx build --candidate ../proposal --target viewer -o viewer.wasm`.
 The ordinary `dx run main.dx` and `dx build --target viewer` still use the accepted pair.
 
 #### Preparing a lock with the current manifest
@@ -427,7 +427,7 @@ See the [shipping example](../guide/package-updates.md#see-the-effect-of-one-edi
 
 ### Accepting a manifest and lock together
 
-In the development checkout, use `dx fetch --prepare-update DIR [PROJECT]` to start an update without contacting Git.
+With dX v0.35.0 or later, use `dx fetch --prepare-update DIR [PROJECT]` to start an update without contacting Git.
 Choose a new directory outside the project.
 The command copies `lib.dx` and any `dx.lock` into both `DIR` and `DIR/base`.
 Edit the copies in `DIR` and keep `base` unchanged.
@@ -588,7 +588,7 @@ The receiver still needs its own application sources and any editable dependenci
 Repeat `--from` with an earlier export if the receiver lacks the original snapshots.
 To reject the proposal, keep using the current project.
 
-In the development checkout, send the `base` directory created by [`--prepare-update`](#accepting-a-manifest-and-lock-together) with both proposed files.
+With dX v0.35.0 or later, send the `base` directory created by [`--prepare-update`](#accepting-a-manifest-and-lock-together) with both proposed files.
 The receiver can [compare its builds](../guide/package-updates.md#send-only-new-snapshots) and use `dx fetch --accept-update proposal app` when both live files still match that baseline.
 Use the receiver's own trusted observations for a waiting period.
 
@@ -816,7 +816,7 @@ The launcher reads `FILE` relative to the caller or reads standard input for `-`
 It passes the bytes to the reporter without granting the file’s parent directory.
 Use the same project root for both revisions so that relative repository names have the same meaning.
 
-In the development checkout, use `dx deps --compare-lock --candidate DIR` to compare the project lock with a proposal directly.
+With dX v0.35.0 or later, use `dx deps --compare-lock --candidate DIR` to compare the project lock with a proposal directly.
 Omitting the baseline requires `--candidate`.
 An absent project lock means the baseline has no pins.
 An empty or invalid lock still fails.

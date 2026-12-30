@@ -344,6 +344,7 @@ mkdir "$checks/reader"
 cat > "$checks/reader/cat" <<'SH'
 #!/bin/sh
 /bin/cat "$@" || exit 62
+if [ "$1" = -- ]; then shift; fi
 if [ "$1" = "$FAIL_AFTER" ]; then echo 'late read failure' >&2; exit 61; fi
 SH
 chmod +x "$checks/reader/cat"
@@ -377,6 +378,11 @@ invoke 1 check "${compiler[@]}" --candidate "$candidate" lib.dx
 expect_text "$stderr" '--candidate requires a source file in a library'
 for file in "$baseline" "$candidate" "$history"; do
   PATH="$checks/reader:$PATH" FAIL_AFTER=$file deps 61 "${compiler[@]}" --compare-lock "$baseline" \
+    --candidate "$candidate" --min-age 1h --as-of "$at" --observations "$history"
+  expect_text "$stderr" 'late read failure'
+done
+for file in "$candidate" "$history"; do
+  PATH="$checks/reader:$PATH" FAIL_AFTER=$file deps 61 "${compiler[@]}" --compare-lock \
     --candidate "$candidate" --min-age 1h --as-of "$at" --observations "$history"
   expect_text "$stderr" 'late read failure'
 done
