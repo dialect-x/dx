@@ -50,7 +50,8 @@ The [latest release](https://github.com/dialect-x/dx/releases/latest) identifies
 | v0.33.0 | [Review a package update without interrupting the active project](https://github.com/dialect-x/dx/milestone/42) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.33.0) |
 | v0.34.0 | [Reuse dX library types in a replaceable Wasm interface](https://github.com/dialect-x/dx/milestone/43) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.34.0) |
 | v0.35.0 | [Prepare and accept a complete package update](https://github.com/dialect-x/dx/milestone/44) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.35.0) |
-| v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Next release](#v0360-release-milestone) |
+| v0.36.0 | [Run a bounded loopback service on every native host](https://github.com/dialect-x/dx/milestone/45) | [Released](https://github.com/dialect-x/dx/releases/tag/v0.36.0) |
+| v0.37.0 | [Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46) | [Next release](#v0370-release-milestone) |
 
 Follow the [release checklist](organization.md#publishing-a-milestone) before tagging and after publication.
 Run `tools/check-milestones.sh` to compare this table with the public releases, tags and milestone states.
@@ -674,6 +675,26 @@ Copy one editable service, check it in memory and serve clients with a fixed num
   Leave work queued on failure and confirm only the delivery that succeeded.
 - Copy the editable project and run its tests after [upgrading from v0.35.0](self-checks.md#release-checks) without Node.
   Verify the installed server and client and reuse the port after shutdown on all three native runners.
+
+The [candidate](https://github.com/dialect-x/dx/actions/runs/52740893230) at `8f78ab73b` passed on all three platforms.
+Apple Silicon needed a second runner request.
+The installed service kept a failed check queued and retried it successfully after the fix.
+The [release](https://github.com/dialect-x/dx/actions/runs/52746038924) verified the revision and all four candidate files before reusing those results.
+The public compiler reproduced both interfaces, all evaluation helpers and the complete archive.
+
+## v0.37.0 release milestone
+
+[Replay an interactive application across WasmGC hosts](https://github.com/dialect-x/dx/milestone/46).
+Steer a ferry in an offline page, exchange recordings with Wasmtime and change the pilot without changing the simulation.
+
+- Keep the voyage state and controls in dX and verify both wins and missed deadlines.
+  Reach a given tick independently of the display rate and confirm that drawing a frame leaves the state intact.
+- Give two interchangeable pilots the same generated WIT contract.
+  Reject an invalid decision before publishing a recording and stop a looping pilot under a budget.
+- Run the same ferry module in the browser and Wasmtime and compare every tick of both recordings.
+  Exercise pause, manual takeover, save, import and rejection of a corrupted recording.
+- Ship an editable application with its browser host, source dependencies and WIT files.
+  Build the offline page and replay a recording without Node or Git after an upgrade from v0.36.0 on all three native platforms.
 
 ## v0.5.1 release milestone
 

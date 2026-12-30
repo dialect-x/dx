@@ -221,21 +221,19 @@ Older hosts reject a second scope with `InvalidArgument`.
 
 ## Next small milestone
 
-The [v0.36.0 milestone](docs/spec/milestones.md#v0360-release-milestone) brings a bounded loopback service and client to every native host.
+The [v0.37.0 milestone](docs/spec/milestones.md#v0370-release-milestone) follows an interactive application from a browser to Wasmtime.
+Next, record a voyage in dX and replay the controls with a second host.
+Compare every tick and change the pilot through a shared WIT interface.
+
+In [v0.36.0](https://github.com/dialect-x/dx/releases/tag/v0.36.0), run a bounded loopback service and client on each native host.
 Copy the [editable service](docs/guide/rpc.md#relay-file-changes-to-local-workers) with `dx example service relay`.
 Run `dx test` in the copy before trying a slow subscriber over HTTP.
 [Check a change](docs/guide/rpc.md#run-a-check-before-acknowledging) with an explicit executable and keep the same delivery queued while fixing a failing test.
 [Try the order example](releases/v0.36.0.md) with separate port grants.
 When [upgrading from v0.35.0](docs/guide/installation.md#upgrading-from-v0350), refresh installed runners and add the new capture import to standalone module hosts.
-Next, check the [installed upgrade](docs/spec/self-checks.md#release-checks) from v0.35.0 on Linux amd64, Linux ARM64 and Apple Silicon macOS.
 
-[Update a project](releases/v0.35.0.md) while the current build remains usable in [v0.35.0](https://github.com/dialect-x/dx/releases/tag/v0.35.0).
-Use `dx fetch --prepare-update DIR --pin NAME COMMIT` to [propose a revision](docs/spec/dependencies.md#accepting-a-manifest-and-lock-together) while the project keeps its working manifest and lock.
-Review `dx fetch --plan --candidate DIR` before running `dx fetch --resolve-update DIR`.
-Compare the result with `dx deps --compare-lock --candidate DIR --api` and [check the age of each new pin](docs/spec/dependencies.md#checking-the-age-of-git-pins) against your own observations.
-Use `dx build --candidate DIR --target NAME -o NEW` to [preview a component](docs/spec/commands.md#building-a-caller-before-accepting-a-lock), including a target declared only in the proposed manifest.
-After testing the caller, pause project access and use `dx fetch --accept-update DIR` to install both files offline.
-In [the shop example](docs/guide/package-updates.md#send-only-new-snapshots), a second project needs only the changed rates snapshot to reproduce both previews after acceptance.
+[Propose a dependency update](releases/v0.35.0.md) while the working project remains usable in v0.35.0.
+Compare both builds and [send only the changed snapshots](docs/guide/package-updates.md#send-only-new-snapshots) to accept the update offline.
 When [upgrading from v0.34.0](docs/guide/installation.md#upgrading-from-v0340), start from a new update directory and keep its baseline intact.
 
 [Select the library types](docs/spec/components.md#selecting-a-type-from-another-module) that belong in a replaceable Wasm component in [v0.34.0](releases/v0.34.0.md).
