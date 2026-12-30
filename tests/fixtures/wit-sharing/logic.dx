@@ -1,0 +1,16 @@
+(import incoming)
+(import std/i64)
+(import wit-type :as t)
+
+; Sends the price across both interfaces and checks the error payload on a second request.
+(export/fn root--verify [] bool/T
+  (let/* [
+    (price (incoming/read--get))
+    (invalid (new t/record--price (i64/literal "-4294967298")))]
+    (match (incoming/sale--quote price)
+      ((Ok accepted)
+        (and (i64/= (incoming/sale--price accepted) (i64/literal "4294967338"))
+          (match (incoming/sale--quote invalid)
+            ((Err (case-bad rejected)) (i64/= (get rejected amount) (get invalid amount)))
+            (_ false))))
+      (_ false))))

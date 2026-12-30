@@ -580,7 +580,7 @@ The versioned and latest downloads matched and the public compiler reproduced th
 [Share types across replaceable component interfaces](https://github.com/dialect-x/dx/milestone/41) so one client can pass a value from one interface to another.
 Change providers without recompiling the client.
 
-- Generate records, enums and variants with one owner across interfaces in [`wasm.dx`](components.md#generating-records).
+- Generate records, enums and variants with one owner across interfaces in [`wasm.dx`](components.md#sharing-a-type-between-generated-interfaces).
   Keep aliases stable, identify cycles in the source and check for unexpected host imports.
 - Pass a rejected value through a typed error with both dX and Rust providers.
   [Regenerate an implementation](components.md#starting-from-an-existing-wit-world) from the exported WIT alone.

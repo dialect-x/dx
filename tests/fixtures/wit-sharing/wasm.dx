@@ -1,0 +1,21 @@
+(import std/i64)
+(import std/result)
+
+; Returns the listed price.
+(export/fn read--get [] types--price
+  (new types--price (i64/literal "4294967338")))
+
+; Extracts the amount while sharing the name of the imported record.
+(export/fn sale--price [(value types--price)] i64/T (get value amount))
+
+; Accepts positive prices and reports the submitted value on failure.
+(export/fn sale--quote [(item types--price)] (result/T types--price types--problem)
+  (if (i64/> (get item amount) (i64/from-i32 0))
+    (variant _ Ok item)
+    (raise (variant _ case-bad item))))
+
+; Stores a price in cents.
+(export/struct types--price [(amount i64/T)])
+
+; Explains a rejected price.
+(export/enum types--problem (case-unavailable) (case-bad types--price))

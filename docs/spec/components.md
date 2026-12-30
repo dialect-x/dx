@@ -335,7 +335,7 @@ A module with the same last path segment, such as `model/array`, cannot supply a
 A result always distinguishes success from failure, even when neither carries a value.
 Only a return type or a result payload can be `unit/T`.
 The generator rejects a generic function, a default argument or an unsupported type at the source location.
-Use handwritten WIT for imports, resources, unsigned integers and types shared across interfaces.
+Use handwritten WIT for imports, resources, unsigned integers and types from another package.
 The binding generator supports [nominal types](#sharing-nominal-types-between-adapters) in those contracts.
 
 Run `dx deps --wit --target provider --check-contract` to detect a missing or stale generated file without changing it.
@@ -372,13 +372,12 @@ interface bounds {
 
 Write at least one field and give each immutable field a name and a [portable type](#portable-signatures).
 The order of fields determines their layout.
-Functions and records in the same interface can refer to a record declared later, including through lists, options, tuples and results.
+Functions and records can refer to a record declared later, including through lists, options, tuples and results.
 A derived dX trait adds no WIT member.
 The world still needs at least one public function.
 
-Keep the record and every signature using it in the same named interface.
 The generator rejects references to private or imported records and references from `root--` functions.
-Use [handwritten WIT](#starting-from-an-existing-wit-world) for types shared across interfaces.
+A [shared type](#sharing-a-type-between-generated-interfaces) can appear in several named interfaces in the same generated world.
 
 Run `--write-contract` before `--write-adapters wasm` after changing a record.
 For the checked generated world, `wit-type/record--range` aliases `wasm/bounds--range` so the adapter can call the implementation directly.
@@ -388,6 +387,63 @@ With a different implementation module or a WIT package shared using `--export D
 The [record exchange example](../guide/record-exchange.md) builds one [client](../../app/distance/logic.dx) and links it to [dX](../../app/shapes/src/server/wasm.dx), [Rust](../../app/rust-shapes/src/lib.rs) and [WebAssembly text](../../app/shapes/other.wat) implementations.
 The [command check](../../tests/commands/component-records.sh) exercises nested fields with different alignments across two calls.
 Run `bash tests/commands/component-records.sh "$PWD/dx" --rust` to include the Rust provider.
+
+### Sharing a type between generated interfaces
+
+On a development checkout, give a record, enum or variant one owner in `wasm.dx`.
+Refer to that declaration by its full dX name in the other interfaces.
+The owner can contain just types.
+
+```dx
+; Stores the price in cents.
+(export/struct types--price [(amount i64/T)])
+
+; Returns the listed price.
+(export/fn read--get [] types--price
+  (new types--price (i64/literal "4294967338")))
+
+; Reads a price without changing it.
+(export/fn sale--price [(value types--price)] i64/T
+  (get value amount))
+```
+
+The [generator](../../tools/wit-contract.dx) writes a WIT [`use` declaration](https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md#interfaces-worlds-and-use) in each interface that refers to the record.
+Here `sale` already has a function named `price`, so its type needs a local alias.
+
+```wit
+interface read {
+  use types.{price};
+  get: func() -> price;
+}
+
+interface sale {
+  use types.{price as types-price};
+  price: func(value: types-price) -> s64;
+}
+
+interface types {
+  record price { amount: s64 }
+}
+```
+
+The world exports all three interfaces.
+The [generated adapters](#sharing-nominal-types-between-adapters) use the same dX type for both functions.
+Clients can pass the result of `read--get` to `sale--price` without rebuilding the record.
+
+The generator reserves each local member and each unambiguous imported name.
+When two owners supply the same name or a local member already has that name, the alias combines the owner and member with a hyphen.
+It tries suffixes `-2`, `-3` and so on for remaining collisions, processing imports in owner and member order.
+Repeated references to one type in the same interface use one declaration.
+
+Keep the dependencies between interfaces acyclic.
+If two interfaces need each other's types, move those types to a third interface and reference it from both.
+The generator reports a cycle at the offending dX reference and leaves the previous contract intact.
+A `root--` function cannot use a named interface type because a world-level `use` would add a host import.
+Use handwritten WIT for that case.
+
+The [command check](../../tests/commands/component-sharing.sh) sends a price between interfaces and reads it again inside a variant on failure.
+It also builds a fresh provider from [generated stubs](#starting-from-an-existing-wit-world) and checks that the original provider and the linked client have no imports.
+With a Rust toolchain for `wasm32-unknown-unknown`, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` from the checkout to test the same client against a [Rust implementation](../../tests/fixtures/wit-sharing/lib.rs).
 
 ### Generating enums and variants
 
@@ -423,7 +479,7 @@ interface rate {
 ```
 
 Use a [record](#generating-records) or a pair when a case needs several fields.
-Keep named types in the same interface, even when nested in a list, record, option or result.
+[Share named types](#sharing-a-type-between-generated-interfaces) across interfaces by using their full dX names, including in a list, record, option or result.
 Private types and generic enums cannot appear in the generated contract.
 A native dX module exposed through `lib.dx` can still use its own names, methods and types.
 

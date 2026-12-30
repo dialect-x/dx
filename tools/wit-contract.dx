@@ -1,6 +1,7 @@
 (import wit-doc)
 (import std/array)
 (import std/declaration)
+(import std/digraph)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -22,8 +23,11 @@
       (text/format "%" name))
     (_ name)))
 
+(struct Reference [(token reader/Form) (mut name text/T)])
+(type/alias Uses (map/T (pair/T text/T text/T) Reference))
+
 (struct Source [(path text/T) (text text/T) (imports (map/T text/T text/T)) (summaries (map/T i32/T text/T))
-  (types (set/T text/T)) (owner text/T)])
+  (types (set/T text/T)) (owner text/T) (uses (map/T text/T Uses))])
 
 (fn problem [(source Source) (form reader/Form) (message text/T)] text/T
   (reader/diagnostic (get source path) (get source text) (get form start) message))
@@ -37,12 +41,30 @@
         (_ "")))
     (_ "")))
 
+; Keep one binding for each foreign type in the interface that mentions it.
+(fn foreign-name [(source Source) (form reader/Form) (owner text/T) (field text/T)] text/T
+  (let/* [
+    (groups (get source uses))
+    (prefix (get source owner))
+    (uses (match (map/get groups prefix)
+      ((Some found) found)
+      ((None)
+        (let created ((map/create (pair/T text/T text/T) Reference))
+          (do (map/put groups prefix created) created)))))
+    (key (pair/make owner field))]
+    (match (map/get uses key)
+      ((Some item) (get item name))
+      ((None) (do (map/put uses key (new Reference form field)) field)))))
+
 (fn named-reference [(source Source) (form reader/Form)] (result/T text/T text/T)
   (match (get form value)
     ((Symbol name) :when (set/contains (get source types) name)
       (match (text/split-once name "--")
-        ((Some [owner field]) :when (text/= owner (get source owner)) (variant _ Ok (label field)))
-        (_ (raise (problem source form "WIT types must belong to the same interface")))))
+        ((Some [owner field])
+          (match (get source owner)
+            ("root" (raise (problem source form "Root WIT functions cannot use named interface types")))
+            ((:as _ local) (variant _ Ok (label (if (text/= owner local) field (foreign-name source form owner field)))))))
+        (_ (raise (problem source form "Expected a named WIT type")))))
     (_ (raise (problem source form "Unsupported WIT type in public signature")))))
 
 ; Mirrors the portable subset of the types accepted by the WIT binding generator.
@@ -194,6 +216,52 @@
       (raise (problem source token "Expected a non-generic public function with an explicit signature")))
     (_ (raise (problem source form "Only public functions, records and enums can define WIT exports")))))
 
+(fn fresh [(taken (set/T text/T)) (prefix text/T) (base text/T) (index i32/T :default 1)] text/T
+  (let candidate (if (= index 1) base (text/format base "-" index))
+    (if (set/insert taken (text/format prefix "--" candidate)) candidate
+      (fresh taken prefix base :index (+ index 1)))))
+
+; Claim unambiguous names first so an alias cannot steal a later type's plain name.
+(fn assign-names [(taken (set/T text/T)) (prefix text/T) (uses Uses)] bool/T
+  (let/* [
+    (items (map/entries uses))
+    (counts ((map/create text/T i32/T)))
+    (_ (array/for-each items (lambda [[[_ name] _]]
+      (map/update-or-insert counts name 1 (lambda [count] (+ count 1))))))
+    (conflicts (array/filter items (lambda [[[_ name] _]]
+      (or (> (map/get-or counts name 0) 1) (! (set/insert taken (text/format prefix "--" name)))))))]
+    (do
+      (array/for-each conflicts (lambda [[[owner name] item]]
+        (set item name (fresh taken prefix (text/format owner "-" name)))))
+      (> (array/length conflicts) 0))))
+
+; WIT forbids cycles between interfaces even when the individual types are acyclic.
+(fn resolve-uses [(source Source) (out Exports)] (result/T bool/T text/T)
+  (let/* [
+    (graph ((digraph/create text/T)))
+    (groups (map/entries (get source uses)))
+    (_ (array/for-each groups (lambda [[prefix uses]]
+      (array/for-each (map/keys-unsorted uses) (lambda [[owner _]]
+        (do (digraph/connect graph prefix owner) ()))))))
+    (components (digraph/strongly-connected-components graph))
+    (taken (set/union (get source types) (get out names)))]
+    (array/try-fold groups false (lambda [changed [prefix uses]] (result/T bool/T text/T)
+      (do
+        (try/result (array/try-for-each (map/entries uses) (lambda [[[owner _] ref]] (result/T unit/T text/T)
+          (if (digraph/same-component components prefix owner)
+            (raise (problem source (get ref token) (text/format "WIT interface cycle: " prefix " uses " owner)))
+            (variant _ Ok ())))))
+        (variant _ Ok (or (assign-names taken prefix uses) changed)))))))
+
+(fn write-uses [(out text/Builder) (source Source) (prefix text/T)] unit/T
+  (match (map/get (get source uses) prefix)
+    ((None) ())
+    ((Some uses)
+      (array/for-each (map/entries uses) (lambda [[[owner name] item]]
+        (let alias (get item name)
+          (text/append out (text/format "  use " (label owner) ".{" (label name)
+            (if (text/= alias name) "" (text/format " as " (label alias))) "};\n"))))))))
+
 (fn write-members [(out text/Builder) (items (vector/T Member)) (prefix text/T) (docs bool/T)] unit/T
   (let ordered (array/sorted-by (array/of-vector items) (lambda [item] (get item signature)))
     (array/for-each ordered (lambda [item]
@@ -202,7 +270,7 @@
           (text/append out (text/format "  /// " (get item summary) "\n")))
         (text/append out (text/format "  " prefix (get item signature) "\n")))))))
 
-(fn render [(world wit-id/T) (out Exports) (docs bool/T)] text/T
+(fn render [(world wit-id/T) (source Source) (out Exports) (docs bool/T)] text/T
   (let/* [
     (package (text/builder))
     (exports (text/builder))
@@ -222,11 +290,19 @@
               (write-members exports items "export " docs)
               (do
                 (text/append package (text/format "\ninterface " (label prefix) " {\n"))
+                (write-uses package source prefix)
                 (write-members package items "" docs)
                 (text/append package "}\n")
                 (text/append exports (text/format "  export " (label prefix) ";\n"))))))
           (text/format (text/of-builder package) (text/of-builder exports) "}\n")))
       (_ (trap)))))
+
+(fn collect [(source Source) (types (array/T reader/Form)) (functions (array/T reader/Form))] (result/T Exports text/T)
+  (let/* [
+    (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T Member)))))
+    (_ (try/result (array/try-for-each types (lambda [form] (named-type source out form)))))
+    (_ (try/result (array/try-for-each functions (lambda [form] (declaration source out form)))))]
+    (variant _ Ok out)))
 
 ; Generates the component package for one versioned world from the public signatures in wasm.dx.
 ; With `docs`, includes declaration summaries and omits the local regeneration marker.
@@ -235,14 +311,13 @@
   (against (option/T (pair/T text/T text/T)) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (id (try/result (result/of-option (wit-id/parse world) "Expected a versioned WIT world")))
-    (source (new Source path text (map/create) (if docs (wit-doc/of-source text) (map/create)) (set/create) ""))
+    (source (new Source path text (map/create) (if docs (wit-doc/of-source text) (map/create)) (set/create) "" (map/create)))
     (roots (try/result (reader/read-roots text) :map-error (lambda [error] (reader/format-error path text error))))
     (forms (try/result (declaration/visible roots)
       :map-error (lambda [error] (reader/diagnostic path text (get error at) (get error why)))))
     ([imports declarations] (array/partition forms (lambda [form]
       (match (get form value) ((Group 40 (:array {value (Symbol "import")} :rest)) true) (_ false)))))
     (_ (try/result (array/try-for-each imports (lambda [form] (collect-import source form)))))
-    (out (new Exports ((set/create text/T)) ((map/create text/T (vector/T Member)))))
     ([types functions] (array/partition declarations (lambda [form]
       (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest)) true) (_ false)))))
     ; Collect names first so both types and functions can refer to later declarations.
@@ -252,13 +327,15 @@
           (if (set/insert (get source types) name) (variant _ Ok ())
             (raise (problem source token "Duplicate WIT type"))))
         (_ (raise (problem source form "Expected a non-generic public WIT type"))))))))
-    (_ (try/result (array/try-for-each types (lambda [form] (named-type source out form)))))
-    (_ (try/result (array/try-for-each functions (lambda [form] (declaration source out form)))))]
+    (first (try/result (collect source types functions)))
+    ; Only a name collision can change an already rendered signature.
+    (renamed (and (> (map/size (get source uses)) 0) (try/result (resolve-uses source first))))
+    (out (if renamed (try/result (collect source types functions)) first))]
     (if (= (set/size (get out names)) 0)
       (raise (reader/diagnostic path text 0 "Expected at least one public WIT function"))
       (do
         (match against
           ((Some [file expected])
-            (if (text/= expected (render id out false)) () (raise (text/format "Outdated WIT contract: " file))))
+            (if (text/= expected (render id source out false)) () (raise (text/format "Outdated WIT contract: " file))))
           (_ ()))
-        (variant _ Ok (render id out docs))))))
+        (variant _ Ok (render id source out docs))))))

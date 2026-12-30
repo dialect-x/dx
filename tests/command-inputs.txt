@@ -73,8 +73,8 @@ app/query.dx codec
 app/read-integers.dx lines
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
-app/rust-shapes/Cargo.lock component-records packaging
-app/rust-shapes/Cargo.toml component-records packaging
+app/rust-shapes/Cargo.lock component-records component-sharing packaging
+app/rust-shapes/Cargo.toml component-records component-sharing packaging
 app/rust-shapes/src/lib.rs component-records packaging
 app/shapes/lib.dx component-records packaging
 app/shapes/other.wat component-records packaging
@@ -325,6 +325,9 @@ tests/fixtures/started-call/provider.dx component
 tests/fixtures/test-session.dx test-session
 tests/fixtures/typed-stream/bridge.dx component
 tests/fixtures/typed-stream/provider.dx component
+tests/fixtures/wit-sharing/lib.rs component-sharing
+tests/fixtures/wit-sharing/logic.dx component-sharing
+tests/fixtures/wit-sharing/wasm.dx component-sharing
 tests/help-catalog.sh offline-help
 tests/median.dx median
 tests/release-loop.sh checkout-portable lint packed-view

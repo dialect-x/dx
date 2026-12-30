@@ -295,7 +295,8 @@ Adding the Wasm entry points below leaves these results unchanged.
 Put the portable entry points in `wasm.dx` beside the future `adapter.dx`.
 The public function name pairs the WIT interface with its member.
 Use `root--NAME` for a function exported directly by the world.
-To pass an interval as a single value, [declare a record](../spec/components.md#generating-records) in the same interface as its functions.
+To pass an interval as a single value, [declare a record](../spec/components.md#generating-records) in a named interface.
+With a development checkout, [share that record](../spec/components.md#sharing-a-type-between-generated-interfaces) across interfaces in one generated world.
 For a choice of operations or a typed failure, [declare an enum or variant](../spec/components.md#generating-enums-and-variants) using `export/enum`.
 
 ```dx

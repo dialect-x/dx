@@ -167,6 +167,7 @@ Use `--write-contract` to generate `wit/lib.wit` from `wasm.dx` or `--check-cont
 Define [records](../../../../../docs/spec/components.md#generating-records) with `export/struct INTERFACE--NAME` in the same `wasm.dx` as their functions.
 Use `export/enum INTERFACE--NAME` with `case-NAME` constructors to [generate an enum or a variant](../../../../../docs/spec/components.md#generating-enums-and-variants).
 Keep the cases in wire order and use a record for a payload that needs several fields.
+To [share a type between generated interfaces](../../../../../docs/spec/components.md#sharing-a-type-between-generated-interfaces), write its full `INTERFACE--NAME` in each signature and avoid cycles between owners.
 For [several local worlds](../../../../../docs/spec/components.md#several-worlds-in-one-library), use separate entry directories and check each `wit/world-NAME.wit` with its own target.
 Component checks and builds verify the generated world when the target imports the adjacent `wasm.dx`.
 Use `--write-adapters MODULE` after `--wit --target NAME` to [write all generated modules](../../../../../docs/spec/components.md#generating-all-adapter-modules) beside the target entry and `--check-adapters MODULE` to verify them without writing.

@@ -106,6 +106,12 @@ For [nested WIT records](../../../../tests/commands/component-records.sh), run o
 Use 64-bit values with nonzero high words after 32-bit fields and repeat the call.
 A misplaced store can pass component validation and still return the wrong value.
 
+For [shared interface types](../../../../tests/commands/component-sharing.sh), inspect the final component's WIT for unexpected imports.
+Pass a value returned by one interface directly to another and check its payload after an error.
+Include a local member with the same name as an imported type and a second type whose plain name matches the expected alias.
+Reverse declaration order and compare the WIT.
+When Rust with `wasm32-unknown-unknown` is available, run `bash tests/commands/component-sharing.sh "$PWD/dx" --rust` to check both providers with the same client.
+
 For [replaceable components](../../../../tests/commands/component-contract.sh), build the client once from a locked copy with the original library unavailable.
 Check the same boundary inputs with both implementations and verify the client and lock stayed byte-identical.
 Try a provider with a different WIT result that still lowers to the same core type, such as `s32` in place of `bool`.

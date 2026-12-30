@@ -217,7 +217,10 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.32.0 milestone](docs/spec/milestones.md#v0320-release-milestone) shares types across replaceable component interfaces.
-Next, let a record declared once in `wasm.dx` pass between two interfaces and test the same client with a second implementation.
+[Declare a type once](docs/spec/components.md#sharing-a-type-between-generated-interfaces) in `wasm.dx` and reference it from other named interfaces in the same world.
+The [exchange check](tests/commands/component-sharing.sh) passes a record between interfaces, recovers it from a typed failure and rebuilds a provider from the exported WIT.
+Run it with `--rust` to link a second implementation to the same client.
+Next, export all WIT files for a proposed client dependency graph and compare them with the accepted package.
 
 The [v0.31.0 release](releases/v0.31.0.md) brings portable sources and offline native builds into the same package workflow.
 Fetch [shared sources](docs/spec/dependencies.md#sharing-source-files-with-other-tools) such as native headers from `share/` in a pinned library.
