@@ -150,6 +150,8 @@ Check `dx fetch --locked` with Git available, then [restore offline](../../../do
 Compare both locks with the original.
 
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
+Read the selection from `tests/commands.sh --list --changed` before scheduling the run.
+If a shared input selects the full suite, name the groups for the affected behavior during iteration and keep the full run for integration.
 
 ## Sample quality
 

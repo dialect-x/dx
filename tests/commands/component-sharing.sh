@@ -66,6 +66,52 @@ if [[ ${2-} == --rust ]]; then
   cmp original.wasm client.wasm
 fi
 
+# A list alias keeps the name of its element from a type-only interface.
+mkdir route
+(
+  cd route
+  cat >lib.dx <<'DX'
+(library "route"
+  (target provider (component "adapter.dx")
+    (world "dx:route/provider@1.0.0")))
+DX
+  cat >wasm.dx <<'DX'
+(import std/array)
+(import std/option)
+
+; Returns the first stop when a route is nonempty.
+(export/fn route--first [(path route--path)] (option/T types--stop)
+  (array/maybe-get path 0))
+
+; Lists stops in travel order.
+(export/type route--path (array/T types--stop))
+
+; Identifies a stop by its published number.
+(export/type types--stop i64/T)
+DX
+  route() {
+    "$dx" deps --wit --target provider "$@"
+  }
+  route --write-contract
+  route --check-contract
+  route --write-adapters wasm
+  route --check-adapters wasm
+  "$dx" build --target provider -o stops.wasm
+  route --check-component stops.wasm
+  wasm-tools component wit stops.wasm >retained
+  grep -Fq 'type stop = s64;' retained
+  grep -Fq 'type path = list<stop>;' retained
+  grep -Fq 'first: func(path: path) -> option<stop>;' retained
+  wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'first([8589934593, 8])' stops.wasm | cmp - <(printf 'some(8589934593)\n')
+  wasmtime run -W gc=y,function-references=y,tail-call=y --invoke 'first([])' stops.wasm | cmp - <(printf 'none\n')
+  cp wit/lib.wit saved.wit
+  sed 's/types--stop i64\/T/types--stop i32\/T/' wasm.dx >changed.dx
+  mv changed.dx wasm.dx
+  if route --check-contract >out 2>err; then exit 1; fi
+  grep -Fq 'Outdated WIT contract' err
+  cmp saved.wit wit/lib.wit
+)
+
 # Each record is valid alone, but the interfaces would use each other.
 cp market/wit/lib.wit saved.wit
 cp provider.wasm saved.wasm

@@ -216,7 +216,8 @@ Older hosts reject a second scope with `InvalidArgument`.
 ## Next small milestone
 
 The [v0.34.0 milestone](docs/spec/milestones.md#v0340-release-milestone) lets a library choose which dX types to share with a replaceable Wasm implementation.
-Next, use `export/type` in `wasm.dx` to give a portable value a WIT name and keep that name through a component build.
+Use `export/type` in `wasm.dx` to [name a portable value](docs/spec/components.md#generating-type-aliases) and share that type across interfaces.
+Next, let a library select a record from another module and check its declaration on local and offline builds.
 
 [Review an update](releases/v0.33.0.md) to a working project with the [v0.33.0 release](https://github.com/dialect-x/dx/releases/tag/v0.33.0).
 Keep the proposed `lib.dx` and its optional `dx.lock` in a [separate directory](docs/spec/dependencies.md#keeping-the-current-project-usable).

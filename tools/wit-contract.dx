@@ -176,6 +176,13 @@
         (variant _ Ok (text/format "record " (label member) " { " (text/join args ", ") " }"))))
     (_ (raise (problem source token "Expected a public WIT record with explicit fields")))))
 
+(fn alias [(source Source) (token reader/Form) (member text/T) (parts (array/T reader/Form))]
+  (result/T text/T text/T)
+  (match parts
+    ((:array target)
+      (variant _ Ok (text/format "type " (label member) " = " (try/result (value source target)) ";")))
+    (_ (raise (problem source token "Expected one target for a WIT type alias")))))
+
 (fn named-type [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
   (match (get form value)
     ((Group 40 (:array {value (Symbol kind)} (:as {value (Symbol name)} token) :rest parts))
@@ -183,13 +190,14 @@
         ((Some [prefix member]) :when (and (wit-id/is-identifier prefix) (! (text/= prefix "root")) (wit-id/is-label member))
           (let/* [
             (scope (with source {owner prefix}))
-            (signature (try/result (if (text/= kind "enum")
-              (choice scope token member parts)
-              (record scope token member parts))))]
+            (signature (try/result (match kind
+              ("enum" (choice scope token member parts))
+              ("type/alias" (alias scope token member parts))
+              (_ (record scope token member parts)))))]
             (variant _ Ok (map/push (get out groups) prefix
               (new Member signature (map/get-or (get source summaries) (get form start) ""))))))
-        (_ (raise (problem source token (if (text/= kind "enum")
-          "Expected interface--enum in a named WIT interface" "Expected interface--record in a named WIT interface"))))))
+        (_ (raise (problem source token (text/format "Expected interface--"
+          (match kind ("enum" "enum") ("type/alias" "type") (_ "record")) " in a named WIT interface"))))))
     (_ (raise (problem source form "Expected a non-generic public WIT type")))))
 
 (fn declaration [(source Source) (out Exports) (form reader/Form)] (result/T unit/T text/T)
@@ -214,7 +222,7 @@
         (_ (raise (problem source token "Expected interface--function or root--function")))))
     ((Group 40 (:array {value (Symbol "fn")} token :rest))
       (raise (problem source token "Expected a non-generic public function with an explicit signature")))
-    (_ (raise (problem source form "Only public functions, records and enums can define WIT exports")))))
+    (_ (raise (problem source form "Only public functions, records, enums and type aliases can define WIT exports")))))
 
 (fn fresh [(taken (set/T text/T)) (prefix text/T) (base text/T) (index i32/T :default 1)] text/T
   (let candidate (if (= index 1) base (text/format base "-" index))
@@ -319,7 +327,7 @@
       (match (get form value) ((Group 40 (:array {value (Symbol "import")} :rest)) true) (_ false)))))
     (_ (try/result (array/try-for-each imports (lambda [form] (collect-import source form)))))
     ([types functions] (array/partition declarations (lambda [form]
-      (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest)) true) (_ false)))))
+      (match (get form value) ((Group 40 (:array {value (Symbol (:or "struct" "enum" "type/alias"))} :rest)) true) (_ false)))))
     ; Collect names first so both types and functions can refer to later declarations.
     (_ (try/result (array/try-for-each types (lambda [form]
       (match (get form value)
