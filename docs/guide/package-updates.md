@@ -157,7 +157,7 @@ The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock
 The [tests](../spec/tests.md#testing-a-proposed-lock) confirm that both nicknames quote the same price and that the new fee is seven.
 The installed lock still records the original fee's revision.
 
-With a development checkout you can also run examples in the shop's README against the proposal.
+With [dX v0.28.0](../../releases/v0.28.0.md) or later you can also run examples in the shop's README against the proposal.
 A saved page can contain several independent [test fences](../spec/tests.md#testing-a-proposed-lock).
 
 ```sh

@@ -151,7 +151,7 @@ The [caller check](../spec/commands.md#checking-a-caller-before-accepting-a-lock
 The [test](../spec/tests.md#testing-a-proposed-lock) also checks how the new library handles touching and empty intervals.
 The sender and receiver still have identical locks.
 
-With a development checkout, compare both interfaces while the receiver still has the old lock.
+With [dX v0.28.0](../../releases/v0.28.0.md) or later, compare both interfaces while the receiver still has the old lock.
 
 ```sh
 dx deps --compare-lock sender/dx.lock --candidate proposed.lock --api sender
@@ -178,7 +178,7 @@ diff -r proposed-wit accepted-wit
 
 ### Expose the operation to Wasm
 
-Continue in `demo` with the development command and the two WIT reports you saved above.
+Continue in `demo` with the two WIT reports you saved above.
 The dX library already has `span/empty`.
 To offer the same operation to component clients, copy the sources and add a wrapper in `wasm.dx`.
 
